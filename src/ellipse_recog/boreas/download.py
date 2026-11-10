@@ -35,7 +35,7 @@ MARGIN = 20 * 10**9
 class Item:
     key: str
     size: int
-    priority: int
+    priority: float
 
 
 def list_bucket(prefix: str) -> list[tuple[str, int]]:
@@ -64,8 +64,8 @@ def _stamp(key: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def prioritise(listing: list[tuple[str, int]]) -> list[Item]:
-    """Assign download priorities (lower first)."""
+def prioritise(listing: list[tuple[str, int]], first: set[str] = frozenset()) -> list[Item]:
+    """Assign download priorities (lower first); keys in ``first`` come right after metadata."""
     lidar = sorted((s, k) for k, _ in listing if '/lidar/' in k and (s := _stamp(k)) is not None)
     level = {}
     for i, (_, k) in enumerate(lidar):
@@ -92,6 +92,8 @@ def prioritise(listing: list[tuple[str, int]]) -> list[Item]:
             p = cam_level.get(k, 6)
         else:
             p = 7
+        if k in first and p > 0:
+            p = 0.5
         items.append(Item(k, z, p))
     return items
 
@@ -144,6 +146,9 @@ def main(argv: list[str] | None = None) -> int:
                     help='restrict to these top-level folders (e.g. applanix calib); default all')
     ap.add_argument('--workers', type=int, default=32)
     ap.add_argument('--log', type=Path, default=None)
+    ap.add_argument('--first', type=Path, nargs='*', default=[],
+                    help='CSV files with sequence, lidar_stamp, camera_stamp columns (e.g. configs/splits/*/map.csv): '
+                         'these scans and images are fetched first')
     args = ap.parse_args(argv)
     root = args.root or boreas_root()
     root.mkdir(parents=True, exist_ok=True)
@@ -156,6 +161,13 @@ def main(argv: list[str] | None = None) -> int:
             logf.write(line + '\n')
             logf.flush()
 
+    first = set()
+    for f in args.first:
+        import csv
+        with open(f) as fh:
+            for row in csv.DictReader(fh):
+                first.add(f"{row['sequence']}/lidar/{int(float(row['lidar_stamp']))}.bin")
+                first.add(f"{row['sequence']}/camera/{int(float(row['camera_stamp']))}.png")
     items, full = [], {}
     for seq in args.sequences:
         listing = list_bucket(seq + '/')
@@ -165,7 +177,7 @@ def main(argv: list[str] | None = None) -> int:
         full[seq] = listing
         (root / seq).mkdir(parents=True, exist_ok=True)
         (root / seq / '.listing.json').write_text(json.dumps(listing))
-        its = prioritise(listing)
+        its = prioritise(listing, first)
         if args.folders is not None:
             its = [i for i in its if i.key.split('/')[1] in args.folders]
         items += its

@@ -11,13 +11,14 @@ from ellipse_recog.tuplehash.index import ExtraVerifier, tuple_pool, fit_rigid
 
 
 def query_best_first(index,x,features,cfg,seconds=None,*,colored=True,quantum=8,
-                     verifier=None, pool_factory=None):
+                     verifier=None, pool_factory=None, kernel=None):
+    # Boreas port: `kernel` makes the feature similarity pluggable (default unchanged).
     if quantum<1: raise ValueError('quantum must be positive')
     budget=ComputeBudget(seconds)
     stats=dict(samples=0,probes=0,candidates=0,correspondences=0,fits=0,checks=0,
                prepare_s=0.,lookup_s=0.,fit_s=0.,feature_s=0.,vote_s=0.,verify_s=0.)
     verifier=ExtraVerifier(index,x,cfg) if verifier is None else verifier
-    kernel=GaussianFeatureKernel(cfg.feature_bandwidth)
+    kernel=GaussianFeatureKernel(cfg.feature_bandwidth) if kernel is None else kernel
     make_pool=tuple_pool if pool_factory is None else pool_factory
     pool=make_pool(x,features,index.descriptor,cfg,index.selection,query=True,budget=budget)
     stats['prepare_s']=budget.elapsed

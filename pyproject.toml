@@ -53,4 +53,5 @@ packages = ["src/ellipse_recog"]
 [tool.pytest.ini_options]
 addopts = "-q"
 testpaths = ["tests"]
+pythonpath = ["tests"]
 markers = ["data: needs the real Boreas sequences under BOREAS_ROOT (skipped when absent)"]

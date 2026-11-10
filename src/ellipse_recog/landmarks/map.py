@@ -1,0 +1,114 @@
+"""Landmark map: per-keyframe landmarks in the map frame, merged by 3D non-maximum suppression.
+
+Observations are visited by decreasing saliency; each unassigned one opens a
+landmark and absorbs all unassigned observations within ``merge_radius``.
+Position and features are averaged over the members (features nan-aware and
+re-normalised); a landmark is kept if it was seen in at least ``min_obs``
+keyframes.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Iterable
+
+import numpy as np
+from scipy.spatial import cKDTree
+
+from ..api import MapFrame
+from .base import Landmarks, normalise
+
+
+@dataclass
+class LandmarkMap:
+    xyz: np.ndarray                    # (N, 3) float64, map frame
+    saliency: np.ndarray
+    size: np.ndarray
+    n_obs: np.ndarray
+    features: dict[str, np.ndarray] = field(default_factory=dict)   # (N, D) float32, NaN row = missing
+    keyframes: np.ndarray | None = None  # (K, 4, 4) poses of the keyframes used
+    kind: str = ''
+
+    def __len__(self):
+        return len(self.xyz)
+
+    def save(self, path: Path) -> None:
+        np.savez(path, xyz=self.xyz, saliency=self.saliency, size=self.size, n_obs=self.n_obs,
+                 keyframes=self.keyframes if self.keyframes is not None else np.zeros((0, 4, 4)),
+                 kind=np.array(self.kind), **{f'f_{k}': v.astype(np.float16) for k, v in self.features.items()})
+
+    @classmethod
+    def load(cls, path: Path) -> 'LandmarkMap':
+        z = np.load(path)
+        feats = {k[2:]: z[k].astype(np.float32) for k in z.files if k.startswith('f_')}
+        return cls(z['xyz'], z['saliency'], z['size'], z['n_obs'], feats, z['keyframes'], str(z['kind']))
+
+
+def merge(obs_xyz, obs_sal, obs_size, obs_feat: dict, obs_kf, merge_radius: float, min_obs: int):
+    order = np.argsort(-obs_sal, kind='stable')
+    tree = cKDTree(obs_xyz)
+    owner = np.full(len(obs_xyz), -1)
+    centers = []
+    for i in order:
+        if owner[i] >= 0:
+            continue
+        nb = np.asarray(tree.query_ball_point(obs_xyz[i], merge_radius), int)
+        nb = nb[owner[nb] < 0]
+        owner[nb] = len(centers)
+        centers.append(i)
+    n = len(centers)
+    cnt = np.bincount(owner, minlength=n)
+    xyz = np.zeros((n, 3))
+    np.add.at(xyz, owner, obs_xyz)
+    xyz /= cnt[:, None]
+    sal = np.zeros(n)
+    np.maximum.at(sal, owner, obs_sal)
+    size = np.zeros(n)
+    np.add.at(size, owner, obs_size)
+    size /= cnt
+    nkf = np.array([len(s) for s in _groups(owner, obs_kf, n)])
+    feats = {}
+    for name, f in obs_feat.items():
+        ok = np.isfinite(f).all(1)
+        acc = np.zeros((n, f.shape[1]))
+        np.add.at(acc, owner[ok], f[ok])
+        c = np.bincount(owner[ok], minlength=n)
+        mean = np.where(c[:, None] > 0, acc / np.maximum(c, 1)[:, None], np.nan)
+        feats[name] = normalise(mean)
+    keep = nkf >= min_obs
+    return xyz[keep], sal[keep], size[keep], nkf[keep], {k: v[keep] for k, v in feats.items()}
+
+
+def _groups(owner, kf, n):
+    pairs = np.unique(np.c_[owner, kf], axis=0)
+    out = [set() for _ in range(n)]
+    for o, k in pairs:
+        out[o].add(k)
+    return out
+
+
+def build_landmark_map(frames: Iterable[MapFrame], extract: Callable[..., Landmarks], *, merge_radius: float = 0.6,
+                       min_obs: int = 2, log=print) -> LandmarkMap:
+    xs, sal, size, kfs, feats, poses = [], [], [], [], {}, []
+    kind = ''
+    for k, mf in enumerate(frames):
+        lm = extract(mf.frame)
+        kind = lm.kind or kind
+        T = mf.T_map_lidar
+        poses.append(T)
+        if not len(lm):
+            continue
+        xs.append(lm.xyz.astype(np.float64) @ T[:3, :3].T + T[:3, 3])
+        sal.append(lm.saliency)
+        size.append(lm.size)
+        kfs.append(np.full(len(lm), k))
+        for name, f in lm.features.items():
+            feats.setdefault(name, []).append(f)
+        if k % 200 == 0:
+            log(f'  landmark map: {k} keyframes, {sum(map(len, xs))} observations')
+    if not xs:
+        raise RuntimeError('no landmarks in any map keyframe')
+    obs_feat = {k: np.concatenate(v) for k, v in feats.items() if len(v) == len(xs)}
+    xyz, s, z, n, f = merge(np.concatenate(xs), np.concatenate(sal), np.concatenate(size), obs_feat,
+                            np.concatenate(kfs), merge_radius, min_obs)
+    return LandmarkMap(xyz, s, z, n, f, np.stack(poses), kind)
