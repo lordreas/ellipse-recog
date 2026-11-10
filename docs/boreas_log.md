@@ -64,8 +64,34 @@ inside `tuplehash`. Newest entries at the end of each section.
   runs made with it are marked in the manifest and must not be reported.
 - Download bandwidth on this machine is about 10 MB/s in total (measured with
   1-64 parallel connections), so the two first sequences (217 GB) take about
-  six hours.
+  six hours. The download was restarted with `--first` so that exactly the
+  map keyframes and query frames come first.
+- Data check (section 4 said: refuse a sequence without `.complete`): the
+  runner instead checks that **every frame it uses** (map keyframes, queries)
+  has its scan and image on disk, and refuses to run otherwise. Same safety,
+  but runs on the A/B/B2 frames are valid before the rest of the sequences
+  (radar, videos, in-between scans) has arrived. The manifest records the
+  check; maps built while keyframes were missing are rebuilt automatically.
+- Dense ICP map (section 8.7 said one scan per metre): built from the map
+  split's keyframes, one per 2 m. At 0.25 m voxels and 80 m range each
+  surface is still covered by dozens of scans.
+- `visual` global descriptor: MegaLoc loads through `torch.hub`, which runs
+  code fetched from GitHub at run time; that was not permitted in this
+  session. The plan's fallback is used: GeM-pooled DINOv2-base, centred and
+  PCA-whitened with map-image statistics (raw pooled features gave cosine
+  0.98-0.999 for every pair). To use MegaLoc, allow the hub load and set
+  `global_model = "megaloc"`.
+- L3 `transient` zero-shot flag: not implemented (it was not to be applied by
+  default).
 
 ## Changes inside `tuplehash`
 
-None so far (M0 moved files without editing their code, apart from import lines).
+1. `scheduling.query_best_first`: new keyword argument `kernel=None`; when
+   given it replaces `GaussianFeatureKernel(cfg.feature_bandwidth)` for the
+   feature priority. Default behaviour is unchanged (synthetic tests pass).
+   `ours` passes a cosine kernel that skips missing features (plan 8.1).
+
+Everything else `ours` needs is configuration of the existing code: the
+verifier's background `density` (constructor argument of `ExtraVerifier`),
+spans, radii, `min_fraction`, `log_threshold`, `record_bytes_per_point`
+(set high enough that the index keeps every tuple; map bytes are reported).

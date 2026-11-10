@@ -1,8 +1,9 @@
 """Common ICP applied by the runner to every method's estimate (plan section 8.7).
 
-The dense map of a map split is built once from motion-compensated scans of
-the map sequence (one per metre of travel), voxel-downsampled at three
-resolutions, with normals. Refinement is coarse-to-fine point-to-plane ICP
+The dense map of a map split is built once from the motion-compensated scans
+of the split's map keyframes (one per 2 m of travel; the plan said one per
+metre, see docs/boreas_log.md), voxel-downsampled at three resolutions, with
+normals. Refinement is coarse-to-fine point-to-plane ICP
 (voxel size / max correspondence distance 1.0/10 m, 0.5/3 m, 0.25/1 m), the
 schedule of the test in plan section 3. Methods never call this.
 """
@@ -22,7 +23,6 @@ LEVELS = ((1.0, 10.0), (0.5, 3.0), (0.25, 1.0))
 FITNESS_DIST_M = 0.5
 EGO_RADIUS_M = 2.5
 MAX_RANGE_M = 80.0
-SCAN_STEP_M = 1.0
 
 
 def dense_map_dir(map_split: str, wroot: Path) -> Path:
@@ -35,15 +35,8 @@ def crop_scan(points: np.ndarray, max_range: float = MAX_RANGE_M) -> np.ndarray:
 
 
 def map_scan_stamps(map_split: str, sdir: Path, seqs) -> np.ndarray:
-    """LiDAR stamps of the map sequence, one per metre, belonging to the map split."""
-    seq = seqs(MAP_SEQUENCE)
-    tr = splits_mod.resample(splits_mod.track(seq), SCAN_STEP_M)
-    both = splits_mod.load_map('both', sdir)
-    kf_t = both['lidar_stamp'].to_numpy()
-    j = np.clip(np.searchsorted(kf_t, tr.lidar_stamp), 1, len(kf_t) - 1)
-    j = np.where(np.abs(kf_t[j - 1] - tr.lidar_stamp) <= np.abs(kf_t[j] - tr.lidar_stamp), j - 1, j)
-    keep = np.ones(len(j), bool) if map_split == 'both' else ~both['return_leg'].to_numpy()[j]
-    return tr.lidar_stamp[keep]
+    """LiDAR stamps of the map split's keyframes."""
+    return splits_mod.load_map(map_split, sdir)['lidar_stamp'].to_numpy()
 
 
 def build_dense_map(map_split: str, wroot: Path, sdir: Path, seqs, log=print) -> Path:
@@ -52,8 +45,8 @@ def build_dense_map(map_split: str, wroot: Path, sdir: Path, seqs, log=print) ->
     out.mkdir(parents=True, exist_ok=True)
     seq = seqs(MAP_SEQUENCE)
     stamps = map_scan_stamps(map_split, sdir, seqs)
-    if allow_incomplete():
-        stamps = np.array([s for s in stamps if seq.scan_path(s).exists()])
+    n_all = len(stamps)
+    stamps = np.array([s for s in stamps if seq.scan_path(int(s)).exists()])
     log(f'dense map {map_split}: {len(stamps)} scans')
     fine = LEVELS[-1][0]
     acc, chunk, t0 = None, [], time.time()
@@ -72,7 +65,7 @@ def build_dense_map(map_split: str, wroot: Path, sdir: Path, seqs, log=print) ->
         pts = acc if res == fine else small_gicp.voxelgrid_sampling(acc, res, num_threads=8).points()[:, :3]
         np.save(out / f'points_{res:g}.npy', pts.astype(np.float32))
     (out / 'info.json').write_text(json.dumps({'scans': int(len(stamps)), 'points': int(len(acc)),
-                                               'incomplete_data': allow_incomplete(),
+                                               'incomplete_data': bool(len(stamps) < n_all),
                                                'build_s': time.time() - t0}))
     return out
 
@@ -92,7 +85,13 @@ class Refiner:
     @classmethod
     def for_split(cls, map_split: str, wroot: Path, sdir: Path, seqs, log=print) -> 'Refiner':
         d = dense_map_dir(map_split, wroot)
-        if not (d / 'info.json').exists():
+        info = d / 'info.json'
+        if info.exists() and json.loads(info.read_text()).get('incomplete_data'):
+            seq = seqs(MAP_SEQUENCE)
+            if all(seq.scan_path(int(s)).exists() for s in map_scan_stamps(map_split, sdir, seqs)):
+                log(f'dense map {map_split} was built from incomplete data; rebuilding')
+                info.unlink()
+        if not info.exists():
             build_dense_map(map_split, wroot, sdir, seqs, log)
         return cls(d)
 

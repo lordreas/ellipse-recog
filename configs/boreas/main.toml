@@ -36,7 +36,8 @@ landmarks = "image_corners"
 feature = "rgb"
 record_bytes_per_point = 2000
 [methods.ours_l2_rgb.landmark_params]
-features = ["rgb"]
+detector = "superpoint"
+features = ["rgb", "desc", "dino", "clip"]
 [methods.ours_l2_rgb.spatial]
 neighborhood_radius = 6.0
 min_span = 1.0
@@ -46,11 +47,65 @@ fit_radius = 0.2
 verification_radius = 0.3
 min_fraction = 0.15
 
+[methods.ours_l2_desc]
+method = "ours"
+landmarks = "image_corners"
+feature = "desc"
+record_bytes_per_point = 2000
+[methods.ours_l2_desc.landmark_params]
+detector = "superpoint"
+features = ["rgb", "desc", "dino", "clip"]
+[methods.ours_l2_desc.spatial]
+neighborhood_radius = 6.0
+min_span = 1.0
+max_span = 10.0
+hash_radius = 0.3
+fit_radius = 0.2
+verification_radius = 0.3
+min_fraction = 0.15
+
+[methods.ours_l2_dino]
+method = "ours"
+landmarks = "image_corners"
+feature = "dino"
+record_bytes_per_point = 2000
+[methods.ours_l2_dino.landmark_params]
+detector = "superpoint"
+features = ["rgb", "desc", "dino", "clip"]
+[methods.ours_l2_dino.spatial]
+neighborhood_radius = 6.0
+min_span = 1.0
+max_span = 10.0
+hash_radius = 0.3
+fit_radius = 0.2
+verification_radius = 0.3
+min_fraction = 0.15
+
+[methods.ours_l2_clip]
+method = "ours"
+landmarks = "image_corners"
+feature = "clip"
+record_bytes_per_point = 2000
+[methods.ours_l2_clip.landmark_params]
+detector = "superpoint"
+features = ["rgb", "desc", "dino", "clip"]
+[methods.ours_l2_clip.spatial]
+neighborhood_radius = 6.0
+min_span = 1.0
+max_span = 10.0
+hash_radius = 0.3
+fit_radius = 0.2
+verification_radius = 0.3
+min_fraction = 0.15
+
+
 [methods.ours_l3]
 method = "ours"
 landmarks = "objects"
 feature = "geom"
 record_bytes_per_point = 4000
+[methods.ours_l3.landmark_params]
+clip = true
 [methods.ours_l3.spatial]
 neighborhood_radius = 25.0
 min_span = 4.0

@@ -128,13 +128,34 @@ def hardware() -> dict[str, Any]:
 
 # ---------------------------------------------------------------------------------------
 class SequenceCache:
-    def __init__(self, root: Path):
+    """Sequences opened without the whole-sequence ``.complete`` check: the runner checks
+    instead that every frame it uses is on disk (``check_frames``)."""
+
+    def __init__(self, root: Path | None):
         self.root, self.cache = root, {}
 
     def __call__(self, name: str) -> Sequence:
         if name not in self.cache:
-            self.cache[name] = Sequence(name, self.root)
+            self.cache[name] = Sequence(name, self.root, require_complete=False)
         return self.cache[name]
+
+
+def missing_map_frames(cfg: RunConfig, seqs: SequenceCache) -> int:
+    mdf = splits_mod.load_map(cfg.map_split, cfg.roots()[2])
+    return sum(not seqs(s).has_frame(int(t)) for s, t in zip(mdf['sequence'], mdf['lidar_stamp']))
+
+
+def check_frames(cfg: RunConfig, queries: pd.DataFrame, seqs: SequenceCache, log=print) -> dict:
+    """Every map keyframe and query frame must have its scan and image on disk."""
+    missing = {'map': missing_map_frames(cfg, seqs),
+               'queries': sum(not seqs(s).has_frame(int(t)) for s, t in zip(queries['sequence'], queries['lidar_stamp']))}
+    info = {'queries': int(len(queries)), 'missing': missing}
+    if any(missing.values()):
+        msg = f'frames missing on disk: {missing}'
+        if not allow_incomplete():
+            raise RuntimeError(msg + ' (set BOREAS_ALLOW_INCOMPLETE=1 for a development run)')
+        log(msg + '; development run')
+    return info
 
 
 def map_workdir(method: PlaceRecognizer, map_split: str, wroot: Path) -> Path:
@@ -149,7 +170,7 @@ def map_frames(cfg: RunConfig, seqs: SequenceCache, stride: int, with_images: bo
     for _, row in mdf.iloc[::max(stride, 1)].iterrows():
         seq = seqs(row['sequence'])
         stamp = int(row['lidar_stamp'])
-        if allow_incomplete() and not seq.has_frame(stamp):
+        if not seq.has_frame(stamp):
             continue
         rec = seq.record(stamp, with_image=with_images)
         yield MapFrame(rec.frame, rec.T_map_lidar)
@@ -159,12 +180,17 @@ def prepare_map(method: PlaceRecognizer, cfg: RunConfig, seqs: SequenceCache, lo
     _, wroot, _ = cfg.roots()
     wd = map_workdir(method, cfg.map_split, wroot)
     marker = wd / '.built'
+    if marker.exists() and json.loads(marker.read_text()).get('incomplete_data') and missing_map_frames(cfg, seqs) == 0:
+        log(f'[{method.name}] map was built from incomplete data and all keyframes are now on disk; rebuilding')
+        marker.unlink()
     if not marker.exists():
         wd.mkdir(parents=True, exist_ok=True)
         log(f'[{method.name}] building map in {wd}')
         t0 = time.perf_counter()
         method.build_map(map_frames(cfg, seqs, method.map_frame_stride(), method.needs_images_for_map()), wd)
-        info = {'build_s': time.perf_counter() - t0, 'config': method.map_key(), 'incomplete_data': allow_incomplete(),
+        miss = missing_map_frames(cfg, seqs)
+        info = {'build_s': time.perf_counter() - t0, 'config': method.map_key(), 'incomplete_data': miss > 0,
+                'missing_keyframes': int(miss),
                 'finished': time.strftime('%Y-%m-%d %H:%M:%S')}
         marker.write_text(json.dumps(info, default=str, indent=1))
     info = json.loads(marker.read_text())
@@ -208,7 +234,8 @@ class Runner:
         manifest = {
             'run': dataclasses.asdict(self.cfg), 'git': git_commit(), 'started': time.strftime('%Y-%m-%d %H:%M:%S'),
             'methods': {n: m.config() for n, m in methods.items()}, 'maps': maps, 'dataset': listing,
-            'incomplete_data': allow_incomplete(), 'packages': package_versions(), 'hardware': hardware(),
+            'incomplete_data': any(self.frames_info['missing'].values()), 'frames': self.frames_info,
+            'packages': package_versions(), 'hardware': hardware(),
             'queries': int(len(queries)),
         }
         (self.run_dir / 'manifest.json').write_text(json.dumps(manifest, indent=1, default=str))
@@ -218,6 +245,7 @@ class Runner:
         self.run_dir.mkdir(parents=True, exist_ok=True)
         queries = select_queries(cfg)
         queries.to_csv(self.run_dir / 'queries.csv', index=False)
+        self.frames_info = check_frames(cfg, queries, self.seqs, self.log)
         self.log(f'{len(queries)} queries: ' + ', '.join(f'{k} {v}' for k, v in queries['set'].value_counts().items()))
         methods = {name: make_method(p.get('method', name), {k: v for k, v in p.items() if k != 'method'})
                    for name, p in cfg.methods.items()}
@@ -258,7 +286,7 @@ class Runner:
                 continue
             seq = self.seqs(q['sequence'])
             stamp = int(q['lidar_stamp'])
-            if allow_incomplete() and not seq.has_frame(stamp):
+            if not seq.has_frame(stamp):
                 continue
             t0 = time.perf_counter()
             rec = seq.record(stamp)
