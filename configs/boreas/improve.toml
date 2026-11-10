@@ -226,3 +226,75 @@ verification_radius = 0.8
 min_fraction = 0.15
 min_extra = 4
 
+
+[methods.ours_l3_clip_kfq_axis]
+method = "ours"
+landmarks = "objects"
+feature = "clip"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_l3_clip_kfq_axis.landmark_params]
+clip = true
+position = "axis"
+[methods.ours_l3_clip_kfq_axis.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+
+[methods.ours_l1_kf_geo]
+method = "ours"
+landmarks = "lidar_corners"
+feature = "eig"
+record_bytes_per_point = 2000
+map_tuples = "keyframe"
+priority = "geometry"
+[methods.ours_l1_kf_geo.spatial]
+neighborhood_radius = 10.0
+min_span = 2.0
+max_span = 15.0
+hash_radius = 0.4
+fit_radius = 0.25
+verification_radius = 0.4
+min_fraction = 0.15
+
+[methods.ours_l1_kfq_geo]
+method = "ours"
+landmarks = "lidar_corners"
+feature = "eig"
+record_bytes_per_point = 2000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+priority = "geometry"
+[methods.ours_l1_kfq_geo.spatial]
+neighborhood_radius = 10.0
+min_span = 2.0
+max_span = 15.0
+hash_radius = 0.4
+fit_radius = 0.25
+verification_radius = 0.4
+min_fraction = 0.15
+
+[methods.ours_l3_kfq]
+method = "ours"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_l3_kfq.landmark_params]
+clip = true
+[methods.ours_l3_kfq.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
