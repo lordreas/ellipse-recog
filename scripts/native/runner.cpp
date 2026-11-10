@@ -1,4 +1,7 @@
 #include <chrono>
+#include <functional>
+#include <map>
+#include <sstream>
 #include <fstream>
 #include <iomanip>
 #include <sys/resource.h>
@@ -33,7 +36,85 @@ void add(Manager& m,const std::vector<Desc>& d) {
  m.AddSTDescs(d);
 #endif
 }
+
+// ---- serve mode (Boreas evaluation) ---------------------------------------------------
+// runner serve <map_list> <config_file>
+//   map_list: one binary cloud per line (float32 x y z intensity), database ids in order
+//   config_file: "name value" lines setting ConfigSetting fields
+// stdin: "<query_cloud_path> <plane_icp 0|1>" per line
+// stdout: "READY <keyframes> <descriptors> <build_s>" once, then per query
+//         "RESULT <candidate> <score> <tx> <ty> <tz> <r00> ... <r22> <elapsed_s> <descriptors>"
+//         with R * p_query + t = p_candidate.
+Cloud::Ptr read_bin(const std::string& path) {
+  auto cloud=Cloud::Ptr(new Cloud); std::ifstream f(path,std::ios::binary);
+  float v[4];
+  while(f.read(reinterpret_cast<char*>(v),sizeof(v))) {pcl::PointXYZI p; p.x=v[0];p.y=v[1];p.z=v[2];p.intensity=v[3];cloud->push_back(p);}
+  if(cloud->empty()) throw std::runtime_error("Empty cloud "+path);
+  return cloud;
+}
+void apply_config(ConfigSetting& cfg,const std::string& path) {
+  std::map<std::string,std::function<void(double)>> set={
+#define F(name) {#name,[&](double v){cfg.name##_=v;}}
+   F(plane_merge_normal_thre),F(plane_merge_dis_thre),F(plane_detection_thre),F(voxel_size),F(voxel_init_num),
+   F(proj_image_resolution),F(proj_dis_min),F(proj_dis_max),F(descriptor_near_num),F(descriptor_min_len),
+   F(descriptor_max_len),F(skip_near_num),F(candidate_num),F(rough_dis_threshold),F(icp_threshold),
+   F(normal_threshold),F(dis_threshold),
+#ifdef USE_BTC
+   F(useful_corner_num),F(proj_plane_num),F(proj_image_high_inc),F(summary_min_thre),F(line_filter_enable),
+   F(similarity_threshold),
+#else
+   F(maximum_corner_num),F(corner_thre),F(vertex_diff_threshold),F(non_max_suppression_radius),F(std_side_resolution),
+#endif
+#undef F
+  };
+#ifdef USE_BTC
+  set["max_constrait_dis"]=[&](double v){cfg.non_max_suppression_radius_=v;};
+  set["triangle_resolution"]=[&](double v){cfg.std_side_resolution_=v;};
+#endif
+  std::ifstream f(path); std::string name; double value;
+  while(f>>name>>value) {
+    auto it=set.find(name);
+    if(it==set.end()) throw std::runtime_error("unknown config field "+name);
+    it->second(value);
+  }
+}
+int serve(int argc,char**argv) {
+  if(argc!=4){std::cerr<<"runner serve map_list config\n";return 2;}
+  tbb::global_control threads(tbb::global_control::max_allowed_parallelism,1);
+  ConfigSetting cfg{}; apply_config(cfg,argv[3]);
+  Manager manager(cfg); std::string path; std::ifstream maps(argv[2]); int id=0; size_t records=0;
+  auto build_start=Clock::now();
+  while(std::getline(maps,path)){if(path.empty())continue;auto cloud=read_bin(path);std::vector<Desc>d;
+   generate(manager,cloud,id,d); records+=d.size(); add(manager,d); ++id;}
+  double build=std::chrono::duration<double>(Clock::now()-build_start).count();
+  std::cout<<std::setprecision(12)<<"READY "<<id<<" "<<records<<" "<<build<<std::endl;
+  std::string line;
+  while(std::getline(std::cin,line)){
+   if(line.empty())continue;
+   std::istringstream in(line); int plane_icp=0; in>>path>>plane_icp;
+   auto cloud=read_bin(path); std::vector<Desc>d;
+   auto start=Clock::now(); generate(manager,cloud,id,d);
+   std::pair<int,double> result{-1,0};std::pair<Eigen::Vector3d,Eigen::Matrix3d> pose{Eigen::Vector3d::Zero(),Eigen::Matrix3d::Identity()};
+   std::vector<std::pair<Desc,Desc>> pairs; manager.SearchLoop(d,result,pose,pairs);
+   if(plane_icp && result.first>=0 && manager.plane_cloud_vec_.back()->size()>=3 && manager.plane_cloud_vec_[result.first]->size()>=3)
+     manager.PlaneGeomrtricIcp(manager.plane_cloud_vec_.back(),manager.plane_cloud_vec_[result.first],pose);
+   double elapsed=std::chrono::duration<double>(Clock::now()-start).count();
+   std::cout<<"RESULT "<<result.first<<" "<<result.second;
+   for(int i=0;i<3;i++)std::cout<<" "<<pose.first[i];
+   for(int i=0;i<3;i++)for(int j=0;j<3;j++)std::cout<<" "<<pose.second(i,j);
+   std::cout<<" "<<elapsed<<" "<<d.size()<<std::endl;
+   manager.plane_cloud_vec_.resize(id);
+#ifdef USE_BTC
+   manager.history_binary_list_.resize(id);
+#else
+   manager.corner_cloud_vec_.resize(id);
+#endif
+  }
+  return 0;
+}
+
 int main(int argc,char**argv) {
+ if(argc>1 && std::string(argv[1])=="serve") return serve(argc,argv);
  if(argc!=4){std::cerr<<"runner map_list query_list output_csv\n";return 2;}
  tbb::global_control threads(tbb::global_control::max_allowed_parallelism,1);
  ConfigSetting cfg{};

@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 import inspect
 
 import numpy as np
@@ -127,3 +128,42 @@ def test_ours_localizes_on_fixture(fixture_root, tmp_path):
     hits = (inmap['te'].astype(float) < 0.5).mean()
     assert hits >= 0.5, inmap[['set', 'status', 'te', 're']]
     assert (df[df['label'] == 'absent']['status'] != 'ok').mean() >= 0.5
+
+
+L1 = {'landmarks': 'lidar_corners', 'feature': 'eig', 'landmark_params': {'n_max': 200, 'nms_radius': 1.0},
+      'spatial': {'min_span': 1.0, 'max_span': 12.0, 'min_fraction': 0.1}}
+
+
+@pytest.mark.parametrize('name,params', [
+    ('scan_context', {}),
+    ('feature_first', {**L1, 'top_k': 20}),
+    ('association', {**L1, 'tile_step_m': 20.0, 'tile_radius_m': 50.0, 'top_k': 10}),
+])
+def test_baselines_run_on_fixture(fixture_root, tmp_path, name, params):
+    cfg = config(fixture_root, tmp_path, {name: {'method': name, **params}}, limit=6)
+    cfg.sets = ['A', 'B2']
+    cfg.budget_s = 3.0
+    df = load_results(Runner(cfg, tmp_path / 'run', log=lambda *_: None).run())
+    assert (df['status'] != 'error').all(), df['error'].tolist()
+    assert (df['te'].astype(float) < 15).mean() >= 0.5, df[['set', 'status', 'te', 're']]
+
+
+@pytest.mark.skipif(not (Path(__file__).parents[1] / 'external/standalone/build/btc_forest').exists(),
+                    reason='native BTC/STD not built')
+@pytest.mark.parametrize('name', ['btc', 'std'])
+def test_native_runs_on_fixture(fixture_root, tmp_path, name):
+    cfg = config(fixture_root, tmp_path, {name: {'method': name}}, limit=4)
+    cfg.sets = ['A']
+    df = load_results(Runner(cfg, tmp_path / 'run', log=lambda *_: None).run())
+    assert (df['status'] != 'error').all(), df['error'].tolist()
+
+
+def test_player_writes_rrd(fixture_root, tmp_path):
+    pytest.importorskip('rerun')
+    from ellipse_recog.viz import play
+    cfg = config(fixture_root, tmp_path, {'ours': {'method': 'ours', **L1}}, limit=3)
+    cfg.sets = ['A']
+    run_dir = Runner(cfg, tmp_path / 'run', log=lambda *_: None).run()
+    out = tmp_path / 'clip.rrd'
+    play.main([str(run_dir), '--method', 'ours', '--save', str(out)])
+    assert out.exists() and out.stat().st_size > 10000
