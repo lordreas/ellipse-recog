@@ -44,6 +44,14 @@ inside `tuplehash`. Newest entries at the end of each section.
   queries; validation share A 69, B 21, B2 21, C 217, D 86, E 109.
 - Overlay check: LiDAR projects onto poles, lamp posts and tree trunks at
   0.7 m/s and 12.4 m/s (`WORK_ROOT/checks/overlay/`).
+- Ground-truth check (`scripts/boreas/check_ground_truth.py`, dense outbound
+  map from all 2,237 keyframes, 19.2 M points): starting the fine ICP stage at
+  the ground-truth pose moves it by a median of 4.8 cm (95th percentile
+  8.3 cm) and 0.05 deg (0.10 deg) for 49 frames of set A (other session), and
+  4.9 cm (7.6 cm) and 0.06 deg (0.12 deg) for 50 frames of set B (same
+  session, opposite direction). Median fitness 0.98-0.99. So the yardstick
+  is good to about 5 cm; differences below that at the 0.25 m level are
+  measurement noise.
 
 ### M2 — harness (2026-11-10)
 

@@ -116,6 +116,74 @@ verification_radius = 0.8
 min_fraction = 0.15
 min_extra = 4
 
+
+[methods.ours_l3_clip]
+method = "ours"
+landmarks = "objects"
+feature = "clip"
+record_bytes_per_point = 4000
+[methods.ours_l3_clip.landmark_params]
+clip = true
+[methods.ours_l3_clip.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+
+[methods.feature_first_l2_clip]
+method = "feature_first"
+landmarks = "image_corners"
+feature = "clip"
+[methods.feature_first_l2_clip.landmark_params]
+detector = "superpoint"
+features = ["rgb", "desc", "dino", "clip"]
+[methods.feature_first_l2_clip.spatial]
+fit_radius = 0.2
+verification_radius = 0.3
+min_fraction = 0.15
+min_span = 1.0
+
+[methods.association_l2_clip]
+method = "association"
+landmarks = "image_corners"
+feature = "clip"
+[methods.association_l2_clip.landmark_params]
+detector = "superpoint"
+features = ["rgb", "desc", "dino", "clip"]
+[methods.association_l2_clip.spatial]
+verification_radius = 0.3
+min_fraction = 0.15
+
+[methods.feature_first_l3_clip]
+method = "feature_first"
+landmarks = "objects"
+feature = "clip"
+edge_tol = 0.8
+[methods.feature_first_l3_clip.landmark_params]
+clip = true
+[methods.feature_first_l3_clip.spatial]
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+min_span = 4.0
+
+[methods.association_l3_clip]
+method = "association"
+landmarks = "objects"
+feature = "clip"
+eps = 0.8
+[methods.association_l3_clip.landmark_params]
+clip = true
+[methods.association_l3_clip.spatial]
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+
 # ---- group-1 baselines on the same landmark maps -----------------------------------
 [methods.feature_first_l1]
 method = "feature_first"
