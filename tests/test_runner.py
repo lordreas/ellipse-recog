@@ -18,6 +18,16 @@ from ellipse_recog.eval.runner import RunConfig, Runner, load_results  # noqa: E
 from boreas_fixture import make  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _isolated_work_root(tmp_path, monkeypatch):
+    # landmark caches follow WORK_ROOT; keep tests out of the real one, but reuse downloaded model weights
+    from ellipse_recog.boreas.paths import work_root
+    models = work_root() / 'models'
+    monkeypatch.setenv('TORCH_HOME', str(models / 'torch'))
+    monkeypatch.setenv('HF_HOME', str(models / 'hf'))
+    monkeypatch.setenv('WORK_ROOT', str(tmp_path / 'work_env'))
+
+
 @pytest.fixture(scope='module')
 def fixture_root(tmp_path_factory):
     root = tmp_path_factory.mktemp('boreas')

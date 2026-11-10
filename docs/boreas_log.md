@@ -121,6 +121,9 @@ spans, radii, `min_fraction`, `log_threshold`, `record_bytes_per_point`
   | L2 image corners (clip) | A | 338 | 5.1 / 19.0 / 60% | 2,516 | 3.8% | 0.9% | 6,986 / 4.3% / 10.6% |
   | L2 image corners (clip) | B | 282 | 2.0 / 9.4 / 44% | 2,366 | 1.3% | 0.4% | 7,264 / 1.5% / 4.9% |
 
+  | L3 objects (clip) | A | 41 | 10.2 / 27.6 / 55% | 343 | 21.3% | 1.6% | 409 / 7.9% / 23.0% |
+  | L3 objects (clip) | B | 44 | 11.2 / 30.7 / 59% | 328 | 27.2% | 2.7% | 521 / 2.7% / 8.6% |
+
   On B, L2 feature ranks: dino 2,689, clip 7,264, desc 9,008, rgb 33,876
   (median rank of the true match among about 90k map landmarks).
 - Reading: LiDAR corners are equally (un)repeatable in both directions;
@@ -131,3 +134,9 @@ spans, radii, `min_fraction`, `log_threshold`, `record_bytes_per_point`
   hundreds to thousands of candidates per query, verifies them all, and
   accepts none; when the right tuple is retrieved it accepts within 0.06 s
   (one B query: 130 inliers, 0.38 m before ICP).
+
+- Improvement idea, audit only (L1, validation queries, 40 per set): surviving
+  query tuples per query, A / B: ported about 0.2 / 0.2; keyframe map tuples
+  3.9 / 0.6; keyframe map tuples + map-rule query pool 16.1 / 3.7; map-rule
+  query pool alone 0.6 / 0.9. The index grows from 0.36 M to 3.6 M tuples.
+  Density matching on the map side is what makes tuples survive.

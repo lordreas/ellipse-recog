@@ -13,6 +13,12 @@ cluster centroid. Features:
   (enabled with ``clip=True``; needs the ``vision`` extra and a GPU).
 
 The zero-shot ``transient`` flag of the plan is not implemented yet.
+
+``position = "axis"`` (improvement idea, not the default): the landmark is the
+object's vertical axis at ground height instead of the centroid. For thin
+objects (poles, trunks) the axis is a circle fit to the horizontal points,
+otherwise the centre of the footprint box; z is the local ground. A centroid
+moves with the visible side of an object, the axis does not.
 """
 from __future__ import annotations
 
@@ -24,6 +30,15 @@ from scipy.spatial import cKDTree
 from ..api import Frame
 from .base import Extractor, Landmarks, normalise
 from .lidar_corners import voxel_downsample
+
+
+def circle_fit(xy: np.ndarray):
+    """Algebraic (Kasa) circle fit; returns centre and radius."""
+    A = np.c_[2 * xy, np.ones(len(xy))]
+    b = (xy ** 2).sum(1)
+    sol, *_ = np.linalg.lstsq(A, b, rcond=None)
+    c = sol[:2]
+    return c, float(np.sqrt(max(sol[2] + c @ c, 0)))
 
 
 def height_above_ground(p: np.ndarray, cell: float = 2.0) -> np.ndarray:
@@ -59,10 +74,13 @@ class Objects(Extractor):
     kind = 'objects'
 
     def __init__(self, voxel=0.15, min_height=0.3, max_height=6.0, max_range=60.0, max_footprint=2.0,
-                 min_extent_z=0.5, min_points=12, clip=False, clip_model='ViT-B-16', sam_model='facebook/sam-vit-base'):
+                 min_extent_z=0.5, min_points=12, clip=False, clip_model='ViT-B-16', sam_model='facebook/sam-vit-base',
+                 position='centroid'):
         super().__init__(voxel=voxel, min_height=min_height, max_height=max_height, max_range=max_range,
                          max_footprint=max_footprint, min_extent_z=min_extent_z, min_points=min_points, clip=clip,
                          clip_model=clip_model if clip else None, sam_model=sam_model if clip else None)
+        if position != 'centroid':                 # keeps the cache key of the default unchanged
+            self.params['position'] = position
 
     def extract(self, frame: Frame) -> Landmarks:
         P = self.params
@@ -70,7 +88,10 @@ class Objects(Extractor):
         r = np.linalg.norm(p[:, :2], axis=1)
         p = p[(r > 2.5) & (r < P['max_range'])]
         h = height_above_ground(p)
-        p = p[(h > P['min_height']) & (h < P['max_height'])]
+        ground_z = p[:, 2] - h
+        keep = (h > P['min_height']) & (h < P['max_height'])
+        p, ground_z = p[keep], ground_z[keep]
+        gtree = cKDTree(p[:, :2])
         if len(p) < P['min_points']:
             return Landmarks.empty(self.kind)
         v = voxel_downsample(p, P['voxel'])
@@ -93,7 +114,16 @@ class Objects(Extractor):
             if major > P['max_footprint'] or ez < P['min_extent_z']:
                 continue
             ev3 = np.clip(np.linalg.eigvalsh(np.cov(c.T)), 0, None)[::-1]
-            xyz.append(c.mean(0))
+            if P.get('position', 'centroid') == 'axis':
+                centre = c[:, :2].mean(0) + vec2 @ ((proj.max(0) + proj.min(0)) / 2)
+                if major < 0.8 and len(c) >= 8:
+                    cc, rad = circle_fit(c[:, :2])
+                    if rad < 0.6 and np.linalg.norm(cc - c[:, :2].mean(0)) < 0.6:
+                        centre = cc
+                _, gi = gtree.query(centre)
+                xyz.append(np.r_[centre, ground_z[gi]])
+            else:
+                xyz.append(c.mean(0))
             sal.append(np.log(len(c)))
             size.append(max(major, ez))
             geom.append([np.log1p(major), np.log1p(minor), np.log1p(ez), *(ev3 / max(ev3.sum(), 1e-12)),
