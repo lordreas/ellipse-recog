@@ -40,7 +40,13 @@ UPSTREAM = {
                 non_max_suppression_radius=2, std_side_resolution=0.2, candidate_num=50,
                 vertex_diff_threshold=0.5, rough_dis_threshold=0.01, normal_threshold=0.2, dis_threshold=0.5),
 }
-OVERRIDES = dict(skip_near_num=-1000000, icp_threshold=0.0)
+OVERRIDES = {
+    # every keyframe is a candidate. STD compares `src.frame_id_ - db.frame_id_ > skip_near_num_` with an
+    # unsigned frame_id_, so a negative value wraps around and skips everything; 0 is correct for STD because
+    # the query id is always larger than every keyframe id. BTC's frame number is signed.
+    'btc': dict(skip_near_num=-1000000, icp_threshold=0.0),
+    'std': dict(skip_near_num=0, icp_threshold=0.0),
+}
 
 
 def prepare_cloud(frame_points: np.ndarray, intensity: np.ndarray, ds: float) -> np.ndarray:
@@ -61,7 +67,7 @@ class NativeTriangle(PlaceRecognizer):
     kind = 'btc'
 
     def __init__(self, plane_icp: bool = False, ds_size: float = 0.25, config: dict | None = None):
-        cfg = {**UPSTREAM[self.kind], **OVERRIDES, **(config or {})}
+        cfg = {**UPSTREAM[self.kind], **OVERRIDES[self.kind], **(config or {})}
         super().__init__(kind=self.kind, plane_icp=plane_icp, ds_size=ds_size, config=cfg)
         self.proc = None
 

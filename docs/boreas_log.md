@@ -91,6 +91,12 @@ inside `tuplehash`. Newest entries at the end of each section.
   `global_model = "megaloc"`.
 - L3 `transient` zero-shot flag: not implemented (it was not to be applied by
   default).
+- BTC/STD "every keyframe is a candidate": upstream skips database frames with
+  `query_id - db_id <= skip_near_num`. STD's frame id is `unsigned int`, so the
+  negative value first used (-1,000,000, which works for BTC's signed
+  arithmetic) wrapped to about 4.29e9 and STD skipped every candidate (0% in
+  the first run). STD now uses 0, which is equivalent here because the query
+  id is always larger than every keyframe id; STD was rerun.
 
 ## Changes inside `tuplehash`
 
