@@ -1,0 +1,35 @@
+[project]
+name = "ellipse-recog"
+version = "0.1.0"
+description = "Synthetic colored point-map datasets for place recognition experiments."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "dash>=4.1.0",
+    "dash-extensions>=2.0.5",
+    "matplotlib>=3.8",
+    "numpy>=1.26",
+    "plotly>=5.20",
+    "pyarrow>=15",
+    "scipy>=1.12",
+    "typer>=0.12",
+]
+
+[project.scripts]
+ellipse-recog = "ellipse_recog.cli:app"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ellipse_recog"]
+
+[tool.pytest.ini_options]
+addopts = "-q"
+testpaths = ["tests"]

@@ -1,0 +1,78 @@
+#include <chrono>
+#include <fstream>
+#include <iomanip>
+#include <sys/resource.h>
+#include <tbb/global_control.h>
+#ifdef USE_BTC
+#include "include/btc.h"
+using Manager=BtcDescManager; using Desc=BTC;
+#else
+#include "include/STDesc.h"
+using Manager=STDescManager; using Desc=STDesc;
+#endif
+using Clock=std::chrono::steady_clock;
+using Cloud=pcl::PointCloud<pcl::PointXYZI>;
+Cloud::Ptr read_cloud(const std::string& path) {
+  auto cloud=Cloud::Ptr(new Cloud); std::ifstream f(path);
+  float x,y,z,r,g,b;
+  while(f>>x>>y>>z>>r>>g>>b) {pcl::PointXYZI p; p.x=x;p.y=y;p.z=z;p.intensity=255*(r+g+b)/3;cloud->push_back(p);}
+  if(cloud->empty()) throw std::runtime_error("Empty cloud "+path);
+  return cloud;
+}
+void generate(Manager& m,Cloud::Ptr& c,int id,std::vector<Desc>& d) {
+#ifdef USE_BTC
+  m.GenerateBtcDescs(c,id,d);
+#else
+  m.GenerateSTDescs(c,d);
+#endif
+}
+void add(Manager& m,const std::vector<Desc>& d) {
+#ifdef USE_BTC
+ m.AddBtcDescs(d);
+#else
+ m.AddSTDescs(d);
+#endif
+}
+int main(int argc,char**argv) {
+ if(argc!=4){std::cerr<<"runner map_list query_list output_csv\n";return 2;}
+ tbb::global_control threads(tbb::global_control::max_allowed_parallelism,1);
+ ConfigSetting cfg{};
+ cfg.plane_merge_normal_thre_=.1;cfg.plane_merge_dis_thre_=.3;
+ cfg.voxel_size_=.8;cfg.voxel_init_num_=5;cfg.plane_detection_thre_=.015;
+ cfg.proj_image_resolution_=.25;cfg.proj_dis_min_=-1;cfg.proj_dis_max_=4;
+ cfg.descriptor_near_num_=10;cfg.descriptor_min_len_=.5;cfg.descriptor_max_len_=10;
+ cfg.non_max_suppression_radius_=.5;cfg.std_side_resolution_=.2;
+ cfg.skip_near_num_=0;cfg.candidate_num_=50;cfg.rough_dis_threshold_=.05;
+ cfg.icp_threshold_=0;cfg.normal_threshold_=.2;cfg.dis_threshold_=.4;
+#ifdef USE_BTC
+ cfg.useful_corner_num_=100;cfg.proj_plane_num_=2;cfg.proj_image_high_inc_=.2;
+ cfg.summary_min_thre_=3;cfg.similarity_threshold_=.6;
+#else
+ cfg.maximum_corner_num_=100;cfg.corner_thre_=3;cfg.vertex_diff_threshold_=.6;
+#endif
+ Manager manager(cfg); std::string path; std::ifstream maps(argv[1]);int id=0;size_t records=0;
+ auto build_start=Clock::now();
+ while(std::getline(maps,path)){if(path.empty())continue;auto cloud=read_cloud(path);std::vector<Desc>d;
+  generate(manager,cloud,id,d); records+=d.size();add(manager,d);++id;}
+ double build=std::chrono::duration<double>(Clock::now()-build_start).count();
+ std::ofstream out(argv[3]);out<<std::setprecision(12);
+ out<<"query,elapsed_s,descriptor_count,plane_count,candidate,score,tx,ty,tz,r00,r01,r02,r10,r11,r12,r20,r21,r22,build_s,map_descriptors,peak_rss_kb\n";
+ std::ifstream queries(argv[2]);int qid=0;
+ while(std::getline(queries,path)){if(path.empty())continue;auto cloud=read_cloud(path);std::vector<Desc>d;
+  auto start=Clock::now();generate(manager,cloud,id,d);
+  std::pair<int,double> result{-1,0};std::pair<Eigen::Vector3d,Eigen::Matrix3d> pose{Eigen::Vector3d::Zero(),Eigen::Matrix3d::Identity()};
+  std::vector<std::pair<Desc,Desc>> pairs;manager.SearchLoop(d,result,pose,pairs);
+  if(result.first>=0 && manager.plane_cloud_vec_.back()->size()>=3 && manager.plane_cloud_vec_[result.first]->size()>=3)
+    manager.PlaneGeomrtricIcp(manager.plane_cloud_vec_.back(),manager.plane_cloud_vec_[result.first],pose);
+  double elapsed=std::chrono::duration<double>(Clock::now()-start).count();struct rusage usage;getrusage(RUSAGE_SELF,&usage);
+  out<<qid++<<","<<elapsed<<","<<d.size()<<","<<manager.plane_cloud_vec_.back()->size()<<","<<result.first<<","<<result.second;
+  for(int i=0;i<3;i++)out<<","<<pose.first[i];for(int i=0;i<3;i++)for(int j=0;j<3;j++)out<<","<<pose.second(i,j);
+  out<<","<<build<<","<<records<<","<<usage.ru_maxrss<<"\n";out.flush();
+  manager.plane_cloud_vec_.resize(id);
+#ifdef USE_BTC
+  manager.history_binary_list_.resize(id);
+#else
+  manager.corner_cloud_vec_.resize(id);
+#endif
+ }
+}
