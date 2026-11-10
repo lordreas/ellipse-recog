@@ -38,9 +38,9 @@ The Astrometry-style baseline is a 2D adaptation, not upstream `solve-field`.
 [Related work](docs/qpi_related_work.md)
 
 ```bash
-uv run python scripts/run_final_qpi.py
-uv run python scripts/plot_final_qpi.py
-uv run python scripts/illustrate_final_qpi.py
+uv run python scripts/synthetic/run_final_qpi.py
+uv run python scripts/synthetic/plot_final_qpi.py
+uv run python scripts/synthetic/illustrate_final_qpi.py
 ```
 
 The final run includes maps up to one million points, position and feature noise
@@ -69,9 +69,9 @@ See the [forest protocol](docs/forest_benchmark.md) and
 [forest measurements and plots](data/benchmarks/forest/README.md).
 
 ```bash
-OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 uv run python scripts/run_forest_study.py --stress
-OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 uv run python scripts/run_forest_native.py --stress
-uv run python scripts/report_forest_study.py
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 uv run python scripts/synthetic/run_forest_study.py --stress
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 uv run python scripts/synthetic/run_forest_native.py --stress
+uv run python scripts/synthetic/report_forest_study.py
 ```
 
 Native BTC/STD require the standalone build described in the protocol. Reports
@@ -89,13 +89,13 @@ Start with the [concise findings](data/benchmarks/spatial_compute/README.md),
 [matched feature-priority comparison](data/benchmarks/spatial_scheduling/report.md).
 
 ```bash
-uv run python scripts/run_budget_2d.py --queries 6
-OPENBLAS_NUM_THREADS=1 uv run python scripts/run_spatial_study.py
-OPENBLAS_NUM_THREADS=1 uv run python scripts/audit_spatial_retrieval.py
-OPENBLAS_NUM_THREADS=1 uv run python scripts/run_spatial_scheduling.py
-OPENBLAS_NUM_THREADS=1 uv run python scripts/run_queue_control.py
-uv run python scripts/report_spatial_study.py
-uv run python scripts/report_spatial_scheduling.py
+uv run python scripts/synthetic/run_budget_2d.py --queries 6
+OPENBLAS_NUM_THREADS=1 uv run python scripts/synthetic/run_spatial_study.py
+OPENBLAS_NUM_THREADS=1 uv run python scripts/synthetic/audit_spatial_retrieval.py
+OPENBLAS_NUM_THREADS=1 uv run python scripts/synthetic/run_spatial_scheduling.py
+OPENBLAS_NUM_THREADS=1 uv run python scripts/synthetic/run_queue_control.py
+uv run python scripts/synthetic/report_spatial_study.py
+uv run python scripts/synthetic/report_spatial_scheduling.py
 ```
 
 Run timing studies serially. Native lookup calls can exceed a deadline; overruns

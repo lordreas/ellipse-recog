@@ -1,7 +1,7 @@
 [project]
 name = "ellipse-recog"
 version = "0.1.0"
-description = "Synthetic colored point-map datasets for place recognition experiments."
+description = "Geometry-first place recognition: tuple-hash core, Boreas evaluation, synthetic studies."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -15,8 +15,25 @@ dependencies = [
     "typer>=0.12",
 ]
 
+[project.optional-dependencies]
+# Boreas data layer (devkit for pose conversion and de-skewing, image I/O, tables)
+boreas = ["asrl-pyboreas>=2.0", "opencv-python>=4.8", "pandas>=2.2"]
+# ICP: common refinement and ground-truth check
+lidar = ["small-gicp>=1.0"]
+# Playback
+viz = ["rerun-sdk>=0.42"]
+# Learned image features: CLIP, DINOv2, SAM, local features and matching
+vision = [
+    "torch>=2.8",
+    "torchvision>=0.23",
+    "open-clip-torch>=3.0",
+    "transformers>=4.50",
+    "kornia>=0.8",
+    "lightglue @ git+https://github.com/cvg/LightGlue.git",
+]
+
 [project.scripts]
-ellipse-recog = "ellipse_recog.cli:app"
+ellipse-recog = "ellipse_recog.synthetic.legacy2d.cli:app"
 
 [dependency-groups]
 dev = [
@@ -27,9 +44,13 @@ dev = [
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+[tool.hatch.metadata]
+allow-direct-references = true
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/ellipse_recog"]
 
 [tool.pytest.ini_options]
 addopts = "-q"
 testpaths = ["tests"]
+markers = ["data: needs the real Boreas sequences under BOREAS_ROOT (skipped when absent)"]

@@ -59,7 +59,7 @@ our generic-feature prerejective implementation, not a claim of PCL runtime.
 ## Published baselines and adaptations
 
 The C2O public repository currently contains only a README (checked at integration).
-`donut_selection.py` reproduces Algorithm 1's sphere-neighbor, nearest-circle and
+`synthetic/donut_selection.py` reproduces Algorithm 1's sphere-neighbor, nearest-circle and
 virtual-fourth-point construction. Exact circle search uses a conservative
 spatial enclosing ball, not a top-k truncation. The result is indexed by our
 canonical edge hash and uses our queue. This **does not reproduce C2O's full query
@@ -89,8 +89,8 @@ are end-to-end implementation measurements, not pure algorithmic work comparison
 
 ## Reproduction
 
-Python studies use `scripts/run_forest_study.py`; native studies use
-`scripts/run_forest_native.py`. Both use the same generator/seeds/query parameters.
+Python studies use `scripts/synthetic/run_forest_study.py`; native studies use
+`scripts/synthetic/run_forest_native.py`. Both use the same generator/seeds/query parameters.
 Run timing experiments serially with `OPENBLAS_NUM_THREADS=1` and
 `OMP_NUM_THREADS=1`. Validation and evaluation worlds must use separate seeds.
 
@@ -123,12 +123,12 @@ For exact run settings consult each saved `config.json`. Reproduce the primary
 runs serially:
 
 ```bash
-OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 uv run python scripts/run_forest_study.py --out data/benchmarks/forest_validation_final --seeds 7201 --trees 16 --positive 8 --negative 8 --budgets .1,.5 --stress
-OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 uv run python scripts/run_forest_study.py --positive 8 --negative 8 --stress
-OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 uv run python scripts/run_forest_native.py --out data/benchmarks/forest_native_validation_final --seeds 7201 --trees 16 --positive 8 --negative 8 --stress
-OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 uv run python scripts/run_forest_native.py --positive 8 --negative 8 --stress
-OPENBLAS_NUM_THREADS=1 uv run python scripts/measure_forest_memory.py
-uv run python scripts/report_forest_study.py
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 uv run python scripts/synthetic/run_forest_study.py --out data/benchmarks/forest_validation_final --seeds 7201 --trees 16 --positive 8 --negative 8 --budgets .1,.5 --stress
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 uv run python scripts/synthetic/run_forest_study.py --positive 8 --negative 8 --stress
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 uv run python scripts/synthetic/run_forest_native.py --out data/benchmarks/forest_native_validation_final --seeds 7201 --trees 16 --positive 8 --negative 8 --stress
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 uv run python scripts/synthetic/run_forest_native.py --positive 8 --negative 8 --stress
+OPENBLAS_NUM_THREADS=1 uv run python scripts/synthetic/measure_forest_memory.py
+uv run python scripts/synthetic/report_forest_study.py
 ```
 
 Run `bash scripts/native/build.sh` to build from the pinned BTC/STD git
@@ -152,7 +152,7 @@ once. Under 0.15 RGB noise this produced up to about 59 million correspondences,
 with a maximum measured deadline overrun of 7.38 s. That implementation artifact
 made its zero recall in the noisy-feature case an unsuitable comparison.
 
-`forest_feature_first.py` instead caches complete feature balls as query points
+`synthetic/forest_feature_first.py` instead caches complete feature balls as query points
 are sampled, checks deadlines between lookups, and verifies after up to eight
 sample attempts. It retains all candidates in each retrieved ball. The follow-up
 runs the exact same scenes and observations with two bandwidths: fixed 0.08 and
@@ -160,7 +160,7 @@ runs the exact same scenes and observations with two bandwidths: fixed 0.08 and
 the bandwidth that gives more correct validation accepts after thresholding;
 ties prefer the noise-aware variant. No held-out scores choose the variant.
 
-Run `scripts/run_forest_feature_first.py` after the source study configs exist.
+Run `scripts/synthetic/run_forest_feature_first.py` after the source study configs exist.
 It writes `forest_feature_first_v2`. The original eager rows remain intact in
 `forest/results.csv`; final reports replace only that baseline using the follow-up
 rows and save `feature_baseline_selection.json`. They do not alter the tuple
@@ -169,11 +169,11 @@ measurements. Both variants and all raw times remain available for audit.
 After the lazy follow-up, generate final artifacts with:
 
 ```bash
-uv run python scripts/report_forest_study.py
-uv run python scripts/report_forest_2d.py
-uv run python scripts/report_forest_feature_first.py
-uv run python scripts/write_forest_findings.py
-uv run python scripts/package_forest_study.py
+uv run python scripts/synthetic/report_forest_study.py
+uv run python scripts/synthetic/report_forest_2d.py
+uv run python scripts/synthetic/report_forest_feature_first.py
+uv run python scripts/synthetic/write_forest_findings.py
+uv run python scripts/synthetic/package_forest_study.py
 ```
 
 The supplemental projection runs use `--dimensions 2 --trees 16 --positive 4

@@ -14,7 +14,11 @@ and the facts already verified about the dataset.
 - Always prefix Python with `env -u PYTHONPATH`: this machine exports a ROS
   `PYTHONPATH` that crashes `pytest` at plugin load and can shadow dependencies.
 - Tests: `env -u PYTHONPATH uv run pytest -q`
-- Environment and dependencies are managed with `uv`.
+- Environment and dependencies are managed with `uv`. Install with
+  `env -u PYTHONPATH uv sync --all-extras`; syncing only some extras
+  uninstalls the others.
+- Implementation log (deviations, `tuplehash` changes, results):
+  [docs/boreas_log.md](docs/boreas_log.md).
 
 ## Rules
 

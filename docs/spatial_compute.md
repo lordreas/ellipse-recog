@@ -1,6 +1,6 @@
 # Compute-constrained 2D / 3D tuple retrieval
 
-The shared implementation is in `spatial_descriptors.py` and `spatial_qpi.py`.
+The shared implementation is in `tuplehash/descriptors.py` and `tuplehash/index.py`.
 It complements the legacy 2D QPI experiment; ellipse recognition is unchanged.
 
 ## What is implemented
@@ -92,10 +92,10 @@ interpreted as exact replacements for legacy timings.
 Run timing experiments serially, without other benchmark jobs:
 
 ```bash
-uv run python scripts/run_budget_2d.py --queries 6
-OPENBLAS_NUM_THREADS=1 uv run python scripts/run_spatial_study.py
-OPENBLAS_NUM_THREADS=1 uv run python scripts/audit_spatial_retrieval.py
-uv run python scripts/report_spatial_study.py
+uv run python scripts/synthetic/run_budget_2d.py --queries 6
+OPENBLAS_NUM_THREADS=1 uv run python scripts/synthetic/run_spatial_study.py
+OPENBLAS_NUM_THREADS=1 uv run python scripts/synthetic/audit_spatial_retrieval.py
+uv run python scripts/synthetic/report_spatial_study.py
 ```
 
 The legacy study reads saved `qpi_final` maps/queries. The shared study uses fresh
@@ -129,7 +129,7 @@ necessary before any novelty or deployment claim.
 
 ## Scheduling follow-up
 
-`spatial_scheduling.py` adds a shared priority queue across sampled tuples. Every
+`tuplehash/scheduling.py` adds a shared priority queue across sampled tuples. Every
 ball is still exhaustive. After each new tuple, it verifies a small batch of the
 best queued hypotheses, then retrieves another tuple. Unchecked candidates stay
 queued; after sampling, the remaining queue is drained until acceptance/deadline.
@@ -137,9 +137,9 @@ Geometry priority uses normalized hash distance; feature priority uses aligned
 feature similarity with geometric distance as a tie-break.
 
 ```bash
-OPENBLAS_NUM_THREADS=1 uv run python scripts/run_spatial_scheduling.py
-OPENBLAS_NUM_THREADS=1 uv run python scripts/run_queue_control.py
-uv run python scripts/report_spatial_scheduling.py
+OPENBLAS_NUM_THREADS=1 uv run python scripts/synthetic/run_spatial_scheduling.py
+OPENBLAS_NUM_THREADS=1 uv run python scripts/synthetic/run_queue_control.py
+uv run python scripts/synthetic/report_spatial_scheduling.py
 ```
 
 The first follow-up explores checking 4/16 candidates between new tuple samples.

@@ -98,9 +98,9 @@ failure from verification failure at that operating point.
 ## Reproduce
 
 ```bash
-uv run python scripts/run_final_qpi.py
-uv run python scripts/plot_final_qpi.py
-uv run python scripts/illustrate_final_qpi.py
+uv run python scripts/synthetic/run_final_qpi.py
+uv run python scripts/synthetic/plot_final_qpi.py
+uv run python scripts/synthetic/illustrate_final_qpi.py
 ```
 
 The worked illustration uses a separate real generated example selected for
