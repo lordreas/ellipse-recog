@@ -176,6 +176,9 @@ almost all successes are also within (0.25 m, 2 deg) before ICP:
 | ours_l1_kfq3 | 8.7% | 0% | 0% | 23 cm | 2.0 (budget) |
 
 L1 variants run into the budget: the larger index (3.6 M tuples) returns
-too many candidates for the uninformative `eig` feature to order. L3
+too many candidates for the uninformative `eig` feature to order. Ordering by
+hash distance instead (`priority = "geometry"`) does not help either (A 7%,
+B and B2 0%). With 18% of corners repeating within 0.2 m, L1 corners cannot
+carry tuples; a better corner detector would be needed. L3
 objects work: view-independent (B and B2 as good as A or better) and
 accurate before any ICP.
