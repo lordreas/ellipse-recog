@@ -32,7 +32,8 @@ class Landmarks:
 
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix('.tmp.npz')
+        import os
+        tmp = path.with_name(f'{path.stem}.{os.getpid()}.tmp.npz')   # unique per process: caches are shared
         np.savez(tmp, xyz=self.xyz, saliency=self.saliency, size=self.size, kind=np.array(self.kind),
                  extract_s=np.array(self.extract_s), **{f'f_{k}': v.astype(np.float16) for k, v in self.features.items()})
         tmp.replace(path)

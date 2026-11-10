@@ -140,7 +140,8 @@ def shared_landmark_map(workdir: Path, frames, extract, *, merge_radius: float, 
         if lm.obs_kf is not None or not need_obs:
             return lm
     lm = build_landmark_map(frames, extract, merge_radius=merge_radius, min_obs=min_obs, log=log)
-    tmp = path.with_suffix('.tmp.npz')
+    import os
+    tmp = path.with_name(f'{path.stem}.{os.getpid()}.tmp.npz')
     lm.save(tmp)
     tmp.replace(path)
     (d / (path.stem + '.json')).write_text(key)

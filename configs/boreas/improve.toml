@@ -1,0 +1,62 @@
+# Improvement milestone (separate from the main comparison; plan section 14, user request 2026-11-10):
+# ideas tested on the validation region first. The ported method in main.toml is the reference.
+
+[run]
+name = "improve"
+map_split = "outbound"
+sets = ["A", "B", "B2"]
+split = "validation"
+budget_s = 2.0
+refine = true
+
+[methods.ours_l1_kf]
+method = "ours"
+landmarks = "lidar_corners"
+feature = "eig"
+record_bytes_per_point = 2000
+map_tuples = "keyframe"
+[methods.ours_l1_kf.spatial]
+neighborhood_radius = 10.0
+min_span = 2.0
+max_span = 15.0
+hash_radius = 0.4
+fit_radius = 0.25
+verification_radius = 0.4
+min_fraction = 0.15
+
+[methods.ours_l2_clip_kf]
+method = "ours"
+landmarks = "image_corners"
+feature = "clip"
+record_bytes_per_point = 2000
+map_tuples = "keyframe"
+[methods.ours_l2_clip_kf.landmark_params]
+detector = "superpoint"
+features = ["rgb", "desc", "dino", "clip"]
+[methods.ours_l2_clip_kf.spatial]
+neighborhood_radius = 6.0
+min_span = 1.0
+max_span = 10.0
+hash_radius = 0.3
+fit_radius = 0.2
+verification_radius = 0.3
+min_fraction = 0.15
+
+[methods.ours_l3_clip_kf]
+method = "ours"
+landmarks = "objects"
+feature = "clip"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+[methods.ours_l3_clip_kf.landmark_params]
+clip = true
+[methods.ours_l3_clip_kf.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+
