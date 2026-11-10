@@ -1,5 +1,9 @@
-# Improvement milestone (separate from the main comparison; plan section 14, user request 2026-11-10):
-# ideas tested on the validation region first. The ported method in main.toml is the reference.
+# Improvement milestone (separate from the main comparison): ideas tested on the validation region.
+# The ported method in main.toml is the reference. Variants:
+#   _kf    map tuples from each keyframe's own detections (map_tuples = "keyframe")
+#   _q     query enumerates tuples with the map's rule (query_pool = "map_rule")
+#   _kfq   both
+#   _kfq3  both, with 3-point tuples (triangles)
 
 [run]
 name = "improve"
@@ -16,6 +20,54 @@ feature = "eig"
 record_bytes_per_point = 2000
 map_tuples = "keyframe"
 [methods.ours_l1_kf.spatial]
+neighborhood_radius = 10.0
+min_span = 2.0
+max_span = 15.0
+hash_radius = 0.4
+fit_radius = 0.25
+verification_radius = 0.4
+min_fraction = 0.15
+
+[methods.ours_l1_q]
+method = "ours"
+landmarks = "lidar_corners"
+feature = "eig"
+record_bytes_per_point = 2000
+query_pool = "map_rule"
+[methods.ours_l1_q.spatial]
+neighborhood_radius = 10.0
+min_span = 2.0
+max_span = 15.0
+hash_radius = 0.4
+fit_radius = 0.25
+verification_radius = 0.4
+min_fraction = 0.15
+
+[methods.ours_l1_kfq]
+method = "ours"
+landmarks = "lidar_corners"
+feature = "eig"
+record_bytes_per_point = 2000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_l1_kfq.spatial]
+neighborhood_radius = 10.0
+min_span = 2.0
+max_span = 15.0
+hash_radius = 0.4
+fit_radius = 0.25
+verification_radius = 0.4
+min_fraction = 0.15
+
+[methods.ours_l1_kfq3]
+method = "ours"
+landmarks = "lidar_corners"
+feature = "eig"
+record_bytes_per_point = 2000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+points = 3
+[methods.ours_l1_kfq3.spatial]
 neighborhood_radius = 10.0
 min_span = 2.0
 max_span = 15.0
@@ -42,6 +94,63 @@ fit_radius = 0.2
 verification_radius = 0.3
 min_fraction = 0.15
 
+[methods.ours_l2_clip_q]
+method = "ours"
+landmarks = "image_corners"
+feature = "clip"
+record_bytes_per_point = 2000
+query_pool = "map_rule"
+[methods.ours_l2_clip_q.landmark_params]
+detector = "superpoint"
+features = ["rgb", "desc", "dino", "clip"]
+[methods.ours_l2_clip_q.spatial]
+neighborhood_radius = 6.0
+min_span = 1.0
+max_span = 10.0
+hash_radius = 0.3
+fit_radius = 0.2
+verification_radius = 0.3
+min_fraction = 0.15
+
+[methods.ours_l2_clip_kfq]
+method = "ours"
+landmarks = "image_corners"
+feature = "clip"
+record_bytes_per_point = 2000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_l2_clip_kfq.landmark_params]
+detector = "superpoint"
+features = ["rgb", "desc", "dino", "clip"]
+[methods.ours_l2_clip_kfq.spatial]
+neighborhood_radius = 6.0
+min_span = 1.0
+max_span = 10.0
+hash_radius = 0.3
+fit_radius = 0.2
+verification_radius = 0.3
+min_fraction = 0.15
+
+[methods.ours_l2_clip_kfq3]
+method = "ours"
+landmarks = "image_corners"
+feature = "clip"
+record_bytes_per_point = 2000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+points = 3
+[methods.ours_l2_clip_kfq3.landmark_params]
+detector = "superpoint"
+features = ["rgb", "desc", "dino", "clip"]
+[methods.ours_l2_clip_kfq3.spatial]
+neighborhood_radius = 6.0
+min_span = 1.0
+max_span = 10.0
+hash_radius = 0.3
+fit_radius = 0.2
+verification_radius = 0.3
+min_fraction = 0.15
+
 [methods.ours_l3_clip_kf]
 method = "ours"
 landmarks = "objects"
@@ -51,6 +160,63 @@ map_tuples = "keyframe"
 [methods.ours_l3_clip_kf.landmark_params]
 clip = true
 [methods.ours_l3_clip_kf.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+
+[methods.ours_l3_clip_q]
+method = "ours"
+landmarks = "objects"
+feature = "clip"
+record_bytes_per_point = 4000
+query_pool = "map_rule"
+[methods.ours_l3_clip_q.landmark_params]
+clip = true
+[methods.ours_l3_clip_q.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+
+[methods.ours_l3_clip_kfq]
+method = "ours"
+landmarks = "objects"
+feature = "clip"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_l3_clip_kfq.landmark_params]
+clip = true
+[methods.ours_l3_clip_kfq.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+
+[methods.ours_l3_clip_kfq3]
+method = "ours"
+landmarks = "objects"
+feature = "clip"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+points = 3
+[methods.ours_l3_clip_kfq3.landmark_params]
+clip = true
+[methods.ours_l3_clip_kfq3.spatial]
 neighborhood_radius = 25.0
 min_span = 4.0
 max_span = 40.0

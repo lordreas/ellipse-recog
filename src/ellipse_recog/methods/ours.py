@@ -60,13 +60,13 @@ class Ours(PlaceRecognizer):
                  feature: str | None = None, descriptor: str = 'frame', points: int = 4, priority: str = 'feature',
                  spatial: dict | None = None, record_bytes_per_point: int = 192, density: float = 0.05,
                  quantum: int = 8, merge_radius: float = 0.6, min_obs: int = 2, keyframe_stride: int = 1,
-                 map_tuples: str = 'merged'):
+                 map_tuples: str = 'merged', query_pool: str = 'ported', query_cap: int = 1024):
         spatial = {**SPATIAL_DEFAULTS, **(spatial or {})}
         super().__init__(landmarks=landmarks, landmark_params=landmark_params or {}, feature=feature,
                          descriptor=descriptor, points=points, priority=priority, spatial=spatial,
                          record_bytes_per_point=record_bytes_per_point, density=density, quantum=quantum,
                          merge_radius=merge_radius, min_obs=min_obs, keyframe_stride=keyframe_stride,
-                         map_tuples=map_tuples)
+                         map_tuples=map_tuples, query_pool=query_pool, query_cap=query_cap)
         allowed = {f.name for f in fields(SpatialConfig)}
         self.cfg = SpatialConfig(**{k: v for k, v in spatial.items() if k in allowed})
         self.extract = CachedExtractor(make_extractor(landmarks, **(landmark_params or {})))
@@ -129,9 +129,11 @@ class Ours(PlaceRecognizer):
         x = lm.xyz.astype(np.float64)
         f = self._features(lm.features, len(lm))
         verifier = _RecordingVerifier(self.index, x, self.cfg, density=self.params['density'])
+        pool = None if self.params['query_pool'] == 'ported' else _map_rule_pool(self.params['query_cap'])
         out = query_best_first(self.index, x, f, self.cfg, seconds=budget_s,
                                colored=self.params['priority'] == 'feature' and self.params['feature'] is not None,
-                               quantum=self.params['quantum'], verifier=verifier, kernel=self.kernel)
+                               quantum=self.params['quantum'], verifier=verifier, kernel=self.kernel,
+                               pool_factory=pool)
         timing.update({k: float(out[k]) for k in ('prepare_s', 'lookup_s', 'fit_s', 'feature_s', 'verify_s')})
         timing['backend_s'] = float(out['elapsed_s'])
         stats = {k: int(out[k]) for k in ('samples', 'probes', 'candidates', 'fits', 'checks')}
@@ -196,3 +198,24 @@ def keyframe_index(lm: LandmarkMap, feats, desc, cfg, record_bytes_per_point) ->
         pick = np.sort(np.random.default_rng(2718).choice(len(tup), limit, replace=False))
         h, tup = h[pick], tup[pick]
     return SpatialIndex(lm.xyz, feats, desc, 'geometry', tup, h, cKDTree(h), cKDTree(lm.xyz))
+
+
+def _map_rule_pool(cap: int):
+    """Improvement idea (not the ported method): the query enumerates tuples with the map's rule.
+
+    ``tuple_pool(query=False)`` takes all (k-1)-combinations of each anchor's k+1
+    nearest neighbours, so a query tuple survives one extra point near the
+    anchor on either side. Largest span first, capped at ``cap`` samples.
+    """
+    from ..tuplehash.descriptors import pairs
+    from ..tuplehash.index import tuple_pool
+
+    def factory(x, features, desc, cfg, selection, query=True, budget=None):
+        pool = tuple_pool(x, features, desc, cfg, selection, query=False, budget=budget)
+        if not len(pool):
+            return pool
+        pts = x[pool]
+        ij = pairs(desc.points)
+        span = np.linalg.norm(pts[:, ij[:, 0]] - pts[:, ij[:, 1]], axis=-1).max(axis=1)
+        return pool[np.argsort(-span, kind='stable')][:cap]
+    return factory

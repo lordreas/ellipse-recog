@@ -194,3 +194,11 @@ def test_ours_keyframe_tuples_on_fixture(fixture_root, tmp_path):
     cfg.sets = ['A', 'B2']
     df = load_results(Runner(cfg, tmp_path / 'run', log=lambda *_: None).run())
     assert (df['te'].astype(float) < 0.5).mean() >= 0.5, df[['set', 'status', 'te']]
+
+
+def test_ours_map_rule_query_pool_on_fixture(fixture_root, tmp_path):
+    cfg = config(fixture_root, tmp_path, {'ours': {'method': 'ours', **L1, 'map_tuples': 'keyframe',
+                                                   'query_pool': 'map_rule', 'record_bytes_per_point': 4000}}, limit=6)
+    cfg.sets = ['A', 'B2']
+    df = load_results(Runner(cfg, tmp_path / 'run', log=lambda *_: None).run())
+    assert (df['te'].astype(float) < 0.5).mean() >= 0.5, df[['set', 'status', 'te']]
