@@ -145,3 +145,33 @@ spans, radii, `min_fraction`, `log_threshold`, `record_bytes_per_point`
   3.9 / 0.6; keyframe map tuples + map-rule query pool 16.1 / 3.7; map-rule
   query pool alone 0.6 / 0.9. The index grows from 0.36 M to 3.6 M tuples.
   Density matching on the map side is what makes tuples survive.
+
+## Improvement milestone (separate from the ported method; validation queries)
+
+Ideas from the audit, all configuration options of `ours` that are off in
+the main comparison (`configs/boreas/improve.toml`):
+
+- `map_tuples = "keyframe"`: map tuples chosen within each keyframe's own
+  observed landmarks (same density as one scan), stored with merged ids;
+- `query_pool = "map_rule"`: the query enumerates (k-1)-combinations of each
+  anchor's k+1 nearest neighbours, like the map side (tolerates one extra
+  point near the anchor), largest span first, at most 1,024;
+- `points = 3`: triangles instead of 4-point tuples.
+
+Validation queries (A 69, B 21, B2 21), success rate at the place level;
+almost all successes are also within (0.25 m, 2 deg) before ICP:
+
+| variant | A | B | B2 | median error | median back-end s |
+|---|---:|---:|---:|---:|---:|
+| ours_l3_clip (ported) | 8.7% | 33% | (not yet run) | 9-12 cm | 0.02 |
+| + keyframe tuples | 35% | 57% | 52% | 10-17 cm | 0.01 |
+| + keyframe tuples + map-rule query | 49% | 71% | 62% | 7-17 cm | 0.02 |
+| + keyframe + map-rule + triangles | 58% | 71% | 57% | 8-18 cm | 0.22 |
+| ours_l1_kf (L1 corners) | 17% | 0% | 0% | 31 cm | 2.0 (budget) |
+| ours_l1_kfq | 8.7% | 0% | 0% | 45 cm | 2.0 (budget) |
+| ours_l1_kfq3 | 8.7% | 0% | 0% | 23 cm | 2.0 (budget) |
+
+L1 variants run into the budget: the larger index (3.6 M tuples) returns
+too many candidates for the uninformative `eig` feature to order. L3
+objects work: view-independent (B and B2 as good as A or better) and
+accurate before any ICP.
