@@ -331,3 +331,25 @@ def finalize(run_dir: Path) -> None:
         return
     df.to_parquet(run_dir / 'results.parquet', index=False)
     write_report(run_dir, df)
+
+
+def refine_only(run_dir: Path, cfg: RunConfig, log=print) -> None:
+    """Recompute the after-ICP columns of an existing run from its stored estimates."""
+    from .refine import Refiner
+    broot, wroot, sdir = cfg.roots()
+    seqs = SequenceCache(broot)
+    refiner = Refiner.for_split(cfg.map_split, wroot, sdir, seqs, log=log)
+    for path in sorted((run_dir / 'results').glob('*.jsonl')):
+        rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+        for k, row in enumerate(rows):
+            if row.get('est') is None:
+                continue
+            rec = seqs(row['sequence']).record(int(row['lidar_stamp']), with_image=False)
+            T, fit, dt = refiner.refine(rec.frame, np.asarray(row['est']).reshape(4, 4))
+            te2, re2 = pose_errors(T, rec.T_map_lidar)
+            row.update(est_icp=_pose(T), te_icp=te2, re_icp=re2, fitness=fit, refine_s=dt)
+        tmp = path.with_suffix('.tmp')
+        tmp.write_text(''.join(json.dumps(r) + '\n' for r in rows))
+        tmp.replace(path)
+        log(f'refined {path.name}: {len(rows)} rows')
+    finalize(run_dir)

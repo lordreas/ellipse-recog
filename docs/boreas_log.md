@@ -27,6 +27,34 @@ inside `tuplehash`. Newest entries at the end of each section.
 - Check: 107 tests pass; every `ellipse_recog` import in every study script
   resolves; the `ellipse-recog` CLI starts.
 
+### M1 — data layer (2026-11-10, checks partly pending data)
+
+- `boreas/sequence.py`: pose tables in the devkit convention (vectorised;
+  equal to `pyboreas` `get_transform` and `body_rate` in tests), scan-image
+  pairing (nearest image, at most 60 ms), exact constant-velocity de-skew to
+  the image time (equal to the devkit's per-point transform to 1e-9 in tests;
+  `remove_motion` itself bins time into 21 steps at the bin start, which is
+  off by up to 17 cm at speed, so it is not used), frames with ground truth
+  kept in `FrameRecord`, never in `Frame`.
+- Facts checked on the data: LiDAR and camera pose rows have exactly the
+  file-name stamps (9,984 and 20,624 in the map sequence); per-point time is
+  in seconds relative to the scan stamp.
+- Splits generated (`configs/splits/`): outbound map 2,237 keyframes, both
+  3,962. Sets (outbound): A 451, B 339, B2 339, C 1,746, D 1,366, E 724
+  queries; validation share A 69, B 21, B2 21, C 217, D 86, E 109.
+- Overlay check: LiDAR projects onto poles, lamp posts and tree trunks at
+  0.7 m/s and 12.4 m/s (`WORK_ROOT/checks/overlay/`).
+
+### M2 — harness (2026-11-10)
+
+- `api.py`, registry, runner (resumable JSON lines per method, debug payloads,
+  manifest), metrics (four levels before/after ICP, block bootstrap, PR, AP,
+  operating point from validation precision 0.95), report, player (rerun).
+- The budget limits the back-end only: the runner subtracts the method's
+  reported `frontend_wall_s` before the late check.
+- Fixture tests: oracle 100% / abstain 0%, resume, GT permutation leaves
+  estimates unchanged, every method runs, the player writes an .rrd.
+
 ## Deviations from the plan
 
 - Download order (section 4): files are fetched in priority order (poses and

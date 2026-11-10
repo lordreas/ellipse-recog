@@ -167,3 +167,22 @@ def test_player_writes_rrd(fixture_root, tmp_path):
     out = tmp_path / 'clip.rrd'
     play.main([str(run_dir), '--method', 'ours', '--save', str(out)])
     assert out.exists() and out.stat().st_size > 10000
+
+
+def test_audit_on_fixture(fixture_root, tmp_path):
+    from ellipse_recog.eval.audit import run_audit
+    cfg = config(fixture_root, tmp_path, {'ours': {'method': 'ours', **L1}}, limit=4)
+    cfg.sets = ['A', 'B2']
+    s = run_audit(cfg, 'ours', tmp_path / 'audit', log=lambda *_: None)
+    assert set(s.index) == {'A', 'B2'}
+    assert (s['rep_q_0.5'] > 0.3).all() and (s['n'] > 10).all()
+    assert 'tuple_survival' in s and 'feat_rank_med' in s
+
+
+def test_visual_runs_on_fixture(fixture_root, tmp_path):
+    pytest.importorskip('torch')
+    pytest.importorskip('lightglue')
+    cfg = config(fixture_root, tmp_path, {'visual': {'method': 'visual'}}, limit=3)
+    cfg.sets = ['A']
+    df = load_results(Runner(cfg, tmp_path / 'run', log=lambda *_: None).run())
+    assert (df['status'] != 'error').all(), df['error'].tolist()

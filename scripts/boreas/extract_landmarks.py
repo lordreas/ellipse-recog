@@ -22,6 +22,7 @@ _seqs = {}
 def _init(kind, params):
     global _ex
     os.environ.setdefault('OMP_NUM_THREADS', '1')
+    os.environ.setdefault('LANDMARK_WORKERS', '1')
     _ex = CachedExtractor(make_extractor(kind, **params))
 
 
@@ -29,7 +30,10 @@ def _one(seq, stamp, with_image):
     if seq not in _seqs:
         _seqs[seq] = Sequence(seq, require_complete=False)
     s = _seqs[seq]
-    if not s.has_frame(stamp):
+    i = s.lidar_index(stamp)
+    if s.pairing[i] < 0 or not s.scan_path(stamp).exists():
+        return 'missing'
+    if with_image and not s.image_path(s.camera.stamps[s.pairing[i]]).exists():
         return 'missing'
     rec = s.record(stamp, with_image=with_image)
     if _ex.path(rec.frame.uid).exists():

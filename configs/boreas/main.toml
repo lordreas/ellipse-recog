@@ -1,0 +1,94 @@
+# Main comparison on the outbound map. Run with
+#   env -u PYTHONPATH uv run python -m ellipse_recog.eval.run --config configs/boreas/main.toml [--methods ...] [--sets ...]
+# Landmark-method parameters were set on the validation region (first 15% of the outbound route);
+# see docs/boreas_log.md for how.
+
+[run]
+name = "main"
+map_split = "outbound"
+sets = ["A", "B", "B2"]
+split = "all"
+budget_s = 2.0
+refine = true
+
+# ---- references -------------------------------------------------------------------
+[methods.keyframe_oracle]
+method = "keyframe_oracle"
+
+# ---- ours: geometric tuple hash ---------------------------------------------------
+[methods.ours_l1]
+method = "ours"
+landmarks = "lidar_corners"
+feature = "eig"
+record_bytes_per_point = 2000
+[methods.ours_l1.spatial]
+neighborhood_radius = 10.0
+min_span = 2.0
+max_span = 15.0
+hash_radius = 0.4
+fit_radius = 0.25
+verification_radius = 0.4
+min_fraction = 0.15
+
+[methods.ours_l2_rgb]
+method = "ours"
+landmarks = "image_corners"
+feature = "rgb"
+record_bytes_per_point = 2000
+[methods.ours_l2_rgb.landmark_params]
+features = ["rgb"]
+[methods.ours_l2_rgb.spatial]
+neighborhood_radius = 6.0
+min_span = 1.0
+max_span = 10.0
+hash_radius = 0.3
+fit_radius = 0.2
+verification_radius = 0.3
+min_fraction = 0.15
+
+[methods.ours_l3]
+method = "ours"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+[methods.ours_l3.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+
+# ---- group-1 baselines on the same landmark maps -----------------------------------
+[methods.feature_first_l1]
+method = "feature_first"
+landmarks = "lidar_corners"
+feature = "eig"
+[methods.feature_first_l1.spatial]
+fit_radius = 0.25
+verification_radius = 0.4
+min_fraction = 0.15
+min_span = 2.0
+
+[methods.association_l1]
+method = "association"
+landmarks = "lidar_corners"
+feature = "eig"
+[methods.association_l1.spatial]
+verification_radius = 0.4
+min_fraction = 0.15
+
+# ---- group-2 baselines -------------------------------------------------------------
+[methods.scan_context]
+method = "scan_context"
+
+[methods.btc]
+method = "btc"
+
+[methods.std]
+method = "std"
+
+[methods.visual]
+method = "visual"

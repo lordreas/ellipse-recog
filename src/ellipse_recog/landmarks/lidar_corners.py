@@ -10,6 +10,8 @@ Feature ``eig``: normalised eigenvalues at two radii (6-D, L2-normalised).
 """
 from __future__ import annotations
 
+import os
+
 import numpy as np
 from scipy.spatial import cKDTree
 
@@ -30,7 +32,8 @@ def voxel_downsample(p: np.ndarray, size: float) -> np.ndarray:
 
 def structure_eigs(p: np.ndarray, tree: cKDTree, radius: float, k: int = 32, min_n: int = 8):
     """Eigenvalues (descending) and counts of the neighbourhood covariance for every point."""
-    d, idx = tree.query(p, k=k, distance_upper_bound=radius, workers=-1)
+    workers = int(os.environ.get('LANDMARK_WORKERS', '-1'))   # 1 when extracting in parallel processes
+    d, idx = tree.query(p, k=k, distance_upper_bound=radius, workers=workers)
     valid = np.isfinite(d)
     idx = np.where(valid, idx, 0)
     nb = p[idx]

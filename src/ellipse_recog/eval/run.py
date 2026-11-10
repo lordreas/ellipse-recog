@@ -6,7 +6,7 @@ import sys
 import time
 from pathlib import Path
 
-from .runner import RunConfig, Runner, finalize
+from .runner import RunConfig, Runner, finalize, refine_only
 
 
 def main(argv=None) -> int:
@@ -23,6 +23,7 @@ def main(argv=None) -> int:
     ap.add_argument('--run-id')
     ap.add_argument('--resume', action='store_true', help='continue an existing run directory')
     ap.add_argument('--report-only', action='store_true')
+    ap.add_argument('--refine-only', action='store_true', help='recompute the after-ICP columns of --run-id')
     args = ap.parse_args(argv)
     cfg = RunConfig.load(args.config)
     if args.methods:
@@ -41,6 +42,9 @@ def main(argv=None) -> int:
     run_dir = wroot / 'runs' / run_id
     if args.report_only:
         finalize(run_dir)
+        return 0
+    if args.refine_only:
+        refine_only(run_dir, cfg)
         return 0
     if run_dir.exists() and not args.resume and any((run_dir / 'results').glob('*.jsonl')):
         print(f'{run_dir} exists; pass --resume to continue it', file=sys.stderr)
