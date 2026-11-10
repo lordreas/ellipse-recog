@@ -158,6 +158,17 @@ def check_frames(cfg: RunConfig, queries: pd.DataFrame, seqs: SequenceCache, log
     return info
 
 
+def _clear_incomplete_shared(split_dir: Path) -> None:
+    """Remove shared landmark maps once; they are rebuilt from the complete keyframes."""
+    flag = split_dir / '_landmark_maps' / '.complete_keyframes'
+    if flag.exists():
+        return
+    for p in (split_dir / '_landmark_maps').glob('*.npz'):
+        p.unlink()
+    flag.parent.mkdir(parents=True, exist_ok=True)
+    flag.write_text('shared landmark maps after this flag are built from all keyframes')
+
+
 def map_workdir(method: PlaceRecognizer, map_split: str, wroot: Path) -> Path:
     key = hashlib.sha1(json.dumps(method.map_key(), sort_keys=True, default=str).encode()).hexdigest()[:12]
     base = method.name.split('@')[0]
@@ -183,6 +194,7 @@ def prepare_map(method: PlaceRecognizer, cfg: RunConfig, seqs: SequenceCache, lo
     if marker.exists() and json.loads(marker.read_text()).get('incomplete_data') and missing_map_frames(cfg, seqs) == 0:
         log(f'[{method.name}] map was built from incomplete data and all keyframes are now on disk; rebuilding')
         marker.unlink()
+        _clear_incomplete_shared(wd.parent)   # shared landmark maps were built from the same incomplete frames
     if not marker.exists():
         wd.mkdir(parents=True, exist_ok=True)
         log(f'[{method.name}] building map in {wd}')

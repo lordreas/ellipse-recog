@@ -112,3 +112,27 @@ def build_landmark_map(frames: Iterable[MapFrame], extract: Callable[..., Landma
     xyz, s, z, n, f = merge(np.concatenate(xs), np.concatenate(sal), np.concatenate(size), obs_feat,
                             np.concatenate(kfs), merge_radius, min_obs)
     return LandmarkMap(xyz, s, z, n, f, np.stack(poses), kind)
+
+
+def shared_landmark_map(workdir: Path, frames, extract, *, merge_radius: float, min_obs: int,
+                        keyframe_stride: int, log=print) -> LandmarkMap:
+    """Landmark map shared by every group-1 method with the same extractor and merge settings.
+
+    Stored next to the method maps (``maps/<split>/_landmark_maps``); the frames
+    iterator is only consumed when the map has to be built.
+    """
+    import hashlib
+    import json
+    key = json.dumps({'extractor': extract.extractor.config(), 'merge_radius': merge_radius, 'min_obs': min_obs,
+                      'keyframe_stride': keyframe_stride}, sort_keys=True, default=str)
+    d = workdir.parent / '_landmark_maps'
+    d.mkdir(parents=True, exist_ok=True)
+    path = d / f'{extract.extractor.kind}-{hashlib.sha1(key.encode()).hexdigest()[:12]}.npz'
+    if path.exists():
+        return LandmarkMap.load(path)
+    lm = build_landmark_map(frames, extract, merge_radius=merge_radius, min_obs=min_obs, log=log)
+    tmp = path.with_suffix('.tmp.npz')
+    lm.save(tmp)
+    tmp.replace(path)
+    (d / (path.stem + '.json')).write_text(key)
+    return LandmarkMap.load(path)

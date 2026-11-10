@@ -27,7 +27,7 @@ from scipy.spatial import cKDTree
 
 from ..api import Estimate, Frame, MapFrame, PlaceRecognizer, register
 from ..landmarks.base import CachedExtractor, make_extractor
-from ..landmarks.map import LandmarkMap, build_landmark_map
+from ..landmarks.map import LandmarkMap, shared_landmark_map
 from ..tuplehash.descriptors import Descriptor
 from ..tuplehash.index import ExtraVerifier, SpatialConfig, SpatialIndex
 from ..tuplehash.scheduling import query_best_first
@@ -93,8 +93,8 @@ class Ours(PlaceRecognizer):
     # ---- map ------------------------------------------------------------------------
     def build_map(self, frames: Iterable[MapFrame], workdir: Path) -> None:
         t0 = time.perf_counter()
-        lm = build_landmark_map(frames, self.extract, merge_radius=self.params['merge_radius'],
-                                min_obs=self.params['min_obs'])
+        lm = shared_landmark_map(workdir, frames, self.extract, merge_radius=self.params['merge_radius'],
+                                 min_obs=self.params['min_obs'], keyframe_stride=self.params['keyframe_stride'])
         lm.save(workdir / 'landmarks.npz')
         t1 = time.perf_counter()
         index = SpatialIndex.build(lm.xyz, self._features(lm.features, len(lm)), self.desc, self.cfg, 'geometry',

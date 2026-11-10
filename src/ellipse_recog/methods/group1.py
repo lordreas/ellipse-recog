@@ -27,7 +27,7 @@ from scipy.spatial import cKDTree
 from ..api import Estimate, Frame, MapFrame, PlaceRecognizer, register
 from ..geometry import kabsch
 from ..landmarks.base import CachedExtractor, make_extractor
-from ..landmarks.map import LandmarkMap, build_landmark_map
+from ..landmarks.map import LandmarkMap, shared_landmark_map
 from ..tuplehash.budget import ComputeBudget
 from ..tuplehash.index import ExtraVerifier, SpatialConfig, fit_rigid
 from .ours import SPATIAL_DEFAULTS
@@ -59,8 +59,8 @@ class _LandmarkMethod(PlaceRecognizer):
         return self.params['landmarks'] != 'lidar_corners'
 
     def build_map(self, frames: Iterable[MapFrame], workdir: Path) -> None:
-        lm = build_landmark_map(frames, self.extract, merge_radius=self.params['merge_radius'],
-                                min_obs=self.params['min_obs'])
+        lm = shared_landmark_map(workdir, frames, self.extract, merge_radius=self.params['merge_radius'],
+                                 min_obs=self.params['min_obs'], keyframe_stride=self.params['keyframe_stride'])
         lm.save(workdir / 'landmarks.npz')
 
     def load_map(self, workdir: Path) -> None:
