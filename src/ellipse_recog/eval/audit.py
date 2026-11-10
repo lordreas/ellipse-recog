@@ -56,7 +56,12 @@ def audit_frame(method, rec) -> dict:
         out['map_in_range'] = int(len(near))
     # tuple survival
     f = method._features(lm.features, len(lm))
-    tuples = tuple_pool(lm.xyz.astype(np.float64), f, method.desc, method.cfg, 'geometry', query=True)
+    if method.params.get('query_pool', 'ported') == 'ported':
+        tuples = tuple_pool(lm.xyz.astype(np.float64), f, method.desc, method.cfg, 'geometry', query=True)
+    else:
+        from ..methods.ours import _map_rule_pool
+        tuples = _map_rule_pool(method.params['query_cap'])(lm.xyz.astype(np.float64), f, method.desc, method.cfg,
+                                                           'geometry')
     out['query_tuples'] = int(len(tuples))
     if len(tuples):
         vr = method.cfg.verification_radius
@@ -69,6 +74,7 @@ def audit_frame(method, rec) -> dict:
             key = tuple(sorted(int(nn[i]) for i in t))
             cnt += key in index_set
         out['tuple_survival'] = cnt / len(tuples)
+        out['tuples_surviving'] = cnt
     # feature rank
     name = method.params.get('feature')
     if name and name in lm.features and name in method.lmap.features:

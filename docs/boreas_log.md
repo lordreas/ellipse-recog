@@ -109,3 +109,25 @@ Everything else `ours` needs is configuration of the existing code: the
 verifier's background `density` (constructor argument of `ExtraVerifier`),
 spans, radii, `min_fraction`, `log_threshold`, `record_bytes_per_point`
 (set high enough that the index keeps every tuple; map bytes are reported).
+
+## Interim findings (2026-11-11, first main run `m1`, partial)
+
+- Audit, outbound map, 60 queries per set:
+
+  | landmarks | set | per frame | within 0.1 / 0.2 / 0.5 m | map in range | tuple vertices matched | tuple survival | feature rank median / top-1 / top-10 |
+  |---|---|---:|---|---:|---:|---:|---|
+  | L1 lidar corners (eig) | A | 400 | 4.3 / 18.5 / 71% | 3,687 | 15.5% | 0.2% | 22,846 / 0% / 0.2% |
+  | L1 lidar corners (eig) | B | 400 | 3.5 / 16.4 / 67% | 3,443 | 12.5% | 0.2% | 26,397 / 0% / 0.2% |
+  | L2 image corners (clip) | A | 338 | 5.1 / 19.0 / 60% | 2,516 | 3.8% | 0.9% | 6,986 / 4.3% / 10.6% |
+  | L2 image corners (clip) | B | 282 | 2.0 / 9.4 / 44% | 2,366 | 1.3% | 0.4% | 7,264 / 1.5% / 4.9% |
+
+  On B, L2 feature ranks: dino 2,689, clip 7,264, desc 9,008, rgb 33,876
+  (median rank of the true match among about 90k map landmarks).
+- Reading: LiDAR corners are equally (un)repeatable in both directions;
+  image corners lose half their repeatability in the opposite view. The
+  merged map is 6-9 times denser than one scan, so a query anchor's nearest
+  neighbours are rarely among its counterpart's nearest neighbours in the
+  map: almost no query tuple exists in the index. `ours` therefore retrieves
+  hundreds to thousands of candidates per query, verifies them all, and
+  accepts none; when the right tuple is retrieved it accepts within 0.06 s
+  (one B query: 130 inliers, 0.38 m before ICP).
