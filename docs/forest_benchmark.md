@@ -131,8 +131,9 @@ OPENBLAS_NUM_THREADS=1 uv run python scripts/measure_forest_memory.py
 uv run python scripts/report_forest_study.py
 ```
 
-Run `bash scripts/native/build.sh` to build from the pinned BTC/STD checkouts in
-`external/`. Their recorded commits are in `external/standalone/provenance.json`.
+Run `bash scripts/native/build.sh` to build from the pinned BTC/STD git
+submodules in `external/`. Their commits are also recorded in
+`external/standalone/provenance.json`.
 The current measured binaries were compiled with `g++ -O2 -std=c++17`; native
 query extraction, matching and refinement are single-thread limited. Runtime
 library paths are explicitly supplied by the Python runner. No host package

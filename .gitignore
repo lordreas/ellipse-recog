@@ -9,6 +9,8 @@ data/*
 viewer.html
 *_viewer.html
 
-# Upstream checkouts and native build outputs (recreated by scripts/native/build.sh)
-external/
+# Native build outputs (recreated by scripts/native/build.sh); external/btc and
+# external/std are git submodules
+external/standalone/
+external/native_runtime/
 .vscode/

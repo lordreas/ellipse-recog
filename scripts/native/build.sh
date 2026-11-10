@@ -3,15 +3,9 @@
 # on Docker's data partition. Runtime libraries are copied to the workspace.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-mkdir -p external
-if [ ! -d external/btc ]; then
-  git clone https://github.com/hku-mars/btc_descriptor external/btc
-  git -C external/btc checkout 742af157036144edad9a8350330c0158ea1a40d5
-fi
-if [ ! -d external/std ]; then
-  git clone https://github.com/hku-mars/STD external/std
-  git -C external/std checkout 6e5903cfa2aaed5ca3c9e7d21424eebcca7655bb
-fi
+# BTC and STD are git submodules; this checks out the commits pinned by this
+# repository (btc 742af157, std 6e5903cf).
+git submodule update --init external/btc external/std
 uv run python scripts/native/prepare_sources.py
 docker build -t ellipse-forest-baselines scripts/native
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/work" ellipse-forest-baselines sh -ec '

@@ -1,0 +1,6 @@
+[submodule "external/btc"]
+	path = external/btc
+	url = https://github.com/hku-mars/btc_descriptor
+[submodule "external/std"]
+	path = external/std
+	url = https://github.com/hku-mars/STD
