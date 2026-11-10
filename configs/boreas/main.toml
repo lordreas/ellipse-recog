@@ -206,6 +206,13 @@ min_fraction = 0.15
 # ---- group-2 baselines -------------------------------------------------------------
 [methods.scan_context]
 method = "scan_context"
+# original setting: 10 ring-key candidates
+
+[methods.scan_context_top50]
+method = "scan_context"
+# 50 ring-key candidates (same retrieval depth as visual); on set A the true keyframe is among the
+# top 10 ring-key candidates for 78% of queries, and the full SC distance picks it for all of them
+top_k = 50
 
 [methods.btc]
 method = "btc"

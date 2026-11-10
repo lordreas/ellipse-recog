@@ -94,6 +94,10 @@ inside `tuplehash`. Newest entries at the end of each section.
   fallback descriptor's recall within 10 m on A is 22% at 1, 42% at 5, 66%
   at 20, 85% at 50 (every 4th A query). Rerun with top 50, hloc's standard
   setting for local matching after retrieval (`m1-visual50`).
+- Scan Context retrieval depth: the original 10 ring-key candidates contain
+  the true keyframe for 78% of set-A queries, while the full SC distance over
+  all keyframes within 300 m picks a correct one for 100% (91 queries). Both
+  `scan_context` (10) and `scan_context_top50` are reported.
 - L3 `transient` zero-shot flag: not implemented (it was not to be applied by
   default).
 - BTC/STD "every keyframe is a candidate": upstream skips database frames with
