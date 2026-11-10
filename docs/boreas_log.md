@@ -89,6 +89,11 @@ inside `tuplehash`. Newest entries at the end of each section.
   PCA-whitened with map-image statistics (raw pooled features gave cosine
   0.98-0.999 for every pair). To use MegaLoc, allow the hub load and set
   `global_model = "megaloc"`.
+- `visual` retrieval depth: first run with top 5 (plan text did not fix k):
+  A 50% place, falling from 97% on the first 650 m to 17-52% later. The
+  fallback descriptor's recall within 10 m on A is 22% at 1, 42% at 5, 66%
+  at 20, 85% at 50 (every 4th A query). Rerun with top 50, hloc's standard
+  setting for local matching after retrieval (`m1-visual50`).
 - L3 `transient` zero-shot flag: not implemented (it was not to be applied by
   default).
 - BTC/STD "every keyframe is a candidate": upstream skips database frames with

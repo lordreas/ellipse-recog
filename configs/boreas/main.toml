@@ -215,3 +215,6 @@ method = "std"
 
 [methods.visual]
 method = "visual"
+# hloc's standard: local matching against the top 50 retrieved images. The fallback global descriptor puts a
+# map image within 10 m in its top 5 for only 42% of set-A queries (top 50: 85%).
+top_k = 50
