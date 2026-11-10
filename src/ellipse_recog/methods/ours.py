@@ -59,12 +59,14 @@ class Ours(PlaceRecognizer):
     def __init__(self, landmarks: str = 'lidar_corners', landmark_params: dict | None = None,
                  feature: str | None = None, descriptor: str = 'frame', points: int = 4, priority: str = 'feature',
                  spatial: dict | None = None, record_bytes_per_point: int = 192, density: float = 0.05,
-                 quantum: int = 8, merge_radius: float = 0.6, min_obs: int = 2, keyframe_stride: int = 1):
+                 quantum: int = 8, merge_radius: float = 0.6, min_obs: int = 2, keyframe_stride: int = 1,
+                 map_tuples: str = 'merged'):
         spatial = {**SPATIAL_DEFAULTS, **(spatial or {})}
         super().__init__(landmarks=landmarks, landmark_params=landmark_params or {}, feature=feature,
                          descriptor=descriptor, points=points, priority=priority, spatial=spatial,
                          record_bytes_per_point=record_bytes_per_point, density=density, quantum=quantum,
-                         merge_radius=merge_radius, min_obs=min_obs, keyframe_stride=keyframe_stride)
+                         merge_radius=merge_radius, min_obs=min_obs, keyframe_stride=keyframe_stride,
+                         map_tuples=map_tuples)
         allowed = {f.name for f in fields(SpatialConfig)}
         self.cfg = SpatialConfig(**{k: v for k, v in spatial.items() if k in allowed})
         self.extract = CachedExtractor(make_extractor(landmarks, **(landmark_params or {})))
@@ -76,7 +78,7 @@ class Ours(PlaceRecognizer):
         return {'landmarks': self.extract.extractor.config(), 'feature': p['feature'], 'descriptor': p['descriptor'],
                 'points': p['points'], 'record_bytes_per_point': p['record_bytes_per_point'],
                 'merge_radius': p['merge_radius'], 'min_obs': p['min_obs'], 'keyframe_stride': p['keyframe_stride'],
-                **{k: p['spatial'][k] for k in MAP_FIELDS}}
+                'map_tuples': p['map_tuples'], **{k: p['spatial'][k] for k in MAP_FIELDS}}
 
     def map_frame_stride(self) -> int:
         return self.params['keyframe_stride']
@@ -94,11 +96,16 @@ class Ours(PlaceRecognizer):
     def build_map(self, frames: Iterable[MapFrame], workdir: Path) -> None:
         t0 = time.perf_counter()
         lm = shared_landmark_map(workdir, frames, self.extract, merge_radius=self.params['merge_radius'],
-                                 min_obs=self.params['min_obs'], keyframe_stride=self.params['keyframe_stride'])
+                                 min_obs=self.params['min_obs'], keyframe_stride=self.params['keyframe_stride'],
+                                 need_obs=self.params['map_tuples'] == 'keyframe')
         lm.save(workdir / 'landmarks.npz')
         t1 = time.perf_counter()
-        index = SpatialIndex.build(lm.xyz, self._features(lm.features, len(lm)), self.desc, self.cfg, 'geometry',
-                                   record_bytes_per_point=self.params['record_bytes_per_point'])
+        feats = self._features(lm.features, len(lm))
+        if self.params['map_tuples'] == 'merged':      # the ported rule: k+1 nearest neighbours in the merged map
+            index = SpatialIndex.build(lm.xyz, feats, self.desc, self.cfg, 'geometry',
+                                       record_bytes_per_point=self.params['record_bytes_per_point'])
+        else:                                          # improvement idea: tuples from each keyframe's own detections
+            index = keyframe_index(lm, feats, self.desc, self.cfg, self.params['record_bytes_per_point'])
         np.savez(workdir / 'index.npz', tuples=index.tuples, hashes=index.hashes)
         (workdir / 'map_info.json').write_text(json.dumps({
             'landmarks': len(lm), 'tuples': int(len(index.tuples)), 'landmark_map_s': t1 - t0,
@@ -154,3 +161,38 @@ class _RecordingVerifier(ExtraVerifier):
             i = int(np.argmin(np.linalg.norm(translations - out['translation'], axis=1)))
             self.winner = (np.asarray(qvertices[i]), np.asarray(mvertices[i]))
         return out
+
+
+def keyframe_index(lm: LandmarkMap, feats, desc, cfg, record_bytes_per_point) -> SpatialIndex:
+    """Improvement idea (not the ported method): map tuples built per keyframe.
+
+    For every map keyframe, the merged landmarks it observed are taken as one
+    landmark set, which has the density of a single scan; tuples are chosen in
+    that set with the map-side rule of ``tuple_pool`` (k+1 nearest), expressed
+    with merged landmark ids and hashed from merged positions. Retrieval,
+    scheduling and verification are unchanged.
+    """
+    from ..tuplehash.index import tuple_pool
+    if lm.obs_kf is None:
+        raise RuntimeError('landmark map has no observation records; rebuild it')
+    pools = []
+    for k in np.unique(lm.obs_kf):
+        ids = np.unique(lm.obs_owner[(lm.obs_kf == k) & (lm.obs_owner >= 0)])
+        if len(ids) < desc.points:
+            continue
+        local = tuple_pool(lm.xyz[ids], feats[ids], desc, cfg, 'geometry')
+        if len(local):
+            pools.append(ids[local])
+    pool = np.unique(np.sort(np.concatenate(pools), axis=1), axis=0)
+    hs, ts = [], []
+    for s in range(0, len(pool), 4096):
+        tt = pool[s:s + 4096]
+        h, order, valid = desc.canonical(lm.xyz[tt])
+        hs.append(h[valid])
+        ts.append(np.take_along_axis(tt, order, axis=1)[valid])
+    h, tup = np.concatenate(hs), np.concatenate(ts)
+    limit = int(len(lm) * record_bytes_per_point / (8 * (desc.width + desc.points)))
+    if len(tup) > limit:
+        pick = np.sort(np.random.default_rng(2718).choice(len(tup), limit, replace=False))
+        h, tup = h[pick], tup[pick]
+    return SpatialIndex(lm.xyz, feats, desc, 'geometry', tup, h, cKDTree(h), cKDTree(lm.xyz))

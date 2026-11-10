@@ -28,12 +28,15 @@ class LandmarkMap:
     features: dict[str, np.ndarray] = field(default_factory=dict)   # (N, D) float32, NaN row = missing
     keyframes: np.ndarray | None = None  # (K, 4, 4) poses of the keyframes used
     kind: str = ''
+    obs_kf: np.ndarray | None = None     # (O,) keyframe index of every observation
+    obs_owner: np.ndarray | None = None  # (O,) landmark it was merged into, -1 if dropped
 
     def __len__(self):
         return len(self.xyz)
 
     def save(self, path: Path) -> None:
-        np.savez(path, xyz=self.xyz, saliency=self.saliency, size=self.size, n_obs=self.n_obs,
+        extra = {} if self.obs_kf is None else {'obs_kf': self.obs_kf, 'obs_owner': self.obs_owner}
+        np.savez(path, xyz=self.xyz, saliency=self.saliency, size=self.size, n_obs=self.n_obs, **extra,
                  keyframes=self.keyframes if self.keyframes is not None else np.zeros((0, 4, 4)),
                  kind=np.array(self.kind), **{f'f_{k}': v.astype(np.float16) for k, v in self.features.items()})
 
@@ -41,7 +44,8 @@ class LandmarkMap:
     def load(cls, path: Path) -> 'LandmarkMap':
         z = np.load(path)
         feats = {k[2:]: z[k].astype(np.float32) for k in z.files if k.startswith('f_')}
-        return cls(z['xyz'], z['saliency'], z['size'], z['n_obs'], feats, z['keyframes'], str(z['kind']))
+        return cls(z['xyz'], z['saliency'], z['size'], z['n_obs'], feats, z['keyframes'], str(z['kind']),
+                   z['obs_kf'] if 'obs_kf' in z.files else None, z['obs_owner'] if 'obs_owner' in z.files else None)
 
 
 def merge(obs_xyz, obs_sal, obs_size, obs_feat: dict, obs_kf, merge_radius: float, min_obs: int):
@@ -76,7 +80,9 @@ def merge(obs_xyz, obs_sal, obs_size, obs_feat: dict, obs_kf, merge_radius: floa
         mean = np.where(c[:, None] > 0, acc / np.maximum(c, 1)[:, None], np.nan)
         feats[name] = normalise(mean)
     keep = nkf >= min_obs
-    return xyz[keep], sal[keep], size[keep], nkf[keep], {k: v[keep] for k, v in feats.items()}
+    new_id = np.full(n, -1)
+    new_id[keep] = np.arange(int(keep.sum()))
+    return xyz[keep], sal[keep], size[keep], nkf[keep], {k: v[keep] for k, v in feats.items()}, new_id[owner]
 
 
 def _groups(owner, kf, n):
@@ -109,13 +115,14 @@ def build_landmark_map(frames: Iterable[MapFrame], extract: Callable[..., Landma
     if not xs:
         raise RuntimeError('no landmarks in any map keyframe')
     obs_feat = {k: np.concatenate(v) for k, v in feats.items() if len(v) == len(xs)}
-    xyz, s, z, n, f = merge(np.concatenate(xs), np.concatenate(sal), np.concatenate(size), obs_feat,
-                            np.concatenate(kfs), merge_radius, min_obs)
-    return LandmarkMap(xyz, s, z, n, f, np.stack(poses), kind)
+    obs_kf = np.concatenate(kfs)
+    xyz, s, z, n, f, owner = merge(np.concatenate(xs), np.concatenate(sal), np.concatenate(size), obs_feat,
+                                   obs_kf, merge_radius, min_obs)
+    return LandmarkMap(xyz, s, z, n, f, np.stack(poses), kind, obs_kf.astype(np.int32), owner.astype(np.int32))
 
 
 def shared_landmark_map(workdir: Path, frames, extract, *, merge_radius: float, min_obs: int,
-                        keyframe_stride: int, log=print) -> LandmarkMap:
+                        keyframe_stride: int, need_obs: bool = False, log=print) -> LandmarkMap:
     """Landmark map shared by every group-1 method with the same extractor and merge settings.
 
     Stored next to the method maps (``maps/<split>/_landmark_maps``); the frames
@@ -129,7 +136,9 @@ def shared_landmark_map(workdir: Path, frames, extract, *, merge_radius: float, 
     d.mkdir(parents=True, exist_ok=True)
     path = d / f'{extract.extractor.kind}-{hashlib.sha1(key.encode()).hexdigest()[:12]}.npz'
     if path.exists():
-        return LandmarkMap.load(path)
+        lm = LandmarkMap.load(path)
+        if lm.obs_kf is not None or not need_obs:
+            return lm
     lm = build_landmark_map(frames, extract, merge_radius=merge_radius, min_obs=min_obs, log=log)
     tmp = path.with_suffix('.tmp.npz')
     lm.save(tmp)
