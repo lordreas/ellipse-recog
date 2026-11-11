@@ -106,6 +106,7 @@ def make_method(name: str, params: dict | None = None) -> PlaceRecognizer:
         raise KeyError(f'unknown method {name!r}; known: {sorted(_REGISTRY)}')
     m = _REGISTRY[base](**(params or {}))
     m.name = name
+    m.registry_name = base     # maps are cached per registry method and map key, so variants share them
     return m
 
 

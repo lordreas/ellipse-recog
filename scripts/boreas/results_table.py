@@ -1,7 +1,7 @@
 """Markdown tables for the results document: one or more run directories, test split only by default.
 
 Usage: results_table.py RUN_DIR [RUN_DIR ...] [--split test|validation|all] [--methods m1 m2 ...]
-Rows of a method found in several runs come from the last run given.
+For the same method and query in several runs, the row of the last run given is used.
 """
 import argparse
 from pathlib import Path
@@ -24,15 +24,11 @@ def main():
     ap.add_argument('--methods', nargs='*')
     ap.add_argument('--sets', nargs='*', default=['A', 'B', 'B2'])
     a = ap.parse_args()
-    frames = {}
-    for r in a.runs:
-        df = load_results(r)
-        for m, g in df.groupby('method', sort=False):
-            frames[m] = g
-    df = pd.concat(frames.values(), ignore_index=True)
+    df = pd.concat([load_results(r) for r in a.runs], ignore_index=True)
+    df = df.drop_duplicates(['method', 'uid'], keep='last')
     if a.split != 'all':
         df = df[df['split'] == a.split]
-    methods = a.methods or list(frames)
+    methods = a.methods or list(dict.fromkeys(df['method']))
     df = df[df['method'].isin(methods)]
     n = {s: int(df[df['set'] == s]['uid'].nunique()) for s in a.sets}
     print(f'Success rate (%) of the returned pose, {a.split} split; n = ' + ', '.join(f'{s} {n[s]}' for s in a.sets) + '.')

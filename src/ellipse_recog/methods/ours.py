@@ -29,7 +29,7 @@ from ..api import Estimate, Frame, MapFrame, PlaceRecognizer, register
 from ..landmarks.base import CachedExtractor, make_extractor
 from ..landmarks.map import LandmarkMap, shared_landmark_map
 from ..tuplehash.descriptors import Descriptor
-from ..tuplehash.index import ExtraVerifier, SpatialConfig, SpatialIndex
+from ..tuplehash.index import ExtraVerifier, SpatialConfig, SpatialIndex, fit_rigid
 from ..tuplehash.scheduling import query_best_first
 
 SPATIAL_DEFAULTS = dict(noise=0.1, hash_radius=0.4, fit_radius=0.25, verification_radius=0.4,
@@ -61,13 +61,14 @@ class Ours(PlaceRecognizer):
                  spatial: dict | None = None, record_bytes_per_point: int = 192, density: float = 0.05,
                  quantum: int = 8, merge_radius: float = 0.6, min_obs: int = 2, keyframe_stride: int = 1,
                  map_tuples: str = 'merged', query_pool: str = 'ported', query_cap: int = 1024,
-                 tuple_take: int | None = None):
+                 tuple_take: int | None = None, p_hit: float = 0.8, refit: bool = False, polish: int = 0):
         spatial = {**SPATIAL_DEFAULTS, **(spatial or {})}
         super().__init__(landmarks=landmarks, landmark_params=landmark_params or {}, feature=feature,
                          descriptor=descriptor, points=points, priority=priority, spatial=spatial,
                          record_bytes_per_point=record_bytes_per_point, density=density, quantum=quantum,
                          merge_radius=merge_radius, min_obs=min_obs, keyframe_stride=keyframe_stride,
-                         map_tuples=map_tuples, query_pool=query_pool, query_cap=query_cap, tuple_take=tuple_take)
+                         map_tuples=map_tuples, query_pool=query_pool, query_cap=query_cap, tuple_take=tuple_take,
+                         p_hit=p_hit, refit=refit, polish=polish)
         allowed = {f.name for f in fields(SpatialConfig)}
         self.cfg = SpatialConfig(**{k: v for k, v in spatial.items() if k in allowed})
         self.extract = CachedExtractor(make_extractor(landmarks, **(landmark_params or {})))
@@ -130,7 +131,9 @@ class Ours(PlaceRecognizer):
             return Estimate(None, -np.inf, timing, {'text': f'{len(lm)} landmarks'})
         x = lm.xyz.astype(np.float64)
         f = self._features(lm.features, len(lm))
-        verifier = _RecordingVerifier(self.index, x, self.cfg, density=self.params['density'])
+        verifier = _RecordingVerifier(self.index, x, self.cfg, density=self.params['density'],
+                                      p_hit=self.params['p_hit'], refit=self.params['refit'],
+                                      polish=self.params['polish'])
         pool = None if self.params['query_pool'] == 'ported' else _map_rule_pool(self.params['query_cap'],
                                                                                  self.params['tuple_take'])
         out = query_best_first(self.index, x, f, self.cfg, seconds=budget_s,
@@ -156,16 +159,84 @@ class Ours(PlaceRecognizer):
 
 
 class _RecordingVerifier(ExtraVerifier):
-    """ExtraVerifier that remembers the tuple whose hypothesis was accepted (for the overlay only)."""
+    """ExtraVerifier with two optional changes (improvement ideas, both off by default) that also
+    remembers the tuple whose hypothesis was accepted (for the overlay only).
 
-    winner = (np.zeros(0, int), np.zeros(0, int))
+    - ``p_hit``: probability that a query landmark has a map counterpart at the true pose. The ported
+      verifier hard-codes 0.8 (from the synthetic study); on Boreas 43-71% of a scan's objects re-match.
+    - ``refit``: a hypothesis that fails the acceptance test but passes the ``min_fraction`` gate is
+      refitted on its own matches (plus the tuple) and tested once more. A pose from four objects is
+      often too inaccurate for objects far from the tuple to fall within the verification radius.
+    - ``polish``: after acceptance, up to that many rounds of re-matching all query landmarks at the
+      current pose and refitting on the matches, until the match set stops growing, then two rounds
+      at 0.75 and 0.5 of the verification radius. Landmark-level only; no dense registration.
+    """
+
+    def __init__(self, index, query, cfg, density=1., p_hit=0.8, refit=False, polish=0):
+        super().__init__(index, query, cfg, density=density)
+        if p_hit != 0.8:
+            if not self.p0 < p_hit < 1:
+                raise ValueError('p_hit must lie between the background probability and 1')
+            self.log_hit, self.log_miss = math.log(p_hit / self.p0), math.log((1 - p_hit) / (1 - self.p0))
+        self.refit, self.polish = refit, polish
+        self.winner = (np.zeros(0, int), np.zeros(0, int))
 
     def check(self, rotations, translations, qvertices, mvertices, budget):
         out = super().check(rotations, translations, qvertices, mvertices, budget)
         if out is not None and len(translations):
             i = int(np.argmin(np.linalg.norm(translations - out['translation'], axis=1)))
             self.winner = (np.asarray(qvertices[i]), np.asarray(mvertices[i]))
+        elif self.refit and len(rotations) and not budget.expired:
+            out = self._second_chance(rotations, translations, qvertices, mvertices, budget)
+        if out is not None and self.polish:
+            R, t = out['rotation'], out['translation']
+            none = np.zeros(0, int)
+            vr, best = self.cfg.verification_radius, -1
+            # at the full radius until the match set stops growing, then two tightening rounds
+            for radius in [vr] * self.polish + [0.75 * vr, 0.5 * vr]:
+                qi, mi = self._matches(R, t, none, none, radius)
+                if len(qi) < 6 or (radius == vr and len(qi) <= best):
+                    if radius == vr:
+                        continue
+                    break
+                best = len(qi)
+                R, t, _ = fit_rigid(self.query[qi], self.index.xy[mi])
+            out.update(rotation=R, translation=t)
         return out
+
+    def _matches(self, R, t, qv, mv, radius=None):
+        """Query indices and map ids of unique matches (closest query per map landmark), tuple excluded."""
+        d, nn = self.index.map_tree.query(self.query @ R.T + t)
+        ok = d <= (self.cfg.verification_radius if radius is None else radius)
+        ok[qv] = False
+        ok &= ~np.isin(nn, mv)
+        cand = np.flatnonzero(ok)
+        cand = cand[np.argsort(d[cand], kind='stable')]
+        tgt, first = np.unique(nn[cand], return_index=True)
+        return cand[first], tgt
+
+    def _second_chance(self, rotations, translations, qvertices, mvertices, budget):
+        cfg, q, xy = self.cfg, self.query, self.index.xy
+        trials = len(q) - qvertices.shape[1]
+        gate = max(cfg.min_extra, math.ceil(cfg.min_fraction * trials))
+        for i in range(len(rotations)):
+            if budget.expired:
+                return None
+            qi, mi = self._matches(rotations[i], translations[i], qvertices[i], mvertices[i])
+            if len(qi) < gate:
+                continue
+            R, t, _ = fit_rigid(np.concatenate([q[qi], q[qvertices[i]]]), np.concatenate([xy[mi], xy[mvertices[i]]]))
+            qi, mi = self._matches(R, t, qvertices[i], mvertices[i])
+            self.checked += 1
+            score = len(qi) * self.log_hit + (trials - len(qi)) * self.log_miss
+            if len(qi) >= gate and score >= cfg.log_threshold:
+                R, t, _ = fit_rigid(q[qi], xy[mi])
+                if budget.expired:
+                    return None
+                self.winner = (np.asarray(qvertices[i]), np.asarray(mvertices[i]))
+                return dict(rotation=R, translation=t, score=float(score), inliers=int(len(qi)),
+                            decision_s=budget.elapsed)
+        return None
 
 
 def keyframe_index(lm: LandmarkMap, feats, desc, cfg, record_bytes_per_point, take=None) -> SpatialIndex:

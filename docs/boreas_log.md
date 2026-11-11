@@ -297,3 +297,57 @@ keyframe map tuples and the map-rule query pool on loosened L3 objects
 `ours_l2_*`, `ours_l3*`) remain as ablation rows. The code paths are the
 options `map_tuples`, `query_pool` (and `tuple_take`) of `methods/ours.py`;
 `tuplehash/` itself is unchanged apart from the `kernel` argument.
+
+## Sets C, D, E and the verifier (2026-11-11, all seven sequences complete)
+
+- All seven sequences are complete on disk (`.complete` markers). C, D, E were
+  run with `ours` (the improved configuration) and the baselines
+  (`cde-refs`, `cde-visual`, `cde-ours`; tables from
+  `scripts/boreas/condition_table.py`). Test split, place level:
+  C (same view; snow / rain / summer / night / all): `ours` 20 / 83 / 49 / 54 /
+  52%, BTC 70 / 74 / 47 / 48 / 60%, Scan Context top 50 11 / 100 / 86 / 88 /
+  71%, `visual` 70 / 95 / 75 / 23 / 66%, STD 37 / 70 / 40 / 40 / 47%.
+  D (opposite view): `ours` 25 / 66 / 39 / 42 / 43%, BTC 50 / 56 / 26 / 29 /
+  40%, Scan Context 5 / 64 / 34 / 38 / 35%, STD 24 / 41 / 23 / 23 / 28%,
+  `visual` 1%. E (615 absent test queries): `ours` and BTC answer none;
+  Scan Context always answers, STD 553, `visual` 237. `ours` gave 0 wrong
+  answers of 1,335 on C+D; BTC 0 of 1,429.
+- Back-end time of `ours` depends on the outcome: successes take 11-34 ms
+  (median per set), but failed in-map queries run into the 2 s budget, and
+  absent queries take 0.77 s (median). BTC takes 0.18-0.20 s either way.
+  The earlier "median 17 ms" reflected the high success rate on A, B, B2.
+- Diagnosis of the condition failures (ground truth used for the diagnosis
+  only): in 93-100% of the failed C/D queries a true tuple is retrieved by
+  the hash and fits within `fit_radius`, but the verifier rejects it at the
+  pose fitted from the tuple (accepted in 0-7% of failed queries). At the
+  ground-truth pose the share of a scan's objects that re-match the map
+  within 0.8 m is 71% (A), 68% (rain), 58-59% (summer, night), 43% (snow);
+  the ported verifier's likelihood hard-codes a hit probability of 0.8 and
+  needs about 45% at the hypothesis pose, which is rougher than the true one.
+- Improvement variants, all options of `methods/ours.py` (off in `ours`;
+  `tuplehash/` untouched): `p_hit` (hit probability), `refit` (a failed
+  hypothesis that passes the `min_fraction` gate is refitted on its matches
+  and re-tested), `polish` (after acceptance, re-match and refit on landmark
+  matches until the match set stops growing, then two tighter rounds).
+  Validation split (A 69, B 21, B2 21, C 217, D 86, E 109 queries), cells
+  place / (0.5 m, 5 deg) / (0.25 m, 2 deg) before ICP:
+
+  | variant | A | B | B2 | C | D | wrong | E accepted |
+  |---|---|---|---|---|---|---:|---:|
+  | ours | 90/87/67 | 95/76/38 | 86/67/43 | 59/57/43 | 64/57/34 | 0/283 | 0/109 |
+  | p_hit 0.5 | 96/84/55 | 100/48/29 | 90/62/33 | 78/63/39 | 71/47/22 | 0/336 | 0/109 |
+  | refit | 94/88/67 | 100/81/33 | 90/67/43 | 66/63/46 | 69/57/37 | 0/307 | 0/109 |
+  | refit + p_hit 0.6 | 99/88/59 | 100/52/29 | 90/67/38 | 78/65/41 | 71/45/21 | 0/338 | 0/109 |
+  | refit + polish | 94/94/94 | 100/100/100 | 90/90/90 | 66/66/65 | 69/69/66 | 0/307 | 0/109 |
+  | refit + p_hit 0.6 + polish | 99/96/96 | 100/95/95 | 90/86/86 | 78/76/74 | 71/66/64 | 0/338 | 0/109 |
+  | refit + p_hit 0.5 + polish | 99/97/94 | 100/90/86 | 90/86/86 | 80/77/73 | 73/66/62 | 0/345 | 0/109 |
+
+  (A first polish with a fixed three-round radius schedule was worse for the
+  lowered thresholds, e.g. B 100/86/71 at p_hit 0.6; the table shows the
+  converge-then-tighten version.) Selection rule fixed before the runs: best
+  mean (0.5 m, 5 deg) rate over the five in-map sets with no wrong answer and
+  no accepted absent query. `refit + polish` and `refit + p_hit 0.6 + polish`
+  tie at 83.8; the latter is higher at the place level and was taken as the
+  candidate; both are run on the test split.
+- Maps are now cached per registry method and map key (not per run name), so
+  variants of one method share a map.

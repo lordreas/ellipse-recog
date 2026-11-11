@@ -2,8 +2,8 @@
 
 ``python -m ellipse_recog.eval.merge <out_dir> <run_dir> [<run_dir> ...]``
 
-Results are concatenated (a method present in several runs keeps the rows of
-the last run given); manifests are combined under ``runs``; the report and
+Results are concatenated; when the same method answered the same query in
+several runs, the row of the last run given is kept; manifests are combined under ``runs``; the report and
 figures are written for the merged table.
 """
 from __future__ import annotations
@@ -20,13 +20,11 @@ from .runner import load_results
 
 def merge(out: Path, runs: list[Path]) -> pd.DataFrame:
     out.mkdir(parents=True, exist_ok=True)
-    frames, manifests = {}, {}
+    parts, manifests = [], {}
     for r in runs:
-        df = load_results(r)
-        for m, g in df.groupby('method', sort=False):
-            frames[m] = g
+        parts.append(load_results(r))
         manifests[r.name] = json.loads((r / 'manifest.json').read_text())
-    df = pd.concat(frames.values(), ignore_index=True)
+    df = pd.concat(parts, ignore_index=True).drop_duplicates(['method', 'uid'], keep='last').reset_index(drop=True)
     first = next(iter(manifests.values()))
     merged = {**first, 'runs': manifests, 'maps': {k: v for m in manifests.values() for k, v in m.get('maps', {}).items()},
               'incomplete_data': any(m.get('incomplete_data') for m in manifests.values())}
