@@ -201,3 +201,42 @@ accurate before any ICP.
   both sides; index 46-62 MB): A 49 -> 52 -> 55%, B and B2 unchanged,
   slightly worse fine accuracy. Remaining failures are mostly missing object
   detections, so the next lever is the object extractor, not the hash.
+
+### Interim test-split table (01:50, L1 group 72% done)
+
+Success rate (%) of the returned pose, test split; n = A 382, B 318, B2 318.
+Each cell: before ICP / after ICP. 95% block-bootstrap interval for the place level in brackets.
+
+| method | A place | A 0.5 m, 5° | A 0.25 m, 2° | B place | B 0.5 m, 5° | B 0.25 m, 2° | B2 place | B2 0.5 m, 5° | B2 0.25 m, 2° |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| keyframe_oracle | 100 / 100 [100–100] | 36 / 100 | 9 / 100 | 100 / 100 [100–100] | 0 / 100 | 0 / 100 | 100 / 100 [100–100] | 0 / 100 | 0 / 100 |
+| scan_context | 78 / 78 [65–89] | 25 / 78 | 6 / 78 | 57 / 57 [48–67] | 0 / 52 | 0 / 52 | 40 / 40 [30–50] | 0 / 36 | 0 / 36 |
+| scan_context_top50 | 82 / 82 [69–92] | 26 / 82 | 6 / 82 | 63 / 63 [53–73] | 0 / 60 | 0 / 60 | 51 / 51 [40–62] | 0 / 50 | 0 / 50 |
+| btc | 84 / 84 [77–90] | 83 / 84 | 69 / 84 | 78 / 78 [73–84] | 73 / 78 | 46 / 78 | 67 / 67 [59–74] | 64 / 67 | 36 / 67 |
+| std | 77 / 78 [70–83] | 53 / 77 | 25 / 77 | 57 / 57 [48–65] | 25 / 56 | 9 / 56 | 43 / 43 [36–50] | 18 / 43 | 8 / 43 |
+| visual | 87 / 87 [83–90] | 81 / 87 | 75 / 87 | 3 / 3 [1–6] | 0 / 1 | 0 / 1 | 1 / 1 [0–3] | 0 / 0 | 0 / 0 |
+| ours_l1 | 2 / 2 [0–4] | 2 / 2 | 2 / 2 | 1 / 1 [0–2] | 1 / 1 | 0 / 1 | 0 / 0 [0–0] | 0 / 0 | 0 / 0 |
+| ours_l2_clip | 0 / 0 [0–0] | 0 / 0 | 0 / 0 | 0 / 0 [0–0] | 0 / 0 | 0 / 0 | 0 / 0 [0–0] | 0 / 0 | 0 / 0 |
+| ours_l3_clip | 2 / 2 [0–6] | 2 / 2 | 2 / 2 | 4 / 4 [2–8] | 4 / 4 | 4 / 4 | 1 / 1 [0–2] | 1 / 1 | 1 / 1 |
+| feature_first_l3_clip | 1 / 1 [0–3] | 1 / 1 | 1 / 1 | 0 / 0 [0–0] | 0 / 0 | 0 / 0 | 0 / 0 [0–0] | 0 / 0 | 0 / 0 |
+| association_l3_clip | 6 / 6 [4–8] | 6 / 6 | 6 / 6 | 5 / 5 [2–7] | 5 / 5 | 4 / 5 | 0 / 0 [0–0] | 0 / 0 | 0 / 0 |
+| ours_l3_clip_kfq | 34 / 34 [25–42] | 34 / 34 | 33 / 34 | 53 / 53 [43–63] | 53 / 53 | 51 / 53 | 18 / 18 [11–26] | 18 / 18 | 17 / 18 |
+| ours_l3_clip_kfq3 | 38 / 38 [30–46] | 38 / 38 | 37 / 38 | 58 / 58 [48–68] | 58 / 58 | 55 / 58 | 19 / 19 [13–28] | 19 / 19 | 17 / 19 |
+
+Median error of place-level successes before ICP, median back-end / total time, wrong answers:
+
+| method | A median error | B median error | B2 median error | back-end s | total s | wrong answers |
+|---|---:|---:|---:|---:|---:|---:|
+| keyframe_oracle | 0.68 m, 0.00° | 4.91 m, 0.00° | 5.13 m, 0.00° | 0.000 | 0.000 | 0 of 1018 answered |
+| scan_context | 0.71 m, 0.60° | 4.82 m, 2.88° | 5.03 m, 2.45° | 0.015 | 0.015 | 410 of 1018 answered |
+| scan_context_top50 | 0.70 m, 0.60° | 4.75 m, 2.61° | 4.81 m, 2.49° | 0.031 | 0.031 | 342 of 1018 answered |
+| btc | 0.14 m, 0.35° | 0.17 m, 1.63° | 0.21 m, 1.60° | 0.406 | 0.406 | 0 of 782 answered |
+| std | 0.35 m, 1.10° | 0.60 m, 1.81° | 0.59 m, 1.62° | 0.294 | 0.294 | 356 of 967 answered |
+| visual | 0.10 m, 0.11° | 5.19 m, 178.18° | 11.66 m, 179.03° | 2.027 | 2.027 | 321 of 667 answered |
+| ours_l1 | 0.16 m, 0.41° | 0.38 m, 1.01° | – | 1.864 | 1.867 | 0 of 10 answered |
+| ours_l2_clip | – | – | – | 2.010 | 2.012 | 0 of 0 answered |
+| ours_l3_clip | 0.08 m, 0.17° | 0.11 m, 0.26° | 0.07 m, 0.60° | 0.009 | 0.010 | 0 of 24 answered |
+| feature_first_l3_clip | 0.08 m, 0.52° | – | – | 2.000 | 2.001 | 0 of 4 answered |
+| association_l3_clip | 0.08 m, 0.17° | 0.07 m, 0.15° | – | 0.223 | 0.223 | 0 of 38 answered |
+| ours_l3_clip_kfq | 0.09 m, 0.22° | 0.08 m, 0.24° | 0.10 m, 0.24° | 0.025 | 0.027 | 0 of 355 answered |
+| ours_l3_clip_kfq3 | 0.09 m, 0.22° | 0.09 m, 0.27° | 0.12 m, 0.26° | 0.594 | 0.594 | 0 of 391 answered |
