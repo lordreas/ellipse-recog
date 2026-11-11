@@ -19,4 +19,29 @@ Caveat: the method groups ran in parallel on a loaded machine (load average
 25-37 on 16 cores), so absolute times are inflated and budget-limited methods
 may be slightly handicapped.
 
-RESULTS_PLACEHOLDER
+## Methods in the tables
+
+| row | what it is |
+|---|---|
+| `keyframe_oracle` | reference: nearest map keyframe with the true orientation (the ceiling for retrieval-only methods) |
+| `scan_context`, `scan_context_top50` | Scan Context, 10 (original) or 50 ring-key candidates |
+| `btc`, `std` | released BTC / STD cores, upstream outdoor configs, single scans, their plane ICP off |
+| `visual` | whitened GeM-DINOv2 retrieval (top 50), SuperPoint + LightGlue, PnP; forward camera only |
+| `ours_l1`, `ours_l2_*`, `ours_l3*` | the tuple hash **as ported** (merged-map tuples), on L1 LiDAR corners, L2 image corners (rgb/desc/dino/clip), L3 LiDAR objects (geom or CLIP) |
+| `feature_first_*`, `association_*` | group-1 baselines on the same landmark maps |
+| `ours_l3*_kfq*` | **improvement milestone, not the ported method**: keyframe map tuples + map-rule query pool (+ triangles for `kfq3`) |
+
+RESULTS_TABLES
+
+## Comparison with published numbers
+
+None of the published Boreas numbers uses our task exactly (single frame, no
+prior, pose accuracy, opposite-view sets); the closest are listed in
+[boreas_published_numbers.md](boreas_published_numbers.md).
+
+COMPARISON
+
+## Findings and ideas
+
+FINDINGS
+

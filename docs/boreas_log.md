@@ -182,3 +182,7 @@ B and B2 0%). With 18% of corners repeating within 0.2 m, L1 corners cannot
 carry tuples; a better corner detector would be needed. L3
 objects work: view-independent (B and B2 as good as A or better) and
 accurate before any ICP.
+- L3 position at the object's axis on the ground (`position = "axis"`) with
+  keyframe tuples + map-rule query, validation: A 55%, B 67%, B2 67% (vs.
+  49 / 71 / 62% with centroids); median rotation error 0.24-0.28 deg vs.
+  0.26-0.38 deg. Too few B/B2 validation queries (21 each) to call it.
