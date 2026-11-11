@@ -45,12 +45,25 @@ every intermediate number are in [boreas_log.md](boreas_log.md).
    0.34–0.41 s per scan in Python, failed queries use the whole 2 s budget,
    and not-in-map queries take 1.5 s. BTC takes 0.2 s in every case.
 
-**Caveats on item 5.** The verification changes were designed after looking
-at failed C and D test queries, and their parameters were then chosen on the
-validation region. So C and D are no longer a clean hold-out for this
-variant; a run on sequences never used before is the next step. The runs
-were also executed in parallel (six processes on 16 cores), which matters for
-a method with a wall-clock budget.
+**Hold-out check of item 5.** The verification changes were designed after
+looking at failed C and D test queries, so those sets are not a clean test
+for this variant. Three sessions that nothing had used were therefore added
+(a second winter, a second summer, one year after the map), and all
+configurations were frozen before the first of their frames was read:
+
+| method | same view (H, 1,352 queries) | opposite view (HD, 1,018 queries) |
+|---|---|---|
+| ours_refit_p06_polish | 92% [89–95], 89% within (0.25 m, 2°) before ICP | 90% [87–93], 86% |
+| ours (as decided 2026-11-11) | 80% [75–84], 59% | 69% [62–75], 52% |
+| scan_context_filtered | 99% [98–100], 7% (99% after ICP) | 43% [37–49], 0% (40% after ICP) |
+| btc | 61% [56–66], 48% | 52% [47–57], 29% |
+| std | 54% [49–59], 15% | 37% [33–41], 6% |
+
+Per session, `ours_refit_p06_polish` reaches 99 / 99% (winter, same / opposite
+view), 81 / 79% (summer) and 96 / 92% (one year later). It gave no wrong
+answer in 2,165 answers. The hold-out agrees with sets C and D. The `visual`
+and MegaLoc rows for the hold-out are still running. All runs shared the
+machine with other runs, which matters for methods with a time budget.
 
 ## Setup
 
@@ -291,8 +304,14 @@ explicit opposite-view sets). The closest, with sources, are in
 
 ## Open points
 
-1. **Clean hold-out.** Run the frozen configurations on Boreas sessions that
-   were never used (a second winter, a second summer, one year later).
+1. **Camera-only variant of `ours`.** First attempt (2026-11-11): objects from
+   monocular depth (Depth Anything 3, metric model). The depth is usable
+   (scale within about 10%, 3–7% median relative error after scale alignment
+   on eight frames), but one forward image gives only 2–16 compact objects,
+   most of them vehicles, against about 200 in a full LiDAR scan. Image
+   corners with exact LiDAR depth reach 29% in the same view and 0% in the
+   opposite view with the improved pipeline, so corners with monocular depth
+   are not promising either. See boreas_log.md.
 2. **Baselines that are missing or weak:** MegaLoc or another trained image
    retrieval model (needs permission for the `torch.hub` load), learned LiDAR
    descriptors (BEVPlace++, LoGG3D-Net), Outram; BTC and STD with

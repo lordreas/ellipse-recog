@@ -400,3 +400,61 @@ may be made on these sets.
   + PnP as `visual`. It was added after the hold-out freeze; nothing about it
   was tuned on any set. Runs `megaloc-*` on all eight sets start after the
   hold-out `visual` group so they do not slow that budget-limited run.
+
+### Hold-out results (2026-11-11, frozen at 58348e0; all queries of the three sessions)
+
+Place level / (0.25 m, 2 deg) before ICP, H (same view) and HD (opposite view):
+`ours_refit_p06_polish` 92 / 89 and 90 / 86; `ours_refit_polish` 86 / 86 and
+79 / 79; `ours` 80 / 59 and 69 / 52; `scan_context_filtered` 99 / 7 and 43 / 0
+(99 and 40 after ICP); `scan_context_top50` 92 / 6 and 54 / 0; `btc` 61 / 48
+and 52 / 29; `std` 54 / 15 and 37 / 6. Wrong answers: `ours` variants 0 of
+1,775 / 1,969 / 2,165; `btc` 0 of 1,363. Per session, p06 variant (H / HD):
+2021-02-02 99 / 99, 2021-08-05 81 / 79, 2021-11-23 96 / 92;
+`scan_context_filtered` 100 / 50, 98 / 39, 100 / 41; `btc` 76 / 69, 40 / 30,
+67 / 59. `visual` hold-out run and all `visual_megaloc` runs: pending.
+
+### Run-time measurements of `ours_refit_p06_polish` (2026-11-11)
+
+- Front-end (object extraction), median of 8 scans, two other runs active:
+  total 321 ms = range crop 7, ground removal 19, voxel grid 15, k-d tree 15,
+  all point pairs within 0.9 m 70 (2.9 million pairs from 86,000 voxel
+  points), pair distances and threshold 138, connected components 34,
+  per-cluster statistics 41 (371 clusters, 243 objects).
+- Back-end, medians from the test runs: answer found: 67 query tuples, 85
+  hash searches, 16 candidates, 17 verified hypotheses, 19 ms (hash search 7,
+  verification 8). In-map query not found: 638 tuples, 1,010 hash searches,
+  4,118 candidates, 2,690 verified hypotheses, 2.0 s (hash search 0.12, fits
+  0.04, verification 1.81; 0.67 ms per hypothesis). Not-in-map query: 3,236
+  verified hypotheses, 1.9 s. Found answers needed 17 verified hypotheses at
+  the median, 337 at the 90th percentile, 2,087 at the 99th.
+
+### Camera-only variant, first attempt (2026-11-11)
+
+- Depth model. FoundationStereo needs a stereo pair; Boreas has one camera.
+  Monocular candidates from a web search: Depth Anything 3 (metric model),
+  UniDepthV2, MoGe-2, Metric3D v2, Depth Pro. Measured on nine Boreas images
+  against the LiDAR: Depth Pro (in `transformers`): scale factor to LiDAR
+  1.2-4.2, median relative error after scale alignment 3-19%; Depth Anything
+  3 metric large (PyPI package `depth-anything-3`, needs numpy < 2, so it
+  runs in its own environment `data/work/envs/da3`; 57 ms per image at
+  1008 x 840): scale factor 0.89-1.01, median relative error 2.6-10.5%
+  (3-7% on six of eight frames; the snow frame fails for both models).
+  Chosen: Depth Anything 3 metric. Depth maps are cached per frame by
+  `scripts/boreas/mono_depth_da3.py` under `WORK_ROOT/mono_depth/`.
+- `landmarks/mono_objects.py`: pixels back-projected with the intrinsics,
+  depth discontinuities removed, then the same ground removal, clustering
+  and filter as the LiDAR objects. Query side: model scale, camera-centred
+  frame, no LiDAR point read. Map side: scale from the median LiDAR / model
+  depth ratio. Result on eight frames: 2-13 objects per image (up to 16 with
+  loose settings), mostly vehicles and a few poles; 5-21 LiDAR objects lie
+  in the same field of view within 40 m, and a full scan gives about 200.
+- `methods/ours_mono.py`: scale-invariant descriptor, similarity fit from
+  the four object pairs, verification with the scale as an unknown
+  (`tuplehash` untouched). Not yet run; the depth cache for all frames is
+  being computed.
+- Image corners (L2, SuperPoint, LiDAR depth) with keyframe tuples, map-rule
+  query pool, refit, p_hit 0.6 and polish, validation split: A 29% (loose
+  radii) or 7% (tight), B 0%, B2 0%; no wrong answer. This is an upper bound
+  for corners with monocular depth.
+- The object extractor was refactored (`cluster_statistics`); the output is
+  identical to the cached landmarks on five frames.

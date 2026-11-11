@@ -1,0 +1,27 @@
+# Camera-only query variant of ours (experiment, 2026-11-11): objects from one image and monocular depth
+# (Depth Anything 3 metric, cached by scripts/boreas/mono_depth_da3.py), scale-invariant tuple hash,
+# similarity verification. The map uses the same kind of objects with metric scale from the map LiDAR.
+# Compare with `visual` and `visual_megaloc` in main.toml (also camera-only at query time).
+
+[run]
+name = "mono"
+map_split = "outbound"
+sets = ["A", "B", "B2"]
+split = "validation"
+budget_s = 2.0
+refine = true
+
+[methods.ours_mono]
+method = "ours_mono"
+record_bytes_per_point = 20000
+[methods.ours_mono.landmark_params]
+max_range = 40.0
+[methods.ours_mono.spatial]
+neighborhood_radius = 25.0
+min_span = 3.0
+max_span = 30.0
+hash_radius = 1.0
+fit_radius = 0.8
+verification_radius = 1.0
+min_fraction = 0.15
+min_extra = 3

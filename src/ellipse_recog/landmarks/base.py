@@ -115,4 +115,7 @@ def make_extractor(kind: str, **params) -> Extractor:
     if kind == 'objects':
         from .objects import Objects
         return Objects(**params)
+    if kind == 'mono_objects':
+        from .mono_objects import MonoObjects
+        return MonoObjects(**params)
     raise KeyError(kind)

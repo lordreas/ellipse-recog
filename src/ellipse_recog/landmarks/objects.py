@@ -116,6 +116,47 @@ def range_image_clusters(p: np.ndarray, ring: np.ndarray, voxel: float, base: fl
     return v / cnt[:, None], lab_v
 
 
+def cluster_statistics(v: np.ndarray, lab: np.ndarray, P: dict, gtree=None, ground_z=None):
+    """Compact clusters -> landmark position, saliency, size, geometric feature and member points.
+
+    ``v`` are the voxel points, ``lab`` their cluster labels. With ``gtree`` (a 2D tree over the
+    points that ``ground_z`` belongs to) the position is the object's axis at ground height.
+    """
+    order = np.argsort(lab, kind='stable')
+    lab_s = lab[order]
+    starts = np.flatnonzero(np.r_[True, lab_s[1:] != lab_s[:-1]])
+    ends = np.r_[starts[1:], len(lab_s)]
+    big = ends - starts >= P['min_points']
+    xyz, sal, size, geom, members = [], [], [], [], []
+    for s, e in zip(starts[big], ends[big]):
+        c = v[order[s:e]]
+        xy = c[:, :2] - c[:, :2].mean(0)
+        ev2, vec2 = np.linalg.eigh(np.cov(xy.T) + 1e-9 * np.eye(2))
+        proj = xy @ vec2
+        ext = proj.max(0) - proj.min(0)
+        major, minor = float(ext.max()), float(ext.min())
+        ez = float(c[:, 2].max() - c[:, 2].min())
+        if major > P['max_footprint'] or ez < P['min_extent_z']:
+            continue
+        ev3 = np.clip(np.linalg.eigvalsh(np.cov(c.T)), 0, None)[::-1]
+        if gtree is not None:
+            centre = c[:, :2].mean(0) + vec2 @ ((proj.max(0) + proj.min(0)) / 2)
+            if major < 0.8 and len(c) >= 8:
+                cc, rad = circle_fit(c[:, :2])
+                if rad < 0.6 and np.linalg.norm(cc - c[:, :2].mean(0)) < 0.6:
+                    centre = cc
+            _, gi = gtree.query(centre)
+            xyz.append(np.r_[centre, ground_z[gi]])
+        else:
+            xyz.append(c.mean(0))
+        sal.append(np.log(len(c)))
+        size.append(max(major, ez))
+        geom.append([np.log1p(major), np.log1p(minor), np.log1p(ez), *(ev3 / max(ev3.sum(), 1e-12)),
+                     np.log1p(max(c[:, 2].min() + 3.0, 0))])
+        members.append(c)
+    return xyz, sal, size, geom, members
+
+
 class Objects(Extractor):
     kind = 'objects'
 
@@ -149,38 +190,7 @@ class Objects(Extractor):
         else:
             v = voxel_downsample(p, P['voxel'])
             lab = cluster(v)
-        order = np.argsort(lab, kind='stable')
-        lab_s = lab[order]
-        starts = np.flatnonzero(np.r_[True, lab_s[1:] != lab_s[:-1]])
-        ends = np.r_[starts[1:], len(lab_s)]
-        big = ends - starts >= P['min_points']
-        xyz, sal, size, geom, members = [], [], [], [], []
-        for s, e in zip(starts[big], ends[big]):
-            c = v[order[s:e]]
-            xy = c[:, :2] - c[:, :2].mean(0)
-            ev2, vec2 = np.linalg.eigh(np.cov(xy.T) + 1e-9 * np.eye(2))
-            proj = xy @ vec2
-            ext = proj.max(0) - proj.min(0)
-            major, minor = float(ext.max()), float(ext.min())
-            ez = float(c[:, 2].max() - c[:, 2].min())
-            if major > P['max_footprint'] or ez < P['min_extent_z']:
-                continue
-            ev3 = np.clip(np.linalg.eigvalsh(np.cov(c.T)), 0, None)[::-1]
-            if axis:
-                centre = c[:, :2].mean(0) + vec2 @ ((proj.max(0) + proj.min(0)) / 2)
-                if major < 0.8 and len(c) >= 8:
-                    cc, rad = circle_fit(c[:, :2])
-                    if rad < 0.6 and np.linalg.norm(cc - c[:, :2].mean(0)) < 0.6:
-                        centre = cc
-                _, gi = gtree.query(centre)
-                xyz.append(np.r_[centre, ground_z[gi]])
-            else:
-                xyz.append(c.mean(0))
-            sal.append(np.log(len(c)))
-            size.append(max(major, ez))
-            geom.append([np.log1p(major), np.log1p(minor), np.log1p(ez), *(ev3 / max(ev3.sum(), 1e-12)),
-                         np.log1p(max(c[:, 2].min() + 3.0, 0))])
-            members.append(c)
+        xyz, sal, size, geom, members = cluster_statistics(v, lab, P, gtree, ground_z)
         if not xyz:
             return Landmarks.empty(self.kind)
         feats = {'geom': normalise(np.asarray(geom))}

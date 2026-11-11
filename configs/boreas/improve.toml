@@ -662,3 +662,52 @@ verification_radius = 0.8
 min_fraction = 0.15
 min_extra = 4
 
+
+# ---- image corners (L2) with the improved tuple selection and verification (2026-11-11) -------------------
+# Upper bound for a camera-only variant with corner landmarks: corners lifted with LiDAR depth here.
+
+[methods.ours_l2_kfq_tight]
+method = "ours"
+landmarks = "image_corners"
+feature = "desc"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+refit = true
+polish = 6
+p_hit = 0.6
+density = 0.3
+[methods.ours_l2_kfq_tight.landmark_params]
+detector = "superpoint"
+features = ["rgb", "desc", "dino", "clip"]
+[methods.ours_l2_kfq_tight.spatial]
+neighborhood_radius = 6.0
+min_span = 1.0
+max_span = 10.0
+hash_radius = 0.3
+fit_radius = 0.2
+verification_radius = 0.3
+min_fraction = 0.15
+
+[methods.ours_l2_kfq_loose]
+method = "ours"
+landmarks = "image_corners"
+feature = "desc"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+refit = true
+polish = 6
+p_hit = 0.6
+density = 0.3
+[methods.ours_l2_kfq_loose.landmark_params]
+detector = "superpoint"
+features = ["rgb", "desc", "dino", "clip"]
+[methods.ours_l2_kfq_loose.spatial]
+neighborhood_radius = 8.0
+min_span = 1.5
+max_span = 12.0
+hash_radius = 0.5
+fit_radius = 0.35
+verification_radius = 0.5
+min_fraction = 0.15
