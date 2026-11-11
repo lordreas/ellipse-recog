@@ -381,3 +381,15 @@ options `map_tuples`, `query_pool` (and `tuple_take`) of `methods/ours.py`;
   on a loaded machine, 424 instead of 197 objects, only 25% of them within
   0.3 m of an object of the current extractor. Not evaluated for accuracy.
 - Merged report with figures for all main rows: `data/work/runs/merged-all/`.
+
+## Hold-out sessions (2026-11-11)
+
+Because the verification variants were designed after inspecting C/D test
+queries, three Boreas sessions that nothing had touched were added as a
+hold-out: `boreas-2021-02-02-14-07` (winter), `boreas-2021-08-05-13-34`
+(summer), `boreas-2021-11-23-14-27` (one year after the map). Sets `H` (same
+view, 1,352 queries) and `HD` (opposite view, 1,018) in `configs/splits`; the
+existing rows of the split files are unchanged. All configurations were
+frozen at commit `58348e0` before the first hold-out frame was read
+(`scripts/boreas/run_holdout.sh`); runs `holdout-*`. No choice of any kind
+may be made on these sets.
