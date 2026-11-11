@@ -31,6 +31,9 @@ vision = [
     "kornia>=0.8",
     "lightglue @ git+https://github.com/cvg/LightGlue.git",
 ]
+gpu = [
+    "cupy-cuda13x>=14.2.0",
+]
 
 [project.scripts]
 ellipse-recog = "ellipse_recog.synthetic.legacy2d.cli:app"
