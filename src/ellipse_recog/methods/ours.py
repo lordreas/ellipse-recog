@@ -60,13 +60,14 @@ class Ours(PlaceRecognizer):
                  feature: str | None = None, descriptor: str = 'frame', points: int = 4, priority: str = 'feature',
                  spatial: dict | None = None, record_bytes_per_point: int = 192, density: float = 0.05,
                  quantum: int = 8, merge_radius: float = 0.6, min_obs: int = 2, keyframe_stride: int = 1,
-                 map_tuples: str = 'merged', query_pool: str = 'ported', query_cap: int = 1024):
+                 map_tuples: str = 'merged', query_pool: str = 'ported', query_cap: int = 1024,
+                 tuple_take: int | None = None):
         spatial = {**SPATIAL_DEFAULTS, **(spatial or {})}
         super().__init__(landmarks=landmarks, landmark_params=landmark_params or {}, feature=feature,
                          descriptor=descriptor, points=points, priority=priority, spatial=spatial,
                          record_bytes_per_point=record_bytes_per_point, density=density, quantum=quantum,
                          merge_radius=merge_radius, min_obs=min_obs, keyframe_stride=keyframe_stride,
-                         map_tuples=map_tuples, query_pool=query_pool, query_cap=query_cap)
+                         map_tuples=map_tuples, query_pool=query_pool, query_cap=query_cap, tuple_take=tuple_take)
         allowed = {f.name for f in fields(SpatialConfig)}
         self.cfg = SpatialConfig(**{k: v for k, v in spatial.items() if k in allowed})
         self.extract = CachedExtractor(make_extractor(landmarks, **(landmark_params or {})))
@@ -78,7 +79,7 @@ class Ours(PlaceRecognizer):
         return {'landmarks': self.extract.extractor.config(), 'feature': p['feature'], 'descriptor': p['descriptor'],
                 'points': p['points'], 'record_bytes_per_point': p['record_bytes_per_point'],
                 'merge_radius': p['merge_radius'], 'min_obs': p['min_obs'], 'keyframe_stride': p['keyframe_stride'],
-                'map_tuples': p['map_tuples'], **{k: p['spatial'][k] for k in MAP_FIELDS}}
+                'map_tuples': p['map_tuples'], 'tuple_take': p['tuple_take'], **{k: p['spatial'][k] for k in MAP_FIELDS}}
 
     def map_frame_stride(self) -> int:
         return self.params['keyframe_stride']
@@ -105,7 +106,8 @@ class Ours(PlaceRecognizer):
             index = SpatialIndex.build(lm.xyz, feats, self.desc, self.cfg, 'geometry',
                                        record_bytes_per_point=self.params['record_bytes_per_point'])
         else:                                          # improvement idea: tuples from each keyframe's own detections
-            index = keyframe_index(lm, feats, self.desc, self.cfg, self.params['record_bytes_per_point'])
+            index = keyframe_index(lm, feats, self.desc, self.cfg, self.params['record_bytes_per_point'],
+                                   take=self.params['tuple_take'])
         np.savez(workdir / 'index.npz', tuples=index.tuples, hashes=index.hashes)
         (workdir / 'map_info.json').write_text(json.dumps({
             'landmarks': len(lm), 'tuples': int(len(index.tuples)), 'landmark_map_s': t1 - t0,
@@ -129,7 +131,8 @@ class Ours(PlaceRecognizer):
         x = lm.xyz.astype(np.float64)
         f = self._features(lm.features, len(lm))
         verifier = _RecordingVerifier(self.index, x, self.cfg, density=self.params['density'])
-        pool = None if self.params['query_pool'] == 'ported' else _map_rule_pool(self.params['query_cap'])
+        pool = None if self.params['query_pool'] == 'ported' else _map_rule_pool(self.params['query_cap'],
+                                                                                 self.params['tuple_take'])
         out = query_best_first(self.index, x, f, self.cfg, seconds=budget_s,
                                colored=self.params['priority'] == 'feature' and self.params['feature'] is not None,
                                quantum=self.params['quantum'], verifier=verifier, kernel=self.kernel,
@@ -165,7 +168,7 @@ class _RecordingVerifier(ExtraVerifier):
         return out
 
 
-def keyframe_index(lm: LandmarkMap, feats, desc, cfg, record_bytes_per_point) -> SpatialIndex:
+def keyframe_index(lm: LandmarkMap, feats, desc, cfg, record_bytes_per_point, take=None) -> SpatialIndex:
     """Improvement idea (not the ported method): map tuples built per keyframe.
 
     For every map keyframe, the merged landmarks it observed are taken as one
@@ -182,7 +185,8 @@ def keyframe_index(lm: LandmarkMap, feats, desc, cfg, record_bytes_per_point) ->
         ids = np.unique(lm.obs_owner[(lm.obs_kf == k) & (lm.obs_owner >= 0)])
         if len(ids) < desc.points:
             continue
-        local = tuple_pool(lm.xyz[ids], feats[ids], desc, cfg, 'geometry')
+        local = (tuple_pool(lm.xyz[ids], feats[ids], desc, cfg, 'geometry') if take is None
+                 else wide_pool(lm.xyz[ids], desc, cfg, take))
         if len(local):
             pools.append(ids[local])
     pool = np.unique(np.sort(np.concatenate(pools), axis=1), axis=0)
@@ -200,7 +204,30 @@ def keyframe_index(lm: LandmarkMap, feats, desc, cfg, record_bytes_per_point) ->
     return SpatialIndex(lm.xyz, feats, desc, 'geometry', tup, h, cKDTree(h), cKDTree(lm.xyz))
 
 
-def _map_rule_pool(cap: int):
+def wide_pool(x, desc, cfg, take: int) -> np.ndarray:
+    """All (k-1)-combinations of each anchor's ``take`` nearest neighbours (``tuple_pool``'s map rule
+    is ``take = k + 1``), with the same span and neighbourhood limits; improvement idea only."""
+    from itertools import combinations
+    from ..tuplehash.descriptors import pairs
+    k = desc.points
+    n = len(x)
+    if n < k:
+        return np.empty((0, k), int)
+    nn = min(n - 1, take)
+    _, near = cKDTree(x).query(x, k=nn + 1)
+    near = near[:, 1:]
+    d2 = np.sum((x[near] - x[:, None]) ** 2, axis=-1)
+    combos = np.array(list(combinations(range(nn), k - 1)))
+    tuples = np.concatenate([np.broadcast_to(np.arange(n)[:, None, None], (n, len(combos), 1)), near[:, combos]], -1)
+    ok_nb = (d2 <= cfg.neighborhood_radius ** 2)[:, combos].all(-1)
+    pts = x[tuples]
+    ij = pairs(k)
+    span = np.linalg.norm(pts[:, :, ij[:, 0]] - pts[:, :, ij[:, 1]], axis=-1).max(-1)
+    valid = ok_nb & (span >= cfg.min_span) & (span <= cfg.max_span)
+    return np.unique(np.sort(tuples[valid], axis=1), axis=0)
+
+
+def _map_rule_pool(cap: int, take: int | None = None):
     """Improvement idea (not the ported method): the query enumerates tuples with the map's rule.
 
     ``tuple_pool(query=False)`` takes all (k-1)-combinations of each anchor's k+1
@@ -211,7 +238,8 @@ def _map_rule_pool(cap: int):
     from ..tuplehash.index import tuple_pool
 
     def factory(x, features, desc, cfg, selection, query=True, budget=None):
-        pool = tuple_pool(x, features, desc, cfg, selection, query=False, budget=budget)
+        pool = (tuple_pool(x, features, desc, cfg, selection, query=False, budget=budget) if take is None
+                else wide_pool(x, desc, cfg, take))
         if not len(pool):
             return pool
         pts = x[pool]

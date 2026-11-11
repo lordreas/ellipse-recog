@@ -186,3 +186,18 @@ accurate before any ICP.
   keyframe tuples + map-rule query, validation: A 55%, B 67%, B2 67% (vs.
   49 / 71 / 62% with centroids); median rotation error 0.24-0.28 deg vs.
   0.26-0.38 deg. Too few B/B2 validation queries (21 each) to call it.
+- Full A/B/B2 run of the best L3 variants (`imp3-l3full`), **test split**:
+  keyframe tuples + map-rule query, CLIP: A 34.0%, B 52.5%, B2 18.2% (place;
+  nearly all within 0.25 m / 2 deg before ICP, median error 8-10 cm, median
+  back-end 24 ms); with triangles: A 38.2%, B 57.5%, B2 19.5% (0.55 s);
+  with the `geom` feature instead of CLIP: identical to the CLIP variant.
+  Validation had been optimistic (B2 62% there). No answer was wrong on any
+  set (precision 100%). Failures drain the candidate queue in 20-60 ms
+  after 40-70 checks: the true tuple is not retrieved; failed frames have
+  fewer objects (median 34-39 vs 41-49).
+- Larger hash radius (1.2, 1.6 m instead of 0.8): no change on validation
+  (the true tuple is not near the boundary, it is absent).
+- Wider neighbourhoods (`tuple_take` 6 and 7 instead of the map rule's 5, on
+  both sides; index 46-62 MB): A 49 -> 52 -> 55%, B and B2 unchanged,
+  slightly worse fine accuracy. Remaining failures are mostly missing object
+  detections, so the next lever is the object extractor, not the hash.

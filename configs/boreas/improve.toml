@@ -9,7 +9,7 @@
 name = "improve"
 map_split = "outbound"
 sets = ["A", "B", "B2"]
-split = "validation"
+split = "validation"   # override with --split for full runs
 budget_s = 2.0
 refine = true
 
@@ -290,6 +290,86 @@ query_pool = "map_rule"
 [methods.ours_l3_kfq.landmark_params]
 clip = true
 [methods.ours_l3_kfq.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+
+[methods.ours_l3_clip_kfq_h12]
+method = "ours"
+landmarks = "objects"
+feature = "clip"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_l3_clip_kfq_h12.landmark_params]
+clip = true
+[methods.ours_l3_clip_kfq_h12.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 1.2
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+
+[methods.ours_l3_clip_kfq_h16]
+method = "ours"
+landmarks = "objects"
+feature = "clip"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_l3_clip_kfq_h16.landmark_params]
+clip = true
+[methods.ours_l3_clip_kfq_h16.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 1.6
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+
+[methods.ours_l3_clip_kfq_t6]
+method = "ours"
+landmarks = "objects"
+feature = "clip"
+record_bytes_per_point = 20000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+query_cap = 4096
+tuple_take = 6
+[methods.ours_l3_clip_kfq_t6.landmark_params]
+clip = true
+[methods.ours_l3_clip_kfq_t6.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+
+[methods.ours_l3_clip_kfq_t7]
+method = "ours"
+landmarks = "objects"
+feature = "clip"
+record_bytes_per_point = 20000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+query_cap = 4096
+tuple_take = 7
+[methods.ours_l3_clip_kfq_t7.landmark_params]
+clip = true
+[methods.ours_l3_clip_kfq_t7.spatial]
 neighborhood_radius = 25.0
 min_span = 4.0
 max_span = 40.0
