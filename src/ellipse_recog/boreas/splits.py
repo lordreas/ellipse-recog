@@ -26,7 +26,7 @@ import pandas as pd
 from scipy.spatial import cKDTree
 
 from ..geometry import angle_diff, yaw_of
-from .paths import CONDITIONS, MAP_SEQUENCE, OFF_ROUTE, PLANNED, REPO, SAME_SEASON
+from .paths import CONDITIONS, HOLDOUT, MAP_SEQUENCE, OFF_ROUTE, PLANNED, REPO, SAME_SEASON
 from .sequence import Sequence
 
 KEYFRAME_STEP_M = 2.0
@@ -42,11 +42,14 @@ SETS = {
         'C': (CONDITIONS, 'same'),
         'D': (CONDITIONS, 'opposite'),
         'E': ((OFF_ROUTE,), 'absent'),
+        'H': (HOLDOUT, 'same'),          # hold-out sessions, same view
+        'HD': (HOLDOUT, 'opposite'),     # hold-out sessions, opposite view
     },
     'both': {
         'A': ((SAME_SEASON,), 'same'),
         'C': (CONDITIONS, 'same'),
         'E': ((OFF_ROUTE,), 'absent'),
+        'H': (HOLDOUT, 'same'),
     },
 }
 
@@ -115,7 +118,7 @@ def label_queries(q: Track, m: Track) -> tuple[np.ndarray, np.ndarray]:
     return labels, near_d
 
 
-def build(root: Path | None = None, out: Path = SPLITS_DIR, sequences=PLANNED) -> dict[str, pd.DataFrame]:
+def build(root: Path | None = None, out: Path = SPLITS_DIR, sequences=PLANNED + HOLDOUT) -> dict[str, pd.DataFrame]:
     mseq = Sequence(MAP_SEQUENCE, root, require_complete=False)
     mtrack = track(mseq)
     kf = resample(mtrack, KEYFRAME_STEP_M)

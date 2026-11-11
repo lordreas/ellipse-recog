@@ -20,6 +20,8 @@ NIGHT = 'boreas-2021-09-14-20-00'
 OFF_ROUTE = 'boreas-2022-08-05-15-01'
 CONDITIONS = (SNOW, RAIN, SUMMER, NIGHT)
 PLANNED = (MAP_SEQUENCE, SAME_SEASON, SNOW, RAIN, SUMMER, NIGHT, OFF_ROUTE)
+# Hold-out sessions (added 2026-11-11): never used for any design or parameter choice; frozen configurations only.
+HOLDOUT = ('boreas-2021-02-02-14-07', 'boreas-2021-08-05-13-34', 'boreas-2021-11-23-14-27')
 
 
 def boreas_root() -> Path:
