@@ -63,6 +63,20 @@ inside `tuplehash`. Newest entries at the end of each section.
 - Fixture tests: oracle 100% / abstain 0%, resume, GT permutation leaves
   estimates unchanged, every method runs, the player writes an .rrd.
 
+### M3-M6 (2026-11-11)
+
+- M3: common ICP (`eval/refine.py`), `scan_context`, `keyframe_oracle`; full
+  runs on A, B, B2. `keyframe_oracle` reaches 100% at the place level before
+  ICP and 99.7-100% within (0.25 m, 2 deg) after ICP.
+- M4: L1, L2, L3 extractors, cache, shared landmark maps, audit for A and B.
+- M5: `ours`, `feature_first`, `association` on L1, L2 (four features), L3
+  (geom, clip); overlays play back in rerun.
+- M6: `visual`, `btc`, `std` on A, B, B2.
+- M7 partly: both-directions control, feature ablations, merged report and
+  figures (`data/work/runs/merged-m1/`), results in
+  [boreas_results.md](boreas_results.md). Missing: sets C, D, E (sequences
+  not on disk), budget sweep (running), README.
+
 ## Deviations from the plan
 
 - Download order (section 4): files are fetched in priority order (poses and
