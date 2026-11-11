@@ -3,8 +3,10 @@
 Status: plan agreed 2026-11-10 and revised the same day (every result is
 reported before and after a common ICP, section 8.7; BTC and STD are git
 submodules, section 8.6).
-Nothing is implemented yet. This file is the single source of truth for the
-implementation. It is written for an implementer who has not seen the
+Implementation status (2026-11-11): M0-M6 done for sets A, B, B2; M7 partly
+(sets C, D, E wait for their sequences). Results: [boreas_results.md](boreas_results.md);
+deviations and every change inside `tuplehash`: [boreas_log.md](boreas_log.md).
+This file is the single source of truth for the implementation. It is written for an implementer who has not seen the
 discussion that produced it.
 
 ## 1. Goal and scope
