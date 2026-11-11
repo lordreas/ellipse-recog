@@ -8,11 +8,11 @@ camera pose converted to ``T_map_lidar`` with the calibration. Score = PnP
 inlier count. Candidates are processed in retrieval order until the budget
 runs out.
 
-Global descriptor (``global_model``): ``megaloc`` (torch.hub
-gmberton/MegaLoc, DINOv2-based) needs code fetched from GitHub at run time,
-which was not permitted in the implementing session; the default is therefore
-``dinov2_gem``: GeM-pooled DINOv2-base patch tokens, centred and PCA-whitened
-(256 dimensions) with statistics of the map images only.
+Global descriptor (``global_model``): ``megaloc`` (torch.hub gmberton/MegaLoc, a trained
+DINOv2-based place-recognition model; the hub load runs code fetched from GitHub, permitted by the
+user on 2026-11-11; descriptors are compared as they come, by cosine similarity) or ``dinov2_gem``
+(untrained fallback: GeM-pooled DINOv2-base patch tokens, centred and PCA-whitened to 256
+dimensions with statistics of the map images only).
 """
 from __future__ import annotations
 
@@ -90,7 +90,11 @@ class Visual(PlaceRecognizer):
         z = np.load(workdir / 'visual.npz')
         G, self.kp, self.desc, self.xyz, self.off = z['G'], z['kp'], z['desc'], z['xyz'], z['off']
         self.size = z['size']
-        # whitening from map images only
+        if self.params['global_model'] != 'dinov2_gem':      # trained descriptors are used as they come
+            self.mu, self.W = np.zeros(G.shape[1], G.dtype), None
+            self.G = self._white(G)
+            return
+        # whitening from map images only (fallback descriptor)
         self.mu = G.mean(0)
         U, S, Vt = np.linalg.svd(G - self.mu, full_matrices=False)
         k = min(256, len(S))
@@ -98,7 +102,9 @@ class Visual(PlaceRecognizer):
         self.G = self._white(G)
 
     def _white(self, g):
-        w = (np.atleast_2d(g) - self.mu) @ self.W
+        w = np.atleast_2d(g) - self.mu
+        if self.W is not None:
+            w = w @ self.W
         return w / np.maximum(np.linalg.norm(w, axis=1, keepdims=True), 1e-12)
 
     def localize(self, frame: Frame, budget_s: float | None = None) -> Estimate:
