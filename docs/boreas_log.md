@@ -393,3 +393,10 @@ existing rows of the split files are unchanged. All configurations were
 frozen at commit `58348e0` before the first hold-out frame was read
 (`scripts/boreas/run_holdout.sh`); runs `holdout-*`. No choice of any kind
 may be made on these sets.
+
+- MegaLoc (2026-11-11): the user permitted the `torch.hub` load. New row
+  `visual_megaloc`: MegaLoc global descriptor (8,448-D, compared by cosine
+  similarity as it comes, no whitening), top 50, same SuperPoint + LightGlue
+  + PnP as `visual`. It was added after the hold-out freeze; nothing about it
+  was tuned on any set. Runs `megaloc-*` on all eight sets start after the
+  hold-out `visual` group so they do not slow that budget-limited run.
