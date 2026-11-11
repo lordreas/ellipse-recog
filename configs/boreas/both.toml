@@ -1,0 +1,64 @@
+# Control (plan section 9): map from both directions of the map sequence; every 2020-12-01 query is
+# then a same-view query (set A of the "both" split, 796 queries).
+
+[run]
+name = "both"
+map_split = "both"
+sets = ["A"]
+split = "all"
+budget_s = 2.0
+refine = true
+
+[methods.keyframe_oracle]
+method = "keyframe_oracle"
+
+[methods.scan_context_top50]
+method = "scan_context"
+top_k = 50
+
+[methods.btc]
+method = "btc"
+
+[methods.std]
+method = "std"
+
+[methods.visual]
+method = "visual"
+top_k = 50
+
+[methods.ours_l3_clip]
+method = "ours"
+landmarks = "objects"
+feature = "clip"
+record_bytes_per_point = 4000
+[methods.ours_l3_clip.landmark_params]
+clip = true
+[methods.ours_l3_clip.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+
+[methods.ours_l3_clip_kfq]
+method = "ours"
+landmarks = "objects"
+feature = "clip"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_l3_clip_kfq.landmark_params]
+clip = true
+[methods.ours_l3_clip_kfq.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+
