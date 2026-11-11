@@ -351,3 +351,33 @@ options `map_tuples`, `query_pool` (and `tuple_take`) of `methods/ours.py`;
   candidate; both are run on the test split.
 - Maps are now cached per registry method and map key (not per run name), so
   variants of one method share a map.
+- **Test split, all six sets** (`imp17-*`, six processes in parallel), place /
+  (0.25 m, 2 deg) before ICP: `ours_refit_p06_polish` A 100 / 98, B 100 / 97,
+  B2 93 / 89, C 84 / 82, D 78 / 76; `ours_refit_polish` A 98 / 98, B 98 / 98,
+  B2 88 / 88, C 64 / 64, D 57 / 57; `ours` A 93 / 66, B 97 / 67, B2 76 / 58,
+  C 52 / 39, D 43 / 35. Per session for the p06 variant, C: snow 77, rain 97,
+  summer 81, night 82; D: 82 / 90 / 69 / 70. Wrong answers: 0 of 3,279 /
+  2,682 / 2,242 answers; no accepted absent query (615). Median error before
+  ICP 6-10 cm, 0.09-0.13 deg. Back-end of the p06 variant: answered 21 ms
+  median (90th percentile 0.28 s), failed in-map 2.0 s, absent 1.5 s.
+- **Disclosure:** the funnel diagnosis that motivated `refit`, `p_hit` and
+  `polish` used failed C/D *test* queries. The parameters were chosen on the
+  validation split, but C and D are not a clean hold-out for these variants.
+- **Scan Context point filter** (baseline fairness). A check on 80 set-A
+  queries showed that removing isolated points lifts Scan Context from 81%
+  to 100%; the likely cause is sparse high returns such as overhead wires in
+  a maximum-height descriptor. (That first check used test queries; the
+  setting was then chosen on the validation split only,
+  `configs/boreas/baseline_tuning.toml`, run `tune-sc-val`: place level
+  A / B / B2 / C / D without filter 93 / 95 / 95 / 56 / 66; 0.5 m voxels with
+  fewer than 3 points removed everywhere 100 / 95 / 95 / 84 / 92; within 50 m
+  100 / 95 / 95 / 80 / 91; within 25 m 100 / 95 / 95 / 57 / 76.) Selected:
+  everywhere, for map and query (`scan_context_filtered`). Test split: A 100,
+  B 44, B2 43, C 79 (snow 17, rain 100, summer 98, night 99), D 27. So it
+  helps in the same view and hurts in the opposite view on test, against the
+  validation result; both Scan Context rows are reported.
+- Object extraction: `cluster = "range_image"` option (range-image adjacency
+  with the same range-adaptive distance): 0.12 s instead of 0.29 s per scan
+  on a loaded machine, 424 instead of 197 objects, only 25% of them within
+  0.3 m of an object of the current extractor. Not evaluated for accuracy.
+- Merged report with figures for all main rows: `data/work/runs/merged-all/`.

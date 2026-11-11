@@ -70,40 +70,92 @@ def cluster(p: np.ndarray, base: float = 0.3, slope: float = 0.012, cap: float =
     return connected_components(g, directed=False)[1]
 
 
+def range_image_clusters(p: np.ndarray, ring: np.ndarray, voxel: float, base: float = 0.3, slope: float = 0.012,
+                         cap: float = 0.9, width: int = 1800):
+    """Clusters from range-image adjacency (improvement idea: a fast replacement for ``cluster``).
+
+    Points are placed in a rings x azimuth image (one point per cell, the nearest). Cells up to two
+    steps apart are linked if their points are closer than the same range-adaptive distance that
+    ``cluster`` uses; connected components give the clusters. Returns the voxel-downsampled points
+    of every cluster and their labels, the inputs of the per-cluster statistics.
+    """
+    rows = int(ring.max()) + 1
+    col = np.minimum(((np.arctan2(p[:, 1], p[:, 0]) + np.pi) / (2 * np.pi) * width).astype(np.int64), width - 1)
+    cell = ring.astype(np.int64) * width + col
+    order = np.lexsort((np.einsum('ij,ij->i', p, p), cell))
+    rep = order[np.r_[True, cell[order][1:] != cell[order][:-1]]]
+    p, cell = p[rep], cell[rep]
+    img = np.full(rows * width, -1, np.int64)
+    img[cell] = np.arange(len(p))
+    img = img.reshape(rows, width)
+    r_, c_ = cell // width, cell % width
+    rr = np.hypot(p[:, 0], p[:, 1])
+    src, dst = [], []
+    for dr, dc in ((0, 1), (0, 2), (1, -1), (1, 0), (1, 1), (2, -1), (2, 0), (2, 1)):
+        r2 = r_ + dr
+        ok = r2 < rows
+        j = np.full(len(p), -1, np.int64)
+        j[ok] = img[r2[ok], (c_[ok] + dc) % width]
+        i = np.flatnonzero(j >= 0)
+        j = j[i]
+        d = np.linalg.norm(p[i] - p[j], axis=1)
+        keep = d <= np.clip(base + slope * 0.5 * (rr[i] + rr[j]), base, cap)
+        src.append(i[keep])
+        dst.append(j[keep])
+    src, dst = np.concatenate(src), np.concatenate(dst)
+    lab = connected_components(coo_matrix((np.ones(len(src)), (src, dst)), shape=(len(p), len(p))), directed=False)[1]
+    vox = np.floor(p / voxel).astype(np.int64)
+    vox -= vox.min(axis=0)
+    dims = vox.max(axis=0) + 1
+    lin = ((lab.astype(np.int64) * dims[0] + vox[:, 0]) * dims[1] + vox[:, 1]) * dims[2] + vox[:, 2]
+    _, inv, cnt = np.unique(lin, return_inverse=True, return_counts=True)
+    v = np.zeros((len(cnt), 3))
+    np.add.at(v, inv, p)
+    lab_v = np.zeros(len(cnt), np.int64)
+    lab_v[inv] = lab
+    return v / cnt[:, None], lab_v
+
+
 class Objects(Extractor):
     kind = 'objects'
 
     def __init__(self, voxel=0.15, min_height=0.3, max_height=6.0, max_range=60.0, max_footprint=2.0,
                  min_extent_z=0.5, min_points=12, clip=False, clip_model='ViT-B-16', sam_model='facebook/sam-vit-base',
-                 position='centroid'):
+                 position='centroid', cluster='euclidean'):
         super().__init__(voxel=voxel, min_height=min_height, max_height=max_height, max_range=max_range,
                          max_footprint=max_footprint, min_extent_z=min_extent_z, min_points=min_points, clip=clip,
                          clip_model=clip_model if clip else None, sam_model=sam_model if clip else None)
         if position != 'centroid':                 # keeps the cache key of the default unchanged
             self.params['position'] = position
+        if cluster != 'euclidean':
+            self.params['cluster'] = cluster
 
     def extract(self, frame: Frame) -> Landmarks:
         P = self.params
         p = frame.points.astype(np.float64)
         r = np.linalg.norm(p[:, :2], axis=1)
-        p = p[(r > 2.5) & (r < P['max_range'])]
+        sel = (r > 2.5) & (r < P['max_range'])
+        p, ring = p[sel], frame.ring[sel]
         h = height_above_ground(p)
         ground_z = p[:, 2] - h
         keep = (h > P['min_height']) & (h < P['max_height'])
-        p, ground_z = p[keep], ground_z[keep]
-        gtree = cKDTree(p[:, :2])
+        p, ground_z, ring = p[keep], ground_z[keep], ring[keep]
+        axis = P.get('position', 'centroid') == 'axis'
+        gtree = cKDTree(p[:, :2]) if axis else None
         if len(p) < P['min_points']:
             return Landmarks.empty(self.kind)
-        v = voxel_downsample(p, P['voxel'])
-        lab = cluster(v)
+        if P.get('cluster', 'euclidean') == 'range_image':
+            v, lab = range_image_clusters(p, ring, P['voxel'])
+        else:
+            v = voxel_downsample(p, P['voxel'])
+            lab = cluster(v)
         order = np.argsort(lab, kind='stable')
         lab_s = lab[order]
         starts = np.flatnonzero(np.r_[True, lab_s[1:] != lab_s[:-1]])
         ends = np.r_[starts[1:], len(lab_s)]
+        big = ends - starts >= P['min_points']
         xyz, sal, size, geom, members = [], [], [], [], []
-        for s, e in zip(starts, ends):
-            if e - s < P['min_points']:
-                continue
+        for s, e in zip(starts[big], ends[big]):
             c = v[order[s:e]]
             xy = c[:, :2] - c[:, :2].mean(0)
             ev2, vec2 = np.linalg.eigh(np.cov(xy.T) + 1e-9 * np.eye(2))
@@ -114,7 +166,7 @@ class Objects(Extractor):
             if major > P['max_footprint'] or ez < P['min_extent_z']:
                 continue
             ev3 = np.clip(np.linalg.eigvalsh(np.cov(c.T)), 0, None)[::-1]
-            if P.get('position', 'centroid') == 'axis':
+            if axis:
                 centre = c[:, :2].mean(0) + vec2 @ ((proj.max(0) + proj.min(0)) / 2)
                 if major < 0.8 and len(c) >= 8:
                     cc, rad = circle_fit(c[:, :2])

@@ -4,6 +4,11 @@ Ring-sector grid (20 rings x 60 sectors, 80 m) of the maximum point height;
 ring-key retrieval of the top-k map keyframes (no temporal exclusion), then
 the column shift with the smallest cosine distance gives place and yaw.
 Retrieval-only: the estimate is the keyframe pose rotated by the yaw offset.
+
+``filter_voxel`` > 0 removes isolated points before the descriptor is computed, for map and query
+alike: points in voxels of that size holding fewer than ``filter_min_points`` points, within
+``filter_range`` metres of the sensor (0 = everywhere). The maximum-height descriptor is sensitive
+to sparse high returns (overhead wires, airborne snow); see docs/boreas_log.md.
 """
 from __future__ import annotations
 
@@ -31,6 +36,18 @@ def scan_context(points: np.ndarray, rings=20, sectors=60, max_range=80.0, lidar
     return sc.reshape(rings, sectors)
 
 
+def remove_isolated(p: np.ndarray, voxel: float, min_points: int, max_range: float) -> np.ndarray:
+    key = np.floor(p / voxel).astype(np.int64)
+    key -= key.min(axis=0)
+    dims = key.max(axis=0) + 1
+    lin = (key[:, 0] * dims[1] + key[:, 1]) * dims[2] + key[:, 2]
+    _, inv, cnt = np.unique(lin, return_inverse=True, return_counts=True)
+    keep = cnt[inv] >= min_points
+    if max_range > 0:
+        keep |= np.hypot(p[:, 0], p[:, 1]) > max_range
+    return p[keep]
+
+
 def ring_key(sc: np.ndarray) -> np.ndarray:
     return sc.mean(axis=1)
 
@@ -51,14 +68,24 @@ def sc_distance(q: np.ndarray, c: np.ndarray) -> tuple[float, int]:
 
 @register('scan_context')
 class ScanContext(PlaceRecognizer):
-    def __init__(self, rings=20, sectors=60, max_range=80.0, top_k=10, lidar_height=2.0):
+    def __init__(self, rings=20, sectors=60, max_range=80.0, top_k=10, lidar_height=2.0,
+                 filter_voxel=0.0, filter_min_points=3, filter_range=25.0):
         super().__init__(rings=rings, sectors=sectors, max_range=max_range, top_k=top_k, lidar_height=lidar_height)
+        if filter_voxel > 0:                       # only then part of the config, so existing maps stay valid
+            self.params.update(filter_voxel=filter_voxel, filter_min_points=filter_min_points,
+                               filter_range=filter_range)
+
+    def map_key(self) -> dict:
+        return {k: v for k, v in self.config().items() if k not in ('name', 'top_k')}
 
     def needs_images_for_map(self) -> bool:
         return False
 
     def _sc(self, points):
         p = self.params
+        if p.get('filter_voxel', 0) > 0:
+            points = remove_isolated(np.asarray(points, dtype=np.float64), p['filter_voxel'], p['filter_min_points'],
+                                     p['filter_range'])
         return scan_context(points, p['rings'], p['sectors'], p['max_range'], p['lidar_height'])
 
     def build_map(self, frames: Iterable[MapFrame], workdir: Path) -> None:

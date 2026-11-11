@@ -232,6 +232,16 @@ min_fraction = 0.15
 method = "scan_context"
 # original setting: 10 ring-key candidates
 
+[methods.scan_context_filtered]
+method = "scan_context"
+# top 50 plus removal of isolated points (voxels of 0.5 m with fewer than 3 points) for map and query.
+# The maximum-height descriptor is sensitive to sparse high returns (overhead wires, airborne snow).
+# Filter chosen on the validation region (configs/boreas/baseline_tuning.toml, run tune-sc-val).
+top_k = 50
+filter_voxel = 0.5
+filter_min_points = 3
+filter_range = 0.0
+
 [methods.scan_context_top50]
 method = "scan_context"
 # 50 ring-key candidates (same retrieval depth as visual); on set A the true keyframe is among the

@@ -1,0 +1,42 @@
+# Baseline tuning on the validation region only (2026-11-11): point filter for Scan Context.
+# The selected setting goes into main.toml as `scan_context_filtered`.
+
+[run]
+name = "baseline_tuning"
+map_split = "outbound"
+sets = ["A", "B", "B2", "C", "D"]
+split = "validation"
+budget_s = 2.0
+refine = false
+
+[methods.sc50]
+method = "scan_context"
+top_k = 50
+
+[methods.sc50_f05_3_r25]
+method = "scan_context"
+top_k = 50
+filter_voxel = 0.5
+filter_min_points = 3
+filter_range = 25.0
+
+[methods.sc50_f05_3_all]
+method = "scan_context"
+top_k = 50
+filter_voxel = 0.5
+filter_min_points = 3
+filter_range = 0.0
+
+[methods.sc50_f03_2_r25]
+method = "scan_context"
+top_k = 50
+filter_voxel = 0.3
+filter_min_points = 2
+filter_range = 25.0
+
+[methods.sc50_f05_3_r50]
+method = "scan_context"
+top_k = 50
+filter_voxel = 0.5
+filter_min_points = 3
+filter_range = 50.0
