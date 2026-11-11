@@ -118,4 +118,9 @@ def make_extractor(kind: str, **params) -> Extractor:
     if kind == 'mono_objects':
         from .mono_objects import MonoObjects
         return MonoObjects(**params)
-    raise KeyError(kind)
+    try:                                      # other kinds: module ``<kind>.py`` with ``EXTRACTOR = <its class>``
+        import importlib
+        mod = importlib.import_module(f'{__package__}.{kind}')
+    except ModuleNotFoundError as e:
+        raise KeyError(kind) from e
+    return mod.EXTRACTOR(**params)
