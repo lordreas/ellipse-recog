@@ -249,3 +249,9 @@ Median error of place-level successes before ICP, median back-end / total time, 
 - Control map from both directions (`configs/boreas/both.toml`), all 796
   `2020-12-01` queries same-view: ported `ours_l3_clip` 3%, improved
   `ours_l3_clip_kfq` 56% (place), 50% within 0.25 m before ICP.
+- **Full run of the more-objects variant (`imp9-more-full`), test split**
+  (`ours_l3_kfq_more`: keyframe tuples + map-rule query, `geom` feature, looser
+  object filter): A 83%, B 92%, B2 64% (place); within (0.25 m, 2 deg) before
+  ICP 75 / 83 / 55%; median error 11-14 cm; 0 wrong answers of 814; median
+  back-end 16 ms. For comparison BTC: 84 / 78 / 67%, 69 / 46 / 36% before ICP,
+  0 wrong, 406 ms.
