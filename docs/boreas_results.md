@@ -130,7 +130,8 @@ query, and `visual` needs its full budget to reach 90% on A.
 | visual | 79 | 72 / 79 | 65 / 79 |
 | ours_l3_clip (ported) | 3 | 3 / 3 | 3 / 3 |
 | ours_l3_clip_kfq | 56 | 55 / 56 | 50 / 56 |
-| **ours_l3_kfq_more** | **93** | **88** / 93 | **69** / 93 |
+| ours_l3_kfq_more | 93 | **88** / 93 | **69** / 93 |
+| **ours_l3_kfq_more2** | **98** | 84 / 98 | 53 / 98 |
 
 `visual` goes from 1% on B2 to 79% here, on the same queries. Its failure
 was the viewing direction, nothing else.
