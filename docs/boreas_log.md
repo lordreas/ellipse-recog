@@ -276,3 +276,24 @@ Median error of place-level successes before ICP, median back-end / total time, 
   (0.5 m, 5 deg) before ICP 90 / 93 / 73%, within (0.25 m, 2 deg) 66 / 67 /
   58%; 0 wrong of 907; back-end 17 ms. Triangles on top of `more` objects:
   validation A 83%, B 71%, B2 67% (no gain).
+
+## Correction (2026-11-11): speed
+
+The first report called the improved `ours` "25 times faster than BTC". That
+compared its back-end (17 ms) with BTC's full native call (0.18-0.41 s,
+including BTC's own feature extraction). `ours` also needs the L3 object
+extraction: 0.34 s per scan on a quiet machine (median of 8 scans; 0.62 s
+under load), 78% of it in `objects.cluster` (all point pairs within 0.9 m via
+`cKDTree.query_pairs`). End to end, `ours` is about 2 times slower than BTC
+today. A faster clustering (voxel-grid or range-image connected components)
+is the obvious fix and would change the landmarks, so it needs re-evaluation.
+
+## Decision (2026-11-11): the improved configuration is `ours`
+
+The user decided that the improvement-milestone configuration becomes the
+method. In `configs/boreas/main.toml`, `ours` is now the tuple hash with
+keyframe map tuples and the map-rule query pool on loosened L3 objects
+(identical to `ours_l3_kfq_more2`). The ported configurations (`ours_l1`,
+`ours_l2_*`, `ours_l3*`) remain as ablation rows. The code paths are the
+options `map_tuples`, `query_pool` (and `tuple_take`) of `methods/ours.py`;
+`tuplehash/` itself is unchanged apart from the `kernel` argument.

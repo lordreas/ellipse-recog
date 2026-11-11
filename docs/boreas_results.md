@@ -29,8 +29,14 @@ Implementation details, deviations and every intermediate number are in
    | within (0.5 m, 5°) before ICP | 90% | 93% | 73% |
    | within (0.25 m, 2°) before ICP | 66% | 67% | 58% |
 
-   It gives **no wrong answer** (0 of 907), its median back-end time is
-   **17 ms**, and it uses geometry only (no CLIP).
+   It gives **no wrong answer** (0 of 907) and uses geometry only (no CLIP).
+   Its retrieval and verification take 17 ms (median), but the object
+   extraction before them takes 0.34 s per scan in unoptimised Python
+   (0.62 s while other jobs were running). End to end it is therefore about
+   2 times slower than BTC (0.18 s, compiled C++, extraction included), not
+   faster. 78% of the extraction is one clustering step that collects every
+   point pair within 0.9 m; that step can be made much faster, but this is
+   not shown yet.
 
    The two tuple changes are:
    - map tuples built per keyframe, so they come from a set as dense as one scan;
@@ -38,7 +44,7 @@ Implementation details, deviations and every intermediate number are in
 
    That beats BTC on every set: BTC finds the place for 84 / 78 / 67%, has
    83 / 73 / 64% within (0.5 m, 5°) and 69 / 46 / 36% within (0.25 m, 2°)
-   before ICP, and needs 0.4 s. A stricter object filter
+   before ICP. A stricter object filter
    (`ours_l3_kfq_more`, 83 / 92 / 64%) is more precise when it succeeds. These
    variants were chosen on the validation region; the numbers here are the
    test split.
@@ -86,8 +92,10 @@ interval (100 m route blocks) at the place level.
 | ours_l3_kfq_more_axis | 76 [69–83] | 69 / 76 | 95 [90–99] | 86 / 95 | 53 [44–63] | 45 / 53 |
 | **ours_l3_kfq_more2** (looser objects) | **93** [89–96] | 66 / 93 | **97** [94–100] | 67 / 97 | **76** [70–83] | 58 / 76 |
 
-Median error of the place-level successes before ICP, median back-end time,
-and wrong answers:
+Median error of the place-level successes before ICP, median back-end time
+(for `ours`: after landmark extraction, which adds 0.34 s per scan; for BTC
+and STD: the full native call including their own extraction), and wrong
+answers:
 
 | method | median error A / B / B2 | back-end | wrong answers |
 |---|---|---:|---:|
@@ -105,7 +113,10 @@ pose levels only after ICP. From the oracle's start ICP always converges.
 ## Recall against back-end budget (test split, before ICP, idle machine)
 
 Place-level success (%) at budgets of 0.1 / 0.5 / 2 s. Results later than the
-budget count as failures. Median back-end time is from the same runs, run
+budget count as failures. The budget limits the back-end only; landmark
+extraction for `ours` (0.34 s per scan, Python) is outside it, while BTC's and
+STD's native calls include their extraction. Median back-end time is from the
+same runs, run
 one after another without parallel load.
 
 | method | A | B | B2 | median back-end |
@@ -117,7 +128,8 @@ one after another without parallel load.
 | visual | 39 / 74 / 90 | 1 / 2 / 3 | 0 / 1 / 1 | 0.13 / 0.52 / 1.2 s |
 | ours_l3_clip (ported) | 2 / 2 / 2 | 4 / 4 / 4 | 1 / 1 / 1 | 4 ms |
 
-The improved tuple hash keeps 77-90% at 0.1 s. BTC needs about 0.18 s per
+The improved tuple hash keeps 77-90% at 0.1 s of back-end time (plus its
+extraction, see above). BTC needs about 0.18 s per
 query, and `visual` needs its full budget to reach 90% on A.
 
 ## Control: map from both directions (all 796 `2020-12-01` queries same-view)
