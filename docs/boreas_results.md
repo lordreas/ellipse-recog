@@ -21,25 +21,27 @@ Implementation details, deviations and every intermediate number are in
    the index (0.2–2.7% survive).
 4. **Improvement milestone:** two changes to how tuples are chosen, with the
    hashing, retrieval and verification unchanged, plus a looser LiDAR-object
-   extractor, give `ours_l3_kfq_more`:
+   extractor, give `ours_l3_kfq_more2`:
 
    | | A | B | B2 |
    |---|---:|---:|---:|
-   | finds the place | 83% | **92%** | 64% |
-   | within (0.25 m, 2°) before ICP | 75% | 83% | 55% |
+   | finds the place | **93%** | **97%** | **76%** |
+   | within (0.5 m, 5°) before ICP | 90% | 93% | 73% |
+   | within (0.25 m, 2°) before ICP | 66% | 67% | 58% |
 
-   It gives **no wrong answer** (0 of 814), its median back-end time is
-   **16 ms**, and it uses geometry only (no CLIP).
+   It gives **no wrong answer** (0 of 907), its median back-end time is
+   **17 ms**, and it uses geometry only (no CLIP).
 
    The two tuple changes are:
    - map tuples built per keyframe, so they come from a set as dense as one scan;
    - the query enumerating combinations from more neighbours, as the map side does.
 
-   That matches BTC (84 / 78 / 67%) on A and B2, beats it on the
-   opposite-view set B, is more accurate before ICP on every set, and is 25
-   times faster. With a map from both directions it is the best method (93%).
-   These variants were chosen on the validation region; the numbers here are
-   the test split.
+   That beats BTC on every set: BTC finds the place for 84 / 78 / 67%, has
+   83 / 73 / 64% within (0.5 m, 5°) and 69 / 46 / 36% within (0.25 m, 2°)
+   before ICP, and needs 0.4 s. A stricter object filter
+   (`ours_l3_kfq_more`, 83 / 92 / 64%) is more precise when it succeeds. These
+   variants were chosen on the validation region; the numbers here are the
+   test split.
 
 ## Setup
 
@@ -82,6 +84,7 @@ interval (100 m route blocks) at the place level.
 | ours_l3_clip_kfq3 (triangles) | 38 [30–46] | 37 / 38 | 58 [48–68] | 55 / 58 | 19 [13–28] | 17 / 19 |
 | **ours_l3_kfq_more** | 83 [77–88] | **75** / 83 | **92** [88–96] | **83** / 92 | 64 [56–72] | **55** / 64 |
 | ours_l3_kfq_more_axis | 76 [69–83] | 69 / 76 | 95 [90–99] | 86 / 95 | 53 [44–63] | 45 / 53 |
+| **ours_l3_kfq_more2** (looser objects) | **93** [89–96] | 66 / 93 | **97** [94–100] | 67 / 97 | **76** [70–83] | 58 / 76 |
 
 Median error of the place-level successes before ICP, median back-end time,
 and wrong answers:
@@ -93,6 +96,7 @@ and wrong answers:
 | visual | 0.10 m on A (B, B2: wrong) | 2.0 s (budget) | 321 of 667 |
 | scan_context_top50 | 0.70 / 4.75 / 4.81 m | 0.03 s | always answers; 342 of 1,018 wrong |
 | ours_l3_kfq_more | 0.11 / 0.11 / 0.14 m | **0.016 s** | **0 of 814** |
+| ours_l3_kfq_more2 | 0.16 / 0.17 / 0.17 m | **0.017 s** | **0 of 907** |
 
 Scan Context and `keyframe_oracle` return a keyframe pose. In the opposite
 direction that pose is in the other lane, about 5 m off, so they reach the
@@ -198,12 +202,16 @@ explicit opposite-view sets). The closest, with sources, are in
    geometric `geom` feature makes no difference: the true tuple is found
    within the first few candidates or not at all. CLIP may still matter for
    verification or under clutter; that is untested.
-3. **Precision is perfect so far** (no wrong answer in about 2,300 answers of
+3. **Precision is perfect so far** (no wrong answer in about 3,200 answers of
    the improved variants), and successes take 6–9 ms. The 2 s budget is
    almost unused, which leaves room to use more of it, for example for more
    tuples or a second landmark type.
-4. **The remaining failures are missing detections.** Failed frames have
-   fewer objects, and a larger hash radius changes nothing. Ideas in order:
+4. **The number of repeatable landmarks per scan is the main lever.**
+   Failed frames have fewer objects, a larger hash radius changes nothing,
+   and loosening the object filter raised the success rate from 34 to 83 to
+   93% on A. Looser objects (up to 4 m footprint) cost some precision (median
+   error 16–17 cm instead of 11–14 cm), which the common ICP removes.
+   Ideas in order:
    - a better object extractor: stable segmentation, and the poles/trunks
      that the axis variant already helps on B;
    - combine L3 objects with a better corner type;

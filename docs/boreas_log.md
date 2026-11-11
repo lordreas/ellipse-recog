@@ -270,3 +270,9 @@ Median error of place-level successes before ICP, median back-end / total time, 
   ICP 75 / 83 / 55%; median error 11-14 cm; 0 wrong answers of 814; median
   back-end 16 ms. For comparison BTC: 84 / 78 / 67%, 69 / 46 / 36% before ICP,
   0 wrong, 406 ms.
+- Looser object filter (`ours_l3_kfq_more2`: `max_footprint` 4 m,
+  `min_extent_z` 0.25 m, `min_points` 6, `max_range` 100 m), validation A 90%,
+  B 95%, B2 86%; **test split A 93%, B 97%, B2 76%** (place), within
+  (0.5 m, 5 deg) before ICP 90 / 93 / 73%, within (0.25 m, 2 deg) 66 / 67 /
+  58%; 0 wrong of 907; back-end 17 ms. Triangles on top of `more` objects:
+  validation A 83%, B 71%, B2 67% (no gain).

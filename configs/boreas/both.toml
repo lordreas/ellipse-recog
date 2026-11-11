@@ -83,3 +83,25 @@ fit_radius = 0.5
 verification_radius = 0.8
 min_fraction = 0.15
 min_extra = 4
+
+[methods.ours_l3_kfq_more2]
+method = "ours"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_l3_kfq_more2.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_l3_kfq_more2.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
