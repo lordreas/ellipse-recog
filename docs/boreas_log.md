@@ -240,3 +240,12 @@ Median error of place-level successes before ICP, median back-end / total time, 
 | association_l3_clip | 0.08 m, 0.17° | 0.07 m, 0.15° | – | 0.223 | 0.223 | 0 of 38 answered |
 | ours_l3_clip_kfq | 0.09 m, 0.22° | 0.08 m, 0.24° | 0.10 m, 0.24° | 0.025 | 0.027 | 0 of 355 answered |
 | ours_l3_clip_kfq3 | 0.09 m, 0.22° | 0.09 m, 0.27° | 0.12 m, 0.26° | 0.594 | 0.594 | 0 of 391 answered |
+- Object extractor, more objects (`max_footprint` 3 m, `min_extent_z` 0.3 m,
+  `min_points` 8, `max_range` 80 m), keyframe tuples + map-rule query, `geom`
+  feature, validation: A 81%, B 81%, B2 76% (vs. 49 / 71 / 62%), still no
+  wrong answer, back-end 8 ms; fewer within 0.25 m before ICP (67 / 48 / 43%)
+  because larger objects have noisier centroids. Merge radius 1.2 m instead
+  of 0.6 m: no change (A 48%, B 71%, B2 67%).
+- Control map from both directions (`configs/boreas/both.toml`), all 796
+  `2020-12-01` queries same-view: ported `ours_l3_clip` 3%, improved
+  `ours_l3_clip_kfq` 56% (place), 50% within 0.25 m before ICP.
