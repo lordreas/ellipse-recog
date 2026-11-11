@@ -583,3 +583,53 @@ Not yet done: custom kernels, object extraction on the GPU, a registered
 method that uses this path (the benchmark reads landmarks from the cache), a
 run on the test split.
 
+
+## Night of 2026-11-11/12: GPU pipeline, vote-first decision, new baseline, camera landmarks
+
+User decisions (2026-11-11, late evening): go for the run-time steps R2-R5,
+the vote-first decision (V1), dense tuple sampling (V0, V2), BEVPlace++ (B1)
+and the camera landmark studies (C1-C4). Wrong answers matter more than
+missed ones (loop closure). CuPy raw kernels are accepted as the tool chain.
+Oxford RobotCar is dropped (withdrawn by its owners on 2026-10-22; calibration
+problems reported to the user). Implementation by Opus agents in parallel;
+the lead session checks each delivery and writes this log. Times measured
+during the night share the GPU and the processor with other jobs and are
+marked; the timing table on the idle machine is at the end of this section.
+
+Preparation: `cupy-cuda13x` 14.2 as the optional dependency `gpu` (raw
+kernels compile at run time; arrays are shared with PyTorch without copies).
+The batch stages of the benchmark moved to `src/ellipse_recog/gpu/torch_ops.py`.
+`methods/__init__.py` imports optional method modules if they exist;
+`make_extractor` finds a landmark kind `<kind>` in `landmarks/<kind>.py`.
+
+### R3: object extraction on the GPU (`landmarks/objects_gpu.py`)
+
+Same rule as `landmarks/objects.py`: range and height filter with the ground
+grid, voxel downsampling, links between voxels within the range-dependent
+distance, connected components, cluster statistics. Ten CUDA kernels in
+`gpu/extract_kernels.py`; PyTorch does the radix sorts and prefix sums.
+
+- Links: uniform grid with cells of 0.9 m; every voxel tests the forward half
+  of its 27 neighbour cells; linked voxels are joined in a union-find with
+  atomic compare-and-swap. The smaller root wins, so the root is the smallest
+  voxel index, which is SciPy's label order.
+- Identical output by construction: every float operation that decides a
+  filter or a link runs in NumPy's order without fused multiply-add; voxel
+  sums run in input order; the cluster mean falls back to a sequential sum
+  where the parallel sum could round differently.
+- Agreement (agent, 747 frames: 224 map keyframes and all 523 validation
+  queries): voxels, labels, object count (137,129) and float32 positions
+  bit-identical; 3 objects differ in a `geom` value by at most 1.8e-15.
+  Independent check by the lead session on 40 other validation frames: 7,353
+  objects on both sides, no difference in position, size, saliency or feature.
+- Time, measured under load (processor load 40-55 on 16 threads): GPU 0.80 ms
+  median per scan end to end (0.43 ms device time), processor 717 ms in the
+  same run (216-314 ms at lower load). Largest GPU parts: union-find 0.10 ms,
+  three radix sorts 0.09 ms, upload of the points 0.08 ms.
+- The cached processor landmarks stand for the GPU extractor in accuracy
+  runs. `position = "axis"` and `cluster = "range_image"` are not implemented
+  on the GPU.
+- Processor-code quirk found and reproduced, not changed:
+  `height_above_ground` looks up the 3 x 3 neighbour cells through the linear
+  index, which wraps at the row ends to a cell about 200 m away. It changes
+  the height-filter decision for 9 of 8.7 million kept points in 60 frames.
