@@ -98,6 +98,24 @@ Scan Context and `keyframe_oracle` return a keyframe pose. In the opposite
 direction that pose is in the other lane, about 5 m off, so they reach the
 pose levels only after ICP. From the oracle's start ICP always converges.
 
+## Recall against back-end budget (test split, before ICP, idle machine)
+
+Place-level success (%) at budgets of 0.1 / 0.5 / 2 s. Results later than the
+budget count as failures. Median back-end time is from the same runs, run
+one after another without parallel load.
+
+| method | A | B | B2 | median back-end |
+|---|---|---|---|---:|
+| ours_l3_kfq_more | 77 / 82 / 83 | 90 / 92 / 92 | 57 / 63 / 64 | 11 ms |
+| btc | 17 / 84 / 84 | 14 / 78 / 78 | 17 / 67 / 67 | 179 ms (late at 0.1 s) |
+| std | 77 / 77 / 77 | 57 / 57 / 57 | 43 / 43 / 43 | 106 ms |
+| scan_context_top50 | 82 / 82 / 82 | 63 / 63 / 63 | 51 / 51 / 51 | 19 ms |
+| visual | 39 / 74 / 90 | 1 / 2 / 3 | 0 / 1 / 1 | 0.13 / 0.52 / 1.2 s |
+| ours_l3_clip (ported) | 2 / 2 / 2 | 4 / 4 / 4 | 1 / 1 / 1 | 4 ms |
+
+The improved tuple hash keeps 77-90% at 0.1 s. BTC needs about 0.18 s per
+query, and `visual` needs its full budget to reach 90% on A.
+
 ## Control: map from both directions (all 796 `2020-12-01` queries same-view)
 
 | method | place | 0.5 m, 5° before / after ICP | 0.25 m, 2° before / after ICP |

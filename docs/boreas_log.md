@@ -75,7 +75,8 @@ inside `tuplehash`. Newest entries at the end of each section.
 - M7 partly: both-directions control, feature ablations, merged report and
   figures (`data/work/runs/merged-m1/`), results in
   [boreas_results.md](boreas_results.md). Missing: sets C, D, E (sequences
-  not on disk), budget sweep (running), README.
+  not on disk). Budget sweep done (0.1 / 0.5 / 2 s, idle machine, see
+  boreas_results.md); README has a Boreas section.
 
 ## Deviations from the plan
 
