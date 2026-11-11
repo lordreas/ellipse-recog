@@ -411,7 +411,35 @@ and 52 / 29; `std` 54 / 15 and 37 / 6. Wrong answers: `ours` variants 0 of
 1,775 / 1,969 / 2,165; `btc` 0 of 1,363. Per session, p06 variant (H / HD):
 2021-02-02 99 / 99, 2021-08-05 81 / 79, 2021-11-23 96 / 92;
 `scan_context_filtered` 100 / 50, 98 / 39, 100 / 41; `btc` 76 / 69, 40 / 30,
-67 / 59. `visual`: 90 / 78 and 3 / 0 (per session H / HD place: 97 / 3, 84 / 2, 87 / 2), 658 wrong of 1,895 answers. `visual_megaloc` runs: pending.
+67 / 59. `visual`: 90 / 78 and 3 / 0 (per session H / HD place: 97 / 3, 84 / 2, 87 / 2), 658 wrong of 1,895 answers. `visual_megaloc`: see the next section.
+
+### MegaLoc baseline, all eight sets (2026-11-11, runs `megaloc-abc`, `megaloc-de`, `megaloc-h`)
+
+Runs at commit `aac5cb7`, machine otherwise idle, 2 s budget. Test split,
+place level / (0.25 m, 2 deg) before ICP [after ICP]:
+A 100 / 97 [100], B 4 / 0 [3], B2 3 / 0 [1], C 92 / 73 [91], D 2 / 0 [1].
+Per session C: snow 100 / 89, rain 100 / 97, summer 100 / 93, night 67 / 13;
+D: 3, 3, 2, 1 (place). Hold-out (all queries): H 100 / 96 [100],
+HD 4 / 0 [2]; per session H 100, 100, 100 and HD 4, 3, 4.
+Answers: A 382 of 382 (0 wrong), B 288 of 318 (274 wrong), B2 118 (110 wrong),
+C 1,414 of 1,529 (10 wrong), D 735 of 1,280 (705 wrong), E 316 of 615 (all
+wrong by definition); H 1,349 (0 wrong), HD 770 (733 wrong). Threshold with
+validation precision >= 0.99 (inlier count 23): C+D recall 47%, precision
+89%, 20 of 615 not-in-map queries accepted.
+Time: 1.52 s median per query (descriptor 16 ms, search 2 ms, local matching
+of 50 candidates 1.48 s), 1.78 s at the 95th percentile.
+
+Retrieval alone (`scripts/boreas/retrieval_recall.py`, from the candidate
+lists in the debug records; test split; a retrieved keyframe within 15 m):
+MegaLoc first candidate A 100, B 2, B2 2, C 96, D 2; first 50: 100, 23, 20,
+100, 25. Within 25 m, first candidate: 100, 5, 3, 97, 4. Set C per session,
+first candidate: 100, 100, 100, night 85 (first 50: 100 everywhere).
+Whitened GeM-DINOv2 (`visual`), first candidate: 17, 2, 1, 6, 1; first 50:
+84, 25, 21, 69, 20.
+
+Reading: on same-view queries MegaLoc is the strongest baseline at the place
+level (A, snow, rain, summer, hold-out). It loses at night in the local
+matching, not in the retrieval. In the opposite view it fails like `visual`.
 
 ### Run-time measurements of `ours_refit_p06_polish` (2026-11-11)
 

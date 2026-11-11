@@ -14,6 +14,9 @@ every intermediate number are in [boreas_log.md](boreas_log.md).
    for 87% of same-direction queries five days later and 66% across snow,
    rain, summer and night, but for at most 3% of opposite-direction queries
    in any set. With a map from both directions it recovers to 79%.
+   MegaLoc, a trained retrieval model, in the same pipeline
+   (`visual_megaloc`) is stronger in the same view (A 100%, C 92%) and
+   equally view-dependent (2–4% in the opposite view).
 3. **The tuple hash as ported does not work on real data** (at most 4%). The
    merged map is 6–9 times denser than one scan, so a query tuple almost never
    exists in the index.
@@ -29,17 +32,21 @@ every intermediate number are in [boreas_log.md](boreas_log.md).
    |---|---:|---:|---:|---:|---:|
    | finds the place | 100% | 100% | 93% | 84% | 78% |
    | within (0.25 m, 2°) **before ICP** | 98% | 97% | 89% | 82% | 76% |
-   | best baseline, finds the place | 100% (Scan Context, filtered) | 78% (BTC) | 67% (BTC) | 79% (Scan Context, filtered) | 40% (BTC) |
-   | best baseline within (0.25 m, 2°) before ICP | 75% (`visual`) | 46% (BTC) | 36% (BTC) | 49% (`visual`) | 20% (BTC) |
+   | best baseline, finds the place | 100% (Scan Context, filtered; MegaLoc) | 78% (BTC) | 67% (BTC) | 92% (MegaLoc) | 40% (BTC) |
+   | best baseline within (0.25 m, 2°) before ICP | 97% (MegaLoc) | 46% (BTC) | 36% (BTC) | 73% (MegaLoc) | 20% (BTC) |
 
    Its median error before ICP is 6–10 cm and 0.1°.
 6. **No wrong answers.** No variant of `ours` returned a wrong pose (0 of
    3,279 answers for the best variant) or accepted any of the 615 not-in-map
-   queries. BTC shares this property; Scan Context, STD and `visual` need a
-   score threshold.
-7. **Where a baseline is still ahead:** Scan Context with a point filter,
-   followed by ICP, is better on same-view queries in rain, summer and night
-   (98–100% against 81–97%).
+   queries. BTC shares this property; Scan Context, STD and the two camera
+   baselines need a score threshold.
+7. **Where baselines are ahead: same-view queries.** MegaLoc with local
+   matching finds the place for 100% of same-view queries in snow, rain and
+   summer (`ours_refit_p06_polish`: 77%, 97%, 81%) and for 100% of the
+   hold-out same-view queries (92%). At night it drops to 67% (82%). Scan
+   Context with a point filter, followed by ICP, is also ahead in rain,
+   summer and night (98–100%). In the opposite view every baseline is behind
+   (at most 78% five days later, at most 52% across conditions).
 8. **Speed is not a selling point yet.** Retrieval and verification take
    21 ms (median) when the answer is found, but object extraction adds
    0.34–0.41 s per scan in Python, failed queries use the whole 2 s budget,
@@ -59,12 +66,16 @@ configurations were frozen before the first of their frames was read:
 | btc | 61% [56–66], 48% | 52% [47–57], 29% |
 | std | 54% [49–59], 15% | 37% [33–41], 6% |
 | visual (camera) | 90% [87–92], 78% | 3% [2–4], 0% |
+| visual_megaloc (camera) | 100% [100–100], 96% | 4% [2–5], 0% |
 
 Per session, `ours_refit_p06_polish` reaches 99 / 99% (winter, same / opposite
 view), 81 / 79% (summer) and 96 / 92% (one year later). It gave no wrong
 answer in 2,165 answers. The hold-out agrees with sets C and D. `visual`
-gave 658 wrong poses in 1,895 answers. The MegaLoc rows are still running. All runs shared the
-machine with other runs, which matters for methods with a time budget.
+gave 658 wrong poses in 1,895 answers and `visual_megaloc` 733 in 2,119
+(none of them in the same view, 733 of 770 answers in the opposite view).
+The MegaLoc row was added after the freeze and nothing about it was tuned.
+All runs except the MegaLoc runs shared the machine with other runs, which
+matters for methods with a time budget.
 
 ## Setup
 
@@ -95,6 +106,7 @@ machine with other runs, which matters for methods with a time budget.
 | `scan_context_filtered` | the same after removing isolated points (0.5 m voxels with fewer than 3 points) from map and query scans; filter chosen on the validation region |
 | `btc`, `std` | released BTC / STD cores, upstream outdoor configurations, single scans, their plane ICP off |
 | `visual` | whitened GeM-DINOv2 retrieval (top 50), SuperPoint + LightGlue, PnP; forward camera only |
+| `visual_megaloc` | the same pipeline with the MegaLoc global descriptor (trained for place recognition, used as released) |
 | `ours` | tuple hash with per-keyframe map tuples and the map-rule query pool on LiDAR objects (about 200 per scan); geometry only |
 | `ours_refit_polish` | `ours` plus: a hypothesis that fails acceptance is refitted on its matches and tested again; after acceptance the pose is polished on landmark matches |
 | `ours_refit_p06_polish` | the same with the verifier's assumed re-match probability lowered from 0.8 to 0.6 |
@@ -114,9 +126,10 @@ common ICP, almost every one of these is within (0.25 m, 2°).
 | btc | 84 [77–90] | 78 [73–84] | 67 [59–74] | 60 [56–63] | 40 [36–44] |
 | std | 77 [70–83] | 57 [48–65] | 43 [36–50] | 47 [43–51] | 28 [24–31] |
 | visual | 87 [83–90] | 3 [1–6] | 1 [0–3] | 66 [61–71] | 1 [0–2] |
+| visual_megaloc | **100** | 4 [2–7] | 3 [1–5] | **92** [89–95] | 2 [1–4] |
 | ours | 93 [89–96] | 97 [94–100] | 76 [70–83] | 52 [46–57] | 43 [37–48] |
 | ours_refit_polish | 98 [97–99] | 98 [96–100] | 88 [83–93] | 64 [59–69] | 57 [51–63] |
-| **ours_refit_p06_polish** | **100** [99–100] | **100** [99–100] | **93** [88–96] | **84** [81–87] | **78** [74–82] |
+| **ours_refit_p06_polish** | **100** [99–100] | **100** [99–100] | **93** [88–96] | 84 [81–87] | **78** [74–82] |
 
 Share within **(0.25 m, 2°) before ICP / after ICP** (%):
 
@@ -127,6 +140,7 @@ Share within **(0.25 m, 2°) before ICP / after ICP** (%):
 | btc | 69 / 84 | 46 / 78 | 36 / 67 | 45 / 59 | 20 / 40 |
 | std | 25 / 77 | 9 / 56 | 8 / 43 | 11 / 46 | 3 / 27 |
 | visual | 75 / 87 | 0 / 1 | 0 / 0 | 49 / 65 | 0 / 0 |
+| visual_megaloc | **97** / 100 | 0 / 3 | 0 / 1 | 73 / 91 | 0 / 1 |
 | ours | 66 / 93 | 67 / 97 | 58 / 76 | 39 / 51 | 35 / 43 |
 | ours_refit_polish | 98 / 98 | 98 / 98 | 88 / 88 | 64 / 64 | 57 / 57 |
 | **ours_refit_p06_polish** | **98** / 100 | **97** / 100 | **89** / 93 | **82** / 83 | **76** / 78 |
@@ -137,6 +151,7 @@ Median error of the place-level successes, before ICP:
 |---|---|---|---|---|---|
 | btc | 0.14 m, 0.35° | 0.17 m, 1.63° | 0.21 m, 1.60° | 0.16 m, 0.40° | 0.21 m, 1.60° |
 | visual | 0.10 m, 0.11° | (wrong) | (wrong) | 0.14 m, 0.18° | (wrong) |
+| visual_megaloc | 0.08 m, 0.09° | (wrong) | (wrong) | 0.13 m, 0.17° | (wrong) |
 | ours | 0.16 m, 0.34° | 0.17 m, 0.41° | 0.17 m, 0.37° | 0.17 m, 0.37° | 0.15 m, 0.31° |
 | ours_refit_p06_polish | 0.06 m, 0.09° | 0.07 m, 0.10° | 0.10 m, 0.11° | 0.10 m, 0.12° | 0.09 m, 0.13° |
 
@@ -155,8 +170,9 @@ Each cell: finds the place / within (0.25 m, 2°) before ICP (%).
 | btc | 70 / 49 | 74 / 60 | 47 / 35 | 48 / 35 |
 | std | 37 / 5 | 70 / 22 | 40 / 8 | 40 / 9 |
 | visual | 70 / 48 | 95 / 86 | 75 / 58 | 23 / 3 |
+| visual_megaloc | **100** / **89** | **100** / **97** | **100** / **93** | 67 / 13 |
 | ours | 20 / 18 | 83 / 59 | 49 / 38 | 54 / 41 |
-| ours_refit_p06_polish | **77** / **75** | 97 / **93** | 81 / **79** | 82 / **79** |
+| ours_refit_p06_polish | 77 / 75 | 97 / 93 | 81 / 79 | 82 / **79** |
 
 **Set D, opposite view**
 
@@ -166,6 +182,7 @@ Each cell: finds the place / within (0.25 m, 2°) before ICP (%).
 | btc | 50 / 24 | 56 / 30 | 26 / 13 | 29 / 15 |
 | std | 24 / 3 | 41 / 4 | 23 / 2 | 23 / 3 |
 | visual | 1 / 0 | 2 / 0 | 1 / 0 | 1 / 0 |
+| visual_megaloc | 3 / 0 | 3 / 0 | 2 / 0 | 1 / 0 |
 | ours | 25 / 23 | 66 / 50 | 39 / 32 | 42 / 34 |
 | ours_refit_p06_polish | **82** / **82** | **90** / **89** | **69** / **65** | **70** / **69** |
 
@@ -173,6 +190,9 @@ Each cell: finds the place / within (0.25 m, 2°) before ICP (%).
   was recorded in September, so the likely driver is foliage, not light.
 - Snow is the hardest condition for Scan Context (5–17%) and for `ours`
   before the verification fix (20–25%).
+- The camera baselines are weakest at night. For MegaLoc the loss is in the
+  local matching: the correct keyframe is among its 50 candidates for every
+  night query, and the pose is found for 67%.
 - The point filter helps Scan Context in the same view but hurts it in the
   opposite view on the test split (B 63 → 44%, D 35 → 27%), although it had
   helped there on the validation region.
@@ -186,9 +206,38 @@ Each cell: finds the place / within (0.25 m, 2°) before ICP (%).
 | scan_context_filtered | always answers | 615 | 46% / 92% / 0 |
 | std | 2,382 of 4,062 | 553 | 17% / 99% / 0 |
 | visual | 1,201 of 2,569 | 237 | 34% / 88% / 8 |
+| visual_megaloc | 1,415 of 3,253 | 316 | 47% / 89% / 20 |
 
 The threshold is the lowest score with place-level precision of at least 99%
 on the validation queries of C, D and E.
+
+The wrong answers of the camera baselines come from the opposite view and
+from the not-in-map set. `visual_megaloc` gave 10 wrong poses in 1,796
+same-view answers (A and C) and 1,089 in 1,141 opposite-view answers (B, B2
+and D).
+
+## Image retrieval alone (test split)
+
+Share of queries (%) for which a retrieved map keyframe lies within 15 m of
+the true position, without local matching (`scripts/boreas/retrieval_recall.py`):
+
+| global descriptor | candidates | A | B | B2 | C | D |
+|---|---|---:|---:|---:|---:|---:|
+| MegaLoc | first | 100 | 2 | 2 | 96 | 2 |
+| MegaLoc | first 50 | 100 | 23 | 20 | 100 | 25 |
+| whitened GeM-DINOv2 (`visual`) | first | 17 | 2 | 1 | 6 | 1 |
+| whitened GeM-DINOv2 (`visual`) | first 50 | 84 | 25 | 21 | 69 | 20 |
+
+- With the 25 m radius that image-retrieval papers use, the first MegaLoc
+  candidate is correct for 100% (A) and 97% (C) of same-view queries and
+  for 3–5% of opposite-view queries.
+- Per session in set C, the first MegaLoc candidate is correct for 100% of
+  the snow, rain and summer queries and for 85% of the night queries.
+- The untrained descriptor of `visual` depends on the local matching of 50
+  candidates; its first candidate is correct for 17% of the A queries.
+- A list of 50 candidates out of 2,237 keyframes contains a keyframe within
+  15 m for 20–25% of opposite-view queries, but the local matching does not
+  find a pose from the reversed view.
 
 ## Time
 
@@ -200,6 +249,9 @@ on the validation queries of C, D and E.
 | not-in-map query | 1.5 s median | 0.07 s | always answers |
 
 - Common ICP: 0.09 s (median) per answered query in these runs.
+- `visual_megaloc` takes 1.5 s per query (median; 1.8 s at the 95th
+  percentile) on the GPU: 16 ms for the global descriptor, 2 ms for the
+  search and the rest for local matching of 50 candidates.
 - The extraction is dominated by one clustering step. A range-image
   clustering option brings it from 0.29 s to 0.12 s but yields a different
   segmentation (424 instead of 197 objects per scan); its accuracy is not
@@ -299,6 +351,11 @@ explicit opposite-view sets). The closest, with sources, are in
   Our untrained, whitened DINOv2-GeM with LightGlue reaches 87% (same
   direction, five days later), 66% (same direction, conditions) and 1–3%
   (opposite direction).
+- **MegaLoc:** its paper reports the share of queries whose first retrieved
+  image is within 25 m as 91.0% (MSLS val), 94.1% (Pitts30k), 96.5%
+  (Tokyo 24/7) and 52.8% (SF-XL night), and names database images that show
+  only one direction as a failure case. Ours with the same criterion: 100%
+  (A), 97% (C; 85% within 15 m at night) and 3–5% in the opposite view.
 - **Object association (ROMAN, Kimera-Multi):** CLIPPER reaches 9% overall
   and 0% for opposite-direction pairs; ROMAN reaches 29% and 19%. Our
   no-index `association` on L3 objects (6% / 5% / 0%) is in the same range.
@@ -316,15 +373,17 @@ explicit opposite-view sets). The closest, with sources, are in
    camera-only variant gave 0% on the validation queries of A, B and B2: a
    median image has 6 objects, and one of them is found again in the map.
    See boreas_log.md.
-2. **Baselines that are missing or weak:** MegaLoc or another trained image
-   retrieval model (needs permission for the `torch.hub` load), learned LiDAR
-   descriptors (BEVPlace++, LoGG3D-Net), Outram; BTC and STD with
-   accumulated scans; the unexplained Scan Context result in snow.
+2. **Baselines that are missing or weak:** learned LiDAR descriptors
+   (BEVPlace++, LoGG3D-Net), Outram; BTC and STD with accumulated scans; the
+   unexplained Scan Context result in snow.
 3. **Speed:** faster object extraction, and an early exit for queries that
    will not be found (they use the full budget today).
-4. **Same-view queries in summer and night:** filtered Scan Context plus ICP
-   is ahead (98–100% against 81–82%); more repeatable objects under foliage
-   change is the lever.
+4. **Same-view queries:** MegaLoc with local matching (100% in snow, rain
+   and summer) and filtered Scan Context plus ICP (98–100% in rain, summer
+   and night) are ahead of `ours_refit_p06_polish` (77–97%). More repeatable
+   objects in snow and under foliage change is the lever. A camera candidate
+   list as a second source of hypotheses for the same verifier is another
+   option; it is not tested.
 5. **A second dataset** is needed before a submission.
 
 ## Reproduce
