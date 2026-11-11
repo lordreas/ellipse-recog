@@ -458,3 +458,12 @@ and 52 / 29; `std` 54 / 15 and 37 / 6. Wrong answers: `ours` variants 0 of
   for corners with monocular depth.
 - The object extractor was refactored (`cluster_statistics`); the output is
   identical to the cached landmarks on five frames.
+- First run of `ours_mono` (run `mono1-val`, validation split, depth cache
+  complete for all 9,626 map and query images): A 0% (69 queries), B 0% (21),
+  B2 0% (21); one answer in total, and it was wrong (24 m, 174 deg). The map
+  has 2,170 objects and 4,650 tuples (LiDAR variant: 68,699 and 1.9 million).
+  A query image gives 6 objects at the median on A (90th percentile 12), 7 on
+  B, 0 on B2. At the true pose, with the map-side scale, 24% of the objects
+  of an A image lie within 1 m of a map object (16% within 0.5 m); 5% on B,
+  0% on B2; the median image has one re-detected object. So the direct
+  transfer of the object landmarks to one forward camera does not work.

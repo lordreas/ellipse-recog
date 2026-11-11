@@ -312,7 +312,10 @@ explicit opposite-view sets). The closest, with sources, are in
    most of them vehicles, against about 200 in a full LiDAR scan. Image
    corners with exact LiDAR depth reach 29% in the same view and 0% in the
    opposite view with the improved pipeline, so corners with monocular depth
-   are not promising either. See boreas_log.md.
+   are not promising either. The first place-recognition run of the
+   camera-only variant gave 0% on the validation queries of A, B and B2: a
+   median image has 6 objects, and one of them is found again in the map.
+   See boreas_log.md.
 2. **Baselines that are missing or weak:** MegaLoc or another trained image
    retrieval model (needs permission for the `torch.hub` load), learned LiDAR
    descriptors (BEVPlace++, LoGG3D-Net), Outram; BTC and STD with
