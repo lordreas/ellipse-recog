@@ -495,3 +495,91 @@ matching, not in the retrieval. In the opposite view it fails like `visual`.
   of an A image lie within 1 m of a map object (16% within 0.5 m); 5% on B,
   0% on B2; the median image has one re-detected object. So the direct
   transfer of the object landmarks to one forward camera does not work.
+
+### Rename (2026-11-11 evening, user decision)
+
+`ours_refit_p06_polish` becomes `ours` (`configs/boreas/main.toml`). The
+previous `ours` (one acceptance test per candidate, re-match probability 0.8,
+no polish) stays as the ablation row `ours_single_check`. Run directories
+recorded before the rename keep the old names. Check: run `rename-check`
+(new `ours`, validation queries of A and B, 90 queries) gives the same
+answer / no-answer result and the same pose (difference 0.0 m) as the recorded
+`ours_refit_p06_polish` rows.
+
+### Run-time work, step 1: every candidate in one batch on the GPU (2026-11-11)
+
+`scripts/bench/exhaustive_gpu.py`. Motivation: 99% of the unanswered in-map
+queries of `ours` end at the 2 s budget, not at the end of the candidate list
+(0.8% used all query tuples). A complete query produces 1,000 to 2,700
+descriptor lookups and 7,000 to 120,000 candidates; the sequential search
+verifies about 2,700 of them in 2 s (0.68 ms each).
+
+The benchmark looks up every query tuple, fits every candidate, counts the
+matches of every candidate pose against the map objects, and then runs the
+unchanged acceptance test of `ours` (refit, score, polish) on the eight
+candidates with the highest counts. Batch stages on the GPU (RTX 5090) with
+PyTorch operations, no custom kernels yet:
+
+- orderings and descriptors of all tuples (24 orderings tested per tuple);
+- descriptor lookup in a hash grid over the six descriptor numbers (cell =
+  twice the search radius, so a search ball touches 2 cells per axis, 64 cells
+  per lookup; sorted cell keys and binary search). Read-only, built in 0.1 s;
+- 4-point fits with Horn's quaternion solution (batched 4 x 4 symmetric
+  eigen-solver; the batched 3 x 3 singular value decomposition in double
+  precision took 33 ms for 34,000 fits, this takes 4 ms);
+- match counts with a dense 2D grid over the map objects (cell = twice the
+  match radius, 4 cells per lookup, 3D distance test).
+
+Check against the processor code on one query (37,424 candidates): identical
+orderings, descriptors (difference 2e-14), lookup pairs (37,424 of 37,424),
+fits (1e-11), and match counts for 37,420 candidates (4 differ by one match,
+single precision at the radius boundary).
+
+Result on the validation queries (A 69, B 21, B2 21, C 217, D 86, E 109),
+against the recorded sequential runs:
+
+| | sequential (2 s budget) | exhaustive on the GPU |
+|---|---:|---:|
+| finds the place, A / B / B2 / C / D (%) | 99 / 100 / 90 / 76 / 71 | 99 / 100 / 90 / 78 / 71 |
+| queries found by only one of the two | 0 | 4 (all in C) |
+| wrong answers, not-in-map accepted | 0, 0 of 109 | 0, 0 of 109 |
+| back-end time, answer found: median / 99th percentile / maximum | 22 / 1,969 / 2,004 ms | 28 / 61 / 65 ms |
+| back-end time, in map without answer: median / maximum | 2,001 / 2,008 ms | 23 / 75 ms |
+| back-end time, not in map: median / maximum | 2,001 / 2,015 ms | 6 / 59 ms |
+
+Stage medians when an answer is found (34,000 candidates): tuple selection on
+the processor 1.6 ms, descriptors 0.4 ms, lookup 3.5 ms, fits 4.1 ms, match
+counts 15.8 ms, acceptance test on the processor 1.8 ms. The first candidate
+by count passed the acceptance test in all but a few queries (at most two were
+tried when an answer was found).
+
+With every query tuple instead of the 1,024 largest (median 1,141, maximum
+2,471 tuples; up to 276,000 candidates) the found rate does not change and the
+time doubles. The limit of 1,024 is therefore not what loses the remaining
+queries.
+
+Pose votes (diagnosis with ground truth on the validation queries only):
+each candidate votes for its pose in bins of 3 m and 10 deg; 0.34 ms on the
+GPU.
+
+| set | a correct candidate exists | largest bin is at the true pose | found by `ours` | correct candidates (median) | largest correct / largest wrong bin (median) |
+|---|---:|---:|---:|---:|---:|
+| A | 100% | 96% | 99% | 80 | 96 / 10 |
+| B | 100% | 100% | 100% | 141 | 155 / 7 |
+| B2 | 100% | 95% | 90% | 98 | 104 / 11 |
+| C | 97% | 82% | 78% | 43 | 47 / 9 |
+| D | 94% | 73% | 71% | 58 | 66 / 8 |
+
+- Not-in-map validation queries: largest bin 5 (median), 14 (maximum).
+- Of the 75 in-map validation queries without an answer, 63 have a correct
+  candidate (median 5 correct candidates) and for 28 the largest bin is at
+  the true pose. The acceptance test rejects them because too few objects
+  re-match (highest count 31 at the median, about 68 needed).
+- Votes alone as the decision (largest bin of at least 15): 75% accepted and
+  correct, 18 of 414 accepted at another pose, 0 of 109 not-in-map accepted.
+  Votes rank well; they do not replace the acceptance test.
+
+Not yet done: custom kernels, object extraction on the GPU, a registered
+method that uses this path (the benchmark reads landmarks from the cache), a
+run on the test split.
+

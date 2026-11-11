@@ -15,8 +15,11 @@ refine = true
 [methods.keyframe_oracle]
 method = "keyframe_oracle"
 
-# ---- ours (decided 2026-11-11): tuple hash with keyframe map tuples and the map-rule query pool on
-# LiDAR objects with the loosened filter. Same configuration as `ours_l3_kfq_more2` in improve.toml.
+# ---- ours (user decision 2026-11-11, second update): tuple hash with keyframe map tuples and the
+# map-rule query pool on LiDAR objects with the loosened filter; a hypothesis that fails acceptance
+# is refitted on its matches and tested again, the verifier assumes a re-match probability of 0.6,
+# and the accepted pose is polished on landmark matches. Same configuration as
+# `ours_refit_p06_polish` in improve.toml; results recorded before 2026-11-11 18:30 carry that name.
 [methods.ours]
 method = "ours"
 landmarks = "objects"
@@ -24,12 +27,40 @@ feature = "geom"
 record_bytes_per_point = 4000
 map_tuples = "keyframe"
 query_pool = "map_rule"
+refit = true
+p_hit = 0.6
+polish = 6
 [methods.ours.landmark_params]
 max_footprint = 4.0
 min_extent_z = 0.25
 min_points = 6
 max_range = 100.0
 [methods.ours.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+
+# ---- ablation: `ours` with one acceptance test per hypothesis (no refit, re-match probability 0.8,
+# no polish). This was `ours` until 2026-11-11 18:30 (`ours_l3_kfq_more2` in improve.toml); results
+# recorded before then carry the name `ours`.
+[methods.ours_single_check]
+method = "ours"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_single_check.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_single_check.spatial]
 neighborhood_radius = 25.0
 min_span = 4.0
 max_span = 40.0

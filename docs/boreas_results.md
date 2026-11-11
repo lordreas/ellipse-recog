@@ -20,13 +20,15 @@ every intermediate number are in [boreas_log.md](boreas_log.md).
 3. **The tuple hash as ported does not work on real data** (at most 4%). The
    merged map is 6–9 times denser than one scan, so a query tuple almost never
    exists in the index.
-4. **`ours`** (decided 2026-11-11: per-keyframe map tuples, map-rule query
-   pool, loosened LiDAR objects, geometry only) works well five days later
-   (A 93%, B 97%, B2 76%) but drops across seasons (C 52%, D 43%). The cause
-   is the acceptance test, not retrieval: in 93–100% of the failed condition
+4. **The first working variant** (`ours_single_check`: per-keyframe map
+   tuples, map-rule query pool, loosened LiDAR objects, geometry only, one
+   acceptance test per candidate) works well five days later (A 93%, B 97%,
+   B2 76%) but drops across seasons (C 52%, D 43%). The cause is the
+   acceptance test, not retrieval: in 93–100% of the failed condition
    queries the correct tuple is retrieved and fits, and is then rejected.
-5. **A verification variant fixes most of that** (`ours_refit_p06_polish`;
-   retrieval unchanged). Test split:
+5. **`ours`** (user decision 2026-11-11) adds a refit before the decision, a
+   lower assumed re-match rate and a pose polish; retrieval is unchanged.
+   Test split:
 
    | | A | B | B2 | C (conditions, same view) | D (conditions, opposite view) |
    |---|---:|---:|---:|---:|---:|
@@ -42,7 +44,7 @@ every intermediate number are in [boreas_log.md](boreas_log.md).
    baselines need a score threshold.
 7. **Where baselines are ahead: same-view queries.** MegaLoc with local
    matching finds the place for 100% of same-view queries in snow, rain and
-   summer (`ours_refit_p06_polish`: 77%, 97%, 81%) and for 100% of the
+   summer (`ours`: 77%, 97%, 81%) and for 100% of the
    hold-out same-view queries (92%). At night it drops to 67% (82%). Scan
    Context with a point filter, followed by ICP, is also ahead in rain,
    summer and night (98–100%). In the opposite view every baseline is behind
@@ -50,7 +52,9 @@ every intermediate number are in [boreas_log.md](boreas_log.md).
 8. **Speed is not a selling point yet.** Retrieval and verification take
    21 ms (median) when the answer is found, but object extraction adds
    0.34–0.41 s per scan in Python, failed queries use the whole 2 s budget,
-   and not-in-map queries take 1.5 s. BTC takes 0.2 s in every case.
+   and not-in-map queries take 1.5 s. BTC takes 0.2 s in every case. A first
+   GPU benchmark evaluates every candidate of a query in at most 75 ms
+   (validation queries, extraction not included); see the Time section.
 
 **Hold-out check of item 5.** The verification changes were designed after
 looking at failed C and D test queries, so those sets are not a clean test
@@ -60,15 +64,15 @@ configurations were frozen before the first of their frames was read:
 
 | method | same view (H, 1,352 queries) | opposite view (HD, 1,018 queries) |
 |---|---|---|
-| ours_refit_p06_polish | 92% [89–95], 89% within (0.25 m, 2°) before ICP | 90% [87–93], 86% |
-| ours (as decided 2026-11-11) | 80% [75–84], 59% | 69% [62–75], 52% |
+| ours | 92% [89–95], 89% within (0.25 m, 2°) before ICP | 90% [87–93], 86% |
+| ours_single_check | 80% [75–84], 59% | 69% [62–75], 52% |
 | scan_context_filtered | 99% [98–100], 7% (99% after ICP) | 43% [37–49], 0% (40% after ICP) |
 | btc | 61% [56–66], 48% | 52% [47–57], 29% |
 | std | 54% [49–59], 15% | 37% [33–41], 6% |
 | visual (camera) | 90% [87–92], 78% | 3% [2–4], 0% |
 | visual_megaloc (camera) | 100% [100–100], 96% | 4% [2–5], 0% |
 
-Per session, `ours_refit_p06_polish` reaches 99 / 99% (winter, same / opposite
+Per session, `ours` reaches 99 / 99% (winter, same / opposite
 view), 81 / 79% (summer) and 96 / 92% (one year later). It gave no wrong
 answer in 2,165 answers. The hold-out agrees with sets C and D. `visual`
 gave 658 wrong poses in 1,895 answers and `visual_megaloc` 733 in 2,119
@@ -107,11 +111,16 @@ matters for methods with a time budget.
 | `btc`, `std` | released BTC / STD cores, upstream outdoor configurations, single scans, their plane ICP off |
 | `visual` | whitened GeM-DINOv2 retrieval (top 50), SuperPoint + LightGlue, PnP; forward camera only |
 | `visual_megaloc` | the same pipeline with the MegaLoc global descriptor (trained for place recognition, used as released) |
-| `ours` | tuple hash with per-keyframe map tuples and the map-rule query pool on LiDAR objects (about 200 per scan); geometry only |
-| `ours_refit_polish` | `ours` plus: a hypothesis that fails acceptance is refitted on its matches and tested again; after acceptance the pose is polished on landmark matches |
-| `ours_refit_p06_polish` | the same with the verifier's assumed re-match probability lowered from 0.8 to 0.6 |
+| `ours_single_check` | tuple hash with per-keyframe map tuples and the map-rule query pool on LiDAR objects (about 200 per scan); geometry only; one acceptance test per candidate. This was `ours` until the evening of 2026-11-11 |
+| `ours_refit_polish` | the same plus: a hypothesis that fails acceptance is refitted on its matches and tested again; after acceptance the pose is polished on landmark matches |
+| `ours` | the same with the verifier's assumed re-match probability lowered from 0.8 to 0.6 (user decision 2026-11-11) |
 
 The polish matches objects to map objects; it is not a dense registration.
+
+Names in the run directories: results recorded before the rename carry the
+name `ours_refit_p06_polish` for `ours` and `ours` for `ours_single_check`.
+A check after the rename gave the same answer and the same pose for all 90
+validation queries of A and B.
 
 ## Main tables (test split)
 
@@ -127,9 +136,9 @@ common ICP, almost every one of these is within (0.25 m, 2°).
 | std | 77 [70–83] | 57 [48–65] | 43 [36–50] | 47 [43–51] | 28 [24–31] |
 | visual | 87 [83–90] | 3 [1–6] | 1 [0–3] | 66 [61–71] | 1 [0–2] |
 | visual_megaloc | **100** | 4 [2–7] | 3 [1–5] | **92** [89–95] | 2 [1–4] |
-| ours | 93 [89–96] | 97 [94–100] | 76 [70–83] | 52 [46–57] | 43 [37–48] |
+| ours_single_check | 93 [89–96] | 97 [94–100] | 76 [70–83] | 52 [46–57] | 43 [37–48] |
 | ours_refit_polish | 98 [97–99] | 98 [96–100] | 88 [83–93] | 64 [59–69] | 57 [51–63] |
-| **ours_refit_p06_polish** | **100** [99–100] | **100** [99–100] | **93** [88–96] | 84 [81–87] | **78** [74–82] |
+| **ours** | **100** [99–100] | **100** [99–100] | **93** [88–96] | 84 [81–87] | **78** [74–82] |
 
 Share within **(0.25 m, 2°) before ICP / after ICP** (%):
 
@@ -141,9 +150,9 @@ Share within **(0.25 m, 2°) before ICP / after ICP** (%):
 | std | 25 / 77 | 9 / 56 | 8 / 43 | 11 / 46 | 3 / 27 |
 | visual | 75 / 87 | 0 / 1 | 0 / 0 | 49 / 65 | 0 / 0 |
 | visual_megaloc | **97** / 100 | 0 / 3 | 0 / 1 | 73 / 91 | 0 / 1 |
-| ours | 66 / 93 | 67 / 97 | 58 / 76 | 39 / 51 | 35 / 43 |
+| ours_single_check | 66 / 93 | 67 / 97 | 58 / 76 | 39 / 51 | 35 / 43 |
 | ours_refit_polish | 98 / 98 | 98 / 98 | 88 / 88 | 64 / 64 | 57 / 57 |
-| **ours_refit_p06_polish** | **98** / 100 | **97** / 100 | **89** / 93 | **82** / 83 | **76** / 78 |
+| **ours** | **98** / 100 | **97** / 100 | **89** / 93 | **82** / 83 | **76** / 78 |
 
 Median error of the place-level successes, before ICP:
 
@@ -152,8 +161,8 @@ Median error of the place-level successes, before ICP:
 | btc | 0.14 m, 0.35° | 0.17 m, 1.63° | 0.21 m, 1.60° | 0.16 m, 0.40° | 0.21 m, 1.60° |
 | visual | 0.10 m, 0.11° | (wrong) | (wrong) | 0.14 m, 0.18° | (wrong) |
 | visual_megaloc | 0.08 m, 0.09° | (wrong) | (wrong) | 0.13 m, 0.17° | (wrong) |
-| ours | 0.16 m, 0.34° | 0.17 m, 0.41° | 0.17 m, 0.37° | 0.17 m, 0.37° | 0.15 m, 0.31° |
-| ours_refit_p06_polish | 0.06 m, 0.09° | 0.07 m, 0.10° | 0.10 m, 0.11° | 0.10 m, 0.12° | 0.09 m, 0.13° |
+| ours_single_check | 0.16 m, 0.34° | 0.17 m, 0.41° | 0.17 m, 0.37° | 0.17 m, 0.37° | 0.15 m, 0.31° |
+| ours | 0.06 m, 0.09° | 0.07 m, 0.10° | 0.10 m, 0.11° | 0.10 m, 0.12° | 0.09 m, 0.13° |
 
 Scan Context returns a keyframe pose (0.7 m off in the same direction, about
 5 m in the opposite one), so it reaches the pose levels only after ICP.
@@ -171,8 +180,8 @@ Each cell: finds the place / within (0.25 m, 2°) before ICP (%).
 | std | 37 / 5 | 70 / 22 | 40 / 8 | 40 / 9 |
 | visual | 70 / 48 | 95 / 86 | 75 / 58 | 23 / 3 |
 | visual_megaloc | **100** / **89** | **100** / **97** | **100** / **93** | 67 / 13 |
-| ours | 20 / 18 | 83 / 59 | 49 / 38 | 54 / 41 |
-| ours_refit_p06_polish | 77 / 75 | 97 / 93 | 81 / 79 | 82 / **79** |
+| ours_single_check | 20 / 18 | 83 / 59 | 49 / 38 | 54 / 41 |
+| ours | 77 / 75 | 97 / 93 | 81 / 79 | 82 / **79** |
 
 **Set D, opposite view**
 
@@ -183,13 +192,13 @@ Each cell: finds the place / within (0.25 m, 2°) before ICP (%).
 | std | 24 / 3 | 41 / 4 | 23 / 2 | 23 / 3 |
 | visual | 1 / 0 | 2 / 0 | 1 / 0 | 1 / 0 |
 | visual_megaloc | 3 / 0 | 3 / 0 | 2 / 0 | 1 / 0 |
-| ours | 25 / 23 | 66 / 50 | 39 / 32 | 42 / 34 |
-| ours_refit_p06_polish | **82** / **82** | **90** / **89** | **69** / **65** | **70** / **69** |
+| ours_single_check | 25 / 23 | 66 / 50 | 39 / 32 | 42 / 34 |
+| ours | **82** / **82** | **90** / **89** | **69** / **65** | **70** / **69** |
 
 - For the LiDAR methods the "night" session behaves like the summer one. It
   was recorded in September, so the likely driver is foliage, not light.
-- Snow is the hardest condition for Scan Context (5–17%) and for `ours`
-  before the verification fix (20–25%).
+- Snow is the hardest condition for Scan Context (5–17%) and for
+  `ours_single_check` (20–25%).
 - The camera baselines are weakest at night. For MegaLoc the loss is in the
   local matching: the correct keyframe is among its 50 candidates for every
   night query, and the pose is found for 67%.
@@ -201,7 +210,7 @@ Each cell: finds the place / within (0.25 m, 2°) before ICP (%).
 
 | method | wrong answers of all answers (all six sets) | answers to the 615 not-in-map queries | at the validation threshold: found (C+D) / precision (C+D) / not-in-map accepted |
 |---|---:|---:|---|
-| ours (three variants) | **0** of 2,242 / 2,682 / 3,279 | **0** | no threshold needed |
+| ours_single_check / ours_refit_polish / ours | **0** of 2,242 / 2,682 / 3,279 | **0** | no threshold needed |
 | btc | **0** of 2,211 | **0** | no threshold needed |
 | scan_context_filtered | always answers | 615 | 46% / 92% / 0 |
 | std | 2,382 of 4,062 | 553 | 17% / 99% / 0 |
@@ -241,7 +250,7 @@ the true position, without local matching (`scripts/boreas/retrieval_recall.py`)
 
 ## Time
 
-| | `ours_refit_p06_polish` | btc | scan_context_filtered |
+| | `ours` | btc | scan_context_filtered |
 |---|---|---|---|
 | per-scan extraction | 0.34–0.41 s (Python object extraction) | included below | included below |
 | answer found | 21 ms median, 0.28 s at the 90th percentile | 0.20 s | 0.03 s, plus ICP |
@@ -260,6 +269,24 @@ the true position, without local matching (`scripts/boreas/retrieval_recall.py`)
   0.1 s back-end budget against 83 / 92 / 64% at 2 s; the sweep has not been
   repeated for the current variants.
 
+**Benchmark, 2026-11-11: every candidate in one batch on the GPU**
+(`scripts/bench/exhaustive_gpu.py`, validation queries, PyTorch operations
+without custom kernels, object extraction not included). All query tuples are
+looked up, all candidates (34,000 at the median) are fitted and counted
+against the map, and the unchanged acceptance test runs on the eight best.
+
+| back-end time | sequential search (`ours`) | every candidate on the GPU |
+|---|---:|---:|
+| answer found: median / maximum | 22 ms / 2.0 s | 28 ms / 65 ms |
+| in map, no answer: median / maximum | 2.0 s / 2.0 s | 23 ms / 75 ms |
+| not in map: median / maximum | 2.0 s / 2.0 s | 6 ms / 59 ms |
+
+It finds every validation query that the sequential search finds and four
+more in set C, with no wrong answer and no not-in-map query accepted. The
+numbers are from the validation region only; a run on the test split needs
+the path as a registered method. Details and the pose-vote measurement are in
+boreas_log.md.
+
 ## Control: map from both directions
 
 All 796 `2020-12-01` queries are then same-view (all splits):
@@ -270,12 +297,12 @@ All 796 `2020-12-01` queries are then same-view (all splits):
 | scan_context_top50 | 85 | 7 / 85 |
 | std | 65 | 19 / 65 |
 | visual | 79 | 65 / 79 |
-| ours | 98 | 53 / 98 |
+| ours_single_check | 98 | 53 / 98 |
 
 `visual` goes from 1% on B2 to 79% here, on the same queries: its failure was
 the viewing direction, nothing else.
 
-## Why the port failed, and why `ours` failed across seasons
+## Why the port failed, and why `ours_single_check` failed across seasons
 
 **The port** (audit, 60 queries per set, ported map-tuple rule):
 
@@ -291,7 +318,7 @@ map tuples per keyframe and letting the query enumerate combinations from one
 more neighbour fixes that. LiDAR landmarks repeat equally well in both
 directions; image corners lose half their repeatability in the opposite view.
 
-**`ours` across seasons** (ground truth used for the diagnosis only; the
+**`ours_single_check` across seasons** (ground truth used for the diagnosis only; the
 re-match share is from same-view test queries, the other two columns from 30
 failed C and D test queries per session):
 
@@ -319,9 +346,9 @@ pose recovers most of these queries without producing a wrong answer.
 | + keyframe tuples and map-rule query (about 40 objects per scan) | 34 | 53 | 18 |
 | + triangles instead of 4-point tuples | 38 | 58 | 19 |
 | + looser object filter (4-point tuples) | 83 | 92 | 64 |
-| + still looser object filter (about 200 objects per scan) = `ours` | 93 | 97 | 76 |
+| + still looser object filter (about 200 objects per scan) = `ours_single_check` | 93 | 97 | 76 |
 | + refit and polish | 98 | 98 | 88 |
-| + re-match probability 0.6 | 100 | 100 | 93 |
+| + re-match probability 0.6 = `ours` | 100 | 100 | 93 |
 
 CLIP features on the objects made no difference to the tuple hash (identical
 results with the purely geometric feature).
@@ -376,11 +403,13 @@ explicit opposite-view sets). The closest, with sources, are in
 2. **Baselines that are missing or weak:** learned LiDAR descriptors
    (BEVPlace++, LoGG3D-Net), Outram; BTC and STD with accumulated scans; the
    unexplained Scan Context result in snow.
-3. **Speed:** faster object extraction, and an early exit for queries that
-   will not be found (they use the full budget today).
+3. **Speed:** object extraction (0.34–0.41 s) is now the largest part. The
+   2 s cost of unanswered queries disappears when every candidate is evaluated
+   in one batch on the GPU (benchmark in the Time section); this path is not a
+   registered method yet.
 4. **Same-view queries:** MegaLoc with local matching (100% in snow, rain
    and summer) and filtered Scan Context plus ICP (98–100% in rain, summer
-   and night) are ahead of `ours_refit_p06_polish` (77–97%). More repeatable
+   and night) are ahead of `ours` (77–97%). More repeatable
    objects in snow and under foliage change is the lever. A camera candidate
    list as a second source of hypotheses for the same verifier is another
    option; it is not tested.
@@ -390,9 +419,7 @@ explicit opposite-view sets). The closest, with sources, are in
 
 ```bash
 env -u PYTHONPATH uv run python -m ellipse_recog.eval.run --config configs/boreas/main.toml \
-    --methods ours btc --sets A B B2 C D E --run-id <id>           # main rows
-env -u PYTHONPATH uv run python -m ellipse_recog.eval.run --config configs/boreas/improve.toml \
-    --methods ours_refit_p06_polish --sets A B B2 C D E --split all --run-id <id>
+    --methods ours btc --sets A B B2 C D E --split all --run-id <id>   # main rows
 env -u PYTHONPATH uv run python scripts/boreas/results_table.py data/work/runs/<run> ... --sets C D
 env -u PYTHONPATH uv run python scripts/boreas/condition_table.py data/work/runs/<run> ...
 env -u PYTHONPATH uv run python -m ellipse_recog.viz.play data/work/runs/imp17-ours_refit_p06_polish-c \
