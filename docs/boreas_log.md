@@ -411,7 +411,7 @@ and 52 / 29; `std` 54 / 15 and 37 / 6. Wrong answers: `ours` variants 0 of
 1,775 / 1,969 / 2,165; `btc` 0 of 1,363. Per session, p06 variant (H / HD):
 2021-02-02 99 / 99, 2021-08-05 81 / 79, 2021-11-23 96 / 92;
 `scan_context_filtered` 100 / 50, 98 / 39, 100 / 41; `btc` 76 / 69, 40 / 30,
-67 / 59. `visual` hold-out run and all `visual_megaloc` runs: pending.
+67 / 59. `visual`: 90 / 78 and 3 / 0 (per session H / HD place: 97 / 3, 84 / 2, 87 / 2), 658 wrong of 1,895 answers. `visual_megaloc` runs: pending.
 
 ### Run-time measurements of `ours_refit_p06_polish` (2026-11-11)
 

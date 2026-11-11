@@ -58,11 +58,12 @@ configurations were frozen before the first of their frames was read:
 | scan_context_filtered | 99% [98–100], 7% (99% after ICP) | 43% [37–49], 0% (40% after ICP) |
 | btc | 61% [56–66], 48% | 52% [47–57], 29% |
 | std | 54% [49–59], 15% | 37% [33–41], 6% |
+| visual (camera) | 90% [87–92], 78% | 3% [2–4], 0% |
 
 Per session, `ours_refit_p06_polish` reaches 99 / 99% (winter, same / opposite
 view), 81 / 79% (summer) and 96 / 92% (one year later). It gave no wrong
-answer in 2,165 answers. The hold-out agrees with sets C and D. The `visual`
-and MegaLoc rows for the hold-out are still running. All runs shared the
+answer in 2,165 answers. The hold-out agrees with sets C and D. `visual`
+gave 658 wrong poses in 1,895 answers. The MegaLoc rows are still running. All runs shared the
 machine with other runs, which matters for methods with a time budget.
 
 ## Setup
