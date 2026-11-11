@@ -1,6 +1,46 @@
 # ellipse-recog
 
-Synthetic colored point-map datasets for place recognition experiments.
+Geometry-first place recognition: local point tuples are hashed geometrically
+for retrieval; appearance features only select, prioritise and verify. The
+synthetic studies below are done; the current work is the real-data evaluation
+on Boreas.
+
+## Boreas evaluation (current work)
+
+Single-frame place recognition without a prior: one LiDAR scan plus its
+forward camera image in, a map pose out. Plan:
+[docs/boreas_plan.md](docs/boreas_plan.md); log:
+[docs/boreas_log.md](docs/boreas_log.md); first results:
+[docs/boreas_results.md](docs/boreas_results.md).
+
+Always run Python as `env -u PYTHONPATH uv run ...` on this machine (a ROS
+`PYTHONPATH` breaks pytest).
+
+```bash
+env -u PYTHONPATH uv sync --all-extras
+# data: full sequences under BOREAS_ROOT (default data/boreas); derived data under WORK_ROOT (default data/work)
+env -u PYTHONPATH uv run python scripts/boreas/download.py --sequences boreas-2020-11-26-13-58 boreas-2020-12-01-13-26 \
+    --first configs/splits/both/map.csv configs/splits/outbound/queries.csv --log data/work/logs/download.log
+env -u PYTHONPATH uv run python scripts/boreas/make_splits.py           # map keyframes and query sets (committed)
+scripts/boreas/run_main.sh m1                                          # all methods on sets A, B, B2, merged report
+env -u PYTHONPATH uv run python -m ellipse_recog.eval.run --config configs/boreas/main.toml --methods btc --sets A --limit 20
+env -u PYTHONPATH uv run python -m ellipse_recog.eval.audit --config configs/boreas/main.toml --method ours_l3_clip --sets A B
+env -u PYTHONPATH uv run python -m ellipse_recog.viz.play data/work/runs/<run> --method <name> [--set B] [--only failures]
+```
+
+Every method implements `ellipse_recog.api.PlaceRecognizer` (`build_map`,
+`load_map`, `localize(frame, budget_s)`); `Frame` carries no pose. The runner
+applies one common ICP to a copy of every estimate and reports both. Methods:
+`ours` (tuple hash, `tuplehash/`), `feature_first`, `association`,
+`scan_context`, `btc`, `std` (released cores, `external/` submodules, built by
+`scripts/native/build.sh`), `visual`, and the references `keyframe_oracle`,
+`oracle`, `abstain`.
+
+The synthetic tools below live in `ellipse_recog.synthetic` (CLI
+`ellipse-recog`); their scripts are in `scripts/synthetic/`.
+
+## Synthetic studies
+
 
 The project uses `uv` for environment and dependency management. 
 
