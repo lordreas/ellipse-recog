@@ -1,0 +1,94 @@
+# The shared matching engine (src/ellipse_recog/core/engine.py) on the Boreas LiDAR objects.
+# Method `ours_engine` (src/ellipse_recog/methods/ours_engine.py): same map folder, objects and map
+# tuples as `ours_vote` in vote.toml; the engine values are `EngineConfig` fields under
+# [methods.<name>.engine] (defaults = the frozen values of `ours_vote`), new options under
+# [methods.<name>.engine.extra].
+#
+# Validation only (multi-modal phase, 2026-11-12):
+#   env -u PYTHONPATH uv run python -m ellipse_recog.eval.run --config configs/boreas/engine.toml --methods ours_engine --sets A B B2 C D E --split validation --run-id engine-val
+
+[run]
+name = "engine"
+map_split = "outbound"
+sets = ["A", "B", "B2", "C", "D", "E"]
+split = "validation"
+budget_s = 2.0
+refine = true
+
+# ---- ours_engine: default EngineConfig (must equal ours_vote) -------------------------------------------
+[methods.ours_engine]
+method = "ours_engine"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_engine.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_engine.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_engine.engine]
+
+# ---- ours_engine_full: 6-DoF votes: 3D position cells, then orientation agreement; membership by residual (regroup 3 m) ----
+[methods.ours_engine_full]
+method = "ours_engine"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_engine_full.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_engine_full.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_engine_full.engine]
+vote_dof = "full"
+[methods.ours_engine_full.engine.extra]
+regroup = 3.0
+
+# ---- ours_engine_gravity: votes in (x, y, z, heading); membership by residual (regroup 1.5 m) ----
+[methods.ours_engine_gravity]
+method = "ours_engine"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_engine_gravity.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_engine_gravity.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_engine_gravity.engine]
+vote_dof = "gravity"
+[methods.ours_engine_gravity.engine.extra]
+regroup = 1.5

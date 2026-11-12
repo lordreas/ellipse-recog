@@ -1,0 +1,34 @@
+# Floor-plan demo (Hilti-Trimble 2026), first engine configuration. Only values; the logic is core/engine.py.
+# Units: metres (plan frame). Query landmarks are in metres at the nominal camera height (2.0 m); the true
+# scale (about 0.85-0.95) is estimated by the engine (normalised quad descriptor, similarity fits).
+
+[engine]
+dim = 2
+take = 5
+neighborhood_radius = 12.0
+min_span = 1.5
+max_span = 20.0
+query_cap = 1024
+order_slack = 0.6
+gate = "radius"
+hash_radius = 0.35          # normalised descriptor: lookup radius = hash_radius / |AB| (metres of position)
+fit_radius = 0.5
+vote_weight = "count"
+vote_cell = 1.0
+vote_angle_deg = 6.0
+vote_dof = "planar"
+groups = 8
+scale = "normalised"
+vote_scale = true
+pool_radii = [1.5, 0.6, 0.4]
+count_radius = 0.35
+final_radius = 0.3
+decision = "line"
+accept_count = 8.0
+accept_slope = 0.0
+
+[floorplan]
+view_step = 2.0             # map views: viewpoints every 2 m inside the building
+view_range = 15.0           # plan landmarks in line of sight within 15 m
+scale_sigma = 0.1
+kinds = [0, 1, 2]           # 0 outline corner, 1 jump edge, 2 vertical edge

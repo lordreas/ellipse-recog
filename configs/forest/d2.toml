@@ -1,0 +1,43 @@
+# D2: generic objects of the Boreas pipeline (src/ellipse_recog/landmarks/objects.py, unchanged code) on
+# DigiForests ground scans, levelled from each scan's own ground points (scripts/forest/digiforests.py).
+# Extractor variants differ only in parameter values. "stems_oracle" is NOT a front-end: stem positions from
+# the ground-truth tree-instance labels, a diagnosis of what a tree front-end (e.g. RealtimeTrees) could give.
+
+[extract.default]          # Objects() defaults
+[extract.boreas]           # the values of ours_vote on Boreas (configs/boreas/vote.toml)
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[extract.trunks]           # other values only: thin, tall clusters in a band above the ground
+min_height = 0.5
+max_height = 3.0
+max_footprint = 1.2
+min_extent_z = 1.0
+min_points = 8
+max_range = 40.0
+voxel = 0.1
+
+[extract.default_axis]     # Objects() defaults, landmark = object axis at ground height (existing option)
+position = "axis"
+[extract.trunks_axis]
+min_height = 0.5
+max_height = 3.0
+max_footprint = 1.2
+min_extent_z = 1.0
+min_points = 8
+max_range = 40.0
+voxel = 0.1
+position = "axis"
+
+[map]
+merge_radius = 0.6         # m (ours: 0.6)
+min_obs = 2
+blocks = 6                 # the session is cut into this many time blocks; queries of block k see a map of
+                           # all scans outside blocks k-1, k, k+1 (revisits inside one session)
+
+[engine]                   # EngineConfig defaults (Boreas) except vote_dof
+dim = 3
+vote_dof = "full"
+[engine.extra]
+lookup_chunk = 128         # GPU memory: 2 GB limit with up to ~400 objects per scan

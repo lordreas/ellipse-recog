@@ -1,0 +1,38 @@
+# EuRoC visual-inertial demo (agent vio): engine values for room-scale landmarks (metres).
+# Values chosen on the tune part only (V1 queries in V1 maps; scripts/vio/probe.py, 2026-11-12).
+[engine]
+dim = 3
+take = 5
+neighborhood_radius = 3.0
+min_span = 0.3
+max_span = 5.0
+query_cap = 4096
+order_slack = 0.2
+gate = 'covariance'
+hash_radius = 0.05
+fit_radius = 0.06
+vote_weight = 'count'
+vote_cell = 1.0
+vote_angle_deg = 10.0
+vote_dof = 'full'
+groups = 8
+pool_radii = [1.0, 0.2, 0.1]
+count_radius = 0.1
+final_radius = 0.05
+decision = 'line'
+
+[engine.extra]
+min_landmarks = 8
+
+[sets]
+T = 3.0            # query window [s]
+min_obs = 3        # observations inside the window (final version: keyframe observations; causal: track frames)
+version = 'final'
+stride = 3.0       # seconds between query window ends
+max_sd = 0.3       # drop landmarks with a larger largest standard deviation [m]
+map_min_obs = 3    # map landmarks: observations over the whole run
+view_min_obs = 2   # map views: observations inside the view window (map_T = T)
+use_cov = true
+center = true      # query frame origin at the landmark centroid (orientation of the body frame)
+cov_scale = 1.0    # landmark covariance = cov_scale^2 * export covariance + cov_floor^2 * I (map and query)
+cov_floor = 0.013  # calibrated on V1 pairs (scripts/vio/calib_cov.py)

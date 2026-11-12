@@ -1,0 +1,135 @@
+"""``ours_engine``: the shared matching engine (``core/engine.py``) on the Boreas LiDAR objects.
+
+Same map folder and cached objects as ``ours`` / ``ours_vote`` (``map_registry_name = 'ours'``, same map
+key). The map ``LandmarkSet`` holds the merged map objects with one view per map keyframe (the merged
+objects that keyframe saw); the engine forms its tuples from these views itself (the same 1,896,835 tuples
+as ``index.npz``, checked by ``scripts/core/engine_map_check.py``). Every matching and decision step is
+in the engine; this file only turns a scan into a ``LandmarkSet`` and the engine ``Result`` into an
+``Estimate``. The engine values come from ``[methods.<name>.engine]`` (``EngineConfig`` fields; new
+options in ``[methods.<name>.engine.extra]``); the defaults are the frozen values of ``ours_vote``.
+
+The engine with its map tuples is cached in ``<work>/demos/boreas/engine/`` (key: map folder and the
+tuple fields of the configuration), so a second run does not rebuild the tuples.
+
+Debug payload (runner's ``debug/<method>/<uid>.npz``): the files of the multi-modal phase, plus map-frame
+positions in integer centimetres (the runner stores floats as float16, 2 m steps at 2 km):
+``q_x``, ``est_R``, ``est_t``, ``est_t_cm``, ``est_s``, ``accepted``, ``matches``, ``count``, ``n``,
+``vote_t_cm`` (H, 3) int32, ``vote_yaw`` (H,), ``vote_R`` (H, 3, 3), ``vote_w`` (H,), ``vote_group`` (H,;
+-1 = none), ``group_t_cm`` (G, 3), ``group_yaw``, ``group_count``, ``group_votes``, ``best_group`` (0: groups
+are ranked best first), ``vote_cell``, ``text``. At most
+``debug_votes`` candidates are written: all group members first, then an even sample of the others.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+from pathlib import Path
+
+import numpy as np
+
+from ..api import Estimate, Frame, register
+from ..core.engine import Engine, config_from_dict, config_to_dict, limit_gpu_memory, map_key
+from ..core.types import LandmarkSet
+from .ours import Ours
+
+
+def boreas_views(lm) -> list[np.ndarray]:
+    """One view per map keyframe: the merged objects it saw (rule of ``methods/ours.keyframe_index``)."""
+    ok = lm.obs_owner >= 0
+    kf, owner = lm.obs_kf[ok], lm.obs_owner[ok]
+    order = np.argsort(kf, kind='stable')
+    kf, owner = kf[order], owner[order]
+    _, start = np.unique(kf, return_index=True)
+    return [np.unique(v) for v in np.split(owner, start[1:])]
+
+
+@register('ours_engine')
+class OursEngine(Ours):
+    map_registry_name = 'ours'      # the map is the one of ``ours`` (same key, same folder)
+
+    def __init__(self, engine: dict | None = None, gpu_memory_gb: float = 5.0, debug_votes: int = 20000,
+                 cache: bool = True, **params):
+        super().__init__(**params)
+        self.ecfg = config_from_dict(engine)
+        self.params.update(engine=config_to_dict(self.ecfg), gpu_memory_gb=gpu_memory_gb, debug_votes=debug_votes,
+                           cache=cache)
+        self.engine = None
+
+    def load_map(self, workdir) -> None:
+        from ..landmarks.map import LandmarkMap
+        workdir = Path(workdir)
+        if self.params['gpu_memory_gb']:
+            limit_gpu_memory(self.params['gpu_memory_gb'])
+        key = hashlib.sha1(json.dumps(map_key(self.ecfg), sort_keys=True).encode()).hexdigest()[:8]
+        cache = workdir.parent.parent.parent / 'demos' / 'boreas' / 'engine' / f'{workdir.name}-{key}.npz'
+        if self.params['cache'] and cache.exists():
+            self.engine = Engine.load(cache, self.ecfg)
+        else:
+            lm = LandmarkMap.load(workdir / 'landmarks.npz')
+            if lm.obs_kf is None:
+                raise RuntimeError('landmark map has no observation records; rebuild it')
+            m = LandmarkSet(lm.xyz, views=boreas_views(lm), meta=dict(source=str(workdir)))
+            self.engine = Engine(m, self.ecfg)
+            if self.params['cache']:
+                self.engine.save(cache)
+        self.engine.warmup()
+
+    def localize(self, frame: Frame, budget_s: float | None = None) -> Estimate:
+        t0 = time.perf_counter()
+        lm = self.extract(frame)
+        timing = {'frontend_s': lm.extract_s, 'frontend_wall_s': time.perf_counter() - t0}
+        x = lm.xyz.astype(np.float64)
+        t1 = time.perf_counter()
+        res = self.engine.localize(LandmarkSet(x))
+        timing.update(res.timing)
+        timing['backend_s'] = time.perf_counter() - t1
+        st = res.stats
+        text = ' '.join(f'{k}={int(v)}' for k, v in st.items())
+        if len(res.groups.get('count', [])):
+            text += f" count={int(res.groups['count'][0])} votes={int(res.groups['votes'][0])}"
+        if res.accepted:
+            text += f' accepted score={res.score:.1f}'
+        t2 = time.perf_counter()
+        debug = self._debug(x, res, text)
+        timing['debug_s'] = time.perf_counter() - t2     # included in the runner's back-end time
+        if not res.accepted:
+            return Estimate(None, -np.inf, timing, debug)
+        T = np.eye(4)
+        T[:3, :3], T[:3, 3] = res.R, res.t
+        return Estimate(T, float(res.score), timing, debug)
+
+    def _debug(self, x, res, text) -> dict:
+        d = self.ecfg.dim
+        out = dict(q_x=x, q_landmarks=x, text=text, accepted=np.array(res.accepted), count=np.array(res.count),
+                   n=np.array(res.n), matches=res.matches if res.matches is not None else np.zeros((0, 2), int),
+                   best_group=np.array(0), vote_cell=np.array(self.ecfg.vote_cell),
+                   accept_line=np.array(self.ecfg.accept_count + self.ecfg.accept_slope * res.n))
+        if res.accepted:
+            out.update(est_R=res.R, est_t=res.t, est_t_cm=np.round(res.t * 100).astype(np.int64),
+                       est_s=np.array(res.s))
+            inl = np.zeros(len(x), bool)
+            inl[res.matches[:, 0]] = True
+            out['q_inlier'] = inl
+        g = res.groups
+        if len(g.get('count', [])):
+            out.update(group_t_cm=np.round(g['t'] * 100).astype(np.int64),
+                       group_yaw=np.arctan2(g['R'][:, 1, 0], g['R'][:, 0, 0]),
+                       group_count=g['count'], group_votes=np.asarray(g['votes'], float), group_s=g['s'])
+        v = res.votes
+        if v:
+            H = len(v['t'])
+            cap = int(self.params['debug_votes'])
+            member = np.flatnonzero(v['group'] >= 0)
+            other = np.flatnonzero(v['group'] < 0)
+            room = max(cap - len(member), 0)
+            if len(other) > room:
+                other = other[np.linspace(0, len(other) - 1, room).round().astype(int)] if room else other[:0]
+            pick = np.sort(np.r_[member[:cap], other])
+            out.update(vote_t_cm=np.round(v['t'][pick] * 100).astype(np.int32),
+                       vote_yaw=np.arctan2(v['R'][pick, 1, 0], v['R'][pick, 0, 0]),
+                       vote_w=v['weight'][pick], vote_group=v['group'][pick].astype(np.int16), vote_R=v['R'][pick],
+                       vote_total=np.array(H))
+            if d == 3:
+                out['vote_t'] = v['t'][pick]
+        return out

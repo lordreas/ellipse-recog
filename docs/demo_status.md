@@ -37,12 +37,12 @@ Forest (DigiForests, TreeLoc++) is a side branch, not a demo.
 | ID | Step | Agent | State | Verdict | Evidence | Checked |
 |---|---|---|---|---|---|---|
 | L0 | Engine interface; engine reproduces `ours_vote` on Boreas validation | engine | done | same result as `ours_vote` on all 523 validation queries: same status, 368 answers, largest pose difference 1.4e-13; map tuples identical (1,896,835) | run `engine-val` against `vote-val` | yes |
-| L1 | 6-DoF votes (position cells, then orientation agreement); row with gravity | engine | running | | | |
-| L2 | Covariance: sigma(range) per object, covariance per tuple (3D, 2D), covariance gate in the lookup | prob | running | | | |
-| L3 | Weighted votes: count / agreement / likelihood | prob | running | | | |
-| L4 | Likelihood decision; sample-efficiency curve; margin best to second group | prob | running | | | |
-| L5 | Scale: normalised descriptor / scale term / scale as a vote dimension | engine, prob | running | | | |
-| L6 | 2D variant: astrometry quad, votes in (x, y, heading) | engine | running | | | |
+| L1 | 6-DoF votes (position cells, then orientation agreement); row with gravity | engine | done | Boreas validation, 414 in map, 109 not in map; found: (x, y, heading) votes 368, 6-DoF votes 351, votes with gravity 354; with regrouping after the pooled fit 359 and 361; all rows 0 wrong, 0 not-in-map answered. 6-DoF votes lose 9-17 queries: the height of a vote from four nearly coplanar objects spreads over cells | `data/work/demos/boreas/results/{planar,full,gravity,full_rg3,gravity_rg15}.csv` | yes |
+| L2 | Covariance: sigma(range) per object, covariance per tuple (3D, 2D), covariance gate in the lookup | prob | done | Boreas validation, 414 in map, 109 not in map; covariance gate (sigma by range, x1.25) with the count line: 369-371 found against 368, 0 wrong, at 2.3 times the candidates | `data/work/demos/prob/results/` | yes |
+| L3 | Weighted votes: count / agreement / likelihood | prob | done | Boreas validation, 414 in map, 109 not in map; weighted votes do not help with all objects: agreement weights 359-364, likelihood weights 358-365 (radius lookup), against 368-369 with counts; 0 wrong in all rows | `data/work/demos/prob/results/`, `m3_analysis.md` | yes |
+| L4 | Likelihood decision; sample-efficiency curve; margin best to second group | prob | running | Boreas validation, 414 in map, 109 not in map; likelihood decision 361-371 against 368-371 for the count line: no gain. Agent numbers, not rechecked: with 50% / 30% of the query objects kept, likelihood weights add 34 / 30 queries | `data/work/demos/prob/m4_*.md` | full queries yes; curve no |
+| L5 | Scale: normalised descriptor / scale term / scale as a vote dimension | engine, prob | running | Boreas validation, 414 in map, 109 not in map; 3D: a scale error of 5% or more breaks the metric descriptor (0-38 found); normalised descriptor 341-352 found, scale as a vote dimension 342-352, 0 wrong, for scale factors 0.8-1.25. 2D: 318-336 found with 3-15 wrong on the 3D line. Scale term: agent reports 347 with 1 wrong at sigma 0.2, still running | `data/work/demos/boreas/results/m4_*.csv` | normalised and scale vote yes; scale term no |
+| L6 | 2D variant: astrometry quad, votes in (x, y, heading) | engine | done | Boreas validation, 414 in map, 109 not in map; 2D quad on the objects without height: the right group is found as often as in 3D, but the count separates worse: 378 found with 16 wrong and 7 not-in-map answered on the 3D line; 368 with 2 wrong and 1 at a 0.5 m count radius. Agent: zero wrong needs its own line, then 333 found. One radius for all 5 quad numbers is unusable; the quad coordinates are scaled by 20 m | `data/work/demos/boreas/results/2d_q20*.csv` | counts yes; recalibrated line no |
 | L7 | Triples with gravity | – | later | | | |
 | L8 | Freeze the best combination, one run on the test split | – | later | | | |
 
@@ -53,46 +53,46 @@ Forest (DigiForests, TreeLoc++) is a side branch, not a demo.
 | V1a | Submodule `external/okvis2-x`, branch `wip/lf/localization` (local, not pushed) | lead | done | added at `devel-submaps-ros` 3acf2a41, independent copy | commit of 2026-11-12 | yes |
 | V1b | Build, EuRoC runs, trajectory error | okvis | done | OKVIS2-X built (preset `minimal`, no LibTorch, no RealSense); 11 sequences run; position error after final optimisation 1.3-9.7 cm, causal 2.7-9.9 cm | `data/work/demos/euroc/okvis/ate_table.csv`; 4 sequences recomputed by the lead | yes |
 | V1c | Export: landmarks, observations per keyframe, covariance per landmark, causal snapshots | okvis | done | final map, observations, causal snapshots per keyframe, covariance per landmark (with poses fixed, and marginal from the full-graph Jacobian); largest sd per landmark 6-13 cm (median); OKVIS changes: one new app, one export function | `data/work/demos/euroc/okvis/README.md`; diff in the submodule reviewed, not yet committed | files and diff yes; marginal covariance no |
-| V2 | Submaps, truth between sequences, found-again share, pose-search bound | vio | running | | | |
-| V3 | Engine: fixed radius / covariance gate / weighted votes; 6 DoF | vio | running | | | |
+| V2 | Submaps, truth between sequences, found-again share, pose-search bound | vio | done | Agent numbers: found again within 0.1 m: V1 78%, V2 69%, Machine Hall 27% (chance at most 3%); pose-search bound with gravity 97% (V1, V2), 68% (Machine Hall). The track filter does not predict being found again; range and OKVIS quality do. Exported covariance too small (median residual 4.2 cm). V1 and V2 are the same room in two sessions | `data/work/demos/euroc/diag/`, `bound/` | no |
+| V3 | Engine: fixed radius / covariance gate / weighted votes; 6 DoF | vio | running | First row (fixed radius 0.05 m, 6-DoF votes, 3 s windows): tune (V1) 82/176 found; report 129/786 (V2 49/182, Machine Hall 80/604); 0 wrong; 0 of 1,839 not-in-map answered. Cross-session answers (7+9) lie 0.25-0.28 m off for every method: truth offset, being fixed. Next: tilt gate and 4-DoF fit with gravity | `data/work/demos/euroc/results/radius_full.csv` | yes |
 | V4 | Unknown scale per window | vio | running | | | |
-| V5 | Feature-only baseline | vio | running | | | |
+| V5 | Feature-only baseline | okvis, vio | done | Same queries and limits. OKVIS own place recognition: tune 92/176, report 387/798 (V2 56/182, Machine Hall 331/616), 0 wrong. BRISK matching with 3D-3D RANSAC: 153/176, 458/798 with 18 wrong and 3 not-in-map answered. Image retrieval with feature matching: 140/176, 440/798 with 7 wrong | `data/work/demos/euroc/results/baseline_*.csv`, `visual.csv` | yes |
 
 ## Satellite images, VIGOR (G)
 
 | ID | Step | Agent | State | Verdict | Evidence | Checked |
 |---|---|---|---|---|---|---|
-| G1 | Mosaic, metric frame, label accuracy; panoramas turned by a random angle per query | sat | running | | | |
-| G2 | Landmarks in both views (ground-plane range from the camera height) | sat | running | | | |
-| G3 | Found-again share and pose-search bound | sat | running | | | |
-| G4 | Engine in 2D with scale: inside the tile, then over the mosaic | sat | running | | | |
-| G5 | Feature-only baseline | sat | running | | | |
+| G1 | Mosaic, metric frame, label accuracy; panoramas turned by a random angle per query | sat | done | Agent: tile scale 0.118 m per pixel, full grid of 165 x 147 tiles; labels agree with the mosaic to about 0.5 m where markings exist. Primary area: Mission, 1 km, flat; tune 392 and report 463 panoramas (VIGOR same-area lists). Above 8% slope the ground-plane range gives chance level | `data/work/demos/vigor/fig/`, `g3/` | no |
+| G2 | Landmarks in both views (ground-plane range from the camera height) | sat | running | Agent: road-marking ends 12 per panorama (median), found again within 1 m 37% against 13% chance; SuperPoint on both top views 47% against 33%; trunk foot against crown centre fails (1% against 4%). Criterion not met | `data/work/demos/vigor/g3/` | no |
+| G3 | Found-again share and pose-search bound | sat | running | see G2; pose-search bound 0 of 47 with the first landmark set |  | no |
+| G4 | Engine in 2D with scale: inside the tile, then over the mosaic | sat | running | Inside the matching tile: tune 7/392, report 10/463 found (median error 0.4 m, all at intersections with crosswalks), 0 wrong. Whole 1 km area: 0-1 found; wrong groups at other crosswalks reach the same counts | `data/work/demos/vigor/results/mk2__e2d_rigid_*` | yes |
+| G5 | Feature-only baseline | sat | done | Published numbers only (no per-panorama results): fine localisation inside the tile, unknown heading: CCVPE median 1.4 m; whole VIGOR map, known heading: 30-40% within 1 m. Not on the same panorama set or criterion | agent list of sources in `_status/sat.md` | no |
 
 ## Floor plans, Hilti-Trimble (F)
 
 | ID | Step | Agent | State | Verdict | Evidence | Checked |
 |---|---|---|---|---|---|---|
-| F1 | Data for two floors, bag reader, lens model, plan landmarks from the DXF | floor | running | | | |
-| F2 | Landmarks per image without odometry: vertical edges, wall outline from floor and ceiling contact | floor | running | | | |
-| F3 | Found-again share and pose-search bound | floor | running | | | |
-| F4 | Engine in 2D with scale; other floors as "not in map" | floor | running | | | |
+| F1 | Data for two floors, bag reader, lens model, plan landmarks from the DXF | floor | done | Data without login: plans, calibration, truth, floor 1 (3 runs), floor 2 (5 runs), 34 GB. Plan landmarks from the mask: floor 1 has 570 (131 wall corners, 28 wall ends, 353 column corners, 58 column centres), median spacing 0.40 m. Floors 1 and 2 share 91% of the column centres | `data/work/demos/floorplan/map_floor_*.npz` | no |
+| F2 | Landmarks per image without odometry: vertical edges, wall outline from floor and ceiling contact | floor | running | Agent: levelled panorama from both lenses, floor edge from a segmentation, range from the camera height; the camera height follows from floor and ceiling contact with one building constant (within 1.4% median). 62 landmarks per image | `scripts/floorplan/frontend.py` | no |
+| F3 | Found-again share and pose-search bound | floor | done | Agent: found again within 0.3 m 25% raw, 47% at the best scale, chance 5%; pose-search bound 56% | `data/work/demos/floorplan/` | no |
+| F4 | Engine in 2D with scale; other floors as "not in map" | floor | running | First full result: tune 7/129, report 12/1067 found, 0 wrong; the best group is correct without rejection for 47/129 and 224/1067; wrong groups (facade turned by 90 deg, shift by the column period) have counts as high as right ones. Other-floor queries answered: 6/129, 9/1067 | `data/work/demos/floorplan/results/C2_final.csv` | yes |
 | F5 | LiDAR corner detector | – | dropped | no raw LiDAR in the data (user, 2026-11-12) | | |
 
 ## Forest (D)
 
 | ID | Step | Agent | State | Verdict | Evidence | Checked |
 |---|---|---|---|---|---|---|
-| D1 | TreeLoc++ code and data, its numbers reproduced | forest | running | | | |
-| D2 | Generic object extractor on DigiForests scans (no tree-specific feature) | forest | running | | | |
-| D3 | Engine on the tree observations of TreeLoc++, same metrics | forest | running | | | |
+| D1 | TreeLoc++ code and data, its numbers reproduced | forest | done | TreeLoc++ built and its numbers reproduced on the Wild-Places Venman data bundled with it (intra V03 R@1 0.951 against 0.940 in the paper). The truths of sessions V03 and V04 differ by a constant 0.48 m offset. T-RO not confirmed | `data/work/demos/forest/runs/treelocpp/` | no |
+| D2 | Generic object extractor on DigiForests scans (no tree-specific feature) | forest | running | Agent, DigiForests plot M1, generic objects, 6-DoF votes: 137 objects per scan, found again 78% against 6% chance; 294 of 330 correct, 21 near misses (0.2-2.2 m), none at another place. Sessions are not in one frame; revisits inside a session are used | `data/work/demos/forest/` | no |
+| D3 | Engine on the tree observations of TreeLoc++, same metrics | forest | done | Same tree observations. Between sessions: engine 537/537 (tune) and 543/543 (report) correct, 0 wrong; TreeLoc++ first answer 506 and 537 with 30 and 21 wrong. Within a session: engine 321/355 and 322/377 with 27 and 34 answers outside the 3D limit; all 61 are at the right place and heading with a 5-8 deg tilt from tree heights (0 wrong with the 2D error). Same numbers without the ground-truth frame merging of TreeLoc++ | `data/work/demos/forest/results/tuned_*.csv` | counts yes; tilt analysis no |
 
 ## Visualisation (X)
 
 | ID | Step | Agent | State | Verdict | Evidence | Checked |
 |---|---|---|---|---|---|---|
 | X0 | Boreas viewer: camera view no longer moves (fixed bounds, landmarks clipped to the image) | lead | done | runs on 4 queries of `vote-val`; not yet looked at by the user | `viz/play.py` | yes |
-| X1 | Common rerun player and static figures for all demos | viz | running | | | |
-| X2 | Boreas: vote cloud and groups in the viewer | viz | running | | | |
+| X1 | Common rerun player and static figures for all demos | viz | done | Common rerun player and static figures (sensor view, map, vote cloud with inset) for 2D and 3D demos; two figures looked at by the lead, corrections applied | `src/ellipse_recog/viz/demo.py`, `figures.py` | figures yes; recordings no |
+| X2 | Boreas: vote cloud and groups in the viewer | viz | done | Boreas recording with the vote cloud from the engine debug files (20 queries, sets B and D) | `data/work/demos/boreas/rerun/` | no |
 | X3 | EuRoC recording and figures | viz | running | | | |
 | X4 | VIGOR recording and figures | viz | running | | | |
 | X5 | Floor-plan recording and figures | viz | running | | | |
@@ -101,5 +101,7 @@ Forest (DigiForests, TreeLoc++) is a side branch, not a demo.
 
 - 2026-11-12: plan approved by the user. OKVIS2-X as a submodule on `wip/lf/localization`, EuRoC as the
   dataset, no OKVIS on the fisheye cameras, datasets may be downloaded, forest branch runs at low priority.
+- 2026-11-12: engine options requested by the lead after the first results: tilt gate and 4-DoF fit with known gravity (EuRoC, forest), scale gate (VIGOR), kind-consistent candidates and counts (floor plan, VIGOR), ratio of the best to the second-best group as an ablation row.
+- 2026-11-12: VIGOR area changed to a flat 1 km area (Mission); the student's validation split lies in hilly areas where the ground-plane range fails.
 - 2026-11-12: VIGOR panoramas are north-aligned (centre column = north); every query panorama is turned
   by a random angle that the method does not get.

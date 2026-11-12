@@ -1,7 +1,7 @@
 """Playback of a run (plan section 10): results from the run log, data from BOREAS_ROOT.
 
 ``python -m ellipse_recog.viz.play <run_dir> --method ours [--set B] [--only failures]
-[--from <uid>] [--pose before|after] [--save clip.rrd]``
+[--from <uid>] [--pose before|after] [--debug-dir <dir>] [--save clip.rrd]``
 
 Per query (one timeline step): the image with projected query landmarks
 (inliers green, others red, winning tuple yellow); the scan placed by the
@@ -11,6 +11,14 @@ fitness and timing as scalars; status as text. The map landmarks and map
 trajectory are logged once as static context. Rerun cannot ask the script for
 data while scrubbing, so the player streams in order with a viewer memory
 limit; ``--from`` restarts at a given query.
+
+Vote cloud (item X2): when the debug files hold the candidate votes (``vote_t``, ``vote_yaw``,
+``vote_w``, ``vote_group``, as written by ``scripts/viz/boreas_votes.py`` or a method with a vote
+payload), two more views show them as in the common player ``viz/demo.py``: the votes summed in
+(x, y, heading) bins over the whole map (colour = group, size = votes; answer orange, truth blue) and
+the votes near the best group in a fixed window. ``--debug-dir`` reads the debug files from another
+folder than ``<run_dir>/debug/<method>`` (for example ``data/work/demos/boreas/debug/ours_vote``);
+queries without a debug file there are skipped when ``--only-debug`` is given.
 """
 from __future__ import annotations
 
@@ -66,7 +74,10 @@ def main(argv=None):
     ap.add_argument('--max', type=int, default=0)
     ap.add_argument('--save', type=Path, help='write an .rrd file instead of spawning the viewer')
     ap.add_argument('--memory-limit', default='8GB')
+    ap.add_argument('--debug-dir', type=Path, help='debug files (default: <run_dir>/debug/<method>)')
+    ap.add_argument('--only-debug', action='store_true', help='only queries with a debug file')
     a = ap.parse_args(argv)
+    debug_dir = a.debug_dir or a.run_dir / 'debug' / a.method
 
     df = load_run(a.run_dir)
     df = df[df['method'] == a.method]
@@ -76,6 +87,8 @@ def main(argv=None):
         ok = M.correct(df, a.level, icp=a.pose == 'after')
         df = df[~ok] if a.only == 'failures' else df[ok]
     df = df.sort_values(['sequence', 'lidar_stamp']).reset_index(drop=True)
+    if a.only_debug:
+        df = df[[(debug_dir / f'{u}.npz').exists() for u in df['uid']]].reset_index(drop=True)
     if a.start:
         hit = np.flatnonzero(df['uid'] == a.start)
         df = df.iloc[hit[0]:] if len(hit) else df
@@ -95,12 +108,30 @@ def main(argv=None):
         r0 = df.iloc[0]
         img0 = Sequence(r0['sequence'], broot, require_complete=False).record(int(r0['lidar_stamp'])).frame.image
         bounds = rrb.VisualBounds2D(x_range=[0.0, img0.shape[1] * scale], y_range=[0.0, img0.shape[0] * scale])
-    blueprint = rrb.Blueprint(rrb.Horizontal(
-        rrb.Spatial3DView(origin='world', name='map'),
-        rrb.Vertical(rrb.Spatial2DView(origin='camera', name='camera', visual_bounds=bounds),
-                     rrb.TimeSeriesView(origin='metrics', name='metrics'),
-                     rrb.TextLogView(origin='status', name='status'), row_shares=[3, 2, 1]),
-        column_shares=[3, 2]))
+    # vote cloud: only when the debug files hold votes
+    vrec = None
+    vote_files = [debug_dir / f'{u}.npz' for u in df['uid']]
+    vote_files = [f for f in vote_files if f.exists() and 'vote_t' in np.load(f).files]
+    if vote_files and (map_dir / 'landmarks.npz').exists():
+        from . import demo_data as D
+        from .demo import Recorder
+        vq = [D.load_query(f) for f in vote_files[:50]]
+        vmap = D.DemoMap('objects', np.load(map_dir / 'landmarks.npz')['xyz'].astype(float))
+        vrec = Recorder(debug_dir, a.method, vmap, vq, follow='off')
+    camera = rrb.Spatial2DView(origin='camera', name='camera', visual_bounds=bounds)
+    if vrec is None:
+        blueprint = rrb.Blueprint(rrb.Horizontal(
+            rrb.Spatial3DView(origin='world', name='map'),
+            rrb.Vertical(camera, rrb.TimeSeriesView(origin='metrics', name='metrics'),
+                         rrb.TextLogView(origin='status', name='status'), row_shares=[3, 2, 1]),
+            column_shares=[3, 2]))
+    else:
+        votes, zoom = vrec.vote_views()
+        blueprint = rrb.Blueprint(rrb.Horizontal(
+            rrb.Vertical(rrb.Spatial3DView(origin='world', name='map'), camera, row_shares=[3, 2]),
+            rrb.Vertical(votes, rrb.Horizontal(zoom, rrb.TimeSeriesView(origin='metrics', name='metrics')),
+                         rrb.TextLogView(origin='status', name='status'), row_shares=[3, 2, 1]),
+            column_shares=[1, 1]), collapse_panels=True)
     rr.init('ellipse_recog_play', default_blueprint=blueprint)
     if a.save:
         rr.save(a.save, default_blueprint=blueprint)
@@ -112,6 +143,8 @@ def main(argv=None):
         z = np.load(map_dir / 'landmarks.npz')
         mlm = z['xyz']
         rr.log('world/map/landmarks', rr.Points3D(mlm, radii=0.08, colors=[150, 150, 150]), static=True)
+    if vrec is not None:
+        vrec.log_static_votes()
     kf = splits_mod.load_map(run_cfg['map_split'], sdir)
     rr.log('world/map/trajectory', rr.LineStrips3D([kf[['x', 'y', 'z']].to_numpy()], colors=[[90, 90, 220]],
                                                    radii=0.15), static=True)
@@ -125,14 +158,25 @@ def main(argv=None):
         T_est = _T(row, 'est')
         T_icp = _T(row, 'est_icp')
         T_show = T_icp if a.pose == 'after' and T_icp is not None else T_est
-        dbg_path = a.run_dir / 'debug' / a.method / f"{row['uid']}.npz"
-        dbg = dict(np.load(dbg_path)) if dbg_path.exists() else {}
+        dbg_path = debug_dir / f"{row['uid']}.npz"
+        dbg = dict(np.load(dbg_path, allow_pickle=True)) if dbg_path.exists() else {}
+        if vrec is not None:
+            if 'vote_t' in dbg:
+                vrec._log_votes(D.load_query(dbg_path))
+            else:
+                for p_ in ('votes/bins', 'votes/groups', 'votes/answer', 'votes/truth', 'zoom/votes', 'zoom/answer',
+                           'zoom/truth'):
+                    rr.log(p_, rr.Clear(recursive=True))
         # camera
         img = rec.frame.image
         small = cv2.resize(img, None, fx=scale, fy=scale)
         ok, jpg = cv2.imencode('.jpg', cv2.cvtColor(small, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 85])
         rr.log('camera/image', rr.EncodedImage(contents=jpg.tobytes(), media_type='image/jpeg'))
-        q = dbg.get('q_landmarks')
+        q = dbg.get('q_landmarks', dbg.get('q_x'))
+        if 'q_inlier' not in dbg and 'matches' in dbg and q is not None and T_est is not None:
+            inl_ = np.zeros(len(q), bool)          # debug format of the demos: inliers from the matches
+            inl_[np.asarray(dbg['matches'], int).reshape(-1, 2)[:, 0]] = True
+            dbg['q_inlier'] = inl_
         if q is not None and len(q):
             q = q.astype(np.float64)
             pc = q @ rec.frame.T_cam_lidar[:3, :3].T + rec.frame.T_cam_lidar[:3, 3]

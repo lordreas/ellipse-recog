@@ -1,0 +1,40 @@
+# Floor-plan demo, configuration C2 (tuned on floor_1_2025-05-05_run_1 only).
+# Map: all plan kinds (corner, wall end, column corner, column centre), views = plan landmarks in line of sight
+# within 15 m of viewpoints every 1 m inside the building. Query: jump edges, vertical edges, facade columns,
+# column class; metres at the camera height from the image (h/H from floor and ceiling edge, H = 3.32 m).
+[engine]
+dim = 2
+take = 7
+neighborhood_radius = 12.0
+min_span = 2.0
+max_span = 20.0
+query_cap = 1024
+order_slack = 0.6
+gate = "radius"
+hash_radius = 0.8           # normalised descriptor: lookup radius = hash_radius / |AB|
+fit_radius = 0.6
+vote_weight = "count"
+vote_cell = 1.0
+vote_angle_deg = 6.0
+vote_dof = "planar"
+groups = 256
+scale = "normalised"
+vote_scale = true
+pool_radii = [1.5, 0.7, 0.5]
+count_radius = 0.5
+final_radius = 0.4
+decision = "line"
+accept_count = 8.0
+accept_slope = 0.0
+
+[engine.extra]
+max_candidates = 400000
+
+[floorplan]
+view_step = 1.0
+view_range = 15.0
+scale_sigma = 0.05
+height = "ratio"
+H_building = 3.32
+map_kinds = [0, 1, 2, 3]
+kinds = [1, 2, 3, 4]

@@ -1,0 +1,32 @@
+# Map: wall ends and column centres. Query: jump edges, facade columns, column class.
+[engine]
+dim = 2
+take = 5
+neighborhood_radius = 12.0
+min_span = 2.0
+max_span = 20.0
+query_cap = 1024
+order_slack = 0.6
+gate = "radius"
+hash_radius = 0.5
+fit_radius = 0.6
+vote_weight = "count"
+vote_cell = 1.0
+vote_angle_deg = 6.0
+vote_dof = "planar"
+groups = 8
+scale = "normalised"
+vote_scale = true
+pool_radii = [1.5, 0.7, 0.5]
+count_radius = 0.5
+final_radius = 0.4
+decision = "line"
+accept_count = 8.0
+accept_slope = 0.0
+
+[floorplan]
+view_step = 2.0
+view_range = 15.0
+scale_sigma = 0.1
+map_kinds = [1, 3]
+kinds = [1, 3, 4]
