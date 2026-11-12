@@ -275,7 +275,7 @@ def main():
                      kind=np.full(len(mm.x), -1))
         (E.WORK / 'demo.json').write_text(json.dumps(dict(
             modality='visual-inertial landmarks (OKVIS2-X, 3 s window)', dataset='EuRoC MAV',
-            short_title='Visual-inertial · EuRoC', frames='query frame: body frame at the window end, centred on '
+            short_title='Visual-inertial landmarks · EuRoC', frames='query frame: body frame at the window end, centred on '
             'the landmark centroid (and levelled in the gravity row); map frame: OKVIS world of the map sequence'),
             indent=1))
         print('debug files written to', E.WORK / 'debug' / args.variant)

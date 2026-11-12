@@ -1,0 +1,30 @@
+# Shared engine in 2D on the satellite demo (VIGOR). Only values, no logic.
+# ablation row: kind_match, NO ratio rule; line count >= 15.8 + 0.2 N = zero wrong on tune (variant k2, tile)
+[run]
+scale_sigma = 0.1        # one camera-height scale per query
+found_m = 5.0
+found_deg = 10.0
+
+[engine]
+dim = 2
+take = 5
+neighborhood_radius = 15.0
+min_span = 2.0
+max_span = 30.0
+hash_radius = 0.8
+fit_radius = 1.0
+vote_cell = 3.0
+vote_angle_deg = 10.0
+scale = "none"
+vote_scale = false
+pool_radii = [4.0, 1.0, 1.0]
+count_radius = 1.0
+final_radius = 0.6
+accept_count = 15.8
+accept_slope = 0.2
+
+[engine.extra]
+quad_unit = 8.0
+kind_match = true
+min_landmarks = 5
+max_candidates = 400000

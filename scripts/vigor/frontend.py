@@ -61,6 +61,7 @@ VARIANTS = {
     'k8': dict(kinds=('mk',), mk=dict(LM.MK, sym_area=1e9, mask='not_occluder', surround_max=200.0)),
     'k9': dict(kinds=('mk',), mk=dict(LM.MK, sym_area=1e9, mask='not_occluder', close=0.0)),
     'k10': dict(kinds=('mk',), mk=dict(LM.MK, sym_area=1e9, mask='not_occluder', stripe_open=0.3)),
+    'k11': dict(kinds=('mk',), mk=dict(LM.MK, sym_area=1e9, mask='not_occluder', stripe_open_map=0.3)),
     'k3': dict(kinds=('mk', 'kerb'), mk=dict(LM.MK, sym_area=1e9), kerb=dict(LM.KERB)),
     'mk3': dict(kinds=('mark',), mark=dict(LM.DEFAULT, t=70.0, close=0.4, compact=False, wmin=0.08, wmax=0.8,
                                            nms=0.7)),
@@ -68,7 +69,7 @@ VARIANTS = {
 
 
 MAP_OF = {'mk6': 'mk2', 'mk9': 'mk2', 'mk10': 'mk2', 'k5': 'k2', 'k6': 'k2'}                                     # variants that differ only on the query side
-QUERY_OF = {'mk8': 'mk6', 'k7': 'k5', 'k8': 'k5'}                                   # variants that differ only on the map side
+QUERY_OF = {'mk8': 'mk6', 'k7': 'k5', 'k8': 'k5', 'k11': 'k5'}                                   # variants that differ only on the map side
 
 
 def params(variant):
@@ -178,7 +179,8 @@ def map_set(area, variant, force=False):
     xs, kinds = [], []
     if 'mk' in p['kinds']:
         import osm
-        xy, kk = LM.map_kinded(img, res, p['mk'], lambda c, r: mosaic.to_xy(A, c, r), osm.road_mask(area))
+        pm = dict(p['mk'], stripe_open=p['mk'].get('stripe_open_map', p['mk'].get('stripe_open')))
+        xy, kk = LM.map_kinded(img, res, pm, lambda c, r: mosaic.to_xy(A, c, r), osm.road_mask(area))
         xs.append(xy)
         kinds.append(kk)
     if 'facade' in p['kinds']:

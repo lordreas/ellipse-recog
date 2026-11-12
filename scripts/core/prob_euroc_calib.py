@@ -128,11 +128,11 @@ def collect(a):
             ray_q = q.set.x / rng_q[:, None]
             Rq = Tt[:3, :3]
             has = corr >= 0
-            lm_rows.append(dict(e=p[has] - m.x[corr[has]], Rq=np.broadcast_to(Rq, (int(has.sum()), 3, 3)),
-                                qi=np.flatnonzero(has), mi=corr[has], key=(ma, qb, int(t_end))))
             pool = query_pool(q.set.x, cfg)
             if not len(pool):
                 continue
+            lm_rows.append(dict(e=p[has] - m.x[corr[has]], Rq=np.broadcast_to(Rq, (int(has.sum()), 3, 3)),
+                                qi=np.flatnonzero(has), mi=corr[has], key=(ma, qb, int(t_end))))
             xq = torch.as_tensor(q.set.x, device=DEV)
             pl = torch.as_tensor(pool, device=DEV)
             h, length, ti, oi = query_descriptors(xq[pl], cfg)
@@ -149,7 +149,6 @@ def collect(a):
                 near.append(torch.stack([pi + c, mj, ], 1).cpu().numpy())
             near = np.concatenate(near) if near else np.zeros((0, 2), int)
             probes.append(dict(key=(ma, qb, int(t_end)), qv=qv, h=h.cpu().numpy(), true_row=rows, near=near))
-            geo_key = (ma, qb, int(t_end))
             lm_rows[-1].update(q_x=q.set.x, q_cov=q.set.cov, q_marg=marg_q, q_rng=rng_q, q_ray=ray_q)
         geo[(ma, 'map')] = dict(x=m.x, cov=m.cov, marg=marg_m, rng=rng_m, ray=ray_m, T=T, H=H)
         for pr in probes:

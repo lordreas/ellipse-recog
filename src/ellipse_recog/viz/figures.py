@@ -232,7 +232,7 @@ def panel_votes(ax, q: D.Query, m: D.DemoMap | None, zoom_cells=6.0, inset=True,
             r = 0.65 * span + 4 * cell
             ax.set_xlim(c[0] - r, c[0] + r)
             ax.set_ylim(c[1] - r, c[1] + r)
-            inset = inset and r > 3 * zoom_cells * cell      # an inset only if it still magnifies
+            inset = False                                   # the panel is already zoomed on the search region
     H = int(q.extra.get('vote_total') or len(q.vote_t))
     a = next((g_ for g_ in gs if g_['id'] == ans), None)
     ax.set_title(title or (f"votes: {H:,} candidate poses, {len(gs)} group{'' if len(gs) == 1 else 's'}"
