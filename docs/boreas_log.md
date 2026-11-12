@@ -1264,3 +1264,32 @@ acceptance line as frozen, cap of 400,000 candidates.
 
 Next: the pipeline lookup with cells of 1 x radius (0.10 ms against 0.69 ms
 per query at 1x in the lookup benchmark), then the same study again.
+
+### Pipeline lookup with cells of one radius; scaling study repeated (2026-11-12, 04:25-04:45)
+
+`grid_sorted:cell=1` of `gpu/lookup_grid.py` is now the lookup of
+`ours_gpu_vote`, `ours_gpu_vote_live` and `ours_gpu_vote_dense`. A new kernel
+recomputes the reference order key of every pair when the candidate cap is
+exceeded, so the cap keeps the same candidates as before.
+
+- Equality: engine against engine on 523 validation queries (same groups,
+  votes, counts and decisions; 368 and 373 accepted); lead session: the
+  runner on the test split (`gpu-vote4-test-*`) has the same status as
+  `vote-test-*` on all 4,442 queries, largest pose difference 1.6e-12; 187
+  tests pass.
+- Inside the pipeline (120 queries, median): lookup 0.29 ms against 0.53 ms
+  at 1x, 1.19 ms against 7.57 ms at 16x, 0.34 ms against 0.91 ms on the dense
+  map. Cells of half the radius are faster only on large maps (64x: 5.0 ms
+  against 7.5 ms total).
+- Scaling with the new lookup (sigma 1.0; total median / 99th percentile /
+  maximum): 1x 2.19 / 2.85 / 9.28 ms; 4x 2.47 / 2.92 / 9.85; 16x 3.62 / 4.52 /
+  11.43; 64x 7.47 / 11.89 / 12.80 (lookup 4.85 ms; 15.3 GiB); 64x without cap
+  10.01 / 25.12 / 27.94; 16x with sigma 0.5: 3.83 / 4.92 / 10.23. Outcomes
+  and false-group ratios as in the first run (recomputed by the lead
+  session). Model: 2.17 ms + 0.045 ms per million tuples. 128x does not fit
+  in 24 GiB (about 30.5 GiB, extrapolated).
+- Idle-machine timing repeated by the lead session at 04:42 (523 validation
+  queries): `ours_gpu_vote` total 2.38 / 2.99 / 3.70 ms (extraction 0.81,
+  back-end 1.55; lookup 0.37, votes 0.40, groups 0.28); `ours_gpu_vote_dense`
+  2.37 / 2.82 / 2.90 ms; 18 and 35 million candidates per second; structures
+  235 and 651 MiB. In the runner: 2.53 / 3.30 / 3.83 ms.

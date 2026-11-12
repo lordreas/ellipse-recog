@@ -62,10 +62,11 @@ every intermediate number are in [boreas_log.md](boreas_log.md).
    BTC also has none; Scan Context, STD and the camera baselines need a
    threshold.
 9. **Time.** The whole query runs on the GPU with custom CUDA kernels and
-   takes 2.6 ms at the median and 3.7 ms at most, from the scan points to
+   takes 2.4 ms at the median and 3.7 ms at most, from the scan points to
    the pose (idle machine, 523 validation queries): 0.8 ms for the objects
-   (264 ms on the processor, identical objects) and 1.8 ms for candidates,
-   votes and the decision. `ours` needed 281 ms at the median and 2 s plus
+   (264 ms on the processor, identical objects) and 1.6 ms for candidates,
+   votes and the decision. With a map 64 times larger (synthetic distractor
+   areas, 119 million tuples) it takes 7.5 ms, with no wrong answer. `ours` needed 281 ms at the median and 2 s plus
    the extraction for a query without answer. BEVPlace++ takes 42 ms with 50
    candidates and 21 ms with one, Scan Context 28 ms, BTC 120 ms, MegaLoc
    1.2 s.
@@ -341,8 +342,8 @@ for every method: reading the scan from disk with motion compensation
 
 | method | front-end, median | back-end when the place is found: median / 99th percentile / maximum | back-end without answer: in map / not in map, median | total: median / 99th percentile |
 |---|---:|---:|---:|---:|
-| **ours_gpu_vote_live** (`ours_vote` in kernels, objects extracted on the GPU) | 0.8 | 1.8 / 2.2 / 2.4 | 1.8 / 1.5 | **2.6 / 3.3** (maximum 3.7) |
-| ours_gpu_vote_dense (dense map tuples) | 0.8 | 2.2 / 2.8 / 3.0 | 2.2 / 2.0 | 3.0 / 3.7 (maximum 3.8) |
+| **ours_gpu_vote_live** (`ours_vote` in kernels, objects extracted on the GPU) | 0.8 | 1.6 / 2.0 / 2.5 | 1.6 / 1.4 | **2.4 / 3.0** (maximum 3.7) |
+| ours_gpu_vote_dense (dense map tuples) | 0.8 | 1.6 / 2.0 / 2.1 | 1.6 / 1.5 | 2.4 / 2.8 (maximum 2.9) |
 | ours_gpu (top 8 by count, acceptance test on the processor) | 0.7 | 2.9 / 4.0 / 4.4 | 2.5 / 1.2 | 3.4 / 6.0 (maximum 6.7) |
 | ours_vote (PyTorch operations) | 0.7 | 17 / 29 / 31 | 16 / 10 | 17 / 31 |
 | ours (sequential search on the processor) | 264 (objects on the processor) | 17 / 1,299 / 1,991 | 2,001 / 2,000 | 281 / about 2,270 (extraction median plus back-end) |
@@ -354,19 +355,22 @@ for every method: reading the scan from disk with motion compensation
 
 - The front-end of the first three rows is the live GPU extraction. For
   `ours` the total is the processor extraction plus the back-end.
+- The first two rows were measured again at 04:42 after the lookup of the
+  pipeline changed to grid cells of one radius (before: 2.6 and 3.0 ms at the
+  median). The other rows are from the run at 03:26-03:54.
 - `ours_gpu_vote_live` has the same answers as `ours_vote` (same status on
   all 4,442 test and 523 validation queries, poses within 2e-12).
 - The worst query of `ours_gpu_vote_live` takes 3.7 ms; the worst query of
   `ours` took 2.0 s plus the extraction.
 
 Stages of `ours_gpu_vote_live` (median, ms; 28,819 candidates per query at
-the median, 123,283 at most; 15.5 million candidates per second):
+the median, 123,283 at most; 18 million candidates per second):
 
 | object extraction | tuple selection | orderings and descriptors | lookup | candidate fits | votes and groups | pooled pairs | group fits and counts | transfer | total |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 0.83 | 0.14 | 0.03 | 0.62 | 0.10 | 0.41 | 0.10 | 0.29 | 0.03 | 2.69 |
+| 0.81 | 0.13 | 0.03 | 0.37 | 0.10 | 0.40 | 0.09 | 0.28 | 0.03 | 2.38 |
 
-GPU memory: 213 MiB for the map structures (593 MiB with dense tuples) and
+GPU memory: 235 MiB for the map structures (651 MiB with dense tuples) and
 44 MiB of working memory per query.
 
 Object extraction (120 validation frames, 210,000 points and 196 objects at
@@ -397,6 +401,42 @@ the median; kernel time):
 - An earlier, stricter variant of `ours` kept 77 / 90 / 57% (A / B / B2) at a
   0.1 s back-end budget against 83 / 92 / 64% at 2 s. The budget no longer
   exists in the GPU methods.
+
+## Scaling with map size (synthetic distractor areas, validation queries)
+
+Candidates per query grow with the number of map tuples. To measure the
+effect, the real map (68,699 objects, 1.90 million tuples, 4.5 km of road)
+was extended by distractor areas: copies of the map objects with a position
+jitter of 1.0 m, 30% of the objects replaced, a random rotation, placed
+beyond the map. `ours_gpu_vote_live`, 523 validation queries, acceptance line
+unchanged (`scripts/bench/scale_bench.py`).
+
+| map size | map tuples | GPU memory | candidates per query, median | time per query: median / 99th percentile / maximum | found of 414 in-map queries | wrong answers; not-in-map answered | highest false group relative to the acceptance line |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1x | 1.90 M | 0.21 GiB | 28,819 | 2.2 / 2.9 / 9.3 ms | 368 | 0; 0 of 109 | 0.64 |
+| 4x | 7.45 M | 0.91 GiB | 99,037 | 2.5 / 2.9 / 9.9 ms | 368 | 0; 0 | 0.64 |
+| 16x | 29.7 M | 3.7 GiB | 378,856 | 3.6 / 4.5 / 11.4 ms | 366 | 0; 0 | 0.56 |
+| 64x | 118.9 M | 15.3 GiB | 1,502,198 | 7.5 / 11.9 / 12.8 ms | 364 | 0; 0 | 0.58 |
+| 64x, lookup cells of half the radius | 118.9 M | 15.5 GiB | 1,502,198 | 5.0 / 8.3 / 11.3 ms | 364 | 0; 0 | 0.58 |
+| 64x, candidate cap raised | 118.9 M | 15.3 GiB | 1,502,198 | 10.0 / 25.1 / 27.9 ms | 366 | 0; 0 | 0.64 |
+
+- No wrong answer and no answer in a distractor area at any size. The found
+  rate falls by 2 to 4 of 414 queries at 64x; 2 of them are due to the cap of
+  400,000 candidates.
+- Time model with the cap: 2.2 ms + 0.045 ms per million map tuples. 64x is
+  the largest map that fits in 24 GiB; the dense object grid and the
+  descriptors in double precision use most of it.
+- The distractor areas have 62% of the real map's descriptor density, so by
+  candidates 64x corresponds to about 53 real map sizes (about 240 km of road
+  if the 4.5 km scale linearly).
+- With the first pipeline lookup (grid cells of twice the radius) the 64x
+  query took 41 ms, 39 ms of it in the lookup. Cells of one radius brought it
+  to 7.5 ms with identical answers.
+- Harder case, jitter 0.5 m (near-copies of real places), 16x: a distractor
+  group reaches the acceptance line for 8 in-map queries (up to 1.49 times
+  the line). All 8 are found, because the group at the true pose has the
+  higher count, but there is no margin against such near-copies.
+- The study is synthetic. A real map of that size is not available here.
 
 ## Camera-only query (validation split, studies of 2026-11-12)
 
