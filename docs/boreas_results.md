@@ -93,6 +93,21 @@ every intermediate number are in [boreas_log.md](boreas_log.md).
     with exact depth. A corner submap from 6 s of driving reaches 56% with
     perfect odometry and 14% with a simple camera-only odometry. Details are
     in the section "Camera-only query".
+12. **Triples with the known vertical find nearly everything (added
+    2026-11-12 in the afternoon).** `ours_engine_tri` uses tuples of three
+    objects with a 5-number descriptor that assumes the LiDAR z axis is the
+    vertical (tilt on Boreas 1.6° median); the rest is the vote-first
+    decision in the shared engine. Frozen on validation, then one run on the
+    test split: A 100, B 100, B2 100, C 99.9, D 99.5% found (3,818 of 3,827
+    in-map queries; `ours_vote` 3,712), no wrong answer, none of the 615
+    not-in-map queries answered; (0.25 m, 2°) before / after ICP: A 100/100,
+    B 100/100, B2 99.4/100, C 97.9/98.2, D 98.1/99.5%. With 50% and 30% of
+    the query objects kept (validation) it finds 312 and 180 of 414, against
+    193 and 37 for `ours_vote`. One geometric stage reaches the level of the
+    two-stage method. Not yet done: the hold-out sets, a kernel version (the
+    PyTorch engine takes 16 ms per query on the idle machine, the same as
+    the quads in that engine). Details: boreas_log.md, section "Day of
+    2026-11-12", and [demo_status.md](demo_status.md).
 
 **Hold-out.** The verification changes of `ours` were designed after looking
 at failed C and D test queries. Three sessions that nothing had used were
