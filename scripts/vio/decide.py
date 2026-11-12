@@ -40,28 +40,33 @@ def categorise(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def apply_line(df: pd.DataFrame, c0: float, c1: float) -> pd.DataFrame:
+def apply_line(df: pd.DataFrame, c0: float, c1: float, ratio: float = 0.0) -> pd.DataFrame:
+    """Answer if count >= c0 + c1 n and (ratio > 0) count >= ratio * count_other (the engine's ``min_ratio``)."""
     d = df.copy()
     d['answered'] = d['has_pose'] & (d['count'] >= c0 + c1 * d['n']) & (d['count'] > 0)
+    if ratio > 0:
+        d['answered'] &= d['count'] >= ratio * d['count_other'].fillna(0)
     d['found'] = d['answered'] & d['pose_ok']
     d['found_strict'] = d['answered'] & d['pose_ok_strict']
     d['wrong'] = d['answered'] & ~d['found']
     return d
 
 
-def choose_line(df: pd.DataFrame, cats=('in_map', 'not_in_map')) -> tuple[float, float]:
+def choose_line(df: pd.DataFrame, cats=('in_map', 'not_in_map'), ratios=(0.0,)) -> tuple[float, float, float]:
     t = df[(df['part'] == 'tune') & df['category'].isin(cats) & df['has_pose']]
     best = None
-    for c1 in [0.0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7]:
-        need = t['count'] - c1 * t['n']
-        bad = t[~t['pose_ok']]
-        c0 = (bad['count'] - c1 * bad['n']).max() + 1e-6 if len(bad) else 0.0
-        c0 = max(c0, 4.0)
-        found = int(((need >= c0) & t['pose_ok']).sum())
-        key = (found, c0 + c1 * 100)
-        if best is None or key > best[0]:
-            best = (key, float(c0), c1)
-    return best[1], best[2]
+    for r in ratios:
+        tr = t if r <= 0 else t[t['count'] >= r * t['count_other'].fillna(0)]
+        for c1 in [0.0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7]:
+            need = tr['count'] - c1 * tr['n']
+            bad = tr[~tr['pose_ok']]
+            c0 = (bad['count'] - c1 * bad['n']).max() + 1e-6 if len(bad) else 0.0
+            c0 = max(c0, 4.0)
+            found = int(((need >= c0) & tr['pose_ok']).sum())
+            key = (found, c0 + c1 * 100, r)
+            if best is None or key > best[0]:
+                best = (key, float(c0), c1, r)
+    return best[1], best[2], best[3]
 
 
 def summary(d: pd.DataFrame) -> dict:
@@ -87,19 +92,25 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('variant')
     ap.add_argument('--line', type=float, nargs=2, default=None)
+    ap.add_argument('--ratios', type=float, nargs='*', default=[0.0],
+                    help='also choose the engine min_ratio on tune (needs the count_other column)')
     ap.add_argument('--by-room', action='store_true')
     args = ap.parse_args()
     raw = E.WORK / 'raw' / f'{args.variant}.csv'
     df = categorise(pd.read_csv(raw))
-    c0, c1 = args.line if args.line else choose_line(df)
-    d = apply_line(df, c0, c1)
+    if args.line:
+        (c0, c1), ratio = args.line, 0.0
+    else:
+        ratios = args.ratios if 'count_other' in df else [0.0]
+        c0, c1, ratio = choose_line(df, ratios=ratios)
+    d = apply_line(df, c0, c1, ratio)
     cols = ['query', 'map', 'part', 'category', 'in_map', 'answered', 'found', 'found_strict', 'wrong', 'te', 're',
             'n', 'count', 'count2', 'votes', 'score', 'time_ms', 'T', 'min_obs', 'version', 'source', 'est_s', 's_true']
     cols = [c for c in cols if c in d.columns]
     out = E.WORK / 'results' / f'{args.variant}.csv'
     out.parent.mkdir(parents=True, exist_ok=True)
     d[cols].to_csv(out, index=False)
-    s = dict(variant=args.variant, line=dict(accept_count=c0, accept_slope=c1), found_limits=dict(te=TE, re=RE),
+    s = dict(variant=args.variant, line=dict(accept_count=c0, accept_slope=c1, min_ratio=ratio), found_limits=dict(te=TE, re=RE),
              strict_limits=dict(te=TE_S, re=RE_S), source=str(d['source'].iloc[0]), version=str(d['version'].iloc[0]),
              T=float(d['T'].iloc[0]), min_obs=int(d['min_obs'].iloc[0]), **summary(d))
     if args.by_room:

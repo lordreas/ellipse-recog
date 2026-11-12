@@ -577,6 +577,34 @@ MK = dict(t=50.0, se=1.0, close=0.4, min_area=0.10, max_area=30.0, elong=2.5, mi
 
 
 def kinded_parts(mask, L, res, p, to_m):
+    """With ``stripe_open`` (m): stripes are found in a second pass on the mask opened by that disk (thin
+    links between the stripes of a crosswalk break), and line ends near those stripes are dropped."""
+    if not p.get('stripe_open'):
+        return _kinded_parts(mask, L, res, p, to_m)
+    k = max(3, int(round(p['stripe_open'] / res)) | 1)
+    opened = cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_OPEN,
+                              cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))) > 0
+    pa, ka, ia, cca = _kinded_parts(opened, L, res, dict(p, close=0.0, sym_area=1e9), to_m)
+    stripe_ids = np.unique(ia[ka == KIND_STRIPE_END])
+    sm = np.isin(cca, stripe_ids) & (cca > 0)
+    near = cv2.dilate(sm.astype(np.uint8), np.ones((2 * int(round(0.5 / res)) + 1,) * 2, np.uint8)).astype(bool)
+    pb, kb, ib, ccb = _kinded_parts(mask, L, res, p, to_m)
+    keep_b = (kb != KIND_STRIPE_END)
+    if len(pb):
+        c = np.clip(np.round(pb).astype(int), 0, [mask.shape[1] - 1, mask.shape[0] - 1])
+        keep_b &= ~near[c[:, 1], c[:, 0]]
+    sa = ka == KIND_STRIPE_END
+    pts = np.concatenate([pa[sa], pb[keep_b]])
+    kinds = np.concatenate([ka[sa], kb[keep_b]])
+    # part ids: stripes keep their ids in the opened labelling, offset to stay distinct
+    off = int(ccb.max()) + 1
+    ids = np.concatenate([ia[sa] + off, ib[keep_b]])
+    cc = np.where(cca > 0, cca + off, 0)
+    cc = np.where(ccb > 0, ccb, cc)
+    return pts, kinds, ids, cc
+
+
+def _kinded_parts(mask, L, res, p, to_m):
     """Marking parts with a kind: ends of stripes (part of a group of >= k_min parallel parts: crosswalks),
     ends of other elongated parts (lane lines, dashes, stop lines), centres of compact parts of at least
     ``sym_area`` m^2 (arrows, text, symbols). ``to_m`` maps pixel (N, 2) to metres. Returns points in pixels,
@@ -637,10 +665,16 @@ def kinded_parts(mask, L, res, p, to_m):
     return (np.asarray(pts, np.float64).reshape(-1, 2), np.asarray(kinds, int), np.asarray(pid, int), cc)
 
 
+OCCLUDER = (3, 6, 17, 19, 20, 21, 22, 27, 30, 44, 45, 47, 48, 52, 54, 55, 56, 57, 59, 60, 61, 62, 63, 64, 255)
+
+
 def pano_kinded(img, lab, p, h=pano.CAM_H, plane=None):
     res, radius = p['tv_res'], p['tv_radius']
     tv, tl, valid = pano_top_view(img, lab, radius, res, h, plane)
-    ground = np.isin(tl, seg.GROUND) & valid
+    if p.get('mask') == 'not_occluder':
+        ground = ~np.isin(tl, OCCLUDER) & valid
+    else:
+        ground = np.isin(tl, seg.GROUND) & valid
     mask, th, L = marking_mask(tv, res, ground, p['t'], p['se'])
     to_m = lambda q: np.c_[(q[:, 0] + 0.5) * res - radius, radius - (q[:, 1] + 0.5) * res]
     pts, kinds, pid, cc = kinded_parts(mask, L, res, dict(p, surround_max=p['surround_pano']), to_m)

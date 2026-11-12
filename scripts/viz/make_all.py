@@ -1,20 +1,34 @@
 """All recordings and figures of the demos, from the files the demo agents write (agent ``viz``).
 
   env -u PYTHONPATH uv run python scripts/viz/make_all.py [--demos boreas euroc vigor floorplan forest] [--max 20]
+  env -u PYTHONPATH uv run python scripts/viz/make_all.py --only-overview      # overviews and comparisons only
 
 Per demo folder ``data/work/demos/<demo>`` with debug files, per variant in ``debug/``:
 ``rerun/<variant>.rrd`` (common player ``viz/demo.py``, at most ``--max`` queries, outcomes mixed),
-``figures/query_<variant>_<query>.png`` and ``figures/summary.png``. Then ``data/work/demos/_viz/overview.png``
-(one example per demo, the four demos) and ``overview_forest.png`` (with the forest branch).
-``hard_cases.png`` holds one failure (wrong, else no answer, else the smallest margin) per demo.
+``figures/query_<variant>_<query>.png``, ``figures/votes_<variant>_<query>.png`` and ``figures/summary.png``.
 Boreas also gets ``rerun/play_<variant>_BD.rrd`` from ``viz/play.py`` with the vote views.
-``CONFIG`` names variants, the summary's result files and the baseline where the defaults do not fit
-(defaults: every variant in ``debug/``, every result file with a ``found`` column).
+
+Then in ``data/work/demos/_viz/``:
+- ``overview.png``: one example per demo (the four demos), ``overview_forest.png`` with the forest branch;
+  the example is the found query with most matches of the demo's main variant; a demo whose main variant
+  has no debug files yet is left out (no baseline under the method's heading);
+- ``hard_cases.png``: one failure per demo (wrong, else no answer, else the smallest margin);
+- ``votes_<demo>.png``: the three-panel votes figure of the overview example;
+- ``compare_<demo>.png`` (also ``<demo>/figures/compare.png``): found and wrong of the method next to the
+  feature-only baselines, from the result files.
+
+``CONFIG`` per demo: ``main`` (preferred main variants, in order; never an "open" or baseline variant),
+``variants`` (recordings and query figures; the demos keep dozens of trial variants, only these are drawn), ``summary``/``baseline`` or ``summaries``, ``compare``. The headline of a tile is the
+field ``headline`` of the demo's ``demo.json`` when present (numbers checked by the lead session), and the
+title its ``short_title``.
 """
 from __future__ import annotations
 
 import argparse
+import shutil
 from pathlib import Path
+
+import pandas as pd
 
 from ellipse_recog.viz import demo as player
 from ellipse_recog.viz import demo_data as D
@@ -23,14 +37,31 @@ from ellipse_recog.viz import figures
 REPO = Path(__file__).resolve().parents[2]
 ROOT = REPO / 'data/work/demos'
 CONFIG = {
-    'boreas': dict(variants=['ours_engine', 'ours_vote'], summary=['ours_engine', 'ours_vote', 'bevplace'],
-                   baseline='bevplace', map='objects', play=dict(run='engine-val', method='ours_engine', sets=['B', 'D'])),
-    'forest': dict(variants=['tuned_inter_q03_m04', 'tuned_inter_q04_m03', 'tuned_intra_v03', 'tuned_intra_v04'],
+    'boreas': dict(main=['ours_engine'], variants=['ours_engine', 'ours_vote'],
+                   summary=['ours_engine', 'ours_vote', 'bevplace'], baseline='bevplace', map='objects',
+                   play=dict(run='engine-val', method='ours_engine', sets=['B', 'D']),
+                   compare=dict(variants=['ours_engine', 'bevplace'], icp=True,
+                                labels={'ours_engine': 'ours (engine)', 'bevplace': 'BEVPlace (feature only)'},
+                                group='validation, sets B and D',
+                                note='Validation split, opposite-direction sets B and D (107 queries); found = within 2 m '
+                                     'and 5 deg. The headline numbers of the slide are those of the frozen test split.')),
+    'euroc': dict(main=['radius_gravity', 'radius_full'],
+                  variants=['radius_gravity', 'radius_full', 'baseline_brisk'],
+                  compare=dict(variants=['radius_gravity', 'radius_full', 'baseline_okvis_native', 'baseline_brisk',
+                                         'visual'],
+                               labels={'radius_gravity': 'ours, gravity', 'radius_full': 'ours, full 6 DoF',
+                                       'baseline_okvis_native': 'OKVIS2-X native', 'baseline_brisk': 'BRISK + RANSAC',
+                                       'visual': 'DINOv2 + LightGlue + PnP'},
+                               note='Report part; found as defined by the vio agent (results/<variant>.csv).')),
+    'vigor': dict(main=['mk2__e2d_rigid_tile__tile'], variants=['mk2__e2d_rigid_tile__tile']),
+    'floorplan': dict(main=['C2_final'], variants=['C2_final']),
+    'forest': dict(main=['tuned_inter_q03_m04'],
+                   variants=['tuned_inter_q03_m04', 'tuned_inter_q04_m03', 'tuned_intra_v03', 'tuned_intra_v04'],
                    summaries={'summary': (['tuned_inter_q03_m04', 'tuned_inter_q04_m03', 'treelocpp_inter_offset_corrected'],
                                           'treelocpp_inter_offset_corrected'),
                               'summary_intra_v03': (['tuned_intra_v03', 'treelocpp_intra_V03'], 'treelocpp_intra_V03'),
-                              'summary_intra_v04': (['tuned_intra_v04', 'treelocpp_intra_V04'], 'treelocpp_intra_V04')}),
-    'euroc': {}, 'vigor': {}, 'floorplan': {},
+                              'summary_intra_v04': (['tuned_intra_v04', 'treelocpp_intra_V04'], 'treelocpp_intra_V04')},
+                   compare=dict(csv='summary_d3_tuned.csv')),
 }
 OVERVIEW = ['boreas', 'euroc', 'vigor', 'floorplan']
 
@@ -39,24 +70,50 @@ def variants_of(name: str) -> list[str]:
     cfg = CONFIG.get(name, {})
     d = ROOT / name / 'debug'
     have = sorted(p.name for p in d.iterdir() if p.is_dir() and any(p.glob('*.npz'))) if d.exists() else []
-    return [v for v in cfg.get('variants', have) if v in have]
+    return [v for v in cfg.get('variants', have) if v in have] or (have if not cfg.get('variants') else [])
 
 
 def main_variant(name: str) -> str | None:
-    """The variant shown in the overviews: CONFIG ``main``, else the first variant named ``*final*``, else the
-    first of CONFIG ``variants``, else the one with most debug files."""
-    vs = variants_of(name)
-    if not vs:
-        return None
+    """The variant of the overviews: the first of CONFIG ``main`` that has debug files; None when ``main`` is set
+    but none has (the demo is then left out). Without ``main``: a ``*final*`` variant, else the variant with most
+    debug files; "open" and baseline variants never."""
+    d = ROOT / name / 'debug'
+    have = sorted(p.name for p in d.iterdir() if p.is_dir() and any(p.glob('*.npz'))) if d.exists() else []
     cfg = CONFIG.get(name, {})
-    if cfg.get('main') in vs:
-        return cfg['main']
-    final = [v for v in vs if 'final' in v]
+    if cfg.get('main'):
+        return next((v for v in cfg['main'] if v in have), None)
+    ok = [v for v in have if 'open' not in v and 'baseline' not in v]
+    final = [v for v in ok if 'final' in v]
     if final:
         return final[0]
-    if cfg.get('variants'):
-        return vs[0]
-    return max(vs, key=lambda v: len(list((ROOT / name / 'debug' / v).glob('*.npz'))))
+    return max(ok, key=lambda v: len(list((d / v).glob('*.npz')))) if ok else None
+
+
+def compare(name: str):
+    """Found and wrong of the method next to the baselines (``compare_<demo>.png``)."""
+    cfg = CONFIG.get(name, {}).get('compare')
+    if not cfg:
+        return None
+    ddir = ROOT / name
+    title = f'{D.demo_title(ddir, name)}: method and baselines'
+    if cfg.get('csv'):                  # forest: one summary table with every pair and method
+        t = pd.read_csv(ddir / 'results' / cfg['csv'])
+        table = pd.DataFrame(dict(group=t['pair'] + ' (' + t['part'] + ')', method=t['method'], n=t['n'],
+                                  found=t['correct'], wrong=t['wrong'], n_out=0, out_answered=0))
+        out = figures.comparison_figure(
+            table, ddir / 'figures' / 'compare.png', title, ylabel='share of all queries of the pair (%)',
+            found_label='correct', note='correct = answered with the right pose (also queries without a map frame '
+                                       'within 5 m that see the map trees); wrong = answered with a wrong pose; '
+                                       f'from results/{cfg["csv"]}.')
+    else:
+        table = figures.compare_table_from_results(ddir, cfg['variants'], cfg.get('labels'), cfg.get('part'),
+                                                   cfg.get('icp', False), cfg.get('group'))
+        if len(table) < 2:
+            return None
+        out = figures.comparison_figure(table, ddir / 'figures' / 'compare.png', title, note=cfg.get('note', ''))
+    (ROOT / '_viz').mkdir(exist_ok=True)
+    shutil.copy(out, ROOT / '_viz' / f'compare_{name}.png')
+    return out
 
 
 def make(name: str, max_n: int, only_summary=False):
@@ -96,25 +153,42 @@ def main():
     ap.add_argument('--max', type=int, default=20)
     ap.add_argument('--only-overview', action='store_true')
     a = ap.parse_args()
-    first = {}
     for name in a.demos:
         try:
-            v = make(name, a.max, only_summary=a.only_overview)
+            make(name, a.max, only_summary=a.only_overview)
         except Exception as e:          # one broken demo must not stop the others
             print(f'{name}: FAILED {type(e).__name__}: {e}')
-            continue
-        if v:
-            first[name] = v
-    for name in CONFIG:                 # the overviews show every demo with debug files, not only the ones redone
-        if name not in first and variants_of(name):
-            first[name] = main_variant(name)
+    main = {n: main_variant(n) for n in CONFIG}
+    for n, v in main.items():
+        if v is None:
+            print(f'{n}: no debug files of a main variant {CONFIG.get(n, {}).get("main")}; left out of the overviews')
     out = ROOT / '_viz'
     for fname, names, pick in (('overview.png', OVERVIEW, 'success'), ('overview_forest.png', OVERVIEW + ['forest'], 'success'),
                                ('hard_cases.png', OVERVIEW + ['forest'], 'hard')):
         key = 'hard_example' if pick == 'hard' else 'example'
-        demos = [(n, ROOT / n, first[n], CONFIG.get(n, {}).get(key)) for n in names if n in first]
+        demos = [(n, ROOT / n, main[n], CONFIG.get(n, {}).get(key)) for n in names if main.get(n)]
         if demos:
             print(figures.overview_figure(demos, out / fname, pick))
+    for n, v in main.items():           # the three-panel votes figure of each demo's example
+        if v is None:
+            continue
+        try:
+            q, row, _ = figures._pick_example(ROOT / n, v, CONFIG.get(n, {}).get('example'), 'success')
+            if q is not None and q.vote_t is not None:
+                m = D.map_of_query(q, ROOT / n)
+                if m is None:
+                    mp = D.find_map(ROOT / n, v)
+                    m = D.load_map(mp) if mp is not None else None
+                print(figures.votes_figure(q, m, row, out / f'votes_{n}.png', D.demo_title(ROOT / n, n)))
+        except Exception as e:
+            print(f'{n}: votes figure FAILED {type(e).__name__}: {e}')
+    for n in CONFIG:
+        try:
+            r = compare(n)
+            if r:
+                print(r)
+        except Exception as e:
+            print(f'{n}: comparison FAILED {type(e).__name__}: {e}')
 
 
 if __name__ == '__main__':

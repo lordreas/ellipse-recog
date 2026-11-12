@@ -207,30 +207,31 @@ def find_map(demo_dir: Path, variant: str | None = None, name: str | None = None
     return maps[0]
 
 
-def demo_title(demo_dir: Path, name: str | None = None, short: bool = False) -> str:
-    """Display title of a demo: ``demo.json`` in the demo folder (``title``, or ``modality`` and
-    ``dataset_short`` or ``dataset``),
-    else the fields ``modality``/``dataset`` of a map file, else the modality alone (no dataset name)."""
+def demo_info(demo_dir: Path) -> dict:
+    """``demo.json`` of a demo folder (empty dict if missing or unreadable)."""
     import json
+    j = Path(demo_dir) / 'demo.json'
+    try:
+        return json.loads(j.read_text()) if j.exists() else {}
+    except ValueError:
+        return {}
+
+
+def demo_title(demo_dir: Path, name: str | None = None, short: bool = True) -> str:
+    """Display title of a demo, one pattern for all ("<modality> · <dataset>"): ``short_title`` of
+    ``demo.json``, else ``modality`` and ``dataset_short``/``dataset`` there or in a map file, else the
+    modality alone (no dataset name)."""
     from .style import MODALITY
     name = name or Path(demo_dir).name
-    info = {}
-    j = Path(demo_dir) / 'demo.json'
-    if j.exists():
-        try:
-            info = json.loads(j.read_text())
-        except ValueError:
-            info = {}
+    info = demo_info(demo_dir)
+    if info.get('short_title'):
+        return str(info['short_title'])
     if not info:
         for mp in sorted(Path(demo_dir).glob('map_*.npz')):
             z = np.load(mp, allow_pickle=True)
             if 'dataset' in z.files:
                 info = {'dataset': str(z['dataset']), 'modality': str(z['modality']) if 'modality' in z.files else None}
                 break
-    if short and info.get('short_title'):
-        return str(info['short_title'])
-    if info.get('title') and not (short and len(str(info['title'])) > 40):
-        return str(info['title'])
     mod = info.get('modality') or MODALITY.get(name, name)
     ds = info.get('dataset_short') or info.get('dataset')
     return f"{mod} · {ds}" if ds else mod

@@ -55,14 +55,20 @@ VARIANTS = {
     'cv4': dict(kinds=('cover',), cover=dict(LM.COVER, thr=25.0, dark_only=True)),
     'cv5': dict(kinds=('cover',), cover=dict(LM.COVER, thr=25.0)),
     'k4': dict(kinds=('mk', 'facade'), mk=dict(LM.MK, sym_area=1e9), facade={}),
+    'k5': dict(kinds=('mk',), mk=dict(LM.MK, sym_area=1e9, mask='not_occluder')),
+    'k6': dict(kinds=('mk',), mk=dict(LM.MK, sym_area=1e9, mask='not_occluder', max_range=20.0, tv_radius=24.0)),
+    'k7': dict(kinds=('mk',), mk=dict(LM.MK, sym_area=1e9, mask='not_occluder', surround_max=255.0)),
+    'k8': dict(kinds=('mk',), mk=dict(LM.MK, sym_area=1e9, mask='not_occluder', surround_max=200.0)),
+    'k9': dict(kinds=('mk',), mk=dict(LM.MK, sym_area=1e9, mask='not_occluder', close=0.0)),
+    'k10': dict(kinds=('mk',), mk=dict(LM.MK, sym_area=1e9, mask='not_occluder', stripe_open=0.3)),
     'k3': dict(kinds=('mk', 'kerb'), mk=dict(LM.MK, sym_area=1e9), kerb=dict(LM.KERB)),
     'mk3': dict(kinds=('mark',), mark=dict(LM.DEFAULT, t=70.0, close=0.4, compact=False, wmin=0.08, wmax=0.8,
                                            nms=0.7)),
 }
 
 
-MAP_OF = {'mk6': 'mk2', 'mk9': 'mk2', 'mk10': 'mk2'}                                     # variants that differ only on the query side
-QUERY_OF = {'mk8': 'mk6'}                                   # variants that differ only on the map side
+MAP_OF = {'mk6': 'mk2', 'mk9': 'mk2', 'mk10': 'mk2', 'k5': 'k2', 'k6': 'k2'}                                     # variants that differ only on the query side
+QUERY_OF = {'mk8': 'mk6', 'k7': 'k5', 'k8': 'k5'}                                   # variants that differ only on the map side
 
 
 def params(variant):

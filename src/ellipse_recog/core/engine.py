@@ -65,7 +65,7 @@ EXTRA = dict(max_candidates=400_000, lookup_chunk=512, fit_chunk=262_144, min_la
              map_tuple_cov=True, oom_attempts=6, regroup=None, vote_max_error=None, soft=None,
              max_tilt_deg=None, fit='full', scale_gate=None, kind_match=False, min_ratio=None, ratio_dist=5.0,
              ratio_angle=15.0)
-PROB_EXTRA = ('map_var_max', 'reach_max', 'prior_in_map', 'tuple_density', 'density_radius', 'log_odds_slope',
+PROB_EXTRA = ('map_var_max', 'map_var_l2', 'reach_max', 'prior_in_map', 'tuple_density', 'density_radius', 'log_odds_slope',
               'p_found')                                     # read by core/uncertainty.py and core/decision.py
 MAP_FIELDS = ('dim', 'take', 'neighborhood_radius', 'min_span', 'max_span')   # the map tuples depend on these
 VOTE_DOF = ('planar', 'full', 'gravity')
@@ -201,6 +201,11 @@ class Engine:
                 Sl = self.Sm.double() if not self.term else self._tuple_cov(
                     self.x, torch.as_tensor(self.map.cov, device=DEV), self.tuples, 0.0, normalised=True, unit=False)
                 cfg.extra['map_var_max'] = float(_prob('uncertainty').max_eigenvalue(Sl).max())
+                if self.term and 'map_var_l2' not in cfg.extra:
+                    # the normalised map covariance scales with 1 / |AB|^2: bound lambda * |AB|^2 instead of
+                    # lambda, divided by the probe's |AB| at query time (prob, lookup_reach(length=))
+                    Lm = torch.as_tensor(self.map_hashes[:, 0], dtype=torch.float64, device=DEV)
+                    cfg.extra['map_var_l2'] = _prob('uncertainty').map_var_l2(Sl, Lm)
                 del Sl
         self.Cm = None if self.map.cov is None else torch.as_tensor(self.map.cov, dtype=torch.float64, device=DEV)
         self.logrho = None
@@ -375,7 +380,11 @@ class Engine:
         if cfg.gate == 'covariance':
             Sr = Sq if not self.term else self._tuple_cov(xq, C, pl[ti].gather(1, ORD[oi]), 0.0, normalised=True,
                                                           unit=False)
-            reach = _prob('uncertainty').lookup_reach(Sr, cfg)
+            if self.term:                                   # normalised lookup, then the metric gate (dof)
+                Lp = length / (1 + 2 * float(query.scale_sigma))
+                reach = _prob('uncertainty').lookup_reach(Sr, cfg, length=Lp, dof=h.shape[1])
+            else:
+                reach = _prob('uncertainty').lookup_reach(Sr, cfg)
         elif cfg.scale != 'none':
             reach = cfg.hash_radius / length.clamp_min(1e-9)
         else:
@@ -528,7 +537,10 @@ class Engine:
             top = int(np.lexsort((-vts, -cnt))[0])
             thr = cfg.accept_count + cfg.accept_slope * N
             score = float(cnt[top] - thr)
-            best = top if (cnt[top] >= thr and vts[top] >= opt['min_votes']) else None
+            # min_votes counts distinct pairs; weighted votes are sums of weights in (0, 1) (prob, 2026-11-12:
+            # with likelihood weights the best group was rejected because its weighted votes were below 1)
+            nv = vts if weight is None else distinct_count(gid, pair, G).cpu().numpy()
+            best = top if (cnt[top] >= thr and nv[top] >= opt['min_votes']) else None
         # the best count at another pose (beyond ratio_dist or ratio_angle of the top group)
         Rn, tn = Rf.cpu().numpy(), tf.cpu().numpy()
         dist = np.linalg.norm(tn - tn[top], axis=1)

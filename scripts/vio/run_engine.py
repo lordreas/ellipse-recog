@@ -193,7 +193,7 @@ def main():
               f'{time.perf_counter() - t0:.1f} s', flush=True)
     rows = []
     for b in queries:
-        ends = S[b].window_ends(T, stride, version)
+        ends = S[b].window_ends(T, stride, 'final')      # one query list for every row (causal: snapshot at t_end)
         if args.max_queries and len(ends) > args.max_queries:
             ends = ends[np.linspace(0, len(ends) - 1, args.max_queries).astype(int)]
         part = 'tune' if E.room(b) == 'V1' else 'report'
@@ -244,7 +244,8 @@ def main():
                 r = dict(query=q.name, map=a, qseq=b, t_end=q.t_end, part=part, in_map=in_map, n=len(qs),
                          count=res.count, score=res.score, votes=float(res.groups['votes'][0]) if res.R is not None and 'votes' in res.groups and len(res.groups['votes']) else np.nan,
                          has_pose=res.R is not None, time_ms=ms, s_true=s_true, est_s=res.s,
-                         tuples=res.stats.get('tuples', np.nan), candidates=res.stats.get('fits', np.nan))
+                         tuples=res.stats.get('tuples', np.nan), candidates=res.stats.get('fits', np.nan),
+                         count_other=res.stats.get('count_other', np.nan))
                 if res.R is not None:
                     # estimate maps the query frame (centred, levelled, scaled); back to the body frame:
                     T_est = np.eye(4)

@@ -23,6 +23,8 @@ decision = 'line'
 
 [engine.extra]
 min_landmarks = 8
+ratio_dist = 0.5     # count_other: best count of a group farther than 0.5 m or 15 deg from the top group
+ratio_angle = 15.0
 
 [sets]
 T = 3.0            # query window [s]

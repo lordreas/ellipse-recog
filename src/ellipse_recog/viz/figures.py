@@ -104,11 +104,11 @@ def panel_sensor(ax, q: D.Query, title='query sensor view'):
         ax.imshow(img)
         uv, ok = D.landmark_pixels(q, place)
         vis = ok & (uv[:, 0] >= 0) & (uv[:, 0] < img.shape[1]) & (uv[:, 1] >= 0) & (uv[:, 1] < img.shape[0])
-        ms = max(5.0, 9.0 * img.shape[1] / 2400 * 1.4)
+        ms = 6.0 if img.shape[1] <= 1.6 * img.shape[0] else 4.5          # smaller on wide panoramas
         a = vis & matched
         b = vis & ~matched
-        ax.plot(uv[a, 0], uv[a, 1], 'o', ms=ms, mfc=MPL['matched'], mec='white', mew=1.2, ls='none')
-        ax.plot(uv[b, 0], uv[b, 1], 'X', ms=ms + 1, mfc=MPL['unmatched'], mec='white', mew=1.0, ls='none')
+        ax.plot(uv[b, 0], uv[b, 1], 'X', ms=ms, mfc=MPL['unmatched'], mec='white', mew=0.5, ls='none', zorder=3)
+        ax.plot(uv[a, 0], uv[a, 1], 'o', ms=ms + 0.5, mfc=MPL['matched'], mec='white', mew=0.7, ls='none', zorder=4)
         ax.set_xlim(0, img.shape[1])
         ax.set_ylim(img.shape[0], 0)
         ax.set_title(f'{title}: {int(vis.sum())} of {len(q.q_x)} landmarks in view', loc='left')
@@ -225,6 +225,14 @@ def panel_votes(ax, q: D.Query, m: D.DemoMap | None, zoom_cells=6.0, inset=True,
     if m is not None:
         ax.set_xlim(e[0], e[1])
         ax.set_ylim(e[2], e[3])
+        lo, hi = np.percentile(q.vote_t[:, :2], 1, axis=0), np.percentile(q.vote_t[:, :2], 99, axis=0)
+        span = float(max(hi - lo))
+        if span < 0.35 * max(e[1] - e[0], e[3] - e[2]):      # votes inside a part of the map (tile search): zoom
+            c = (lo + hi) / 2
+            r = 0.65 * span + 4 * cell
+            ax.set_xlim(c[0] - r, c[0] + r)
+            ax.set_ylim(c[1] - r, c[1] + r)
+            inset = inset and r > 3 * zoom_cells * cell      # an inset only if it still magnifies
     H = int(q.extra.get('vote_total') or len(q.vote_t))
     a = next((g_ for g_ in gs if g_['id'] == ans), None)
     ax.set_title(title or (f"votes: {H:,} candidate poses, {len(gs)} group{'' if len(gs) == 1 else 's'}"
@@ -387,12 +395,13 @@ def panel_groups(ax, q: D.Query, title=None):
     ax.barh(y, val, color=[group_mpl(g['id'], ans) for g in gs], height=0.7, edgecolor='white', lw=1.5)
     for yy, g, v in zip(y, gs, val):
         ax.text(v + 0.01 * val.max(), yy, f"{g['weight']:.0f} votes" + (f", {g['count']} on map" if has_count else ''),
-                va='center', fontsize=11, color=MPL['text'])
+                va='center', fontsize=11, color=MPL['text'], zorder=5,
+                bbox=dict(boxstyle='round,pad=0.15', fc='white', ec='none', alpha=1.0))
     ax.set_yticks(y)
     ax.set_yticklabels(['answer' if g['id'] == ans else f"group {k + 1}" for k, g in enumerate(gs)])
     line = q.extra.get('accept_line')
     if line is not None and has_count and np.isfinite(float(line)) and float(line) > 0:
-        ax.axvline(float(line), color='#333333', ls='--', lw=1.5)
+        ax.axvline(float(line), color='#333333', ls='--', lw=1.5, zorder=2.5)
         ax.text(float(line), len(gs) - 0.45, f' accept from {float(line):.0f}', ha='left', va='bottom', fontsize=11)
     ax.set_xlim(0, max(val.max(), float(line) if line is not None else 0) * 1.45)
     ax.set_ylim(-0.6, len(gs) - 0.1)
@@ -542,6 +551,70 @@ def summary_figure(demo_dir: Path, out: Path, baseline: str | None = None, demo:
     return out
 
 
+# ---- comparison with the baselines -------------------------------------------------------------------------
+def compare_table_from_results(demo_dir: Path, variants: list[str], labels: dict | None = None, part: str | None = None,
+                               icp: bool = False, group: str | None = None) -> pd.DataFrame:
+    """Rows (group, method, n, found, wrong, n_out, out_answered) from the result files of the variants, for one
+    part (default: report if present, else all rows); with ``icp`` a second group after the common ICP."""
+    rows = []
+    for v in variants:
+        t = D.load_results(demo_dir, v)
+        if t is None or 'found' not in t:
+            continue
+        p_ = part or ('report' if 'part' in t and (t['part'] == 'report').any() else None)
+        tt = t[t['part'] == p_] if p_ and 'part' in t else t
+        g = group or (f'part: {p_}' if p_ else 'all queries')
+        for after in ([False, True] if icp and 'found_icp' in tt else [False]):
+            c = _counts(tt, after)
+            rows.append(dict(group=g + (' · after ICP' if after else (' · before ICP' if icp else '')),
+                             method=(labels or {}).get(v, v), n=c['n'], found=c['found'], wrong=c['wrong'],
+                             n_out=c['n_out'], out_answered=c['out_answered']))
+    return pd.DataFrame(rows)
+
+
+def comparison_figure(table: pd.DataFrame, out: Path, title: str, ylabel='share of in-map queries (%)',
+                      found_label='found', note: str = ''):
+    """Found and wrong side by side per method, one panel per group, counts as labels."""
+    import textwrap
+    groups = list(dict.fromkeys(table['group']))
+    k = max(table.groupby('group').size())
+    fig, axes = plt.subplots(1, len(groups), figsize=(max(5.5, 1.9 * k + 1.8) * len(groups), 6.4), squeeze=False)
+    w = 0.38
+    for ax, g in zip(axes[0], groups):
+        t = table[table['group'] == g].reset_index(drop=True)
+        x = np.arange(len(t))
+        den = np.maximum(t['n'].to_numpy(float), 1)
+        f, wr = 100 * t['found'] / den, 100 * t['wrong'] / den
+        ax.bar(x - w / 2, f, w, color=MPL['found'], label=found_label, edgecolor='white', linewidth=1.5)
+        ax.bar(x + w / 2, wr, w, color=MPL['wrong'], label='wrong', edgecolor='white', linewidth=1.5)
+        for i, r in t.iterrows():
+            ax.text(x[i] - w / 2, f[i] + 1.5, f"{r['found']}/{r['n']}", ha='center', va='bottom', fontsize=11.5)
+            ax.text(x[i] + w / 2, wr[i] + 1.5, f"{r['wrong']}", ha='center', va='bottom', fontsize=11.5,
+                    color=MPL['wrong'] if r['wrong'] else MPL['text'], fontweight='bold' if r['wrong'] else 'normal')
+            if r.get('n_out'):
+                ax.text(x[i], -0.17, f"not in map:\n{r['out_answered']}/{r['n_out']} answered", ha='center', va='top',
+                        fontsize=10, color='#555555', transform=ax.get_xaxis_transform())
+        ax.set_xticks(x)
+        ax.set_xticklabels([textwrap.fill(str(m), 16) for m in t['method']], fontsize=11.5)
+        ax.set_ylim(0, 112)
+        ax.set_yticks([0, 25, 50, 75, 100])
+        ax.set_ylabel(ylabel if ax is axes[0, 0] else '')
+        ax.set_title(g, loc='left')
+        ax.spines[['top', 'right']].set_visible(False)
+        ax.grid(axis='y', color='#e5e5e5', lw=0.8)
+        ax.set_axisbelow(True)
+    axes[0, 0].legend(frameon=False, loc='upper right', ncol=2)
+    fig.suptitle(title, x=0.01, ha='left', fontsize=16, fontweight='bold')
+    if note:
+        note = textwrap.fill(note, int(fig.get_figwidth() * 12))
+        fig.text(0.01, 0.005, note, fontsize=10.5, color='#555555', va='bottom')
+    fig.tight_layout(rect=(0, 0.04 + 0.03 * note.count('\n') + (0.03 if note else 0), 1, 0.93))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out)
+    plt.close(fig)
+    return out
+
+
 # ---- overview for a slide --------------------------------------------------------------------------------
 def _margin(q: D.Query) -> float:
     line = q.extra.get('accept_line')
@@ -570,7 +643,10 @@ def _pick_example(demo_dir: Path, variant: str, name: str | None, pick: str = 's
         else:
             q = min(found or qs, key=_margin)
     else:
-        q = max(found or qs, key=lambda q: q.count)
+        if not found:                 # no accepted correct answer: the tile says so (no rejected query as example)
+            acc = [q for q in qs if q.accepted]
+            return None, ('no accepted query' if not acc else 'no correct accepted query'), df
+        q = max(found, key=lambda q: q.count)
     return q, rows.get(q.name), df
 
 
@@ -581,21 +657,31 @@ def overview_figure(demos: list[tuple[str, Path, str, str | None]], out: Path, p
     fig = plt.figure(figsize=(5.6 * n, 15.5))
     gsp = fig.add_gridspec(3, n, height_ratios=[0.8, 1, 1], hspace=0.16, wspace=0.05, left=0.01, right=0.99, top=0.835,
                            bottom=0.07 if n >= 3 else 0.09)
+    import textwrap
     for k, (demo, ddir, variant, qname) in enumerate(demos):
         q, row, df = _pick_example(ddir, variant, qname, pick)
-        m = D.map_of_query(q, ddir)
-        if m is None:
-            mp = D.find_map(ddir, variant)
-            m = D.load_map(mp) if mp is not None else None
-        outc = D.outcome(row, q)
-        panel_sensor(fig.add_subplot(gsp[0, k]), q, title='sensor')
-        panel_map(fig.add_subplot(gsp[1, k]), q, m, outc, title='map: pose and matches')
-        panel_votes(fig.add_subplot(gsp[2, k]), q, m, title='votes over the map')
-        import textwrap
-        fig.text((k + 0.5) / n, 0.99, textwrap.fill(D.demo_title(ddir, demo, short=True), 34), ha='center', va='top',
+        fig.text((k + 0.5) / n, 0.99, textwrap.fill(D.demo_title(ddir, demo), 34), ha='center', va='top',
                  fontsize=17, fontweight='bold', linespacing=1.1)
-        line = ('hard case: ' if pick == 'hard' else 'example: ') + _short_status(q, row, outc)
-        if df is not None and 'found' in df:
+        if q is None:                 # nothing to show: say why instead of showing a failure as the example
+            ax = fig.add_subplot(gsp[:, k])
+            ax.text(0.5, 0.55, f'{row}\nin the debug files of\n{variant}', ha='center', va='center', fontsize=15,
+                    color='#555555', transform=ax.transAxes)
+            ax.axis('off')
+            line = 'example: none'
+        else:
+            m = D.map_of_query(q, ddir)
+            if m is None:
+                mp = D.find_map(ddir, variant)
+                m = D.load_map(mp) if mp is not None else None
+            outc = D.outcome(row, q)
+            panel_sensor(fig.add_subplot(gsp[0, k]), q, title='sensor')
+            panel_map(fig.add_subplot(gsp[1, k]), q, m, outc, title='map: pose and matches')
+            panel_votes(fig.add_subplot(gsp[2, k]), q, m, title='votes over the map')
+            line = ('hard case: ' if pick == 'hard' else 'example: ') + _short_status(q, row, outc)
+        headline = D.demo_info(ddir).get('headline')
+        if headline:                  # checked numbers written by the lead session replace the computed line
+            line = (headline if isinstance(headline, str) else '\n'.join(headline)) + '\n' + line
+        elif df is not None and 'found' in df:
             rep = 'part' in df and (df['part'] == 'report').any()
             c = _counts(df[df['part'] == 'report'] if rep else df)
             line = (f"{variant} · {'report part' if rep else 'all queries'}: {100 * c['found'] / max(c['n'], 1):.0f} % found, "
