@@ -234,9 +234,10 @@ def evaluate(a):
             if len(lm) < 8:
                 continue
             eng = Engine(lm, ecfg)
-            if a.debug and b <= 0:
-                np.savez_compressed(REPO / 'data' / 'work' / 'demos' / 'forest' / f'map_{name}_{mname}.npz',
-                                    x=lm.x, kind=lm.kind, dataset=f'DigiForests {a.plot} {mname}' + (' (map of block 0)' if b == 0 else ''))
+            map_file = f'map_{name}_{mname}' + (f'_b{b}' if b >= 0 else '') + '.npz'
+            if a.debug:                            # every map that a debug query uses
+                np.savez_compressed(REPO / 'data' / 'work' / 'demos' / 'forest' / map_file, x=lm.x, kind=lm.kind,
+                                    dataset=f'DigiForests {a.plot} {mname}' + (f' (map of the scans outside blocks {b - 1}..{b + 1})' if b >= 0 else ''))
             mpos = Sm.T[mscans, :3, 3]
             ptree = cKDTree(mpos)
             ltree = cKDTree(lm.x)
@@ -274,7 +275,7 @@ def evaluate(a):
                     r['yaw_deg'] = float(np.degrees(abs((ye - yt + np.pi) % (2 * np.pi) - np.pi)))
                 rows.append(r)
                 if a.debug and res is not None and len(debug) < 400:
-                    debug.append((r['query'], x, res, P, r))
+                    debug.append((r['query'], x, res, P, dict(r, map_file=map_file)))
             del eng
     df = pd.DataFrame(rows)
     for c in ('te', 'txy', 'yaw_deg', 're', 'chance_mean', 'chance_max', 'found_again'):
@@ -318,7 +319,7 @@ def write_debug(name, df, debug, ecfg, a):
             est_t=res.t if res.t is not None else np.full(3, np.nan), est_s=1.0, accepted=res.accepted,
             true_R=P[:3, :3], true_t=P[:3, 3], true_s=1.0,
             matches=res.matches if res.matches is not None else np.zeros((0, 2), int), vote_t=vt, vote_w=vw,
-            vote_group=vg, vote_yaw=vy, vote_cell=ecfg.vote_cell,
+            vote_group=vg, vote_yaw=vy, vote_cell=ecfg.vote_cell, map=r['map_file'],
             group_count=np.asarray(res.groups.get('count', np.zeros(0))) if res.groups else np.zeros(0),
             accept_line=ecfg.accept_count + ecfg.accept_slope * res.n, count=res.count, n=res.n, image='',
             landmark_uv=np.full((len(x), 2), np.nan),
