@@ -706,3 +706,125 @@ ICP, in %:
   in the same loaded run.
 - The fused fit-and-count kernel is slower than the two separate kernels
   (1.04 ms against 0.36 ms) and is not the default.
+
+### Decision before the hold-out run of the vote-first methods (2026-11-12, 01:50)
+
+Both vote-first configurations are frozen in `configs/boreas/vote.toml`
+(calibrated on the validation split only; test-split results seen).
+`ours_vote` (same map and index as `ours`) is the main row; `ours_vote_dense`
+(map tuples from 3 of 7 neighbours) is the dense-sampling variant. Both run
+once on H and HD; both results are reported whatever they are.
+
+### V1: vote-first decision (`methods/ours_vote.py`, `gpu/vote_ops.py`, `configs/boreas/vote.toml`)
+
+Same map, objects, query tuples and candidates as `ours`. Only the decision
+differs. Work per query is fixed (candidate cap 400,000, 8 groups, fixed
+passes); there is no time budget.
+
+1. Every candidate gets its 4-pair pose (batch; fit-residual gate).
+2. The poses vote in bins of 3 m and 10 deg in (x, y, yaw), on two grids
+   offset by half a bin. A vote is a distinct (query tuple, map tuple) pair.
+   The 8 largest groups that do not overlap are kept.
+3. Each group pools the object pairs (query object, map object) of its
+   candidates, makes them one-to-one by mutual best support, and gets one
+   least-squares rigid fit on all pooled pairs. Three fixed passes refit on
+   the pooled pairs within 4 m, 0.8 m and 0.8 m of the current pose. The wide
+   pass removes pairs of wrong candidates that fell into the bin; each pass
+   selects among all pooled pairs.
+4. One match count per group: query objects that land on distinct map objects
+   within 0.8 m at the pooled pose.
+5. The group with the highest count is the answer if
+   `count >= 20 + 0.16 N` (N = number of query objects). Output pose: one fit
+   on the counted matches and one refit on the matches within 0.4 m.
+
+Calibration on the validation split (414 in-map and 109 not-in-map queries):
+
+- Counts of the 3,326 groups that are not at the true pose: median 6, 99th
+  percentile 19, maximum 35. They grow slowly with N (largest 8 for N <= 50,
+  35 for N of 300-400).
+- Best group at the true pose (375 of 414 in-map queries): count minimum 24,
+  5th percentile 46, median 112.
+- The line `20 + 0.16 N` lies at least 1.56 times above every false group.
+- The log-likelihood form of `ExtraVerifier` separates worse, because the
+  false counts do not grow like p0 N: with the parameters of `ours` it
+  accepts 354 of the 375 true groups, the linear rule 368-371 at a margin of
+  1.3-1.5.
+- Sweeps (groups 4-32, bins 2-5 m and 5-15 deg, hash radius 0.6-1.2, tuple
+  cap 512-all, pass radii) change the found rate by at most 2-3 queries per
+  set. A query tuple cap of 256 loses 6-14 points.
+- Two validation queries that `ours` finds are lost (3 and 6 correct
+  candidates among 19,000 and 57,000; their bins have 2-4 votes, below wrong
+  bins of 6-9). 32 queries that `ours` misses are found.
+- Changes to the design of the brief, each from a measured failure: the first
+  fit uses all pooled pairs and the wide 4 m pass follows (a least-squares
+  fit followed by drop-only passes failed when a few pairs were 34-37 m off);
+  unweighted fit (3 more queries than weighting by support, none lost);
+  linear acceptance.
+
+Results, recomputed by the lead session from the run directories (`vote-val`,
+`vote-test-*`, `vote-dense-test-*`); finds the place / pose within (0.25 m,
+2 deg) before ICP / after ICP, in %; test split:
+
+| set | `ours` | `ours_gpu` (top 8 by count) | `ours_vote` | `ours_vote_dense` |
+|---|---:|---:|---:|---:|
+| A (382) | 100 / 98 / 100 | 100 / 100 / 100 | 100 / 100 / 100 | 100 / 100 / 100 |
+| B (318) | 100 / 97 / 100 | 100 / 100 / 100 | 100 / 100 / 100 | 100 / 100 / 100 |
+| B2 (318) | 93 / 89 / 93 | 95 / 93 / 95 | 98 / 98 / 98 | 99 / 99 / 99 |
+| C (1,529) | 84 / 82 / 83 | 87 / 86 / 85 | 97 / 94 / 96 | 98 / 95 / 96 |
+| D (1,280) | 78 / 76 / 78 | 80 / 79 / 80 | 95 / 90 / 95 | 97 / 93 / 97 |
+| wrong answers | 0 of 3,279 | 0 of 3,356 | 0 of 3,712 | 0 of 3,749 |
+| not-in-map answered | 0 of 615 | 0 of 615 | 0 of 615 | 0 of 615 |
+
+- Per session, `ours_vote` (`ours`): C snow 98 (77), rain 100 (97), summer 96
+  (81), night 95 (82); D snow 99 (82), rain 98 (90), summer 89 (69), night 93
+  (70). `ours_vote_dense`: C 99 / 100 / 96 / 96, D 99 / 98 / 95 / 95.
+- Largest position error of any answer: 1.37 m (`ours_vote`), 1.10 m (dense).
+- Validation: A 99, B 100, B2 100, C 86, D 83 (`ours`: 99 / 100 / 90 / 76 /
+  71), no wrong answer, 0 of 109 not-in-map.
+- A query without any candidate raised an error during the test run (3
+  not-in-map queries). The agent fixed the code (the query now returns "not
+  in map"), removed those 3 rows and reran them. No parameter changed.
+- Time (torch operations, measured under load): 14 ms median, 29 ms maximum
+  at low load in the prototype; 37-88 ms median and up to 547 ms in the
+  test-split runs under heavy load. The kernel version and the idle-machine
+  timing follow below.
+
+### V0 and V2: denser tuple sampling (`scripts/bench/tuple_rules.py`)
+
+Diagnosis on the 414 in-map validation queries (medians per query): 187
+objects, 107 (61%) with a map counterpart within 0.8 m at the true pose (63%
+for found queries, 33% for lost queries of A-C, 36% for lost queries of D).
+"True match" = a query tuple whose four objects all have counterparts and
+whose counterpart 4-set is a map tuple.
+
+| rule on both sides | map tuples | query tuples | true matches, all tuples | true matches within the 1,024 cap | queries without a true match within the cap |
+|---|---:|---:|---:|---:|---:|
+| 3 of 5 nearest (present) | 1.90 M | 1,090 | 34 | 30 | 12 |
+| 3 of 7 | 6.15 M | 3,652 | 106 | 37 | 15 |
+| 3 of 9 | 13.7 M | 8,495 | 244 | 33 | 30 |
+| 3 of 12 | 31.4 M | 20,638 | 539 | 26 | 35 |
+| all 4-subsets within 8 / 12 m | 0.8 / 5.8 M (estimate) | 2,948 / 20,256 | 9 / 72 | 2 / 1 | 140 / 165 |
+
+- Denser rules raise the number of true matches about linearly with the
+  number of query tuples; the share of true matches among the query tuples
+  stays near 3%. A gain needs the cap removed, which multiplies the
+  candidates.
+- Vote-first decision per rule, validation, finds the place A / B / B2 / C / D
+  (no wrong answer in any run): map 3 of 5 and query 3 of 5: 99 / 100 / 100 /
+  86 / 83 (29,000 candidates at the median); map 3 of 7, query 3 of 5: 99 /
+  100 / 100 / 88 / 83 (58,000); both 3 of 7, all tuples: 100 / 100 / 100 / 88 /
+  85 (209,000, margin to the false groups only 1.37); both 3 of 9: 100 / 100 /
+  100 / 90 / 84 (507,000, margin 1.23).
+- Frozen as `ours_vote_dense`: map 3 of 7, query 3 of 5, line `15 + 0.17 N`
+  (margin 1.52). Index 384 MB on disk (present: 124 MB), built in 104 s.
+- Thinned queries (a random share of the query objects kept; finds the place
+  A / B / B2 / C / D, no wrong answer): 50% kept: 68 / 86 / 81 / 41 / 44 with
+  the present rule, 80 / 90 / 90 / 58 / 58 with the dense map; 30% kept: 17 /
+  38 / 5 / 5 / 6 against 36 / 62 / 24 / 11 / 17 (both sides 3 of 9: 43 / 67 /
+  43 / 14 / 24); 20% kept: 1 / 5 / 5 / 1 / 0 against 7 / 14 / 14 / 4 / 5.
+  The acceptance line calibrated on full scans (intercept 20) is too strict
+  for few objects; queries with few objects need their own calibration.
+- Reading: on full scans the gain of denser sampling is small (5 of 414
+  validation queries; 1-2 points on the test split). With few objects it
+  about doubles the found rate, which supports the user's hypothesis for
+  sparse queries; it does not make a query with 20% of the objects work.
