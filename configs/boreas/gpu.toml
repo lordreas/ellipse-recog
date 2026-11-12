@@ -1,0 +1,157 @@
+# `ours` with every candidate evaluated in one batch on the GPU (custom CUDA kernels, gpu/backend.py).
+# Same map (folder and key of `ours`), same cached objects and the same parameters as [methods.ours]
+# in main.toml; the decision is the acceptance test of `ours` on the 8 candidates with the highest
+# match counts. Run with
+#   env -u PYTHONPATH uv run python -m ellipse_recog.eval.run --config configs/boreas/gpu.toml [--sets ...] [--split ...]
+
+[run]
+name = "gpu"
+map_split = "outbound"
+sets = ["A", "B", "B2"]
+split = "all"
+budget_s = 2.0
+refine = true
+
+[methods.ours_gpu]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+refit = true
+p_hit = 0.6
+polish = 6
+[methods.ours_gpu.gpu]
+top = 8
+decision = "top_count"
+fused = false
+votes = false
+gpu_memory_gb = 4.0
+[methods.ours_gpu.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+
+# ---- ours_gpu_vote: the vote-first decision of `ours_vote` (configs/boreas/vote.toml, frozen) with all
+# stages in custom kernels (Backend.run_vote); same parameters, same decision rule (ours_vote.decide).
+[methods.ours_gpu_vote]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_vote.gpu]
+decision = "vote"
+lookup = "grid"
+gpu_memory_gb = 4.0
+[methods.ours_gpu_vote.vote]
+groups = 8
+cell = 3.0
+yaw_step_deg = 10.0
+pool_radii = [4.0, 0.8, 0.8]
+weighted = false
+final_radius = 0.4
+accept_count = 20.0
+accept_slope = 0.16
+[methods.ours_gpu_vote.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_vote.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+
+# ---- the same with live extraction of the query objects on the GPU (landmarks/objects_gpu.py)
+[methods.ours_gpu_vote_live]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_vote_live.gpu]
+decision = "vote"
+lookup = "grid"
+live_extraction = true
+gpu_memory_gb = 4.0
+[methods.ours_gpu_vote_live.vote]
+groups = 8
+cell = 3.0
+yaw_step_deg = 10.0
+pool_radii = [4.0, 0.8, 0.8]
+weighted = false
+final_radius = 0.4
+accept_count = 20.0
+accept_slope = 0.16
+[methods.ours_gpu_vote_live.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_vote_live.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+
+# ---- ours_gpu_vote_dense: `ours_vote_dense` (denser map tuples, own map folder; query rule 3 of 5)
+[methods.ours_gpu_vote_dense]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 200000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+tuple_take = 7
+[methods.ours_gpu_vote_dense.gpu]
+decision = "vote"
+lookup = "grid"
+gpu_memory_gb = 4.0
+[methods.ours_gpu_vote_dense.vote]
+groups = 8
+cell = 3.0
+yaw_step_deg = 10.0
+pool_radii = [4.0, 0.8, 0.8]
+weighted = false
+final_radius = 0.4
+query_take = 5
+lookup_chunk = 256
+accept_count = 15.0
+accept_slope = 0.17
+[methods.ours_gpu_vote_dense.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_vote_dense.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4

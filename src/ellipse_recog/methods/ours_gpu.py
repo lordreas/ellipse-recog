@@ -1,0 +1,166 @@
+"""``ours_gpu``: ``ours`` with every candidate evaluated in one batch on the GPU (custom CUDA kernels).
+
+Same map (``map_key`` and map folder of ``ours``), same cached objects, same query tuples (map rule,
+largest span first, ``query_cap``) and the same candidates as the processor code of ``ours``. The
+order of work differs: ``ours`` verifies candidates one small batch at a time until one is accepted
+or the time budget ends; here the back-end (``gpu/backend.py``) looks up every query tuple and fits
+every candidate on the GPU. Two decisions (``gpu.decision``):
+
+- ``top_count`` (default): the match count of every candidate pose against the map objects on the
+  GPU, then the unchanged acceptance test of ``ours`` (``_RecordingVerifier.check`` with refit and
+  polish, on the processor) on the ``top`` candidates with the highest counts that reach the count
+  gate, in that order; the first one accepted wins.
+- ``vote``: the vote-first decision of ``ours_vote`` (parameters in ``vote``, same defaults, same
+  rule ``ours_vote.decide``), all stages on the GPU (``Backend.run_vote``): pose votes on two grids,
+  groups, pooled pairs, pooled fits with fixed passes, one match count per group, final fits.
+  ``vote.query_take`` (or ``tuple_take``) selects the query rule of ``ours_vote``.
+
+``gpu.live_extraction`` extracts the query objects at query time with ``landmarks/objects_gpu.py``
+(the same objects as the cached processor extractor) instead of reading the cache; the map stays the
+cached one. There is no time budget inside the method: the work per query is bounded by ``query_cap``.
+"""
+from __future__ import annotations
+
+import time
+
+import numpy as np
+from scipy.spatial import cKDTree
+
+from ..api import Estimate, Frame, register
+from ..landmarks.map import LandmarkMap
+from ..tuplehash.index import SpatialIndex
+from .ours import Ours, _RecordingVerifier
+from .ours_vote import VOTE_DEFAULTS, decide
+
+# lookup: 'grid' (built-in kernel) or a lookup of gpu/lookup_*.py made exact, e.g. 'grid_hash:cell=1', 'kdtree'
+GPU_DEFAULTS = dict(top=8, decision='top_count', fused=False, votes=False, lookup='grid', gpu_memory_gb=4.0,
+                    live_extraction=False)
+
+
+@register('ours_gpu')
+class OursGpu(Ours):
+    """``ours`` with the batch back-end on the GPU; the map is that of ``ours`` (same key, same folder)."""
+
+    def __init__(self, gpu: dict | None = None, vote: dict | None = None, **params):
+        super().__init__(**params)
+        for name, given, known in (('gpu', gpu, GPU_DEFAULTS), ('vote', vote, VOTE_DEFAULTS)):
+            unknown = set(given or {}) - set(known)
+            if unknown:
+                raise ValueError(f'unknown {name} parameters {sorted(unknown)}')
+        self.params['gpu'] = {**GPU_DEFAULTS, **(gpu or {})}
+        if self.params['gpu']['decision'] == 'vote':
+            self.params['vote'] = {**VOTE_DEFAULTS, **(vote or {})}
+        elif vote:
+            raise ValueError('vote parameters need gpu.decision = "vote"')
+        self.backend = self.live = None
+
+    # map_workdir() names map folders by the registry name; the map is the one of ``ours``
+    @property
+    def registry_name(self):
+        return 'ours'
+
+    @registry_name.setter
+    def registry_name(self, value):
+        pass
+
+    def load_map(self, workdir) -> None:
+        import torch
+        from ..gpu.backend import DECISIONS, Backend, make_lookup
+        g = self.params['gpu']
+        if g['decision'] not in (*DECISIONS, 'vote'):
+            raise ValueError(f"unknown decision {g['decision']!r}; known: {sorted(DECISIONS) + ['vote']}")
+        self.lmap = LandmarkMap.load(workdir / 'landmarks.npz')
+        z = np.load(workdir / 'index.npz')
+        feats = self._features(self.lmap.features, len(self.lmap))
+        # no k-d tree over the descriptors: the lookup runs in the GPU hash grid
+        self.index = SpatialIndex(self.lmap.xyz, feats, self.desc, 'geometry', z['tuples'], z['hashes'],
+                                  None, cKDTree(self.lmap.xyz))
+        if g['gpu_memory_gb']:          # shared GPU: the caching allocator stays below this
+            total = torch.cuda.get_device_properties(0).total_memory / 2 ** 30
+            torch.cuda.set_per_process_memory_fraction(min(1.0, g['gpu_memory_gb'] / total))
+        lookup = None if g['lookup'] == 'grid' else make_lookup(g['lookup'], self.index.hashes, self.cfg.hash_radius)
+        vote = self.params.get('vote')
+        take = (vote['query_take'] or self.params['tuple_take']) if vote else self.params['tuple_take']
+        self.backend = Backend(self.index, self.cfg, cap=self.params['query_cap'], take=take, fused=g['fused'],
+                               lookup=lookup)
+        self.decide = DECISIONS.get(g['decision'])
+        if g['live_extraction']:
+            from ..landmarks.base import make_extractor
+            self.live = make_extractor('objects_gpu', **self.params['landmark_params'])
+        # warm-up (kernel compilation, allocator) on map objects around the first one, so that the first
+        # query's time is not inflated
+        xy = self.index.xy
+        local = xy[np.linalg.norm(xy[:, :2] - xy[0, :2], axis=1) < 50] - xy[0]
+        if vote:
+            self.backend.run_vote(local, vote)
+        else:
+            self.backend.run(local, top=g['top'])
+        if self.live is not None:
+            rng = np.random.default_rng(0)
+            pts = rng.uniform(-40, 40, (20000, 3)).astype(np.float32)
+            self.live.extract(Frame('warm-up', pts, np.zeros(len(pts), np.float32), np.zeros(len(pts), np.uint8),
+                                    np.zeros((1, 1, 3), np.uint8), np.eye(3), np.eye(4)))
+
+    def localize(self, frame: Frame, budget_s: float | None = None) -> Estimate:
+        t0 = time.perf_counter()
+        if self.live is not None:
+            lm = self.live.extract(frame)
+            front_wall = time.perf_counter() - t0
+            timing = {'frontend_s': front_wall, 'frontend_wall_s': front_wall}
+        else:
+            lm = self.extract(frame)
+            front_wall = time.perf_counter() - t0
+            timing = {'frontend_s': lm.extract_s, 'frontend_wall_s': front_wall}
+        if len(lm) < self.desc.points + self.cfg.min_extra:
+            return Estimate(None, -np.inf, timing, {'text': f'{len(lm)} landmarks'})
+        x = lm.xyz.astype(np.float64)
+        if self.params['gpu']['decision'] == 'vote':
+            return self._localize_vote(x, lm, timing)
+        g = self.params['gpu']
+        t1 = time.perf_counter()
+        batch = self.backend.run(x, top=g['top'], votes=g['votes'])
+        t2 = time.perf_counter()
+        verifier = _RecordingVerifier(self.index, x, self.cfg, density=self.params['density'],
+                                      p_hit=self.params['p_hit'], refit=self.params['refit'],
+                                      polish=self.params['polish'])
+        pred, tried = self.decide(batch, verifier, self.cfg, g['top'])
+        t3 = time.perf_counter()
+        timing.update(batch.times)
+        timing.update(accept_s=t3 - t2, backend_s=t3 - t1)
+        stats = {**batch.counters(), 'tried': tried}
+        if batch.votes is not None and len(batch.votes['top_sizes']):
+            stats['vote_top'] = int(batch.votes['top_sizes'][0])
+        debug = {'q_landmarks': lm.xyz, 'text': ' '.join(f'{k}={v}' for k, v in stats.items())}
+        if pred is None:
+            return Estimate(None, -np.inf, timing, debug)
+        T = np.eye(4)
+        T[:3, :3], T[:3, 3] = pred['rotation'], pred['translation']
+        d, nn = self.index.map_tree.query(x @ T[:3, :3].T + T[:3, 3])
+        inl = d <= self.cfg.verification_radius
+        debug.update(q_inlier=inl, matches=np.c_[np.flatnonzero(inl), nn[inl]],
+                     tuple_q=verifier.winner[0], tuple_m=verifier.winner[1],
+                     text=debug['text'] + f" inliers={pred['inliers']} score={pred['score']:.1f}")
+        return Estimate(T, float(pred['score']), timing, debug)
+
+    def _localize_vote(self, x, lm, timing) -> Estimate:
+        """Vote-first decision; the outputs of ``ours_vote.localize``."""
+        vote = self.params['vote']
+        t1 = time.perf_counter()
+        res = self.backend.run_vote(x, vote)
+        best, score = decide(res, vote)
+        timing.update(res.get('timing', {}))
+        timing['backend_s'] = time.perf_counter() - t1
+        stats = {k: int(res[k]) for k in ('tuples', 'probes', 'candidates', 'fits', 'groups')}
+        debug = {'q_landmarks': lm.xyz, 'text': ' '.join(f'{k}={v}' for k, v in stats.items())}
+        if res.get('groups'):
+            debug['text'] += f" count={int(res['count'].max())} votes={int(res['votes'][0])}"
+        if best is None:
+            return Estimate(None, -np.inf, timing, debug)
+        T = np.eye(4)
+        T[:3, :3], T[:3, 3] = res['R'][best], res['t'][best]
+        sel = res['match_pose'] == best
+        inl = np.zeros(len(x), bool)
+        inl[res['match_q'][sel]] = True
+        debug.update(q_inlier=inl, matches=np.c_[res['match_q'][sel], res['match_m'][sel]],
+                     text=debug['text'] + f" group={best} inliers={int(res['count'][best])} score={score:.1f}")
+        return Estimate(T, score, timing, debug)

@@ -1,0 +1,338 @@
+"""Custom CUDA kernels of the tuple-hash back-end, compiled at run time with NVRTC through CuPy.
+
+The CUDA source is ``cuda/backend.cu``. Every wrapper takes and returns torch tensors on the GPU; the
+kernels receive raw device pointers, so no copy happens between torch and CuPy. Kernels run on
+torch's current stream.
+
+Precision (measured against the processor code, see ``scripts/bench/kernels_bench.py``):
+
+- tuple selection and descriptors: float64 without fused multiply-add, the operation order of numpy;
+- lookup: float32 distances with a margin band, float64 for every entry inside the band;
+- fits: float64 (the map coordinates span several kilometres);
+- counts: float32 positions relative to the map centre with an error band, float64 in absolute
+  coordinates for every query object whose decision falls inside the band;
+- votes: float64;
+- vote decision (``group_solve``): fits and passes in float64; the match count reproduces the float32
+  arithmetic of ``vote_ops.match_objects`` operation by operation (torch evaluates a 3-element sum as
+  (a0 + a2) + a1 and a division by a scalar as a multiplication by its float32 reciprocal; both measured).
+"""
+from __future__ import annotations
+
+import functools
+import math
+from itertools import combinations, permutations
+from pathlib import Path
+
+import numpy as np
+import torch
+
+SRC = Path(__file__).with_name('cuda') / 'backend.cu'
+PERM = np.array(list(permutations(range(4))), dtype=np.int32)          # (24, 4), itertools order
+COMBO = np.array(list(combinations(range(5), 3)), dtype=np.int32)      # (10, 3)
+EXACT = ('knn5', 'pool_tuples', 'pool_rank', 'descriptors')
+
+
+def _table(name: str, a: np.ndarray) -> str:
+    rows = ', '.join('{' + ', '.join(str(int(v)) for v in r) + '}' for r in a)
+    return f'__constant__ int {name}[{a.shape[0]}][{a.shape[1]}] = {{{rows}}};\n'
+
+
+@functools.lru_cache(None)
+def _module(exact: bool):
+    import cupy as cp
+    code = _table('PERM', PERM) + _table('COMBO', COMBO) + SRC.read_text()
+    opts = ('--std=c++17', '--fmad=false' if exact else '--fmad=true')
+    return cp.RawModule(code=code, options=opts)
+
+
+@functools.lru_cache(None)
+def kernel(name: str):
+    return _module(name in EXACT).get_function(name)
+
+
+def _arg(v):
+    if isinstance(v, torch.Tensor):
+        assert v.is_cuda and v.is_contiguous(), 'kernel arguments must be contiguous GPU tensors'
+        return np.uint64(v.data_ptr())
+    if v is None:
+        return np.uint64(0)
+    return v
+
+
+def launch(name: str, grid: int, block: int, *args, shared: int = 0):
+    """Launch on torch's current stream (directly when both libraries use the default stream)."""
+    import cupy as cp
+    call = lambda: kernel(name)((max(int(grid), 1),), (int(block),), tuple(_arg(a) for a in args),  # noqa: E731
+                                shared_mem=int(shared))
+    stream = torch.cuda.current_stream()
+    if stream.cuda_stream == 0 and cp.cuda.get_current_stream().ptr == 0:
+        call()
+    else:
+        with cp.cuda.Stream.from_external(stream):
+            call()
+
+
+def i32(v): return np.int32(v)
+def f32(v): return np.float32(v)
+def f64(v): return np.float64(v)
+
+
+def _blocks(n, block):
+    return (int(n) + block - 1) // block
+
+
+def _count_warps(n: int) -> int:
+    """Warps per block of the counting kernels: each warp keeps n match ids in shared memory (48 KB)."""
+    warps = min(4, 12288 // max(n, 1))
+    if warps < 1:
+        raise ValueError(f'{n} query objects exceed the shared memory of the counting kernel (12288)')
+    return warps
+
+
+# ---- stage 1: query tuple selection ------------------------------------------------------------
+def pool(x: torch.Tensor, cfg, cap: int, take: int | None = None):
+    """x (N, 3) float64. Same tuples and order as ``_map_rule_pool(cap, take)``: ``take = None`` is
+    ``tuple_pool``'s map rule (3 of the 5 nearest, distance test), an int is ``wide_pool`` (3 of the
+    ``take`` nearest, squared-distance test; ``take <= 5`` here).
+
+    Returns (pool (cap, 4) int32, number of tuples (1,) int32 on the GPU, rows beyond it undefined)."""
+    n = len(x)
+    assert n < 1 << 16, 'tuple keys pack 16 bits per object index'
+    if take is not None and not 3 <= take <= 5:
+        raise NotImplementedError('the tuple kernel supports wide_pool with 3 to 5 neighbours')
+    nn = min(n - 1, 5 if take is None else take)
+    dev = x.device
+    near = torch.empty((n, 5), dtype=torch.int32, device=dev)
+    key = torch.empty(10 * n, dtype=torch.int64, device=dev)
+    span = torch.empty(10 * n, dtype=torch.float64, device=dev)
+    nvalid = torch.zeros(1, dtype=torch.int32, device=dev)
+    out = torch.empty((cap, 4), dtype=torch.int32, device=dev)
+    if nn < 3:
+        return out, nvalid
+    launch('knn5', _blocks(32 * n, 128), 128, x, i32(n), i32(nn), near)
+    rnb = cfg.neighborhood_radius if take is None else cfg.neighborhood_radius ** 2
+    launch('pool_tuples', _blocks(10 * n, 128), 128, x, i32(n), i32(nn), near, f64(rnb), i32(take is not None),
+           f64(cfg.min_span), f64(cfg.max_span), key, span, nvalid)
+    launch('pool_rank', _blocks(10 * n, 256), 256, key, span, nvalid, i32(cap), out, shared=256 * 16)
+    return out, nvalid
+
+
+# ---- stage 2: orderings and descriptors --------------------------------------------------------
+def descriptors(x: torch.Tensor, pool_: torch.Tensor, ntuples: torch.Tensor, noise: float):
+    """All 24 orderings of the first ``ntuples`` rows of ``pool_``. Returns (h (24 cap, 6) float64,
+    good (24 cap,) uint8); slot = 24 * tuple + ordering (index into ``PERM``)."""
+    cap = len(pool_)
+    h = torch.empty((24 * cap, 6), dtype=torch.float64, device=x.device)
+    good = torch.empty(24 * cap, dtype=torch.uint8, device=x.device)
+    launch('descriptors', _blocks(24 * cap, 128), 128, x, pool_, ntuples, i32(cap), f64(noise), h, good)
+    return h, good
+
+
+# ---- stage 3: descriptor lookup ----------------------------------------------------------------
+class HashGridK:
+    """Radius search in descriptor space for the kernel ``grid_lookup``: cell = 2 x radius, sorted
+    cell keys, binary search, 64 cells per probe (the structure of ``torch_ops.HashGrid``, with the
+    cell index computed in float64)."""
+
+    def __init__(self, hashes: np.ndarray, radius: float, device='cuda'):
+        h = np.asarray(hashes, dtype=np.float64)
+        self.r, self.c, self.dim, self.M = float(radius), 2.0 * float(radius), h.shape[1], len(h)
+        assert self.dim == 6
+        self.lo_np = h.min(0) - self.c
+        idx = np.floor((h - self.lo_np) / self.c).astype(np.int64)
+        self.bits = int(idx.max() + 2).bit_length()
+        assert self.bits * self.dim <= 62
+        key = np.zeros(len(h), dtype=np.int64)
+        for d in range(self.dim):
+            key = (key << self.bits) | idx[:, d]
+        order = np.argsort(key, kind='stable')
+        ukeys, start, count = np.unique(key[order], return_index=True, return_counts=True)
+        hs = h[order]
+        t = lambda a, dt: torch.as_tensor(np.ascontiguousarray(a), dtype=dt, device=device)  # noqa: E731
+        self.h64 = t(hs, torch.float64)
+        self.h32 = t(hs.T.astype(np.float32), torch.float32)          # (6, M), coalesced loads
+        self.rows = t(order, torch.int32)
+        self.ukeys, self.start, self.count = t(ukeys, torch.int64), t(start, torch.int32), t(count, torch.int32)
+        self.lo = t(self.lo_np, torch.float64)
+        self.ncells = len(ukeys)
+        self.top_step = 1 << (self.ncells.bit_length() - 1)
+        # float32 band: descriptor values up to |h|max, two roundings and the subtraction per number
+        hmax = float(np.abs(h).max()) * 2 + 1.0
+        err = 4 * 2.0 ** -24 * hmax
+        band = 8 * (2 * self.r * math.sqrt(self.dim) * err + self.dim * err * err)
+        self.r2 = self.r * self.r
+        self.r2lo, self.r2hi = self.r2 - band, self.r2 + band
+        self.capacity = 1 << 20
+
+    def pairs(self, q: torch.Tensor, good: torch.Tensor | None = None, with_cell: bool = False) -> torch.Tensor:
+        """q (P, 6) float64, good (P,) uint8 or None. Returns sorted int64 keys (probe << 32 | map row); with
+        ``with_cell`` (probe << 32 | cell offset << 26 | map row), the order of ``torch_ops.HashGrid.query``."""
+        assert not with_cell or self.M < 1 << 26
+        P = len(q)
+        while True:
+            out = torch.empty(self.capacity, dtype=torch.int64, device=q.device)
+            nout = torch.zeros(1, dtype=torch.int32, device=q.device)
+            warps = min(P, 170 * 64)
+            launch('grid_lookup', _blocks(32 * warps, 256), 256, q, good, i32(P), self.h32, self.h64, self.rows,
+                   self.ukeys, self.start, self.count, i32(self.ncells), i32(self.top_step), i32(self.M), self.lo,
+                   f64(self.c), f64(self.r), i32(self.bits), f64(self.r2), f32(self.r2lo), f32(self.r2hi),
+                   i32(with_cell), out, nout, np.uint32(self.capacity))
+            n = int(nout.item())
+            if n <= self.capacity:
+                return torch.sort(out[:n]).values
+            self.capacity = 1 << n.bit_length()
+
+    def query(self, q: torch.Tensor):
+        """Interface of the exchangeable lookups: q (Q, 6) -> (query row, map tuple row), int64."""
+        k = self.pairs(q.to(torch.float64).contiguous())
+        return k >> 32, k & 0xffffffff
+
+
+# ---- stages 4 and 5: fits and match counts -----------------------------------------------------
+class ObjectGridK:
+    """Map objects in a dense 2D grid (cell = 2 x radius), float32 relative to the map centre and float64
+    absolute, for the counting kernels."""
+
+    def __init__(self, xyz: np.ndarray, radius: float, query_reach: float = 150.0, device='cuda'):
+        xyz = np.asarray(xyz, dtype=np.float64)
+        self.center = xyz.mean(0)
+        x = xyz - self.center
+        self.r, self.c, self.n = float(radius), 2.0 * float(radius), len(x)
+        self.lo = x[:, :2].min(0) - self.c
+        ij = np.floor((x[:, :2] - self.lo) / self.c).astype(np.int64)
+        self.nx, self.ny = (int(v) + 2 for v in ij.max(0))
+        cell = ij[:, 0] * self.ny + ij[:, 1]
+        order = np.argsort(cell, kind='stable')
+        count = np.bincount(cell, minlength=self.nx * self.ny)
+        start = np.cumsum(count) - count
+        g32 = np.zeros((self.n, 4), dtype=np.float32)
+        g32[:, :3] = x[order]
+        t = lambda a, dt: torch.as_tensor(np.ascontiguousarray(a), dtype=dt, device=device)  # noqa: E731
+        self.g32, self.g64, self.gid = t(g32, torch.float32), t(xyz[order], torch.float64), t(order, torch.int32)
+        self.cells = t(np.stack([start, count], 1), torch.int32)
+        # float32 error bound of a transformed point and an object position: a few units in the last
+        # place of the largest coordinate relative to the centre; decisions within 16 of them go to float64
+        reach = float(np.abs(x).max()) + query_reach
+        self.delta = max(1e-4, 16 * 2.0 ** -24 * reach)
+
+    def args(self):
+        return (self.g32, self.g64, self.gid, self.cells, i32(self.nx), i32(self.ny), f32(self.lo[0]),
+                f32(self.lo[1]), f32(self.c), f32(self.r), f32(self.delta), f64(self.r * self.r),
+                f64(self.center[0]), f64(self.center[1]), f64(self.center[2]))
+
+
+def fit_pairs(keys, pool_, xq, mtuples, xm, fit_radius):
+    """Fit of every pair. Returns (Rt (K, 12) float64, rms (K,), count (K,) int32: 0 = passes the gate, -1 = not)."""
+    K = len(keys)
+    Rt = torch.empty((K, 12), dtype=torch.float64, device=xq.device)
+    rms = torch.empty(K, dtype=torch.float64, device=xq.device)
+    count = torch.empty(K, dtype=torch.int32, device=xq.device)
+    launch('fit_pairs', _blocks(K, 128), 128, keys, i32(K), pool_, xq, mtuples, xm, f64(fit_radius), Rt, rms, count)
+    return Rt, rms, count
+
+
+def count_pairs(keys, pool_, mtuples, Rt, xq, objects: ObjectGridK, count):
+    """Match counts of the pairs with count == 0 (in place). Rt from ``fit_pairs``."""
+    K, n = len(keys), len(xq)
+    xq32 = xq.float().contiguous()
+    warps = _count_warps(n)
+    launch('count_pairs', _blocks(K * 32, 32 * warps), 32 * warps, keys, i32(K), pool_, mtuples, Rt, xq32, xq,
+           i32(n), *objects.args(), count, shared=warps * n * 4)
+    return count
+
+
+def fit_count(keys, pool_, xq, mtuples, xm, fit_radius, objects: ObjectGridK):
+    """Fused stages 4 and 5. Returns (Rt (K, 12), rms (K,), count (K,) int32, -1 = fails the residual gate)."""
+    K, n = len(keys), len(xq)
+    dev = xq.device
+    Rt = torch.empty((K, 12), dtype=torch.float64, device=dev)
+    rms = torch.empty(K, dtype=torch.float64, device=dev)
+    count = torch.empty(K, dtype=torch.int32, device=dev)
+    xq32 = xq.float().contiguous()
+    warps = _count_warps(n)
+    launch('fit_count', _blocks(K, 32 * warps), 32 * warps, keys, i32(K), pool_, xq, xq32, i32(n), mtuples, xm,
+           f64(fit_radius), *objects.args(), Rt, rms, count, shared=warps * n * 4)
+    return Rt, rms, count
+
+
+# ---- stage 6: pose votes -----------------------------------------------------------------------
+def vote_keys(Rt, count, cell=3.0, yaw_step=math.radians(10), shift=0.0):
+    """Bin key per pair (x, y, yaw bins), -1 for pairs without a pose."""
+    K = len(count)
+    key = torch.empty(K, dtype=torch.int64, device=count.device)
+    nyaw = int(round(2 * math.pi / yaw_step))
+    launch('vote_keys', _blocks(K, 256), 256, Rt, count, i32(K), f64(cell), f64(yaw_step), f64(shift), i32(nyaw), key)
+    return key
+
+
+# ---- vote-first decision -----------------------------------------------------------------------
+def vote_bins(Rt, keys, kept, n_map_tuples: int, cell: float, yaw_step: float, nyaw: int):
+    """Bin keys of both grids and the (query tuple, map tuple) pair of the kept candidates."""
+    n = len(kept)
+    dev = Rt.device
+    b0, b1, pair = (torch.empty(n, dtype=torch.int64, device=dev) for _ in range(3))
+    launch('vote_bins', _blocks(n, 256), 256, Rt, keys, kept, i32(n), np.int64(n_map_tuples), f64(cell), f64(yaw_step),
+           i32(nyaw), b0, b1, pair)
+    return b0, b1, pair
+
+
+def vote_select(center, grid_id, bin_id, groups: int, cell: float, yaw_step: float, n0: int, n1: int):
+    """Greedy group selection; returns (keep (groups,) int32, number of groups (1,), bin tables of both grids)."""
+    dev = center.device
+    t0 = torch.full((n0,), -1, dtype=torch.int64, device=dev)
+    t1 = torch.full((n1,), -1, dtype=torch.int64, device=dev)
+    keep = torch.zeros(groups, dtype=torch.int32, device=dev)
+    ng = torch.zeros(1, dtype=torch.int32, device=dev)
+    launch('vote_select', 1, 32, center, grid_id, bin_id, i32(len(center)), i32(groups), f64(cell), f64(yaw_step),
+           t0, t1, keep, ng)
+    return keep, ng, t0, t1
+
+
+def vote_members(inv0, inv1, t0, t1, keys, kept, pool_, mtuples):
+    n = len(kept)
+    gid = torch.empty(n, dtype=torch.int64, device=keys.device)
+    pkey = torch.empty(4 * n, dtype=torch.int64, device=keys.device)
+    launch('vote_members', _blocks(n, 256), 256, inv0, inv1, t0, t1, keys, kept, i32(n), pool_, mtuples, gid, pkey)
+    return gid, pkey
+
+
+def pool_runs(skey, groups: int, nq: int, nm: int):
+    n = len(skey)
+    dev = skey.device
+    packed = torch.empty(n, dtype=torch.int64, device=dev)
+    bestq = torch.zeros(groups * nq, dtype=torch.int64, device=dev)
+    bestm = torch.zeros(groups * nm, dtype=torch.int64, device=dev)
+    launch('pool_runs', _blocks(n, 256), 256, skey, i32(n), i32(nq), i32(nm), packed, bestq, bestm)
+    return packed, bestq, bestm
+
+
+class ObjectGridT:
+    """Kernel arguments of a ``torch_ops.ObjectGrid`` (float32 matching of ``vote_ops.match_objects``)."""
+
+    def __init__(self, og):
+        self.og = og
+        self.ox = og.x.contiguous()
+        self.ids, self.start, self.count = og.ids.contiguous(), og.start.contiguous(), og.count.contiguous()
+        lo = og.lo.cpu().numpy()
+        r, c = og.r, og.c
+        # scalar operands as torch evaluates them on float32 tensors: the scalar in float32, a division
+        # as a multiplication by the float32 reciprocal
+        self.scalars = (i32(og.nx), i32(og.ny), np.float32(lo[0]), np.float32(lo[1]),
+                        np.float32(1.0) / np.float32(c), np.float32(r), np.float32(r * r),
+                        np.float32(1.0) / np.float32(r * r), *(f64(v) for v in og.center.cpu().numpy()))
+
+
+def group_solve(skey, packed, bestq, bestm, ng, groups: int, xq, xm, grid: ObjectGridT, radii, final_radius: float):
+    """One block per group: pooled fit, passes, match count, final fits. Returns (out (groups, 27) float64,
+    matches (groups, nq, 2) int32)."""
+    nq, nm = len(xq), len(xm)
+    dev = xq.device
+    out = torch.zeros((groups, 27), dtype=torch.float64, device=dev)
+    matches = torch.empty((groups, nq, 2), dtype=torch.int32, device=dev)
+    shared = (3 * nq + 1) * 4 + 8 * nq + nq + 16
+    if shared > 48 * 1024:
+        raise ValueError(f'{nq} query objects exceed the shared memory of group_solve')
+    launch('group_solve', groups, 256, skey, packed, bestq, bestm, i32(len(skey)), ng, xq, i32(nq), xm, i32(nm),
+           grid.ox, grid.ids, grid.start, grid.count, *grid.scalars, radii, i32(len(radii)), f64(final_radius),
+           out, matches, shared=shared)
+    return out, matches
