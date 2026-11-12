@@ -367,8 +367,11 @@ def load_query(path: Path) -> Query:
     imgs = [r for r in (resolve(p, path.parent.parent.parent) for p in imgs) if r is not None]
     text = _field(z, 'text')
     known = {'q_x', 'q_cov', 'est_R', 'est_t', 'est_s', 'accepted', 'true_R', 'true_t', 'true_s', 'matches', 'vote_t',
-             'vote_w', 'vote_group', 'vote_yaw', 'vote_R', 'count', 'n', 'text', 'image', 'landmark_uv', 'landmark_cam'}
+             'vote_w', 'vote_group', 'vote_yaw', 'vote_R', 'best_R', 'best_t', 'best_s', 'count', 'n', 'text', 'image', 'landmark_uv', 'landmark_cam'}
     extra = {k: _field(z, k) for k in z.files if k not in known}
+    best = _pose(z, 'best')                     # pose of the best group of a rejected query, if written
+    if best is not None and np.all(np.isfinite(best.t)):
+        extra['best_pose'] = best
     if extra.get('group_t') is None and extra.get('group_t_cm') is not None:
         extra['group_t'] = np.asarray(extra['group_t_cm'], float) / 100.0
     vt = _cm(z, 'vote_t')

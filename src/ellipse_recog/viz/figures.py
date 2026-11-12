@@ -141,6 +141,15 @@ def _window(q: D.Query, m: D.DemoMap | None, outc: str):
     p = place.apply(q.q_x)[:, :2]
     c = place.t[:2]
     r = np.percentile(np.linalg.norm(p - c, axis=1), 95) * 1.15 if len(p) else 1.0
+    bp = q.extra.get('best_pose')
+    if not q.accepted and bp is not None:          # show the rejected best group too: near, or the window moves to it
+        d = float(np.linalg.norm(bp.t[:2] - c))
+        if d < 3 * r:
+            r = max(r, 1.2 * d + 0.1 * r)
+        else:
+            pb = bp.apply(q.q_x)[:, :2]
+            c, place = bp.t[:2], bp
+            r = np.percentile(np.linalg.norm(pb - c, axis=1), 95) * 1.15 if len(pb) else r
     if m is not None:
         r = max(r, 0.02 * m.size)
     return [c[0] - r, c[0] + r, c[1] - r, c[1] + r], place
@@ -182,10 +191,23 @@ def panel_map(ax, q: D.Query, m: D.DemoMap | None, outc: str, cov_max: int = 60,
         _arrow(ax, q.truth, L, MPL['truth'], lw=6.0, ms=15)
     if q.accepted and q.est is not None:
         _arrow(ax, q.est, L, MPL['estimate'], z=42)
+    bp = q.extra.get('best_pose')
+    if not q.accepted and bp is not None:          # the rejected best group: dashed, hollow
+        pb = bp.apply(q.q_x)
+        ax.plot(pb[:, 0], pb[:, 1], 'o', ms=6, mfc='none', mec=MPL['estimate'], mew=1.2, ls='none', zorder=8)
+        f = bp.forward[:2] / max(np.linalg.norm(bp.forward[:2]), 1e-12) * L
+        ax.annotate('', xy=bp.t[:2] + f, xytext=bp.t[:2], zorder=41,
+                    arrowprops=dict(arrowstyle='-|>,head_width=0.5,head_length=0.9', color=MPL['estimate'], lw=2.5,
+                                    ls='--', shrinkA=0, shrinkB=0))
+        ax.text(bp.t[0], bp.t[1], ' best group\n (rejected)', fontsize=10, color='#8a5a00', va='top', zorder=42,
+                bbox=dict(boxstyle='round,pad=0.15', fc='white', ec='none', alpha=0.8))
     ax.set_xlim(win[0], win[1])
     ax.set_ylim(win[2], win[3])
     _scale_bar(ax, win)
     where = 'at the estimate (wrong place)' if outc == 'wrong' else ('at the truth' if q.truth is not None else '')
+    if place is not None and place is q.extra.get('best_pose'):
+        dist = float(np.linalg.norm(place.t[:2] - q.truth.t[:2])) if q.truth is not None else float('nan')
+        where = f'at the rejected best group ({dist:.0f} m from the truth)'
     ax.set_title(title or f'map {where}', loc='left')
     _plain(ax)
 
@@ -645,13 +667,56 @@ def comparison_figure(table: pd.DataFrame, out: Path, title: str, ylabel='share 
     return out
 
 
+def coverage_figure(demo_dir: Path, variant: str, maps: dict, out: Path, title: str, part: str = 'report',
+                    note: str = ''):
+    """Where on the map the method works: the true position of every in-map query of a part, coloured by
+    accepted (correct), best group correct but rejected, best group wrong (columns found, best_found, true_x,
+    true_y, map). One panel per map, over its background image."""
+    t = D.load_results(demo_dir, variant)
+    t = t[(t['part'] == part) & t['in_map']] if 'part' in t else t[t['in_map']]
+    t = t.assign(best_found=t['best_found'].astype(str).str.lower().isin(['true', '1', '1.0']))
+    cats = [('accepted, correct', MPL['found'], 'o', 40, lambda r: r['found']),
+            ('best group correct, rejected', '#56B4E9', 'o', 22, lambda r: ~r['found'] & r['best_found']),
+            ('best group wrong', MPL['wrong'], 'x', 16, lambda r: ~r['found'] & ~r['best_found'])]
+    keys = [k for k in maps if (t['map'].astype(str) == str(k)).any()]
+    fig, axes = plt.subplots(1, len(keys), figsize=(9.5 * len(keys), 6.6), squeeze=False)
+    for ax, k in zip(axes[0], keys):
+        m = D.load_map(demo_dir / maps[k])
+        e = m.extent()
+        img = _bg(str(m.bg_image)) if m.bg_image is not None else None
+        if img is not None:
+            ax.imshow(img[::4, ::4], extent=list(e), alpha=0.55, zorder=0)
+        tk = t[t['map'].astype(str) == str(k)]
+        for lab, col, mk, sz, sel in cats:
+            r = tk[sel(tk)]
+            ax.scatter(r['true_x'], r['true_y'], s=sz, c=col, marker=mk, linewidths=1.2 if mk == 'x' else 0.6,
+                       edgecolors='white' if mk == 'o' else None, zorder=3 if lab.startswith('accepted') else 2,
+                       label=f'{lab}: {len(r)}')
+        ax.set_xlim(e[0], e[1])
+        ax.set_ylim(e[2], e[3])
+        _scale_bar(ax, list(e))
+        ax.set_title(f'floor {k}: {len(tk)} queries ({part} part)', loc='left')
+        ax.legend(loc='upper right', frameon=True, framealpha=0.9, fontsize=11)
+        _plain(ax)
+    fig.suptitle(title, x=0.01, ha='left', fontsize=16, fontweight='bold')
+    if note:
+        import textwrap
+        fig.text(0.01, 0.01, textwrap.fill(note, int(fig.get_figwidth() * 12)), fontsize=10.5, color='#555555',
+                 va='bottom')
+    fig.tight_layout(rect=(0, 0.07 if note else 0, 1, 0.94))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out)
+    plt.close(fig)
+    return out
+
+
 # ---- overview for a slide --------------------------------------------------------------------------------
 def _margin(q: D.Query) -> float:
     line = q.extra.get('accept_line')
     return q.count - float(line) if line is not None else q.count / max(q.n, 1)
 
 
-def _pick_example(demo_dir: Path, variant: str, name: str | None, pick: str = 'success'):
+def _pick_example(demo_dir: Path, variant: str, name: str | None, pick: str = 'success', prefer: list | None = None):
     """``success``: the found query with the most matches. ``hard``: a wrong answer, else an in-map query
     without answer, else the found query with the smallest margin over the acceptance line."""
     files, df = D.select_queries(demo_dir, variant, 'all', 0, [name] if name else None)
@@ -664,6 +729,8 @@ def _pick_example(demo_dir: Path, variant: str, name: str | None, pick: str = 's
     qs = [D.load_query(f) for f in files]
     out = {q.name: D.outcome(rows.get(q.name), q) for q in qs}
     found = [q for q in qs if out[q.name] == 'found']
+    if prefer and pick != 'hard':     # examples from the named runs if there are any
+        found = [q for q in found if any(p_ in q.name for p_ in prefer)] or found
     if pick == 'hard':
         for c in ('wrong', 'missed'):
             hit = [q for q in qs if out[q.name] == c]
@@ -690,8 +757,9 @@ def overview_figure(demos: list[tuple], out: Path, pick: str = 'success'):
     import textwrap
     for k, item in enumerate(demos):
         demo, ddir, variant, qname = item[:4]
-        q, row, df = _pick_example(ddir, variant, qname, pick)
         stats_variant = item[4] if len(item) > 4 else None
+        prefer = item[5] if len(item) > 5 else None
+        q, row, df = _pick_example(ddir, variant, qname, pick, prefer)
         if stats_variant:             # the computed line from another result file (the examples are a pick)
             df = D.load_results(ddir, stats_variant)
             variant_label = stats_variant

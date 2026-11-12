@@ -67,8 +67,16 @@ CONFIG = {
     # main variants and examples as named by the demo agents (sat 16:15, floor "for viz")
     'vigor': dict(main=['k2__e2d_kind_tile__tile'], variants=['k2__e2d_kind_tile__tile', 'k2__e2d_kind_area__area'],
                   example='13CoC_1P1svMxGl97KPLuw', hard=('k2__e2d_kind_area__area', '2bTDsMr17S6f_Opp5rqD8Q')),
-    'floorplan': dict(main=['C5_picks_line'], variants=['C5_picks_line', 'C5_picks2_line', 'C5_open_line'],
-                      stats='C5_open_line', hard=('C5_picks2_line', None)),
+    'floorplan': dict(main=['C5L_final_picks'], variants=['C5L_final_picks', 'C5L_final'], stats='C5L_final',
+                      prefer=['floor_2_2025-12-03', 'floor_2_2025-05-05'],     # most answers are in these runs
+                      hard=('C5L_final_picks', 'floor_2_2025-05-05_run_1__0085__map2'),   # facade matched turned 90 deg
+                      summary=['C5L_final'],
+                      coverage=dict(variant='C5L_final', maps={1: 'map_floor_1_k0123.npz', 2: 'map_floor_2_k0123.npz'},
+                                    note='Hilti-Trimble, report part: true position of every query on its own floor. '
+                                         'Accepted: answered within the limits of the demo (no wrong answer). Best '
+                                         'group correct, rejected: the best group of the engine is at the true pose '
+                                         'but below the decision threshold. Best group wrong: mostly the facade matched '
+                                         'to itself turned by 90 deg.')),
     'forest': dict(main=['tuned_inter_q03_m04'],
                    variants=['tuned_inter_q03_m04', 'tuned_inter_q04_m03', 'tuned_intra_v03', 'tuned_intra_v04'],
                    summaries={'summary': (['tuned_inter_q03_m04', 'tuned_inter_q04_m03', 'treelocpp_inter_offset_corrected'],
@@ -240,16 +248,18 @@ def main():
             if pick == 'hard' and cfg.get('hard'):      # (variant, query or None) named by the demo agent
                 v, qn = cfg['hard']
                 if (folder(n) / 'debug' / v).is_dir():
-                    demos.append((n, folder(n), v, qn))
+                    demos.append((n, folder(n), v, qn, cfg.get('stats')))
                     continue
-            demos.append((n, folder(n), main[n], cfg.get('example') if pick == 'success' else None, cfg.get('stats')))
+            demos.append((n, folder(n), main[n], cfg.get('example') if pick == 'success' else None, cfg.get('stats'),
+                          cfg.get('prefer')))
         if demos:
             print(figures.overview_figure(demos, out / fname, pick))
     for n, v in main.items():           # the three-panel votes figure of each demo's example
         if v is None:
             continue
         try:
-            q, row, _ = figures._pick_example(folder(n), v, CONFIG.get(n, {}).get('example'), 'success')
+            q, row, _ = figures._pick_example(folder(n), v, CONFIG.get(n, {}).get('example'), 'success',
+                                              CONFIG.get(n, {}).get('prefer'))
             if q is not None and q.vote_t is not None:
                 m = D.map_of_query(q, folder(n))
                 if m is None:
@@ -258,6 +268,16 @@ def main():
                 print(figures.votes_figure(q, m, row, out / f'votes_{n}.png', D.demo_title(folder(n), n, variant=v)))
         except Exception as e:
             print(f'{n}: votes figure FAILED {type(e).__name__}: {e}')
+    for n, cfg in CONFIG.items():       # where on the map the method works (floor plan)
+        cov = cfg.get('coverage')
+        if cov and (folder(n) / 'results' / f"{cov['variant']}.csv").exists():
+            try:
+                r = figures.coverage_figure(folder(n), cov['variant'], cov['maps'], folder(n) / 'figures' / 'coverage.png',
+                                            f'{D.demo_title(folder(n), n)}: where the method works', note=cov.get('note', ''))
+                shutil.copy(r, ROOT / '_viz' / f'coverage_{n}.png')
+                print(r)
+            except Exception as e:
+                print(f'{n}: coverage FAILED {type(e).__name__}: {e}')
     for n in CONFIG:
         try:
             r = compare(n)

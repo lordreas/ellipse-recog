@@ -50,3 +50,16 @@ lookup_chunk = 128         # GPU memory: 2 GB limit with up to ~400 objects per 
 variant = "trunks"
 accept_count = 21.5
 accept_slope = 0.16
+
+# FROZEN 2026-11-12 (second task) on M1 only, with the 4-DoF fit (vote_dof 'gravity', extra.fit 'gravity', levelling
+# from the ground plane then from thin vertical clusters; scripts/forest/run_d2_gravity.sh, scripts/forest/d2_decision.py):
+# every top group answered on M1: 330, 321 correct, 9 wrong (all at the right place: XY <= 0.33 m, rotation <= 4.9 deg,
+# height of the origin off by 1.0-2.4 m). Zero-wrong thresholds on M1: line count >= 6.5 + 0.5 N -> 288 correct;
+# count >= 0.625 N -> 284; ratio count >= 6.0 count_other -> 124; likelihood weights + llr score >= 118.1 -> 246.
+# Frozen: the line (most answers on M1). The other three are reported on plot D2 for comparison only.
+[frozen_gravity]
+variant = "trunks"
+vote_dof = "gravity"
+fit = "gravity"
+accept_count = 6.5
+accept_slope = 0.5
