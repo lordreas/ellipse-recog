@@ -103,7 +103,7 @@ Forest (DigiForests, TreeLoc++) is a side branch, not a demo.
 - 2026-11-12: plan approved by the user. OKVIS2-X as a submodule on `wip/lf/localization`, EuRoC as the
   dataset, no OKVIS on the fisheye cameras, datasets may be downloaded, forest branch runs at low priority.
 - 2026-11-12: engine options requested by the lead after the first results: tilt gate and 4-DoF fit with known gravity (EuRoC, forest), scale gate (VIGOR), kind-consistent candidates and counts (floor plan, VIGOR), ratio of the best to the second-best group as an ablation row.
-- 2026-11-12 17:40: the agent `engine` delivered L7 (triples with gravity) and was resumed for L8: freeze the triples variant on validation, one run on the Boreas test split. The hold-out sets stay untouched.
+- 2026-11-12 17:27: the agent `engine` delivered L7 (triples with gravity) and was resumed for L8: freeze the triples variant on validation, one run on the Boreas test split. The hold-out sets stay untouched.
 - 2026-11-12 17:06: the agent `forest` delivered its second report (4-DoF fit on Wild-Places and DigiForests).
 - 2026-11-12 16:57: the agent `floor` delivered its final report (floor plans).
 - 2026-11-12 16:56: the cause of both crashes is found: the calibration script of the agent `prob` kept all (probe, map tuple) pairs of every window in memory. It is rewritten (peak 1.9 GB). The agent `prob` finished its EuRoC task; its values go to the agent `vio` for the report rows.
