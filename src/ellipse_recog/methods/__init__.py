@@ -6,7 +6,7 @@ from . import dummy, group1, native_triangle, ours, ours_mono, scan_context, vis
 
 # Methods that need the GPU extra or external code. A module that is absent or fails to import
 # must not remove the other methods from the registry.
-for _name in ('ours_gpu', 'ours_vote', 'bevplace', 'ours_cam'):
+for _name in ('ours_gpu', 'ours_vote', 'bevplace', 'ours_cam', 'ours_two_stage'):
     try:
         importlib.import_module(f'{__name__}.{_name}')
     except ModuleNotFoundError as e:
