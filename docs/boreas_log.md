@@ -1343,3 +1343,26 @@ add anything? Validation split for all design work.
   `ours` (before: an overridden `registry_name` property). All eight
   configurations resolve to their map folders as before; a validation run of
   B and D gives the same answers (107 queries); 188 tests pass.
+
+### Failures of `ours_vote` and of BEVPlace++ do not overlap (analysis of recorded runs)
+
+In-map queries found (place level) by `ours_vote`, by `bevplace_top50` at its
+threshold of 27 inliers, by both, by neither:
+
+| set | queries | both | only `ours_vote` | only BEVPlace++ | neither |
+|---|---:|---:|---:|---:|---:|
+| A (test) | 382 | 382 | 0 | 0 | 0 |
+| B (test) | 318 | 317 | 1 | 0 | 0 |
+| B2 (test) | 318 | 308 | 5 | 5 | 0 |
+| C (test) | 1,529 | 1,440 | 47 | 42 | 0 |
+| D (test) | 1,280 | 1,131 | 81 | 68 | 0 |
+| H (hold-out) | 1,352 | 1,299 | 3 | 50 | 0 |
+| HD (hold-out) | 1,018 | 959 | 23 | 36 | 0 |
+
+With `ours_vote_dense` in place of `ours_vote` on the test split: B2 311 / 5 /
+2 / 0, C 1,446 / 47 / 36 / 0, D 1,159 / 81 / 40 / 0. Every in-map query of
+the test split and of the hold-out is found by at least one of the two
+methods. If the misses were independent, about 6 or 7 common misses would be
+expected over these sets. Next: test whether the object count of the
+vote-first decision can verify a BEVPlace++ pose (study
+`scripts/bench/seeded_verify.py`).
