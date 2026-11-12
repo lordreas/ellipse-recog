@@ -1214,3 +1214,10 @@ that remains, test split A / B / B2 / C / D: `bevplace_top50` 100 / 98.4 /
 `ours_vote_dense` 97.6 / 97.7. The lowest margin of an accepted `ours_vote`
 answer above its line on the test split is 0.0 counts (1st percentile 10.9,
 median 58.7).
+
+Margin on unseen not-in-map queries (615 test queries of set E, from the
+debug records): best group count 7 at the median and 27 at most
+(`ours_vote`; 28 for the dense variant) with 77 objects at the median;
+count divided by the acceptance line: median 0.20, 99th percentile 0.42,
+maximum 0.59 (`ours_vote`), 0.25 / 0.47 / 0.57 (dense). The line is 1.70 and
+1.75 times above the highest false group.

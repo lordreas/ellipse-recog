@@ -296,6 +296,11 @@ use their fixed acceptance line and have no wrong answer.
 | bevplace (first candidate; threshold 43) | 97.9 | 86.2 | 83.3 | 91.1 | 72.2 | – | – |
 | visual_megaloc (threshold 114) | 91.6 | 0.3 | 0.0 | 63.3 | 0.0 | – | – |
 
+For the 615 not-in-map test queries the best vote group of `ours_vote`
+reaches at most 59% of the acceptance line (median 20%); the line lies 1.7
+times above the highest of them (1.56 times on the validation split, where
+it was set).
+
 ## Image retrieval alone (test split)
 
 Share of queries (%) for which a retrieved map keyframe lies within 15 m of
