@@ -248,14 +248,7 @@ class OursVote(Ours):
         self.params['vote'] = {**VOTE_DEFAULTS, **(vote or {})}
         self.engine = None
 
-    # map_workdir() names map folders by the registry name; the map is the one of ``ours``
-    @property
-    def registry_name(self):
-        return 'ours'
-
-    @registry_name.setter
-    def registry_name(self, value):
-        pass
+    map_registry_name = 'ours'      # the map is the one of ``ours`` (same key, same folder)
 
     def load_map(self, workdir) -> None:
         self.lmap = LandmarkMap.load(workdir / 'landmarks.npz')

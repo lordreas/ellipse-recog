@@ -171,7 +171,8 @@ def _clear_incomplete_shared(split_dir: Path) -> None:
 
 def map_workdir(method: PlaceRecognizer, map_split: str, wroot: Path) -> Path:
     key = hashlib.sha1(json.dumps(method.map_key(), sort_keys=True, default=str).encode()).hexdigest()[:12]
-    base = getattr(method, 'registry_name', method.name.split('@')[0])
+    # a method that reads another method's map names it in ``map_registry_name``
+    base = getattr(method, 'map_registry_name', None) or getattr(method, 'registry_name', method.name.split('@')[0])
     return wroot / 'maps' / map_split / f'{base}-{key}'
 
 

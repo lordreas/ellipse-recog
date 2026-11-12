@@ -69,7 +69,7 @@ def build(name: str):
 def backend(m, x: np.ndarray):
     """Back-end and decision of one method. Returns (R, t or None, stage times, back-end s, decision s, counters)."""
     t0 = time.perf_counter()
-    if m.registry_name == 'ours' and type(m).__name__ == 'OursVote':
+    if type(m).__name__ == 'OursVote':
         from ellipse_recog.methods.ours_vote import decide
         pool = m.pool(x, None, m.desc, m.cfg, 'geometry')
         tp = time.perf_counter()
