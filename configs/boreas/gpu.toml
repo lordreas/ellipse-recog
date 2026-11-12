@@ -161,3 +161,43 @@ fit_radius = 0.5
 verification_radius = 0.8
 min_fraction = 0.15
 min_extra = 4
+
+# ---- ours_gpu_tri_live: the frozen triples of the shared engine (`ours_engine_tri` in engine.toml) in custom
+# kernels (gpu/backend_tri.py), live extraction of the query objects on the GPU. The [engine] values are those
+# of ours_engine_tri (EngineConfig fields; the rest are the defaults); map objects and map triples come from the
+# engine's cache (data/work/demos/boreas/engine/<map folder>-<key>.npz), the same map folder as ours_engine_tri.
+#   env -u PYTHONPATH uv run python -m ellipse_recog.eval.run --config configs/boreas/gpu.toml --methods ours_gpu_tri_live --sets A B B2 C D E --split validation --run-id gpu-tri-val
+[methods.ours_gpu_tri_live]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_tri_live.gpu]
+decision = "vote"
+tuple = "triple_gravity"
+live_extraction = true
+gpu_memory_gb = 4.0
+[methods.ours_gpu_tri_live.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.ours_gpu_tri_live.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.ours_gpu_tri_live.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_tri_live.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4

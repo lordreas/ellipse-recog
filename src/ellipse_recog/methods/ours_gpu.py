@@ -18,10 +18,19 @@ every candidate on the GPU. Two decisions (``gpu.decision``):
 ``gpu.live_extraction`` extracts the query objects at query time with ``landmarks/objects_gpu.py``
 (the same objects as the cached processor extractor) instead of reading the cache; the map stays the
 cached one. There is no time budget inside the method: the work per query is bounded by ``query_cap``.
+
+``gpu.tuple = 'triple_gravity'`` (with ``decision = 'vote'``) runs the triples with the known vertical of the
+shared engine in custom kernels (``gpu/backend_tri.py``): the values are ``EngineConfig`` fields under
+``engine`` (as for ``ours_engine``; the frozen ones of ``ours_engine_tri``), the map objects and map triples
+are those of ``ours_engine`` (its cache ``<work>/demos/boreas/engine/<map folder>-<key>.npz``, built and
+saved by the engine if missing), the decision is the engine's line rule (``ours_vote.decide``).
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import time
+from pathlib import Path
 
 import numpy as np
 from scipy.spatial import cKDTree
@@ -33,22 +42,58 @@ from .ours import Ours, _RecordingVerifier
 from .ours_vote import VOTE_DEFAULTS, decide
 
 # lookup: 'grid' (built-in kernel) or a lookup of gpu/lookup_*.py made exact, e.g. 'grid_hash:cell=1', 'kdtree'
+# tuple: 'quad' (ours_vote) or 'triple_gravity' (the engine's triples, values under `engine`)
 GPU_DEFAULTS = dict(top=8, decision='top_count', fused=False, votes=False, lookup='grid', gpu_memory_gb=4.0,
-                    live_extraction=False)
+                    live_extraction=False, tuple='quad')
+
+
+def engine_map(workdir: Path, ecfg) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Map objects, map tuples and descriptors of ``ours_engine`` with the configuration ``ecfg`` (the same
+    cache file as ``OursEngine.load_map``; built by the engine and saved there if it is missing)."""
+    from ..core.engine import Engine, config_from_dict, map_key
+    from ..core.types import LandmarkSet
+    from .ours_engine import boreas_views
+    workdir = Path(workdir)
+    key = hashlib.sha1(json.dumps(map_key(ecfg), sort_keys=True).encode()).hexdigest()[:8]
+    cache = workdir.parent.parent.parent / 'demos' / 'boreas' / 'engine' / f'{workdir.name}-{key}.npz'
+    if not cache.exists():
+        lm = LandmarkMap.load(workdir / 'landmarks.npz')
+        if lm.obs_kf is None:
+            raise RuntimeError('landmark map has no observation records; rebuild it')
+        Engine(LandmarkSet(lm.xyz, views=boreas_views(lm), meta=dict(source=str(workdir))), ecfg).save(cache)
+    z = np.load(cache, allow_pickle=False)
+    if map_key(config_from_dict(json.loads(str(z['cfg'])))) != map_key(ecfg):
+        raise ValueError(f'{cache} was built with another tuple configuration')
+    return z['x'], z['tuples'], z['hashes']
 
 
 @register('ours_gpu')
 class OursGpu(Ours):
     """``ours`` with the batch back-end on the GPU; the map is that of ``ours`` (same key, same folder)."""
 
-    def __init__(self, gpu: dict | None = None, vote: dict | None = None, **params):
+    def __init__(self, gpu: dict | None = None, vote: dict | None = None, engine: dict | None = None, **params):
         super().__init__(**params)
         for name, given, known in (('gpu', gpu, GPU_DEFAULTS), ('vote', vote, VOTE_DEFAULTS)):
             unknown = set(given or {}) - set(known)
             if unknown:
                 raise ValueError(f'unknown {name} parameters {sorted(unknown)}')
         self.params['gpu'] = {**GPU_DEFAULTS, **(gpu or {})}
-        if self.params['gpu']['decision'] == 'vote':
+        self.triple = self.params['gpu']['tuple'] == 'triple_gravity'
+        if self.params['gpu']['tuple'] not in ('quad', 'triple_gravity'):
+            raise ValueError("gpu.tuple must be 'quad' or 'triple_gravity'")
+        if self.triple:
+            from ..core.engine import config_from_dict, config_to_dict
+            from ..gpu.backend_tri import check_config
+            if self.params['gpu']['decision'] != 'vote' or vote:
+                raise ValueError('triples: gpu.decision = "vote", values under `engine` (no `vote` table)')
+            self.ecfg = config_from_dict(engine)
+            check_config(self.ecfg)
+            self.params['engine'] = config_to_dict(self.ecfg)
+            self.params['vote'] = dict(accept_count=self.ecfg.accept_count, accept_slope=self.ecfg.accept_slope,
+                                       min_votes={**self.ecfg.extra}.get('min_votes', 1))
+        elif engine:
+            raise ValueError('engine values need gpu.tuple = "triple_gravity"')
+        elif self.params['gpu']['decision'] == 'vote':
             self.params['vote'] = {**VOTE_DEFAULTS, **(vote or {})}
         elif vote:
             raise ValueError('vote parameters need gpu.decision = "vote"')
@@ -60,6 +105,9 @@ class OursGpu(Ours):
         import torch
         from ..gpu.backend import DECISIONS, Backend, make_lookup
         g = self.params['gpu']
+        if self.triple:
+            self._load_map_tri(Path(workdir))
+            return
         if g['decision'] not in (*DECISIONS, 'vote'):
             raise ValueError(f"unknown decision {g['decision']!r}; known: {sorted(DECISIONS) + ['vote']}")
         self.lmap = LandmarkMap.load(workdir / 'landmarks.npz')
@@ -88,11 +136,34 @@ class OursGpu(Ours):
             self.backend.run_vote(local, vote)
         else:
             self.backend.run(local, top=g['top'])
+        self._warm_live()
+
+    def _warm_live(self) -> None:
         if self.live is not None:
             rng = np.random.default_rng(0)
             pts = rng.uniform(-40, 40, (20000, 3)).astype(np.float32)
             self.live.extract(Frame('warm-up', pts, np.zeros(len(pts), np.float32), np.zeros(len(pts), np.uint8),
                                     np.zeros((1, 1, 3), np.uint8), np.eye(3), np.eye(4)))
+
+    def _load_map_tri(self, workdir: Path) -> None:
+        """Triples: map objects and map triples of ``ours_engine`` (its cache), kernels of ``backend_tri``."""
+        import torch
+        from ..gpu.backend_tri import TripleBackend
+        g = self.params['gpu']
+        if g['gpu_memory_gb']:
+            total = torch.cuda.get_device_properties(0).total_memory / 2 ** 30
+            torch.cuda.set_per_process_memory_fraction(min(1.0, g['gpu_memory_gb'] / total))
+        self.lmap = LandmarkMap.load(workdir / 'landmarks.npz')
+        xm, tuples, hashes = engine_map(workdir, self.ecfg)
+        if xm.shape != self.lmap.xyz.shape or not np.array_equal(xm, self.lmap.xyz):
+            raise ValueError('the engine cache holds other map objects than landmarks.npz')
+        self.backend = TripleBackend(xm, tuples, hashes, self.ecfg)
+        del tuples, hashes
+        if g['live_extraction']:
+            from ..landmarks.base import make_extractor
+            self.live = make_extractor('objects_gpu', **self.params['landmark_params'])
+        self.backend.warmup()
+        self._warm_live()
 
     def localize(self, frame: Frame, budget_s: float | None = None) -> Estimate:
         t0 = time.perf_counter()
@@ -104,6 +175,8 @@ class OursGpu(Ours):
             lm = self.extract(frame)
             front_wall = time.perf_counter() - t0
             timing = {'frontend_s': lm.extract_s, 'frontend_wall_s': front_wall}
+        if self.triple:                     # the engine's own minimum (extra.min_landmarks) applies
+            return self._localize_vote(lm.xyz.astype(np.float64), lm, timing)
         if len(lm) < self.desc.points + self.cfg.min_extra:
             return Estimate(None, -np.inf, timing, {'text': f'{len(lm)} landmarks'})
         x = lm.xyz.astype(np.float64)
@@ -139,11 +212,13 @@ class OursGpu(Ours):
         """Vote-first decision; the outputs of ``ours_vote.localize``."""
         vote = self.params['vote']
         t1 = time.perf_counter()
-        res = self.backend.run_vote(x, vote)
+        res = self.backend.run(x) if self.triple else self.backend.run_vote(x, vote)
         best, score = decide(res, vote)
         timing.update(res.get('timing', {}))
         timing['backend_s'] = time.perf_counter() - t1
         stats = {k: int(res[k]) for k in ('tuples', 'probes', 'candidates', 'fits', 'groups')}
+        if self.triple:                     # members of the groups (largest of the two stages), repeated query
+            stats.update({k: int(res[k]) for k in ('members', 'repeated') if k in res})
         debug = {'q_landmarks': lm.xyz, 'text': ' '.join(f'{k}={v}' for k, v in stats.items())}
         if res.get('groups'):
             debug['text'] += f" count={int(res['count'].max())} votes={int(res['votes'][0])}"

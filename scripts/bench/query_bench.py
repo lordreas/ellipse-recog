@@ -5,8 +5,11 @@ For every query of the split, every method runs the same chain, timed on the wal
 1. extraction of the query objects on the GPU from the points on the host (``landmarks/objects_gpu.py``,
    the same objects as the cached processor extractor);
 2. back-end: for ``ours_gpu`` the kernels of ``gpu/backend.py`` (stage times are GPU times between CUDA
-   events, so the stages are not slowed by extra synchronisations); for the torch reference ``ours_vote``
-   its query tuples on the processor and ``VoteFirst.run`` (stage times from a second, synchronised run);
+   events, so the stages are not slowed by extra synchronisations); with ``gpu.tuple = 'triple_gravity'``
+   (``ours_gpu_tri_live``) the triple kernels of ``gpu/backend_tri.py``; for the torch reference ``ours_vote``
+   its query tuples on the processor and ``VoteFirst.run`` (stage times from a second, synchronised run); for
+   the PyTorch engine (``ours_engine_tri``, configs/boreas/engine.toml) ``Engine.localize`` (stage times from a
+   second run with ``extra.timed``);
 3. decision: ``ours_vote.decide`` (vote) or the acceptance test of ``ours`` on the processor (top_count);
 4. total = from the points on the host to the pose (1 + 2 + 3).
 
@@ -18,6 +21,9 @@ beyond what is resident (torch allocator; the kernels allocate through torch).
 Usage (the lead session runs it on the idle machine):
   env -u PYTHONPATH uv run python scripts/bench/query_bench.py --split validation --sets A B B2 C D E \\
       --out data/work/bench/query_validation.jsonl
+Quads and triples in custom kernels, same conditions (the timing of 2026-11-12, agent kernels):
+  scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python scripts/bench/query_bench.py \\
+      --methods ours_gpu_vote_live ours_gpu_tri_live --out data/work/bench/query_tri_validation.jsonl
 """
 from __future__ import annotations
 
@@ -37,7 +43,7 @@ from ellipse_recog.eval.runner import RunConfig, SequenceCache, map_workdir, sel
 from ellipse_recog.landmarks.base import make_extractor
 
 REPO = Path(__file__).resolve().parents[2]
-CONFIGS = [REPO / 'configs/boreas/gpu.toml', REPO / 'configs/boreas/vote.toml']
+CONFIGS = [REPO / 'configs/boreas/gpu.toml', REPO / 'configs/boreas/vote.toml', REPO / 'configs/boreas/engine.toml']
 DEFAULT_METHODS = ['ours_gpu_vote', 'ours_gpu', 'ours_gpu_vote_dense', 'ours_vote', 'ours_vote_dense']
 
 
@@ -69,6 +75,23 @@ def build(name: str):
 def backend(m, x: np.ndarray):
     """Back-end and decision of one method. Returns (R, t or None, stage times, back-end s, decision s, counters)."""
     t0 = time.perf_counter()
+    if type(m).__name__ == 'OursEngine':
+        from ellipse_recog.core.types import LandmarkSet
+        res = m.engine.localize(LandmarkSet(x))
+        t1 = time.perf_counter()
+        m.engine.opt['timed'] = True                                              # synchronised stage times
+        stages = dict(m.engine.localize(LandmarkSet(x)).timing)
+        m.engine.opt['timed'] = False
+        pose = (res.R, res.t) if res.accepted else None
+        return pose, stages, t1 - t0, 0.0, res.stats.get('candidates', 0)
+    if getattr(m, 'triple', False):
+        from ellipse_recog.methods.ours_vote import decide
+        res = m.backend.run(x)
+        t1 = time.perf_counter()
+        best, _ = decide(res, m.params['vote'])
+        t2 = time.perf_counter()
+        pose = None if best is None else (res['R'][best], res['t'][best])
+        return pose, res.get('timing', {}), t1 - t0, t2 - t1, res['candidates']
     if type(m).__name__ == 'OursVote':
         from ellipse_recog.methods.ours_vote import decide
         pool = m.pool(x, None, m.desc, m.cfg, 'geometry')
@@ -164,7 +187,8 @@ def main():
             t1 = time.perf_counter()
             row = {'uid': rec.frame.uid, 'set': r.set, 'label': r.label, 'method': m.name, 'objects': len(lm),
                    'extract_s': t1 - t0}
-            if len(lm) < m.desc.points + m.cfg.min_extra:
+            skip = type(m).__name__ == 'OursEngine' or getattr(m, 'triple', False)     # own minimum inside
+            if not skip and len(lm) < m.desc.points + m.cfg.min_extra:
                 pose, stages, be, dec, cand = None, {}, 0.0, 0.0, 0
             else:
                 pose, stages, be, dec, cand = backend(m, lm.xyz.astype(np.float64))
