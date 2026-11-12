@@ -1452,3 +1452,49 @@ was rebuilt. Frozen 2026-11-12; nothing was tuned for stage 2.
   the cause is not found. The agent saw three such queries (100-158 ms) in
   the parallel test runs.
 - 190 tests pass (2 new).
+
+### C4: landmark submap from a 6 s driving window (`scripts/study/submap.py`, multi-frame query)
+
+Validation split, 216 queries (A 69, C 40, B 21, D 86). Window: 13 images at
+0.5 s spacing; travel 41-51 m (median per set). Per frame: Mask2Former
+objects with vehicles and people masked, SuperPoint corners on structure
+classes, Depth Anything 3. Window poses: (i) from the pose files (upper bound
+for any odometry; diagnosis), (ii) camera-only: chained essential matrices
+with the scale from the monocular depth.
+
+- Objects: every detection gives a ray; rays from different frames vote in a
+  ground-plane grid (0.25 m cells) inside a range gate of +-40% around the
+  monocular depth; peaks with rays from at least 3 frames and a crossing
+  angle of at least 5 deg; one ray per landmark (without that rule 113-156
+  peaks per window, mostly ghosts; with it 10-29).
+- Corners: SuperPoint + LightGlue tracks over consecutive frames,
+  triangulated with the window poses (at least 3 observations, expected
+  error below 0.3 m, reprojection gate 6 px).
+
+Landmarks per query (median), share found again within 0.8 m (chance), and
+pose-search rank 1 at 0.8 m / 0.5 m; opposite direction (B, D) / same
+direction (A, C):
+
+| | landmarks | found again | rank 1 at 0.8 m | rank 1 at 0.5 m |
+|---|---|---|---|---|
+| objects against M2, poses from the pose files | 14 / 13 | 28% (4) / 36% (6) | 1 / 3 | 7.5 / 10 |
+| objects against M2, camera-only odometry | 13 / 14 | 9% (4) / 17% (6) | 0 / 0 | 0 / 1 |
+| corners against M1, poses from the pose files | 45 / 81 | 53% (7) / 78% (14) | 56 / 75 | 50 / 73 |
+| corners against M1, camera-only odometry | 17 / 74 | 33% (7) / 47% (14) | 14 / 41 | 10 / 39 |
+| single image, exact depth, corners (earlier run) | 73 / 104 | 59% (6) / 87% (14) | 41 / 86 | 55 / 86 |
+| single image, monocular depth, corners (earlier run) | 183 / 214 | 29% (6) / 33% (12) | 2 / 22 | – |
+
+- Per set, corners with poses from the pose files, 0.8 m: A 87%, C 55%, B
+  90%, D 48% rank 1 (recomputed by the lead session from `search.csv`).
+- Camera-only odometry, end error over the window (median): A 2.7 m, B
+  3.6 m, C snow 4.5 m, C summer 4.9 m, C night 13.7 m, C rain 15.0 m, D snow
+  5.1 m, D night 22.8 m, D rain 37.1 m, D summer 41.5 m.
+- Submap objects: position error against the LiDAR position of the same
+  object 0.72 m (median); only 15% have a LiDAR detection of the query scan
+  within 2 m, because most were already passed.
+- Reading: with good odometry a 6 s corner submap is as good as exact depth
+  for one image (56% against 41% in the opposite direction), and far better
+  than monocular depth (2%). The odometry is the limit; the test odometry was
+  simple (no bundle adjustment, no inertial data). Objects by ray voting do
+  not localise against the dense LiDAR object map. The M1 grid covers
+  0.87 km, so the corner rows are optimistic.

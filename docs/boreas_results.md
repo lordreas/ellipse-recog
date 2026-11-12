@@ -90,7 +90,9 @@ every intermediate number are in [boreas_log.md](boreas_log.md).
     exhaustive search over all map poses, the upper bound for any retrieval,
     ranks the true pose first for 2–5% of opposite-view images with
     monocular depth, 26% with a 0.3 m stereo pair (error model) and 41–55%
-    with exact depth. Details are in the section "Camera-only query".
+    with exact depth. A corner submap from 6 s of driving reaches 56% with
+    perfect odometry and 14% with a simple camera-only odometry. Details are
+    in the section "Camera-only query".
 
 **Hold-out.** The verification changes of `ours` were designed after looking
 at failed C and D test queries. Three sessions that nothing had used were
@@ -534,12 +536,36 @@ are found again at 61% against 39% for a random 40 (monocular query, chance
 19–21%). Only the DINOv2 feature matters; class, height and range add at
 most 2 points.
 
+**5. A submap from 6 s of driving (a multi-frame query).** Thirteen frames at
+0.5 s spacing (41–51 m of travel). Corners are tracked and triangulated with
+the window poses; objects are found by ray voting in the ground plane.
+Exhaustive pose search, share of queries where the true pose ranks first
+(216 validation queries; 3D distance 0.8 m):
+
+| landmarks and odometry | same direction | opposite direction |
+|---|---:|---:|
+| corners, poses of the window from the pose files (upper bound for any odometry) | 75% | 56% (B 90%, D 48%) |
+| corners, camera-only odometry (chained essential matrices, scale from monocular depth) | 41% | 14% |
+| objects by ray voting against the LiDAR object map, poses from the pose files | 3% | 1% |
+| for comparison, one image with exact depth, corners | 86% | 41% |
+| for comparison, one image with monocular depth, corners | 22% | 2% |
+
+With good odometry the corner submap reaches the level of exact depth. The
+simple camera-only odometry drifts by 5.5 m (median) over the window, and
+by 23–42 m at night, in rain and in summer on the opposite-direction drives.
+Objects from ray voting are 0.7 m off (median) and too few (14 per window)
+against the dense LiDAR object map. As above, the corner map covers only
+0.87 km of trajectory, so the corner rows are optimistic.
+
 **Reading.** One forward camera with monocular depth cannot be localised in
 the opposite direction with landmark geometry (bound 2–5%; MegaLoc: 2–4%).
 With depth of LiDAR quality the bound is about half of the queries, with a
 0.3 m stereo pair about a quarter. What limits it beyond depth is the view:
 81° of field of view, seen from the other side. A side-looking or surround
-camera rig, or a top-down view, changes that; Boreas has neither.
+camera rig, or a top-down view, changes that; Boreas has neither. A window
+of several seconds with good odometry (for example visual-inertial) brings
+the bound to about half of the opposite-direction queries; that is a
+multi-frame query and still far below the LiDAR result (95–100%).
 
 ## Control: map from both directions
 
