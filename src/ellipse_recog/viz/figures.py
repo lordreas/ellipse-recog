@@ -627,10 +627,13 @@ def compare_table_by_groups(demo_dir: Path, variants: list[str], labels: dict, g
 
 def comparison_figure(table: pd.DataFrame, out: Path, title: str, ylabel='share of in-map queries (%)',
                       found_label='found', note: str = '', widths: list[float] | None = None):
-    """Found and wrong side by side per method, one panel per group, counts as labels."""
+    """Found and wrong side by side per method, one panel per group, counts as labels. With six or more
+    methods the bars are horizontal (method names once, on the left)."""
     import textwrap
     groups = list(dict.fromkeys(table['group']))
     k = max(table.groupby('group').size())
+    if k >= 6:
+        return _comparison_horizontal(table, out, title, ylabel, found_label, note, groups, k)
     wr = widths or [1.0] * len(groups)
     fig, axes = plt.subplots(1, len(groups), figsize=(max(5.5, 1.5 * k + 1.5) * sum(wr), 6.8), squeeze=False,
                              gridspec_kw=dict(width_ratios=wr))
@@ -664,6 +667,50 @@ def comparison_figure(table: pd.DataFrame, out: Path, title: str, ylabel='share 
         note = textwrap.fill(note, int(fig.get_figwidth() * 12))
         fig.text(0.01, 0.005, note, fontsize=10.5, color='#555555', va='bottom')
     fig.tight_layout(rect=(0, 0.04 + 0.03 * note.count('\n') + (0.03 if note else 0), 1, 0.93))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out)
+    plt.close(fig)
+    return out
+
+
+def _comparison_horizontal(table, out, title, xlabel, found_label, note, groups, k):
+    import textwrap
+    methods = list(dict.fromkeys(table['method']))
+    fig, axes = plt.subplots(1, len(groups), figsize=(5.6 * len(groups) + 3.2, 0.62 * k + 2.6), squeeze=False,
+                             sharey=True)
+    h = 0.38
+    y0 = np.arange(len(methods))[::-1]
+    for ax, g in zip(axes[0], groups):
+        t = table[table['group'] == g].set_index('method').reindex(methods)
+        den = np.maximum(t['n'].to_numpy(float), 1)
+        f, wr = 100 * t['found'] / den, 100 * t['wrong'] / den
+        ax.barh(y0 + h / 2, f, h, color=MPL['found'], label=found_label, edgecolor='white', linewidth=1)
+        ax.barh(y0 - h / 2, wr, h, color=MPL['wrong'], label='wrong', edgecolor='white', linewidth=1)
+        for yi, (mth, r), fi, wi in zip(y0, t.iterrows(), f, wr):
+            if np.isnan(fi):
+                continue
+            ax.text(fi + 1.2, yi + h / 2, f"{int(r['found'])}/{int(r['n'])}", va='center', fontsize=10.5)
+            lab = f"{int(r['wrong'])} wrong"
+            if r.get('n_out'):
+                lab += f" · not in map {int(r['out_answered'])}/{int(r['n_out'])}"
+            ax.text(wi + 1.2, yi - h / 2, lab, va='center', fontsize=9.5,
+                    color=MPL['wrong'] if r['wrong'] else '#555555', fontweight='bold' if r['wrong'] else 'normal')
+        ax.set_xlim(0, 130)
+        ax.set_xticks([0, 25, 50, 75, 100])
+        ax.set_xlabel(xlabel)
+        ax.set_title(g, loc='left')
+        ax.spines[['top', 'right']].set_visible(False)
+        ax.spines['bottom'].set_bounds(0, 100)
+        for v in (25, 50, 75, 100):
+            ax.axvline(v, color='#e5e5e5', lw=0.8, zorder=0)
+    axes[0, 0].set_yticks(y0)
+    axes[0, 0].set_yticklabels([textwrap.fill(m, 26) for m in methods], fontsize=11.5)
+    axes[0, 0].legend(frameon=False, loc='lower right', fontsize=10.5)
+    fig.suptitle(title, x=0.01, ha='left', fontsize=16, fontweight='bold')
+    if note:
+        note = textwrap.fill(note, int(fig.get_figwidth() * 12))
+        fig.text(0.01, 0.005, note, fontsize=10.5, color='#555555', va='bottom')
+    fig.tight_layout(rect=(0, 0.03 + 0.035 * (note.count('\n') + 1) if note else 0, 1, 0.92))
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out)
     plt.close(fig)
@@ -735,14 +782,16 @@ def grouped_found_figure(table: pd.DataFrame, out: Path, title: str, note: str =
         for xi, fi, wi in zip(x, f, t['wrong']):
             if np.isnan(fi):
                 continue
-            ax.text(xi, fi + 0.6, f'{fi:.1f}' if fi < 99.95 else '100', ha='center', va='bottom', fontsize=9.5,
-                    color=MPL['text'], rotation=90 if len(methods) > 3 else 0)
-            if wi and wi > 0:
-                ax.text(xi, 2, f'{int(wi)}', ha='center', va='bottom', fontsize=11, color='white', fontweight='bold')
+            val = f'{fi:.1f}' if fi < 99.95 else '100'
+            wrong = int(wi) if wi == wi and wi > 0 else 0
+            ax.text(xi, fi + 0.8, val + (f'  ({wrong} wrong)' if wrong else ''), ha='center', va='bottom',
+                    fontsize=9.5, rotation=90, color=MPL['wrong'] if wrong else MPL['text'],
+                    fontweight='bold' if wrong else 'normal')
     ax.set_xticks(np.arange(len(sets)))
     ax.set_xticklabels(sets, fontsize=12)
-    ax.set_ylim(0, 112)
+    ax.set_ylim(0, 135)
     ax.set_yticks([0, 25, 50, 75, 100])
+    ax.spines['left'].set_bounds(0, 100)
     ax.set_ylabel(ylabel)
     ax.spines[['top', 'right']].set_visible(False)
     ax.grid(axis='y', color='#e5e5e5', lw=0.8)
@@ -771,8 +820,9 @@ def share_lines_figure(series: dict, out: Path, title: str, n_total: int, note: 
         y = [100 * p_[1] / n_total for p_ in pts]
         col = METHOD_COLOURS[[0, 3, 2, 4][k % 4]] if k else METHOD_COLOURS[0]
         ax.plot(x, y, '-o', color=col, lw=2.5, ms=9, label=mth, mec='white', mew=1.2)
+        dy = -20 if k == 0 else 9              # the first line's labels below its points (lines meet at 100 %)
         for xi, yi, (_, fo) in zip(x, y, pts):
-            ax.annotate(f'{fo}', (xi, yi), textcoords='offset points', xytext=(0, 9), ha='center', fontsize=11,
+            ax.annotate(f'{fo}', (xi, yi), textcoords='offset points', xytext=(0, dy), ha='center', fontsize=11,
                         color=col, fontweight='bold')
     ax.set_xlim(105, 25)                        # fewer objects to the right
     ax.set_xticks([100, 50, 30])

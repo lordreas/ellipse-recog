@@ -234,8 +234,8 @@ def boreas_test():
         pd.DataFrame(rows), ROOT / 'boreas' / 'figures' / 'compare_test.png',
         'LiDAR objects · Boreas: test split', ylabel='found at place level (%)',
         note='Boreas test split; sets A (same direction), B and B2 (opposite direction), C and D (other seasons, '
-             'opposite direction); found at place level: answer within 15 m of the truth; numbers in white at the foot '
-             'of a bar: wrong answers. Not in map: set E, places off the map route.')
+             'opposite direction); found at place level: answer within 15 m of the truth; wrong answers in brackets above a bar. '
+             'Not in map: set E, places off the map route.')
     shutil.copy(out, ROOT / '_viz' / 'compare_boreas_test.png')
     return out
 
