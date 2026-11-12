@@ -98,12 +98,21 @@ def main():
     args = ap.parse_args()
     raw = E.WORK / 'raw' / f'{args.variant}.csv'
     df = categorise(pd.read_csv(raw))
-    if args.line:
+    meta = json.loads(raw.with_suffix('.json').read_text()) if raw.with_suffix('.json').exists() else {}
+    if meta.get('engine_decision'):  # the engine decided (e.g. llr with thresholds fixed on tune): keep its answer
+        c0 = c1 = ratio = float('nan')
+        d = df.copy()
+        d['answered'] = d['has_pose'] & d['accepted'].fillna(False).astype(bool)
+        d['found'] = d['answered'] & d['pose_ok']
+        d['found_strict'] = d['answered'] & d['pose_ok_strict']
+        d['wrong'] = d['answered'] & ~d['found']
+    elif args.line:
         (c0, c1), ratio = args.line, 0.0
     else:
         ratios = args.ratios if 'count_other' in df else [0.0]
         c0, c1, ratio = choose_line(df, ratios=ratios)
-    d = apply_line(df, c0, c1, ratio)
+    if not meta.get('engine_decision'):
+        d = apply_line(df, c0, c1, ratio)
     cols = ['query', 'map', 'part', 'category', 'in_map', 'answered', 'found', 'found_strict', 'wrong', 'te', 're',
             'n', 'count', 'count2', 'votes', 'score', 'time_ms', 'T', 'min_obs', 'version', 'source', 'est_s', 's_true']
     cols = [c for c in cols if c in d.columns]

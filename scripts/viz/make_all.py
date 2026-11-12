@@ -44,19 +44,26 @@ CONFIG = {
                    summary=['ours_engine', 'ours_vote', 'bevplace'], baseline='bevplace', map='objects',
                    play=dict(run='engine-val', method='ours_engine', sets=['B', 'D']),
                    compare=dict(variants=['ours_engine', 'bevplace'], icp=True,
-                                labels={'ours_engine': 'ours (engine)', 'bevplace': 'BEVPlace (feature only)'},
-                                group='validation, sets B and D',
-                                note='Validation split, opposite-direction sets B and D (107 queries); found = within 2 m '
-                                     'and 5 deg. The headline numbers of the slide are those of the frozen test split.')),
+                                labels={'ours_engine': 'tuple hash', 'bevplace': 'BEVPlace (learned BEV features)'},
+                                group='validation split, sets B and D',
+                                note='Boreas validation split, sets B and D (query driven in the opposite direction to '
+                                     'the map, 107 queries). Found: within 2 m and 5 deg of the ground truth; before '
+                                     'and after the common ICP refinement.')),
     'euroc': dict(main=['grav_tilt_t5', 'radius_gravity', 'radius_full'],
                   variants=['grav_tilt_t5', 'baseline_brisk'],
-                  compare=dict(variants=['grav_tilt_t5', 'radius_full', 'baseline_okvis_native', 'baseline_brisk',
-                                         'visual'],
-                               labels={'grav_tilt_t5': 'ours, gravity', 'radius_gravity': 'ours, gravity (first)',
-                                       'radius_full': 'ours, full 6 DoF',
-                                       'baseline_okvis_native': 'OKVIS2-X native', 'baseline_brisk': 'BRISK + RANSAC',
-                                       'visual': 'DINOv2 + LightGlue + PnP'},
-                               note='Report part; found as defined by the vio agent (results/<variant>.csv).')),
+                  compare=dict(variants=['grav_tilt_t5', 'full_t5', 'baseline_okvis_native', 'baseline_brisk', 'visual'],
+                               extra_match='tripl',          # a triples variant (L7) is added as one more bar
+                               labels={'grav_tilt_t5': 'tuple hash, IMU vertical', 'full_t5': 'tuple hash, 6-DoF votes',
+                                       'baseline_okvis_native': 'OKVIS2-X place recognition',
+                                       'baseline_brisk': 'BRISK matching + RANSAC',
+                                       'visual': 'image retrieval + LightGlue + PnP'},
+                               groups=[('report part · rooms (V2)', 'report', 'V2'),
+                                       ('report part · Machine Hall', 'report', 'MH'),
+                                       ('tune part · room V1', 'tune', 'V1')],
+                               widths=[1.0, 1.0, 1.0],
+                               note='EuRoC, query and map from different sequences of the same place (in map). Found: '
+                                    'within 0.25 m and 5 deg of the ground truth; 3 s windows; thresholds set on room '
+                                    'V1. Not in map: queries of the other place.')),
     # main variants and examples as named by the demo agents (sat 16:15, floor "for viz")
     'vigor': dict(main=['k2__e2d_kind_tile__tile'], variants=['k2__e2d_kind_tile__tile', 'k2__e2d_kind_area__area'],
                   example='13CoC_1P1svMxGl97KPLuw', hard=('k2__e2d_kind_area__area', '2bTDsMr17S6f_Opp5rqD8Q')),
@@ -68,7 +75,16 @@ CONFIG = {
                                           'treelocpp_inter_offset_corrected'),
                               'summary_intra_v03': (['tuned_intra_v03', 'treelocpp_intra_V03'], 'treelocpp_intra_V03'),
                               'summary_intra_v04': (['tuned_intra_v04', 'treelocpp_intra_V04'], 'treelocpp_intra_V04')},
-                   compare=dict(csv='summary_d3_tuned.csv')),
+                   compare=dict(csv='summary_d3_tuned.csv',
+                                pair_labels={'inter q V04 / m V03': 'query session V-04, map V-03',
+                                             'inter q V03 / m V04': 'query session V-03, map V-04',
+                                             'intra V03': 'within session V-03', 'intra V04': 'within session V-04'},
+                                labels={'engine': 'tuple hash', 'TreeLoc++ top-1': 'TreeLoc++ (top-1)',
+                                        'TreeLoc++ score>=0.0254': 'TreeLoc++ (score threshold)'},
+                                note='Wild-Places, Venman sessions V-03 and V-04, tree positions per LiDAR frame. '
+                                     'Correct: within 1 m and 5 deg of the ground truth, corrected by the constant '
+                                     'offset between the sessions; wrong: answered with another pose. Share of all '
+                                     'queries of a pair, including queries with no map frame within 5 m.')),
     # second dataset in the forest folder (variants d2_*, title from the prefixes of forest/demo.json)
     'digiforests': dict(dir='forest', main=['d2_d2x_trunks_frozen', 'd2_d2_trunks_frozen'],
                         variants=['d2_d2x_trunks_frozen', 'd2_d2_trunks_frozen'], summary=[], require_map=True),
@@ -125,13 +141,25 @@ def compare(name: str):
     title = f'{D.demo_title(ddir, name, variant=main_variant(name))}: method and baselines'
     if cfg.get('csv'):                  # forest: one summary table with every pair and method
         t = pd.read_csv(ddir / 'results' / cfg['csv'])
-        table = pd.DataFrame(dict(group=t['pair'] + ' (' + t['part'] + ')', method=t['method'], n=t['n'],
+        pair = t['pair'].replace(cfg.get('pair_labels', {}))
+        table = pd.DataFrame(dict(group=pair + ' (' + t['part'] + ' part)',
+                                  method=t['method'].replace(cfg.get('labels', {})), n=t['n'],
                                   found=t['correct'], wrong=t['wrong'], n_out=0, out_answered=0))
-        out = figures.comparison_figure(
-            table, ddir / 'figures' / 'compare.png', title, ylabel='share of all queries of the pair (%)',
-            found_label='correct', note='correct = answered with the right pose (also queries without a map frame '
-                                       'within 5 m that see the map trees); wrong = answered with a wrong pose; '
-                                       f'from results/{cfg["csv"]}.')
+        out = figures.comparison_figure(table, ddir / 'figures' / 'compare.png', title,
+                                        ylabel='share of all queries of the pair (%)', found_label='correct',
+                                        note=cfg.get('note', ''))
+    elif cfg.get('groups'):             # per part and place, in-map category only (EuRoC)
+        variants = list(cfg['variants'])
+        if cfg.get('extra_match'):
+            variants += sorted(f.stem for f in (ddir / 'results').glob('*.csv')
+                               if cfg['extra_match'] in f.stem and f.stem not in variants)
+        labels = dict(cfg.get('labels', {}))
+        labels.update({v: f'tuple hash, {v}' for v in variants if v not in labels})
+        table = figures.compare_table_by_groups(ddir, variants, labels, cfg['groups'])
+        if len(table) < 2:
+            return None
+        out = figures.comparison_figure(table, ddir / 'figures' / 'compare.png', title, note=cfg.get('note', ''),
+                                        widths=cfg.get('widths'))
     else:
         table = figures.compare_table_from_results(ddir, cfg['variants'], cfg.get('labels'), cfg.get('part'),
                                                    cfg.get('icp', False), cfg.get('group'))

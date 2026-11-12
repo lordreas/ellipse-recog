@@ -575,13 +575,40 @@ def compare_table_from_results(demo_dir: Path, variants: list[str], labels: dict
     return pd.DataFrame(rows)
 
 
+def compare_table_by_groups(demo_dir: Path, variants: list[str], labels: dict, groups: list[tuple]) -> pd.DataFrame:
+    """Rows (group, method, n, found, wrong, n_out, out_answered) per group (label, part or None, query prefix
+    or None). In-map queries: ``category == 'in_map'`` when the results have a category column (other
+    categories, such as cross-session pairs, are left out), else ``in_map``; not-in-map queries likewise."""
+    rows = []
+    for label, part, prefix in groups:
+        for v in variants:
+            t = D.load_results(demo_dir, v)
+            if t is None or 'found' not in t:
+                continue
+            if part is not None and 'part' in t:
+                t = t[t['part'] == part]
+            if prefix is not None:
+                t = t[t['query'].astype(str).str.startswith(prefix)]
+            if 'category' in t:
+                inm, out_ = t[t['category'] == 'in_map'], t[t['category'] == 'not_in_map']
+            else:
+                inm, out_ = t[t['in_map']], t[~t['in_map']]
+            if not len(inm):
+                continue
+            rows.append(dict(group=label, method=labels.get(v, v), n=len(inm), found=int(inm['found'].sum()),
+                             wrong=int(inm['wrong'].sum()), n_out=len(out_), out_answered=int(out_['answered'].sum())))
+    return pd.DataFrame(rows)
+
+
 def comparison_figure(table: pd.DataFrame, out: Path, title: str, ylabel='share of in-map queries (%)',
-                      found_label='found', note: str = ''):
+                      found_label='found', note: str = '', widths: list[float] | None = None):
     """Found and wrong side by side per method, one panel per group, counts as labels."""
     import textwrap
     groups = list(dict.fromkeys(table['group']))
     k = max(table.groupby('group').size())
-    fig, axes = plt.subplots(1, len(groups), figsize=(max(5.5, 1.9 * k + 1.8) * len(groups), 6.4), squeeze=False)
+    wr = widths or [1.0] * len(groups)
+    fig, axes = plt.subplots(1, len(groups), figsize=(max(5.5, 1.5 * k + 1.5) * sum(wr), 6.8), squeeze=False,
+                             gridspec_kw=dict(width_ratios=wr))
     w = 0.38
     for ax, g in zip(axes[0], groups):
         t = table[table['group'] == g].reset_index(drop=True)
@@ -595,10 +622,10 @@ def comparison_figure(table: pd.DataFrame, out: Path, title: str, ylabel='share 
             ax.text(x[i] + w / 2, wr[i] + 1.5, f"{r['wrong']}", ha='center', va='bottom', fontsize=11.5,
                     color=MPL['wrong'] if r['wrong'] else MPL['text'], fontweight='bold' if r['wrong'] else 'normal')
             if r.get('n_out'):
-                ax.text(x[i], -0.17, f"not in map:\n{r['out_answered']}/{r['n_out']} answered", ha='center', va='top',
+                ax.text(x[i], -0.2, f"not in map:\n{r['out_answered']}/{r['n_out']} answered", ha='center', va='top',
                         fontsize=10, color='#555555', transform=ax.get_xaxis_transform())
         ax.set_xticks(x)
-        ax.set_xticklabels([textwrap.fill(str(m), 16) for m in t['method']], fontsize=11.5)
+        ax.set_xticklabels([textwrap.fill(str(m), 19) for m in t['method']], fontsize=11)
         ax.set_ylim(0, 112)
         ax.set_yticks([0, 25, 50, 75, 100])
         ax.set_ylabel(ylabel if ax is axes[0, 0] else '')

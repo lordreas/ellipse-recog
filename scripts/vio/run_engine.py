@@ -135,9 +135,9 @@ def main():
     for kv in args.sets:
         k, v = kv.split('=', 1)
         sets_d[k] = json.loads(v)
-    eng_d['accept_count'], eng_d['accept_slope'] = 0.0, 0.0
-    if eng_d.get('decision', 'line') != 'line':
-        raise SystemExit('run_engine stores accept-all results for the line decision only')
+    engine_decision = eng_d.get('decision', 'line') != 'line'
+    if not engine_decision:          # line: accept-all run, the line is chosen on tune by decide.py
+        eng_d['accept_count'], eng_d['accept_slope'] = 0.0, 0.0
     cfg = config_from_dict(eng_d)
     T = float(sets_d.get('T', 3.0))
     min_obs = int(sets_d.get('min_obs', 3))
@@ -198,7 +198,8 @@ def main():
               f'{time.perf_counter() - t0:.1f} s', flush=True)
     rows = []
     for b in queries:
-        ends = S[b].window_ends(T, stride, 'final')      # one query list for every row (causal: snapshot at t_end)
+        # one query list for every row and window length (window ends of the T = list_T rule; causal: snapshot at t_end)
+        ends = S[b].window_ends(float(sets_d.get('list_T', 3.0)), stride, 'final')
         if args.max_queries and len(ends) > args.max_queries:
             ends = ends[np.linspace(0, len(ends) - 1, args.max_queries).astype(int)]
         part = 'tune' if E.room(b) == 'V1' else 'report'
@@ -255,7 +256,7 @@ def main():
                          count=res.count, score=res.score, votes=float(res.groups['votes'][0]) if res.R is not None and 'votes' in res.groups and len(res.groups['votes']) else np.nan,
                          has_pose=res.R is not None, time_ms=ms, s_true=s_true, est_s=res.s,
                          tuples=res.stats.get('tuples', np.nan), candidates=res.stats.get('fits', np.nan),
-                         count_other=res.stats.get('count_other', np.nan))
+                         count_other=res.stats.get('count_other', np.nan), accepted=bool(res.accepted))
                 if res.R is not None:
                     # estimate maps the query frame (centred, levelled, scaled); back to the body frame:
                     T_est = np.eye(4)
@@ -293,7 +294,8 @@ def main():
     out = E.WORK / 'raw' / f'{args.variant}.csv'
     out.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(out, index=False)
-    (out.with_suffix('.json')).write_text(json.dumps(dict(cfg=eng_d, sets=sets_d, version=version, args=vars(args)),
+    (out.with_suffix('.json')).write_text(json.dumps(dict(cfg=eng_d, sets=sets_d, version=version, args=vars(args),
+                                                          engine_decision=engine_decision),
                                                      indent=1, default=str))
     print('wrote', out)
 
