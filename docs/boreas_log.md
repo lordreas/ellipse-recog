@@ -1221,3 +1221,46 @@ debug records): best group count 7 at the median and 27 at most
 count divided by the acceptance line: median 0.20, 99th percentile 0.42,
 maximum 0.59 (`ours_vote`), 0.25 / 0.47 / 0.57 (dense). The line is 1.70 and
 1.75 times above the highest false group.
+
+### Scaling with map size, first run (`scripts/bench/scale_bench.py`, synthetic distractor areas)
+
+Question: candidates per query grow with the number of map tuples; how do
+time, found rate and false vote groups change? The real map (68,699 objects,
+1.90 million tuples, 4.5 km of road) was extended by distractor areas: the
+map objects with a position jitter (sigma 1.0 m; 0.5 m as the harder case),
+30% dropped and the same number added near kept objects, rotated by a random
+angle and placed 500 m beyond the map extent on a lattice. Tuples per
+keyframe as for the real map. `ours_gpu_vote`, 523 validation queries,
+acceptance line as frozen, cap of 400,000 candidates.
+
+| map size | tuples | GPU memory, structures | candidates per query, median | total time: median / 99th percentile / maximum | found of 414 in map | wrong; not-in-map answered | highest false group / line: not-in-map, distractor area |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1x | 1.90 M | 0.19 GiB | 28,819 | 2.4 / 3.3 / 12.1 ms | 368 | 0; 0 | 0.64, – |
+| 4x | 7.45 M | 0.84 GiB | 99,037 | 3.6 / 4.7 / 12.8 ms | 368 | 0; 0 | 0.64, 0.58 |
+| 16x | 29.7 M | 3.48 GiB | 378,856 | 9.9 / 13.1 / 17.8 ms | 366 | 0; 0 | 0.56, 0.51 |
+| 64x | 118.9 M | 14.3 GiB | 1,502,198 | 41.4 / 60.2 / 75.9 ms | 364 | 0; 0 | 0.36, 0.58 |
+| 64x, cap raised | 118.9 M | 14.3 GiB | 1,502,198 | 44.5 / 69.6 / 86.0 ms | 366 | 0; 0 | 0.56, 0.64 |
+
+- The lead session recomputed the medians, the outcomes and the false-group
+  ratios from the per-query records.
+- No wrong answer and no answer in a distractor area at any size. The found
+  rate falls by 2-4 of 414 queries at 64x; 2 of them come from the candidate
+  cap.
+- The lookup is 38.7 of 41.4 ms at 64x (0.55 ms at 1x). It is the grid with
+  cells of twice the radius. The other stages are bounded by the cap.
+- With a jitter of 0.5 m (near-copies of real places) and 16x, a distractor
+  group reaches the acceptance line for 8 in-map queries (ratio up to 1.49).
+  All 8 are still found, because the group at the true pose has the higher
+  count; the margin is gone for such near-copies.
+- The distractor areas have 62% (sigma 1.0) and 77% (sigma 0.5) of the real
+  map's descriptor density, so candidates grow 52 times from 1x to 64x, not
+  64 times. In candidates, the time is 0.86 ms + 26.8 microseconds per
+  thousand candidates per query.
+- Dense configuration: 2.8 ms at 1x, 18.4 ms at 16x (96 million tuples,
+  9.2 GiB), 373 found at both sizes, no wrong answer.
+- Library change for large maps: wider bit fields in three packed keys (more
+  than 1,048,576 objects, more than 67 million tuples); the 1x result is
+  unchanged (523 of 523 queries identical).
+
+Next: the pipeline lookup with cells of 1 x radius (0.10 ms against 0.69 ms
+per query at 1x in the lookup benchmark), then the same study again.
