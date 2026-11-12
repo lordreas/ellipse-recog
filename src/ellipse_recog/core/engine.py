@@ -121,9 +121,9 @@ def _check(cfg: EngineConfig, map_: LandmarkSet) -> None:
         raise ValueError('unknown gate or decision')
     if cfg.vote_weight not in ('count', 'agreement', 'likelihood'):
         raise ValueError('unknown vote_weight')
-    if cfg.extra.get('tuple', 'quad') not in ('quad', 'triple_gravity'):
-        raise ValueError("extra['tuple'] must be 'quad' or 'triple_gravity'")
-    if cfg.extra.get('tuple', 'quad') == 'triple_gravity':
+    if cfg.extra.get('tuple', 'quad') not in ('quad', 'triple_gravity', 'triple_std'):
+        raise ValueError("extra['tuple'] must be 'quad', 'triple_gravity' or 'triple_std'")
+    if cfg.extra.get('tuple', 'quad') in ('triple_gravity', 'triple_std'):
         if cfg.dim != 3 or cfg.scale != 'none':
             raise ValueError('triples with the known vertical: dim = 3 and scale = none only')
         if cfg.gate != 'radius' or cfg.vote_weight != 'count':
@@ -175,6 +175,7 @@ class Engine:
         self.coord_scale = coordinate_scale(cfg, self.width)
         # triples (known vertical): orderings of 3 points, 4-DoF candidate fits
         self.triple = triple(cfg)
+        self.std = cfg.extra.get('tuple', 'quad') == 'triple_std'     # ablation: STD descriptor, 6-DoF fits
         if self.triple:
             from .triples import PERM3
             self.ord = torch.as_tensor(PERM3, device=DEV)
@@ -471,7 +472,7 @@ class Engine:
             qr, mr = qrow[a:a + step], mrow[a:a + step]
             qv = pl[ti[qr]].gather(1, self.ord[oi[qr]])
             mv = self.tuples[mr]
-            R, tr, s, rms = tuple_fit(xq[qv], self.x[mv], self.similar, self.gravity_fit or self.triple)
+            R, tr, s, rms = tuple_fit(xq[qv], self.x[mv], self.similar, self.gravity_fit or (self.triple and not self.std))
             keep = rms <= cfg.fit_radius
             if kq is not None:                              # the kinds of the 4 pairs agree (-1: any)
                 a_, b_ = kq[qv], self.kind_m[mv]

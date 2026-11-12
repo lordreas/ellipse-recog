@@ -32,7 +32,12 @@ def similarity(cfg) -> bool:
 
 def triple(cfg) -> bool:
     """Triples with a known vertical (``extra['tuple'] = 'triple_gravity'``, :mod:`core.triples`)."""
-    return cfg.extra.get('tuple', 'quad') == 'triple_gravity'
+    return cfg.extra.get('tuple', 'quad') in ('triple_gravity', 'triple_std')
+
+
+def triple_std(cfg) -> bool:
+    """Ablation: triples with the descriptor of STD (three sorted side lengths, no vertical, 6-DoF fits)."""
+    return cfg.extra.get('tuple', 'quad') == 'triple_std'
 
 
 def descriptor(cfg) -> Descriptor:
@@ -45,8 +50,8 @@ def descriptor(cfg) -> Descriptor:
 
 def width(cfg) -> int:
     """Number of descriptor values."""
-    from .triples import WIDTH
-    return WIDTH if triple(cfg) else descriptor(cfg).width
+    from .triples import WIDTH, WIDTH_STD
+    return (WIDTH_STD if triple_std(cfg) else WIDTH) if triple(cfg) else descriptor(cfg).width
 
 
 def spatial_config(cfg) -> SpatialConfig:
@@ -89,7 +94,9 @@ def map_tuples(x: np.ndarray, views: list[np.ndarray] | None, cfg, chunk: int = 
         return np.empty((0, desc.points), np.int64), np.empty((0, width(cfg)))
     pool = np.unique(np.sort(np.concatenate(pools), axis=1), axis=0)
     if triple(cfg):
-        from .triples import canonical
+        from .triples import canonical, canonical_std
+        if triple_std(cfg):
+            canonical = canonical_std
     else:
         canonical = desc.canonical
     hs, ts = [], []
@@ -140,8 +147,8 @@ def query_descriptors(P, cfg):
     import torch
     noise = cfg.order_slack / 6.0
     if triple(cfg):
-        from .triples import variants as triple_variants
-        return triple_variants(P, cfg.order_slack)
+        from .triples import variants as triple_variants, variants_std
+        return (variants_std if triple_std(cfg) else triple_variants)(P, cfg.order_slack)
     if cfg.dim == 3:
         from ..gpu.torch_ops import variants
         h, ti, oi = variants(P, noise)

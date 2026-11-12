@@ -74,3 +74,39 @@ def variants(P, slack: float):
     good &= (L > 1e-6) & torch.isfinite(h).all(-1)
     ti, oi = torch.nonzero(good, as_tuple=True)
     return h[ti, oi], L[ti, oi], ti, oi
+
+
+# ---- ablation: the descriptor of STD (Yuan et al., ICRA 2023) inside the engine --------------------------
+# Three side lengths of the 3D triangle sorted from short to long; no vertical, so candidate fits are 6-DoF.
+# Vertex order: P0 is opposite the shortest side, P1 opposite the middle one, P2 opposite the longest one.
+# (STD also stores three angles of the vertex normals and quantises the lengths at 0.2 m; neither is used
+# here: the lookup is a radius search, as for our descriptors.)
+WIDTH_STD = 3
+
+
+def _sides(P, xp):
+    a, b, c = P[..., 0, :], P[..., 1, :], P[..., 2, :]
+    n = lambda v: ((v ** 2).sum(-1)) ** 0.5
+    return xp.stack([n(c - b), n(c - a), n(b - a)], -1)          # side opposite P0, P1, P2
+
+
+def canonical_std(P: np.ndarray):
+    P = np.asarray(P, np.float64)
+    if len(P) == 0:
+        return np.empty((0, WIDTH_STD)), np.empty((0, 3), int), np.empty(0, bool)
+    s = _sides(P, np)
+    order = np.argsort(s, axis=1, kind='stable')
+    h = np.take_along_axis(s, order, axis=1)
+    return h, order, np.isfinite(h).all(1) & (h[:, 0] > 1e-6)
+
+
+def variants_std(P, slack: float):
+    """Every ordering whose opposite sides are non-decreasing within ``slack``."""
+    import torch
+    perm = torch.as_tensor(PERM3, device=P.device)
+    pp = P[:, perm]
+    s = _sides(pp, torch)
+    good = (s[..., 0] <= s[..., 1] + slack + 1e-10) & (s[..., 1] <= s[..., 2] + slack + 1e-10) & (s[..., 0] > 1e-6)
+    ti, oi = torch.nonzero(good, as_tuple=True)
+    h = s[ti, oi]
+    return h, h[:, 2], ti, oi
