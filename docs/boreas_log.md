@@ -1498,3 +1498,64 @@ direction (A, C):
   simple (no bundle adjustment, no inertial data). Objects by ray voting do
   not localise against the dense LiDAR object map. The M1 grid covers
   0.87 km, so the corner rows are optimistic.
+
+## Day of 2026-11-12: shared engine and triples with the known vertical
+
+State and verdicts of the whole multi-modal phase are in
+[demo_status.md](demo_status.md). This section records what changed in the
+tuple-hash method for Boreas.
+
+### Shared engine (`src/ellipse_recog/core/`, method `ours_engine`)
+
+- The vote-first pipeline of `ours_vote` as an engine that takes landmark
+  sets (`core/types.py`). `tuplehash` is unchanged. With default values it
+  gives the same result as `ours_vote` on all 523 validation queries (same
+  status, 368 answers, largest pose difference 1.4e-13; run `engine-val`).
+- Options added, all off by default: vote spaces (6 DoF with soft votes and
+  regrouping, votes with gravity), 2D variant with the astrometry quad, scale
+  (normalised descriptor, scale vote, scale term), covariance gate, vote
+  weights, likelihood decision, tilt gate and 4-DoF fits with the known
+  vertical, kind-consistent matching, ratio of the best to the second group.
+- Validation, 414 in-map and 109 not-in-map queries, 0 wrong in every row:
+  (x, y, heading) votes 368; 6-DoF votes 351, with soft votes and regrouping
+  365; covariance gate 369-371; weighted votes 358-365; likelihood decision
+  361-371. None of these changes the Boreas result.
+
+### Triples with the known vertical (change to the tuple-hash method, option `extra.tuple = 'triple_gravity'`)
+
+- A tuple has three objects, not four. Descriptor, 5 numbers in metres:
+  horizontal length of AB, C along and (signed) across AB in the horizontal
+  plane, and the two height differences. It does not change under a rotation
+  about the vertical and a translation. Candidate pose: 4-DoF fit (heading
+  and translation) from the three pairs. Votes in (x, y, z, heading), then
+  regrouping, the pooled fit, the count and the line as before
+  (`core/triples.py`).
+- Assumption: the LiDAR z axis is the vertical. On Boreas the scans are used
+  as recorded; their tilt against the map vertical is 1.6 deg (median) and
+  4.2 deg (99th percentile), measured with ground truth for this note only.
+- Tuples: each object with every 2 of its 8 nearest; hash radius 0.8 m.
+  43 candidates per lookup (quads 21.5).
+- Validation, found with 100% / 50% / 30% of the query objects, frozen line
+  20 + 0.16 N, 0 wrong and 0 not-in-map answered in every row: quads 368 /
+  193 / 37; triples with the 8 nearest 385 / 312 / 180; with the 5 nearest
+  380 / 291 / 126 (their margin over false groups is 1.30, so they were not
+  frozen).
+- **Frozen 2026-11-12 as `ours_engine_tri`** (`configs/boreas/engine.toml`):
+  8 nearest, votes with gravity, regrouping 1.5 m, line 24 + 0.13 N (margin
+  1.51 over every false group of validation; 387 of 414 found).
+- **Test split, one run** (runs `engine-tri-test-{ab,c,de}`; evaluated by the
+  lead session with `eval.metrics`), found at place level, and (0.25 m,
+  2 deg) before / after the common ICP:
+
+  | set | `ours_engine_tri` | `ours_vote` |
+  |---|---|---|
+  | A (382) | 100.0%; 100.0 / 100.0 | 100.0%; 100.0 / 100.0 |
+  | B (318) | 100.0%; 100.0 / 100.0 | 100.0%; 99.7 / 100.0 |
+  | B2 (318) | 100.0%; 99.4 / 100.0 | 98.4%; 98.1 / 98.4 |
+  | C (1,529) | 99.9%; 97.9 / 98.2 | 97.3%; 93.7 / 95.8 |
+  | D (1,280) | 99.5%; 98.1 / 99.5 | 94.7%; 89.8 / 94.7 |
+
+  In-map queries found: 3,818 of 3,827 (`ours_vote` 3,712). Wrong answers: 0.
+  Not-in-map queries answered: 0 of 615.
+- Not done: the hold-out sets (the user decides), a kernel version, timing on
+  the idle machine (the PyTorch engine took 32-45 ms per query under load).

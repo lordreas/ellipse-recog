@@ -194,7 +194,7 @@ class Seq:
     def query(self, t_end: int, T: float, min_obs: int, version: str = 'final',
               map_seq: 'Seq | None' = None, min_landmarks: int = 0, max_sd: float = 0.5,
               thin_radius: float = 0.0, min_track: int = 0, max_range: float = 0.0,
-              min_quality: float = 0.0) -> Query | None:
+              min_quality: float = 0.0, causal_cov: str = 'snapshot', min_kf: int = 0) -> Query | None:
         ex = self.ex
         sel = (ex['obs_t'] > t_end - T * 1e9) & (ex['obs_t'] <= t_end)
         c = np.bincount(ex['obs_lm'][sel], minlength=len(ex['lm_id']))
@@ -210,8 +210,14 @@ class Seq:
             j = np.arange(ex['snap_ptr'][k], ex['snap_ptr'][k + 1])
             track = ex['snap_n_frames'][j] if 'snap_n_frames' in ex else np.full(len(j), 10 ** 6)
             j = j[(ex['snap_last_obs_t'][j] > t_end - T * 1e9) & (track >= max(min_obs, min_track))]
+            if min_kf > 0 and 'snap_n_keyframes' in ex:   # causal: keyframes that observed it up to t_end
+                j = j[ex['snap_n_keyframes'][j] >= min_kf]
             fr = ex['snap_lm'][j]
-            if 'snap_cov' in ex:   # covariance at t_end from the keyframe observations up to t_end
+            if causal_cov == 'none':
+                # strictly causal: no covariance (radius rows do not need one; a 2 cm placeholder is passed), no
+                # final-map membership, no sd filter; everything below comes from the snapshot at t_end
+                cW = np.broadcast_to(0.02 ** 2 * np.eye(3), (len(j), 3, 3)).copy()
+            elif 'snap_cov' in ex:   # covariance at t_end from the keyframe observations up to t_end
                 good = np.isfinite(ex['snap_cov'][j]).all((1, 2))
                 j, fr = j[good], fr[good]
                 cW = ex['snap_cov'][j]
@@ -219,7 +225,8 @@ class Seq:
                 j, fr = j[fr >= 0], fr[fr >= 0]
                 cW = ex['lm_cov'][fr]
             xW = ex['snap_x'][j]
-            ok = E.largest_sd(cW) <= max_sd if len(j) else np.zeros(0, bool)
+            ok = (E.largest_sd(cW) <= max_sd if len(j) else np.zeros(0, bool)) if causal_cov != 'none' else \
+                np.ones(len(j), bool)
             j, fr, xW, cW = j[ok], fr[ok], xW[ok], cW[ok]
             qual = ex['snap_quality'][j]
             ok = qual >= min_quality
@@ -285,4 +292,5 @@ def build_query(seq: Seq, t_end: int, sd: dict, map_seq: Seq | None = None, vers
     return seq.query(int(t_end), float(sd.get('T', 3.0)), int(sd.get('min_obs', 3)),
                      version or sd.get('version', 'final'), map_seq=map_seq, max_sd=float(sd.get('max_sd', 0.3)),
                      thin_radius=float(sd.get('thin', 0.0)), min_track=int(sd.get('min_track', 0)),
-                     max_range=float(sd.get('max_range', 0.0)), min_quality=float(sd.get('min_quality', 0.0)))
+                     max_range=float(sd.get('max_range', 0.0)), min_quality=float(sd.get('min_quality', 0.0)),
+                     causal_cov=sd.get('causal_cov', 'snapshot'), min_kf=int(sd.get('min_kf', 0)))
