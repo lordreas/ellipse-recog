@@ -36,13 +36,13 @@ Forest (DigiForests, TreeLoc++) is a side branch, not a demo.
 
 | ID | Step | Agent | State | Verdict | Evidence | Checked |
 |---|---|---|---|---|---|---|
-| L0 | Engine interface; engine reproduces `ours_vote` on Boreas validation | engine | todo | | | |
-| L1 | 6-DoF votes (position cells, then orientation agreement); row with gravity | engine | todo | | | |
-| L2 | Covariance: sigma(range) per object, covariance per tuple (3D, 2D), covariance gate in the lookup | prob | todo | | | |
-| L3 | Weighted votes: count / agreement / likelihood | prob | todo | | | |
-| L4 | Likelihood decision; sample-efficiency curve; margin best to second group | prob | todo | | | |
-| L5 | Scale: normalised descriptor / scale term / scale as a vote dimension | engine, prob | todo | | | |
-| L6 | 2D variant: astrometry quad, votes in (x, y, heading) | engine | todo | | | |
+| L0 | Engine interface; engine reproduces `ours_vote` on Boreas validation | engine | running | | | |
+| L1 | 6-DoF votes (position cells, then orientation agreement); row with gravity | engine | running | | | |
+| L2 | Covariance: sigma(range) per object, covariance per tuple (3D, 2D), covariance gate in the lookup | prob | running | | | |
+| L3 | Weighted votes: count / agreement / likelihood | prob | running | | | |
+| L4 | Likelihood decision; sample-efficiency curve; margin best to second group | prob | running | | | |
+| L5 | Scale: normalised descriptor / scale term / scale as a vote dimension | engine, prob | running | | | |
+| L6 | 2D variant: astrometry quad, votes in (x, y, heading) | engine | running | | | |
 | L7 | Triples with gravity | – | later | | | |
 | L8 | Freeze the best combination, one run on the test split | – | later | | | |
 
@@ -51,51 +51,51 @@ Forest (DigiForests, TreeLoc++) is a side branch, not a demo.
 | ID | Step | Agent | State | Verdict | Evidence | Checked |
 |---|---|---|---|---|---|---|
 | V1a | Submodule `external/okvis2-x`, branch `wip/lf/localization` (local, not pushed) | lead | done | added at `devel-submaps-ros` 3acf2a41, independent copy | commit of 2026-11-12 | yes |
-| V1b | Build, EuRoC runs, trajectory error | okvis | todo | | | |
-| V1c | Export: landmarks, observations per keyframe, covariance per landmark, causal snapshots | okvis | todo | | | |
-| V2 | Submaps, truth between sequences, found-again share, pose-search bound | vio | todo | | | |
-| V3 | Engine: fixed radius / covariance gate / weighted votes; 6 DoF | vio | todo | | | |
-| V4 | Unknown scale per window | vio | todo | | | |
-| V5 | Feature-only baseline | vio | todo | | | |
+| V1b | Build, EuRoC runs, trajectory error | okvis | running | | | |
+| V1c | Export: landmarks, observations per keyframe, covariance per landmark, causal snapshots | okvis | running | | | |
+| V2 | Submaps, truth between sequences, found-again share, pose-search bound | vio | running | | | |
+| V3 | Engine: fixed radius / covariance gate / weighted votes; 6 DoF | vio | running | | | |
+| V4 | Unknown scale per window | vio | running | | | |
+| V5 | Feature-only baseline | vio | running | | | |
 
 ## Satellite images, VIGOR (G)
 
 | ID | Step | Agent | State | Verdict | Evidence | Checked |
 |---|---|---|---|---|---|---|
-| G1 | Mosaic, metric frame, label accuracy; panoramas turned by a random angle per query | sat | todo | | | |
-| G2 | Landmarks in both views (ground-plane range from the camera height) | sat | todo | | | |
-| G3 | Found-again share and pose-search bound | sat | todo | | | |
-| G4 | Engine in 2D with scale: inside the tile, then over the mosaic | sat | todo | | | |
-| G5 | Feature-only baseline | sat | todo | | | |
+| G1 | Mosaic, metric frame, label accuracy; panoramas turned by a random angle per query | sat | running | | | |
+| G2 | Landmarks in both views (ground-plane range from the camera height) | sat | running | | | |
+| G3 | Found-again share and pose-search bound | sat | running | | | |
+| G4 | Engine in 2D with scale: inside the tile, then over the mosaic | sat | running | | | |
+| G5 | Feature-only baseline | sat | running | | | |
 
 ## Floor plans, Hilti-Trimble (F)
 
 | ID | Step | Agent | State | Verdict | Evidence | Checked |
 |---|---|---|---|---|---|---|
-| F1 | Data for two floors, bag reader, lens model, plan landmarks from the DXF | floor | todo | | | |
-| F2 | Landmarks per image without odometry: vertical edges, wall outline from floor and ceiling contact | floor | todo | | | |
-| F3 | Found-again share and pose-search bound | floor | todo | | | |
-| F4 | Engine in 2D with scale; other floors as "not in map" | floor | todo | | | |
+| F1 | Data for two floors, bag reader, lens model, plan landmarks from the DXF | floor | running | | | |
+| F2 | Landmarks per image without odometry: vertical edges, wall outline from floor and ceiling contact | floor | running | | | |
+| F3 | Found-again share and pose-search bound | floor | running | | | |
+| F4 | Engine in 2D with scale; other floors as "not in map" | floor | running | | | |
 | F5 | LiDAR corner detector | – | dropped | no raw LiDAR in the data (user, 2026-11-12) | | |
 
 ## Forest (D)
 
 | ID | Step | Agent | State | Verdict | Evidence | Checked |
 |---|---|---|---|---|---|---|
-| D1 | TreeLoc++ code and data, its numbers reproduced | forest | todo | | | |
-| D2 | Generic object extractor on DigiForests scans (no tree-specific feature) | forest | todo | | | |
-| D3 | Engine on the tree observations of TreeLoc++, same metrics | forest | todo | | | |
+| D1 | TreeLoc++ code and data, its numbers reproduced | forest | running | | | |
+| D2 | Generic object extractor on DigiForests scans (no tree-specific feature) | forest | running | | | |
+| D3 | Engine on the tree observations of TreeLoc++, same metrics | forest | running | | | |
 
 ## Visualisation (X)
 
 | ID | Step | Agent | State | Verdict | Evidence | Checked |
 |---|---|---|---|---|---|---|
 | X0 | Boreas viewer: camera view no longer moves (fixed bounds, landmarks clipped to the image) | lead | done | runs on 4 queries of `vote-val`; not yet looked at by the user | `viz/play.py` | yes |
-| X1 | Common rerun player and static figures for all demos | viz | todo | | | |
-| X2 | Boreas: vote cloud and groups in the viewer | viz | todo | | | |
-| X3 | EuRoC recording and figures | viz | todo | | | |
-| X4 | VIGOR recording and figures | viz | todo | | | |
-| X5 | Floor-plan recording and figures | viz | todo | | | |
+| X1 | Common rerun player and static figures for all demos | viz | running | | | |
+| X2 | Boreas: vote cloud and groups in the viewer | viz | running | | | |
+| X3 | EuRoC recording and figures | viz | running | | | |
+| X4 | VIGOR recording and figures | viz | running | | | |
+| X5 | Floor-plan recording and figures | viz | running | | | |
 
 ## Decisions and events
 
