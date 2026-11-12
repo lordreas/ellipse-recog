@@ -2,6 +2,11 @@
 # Query side levelled by TreeLoc++'s frame alignment from the frame's own stem axes (no ground truth; residual
 # tilt against the world vertical 0.9-1.0 deg median, q99 2.9 deg); map side in the Wild-Places world frame.
 #
+# TUNED 2026-11-12 on the tune pair only (scripts/forest/tune_d3.py --base d3_gravity.toml --engine core,
+# results/tune_d3_gravity.json): count radius 0.3 -> 0.4 m (passes, final refit scaled); line recalibrated with
+# the Boreas procedure (1.5 x above every false group): count >= 4.1 + 0.29 N accepts all 537 tune queries
+# (0.3 m: 529; 0.5 m: 537 but 15 false groups above the old line; 0.3 m + regroup 1.0: 528).
+#
 # D3: the shared engine (stand-in: VoteFirst of ours_vote, scripts/forest/vote_engine.py) on the tree
 # observations of TreeLoc++ (exported unchanged by scripts/forest/export_frames.cpp).
 # A tree is one landmark (its stem position in the levelled frame); the DBH is not used.
@@ -34,11 +39,11 @@ vote_cell = 3.0
 vote_angle_deg = 10.0
 vote_dof = "gravity"     # CHANGED: bins in (x, y, z, heading)
 groups = 8
-pool_radii = [4.0, 0.3, 0.3]
-count_radius = 0.3
-final_radius = 0.2
-accept_count = 18.0
-accept_slope = 0.0
+pool_radii = [4.0, 0.4, 0.4]     # CHANGED (gravity tuning)
+count_radius = 0.4      # CHANGED (gravity tuning)
+final_radius = 0.25     # CHANGED
+accept_count = 4.1      # CHANGED
+accept_slope = 0.29     # CHANGED
 
 [eval]
 gt_radius = 5.0         # TreeLoc++: a map frame within 5 m (XY) makes the query "in map"

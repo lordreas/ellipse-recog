@@ -4,22 +4,24 @@ Sets, tuples and query windows of the agent vio (``configs/euroc/radius.toml``, 
 ordered pair of V1 sequences (map a, queries of b, window ends every ``--stride`` s). Ground truth only labels
 true pairs:
 
-1. landmarks: a query landmark at the true pose and its mutual nearest map landmark within 0.2 m; share of
-   these pairs inside the 95% gate (3 dof) of R S_q R^T + S_m;
+1. landmarks: a query landmark at the true pose and its mutual nearest map landmark within 0.2 m; share inside
+   the 95% gate (3 dof) of R S_q R^T + S_m;
 2. true tuple pairs: a query tuple ordering whose 4 partners form a map tuple in the same order; share inside
-   the 95% gate (6 dof) of S_q + S_m, for each covariance model and inflation factor k;
-3. candidates per probe at equal recall: for each model (at its calibrated k) the share of true tuple pairs
-   inside the gate and the number of map tuples inside it; a fixed ball whose radius keeps the same share of
-   true pairs, and its number of map tuples. The ratio answers whether the covariance SHAPE adds anything
-   over a tuned radius.
+   the 95% gate (6 dof) of S_q + S_m, per covariance model and inflation factor k;
+3. candidates per probe at equal recall of the true tuple pairs: the gate of each model (at the k that gives the
+   recall) against a fixed ball with the same recall. Counted on a random sample of ``--probes`` probes per
+   window against all map tuples (GPU, in chunks), reduced to counts at once.
 
-Covariance models: 'export' (conditional, poses held fixed) + floor 1.3 cm (vio's value); 'export' x k;
-'marginal' (cov_gauge: marginal with the gauge fixed at the first state) x k; 'iso' sigma; 'range' isotropic
-sigma = a + b r (r: query: distance from the body at the window end; map: median distance from the observing
-keyframes); 'ray' sigma_across = c r, sigma_along = f c r (along the viewing ray of the body at the window end
-for queries, of the median observing keyframe direction for the map); each model with a fitted factor k.
+Memory (2026-11-12, after the host crashes): nothing grows with the number of windows except the true pairs and
+the sampled probes; pairs (probe, map tuple) exist only per chunk on the GPU. Run under
+``scripts/tools/mem_run.sh 10``.
 
-Usage: env -u PYTHONPATH uv run python scripts/core/prob_euroc_calib.py
+Covariance models: 'export' (conditional, poses held fixed); 'export+floor' (+ 1.3 cm, vio's value); 'marginal'
+(``cov_gauge``: marginal, gauge fixed at the first state); 'marginal+floor'; 'iso' sigma; 'range' isotropic
+sigma = a + b r; 'ray' sigma_across = c r, sigma_along = f c r (r and the ray: query from the body at the window
+end, map from the observing keyframes). Every model gets a fitted factor k.
+
+Usage: scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python scripts/core/prob_euroc_calib.py
 """
 from __future__ import annotations
 
@@ -49,10 +51,15 @@ from ellipse_recog.gpu.torch_ops import DEV, ORD  # noqa: E402
 OUT = REPO / 'data/work/demos/prob/euroc'
 V1 = ['V1_01_easy', 'V1_02_medium', 'V1_03_difficult']
 Q6, Q3 = U.chi2_quantile(0.95, 6), U.chi2_quantile(0.95, 3)
+TARGETS = (0.80, 0.90, 0.95)
+MODELS = [('export', {}), ('export+floor', dict(floor=0.013)), ('marginal', {}),
+          ('marginal+floor', dict(floor=0.013)), ('iso', dict(sigma=0.02)), ('range', dict(a=0.005, b=0.01)),
+          ('ray', dict(c=0.01, f=3.0)), ('range', dict(a=0.0, b=0.01)), ('range', dict(a=0.01, b=0.005)),
+          ('ray', dict(c=0.01, f=1.5)), ('ray', dict(c=0.01, f=6.0))]
 
 
-def observer_geometry(seq: Seq, rows: np.ndarray):
-    """Median range and mean unit viewing direction (W) of each landmark from the keyframes that observed it."""
+def observer_geometry(seq: Seq):
+    """Median range and mean unit viewing direction (W) of every landmark from the frames that observed it."""
     ex = seq.ex
     pos = E.interp_poses(ex['traj_t'], ex['traj_T'], ex['obs_t'])[:, :3, 3]
     ok = np.isfinite(pos).all(1)
@@ -66,16 +73,16 @@ def observer_geometry(seq: Seq, rows: np.ndarray):
     rng[med.index.values] = med.values
     mu = g[['ux', 'uy', 'uz']].mean()
     u[mu.index.values] = mu.values / np.linalg.norm(mu.values, axis=1, keepdims=True)
-    return rng[rows], u[rows]
+    return rng, u
 
 
 def model_cov(name, p, base, marg, rng, ray):
     """Per-landmark covariance (n, 3, 3) of a model (before the factor k)."""
     I = np.eye(3)
-    if name == 'export+floor':
-        return base + p['floor'] ** 2 * I
     if name == 'export':
         return base
+    if name == 'export+floor':
+        return base + p['floor'] ** 2 * I
     if name == 'marginal':
         return np.where(np.isfinite(marg).all((1, 2))[:, None, None], np.nan_to_num(marg), base)
     if name == 'marginal+floor':
@@ -83,179 +90,190 @@ def model_cov(name, p, base, marg, rng, ray):
     if name == 'iso':
         return np.broadcast_to(p['sigma'] ** 2 * I, base.shape).copy()
     if name == 'range':
-        s = p['a'] + p['b'] * rng
+        s = p['a'] + p['b'] * np.nan_to_num(rng, nan=3.0)
         return s[:, None, None] ** 2 * I
     if name == 'ray':
-        rr = ray[:, :, None] * ray[:, None, :]
-        sa = p['c'] * rng
+        u = np.nan_to_num(ray)
+        rr = u[:, :, None] * u[:, None, :]
+        sa = p['c'] * np.nan_to_num(rng, nan=3.0)
         return (sa ** 2)[:, None, None] * (I - rr) + ((p['f'] * sa) ** 2)[:, None, None] * rr
     raise ValueError(name)
 
 
-def collect(a):
-    """True landmark pairs and true tuple pairs with everything needed to evaluate any covariance model."""
-    d = tomllib.loads((REPO / a.cfg).read_text())
-    cfg, sd = config_from_dict(d['engine']), d.get('sets', {})
+def collect(a, cfg, sd):
+    """Windows with their query landmarks, true pairs and a sample of probes (no candidate pairs kept)."""
     S = {s: Seq(s, 'okvis') for s in V1}
-    geo = {}
-    lm_rows, tp_rows, probes = [], [], []
+    geo_seq = {s: observer_geometry(S[s]) for s in V1}
+    maps, wins = {}, []
+    rs = np.random.default_rng(0)
     for ma, qb in itertools.permutations(V1, 2):
-        m = build_map(S[ma], sd)
-        rows_m = m.meta['rows']
-        T, H = map_tuples(m.x, m.views, cfg)
-        lut = {tuple(r): i for i, r in enumerate(T.tolist())}
-        if ma not in geo:
-            geo[ma] = observer_geometry(S[ma], np.arange(len(S[ma].ex['lm_id'])))
-        rng_m, ray_m = geo[ma][0][rows_m], geo[ma][1][rows_m]
-        marg_m = marginal(S[ma], rows_m)
-        tree = cKDTree(m.x)
-        Hm = torch.as_tensor(H, device=DEV, dtype=torch.float32)
+        if ma not in maps:
+            m = build_map(S[ma], sd)
+            rows_m = m.meta['rows']
+            T, H = map_tuples(m.x, m.views, cfg)
+            maps[ma] = dict(x=m.x, cov=m.cov, marg=marginal(S[ma], rows_m), rng=geo_seq[ma][0][rows_m],
+                            ray=geo_seq[ma][1][rows_m], T=T, H=H, lut={tuple(r): i for i, r in enumerate(T.tolist())},
+                            tree=cKDTree(m.x))
+        M = maps[ma]
         ends = S[qb].window_ends(float(sd.get('T', 3.0)), a.stride, sd.get('version', 'final'))
+        if a.windows:
+            ends = ends[:a.windows]
         for t_end in ends:
             q = build_query(S[qb], t_end, sd, S[ma])
             if q is None or q.true_T is None or len(q.set) < 8:
                 continue
-            Tt = q.true_T
-            p = E.apply(Tt, q.set.x)
-            dist, j = tree.query(p, distance_upper_bound=0.2)
-            jj = np.minimum(j, len(m.x) - 1)
-            back = cKDTree(p).query(m.x[jj])[1]
-            corr = np.where(np.isfinite(dist) & (back == np.arange(len(p))), j, -1)
-            R_bw = E.inv(q.T_WS)[:3, :3]                           # world of b -> body
-            marg_q = marginal(S[qb], q.lm_rows)
-            marg_q = np.where(np.isfinite(marg_q).all((1, 2))[:, None, None], R_bw @ np.nan_to_num(marg_q) @ R_bw.T, np.nan)
-            rng_q = np.linalg.norm(q.set.x, axis=1)
-            ray_q = q.set.x / rng_q[:, None]
-            Rq = Tt[:3, :3]
-            has = corr >= 0
             pool = query_pool(q.set.x, cfg)
             if not len(pool):
                 continue
-            lm_rows.append(dict(e=p[has] - m.x[corr[has]], Rq=np.broadcast_to(Rq, (int(has.sum()), 3, 3)),
-                                qi=np.flatnonzero(has), mi=corr[has], key=(ma, qb, int(t_end))))
-            xq = torch.as_tensor(q.set.x, device=DEV)
-            pl = torch.as_tensor(pool, device=DEV)
-            h, length, ti, oi = query_descriptors(xq[pl], cfg)
-            qv = pl[ti].gather(1, ORD[oi]).cpu().numpy()
+            Tt = q.true_T
+            p = E.apply(Tt, q.set.x)
+            dist, j = M['tree'].query(p, distance_upper_bound=0.2)
+            jj = np.minimum(j, len(M['x']) - 1)
+            back = cKDTree(p).query(M['x'][jj])[1]
+            corr = np.where(np.isfinite(dist) & (back == np.arange(len(p))), j, -1)
+            R_bw = E.inv(q.T_WS)[:3, :3]                               # world of b -> body
+            mq = marginal(S[qb], q.lm_rows)
+            mq = np.where(np.isfinite(mq).all((1, 2))[:, None, None], R_bw @ np.nan_to_num(mq) @ R_bw.T, np.nan)
+            rng_q = np.linalg.norm(q.set.x, axis=1)
+            with torch.no_grad():
+                xq = torch.as_tensor(q.set.x, device=DEV)
+                pl = torch.as_tensor(pool, device=DEV)
+                h, _, ti, oi = query_descriptors(xq[pl], cfg)
+                qv = pl[ti].gather(1, ORD[oi]).cpu().numpy()
+                h = h.cpu().numpy()
             mid = corr[qv]
             okv = (mid >= 0).all(1)
-            rows = np.array([lut.get(tuple(t), -1) if o else -1 for t, o in zip(mid.tolist(), okv)])
-            # map tuples within 0.4 m of each probe (brute force over the map tuples; candidates per probe)
-            hq = h.float()
-            near = []
-            for c in range(0, len(hq), 256):
-                dd = torch.cdist(hq[c:c + 256], Hm)
-                pi, mj = torch.nonzero(dd <= a.rmax, as_tuple=True)
-                near.append(torch.stack([pi + c, mj, ], 1).cpu().numpy())
-            near = np.concatenate(near) if near else np.zeros((0, 2), int)
-            probes.append(dict(key=(ma, qb, int(t_end)), qv=qv, h=h.cpu().numpy(), true_row=rows, near=near))
-            lm_rows[-1].update(q_x=q.set.x, q_cov=q.set.cov, q_marg=marg_q, q_rng=rng_q, q_ray=ray_q)
-        geo[(ma, 'map')] = dict(x=m.x, cov=m.cov, marg=marg_m, rng=rng_m, ray=ray_m, T=T, H=H)
-        for pr in probes:
-            if pr['key'][0] == ma and pr['key'][1] == qb:
-                pr['map'] = (ma, 'map')
-        print(f'{ma} <- {qb}: {sum(1 for pr in probes if pr["key"][:2] == (ma, qb))} windows', flush=True)
-    return lm_rows, probes, geo
+            true_row = np.array([M['lut'].get(tuple(t), -1) if o else -1 for t, o in zip(mid.tolist(), okv)])
+            tp = np.flatnonzero(true_row >= 0)
+            sample = np.sort(rs.choice(len(h), min(a.probes, len(h)), replace=False))
+            has = corr >= 0
+            wins.append(dict(map=ma, qseq=qb, t_end=int(t_end), x=q.set.x, cov=q.set.cov, marg=mq, rng=rng_q,
+                             ray=q.set.x / rng_q[:, None], Rq=Tt[:3, :3], e=p[has] - M['x'][corr[has]],
+                             lq=np.flatnonzero(has), lm=corr[has], tq=qv[tp], th=h[tp], trow=true_row[tp],
+                             sq=qv[sample], sh=h[sample], nprobes=len(h)))
+        print(f'{ma} <- {qb}: {sum(1 for w in wins if (w["map"], w["qseq"]) == (ma, qb))} windows', flush=True)
+    for M in maps.values():
+        del M['lut'], M['tree']
+    return maps, wins
 
 
-def evaluate(models, lm_rows, probes, geo, ks, out):
-    say = lambda s='': (print(s), out.append(s))
-    # covariance per landmark, per model (before k), query side by window and map side by map
-    res = {}
-    for name, p in models:
-        # 1. landmark pairs
-        d2s = []
-        for L, pr in zip(lm_rows, probes):
-            g = geo[pr['map']]
-            Cm = model_cov(name, p, g['cov'], g['marg'], g['rng'], g['ray'])[L['mi']]
-            Cq = model_cov(name, p, L['q_cov'], L['q_marg'], L['q_rng'], L['q_ray'])[L['qi']]
-            Rq = L['Rq']
-            S = Rq @ Cq @ np.transpose(Rq, (0, 2, 1)) + Cm
-            d2s.append(np.einsum('na,nab,nb->n', L['e'], np.linalg.inv(S), L['e']))
-        d2l = np.concatenate(d2s)
-        # 2. true tuple pairs and 3. candidates
-        d2t, et, cand = [], [], []
-        for L, pr in zip(lm_rows, probes):
-            g = geo[pr['map']]
-            Cm = torch.as_tensor(model_cov(name, p, g['cov'], g['marg'], g['rng'], g['ray']), device=DEV)
-            Cq = torch.as_tensor(model_cov(name, p, L['q_cov'], L['q_marg'], L['q_rng'], L['q_ray']), device=DEV)
-            xq = torch.as_tensor(L['q_x'], device=DEV)
-            xm = torch.as_tensor(g['x'], device=DEV)
-            qv = torch.as_tensor(pr['qv'], device=DEV)
-            Tm = torch.as_tensor(g['T'], device=DEV).long()
-            Sq = U.tuple_covariance(xq[qv], Cq[qv], 0.0, 'frame')
-            h = torch.as_tensor(pr['h'], device=DEV)
-            Hm = torch.as_tensor(g['H'], device=DEV)
-            tr = pr['true_row']
-            tp = np.flatnonzero(tr >= 0)
-            if len(tp):
-                Sm = U.tuple_covariance(xm[Tm[tr[tp]]], Cm[Tm[tr[tp]]], 0.0, 'frame')
-                diff = Hm[tr[tp]] - h[tp]
-                dd, _ = U.mahalanobis(diff, Sq[tp] + Sm)
-                d2t.append(dd.cpu().numpy())
-                et.append(diff.norm(dim=1).cpu().numpy())
-            nr = pr['near']
-            if len(nr):
-                pi = torch.as_tensor(nr[:, 0], device=DEV)
-                mj = torch.as_tensor(nr[:, 1], device=DEV)
-                Sm = U.tuple_covariance(xm[Tm[mj]], Cm[Tm[mj]], 0.0, 'frame')
-                diff = Hm[mj] - h[pi]
-                dd, _ = U.mahalanobis(diff, Sq[pi] + Sm)
-                cand.append(dict(n=len(h), d2=dd.cpu().numpy(), e=diff.norm(dim=1).cpu().numpy()))
-            else:
-                cand.append(dict(n=len(h), d2=np.zeros(0), e=np.zeros(0)))
-        d2t, et = np.concatenate(d2t), np.concatenate(et)
-        res[name] = dict(d2l=d2l, d2t=d2t, et=et, cand=cand)
-    n_probes = sum(c['n'] for c in res[models[0][0]]['cand'])
-    say(f'true landmark pairs (mutual nearest within 0.2 m) {len(res[models[0][0]]["d2l"])}; true tuple pairs '
-        f'{len(res[models[0][0]]["d2t"])}; probes {n_probes}')
-    et = res[models[0][0]]['et']
-    say(f'descriptor error of true tuple pairs |h_q - h_m|: median {np.median(et):.3f} m, 90% {np.quantile(et, .9):.3f}, '
-        f'95% {np.quantile(et, .95):.3f}')
-    say('\n## share inside the 95% gate (landmarks: 3 dof; true tuple pairs: 6 dof), covariance x k')
-    say('| model | landmarks k=1 | tuple pairs: ' + ' / '.join(f'k={k:g}' for k in ks) + ' | k for 95% of tuple pairs | median d2 (chi2_6: 5.35) |')
-    say('|---|---:|---|---:|---:|')
-    for name, p in models:
-        r = res[name]
-        kk = float(np.sqrt(np.quantile(r['d2t'], 0.95) / Q6))
-        say(f"| {name} {json.dumps(p) if p else ''} | {np.mean(r['d2l'] <= Q3):.3f} | " +
-            ' / '.join(f"{np.mean(r['d2t'] / k ** 2 <= Q6):.3f}" for k in ks) + f' | {kk:.2f} | {np.median(r["d2t"]):.2f} |')
-    say('\n## candidates per probe at equal recall of the true tuple pairs (gate at its own k for 95%; ball of the same recall)')
-    say(f'(map tuples within {RMAX:.2f} m of a probe are evaluated; a ball radius above it is cut)')
-    say('| model | recall | gate: candidates per probe | ball radius (m) | ball: candidates per probe | ball / gate |')
-    say('|---|---:|---:|---:|---:|---:|')
-    for name, p in models:
-        r = res[name]
-        kk = float(np.sqrt(np.quantile(r['d2t'], 0.95) / Q6))
-        for target in (0.80, 0.90, 0.95):
-            kt = float(np.sqrt(np.quantile(r['d2t'], target) / Q6))
-            rad = float(np.quantile(r['et'], target))
-            ng = sum(int((c['d2'] / kt ** 2 <= Q6).sum()) for c in r['cand']) / n_probes
-            nb = sum(int((c['e'] <= rad).sum()) for c in r['cand']) / n_probes
-            say(f'| {name} | {target:.2f} | {ng:.1f} | {rad:.3f} | {nb:.1f} | {nb / max(ng, 1e-9):.1f} |')
-    return res
+def covs(name, p, W, M):
+    Cq = model_cov(name, p, W['cov'], W['marg'], W['rng'], W['ray'])
+    Cm = model_cov(name, p, M['cov'], M['marg'], M['rng'], M['ray'])
+    return Cq, Cm
 
 
-RMAX = 0.4
+@torch.no_grad()
+def true_pairs(name, p, maps, wins):
+    """d2 of the true landmark pairs (3 dof) and of the true tuple pairs (6 dof); descriptor errors."""
+    d2l, d2t, et = [], [], []
+    for W in wins:
+        M = maps[W['map']]
+        Cq, Cm = covs(name, p, W, M)
+        Rq = W['Rq']
+        S = Rq @ Cq[W['lq']] @ Rq.T + Cm[W['lm']]
+        d2l.append(np.einsum('na,nab,nb->n', W['e'], np.linalg.inv(S), W['e']))
+        if not len(W['trow']):
+            continue
+        xq, xm = torch.as_tensor(W['x'], device=DEV), torch.as_tensor(M['x'], device=DEV)
+        cq, cm = torch.as_tensor(Cq, device=DEV), torch.as_tensor(Cm, device=DEV)
+        tq = torch.as_tensor(W['tq'], device=DEV)
+        mt = torch.as_tensor(M['T'][W['trow']], device=DEV).long()
+        Sq = U.tuple_covariance(xq[tq], cq[tq], 0.0, 'frame')
+        Sm = U.tuple_covariance(xm[mt], cm[mt], 0.0, 'frame')
+        diff = torch.as_tensor(M['H'][W['trow']] - W['th'], device=DEV)
+        dd, _ = U.mahalanobis(diff, Sq + Sm)
+        d2t.append(dd.cpu().numpy())
+        et.append(diff.norm(dim=1).cpu().numpy())
+    return np.concatenate(d2l), np.concatenate(d2t), np.concatenate(et)
+
+
+@torch.no_grad()
+def candidates(name, p, maps, wins, ks, radii, chunk=1 << 19):
+    """Map tuples per sampled probe inside the gate (one count per k) and inside the ball (one per radius).
+    Map tuple covariances once per map; per probe only the map tuples within the reach of its largest gate
+    (``lookup_reach`` bound, exact) get a Mahalanobis test. Pairs exist only per chunk on the GPU."""
+    ng, nb, n = np.zeros(len(ks)), np.zeros(len(radii)), 0
+    k2 = torch.as_tensor(np.asarray(ks, float) ** 2, device=DEV)
+    kmax = float(max(ks))
+    rr = torch.as_tensor(np.asarray(radii, float), device=DEV)
+    Sm_all, lam_m = {}, {}
+    for ma, M in maps.items():
+        Cm = torch.as_tensor(model_cov(name, p, M['cov'], M['marg'], M['rng'], M['ray']), device=DEV)
+        xm = torch.as_tensor(M['x'], device=DEV)
+        Tm = torch.as_tensor(M['T'], device=DEV).long()
+        Sm_all[ma] = torch.cat([U.tuple_covariance(xm[Tm[c:c + 65536]], Cm[Tm[c:c + 65536]], 0.0, 'frame')
+                                for c in range(0, len(Tm), 65536)])
+        lam_m[ma] = float(U.max_eigenvalue(Sm_all[ma]).max())
+    for W in wins:
+        M = maps[W['map']]
+        Cq, _ = covs(name, p, W, M)
+        xq, cq = torch.as_tensor(W['x'], device=DEV), torch.as_tensor(Cq, device=DEV)
+        sq = torch.as_tensor(W['sq'], device=DEV)
+        Sq = U.tuple_covariance(xq[sq], cq[sq], 0.0, 'frame')
+        reach = kmax * torch.sqrt(Q6 * (U.max_eigenvalue(Sq) + lam_m[W['map']]))
+        h = torch.as_tensor(W['sh'], device=DEV)
+        Hm = torch.as_tensor(M['H'], device=DEV)
+        Sm = Sm_all[W['map']]
+        n += len(h)
+        step = max(1, chunk // len(Hm))
+        for c in range(0, len(h), step):
+            dd = torch.cdist(h[c:c + step], Hm)                      # (step, M) on the GPU
+            nb += (dd[None] <= rr[:, None, None]).sum((1, 2)).cpu().numpy()
+            pi, mj = torch.nonzero(dd <= reach[c:c + step, None], as_tuple=True)
+            del dd
+            for b in range(0, len(pi), chunk):
+                pb, mb = pi[b:b + chunk] + c, mj[b:b + chunk]
+                d2, _ = U.mahalanobis(Hm[mb] - h[pb], Sq[pb] + Sm[mb])
+                ng += (d2[:, None] / k2[None] <= Q6).sum(0).cpu().numpy()
+                del d2
+    return ng / max(n, 1), nb / max(n, 1), n
 
 
 def main():
-    global RMAX
     ap = argparse.ArgumentParser()
     ap.add_argument('--cfg', default='configs/euroc/radius.toml')
     ap.add_argument('--stride', type=float, default=3.0)
-    ap.add_argument('--rmax', type=float, default=0.4)
+    ap.add_argument('--windows', type=int, default=0, help='first windows per map/query pair only (test)')
+    ap.add_argument('--probes', type=int, default=64, help='sampled probes per window for the candidate counts')
     ap.add_argument('--name', default='calib')
     ap.add_argument('--gpu-gb', type=float, default=2.4)
     a = ap.parse_args()
-    RMAX = a.rmax
     limit_gpu_memory(a.gpu_gb)
-    lm_rows, probes, geo = collect(a)
-    models = [('export', {}), ('export+floor', dict(floor=0.013)), ('marginal', {}),
-              ('marginal+floor', dict(floor=0.013)), ('iso', dict(sigma=0.02)), ('range', dict(a=0.005, b=0.01)),
-              ('ray', dict(c=0.01, f=3.0))]
+    d = tomllib.loads((REPO / a.cfg).read_text())
+    cfg, sd = config_from_dict(d['engine']), d.get('sets', {})
+    maps, wins = collect(a, cfg, sd)
     out = []
-    evaluate(models, lm_rows, probes, geo, (1, 1.5, 2, 3), out)
+    say = lambda s='': (print(s, flush=True), out.append(s))
+    ks = (1, 1.5, 2, 3)
+    res = {}
+    key = lambda name, p: f"{name} {json.dumps(p) if p else ''}".strip()
+    for name, p in MODELS:
+        res[key(name, p)] = true_pairs(name, p, maps, wins)
+    d2l, d2t, et = res[key(*MODELS[0])]
+    say(f'# EuRoC tune (V1 maps x other V1 queries), {len(wins)} windows; true landmark pairs (mutual nearest within '
+        f'0.2 m) {len(d2l)}; true tuple pairs {len(d2t)}; probes sampled {sum(len(w["sh"]) for w in wins)} of '
+        f'{sum(w["nprobes"] for w in wins)}')
+    say(f'descriptor error of true tuple pairs |h_q - h_m|: median {np.median(et):.3f} m, 80% {np.quantile(et, .8):.3f}, '
+        f'90% {np.quantile(et, .9):.3f}, 95% {np.quantile(et, .95):.3f}')
+    say('\n## Share inside the 95% gate (landmark pairs: 3 dof, k = 1; true tuple pairs: 6 dof, covariance x k^2)')
+    say('| model | landmark pairs | tuple pairs ' + ' / '.join(f'k={k:g}' for k in ks) + ' | k for 95% | median d2 (chi2_6 5.35) |')
+    say('|---|---:|---|---:|---:|')
+    for name, p in MODELS:
+        l, t, _ = res[key(name, p)]
+        say(f"| {key(name, p)} | {np.mean(l <= Q3):.3f} | " +
+            ' / '.join(f'{np.mean(t / k ** 2 <= Q6):.3f}' for k in ks) +
+            f' | {np.sqrt(np.quantile(t, .95) / Q6):.2f} | {np.median(t):.2f} |')
+    radii = [float(np.quantile(et, tg)) for tg in TARGETS]
+    say('\n## Candidates per probe at equal recall of the true tuple pairs')
+    say('| model | recall | gate: k | gate: candidates per probe | ball radius (m) | ball: candidates per probe | ball / gate |')
+    say('|---|---:|---:|---:|---:|---:|---:|')
+    for name, p in MODELS:
+        _, t, _ = res[key(name, p)]
+        kt = [float(np.sqrt(np.quantile(t, tg) / Q6)) for tg in TARGETS]
+        ng, nb, n = candidates(name, p, maps, wins, kt, radii)
+        for i, tg in enumerate(TARGETS):
+            say(f'| {key(name, p)} | {tg:.2f} | {kt[i]:.2f} | {ng[i]:.1f} | {radii[i]:.3f} | {nb[i]:.1f} | {nb[i] / max(ng[i], 1e-9):.2f} |')
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / f'{a.name}.md').write_text('\n'.join(out) + '\n')
     print('wrote', OUT / f'{a.name}.md')

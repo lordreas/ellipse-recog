@@ -5,7 +5,9 @@ The engine's top group does not depend on the threshold, so applying a rule afte
 engine with that rule:
 - line: answer if ``count >= a + b * N`` (``decision = 'line'``, ``accept_count = a``, ``accept_slope = b``);
 - ratio: answer if ``count >= r * count_other`` (``extra.min_ratio = r``; ``count_other`` = best count of a
-  group more than ``ratio_dist`` m or ``ratio_angle`` deg from the top group, ``Result.stats``).
+  group more than ``ratio_dist`` m or ``ratio_angle`` deg from the top group, ``Result.stats``);
+- lineratio: the line AND ``count >= 1.5 * count_other`` (fixed margin, not tuned; the engine applies
+  ``min_ratio`` after the line decision).
 Writes ``results/<open>_<rule>.csv`` and ``_summary.json`` and copies the debug files to
 ``debug/<open>_<rule>/`` with ``accepted`` and ``accept_line`` of that rule.
 
@@ -20,6 +22,8 @@ import numpy as np
 import pandas as pd
 
 from common import WORK
+
+FIXED_RATIO = 1.5      # margin over the best group at another pose, fixed (as on Boreas), not tuned
 
 
 def choose_line(t: pd.DataFrame):
@@ -98,15 +102,19 @@ def main(open_variant: str, also: list[str] = ()):
     r = choose_ratio(t)
     for other in also:                      # the same thresholds on another accept-all file (e.g. figure picks)
         o = pd.read_csv(WORK / 'results' / f'{other}.csv')
-        for rule, acc in (('line', o['count'] >= a + b * o['n']),
-                          ('ratio', o['count'] >= r * np.maximum(o['count_other_engine'].fillna(0), 1))):
+        oc = np.maximum(o['count_other_engine'].fillna(0), 1)
+        for rule, acc in (('line', o['count'] >= a + b * o['n']), ('ratio', o['count'] >= r * oc),
+                          ('lineratio', (o['count'] >= a + b * o['n']) & (o['count'] >= FIXED_RATIO * oc))):
             d = apply(o, acc.to_numpy())
             d.to_csv(WORK / 'results' / f'{other}_{rule}.csv', index=False)
-            patch_debug(other, rule, d, line=(a, b) if rule == 'line' else None, ratio=r if rule == 'ratio' else None)
+            patch_debug(other, rule, d, line=(a, b) if rule in ('line', 'lineratio') else None,
+                        ratio=r if rule == 'ratio' else None)
     out = {}
+    co = np.maximum(df['count_other_engine'].fillna(0), 1)
     for rule, acc, params in (('line', df['count'] >= a + b * df['n'], dict(accept_count=a, accept_slope=b)),
-                              ('ratio', df['count'] >= r * np.maximum(df['count_other_engine'].fillna(0), 1),
-                               dict(min_ratio=r))):
+                              ('ratio', df['count'] >= r * co, dict(min_ratio=r)),
+                              ('lineratio', (df['count'] >= a + b * df['n']) & (df['count'] >= FIXED_RATIO * co),
+                               dict(accept_count=a, accept_slope=b, min_ratio=FIXED_RATIO))):
         d = apply(df, acc.to_numpy())
         name = f'{open_variant}_{rule}'
         d.to_csv(WORK / 'results' / f'{name}.csv', index=False)
@@ -114,7 +122,7 @@ def main(open_variant: str, also: list[str] = ()):
         s['rule'] = params
         s['from'] = open_variant
         (WORK / 'results' / f'{name}_summary.json').write_text(json.dumps(s, indent=1))
-        nd = patch_debug(open_variant, rule, d, line=(a, b) if rule == 'line' else None,
+        nd = patch_debug(open_variant, rule, d, line=(a, b) if rule in ('line', 'lineratio') else None,
                          ratio=r if rule == 'ratio' else None)
         out[rule] = s
         print(rule, params, json.dumps({k: v for k, v in s.items() if k in ('tune', 'report')}), f'debug {nd}')

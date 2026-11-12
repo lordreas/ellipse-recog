@@ -256,6 +256,9 @@ class Engine:
             e = torch.zeros(0, dtype=torch.long, device=DEV)
             return e, e, e
         p, q, m, d2 = (torch.cat(v) for v in zip(*parts))
+        if not len(p):                                       # kinds present but no landmark matched at any pose
+            e = torch.zeros(0, dtype=torch.long, device=DEV)
+            return e, e, e
         # one query landmark per (pose, map landmark): the closest
         key = p * self.n_map + m
         order = torch.argsort(d2, stable=True)

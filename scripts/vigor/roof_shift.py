@@ -23,6 +23,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--area', default='m1')
     ap.add_argument('--max_shift', type=float, default=6.0)
+    ap.add_argument('--limit', type=int, default=0, help='first N buildings only (memory/time test)')
     a = ap.parse_args()
     A, img = mosaic.load(a.area)
     F = D.Frame(A['frame']['lat0'], A['frame']['lon0'])
@@ -68,6 +69,8 @@ def main():
         # clear peak: best against the 90th percentile of all shifts
         clear = best / max(np.percentile(scores, 90), 1e-6)
         rows.append(dict(id=e['id'], height=h, area=area, de=bs[0] * res, dn=-bs[1] * res, clear=clear))
+        if a.limit and len(rows) >= a.limit:
+            break
     import pandas as pd
     d = pd.DataFrame(rows)
     d.to_csv(D.OUT / 'g2' / f'roof_shift_{a.area}.csv', index=False)

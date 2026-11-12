@@ -116,13 +116,42 @@ def extract(a):
               'extract s median %.3f' % np.median(times), 'tilt median %.1f' % np.nanmedian(info), flush=True)
 
 
+def level2(a):
+    """Second levelling per scan from thin vertical clusters (``digiforests.axis_level``), scan only. The tilt of
+    the ground-levelled and of the axis-levelled frame against the SLAM vertical is stored for diagnosis."""
+    from digiforests import axis_level
+    for s in sessions(a.plot):
+        z = np.load(OUT / f'{a.plot}_{session_name(s)}_default.npz')
+        L2s, nax, t1, t2 = [], [], [], []
+        for k, f in enumerate(z['files']):
+            p = load_xyz(s / 'ground_clouds' / str(f))
+            L = z['L'][k]
+            L2, n = axis_level(p @ L[:3, :3].T)
+            L2s.append(L2)
+            nax.append(n)
+            T = z['T'][k]
+            t1.append(np.degrees(np.arccos(np.clip((T @ np.linalg.inv(L))[2, 2], -1, 1))))
+            t2.append(np.degrees(np.arccos(np.clip((T @ np.linalg.inv(L2 @ L))[2, 2], -1, 1))))
+        t1, t2 = np.array(t1), np.array(t2)
+        np.savez_compressed(OUT / f'{a.plot}_{session_name(s)}_level2.npz', files=z['files'], L2=np.array(L2s),
+                            n_axes=np.array(nax), tilt_ground=t1, tilt_axes=t2)
+        print(session_name(s), 'axes per scan median', np.median(nax), 'tilt vs SLAM vertical: ground levelling '
+              'q50 %.2f q90 %.2f max %.2f; axis levelling q50 %.2f q90 %.2f max %.2f deg' % (
+                  *np.percentile(t1, [50, 90]), t1.max(), *np.percentile(t2, [50, 90]), t2.max()), flush=True)
+
+
 class Sess:
-    def __init__(self, path: Path, kind: str):
+    def __init__(self, path: Path, kind: str, level2: Path | None = None):
         z = np.load(path)
         self.T, self.L = z['T'], z['L']
         key, off = ('obj', 'obj_off') if kind == 'objects' else ('stem', 'stem_off')
         self.sets = [z[key][z[off][k]:z[off][k + 1]] for k in range(len(z[off]) - 1)]
         self.files = z['files']
+        if level2:                                 # landmarks and poses in the axis-levelled frame
+            l2 = np.load(level2)
+            assert (l2['files'] == self.files).all()
+            self.L = np.einsum('kij,kjl->kil', l2['L2'], self.L)
+            self.sets = [x @ R[:3, :3].T for x, R in zip(self.sets, l2['L2'])]
 
     def pose(self, k):                                 # levelled scan -> SLAM frame
         return self.T[k] @ np.linalg.inv(self.L[k])
@@ -183,7 +212,9 @@ def evaluate(a):
     rows, summaries, debug = [], {}, []
     name = a.name or f'd2_{a.plot}_{a.variant}_{a.kind}'
     jobs = []                                  # (map session, map scans, query session, query scans, block)
-    sess = {session_name(s): Sess(OUT / f'{a.plot}_{session_name(s)}_{a.variant}.npz', a.kind) for s in sessions(a.plot)}
+    sess = {session_name(s): Sess(OUT / f'{a.plot}_{session_name(s)}_{a.variant}.npz', a.kind,
+                                     OUT / f'{a.plot}_{session_name(s)}_level2.npz' if a.level2 else None)
+            for s in sessions(a.plot)}
     if a.map_session:                          # across sessions: map = one whole session, queries = the others
         Sm = sess[a.map_session]
         for qn, Sq in sess.items():
@@ -228,6 +259,9 @@ def evaluate(a):
                 r['answered'] = bool(res is not None and res.accepted)
                 r['count'] = res.count if res is not None else 0
                 r['score'] = res.score if res is not None else -np.inf
+                r['count_other'] = res.stats.get('count_other', np.nan) if res is not None else np.nan
+                if res is not None and res.groups and len(res.groups.get('count', [])):
+                    r['best_count'] = int(np.max(np.asarray(res.groups['count'])))
                 if r['answered']:
                     d = res.t - P[:3, 3]
                     Rd = res.R.T @ P[:3, :3]
@@ -253,7 +287,7 @@ def evaluate(a):
     res_dir = REPO / 'data' / 'work' / 'demos' / 'forest' / 'results'
     df.to_csv(res_dir / f'{name}.csv', index=False)
     im = df[df.in_map]
-    summ = dict(name=name, plot=a.plot, variant=a.variant, kind=a.kind, part=a.part, map_session=a.map_session, n=len(df), in_map=len(im),
+    summ = dict(name=name, plot=a.plot, variant=a.variant, kind=a.kind, part=a.part, map_session=a.map_session, level2=a.level2, n=len(df), in_map=len(im),
                 answered=int(df.answered.sum()), correct=int(df.found.sum()), found=int(im.found.sum()),
                 wrong=int(df.wrong.sum()), correct_2d=int(df.found_2d.sum()), wrong_place=int(df.wrong_place.sum()), answered_not_in_map=int((df.answered & ~df.in_map).sum()),
                 landmarks_per_scan_median=float(df.n.median()), found_again_in_map=float(im.found_again.mean()),
@@ -294,7 +328,7 @@ def write_debug(name, df, debug, ecfg, a):
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
-    ap.add_argument('stage', choices=['extract', 'eval'])
+    ap.add_argument('stage', choices=['extract', 'eval', 'level2'])
     ap.add_argument('--plot', default='m1')
     ap.add_argument('--variant', default='default')
     ap.add_argument('--kind', default='objects', choices=['objects', 'stems'])
@@ -306,6 +340,7 @@ if __name__ == '__main__':
     ap.add_argument('--chance', action='store_true')
     ap.add_argument('--debug', type=int, default=0)
     ap.add_argument('--force', action='store_true')
+    ap.add_argument('--level2', action='store_true', help='use the second levelling (thin vertical clusters)')
     ap.add_argument('--map-session', default='', help='across sessions: name of the map session (e.g. 2023-03_exp20-d2)')
     a = ap.parse_args()
-    extract(a) if a.stage == 'extract' else evaluate(a)
+    {'extract': extract, 'eval': evaluate, 'level2': level2}[a.stage](a)
