@@ -46,7 +46,8 @@ def pose_error(R, t, T_true):
     return te, re
 
 
-def write_debug(variant: str, q, map_seq: str, qs: LandmarkSet, res, Tq: np.ndarray, seq, cfg) -> None:
+def write_debug(variant: str, q, map_seq: str, qs: LandmarkSet, res, Tq: np.ndarray, seq, cfg,
+                map_set: LandmarkSet | None = None) -> None:
     """Debug file in the common format (rules file): query in the engine's query frame, poses query -> map."""
     out = E.WORK / 'debug' / variant / f'{q.name}__{map_seq}.npz'
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -72,7 +73,17 @@ def write_debug(variant: str, q, map_seq: str, qs: LandmarkSet, res, Tq: np.ndar
     if summ.exists():                                      # the line chosen on the tune part (decide.py)
         ln = json.loads(summ.read_text())['line']
         line = (ln['accept_count'], ln['accept_slope'])
-    accepted = bool(res.R is not None and res.count >= line[0] + line[1] * len(qs) and res.count > 0)
+    need = line[0] + line[1] * len(qs)
+    accepted = bool(res.R is not None and res.count >= need and res.count > 0)
+    vR = np.asarray(v.get('R', np.zeros((0, 3, 3))))[keep] if len(vt) else np.zeros((0, 3, 3))
+    g = res.groups or {}
+    extra = dict(vote_R=vR.astype(np.float32), vote_yaw=np.arctan2(vR[:, 1, 0], vR[:, 0, 0]) if len(vR) else np.zeros(0),
+                 best_group=0, group_count=np.asarray(g.get('count', np.zeros(0))), vote_cell=float(cfg.vote_cell),
+                 cam_K=cam['K'], T_q_cam=np.linalg.inv(Tq) @ cam['T_SC'], vote_dof=cfg.vote_dof)
+    if map_set is not None:
+        extra.update(map_x=map_set.x.astype(np.float32))
+        if map_set.cov is not None:
+            extra.update(map_cov=map_set.cov.astype(np.float32))
     est_R = res.R if res.R is not None else np.full((3, 3), np.nan)
     est_t = res.t if res.t is not None else np.full(3, np.nan)
     text = (f'{q.name} in map {map_seq}: n={len(qs)}, count={res.count}, accepted={accepted} '
@@ -80,13 +91,13 @@ def write_debug(variant: str, q, map_seq: str, qs: LandmarkSet, res, Tq: np.ndar
             f'T={q.set.meta.get("T")} s, min_obs={q.set.meta.get("min_obs")}, version={q.set.meta.get("version")}, '
             f'source={q.set.meta.get("source")}, vote_dof={cfg.vote_dof}, gate={cfg.gate}')
     np.savez(out, q_x=qs.x, q_cov=qs.cov if qs.cov is not None else np.zeros((0, 3, 3)), est_R=est_R, est_t=est_t,
-             est_s=res.s, accepted=accepted, accept_line=np.array(line), true_R=true_R, true_t=true_t, true_s=true_s,
+             est_s=res.s, accepted=accepted, accept_line=float(need), accept_line_coef=np.array(line), true_R=true_R, true_t=true_t, true_s=true_s,
              matches=res.matches if res.matches is not None else np.zeros((0, 2), int),
              vote_t=vt[keep] if len(vt) else np.zeros((0, 3)),
              vote_w=np.asarray(v.get('weight', np.ones(len(vt))))[keep] if len(vt) else np.zeros(0),
              vote_group=np.asarray(v.get('group', -np.ones(len(vt))))[keep] if len(vt) else np.zeros(0, int),
              count=res.count, n=len(qs), text=text, image=E.image_path(seq.seq, q.t_end, 0), landmark_uv=uv,
-             T_query_to_body=Tq, map=map_seq, t_end=q.t_end)
+             T_query_to_body=Tq, map=map_seq, t_end=q.t_end, **extra)
 
 
 def load_cfg(path: str) -> tuple[dict, dict]:
@@ -225,7 +236,8 @@ def main():
                     Ts = np.eye(4)
                     Ts[:3, :3] /= s_true
                     Tq = Tq @ Ts                         # scaled frame -> unscaled
-                qs = LandmarkSet(x=x, cov=cov if use_cov else None)
+                qs = LandmarkSet(x=x, cov=cov if use_cov else None,
+                                 scale_sigma=float(sets_d.get("scale_sigma", 0.0)) if args.scale else 0.0)
                 t0 = time.perf_counter()
                 res = engines[a].localize(qs)
                 ms = (time.perf_counter() - t0) * 1e3
@@ -248,7 +260,7 @@ def main():
                 else:
                     r.update(te=np.nan, re=np.nan)
                 if dbg is not None and q.name in dbg.get(a, set()):
-                    write_debug(args.variant, q, a, qs, res, Tq, S[b], cfg)
+                    write_debug(args.variant, q, a, qs, res, Tq, S[b], cfg, engines[a].map)
                 if len(res.groups.get('count', [])) > 1:
                     r['count2'] = int(res.groups['count'][1])
                 rows.append(r)
@@ -256,6 +268,15 @@ def main():
     df = pd.DataFrame(rows)
     df['T'], df['min_obs'], df['version'], df['source'] = T, min_obs, version, S[seqs[0]].source
     if dbg is not None:
+        for a in maps:                                     # map files of the common format
+            mm = engines[a].map
+            np.savez(E.WORK / f'map_{a}.npz', x=mm.x, cov=mm.cov if mm.cov is not None else np.zeros((0, 3, 3)),
+                     kind=np.full(len(mm.x), -1))
+        (E.WORK / 'demo.json').write_text(json.dumps(dict(
+            modality='visual-inertial landmarks (OKVIS2-X, 3 s window)', dataset='EuRoC MAV',
+            short_title='Visual-inertial · EuRoC', frames='query frame: body frame at the window end, centred on '
+            'the landmark centroid (and levelled in the gravity row); map frame: OKVIS world of the map sequence'),
+            indent=1))
         print('debug files written to', E.WORK / 'debug' / args.variant)
         return
     out = E.WORK / 'raw' / f'{args.variant}.csv'

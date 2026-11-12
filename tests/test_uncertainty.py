@@ -241,3 +241,20 @@ def test_decide_accepts_gpu_tensors():
                   match_logdet=T([-3.0] * 5), match_logrho=T([-4.0] * 5))
     best, score = D.decide(groups, 50, cfg)
     assert best == 0 and score > 0                              # group 1 has 3 matches but only 2 pooled pairs
+
+
+def test_lookup_reach_with_length_scaled_map_term():
+    rng = np.random.default_rng(10)
+    P = torch.as_tensor(_tuples(rng, 40, 3), device=DEV)
+    var = torch.full((40, 4), 0.04, dtype=torch.float64, device=DEV)
+    Sn = U.tuple_covariance(P, var, 0.0, normalised=True)
+    L = (P[:, 1] - P[:, 0]).norm(dim=1)
+    c = U.map_var_l2(Sn, L, quantile=1.0)
+    assert np.isclose(c, float((U.max_eigenvalue(Sn) * L ** 2).max()))
+    cfg = EngineConfig(gate='covariance', extra={'map_var_l2': c})
+    r = U.lookup_reach(Sn, cfg, length=L, dof=6)
+    expect = torch.sqrt(chi2.ppf(0.95, 6) * (U.max_eigenvalue(Sn) + c / L ** 2))
+    assert torch.allclose(r, expect)
+    # without length: the old behaviour (map_var_max, width of S)
+    cfg.extra['map_var_max'] = 0.0
+    assert torch.allclose(U.lookup_reach(Sn, cfg), torch.sqrt(chi2.ppf(0.95, 5) * U.max_eigenvalue(Sn)))

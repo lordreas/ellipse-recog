@@ -126,7 +126,12 @@ def main():
             from ellipse_recog.core.types import Result
             res = Result(n=len(q))
         else:
-            res = e.localize(qs)
+            try:
+                res = e.localize(qs)
+            except RuntimeError as err:                 # engine error: counted, the query gets no answer
+                from ellipse_recog.core.types import Result
+                print(f'engine error on {r.pid}: {str(err)[:120]}', flush=True)
+                res = Result(n=len(q), stats=dict(error=1.0))
         dt = (time.perf_counter() - t0) * 1e3
         te, re = evaluate(res, R_true, t_true, found_m, found_deg)
         answered = bool(res.accepted and res.R is not None)
@@ -151,7 +156,7 @@ def main():
                          time_ms=dt, slope=r.slope, s=res.s if answered else np.nan,
                          best_count=int(gc[0]) if len(gc) else 0, second_count=int(gc[1]) if len(gc) > 1 else 0,
                          accept_line=line, candidates=res.stats.get('candidates', 0), true_rank=true_rank,
-                         count_other=res.stats.get('count_other', np.nan),
+                         count_other=res.stats.get('count_other', np.nan), error=bool(res.stats.get('error', 0)),
                          true_count=true_count))
         if i in dbg_pick or answered:
             v = res.votes or {}

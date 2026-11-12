@@ -132,11 +132,13 @@ def pose_error(res, T):
 
 
 def evaluate(eng, cfg, fp, seq: str, map_floor: str, part: str, variant: str, debug_ids=(), step: int = 1,
-             map_file: str = ''):
+             map_file: str = '', only=None):
     gt = load_gt(seq)
     in_map = floor_of(seq) == map_floor
     rows = []
     files = sorted((WORK / 'queries' / seq).glob('[0-9][0-9][0-9][0-9].npz'))[::step]
+    if only:
+        files = [f for f in files if f'{seq}/{f.stem}' in only]
     ddir = WORK / 'debug' / variant
     for f in files:
         q = int(f.stem)
@@ -244,6 +246,7 @@ def main():
     ap.add_argument('--floors', nargs='*', default=['1', '2'])
     ap.add_argument('--debug', type=int, default=30, help='debug files per variant (evenly spread)')
     ap.add_argument('--step', type=int, default=1)
+    ap.add_argument('--only', nargs='*', default=None, help='query ids <seq>/<k>: evaluate only these, debug for all')
     a = ap.parse_args()
     limit_gpu_memory(5.0)
     eng_d, fp = load_cfg(a.config)
@@ -262,6 +265,9 @@ def main():
     for s, _ in seqs:
         for k in np.linspace(0, nq[s] - 1, per).astype(int):
             dbg.add(f'{s}/{k:04d}')
+    if a.only:
+        dbg = set(a.only)
+        seqs = [(s, p) for s, p in seqs if any(o.startswith(s + '/') for o in a.only)]
     for s, part in seqs:
         fl = floor_of(s)
         targets = [fl] + ([o for o in a.floors if o != fl] if a.cross else [])
@@ -269,7 +275,7 @@ def main():
             if mf not in engines:
                 continue
             eng, cfg, _ = engines[mf]
-            r = evaluate(eng, cfg, fp, s, mf, part, a.variant, dbg, a.step, engines[mf][2]['map_file'])
+            r = evaluate(eng, cfg, fp, s, mf, part, a.variant, dbg, a.step, engines[mf][2]['map_file'], a.only)
             rows += r
             d = pd.DataFrame(r)
             print(f"{s} map {mf} ({part}): n {len(d)} answered {d['answered'].sum()} found {d['found'].sum()} "

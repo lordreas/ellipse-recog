@@ -200,21 +200,41 @@ def max_eigenvalue(S: torch.Tensor, chunk: int = 1 << 20) -> torch.Tensor:
         else S.new_zeros(0)
 
 
-def lookup_reach(S: torch.Tensor, cfg) -> torch.Tensor:
+def lookup_reach(S: torch.Tensor, cfg, length: torch.Tensor | None = None, dof: int | None = None) -> torch.Tensor:
     """Radius (T,) of a ball around each query descriptor that contains its chi-square gate.
 
     The gate of a pair uses S_q + S_m. The map term is bounded by ``cfg.extra['map_var_max']`` (largest
     eigenvalue of the map tuple covariances, or a high quantile of it; default 0 = no map term), since
     lambda_max(S_q + S_m) <= lambda_max(S_q) + lambda_max(S_m). ``cfg.extra['reach_max']`` (optional)
     caps the radius to bound the candidates of loose tuples.
+
+    Normalised lookup of the scale term (``scale = 'term'``): the normalised covariance of a map tuple scales
+    with 1 / |AB|^2, so one bound over all map tuples is set by the shortest ones and the ball grows over
+    the whole descriptor space. Then pass ``length`` (T,) = |AB| of each probe (divided by 1 + 2 scale_sigma
+    for the scale range) and set ``cfg.extra['map_var_l2']`` = bound of lambda_max(S_m,normalised) * L_m^2
+    (``map_var_l2(...)``): the map term becomes map_var_l2 / length^2. ``dof`` = width of the descriptor
+    that is gated afterwards (6 for the metric 3D descriptor; default the width of S).
     """
-    w = S.shape[-1]
+    w = S.shape[-1] if dof is None else int(dof)
     q = chi2_quantile(cfg.gate_quantile, w)
-    lam = max_eigenvalue(S) + float(cfg.extra.get('map_var_max', 0.0))
+    lam = max_eigenvalue(S)
+    if length is not None and cfg.extra.get('map_var_l2') is not None:
+        lam = lam + float(cfg.extra['map_var_l2']) / length.to(lam.dtype).clamp_min(1e-9) ** 2
+    else:
+        lam = lam + float(cfg.extra.get('map_var_max', 0.0))
     r = torch.sqrt(q * lam.clamp_min(0))
     if cfg.extra.get('reach_max') is not None:
         r = r.clamp_max(float(cfg.extra['reach_max']))
     return r
+
+
+def map_var_l2(S_norm: torch.Tensor, length: torch.Tensor, quantile: float = 0.999, sample: int = 1_000_000) -> float:
+    """Bound of lambda_max(S_m) * L_m^2 over the map tuples (normalised covariances S_norm, |AB| = length),
+    for :func:`lookup_reach` with ``length``; a quantile of a random sample of at most ``sample`` tuples."""
+    v = max_eigenvalue(S_norm.double()) * length.double() ** 2
+    if len(v) > sample:
+        v = v[torch.randperm(len(v), device=v.device)[:sample]]
+    return float(torch.quantile(v, quantile)) if len(v) else 0.0
 
 
 def lookup_box(S: torch.Tensor, cfg) -> torch.Tensor:

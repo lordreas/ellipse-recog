@@ -691,3 +691,128 @@ def nms_kinds(xy, kinds, radius):
         idx = np.nonzero(kinds == k)[0]
         keep.append(idx[nms(xy[idx], radius)])
     return np.sort(np.concatenate(keep)) if keep else np.zeros(0, int)
+
+
+# ---- kerb corners: intersection of two kerb lines (the virtual sharp corner of a kerb return) ----------
+KERB = dict(tv_res=0.08, tv_radius=20.0, max_range=16.0, min_len=3.0, inlier=0.15, lines=5, min_angle=55.0,
+            reach=4.0, near=2)
+ROAD_CLASSES = (7, 8, 10, 13, 14, 23, 24, 36, 41)
+WALK_CLASSES = (2, 9, 11, 15)
+KIND_KERB = 6
+
+
+def fit_lines(P, p, rng):
+    """Sequential RANSAC lines on points P (N, 2) metres: (point, unit direction, t_min, t_max, inliers)."""
+    out = []
+    P = P.copy()
+    for _ in range(p['lines']):
+        if len(P) < 20:
+            break
+        best, bl = 0, None
+        for _ in range(150):
+            i, j = rng.choice(len(P), 2, replace=False)
+            d = P[j] - P[i]
+            L = np.hypot(*d)
+            if L < 1.0:
+                continue
+            d = d / L
+            nrm = np.array([-d[1], d[0]])
+            inl = np.abs((P - P[i]) @ nrm) < p['inlier']
+            k = int(inl.sum())
+            if k > best:
+                best, bl = k, (P[i], d, inl)
+        if bl is None:
+            break
+        p0, d, inl = bl
+        Q = P[inl]
+        c = Q.mean(0)
+        _, _, Vt = np.linalg.svd(Q - c, full_matrices=False)
+        d = Vt[0]
+        t = (Q - c) @ d
+        # keep the longest dense run of inliers (gaps < 1 m)
+        ts = np.sort(t)
+        cuts = np.nonzero(np.diff(ts) > 1.0)[0]
+        segs = np.split(ts, cuts + 1)
+        seg = max(segs, key=lambda s: s[-1] - s[0])
+        if seg[-1] - seg[0] >= p['min_len']:
+            out.append((c, d, seg[0], seg[-1], len(seg)))
+        P = P[~inl]
+    return out
+
+
+def corners_from_lines(lines, p):
+    pts = []
+    for a in range(len(lines)):
+        for b in range(a + 1, len(lines)):
+            c1, d1, s1, e1, _ = lines[a]
+            c2, d2, s2, e2, _ = lines[b]
+            ang = np.degrees(np.arccos(min(1.0, abs(d1 @ d2))))
+            if ang < p['min_angle']:
+                continue
+            A = np.array([d1, -d2]).T
+            try:
+                t1, t2 = np.linalg.solve(A, c2 - c1)
+            except np.linalg.LinAlgError:
+                continue
+            # the corner must lie near the visible part of both kerb lines
+            if not (s1 - p['reach'] <= t1 <= e1 + p['reach'] and s2 - p['reach'] <= t2 <= e2 + p['reach']):
+                continue
+            pts.append(c1 + t1 * d1)
+    return np.asarray(pts).reshape(-1, 2)
+
+
+def pano_kerbs(img, lab, p, h=pano.CAM_H, plane=None, seed=0):
+    res, radius = p['tv_res'], p['tv_radius']
+    _, tl, valid = pano_top_view(img, lab, radius, res, h, plane)
+    road = np.isin(tl, ROAD_CLASSES) & valid
+    walk = np.isin(tl, WALK_CLASSES) & valid
+    k = np.ones((2 * p['near'] + 1,) * 2, np.uint8)
+    edge = road & cv2.dilate(walk.astype(np.uint8), k).astype(bool)
+    rows, cols = np.nonzero(edge)
+    if len(rows) < 20:
+        return np.zeros((0, 2)), []
+    P = np.c_[(cols + 0.5) * res - radius, radius - (rows + 0.5) * res]
+    P = P[np.hypot(P[:, 0], P[:, 1]) <= p['max_range'] + 2]
+    rng = np.random.default_rng(seed)
+    if len(P) > 4000:
+        P = P[rng.choice(len(P), 4000, replace=False)]
+    lines = fit_lines(P, p, rng)
+    c = corners_from_lines(lines, p)
+    c = c[np.hypot(c[:, 0], c[:, 1]) <= p['max_range']] if len(c) else c
+    return c, lines
+
+
+# ---- manholes and drain covers: centre of a small round blob ------------------------------------------
+KIND_COVER = 7
+COVER = dict(tv_res=0.08, tv_radius=20.0, max_range=14.0, a_min=0.15, a_max=1.5, sigma=0.3, thr=6.0, nms=1.5)
+
+
+def pano_covers(img, lab, p, h=pano.CAM_H, plane=None):
+    """Centres of Mask2Former manhole / catch-basin segments in the top view."""
+    res, radius = p['tv_res'], p['tv_radius']
+    _, tl, valid = pano_top_view(img, lab, radius, res, h, plane)
+    m = np.isin(tl, (36, 41)) & valid
+    n, cc, st, cen = cv2.connectedComponentsWithStats(m.astype(np.uint8), connectivity=8)
+    pts = []
+    for i in range(1, n):
+        a = st[i, cv2.CC_STAT_AREA] * res * res
+        if p['a_min'] <= a <= p['a_max']:
+            pts.append(cen[i])
+    pts = np.asarray(pts).reshape(-1, 2)
+    xy = np.c_[(pts[:, 0] + 0.5) * res - radius, radius - (pts[:, 1] + 0.5) * res]
+    return xy[np.hypot(xy[:, 0], xy[:, 1]) <= p['max_range']]
+
+
+def map_covers(img, res, p, valid=None, tile=2048):
+    """Round blobs of about manhole size (difference of Gaussians at ``sigma`` m, dark or bright) on the road."""
+    from scipy.ndimage import maximum_filter
+    g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    s = p['sigma'] / res
+    dog = cv2.GaussianBlur(g, (0, 0), s) - cv2.GaussianBlur(g, (0, 0), 2.5 * s)
+    a = -dog if p.get('dark_only') else np.abs(dog)
+    w = max(3, int(round(1.0 / res)) | 1)
+    peak = (a == maximum_filter(a, size=w)) & (a > p['thr']) & (img.max(-1) > 0)
+    if valid is not None:
+        peak &= valid
+    r, c = np.nonzero(peak)
+    return np.c_[c, r].astype(np.float64), a[r, c]

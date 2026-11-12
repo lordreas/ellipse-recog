@@ -17,7 +17,8 @@ import pano
 import seg
 
 KINDS = {'mark': 0, 'tree': 1, 'xwalk': 2, 'blob': 3, 'sp': 4}
-KIND_NAMES = {0: 'line_end', 1: 'tree', 2: 'stripe_end', 3: 'blob', 4: 'superpoint', 5: 'symbol', 6: 'kerb_corner'}
+KIND_NAMES = {0: 'line_end', 1: 'tree', 2: 'stripe_end', 3: 'blob', 4: 'superpoint', 5: 'symbol', 6: 'kerb_corner',
+              7: 'cover', 8: 'facade_osm'}
 VARIANTS = {
     'mk0': dict(kinds=('mark',), mark=dict(LM.DEFAULT, t=40.0, surround_max=255.0, min_area=0.05)),
     'mk1': dict(kinds=('mark',), mark=dict(LM.DEFAULT)),
@@ -48,6 +49,13 @@ VARIANTS = {
                                             surround_pano=255.0, max_range=12.0)),
     'k1': dict(kinds=('mk',), mk=dict(LM.MK)),
     'k2': dict(kinds=('mk',), mk=dict(LM.MK, sym_area=1e9)),
+    'cv1': dict(kinds=('cover',), cover=dict(LM.COVER)),
+    'cv2': dict(kinds=('cover',), cover=dict(LM.COVER, thr=10.0)),
+    'cv3': dict(kinds=('cover',), cover=dict(LM.COVER, thr=15.0, dark_only=True)),
+    'cv4': dict(kinds=('cover',), cover=dict(LM.COVER, thr=25.0, dark_only=True)),
+    'cv5': dict(kinds=('cover',), cover=dict(LM.COVER, thr=25.0)),
+    'k4': dict(kinds=('mk', 'facade'), mk=dict(LM.MK, sym_area=1e9), facade={}),
+    'k3': dict(kinds=('mk', 'kerb'), mk=dict(LM.MK, sym_area=1e9), kerb=dict(LM.KERB)),
     'mk3': dict(kinds=('mark',), mark=dict(LM.DEFAULT, t=70.0, close=0.4, compact=False, wmin=0.08, wmax=0.8,
                                            nms=0.7)),
 }
@@ -99,6 +107,19 @@ def query_set(row, variant, force=False):
         xy, kk = LM.pano_kinded(img, lab, p['mk'], plane=plane)
         xs.append(xy)
         kinds.append(kk)
+    if 'facade' in p['kinds']:
+        import facades
+        xy = facades.pano_facades(img, lab, dict(facades.FAC, **p['facade']))
+        xs.append(xy)
+        kinds.append(np.full(len(xy), facades.KIND_FACADE))
+    if 'cover' in p['kinds']:
+        xy = LM.pano_covers(img, lab, p['cover'], plane=plane)
+        xs.append(xy)
+        kinds.append(np.full(len(xy), LM.KIND_COVER))
+    if 'kerb' in p['kinds']:
+        xy, _ = LM.pano_kerbs(img, lab, p['kerb'], plane=plane)
+        xs.append(xy)
+        kinds.append(np.full(len(xy), LM.KIND_KERB))
     if 'mark' in p['kinds']:
         xy, _ = LM.pano_marks(img, lab, p['mark'], plane=plane)
         xs.append(xy)
@@ -154,6 +175,23 @@ def map_set(area, variant, force=False):
         xy, kk = LM.map_kinded(img, res, p['mk'], lambda c, r: mosaic.to_xy(A, c, r), osm.road_mask(area))
         xs.append(xy)
         kinds.append(kk)
+    if 'facade' in p['kinds']:
+        import facades
+        xy = facades.map_facades(area)
+        xs.append(xy)
+        kinds.append(np.full(len(xy), facades.KIND_FACADE))
+    if 'cover' in p['kinds']:
+        import osm
+        px, sc = LM.map_covers(img, res, p['cover'], osm.road_mask(area))
+        xy = mosaic.to_xy(A, px[:, 0], px[:, 1])
+        xy = xy[LM.nms(xy, p['cover']['nms'], sc)]
+        xs.append(xy)
+        kinds.append(np.full(len(xy), LM.KIND_COVER))
+    if 'kerb' in p['kinds']:
+        import kerbs_map
+        xy = kerbs_map.kerb_corners(area)
+        xs.append(xy)
+        kinds.append(np.full(len(xy), LM.KIND_KERB))
     if 'mark' in p['kinds']:
         import osm
         px, _ = LM.map_marks(img, res, p['mark'], osm.road_mask(area) if p.get('road_mask', True) else None)

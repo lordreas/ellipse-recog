@@ -41,3 +41,12 @@ dim = 3
 vote_dof = "full"
 [engine.extra]
 lookup_chunk = 128         # GPU memory: 2 GB limit with up to ~400 objects per scan
+
+# FROZEN 2026-11-12 on the tune part (plot M1, 330 scans, revisits inside the session; scripts/forest/run_d2.sh m1 tune):
+# extractor variant "trunks" (fewest wrong answers: 1 near miss, te 1.33 m; default 21, boreas 8, default_axis 8,
+# trunks_axis 4, oracle stems 10; every wrong answer of every variant is at the right place, te <= 4.7 m), then the
+# acceptance line raised to zero wrong answers on M1: count >= 21.5 + 0.16 N (306 of 330 correct, 0 wrong).
+[frozen]
+variant = "trunks"
+accept_count = 21.5
+accept_slope = 0.16

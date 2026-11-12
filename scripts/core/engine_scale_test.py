@@ -31,7 +31,7 @@ def main():
     x = rng.uniform(0, a.size, (a.n, a.dim))
     if a.dim == 3:
         x[:, 2] = rng.uniform(0, 6, a.n)
-    extra = dict(quad_unit=20.0, keep_votes=False) if a.dim == 2 else dict(keep_votes=False)
+    extra = dict(quad_unit=20.0, keep_votes=False, timed=True) if a.dim == 2 else dict(keep_votes=False, timed=True)
     cfg = EngineConfig(dim=a.dim, extra=extra)
     torch.cuda.reset_peak_memory_stats()
     t0 = time.perf_counter()
@@ -40,7 +40,7 @@ def main():
     print(f'{a.n} landmarks, {len(eng.map_tuples)} map tuples; build {build:.1f} s (tuples {eng.build_s:.1f} s); '
           f'GPU peak {torch.cuda.max_memory_allocated() / 2 ** 30:.2f} GB')
     eng.warmup()
-    found, times, cands = 0, [], []
+    found, times, cands, stages = 0, [], [], []
     for k in range(a.queries):
         c = rng.uniform(a.radius, a.size - a.radius, a.dim)
         sel = np.flatnonzero(np.linalg.norm(x[:, :2] - c[:2], axis=1) < a.radius)
@@ -54,10 +54,13 @@ def main():
         res = eng.localize(LandmarkSet(q))
         times.append(time.perf_counter() - t1)
         cands.append(res.stats['candidates'])
+        stages.append(res.timing)
         found += bool(res.accepted and np.linalg.norm(res.t - c) < 1.0)
     print(f'{found}/{a.queries} found; median {1e3 * np.median(times):.1f} ms per query (under load), '
           f'median {int(np.median(cands))} candidates, N median {len(sel)}; '
           f'GPU peak {torch.cuda.max_memory_allocated() / 2 ** 30:.2f} GB')
+    keys = sorted({k for st in stages for k in st})
+    print('median stage ms: ' + ', '.join(f"{k} {1e3 * np.median([st.get(k, 0) for st in stages]):.1f}" for k in keys))
 
 
 if __name__ == '__main__':

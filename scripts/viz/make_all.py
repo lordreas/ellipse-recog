@@ -42,6 +42,23 @@ def variants_of(name: str) -> list[str]:
     return [v for v in cfg.get('variants', have) if v in have]
 
 
+def main_variant(name: str) -> str | None:
+    """The variant shown in the overviews: CONFIG ``main``, else the first variant named ``*final*``, else the
+    first of CONFIG ``variants``, else the one with most debug files."""
+    vs = variants_of(name)
+    if not vs:
+        return None
+    cfg = CONFIG.get(name, {})
+    if cfg.get('main') in vs:
+        return cfg['main']
+    final = [v for v in vs if 'final' in v]
+    if final:
+        return final[0]
+    if cfg.get('variants'):
+        return vs[0]
+    return max(vs, key=lambda v: len(list((ROOT / name / 'debug' / v).glob('*.npz'))))
+
+
 def make(name: str, max_n: int, only_summary=False):
     cfg = CONFIG.get(name, {})
     ddir = ROOT / name
@@ -54,7 +71,7 @@ def make(name: str, max_n: int, only_summary=False):
         figures.summary_figure(ddir, ddir / 'figures' / f'{fname}.png', baseline, D.demo_title(ddir, name), variants,
                                subtitle=fname.replace('summary', '').strip('_').replace('_', ' '))
     if only_summary:
-        return vs[0]
+        return main_variant(name)
     for v in vs:
         out = ddir / 'rerun' / f'{v}.rrd'
         args = [str(ddir), '--variant', v, '--max', str(max_n), '--save', str(out)]
@@ -70,7 +87,7 @@ def make(name: str, max_n: int, only_summary=False):
         play.main([str(REPO / 'data/work/runs' / p['run']), '--method', p['method'], '--set', *p['sets'],
                    '--debug-dir', str(ddir / 'debug' / vs[0]), '--only-debug',
                    '--save', str(ddir / 'rerun' / f"play_{vs[0]}_{''.join(p['sets'])}.rrd")])
-    return vs[0]
+    return main_variant(name)
 
 
 def main():
@@ -90,7 +107,7 @@ def main():
             first[name] = v
     for name in CONFIG:                 # the overviews show every demo with debug files, not only the ones redone
         if name not in first and variants_of(name):
-            first[name] = variants_of(name)[0]
+            first[name] = main_variant(name)
     out = ROOT / '_viz'
     for fname, names, pick in (('overview.png', OVERVIEW, 'success'), ('overview_forest.png', OVERVIEW + ['forest'], 'success'),
                                ('hard_cases.png', OVERVIEW + ['forest'], 'hard')):

@@ -182,29 +182,39 @@ def evaluate(a):
     limit_gpu_memory(2.0)
     rows, summaries, debug = [], {}, []
     name = a.name or f'd2_{a.plot}_{a.variant}_{a.kind}'
-    for s in sessions(a.plot):
-        S = Sess(OUT / f'{a.plot}_{session_name(s)}_{a.variant}.npz', a.kind)
-        n = len(S.sets)
-        pos = S.T[:, :3, 3]
-        block = np.minimum((np.arange(n) * cfg['map']['blocks']) // n, cfg['map']['blocks'] - 1)
-        for b in range(cfg['map']['blocks']):
-            mscans = np.flatnonzero(np.abs(block - b) > 1)
-            qscans = np.flatnonzero(block == b)[::a.qstride]
-            lm = build_map(S, mscans, cfg['map']['merge_radius'], cfg['map']['min_obs'])
+    jobs = []                                  # (map session, map scans, query session, query scans, block)
+    sess = {session_name(s): Sess(OUT / f'{a.plot}_{session_name(s)}_{a.variant}.npz', a.kind) for s in sessions(a.plot)}
+    if a.map_session:                          # across sessions: map = one whole session, queries = the others
+        Sm = sess[a.map_session]
+        for qn, Sq in sess.items():
+            if qn != a.map_session:
+                jobs.append((a.map_session, Sm, np.arange(len(Sm.sets)), qn, Sq, np.arange(len(Sq.sets))[::a.qstride], -1))
+    else:                                      # revisits inside one session
+        for sn, S in sess.items():
+            n = len(S.sets)
+            block = np.minimum((np.arange(n) * cfg['map']['blocks']) // n, cfg['map']['blocks'] - 1)
+            for b in range(cfg['map']['blocks']):
+                jobs.append((sn, S, np.flatnonzero(np.abs(block - b) > 1), sn, S, np.flatnonzero(block == b)[::a.qstride], b))
+    for mname, Sm, mscans, qname, Sq, qscans, b in jobs:
+        S = Sq
+        pos = Sq.T[:, :3, 3]
+        if True:
+            lm = build_map(Sm, mscans, cfg['map']['merge_radius'], cfg['map']['min_obs'])
             if len(lm) < 8:
                 continue
             eng = Engine(lm, ecfg)
-            if a.debug and b == 0:
-                np.savez_compressed(REPO / 'data' / 'work' / 'demos' / 'forest' / f'map_{name}_{session_name(s)}_b0.npz',
-                                    x=lm.x, kind=lm.kind, dataset=f'DigiForests {a.plot} {session_name(s)} (map of block 0)')
-            ptree = cKDTree(pos[mscans])
+            if a.debug and b <= 0:
+                np.savez_compressed(REPO / 'data' / 'work' / 'demos' / 'forest' / f'map_{name}_{mname}.npz',
+                                    x=lm.x, kind=lm.kind, dataset=f'DigiForests {a.plot} {mname}' + (' (map of block 0)' if b == 0 else ''))
+            mpos = Sm.T[mscans, :3, 3]
+            ptree = cKDTree(mpos)
             ltree = cKDTree(lm.x)
             for k in qscans:
                 x = S.sets[k]
                 P = S.pose(k)
                 in_map = bool(len(ptree.query_ball_point(pos[k], 5.0)))
                 q = LandmarkSet(x=x)
-                r = dict(query=f'{session_name(s)}/{S.files[k]}', session=session_name(s), block=int(b), part=a.part,
+                r = dict(query=f'{qname}/{S.files[k]}', session=qname, map_session=mname, block=int(b), part=a.part,
                          in_map=in_map, n=len(x), map_size=len(lm))
                 if len(x):
                     fa = found_again(q, lm, P[:3, :3], P[:3, 3], radius=ecfg.count_radius, tree=ltree)
@@ -243,7 +253,7 @@ def evaluate(a):
     res_dir = REPO / 'data' / 'work' / 'demos' / 'forest' / 'results'
     df.to_csv(res_dir / f'{name}.csv', index=False)
     im = df[df.in_map]
-    summ = dict(name=name, plot=a.plot, variant=a.variant, kind=a.kind, part=a.part, n=len(df), in_map=len(im),
+    summ = dict(name=name, plot=a.plot, variant=a.variant, kind=a.kind, part=a.part, map_session=a.map_session, n=len(df), in_map=len(im),
                 answered=int(df.answered.sum()), correct=int(df.found.sum()), found=int(im.found.sum()),
                 wrong=int(df.wrong.sum()), correct_2d=int(df.found_2d.sum()), wrong_place=int(df.wrong_place.sum()), answered_not_in_map=int((df.answered & ~df.in_map).sum()),
                 landmarks_per_scan_median=float(df.n.median()), found_again_in_map=float(im.found_again.mean()),
@@ -296,5 +306,6 @@ if __name__ == '__main__':
     ap.add_argument('--chance', action='store_true')
     ap.add_argument('--debug', type=int, default=0)
     ap.add_argument('--force', action='store_true')
+    ap.add_argument('--map-session', default='', help='across sessions: name of the map session (e.g. 2023-03_exp20-d2)')
     a = ap.parse_args()
     extract(a) if a.stage == 'extract' else evaluate(a)

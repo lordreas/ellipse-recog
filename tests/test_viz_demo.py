@@ -70,3 +70,30 @@ def test_figures(demo_dir):
     out = demo_dir / 'figures' / 'overview.png'
     figures.main(['overview', '--demo', f'a={demo_dir}:ours', f'b={demo_dir}:ours:q004', '--out', str(out)])
     assert out.exists() and out.stat().st_size > 50_000
+
+
+def test_per_query_maps_and_name_matching(tmp_path):
+    """Queries against different maps (map in the debug file) and results rows named <query> with a map column."""
+    import pandas as pd
+    from rerun.chunk import RrdReader
+    from ellipse_recog.viz import demo
+    rng = np.random.default_rng(0)
+    (tmp_path / 'debug' / 'v').mkdir(parents=True)
+    (tmp_path / 'results').mkdir()
+    rows = []
+    for k, mapname in enumerate(['A', 'B']):
+        X = rng.uniform(0, 10 * (k + 1), (300, 3))
+        q = X[:40] - X[:40].mean(0)
+        np.savez(tmp_path / 'debug' / 'v' / f'q{k}__{mapname}.npz', q_x=q, map_x=X, map='map' + mapname, accepted=True,
+                 est_R=np.eye(3), est_t=X[:40].mean(0), true_R=np.eye(3), true_t=X[:40].mean(0),
+                 matches=np.c_[np.arange(40), np.arange(40)], vote_t=X[:50], vote_yaw=np.zeros(50),
+                 vote_w=np.ones(50), vote_group=np.r_[np.zeros(10, int), -np.ones(40, int)])
+        rows.append(dict(query=f'q{k}', map=mapname, part='report', in_map=True, answered=True, found=True, wrong=False,
+                         te=0.0, re=0.0))
+    pd.DataFrame(rows).to_csv(tmp_path / 'results' / 'v.csv', index=False)
+    files, df = D.select_queries(tmp_path, 'v')
+    assert len(files) == 2 and set(D.rows_of(df)) == {'q0__A', 'q1__B'}
+    out = tmp_path / 'x.rrd'
+    demo.main([str(tmp_path), '--variant', 'v', '--save', str(out)])
+    ents = {str(ch.entity_path) for ch in RrdReader(out).stream()}
+    assert '/map/landmarks' in ents and '/votes/map' in ents
