@@ -987,3 +987,96 @@ Equality with the torch reference (`ours_vote`, `ours_vote_dense`):
 - GPU memory: 213 MiB for the map structures and 57 MiB working memory per
   query (torch reference: 147 + 863 MiB).
 - 183 tests pass.
+
+### C1: which landmarks of one camera image are found again (`scripts/study/camera_landmarks.py`, `redetect.py`)
+
+Validation split only (ground truth used for diagnosis): 414 query images
+(A 69, B 21, B2 21, C 217, D 86) and the 429 map images within 100 m of
+them. Landmark types: SAM segments (`sam_*`), semantic classes from
+Mask2Former trained on Mapillary Vistas (`sem_*`; vehicles and people are
+removed, as the user proposed with a YOLO-like mask network), SuperPoint
+corners restricted by class (`corners_*`), ground marks, vertical lines, and
+the present `mono_objects`. Depth sources: LiDAR points projected into the
+image (upper bound) and the cached monocular depth (Depth Anything 3 metric).
+Map sides: M1 = the same landmark type from the map images with LiDAR depth,
+merged within 0.5 m, seen in at least 2 frames; M2 = the LiDAR object map of
+`ours` (68,699 objects). "Found again" = a map landmark within 0.8 m at the
+true pose. Chance = the same after a random shift of 3-8 m.
+
+Opposite direction (B, B2, D; 128 images): landmarks per image / share found
+again / chance:
+
+| type | LiDAR depth, M1 | LiDAR depth, M2 | monocular depth, M1 with LiDAR depth | monocular depth, M2 |
+|---|---|---|---|---|
+| corners on static classes (`corners_static`) | 146 / 57% / 14% | – | 414 / 34% / 15% | – |
+| corners on structures (`corners_struct`: poles, signs, buildings, fences, walls) | 74 / 59% / 6% | 74 / 33% / 5% | 174 / 28% / 6% | 174 / 12% / 4% |
+| semantic objects (`sem_obj`: poles, signs, static objects) | 8 / 53% / 1% | 8 / 66% / 6% | 9 / 12% / 1% | 9 / 15% / 5% |
+| SAM segments on static classes | 56 / 39% / 6% | 56 / 34% / 6% | 66 / 18% / 6% | 66 / 11% / 5% |
+| ground marks | 2 / 37% / 5% | – | 1 / 36% / 4% | – |
+| LiDAR objects in the camera view (reference) | – | 33 / 68% / 12% | – | – |
+| present `mono_objects` | – | – | – | 4 / 12% / 4% |
+
+- Agreed criterion (at least 40 landmarks per image, at least 40% found
+  again in the opposite direction, chance at most half the share): passed
+  with LiDAR depth by the corner types against M1 and by `corners_struct`
+  against M2; not passed by any type with monocular depth.
+- Cause: the monocular depth per landmark. After the per-image scale
+  correction the position is off by 1.3-1.8 m (median) for corners, 2.4-4 m
+  for segments and 3-4.7 m for poles; the monocular / LiDAR depth ratio of
+  poles spans 0.75-1.22 (10th to 90th percentile). The lead session checked
+  one overlay: all corners on a utility pole are wrong with monocular depth
+  and right with LiDAR depth.
+- "Found again" for corners means that some map corner of the type lies
+  within 0.8 m, not that the same physical corner was detected. It measures
+  structure, which serves verification; tuple hashing needs positions that
+  repeat.
+- Classes against M2 with LiDAR depth: traffic signs 88-89%, billboards 88%,
+  utility poles 74%, poles 55% (chance 3-6%).
+- A thin-or-wide attribute agrees between camera landmark and LiDAR object
+  for 62% of true matches and 25% of chance matches.
+- 17 of the 21 B2 validation images have water or dirt on the lens (the
+  monocular scale is off by a factor of 12); B2 does not test camera
+  methods.
+- Dense tuples: all 4-subsets within a 30 m span give 1.4e5 true 4-subsets
+  per query image for `corners_struct` with LiDAR depth, but 1.9e12 map
+  tuples for the whole route. For `sem_obj` against M2 with monocular depth
+  90% of the images have no true 4-subset.
+- C2 (visual words): the DINOv2 features of map-side `corners_static` were
+  clustered into 256 words; words were ranked by their re-detection rate on
+  one half of the route and tested on the other half. The best 80 corners per
+  image (monocular query) are found again at 49% (chance 18%), a random 80 at
+  34%, the nearest 80 at 41%. Selection by appearance helps; it does not
+  remove the depth error.
+
+### C4: depth from a few frames (`scripts/study/fewframe_depth.py`)
+
+Frames 0.1, 0.3 and 0.5 s before the query (0.85, 2.55 and 4.3 m of travel
+at the median). Variants, all camera-only: SuperPoint + LightGlue matches,
+relative pose from the essential matrix, triangulation, scale from the
+median of the monocular depth; Depth Anything 3 in its any-view mode
+(DA3-LARGE-1.1); an oracle with the true relative poses.
+
+- Coverage: 12-13% of the corners get a triangulated depth with an expected
+  error below 2%. The car moves along the camera axis (1.3 deg off at the
+  median), and corners within 10 deg of the travel direction get no usable
+  depth. 21.5% of the B and D images get no few-frame depth at all, because
+  the relative pose fails its check (night, rain).
+- Accuracy in the opposite direction (median 3D error, `corners_struct`):
+  monocular 2.51 m; any-view network with estimated poses 1.74 m (80%
+  coverage); triangulated 1.21 m (12% coverage; the monocular error on the
+  same corners is 1.52 m); triangulated with the LiDAR scale 0.64 m; true
+  poses 0.57 m.
+- The camera-only metric scale is off by 6.0-6.5% per image at the median,
+  twice what the lead session had assumed (3%).
+- Poles: 3.67 m monocular, 2.10 m triangulated (10% coverage); the any-view
+  network does not lower the pole error (3.85 m).
+- Re-detection in the opposite direction: no type passes the criterion when
+  images without few-frame depth count as zero. `corners_static` against M1
+  passes narrowly on the images that have depth (41-44% found, chance 16-17%).
+- Objects clustered from the any-view depth: 3 per image, 19% found again
+  against M2 (reference: 33 LiDAR objects in the camera view, 68%).
+- Time under load: 4 views through the any-view network 0.46 s; three
+  LightGlue pairs and poses 0.12 s.
+- Reading: frames from a forward camera on a forward-moving car give little
+  parallax where the landmarks are. A side-looking camera or a stereo pair
+  would; Boreas has neither.
