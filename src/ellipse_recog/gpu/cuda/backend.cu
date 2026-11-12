@@ -1129,3 +1129,123 @@ extern "C" __global__ void group_solve(const i64* __restrict__ skey, const i64* 
         for (int k = 0; k < 3; ++k) o[24 + k] = tf[k];
     }
 }
+
+// ---- fused vote stage: both grids in one array (grid 1 keys carry bit 62), one sort per step -------
+extern "C" __global__ void vote_bins2(const double* __restrict__ Rt, const i64* __restrict__ keys,
+                                      const i64* __restrict__ kept, int n, i64 n_map_tuples, double cell,
+                                      double yaw_step, int nyaw, i64* __restrict__ bins, i64* __restrict__ pair)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    const i64 c = kept[i];
+    const double* p = Rt + 12 * c;
+    const double yaw = atan2(p[3], p[0]);
+#pragma unroll
+    for (int g = 0; g < 2; ++g) {
+        const double shift = g ? 0.5 : 0.0;
+        const i64 kx = (i64)floor(p[9] / cell + shift) + (1LL << 22);
+        const i64 ky = (i64)floor(p[10] / cell + shift) + (1LL << 22);
+        i64 ka = (i64)floor(yaw / yaw_step + shift) % nyaw;
+        if (ka < 0) ka += nyaw;
+        bins[g * (i64)n + i] = ((i64)g << 62) | (kx << 32) | (ky << 8) | ka;
+    }
+    const i64 k = keys[c];
+    pair[i] = ((k >> 32) / 24) * n_map_tuples + (k & 0xffffffffLL);
+}
+
+extern "C" __global__ void run_starts(const i64* __restrict__ s, int n, i64* __restrict__ first)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) first[i] = i == 0 || s[i] != s[i - 1];
+}
+
+// rank[i] = bin of sorted entry i (both grids); inverse bin per (grid, candidate), bin keys, and the
+// (bin, pair) keys whose distinct values are the votes; nb = [bins of grid 0, bins of both grids].
+extern "C" __global__ void bin_scatter(const i64* __restrict__ sb, const i64* __restrict__ order,
+                                       const i64* __restrict__ rank, int n2, int n, const i64* __restrict__ pair,
+                                       int sh, i64* __restrict__ inv, i64* __restrict__ ub, i64* __restrict__ k2,
+                                       i64* __restrict__ nb)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n2) return;
+    const i64 r = rank[i], j = order[i];
+    inv[j] = r;
+    ub[r] = sb[i];
+    k2[j] = (r << sh) | pair[j < n ? j : j - n];
+    if ((sb[i] >> 62) == 0 && (i + 1 == n2 || (sb[i + 1] >> 62) != 0)) nb[0] = r + 1;
+    // the last bin before the sentinel keys (candidates that failed the residual gate) ends grid 1
+    if (sb[i] != 0x7fffffffffffffffLL && (i + 1 == n2 || sb[i + 1] == 0x7fffffffffffffffLL)) nb[1] = r + 1;
+}
+
+extern "C" __global__ void bin_votes(const i64* __restrict__ s2, int n2, int sh, unsigned long long* __restrict__ votes)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n2 && (i == 0 || s2[i] != s2[i - 1])) atomicAdd(votes + (s2[i] >> sh), 1ULL);
+}
+
+// select_groups after torch.topk: stable merge of the two top lists (grid 0 first on equal votes, as the
+// reference's concatenation and stable sort), bin centres, greedy selection; writes the group of each
+// kept bin into `table` (global bin index), the group votes and the number of groups. One thread.
+extern "C" __global__ void vote_choose(const i64* __restrict__ v0, const i64* __restrict__ i0, int n0,
+                                       const i64* __restrict__ v1, const i64* __restrict__ i1, int n1,
+                                       const i64* __restrict__ ub, i64 u0, int groups, double cell,
+                                       double yaw_step, i64* __restrict__ table, i64* __restrict__ gvotes,
+                                       int* __restrict__ ngroups)
+{
+    if (blockIdx.x || threadIdx.x) return;
+    const double two_pi = 2 * 3.141592653589793;
+    double kc[64][3];
+    i64 kb[64], kv[64];
+    int nk = 0, a = 0, b = 0;
+    while ((a < n0 || b < n1) && nk < groups) {
+        const bool from0 = b >= n1 || (a < n0 && v0[a] >= v1[b]);
+        const i64 v = from0 ? v0[a] : v1[b];
+        const i64 bin = from0 ? i0[a] : i1[b] + u0;
+        const double shift = from0 ? 0.0 : 0.5;
+        if (from0) ++a; else ++b;
+        const i64 key = ub[bin] & ~(1LL << 62);
+        const i64 kx = (key >> 32) - (1LL << 22), ky = ((key >> 8) & 0xffffff) - (1LL << 22), ka = key & 0xff;
+        const double c0 = ((double)kx - shift + 0.5) * cell, c1 = ((double)ky - shift + 0.5) * cell,
+                     c2 = ((double)ka - shift + 0.5) * yaw_step;
+        bool ok = true;
+        for (int j = 0; j < nk && ok; ++j) {
+            const double d0 = fabs(c0 - kc[j][0]), d1 = fabs(c1 - kc[j][1]);
+            double d2 = fabs(c2 - kc[j][2]);
+            d2 = fmin(d2, two_pi - d2);
+            if (d0 < cell - 1e-9 && d1 < cell - 1e-9 && d2 < yaw_step - 1e-9) ok = false;
+        }
+        if (ok) { kc[nk][0] = c0; kc[nk][1] = c1; kc[nk][2] = c2; kb[nk] = bin; kv[nk] = v; ++nk; }
+    }
+    for (int j = 0; j < nk; ++j) { table[kb[j]] = j; gvotes[j] = kv[j]; }
+    *ngroups = nk;
+}
+
+// vote_bins2 over all candidates (no compaction): a candidate that failed the residual gate gets the
+// sentinel key in both grids (sorted last, never a group); nfits counts the others.
+extern "C" __global__ void vote_bins3(const double* __restrict__ Rt, const i64* __restrict__ keys,
+                                      const int* __restrict__ count, int n, i64 n_map_tuples, double cell,
+                                      double yaw_step, int nyaw, i64* __restrict__ bins, i64* __restrict__ pair,
+                                      unsigned long long* __restrict__ nfits)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    if (count[i] < 0) {
+        bins[i] = bins[(i64)n + i] = 0x7fffffffffffffffLL;
+        pair[i] = 0;
+        return;
+    }
+    atomicAdd(nfits, 1ULL);
+    const double* p = Rt + 12 * (i64)i;
+    const double yaw = atan2(p[3], p[0]);
+#pragma unroll
+    for (int g = 0; g < 2; ++g) {
+        const double shift = g ? 0.5 : 0.0;
+        const i64 kx = (i64)floor(p[9] / cell + shift) + (1LL << 22);
+        const i64 ky = (i64)floor(p[10] / cell + shift) + (1LL << 22);
+        i64 ka = (i64)floor(yaw / yaw_step + shift) % nyaw;
+        if (ka < 0) ka += nyaw;
+        bins[g * (i64)n + i] = ((i64)g << 62) | (kx << 32) | (ky << 8) | ka;
+    }
+    const i64 k = keys[i];
+    pair[i] = ((k >> 32) / 24) * n_map_tuples + (k & 0xffffffffLL);
+}

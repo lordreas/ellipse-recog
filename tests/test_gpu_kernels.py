@@ -171,8 +171,9 @@ def test_wide_pool_rule(scene):
     assert min(int(nt.item()), 1024) == len(want)
 
 
-@pytest.mark.parametrize('reference_lookup', [False, True])
-def test_vote_decision_matches_ours_vote(scene, reference_lookup):
+@pytest.mark.parametrize('reference_lookup,fused_votes,no_wait', [(False, True, True), (True, True, True),
+                                                                    (False, True, False), (False, False, False)])
+def test_vote_decision_matches_ours_vote(scene, reference_lookup, fused_votes, no_wait):
     """``Backend.run_vote`` against the torch reference ``ours_vote.VoteFirst``: same counters, groups, votes,
     pooled pairs, counts and decision; poses within 1e-9 (with the reference's lookup plugged in, or the
     built-in float64 grid)."""
@@ -182,7 +183,9 @@ def test_vote_decision_matches_ours_vote(scene, reference_lookup):
     ref_engine = VoteFirst(index, CFG, **VOTE_DEFAULTS)
     ref = ref_engine.run(q, _map_rule_pool(1024, None)(q, None, scene['desc'], CFG, 'geometry'))
     lookup = ref_engine.grid if reference_lookup else None
-    got = B.Backend(index, CFG, cap=1024, lookup=lookup, lookup_chunk=512).run_vote(q, VOTE_DEFAULTS)
+    be = B.Backend(index, CFG, cap=1024, lookup=lookup, lookup_chunk=512)
+    be.fused_votes, be.no_kept_wait = fused_votes, no_wait
+    got = be.run_vote(q, VOTE_DEFAULTS)
     for k in ('tuples', 'probes', 'candidates', 'fits', 'groups'):
         assert got[k] == ref[k], k
     assert ref['groups'] > 0
@@ -210,3 +213,16 @@ def test_vote_cap_keeps_the_reference_order(scene):
     assert got['candidates'] == ref['candidates'] > 100 and got['fits'] == ref['fits'] == 100
     for k in ('votes', 'pairs', 'count'):
         np.testing.assert_array_equal(got[k], ref[k])
+
+
+def test_vote_without_any_fit_passing_the_gate(scene):
+    """All candidates fail the residual gate: no groups, no answer (both vote paths)."""
+    from dataclasses import replace
+    from ellipse_recog.methods.ours_vote import VOTE_DEFAULTS, decide
+    cfg = replace(CFG, fit_radius=1e-9)
+    for no_wait in (True, False):
+        be = B.Backend(scene['index'], cfg, cap=1024)
+        be.no_kept_wait = no_wait
+        got = be.run_vote(scene['q'], VOTE_DEFAULTS)
+        assert got['candidates'] > 0 and got['fits'] == 0 and got['groups'] == 0
+        assert decide(got, VOTE_DEFAULTS)[0] is None

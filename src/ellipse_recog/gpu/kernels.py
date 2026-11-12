@@ -336,3 +336,57 @@ def group_solve(skey, packed, bestq, bestm, ng, groups: int, xq, xm, grid: Objec
            grid.ox, grid.ids, grid.start, grid.count, *grid.scalars, radii, i32(len(radii)), f64(final_radius),
            out, matches, shared=shared)
     return out, matches
+
+
+# ---- fused vote stage ----------------------------------------------------------------------------
+def vote_bins2(Rt, keys, kept, n_map_tuples: int, cell: float, yaw_step: float, nyaw: int):
+    """Bin keys of both grids in one array (grid 0, then grid 1 with bit 62) and the pair of every kept candidate."""
+    n = len(kept)
+    bins = torch.empty(2 * n, dtype=torch.int64, device=Rt.device)
+    pair = torch.empty(n, dtype=torch.int64, device=Rt.device)
+    launch('vote_bins2', _blocks(n, 256), 256, Rt, keys, kept, i32(n), np.int64(n_map_tuples), f64(cell), f64(yaw_step),
+           i32(nyaw), bins, pair)
+    return bins, pair
+
+
+def run_starts(s):
+    first = torch.empty(len(s), dtype=torch.int64, device=s.device)
+    launch('run_starts', _blocks(len(s), 256), 256, s, i32(len(s)), first)
+    return first
+
+
+def bin_scatter(sb, order, rank, n: int, pair, sh: int):
+    n2, dev = len(sb), sb.device
+    inv, ub, k2 = (torch.empty(n2, dtype=torch.int64, device=dev) for _ in range(3))
+    nb = torch.zeros(2, dtype=torch.int64, device=dev)
+    launch('bin_scatter', _blocks(n2, 256), 256, sb, order, rank, i32(n2), i32(n), pair, i32(sh), inv, ub, k2, nb)
+    return inv, ub, k2, nb
+
+
+def bin_votes(s2, sh: int):
+    votes = torch.zeros(len(s2), dtype=torch.int64, device=s2.device)
+    launch('bin_votes', _blocks(len(s2), 256), 256, s2, i32(len(s2)), i32(sh), votes)
+    return votes
+
+
+def vote_choose(top0, top1, ub, u0: int, groups: int, cell: float, yaw_step: float, nbins: int):
+    assert groups <= 64
+    dev = ub.device
+    table = torch.full((nbins,), -1, dtype=torch.int64, device=dev)
+    gvotes = torch.zeros(groups, dtype=torch.int64, device=dev)
+    ng = torch.zeros(1, dtype=torch.int32, device=dev)
+    launch('vote_choose', 1, 32, top0.values.contiguous(), top0.indices.contiguous(), i32(len(top0.values)),
+           top1.values.contiguous(), top1.indices.contiguous(), i32(len(top1.values)), ub, np.int64(u0), i32(groups),
+           f64(cell), f64(yaw_step), table, gvotes, ng)
+    return table, gvotes, ng
+
+
+def vote_bins3(Rt, keys, count, n_map_tuples: int, cell: float, yaw_step: float, nyaw: int):
+    """``vote_bins2`` over all candidates; sentinel keys for candidates that failed the gate; number of fits."""
+    n = len(keys)
+    bins = torch.empty(2 * n, dtype=torch.int64, device=Rt.device)
+    pair = torch.empty(n, dtype=torch.int64, device=Rt.device)
+    nfits = torch.zeros(1, dtype=torch.int64, device=Rt.device)
+    launch('vote_bins3', _blocks(n, 256), 256, Rt, keys, count, i32(n), np.int64(n_map_tuples), f64(cell),
+           f64(yaw_step), i32(nyaw), bins, pair, nfits)
+    return bins, pair, nfits

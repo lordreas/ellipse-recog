@@ -22,10 +22,13 @@ plus a margin inside ``ExactLookup``, which keeps the pairs whose float64 distan
 the candidate pairs then equal those of the processor code with every lookup.
 
 ``run_vote`` is the vote-first decision of ``ours_vote`` (same result keys as ``VoteFirst.run``): votes on
-two grids, ``torch.topk`` on the same vote tensor as the reference (its tie order is not by index),
-greedy group selection, pooled pairs by mutual best support, and one kernel with one block per group for
-the pooled fit, the fixed passes, the match count (float32 in the reference's operation order) and the
-final fits. With ``lookup=torch_ops.HashGrid`` plugged in, every output equals the reference on the
+two grids in custom kernels (both grids in one array: one sort for the bins, one for the distinct
+(bin, pair) keys, one wait for the bin counts), ``torch.topk`` on the same vote tensors as the reference
+(its tie order is not by index), one kernel for the stable merge of the two top lists and the greedy
+group selection, pooled pairs by mutual best support, and one kernel with one block per group for the
+pooled fit, the fixed passes, the match count (float32 in the reference's operation order) and the final
+fits. Host waits per query: the pair count, the kept fits, the bin counts, the final transfer.
+``fused_votes = False`` runs the earlier vote stage with torch operations (same result). With ``lookup=torch_ops.HashGrid`` plugged in, every output equals the reference on the
 validation split; the built-in float64 grid differs from its float32 test by single pairs at the radius.
 
 The ``processor_*`` functions are the processor code of every stage (``tuplehash`` and ``ours``), the
@@ -98,6 +101,8 @@ class Backend:
             raise ValueError(f'unknown impl {impl!r}')
         self.index, self.cfg, self.cap, self.impl, self.fused, self.device = index, cfg, cap, impl, fused, device
         self.take, self.lookup_chunk = take, lookup_chunk
+        self.fused_votes = True
+        self.no_kept_wait = True             # all candidates in the vote kernels: no wait for the kept fits
         self._vote_grid = None
         self._pinned = torch.empty((0, 3), dtype=torch.float64).pin_memory()
         self.xm = torch.as_tensor(index.xy, dtype=torch.float64, device=device).contiguous()
@@ -227,17 +232,63 @@ class Backend:
         keys, n = self._vote_pairs(h, good, int(vote['max_candidates']))
         clock.mark('lookup_s')
         Rt, rms, count = self.fit(x, pool, keys)
-        kept = torch.nonzero(count >= 0).squeeze(1)
         clock.mark('fit_s')
         scal = torch.stack([torch.clamp(ntup[0].long(), max=len(pool)), good.long().sum()]).double()
-        res.update(candidates=int(n), fits=int(len(kept)))
-        if not len(kept):
-            res.update(tuples=int(scal[0]), probes=int(scal[1]), timing=clock.times())
-            return res
+        res['candidates'] = int(n)
+        nfits = None
+        if self.no_kept_wait and len(keys):
+            # every candidate enters the vote kernels; those that failed the gate carry a sentinel bin key
+            kept, nfits = None, None
+        else:
+            kept = torch.nonzero(count >= 0).squeeze(1)
+            res['fits'] = int(len(kept))
+            if not len(kept):
+                res.update(tuples=int(scal[0]), probes=int(scal[1]), timing=clock.times())
+                return res
         ny = int(round(2 * math.pi / math.radians(vote['yaw_step_deg'])))
         ystep, cell = 2 * math.pi / ny, float(vote['cell'])
-        b0, b1, pair = K.vote_bins(Rt, keys, kept, len(self.index.tuples), cell, ystep, ny)
         sh = int(self.cap * len(self.index.tuples)).bit_length()
+        if kept is None:
+            inv0, inv1, t0, t1, ng, gvotes, nfits = self._votes_fused(Rt, keys, None, G, cell, ystep, ny, sh, count)
+            kept = torch.arange(len(keys), device=keys.device)
+        elif self.fused_votes:
+            inv0, inv1, t0, t1, ng, gvotes, _ = self._votes_fused(Rt, keys, kept, G, cell, ystep, ny, sh)
+        else:
+            inv0, inv1, t0, t1, ng, gvotes, _ = self._votes_torch(Rt, keys, kept, G, cell, ystep, ny, sh)
+        clock.mark('vote_s')
+        gid, pkey = K.vote_members(inv0, inv1, t0, t1, keys, kept, pool, self.mtuples)
+        skey = torch.sort(pkey).values
+        packed, bestq, bestm = K.pool_runs(skey, G, N, len(self.index.xy))
+        clock.mark('pool_pairs_s')
+        radii = torch.as_tensor(np.asarray(vote['pool_radii'], dtype=np.float64), device=self.device)
+        gout, matches = K.group_solve(skey, packed, bestq, bestm, ng, G, x, self.xm, self._vote_grid, radii,
+                                      float(vote['final_radius'] or 0.0))
+        clock.mark('group_s')
+        if nfits is not None:
+            scal = torch.cat([scal, nfits.double()])
+        tr = torch.cat([scal, ng.double(), gvotes.double(), gout.reshape(-1), matches.double().reshape(-1)]).cpu().numpy()
+        clock.mark('transfer_s', sync=False)
+        res.update(tuples=int(tr[0]), probes=int(tr[1]))
+        if nfits is not None:
+            res['fits'] = int(tr[2])
+        tr = tr[len(scal):]
+        g_n = int(tr[0])
+        gv = tr[1:1 + G].astype(np.int64)
+        go = tr[1 + G:1 + G + 27 * G].reshape(G, 27)
+        mt = tr[1 + G + 27 * G:].reshape(G, N, 2).astype(np.int64)
+        nmatch = go[:, 2].astype(np.int64)
+        pose = np.concatenate([np.full(nmatch[g], g) for g in range(g_n)]) if g_n else np.zeros(0, np.int64)
+        mq = np.concatenate([mt[g, :nmatch[g], 0] for g in range(g_n)]) if g_n else np.zeros(0, np.int64)
+        mm = np.concatenate([mt[g, :nmatch[g], 1] for g in range(g_n)]) if g_n else np.zeros(0, np.int64)
+        res.update(groups=g_n, votes=gv[:g_n], pairs=go[:g_n, 0].astype(np.int64), count=go[:g_n, 1].astype(np.int64),
+                   R_pool=go[:g_n, 3:12].reshape(-1, 3, 3), t_pool=go[:g_n, 12:15].copy(),
+                   R=go[:g_n, 15:24].reshape(-1, 3, 3), t=go[:g_n, 24:27].copy(),
+                   match_pose=pose, match_q=mq, match_m=mm, timing=clock.times())
+        return res
+
+    def _votes_torch(self, Rt, keys, kept, G, cell, ystep, ny, sh):
+        """Vote stage with torch operations (bins, distinct-pair votes, torch.topk, greedy selection)."""
+        b0, b1, pair = K.vote_bins(Rt, keys, kept, len(self.index.tuples), cell, ystep, ny)
         # vote_ops.distinct_votes with sorts and prefix sums (one wait for both bin counts): bins in sorted key
         # order and their distinct-pair votes, the same tensor as the reference's torch.unique + bincount
         parts, nbins = [], []
@@ -275,32 +326,30 @@ class Backend:
         keep, ng, t0, t1 = K.vote_select(ccenter, grid_id.contiguous(), bin_id.contiguous(), G, cell, ystep,
                                          len(grids[0][1]), len(grids[1][1]))
         gvotes = cvotes[keep.long()]
-        clock.mark('vote_s')
-        gid, pkey = K.vote_members(grids[0][0], grids[1][0], t0, t1, keys, kept, pool, self.mtuples)
-        skey = torch.sort(pkey).values
-        packed, bestq, bestm = K.pool_runs(skey, G, N, len(self.index.xy))
-        clock.mark('pool_pairs_s')
-        radii = torch.as_tensor(np.asarray(vote['pool_radii'], dtype=np.float64), device=self.device)
-        gout, matches = K.group_solve(skey, packed, bestq, bestm, ng, G, x, self.xm, self._vote_grid, radii,
-                                      float(vote['final_radius'] or 0.0))
-        clock.mark('group_s')
-        tr = torch.cat([scal, ng.double(), gvotes.double(), gout.reshape(-1), matches.double().reshape(-1)]).cpu().numpy()
-        clock.mark('transfer_s', sync=False)
-        res.update(tuples=int(tr[0]), probes=int(tr[1]))
-        tr = tr[2:]
-        g_n = int(tr[0])
-        gv = tr[1:1 + G].astype(np.int64)
-        go = tr[1 + G:1 + G + 27 * G].reshape(G, 27)
-        mt = tr[1 + G + 27 * G:].reshape(G, N, 2).astype(np.int64)
-        nmatch = go[:, 2].astype(np.int64)
-        pose = np.concatenate([np.full(nmatch[g], g) for g in range(g_n)]) if g_n else np.zeros(0, np.int64)
-        mq = np.concatenate([mt[g, :nmatch[g], 0] for g in range(g_n)]) if g_n else np.zeros(0, np.int64)
-        mm = np.concatenate([mt[g, :nmatch[g], 1] for g in range(g_n)]) if g_n else np.zeros(0, np.int64)
-        res.update(groups=g_n, votes=gv[:g_n], pairs=go[:g_n, 0].astype(np.int64), count=go[:g_n, 1].astype(np.int64),
-                   R_pool=go[:g_n, 3:12].reshape(-1, 3, 3), t_pool=go[:g_n, 12:15].copy(),
-                   R=go[:g_n, 15:24].reshape(-1, 3, 3), t=go[:g_n, 24:27].copy(),
-                   match_pose=pose, match_q=mq, match_m=mm, timing=clock.times())
-        return res
+        return grids[0][0], grids[1][0], t0, t1, ng, gvotes, None
+
+    def _votes_fused(self, Rt, keys, kept, G, cell, ystep, ny, sh, count=None):
+        """Vote stage in custom kernels: both grids in one array, one sort for the bins and one for the
+        distinct (bin, pair) keys, one wait for the two bin counts, torch.topk on the same vote tensors as
+        the reference, then one kernel for the merge of the two top lists and the greedy selection."""
+        nfits = None
+        if kept is None:                     # all candidates, sentinel keys for those that failed the gate
+            n = len(keys)
+            bins, pair, nfits = K.vote_bins3(Rt, keys, count, len(self.index.tuples), cell, ystep, ny)
+        else:
+            n = len(kept)
+            bins, pair = K.vote_bins2(Rt, keys, kept, len(self.index.tuples), cell, ystep, ny)
+        sb, order = torch.sort(bins)
+        rank = torch.cumsum(K.run_starts(sb), 0) - 1
+        inv, ub, k2, nb = K.bin_scatter(sb, order, rank, n, pair, sh)
+        s2 = torch.sort(k2).values
+        votes = K.bin_votes(s2, sh)
+        u0, u = (int(v) for v in nb.cpu().numpy())
+        u1 = u - u0
+        top0 = torch.topk(votes[:u0], min(4 * G, u0))
+        top1 = torch.topk(votes[u0:u], min(4 * G, u1))
+        table, gvotes, ng = K.vote_choose(top0, top1, ub, u0, G, cell, ystep, 2 * n)
+        return inv[:n], inv[n:], table, table, ng, gvotes, nfits
 
     def _vote_pairs(self, h, good, cap: int):
         """Candidate keys (slot << 32 | map row) and their number before the cap. Above ``cap`` the first
