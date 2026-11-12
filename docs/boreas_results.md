@@ -1,4 +1,4 @@
-# Boreas results (2026-11-11, all six query sets)
+# Boreas results (2026-11-12, all six query sets and the hold-out)
 
 Single-frame place recognition without a prior on Boreas: one LiDAR scan plus
 its forward image in, a map pose out, or "not in map". All seven planned
@@ -26,60 +26,79 @@ every intermediate number are in [boreas_log.md](boreas_log.md).
    B2 76%) but drops across seasons (C 52%, D 43%). The cause is the
    acceptance test, not retrieval: in 93–100% of the failed condition
    queries the correct tuple is retrieved and fits, and is then rejected.
-5. **`ours`** (user decision 2026-11-11) adds a refit before the decision, a
-   lower assumed re-match rate and a pose polish; retrieval is unchanged.
-   Test split:
+5. **`ours`** (user decision 2026-11-11; sequential search with a 2 s
+   budget) adds a refit before the decision, a lower assumed re-match rate
+   and a pose polish. Test split: A 100%, B 100%, B2 93%, C 84%, D 78%.
+6. **New on 2026-11-12: one decision per query from pose votes, on the GPU
+   (`ours_vote`).** Map, objects, tuples and candidates are those of `ours`.
+   All candidates vote for a pose; each of the 8 largest vote groups gets one
+   pose fit on the object pairs of all its tuples, one match count and one
+   threshold test. Work per query is fixed; there is no time budget. Test
+   split, finds the place / within (0.25 m, 2°) **before ICP**:
 
    | | A | B | B2 | C (conditions, same view) | D (conditions, opposite view) |
    |---|---:|---:|---:|---:|---:|
-   | finds the place | 100% | 100% | 93% | 84% | 78% |
-   | within (0.25 m, 2°) **before ICP** | 98% | 97% | 89% | 82% | 76% |
-   | best baseline, finds the place | 100% (Scan Context, filtered; MegaLoc) | 78% (BTC) | 67% (BTC) | 92% (MegaLoc) | 40% (BTC) |
-   | best baseline within (0.25 m, 2°) before ICP | 97% (MegaLoc) | 46% (BTC) | 36% (BTC) | 73% (MegaLoc) | 20% (BTC) |
+   | `ours` | 100 / 98 | 100 / 97 | 93 / 89 | 84 / 82 | 78 / 76 |
+   | `ours_vote` | 100 / 100 | 100 / 100 | 98 / 98 | 97 / 94 | 95 / 90 |
+   | `ours_vote_dense` (map tuples from 3 of 7 neighbours) | 100 / 100 | 100 / 100 | 99 / 99 | 98 / 95 | 97 / 93 |
+   | BEVPlace++, 50 candidates (LiDAR, learned) | 100 / 90 | 100 / 51 | 100 / 42 | 97 / 76 | 95 / 40 |
+   | MegaLoc with local matching (camera) | 100 / 97 | 4 / 0 | 3 / 0 | 92 / 73 | 2 / 0 |
 
-   Its median error before ICP is 6–10 cm and 0.1°.
-6. **No wrong answers.** No variant of `ours` returned a wrong pose (0 of
-   3,279 answers for the best variant) or accepted any of the 615 not-in-map
-   queries. BTC shares this property; Scan Context, STD and the two camera
-   baselines need a score threshold.
-7. **Where baselines are ahead: same-view queries.** MegaLoc with local
-   matching finds the place for 100% of same-view queries in snow, rain and
-   summer (`ours`: 77%, 97%, 81%) and for 100% of the
-   hold-out same-view queries (92%). At night it drops to 67% (82%). Scan
-   Context with a point filter, followed by ICP, is also ahead in rain,
-   summer and night (98–100%). In the opposite view every baseline is behind
-   (at most 78% five days later, at most 52% across conditions).
-8. **Speed is not a selling point yet.** Retrieval and verification take
-   21 ms (median) when the answer is found, but object extraction adds
-   0.34–0.41 s per scan in Python, failed queries use the whole 2 s budget,
-   and not-in-map queries take 1.5 s. BTC takes 0.2 s in every case. A first
-   GPU benchmark evaluates every candidate of a query in at most 75 ms
-   (validation queries, extraction not included); see the Time section.
+7. **A learned LiDAR baseline is level at the place level.** BEVPlace++ with
+   its released KITTI weights finds the place as often as `ours_vote` in
+   every set, also in the opposite view, and more often on the hold-out
+   same-view queries (99.8% against 96–98%). The earlier margin of `ours`
+   over the baselines in the opposite view (22–38 points over BTC) does not
+   hold against it. `ours_vote` is ahead in four points: no wrong answer,
+   pose before ICP, snow (98–99% against 84–89%) and time.
+8. **No wrong answers.** No variant of `ours` returned a wrong pose (0 of
+   3,712 answers for `ours_vote` on the test split, 0 of 2,284 on the
+   hold-out) or answered any of the 615 not-in-map queries. BEVPlace++ always
+   answers; at the threshold with no wrong answer on validation it gives 4
+   wrong answers in 3,697 on the test split and 1 in 2,345 on the hold-out.
+   BTC also has none; Scan Context, STD and the camera baselines need a
+   threshold.
+9. **Time.** The whole query now runs on the GPU with custom CUDA kernels:
+   object extraction in 0.8 ms (0.3–0.4 s on the processor, identical
+   objects), candidates for all tuples in about 2 ms (sequential search:
+   21 ms when found, 2 s otherwise). These times were measured while other
+   jobs used the machine; the table for the idle machine is in the Time
+   section. BEVPlace++ takes 95 ms with 50 candidates, MegaLoc 1.5 s.
+10. **Camera-only query: not solved.** The detectors give enough landmarks
+    (with exact depth, 59–67% are found again in the opposite view); the
+    depth of a single image is the limit (poles are off by 3–5 m). Details
+    are in the section "Camera-only query".
 
-**Hold-out check of item 5.** The verification changes were designed after
-looking at failed C and D test queries, so those sets are not a clean test
-for this variant. Three sessions that nothing had used were therefore added
-(a second winter, a second summer, one year after the map), and all
-configurations were frozen before the first of their frames was read:
+**Hold-out.** The verification changes of `ours` were designed after looking
+at failed C and D test queries. Three sessions that nothing had used were
+therefore added (a second winter, a second summer, one year after the map).
+Every configuration was frozen before its hold-out run, ran once, and no
+hold-out query was inspected:
 
-| method | same view (H, 1,352 queries) | opposite view (HD, 1,018 queries) |
-|---|---|---|
-| ours | 92% [89–95], 89% within (0.25 m, 2°) before ICP | 90% [87–93], 86% |
-| ours_single_check | 80% [75–84], 59% | 69% [62–75], 52% |
-| scan_context_filtered | 99% [98–100], 7% (99% after ICP) | 43% [37–49], 0% (40% after ICP) |
-| btc | 61% [56–66], 48% | 52% [47–57], 29% |
-| std | 54% [49–59], 15% | 37% [33–41], 6% |
-| visual (camera) | 90% [87–92], 78% | 3% [2–4], 0% |
-| visual_megaloc (camera) | 100% [100–100], 96% | 4% [2–5], 0% |
+| method | same view (H, 1,352 queries) | opposite view (HD, 1,018 queries) | wrong answers |
+|---|---|---|---:|
+| ours_vote | 96% [95–98], 95% within (0.25 m, 2°) before ICP | 97% [95–98], 93% | 0 of 2,284 |
+| ours_vote_dense | 98% [96–99], 96% | 98% [96–99], 96% | 0 of 2,315 |
+| ours_gpu | 94% [91–96], 93% | 92% [89–94], 90% | 0 of 2,198 |
+| ours | 92% [89–95], 89% | 90% [87–93], 86% | 0 of 2,165 |
+| ours_single_check | 80% [75–84], 59% | 69% [62–75], 52% | 0 |
+| bevplace_top50 | 99.9% [99.6–100], 82% (99.9% after ICP) | 98.9% [97.6–99.8], 42% (98.8% after ICP) | 13 of 2,370; at the threshold 1 of 2,345 (found 99.8% / 97.7%) |
+| scan_context_filtered | 99% [98–100], 7% (99% after ICP) | 43% [37–49], 0% (40% after ICP) | always answers |
+| btc | 61% [56–66], 48% | 52% [47–57], 29% | 0 |
+| std | 54% [49–59], 15% | 37% [33–41], 6% | |
+| visual (camera) | 90% [87–92], 78% | 3% [2–4], 0% | 658 of 1,895 |
+| visual_megaloc (camera) | 100% [100–100], 96% | 4% [2–5], 0% | 733 of 2,119 |
 
-Per session, `ours` reaches 99 / 99% (winter, same / opposite
-view), 81 / 79% (summer) and 96 / 92% (one year later). It gave no wrong
-answer in 2,165 answers. The hold-out agrees with sets C and D. `visual`
-gave 658 wrong poses in 1,895 answers and `visual_megaloc` 733 in 2,119
-(none of them in the same view, 733 of 770 answers in the opposite view).
-The MegaLoc row was added after the freeze and nothing about it was tuned.
-All runs except the MegaLoc runs shared the machine with other runs, which
-matters for methods with a time budget.
+Per session (winter / summer / one year later), `ours_vote` reaches 99.6 /
+91.3 / 98.0% in the same view and 99.7 / 92.3 / 97.4% in the opposite view;
+`ours_vote_dense` 99.8 / 94.7 / 98.4% and 99.7 / 94.7 / 98.8%; `ours` 99 /
+81 / 96% and 99 / 79 / 92%. The summer session is the weak one for the
+tuple hash; BEVPlace++ reaches 98–100% there. The camera baselines give
+their wrong poses in the opposite view (`visual_megaloc`: none in the same
+view, 733 of 770 answers in the opposite view). The MegaLoc, BEVPlace++ and
+GPU rows were added after the first freeze; nothing about them was tuned on
+the hold-out. The runs of 2026-11-11 shared the machine with other runs,
+which matters for methods with a time budget.
 
 ## Setup
 
@@ -114,6 +133,11 @@ matters for methods with a time budget.
 | `ours_single_check` | tuple hash with per-keyframe map tuples and the map-rule query pool on LiDAR objects (about 200 per scan); geometry only; one acceptance test per candidate. This was `ours` until the evening of 2026-11-11 |
 | `ours_refit_polish` | the same plus: a hypothesis that fails acceptance is refitted on its matches and tested again; after acceptance the pose is polished on landmark matches |
 | `ours` | the same with the verifier's assumed re-match probability lowered from 0.8 to 0.6 (user decision 2026-11-11) |
+| `ours_gpu` | `ours` with every candidate evaluated in one batch by CUDA kernels; the unchanged acceptance test of `ours` runs on the 8 candidates with the highest match counts; no time budget |
+| `ours_vote` | same map, objects, tuples and candidates; decision from pose votes: 8 largest vote groups, one pooled pose fit and one match count per group, accepted if `count >= 20 + 0.16 N` (N = query objects); line set on the validation split |
+| `ours_vote_dense` | `ours_vote` with map tuples from 3 of the 7 nearest objects (6.15 million tuples, not 1.90 million); query tuples unchanged; line `15 + 0.17 N` |
+| `bevplace` | BEVPlace++ (official code, released KITTI weights): bird's-eye-view image, global descriptor, first candidate, local features with RANSAC for x, y, yaw; height, roll and pitch from the map keyframe |
+| `bevplace_top50` | the same with a pose check on the first 50 candidates; the candidate with the most inliers wins (number of candidates chosen on validation, as for the other baselines) |
 
 The polish matches objects to map objects; it is not a dense registration.
 
@@ -138,7 +162,12 @@ common ICP, almost every one of these is within (0.25 m, 2°).
 | visual_megaloc | **100** | 4 [2–7] | 3 [1–5] | **92** [89–95] | 2 [1–4] |
 | ours_single_check | 93 [89–96] | 97 [94–100] | 76 [70–83] | 52 [46–57] | 43 [37–48] |
 | ours_refit_polish | 98 [97–99] | 98 [96–100] | 88 [83–93] | 64 [59–69] | 57 [51–63] |
-| **ours** | **100** [99–100] | **100** [99–100] | **93** [88–96] | 84 [81–87] | **78** [74–82] |
+| bevplace | 99 [98–100] | 92 [86–97] | 90 [82–96] | 94 [91–96] | 83 [79–87] |
+| bevplace_top50 | **100** | **100** [99–100] | **100** | 97 [95–99] | 95 [93–98] |
+| ours | **100** [99–100] | **100** [99–100] | 93 [88–96] | 84 [81–87] | 78 [74–82] |
+| ours_gpu | **100** | **100** [99–100] | 95 [91–98] | 87 [84–89] | 80 [76–84] |
+| **ours_vote** | **100** | **100** | 98 [96–100] | 97 [96–98] | 95 [93–96] |
+| ours_vote_dense | **100** | **100** | 99 [98–100] | **98** [97–99] | **97** [95–98] |
 
 Share within **(0.25 m, 2°) before ICP / after ICP** (%):
 
@@ -152,7 +181,12 @@ Share within **(0.25 m, 2°) before ICP / after ICP** (%):
 | visual_megaloc | **97** / 100 | 0 / 3 | 0 / 1 | 73 / 91 | 0 / 1 |
 | ours_single_check | 66 / 93 | 67 / 97 | 58 / 76 | 39 / 51 | 35 / 43 |
 | ours_refit_polish | 98 / 98 | 98 / 98 | 88 / 88 | 64 / 64 | 57 / 57 |
-| **ours** | **98** / 100 | **97** / 100 | **89** / 93 | **82** / 83 | **76** / 78 |
+| bevplace | 89 / 99 | 46 / 92 | 38 / 90 | 70 / 92 | 33 / 82 |
+| bevplace_top50 | 90 / 100 | 51 / 99 | 42 / 100 | 76 / 95 | 40 / 95 |
+| ours | 98 / 100 | 97 / 100 | 89 / 93 | 82 / 83 | 76 / 78 |
+| ours_gpu | **100** / 100 | **100** / 100 | 93 / 95 | 86 / 85 | 79 / 80 |
+| **ours_vote** | **100** / 100 | **100** / 100 | 98 / 98 | 94 / 96 | 90 / 95 |
+| ours_vote_dense | **100** / 100 | **100** / 100 | **99** / 99 | **95** / 96 | **93** / 97 |
 
 Median error of the place-level successes, before ICP:
 
@@ -163,9 +197,15 @@ Median error of the place-level successes, before ICP:
 | visual_megaloc | 0.08 m, 0.09° | (wrong) | (wrong) | 0.13 m, 0.17° | (wrong) |
 | ours_single_check | 0.16 m, 0.34° | 0.17 m, 0.41° | 0.17 m, 0.37° | 0.17 m, 0.37° | 0.15 m, 0.31° |
 | ours | 0.06 m, 0.09° | 0.07 m, 0.10° | 0.10 m, 0.11° | 0.10 m, 0.12° | 0.09 m, 0.13° |
+| ours_vote | 0.06 m, 0.08° | 0.07 m, 0.10° | 0.10 m, 0.12° | 0.10 m, 0.13° | 0.10 m, 0.15° |
+| bevplace_top50 | 0.11 m, 0.29° | 0.17 m, 1.92° | 0.20 m, 1.94° | 0.15 m, 0.34° | 0.20 m, 1.90° |
 
 Scan Context returns a keyframe pose (0.7 m off in the same direction, about
 5 m in the opposite one), so it reaches the pose levels only after ICP.
+BEVPlace++ estimates x, y and yaw and takes height, roll and pitch from the
+map keyframe. In the opposite view roll and pitch are then off by 1.9°
+(median), which is why it reaches (0.25 m, 2°) for 40–51% before ICP there;
+its yaw (0.13°) and position (0.10–0.14 m) are accurate.
 
 ## Conditions per session (test split)
 
@@ -181,7 +221,11 @@ Each cell: finds the place / within (0.25 m, 2°) before ICP (%).
 | visual | 70 / 48 | 95 / 86 | 75 / 58 | 23 / 3 |
 | visual_megaloc | **100** / **89** | **100** / **97** | **100** / **93** | 67 / 13 |
 | ours_single_check | 20 / 18 | 83 / 59 | 49 / 38 | 54 / 41 |
-| ours | 77 / 75 | 97 / 93 | 81 / 79 | 82 / **79** |
+| bevplace_top50 | 89 / 77 | **100** / 89 | **100** / 71 | **99** / 68 |
+| ours | 77 / 75 | 97 / 93 | 81 / 79 | 82 / 79 |
+| ours_gpu | 79 / 77 | 97 / 97 | 85 / 83 | 86 / 85 |
+| **ours_vote** | 98 / **97** | **100** / 99 | 96 / 88 | 95 / 90 |
+| ours_vote_dense | 99 / **97** | **100** / **100** | 96 / 90 | 96 / **93** |
 
 **Set D, opposite view**
 
@@ -193,12 +237,19 @@ Each cell: finds the place / within (0.25 m, 2°) before ICP (%).
 | visual | 1 / 0 | 2 / 0 | 1 / 0 | 1 / 0 |
 | visual_megaloc | 3 / 0 | 3 / 0 | 2 / 0 | 1 / 0 |
 | ours_single_check | 25 / 23 | 66 / 50 | 39 / 32 | 42 / 34 |
-| ours | **82** / **82** | **90** / **89** | **69** / **65** | **70** / **69** |
+| bevplace_top50 | 84 / 45 | **99** / 42 | **100** / 35 | **99** / 37 |
+| ours | 82 / 82 | 90 / 89 | 69 / 65 | 70 / 69 |
+| ours_gpu | 85 / 85 | 92 / 92 | 71 / 69 | 74 / 72 |
+| **ours_vote** | 98 / **98** | 98 / 96 | 89 / 81 | 93 / 85 |
+| ours_vote_dense | **99** / **98** | 98 / **97** | 95 / **88** | 95 / **90** |
 
 - For the LiDAR methods the "night" session behaves like the summer one. It
   was recorded in September, so the likely driver is foliage, not light.
 - Snow is the hardest condition for Scan Context (5–17%) and for
   `ours_single_check` (20–25%).
+- BEVPlace++ is weakest in snow (84–89%): airborne snow doubles the occupied
+  cells near the sensor, and the retrieval fails. The vote-first methods are
+  weakest in summer and in the September night session (89–96%).
 - The camera baselines are weakest at night. For MegaLoc the loss is in the
   local matching: the correct keyframe is among its 50 candidates for every
   night query, and the pose is found for 67%.
@@ -211,6 +262,9 @@ Each cell: finds the place / within (0.25 m, 2°) before ICP (%).
 | method | wrong answers of all answers (all six sets) | answers to the 615 not-in-map queries | at the validation threshold: found (C+D) / precision (C+D) / not-in-map accepted |
 |---|---:|---:|---|
 | ours_single_check / ours_refit_polish / ours | **0** of 2,242 / 2,682 / 3,279 | **0** | no threshold needed |
+| ours_gpu / ours_vote / ours_vote_dense | **0** of 3,356 / 3,712 / 3,749 | **0** | no further threshold (the acceptance line of the vote-first methods was set on validation) |
+| bevplace_top50 | always answers; 108 of 3,827 in-map answers wrong | 615 | at 27 inliers (no wrong answer on validation): 95% / 99.9% / 2 |
+| bevplace | always answers; 380 of 3,827 in-map answers wrong | 615 | at 24 inliers: 87% / 99.6% / 0 |
 | btc | **0** of 2,211 | **0** | no threshold needed |
 | scan_context_filtered | always answers | 615 | 46% / 92% / 0 |
 | std | 2,382 of 4,062 | 553 | 17% / 99% / 0 |
