@@ -1366,3 +1366,43 @@ methods. If the misses were independent, about 6 or 7 common misses would be
 expected over these sets. Next: test whether the object count of the
 vote-first decision can verify a BEVPlace++ pose (study
 `scripts/bench/seeded_verify.py`).
+
+### Seeded verification: the vote-first object count verifies BEVPlace++ poses (`scripts/bench/seeded_verify.py`)
+
+The pose that BEVPlace++ returned for a query (a method output) is used as
+one more group of the vote-first decision: nearest map object per query
+object within 4 m (one-to-one), rigid fit, the same at 0.8 m twice, one
+count at 0.8 m, acceptance with the unchanged line `20 + 0.16 N`, output
+pose refitted. Offline study on the recorded runs; ground truth only for
+scoring. The lead session repeated it with its own implementation and got
+the same numbers.
+
+| | validation | test split |
+|---|---:|---:|
+| correct BEVPlace++ poses verified | 387 of 392 | 3,699 of 3,719 |
+| wrong in-map poses verified (highest count / line) | 0 of 22 (0.62) | 0 of 108 (0.55) |
+| not-in-map answers verified (highest count / line) | 0 of 109 (0.40) | 0 of 615 (0.54) |
+| two-stage (`ours_vote`, else the verified BEVPlace++ pose): in-map queries found | 395 of 414 | 3,826 of 3,827 |
+| wrong answers; not-in-map answered | 0; 0 | 0; 0 |
+| queries that need the second stage | 155 of 523 | 730 of 4,442 (115 in map, 615 not in map) |
+
+- Test split per set, two-stage: A 100, B 100, B2 100, C 100, D 99.9%. With
+  `ours_vote_dense` as the first stage (agent): 3,827 of 3,827.
+- The verified pose is more accurate than the BEVPlace++ pose: 3,630 of the
+  3,699 verified test poses are within (0.25 m, 2 deg) before ICP, against
+  2,315 for BEVPlace++'s own poses. Largest error of a verified pose 1.04 m.
+- Starting the passes at 8 m changes nothing (the missing roll and pitch of
+  the seed do not matter at 4 m).
+- Time model (2.4 ms for the first stage, 42 ms for BEVPlace++ only when the
+  first stage has no answer): median 2.4 ms, mean 9.3 ms per query on the
+  test split (3.7 ms for in-map queries, about 45 ms for not-in-map queries).
+
+Decision before any hold-out run of the two-stage method (2026-11-12, 05:25):
+the passes and the acceptance line are those of `ours_vote`; nothing was
+tuned for the second stage. It will run once on H and HD as a registered
+method after its validation and test runs reproduce the table above.
+Disclosure: the idea came from the overlap table above, which was computed
+for the test split and the hold-out in one step, so the lead session knew
+before the design that no hold-out query is missed by both methods. The
+hold-out number of the two-stage method is therefore not a clean test of the
+idea; it tests only whether the count verifies the BEVPlace++ poses there.
