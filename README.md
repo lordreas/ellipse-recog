@@ -36,6 +36,19 @@ applies one common ICP to a copy of every estimate and reports both. Methods:
 `scripts/native/build.sh`), `visual`, and the references `keyframe_oracle`,
 `oracle`, `abstain`.
 
+GPU methods (CUDA kernels through CuPy, extra `gpu`; an NVIDIA GPU is needed):
+
+| config | methods | what |
+|---|---|---|
+| `configs/boreas/gpu.toml` | `ours_gpu_vote_live`, `ours_gpu_vote_dense`, `ours_gpu` | the whole query on the GPU: object extraction (`landmarks/objects_gpu.py`), candidates, pose votes, decision (`gpu/`) |
+| `configs/boreas/vote.toml` | `ours_vote`, `ours_vote_dense`, `ours_vote_feat` | the same decision with PyTorch operations (reference) |
+| `configs/boreas/twostage.toml` | `ours_two_stage`, `ours_two_stage_dense` | vote-first tuple hash, else a BEVPlace++ pose verified by the object count |
+| `configs/boreas/bevplace.toml` | `bevplace`, `bevplace_top50` | BEVPlace++ baseline (`external/bevplace2`, released weights) |
+
+Benchmarks: `scripts/bench/query_bench.py` (time per stage), `extract_bench.py`,
+`lookup_bench.py`, `scale_bench.py` (map size), `scripts/boreas/run_timing_idle.sh`
+(all methods, one process at a time). Camera landmark studies: `scripts/study/`.
+
 The synthetic tools below live in `ellipse_recog.synthetic` (CLI
 `ellipse-recog`); their scripts are in `scripts/synthetic/`.
 
