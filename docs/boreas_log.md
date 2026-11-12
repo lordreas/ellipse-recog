@@ -1328,3 +1328,18 @@ add anything? Validation split for all design work.
   were not run for this variant.
 - Idle-machine time of the torch methods: `ours_vote` back-end 15.3 ms
   median (30.6 ms maximum), `ours_vote_feat` 15.9 ms (31.0 ms).
+
+### Complete GPU pipeline on the whole test split; cleanup (2026-11-12, 05:05-05:15)
+
+- `ours_gpu_vote_live` (objects extracted on the GPU at query time, lookup
+  with cells of one radius, vote-first decision in kernels) on the test split
+  of all six sets, runs `gpu-live-test-{ab,c,de}`: the same answered / not
+  answered status as `ours_vote` on all 4,442 queries, 3,712 answers, largest
+  pose difference 1.6e-12 before ICP and 2.3e-13 after. With three processes
+  sharing the GPU: front-end 1.2 ms, back-end 1.9 ms, total 3.1 ms at the
+  median, 8.7 ms at most.
+- Cleanup: `map_workdir` reads an explicit `map_registry_name` from a method
+  that uses another method's map; `ours_gpu` and `ours_vote` set it to
+  `ours` (before: an overridden `registry_name` property). All eight
+  configurations resolve to their map folders as before; a validation run of
+  B and D gives the same answers (107 queries); 188 tests pass.

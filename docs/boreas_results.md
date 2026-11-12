@@ -360,7 +360,8 @@ for every method: reading the scan from disk with motion compensation
   pipeline changed to grid cells of one radius (before: 2.6 and 3.0 ms at the
   median). The other rows are from the run at 03:26-03:54.
 - `ours_gpu_vote_live` has the same answers as `ours_vote` (same status on
-  all 4,442 test and 523 validation queries, poses within 2e-12).
+  all 4,442 test and 523 validation queries, poses within 2e-12), also with
+  the objects extracted on the GPU at query time.
 - The worst query of `ours_gpu_vote_live` takes 3.7 ms; the worst query of
   `ours` took 2.0 s plus the extraction.
 
