@@ -1559,3 +1559,11 @@ tuple-hash method for Boreas.
   Not-in-map queries answered: 0 of 615.
 - Not done: the hold-out sets (the user decides), a kernel version, timing on
   the idle machine (the PyTorch engine took 32-45 ms per query under load).
+
+### Hold-out run of the frozen triples (2026-11-13, user's go)
+
+Kernel version `ours_gpu_tri_live` (same answers as `ours_engine_tri` on validation and test), sets H and HD
+once, run `tri-holdout`, evaluated by the lead session with `eval.metrics`: H 1,340 of 1,352 found (99.11%),
+HD 1,008 of 1,018 (99.02%), no wrong answer; (0.25 m, 2 deg) after ICP 99.1% and 99.0%. For comparison on the
+same sets: `ours_vote` 96.30% and 96.46%; the two-stage method with BEVPlace++ 99.85% and 99.80%; all with no
+wrong answer.

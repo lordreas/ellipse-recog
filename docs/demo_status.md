@@ -147,6 +147,7 @@ Forest (DigiForests, TreeLoc++) is a side branch, not a demo.
 - 2026-11-12: plan approved by the user. OKVIS2-X as a submodule on `wip/lf/localization`, EuRoC as the
   dataset, no OKVIS on the fisheye cameras, datasets may be downloaded, forest branch runs at low priority.
 - 2026-11-12: engine options requested by the lead after the first results: tilt gate and 4-DoF fit with known gravity (EuRoC, forest), scale gate (VIGOR), kind-consistent candidates and counts (floor plan, VIGOR), ratio of the best to the second-best group as an ablation row.
+- 2026-11-13 00:55: hold-out run of the frozen triples (user's go): H 1,340 of 1,352, HD 1,008 of 1,018 found, 0 wrong (`ours_vote` 96.3% and 96.5%; two-stage 99.85% and 99.80%). Run `tri-holdout`, checked.
 - 2026-11-12 21:35: the user set the focus for 2026-11-13 on the LiDAR use case (more Boreas sequences, voting, all DigiForests sequences, all sequences of TreeLoc++), asked for no new agents for now and for care with limits. Running without an agent: a repetition of the kernel timing, then the download of the labelled WildScenes clouds (V-01, V-02, V-03, K-01, K-03) from the user's link list (`scripts/forest/fetch_wildscenes.sh`).
 - 2026-11-12 20:28: the TreeLoc++ tree observations of Venman arrived; the 12 session pairs ran automatically.
 - 2026-11-12 19:20: the agent `kernels` delivered the kernel version of the frozen triples (L9).
