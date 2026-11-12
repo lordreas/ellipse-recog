@@ -707,7 +707,7 @@ ICP, in %:
 - The fused fit-and-count kernel is slower than the two separate kernels
   (1.04 ms against 0.36 ms) and is not the default.
 
-### Decision before the hold-out run of the vote-first methods (2026-11-12, 01:50)
+### Decision before the hold-out run of the vote-first methods (2026-11-12, about 01:35)
 
 Both vote-first configurations are frozen in `configs/boreas/vote.toml`
 (calibrated on the validation split only; test-split results seen).
@@ -936,3 +936,22 @@ Results recomputed by the lead session from the run directories
   place level of the vote-first method in every set, also in the opposite
   direction. The earlier statement "the best baseline reaches 40-78% in the
   opposite direction" no longer holds.
+
+### Hold-out result of the vote-first methods (2026-11-12, one run each, frozen)
+
+Runs `vote-holdout` and `vote-dense-holdout` (all queries of the three
+hold-out sessions; no error, no retry). Finds the place [95% interval] /
+(0.25 m, 2 deg) before ICP / after ICP, in %:
+
+| method | H (same direction, 1,352) | HD (opposite direction, 1,018) | wrong answers | per session, H | per session, HD |
+|---|---:|---:|---:|---|---|
+| `ours` (sequential) | 92.2 [90-95] / 89 / 92 | 90.2 [87-93] / 86 / 90 | 0 of 2,165 | 99.3 / 80.9 / 96.5 | 99.1 / 79.1 / 92.4 |
+| `ours_gpu` (top 8 by count) | 93.6 [91-96] / 93 / 94 | 91.7 [89-94] / 90 / 92 | 0 of 2,198 | 99.3 / 84.0 / 97.3 | 99.1 / 81.1 / 94.7 |
+| `ours_vote` | 96.3 [95-98] / 95 / 96 | 96.5 [95-98] / 93 / 97 | 0 of 2,284 | 99.6 / 91.3 / 98.0 | 99.7 / 92.3 / 97.4 |
+| `ours_vote_dense` | 97.6 [96-99] / 96 / 98 | 97.7 [96-99] / 96 / 98 | 0 of 2,315 | 99.8 / 94.7 / 98.4 | 99.7 / 94.7 / 98.8 |
+| `bevplace_top50`, threshold 27 | 99.8 / 82 / 99.8 | 97.7 / 42 / 97.7 | 1 of 2,345 | 99.8 / 99.8 / 100.0 (no threshold) | 99.1 / 97.9 / 99.7 (no threshold) |
+
+Sessions in order: 2021-02-02, 2021-08-05, 2021-11-23. The summer session is
+the weak one for the vote-first methods (91-95%); BEVPlace++ is at 98-100%
+there. Largest position error of any answer: 1.12 m (`ours_vote`), 0.91 m
+(`ours_vote_dense`). No hold-out query was inspected.
