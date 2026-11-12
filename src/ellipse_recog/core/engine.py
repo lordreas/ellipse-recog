@@ -46,6 +46,11 @@ query.scale_sigma``; needs ``scale_sigma > 0``), ``kind_match`` (``LandmarkSet.k
 must agree in kind and the count matches only within a kind; kind -1 matches any), ``min_ratio`` (accept
 only if the count is at least this times ``stats['count_other']``, the best count of a group more than
 ``ratio_dist`` m or ``ratio_angle`` deg from the top group; ``count_other`` is always reported).
+
+``tuple = 'triple_gravity'`` (3D, both sets levelled, z up; :mod:`core.triples`): tuples of 3 landmarks
+(each with every 2 of its ``take`` nearest), 5-number descriptor invariant to heading and 3D translation,
+4-DoF candidate fits; the pooled and final fits follow ``fit`` ('full': 6 DoF, 'gravity': 4 DoF). Not for
+triples: the scale options and the covariance hooks (no descriptor covariance yet).
 """
 from __future__ import annotations
 
@@ -58,13 +63,14 @@ from pathlib import Path
 import numpy as np
 
 from .types import EngineConfig, LandmarkSet, Result
-from .tuples import coordinate_scale, descriptor, map_tuples, normalise, query_descriptors, query_pool, similarity
+from .tuples import (coordinate_scale, descriptor, map_tuples, normalise, query_descriptors, query_pool, similarity,
+                     triple, width)
 
 EXTRA = dict(max_candidates=400_000, lookup_chunk=512, fit_chunk=262_144, min_landmarks=8, min_votes=1,
              keep_votes=True, seed_members=64, full_cells=8, scale_step=0.05, quad_unit=None, lookup_cell=None, timed=False,
              map_tuple_cov=True, oom_attempts=6, regroup=None, vote_max_error=None, soft=None,
              max_tilt_deg=None, fit='full', scale_gate=None, kind_match=False, min_ratio=None, ratio_dist=5.0,
-             ratio_angle=15.0)
+             ratio_angle=15.0, tuple='quad')
 PROB_EXTRA = ('map_var_max', 'map_var_l2', 'reach_max', 'prior_in_map', 'tuple_density', 'density_radius', 'log_odds_slope',
               'p_found')                                     # read by core/uncertainty.py and core/decision.py
 MAP_FIELDS = ('dim', 'take', 'neighborhood_radius', 'min_span', 'max_span')   # the map tuples depend on these
@@ -98,7 +104,10 @@ def config_to_dict(cfg: EngineConfig) -> dict:
 
 def map_key(cfg: EngineConfig) -> dict:
     """The part of the configuration the map tuples depend on."""
-    return {**{k: getattr(cfg, k) for k in MAP_FIELDS}, 'normalised': cfg.scale == 'normalised'}
+    key = {**{k: getattr(cfg, k) for k in MAP_FIELDS}, 'normalised': cfg.scale == 'normalised'}
+    if cfg.extra.get('tuple', 'quad') != 'quad':         # only then, so that the keys of quad maps stay the same
+        key['tuple'] = cfg.extra['tuple']
+    return key
 
 
 def _check(cfg: EngineConfig, map_: LandmarkSet) -> None:
@@ -112,6 +121,13 @@ def _check(cfg: EngineConfig, map_: LandmarkSet) -> None:
         raise ValueError('unknown gate or decision')
     if cfg.vote_weight not in ('count', 'agreement', 'likelihood'):
         raise ValueError('unknown vote_weight')
+    if cfg.extra.get('tuple', 'quad') not in ('quad', 'triple_gravity'):
+        raise ValueError("extra['tuple'] must be 'quad' or 'triple_gravity'")
+    if cfg.extra.get('tuple', 'quad') == 'triple_gravity':
+        if cfg.dim != 3 or cfg.scale != 'none':
+            raise ValueError('triples with the known vertical: dim = 3 and scale = none only')
+        if cfg.gate != 'radius' or cfg.vote_weight != 'count':
+            raise NotImplementedError('triples: no descriptor covariance yet (gate radius, vote_weight count)')
     unknown = set(cfg.extra) - set(EXTRA) - set(PROB_EXTRA)
     if unknown:
         import warnings
@@ -152,10 +168,19 @@ class Engine:
         from .lookup import ReachGrid, object_grid
         cfg, opt = self.cfg, self.opt
         self.desc = descriptor(cfg)
-        if self.map_hashes.shape[1] != self.desc.width:
+        self.width = width(cfg)
+        if self.map_hashes.shape[1] != self.width:
             raise ValueError('map descriptors do not match the configured descriptor')
         self.similar = similarity(cfg)
-        self.coord_scale = coordinate_scale(cfg, self.desc.width)
+        self.coord_scale = coordinate_scale(cfg, self.width)
+        # triples (known vertical): orderings of 3 points, 4-DoF candidate fits
+        self.triple = triple(cfg)
+        if self.triple:
+            from .triples import PERM3
+            self.ord = torch.as_tensor(PERM3, device=DEV)
+        else:
+            from ..gpu.torch_ops import ORD
+            self.ord = ORD
         h = self.map_hashes if self.coord_scale is None else self.map_hashes * self.coord_scale
         self.per_probe = cfg.scale in ('normalised', 'term') or cfg.gate == 'covariance'
         # scale = 'term': the lookup runs on the normalised descriptor (scale-free), the gate on the metric one
@@ -339,7 +364,7 @@ class Engine:
     def _localize(self, query: LandmarkSet) -> Result:
         import torch
         from ..gpu import vote_ops as V
-        from ..gpu.torch_ops import DEV, ORD
+        from ..gpu.torch_ops import DEV
         from .fits import lift, pad3, segment_fit, tuple_fit
         from .votes import distinct_count, origin_error, regroup, vote_groups
         cfg, opt = self.cfg, self.opt
@@ -379,9 +404,9 @@ class Engine:
                 C = torch.as_tensor(query.cov, dtype=torch.float64, device=DEV)
             else:
                 C = (cfg.sigma ** 2) * torch.eye(cfg.dim, dtype=torch.float64, device=DEV).expand(N, cfg.dim, cfg.dim)
-            Sq = self._tuple_cov(xq, C, pl[ti].gather(1, ORD[oi]), query.scale_sigma)
+            Sq = self._tuple_cov(xq, C, pl[ti].gather(1, self.ord[oi]), query.scale_sigma)
         if cfg.gate == 'covariance':
-            Sr = Sq if not self.term else self._tuple_cov(xq, C, pl[ti].gather(1, ORD[oi]), 0.0, normalised=True,
+            Sr = Sq if not self.term else self._tuple_cov(xq, C, pl[ti].gather(1, self.ord[oi]), 0.0, normalised=True,
                                                           unit=False)
             if self.term:                                   # normalised lookup, then the metric gate (dof)
                 Lp = length / (1 + 2 * float(query.scale_sigma))
@@ -444,9 +469,9 @@ class Engine:
         step = int(opt['fit_chunk'])
         for a in range(0, len(qrow), step):                 # chunks bound the memory of the fits
             qr, mr = qrow[a:a + step], mrow[a:a + step]
-            qv = pl[ti[qr]].gather(1, ORD[oi[qr]])
+            qv = pl[ti[qr]].gather(1, self.ord[oi[qr]])
             mv = self.tuples[mr]
-            R, tr, s, rms = tuple_fit(xq[qv], self.x[mv], self.similar, self.gravity_fit)
+            R, tr, s, rms = tuple_fit(xq[qv], self.x[mv], self.similar, self.gravity_fit or self.triple)
             keep = rms <= cfg.fit_radius
             if kq is not None:                              # the kinds of the 4 pairs agree (-1: any)
                 a_, b_ = kq[qv], self.kind_m[mv]

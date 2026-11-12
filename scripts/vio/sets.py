@@ -92,8 +92,24 @@ class Seq:
         self.gt_t, self.gt_T = E.load_gt(seq)
         self.n_tot = E.obs_count(self.ex)
         self.sd = E.largest_sd(self.ex['lm_cov'])
+        ex = self.ex                                   # distance landmark - observing frame, per observation
+        pos = E.interp_poses(ex['traj_t'], ex['traj_T'], ex['obs_t'])[:, :3, 3]
+        self.obs_range = np.linalg.norm(ex['lm_x'][ex['obs_lm']] - pos, axis=1)
         order = np.argsort(self.ex['state_t'])
         self.kf_t = self.ex['state_t'][order]
+
+    def median_range(self, rows: np.ndarray, t0: float | None = None, t1: float | None = None) -> np.ndarray:
+        """Median distance to the frames that observed each landmark (rows), optionally only frames in [t0, t1]."""
+        ex = self.ex
+        sel = np.isfinite(self.obs_range)
+        if t0 is not None:
+            sel &= (ex['obs_t'] > t0) & (ex['obs_t'] <= t1)
+        import pandas as pd
+        g = pd.Series(self.obs_range[sel]).groupby(ex['obs_lm'][sel]).median()
+        out = np.full(len(rows), np.nan)
+        ok = rows >= 0
+        out[ok] = g.reindex(rows[ok]).to_numpy()
+        return out
 
     def has_truth(self, t_ns: int) -> bool:
         """Ground truth exists at t (the query list of every method: window ends with ground truth)."""

@@ -155,6 +155,7 @@ def main():
     cov_floor = float(sets_d.get('cov_floor', 0.0))
     cov_mode = sets_d.get('cov_mode', 'export')          # 'export' (OKVIS covariance + floor) | 'isotropic'
     cov_sigma = float(sets_d.get('cov_sigma', 0.02))
+    cov_a, cov_b, cov_k = (float(sets_d.get(k, v)) for k, v in (('cov_a', 0.005), ('cov_b', 0.01), ('cov_k', 0.56)))
     thin_radius = float(sets_d.get('thin', 0.0))
     dbg = None
     if args.debug:
@@ -178,6 +179,10 @@ def main():
             m.cov = None
         elif cov_mode == 'isotropic':
             m.cov = np.broadcast_to(cov_sigma ** 2 * np.eye(3), m.cov.shape).copy()
+        elif cov_mode == 'range':               # isotropic sigma = k (a + b * median range of the observations)
+            rr = np.nan_to_num(S[a].median_range(m.meta['rows']), nan=3.0)
+            sg = cov_k * (cov_a + cov_b * rr)
+            m.cov = sg[:, None, None] ** 2 * np.eye(3)
         else:
             m.cov = m.cov * cov_scale ** 2 + cov_floor ** 2 * np.eye(3)
         path = E.WORK / 'engines' / f'{S[a].source}_{a}_{h}.npz'
@@ -216,6 +221,11 @@ def main():
                 in_map = q.true_T is not None
                 if cov_mode == 'isotropic':
                     cov = np.broadcast_to(cov_sigma ** 2 * np.eye(3), q.set.cov.shape).copy()
+                elif cov_mode == 'range':           # ranges from the observations inside the window (causal)
+                    rr = S[b].median_range(q.lm_rows, q.t_end - T * 1e9, q.t_end)
+                    rr = np.where(np.isfinite(rr), rr, np.linalg.norm(q.set.x, axis=1))
+                    sg = cov_k * (cov_a + cov_b * rr)
+                    cov = sg[:, None, None] ** 2 * np.eye(3)
                 else:
                     cov = q.set.cov * cov_scale ** 2 + cov_floor ** 2 * np.eye(3)
                 x, Tq = q.set.x, np.eye(4)

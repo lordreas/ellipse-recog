@@ -354,3 +354,46 @@ def test_engine_kind_match_and_ratio(scene3):
     r = plain.count / max(plain.stats['count_other'], 1) + 1
     e2 = Engine(eng.map, EngineConfig(extra=dict(min_ratio=r)), tuples=eng.map_tuples, hashes=eng.map_hashes)
     assert not e2.localize(LandmarkSet(q)).accepted
+
+
+def test_triple_variants_hold_the_canonical_order():
+    from ellipse_recog.core.triples import PERM3, canonical, variants
+    rng = np.random.default_rng(21)
+    P = rng.uniform(0, 20, (300, 3, 3))
+    h, order, valid = canonical(P)
+    hv, L, ti, oi = variants(torch.as_tensor(P, device='cuda'), 0.0)
+    hv, ti, oi = hv.cpu().numpy(), ti.cpu().numpy(), oi.cpu().numpy()
+    for k in np.flatnonzero(valid)[:100]:
+        rows = np.flatnonzero(ti == k)
+        got = [tuple(PERM3[o]) for o in oi[rows]]
+        assert tuple(order[k]) in got
+        assert np.allclose(hv[rows[got.index(tuple(order[k]))]], h[k])
+    # invariance: a rotation about z and a translation leave the descriptor unchanged
+    a = 0.7
+    Rz = np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1]])
+    h2, order2, _ = canonical(P @ Rz.T + [3.0, -2.0, 1.0])
+    assert np.allclose(h2[valid], h[valid]) and np.array_equal(order2[valid], order[valid])
+    # a mirror changes the signed across value
+    h3, _, _ = canonical(P * [1, -1, 1])
+    assert np.allclose(h3[valid][:, 2], -h[valid][:, 2])
+
+
+def test_engine_triples_find_a_levelled_query():
+    from ellipse_recog.core.engine import Engine
+    x = _scene(3)
+    cfg = EngineConfig(vote_dof='gravity', extra=dict(tuple='triple_gravity'))
+    eng = Engine(LandmarkSet(x), cfg)
+    assert eng.map_tuples.shape[1] == 3 and eng.map_hashes.shape[1] == 5
+    q, R, t = _query(x, np.array([300.0, 300.0, 0.0]), seed=22, tilt=0.0)
+    res = eng.localize(LandmarkSet(q))
+    assert res.accepted and _angle(res.R, R) < 0.5 and np.linalg.norm(res.t - t) < 0.3
+    assert res.votes['q_tuple'].shape[1] == 3
+    for fit in ('gravity', 'full'):
+        e = Engine(eng.map, EngineConfig(vote_dof='gravity', extra=dict(tuple='triple_gravity', fit=fit,
+                                                                        regroup=1.5)),
+                   tuples=eng.map_tuples, hashes=eng.map_hashes)
+        r = e.localize(LandmarkSet(q))
+        assert r.accepted and np.linalg.norm(r.t - t) < 0.3
+    other = _scene(3, seed=9)
+    q2, _, _ = _query(other, np.array([300.0, 300.0, 0.0]), seed=23, tilt=0.0)
+    assert not eng.localize(LandmarkSet(q2)).accepted

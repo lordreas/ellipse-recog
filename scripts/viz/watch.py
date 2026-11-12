@@ -5,7 +5,9 @@
 Every ``--every`` seconds: a signature per demo (names, sizes and times of the debug files of the CONFIG
 variants of ``make_all.py``, of the result files and of ``demo.json``). When it changed, ``make_all.py`` runs for
 that demo (recordings, figures), then once for the overviews and comparisons. Log: ``data/work/demos/_viz/watch.log``.
-Stops after ``--hours``. One process; it only writes the files of the agent ``viz``.
+Stops after ``--hours``. Every job runs under ``scripts/tools/mem_run.sh 8``; it only writes the files of the
+agent ``viz``. Start it itself under a small limit: ``scripts/tools/mem_run.sh 2 env -u PYTHONPATH uv run python
+scripts/viz/watch.py``.
 """
 from __future__ import annotations
 
@@ -40,7 +42,8 @@ def main():
     log.parent.mkdir(exist_ok=True)
     seen = {n: signature(n) for n in make_all.CONFIG}
     end = time.time() + 3600 * a.hours
-    cmd = ['env', '-u', 'PYTHONPATH', 'uv', 'run', 'python', str(REPO / 'scripts/viz/make_all.py')]
+    cmd = [str(REPO / 'scripts/tools/mem_run.sh'), '8', 'env', '-u', 'PYTHONPATH', 'uv', 'run', 'python',
+           str(REPO / 'scripts/viz/make_all.py')]
     while time.time() < end:
         time.sleep(a.every)
         changed = [n for n in make_all.CONFIG if signature(n) != seen[n]]

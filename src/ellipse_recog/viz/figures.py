@@ -44,7 +44,7 @@ OUTCOME_COLOUR = dict(found=MPL['found'], wrong=MPL['wrong'], missed='#7f7f7f', 
 
 
 # ---- background images --------------------------------------------------------------------------------
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=1)                   # one background image at a time (a satellite mosaic is 0.2 GB)
 def _bg(path: str):
     return D.read_image(Path(path))
 
@@ -239,6 +239,9 @@ def panel_votes(ax, q: D.Query, m: D.DemoMap | None, zoom_cells=6.0, inset=True,
                            + (f"\nanswer group: {a['weight']:.0f} votes" if a is not None else '')), loc='left')
     _plain(ax)
     b = q.best_group()
+    x0, x1 = ax.get_xlim()
+    if inset and 2 * zoom_cells * cell > 0.4 * abs(x1 - x0):     # a zoom that would not magnify (small maps)
+        inset = False
     if inset and b is not None:
         g = next(g_ for g_ in gs if g_['id'] == b)
         c = g['t'][:2]

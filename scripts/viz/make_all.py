@@ -1,7 +1,10 @@
 """All recordings and figures of the demos, from the files the demo agents write (agent ``viz``).
 
-  env -u PYTHONPATH uv run python scripts/viz/make_all.py [--demos boreas euroc vigor floorplan forest] [--max 20]
-  env -u PYTHONPATH uv run python scripts/viz/make_all.py --only-overview      # overviews and comparisons only
+  scripts/tools/mem_run.sh 8 env -u PYTHONPATH uv run python scripts/viz/make_all.py [--demos boreas euroc ...] [--max 20]
+  scripts/tools/mem_run.sh 8 env -u PYTHONPATH uv run python scripts/viz/make_all.py --only-overview
+
+Each demo runs in its own process under ``scripts/tools/mem_run.sh 8`` (measured peaks 0.76-0.84 GB per demo);
+the overviews and comparisons run in the parent afterwards.
 
 Per demo folder ``data/work/demos/<demo>`` with debug files, per variant in ``debug/``:
 ``rerun/<variant>.rrd`` (common player ``viz/demo.py``, at most ``--max`` queries, outcomes mixed),
@@ -45,11 +48,12 @@ CONFIG = {
                                 group='validation, sets B and D',
                                 note='Validation split, opposite-direction sets B and D (107 queries); found = within 2 m '
                                      'and 5 deg. The headline numbers of the slide are those of the frozen test split.')),
-    'euroc': dict(main=['radius_gravity', 'radius_full'],
-                  variants=['radius_gravity', 'radius_full', 'baseline_brisk'],
-                  compare=dict(variants=['radius_gravity', 'radius_full', 'baseline_okvis_native', 'baseline_brisk',
+    'euroc': dict(main=['grav_tilt_t5', 'radius_gravity', 'radius_full'],
+                  variants=['grav_tilt_t5', 'baseline_brisk'],
+                  compare=dict(variants=['grav_tilt_t5', 'radius_full', 'baseline_okvis_native', 'baseline_brisk',
                                          'visual'],
-                               labels={'radius_gravity': 'ours, gravity', 'radius_full': 'ours, full 6 DoF',
+                               labels={'grav_tilt_t5': 'ours, gravity', 'radius_gravity': 'ours, gravity (first)',
+                                       'radius_full': 'ours, full 6 DoF',
                                        'baseline_okvis_native': 'OKVIS2-X native', 'baseline_brisk': 'BRISK + RANSAC',
                                        'visual': 'DINOv2 + LightGlue + PnP'},
                                note='Report part; found as defined by the vio agent (results/<variant>.csv).')),
@@ -158,9 +162,12 @@ def make(name: str, max_n: int, only_summary=False):
         args = [str(ddir), '--variant', v, '--max', str(max_n), '--save', str(out)]
         if cfg.get('map'):
             args += ['--map', cfg['map']]
+        for old in (ddir / 'rerun').glob(f'{v}*.rrd'):
+            old.unlink()                # a variant may now give one recording per map
         player.main(args)
-        if out.stat().st_size > 500e6:
-            print(f'WARNING {out} is above 500 MB')
+        for f in (ddir / 'rerun').glob(f'{v}*.rrd'):
+            if f.stat().st_size > 500e6:
+                print(f'WARNING {f} is above 500 MB')
         figures.main([str(ddir), '--variant', v, '--demo', name, '--max', str(max_n), '--no-summary'])
     p = cfg.get('play')
     if p:
@@ -176,12 +183,19 @@ def main():
     ap.add_argument('--demos', nargs='*', default=list(CONFIG))
     ap.add_argument('--max', type=int, default=20)
     ap.add_argument('--only-overview', action='store_true')
+    ap.add_argument('--one', action='store_true', help='internal: this process makes one demo, no overviews')
+    ap.add_argument('--mem-gb', type=int, default=8, help='memory limit of each per-demo process (mem_run.sh)')
     a = ap.parse_args()
-    for name in a.demos:
-        try:
-            make(name, a.max, only_summary=a.only_overview)
-        except Exception as e:          # one broken demo must not stop the others
-            print(f'{name}: FAILED {type(e).__name__}: {e}')
+    if a.one:                           # one demo in this process (started by the parent below)
+        make(a.demos[0], a.max, only_summary=a.only_overview)
+        return
+    import subprocess
+    for name in a.demos:                # one process per demo, each under its own memory limit
+        cmd = [str(REPO / 'scripts/tools/mem_run.sh'), str(a.mem_gb), 'env', '-u', 'PYTHONPATH', 'uv', 'run', 'python',
+               __file__, '--one', '--demos', name, '--max', str(a.max)] + (['--only-overview'] if a.only_overview else [])
+        r = subprocess.run(cmd, cwd=REPO)
+        if r.returncode:
+            print(f'{name}: FAILED (exit {r.returncode}{", memory limit" if r.returncode == 137 else ""})')
     main = {n: main_variant(n) for n in CONFIG}
     for n, v in main.items():
         if v is None:

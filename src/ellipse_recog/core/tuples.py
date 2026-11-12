@@ -30,9 +30,23 @@ def similarity(cfg) -> bool:
     return cfg.scale != 'none' or bool(cfg.vote_scale)
 
 
+def triple(cfg) -> bool:
+    """Triples with a known vertical (``extra['tuple'] = 'triple_gravity'``, :mod:`core.triples`)."""
+    return cfg.extra.get('tuple', 'quad') == 'triple_gravity'
+
+
 def descriptor(cfg) -> Descriptor:
+    """The ``tuplehash`` descriptor of quads. For triples only ``points`` (3) is used, by the tuple rules."""
+    if triple(cfg):
+        return Descriptor('frame', 3, 3)
     kind = 'frame' if cfg.dim == 3 else 'astrometry'
     return Descriptor(kind, cfg.dim, 4, scale_invariant=cfg.scale == 'normalised')
+
+
+def width(cfg) -> int:
+    """Number of descriptor values."""
+    from .triples import WIDTH
+    return WIDTH if triple(cfg) else descriptor(cfg).width
 
 
 def spatial_config(cfg) -> SpatialConfig:
@@ -45,6 +59,8 @@ def spatial_config(cfg) -> SpatialConfig:
 
 
 def _take(cfg) -> int | None:
+    if triple(cfg):                                     # every 2 of the take nearest (wide_pool)
+        return int(cfg.take)
     return None if cfg.take == 5 else int(cfg.take)     # None: the ported rule of tuple_pool (4 points + 1)
 
 
@@ -70,12 +86,16 @@ def map_tuples(x: np.ndarray, views: list[np.ndarray] | None, cfg, chunk: int = 
         if len(local):
             pools.append(ids[local])
     if not pools:
-        return np.empty((0, 4), np.int64), np.empty((0, desc.width))
+        return np.empty((0, desc.points), np.int64), np.empty((0, width(cfg)))
     pool = np.unique(np.sort(np.concatenate(pools), axis=1), axis=0)
+    if triple(cfg):
+        from .triples import canonical
+    else:
+        canonical = desc.canonical
     hs, ts = [], []
     for s in range(0, len(pool), chunk):
         tt = pool[s:s + chunk]
-        h, order, valid = desc.canonical(x[tt])
+        h, order, valid = canonical(x[tt])
         hs.append(h[valid])
         ts.append(np.take_along_axis(tt, order, axis=1)[valid])
     return np.concatenate(ts), np.concatenate(hs)
@@ -119,6 +139,9 @@ def query_descriptors(P, cfg):
     ``torch_ops.ORD``; ``w`` and the layout equal ``descriptor(cfg).width`` and ``Descriptor.canonical``."""
     import torch
     noise = cfg.order_slack / 6.0
+    if triple(cfg):
+        from .triples import variants as triple_variants
+        return triple_variants(P, cfg.order_slack)
     if cfg.dim == 3:
         from ..gpu.torch_ops import variants
         h, ti, oi = variants(P, noise)

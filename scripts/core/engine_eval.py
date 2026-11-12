@@ -71,6 +71,10 @@ def summarise(df: pd.DataFrame) -> dict:
                          time_ms_median=float(g.time_ms.median()), time_ms_p90=float(g.time_ms.quantile(0.9)),
                          scale_rel_err_median=float((np.abs(inmap.s - inmap.s_true) / inmap.s_true)[inmap.place].median())
                          if inmap.place.any() else float('nan'))
+        if 'tuples_true_exist' in inmap:
+            out[name].update(tuple_recall=float(inmap.tuples_true_found.sum() / max(inmap.tuples_true_exist.sum(), 1)),
+                             tuples_true_exist_median=float(inmap.tuples_true_exist.median()),
+                             correct_candidates_median=float(inmap.correct_candidates.median()))
     return out
 
 
@@ -87,6 +91,13 @@ def main():
     ap.add_argument('--sets', nargs='*', default=None)
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--gpu-gb', type=float, default=5.0)
+    ap.add_argument('--keep', type=float, default=1.0,
+                    help='random share of the query objects kept (subset of prob_vote.py --keep: seed 0 and uid)')
+    ap.add_argument('--level', choices=['none', 'gt'], default='none',
+                    help="DIAGNOSIS ONLY: 'gt' levels the query objects with the ground-truth roll and pitch (stand-in "
+                         "for an IMU vertical; heading and position stay unknown to the engine)")
+    ap.add_argument('--recall', action='store_true',
+                    help='tuple recall: share of query tuples whose true map tuple exists and is among the candidates')
     a = ap.parse_args()
     p = tomllib.loads(a.config.read_text())['methods'][a.method]
     ecfg = dict(p.get('engine', {}))
@@ -97,7 +108,7 @@ def main():
         else:
             ecfg[k] = json.loads(v)
     ecfg['dim'] = a.dim
-    ecfg['extra'] = {'keep_votes': False, **ecfg.get('extra', {})}   # no per-candidate copies (not used here)
+    ecfg['extra'] = {'keep_votes': bool(a.recall), **ecfg.get('extra', {})}   # per-candidate copies only for recall
     cfg = config_from_dict(ecfg)
     limit_gpu_memory(a.gpu_gb)
     out_dir = work_root() / 'demos' / 'boreas' / 'results'
@@ -110,17 +121,39 @@ def main():
         ref = ref[ref.set.isin(a.sets)]
     if a.limit:
         ref = ref.iloc[:a.limit]
+    if a.recall:                                           # keys of the map tuples (vertex sets)
+        mt = np.sort(eng.map_tuples, 1)
+
+        def keys(t):                                       # one opaque key per sorted vertex set
+            t = np.ascontiguousarray(t, dtype=np.int64)
+            return t.view(np.dtype((np.void, 8 * t.shape[1]))).ravel()
+        map_keys = np.unique(keys(mt))
+        from scipy.spatial import cKDTree
+        tree = cKDTree(eng.map.x)
+        from ellipse_recog.core.tuples import query_pool
     for factor in a.scale:
         name = a.name if len(a.scale) == 1 else f'{a.name}_s{factor:g}'
         rows = []
         for _, r in ref.iterrows():
             lm = Landmarks.load(ext.path(r['uid']))
-            x = lm.xyz.astype(np.float64)[:, :a.dim] * factor
+            x = lm.xyz.astype(np.float64)
+            if a.keep < 1:                                 # the subsets of prob_vote.py --keep (seed 0)
+                rng = np.random.default_rng([0, int(r['uid'][:8], 16)])
+                x = x[np.sort(rng.choice(len(x), int(round(a.keep * len(x))), replace=False))]
+            G = np.asarray(r['gt'], float).reshape(4, 4)
+            Rg, tg = G[:3, :3], G[:3, 3]
+            Lv = np.eye(3)
+            if a.level == 'gt':                            # diagnosis: query frame levelled (z up), heading kept
+                yaw = np.arctan2(Rg[1, 0], Rg[0, 0])
+                Lv = np.array([[np.cos(-yaw), -np.sin(-yaw), 0], [np.sin(-yaw), np.cos(-yaw), 0], [0, 0, 1.0]]) @ Rg
+                x = x @ Lv.T
+            x = x[:, :a.dim] * factor
             t0 = time.perf_counter()
             res = eng.localize(LandmarkSet(x))
             dt = time.perf_counter() - t0
-            G = np.asarray(r['gt'], float).reshape(4, 4)
-            Rg, tg = G[:3, :3], G[:3, 3]
+            if a.level == 'gt' and res.R is not None:      # estimate of the levelled frame -> lidar frame
+                res.R = res.R @ Lv
+            Rl = Rg @ Lv.T                                 # true rotation of the (levelled) query frame
             if a.dim == 2:
                 yaw = np.arctan2(Rg[1, 0], Rg[0, 0])
                 Rg, tg = np.array([[np.cos(yaw), -np.sin(yaw)], [np.sin(yaw), np.cos(yaw)]]), tg[:2]
@@ -128,6 +161,30 @@ def main():
                        part='tune', answered=bool(res.accepted), n=res.n, count=res.count, score=res.score,
                        time_ms=1e3 * dt, time_idle=False, s_true=1.0 / factor, **{k: v for k, v in res.stats.items()},
                        **{f't_{k}': 1e3 * v for k, v in res.timing.items()})
+            if a.recall and len(x) >= 8:
+                d_, nn_ = tree.query(x @ Rl.T + tg)
+                ok_ = d_ <= cfg.count_radius
+                pool = query_pool(x, cfg)
+                has = ok_[pool].all(1)
+                exists = np.zeros(len(pool), bool)
+                if has.any():
+                    exists[has] = np.isin(keys(np.sort(nn_[pool[has]], 1)), map_keys)
+                hit = np.zeros(len(pool), bool)
+                v = res.votes
+                if v and len(v.get('q_tuple', [])):
+                    qt, mtv = np.asarray(v['q_tuple']), np.asarray(v['m_tuple'])
+                    corr = (ok_[qt] & (nn_[qt] == mtv)).all(1)
+                    row_correct = int(corr.sum())
+                    if corr.any():                         # query tuples (as vertex sets) with a correct candidate
+                        pk = {tuple(sorted(t)): i for i, t in enumerate(pool.tolist())}
+                        for t_ in qt[corr].tolist():
+                            i = pk.get(tuple(sorted(t_)))
+                            if i is not None:
+                                hit[i] = True
+                else:
+                    row_correct = 0
+                row.update(tuples_true_exist=int(exists.sum()), tuples_true_found=int((hit & exists).sum()),
+                           correct_candidates=row_correct)
             g = res.groups
             if len(g.get('count', [])):                       # diagnosis: the best group at the true place
                 dist = np.linalg.norm(g['t'] - tg, axis=1)
@@ -157,6 +214,9 @@ def main():
               f"not-in-map answered {s['not_in_map_answered']}/{s['n'] - s['in_map']}, candidates/probe "
               f"{s['candidates_per_probe']:.1f}, median {s['time_ms_median']:.1f} ms; a group at the true place in "
               f"{s['true_group_found']}, largest false count {s['false_count_max']}, scale error {s['scale_rel_err_median']:.4f}")
+        if 'tuple_recall' in s:
+            print(f"  tuple recall {s['tuple_recall']:.3f} (query tuples with a true map tuple: median "
+                  f"{s['tuples_true_exist_median']:.0f}), correct candidates median {s['correct_candidates_median']:.0f}")
         for k, v in summ.items():
             if k != 'all':
                 print(f"  {k}: found {v['found_place']}/{v['in_map']} wrong {v['wrong']} absent-answered "

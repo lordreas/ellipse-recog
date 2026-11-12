@@ -646,35 +646,45 @@ def main(argv=None):
     if not files:
         raise SystemExit(f'no debug files in {a.demo_dir / "debug" / a.variant} for --only {a.only}')
     qs = [D.load_query(f) for f in files]
-    mp = D.find_map(a.demo_dir, a.variant, a.map)
-    named = [D.query_map(q, a.demo_dir) for q in qs]
-    if not a.map and any(n is not None for n in named):
-        # the debug files name their map: one recording per map; keep the queries of the most frequent one
-        mp = max(set(n for n in named if n is not None), key=lambda n: named.count(n))
-        keep = [n is None or n == mp for n in named]
-        if not all(keep):
-            print(f'map {mp.name}: {sum(keep)} of {len(qs)} queries (the others name another map; use --map)')
-        qs = [q for q, k in zip(qs, keep) if k]
-    dmap = D.load_map(mp) if mp is not None else None
     cache = {}
-    qmaps = {q.name: m for q in qs if (m := D.map_of_query(q, a.demo_dir, cache)) is not None and 'map_x' in q.extra}
-    if qmaps and dmap is None:
-        dmap = next(iter(qmaps.values()))
+    per_q = {q.name: D.map_of_query(q, a.demo_dir, cache) for q in qs} if not a.map else {}
+    per_q = {k: m for k, m in per_q.items() if m is not None}
+    if per_q and len({id(m) for m in per_q.values()}) > 1 and next(iter(per_q.values())).dim == 2:
+        # 2D maps with their own background (floor plans of several floors): one recording per map
+        groups = {}
+        for q in qs:
+            m = per_q.get(q.name)
+            groups.setdefault(id(m), (m, []))[1].append(q)
+        for m, sub in groups.values():
+            out = None if a.save is None else a.save.with_name(f'{a.save.stem}__{m.name}.rrd')
+            _record(a, sub, m, None, df, out)
+        return
+    if per_q:                           # the map named by (or stored in) the debug files
+        dmap = next(iter(per_q.values()))
+    else:
+        mp = D.find_map(a.demo_dir, a.variant, a.map)
+        dmap = D.load_map(mp) if mp is not None else None
+    qmaps = per_q if per_q and len({id(m) for m in per_q.values()}) > 1 else None   # 3D: the map logged per query
+    _record(a, qs, dmap, qmaps, df, a.save)
+
+
+def _record(a, qs, dmap, qmaps, df, save):
+    import rerun as rr
     rec = Recorder(a.demo_dir, a.variant, dmap, qs, df, cov_max=a.cov_max, follow=a.follow, window=a.window,
-                   qmaps=qmaps or None)
+                   qmaps=qmaps)
     bp = rec.blueprint()
-    rr.init(f'ellipse_recog_{a.demo_dir.name}_{a.variant}', default_blueprint=bp)
-    if a.save:
-        a.save.parent.mkdir(parents=True, exist_ok=True)
-        rr.save(a.save, default_blueprint=bp)
+    rr.init(f'ellipse_recog_{a.demo_dir.name}_{a.variant}', default_blueprint=bp, recording_id=None)
+    if save:
+        save.parent.mkdir(parents=True, exist_ok=True)
+        rr.save(save, default_blueprint=bp)
     else:
         rr.spawn(memory_limit=a.memory_limit, default_blueprint=bp)
     rec.log_static()
     for i, q in enumerate(qs):
         print(rec.log_query(i, q), flush=True)
-    if a.save:
+    if save:
         rr.disconnect()
-        print(f'wrote {a.save} ({a.save.stat().st_size / 1e6:.1f} MB)')
+        print(f'wrote {save} ({save.stat().st_size / 1e6:.1f} MB)')
 
 
 if __name__ == '__main__':
