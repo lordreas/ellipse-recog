@@ -103,7 +103,7 @@ Forest (DigiForests, TreeLoc++) is a side branch, not a demo.
 - 2026-11-12: plan approved by the user. OKVIS2-X as a submodule on `wip/lf/localization`, EuRoC as the
   dataset, no OKVIS on the fisheye cameras, datasets may be downloaded, forest branch runs at low priority.
 - 2026-11-12: engine options requested by the lead after the first results: tilt gate and 4-DoF fit with known gravity (EuRoC, forest), scale gate (VIGOR), kind-consistent candidates and counts (floor plan, VIGOR), ratio of the best to the second-best group as an ablation row.
-- 2026-11-12 17:55: the agent `vio` delivered its final report. All agents except the figure watcher have finished. Idle timings of all demos started (`scripts/tools/idle_timings.sh`).
+- 2026-11-12 17:50: the agent `vio` delivered its final report. All agents except the figure watcher have finished. Idle timings of all demos started (`scripts/tools/idle_timings.sh`).
 - 2026-11-12 17:45: L8 done: the frozen triples variant ran the Boreas test split once; evaluated by the lead session.
 - 2026-11-12 17:27: the agent `engine` delivered L7 (triples with gravity) and was resumed for L8: freeze the triples variant on validation, one run on the Boreas test split. The hold-out sets stay untouched.
 - 2026-11-12 17:06: the agent `forest` delivered its second report (4-DoF fit on Wild-Places and DigiForests).
