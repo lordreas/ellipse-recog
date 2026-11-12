@@ -633,3 +633,76 @@ distance, connected components, cluster statistics. Ten CUDA kernels in
   `height_above_ground` looks up the 3 x 3 neighbour cells through the linear
   index, which wraps at the row ends to a cell about 200 m away. It changes
   the height-filter decision for 9 of 8.7 million kept points in 60 frames.
+
+### R4 and R2: custom kernels for the back-end and the method `ours_gpu`
+
+Files: `gpu/cuda/backend.cu` (kernels), `gpu/kernels.py` (compilation with
+CuPy, map structures), `gpu/backend.py` (`Backend`, one method per stage,
+exchangeable lookup and decision), `methods/ours_gpu.py`,
+`configs/boreas/gpu.toml`, `scripts/bench/kernels_bench.py`.
+
+Stages, all on the GPU, from the query object positions to ranked candidates:
+
+1. Tuple selection (5 nearest neighbours per object, one warp per object;
+   rank by span). Same tuples in the same order as `_map_rule_pool`.
+2. The 24 orderings and 6 descriptor numbers, one thread per (tuple,
+   ordering). Float64 without fused multiply-add, so the validity decisions
+   equal NumPy's.
+3. Lookup in the hash grid, one warp per probe over 64 cells; distance test in
+   float32 with a margin band, entries inside the band are decided in float64.
+4. 4-point fit per candidate: largest eigenvalue of Horn's matrix by Newton's
+   method on the characteristic polynomial, eigenvector from the adjugate and
+   two steps of inverse iteration (without them the rotation was off by 8.5e-7
+   where two eigenvalues are close).
+5. Match count per candidate, one warp per candidate; float32 relative to the
+   map centre with an error band, decisions inside the band are redone in
+   float64.
+6. Pose-vote bins (not used by `ours_gpu`).
+
+`ours_gpu` uses the map and the cached objects of `ours`. Decision: the
+unchanged acceptance test of `ours` (refit, polish, on the processor) on the
+8 candidates with the highest counts. No time budget.
+
+Agreement with the processor code:
+
+- Agent, all 523 validation queries: same tuples, same probes, same
+  17,359,788 candidate pairs, poses within 2.4e-10 (rotation) and 2.0e-9 m, 0
+  of 1,023,552 sampled counts differ.
+- Lead session, own script, 12 validation queries: same tuples; pair count
+  equal to the `cKDTree` result and every pair within the radius; 3,600
+  sampled candidates with fits within 1e-11 of `fit_rigid` and identical
+  counts.
+
+Results, recomputed by the lead session from the run directories
+(`gpu-val-*`, `gpu-test-*`, `gpu-holdout-*`) with the standard evaluator;
+finds the place before ICP / pose within (0.25 m, 2 deg) before ICP / after
+ICP, in %:
+
+| set | `ours` (sequential, 2 s budget) | `ours_gpu` |
+|---|---:|---:|
+| A (test, 382) | 100 / 98 / 100 | 100 / 100 / 100 |
+| B (test, 318) | 100 / 97 / 100 | 100 / 100 / 100 |
+| B2 (test, 318) | 93 / 89 / 93 | 95 / 93 / 95 |
+| C (test, 1,529) | 84 / 82 / 83 | 87 / 86 / 85 |
+| D (test, 1,280) | 78 / 76 / 78 | 80 / 79 / 80 |
+| H (hold-out, 1,352) | 92 / 89 / 92 | 94 / 93 / 94 |
+| HD (hold-out, 1,018) | 90 / 86 / 90 | 92 / 90 / 92 |
+
+- Wrong answers: 0 of 3,356 answers on the test split, 0 of 2,198 on the
+  hold-out; largest position error of any answer 1.42 m. Not-in-map queries
+  answered: 0 of 615.
+- The hold-out was run once with the frozen configuration. Its first start
+  failed with an out-of-memory error while the map loaded (other jobs held
+  31.4 of 32 GB); no query had been evaluated.
+- The gain over `ours` comes from the removed time budget: every candidate is
+  evaluated, and more exact poses come from the top candidates by count.
+- Time, measured under load (GPU shared, processor load 41-57): the whole
+  batch takes 2.2 ms (median), 9.7 ms (90th percentile), 18.5 ms (maximum) for
+  29,000 candidates at the median. The acceptance test on the processor takes
+  1.7 ms (median) and is now about half of the back-end. Back-end as recorded
+  by the runner on the test split: 11.4 ms median, 45 ms maximum when found;
+  12.1 / 49 ms in map without answer; 6.4 / 19 ms not in map (`ours`: 21 ms /
+  2.0 s, 2.0 s, 1.5 s). The torch operations of step 1 took 76 ms per query
+  in the same loaded run.
+- The fused fit-and-count kernel is slower than the two separate kernels
+  (1.04 ms against 0.36 ms) and is not the default.

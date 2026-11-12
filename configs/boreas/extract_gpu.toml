@@ -1,0 +1,41 @@
+# `ours` with the GPU object extractor (landmark kind `objects_gpu`, landmarks/objects_gpu.py). All
+# parameters as [methods.ours] in main.toml; only the landmark kind differs. On 747 frames the GPU
+# extractor returned the same voxels, clusters and float32 positions as `objects` (see
+# scripts/bench/extract_bench.py), so the accuracy of this method is that of `ours`; this file exists
+# to measure the query time with the GPU front-end. A new landmark kind means a new landmark cache
+# and a new map build (about 2,200 map frames; the GPU extraction itself takes about 1 ms per frame).
+# Run with
+#   env -u PYTHONPATH uv run python -m ellipse_recog.eval.run --config configs/boreas/extract_gpu.toml [--sets ...] [--split ...]
+
+[run]
+name = "extract_gpu"
+map_split = "outbound"
+sets = ["A", "B", "B2", "C", "D", "E"]
+split = "validation"
+budget_s = 2.0
+refine = true
+
+[methods.ours_objects_gpu]
+method = "ours"
+landmarks = "objects_gpu"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+refit = true
+p_hit = 0.6
+polish = 6
+[methods.ours_objects_gpu.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_objects_gpu.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
