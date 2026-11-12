@@ -54,7 +54,9 @@ map_tuples = "keyframe"
 query_pool = "map_rule"
 [methods.ours_gpu_vote.gpu]
 decision = "vote"
-lookup = "grid"
+# cells of 1 x radius (gpu/lookup_grid.py GridSorted, exact float64 filter); measured on the real map: lookup
+# 0.29 ms (dense map 0.34 ms) against 0.53 ms (0.91 ms) for the grid of cells 2 x radius; same answers
+lookup = "grid_sorted:cell=1"
 gpu_memory_gb = 4.0
 [methods.ours_gpu_vote.vote]
 groups = 8
@@ -90,7 +92,9 @@ map_tuples = "keyframe"
 query_pool = "map_rule"
 [methods.ours_gpu_vote_live.gpu]
 decision = "vote"
-lookup = "grid"
+# cells of 1 x radius (gpu/lookup_grid.py GridSorted, exact float64 filter); measured on the real map: lookup
+# 0.29 ms (dense map 0.34 ms) against 0.53 ms (0.91 ms) for the grid of cells 2 x radius; same answers
+lookup = "grid_sorted:cell=1"
 live_extraction = true
 gpu_memory_gb = 4.0
 [methods.ours_gpu_vote_live.vote]
@@ -128,7 +132,9 @@ query_pool = "map_rule"
 tuple_take = 7
 [methods.ours_gpu_vote_dense.gpu]
 decision = "vote"
-lookup = "grid"
+# cells of 1 x radius (gpu/lookup_grid.py GridSorted, exact float64 filter); measured on the real map: lookup
+# 0.29 ms (dense map 0.34 ms) against 0.53 ms (0.91 ms) for the grid of cells 2 x radius; same answers
+lookup = "grid_sorted:cell=1"
 gpu_memory_gb = 4.0
 [methods.ours_gpu_vote_dense.vote]
 groups = 8

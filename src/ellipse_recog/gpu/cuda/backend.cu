@@ -1251,3 +1251,24 @@ extern "C" __global__ void vote_bins3(const double* __restrict__ Rt, const i64* 
     const i64 k = keys[i];
     pair[i] = ((k >> 32) / 24) * n_map_tuples + (k & 0xffffffffLL);
 }
+
+// Order key of torch_ops.HashGrid.query (probe, cell offset in the grid of cells 2 x radius, map row) for
+// pairs found by any other lookup, so that the candidate cap keeps the same candidates. Same float64
+// formulas as HashGridK: base = floor((q - r - lo) / cell), map cell = floor((h - lo) / cell).
+extern "C" __global__ void cap_order_keys(const i64* __restrict__ keys, int n, const double* __restrict__ q,
+                                          const double* __restrict__ hm, const double* __restrict__ lo,
+                                          double cell, double r, int rowbits, i64* __restrict__ out)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    const i64 k = keys[i], slot = k >> 32, row = k & 0xffffffffLL;
+    int c = 0;
+#pragma unroll
+    for (int d = 0; d < 6; ++d) {
+        const i64 base = (i64)floor((q[6 * slot + d] - r - lo[d]) / cell);
+        const i64 idx = (i64)floor((hm[6 * row + d] - lo[d]) / cell);
+        const i64 bit = idx - base;
+        c = (c << 1) | (bit > 0 ? 1 : 0);
+    }
+    out[i] = (slot << (rowbits + 6)) | ((i64)c << rowbits) | row;
+}

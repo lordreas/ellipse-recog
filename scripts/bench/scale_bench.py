@@ -162,7 +162,7 @@ def combined(size: int, sigma: float):
     return np.concatenate(xs), np.concatenate(ts), np.concatenate(hs), spacing, xyz
 
 
-def vote_backend(index, cfg, cap: int, take=None):
+def vote_backend(index, cfg, cap: int, take=None, lookup: str = 'grid'):
     """``Backend`` with only the structures of ``run_vote`` (the dense grid of the top_count counts is not built)."""
     import torch
     from ellipse_recog.gpu import backend as B
@@ -174,7 +174,10 @@ def vote_backend(index, cfg, cap: int, take=None):
     be._pinned = torch.empty((0, 3), dtype=torch.float64).pin_memory()
     be.xm = torch.as_tensor(index.xy, dtype=torch.float64, device='cuda').contiguous()
     be.mtuples = torch.as_tensor(index.tuples, device='cuda').contiguous()
-    be.lookup = K.HashGridK(index.hashes, cfg.hash_radius, 'cuda')
+    be._cap_order = None
+    be.lookup = B.make_lookup(lookup, index.hashes, cfg.hash_radius)
+    if not hasattr(be.lookup, 'pairs'):
+        be.prepare_cap_order()
     be._vote_grid = K.ObjectGridT(TO.ObjectGrid(index.xy, cfg.verification_radius))
     return be
 
@@ -222,7 +225,7 @@ def check(sigma: float, nq: int):
     (root / f'check_{mtag()}s{sigma:g}.json').write_text(json.dumps(res, indent=1))
 
 
-def run(size: int, sigma: float, cap: int | None, tag: str):
+def run(size: int, sigma: float, cap: int | None, tag: str, lookup: str | None = None):
     import torch
     from ellipse_recog.eval import metrics as M
     from ellipse_recog.eval.runner import RunConfig, SequenceCache, select_queries
@@ -240,7 +243,8 @@ def run(size: int, sigma: float, cap: int | None, tag: str):
     index = SpatialIndex(xyz, np.zeros((len(xyz), 1)), m.desc, 'geometry', tuples, hashes, None, None)
     torch.cuda.synchronize()
     m0 = torch.cuda.memory_allocated()
-    be = vote_backend(index, m.cfg, m.params['query_cap'], vote['query_take'] or m.params['tuple_take'])
+    lookup = lookup or m.params['gpu']['lookup']
+    be = vote_backend(index, m.cfg, m.params['query_cap'], vote['query_take'] or m.params['tuple_take'], lookup)
     torch.cuda.synchronize()
     mem = torch.cuda.memory_allocated() - m0
     build_s = time.perf_counter() - t0
@@ -305,7 +309,7 @@ def run(size: int, sigma: float, cap: int | None, tag: str):
             print(f'{time.strftime("%H:%M:%S")} query {k}/{len(queries)}', flush=True)
     out = root / f'run_{mtag()}s{sigma:g}_x{size}{tag}.jsonl'
     out.write_text(''.join(json.dumps(r) + '\n' for r in rows))
-    info = dict(size=size, sigma=sigma, cap=vote['max_candidates'], objects=len(xyz), tuples=len(tuples),
+    info = dict(size=size, sigma=sigma, cap=vote['max_candidates'], lookup=lookup, objects=len(xyz), tuples=len(tuples),
                 structures_gib=mem / 2**30, peak_query_gib=(torch.cuda.max_memory_allocated() - m0 - mem) / 2**30,
                 spacing_m=spacing, build_s=build_s)
     (root / f'run_{mtag()}s{sigma:g}_x{size}{tag}.json').write_text(json.dumps(info, indent=1))
@@ -353,7 +357,7 @@ def summary(sigma: float, tags: list[str]):
         print(f'{tag}: extraction {q(1000 * ran.extract_s)}; ' + '; '.join(
             f"{c[3:-2]} {q(1000 * ran[c].dropna())}" for c in cols if ran[c].notna().any()))
     s = pd.DataFrame(rows)
-    s = s[~s.tag.str.contains('cap')]
+    s = s[~s.tag.str.contains('cap|cell')]
     if len(s) >= 2:
         # unit: tuples of the real map of this configuration (1.90 M standard, 6.15 M dense)
         unit = s.tuples[s['size'] == 1].iloc[0] if (s['size'] == 1).any() else 1_896_835
@@ -382,6 +386,7 @@ def main():
     ap.add_argument('--tag', default='')
     ap.add_argument('--check-queries', type=int, default=60)
     ap.add_argument('--method', default=METHOD, choices=['ours_gpu_vote', 'ours_gpu_vote_dense'])
+    ap.add_argument('--lookup', help='lookup spec (default: gpu.lookup of the method in configs/boreas/gpu.toml)')
     a = ap.parse_args()
     METHOD = a.method
     if a.cmd in ('build', 'all'):
@@ -390,7 +395,7 @@ def main():
         check(a.sigma, a.check_queries)
     if a.cmd == 'run':
         for s in a.sizes:
-            run(s, a.sigma, a.cap, a.tag)
+            run(s, a.sigma, a.cap, a.tag, a.lookup)
     if a.cmd == 'all':
         import subprocess
         import sys

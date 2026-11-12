@@ -202,14 +202,16 @@ def test_vote_decision_matches_ours_vote(scene, reference_lookup, fused_votes, n
     assert set(zip(got['match_q'][sel], got['match_m'][sel])) == set(zip(ref['match_q'][rs], ref['match_m'][rs]))
 
 
-def test_vote_cap_keeps_the_reference_order(scene):
-    """Above ``max_candidates`` the kept candidates are the first ones in the order of torch_ops.HashGrid.query."""
+@pytest.mark.parametrize('spec', ['grid', 'grid_sorted:cell=1'])
+def test_vote_cap_keeps_the_reference_order(scene, spec):
+    """Above ``max_candidates`` the kept candidates are the first ones in the order of torch_ops.HashGrid.query,
+    with the built-in grid and with another lookup (order keys recomputed)."""
     from ellipse_recog.methods.ours import _map_rule_pool
     from ellipse_recog.methods.ours_vote import VOTE_DEFAULTS, VoteFirst
     index, q = scene['index'], scene['q']
     vote = {**VOTE_DEFAULTS, 'max_candidates': 100}
     ref = VoteFirst(index, CFG, **vote).run(q, _map_rule_pool(1024, None)(q, None, scene['desc'], CFG, 'geometry'))
-    got = B.Backend(index, CFG, cap=1024).run_vote(q, vote)
+    got = B.Backend(index, CFG, cap=1024, lookup=B.make_lookup(spec, index.hashes, CFG.hash_radius)).run_vote(q, vote)
     assert got['candidates'] == ref['candidates'] > 100 and got['fits'] == ref['fits'] == 100
     for k in ('votes', 'pairs', 'count'):
         np.testing.assert_array_equal(got[k], ref[k])

@@ -393,3 +393,11 @@ def vote_bins3(Rt, keys, count, n_map_tuples: int, cell: float, yaw_step: float,
     launch('vote_bins3', _blocks(n, 256), 256, Rt, keys, count, i32(n), np.int64(n_map_tuples), f64(cell),
            f64(yaw_step), i32(nyaw), bins, pair, nfits)
     return bins, pair, nfits
+
+
+def cap_order_keys(keys, q, hm, lo, cell: float, r: float, rowbits: int):
+    """Keys (probe, cell offset of the 2 x radius grid, row) of pairs from any lookup (see ``grid_lookup``)."""
+    out = torch.empty_like(keys)
+    launch('cap_order_keys', _blocks(len(keys), 256), 256, keys, i32(len(keys)), q, hm, lo, f64(cell), f64(r),
+           i32(rowbits), out)
+    return out

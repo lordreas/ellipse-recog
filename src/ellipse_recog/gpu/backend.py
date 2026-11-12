@@ -101,6 +101,7 @@ class Backend:
             raise ValueError(f'unknown impl {impl!r}')
         self.index, self.cfg, self.cap, self.impl, self.fused, self.device = index, cfg, cap, impl, fused, device
         self.take, self.lookup_chunk = take, lookup_chunk
+        self._cap_order = None
         self.fused_votes = True
         self.no_kept_wait = True             # all candidates in the vote kernels: no wait for the kept fits
         self._vote_grid = None
@@ -110,6 +111,8 @@ class Backend:
         if impl == 'kernels':
             self.lookup = lookup if lookup is not None else K.HashGridK(index.hashes, cfg.hash_radius, device)
             self.objects = K.ObjectGridK(index.xy, cfg.verification_radius, device=device)
+            if not hasattr(self.lookup, 'pairs'):
+                self.prepare_cap_order()     # ahead of the first query above the candidate cap
         else:
             self.lookup = lookup if lookup is not None else TO.HashGrid(index.hashes, cfg.hash_radius)
             self.objects = TO.ObjectGrid(index.xy, cfg.verification_radius)
@@ -351,6 +354,15 @@ class Backend:
         table, gvotes, ng = K.vote_choose(top0, top1, ub, u0, G, cell, ystep, 2 * n)
         return inv[:n], inv[n:], table, table, ng, gvotes, nfits
 
+    def prepare_cap_order(self):
+        """Data of the cap order for an external lookup (map descriptors in float64, 2 x radius grid origin)."""
+        hm = getattr(self.lookup, 'h64', None)
+        if hm is None:
+            hm = torch.as_tensor(np.asarray(self.index.hashes, np.float64), device=self.device)
+        c = 2.0 * float(self.cfg.hash_radius)
+        lo = torch.as_tensor(np.asarray(self.index.hashes).min(0) - c, dtype=torch.float64, device=self.device)
+        self._cap_order = (hm, lo, c, max(26, int(len(self.index.hashes) - 1).bit_length()))
+
     def _vote_pairs(self, h, good, cap: int):
         """Candidate keys (slot << 32 | map row) and their number before the cap. Above ``cap`` the first
         ``cap`` are kept in the order of ``torch_ops.HashGrid.query`` (probe, cell offset, map row), as in
@@ -362,7 +374,14 @@ class Backend:
             rb = self.lookup.rowbits
             return ((keys >> (rb + 6)) << 32) | (keys & ((1 << rb) - 1)), n
         keys = self._external_pairs(h, good)
-        return keys[:cap], len(keys)
+        n = len(keys)
+        if n > cap:                          # the reference's order decides which candidates the cap keeps
+            if self._cap_order is None:
+                self.prepare_cap_order()
+            hm, lo, c, rb = self._cap_order
+            ok = torch.sort(K.cap_order_keys(keys, h, hm, lo, c, float(self.cfg.hash_radius), rb)).values[:cap]
+            keys = ((ok >> (rb + 6)) << 32) | (ok & ((1 << rb) - 1))
+        return keys[:cap], n
 
     def _finish(self, out, pool, ntup, good, keys, Rt, count, top):
         """Ranking, then one transfer of the counters and of the best candidates to the processor."""
