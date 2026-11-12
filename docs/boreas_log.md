@@ -955,3 +955,35 @@ Sessions in order: 2021-02-02, 2021-08-05, 2021-11-23. The summer session is
 the weak one for the vote-first methods (91-95%); BEVPlace++ is at 98-100%
 there. Largest position error of any answer: 1.12 m (`ours_vote`), 0.91 m
 (`ours_vote_dense`). No hold-out query was inspected.
+
+### Vote-first decision in kernels, live extraction (`ours_gpu` with `decision = "vote"`)
+
+New kernels in `gpu/cuda/backend.cu`: vote bins on both grids, greedy group
+selection, group members and pooled pairs, support and mutual-best
+assignment, and one block per group for the pooled fit, the three passes,
+the match count and the final fit. Configurations `ours_gpu_vote`,
+`ours_gpu_vote_dense` and `ours_gpu_vote_live` (objects extracted with
+`objects_gpu` at query time) in `configs/boreas/gpu.toml`.
+
+Equality with the torch reference (`ours_vote`, `ours_vote_dense`):
+
+- Agent, engine against engine on all 523 validation queries: same groups,
+  votes, pooled pairs, counts and decisions. The candidate count differs by
+  one in 20 queries (33 for the dense map): pairs within 7.2e-7 m of the hash
+  radius, decided in float32 by the reference lookup and in float64 by the
+  kernel lookup. With the reference lookup plugged in, every output is
+  identical.
+- Lead session, run directories compared query by query (`gpu-vote2-*`
+  against `vote-*`): the same answered / not answered status for all 4,442
+  test queries and all 523 validation queries, for both configurations and
+  for the live-extraction variant; largest pose difference 1.8e-12 before
+  ICP and 2.3e-13 after ICP. The result tables are therefore those of
+  `ours_vote` and `ours_vote_dense`. The hold-out was not run again.
+- Time recorded by the runner on the test split, under load: back-end 4.4 ms
+  median, 12.4 ms at the 99th percentile, 18.3 ms maximum when found; 4.8 /
+  11.4 ms in map without answer; 4.4 / 13.7 ms not in map. Live extraction
+  1.9 ms median in the runner. The torch reference took 37 ms (median) and up
+  to 547 ms in its runs under load.
+- GPU memory: 213 MiB for the map structures and 57 MiB working memory per
+  query (torch reference: 147 + 863 MiB).
+- 183 tests pass.
