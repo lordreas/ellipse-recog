@@ -50,7 +50,10 @@ every intermediate number are in [boreas_log.md](boreas_log.md).
    same-view queries (99.8% against 96–98%). The earlier margin of `ours`
    over the baselines in the opposite view (22–38 points over BTC) does not
    hold against it. `ours_vote` is ahead in four points: no wrong answer,
-   pose before ICP, snow (98–99% against 84–89%) and time.
+   pose before ICP, snow (98–99% against 84–89%) and time. When no wrong
+   answer is allowed, `ours_vote` finds more in B, B2, C, D and on the
+   hold-out opposite view (96.5% against 94.9%), and BEVPlace++ more on the
+   hold-out same view (99.8% against 96.3%).
 8. **No wrong answers.** No variant of `ours` returned a wrong pose (0 of
    3,712 answers for `ours_vote` on the test split, 0 of 2,284 on the
    hold-out) or answered any of the 615 not-in-map queries. BEVPlace++ always
@@ -68,8 +71,11 @@ every intermediate number are in [boreas_log.md](boreas_log.md).
    1.2 s.
 10. **Camera-only query: not solved.** The detectors give enough landmarks
     (with exact depth, 59–67% are found again in the opposite view); the
-    depth of a single image is the limit (poles are off by 3–5 m). Details
-    are in the section "Camera-only query".
+    depth of a single image is the limit (poles are off by 3–5 m). An
+    exhaustive search over all map poses, the upper bound for any retrieval,
+    ranks the true pose first for 2–5% of opposite-view images with
+    monocular depth, 26% with a 0.3 m stereo pair (error model) and 41–55%
+    with exact depth. Details are in the section "Camera-only query".
 
 **Hold-out.** The verification changes of `ours` were designed after looking
 at failed C and D test queries. Three sessions that nothing had used were
@@ -87,7 +93,7 @@ hold-out query was inspected:
 | bevplace_top50 | 99.9% [99.6–100], 82% (99.9% after ICP) | 98.9% [97.6–99.8], 42% (98.8% after ICP) | 13 of 2,370; at the threshold 1 of 2,345 (found 99.8% / 97.7%) |
 | scan_context_filtered | 99% [98–100], 7% (99% after ICP) | 43% [37–49], 0% (40% after ICP) | always answers |
 | btc | 61% [56–66], 48% | 52% [47–57], 29% | 0 |
-| std | 54% [49–59], 15% | 37% [33–41], 6% | |
+| std | 54% [49–59], 15% | 37% [33–41], 6% | – |
 | visual (camera) | 90% [87–92], 78% | 3% [2–4], 0% | 658 of 1,895 |
 | visual_megaloc (camera) | 100% [100–100], 96% | 4% [2–5], 0% | 733 of 2,119 |
 
