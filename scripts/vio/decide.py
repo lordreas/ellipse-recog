@@ -69,6 +69,28 @@ def choose_line(df: pd.DataFrame, cats=('in_map', 'not_in_map'), ratios=(0.0,)) 
     return best[1], best[2], best[3]
 
 
+def false_counts(t: pd.DataFrame) -> pd.Series:
+    """Count of the strongest group that is NOT at the true pose, per tune query: the best group's count if it is
+    wrong (or the query is not in the map), else ``count_other`` (best group > 0.5 m / 15 deg from the top group)."""
+    other = t['count_other'].fillna(0) if 'count_other' in t else t.get('count2', pd.Series(0, index=t.index)).fillna(0)
+    return pd.Series(np.where(t['pose_ok'], other, t['count']), index=t.index)
+
+
+def choose_margin_line(df: pd.DataFrame, margin: float, cats=('in_map', 'not_in_map')) -> tuple[float, float]:
+    """Line c0 + c1 n that lies a factor ``margin`` above every false group of the tune part (as on Boreas), with
+    the slope that finds most on tune."""
+    t = df[(df['part'] == 'tune') & df['category'].isin(cats) & df['has_pose']]
+    f = false_counts(t)
+    best = None
+    for c1 in [0.0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7]:
+        c0 = max(float((margin * f - c1 * t['n']).max()) + 1e-6, 4.0)
+        found = int(((t['count'] >= c0 + c1 * t['n']) & t['pose_ok']).sum())
+        key = (found, c0 + c1 * 100)
+        if best is None or key > best[0]:
+            best = (key, c0, c1)
+    return best[1], best[2]
+
+
 def summary(d: pd.DataFrame) -> dict:
     out = {}
     for part in ('tune', 'report'):
@@ -95,6 +117,10 @@ def main():
     ap.add_argument('--ratios', type=float, nargs='*', default=[0.0],
                     help='also choose the engine min_ratio on tune (needs the count_other column)')
     ap.add_argument('--by-room', action='store_true')
+    ap.add_argument('--margin', type=float, default=None,
+                    help='line a factor above every false group of the tune part (needs count_other or count2)')
+    ap.add_argument('--out', default=None, help='result name (default: the variant)')
+    ap.add_argument('--ratio', type=float, default=0.0, help='with --margin: also require count >= ratio x count_other')
     args = ap.parse_args()
     raw = E.WORK / 'raw' / f'{args.variant}.csv'
     df = categorise(pd.read_csv(raw))
@@ -108,6 +134,8 @@ def main():
         d['wrong'] = d['answered'] & ~d['found']
     elif args.line:
         (c0, c1), ratio = args.line, 0.0
+    elif args.margin is not None:
+        (c0, c1), ratio = choose_margin_line(df, args.margin), args.ratio
     else:
         ratios = args.ratios if 'count_other' in df else [0.0]
         c0, c1, ratio = choose_line(df, ratios=ratios)
@@ -116,10 +144,11 @@ def main():
     cols = ['query', 'map', 'part', 'category', 'in_map', 'answered', 'found', 'found_strict', 'wrong', 'te', 're',
             'n', 'count', 'count2', 'votes', 'score', 'time_ms', 'T', 'min_obs', 'version', 'source', 'est_s', 's_true']
     cols = [c for c in cols if c in d.columns]
-    out = E.WORK / 'results' / f'{args.variant}.csv'
+    name = args.out or args.variant
+    out = E.WORK / 'results' / f'{name}.csv'
     out.parent.mkdir(parents=True, exist_ok=True)
     d[cols].to_csv(out, index=False)
-    s = dict(variant=args.variant, line=dict(accept_count=c0, accept_slope=c1, min_ratio=ratio), found_limits=dict(te=TE, re=RE),
+    s = dict(variant=name, raw=args.variant, margin=args.margin, line=dict(accept_count=c0, accept_slope=c1, min_ratio=ratio), found_limits=dict(te=TE, re=RE),
              strict_limits=dict(te=TE_S, re=RE_S), source=str(d['source'].iloc[0]), version=str(d['version'].iloc[0]),
              T=float(d['T'].iloc[0]), min_obs=int(d['min_obs'].iloc[0]), **summary(d))
     if args.by_room:
