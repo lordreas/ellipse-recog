@@ -341,6 +341,63 @@ numbers are from the validation region only; a run on the test split needs
 the path as a registered method. Details and the pose-vote measurement are in
 boreas_log.md.
 
+## Camera-only query (validation split, studies of 2026-11-12)
+
+Goal: a query from the camera alone that works in both driving directions.
+Result: not reached, and the measurements say why. All numbers are from the
+validation region with ground truth used for diagnosis; details and scripts
+(`scripts/study/`) are in boreas_log.md.
+
+**1. The detectors give enough landmarks; the depth of one image is the
+limit.** Opposite direction (B, B2, D), landmarks per image / share with a
+map landmark within 0.8 m at the true pose / chance level:
+
+| landmark type | exact (LiDAR) depth | monocular depth (Depth Anything 3) |
+|---|---|---|
+| corners on structures (poles, signs, buildings, fences), against the same type from the map images | 74 / 59% / 6% | 174 / 28% / 6% |
+| semantic objects (poles, signs), vehicles and people masked, against the LiDAR object map | 8 / 66% / 6% | 9 / 15% / 5% |
+| SAM segments on static classes | 56 / 39% / 6% | 66 / 18% / 6% |
+| LiDAR objects inside the camera view (reference) | 33 / 68% / 12% | – |
+
+After the per-image scale correction the monocular position is off by
+1.3–1.8 m (median) for corners and 3–4.7 m for poles.
+
+**2. Frames from the half second before the query do not repair it.** The
+car moves along the viewing direction, so only 12% of the corners get an
+accurate triangulated depth, and 21.5% of the opposite-direction images get
+none (night, rain). Where it works the corner error falls from 2.5 m to
+1.2 m (0.6 m with the exact scale; the camera-only scale is off by 6% per
+image).
+
+**3. Upper bound for any retrieval: exhaustive pose search.** Every pose
+along the map is scored by the landmarks that agree with the map. Share of
+images where the true pose ranks first:
+
+| depth of the camera landmarks, rule | same direction | opposite direction |
+|---|---:|---:|
+| monocular, direction ±0.5° with range ±25% | 32% | 4% |
+| monocular, 3D distance 0.8 m (present rule) | 22% | 2% |
+| exact, 3D distance 0.5 m | 86% | 55% |
+| stereo error model, 0.3 m baseline, 3D distance 0.8 m | 84% | 26% |
+| stereo error model, 0.12 m baseline | 72% | 17% |
+| objects against the LiDAR object map, by direction (any depth) | 0% | 0% |
+
+The exact-depth and stereo rows use corners against a corner map of the
+validation region only (0.87 km of trajectory), so they are optimistic.
+
+**4. Selection by appearance works but does not change the picture.** With
+256 visual words (DINOv2) or a small network, the best 40 corners per image
+are found again at 61% against 39% for a random 40 (monocular query, chance
+19–21%). Only the DINOv2 feature matters; class, height and range add at
+most 2 points.
+
+**Reading.** One forward camera with monocular depth cannot be localised in
+the opposite direction with landmark geometry (bound 2–5%; MegaLoc: 2–4%).
+With depth of LiDAR quality the bound is about half of the queries, with a
+0.3 m stereo pair about a quarter. What limits it beyond depth is the view:
+81° of field of view, seen from the other side. A side-looking or surround
+camera rig, or a top-down view, changes that; Boreas has neither.
+
 ## Control: map from both directions
 
 All 796 `2020-12-01` queries are then same-view (all splits):
@@ -420,7 +477,15 @@ explicit opposite-view sets). The closest, with sources, are in
   et al. In snow it stays at 17%, while they report high recall with the
   snow session too (96.6% with snow as the reference); we have not explained
   the difference.
-- **Learned LiDAR descriptors on Boreas** (not implemented here): ITDNet shows
+- **BEVPlace++:** with the released weights and the released KITTI images the
+  port reproduces the published recall at 1 to within 1.8 points per
+  sequence (KITTI 00 / 02 / 05 / 06 / 08: 100.0 / 99.4 / 98.2 / 100.0 / 99.4;
+  paper 100.0 / 99.3 / 100.0 / 100.0 / 99.1) and the published success rate
+  of global localisation on KITTI 08 (98.5%). LRFusionPR reports BEVPlace++
+  on Boreas at 99.5% (rain) and 88.4% (snow) recall at 1; ours, first
+  candidate within 15 m in the same view: 98% and 84%. Published run time
+  (RTX 3090): 20.8 ms features, 0.24 ms retrieval, 12.7 ms pose.
+- **Other learned LiDAR descriptors on Boreas** (not implemented here): ITDNet shows
   that reverse traversals cut OverlapTransformer/CVTNet R@1 from 0.16–0.22
   to 0.10–0.17 (snow sequence), the same direction effect.
 - **BTC / STD:** no Boreas numbers exist. On MulRan, Outram-GSF reports
@@ -443,30 +508,23 @@ explicit opposite-view sets). The closest, with sources, are in
 
 ## Open points
 
-1. **Camera-only variant of `ours`.** First attempt (2026-11-11): objects from
-   monocular depth (Depth Anything 3, metric model). The depth is usable
-   (scale within about 10%, 3–7% median relative error after scale alignment
-   on eight frames), but one forward image gives only 2–16 compact objects,
-   most of them vehicles, against about 200 in a full LiDAR scan. Image
-   corners with exact LiDAR depth reach 29% in the same view and 0% in the
-   opposite view with the improved pipeline, so corners with monocular depth
-   are not promising either. The first place-recognition run of the
-   camera-only variant gave 0% on the validation queries of A, B and B2: a
-   median image has 6 objects, and one of them is found again in the map.
-   See boreas_log.md.
-2. **Baselines that are missing or weak:** learned LiDAR descriptors
-   (BEVPlace++, LoGG3D-Net), Outram; BTC and STD with accumulated scans; the
-   unexplained Scan Context result in snow.
-3. **Speed:** object extraction (0.34–0.41 s) is now the largest part. The
-   2 s cost of unanswered queries disappears when every candidate is evaluated
-   in one batch on the GPU (benchmark in the Time section); this path is not a
-   registered method yet.
-4. **Same-view queries:** MegaLoc with local matching (100% in snow, rain
-   and summer) and filtered Scan Context plus ICP (98–100% in rain, summer
-   and night) are ahead of `ours` (77–97%). More repeatable
-   objects in snow and under foliage change is the lever. A camera candidate
-   list as a second source of hypotheses for the same verifier is another
-   option; it is not tested.
+1. **Which row becomes `ours`.** Proposal: `ours_vote` in its kernel version
+   (`ours_gpu_vote_live`), with `ours_vote_dense` as the dense-sampling
+   variant. This is the user's decision; the tables keep the present names
+   until then.
+2. **BEVPlace++ is level at the place level** and ahead on the hold-out
+   same-view queries (99.8% against 96–98%). The weak session of the tuple
+   hash is summer (foliage changes the objects). Training BEVPlace++ on
+   Boreas, LoGG3D-Net, Outram, and BTC / STD with accumulated scans are not
+   done. The Scan Context result in snow is still unexplained.
+3. **Camera-only query:** not reached with one forward camera (section
+   above). Options: a dataset with stereo of a wide baseline or with side
+   cameras, or the top-down case (aircraft or satellite image against an
+   aerial map), where both sides have the same view.
+4. **Time:** the whole query runs on the GPU. Frame loading from disk
+   (20–45 ms, the same for every method) and the common ICP (about 0.1 s)
+   are now larger than the method itself. Map building is still processor
+   code.
 5. **A second dataset** is needed before a submission.
 
 ## Reproduce
@@ -478,6 +536,12 @@ env -u PYTHONPATH uv run python scripts/boreas/results_table.py data/work/runs/<
 env -u PYTHONPATH uv run python scripts/boreas/condition_table.py data/work/runs/<run> ...
 env -u PYTHONPATH uv run python -m ellipse_recog.viz.play data/work/runs/imp17-ours_refit_p06_polish-c \
     --method ours_refit_p06_polish --only failures
+# GPU methods (kernel version of the vote-first decision, live GPU extraction) and the baselines of 2026-11-12
+env -u PYTHONPATH uv run python -m ellipse_recog.eval.run --config configs/boreas/gpu.toml \
+    --methods ours_gpu_vote_live ours_gpu_vote_dense --sets A B B2 C D E --split test --run-id <id>
+env -u PYTHONPATH uv run python -m ellipse_recog.eval.run --config configs/boreas/bevplace.toml \
+    --methods bevplace_top50 --sets A B B2 C D E --split test --run-id <id>
+scripts/boreas/run_timing_idle.sh idle     # all timings, one process at a time
 ```
 
 Run directories (logs, manifests, per-query rows, overlay payloads) are under
