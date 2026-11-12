@@ -135,17 +135,18 @@ Forest (DigiForests, TreeLoc++) is a side branch, not a demo.
 | ID | Step | Agent | State | Verdict | Evidence | Checked |
 |---|---|---|---|---|---|---|
 | X0 | Boreas viewer: camera view no longer moves (fixed bounds, landmarks clipped to the image) | lead | done | runs on 4 queries of `vote-val`; not yet looked at by the user | `viz/play.py` | yes |
-| X1 | Common rerun player and static figures for all demos | viz | done | Common rerun player and static figures (sensor view, map, vote cloud with inset) for 2D and 3D demos; two figures looked at by the lead, corrections applied | `src/ellipse_recog/viz/demo.py`, `figures.py` | figures yes; recordings no |
-| X2 | Boreas: vote cloud and groups in the viewer | viz | done | Boreas recording with the vote cloud from the engine debug files (20 queries, sets B and D) | `data/work/demos/boreas/rerun/` | no |
-| X3 | EuRoC recording and figures | viz | running | | | |
-| X4 | VIGOR recording and figures | viz | running | | | |
-| X5 | Floor-plan recording and figures | viz | running | | | |
+| X1 | Common rerun player and static figures for all demos | viz | done | Common rerun player and static figures for 2D and 3D demos: overview of the four demos with checked headlines, three-panel votes figure per demo, comparison with baselines (Boreas validation and test split, EuRoC by place and cross-session, forest), few-landmarks curve, floor-plan coverage, hard cases. Each demo runs in its own process under the memory limit | `data/work/demos/_viz/*.png`; `src/ellipse_recog/viz/demo.py`, `figures.py`; `scripts/viz/make_all.py` | figures yes; recordings not viewed |
+| X2 | Boreas: vote cloud and groups in the viewer | viz | done | Boreas recordings with the vote cloud (20 queries, sets B and D); test-split comparison figure with the frozen triples | `data/work/demos/boreas/rerun/`, `_viz/compare_boreas_test.png` | figure yes; recordings not viewed |
+| X3 | EuRoC recording and figures | viz | done | EuRoC: recordings of the triples variant (3D map with covariance ellipsoids, camera image with the window landmarks, vote cloud), comparison figures | `data/work/demos/euroc/rerun/tri_t5_g32.rrd`, `_viz/compare_euroc*.png` | figure yes; recordings not viewed |
+| X4 | VIGOR recording and figures | viz | done | VIGOR: recordings of the typed variant (tile and area), votes figure, hard case | `data/work/demos/vigor/rerun/` | figures yes; recordings not viewed |
+| X5 | Floor-plan recording and figures | viz | done | Floor plan: one recording per floor of the frozen variant, coverage figure, hard case with the facade matched turned by 90 deg. DigiForests has no figures (its debug files do not name their map) | `data/work/demos/floorplan/rerun/`, `_viz/coverage_floorplan.png` | figures yes; recordings not viewed |
 
 ## Decisions and events
 
 - 2026-11-12: plan approved by the user. OKVIS2-X as a submodule on `wip/lf/localization`, EuRoC as the
   dataset, no OKVIS on the fisheye cameras, datasets may be downloaded, forest branch runs at low priority.
 - 2026-11-12: engine options requested by the lead after the first results: tilt gate and 4-DoF fit with known gravity (EuRoC, forest), scale gate (VIGOR), kind-consistent candidates and counts (floor plan, VIGOR), ratio of the best to the second-best group as an ablation row.
+- 2026-11-12 18:10: the agent `viz` finished; its watcher keeps running and redraws figures when result files change (stop: `pkill -f scripts/viz/watch.py`).
 - 2026-11-12 17:54: idle timings done (`data/work/demos/_status/idle_timings.log`).
 - 2026-11-12 17:50: the agent `vio` delivered its final report. All agents except the figure watcher have finished. Idle timings of all demos started (`scripts/tools/idle_timings.sh`).
 - 2026-11-12 17:45: L8 done: the frozen triples variant ran the Boreas test split once; evaluated by the lead session.

@@ -763,7 +763,8 @@ def coverage_figure(demo_dir: Path, variant: str, maps: dict, out: Path, title: 
 METHOD_COLOURS = ['#E69F00', '#F3C877', '#56B4E9', '#7A4FB5', '#A6761D', '#CC79A7']   # ours first (orange shades)
 
 
-def grouped_found_figure(table: pd.DataFrame, out: Path, title: str, note: str = '', ylabel='found (%)'):
+def grouped_found_figure(table: pd.DataFrame, out: Path, title: str, note: str = '', ylabel='found (%)',
+                         set_labels: dict | None = None):
     """Per set (x) one bar per method: found in percent, wrong answers as numbers above the bars; per method
     the not-in-map queries answered in the legend. ``table``: set, method, n, found, wrong[, n_out, out_answered]."""
     import textwrap
@@ -788,7 +789,7 @@ def grouped_found_figure(table: pd.DataFrame, out: Path, title: str, note: str =
                     fontsize=9.5, rotation=90, color=MPL['wrong'] if wrong else MPL['text'],
                     fontweight='bold' if wrong else 'normal')
     ax.set_xticks(np.arange(len(sets)))
-    ax.set_xticklabels(sets, fontsize=12)
+    ax.set_xticklabels([f'{st}\n{(set_labels or {}).get(st, "")}'.rstrip() for st in sets], fontsize=12)
     ax.set_ylim(0, 135)
     ax.set_yticks([0, 25, 50, 75, 100])
     ax.spines['left'].set_bounds(0, 100)
@@ -796,7 +797,11 @@ def grouped_found_figure(table: pd.DataFrame, out: Path, title: str, note: str =
     ax.spines[['top', 'right']].set_visible(False)
     ax.grid(axis='y', color='#e5e5e5', lw=0.8)
     ax.set_axisbelow(True)
-    ax.legend(frameon=False, loc='upper center', bbox_to_anchor=(0.5, -0.09), ncol=2, fontsize=11)
+    two_lines = bool(set_labels)
+    ax.legend(frameon=False, loc='upper center', bbox_to_anchor=(0.5, -0.2 if two_lines else -0.09), ncol=2,
+              fontsize=11)
+    if two_lines:
+        fig.set_figheight(fig.get_figheight() + 0.8)
     fig.suptitle(title, x=0.01, ha='left', fontsize=16, fontweight='bold')
     if note:
         fig.text(0.01, 0.01, textwrap.fill(note, int(fig.get_figwidth() * 12)), fontsize=10.5, color='#555555',

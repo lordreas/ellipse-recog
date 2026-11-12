@@ -44,7 +44,7 @@ CONFIG = {
                    summary=['ours_engine', 'ours_vote', 'bevplace'], baseline='bevplace', map='objects',
                    play=dict(run='engine-val', method='ours_engine', sets=['B', 'D']),
                    compare=dict(variants=['ours_engine', 'bevplace'], icp=True,
-                                labels={'ours_engine': 'tuple hash', 'bevplace': 'BEVPlace (learned BEV features)'},
+                                labels={'ours_engine': 'tuple hash', 'bevplace': 'BEVPlace++ (top 1, no rejection)'},
                                 group='validation split, sets B and D',
                                 note='Boreas validation split, sets B and D (query driven in the opposite direction to '
                                      'the map, 107 queries). Found: within 2 m and 5 deg of the ground truth; before '
@@ -198,7 +198,7 @@ def compare(name: str):
 BOREAS_TEST = [('tuple hash, triples + vertical (frozen)', ['engine-tri-test-ab', 'engine-tri-test-c', 'engine-tri-test-de'],
                 'ours_engine_tri'),
                ('tuple hash, quads (frozen)', ['vote-test-ab', 'vote-test-c', 'vote-test-de'], 'ours_vote'),
-               ('BEVPlace, top 50 + verification', ['bevplace-test-abb2', 'bevplace-test-c', 'bevplace-test-de',
+               ('BEVPlace++ (50 candidates, no rejection)', ['bevplace-test-abb2', 'bevplace-test-c', 'bevplace-test-de',
                                                     'bevplace-test-e'], 'bevplace_top50'),
                ('MegaLoc image retrieval', ['megaloc-abc', 'megaloc-de'], 'visual_megaloc')]
 
@@ -233,9 +233,10 @@ def boreas_test():
     out = figures.grouped_found_figure(
         pd.DataFrame(rows), ROOT / 'boreas' / 'figures' / 'compare_test.png',
         'LiDAR objects · Boreas: test split', ylabel='found at place level (%)',
-        note='Boreas test split; sets A (same direction), B and B2 (opposite direction), C and D (other seasons, '
-             'opposite direction); found at place level: answer within 15 m of the truth; wrong answers in brackets above a bar. '
-             'Not in map: set E, places off the map route.')
+        set_labels={'A': 'same direction', 'B': 'opposite direction', 'B2': 'opposite direction',
+                    'C': 'other seasons', 'D': 'other seasons,\nopposite direction'},
+        note='Boreas test split. Found at place level: answer within 15 m of the truth; wrong answers in brackets above '
+             'a bar. Not in map: set E, places off the map route.')
     shutil.copy(out, ROOT / '_viz' / 'compare_boreas_test.png')
     return out
 
@@ -300,11 +301,11 @@ def make(name: str, max_n: int, only_summary=False):
         args = [str(ddir), '--variant', v, '--max', str(max_n), '--save', str(out)]
         if cfg.get('map'):
             args += ['--map', cfg['map']]
-        for old in (ddir / 'rerun').glob(f'{v}*.rrd'):
-            old.unlink()                # a variant may now give one recording per map
+        for old in [ddir / 'rerun' / f'{v}.rrd', *(ddir / 'rerun').glob(f'{v}__*.rrd')]:
+            old.unlink(missing_ok=True)  # a variant may now give one recording per map
         player.main(args)
-        for f in (ddir / 'rerun').glob(f'{v}*.rrd'):
-            if f.stat().st_size > 500e6:
+        for f in [ddir / 'rerun' / f'{v}.rrd', *(ddir / 'rerun').glob(f'{v}__*.rrd')]:
+            if f.exists() and f.stat().st_size > 500e6:
                 print(f'WARNING {f} is above 500 MB')
         figures.main([str(ddir), '--variant', v, '--demo', name, '--max', str(max_n), '--no-summary'])
     p = cfg.get('play')
