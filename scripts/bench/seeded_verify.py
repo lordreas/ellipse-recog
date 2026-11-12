@@ -13,8 +13,9 @@ scored per set from the recorded runs, next to ``ours_vote``, ``ours_vote_dense`
 at its threshold of 27 inliers; and the mean / median time with BEVPlace++ run only for queries
 without an ``ours_vote`` answer. Ground truth is used only to score.
 
-Usage (repeats the whole study):
+Usage (repeats the whole study; the second command compares the registered ``ours_two_stage`` runs):
   env -u PYTHONPATH uv run python scripts/bench/seeded_verify.py
+  env -u PYTHONPATH uv run python scripts/bench/seeded_verify.py --splits validation test --runs twostage-val-c twostage-val-abd twostage-val-e twostage-test-ab twostage-test-c twostage-test-de
 """
 from __future__ import annotations
 
@@ -214,10 +215,81 @@ def combine(split, df, tag, out=print):
     return pd.DataFrame(rows)
 
 
+def offline_answers(split, first):
+    """Per query of the offline study: answered (bool), and from which stage, for 'vote' or 'dense' first."""
+    df = pd.read_json(OUT / f'seeded_{split}.jsonl', lines=True).set_index('uid')
+    first_runs = load_runs(SPLITS[split][first], 'ours_vote' if first == 'vote' else 'ours_vote_dense')
+    first_runs = first_runs[first_runs.split == split]
+    s1 = (first_runs.status == 'ok').reindex(df.index, fill_value=False)
+    s2 = df.bev_ok & (df.p4_count >= 20 + 0.16 * df.n)
+    return pd.DataFrame({'s1': s1, 's2': ~s1 & s2, 'set': df.set})
+
+
+def report_runs(split, run_ids, out=print):
+    """Standard-runner rows of the two-stage methods against the offline study, per set and per stage."""
+    df = pd.concat([load_results(RUNS / r) for r in run_ids])
+    df = df[df.split == split]
+    for method, first in (('ours_two_stage', 'vote'), ('ours_two_stage_dense', 'dense')):
+        g = df[df.method == method].drop_duplicates('uid', keep='last').set_index('uid')
+        if g.empty:
+            continue
+        stage = g.apply(lambda r: 1 if r.status == 'ok' and r.t_stage2_s == 0 else (2 if r.status == 'ok' else 0), axis=1)
+        off = offline_answers(split, first).reindex(g.index)
+        out(f'\n## {method}, {split} ({len(g)} queries; runs {", ".join(run_ids)})')
+        out('| set | n | place before / after ICP | (0.25 m, 2 deg) before / after | wrong | not-in-map answered | '
+            'answered by stage 1 / stage 2 | offline: stage 1 / stage 2 |')
+        out('|---|---:|---|---|---:|---:|---|---|')
+        for s in SETS:
+            q = g[g.set == s]
+            if q.empty:
+                continue
+            inm = q.label.isin(M.IN_MAP)
+            cell = lambda lv: (f'{100 * M.correct(q, lv).mean():.1f} / {100 * M.correct(q, lv, True).mean():.1f}' if inm.any() else '-')
+            ok = q.status == 'ok'
+            te = pd.to_numeric(q.te, errors='coerce')
+            o = off.loc[q.index]
+            out(f'| {s} | {len(q)} | {cell("place")} | {cell("0.25m2d")} | {int((ok & inm & ~(te <= 15)).sum())} | '
+                f'{int((ok & ~inm).sum())} | {int((stage[q.index] == 1).sum())} / {int((stage[q.index] == 2).sum())} | '
+                f'{int(o.s1.sum())} / {int(o.s2.sum())} |')
+        inm = g.label.isin(M.IN_MAP)
+        found = (g.status == 'ok') & (pd.to_numeric(g.te, errors='coerce') <= 15)
+        off_found = off.s1 | off.s2
+        out(f'in-map found {int(found[inm].sum())} of {int(inm.sum())} (offline {int(off_found[inm].sum())}); wrong '
+            f'{int(((g.status == "ok") & inm & ~found).sum())}; not-in-map answered {int(((g.status == "ok") & ~inm).sum())} of '
+            f'{int((~inm).sum())}')
+        diff = (g.status == 'ok') != off_found
+        st = (stage == 1) != off.s1
+        out(f'queries whose answer / no answer differs from the offline study: {int(diff.sum())}; whose answering stage '
+            f'differs: {int(st.sum())}')
+        if split == 'validation':
+            for u in g.index[diff | st]:
+                r = g.loc[u]
+                out(f'  {u} set {r.set}: online stage {stage[u]} status {r.status}; offline stage 1 {bool(off.s1[u])} '
+                    f'stage 2 {bool(off.s2[u])}')
+        bt = 1000 * g.backend_s.astype(float)
+        out('back-end ms (median / 99th percentile / maximum):')
+        for name, sel in (('answered by stage 1', stage == 1), ('answered by stage 2', stage == 2),
+                          ('no answer, in map', (stage == 0) & inm), ('no answer, not in map', (stage == 0) & ~inm),
+                          ('all', stage >= 0)):
+            if sel.any():
+                v = bt[sel]
+                out(f'  {name} (n = {int(sel.sum())}): {v.median():.1f} / {v.quantile(.99):.1f} / {v.max():.1f}')
+        for col in ('t_frontend_s', 't_stage1_s', 't_bevplace_s', 't_verify_s', 't_stage2_s'):
+            v = 1000 * g[col].astype(float)
+            ran = v[stage != 1] if col in ('t_bevplace_s', 't_verify_s', 't_stage2_s') else v
+            out(f'  {col} (where run, n = {len(ran)}): {ran.median():.2f} / {ran.quantile(.99):.2f} / {ran.max():.2f}')
+        out(f'  mean back-end over all queries: {bt.mean():.1f} ms; share that ran stage 2: {100 * (stage != 1).mean():.1f}%')
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--splits', nargs='*', default=['validation', 'test'])
+    ap.add_argument('--runs', nargs='*', help='standard-runner runs of the two-stage methods: compare only')
     a = ap.parse_args()
+    if a.runs:
+        for split in a.splits:
+            report_runs(split, a.runs)
+        return
     cfg = RunConfig.load(REPO / 'configs/boreas/vote.toml')
     params = dict(cfg.methods['ours_vote'])
     params.pop('method')
