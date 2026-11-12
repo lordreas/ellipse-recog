@@ -1,0 +1,105 @@
+# Vote-first decision for the tuple hash (`ours_vote`, src/ellipse_recog/methods/ours_vote.py).
+# Same map, objects, query tuples and candidates as `ours` in main.toml; only the decision differs:
+# distinct-pair pose votes, 8 groups, one pooled fit per group (least squares on the pooled object
+# pairs, fixed passes at 4 m, 0.8 m, 0.8 m), one match count per group, accept the group with the
+# highest count if count >= 20 + 0.16 N (N = query objects), output pose refitted once on the
+# matches within 0.4 m.
+#
+# FROZEN 2026-11-12 (`ours_vote`). Reason: calibrated and checked on the validation split only
+# (scripts/bench/vote_first.py, run v8_unw; standard runner run vote-val): A 99, B 100, B2 100, C 86,
+# D 83% place level, 0 wrong answers, 0 of 109 not-in-map queries accepted; the acceptance line lies at
+# least 1.56 times above the count of every group that is not at the true pose (A B B2 C D E). The
+# unweighted pooled fit found 3 more queries than the support-weighted one and lost none. Sweeps of
+# groups (4-32), bin size (2-5 m, 5-15 deg), hash radius (0.6-1.2), query cap and pass radii changed
+# the found rate by at most 2-3 queries per set, so the other values of the brief were kept.
+#
+# Run with (test split, three processes):
+#   env -u PYTHONPATH uv run python -m ellipse_recog.eval.run --config configs/boreas/vote.toml --methods ours_vote --sets A B B2 --split test --run-id vote-test-ab
+#   (same for --sets C and --sets D E)
+
+[run]
+name = "vote"
+map_split = "outbound"
+sets = ["A", "B", "B2"]
+split = "all"
+budget_s = 2.0
+refine = true
+
+[methods.ours_vote]
+method = "ours_vote"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_vote.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_vote.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_vote.vote]
+groups = 8
+cell = 3.0
+yaw_step_deg = 10.0
+pool_radii = [4.0, 0.8, 0.8]
+weighted = false
+final_radius = 0.4
+accept_count = 20.0
+accept_slope = 0.16
+
+# ---- ours_vote_dense: the same decision with denser map tuples (task V2) ----------------------------
+# Map tuples: each object with every 3 of its 7 nearest objects per map keyframe (`tuple_take = 7`,
+# 6.15 M tuples instead of 1.90 M; own map folder from the changed map key); query tuples unchanged
+# (3 of the 5 nearest, at most 1,024; `query_take = 5`).
+#
+# FROZEN 2026-11-12 (`ours_vote_dense`). Reason: on the validation split (scripts/bench/vote_first.py,
+# run u_m7q5) it accepts 373 in-map queries at the true pose against 368 for `ours_vote`, with 0 wrong
+# answers and 0 of 109 not-in-map queries accepted; the acceptance line, recalibrated by the same
+# procedure as for `ours_vote` (largest number accepted with a margin of at least 1.5 over every false
+# group), is count >= 15 + 0.17 N (margin 1.52). Denser query tuples too (3 of 7 on both sides, all
+# query tuples) put the best group at the true pose more often (383 against 378) but raise the false
+# counts (margin 1.37 under the ours_vote line) and cost 3.6 times the candidates; with a 1.5 margin
+# they accept 371. With 30-50% of the query objects kept, the denser map tuples find about twice as
+# many queries (vote_first.py runs k50_*, k30_*).
+[methods.ours_vote_dense]
+method = "ours_vote"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 200000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+tuple_take = 7
+[methods.ours_vote_dense.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_vote_dense.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_vote_dense.vote]
+groups = 8
+cell = 3.0
+yaw_step_deg = 10.0
+pool_radii = [4.0, 0.8, 0.8]
+weighted = false
+final_radius = 0.4
+query_take = 5
+lookup_chunk = 256
+accept_count = 15.0
+accept_slope = 0.17

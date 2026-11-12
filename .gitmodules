@@ -4,3 +4,6 @@
 [submodule "external/std"]
 	path = external/std
 	url = https://github.com/hku-mars/STD
+[submodule "external/bevplace2"]
+	path = external/bevplace2
+	url = https://github.com/zjuluolun/BEVPlace2

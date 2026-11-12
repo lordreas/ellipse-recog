@@ -828,3 +828,111 @@ whose counterpart 4-set is a map tuple.
   validation queries; 1-2 points on the test split). With few objects it
   about doubles the found rate, which supports the user's hypothesis for
   sparse queries; it does not make a query with 20% of the objects work.
+
+### R4, lookup structures (`gpu/lookup_grid.py`, `gpu/lookup_kdtree.py`, `scripts/bench/lookup_bench.py`)
+
+Question of the user: can CUDA threads walk a k-d tree in parallel, and how
+does it compare with the grid? Three structures behind one interface
+(`query(q (Q, 6)) -> (query row, map row)`), all custom kernels:
+
+- `GridSorted`: cells of `cell x radius`, sorted cell keys, binary search.
+- `GridHash`: the same cells, found through an open-addressing hash table.
+- `KDTree`: left-balanced k-d tree in one flat array, built on the GPU, with
+  stack-free traversal (after Wald, arXiv 2211.00120 and 2210.12859). Each
+  query is split into 2^L threads, one per sub-tree at level L.
+
+Agreement with `cKDTree` (agent, 523 validation queries): the same pair sets
+apart from pairs within 1e-5 of the radius (8 missing and 14 extra of
+17,359,788 at radius 0.8). Lead session, own script, 8 queries: no missing,
+no extra and no duplicate pair for all three structures.
+
+Kernel time per query (1,752 descriptors and 28,819 result pairs at the
+median; structures alternating call by call; measured under load):
+
+| structure | median | 90th percentile |
+|---|---:|---:|
+| PyTorch `HashGrid` (cells of 2 x radius) | 3.32 ms | 6.67 ms |
+| `GridHash`, cells of 1 x radius | 0.100 ms | 0.118 ms |
+| `GridSorted`, cells of 1 x radius | 0.103 ms | 0.119 ms |
+| `GridHash`, cells of 2 x radius | 0.693 ms | 0.814 ms |
+| `KDTree`, start level 12 | 0.730 ms | 0.886 ms |
+| `cKDTree` on the processor, one thread | 42-99 ms (load dependent) | |
+
+- Cells of 1 x radius test 814 points per descriptor, cells of 2 x radius
+  4,909, for 21.5 pairs found.
+- The k-d tree is exact and runs in parallel, but each step reads an address
+  that depends on the step before, and only 5-11% of the lanes of a warp do
+  useful work, because the sub-trees of one query need between 0 and 4,579
+  node visits (263 node visits per pair found). With one thread per query it
+  takes 22 ms; the split into sub-trees brings it to 0.73 ms. In six
+  dimensions with a radius close to the point spacing the search ball touches
+  very many one-point regions; the grid reaches the same volume with a few
+  independent lookups.
+- Scaling (map copies with offsets; time for 4,000 descriptors): `GridSorted`
+  0.18 ms at 2 million, 0.25 ms at 10 million, 0.78 ms at 50 million, 1.96 ms
+  at 200 million descriptors (structure 5.8 GiB); k-d tree 1.7 / 5.2 / 10.8 /
+  37.1 ms. When the local density rises (552 pairs per descriptor at 50
+  million), cells of half the radius are faster (2.5 ms against 4.5 ms).
+- Radius 1.6 (1.46 million pairs per query): grid 0.60-1.95 ms, k-d tree
+  5.7 ms, `cKDTree` 806 ms.
+- The public library cudaKDTree (read on the web, not built): closest-point
+  and k-nearest queries; a generic N-dimensional point type exists; a
+  fixed-radius query that returns all neighbours with a variable-length
+  output is not provided.
+- Memory at 1.9 million: 64 MB (`GridSorted`), 119 MB (`GridHash`), 51 MB
+  (k-d tree). Build time 11-25 ms.
+
+### B1: BEVPlace++ baseline (`methods/bevplace.py`, `configs/boreas/bevplace.toml`, `external/bevplace2`)
+
+Official code (github.com/zjuluolun/BEVPlace2, commit 2d0636d, MIT licence)
+and the released weights (trained on KITTI). Global descriptor retrieval,
+then rotation-equivariant local features with RANSAC for x, y and yaw;
+height, roll and pitch from the retrieved keyframe, as in the paper.
+
+Checks of the port by the agent: the bird's-eye-view generator reproduces
+the released KITTI images pixel by pixel (the script in the repository does
+not; the released images use `min(30 x count, 255)`); recall at 1 on KITTI
+00 / 02 / 05 / 06 / 08: 100.0 / 99.4 / 98.2 / 100.0 / 99.4 (paper 100.0 /
+99.3 / 100.0 / 100.0 / 99.1); KITTI 08 global localisation 98.5% success
+(paper 98.5%); 100 of 100 Boreas map keyframes retrieve themselves with zero
+pose error. One deliberate deviation: pixels are converted to metres at the
+cell centre (the upstream corner convention adds up to 0.57 m for reversed
+views). `localize` reads only the points of the frame.
+
+Two rows: `bevplace` (first candidate, upstream protocol) and
+`bevplace_top50` (pose check on the first 50 candidates, most inliers wins;
+the number of candidates and the acceptance threshold were the tuned values,
+as for the other baselines). Threshold frozen on validation: 27 inliers (no
+wrong answer on validation).
+
+Results recomputed by the lead session from the run directories
+(`bevplace-test-*`, `bevplace-holdout-*`); test split; finds the place /
+(0.25 m, 2 deg) before ICP / after ICP, in %:
+
+| set | `bevplace` | `bevplace_top50` | `bevplace_top50` at threshold 27: found, wrong answers |
+|---|---:|---:|---:|
+| A | 99 / 89 / 99 | 100 / 90 / 100 | 100, 0 |
+| B | 92 / 46 / 92 | 100 / 51 / 99 | 99.7, 0 |
+| B2 | 90 / 38 / 90 | 100 / 42 / 100 | 98.4, 0 |
+| C | 94 / 70 / 92 | 97 / 76 / 95 | 96.9, 1 |
+| D | 83 / 33 / 82 | 95 / 40 / 95 | 93.7, 1 |
+| E (not in map) | always answers | always answers | 2 of 615 answered |
+| H (hold-out) | – | 99.9 / 82 / 99.9 | 99.8, 1 |
+| HD (hold-out) | – | 98.9 / 42 / 98.8 | 97.7, 0 |
+
+- Without a threshold the method always answers: 108 wrong poses in 3,827
+  in-map answers (`bevplace_top50`), 380 (`bevplace`).
+- Before ICP the pose in the opposite direction is limited by roll and pitch
+  taken from the map keyframe (median 1.9 deg in B and B2); yaw (0.13 deg)
+  and position (0.10-0.14 m) are accurate.
+- Per session, place level: C snow 89, rain 100, summer 100, night 99; D
+  snow 84, rain 99, summer 100, night 99. Snow fails in retrieval (airborne
+  snow doubles the occupied cells near the sensor).
+- Time (low load, 100 queries): front-end 25 ms (image 10, network 15),
+  retrieval 0.3 ms, pose check of 50 candidates 69 ms, total 95 ms. First
+  candidate only: about 40 ms. Map: 865 MB (2,237 keyframes, 2.86 million
+  keypoints with descriptors).
+- Consequence: a learned LiDAR method with rotation invariance reaches the
+  place level of the vote-first method in every set, also in the opposite
+  direction. The earlier statement "the best baseline reaches 40-78% in the
+  opposite direction" no longer holds.

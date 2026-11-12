@@ -1,0 +1,37 @@
+# BEVPlace++ (Luo et al., T-RO 2025) as a learned LiDAR baseline: upstream network and released KITTI weights,
+# upstream BEV images, FAST + local features + 2-point RANSAC for x, y, yaw (src/ellipse_recog/methods/bevplace.py).
+# Tuned on the validation region only, like the other baselines: the number of retrieved candidates that get the
+# pose check (top_k) and the acceptance threshold on the score (inlier count), applied to the stored scores.
+#   validation: env -u PYTHONPATH uv run python -m ellipse_recog.eval.run --config configs/boreas/bevplace.toml --split validation
+#
+# Frozen 2026-11-12 after the validation run `bevplace-val` (no test or hold-out query read before):
+# - top_k = 50 (`bevplace_top50`). Rule fixed before the run: highest mean place-level found rate over the
+#   validation queries of A, B, B2, C, D at the zero-wrong threshold. top 1 / 10 / 50: 94.8 / 96.4 / 96.9%.
+# - acceptance threshold: inlier count >= 27 (lowest with no wrong answer on the validation queries of all six
+#   sets); the rule of docs/boreas_results.md (place-level precision >= 99% on validation C, D, E) gives 23.
+# - `bevplace` (top_k = 1) is the upstream protocol and is reported next to it; nothing about it was tuned.
+#   test:     ... --split test --sets A B B2 C D E --methods bevplace bevplace_top50
+#   hold-out: ... --split all --sets H HD --methods bevplace bevplace_top50
+
+[run]
+name = "bevplace"
+map_split = "outbound"
+sets = ["A", "B", "B2", "C", "D", "E"]
+split = "validation"
+budget_s = 2.0
+refine = true
+
+[methods.bevplace]
+method = "bevplace"
+# upstream protocol: pose check of the first retrieved keyframe only
+top_k = 1
+
+[methods.bevplace_top10]
+method = "bevplace"
+# validation only
+top_k = 10
+
+[methods.bevplace_top50]
+method = "bevplace"
+# frozen configuration
+top_k = 50

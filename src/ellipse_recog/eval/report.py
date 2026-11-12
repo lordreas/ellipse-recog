@@ -52,8 +52,9 @@ def write_report(run_dir: Path, df: pd.DataFrame) -> dict:
         lines += ['**Development run on incomplete data: do not report.**', '']
     lines += ['Success rate of the returned pose (top-1, no acceptance threshold), in-map queries, %. '
               'Each cell: before ICP / after ICP. Levels: place = within 15 m; then (2 m, 5°), (0.5 m, 5°), (0.25 m, 2°).', '']
-    shown = rec[~rec['method'].isin(HIDDEN)] if (~rec['method'].isin(HIDDEN)).any() else rec
-    for s, g in shown.groupby('set', sort=False):
+    # a run with only not-in-map queries has no in-map rows, and then no columns either
+    shown = rec if rec.empty else (rec[~rec['method'].isin(HIDDEN)] if (~rec['method'].isin(HIDDEN)).any() else rec)
+    for s, g in (shown.groupby('set', sort=False) if not shown.empty else ()):
         lines += [f'### Set {s}', '', '| method | n | place | 2 m, 5° | 0.5 m, 5° | 0.25 m, 2° | median error (place hits) | answered |',
                   '|---|---:|---:|---:|---:|---:|---:|---:|']
         for _, r in g.iterrows():
