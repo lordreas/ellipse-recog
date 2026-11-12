@@ -58,12 +58,14 @@ every intermediate number are in [boreas_log.md](boreas_log.md).
    wrong answers in 3,697 on the test split and 1 in 2,345 on the hold-out.
    BTC also has none; Scan Context, STD and the camera baselines need a
    threshold.
-9. **Time.** The whole query now runs on the GPU with custom CUDA kernels:
-   object extraction in 0.8 ms (0.3–0.4 s on the processor, identical
-   objects), candidates for all tuples in about 2 ms (sequential search:
-   21 ms when found, 2 s otherwise). These times were measured while other
-   jobs used the machine; the table for the idle machine is in the Time
-   section. BEVPlace++ takes 95 ms with 50 candidates, MegaLoc 1.5 s.
+9. **Time.** The whole query runs on the GPU with custom CUDA kernels and
+   takes 2.6 ms at the median and 3.7 ms at most, from the scan points to
+   the pose (idle machine, 523 validation queries): 0.8 ms for the objects
+   (264 ms on the processor, identical objects) and 1.8 ms for candidates,
+   votes and the decision. `ours` needed 281 ms at the median and 2 s plus
+   the extraction for a query without answer. BEVPlace++ takes 42 ms with 50
+   candidates and 21 ms with one, Scan Context 28 ms, BTC 120 ms, MegaLoc
+   1.2 s.
 10. **Camera-only query: not solved.** The detectors give enough landmarks
     (with exact depth, 59–67% are found again in the opposite view); the
     depth of a single image is the limit (poles are off by 3–5 m). Details
@@ -304,42 +306,71 @@ the true position, without local matching (`scripts/boreas/retrieval_recall.py`)
 
 ## Time
 
-| | `ours` | btc | scan_context_filtered |
-|---|---|---|---|
-| per-scan extraction | 0.34–0.41 s (Python object extraction) | included below | included below |
-| answer found | 21 ms median, 0.28 s at the 90th percentile | 0.20 s | 0.03 s, plus ICP |
-| in-map query not found | 2 s (the budget) | 0.18 s | always answers |
-| not-in-map query | 1.5 s median | 0.07 s | always answers |
+Measured on 2026-11-12 on the idle machine (RTX 5090, Ryzen 7 9800X3D), one
+process at a time, on the 523 validation queries of all six sets
+(`scripts/boreas/run_timing_idle.sh`; runs `idle-*`). Time per query from the
+scan in host memory to the pose, in milliseconds. Not included, and the same
+for every method: reading the scan from disk with motion compensation
+(13 ms; 81 ms with the image) and the common ICP (about 0.1 s).
 
-- Common ICP: 0.09 s (median) per answered query in these runs.
-- `visual_megaloc` takes 1.5 s per query (median; 1.8 s at the 95th
-  percentile) on the GPU: 16 ms for the global descriptor, 2 ms for the
-  search and the rest for local matching of 50 candidates.
-- The extraction is dominated by one clustering step. A range-image
-  clustering option brings it from 0.29 s to 0.12 s but yields a different
-  segmentation (424 instead of 197 objects per scan); its accuracy is not
-  evaluated yet.
-- An earlier, stricter variant of `ours` kept 77 / 90 / 57% (A / B / B2) at a
-  0.1 s back-end budget against 83 / 92 / 64% at 2 s; the sweep has not been
-  repeated for the current variants.
+| method | front-end, median | back-end when the place is found: median / 99th percentile / maximum | back-end without answer: in map / not in map, median | total: median / 99th percentile |
+|---|---:|---:|---:|---:|
+| **ours_gpu_vote_live** (`ours_vote` in kernels, objects extracted on the GPU) | 0.8 | 1.8 / 2.2 / 2.4 | 1.8 / 1.5 | **2.6 / 3.3** (maximum 3.7) |
+| ours_gpu_vote_dense (dense map tuples) | 0.8 | 2.2 / 2.8 / 3.0 | 2.2 / 2.0 | 3.0 / 3.7 (maximum 3.8) |
+| ours_gpu (top 8 by count, acceptance test on the processor) | 0.7 | 2.9 / 4.0 / 4.4 | 2.5 / 1.2 | 3.4 / 6.0 (maximum 6.7) |
+| ours_vote (PyTorch operations) | 0.7 | 17 / 29 / 31 | 16 / 10 | 17 / 31 |
+| ours (sequential search on the processor) | 264 (objects on the processor) | 17 / 1,299 / 1,991 | 2,001 / 2,000 | 281 / about 2,270 (extraction median plus back-end) |
+| bevplace_top50 | 20 | 23 / 25 / 68 | always answers: 22 | 42 / 46 |
+| bevplace (first candidate) | 20 | 0.9 / 1.1 / 45 | always answers: 0.8 | 21 / 23 |
+| scan_context_filtered | included | 28 / 30 / 31 | always answers: 25 | 28 / 30 |
+| btc | included | 146 / 213 / 217 | 122 / 68 | 120 / 206 |
+| visual_megaloc | 13 | 1,228 / 1,479 / 1,536 | 958 / 1,167 | 1,203 / 1,501 |
 
-**Benchmark, 2026-11-11: every candidate in one batch on the GPU**
-(`scripts/bench/exhaustive_gpu.py`, validation queries, PyTorch operations
-without custom kernels, object extraction not included). All query tuples are
-looked up, all candidates (34,000 at the median) are fitted and counted
-against the map, and the unchanged acceptance test runs on the eight best.
+- The front-end of the first three rows is the live GPU extraction. For
+  `ours` the total is the processor extraction plus the back-end.
+- `ours_gpu_vote_live` has the same answers as `ours_vote` (same status on
+  all 4,442 test and 523 validation queries, poses within 2e-12).
+- The worst query of `ours_gpu_vote_live` takes 3.7 ms; the worst query of
+  `ours` took 2.0 s plus the extraction.
 
-| back-end time | sequential search (`ours`) | every candidate on the GPU |
+Stages of `ours_gpu_vote_live` (median, ms; 28,819 candidates per query at
+the median, 123,283 at most; 15.5 million candidates per second):
+
+| object extraction | tuple selection | orderings and descriptors | lookup | candidate fits | votes and groups | pooled pairs | group fits and counts | transfer | total |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0.83 | 0.14 | 0.03 | 0.62 | 0.10 | 0.41 | 0.10 | 0.29 | 0.03 | 2.69 |
+
+GPU memory: 213 MiB for the map structures (593 MiB with dense tuples) and
+44 MiB of working memory per query.
+
+Object extraction (120 validation frames, 210,000 points and 196 objects at
+the median; identical objects):
+
+| | processor: median / 90th percentile / maximum | GPU |
 |---|---:|---:|
-| answer found: median / maximum | 22 ms / 2.0 s | 28 ms / 65 ms |
-| in map, no answer: median / maximum | 2.0 s / 2.0 s | 23 ms / 75 ms |
-| not in map: median / maximum | 2.0 s / 2.0 s | 6 ms / 59 ms |
+| end to end | 264 / 356 / 418 ms | 0.70 / 0.74 / 0.77 ms |
+| largest stage | neighbour pairs and links 198 ms | cluster statistics 0.38 ms, links 0.19 ms |
 
-It finds every validation query that the sequential search finds and four
-more in set C, with no wrong answer and no not-in-map query accepted. The
-numbers are from the validation region only; a run on the test split needs
-the path as a registered method. Details and the pose-vote measurement are in
-boreas_log.md.
+Descriptor lookup (1,752 descriptors and 28,819 result pairs per query at
+the median; kernel time):
+
+| structure | median | 90th percentile |
+|---|---:|---:|
+| hash grid, cells of 1 x radius (hash table or binary search) | 0.11 ms | 0.13 ms |
+| hash grid, cells of 2 x radius | 0.70 ms | 0.82 ms |
+| k-d tree on the GPU (stack-free, 4,096 sub-tree threads per query) | 0.73 ms | 0.89 ms |
+| hash grid with PyTorch operations | 2.8 ms | 5.7 ms |
+| `cKDTree` on the processor, one thread (measured under load) | 42–99 ms | |
+
+- CUDA threads can walk a k-d tree in parallel and the result is exact. It is
+  slower than the grid because each step waits for the memory read of the
+  step before it, and because only 5–11% of the threads in a group do useful
+  work (the walks differ in length).
+- The grid scales to large indexes: 2.0 ms for 4,000 descriptors at 200
+  million map tuples (5.8 GiB; measured under load).
+- An earlier, stricter variant of `ours` kept 77 / 90 / 57% (A / B / B2) at a
+  0.1 s back-end budget against 83 / 92 / 64% at 2 s. The budget no longer
+  exists in the GPU methods.
 
 ## Camera-only query (validation split, studies of 2026-11-12)
 

@@ -1157,3 +1157,45 @@ trained on one half, measured on the other). Share found again within 0.8 m
   72%, D rain 67%, D snow 45%, D night 42%.
 - Selection does not change the conclusion of the pose search; it would
   matter once the depth is good enough.
+
+### Last kernel step and R5: timing on the idle machine (2026-11-12, 03:26-03:54)
+
+Last kernel step: the vote stage (about 55 torch operations) became about 15
+launches (both grids in one array, one sort per stage, `torch.topk` kept for
+its tie order, one thread for the greedy group selection), and one host wait
+per query was removed. Checked by the lead session: `gpu-vote3-test-*` has
+the same status as `vote-test-*` on all 4,442 test queries, largest pose
+difference 1.6e-12; 186 tests pass. Keeping the objects on the GPU between
+extraction and back-end was not done (it would save one copy of 9 KB).
+
+Timing: `scripts/boreas/run_timing_idle.sh idle`, after every agent had
+stopped (load average 0.4-5, no other GPU job), one process at a time, 523
+validation queries, no ICP. Sources: `data/work/bench/query_validation_idle.jsonl`
+and `data/work/logs/timing-idle-*.log` (query, extraction and lookup
+benchmarks), run directories `data/work/runs/idle-*` (standard runner),
+table by `scripts/boreas/timing_table.py`.
+
+- `ours_gpu_vote_live`, scan points on the host to pose: 2.69 ms median,
+  3.32 ms at the 99th percentile, 3.76 ms maximum (query benchmark); 2.6 /
+  3.3 / 3.7 ms in the runner. By outcome (median): found 2.74, in map
+  without answer 2.70, not in map 2.34 ms.
+- Stage medians (ms): extraction 0.83, tuple selection 0.14, descriptors
+  0.03, lookup 0.62, candidate fits 0.10, votes and groups 0.41, pooled
+  pairs 0.10, group fits and counts 0.29, transfer 0.03.
+- `ours_gpu_vote_dense` 3.00 / 3.68 / 3.80 ms; `ours_gpu` (top 8, processor
+  acceptance) 3.35 / 5.97 / 6.67 ms; `ours_vote` in torch 16.9 / 31.4 /
+  33.5 ms; `ours_vote_dense` in torch 22.9 / 45.4 / 48.7 ms.
+- Extraction (120 frames): processor 264 / 356 / 418 ms (median / 90th
+  percentile / maximum), GPU 0.70 / 0.74 / 0.77 ms, GPU device time 0.45 ms;
+  objects identical on 120 of 120 frames.
+- Lookup kernels (53 queries, structures alternating): grid with cells of
+  1 x radius 0.114-0.117 ms, k-d tree 0.733 ms, torch grid 2.83 ms.
+- `ours` (sequential): back-end 17 ms median when found (1.3 s at the 99th
+  percentile), 2.0 s otherwise.
+- BEVPlace++: 50 candidates 42.4 ms total (front-end 20, pose check 22-23);
+  first candidate 20.8 ms. The 95 ms reported earlier was measured under
+  load.
+- Scan Context (filtered) 28 ms, BTC 120 ms (146 ms when found), MegaLoc
+  1.2 s.
+- Frame loading in the runner (scan and image from disk): 81 ms median; the
+  scan alone 13 ms.
