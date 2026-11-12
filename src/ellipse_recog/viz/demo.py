@@ -220,7 +220,7 @@ class Recorder:
     def log_static(self):
         import rerun as rr
         m = self.m
-        title = D.demo_title(self.dir) if self.dir is not None and Path(self.dir).is_dir() else ''
+        title = D.demo_title(self.dir, variant=self.variant) if self.dir is not None and Path(self.dir).is_dir() else ''
         rr.log('legend', rr.TextDocument((f'### {title} · {self.variant}\n\n' if title else '') + LEGEND,
                                          media_type=rr.MediaType.MARKDOWN), static=True)
         for path, col, name in (('metrics/error/te', RR['estimate'], 'translation error'),

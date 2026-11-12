@@ -650,17 +650,24 @@ def _pick_example(demo_dir: Path, variant: str, name: str | None, pick: str = 's
     return q, rows.get(q.name), df
 
 
-def overview_figure(demos: list[tuple[str, Path, str, str | None]], out: Path, pick: str = 'success'):
+def overview_figure(demos: list[tuple], out: Path, pick: str = 'success'):
     """One column per demo: sensor, map, votes of one query (``pick`` = success | hard). ``demos`` holds
-    (name, folder, variant, query or None)."""
+    (name, folder, variant, query or None[, results variant for the computed line])."""
     n = len(demos)
     fig = plt.figure(figsize=(5.6 * n, 15.5))
     gsp = fig.add_gridspec(3, n, height_ratios=[0.8, 1, 1], hspace=0.16, wspace=0.05, left=0.01, right=0.99, top=0.835,
                            bottom=0.07 if n >= 3 else 0.09)
     import textwrap
-    for k, (demo, ddir, variant, qname) in enumerate(demos):
+    for k, item in enumerate(demos):
+        demo, ddir, variant, qname = item[:4]
         q, row, df = _pick_example(ddir, variant, qname, pick)
-        fig.text((k + 0.5) / n, 0.99, textwrap.fill(D.demo_title(ddir, demo), 34), ha='center', va='top',
+        stats_variant = item[4] if len(item) > 4 else None
+        if stats_variant:             # the computed line from another result file (the examples are a pick)
+            df = D.load_results(ddir, stats_variant)
+            variant_label = stats_variant
+        else:
+            variant_label = variant
+        fig.text((k + 0.5) / n, 0.99, textwrap.fill(D.demo_title(ddir, demo, variant=variant), 34), ha='center', va='top',
                  fontsize=17, fontweight='bold', linespacing=1.1)
         if q is None:                 # nothing to show: say why instead of showing a failure as the example
             ax = fig.add_subplot(gsp[:, k])
@@ -684,7 +691,7 @@ def overview_figure(demos: list[tuple[str, Path, str, str | None]], out: Path, p
         elif df is not None and 'found' in df:
             rep = 'part' in df and (df['part'] == 'report').any()
             c = _counts(df[df['part'] == 'report'] if rep else df)
-            line = (f"{variant} · {'report part' if rep else 'all queries'}: {100 * c['found'] / max(c['n'], 1):.0f} % found, "
+            line = (f"{variant_label} · {'report part' if rep else 'all queries'}: {100 * c['found'] / max(c['n'], 1):.0f} % found, "
                     f"{c['wrong']} wrong (n = {c['n']})\n" + line)
         line = '\n'.join(textwrap.fill(x, 46) for x in line.split('\n'))
         fig.text((k + 0.5) / n, 0.89, line, ha='center', va='center', fontsize=12.5, color='#333333', linespacing=1.4)
@@ -725,7 +732,7 @@ def main(argv=None):
     ap.add_argument('--no-queries', action='store_true', help='only the summary figure')
     ap.add_argument('--no-summary', action='store_true', help='no summary figure')
     a = ap.parse_args(argv)
-    demo = D.demo_title(a.demo_dir, a.demo or a.demo_dir.name)
+    demo = D.demo_title(a.demo_dir, a.demo or a.demo_dir.name, variant=a.variant)
     out = a.demo_dir / 'figures'
     s = None if a.no_summary else summary_figure(a.demo_dir, out / 'summary.png', a.baseline, demo, a.variants)
     if s:

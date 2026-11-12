@@ -53,8 +53,11 @@ CONFIG = {
                                        'baseline_okvis_native': 'OKVIS2-X native', 'baseline_brisk': 'BRISK + RANSAC',
                                        'visual': 'DINOv2 + LightGlue + PnP'},
                                note='Report part; found as defined by the vio agent (results/<variant>.csv).')),
-    'vigor': dict(main=['mk2__e2d_rigid_tile__tile'], variants=['mk2__e2d_rigid_tile__tile']),
-    'floorplan': dict(main=['C2_final'], variants=['C2_final']),
+    # main variants and examples as named by the demo agents (sat 16:15, floor "for viz")
+    'vigor': dict(main=['k2__e2d_kind_tile__tile'], variants=['k2__e2d_kind_tile__tile', 'k2__e2d_kind_area__area'],
+                  example='13CoC_1P1svMxGl97KPLuw', hard=('k2__e2d_kind_area__area', '2bTDsMr17S6f_Opp5rqD8Q')),
+    'floorplan': dict(main=['C5_picks_line'], variants=['C5_picks_line', 'C5_picks2_line', 'C5_open_line'],
+                      stats='C5_open_line', hard=('C5_picks2_line', None)),
     'forest': dict(main=['tuned_inter_q03_m04'],
                    variants=['tuned_inter_q03_m04', 'tuned_inter_q04_m03', 'tuned_intra_v03', 'tuned_intra_v04'],
                    summaries={'summary': (['tuned_inter_q03_m04', 'tuned_inter_q04_m03', 'treelocpp_inter_offset_corrected'],
@@ -62,13 +65,32 @@ CONFIG = {
                               'summary_intra_v03': (['tuned_intra_v03', 'treelocpp_intra_V03'], 'treelocpp_intra_V03'),
                               'summary_intra_v04': (['tuned_intra_v04', 'treelocpp_intra_V04'], 'treelocpp_intra_V04')},
                    compare=dict(csv='summary_d3_tuned.csv')),
+    # second dataset in the forest folder (variants d2_*, title from the prefixes of forest/demo.json)
+    'digiforests': dict(dir='forest', main=['d2_d2x_trunks_frozen', 'd2_d2_trunks_frozen'],
+                        variants=['d2_d2x_trunks_frozen', 'd2_d2_trunks_frozen'], summary=[], require_map=True),
 }
 OVERVIEW = ['boreas', 'euroc', 'vigor', 'floorplan']
 
 
+def folder(name: str) -> Path:
+    return ROOT / CONFIG.get(name, {}).get('dir', name)
+
+
+def maps_known(name: str, variant: str) -> bool:
+    """With ``require_map``: the debug files must name or carry their map (the folder holds several)."""
+    if not CONFIG.get(name, {}).get('require_map'):
+        return True
+    f = next(iter(sorted((folder(name) / 'debug' / variant).glob('*.npz'))), None)
+    if f is None:
+        return False
+    import numpy as np
+    z = np.load(f, allow_pickle=True)
+    return 'map' in z.files or 'map_x' in z.files
+
+
 def variants_of(name: str) -> list[str]:
     cfg = CONFIG.get(name, {})
-    d = ROOT / name / 'debug'
+    d = folder(name) / 'debug'
     have = sorted(p.name for p in d.iterdir() if p.is_dir() and any(p.glob('*.npz'))) if d.exists() else []
     return [v for v in cfg.get('variants', have) if v in have] or (have if not cfg.get('variants') else [])
 
@@ -77,8 +99,9 @@ def main_variant(name: str) -> str | None:
     """The variant of the overviews: the first of CONFIG ``main`` that has debug files; None when ``main`` is set
     but none has (the demo is then left out). Without ``main``: a ``*final*`` variant, else the variant with most
     debug files; "open" and baseline variants never."""
-    d = ROOT / name / 'debug'
+    d = folder(name) / 'debug'
     have = sorted(p.name for p in d.iterdir() if p.is_dir() and any(p.glob('*.npz'))) if d.exists() else []
+    have = [v for v in have if maps_known(name, v)]
     cfg = CONFIG.get(name, {})
     if cfg.get('main'):
         return next((v for v in cfg['main'] if v in have), None)
@@ -94,8 +117,8 @@ def compare(name: str):
     cfg = CONFIG.get(name, {}).get('compare')
     if not cfg:
         return None
-    ddir = ROOT / name
-    title = f'{D.demo_title(ddir, name)}: method and baselines'
+    ddir = folder(name)
+    title = f'{D.demo_title(ddir, name, variant=main_variant(name))}: method and baselines'
     if cfg.get('csv'):                  # forest: one summary table with every pair and method
         t = pd.read_csv(ddir / 'results' / cfg['csv'])
         table = pd.DataFrame(dict(group=t['pair'] + ' (' + t['part'] + ')', method=t['method'], n=t['n'],
@@ -118,15 +141,16 @@ def compare(name: str):
 
 def make(name: str, max_n: int, only_summary=False):
     cfg = CONFIG.get(name, {})
-    ddir = ROOT / name
-    vs = variants_of(name)
+    ddir = folder(name)
+    vs = [v for v in variants_of(name) if maps_known(name, v)]
     if not vs:
-        print(f'{name}: no debug files')
+        print(f'{name}: no debug files' + (' that name their map' if cfg.get('require_map') else ''))
         return None
-    sums = cfg.get('summaries') or {'summary': (cfg.get('summary'), cfg.get('baseline'))}
+    sums = cfg.get('summaries') or ({'summary': (cfg.get('summary'), cfg.get('baseline'))} if cfg.get('summary') != []
+                                    else {})
     for fname, (variants, baseline) in sums.items():
-        figures.summary_figure(ddir, ddir / 'figures' / f'{fname}.png', baseline, D.demo_title(ddir, name), variants,
-                               subtitle=fname.replace('summary', '').strip('_').replace('_', ' '))
+        figures.summary_figure(ddir, ddir / 'figures' / f'{fname}.png', baseline, D.demo_title(ddir, name, variant=vs[0]),
+                               variants, subtitle=fname.replace('summary', '').strip('_').replace('_', ' '))
     if only_summary:
         return main_variant(name)
     for v in vs:
@@ -163,23 +187,33 @@ def main():
         if v is None:
             print(f'{n}: no debug files of a main variant {CONFIG.get(n, {}).get("main")}; left out of the overviews')
     out = ROOT / '_viz'
-    for fname, names, pick in (('overview.png', OVERVIEW, 'success'), ('overview_forest.png', OVERVIEW + ['forest'], 'success'),
-                               ('hard_cases.png', OVERVIEW + ['forest'], 'hard')):
-        key = 'hard_example' if pick == 'hard' else 'example'
-        demos = [(n, ROOT / n, main[n], CONFIG.get(n, {}).get(key)) for n in names if main.get(n)]
+    extra = ['forest', 'digiforests']
+    for fname, names, pick in (('overview.png', OVERVIEW, 'success'), ('overview_forest.png', OVERVIEW + extra, 'success'),
+                               ('hard_cases.png', OVERVIEW + extra, 'hard')):
+        demos = []
+        for n in names:
+            if not main.get(n):
+                continue
+            cfg = CONFIG.get(n, {})
+            if pick == 'hard' and cfg.get('hard'):      # (variant, query or None) named by the demo agent
+                v, qn = cfg['hard']
+                if (folder(n) / 'debug' / v).is_dir():
+                    demos.append((n, folder(n), v, qn))
+                    continue
+            demos.append((n, folder(n), main[n], cfg.get('example') if pick == 'success' else None, cfg.get('stats')))
         if demos:
             print(figures.overview_figure(demos, out / fname, pick))
     for n, v in main.items():           # the three-panel votes figure of each demo's example
         if v is None:
             continue
         try:
-            q, row, _ = figures._pick_example(ROOT / n, v, CONFIG.get(n, {}).get('example'), 'success')
+            q, row, _ = figures._pick_example(folder(n), v, CONFIG.get(n, {}).get('example'), 'success')
             if q is not None and q.vote_t is not None:
-                m = D.map_of_query(q, ROOT / n)
+                m = D.map_of_query(q, folder(n))
                 if m is None:
-                    mp = D.find_map(ROOT / n, v)
+                    mp = D.find_map(folder(n), v)
                     m = D.load_map(mp) if mp is not None else None
-                print(figures.votes_figure(q, m, row, out / f'votes_{n}.png', D.demo_title(ROOT / n, n)))
+                print(figures.votes_figure(q, m, row, out / f'votes_{n}.png', D.demo_title(folder(n), n, variant=v)))
         except Exception as e:
             print(f'{n}: votes figure FAILED {type(e).__name__}: {e}')
     for n in CONFIG:

@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from d3_treeloc import build_map, engine_config, session_offset  # noqa: E402
+from d3_treeloc import build_map, engine_config, make_engine, session_offset  # noqa: E402
 from treeloc_data import FOREST, REPO, in_test_polygons, load_session  # noqa: E402
 from vote_engine import VoteEngine  # noqa: E402
 
@@ -31,13 +31,25 @@ VARIANTS = {
     'r03': dict(count_radius=0.3, pool_radii=[4.0, 0.3, 0.3], final_radius=0.2),
     'r04_h04': dict(count_radius=0.4, pool_radii=[4.0, 0.4, 0.4], final_radius=0.25, hash_radius=0.4, fit_radius=0.3),
     'r04_h06': dict(count_radius=0.4, pool_radii=[4.0, 0.4, 0.4], final_radius=0.25, hash_radius=0.6, fit_radius=0.4),
+    # with configs/forest/d3_gravity.toml as base (4-DoF fit)
+    'g_r03': {},
+    'g_r04': dict(count_radius=0.4, pool_radii=[4.0, 0.4, 0.4], final_radius=0.25),
+    'g_r05': dict(count_radius=0.5, pool_radii=[4.0, 0.5, 0.5], final_radius=0.3),
+    'g_r03_rg': dict(extra=dict(fit='gravity', regroup=1.0)),
 }
 
 
 def groups_of(eng, x, P):
-    out = eng.vf.run(x, eng.pool(x, None, eng.desc, eng.scfg, 'geometry'))
-    if not out.get('groups'):
-        return np.zeros(0), np.zeros(0, bool)
+    if hasattr(eng, 'vf'):                     # stand-in
+        out = eng.vf.run(x, eng.pool(x, None, eng.desc, eng.scfg, 'geometry'))
+        if not out.get('groups'):
+            return np.zeros(0), np.zeros(0, bool)
+    else:                                      # shared engine: all groups of the result
+        from ellipse_recog.core.types import LandmarkSet
+        res = eng.localize(LandmarkSet(x=x))
+        if not res.groups or not len(res.groups.get('count', [])):
+            return np.zeros(0), np.zeros(0, bool)
+        out = dict(R=np.asarray(res.groups['R']), t=np.asarray(res.groups['t']), count=np.asarray(res.groups['count']))
     yaw = np.arctan2(out['R'][:, 1, 0], out['R'][:, 0, 0])
     tyaw = np.arctan2(P[1, 0], P[0, 0])
     dyaw = np.degrees(np.abs((yaw - tyaw + np.pi) % (2 * np.pi) - np.pi))
@@ -58,7 +70,7 @@ def calibrate(df: pd.DataFrame, margin: float = 1.5):
 
 
 def main(args):
-    base = tomllib.loads((REPO / 'configs/forest/d3.toml').read_text())
+    base = tomllib.loads((REPO / 'configs/forest' / args.base).read_text())
     Sq, Sm = load_session('inter', 'V04'), load_session('inter', 'V03')
     off = session_offset(Sq, Sm)
     lm = build_map(Sm, np.arange(len(Sm.index)), base['map']['merge_radius'], base['map']['min_obs'])
@@ -67,7 +79,9 @@ def main(args):
     for name in args.variants:
         c = dict(base['engine'])
         c.update(VARIANTS[name])
-        eng = VoteEngine(lm, engine_config(c))
+        ec = engine_config(c)
+        ec.extra['keep_votes'] = False
+        eng = make_engine(lm, ec, args.engine)
         rows = []
         for qi in qsel:
             P = Sq.pose_lev(qi).copy()
@@ -91,11 +105,14 @@ def main(args):
                             ratio_false_n=float((df.false_max / df.n).max()), tuples=eng.n_tuples)
         print(name, report[name], flush=True)
         del eng
-    (FOREST / 'results' / 'tune_d3.json').write_text(json.dumps(report, indent=1, default=float))
+    (FOREST / 'results' / f'tune_d3{args.suffix}.json').write_text(json.dumps(report, indent=1, default=float))
 
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     ap.add_argument('--variants', nargs='*', default=list(VARIANTS))
     ap.add_argument('--stride', type=int, default=1)
+    ap.add_argument('--base', default='d3.toml')
+    ap.add_argument('--engine', default='standin', choices=['standin', 'core'])
+    ap.add_argument('--suffix', default='')
     main(ap.parse_args())

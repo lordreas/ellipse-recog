@@ -217,13 +217,19 @@ def demo_info(demo_dir: Path) -> dict:
         return {}
 
 
-def demo_title(demo_dir: Path, name: str | None = None, short: bool = True) -> str:
+def demo_title(demo_dir: Path, name: str | None = None, short: bool = True, variant: str | None = None) -> str:
     """Display title of a demo, one pattern for all ("<modality> · <dataset>"): ``short_title`` of
-    ``demo.json``, else ``modality`` and ``dataset_short``/``dataset`` there or in a map file, else the
+    ``demo.json`` (or of its ``prefixes`` entry whose key starts the variant name, for a second dataset in
+    one folder), else ``modality`` and ``dataset_short``/``dataset`` there or in a map file, else the
     modality alone (no dataset name)."""
     from .style import MODALITY
     name = name or Path(demo_dir).name
     info = demo_info(demo_dir)
+    if variant:
+        for pre, sub in (info.get('prefixes') or {}).items():
+            if variant.startswith(pre) and isinstance(sub, dict):
+                info = sub
+                break
     if info.get('short_title'):
         return str(info['short_title'])
     if not info:

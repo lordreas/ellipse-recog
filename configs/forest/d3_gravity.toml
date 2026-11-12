@@ -1,0 +1,49 @@
+# D3 with the engine's 4-DoF fit for levelled frames (copy of d3_tuned.toml; CHANGED lines marked).
+# Query side levelled by TreeLoc++'s frame alignment from the frame's own stem axes (no ground truth; residual
+# tilt against the world vertical 0.9-1.0 deg median, q99 2.9 deg); map side in the Wild-Places world frame.
+#
+# D3: the shared engine (stand-in: VoteFirst of ours_vote, scripts/forest/vote_engine.py) on the tree
+# observations of TreeLoc++ (exported unchanged by scripts/forest/export_frames.cpp).
+# A tree is one landmark (its stem position in the levelled frame); the DBH is not used.
+#
+# TUNED 2026-11-12 on the tune pair only (query V04 / map V03, 537 queries; scripts/forest/tune_d3.py):
+# count radius 0.8 m (Boreas) -> 0.3 m with the pooled-fit passes and the final refit scaled with it.
+# Reason: in this forest (13k trees in the map) groups at wrong poses reach counts of up to 46 of 92-110
+# query trees at 0.8 m (32 queries had a false group above the Boreas line); at 0.3 m the largest false
+# count is 12 and the smallest true count 20 (0.5 m: 24 / 24; 0.4 m: 19 / 23). The acceptance line is
+# calibrated as for Boreas: lowest line at least 1.5 x above every false group count, here count >= 18
+# (slope 0 gave the most accepted queries: all 537).
+# Engine values start at the frozen Boreas values of EngineConfig; tuned only on the pair
+# query V04 / map V03 (part "tune"); reported on query V03 / map V04 and on intra V03, V04 ("report").
+
+[map]
+merge_radius = 0.4      # m, XY: tree observations of the map session closer than this are one tree
+min_obs = 2             # a map tree needs observations from at least this many frames
+
+[engine]
+dim = 3
+take = 5
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+query_cap = 1024
+order_slack = 0.6
+hash_radius = 0.8
+fit_radius = 0.5
+vote_cell = 3.0
+vote_angle_deg = 10.0
+vote_dof = "gravity"     # CHANGED: bins in (x, y, z, heading)
+groups = 8
+pool_radii = [4.0, 0.3, 0.3]
+count_radius = 0.3
+final_radius = 0.2
+accept_count = 18.0
+accept_slope = 0.0
+
+[eval]
+gt_radius = 5.0         # TreeLoc++: a map frame within 5 m (XY) makes the query "in map"
+found_te = 1.0          # m (found: te <= found_te and rotation angle <= found_re); covers the 0.49 m session offset
+found_re = 5.0          # deg
+
+[engine.extra]
+fit = "gravity"         # CHANGED: rotation about z only, 3D translation, in every fit

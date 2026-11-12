@@ -21,7 +21,7 @@ import make_all  # noqa: E402
 
 
 def signature(name: str) -> tuple:
-    d = make_all.ROOT / name
+    d = make_all.folder(name)
     cfg = make_all.CONFIG.get(name, {})
     names = set(cfg.get('variants') or []) | set(cfg.get('main') or [])
     files = []

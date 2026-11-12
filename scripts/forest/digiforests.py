@@ -110,3 +110,48 @@ def extract_objects(p_lev: np.ndarray, params: dict | None = None):
               T_cam_lidar=np.eye(4))
     lm = ex.extract(f)
     return np.asarray(lm.xyz, np.float64), lm
+
+
+def axis_level(p_lev: np.ndarray, min_height: float = 0.5, max_height: float = 3.0, max_footprint: float = 1.2,
+               min_extent_z: float = 1.5, max_range: float = 30.0, voxel: float = 0.1, min_ratio: float = 10.0):
+    """Second levelling from the scan only: the mean axis of thin, elongated, nearly vertical clusters (poles,
+    trunks; clusters of the generic extractor with the "trunks" parameter values), in the ground-levelled frame.
+    Each cluster's axis = major eigenvector of its points (largest / second eigenvalue >= ``min_ratio``); the
+    mean direction is found as in TreeLoc++ (principal eigenvector of the scatter of the unit axes). Returns the
+    small rotation (4x4) that turns this direction onto +z, and the number of axes used."""
+    from ellipse_recog.landmarks.lidar_corners import voxel_downsample
+    from ellipse_recog.landmarks.objects import cluster, height_above_ground
+    r = np.linalg.norm(p_lev[:, :2], axis=1)
+    p = p_lev[(r > 2.5) & (r < max_range)]
+    h = height_above_ground(p)
+    p = p[(h > min_height) & (h < max_height)]
+    if len(p) < 50:
+        return np.eye(4), 0
+    v = voxel_downsample(p, voxel)
+    lab = cluster(v)
+    order = np.argsort(lab, kind='stable')
+    ls = lab[order]
+    starts = np.flatnonzero(np.r_[True, ls[1:] != ls[:-1]])
+    ends = np.r_[starts[1:], len(ls)]
+    axes = []
+    for s, e in zip(starts, ends):
+        if e - s < 15:
+            continue
+        c = v[order[s:e]]
+        if np.ptp(c[:, 2]) < min_extent_z or np.ptp(c[:, 0]) > max_footprint or np.ptp(c[:, 1]) > max_footprint:
+            continue
+        w, U = np.linalg.eigh(np.cov(c.T))
+        if w[2] < min_ratio * max(w[1], 1e-9):
+            continue
+        a = U[:, 2] * np.sign(U[2, 2])
+        if a[2] < np.cos(np.radians(20)):           # only nearly vertical axes
+            continue
+        axes.append(a)
+    if len(axes) < 5:
+        return np.eye(4), len(axes)
+    A = np.asarray(axes)
+    w, U = np.linalg.eigh(A.T @ A)
+    n = U[:, 2] * np.sign(U[2, 2])
+    L2 = np.eye(4)
+    L2[:3, :3] = Rotation.align_vectors([[0, 0, 1]], [n])[0].as_matrix()
+    return L2, len(axes)
