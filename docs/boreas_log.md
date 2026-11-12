@@ -1199,3 +1199,18 @@ table by `scripts/boreas/timing_table.py`.
   1.2 s.
 - Frame loading in the runner (scan and image from disk): 81 ms median; the
   scan alone 13 ms.
+
+### Found rate at zero wrong answers (analysis of existing runs, 2026-11-12)
+
+For each method the score threshold was set just above the highest score of
+any wrong in-map answer or any answer to a not-in-map query on the evaluated
+queries (an after-the-fact threshold, favourable to the method). Found rate
+that remains, test split A / B / B2 / C / D: `bevplace_top50` 100 / 98.4 /
+97.5 / 96.7 / 92.3 (threshold 34); `bevplace` 97.9 / 86.2 / 83.3 / 91.1 /
+72.2 (43); `visual_megaloc` 91.6 / 0.3 / 0.0 / 63.3 / 0.0 (114); `ours_vote`
+100 / 100 / 98.4 / 97.3 / 94.7 and `ours_vote_dense` 100 / 100 / 99.4 / 97.6 /
+96.9 with their fixed lines (no wrong answer to reject). Hold-out H / HD:
+`bevplace_top50` 99.8 / 94.9 (threshold 39), `ours_vote` 96.3 / 96.5,
+`ours_vote_dense` 97.6 / 97.7. The lowest margin of an accepted `ours_vote`
+answer above its line on the test split is 0.0 counts (1st percentile 10.9,
+median 58.7).

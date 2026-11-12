@@ -281,6 +281,21 @@ from the not-in-map set. `visual_megaloc` gave 10 wrong poses in 1,796
 same-view answers (A and C) and 1,089 in 1,141 opposite-view answers (B, B2
 and D).
 
+**Found rate when no wrong answer is allowed.** For loop closure a wrong
+answer costs more than a missed one. The table gives the share of in-map
+queries found when the score threshold rejects every wrong pose and every
+answer to a not-in-map query. For the baselines the threshold is chosen
+afterwards on the same queries, which favours them; the vote-first methods
+use their fixed acceptance line and have no wrong answer.
+
+| method | A | B | B2 | C | D | hold-out H | hold-out HD |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| ours_vote | 100 | **100** | 98.4 | 97.3 | 94.7 | 96.3 | **96.5** |
+| ours_vote_dense | 100 | **100** | **99.4** | **97.6** | **96.9** | 97.6 | **97.7** |
+| bevplace_top50 (threshold 34 on the test split, 39 on the hold-out) | 100 | 98.4 | 97.5 | 96.7 | 92.3 | **99.8** | 94.9 |
+| bevplace (first candidate; threshold 43) | 97.9 | 86.2 | 83.3 | 91.1 | 72.2 | – | – |
+| visual_megaloc (threshold 114) | 91.6 | 0.3 | 0.0 | 63.3 | 0.0 | – | – |
+
 ## Image retrieval alone (test split)
 
 Share of queries (%) for which a retrieved map keyframe lies within 15 m of
