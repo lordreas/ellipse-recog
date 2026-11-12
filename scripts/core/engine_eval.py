@@ -189,7 +189,8 @@ def main():
             if len(g.get('count', [])):                       # diagnosis: the best group at the true place
                 dist = np.linalg.norm(g['t'] - tg, axis=1)
                 far = dist > 15.0                              # groups away from the true place (wrong if accepted)
-                row.update(top_count=int(g['count'][0]), top_te=float(dist[0]),
+                Rtop = g['R'][0] @ Lv if a.dim == 3 else g['R'][0]       # top group, lidar frame
+                row.update(top_count=int(g['count'][0]), top_te=float(dist[0]), top_re=rot_err(Rtop, Rg),
                            far_count=int(g['count'][far].max()) if far.any() else 0)
                 near = dist <= 2.0
                 row.update(true_group_count=int(g['count'][near].max()) if near.any() else 0,

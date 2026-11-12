@@ -34,10 +34,15 @@ def main():
     n_drop = int((~ok).sum())                 # window ends without ground truth are not queries for any method
     df = df[ok].reset_index(drop=True)
     te, re, inm = [], [], []
+    has_est = 'est_body' in df
     for _, r in df.iterrows():
         a, b, t = r['map'], r['qseq'], int(r['t_end'])
         link = room_link(S[a], S[b])
         inm.append(link is not None)
+        if not has_est:                       # no stored estimate: keep the errors of the file
+            te.append(r['te'])
+            re.append(r['re'])
+            continue
         if link is None or not isinstance(r.get('est_body'), str):
             te.append(np.nan)
             re.append(np.nan)

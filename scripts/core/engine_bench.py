@@ -32,6 +32,8 @@ VARIANTS = {
     'full_soft2_rg3': ['--cfg', 'vote_dof="full"', '--cfg', 'extra={"regroup": 3.0, "soft": 2.0}'],
     'gravity_rg15': ['--cfg', 'vote_dof="gravity"', '--cfg', 'extra={"regroup": 1.5}'],
     'planar_rg3': ['--cfg', 'extra={"regroup": 3.0}'],
+    # L8: the frozen triples variant (configs/boreas/engine.toml, ours_engine_tri)
+    'tri_frozen': ['--method', 'ours_engine_tri'],
     # L7: triples with the known vertical (scans as recorded); quads of the same vote space for comparison
     'l7_quad_t5': ['--recall', '--cfg', 'vote_dof="gravity"', '--cfg', 'extra={"regroup": 1.5, "max_tilt_deg": 10.0}'],
     'l7_tri_t5': ['--recall', '--cfg', 'vote_dof="gravity"', '--cfg', 'extra={"tuple": "triple_gravity", "regroup": 1.5}'],

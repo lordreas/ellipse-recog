@@ -47,7 +47,7 @@ def pose_error(R, t, T_true):
 
 
 def write_debug(variant: str, q, map_seq: str, qs: LandmarkSet, res, Tq: np.ndarray, seq, cfg,
-                map_set: LandmarkSet | None = None) -> None:
+                map_set: LandmarkSet | None = None, line_from: str | None = None) -> None:
     """Debug file in the common format (rules file): query in the engine's query frame, poses query -> map."""
     out = E.WORK / 'debug' / variant / f'{q.name}__{map_seq}.npz'
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -69,7 +69,7 @@ def write_debug(variant: str, q, map_seq: str, qs: LandmarkSet, res, Tq: np.ndar
     else:
         keep = np.arange(len(vt))
     line = (0.0, 0.0)
-    summ = E.WORK / 'results' / f'{variant}.summary.json'
+    summ = E.WORK / 'results' / f'{line_from or variant}.summary.json'
     if summ.exists():                                      # the line chosen on the tune part (decide.py)
         ln = json.loads(summ.read_text())['line']
         line = (ln['accept_count'], ln['accept_slope'])
@@ -122,6 +122,8 @@ def main():
     ap.add_argument('--sets', nargs='*', default=[], help='[sets] overrides key=value (json values)')
     ap.add_argument('--scale', type=float, nargs=2, default=None, help='V4: query scale factor range (uniform)')
     ap.add_argument('--debug', default=None, help='json {map: [query names]} for debug files')
+    ap.add_argument('--line-from', default=None, help='debug: take the acceptance line from results/<name>.summary.json')
+    ap.add_argument('--debug-name', default=None, help='debug: folder name under debug/ (default: the variant)')
     args = ap.parse_args()
     limit_gpu_memory(args.gpu_gb)
     eng_d, sets_d = load_cfg(args.cfg)
@@ -272,7 +274,8 @@ def main():
                 else:
                     r.update(te=np.nan, re=np.nan)
                 if dbg is not None and q.name in dbg.get(a, set()):
-                    write_debug(args.variant, q, a, qs, res, Tq, S[b], cfg, engines[a].map)
+                    write_debug(args.debug_name or args.variant, q, a, qs, res, Tq, S[b], cfg, engines[a].map,
+                                args.line_from)
                 if len(res.groups.get('count', [])) > 1:
                     r['count2'] = int(res.groups['count'][1])
                 rows.append(r)
