@@ -255,13 +255,13 @@ extern "C" __global__ void descriptors(const double* __restrict__ x, const int* 
 // warp walks the 64 cells with the lanes over the entries. Distances in float32 with a margin;
 // entries inside the margin band are decided in float64, so the result equals the float64 test.
 // Output: (probe << 32 | map tuple row), in no particular order (the caller sorts); with `with_cell`
-// the cell offset (0..63) is in bits 26..31 and rows must be below 2^26.
+// (probe << (rowbits + 6) | cell offset (0..63) << rowbits | row).
 extern "C" __global__ void grid_lookup(const double* __restrict__ q, const unsigned char* __restrict__ qgood, int nq,
                                        const float* __restrict__ h32, const double* __restrict__ h64,
                                        const int* __restrict__ rows, const i64* __restrict__ ukeys,
                                        const int* __restrict__ cstart, const int* __restrict__ ccount, int ncells,
                                        int top_step, int M, const double* __restrict__ lo, double cell, double r,
-                                       int bits, double r2, float r2lo, float r2hi, int with_cell,
+                                       int bits, double r2, float r2lo, float r2hi, int with_cell, int rowbits,
                                        i64* __restrict__ out, unsigned int* __restrict__ nout, unsigned int capacity)
 {
     const int lane = threadIdx.x & 31;
@@ -337,7 +337,8 @@ extern "C" __global__ void grid_lookup(const double* __restrict__ q, const unsig
                         at += __popc(msk & ((1u << lane) - 1));
                         // with_cell: (probe, cell offset, row) is the order of torch_ops.HashGrid.query
                         if (at < capacity)
-                            out[at] = ((i64)pq << 32) | (with_cell ? ((i64)c << 26) : 0) | (i64)row;
+                            out[at] = with_cell ? ((i64)pq << (rowbits + 6)) | ((i64)c << rowbits) | (i64)row
+                                                : ((i64)pq << 32) | (i64)row;
                     }
                 }
             }
@@ -873,7 +874,7 @@ extern "C" __global__ void vote_members(const i64* __restrict__ inv0, const i64*
 }
 
 // Pooled pairs, run starts of the sorted keys: support = run length; packed = support << 40 |
-// (2^40 - 1 - (q << 20 | m)), so ties go to the lower map id within a query object and to the lower
+// (2^40 - 1 - (q << 23 | m)), so ties go to the lower map id within a query object and to the lower
 // query id within a map object (vote_ops.pool_pairs); atomic maxima per (group, query object) and
 // per (group, map object).
 extern "C" __global__ void pool_runs(const i64* __restrict__ skey, int n, int nq, int nm,
@@ -888,7 +889,7 @@ extern "C" __global__ void pool_runs(const i64* __restrict__ skey, int n, int nq
     int e = i + 1;
     while (e < n && skey[e] == k) ++e;
     const i64 g = k >> 56, q = (k >> 36) & 0xfffff, m = k & 0xfffffffffLL;
-    const i64 pk = ((i64)(e - i) << 40) | ((1LL << 40) - 1 - ((q << 20) | m));
+    const i64 pk = ((i64)(e - i) << 40) | ((1LL << 40) - 1 - ((q << 23) | m));   // q < 2^17, m < 2^23
     packed[i] = pk;
     atomicMax(bestq + g * nq + q, (unsigned long long)pk);
     atomicMax(bestm + g * nm + m, (unsigned long long)pk);
@@ -1073,7 +1074,8 @@ extern "C" __global__ void group_solve(const i64* __restrict__ skey, const i64* 
                 const float dx = __fsub_rn(ox[3 * e], px), dy = __fsub_rn(ox[3 * e + 1], py), dz = __fsub_rn(ox[3 * e + 2], pz);
                 const float d2 = __fadd_rn(__fadd_rn(__fmul_rn(dx, dx), __fmul_rn(dz, dz)), __fmul_rn(dy, dy));
                 if (d2 <= orad2) {
-                    const long long pk = ((long long)__fmul_rn(__fmul_rn(d2, oinv_r2), 1048575.f) << 20) | e;
+                    // (quantised distance, entry) as the reference's 20-bit packing, with 23 bits for the entry
+                    const long long pk = ((long long)__fmul_rn(__fmul_rn(d2, oinv_r2), 1048575.f) << 23) | e;
                     if (pk < best) { best = pk; bd = d2; }
                 }
             }
@@ -1081,7 +1083,7 @@ extern "C" __global__ void group_solve(const i64* __restrict__ skey, const i64* 
         if (best != 0x7fffffffffffffffLL) {
             long long qz = (long long)__fmul_rn(__fmul_rn(bd, oinv_r2), 1048575.f);
             if (qz > 1048575) qz = 1048575;
-            mq[i] = (int)oid[best & 1048575];
+            mq[i] = (int)oid[best & ((1LL << 23) - 1)];
             pk2[i] = (qz << 20) | i;
         } else mq[i] = -1;
     }

@@ -218,7 +218,7 @@ class Backend:
             raise NotImplementedError('the vote decision runs with the kernels; the torch reference is ours_vote')
         if self._vote_grid is None:
             self._vote_grid = K.ObjectGridT(TO.ObjectGrid(self.index.xy, self.cfg.verification_radius))
-            assert len(self.index.xy) < 1 << 20
+            assert len(self.index.xy) < 1 << 23
         G = int(vote['groups'])
         assert 0 < G < 127
         clock = _Clock(timed)
@@ -359,7 +359,8 @@ class Backend:
             keys = self.lookup.pairs(h, good, with_cell=True)
             n = len(keys)
             keys = keys[:cap]
-            return ((keys >> 32) << 32) | (keys & ((1 << 26) - 1)), n
+            rb = self.lookup.rowbits
+            return ((keys >> (rb + 6)) << 32) | (keys & ((1 << rb) - 1)), n
         keys = self._external_pairs(h, good)
         return keys[:cap], len(keys)
 

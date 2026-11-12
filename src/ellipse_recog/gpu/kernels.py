@@ -163,11 +163,14 @@ class HashGridK:
         self.r2 = self.r * self.r
         self.r2lo, self.r2hi = self.r2 - band, self.r2 + band
         self.capacity = 1 << 20
+        # bits of the map tuple row in the keys with cell offset (26 up to 67 M tuples, as before)
+        self.rowbits = max(26, int(self.M - 1).bit_length())
+        assert self.rowbits + 6 + 17 <= 63
 
     def pairs(self, q: torch.Tensor, good: torch.Tensor | None = None, with_cell: bool = False) -> torch.Tensor:
         """q (P, 6) float64, good (P,) uint8 or None. Returns sorted int64 keys (probe << 32 | map row); with
-        ``with_cell`` (probe << 32 | cell offset << 26 | map row), the order of ``torch_ops.HashGrid.query``."""
-        assert not with_cell or self.M < 1 << 26
+        ``with_cell`` (probe << (rowbits + 6) | cell offset << rowbits | map row), the order of
+        ``torch_ops.HashGrid.query``."""
         P = len(q)
         while True:
             out = torch.empty(self.capacity, dtype=torch.int64, device=q.device)
@@ -176,7 +179,7 @@ class HashGridK:
             launch('grid_lookup', _blocks(32 * warps, 256), 256, q, good, i32(P), self.h32, self.h64, self.rows,
                    self.ukeys, self.start, self.count, i32(self.ncells), i32(self.top_step), i32(self.M), self.lo,
                    f64(self.c), f64(self.r), i32(self.bits), f64(self.r2), f32(self.r2lo), f32(self.r2hi),
-                   i32(with_cell), out, nout, np.uint32(self.capacity))
+                   i32(with_cell), i32(self.rowbits), out, nout, np.uint32(self.capacity))
             n = int(nout.item())
             if n <= self.capacity:
                 return torch.sort(out[:n]).values
