@@ -18,7 +18,8 @@ Stages (each one batch over all candidates or all groups; the decision logic sta
 - ``seed_poses``: alternative start of the pooled fit (the member pose that most pooled pairs agree
   with); not used by the frozen configuration, which starts from the least-squares fit;
 - ``match_objects``: query objects that land within the radius of a map object at a pose, the
-  closest query object per map object (the rule of ``_RecordingVerifier._matches``).
+  closest query object per map object (the rule of ``_RecordingVerifier._matches``);
+- ``pair_similarity``: feature cosine and size ratio of object pairs (optional feature variants).
 
 Custom kernels with the same signatures may replace these functions (``gpu/backend.py``).
 """
@@ -37,12 +38,13 @@ def yaw_of(R: torch.Tensor) -> torch.Tensor:
 
 # ---- votes ---------------------------------------------------------------------------------------
 def distinct_votes(t: torch.Tensor, yaw: torch.Tensor, pair: torch.Tensor, cell: float, yaw_step: float,
-                   shift: float):
+                   shift: float, weight: torch.Tensor | None = None):
     """Pose bins with distinct-pair votes.
 
     t (H, 3), yaw (H,) of the hypotheses; ``pair`` (H,) long identifies the (query tuple, map tuple)
     pair of each hypothesis. Returns ``inv`` (H,) bin of every hypothesis, ``votes`` (U,) distinct
-    pairs per bin and ``center`` (U, 3) bin centres (x, y, yaw).
+    pairs per bin and ``center`` (U, 3) bin centres (x, y, yaw). With ``weight`` (H,), a distinct pair
+    votes with the largest weight of its hypotheses in the bin (float votes).
     """
     ny = int(round(2 * math.pi / yaw_step))
     yaw_step = 2 * math.pi / ny                                         # whole number of bins per turn
@@ -55,8 +57,14 @@ def distinct_votes(t: torch.Tensor, yaw: torch.Tensor, pair: torch.Tensor, cell:
     ukey, inv = torch.unique(key, return_inverse=True)
     _, pinv = torch.unique(pair, return_inverse=True)
     n = int(pinv.max()) + 1 if len(pinv) else 1
-    both = torch.unique(inv * n + pinv)
-    votes = torch.bincount(both // n, minlength=len(ukey))
+    if weight is None:
+        both = torch.unique(inv * n + pinv)
+        votes = torch.bincount(both // n, minlength=len(ukey))
+    else:
+        both, binv = torch.unique(inv * n + pinv, return_inverse=True)
+        wmax = torch.zeros(len(both), dtype=weight.dtype, device=DEV).scatter_reduce_(0, binv, weight, 'amax',
+                                                                                       include_self=False)
+        votes = torch.zeros(len(ukey), dtype=weight.dtype, device=DEV).index_add_(0, both // n, wmax)
     ua = ukey % ny
     uxy = ukey // ny
     ux, uy = uxy // wy + x0, uxy % wy + y0
@@ -197,6 +205,19 @@ def fit_segments(src: torch.Tensor, dst: torch.Tensor, w: torch.Tensor, seg: tor
     R = torch.where((cnt >= 3)[:, None, None], R, torch.eye(3, dtype=torch.float64, device=DEV))
     t = ct - (R @ cs[..., None]).squeeze(-1)
     return R, t, cnt
+
+
+# ---- object features ------------------------------------------------------------------------------
+def pair_similarity(fq: torch.Tensor, sq: torch.Tensor, fm: torch.Tensor, sm: torch.Tensor, q: torch.Tensor,
+                    m: torch.Tensor):
+    """Feature agreement of object pairs (query object q, map object m): cosine of the normalised
+    feature rows (rows of zeros, i.e. missing features, give 1: no evidence) and size ratio
+    (smaller / larger extent)."""
+    a, b = fq[q], fm[m]
+    cos = (a * b).sum(-1)
+    cos = torch.where((a.abs().sum(-1) == 0) | (b.abs().sum(-1) == 0), torch.ones_like(cos), cos)
+    s1, s2 = sq[q], sm[m]
+    return cos, torch.minimum(s1, s2) / torch.maximum(s1, s2).clamp_min(1e-6)
 
 
 # ---- matches against the map objects ------------------------------------------------------------

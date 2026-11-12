@@ -157,3 +157,20 @@ def test_vote_first_without_candidates_gives_no_groups():
     q = xy[:12] + 1000.0                                                # tuples exist, nothing in the map there
     res = eng.run(q, _map_rule_pool(1024)(q, None, desc, cfg, 'geometry'))
     assert decide(res, dict(accept_count=20, accept_slope=0.16))[0] is None
+
+
+def test_feature_agreement_and_weighted_votes():
+    from ellipse_recog.gpu import vote_ops as V
+    dev = torch.device('cuda')
+    fq = torch.tensor([[1.0, 0, 0], [0.6, 0.8, 0], [0, 0, 0]], device=dev)
+    fm = torch.tensor([[1.0, 0, 0], [0, 1.0, 0]], device=dev)
+    cos, ratio = V.pair_similarity(fq, torch.tensor([1.0, 2.0, 3.0], device=dev), fm, torch.tensor([2.0, 2.0], device=dev),
+                                   torch.tensor([0, 1, 2]), torch.tensor([0, 1, 1]))
+    np.testing.assert_allclose(cos.cpu().numpy(), [1.0, 0.8, 1.0], atol=1e-6)    # missing feature: no evidence
+    np.testing.assert_allclose(ratio.cpu().numpy(), [0.5, 1.0, 2 / 3], atol=1e-6)
+    t = torch.zeros(4, 3, dtype=torch.float64, device=dev)
+    yaw = torch.zeros(4, dtype=torch.float64, device=dev)
+    pair = torch.tensor([1, 1, 2, 3], device=dev)
+    w = torch.tensor([0.2, 0.9, 0.5, 0.0], dtype=torch.float64, device=dev)
+    _, votes, _ = V.distinct_votes(t, yaw, pair, 3.0, math.radians(10), 0.0, w)
+    np.testing.assert_allclose(votes.cpu().numpy(), [1.4])                         # pair 1 votes with its largest weight

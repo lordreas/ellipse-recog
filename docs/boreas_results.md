@@ -145,6 +145,7 @@ which matters for methods with a time budget.
 | `ours_gpu` | `ours` with every candidate evaluated in one batch by CUDA kernels; the unchanged acceptance test of `ours` runs on the 8 candidates with the highest match counts; no time budget |
 | `ours_vote` | same map, objects, tuples and candidates; decision from pose votes: 8 largest vote groups, one pooled pose fit and one match count per group, accepted if `count >= 20 + 0.16 N` (N = query objects); line set on the validation split |
 | `ours_vote_dense` | `ours_vote` with map tuples from 3 of the 7 nearest objects (6.15 million tuples, not 1.90 million); query tuples unchanged; line `15 + 0.17 N` |
+| `ours_vote_feat` | `ours_vote` with the geometric object feature: a candidate votes only if the mean feature cosine of its four object pairs is at least 0.935, and a match counts only at a cosine of at least 0.95; line `2 + 0.14 N` (ablation) |
 | `bevplace` | BEVPlace++ (official code, released KITTI weights): bird's-eye-view image, global descriptor, first candidate, local features with RANSAC for x, y, yaw; height, roll and pitch from the map keyframe |
 | `bevplace_top50` | the same with a pose check on the first 50 candidates; the candidate with the most inliers wins (number of candidates chosen on validation, as for the other baselines) |
 
@@ -560,6 +561,31 @@ pose recovers most of these queries without producing a wrong answer.
 
 CLIP features on the objects made no difference to the tuple hash (identical
 results with the purely geometric feature).
+
+**Steps of 2026-11-12 on all five sets** (test split, finds the place, %):
+
+| variant | A | B | B2 | C | D | wrong answers |
+|---|---:|---:|---:|---:|---:|---:|
+| `ours` (sequential search, 2 s budget) | 100 | 100 | 93 | 84 | 78 | 0 |
+| every candidate counted on the GPU, acceptance test of `ours` on the best 8 (`ours_gpu`) | 100 | 100 | 95 | 87 | 80 | 0 |
+| decision from pose votes and pooled fits (`ours_vote`) | 100 | 100 | 98.4 | 97.3 | 94.7 | 0 |
+| + object features: a candidate votes only if its four object pairs agree in the geometric feature, and only agreeing matches are counted (`ours_vote_feat`) | 100 | 100 | 98.4 | 98.0 | 94.2 | 0 |
+| + denser map tuples, without features (`ours_vote_dense`) | 100 | 100 | 99.4 | 97.6 | 96.9 | 0 |
+
+- **Object features add almost nothing to the vote-first decision.** On the
+  validation split the feature variant accepted 379 queries against 368 (the
+  best of 21 settings); on the test split it finds 6 more of 3,827 in-map
+  queries (C +12, D −6). The geometric feature separates true from false
+  object pairs only moderately: a threshold that keeps 90% of the true
+  matches keeps 46% of the false ones. The size ratio adds nothing.
+- With few query objects, denser map tuples about double the found rate
+  (validation, a random share of the query objects kept; A / B / B2 / C / D):
+  50% kept: 68 / 86 / 81 / 41 / 44 with the present rule against 80 / 90 / 90 /
+  58 / 58; 30% kept: 17 / 38 / 5 / 5 / 6 against 36 / 62 / 24 / 11 / 17; 20%
+  kept: at most 14%.
+- Vote-first parameters (groups 4-32, bins 2-5 m and 5-15°, hash radius
+  0.6-1.2 m) change the validation result by at most 2-3 queries per set. A
+  query tuple cap of 256 instead of 1,024 loses 6-14 points.
 
 ## Comparison with published numbers
 

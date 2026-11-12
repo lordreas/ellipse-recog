@@ -13,6 +13,11 @@ group of the not-in-map set E); the decision with a given acceptance rule; the c
 rule ``count >= a + b N`` with a required margin over every false group, and the likelihood form of
 ``ExtraVerifier`` for comparison; the queries found by ``ours`` and lost by the vote decision.
 
+``features``: do the object features (``geom`` cosine, size ratio) separate pairs of candidates at
+the true pose from the others, and counted matches of true groups from those of false groups (needs
+``run --diag``). ``featcal``: counts of agreeing matches only, for a grid of thresholds, each with the
+acceptance line recalibrated (needs ``run --feat``).
+
 ``sweep``: one line per stored run under the same decision rule. ``compare``: standard-runner runs
 (before and after the common ICP) next to the recorded ``ours`` runs.
 
@@ -145,6 +150,8 @@ def cmd_run(a):
     if a.limit:
         ref = pd.concat([g.iloc[np.linspace(0, len(g) - 1, min(a.limit, len(g))).astype(int)] for _, g in ref.groupby('set')])
     rng = np.random.default_rng(a.seed)
+    rng_diag = np.random.default_rng(1)
+    diag = []
     rows = []
     todo = list(ref.itertuples())
     print(f'{len(todo)} queries; {load_state()}', flush=True)
@@ -155,8 +162,10 @@ def cmd_run(a):
             continue
         lm = Landmarks.load(path)
         x = lm.xyz.astype(np.float64)
+        fq, sq = lm.features.get('geom'), lm.size
         if a.keep < 1:                                             # thinned query objects (camera-like)
-            x = x[np.sort(rng.choice(len(x), max(int(round(a.keep * len(x))), 0), replace=False))]
+            sub = np.sort(rng.choice(len(x), max(int(round(a.keep * len(x))), 0), replace=False))
+            x, fq, sq = x[sub], fq[sub], sq[sub]
         gt = np.asarray(r.gt).reshape(4, 4)
         row = dict(uid=r.uid, set=r.set, label=r.label, objects=len(x), gt=gt.ravel().tolist(), ref_ok=r.status == 'ok',
                    ref_te=r.te, ref_re=r.re, ref_backend_s=r.backend_s)
@@ -167,7 +176,9 @@ def cmd_run(a):
         t0 = sync()
         pool = m.pool(x, None, m.desc, m.cfg, 'geometry')
         t1 = time.perf_counter()
-        res = eng.run(x, pool, timed=True, keep_candidates=a.top8)
+        use_feat = a.feat or a.diag or eng.uses_features
+        res = eng.run(x, pool, timed=True, keep_candidates=a.top8 or a.diag, feat=fq if use_feat else None,
+                      size=sq if use_feat else None)
         best, score = decide(res, m.params['vote'])
         t2 = time.perf_counter()
         row.update({k2: res[k2] for k2 in ('tuples', 'probes', 'candidates', 'fits', 'groups')},
@@ -178,6 +189,21 @@ def cmd_run(a):
             row.update(votes=res['votes'].tolist(), pairs=res['pairs'].tolist(), count=res['count'].tolist(),
                        te=te.tolist(), re=re.tolist(), te_pool=tp.tolist(), re_pool=rp.tolist(),
                        best=-1 if best is None else best, score=score)
+            if 'match_cos' in res:                                 # feature agreement of every counted match
+                row.update(mpose=res['match_pose'].tolist(), mcos=np.round(res['match_cos'], 4).tolist(),
+                           mratio=np.round(res['match_ratio'], 4).tolist())
+        if a.diag and 'cand_sim' in res and k:                     # candidates at the true pose and elsewhere
+            Rc, tc = res['cand'][0], res['cand'][1]
+            gtt = torch.as_tensor(gt, device=Rc.device)
+            dyaw = torch.remainder(torch.atan2(Rc[:, 1, 0], Rc[:, 0, 0]) - math.atan2(gt[1, 0], gt[0, 0]) + math.pi,
+                                   2 * math.pi) - math.pi
+            at = ((tc - gtt[:3, 3]).norm(dim=1) <= 2) & (dyaw.abs() <= math.radians(5))
+            cos4, rat4 = (v.cpu().numpy() for v in res['cand_sim'])
+            at = at.cpu().numpy()
+            other = np.flatnonzero(~at)
+            other = other[rng_diag.choice(len(other), min(len(other), 2000), replace=False)] if len(other) else other
+            for idx, lab in ((np.flatnonzero(at), 1), (other, 0)):
+                diag.append(dict(uid=r.uid, set=r.set, true=lab, n=len(idx), cos=cos4[idx], ratio=rat4[idx]))
         if a.top8 and 'cand' in res:
             t3 = sync()
             pred = top8_decision(m, x, res['cand'], eng.objects)
@@ -199,6 +225,11 @@ def cmd_run(a):
                 peak_gpu_reserved_mb=torch.cuda.max_memory_reserved() / 2 ** 20, finished=time.strftime('%Y-%m-%d %H:%M:%S'),
                 machine=load_state())
     df.to_json(OUT / f'{a.name}.jsonl', orient='records', lines=True)
+    if diag:
+        np.savez_compressed(OUT / f'{a.name}_cand.npz', uid=np.array([d['uid'] for d in diag for _ in range(len(d['cos']))]),
+                            set=np.array([d['set'] for d in diag for _ in range(len(d['cos']))]),
+                            true=np.concatenate([np.full(len(d['cos']), d['true']) for d in diag]),
+                            cos=np.concatenate([d['cos'] for d in diag]), ratio=np.concatenate([d['ratio'] for d in diag]))
     (OUT / f'{a.name}.meta.json').write_text(json.dumps(meta, indent=1, default=str))
     print(json.dumps(meta, default=str))
     summary(df, m.params['vote'])
@@ -422,6 +453,129 @@ def cmd_compare(a):
                   f'{cell("0.25m2d") if n_in else "-"} | {wrong} | {absent} | {" / ".join(parts)} |')
 
 
+def keep_table(true_v, false_v, out=print, keeps=(0.99, 0.95, 0.9, 0.8, 0.7)):
+    """Thresholds that keep a share of the true values, and the share of false values they keep."""
+    true_v, false_v = np.asarray(true_v, float), np.asarray(false_v, float)
+    cells = []
+    for k in keeps:
+        thr = np.quantile(true_v, 1 - k)
+        cells.append(f'{thr:.3f}: {100 * k:.0f} / {100 * (false_v >= thr).mean():.0f}')
+    out('    ' + ' | '.join(cells))
+
+
+def lost_queries(df, params):
+    """In-map queries the decision does not answer at the place level, split by whether a group lies at
+    the true pose (below the line) or not."""
+    d = decide_all(df, params)
+    inmap = d.label.isin(M.IN_MAP)
+    lost = d[inmap & ~(d.ans & (d.ans_te <= 15))]
+    has = lost.apply(lambda r: isinstance(r['count'], list) and any(t <= 2 and e <= 5 for t, e in zip(r.te, r.re)), axis=1)
+    return set(lost.uid), set(lost.uid[has]), set(lost.uid[~has])
+
+
+def match_arrays(df):
+    """Per counted match: query uid, set, group class (true / near / false), feature cosine, size ratio."""
+    rows = []
+    for r in df.itertuples():
+        if not isinstance(getattr(r, 'mcos', None), list):
+            continue
+        inmap = r.label in M.IN_MAP
+        cls = np.array(['true' if inmap and te <= 2 and re <= 5 else ('near' if inmap and te <= 15 else 'false')
+                        for te, re in zip(r.te, r.re)])
+        mp = np.asarray(r.mpose, int)
+        rows.append(pd.DataFrame(dict(uid=r.uid, set=r.set, cls=cls[mp], cos=r.mcos, ratio=r.mratio)))
+    return pd.concat(rows, ignore_index=True)
+
+
+def cmd_features(a):
+    """Diagnosis: do the object features (geom cosine, size ratio) separate true from false pairs?"""
+    df = pd.read_json(OUT / f'{a.name}.jsonl', lines=True)
+    meta = json.loads((OUT / f'{a.name}.meta.json').read_text())
+    params = {**VOTE_DEFAULTS, **{k: v for k, v in meta['vote'].items() if k in VOTE_DEFAULTS}}
+    lost, lost_true, lost_none = lost_queries(df, params)
+    print(f'# {a.name}: lost in-map queries {len(lost)} (with a group at the true pose {len(lost_true)}, without {len(lost_none)})')
+    print('cells "threshold: share of true kept / share of false kept" (%), thresholds at 99/95/90/80/70% of the true values')
+    path = OUT / f'{a.name}_cand.npz'
+    if path.exists():
+        C = np.load(path)
+        tm = C['true'] == 1
+        print('\n1a. candidates at the true pose (2 m, 5 deg) against candidates elsewhere (sample of 2,000 per query)')
+        for sname, sel in [('all', np.ones(len(tm), bool))] + [(x, C['set'] == x) for x in SETS[:5]] + \
+                [('lost, true group', np.isin(C['uid'], list(lost_true))), ('lost, no true group', np.isin(C['uid'], list(lost_none)))]:
+            t, f = sel & tm, sel & ~tm
+            if t.sum() < 5:
+                print(f'  {sname}: {int(t.sum())} true candidates')
+                continue
+            print(f'  {sname}: {int(t.sum())} true / {int(f.sum())} other candidates; median pair cosine '
+                  f'{np.median(C["cos"][t]):.3f} / {np.median(C["cos"][f]):.3f}; median size ratio '
+                  f'{np.median(C["ratio"][t]):.3f} / {np.median(C["ratio"][f]):.3f}')
+            for lab, v in (('pair cosine', 'cos'), ('tuple mean cosine', 'cos'), ('tuple mean size ratio', 'ratio'),
+                           ('tuple min cosine', 'cos')):
+                x = C[v][t] if lab.startswith('pair') else (C[v][t].mean(1) if 'mean' in lab else C[v][t].min(1))
+                y = C[v][f] if lab.startswith('pair') else (C[v][f].mean(1) if 'mean' in lab else C[v][f].min(1))
+                print(f'   {lab}:')
+                keep_table(x.ravel(), y.ravel())
+    A = match_arrays(df)
+    print('\n1b. counted matches of groups at the true pose against matches of false groups (in-map farther than 15 m, '
+          'and set E)')
+    for sname, sel in [('all', np.ones(len(A), bool))] + [(x, A.set == x) for x in SETS] + \
+            [('lost, true group', A.uid.isin(lost_true)), ('lost, no true group', A.uid.isin(lost_none))]:
+        t, f = sel & (A.cls == 'true'), sel & (A.cls == 'false')
+        if t.sum() < 5 or f.sum() < 5:
+            print(f'  {sname}: {int(t.sum())} true / {int(f.sum())} false matches')
+            continue
+        print(f'  {sname}: {int(t.sum())} true / {int(f.sum())} false matches; median cosine {A.cos[t].median():.3f} / '
+              f'{A.cos[f].median():.3f}; median size ratio {A.ratio[t].median():.3f} / {A.ratio[f].median():.3f}')
+        for v in ('cos', 'ratio'):
+            print(f'   {v}:')
+            keep_table(A[v][t], A[v][f])
+
+
+def gated_counts(df, cos_thr, ratio_thr):
+    """Copy of the stored runs with the group counts recomputed from the agreeing matches only."""
+    d = df.copy()
+    new = []
+    for r in d.itertuples():
+        if not isinstance(getattr(r, 'mcos', None), list):
+            new.append(r.count)
+            continue
+        ok = np.ones(len(r.mcos), bool)
+        if cos_thr is not None:
+            ok &= np.asarray(r.mcos) >= cos_thr
+        if ratio_thr is not None:
+            ok &= np.asarray(r.mratio) >= ratio_thr
+        c = np.bincount(np.asarray(r.mpose, int)[ok], minlength=len(r.count))
+        new.append([int(x) if old > 0 else 0 for x, old in zip(c, r.count)])
+    d['count'] = new
+    return d
+
+
+def recalibrated(df, margin=1.5):
+    """Best line with at least ``margin`` over every false group; accepted per set and in total."""
+    G, B = groups_table(df), best_groups(df)
+    R = calibrate(G, B, margins=(margin,), out=lambda *_: None)
+    r = R[R.margin >= margin].sort_values(['true', 'margin'], ascending=False).iloc[0]
+    return dict(best_true=int(B.btrue.sum()), accepted=int(r.true), a=r.a, b=r.b, margin=r.margin, false=int(r.false),
+                near=int(r.near), **{x: int(r[x]) for x in SETS[:5]})
+
+
+def cmd_featcal(a):
+    """Variant (b) offline: counts of agreeing matches only, for a grid of thresholds; line recalibrated."""
+    print('| run | count only matches with | best group at the true pose | accepted (margin >= 1.5) | line a + b N | margin | '
+          'A | B | B2 | C | D | false / near accepted |')
+    print('|---|---|---:|---:|---|---:|---:|---:|---:|---:|---:|---|')
+    for name in a.names:
+        df = pd.read_json(OUT / f'{name}.jsonl', lines=True)
+        grid = [(None, None)] + [(c, None) for c in a.cos] + [(None, r) for r in a.ratio] + \
+               [(c, r) for c in a.cos for r in a.ratio]
+        for c, rr in grid:
+            x = recalibrated(gated_counts(df, c, rr))
+            cond = ', '.join(v for v in ((f'cosine >= {c}' if c is not None else ''),
+                                        (f'size ratio >= {rr}' if rr is not None else '')) if v) or 'all (frozen)'
+            print(f'| {name} | {cond} | {x["best_true"]} | {x["accepted"]} | {x["a"]:.0f} + {x["b"]:.2f} N | '
+                  f'{x["margin"]:.2f} | {x["A"]} | {x["B"]} | {x["B2"]} | {x["C"]} | {x["D"]} | {x["false"]} / {x["near"]} |')
+
+
 def plot_separation(G, params, path):
     import matplotlib
     matplotlib.use('Agg')
@@ -459,6 +613,8 @@ def main():
     r.add_argument('--keep', type=float, default=1.0, help='random share of query objects kept')
     r.add_argument('--seed', type=int, default=0)
     r.add_argument('--top8', action='store_true')
+    r.add_argument('--feat', action='store_true', help='store the feature agreement of every counted match')
+    r.add_argument('--diag', action='store_true', help='also store feature agreement of candidates (ground truth labels)')
     z = sub.add_parser('analyze')
     z.add_argument('--name', required=True)
     z.add_argument('--vote', nargs='*', help='decision parameters to try, k=v')
@@ -466,11 +622,18 @@ def main():
     c = sub.add_parser('compare')
     c.add_argument('runs', nargs='+', help='run directories under WORK_ROOT/runs')
     c.add_argument('--split', default='validation')
+    f = sub.add_parser('features')
+    f.add_argument('--name', required=True)
+    fc = sub.add_parser('featcal')
+    fc.add_argument('names', nargs='+')
+    fc.add_argument('--cos', type=float, nargs='*', default=[0.85, 0.9, 0.93, 0.95])
+    fc.add_argument('--ratio', type=float, nargs='*', default=[0.3, 0.4, 0.5])
     w = sub.add_parser('sweep')
     w.add_argument('names', nargs='+')
     w.add_argument('--vote', nargs='*', help='decision parameters, k=v')
     a = ap.parse_args()
-    {'run': cmd_run, 'analyze': cmd_analyze, 'sweep': cmd_sweep, 'compare': cmd_compare}[a.cmd](a)
+    {'run': cmd_run, 'analyze': cmd_analyze, 'sweep': cmd_sweep, 'compare': cmd_compare, 'features': cmd_features,
+     'featcal': cmd_featcal}[a.cmd](a)
 
 
 if __name__ == '__main__':

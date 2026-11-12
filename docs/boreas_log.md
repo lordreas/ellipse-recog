@@ -1293,3 +1293,38 @@ exceeded, so the cap keeps the same candidates as before.
   back-end 1.55; lookup 0.37, votes 0.40, groups 0.28); `ours_gpu_vote_dense`
   2.37 / 2.82 / 2.90 ms; 18 and 35 million candidates per second; structures
   235 and 651 MiB. In the runner: 2.53 / 3.30 / 3.83 ms.
+
+### Object features in the vote-first decision (`ours_vote_feat`, 2026-11-12)
+
+Question: the vote-first decision uses no object feature; do the geometric
+object features (`geom`: log extents, eigenvalues, base height; and `size`)
+add anything? Validation split for all design work.
+
+- Diagnosis (medians, true against other): feature cosine of the object
+  pairs of candidates 0.990 / 0.914; of counted matches 0.981 / 0.903; size
+  ratio 0.88 / 0.60 and 0.78 / 0.59. At a threshold that keeps 90% of the
+  true ones: the mean cosine over a candidate's four pairs keeps 16% of the
+  other candidates; the pair cosine keeps 46% of the false matches; the size
+  ratio keeps 70%.
+- Variants, each with the acceptance line recalibrated by the same procedure
+  (margin at least 1.5; no wrong answer, no not-in-map query accepted),
+  accepted of 414 in-map validation queries: no feature 368 (369 with the
+  recalibrated line); count only matches with cosine >= 0.95: 373; vote gate
+  at mean cosine >= 0.935: 376 (best group at the true pose 383 against
+  375); gate and count rule together: 379. Vote weights in place of the gate:
+  360-374. 21 settings were tried.
+- Frozen as `ours_vote_feat` (gate 0.935, count cosine 0.95, line
+  `2 + 0.14 N`, margin 1.64). Defaults unchanged: the lead session checked
+  that `ours_vote` with the new code has the same status as `vote-val` on 523
+  of 523 queries (pose difference 1.1e-13); 188 tests pass.
+- Test split (recomputed by the lead session from `vote-feat-test-*`): A 100,
+  B 100, B2 98.4, C 98.0, D 94.2% against 100 / 100 / 98.4 / 97.3 / 94.7 for
+  `ours_vote`; 3,718 against 3,712 of 3,827 in-map queries found; no wrong
+  answer, 0 of 615 not-in-map answered. Found only with features: B2 2, C 13,
+  D 20; only without: B2 2, C 1, D 26.
+- Reading: the validation gain (+11) did not carry over (+6 on test, D
+  lower). The geometric feature of an object is not stable enough between
+  sessions and viewing sides to add to the geometry of the tuples. H and HD
+  were not run for this variant.
+- Idle-machine time of the torch methods: `ours_vote` back-end 15.3 ms
+  median (30.6 ms maximum), `ours_vote_feat` 15.9 ms (31.0 ms).

@@ -103,3 +103,52 @@ query_take = 5
 lookup_chunk = 256
 accept_count = 15.0
 accept_slope = 0.17
+
+# ---- ours_vote_feat: the decision of ours_vote with the objects' `geom` feature (feature question) -----
+# Same map, objects, tuples and candidates as `ours_vote`. Two changes, both from the cosine of the
+# objects' normalised `geom` features (log extents, normalised eigenvalues, base height):
+# - candidates whose four object pairs have a mean feature cosine below 0.935 do not vote (keeps 95%
+#   of the candidates at the true pose and 26% of the others, validation);
+# - a group's count includes only matches with a feature cosine of at least 0.95 (keeps 70-75% of the
+#   matches of true groups and about 20% of those of false groups).
+# The acceptance line was recalibrated by the same procedure (largest number accepted with a margin of
+# at least 1.5 over every false group): count >= 2 + 0.14 N.
+#
+# FROZEN 2026-11-12 (`ours_vote_feat`). Reason: on the validation split (scripts/bench/vote_first.py,
+# runs fa_g935 + featcal, standard runner run vote-feat-val) the best group lies at the true pose in 383
+# of 414 in-map queries (ours_vote 375) and 379 are accepted (ours_vote 368 with its line, 369 with a
+# line recalibrated the same way), 0 wrong answers, 0 of 109 not-in-map queries accepted, margin 1.64.
+# 21 feature settings were tried on validation (vote gate 0.9 / 0.935 / 0.95, size gate, vote weights,
+# count cosine 0.85-0.95, size ratio 0.3-0.4); this one gave the most accepted queries.
+[methods.ours_vote_feat]
+method = "ours_vote"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_vote_feat.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_vote_feat.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_vote_feat.vote]
+groups = 8
+cell = 3.0
+yaw_step_deg = 10.0
+pool_radii = [4.0, 0.8, 0.8]
+weighted = false
+final_radius = 0.4
+vote_cos = 0.935
+count_cos = 0.95
+accept_count = 2.0
+accept_slope = 0.14
