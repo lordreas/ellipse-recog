@@ -7,3 +7,7 @@
 [submodule "external/bevplace2"]
 	path = external/bevplace2
 	url = https://github.com/zjuluolun/BEVPlace2
+[submodule "external/okvis2-x"]
+	path = external/okvis2-x
+	url = git@github.com:ethz-mrl/okvis2-x-private.git
+	branch = wip/lf/localization

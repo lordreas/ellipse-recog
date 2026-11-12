@@ -87,9 +87,17 @@ def main(argv=None):
     sdir = Path(run_cfg['splits_dir']) if run_cfg.get('splits_dir') else splits_mod.SPLITS_DIR
     broot = Path(run_cfg['boreas_root']) if run_cfg.get('boreas_root') else None
 
+    # The camera view keeps the bounds of the image: without them the viewer fits the view to
+    # whatever was logged, and landmarks that project outside the image move the picture around.
+    scale = 0.5
+    bounds = None
+    if len(df):
+        r0 = df.iloc[0]
+        img0 = Sequence(r0['sequence'], broot, require_complete=False).record(int(r0['lidar_stamp'])).frame.image
+        bounds = rrb.VisualBounds2D(x_range=[0.0, img0.shape[1] * scale], y_range=[0.0, img0.shape[0] * scale])
     blueprint = rrb.Blueprint(rrb.Horizontal(
         rrb.Spatial3DView(origin='world', name='map'),
-        rrb.Vertical(rrb.Spatial2DView(origin='camera', name='camera'),
+        rrb.Vertical(rrb.Spatial2DView(origin='camera', name='camera', visual_bounds=bounds),
                      rrb.TimeSeriesView(origin='metrics', name='metrics'),
                      rrb.TextLogView(origin='status', name='status'), row_shares=[3, 2, 1]),
         column_shares=[3, 2]))
@@ -121,7 +129,6 @@ def main(argv=None):
         dbg = dict(np.load(dbg_path)) if dbg_path.exists() else {}
         # camera
         img = rec.frame.image
-        scale = 0.5
         small = cv2.resize(img, None, fx=scale, fy=scale)
         ok, jpg = cv2.imencode('.jpg', cv2.cvtColor(small, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 85])
         rr.log('camera/image', rr.EncodedImage(contents=jpg.tobytes(), media_type='image/jpeg'))
@@ -129,9 +136,11 @@ def main(argv=None):
         if q is not None and len(q):
             q = q.astype(np.float64)
             pc = q @ rec.frame.T_cam_lidar[:3, :3].T + rec.frame.T_cam_lidar[:3, 3]
-            vis = pc[:, 2] > 0.5
             uvw = pc @ rec.frame.K.T
             uv = uvw[:, :2] / np.maximum(uvw[:, 2:], 1e-6) * scale
+            # only landmarks inside the image (in front of the camera and within its field of view)
+            vis = ((pc[:, 2] > 0.5) & (uv[:, 0] >= 0) & (uv[:, 0] < small.shape[1])
+                   & (uv[:, 1] >= 0) & (uv[:, 1] < small.shape[0]))
             inl = dbg.get('q_inlier', np.zeros(len(q), bool)).astype(bool)
             col = np.where(inl[:, None], [[40, 220, 40]], [[230, 50, 50]])
             rr.log('camera/image/landmarks', rr.Points2D(uv[vis], colors=col[vis], radii=4))
