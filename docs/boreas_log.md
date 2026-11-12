@@ -1080,3 +1080,80 @@ median of the monocular depth; Depth Anything 3 in its any-view mode
 - Reading: frames from a forward camera on a forward-moving car give little
   parallax where the landmarks are. A side-looking camera or a stereo pair
   would; Boreas has neither.
+
+### Camera: exhaustive pose search as an upper bound for any retrieval (`scripts/study/posesearch.py`)
+
+Question: can one image be localised against the map at all, if retrieval
+were perfect? For each validation query image every pose on a grid over the
+map is scored by the number of camera landmarks that agree with the map
+(score = min of agreeing landmarks and agreeing map objects). Grid: the
+trajectory of the map drive every 1 m (M1) or 2 m (M2), lateral offsets 0 and
++-3 m, yaw in 0.25 deg bins; roll, pitch and height from the nearest map
+frame. The truth counts as found if it has the best score (best within 2 m
+and 5 deg of the true pose; poses within 10 m and 20 deg are not wrong; ties
+count against the truth). M1 covers 0.87 km of trajectory (validation
+region), M2 4.48 km. Images: 35-44 per same-direction set, B 21, D 86 (S5
+rows: A 23, C 20).
+
+Share of images where the truth ranks first / is among the best 10 peaks:
+
+| score | same direction (A, C) | opposite direction (B, D) |
+|---|---:|---:|
+| objects (`sem_obj`) against M2, direction +-1 deg and range +-25%, monocular or LiDAR depth; 8 gate variants | 0% / 0% | 0% / 0% |
+| `corners_struct` against M1, direction +-0.5 deg and range +-25%, monocular | 32% / 53% | 4% / 12% |
+| the same with LiDAR depth | 48% / 67% | 3% / 22% |
+| `corners_struct` against M1, 3D distance 0.8 m, monocular (present rule) | 22% / 47% | 2% / 13% |
+| `corners_struct` against M1, 3D distance 0.5 m, LiDAR depth | 86% / 86% | 55% / 71% |
+| the same at 0.8 m | 86% / 86% | 41% / 64% |
+| at 0.8 m with a stereo error model, baseline 0.3 m | 84% / 86% | 26% / 56% |
+| at 0.8 m with a stereo error model, baseline 0.12 m | 72% / 79% | 17% / 36% |
+| `corners_struct` against M2, 3D distance 0.5 m, LiDAR depth | 16% / 28% | 24% / 40% |
+| `sem_obj` (+ vertical lines) against M2, 0.5 m, LiDAR depth | 21% / 30-42% | 31% / 48-50% |
+
+Stereo error model: range noise z^2 x 0.2 px / (f b) with f = 1,440 px, no
+bias, on top of the LiDAR depth.
+
+- With monocular depth no score localises in the opposite direction (at most
+  5% first, 16% in the best 10). A loose range gate gives wrong poses more
+  matches than the truth (82 against 40 at the median), a tight gate loses
+  the true matches to the depth error.
+- Object-level landmarks against the dense LiDAR object map have no power:
+  about 9 landmarks per image, 68,699 map objects.
+- With exact depth and a 0.5 m gate the truth ranks first for 55% of the
+  opposite-direction images (B 67%, D 52%; D night 38%) and 86% of the
+  same-direction images. A 0.3 m stereo pair would keep 26% in the opposite
+  direction. These rows are optimistic: the M1 grid covers 0.87 km; the whole
+  route has about five times as many wrong peaks.
+- Reading: for one forward camera, depth of LiDAR quality is needed to reach
+  about half of the opposite-direction queries, and that is the bound for any
+  retrieval, the tuple hash included. MegaLoc reaches 2-4% there.
+
+### C2 and C3: selecting repeatable landmarks (`scripts/study/selection.py`)
+
+`corners_static`, B2 left out, two folds over 100 m route blocks (ranked or
+trained on one half, measured on the other). Share found again within 0.8 m
+/ chance, at 40 landmarks per image, opposite direction (107 images):
+
+| selection | map LiDAR depth, query monocular | map and query monocular | map and query LiDAR depth |
+|---|---:|---:|---:|
+| random | 39% / 18% | 50% / 28% | 60% / 17% |
+| nearest | 42% / 24% | 56% / 38% | 65% / 20% |
+| 256 visual words (DINOv2), ranked by re-detection rate | 61% / 21% | 53% / 22% | 67% / 11% |
+| small network (DINOv2 feature, height, range, class, score) | 61% / 19% | 66% / 29% | 78% / 17% |
+
+- Selection by appearance raises the share by about 20 points at 40
+  landmarks per image and less at 80 and 150 (network, monocular query: 61 /
+  54 / 48%).
+- Only the DINOv2 feature matters: without it the network falls from 61% to
+  29%; removing class, height, range or detector score changes at most 2
+  points.
+- Words ranked on opposite-direction data and words ranked on same-direction
+  data give the same result against the LiDAR-depth map (within 4 points).
+  "Repeats from the other side" is not a separate property there.
+- A network trained on the LiDAR label selects badly for monocular queries
+  (25% against 39% for random): a landmark that is detected again is not
+  always one that monocular depth places well.
+- Per session with words (40 per image, monocular query): B 79%, D summer
+  72%, D rain 67%, D snow 45%, D night 42%.
+- Selection does not change the conclusion of the pose search; it would
+  matter once the depth is good enough.
