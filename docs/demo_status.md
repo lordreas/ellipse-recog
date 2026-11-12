@@ -36,7 +36,7 @@ Forest (DigiForests, TreeLoc++) is a side branch, not a demo.
 
 | ID | Step | Agent | State | Verdict | Evidence | Checked |
 |---|---|---|---|---|---|---|
-| L0 | Engine interface; engine reproduces `ours_vote` on Boreas validation | engine | running | | | |
+| L0 | Engine interface; engine reproduces `ours_vote` on Boreas validation | engine | done | same result as `ours_vote` on all 523 validation queries: same status, 368 answers, largest pose difference 1.4e-13; map tuples identical (1,896,835) | run `engine-val` against `vote-val` | yes |
 | L1 | 6-DoF votes (position cells, then orientation agreement); row with gravity | engine | running | | | |
 | L2 | Covariance: sigma(range) per object, covariance per tuple (3D, 2D), covariance gate in the lookup | prob | running | | | |
 | L3 | Weighted votes: count / agreement / likelihood | prob | running | | | |
@@ -51,8 +51,8 @@ Forest (DigiForests, TreeLoc++) is a side branch, not a demo.
 | ID | Step | Agent | State | Verdict | Evidence | Checked |
 |---|---|---|---|---|---|---|
 | V1a | Submodule `external/okvis2-x`, branch `wip/lf/localization` (local, not pushed) | lead | done | added at `devel-submaps-ros` 3acf2a41, independent copy | commit of 2026-11-12 | yes |
-| V1b | Build, EuRoC runs, trajectory error | okvis | running | | | |
-| V1c | Export: landmarks, observations per keyframe, covariance per landmark, causal snapshots | okvis | running | | | |
+| V1b | Build, EuRoC runs, trajectory error | okvis | done | OKVIS2-X built (preset `minimal`, no LibTorch, no RealSense); 11 sequences run; position error after final optimisation 1.3-9.7 cm, causal 2.7-9.9 cm | `data/work/demos/euroc/okvis/ate_table.csv`; 4 sequences recomputed by the lead | yes |
+| V1c | Export: landmarks, observations per keyframe, covariance per landmark, causal snapshots | okvis | done | final map, observations, causal snapshots per keyframe, covariance per landmark (with poses fixed, and marginal from the full-graph Jacobian); largest sd per landmark 6-13 cm (median); OKVIS changes: one new app, one export function | `data/work/demos/euroc/okvis/README.md`; diff in the submodule reviewed, not yet committed | files and diff yes; marginal covariance no |
 | V2 | Submaps, truth between sequences, found-again share, pose-search bound | vio | running | | | |
 | V3 | Engine: fixed radius / covariance gate / weighted votes; 6 DoF | vio | running | | | |
 | V4 | Unknown scale per window | vio | running | | | |
