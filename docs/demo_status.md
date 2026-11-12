@@ -5,6 +5,49 @@ A verdict is entered after the lead session has checked the number itself (colum
 
 States: `todo`, `running`, `done`, `failed`, `dropped`, `later`.
 
+## Summary, state of 2026-11-12 18:00
+
+All agents have delivered. Every number in this section was recomputed by the lead session from the
+per-query files, unless it is marked "agent".
+
+| Demo | Result on the reporting data | Wrong answers | Reading |
+|---|---|---|---|
+| LiDAR, Boreas, test split | triples with the known vertical (frozen): 3,818 of 3,827 in-map queries found (A 100, B 100, B2 100, C 99.9, D 99.5%); frozen quads `ours_vote`: 3,712 | 0; 0 of 615 not-in-map answered | the claim holds and improves; one geometric stage reaches the level of the two-stage method with BEVPlace++ |
+| Visual-inertial, EuRoC, 3 s windows | triples with the IMU vertical: 100 of 182 in room V2, 118 of 616 in the Machine Hall; OKVIS own place recognition 56 and 331; image retrieval with feature matching 100 and 344; BRISK matching 146 and 312 | tuple hash 0 in map, 0 of 1,819 not-in-map answered, 5 of 537 cross-session; image retrieval 8; BRISK 18 | works in the room at the level of the feature baselines with zero wrong; far behind where landmarks are far (found again 27%) |
+| Satellite images, VIGOR, flat 1 km area | inside the matching tile 14 of 463 found (0.40 m median error); whole area 2 of 463 | 0; 1 of 150 from outside answered | proof of concept only; the front-end gives 11 landmarks per panorama, 29% found again against 13% chance |
+| Floor plans, Hilti-Trimble, one fisheye instant | 23 of 1,067 accepted (0.13 m, 0.5 deg median); best group correct without rejection for 336 | 0 | proof of concept only; the facade grid matches itself turned by 90 deg, so right and wrong poses score alike |
+| Forest, Wild-Places, trees of TreeLoc++ | between sessions 543 of 543 found (541 with the 4-DoF fit); TreeLoc++ first answer 537 of 558 | 0; TreeLoc++ 21 | better than the specialised method on its own tree observations; only 2 of its 12 session pairs could be run |
+| Forest, DigiForests, generic objects | across sessions 282 of 591 found with a line frozen on another plot | 8 outside the 3D limit (agent: all correct in 2D) | no tree feature is needed; height and levelling are the weak points |
+
+What the day showed about the method:
+
+- **Triples with the known vertical** (item L7, L8) are the main gain. Boreas validation with 100 / 50 / 30% of
+  the query objects: 385 / 312 / 180 found against 368 / 193 / 37 for the frozen quads, 0 wrong in every row.
+- **6-DoF votes** cost a little on Boreas (365 against 368 with soft votes and regrouping) and are the general path.
+- **Covariances** do not help as a lookup gate: on Boreas 369-371 against 368; on EuRoC the gate equals a fixed
+  radius of 0.10 m, and the OKVIS covariance shape needs more candidates than a ball (agent). A round sigma
+  that grows with range is the best model. Likelihood vote weights help only with few landmarks and quads
+  (Boreas, 30% of the objects: 67 against 37).
+- **Scale** can be unknown: normalised descriptor or scale as a vote dimension keep 341-352 of 368 on Boreas
+  and 90 / 65 / 94 against 109 / 84 / 99 on EuRoC, with 0 wrong in map.
+- **Repetition is not resolved by the geometry** where the landmarks are of one kind on a regular grid (floor
+  plan) or few (VIGOR). Typed landmarks and the ratio rule help a little on VIGOR and not on the floor plan.
+- **The track filter** does not predict which visual landmarks are found again; range, OKVIS quality and
+  covariance size do (agent).
+- **A decision line does not transfer** between data sets, and on EuRoC not from the tune to the report part
+  without wrong answers, except for the triples with the plain line.
+
+Time per query on the idle machine (PyTorch engine, median; `data/work/demos/_status/idle_timings.log`):
+Boreas quads 16.2 ms and frozen triples 16.0 ms (the kernel version of the quads takes 2.4 ms from scan to
+pose); EuRoC triples 10.5 ms, quads 15.2 ms, quads with the 8 nearest 42.3 ms; forest 9.3 ms; floor plan
+engine 21.2 ms; VIGOR 126 ms per panorama, of which the engine takes 7.3 ms.
+
+Open decisions for the user: one frozen run of the triples on the hold-out sets; triples as the main Boreas
+row; a kernel version of the triples.
+
+Figures: `data/work/demos/_viz/` (overview, votes, comparison with baselines, floor-plan coverage) and the
+rerun recordings under `data/work/demos/<demo>/rerun/`.
+
 ## The four demos and what each must show
 
 | Demo | Data | Must show |
@@ -103,6 +146,7 @@ Forest (DigiForests, TreeLoc++) is a side branch, not a demo.
 - 2026-11-12: plan approved by the user. OKVIS2-X as a submodule on `wip/lf/localization`, EuRoC as the
   dataset, no OKVIS on the fisheye cameras, datasets may be downloaded, forest branch runs at low priority.
 - 2026-11-12: engine options requested by the lead after the first results: tilt gate and 4-DoF fit with known gravity (EuRoC, forest), scale gate (VIGOR), kind-consistent candidates and counts (floor plan, VIGOR), ratio of the best to the second-best group as an ablation row.
+- 2026-11-12 17:54: idle timings done (`data/work/demos/_status/idle_timings.log`).
 - 2026-11-12 17:50: the agent `vio` delivered its final report. All agents except the figure watcher have finished. Idle timings of all demos started (`scripts/tools/idle_timings.sh`).
 - 2026-11-12 17:45: L8 done: the frozen triples variant ran the Boreas test split once; evaluated by the lead session.
 - 2026-11-12 17:27: the agent `engine` delivered L7 (triples with gravity) and was resumed for L8: freeze the triples variant on validation, one run on the Boreas test split. The hold-out sets stay untouched.

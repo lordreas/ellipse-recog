@@ -602,7 +602,9 @@ def compare_table_by_groups(demo_dir: Path, variants: list[str], labels: dict, g
     or None). In-map queries: ``category == 'in_map'`` when the results have a category column (other
     categories, such as cross-session pairs, are left out), else ``in_map``; not-in-map queries likewise."""
     rows = []
-    for label, part, prefix in groups:
+    for grp in groups:
+        label, part, prefix = grp[:3]
+        category = grp[3] if len(grp) > 3 else 'in_map'
         for v in variants:
             t = D.load_results(demo_dir, v)
             if t is None or 'found' not in t:
@@ -612,7 +614,8 @@ def compare_table_by_groups(demo_dir: Path, variants: list[str], labels: dict, g
             if prefix is not None:
                 t = t[t['query'].astype(str).str.startswith(prefix)]
             if 'category' in t:
-                inm, out_ = t[t['category'] == 'in_map'], t[t['category'] == 'not_in_map']
+                inm = t[t['category'] == category]
+                out_ = t[t['category'] == 'not_in_map'] if category == 'in_map' else t.iloc[:0]
             else:
                 inm, out_ = t[t['in_map']], t[~t['in_map']]
             if not len(inm):
@@ -704,6 +707,86 @@ def coverage_figure(demo_dir: Path, variant: str, maps: dict, out: Path, title: 
         fig.text(0.01, 0.01, textwrap.fill(note, int(fig.get_figwidth() * 12)), fontsize=10.5, color='#555555',
                  va='bottom')
     fig.tight_layout(rect=(0, 0.07 if note else 0, 1, 0.94))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out)
+    plt.close(fig)
+    return out
+
+
+METHOD_COLOURS = ['#E69F00', '#F3C877', '#56B4E9', '#7A4FB5', '#A6761D', '#CC79A7']   # ours first (orange shades)
+
+
+def grouped_found_figure(table: pd.DataFrame, out: Path, title: str, note: str = '', ylabel='found (%)'):
+    """Per set (x) one bar per method: found in percent, wrong answers as numbers above the bars; per method
+    the not-in-map queries answered in the legend. ``table``: set, method, n, found, wrong[, n_out, out_answered]."""
+    import textwrap
+    sets = list(dict.fromkeys(table['set']))
+    methods = list(dict.fromkeys(table['method']))
+    w = 0.8 / len(methods)
+    fig, ax = plt.subplots(figsize=(max(9, 1.6 * len(sets) * len(methods) * 0.6 + 4), 6.2))
+    for k, mth in enumerate(methods):
+        t = table[table['method'] == mth].set_index('set').reindex(sets)
+        x = np.arange(len(sets)) + (k - (len(methods) - 1) / 2) * w
+        f = 100 * t['found'] / t['n'].clip(lower=1)
+        lab = mth
+        if 'n_out' in t and t['n_out'].notna().any() and float(t['n_out'].fillna(0).sum()) > 0:
+            lab += f" (not in map: {int(t['out_answered'].fillna(0).sum())}/{int(t['n_out'].fillna(0).sum())} answered)"
+        ax.bar(x, f, w * 0.92, color=METHOD_COLOURS[k % len(METHOD_COLOURS)], label=lab, edgecolor='white', lw=1)
+        for xi, fi, wi in zip(x, f, t['wrong']):
+            if np.isnan(fi):
+                continue
+            ax.text(xi, fi + 0.6, f'{fi:.1f}' if fi < 99.95 else '100', ha='center', va='bottom', fontsize=9.5,
+                    color=MPL['text'], rotation=90 if len(methods) > 3 else 0)
+            if wi and wi > 0:
+                ax.text(xi, 2, f'{int(wi)}', ha='center', va='bottom', fontsize=11, color='white', fontweight='bold')
+    ax.set_xticks(np.arange(len(sets)))
+    ax.set_xticklabels(sets, fontsize=12)
+    ax.set_ylim(0, 112)
+    ax.set_yticks([0, 25, 50, 75, 100])
+    ax.set_ylabel(ylabel)
+    ax.spines[['top', 'right']].set_visible(False)
+    ax.grid(axis='y', color='#e5e5e5', lw=0.8)
+    ax.set_axisbelow(True)
+    ax.legend(frameon=False, loc='upper center', bbox_to_anchor=(0.5, -0.09), ncol=2, fontsize=11)
+    fig.suptitle(title, x=0.01, ha='left', fontsize=16, fontweight='bold')
+    if note:
+        fig.text(0.01, 0.01, textwrap.fill(note, int(fig.get_figwidth() * 12)), fontsize=10.5, color='#555555',
+                 va='bottom')
+    fig.tight_layout(rect=(0, 0.06 if note else 0, 1, 0.94))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out)
+    plt.close(fig)
+    return out
+
+
+def share_lines_figure(series: dict, out: Path, title: str, n_total: int, note: str = '',
+                       xlabel='share of query objects kept (%)'):
+    """Found queries against a varied share (one line per method, counts at the points).
+    ``series``: method -> list of (share %, found)."""
+    import textwrap
+    fig, ax = plt.subplots(figsize=(10, 6.2))
+    for k, (mth, pts) in enumerate(series.items()):
+        pts = sorted(pts, reverse=True)
+        x = [p_[0] for p_ in pts]
+        y = [100 * p_[1] / n_total for p_ in pts]
+        col = METHOD_COLOURS[[0, 3, 2, 4][k % 4]] if k else METHOD_COLOURS[0]
+        ax.plot(x, y, '-o', color=col, lw=2.5, ms=9, label=mth, mec='white', mew=1.2)
+        for xi, yi, (_, fo) in zip(x, y, pts):
+            ax.annotate(f'{fo}', (xi, yi), textcoords='offset points', xytext=(0, 9), ha='center', fontsize=11,
+                        color=col, fontweight='bold')
+    ax.set_xlim(105, 25)                        # fewer objects to the right
+    ax.set_xticks([100, 50, 30])
+    ax.set_ylim(0, 105)
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel(f'found (% of {n_total} in-map queries)')
+    ax.spines[['top', 'right']].set_visible(False)
+    ax.grid(color='#e5e5e5', lw=0.8)
+    ax.legend(frameon=False, loc='lower left', fontsize=12)
+    fig.suptitle(title, x=0.01, ha='left', fontsize=16, fontweight='bold')
+    if note:
+        fig.text(0.01, 0.01, textwrap.fill(note, int(fig.get_figwidth() * 12)), fontsize=10.5, color='#555555',
+                 va='bottom')
+    fig.tight_layout(rect=(0, 0.08 if note else 0, 1, 0.94))
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out)
     plt.close(fig)

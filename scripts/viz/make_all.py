@@ -49,11 +49,14 @@ CONFIG = {
                                 note='Boreas validation split, sets B and D (query driven in the opposite direction to '
                                      'the map, 107 queries). Found: within 2 m and 5 deg of the ground truth; before '
                                      'and after the common ICP refinement.')),
-    'euroc': dict(main=['grav_tilt_t5', 'radius_gravity', 'radius_full'],
-                  variants=['grav_tilt_t5', 'baseline_brisk'],
-                  compare=dict(variants=['grav_tilt_t5', 'full_t5', 'baseline_okvis_native', 'baseline_brisk', 'visual'],
-                               extra_match='tripl',          # a triples variant (L7) is added as one more bar
-                               labels={'grav_tilt_t5': 'tuple hash, IMU vertical', 'full_t5': 'tuple hash, 6-DoF votes',
+    'euroc': dict(main=['tri_t5_g32', 'grav_tilt_t5'],
+                  variants=['tri_t5_g32', 'tri_t5_g32_m1.0', 'grav_tilt_t5'],
+                  compare=dict(variants=['tri_t5_g32', 'tri_t5_g32_m1.0', 'grav_tilt_t5', 'full_t5',
+                                         'baseline_okvis_native', 'baseline_brisk', 'visual'],
+                               labels={'tri_t5_g32': 'tuple hash, triples + IMU vertical',
+                                       'tri_t5_g32_m1.0': 'same, line above every false group',
+                                       'grav_tilt_t5': 'tuple hash, quads + IMU vertical',
+                                       'full_t5': 'tuple hash, quads, 6-DoF votes',
                                        'baseline_okvis_native': 'OKVIS2-X place recognition',
                                        'baseline_brisk': 'BRISK matching + RANSAC',
                                        'visual': 'image retrieval + LightGlue + PnP'},
@@ -63,7 +66,12 @@ CONFIG = {
                                widths=[1.0, 1.0, 1.0],
                                note='EuRoC, query and map from different sequences of the same place (in map). Found: '
                                     'within 0.25 m and 5 deg of the ground truth; 3 s windows; thresholds set on room '
-                                    'V1. Not in map: queries of the other place.')),
+                                    'V1. Not in map: queries of the other place.',
+                               cross=dict(groups=[('cross-session · report part (V1 and V2)', 'report', None, 'cross'),
+                                                  ('cross-session · tune part', 'tune', None, 'cross')],
+                                          note='EuRoC, query and map from the two rooms V1 and V2 (the same physical room, '
+                                               'changed between the sessions), truth through the alignment of the two '
+                                               'rooms. Found: within 0.25 m and 5 deg of the ground truth; 3 s windows.'))),
     # main variants and examples as named by the demo agents (sat 16:15, floor "for viz")
     'vigor': dict(main=['k2__e2d_kind_tile__tile'], variants=['k2__e2d_kind_tile__tile', 'k2__e2d_kind_area__area'],
                   example='13CoC_1P1svMxGl97KPLuw', hard=('k2__e2d_kind_area__area', '2bTDsMr17S6f_Opp5rqD8Q')),
@@ -156,7 +164,7 @@ def compare(name: str):
         out = figures.comparison_figure(table, ddir / 'figures' / 'compare.png', title,
                                         ylabel='share of all queries of the pair (%)', found_label='correct',
                                         note=cfg.get('note', ''))
-    elif cfg.get('groups'):             # per part and place, in-map category only (EuRoC)
+    elif cfg.get('groups'):             # per part and place, one category per panel (EuRoC)
         variants = list(cfg['variants'])
         if cfg.get('extra_match'):
             variants += sorted(f.stem for f in (ddir / 'results').glob('*.csv')
@@ -168,6 +176,14 @@ def compare(name: str):
             return None
         out = figures.comparison_figure(table, ddir / 'figures' / 'compare.png', title, note=cfg.get('note', ''),
                                         widths=cfg.get('widths'))
+        cross = cfg.get('cross')
+        if cross:                       # cross-session pairs: a figure of their own
+            ct = figures.compare_table_by_groups(ddir, variants, labels, cross['groups'])
+            if len(ct):
+                co = figures.comparison_figure(ct, ddir / 'figures' / 'compare_cross.png',
+                                               f'{D.demo_title(ddir, name)}: cross-session pairs', note=cross.get('note', ''),
+                                               ylabel='share of cross-session pairs (%)')
+                shutil.copy(co, ROOT / '_viz' / f'compare_{name}_cross.png')
     else:
         table = figures.compare_table_from_results(ddir, cfg['variants'], cfg.get('labels'), cfg.get('part'),
                                                    cfg.get('icp', False), cfg.get('group'))
@@ -176,6 +192,92 @@ def compare(name: str):
         out = figures.comparison_figure(table, ddir / 'figures' / 'compare.png', title, note=cfg.get('note', ''))
     (ROOT / '_viz').mkdir(exist_ok=True)
     shutil.copy(out, ROOT / '_viz' / f'compare_{name}.png')
+    return out
+
+
+BOREAS_TEST = [('tuple hash, triples + vertical (frozen)', ['engine-tri-test-ab', 'engine-tri-test-c', 'engine-tri-test-de'],
+                'ours_engine_tri'),
+               ('tuple hash, quads (frozen)', ['vote-test-ab', 'vote-test-c', 'vote-test-de'], 'ours_vote'),
+               ('BEVPlace, top 50 + verification', ['bevplace-test-abb2', 'bevplace-test-c', 'bevplace-test-de',
+                                                    'bevplace-test-e'], 'bevplace_top50'),
+               ('MegaLoc image retrieval', ['megaloc-abc', 'megaloc-de'], 'visual_megaloc')]
+
+
+def boreas_test():
+    """Test split per set: found at place level (percent), wrong answers, not-in-map answered (set E)."""
+    from ellipse_recog.eval import metrics as M
+    from ellipse_recog.eval.runner import load_results
+    rows = []
+    for label, runs, method in BOREAS_TEST:
+        dfs = [load_results(REPO / 'data/work/runs' / r) for r in runs if (REPO / 'data/work/runs' / r).is_dir()]
+        if not dfs:
+            continue
+        df = pd.concat(dfs).drop_duplicates(['method', 'uid'], keep='last')
+        df = df[(df['method'] == method) & (df['split'] == 'test')]
+        if not len(df):
+            continue
+        ans = df['status'] == 'ok'
+        ok = M.correct(df, 'place')
+        e = df['set'] == 'E'
+        for st in ['A', 'B', 'B2', 'C', 'D']:
+            sel = df['set'] == st
+            if sel.any():
+                rows.append(dict(set=st, method=label, n=int(sel.sum()), found=int((ok & sel).sum()),
+                                 wrong=int((ans & ~ok & sel).sum()), n_out=int(e.sum()) if st == 'A' else 0,
+                                 out_answered=int((ans & e).sum()) if st == 'A' else 0))
+        inm = df['set'].isin(['A', 'B', 'B2', 'C', 'D'])
+        print(f'{label}: {int((ok & inm).sum())}/{int(inm.sum())} found, {int((ans & ~ok & inm).sum())} wrong, '
+              f'{int((ans & e).sum())}/{int(e.sum())} not in map answered')
+    if not rows:
+        return None
+    out = figures.grouped_found_figure(
+        pd.DataFrame(rows), ROOT / 'boreas' / 'figures' / 'compare_test.png',
+        'LiDAR objects · Boreas: test split', ylabel='found at place level (%)',
+        note='Boreas test split; sets A (same direction), B and B2 (opposite direction), C and D (other seasons, '
+             'opposite direction); found at place level: answer within 15 m of the truth; numbers in white at the foot '
+             'of a bar: wrong answers. Not in map: set E, places off the map route.')
+    shutil.copy(out, ROOT / '_viz' / 'compare_boreas_test.png')
+    return out
+
+
+FEW = [('quads (frozen)', [(100, 'boreas/results/planar.csv'), (50, 'boreas/results/l7_planar_k50.csv'),
+                           (30, 'boreas/results/l7_planar_k30.csv')]),
+       ('quads + likelihood vote weights', [(100, 'prob/results/p_rad_lik__line_count08m.csv'),
+                                            (50, 'prob/results/p_rad_lik_k50__line_count08m.csv'),
+                                            (30, 'prob/results/p_rad_lik_k30__line_count08m.csv')]),
+       ('triples, 8 nearest', [(100, 'boreas/results/l7_tri_t8.csv'), (50, 'boreas/results/l7_tri_t8_k50.csv'),
+                               (30, 'boreas/results/l7_tri_t8_k30.csv')])]
+
+
+def few_landmarks():
+    """Found queries against the share of query objects kept (Boreas validation, in-map queries)."""
+    series, wrong, n_total = {}, 0, None
+    for label, pts in FEW:
+        vals = []
+        for share, rel in pts:
+            f = ROOT / rel
+            if not f.exists():
+                continue
+            t = pd.read_csv(f, dtype={'query': str})
+            for c in ('in_map', 'found', 'wrong', 'answered'):
+                if c in t:
+                    t[c] = t[c].astype(str).str.lower().isin(['true', '1', '1.0'])
+            inm = t[t['in_map']] if 'in_map' in t else t
+            vals.append((share, int(inm['found'].sum())))
+            wrong += int(inm['wrong'].sum()) + (int(t[~t['in_map']]['answered'].sum()) if 'in_map' in t else 0)
+            n_total = len(inm)
+        if vals:
+            series[label] = vals
+            print(label, vals)
+    if not series:
+        return None
+    note = ('Boreas validation split, all sets, in-map queries; a random share of the query objects is kept per query. '
+            'Found: answer within 15 m of the ground truth (place level). '
+            + ('No wrong answer and no answer to a not-in-map query at any point.' if wrong == 0
+               else f'{wrong} wrong or not-in-map answers in total.'))
+    out = figures.share_lines_figure(series, ROOT / 'boreas' / 'figures' / 'few_landmarks.png',
+                                     'Few landmarks: found queries against the share of objects kept', n_total, note)
+    shutil.copy(out, ROOT / '_viz' / 'few_landmarks.png')
     return out
 
 
@@ -278,6 +380,13 @@ def main():
                 print(r)
             except Exception as e:
                 print(f'{n}: coverage FAILED {type(e).__name__}: {e}')
+    for fn in (boreas_test, few_landmarks):
+        try:
+            r = fn()
+            if r:
+                print(r)
+        except Exception as e:
+            print(f'{fn.__name__}: FAILED {type(e).__name__}: {e}')
     for n in CONFIG:
         try:
             r = compare(n)
