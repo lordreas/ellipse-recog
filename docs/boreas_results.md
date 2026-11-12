@@ -70,7 +70,21 @@ every intermediate number are in [boreas_log.md](boreas_log.md).
    the extraction for a query without answer. BEVPlace++ takes 42 ms with 50
    candidates and 21 ms with one, Scan Context 28 ms, BTC 120 ms, MegaLoc
    1.2 s.
-10. **Camera-only query: not solved.** The detectors give enough landmarks
+10. **Two-stage method (`ours_two_stage`).** The misses of `ours_vote` and
+    of BEVPlace++ do not overlap: every in-map query of the test split is
+    found by at least one of them. The object count of the vote-first
+    decision verifies a BEVPlace++ pose with the unchanged acceptance line:
+    it accepts 3,699 of 3,719 correct poses and none of the 108 wrong and
+    615 not-in-map poses (test split). The two-stage method answers with
+    `ours_vote` and, only without an answer, with the verified and refitted
+    BEVPlace++ pose. Test split: 3,826 of 3,827 in-map queries found (A, B,
+    B2, C 100%, D 99.9%), no wrong answer, no not-in-map query answered;
+    95–100% within (0.25 m, 2°) before ICP. Hold-out, one run: 99.85% (same
+    view) and 99.80% (opposite view), no wrong answer. Time: 2.6 ms when
+    the first stage answers; the second stage (44 ms) runs for 3% of the
+    in-map test queries and for every not-in-map query (mean 9 ms per test
+    query).
+11. **Camera-only query: not solved.** The detectors give enough landmarks
     (with exact depth, 59–67% are found again in the opposite view); the
     depth of a single image is the limit (poles are off by 3–5 m). An
     exhaustive search over all map poses, the upper bound for any retrieval,
@@ -86,7 +100,9 @@ hold-out query was inspected:
 
 | method | same view (H, 1,352 queries) | opposite view (HD, 1,018 queries) | wrong answers |
 |---|---|---|---:|
-| ours_vote | 96% [95–98], 95% within (0.25 m, 2°) before ICP | 97% [95–98], 93% | 0 of 2,284 |
+| ours_two_stage | 99.85% [99.5–100], 98% within (0.25 m, 2°) before ICP | 99.80% [99.5–100], 96% | 0 of 2,366 |
+| ours_two_stage_dense | 99.85% [99.5–100], 98% | 99.80% [99.5–100], 98% | 0 of 2,366 |
+| ours_vote | 96% [95–98], 95% | 97% [95–98], 93% | 0 of 2,284 |
 | ours_vote_dense | 98% [96–99], 96% | 98% [96–99], 96% | 0 of 2,315 |
 | ours_gpu | 94% [91–96], 93% | 92% [89–94], 90% | 0 of 2,198 |
 | ours | 92% [89–95], 89% | 90% [87–93], 86% | 0 of 2,165 |
@@ -108,6 +124,13 @@ view, 733 of 770 answers in the opposite view). The MegaLoc, BEVPlace++ and
 GPU rows were added after the first freeze; nothing about them was tuned on
 the hold-out. The runs of 2026-11-11 shared the machine with other runs,
 which matters for methods with a time budget.
+
+Limit of the two-stage hold-out rows: the idea came from a table of which
+method finds which query, computed for the test split and the hold-out in
+one step. So it was known before the design that no hold-out query is
+missed by both methods. The rows test only whether the object count
+verifies the BEVPlace++ poses there (1,350 of 1,352 and 1,016 of 1,018 in
+map found; per session 100.0 / 99.6 / 100.0% and 100.0 / 99.4 / 100.0%).
 
 ## Setup
 
@@ -145,6 +168,8 @@ which matters for methods with a time budget.
 | `ours_gpu` | `ours` with every candidate evaluated in one batch by CUDA kernels; the unchanged acceptance test of `ours` runs on the 8 candidates with the highest match counts; no time budget |
 | `ours_vote` | same map, objects, tuples and candidates; decision from pose votes: 8 largest vote groups, one pooled pose fit and one match count per group, accepted if `count >= 20 + 0.16 N` (N = query objects); line set on the validation split |
 | `ours_vote_dense` | `ours_vote` with map tuples from 3 of the 7 nearest objects (6.15 million tuples, not 1.90 million); query tuples unchanged; line `15 + 0.17 N` |
+| `ours_two_stage` | first `ours_vote` in its kernel version with live GPU extraction; only if it has no answer, BEVPlace++ (50 candidates, no inlier threshold) gives a pose, and the object count verifies it: nearest map object per query object within 4 m, rigid fit, the same at 0.8 m twice, one count, the line `20 + 0.16 N` of `ours_vote`, pose refitted. Nothing was tuned for the second stage |
+| `ours_two_stage_dense` | the same with `ours_vote_dense` as the first stage |
 | `ours_vote_feat` | `ours_vote` with the geometric object feature: a candidate votes only if the mean feature cosine of its four object pairs is at least 0.935, and a match counts only at a cosine of at least 0.95; line `2 + 0.14 N` (ablation) |
 | `bevplace` | BEVPlace++ (official code, released KITTI weights): bird's-eye-view image, global descriptor, first candidate, local features with RANSAC for x, y, yaw; height, roll and pitch from the map keyframe |
 | `bevplace_top50` | the same with a pose check on the first 50 candidates; the candidate with the most inliers wins (number of candidates chosen on validation, as for the other baselines) |
@@ -177,7 +202,9 @@ common ICP, almost every one of these is within (0.25 m, 2°).
 | ours | **100** [99–100] | **100** [99–100] | 93 [88–96] | 84 [81–87] | 78 [74–82] |
 | ours_gpu | **100** | **100** [99–100] | 95 [91–98] | 87 [84–89] | 80 [76–84] |
 | **ours_vote** | **100** | **100** | 98 [96–100] | 97 [96–98] | 95 [93–96] |
-| ours_vote_dense | **100** | **100** | 99 [98–100] | **98** [97–99] | **97** [95–98] |
+| ours_vote_dense | **100** | **100** | 99 [98–100] | 98 [97–99] | 97 [95–98] |
+| **ours_two_stage** | **100** | **100** | **100** | **100** | **99.9** |
+| ours_two_stage_dense | **100** | **100** | **100** | **100** | **100** |
 
 Share within **(0.25 m, 2°) before ICP / after ICP** (%):
 
@@ -196,7 +223,9 @@ Share within **(0.25 m, 2°) before ICP / after ICP** (%):
 | ours | 98 / 100 | 97 / 100 | 89 / 93 | 82 / 83 | 76 / 78 |
 | ours_gpu | **100** / 100 | **100** / 100 | 93 / 95 | 86 / 85 | 79 / 80 |
 | **ours_vote** | **100** / 100 | **100** / 100 | 98 / 98 | 94 / 96 | 90 / 95 |
-| ours_vote_dense | **100** / 100 | **100** / 100 | **99** / 99 | **95** / 96 | **93** / 97 |
+| ours_vote_dense | **100** / 100 | **100** / 100 | 99 / 99 | 95 / 96 | 93 / 97 |
+| **ours_two_stage** | **100** / 100 | **100** / 100 | **100** / 100 | 96 / 98 | 95 / 100 |
+| ours_two_stage_dense | **100** / 100 | **100** / 100 | **100** / 100 | **97** / 98 | **96** / 100 |
 
 Median error of the place-level successes, before ICP:
 
@@ -235,7 +264,9 @@ Each cell: finds the place / within (0.25 m, 2°) before ICP (%).
 | ours | 77 / 75 | 97 / 93 | 81 / 79 | 82 / 79 |
 | ours_gpu | 79 / 77 | 97 / 97 | 85 / 83 | 86 / 85 |
 | **ours_vote** | 98 / **97** | **100** / 99 | 96 / 88 | 95 / 90 |
-| ours_vote_dense | 99 / **97** | **100** / **100** | 96 / 90 | 96 / **93** |
+| ours_vote_dense | 99 / 97 | **100** / **100** | 96 / 90 | 96 / 93 |
+| **ours_two_stage** | **100** / **98** | **100** / 99 | **100** / 92 | **100** / 95 |
+| ours_two_stage_dense | **100** / **98** | **100** / **100** | **100** / **94** | **100** / **96** |
 
 **Set D, opposite view**
 
@@ -251,7 +282,9 @@ Each cell: finds the place / within (0.25 m, 2°) before ICP (%).
 | ours | 82 / 82 | 90 / 89 | 69 / 65 | 70 / 69 |
 | ours_gpu | 85 / 85 | 92 / 92 | 71 / 69 | 74 / 72 |
 | **ours_vote** | 98 / **98** | 98 / 96 | 89 / 81 | 93 / 85 |
-| ours_vote_dense | **99** / **98** | 98 / **97** | 95 / **88** | 95 / **90** |
+| ours_vote_dense | 99 / 98 | 98 / 97 | 95 / 88 | 95 / 90 |
+| **ours_two_stage** | **100** / **99** | **100** / 97 | **100** / 90 | **100** / 92 |
+| ours_two_stage_dense | **100** / **99** | **100** / **99** | **100** / **93** | **100** / **94** |
 
 - For the LiDAR methods the "night" session behaves like the summer one. It
   was recorded in September, so the likely driver is foliage, not light.
@@ -272,6 +305,7 @@ Each cell: finds the place / within (0.25 m, 2°) before ICP (%).
 | method | wrong answers of all answers (all six sets) | answers to the 615 not-in-map queries | at the validation threshold: found (C+D) / precision (C+D) / not-in-map accepted |
 |---|---:|---:|---|
 | ours_single_check / ours_refit_polish / ours | **0** of 2,242 / 2,682 / 3,279 | **0** | no threshold needed |
+| ours_two_stage / ours_two_stage_dense | **0** of 3,826 / 3,827 | **0** | no further threshold (second stage accepted by the line of `ours_vote`) |
 | ours_gpu / ours_vote / ours_vote_dense | **0** of 3,356 / 3,712 / 3,749 | **0** | no further threshold (the acceptance line of the vote-first methods was set on validation) |
 | bevplace_top50 | always answers; 108 of 3,827 in-map answers wrong | 615 | at 27 inliers (no wrong answer on validation): 95% / 99.9% / 2 |
 | bevplace | always answers; 380 of 3,827 in-map answers wrong | 615 | at 24 inliers: 87% / 99.6% / 0 |
@@ -298,9 +332,10 @@ use their fixed acceptance line and have no wrong answer.
 
 | method | A | B | B2 | C | D | hold-out H | hold-out HD |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| ours_vote | 100 | **100** | 98.4 | 97.3 | 94.7 | 96.3 | **96.5** |
-| ours_vote_dense | 100 | **100** | **99.4** | **97.6** | **96.9** | 97.6 | **97.7** |
-| bevplace_top50 (threshold 34 on the test split, 39 on the hold-out) | 100 | 98.4 | 97.5 | 96.7 | 92.3 | **99.8** | 94.9 |
+| ours_two_stage | 100 | **100** | **100** | **100** | 99.9 | **99.85** | **99.80** |
+| ours_vote | 100 | **100** | 98.4 | 97.3 | 94.7 | 96.3 | 96.5 |
+| ours_vote_dense | 100 | **100** | 99.4 | 97.6 | 96.9 | 97.6 | 97.7 |
+| bevplace_top50 (threshold 34 on the test split, 39 on the hold-out) | 100 | 98.4 | 97.5 | 96.7 | 92.3 | 99.8 | 94.9 |
 | bevplace (first candidate; threshold 43) | 97.9 | 86.2 | 83.3 | 91.1 | 72.2 | – | – |
 | visual_megaloc (threshold 114) | 91.6 | 0.3 | 0.0 | 63.3 | 0.0 | – | – |
 
@@ -345,6 +380,7 @@ for every method: reading the scan from disk with motion compensation
 |---|---:|---:|---:|---:|
 | **ours_gpu_vote_live** (`ours_vote` in kernels, objects extracted on the GPU) | 0.8 | 1.6 / 2.0 / 2.5 | 1.6 / 1.4 | **2.4 / 3.0** (maximum 3.7) |
 | ours_gpu_vote_dense (dense map tuples) | 0.8 | 1.6 / 2.0 / 2.1 | 1.6 / 1.5 | 2.4 / 2.8 (maximum 2.9) |
+| ours_two_stage (measured 05:45, one process) | 0.9 | first stage answers (368 queries): 1.7; second stage answers (27): 44 | 47 / 43 | 2.7 / 49 (mean 14.9; maximum 77) |
 | ours_gpu (top 8 by count, acceptance test on the processor) | 0.7 | 2.9 / 4.0 / 4.4 | 2.5 / 1.2 | 3.4 / 6.0 (maximum 6.7) |
 | ours_vote (PyTorch operations) | 0.7 | 17 / 29 / 31 | 16 / 10 | 17 / 31 |
 | ours (sequential search on the processor) | 264 (objects on the processor) | 17 / 1,299 / 1,991 | 2,001 / 2,000 | 281 / about 2,270 (extraction median plus back-end) |
@@ -364,6 +400,14 @@ for every method: reading the scan from disk with motion compensation
   the objects extracted on the GPU at query time.
 - The worst query of `ours_gpu_vote_live` takes 3.7 ms; the worst query of
   `ours` took 2.0 s plus the extraction.
+- `ours_two_stage`: the second stage (BEVPlace++ 41.5 ms and 0.5 ms for the
+  verification) ran for 155 of the 523 validation queries (46 in-map queries
+  without a first-stage answer and all 109 not-in-map queries). On the test
+  split it ran for 730 of 4,442 queries (115 in map, 615 not in map): median
+  2.0 ms, mean 9.3 ms, measured with three processes in parallel. Its mean
+  depends on the share of queries that are not in the map. One first-stage
+  answer took 77 ms in the idle run; the next slowest took 3.6 ms; the cause
+  is not found.
 
 Stages of `ours_gpu_vote_live` (median, ms; 28,819 candidates per query at
 the median, 123,283 at most; 18 million candidates per second):
@@ -632,15 +676,20 @@ explicit opposite-view sets). The closest, with sources, are in
 
 ## Open points
 
-1. **Which row becomes `ours`.** Proposal: `ours_vote` in its kernel version
-   (`ours_gpu_vote_live`), with `ours_vote_dense` as the dense-sampling
-   variant. This is the user's decision; the tables keep the present names
-   until then.
-2. **BEVPlace++ is level at the place level** and ahead on the hold-out
-   same-view queries (99.8% against 96–98%). The weak session of the tuple
-   hash is summer (foliage changes the objects). Training BEVPlace++ on
-   Boreas, LoGG3D-Net, Outram, and BTC / STD with accumulated scans are not
-   done. The Scan Context result in snow is still unexplained.
+1. **Which row becomes `ours`.** Candidates: `ours_vote` in its kernel
+   version (`ours_gpu_vote_live`; the tuple hash alone, 2.4 ms, 95–100%
+   found), and `ours_two_stage` (the same plus verified BEVPlace++ poses for
+   queries without an answer; 99.8–100% found, no wrong answer, 2.6 ms for 97%
+   of the in-map queries and 44 ms otherwise; it needs the BEVPlace++
+   network and its 865 MB map). This is the user's decision; the tables keep
+   the present names until then.
+2. **BEVPlace++ alone is level with `ours_vote` at the place level** and
+   ahead on the hold-out same-view queries (99.8% against 96–98%). The weak
+   session of the tuple hash is summer (foliage changes the objects). The
+   two-stage method removes that gap, with BEVPlace++ as a part of the
+   method. Training BEVPlace++ on Boreas, LoGG3D-Net, Outram, and BTC / STD
+   with accumulated scans are not done. The Scan Context result in snow is
+   still unexplained.
 3. **Camera-only query:** not reached with one forward camera (section
    above). Options: a dataset with stereo of a wide baseline or with side
    cameras, or the top-down case (aircraft or satellite image against an

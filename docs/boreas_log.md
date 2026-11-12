@@ -1406,3 +1406,49 @@ for the test split and the hold-out in one step, so the lead session knew
 before the design that no hold-out query is missed by both methods. The
 hold-out number of the two-stage method is therefore not a clean test of the
 idea; it tests only whether the count verifies the BEVPlace++ poses there.
+
+### Two-stage method as a registered method (`methods/ours_two_stage.py`, `configs/boreas/twostage.toml`)
+
+Stage 1: `ours_gpu` with the vote decision and live GPU extraction. Stage 2,
+only without an answer: `bevplace` with 50 candidates and no inlier
+threshold; its pose seeds `verify_seed` (passes 4 m, 0.8 m, 0.8 m, one count,
+line `20 + 0.16 N`, refit); the query objects come from stage 1. The method
+has its own small map folder that names the two existing sub-maps; nothing
+was rebuilt. Frozen 2026-11-12; nothing was tuned for stage 2.
+
+- Runner against the offline study: the same answer and the same answering
+  stage on every one of the 523 validation and 4,442 test queries, for both
+  configurations (agent). Recomputed by the lead session from the run
+  directories (`twostage-val-*`, `twostage-test-*`):
+
+| | A | B | B2 | C | D | in-map found | wrong; not-in-map answered |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `ours_two_stage`, test: place | 100 | 100 | 100 | 100 | 99.9 | 3,826 of 3,827 | 0; 0 of 615 |
+| (0.25 m, 2 deg) before / after ICP | 100 / 100 | 99.7 / 100 | 99.7 / 100 | 96.2 / 98.4 | 94.5 / 99.9 | | |
+| `ours_two_stage_dense`, test: place | 100 | 100 | 100 | 100 | 100 | 3,827 of 3,827 | 0; 0 of 615 |
+| (0.25 m, 2 deg) before / after ICP | 100 / 100 | 100 / 100 | 99.7 / 100 | 97.2 / 98.4 | 96.0 / 100 | | |
+| `ours_two_stage`, validation: place | 100 | 100 | 100 | 93.1 | 95.3 | 395 of 414 | 0; 0 of 109 |
+| `ours_two_stage_dense`, validation: place | 100 | 100 | 100 | 94.5 | 95.3 | 398 of 414 | 0; 0 of 109 |
+
+- Per session on the test split (`ours_two_stage`): place 100% in every C
+  and D session; (0.25 m, 2 deg) before ICP: C snow 98, rain 99, summer 92,
+  night 95; D snow 99, rain 97, summer 90, night 92.
+- Hold-out, one run per configuration (`twostage-holdout`,
+  `twostage-dense-holdout`; no error row; see the disclosure in the section
+  on the seeded verification): `ours_two_stage` H 1,350 of 1,352 (99.85%
+  [99.5-100]), HD 1,016 of 1,018 (99.80% [99.5-100]); (0.25 m, 2 deg) before
+  / after ICP 97.9 / 99.9 and 96.1 / 99.8; no wrong answer in 2,366; largest
+  error 1.12 m; per session 100.0 / 99.6 / 100.0 and 100.0 / 99.4 / 100.0;
+  stage 2 used for 50 and 36 queries; back-end median 1.9 ms, mean 3.8 and
+  3.5 ms. `ours_two_stage_dense`: the same found counts, no wrong answer,
+  stage 2 used for 32 and 23 queries.
+- Time. Test split, three processes in parallel: answered by stage 1 2.0 ms
+  median (4.2 ms at the 99th percentile); answered by stage 2 52.7 ms; not in
+  map 42.7 ms; all queries median 2.0 ms, mean 9.3 ms; stage 2 for 730 of
+  4,442 queries. Idle machine, one process, validation (`idle3-twostage`):
+  median 2.66 ms, mean 14.9 ms, 99th percentile 49.4 ms; stage 2 for 155 of
+  523 queries at 44.4 ms (BEVPlace++ 41.5 ms, verification 0.5 ms). One
+  stage-1 answer took 77 ms (query 38 of the run; the next slowest 3.6 ms);
+  the cause is not found. The agent saw three such queries (100-158 ms) in
+  the parallel test runs.
+- 190 tests pass (2 new).
