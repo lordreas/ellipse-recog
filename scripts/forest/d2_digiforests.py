@@ -145,7 +145,8 @@ class Sess:
         z = np.load(path)
         self.T, self.L = z['T'], z['L']
         key, off = ('obj', 'obj_off') if kind == 'objects' else ('stem', 'stem_off')
-        self.sets = [z[key][z[off][k]:z[off][k + 1]] for k in range(len(z[off]) - 1)]
+        obj, o = z[key], z[off]                    # read each array once (every z[...] decompresses it again)
+        self.sets = [obj[o[k]:o[k + 1]].copy() for k in range(len(o) - 1)]
         self.files = z['files']
         if level2:                                 # landmarks and poses in the axis-levelled frame
             l2 = np.load(level2)
