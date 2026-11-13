@@ -1,0 +1,49 @@
+# EuRoC visual-inertial demo, object front-end (item V7): SAM 2.1 segments with stereo depth and CLIP vectors
+# (scripts/vio/objects_extract.py, scripts/vio/objects.py). Same engine, same query list and same tune/report split
+# as configs/euroc/radius.toml; triples with the known vertical (the VIO's own roll and pitch).
+# Radii are set for objects (centres from stereo, decimetres) on the tune part (V1) only.
+[engine]
+dim = 3
+take = 8
+neighborhood_radius = 4.0
+min_span = 0.3
+max_span = 6.0
+query_cap = 4096
+order_slack = 0.2
+gate = 'radius'
+hash_radius = 0.15
+fit_radius = 0.2
+vote_weight = 'count'
+vote_cell = 1.0
+vote_angle_deg = 10.0
+vote_dof = 'gravity'
+groups = 32
+pool_radii = [1.0, 0.4, 0.2]
+count_radius = 0.2
+final_radius = 0.1
+decision = 'line'
+
+[engine.extra]
+min_landmarks = 6
+ratio_dist = 0.5
+ratio_angle = 15.0
+tuple = 'triple_gravity'
+
+[sets]
+frontend = 'objects'
+T = 3.0            # query window [s]
+version = 'final'  # frame poses from the final OKVIS trajectory (as the 'final' landmark rows)
+stride = 3.0       # seconds between query window ends
+use_cov = true
+center = true
+cov_scale = 1.0
+cov_floor = 0.0
+obj_min_depth_px = 50
+obj_min_depth_frac = 0.5
+obj_max_extent = 2.0
+obj_max_range = 6.0
+obj_link_d = 0.2
+obj_link_cos = 0.8
+obj_min_frames = 1
+obj_sigma = 0.1
+obj_view_stride = 1.0

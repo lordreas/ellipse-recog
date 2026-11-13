@@ -20,7 +20,10 @@ import euroc as E  # noqa: E402
 ROWS = [('quads take 5', 'grav_tilt_t5', 'grav_tilt_t5_cs'),
         ('quads take 8', 'grav_tilt_t8', 'grav_tilt_t8_cs'),
         ('triples take 5', 'tri_t5_g32', 'tri_t5_g32_cs'),
-        ('covariance gate, take 5', 'cov_grav_tilt_t5', 'cov_grav_tilt_t5_c')]
+        ('covariance gate, take 5', 'cov_grav_tilt_t5', 'cov_grav_tilt_t5_c'),
+        ('SAM + CLIP objects (V7), triples take 8', 'obj_t8', 'obj_t8_cs'),
+        ('SAM + CLIP objects (V7), triples take 5', 'obj_t5', 'obj_t5_cs'),
+        ('SAM + CLIP objects (V7), take 8, CLIP check 0.85', 'obj_t8_f85', 'obj_t8_f85_cs')]
 BASE = [('feature-only: DINOv2 + SuperPoint/LightGlue + PnP', 'visual'),
         ('BRISK descriptors + 3D-3D RANSAC (agent okvis)', 'baseline_brisk'),
         ('OKVIS2-X place recognition, line from tune', 'baseline_okvis'),

@@ -269,6 +269,9 @@ class Seq:
 
 def build_map(seq: Seq, sd: dict) -> LandmarkSet:
     """The map of a sequence from the [sets] table of a config (run_engine, probe, baselines)."""
+    if sd.get('frontend', 'okvis') == 'objects':          # SAM + CLIP objects (objects.py, item V7)
+        import objects
+        return objects.build_map(seq, sd)
     T = float(sd.get('T', 3.0))
     if sd.get('map_mode', 'all') == 'window':
         return seq.window_map(T, int(sd.get('min_obs', 3)), float(sd.get('view_stride', T / 3)),
@@ -289,6 +292,9 @@ def query_ends(seq: Seq, sd: dict, version: str | None = None) -> np.ndarray:
 def build_query(seq: Seq, t_end: int, sd: dict, map_seq: Seq | None = None, version: str | None = None) -> Query | None:
     """One query window from the [sets] table of a config; ``true_T`` maps the body frame at t_end into the map
     world of ``map_seq`` (None for another place)."""
+    if sd.get('frontend', 'okvis') == 'objects':
+        import objects
+        return objects.build_query(seq, t_end, sd, map_seq)
     return seq.query(int(t_end), float(sd.get('T', 3.0)), int(sd.get('min_obs', 3)),
                      version or sd.get('version', 'final'), map_seq=map_seq, max_sd=float(sd.get('max_sd', 0.3)),
                      thin_radius=float(sd.get('thin', 0.0)), min_track=int(sd.get('min_track', 0)),

@@ -45,7 +45,10 @@ Known vertical, scale prior, kinds, ratio (requests of the demos; all off by def
 query.scale_sigma``; needs ``scale_sigma > 0``), ``kind_match`` (``LandmarkSet.kind``: a candidate's 4 pairs
 must agree in kind and the count matches only within a kind; kind -1 matches any), ``min_ratio`` (accept
 only if the count is at least this times ``stats['count_other']``, the best count of a group more than
-``ratio_dist`` m or ``ratio_angle`` deg from the top group; ``count_other`` is always reported).
+``ratio_dist`` m or ``ratio_angle`` deg from the top group; ``count_other`` is always reported),
+``feat_min_cos`` (``LandmarkSet.feat`` of map and query: a candidate's pairs must all have an appearance cosine
+of at least this value, and the count keeps only matches above it; the nearest map landmark is taken first,
+then tested).
 
 ``tuple = 'triple_gravity'`` (3D, both sets levelled, z up; :mod:`core.triples`): tuples of 3 landmarks
 (each with every 2 of its ``take`` nearest), 5-number descriptor invariant to heading and 3D translation,
@@ -70,7 +73,7 @@ EXTRA = dict(max_candidates=400_000, lookup_chunk=512, fit_chunk=262_144, min_la
              keep_votes=True, seed_members=64, full_cells=8, scale_step=0.05, quad_unit=None, lookup_cell=None, timed=False,
              map_tuple_cov=True, oom_attempts=6, regroup=None, vote_max_error=None, soft=None,
              max_tilt_deg=None, fit='full', scale_gate=None, kind_match=False, min_ratio=None, ratio_dist=5.0,
-             ratio_angle=15.0, tuple='quad')
+             ratio_angle=15.0, tuple='quad', feat_min_cos=None)
 PROB_EXTRA = ('map_var_max', 'map_var_l2', 'reach_max', 'prior_in_map', 'tuple_density', 'density_radius', 'log_odds_slope',
               'p_found')                                     # read by core/uncertainty.py and core/decision.py
 MAP_FIELDS = ('dim', 'take', 'neighborhood_radius', 'min_span', 'max_span')   # the map tuples depend on these
@@ -218,6 +221,10 @@ class Engine:
                 ids = np.flatnonzero((km == c) | (km < 0))
                 self.kind_grids[int(c)] = (object_grid(x3[ids], cfg.count_radius), torch.as_tensor(ids, device=DEV))
         self.n_map = len(x)
+        # appearance vectors (option feat_min_cos): verification of pairs only
+        self.feat_m = None
+        if opt['feat_min_cos'] is not None and self.map.feat is not None:
+            self.feat_m = torch.as_tensor(np.asarray(self.map.feat, np.float32), device=DEV)
         self.hm = torch.as_tensor(h, dtype=torch.float32, device=DEV)
         self.Sm = None                                       # map tuple covariances (covariance gate only)
         if (cfg.gate == 'covariance' or cfg.vote_weight != 'count') and self.map.cov is not None and opt['map_tuple_cov']:
@@ -304,6 +311,8 @@ class Engine:
         extra = {} if m.cov is None else {'cov': m.cov}
         if m.kind is not None:
             extra['kind'] = m.kind
+        if m.feat is not None:
+            extra['feat'] = m.feat
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(path.stem + '.tmp.npz')
@@ -329,7 +338,8 @@ class Engine:
             views = np.split(z['views_flat'], np.cumsum(z['views_len'])[:-1]) if len(z['views_len']) else []
         m = LandmarkSet(z['x'], cov=z['cov'] if 'cov' in z.files else None,
                         kind=z['kind'] if 'kind' in z.files else None, scale_sigma=float(z['scale_sigma']),
-                        views=views, meta=json.loads(str(z['meta'])))
+                        views=views, meta=json.loads(str(z['meta'])),
+                        feat=z['feat'] if 'feat' in z.files else None)
         return cls(m, cfg, tuples=z['tuples'], hashes=z['hashes'])
 
     # ---- query ------------------------------------------------------------------------------------------
@@ -463,6 +473,10 @@ class Engine:
                   else torch.full((N,), -1, dtype=torch.long, device=DEV))
         cos_tilt = (math.cos(math.radians(float(opt['max_tilt_deg']))) if opt['max_tilt_deg'] is not None
                     and cfg.dim == 3 else None)
+        fq, cos_min = None, None
+        if self.feat_m is not None and query.feat is not None:
+            fq = torch.as_tensor(np.asarray(query.feat, np.float32), device=DEV)
+            cos_min = float(opt['feat_min_cos'])
         log_s = None
         if opt['scale_gate'] and self.similar and query.scale_sigma > 0:
             log_s = float(opt['scale_gate']) * float(query.scale_sigma)
@@ -479,6 +493,8 @@ class Engine:
                 keep &= ((a_ == b_) | (a_ < 0) | (b_ < 0)).all(1)
             if cos_tilt is not None:                        # known vertical: the z axis may not tilt
                 keep &= R[:, 2, 2] >= cos_tilt
+            if fq is not None:                              # appearance of every pair of the candidate
+                keep &= ((fq[qv] * self.feat_m[mv]).sum(-1) >= cos_min).all(1)
             if log_s is not None:                           # scale within the prior of the query
                 keep &= torch.log(s).abs() <= log_s
             parts.append((R[keep], tr[keep], s[keep], qv[keep], mv[keep], ti[qr][keep] * len(self.tuples) + mr[keep],
@@ -529,6 +545,9 @@ class Engine:
             pose, qi, mi, _ = V.match_objects(self.objects, A, b, xq3)
         else:                                               # matches only between landmarks of one kind
             pose, qi, mi = self._kind_matches(A, b, xq3, kq)
+        if fq is not None and len(qi):                      # appearance check of every match
+            ok = (fq[qi] * self.feat_m[mi]).sum(-1) >= cos_min
+            pose, qi, mi = pose[ok], qi[ok], mi[ok]
         valid = npair >= 3
         if log_s is not None:                               # groups outside the scale prior do not count
             valid &= torch.log(sg).abs() <= log_s

@@ -1567,3 +1567,22 @@ once, run `tri-holdout`, evaluated by the lead session with `eval.metrics`: H 1,
 HD 1,008 of 1,018 (99.02%), no wrong answer; (0.25 m, 2 deg) after ICP 99.1% and 99.0%. For comparison on the
 same sets: `ours_vote` 96.30% and 96.46%; the two-stage method with BEVPlace++ 99.85% and 99.80%; all with no
 wrong answer.
+
+## 2026-11-13: object front-end on EuRoC (item V7) and an appearance check in the engine
+
+- Engine change (no change to the tuple hash, the lookup or the votes): `LandmarkSet.feat` (unit appearance vector per
+  landmark, optional) and the option `extra.feat_min_cos` (default None = off). When set and both sets carry `feat`,
+  a candidate is kept only if all its pairs have a cosine of at least this value, and the count keeps only matches
+  above it (the nearest map landmark is taken first, then tested). `Engine.save` / `load` store `feat`. The CUDA
+  kernels do not have the option. Engine tests pass (`tests/test_engine.py`, `test_gpu_triples.py`,
+  `test_uncertainty.py`).
+- Front-end `scripts/vio/objects_extract.py` (SAM 2.1 hiera-large of the transformers pipeline, 32 x 32 points and one
+  crop layer, rectified left image, stereo depth by OpenCV SGBM, CLIP ViT-B-16 laion2b) and `scripts/vio/objects.py`
+  (segments of the window linked within 0.2 m and CLIP cosine 0.8; map = objects of all map windows, merged by the same
+  rule). Settings chosen on V1 only (`objects_found.py`, `found_v1_*.csv`): one frame per object (min_frames 1)
+  doubles the objects at the same found-again share.
+- `scripts/vio/run_engine.py`: the query set keeps `feat`; debug runs of the object front-end no longer write the
+  landmark viewer's map files (a first debug run had overwritten `map_V1_01_easy.npz` and `map_V1_02_medium.npz`; both
+  were written again from the landmark run `tri_t5_g32`).
+- Results: `docs/demo_status.md`, item V7.
+

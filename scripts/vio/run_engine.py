@@ -250,7 +250,8 @@ def main():
                     Ts[:3, :3] /= s_true
                     Tq = Tq @ Ts                         # scaled frame -> unscaled
                 qs = LandmarkSet(x=x, cov=cov if use_cov else None,
-                                 scale_sigma=float(sets_d.get("scale_sigma", 0.0)) if args.scale else 0.0)
+                                 scale_sigma=float(sets_d.get("scale_sigma", 0.0)) if args.scale else 0.0,
+                                 feat=q.set.feat)
                 t0 = time.perf_counter()
                 res = engines[a].localize(qs)
                 ms = (time.perf_counter() - t0) * 1e3
@@ -282,6 +283,10 @@ def main():
         print(b, 'done', len(rows), flush=True)
     df = pd.DataFrame(rows)
     df['T'], df['min_obs'], df['version'], df['source'] = T, min_obs, version, S[seqs[0]].source
+    if dbg is not None and sets_d.get('frontend', 'okvis') == 'objects':
+        print('debug files written to', E.WORK / 'debug' / (args.debug_name or args.variant),
+              '(object front-end: the map files of the landmark viewer are left unchanged)')
+        return
     if dbg is not None:
         for a in maps:                                     # map files of the common format
             mm = engines[a].map

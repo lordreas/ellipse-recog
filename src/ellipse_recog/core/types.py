@@ -29,9 +29,13 @@ class LandmarkSet:
     views: list[np.ndarray] | None = None  # map only: one index array per map view (scan, window, tile); tuples are
                                            # formed inside a view. None = one neighbour rule over all landmarks
     meta: dict[str, Any] = field(default_factory=dict)
+    feat: np.ndarray | None = None         # (N, D) unit appearance vector per landmark (CLIP, ...); never used for
+                                           # retrieval, only to verify pairs (EngineConfig.extra['feat_min_cos'])
 
     def __post_init__(self):
         self.x = np.asarray(self.x, dtype=np.float64)
+        if self.feat is not None and len(self.feat) != len(self.x):
+            raise ValueError('feat must have one row per landmark')
         if self.x.ndim != 2 or self.x.shape[1] not in (2, 3):
             raise ValueError('x must be (N, 2) or (N, 3)')
         if self.cov is not None:
