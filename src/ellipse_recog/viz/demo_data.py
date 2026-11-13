@@ -207,14 +207,21 @@ def find_map(demo_dir: Path, variant: str | None = None, name: str | None = None
     return maps[0]
 
 
-def demo_info(demo_dir: Path) -> dict:
-    """``demo.json`` of a demo folder (empty dict if missing or unreadable)."""
+def demo_info(demo_dir: Path, variant: str | None = None) -> dict:
+    """``demo.json`` of a demo folder (empty dict if missing or unreadable). With ``variant``: the entry of
+    ``prefixes`` whose key starts the variant name replaces the folder fields (second dataset or front-end in
+    one folder)."""
     import json
     j = Path(demo_dir) / 'demo.json'
     try:
-        return json.loads(j.read_text()) if j.exists() else {}
+        info = json.loads(j.read_text()) if j.exists() else {}
     except ValueError:
         return {}
+    if variant:
+        for pre, sub in (info.get('prefixes') or {}).items():
+            if variant.startswith(pre) and isinstance(sub, dict):
+                return sub
+    return info
 
 
 def demo_title(demo_dir: Path, name: str | None = None, short: bool = True, variant: str | None = None) -> str:

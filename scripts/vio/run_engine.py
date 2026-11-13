@@ -292,11 +292,13 @@ def main():
             mm = engines[a].map
             np.savez(E.WORK / f'map_{a}.npz', x=mm.x, cov=mm.cov if mm.cov is not None else np.zeros((0, 3, 3)),
                      kind=np.full(len(mm.x), -1))
-        (E.WORK / 'demo.json').write_text(json.dumps(dict(
-            modality='visual-inertial landmarks (OKVIS2-X, 3 s window)', dataset='EuRoC MAV',
-            short_title='Visual-inertial landmarks · EuRoC', frames='query frame: body frame at the window end, centred on '
-            'the landmark centroid (and levelled in the gravity row); map frame: OKVIS world of the map sequence'),
-            indent=1))
+        info_path = E.WORK / 'demo.json'                    # keep the fields others wrote (headline, prefixes)
+        info = json.loads(info_path.read_text()) if info_path.exists() else {}
+        info.update(modality='visual-inertial landmarks (OKVIS2-X, 3 s window)', dataset='EuRoC MAV',
+                    short_title='Visual-inertial landmarks · EuRoC', frames='query frame: body frame at the window end, '
+                    'centred on the landmark centroid (and levelled in the gravity row); map frame: OKVIS world of the '
+                    'map sequence')
+        info_path.write_text(json.dumps(info, indent=1, ensure_ascii=False))
         print('debug files written to', E.WORK / 'debug' / args.variant)
         return
     out = E.WORK / 'raw' / f'{args.variant}.csv'

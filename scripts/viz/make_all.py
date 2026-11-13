@@ -12,7 +12,8 @@ Per demo folder ``data/work/demos/<demo>`` with debug files, per variant in ``de
 Boreas also gets ``rerun/play_<variant>_BD.rrd`` from ``viz/play.py`` with the vote views.
 
 Then in ``data/work/demos/_viz/``:
-- ``overview.png``: one example per demo (the four demos), ``overview_forest.png`` with the forest branch;
+- ``overview.png``: one example per demo (the four demos), ``overview_forest.png`` with the forest branch,
+  ``overview_all.png`` also with the SAM + CLIP objects on EuRoC;
   the example is the found query with most matches of the demo's main variant; a demo whose main variant
   has no debug files yet is left out (no baseline under the method's heading);
 - ``hard_cases.png``: one failure per demo (wrong, else no answer, else the smallest margin);
@@ -102,10 +103,14 @@ CONFIG = {
                                      'offset between the sessions; wrong: answered with another pose. Share of all '
                                      'queries of a pair, including queries with no map frame within 5 m.')),
     # second dataset in the forest folder (variants d2_*, title from the prefixes of forest/demo.json)
+    # SAM 2.1 + CLIP objects on EuRoC (item V7): variants obj_* in the EuRoC folder, title and headline from the
+    # prefix obj_ of euroc/demo.json; debug files carry the segment view (scripts/vio/objects_debug_view.py)
+    'euroc_objects': dict(dir='euroc', main=['obj_t8'], variants=['obj_t8'], summary=[], require_map=True),
     'digiforests': dict(dir='forest', main=['d2_d2x_trunks_frozen', 'd2_d2_trunks_frozen'],
                         variants=['d2_d2x_trunks_frozen', 'd2_d2_trunks_frozen'], summary=[], require_map=True),
 }
 OVERVIEW = ['boreas', 'euroc', 'vigor', 'floorplan']
+OVERVIEW_ALL = ['boreas', 'euroc', 'euroc_objects', 'vigor', 'floorplan', 'forest', 'digiforests']
 
 
 def folder(name: str) -> Path:
@@ -342,7 +347,7 @@ def main():
     out = ROOT / '_viz'
     extra = ['forest', 'digiforests']
     for fname, names, pick in (('overview.png', OVERVIEW, 'success'), ('overview_forest.png', OVERVIEW + extra, 'success'),
-                               ('hard_cases.png', OVERVIEW + extra, 'hard')):
+                               ('overview_all.png', OVERVIEW_ALL, 'success'), ('hard_cases.png', OVERVIEW + extra, 'hard')):
         demos = []
         for n in names:
             if not main.get(n):

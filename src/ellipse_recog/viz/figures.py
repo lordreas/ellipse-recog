@@ -921,7 +921,7 @@ def overview_figure(demos: list[tuple], out: Path, pick: str = 'success'):
             panel_map(fig.add_subplot(gsp[1, k]), q, m, outc, title='map: pose and matches')
             panel_votes(fig.add_subplot(gsp[2, k]), q, m, title='votes over the map')
             line = ('hard case: ' if pick == 'hard' else 'example: ') + _short_status(q, row, outc)
-        headline = D.demo_info(ddir).get('headline')
+        headline = D.demo_info(ddir, variant).get('headline')
         if headline:                  # checked numbers written by the lead session replace the computed line
             line = (headline if isinstance(headline, str) else '\n'.join(headline)) + '\n' + line
         elif df is not None and 'found' in df:

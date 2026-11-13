@@ -174,3 +174,39 @@ def build_query(seq, t_end: int, sd: dict, map_seq=None):
     rows = np.arange(len(x))
     return Query(f'{seq.seq}@{int(t_end)}', seq.seq, int(t_end), s, rows, n, n, np.full(len(x), np.nan), T_WS,
                  true_T)
+
+
+# ---- sensor view for the figures and the viewer ---------------------------------------------------------------
+_LAB: dict[str, dict] = {}
+
+
+def sensor_view(seq: str, t_end: int, x_body: np.ndarray, out_dir: Path | None = None):
+    """The SAM segments of the last labelled frame of the window, drawn over the rectified left image, and the
+    pixels of the objects ``x_body`` (body frame at t_end) in that image (NaN behind the camera). Returns the
+    path of the written PNG and the pixels (N, 2). Uses the final trajectory, as the object sets."""
+    import cv2
+    if seq not in _LAB:
+        z = np.load(SEG / f'{seq}_labels.npz')
+        _LAB[seq] = dict(labels=z['labels'], t=z['t_ns'], R1=z['R1'], P1=z['P1'], ex=E.load_export(seq, 'okvis'))
+    L = _LAB[seq]
+    k = max(int(np.searchsorted(L['t'], t_end, side='right')) - 1, 0)
+    lab, R1, P1, t_k = L['labels'][k], L['R1'], L['P1'], int(L['t'][k])
+    cam = E.camera(seq, 0)
+    m0 = cv2.initUndistortRectifyMap(cam['K'], cam['dist'], R1, P1, tuple(cam['size']), cv2.CV_32FC1)
+    img = cv2.remap(cv2.imread(str(E.DATA / seq / 'mav0' / 'cam0' / 'data' / f'{t_k}.png'), 0), *m0, cv2.INTER_LINEAR)
+    col = np.random.default_rng(3).integers(70, 230, (256, 3)).astype(np.float32)
+    grey = np.repeat(img[..., None], 3, 2).astype(np.float32)
+    over = np.where(lab[..., None] > 0, 0.6 * grey + 0.4 * col[lab], grey)
+    edge = cv2.morphologyEx(lab, cv2.MORPH_GRADIENT, np.ones((3, 3), np.uint8)) > 0     # segment outlines
+    over[edge] = 0.3 * over[edge] + 0.7 * 255
+    ex = L['ex']
+    T_WS = E.interp_poses(ex['traj_t'], ex['traj_T'], np.array([int(t_end), t_k]))
+    xc = E.apply(E.inv(T_WS[1] @ cam['T_SC']) @ T_WS[0], np.asarray(x_body, float)) @ R1.T
+    front = xc[:, 2] > 0.1
+    uv = np.full((len(xc), 2), np.nan)
+    uv[front] = xc[front, :2] / xc[front, 2:3] * P1[0, 0] + P1[:2, 2]
+    out_dir = out_dir or (E.WORK / 'objects' / 'views')
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f'{seq}@{int(t_end)}.png'
+    cv2.imwrite(str(path), cv2.cvtColor(over.astype(np.uint8), cv2.COLOR_RGB2BGR))
+    return path, uv
