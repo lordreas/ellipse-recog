@@ -55,7 +55,9 @@ def engine_map(workdir: Path, ecfg) -> tuple[np.ndarray, np.ndarray, np.ndarray]
     from .ours_engine import boreas_views
     workdir = Path(workdir)
     key = hashlib.sha1(json.dumps(map_key(ecfg), sort_keys=True).encode()).hexdigest()[:8]
-    cache = workdir.parent.parent.parent / 'demos' / 'boreas' / 'engine' / f'{workdir.name}-{key}.npz'
+    split = workdir.parent.name           # same naming rule as OursEngine.load_map
+    stem = workdir.name if split == 'outbound' else f'{split}-{workdir.name}'
+    cache = workdir.parent.parent.parent / 'demos' / 'boreas' / 'engine' / f'{stem}-{key}.npz'
     if not cache.exists():
         lm = LandmarkMap.load(workdir / 'landmarks.npz')
         if lm.obs_kf is None:

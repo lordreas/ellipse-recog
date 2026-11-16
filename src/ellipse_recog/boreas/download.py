@@ -149,6 +149,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument('--first', type=Path, nargs='*', default=[],
                     help='CSV files with sequence, lidar_stamp, camera_stamp columns (e.g. configs/splits/*/map.csv): '
                          'these scans and images are fetched first')
+    ap.add_argument('--only', action='store_true',
+                    help='fetch only the frames of the --first files (plus applanix and calib), not whole sequences')
+    ap.add_argument('--no-images', action='store_true', help='with --first: do not fetch the paired images')
     args = ap.parse_args(argv)
     root = args.root or boreas_root()
     root.mkdir(parents=True, exist_ok=True)
@@ -167,7 +170,8 @@ def main(argv: list[str] | None = None) -> int:
         with open(f) as fh:
             for row in csv.DictReader(fh):
                 first.add(f"{row['sequence']}/lidar/{int(float(row['lidar_stamp']))}.bin")
-                first.add(f"{row['sequence']}/camera/{int(float(row['camera_stamp']))}.png")
+                if not args.no_images:
+                    first.add(f"{row['sequence']}/camera/{int(float(row['camera_stamp']))}.png")
     items, full = [], {}
     for seq in args.sequences:
         listing = list_bucket(seq + '/')
@@ -180,6 +184,8 @@ def main(argv: list[str] | None = None) -> int:
         its = prioritise(listing, first)
         if args.folders is not None:
             its = [i for i in its if i.key.split('/')[1] in args.folders]
+        if args.only:
+            its = [i for i in its if i.key in first or i.key.split('/')[1] in ('applanix', 'calib')]
         items += its
         log(f'{seq}: {len(listing)} files, {sum(z for _, z in listing)/1e9:.1f} GB in bucket; '
             f'selected {len(its)} files, {sum(i.size for i in its)/1e9:.1f} GB')

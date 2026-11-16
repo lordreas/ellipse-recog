@@ -169,10 +169,13 @@ class Sequence:
     def image_path(self, stamp: int) -> Path:
         return self.path / 'camera' / f'{int(stamp)}.png'
 
-    def has_frame(self, lidar_stamp: int) -> bool:
+    def has_frame(self, lidar_stamp: int, image: bool = True) -> bool:
+        """Scan (and, if ``image``, the paired image) on disk. The pairing is needed either way: the
+        ground-truth pose is the camera pose at the paired image time."""
         i = self.lidar_index(lidar_stamp)
         j = self.pairing[i]
-        return j >= 0 and self.scan_path(lidar_stamp).exists() and self.image_path(self.camera.stamps[j]).exists()
+        return j >= 0 and self.scan_path(lidar_stamp).exists() and (
+            not image or self.image_path(self.camera.stamps[j]).exists())
 
     def gt_T_map_lidar(self, lidar_stamp: int) -> np.ndarray:
         """Ground-truth pose of the frame (query frame at the paired image time)."""

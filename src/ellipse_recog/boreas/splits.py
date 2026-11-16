@@ -173,6 +173,44 @@ def build(root: Path | None = None, out: Path = SPLITS_DIR, sequences=PLANNED + 
     return result
 
 
+def build_freeway(root: Path | None = None, out: Path = SPLITS_DIR) -> pd.DataFrame:
+    """Map split ``freeway`` (Boreas Road Trip, added 2026-11-16): a larger map for the frozen methods.
+
+    Map: every keyframe (2 m) of the first southbound drive ``FREEWAY_MAP`` (57 km, one way, so no
+    return-leg cut). Query candidates every 10 m, labelled with the rule of ``label_queries``. Everything
+    is ``test``: nothing is chosen on this data. Sets:
+    - ``FA``: the second southbound drive, label ``same``;
+    - ``FB``: the northbound drive, label ``opposite`` (the carriageways are 15-50 m apart for most of
+      the route, so only part of it is labelled);
+    - ``FE``: the northbound drive, label ``absent`` (more than 50 m from every map keyframe);
+    - ``FN``: query frames of the Glen Shields split (``outbound/queries.csv``, already on disk) that are
+      more than 50 m from every freeway keyframe: not in this map.
+    """
+    from .paths import FREEWAY_MAP, FREEWAY_OPPOSITE, FREEWAY_SAME
+    m = resample(track(Sequence(FREEWAY_MAP, root, require_complete=False)), KEYFRAME_STEP_M)
+    d = out / 'freeway'
+    d.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame({'sequence': m.sequence, 'lidar_stamp': m.lidar_stamp, 'camera_stamp': m.camera_stamp,
+                  'x': m.xyz[:, 0], 'y': m.xyz[:, 1], 'z': m.xyz[:, 2], 'yaw': m.yaw, 's': m.s,
+                  'return_leg': False}).to_csv(d / 'map.csv', index=False, float_format='%.4f')
+    rows = []
+    for name, wanted in ((FREEWAY_SAME, {'same': 'FA'}), (FREEWAY_OPPOSITE, {'opposite': 'FB', 'absent': 'FE'})):
+        q = resample(track(Sequence(name, root, require_complete=False)), QUERY_STEP_M)
+        labels, near_d = label_queries(q, m)
+        rows.append(pd.DataFrame({
+            'sequence': name, 'lidar_stamp': q.lidar_stamp, 'camera_stamp': q.camera_stamp,
+            'x': q.xyz[:, 0], 'y': q.xyz[:, 1], 'z': q.xyz[:, 2], 'yaw': q.yaw, 's': q.s,
+            'label': labels, 'near_map_m': near_d, 'set': [wanted.get(lb, '') for lb in labels], 'split': 'test'}))
+    gs = load_queries('outbound', out)
+    gs = gs[gs['set'] != ''].drop_duplicates(['sequence', 'lidar_stamp'])
+    near_d, _ = cKDTree(m.xyz[:, :2]).query(gs[['x', 'y']].to_numpy())
+    gs = gs[near_d > 50].assign(label='absent', near_map_m=near_d[near_d > 50], set='FN', split='test')
+    rows.append(gs[rows[0].columns])
+    qdf = pd.concat(rows, ignore_index=True)
+    qdf.to_csv(d / 'queries.csv', index=False, float_format='%.4f')
+    return qdf
+
+
 def smoke(queries: pd.DataFrame, n: int = 10, seed: int = 0) -> pd.DataFrame:
     """Fixed small query sample: n each from A (same), B (opposite), E (absent) where available."""
     rng = np.random.default_rng(seed)
@@ -196,8 +234,9 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description='Generate map keyframes and query sets from pose files.')
     ap.add_argument('--root', type=Path, default=None)
     ap.add_argument('--out', type=Path, default=SPLITS_DIR)
+    ap.add_argument('--freeway', action='store_true', help='only the Boreas Road Trip freeway split')
     args = ap.parse_args(argv)
-    res = build(args.root, args.out)
+    res = {'freeway': build_freeway(args.root, args.out)} if args.freeway else build(args.root, args.out)
     for split, q in res.items():
         m = load_map(split, args.out)
         print(f'== map {split}: {len(m)} keyframes')

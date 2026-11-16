@@ -62,7 +62,11 @@ class OursEngine(Ours):
         if self.params['gpu_memory_gb']:
             limit_gpu_memory(self.params['gpu_memory_gb'])
         key = hashlib.sha1(json.dumps(map_key(self.ecfg), sort_keys=True).encode()).hexdigest()[:8]
-        cache = workdir.parent.parent.parent / 'demos' / 'boreas' / 'engine' / f'{workdir.name}-{key}.npz'
+        # the map folder name is the same for every map split; splits other than ``outbound`` (whose
+        # cache files predate this rule) carry the split name
+        split = workdir.parent.name
+        stem = workdir.name if split == 'outbound' else f'{split}-{workdir.name}'
+        cache = workdir.parent.parent.parent / 'demos' / 'boreas' / 'engine' / f'{stem}-{key}.npz'
         if self.params['cache'] and cache.exists():
             self.engine = Engine.load(cache, self.ecfg)
         else:
@@ -80,10 +84,17 @@ class OursEngine(Ours):
         lm = self.extract(frame)
         timing = {'frontend_s': lm.extract_s, 'frontend_wall_s': time.perf_counter() - t0}
         x = lm.xyz.astype(np.float64)
+        import torch
+        cuda = torch.cuda.is_available()
+        if cuda:
+            torch.cuda.reset_peak_memory_stats()
         t1 = time.perf_counter()
         res = self.engine.localize(LandmarkSet(x))
         timing.update(res.timing)
         timing['backend_s'] = time.perf_counter() - t1
+        if cuda:   # memory, not time: the runner stores every timing key (columns t_gpu_peak_mb, t_gpu_resident_mb)
+            timing['gpu_peak_mb'] = torch.cuda.max_memory_allocated() / 2 ** 20
+            timing['gpu_resident_mb'] = torch.cuda.memory_allocated() / 2 ** 20
         st = res.stats
         text = ' '.join(f'{k}={int(v)}' for k, v in st.items())
         if len(res.groups.get('count', [])):

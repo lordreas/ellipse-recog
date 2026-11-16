@@ -50,6 +50,7 @@ class RunConfig:
     splits_dir: str | None = None
     boreas_root: str | None = None
     work_root: str | None = None
+    images: bool = True                   # false: LiDAR-only runs; frames need no image on disk and carry none
 
     @classmethod
     def load(cls, path: Path) -> 'RunConfig':
@@ -142,13 +143,14 @@ class SequenceCache:
 
 def missing_map_frames(cfg: RunConfig, seqs: SequenceCache) -> int:
     mdf = splits_mod.load_map(cfg.map_split, cfg.roots()[2])
-    return sum(not seqs(s).has_frame(int(t)) for s, t in zip(mdf['sequence'], mdf['lidar_stamp']))
+    return sum(not seqs(s).has_frame(int(t), cfg.images) for s, t in zip(mdf['sequence'], mdf['lidar_stamp']))
 
 
 def check_frames(cfg: RunConfig, queries: pd.DataFrame, seqs: SequenceCache, log=print) -> dict:
     """Every map keyframe and query frame must have its scan and image on disk."""
     missing = {'map': missing_map_frames(cfg, seqs),
-               'queries': sum(not seqs(s).has_frame(int(t)) for s, t in zip(queries['sequence'], queries['lidar_stamp']))}
+               'queries': sum(not seqs(s).has_frame(int(t), cfg.images)
+                              for s, t in zip(queries['sequence'], queries['lidar_stamp']))}
     info = {'queries': int(len(queries)), 'missing': missing}
     if any(missing.values()):
         msg = f'frames missing on disk: {missing}'
@@ -182,9 +184,9 @@ def map_frames(cfg: RunConfig, seqs: SequenceCache, stride: int, with_images: bo
     for _, row in mdf.iloc[::max(stride, 1)].iterrows():
         seq = seqs(row['sequence'])
         stamp = int(row['lidar_stamp'])
-        if not seq.has_frame(stamp):
+        if not seq.has_frame(stamp, cfg.images):
             continue
-        rec = seq.record(stamp, with_image=with_images)
+        rec = seq.record(stamp, with_image=with_images and cfg.images)
         yield MapFrame(rec.frame, rec.T_map_lidar)
 
 
@@ -299,10 +301,10 @@ class Runner:
                 continue
             seq = self.seqs(q['sequence'])
             stamp = int(q['lidar_stamp'])
-            if not seq.has_frame(stamp):
+            if not seq.has_frame(stamp, cfg.images):
                 continue
             t0 = time.perf_counter()
-            rec = seq.record(stamp)
+            rec = seq.record(stamp, with_image=cfg.images)
             load_s = time.perf_counter() - t0
             for n in todo:
                 row = self.run_one(methods[n], rec, q, load_s, refiner)

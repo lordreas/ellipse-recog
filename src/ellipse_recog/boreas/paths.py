@@ -22,6 +22,12 @@ CONDITIONS = (SNOW, RAIN, SUMMER, NIGHT)
 PLANNED = (MAP_SEQUENCE, SAME_SEASON, SNOW, RAIN, SUMMER, NIGHT, OFF_ROUTE)
 # Hold-out sessions (added 2026-11-11): never used for any design or parameter choice; frozen configurations only.
 HOLDOUT = ('boreas-2021-02-02-14-07', 'boreas-2021-08-05-13-34', 'boreas-2021-11-23-14-27')
+# Boreas Road Trip, freeway route (added 2026-11-16; arXiv 2602.16870): about 57 km one way between the
+# north end and Glen Shields, same ENU frame as the sequences above. Southbound twice, northbound once.
+FREEWAY_MAP = 'boreas-2025-07-18-16-24'        # southbound, first drive (map, as in the paper's benchmark)
+FREEWAY_SAME = 'boreas-2025-08-13-11-52'       # southbound
+FREEWAY_OPPOSITE = 'boreas-2025-08-13-07-54'   # northbound
+FREEWAY = (FREEWAY_MAP, FREEWAY_SAME, FREEWAY_OPPOSITE)
 
 
 def boreas_root() -> Path:

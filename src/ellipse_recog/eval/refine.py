@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 from ..boreas import splits as splits_mod
-from ..boreas.paths import MAP_SEQUENCE, allow_incomplete
+from ..boreas.paths import allow_incomplete
 
 LEVELS = ((1.0, 10.0), (0.5, 3.0), (0.25, 1.0))
 FITNESS_DIST_M = 0.5
@@ -39,11 +39,18 @@ def map_scan_stamps(map_split: str, sdir: Path, seqs) -> np.ndarray:
     return splits_mod.load_map(map_split, sdir)['lidar_stamp'].to_numpy()
 
 
+def map_sequence(map_split: str, sdir: Path) -> str:
+    """The one sequence the map split's keyframes come from."""
+    names = splits_mod.load_map(map_split, sdir)['sequence'].unique()
+    assert len(names) == 1, f'map split {map_split}: keyframes from {len(names)} sequences'
+    return str(names[0])
+
+
 def build_dense_map(map_split: str, wroot: Path, sdir: Path, seqs, log=print) -> Path:
     import small_gicp
     out = dense_map_dir(map_split, wroot)
     out.mkdir(parents=True, exist_ok=True)
-    seq = seqs(MAP_SEQUENCE)
+    seq = seqs(map_sequence(map_split, sdir))
     stamps = map_scan_stamps(map_split, sdir, seqs)
     n_all = len(stamps)
     stamps = np.array([s for s in stamps if seq.scan_path(int(s)).exists()])
@@ -87,7 +94,7 @@ class Refiner:
         d = dense_map_dir(map_split, wroot)
         info = d / 'info.json'
         if info.exists() and json.loads(info.read_text()).get('incomplete_data'):
-            seq = seqs(MAP_SEQUENCE)
+            seq = seqs(map_sequence(map_split, sdir))
             if all(seq.scan_path(int(s)).exists() for s in map_scan_stamps(map_split, sdir, seqs)):
                 log(f'dense map {map_split} was built from incomplete data; rebuilding')
                 info.unlink()

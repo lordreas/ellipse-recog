@@ -1,0 +1,75 @@
+# Larger map: Boreas Road Trip, freeway route (added 2026-11-16, user's request). The frozen Boreas
+# configurations, unchanged, on a 57 km map of 22,003 keyframes (Glen Shields outbound: 2,237 keyframes).
+# Map split `freeway` (src/ellipse_recog/boreas/splits.py, build_freeway): map = southbound drive
+# boreas-2025-07-18-16-24; FA = second southbound drive (same view), FB = northbound drive (opposite view),
+# FE = northbound frames more than 50 m from the map, FN = Glen Shields query frames more than 50 m from the
+# map (not in map). All test; nothing is chosen on this data. LiDAR only: no images are on disk.
+# One process per method (the GPU counters are per process; both maps together exceed one cap):
+#   env -u PYTHONPATH uv run python -m ellipse_recog.eval.run --config configs/boreas/freeway.toml --methods ours_engine_tri --run-id freeway-tri
+#   env -u PYTHONPATH uv run python -m ellipse_recog.eval.run --config configs/boreas/freeway.toml --methods ours_engine --run-id freeway-quad
+
+[run]
+name = "freeway"
+map_split = "freeway"
+sets = ["FA", "FB", "FE", "FN"]
+split = "all"
+budget_s = 2.0
+refine = true
+images = false
+
+# ---- frozen triples with the vertical (copy of ours_engine_tri in engine.toml, frozen 2026-11-12) ----------
+[methods.ours_engine_tri]
+method = "ours_engine"
+gpu_memory_gb = 12.0       # map about 10x Glen Shields; the cap changes no answer (frozen: 5.0)
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_engine_tri.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_engine_tri.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_engine_tri.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.ours_engine_tri.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+
+# ---- frozen quads (default EngineConfig = ours_vote, copy of ours_engine in engine.toml) -------------------
+[methods.ours_engine]
+method = "ours_engine"
+gpu_memory_gb = 12.0       # map about 10x Glen Shields; the cap changes no answer (frozen: 5.0)
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_engine.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_engine.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_engine.engine]
