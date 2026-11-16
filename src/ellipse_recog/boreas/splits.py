@@ -173,7 +173,13 @@ def build(root: Path | None = None, out: Path = SPLITS_DIR, sequences=PLANNED + 
     return result
 
 
-def build_freeway(root: Path | None = None, out: Path = SPLITS_DIR) -> pd.DataFrame:
+def _same_frames(tr: Track, stamps) -> Track:
+    idx = np.searchsorted(tr.lidar_stamp, np.asarray(stamps, np.int64))
+    assert (tr.lidar_stamp[idx] == np.asarray(stamps, np.int64)).all(), f'{tr.sequence}: frames missing'
+    return tr.take(idx)
+
+
+def build_freeway(root: Path | None = None, out: Path = SPLITS_DIR, keep_frames: bool = False) -> pd.DataFrame:
     """Map split ``freeway`` (Boreas Road Trip, added 2026-11-16): a larger map for the frozen methods.
 
     Map: every keyframe (2 m) of the first southbound drive ``FREEWAY_MAP`` (57 km, one way, so no
@@ -185,17 +191,26 @@ def build_freeway(root: Path | None = None, out: Path = SPLITS_DIR) -> pd.DataFr
     - ``FE``: the northbound drive, label ``absent`` (more than 50 m from every map keyframe);
     - ``FN``: query frames of the Glen Shields split (``outbound/queries.csv``, already on disk) that are
       more than 50 m from every freeway keyframe: not in this map.
+
+    ``keep_frames``: keep the frames of the existing split and recompute positions and labels with the current
+    ground truth (used after the ``T_camera_lidar`` correction of 2026-11-16: resampling with the corrected
+    truth picks 4% other keyframes, and only the frames of the first split were downloaded).
     """
     from .paths import FREEWAY_MAP, FREEWAY_OPPOSITE, FREEWAY_SAME
-    m = resample(track(Sequence(FREEWAY_MAP, root, require_complete=False)), KEYFRAME_STEP_M)
     d = out / 'freeway'
+    old_m = load_map('freeway', out) if keep_frames else None
+    old_q = load_queries('freeway', out) if keep_frames else None
+    m = track(Sequence(FREEWAY_MAP, root, require_complete=False))
+    m = _same_frames(m, old_m['lidar_stamp']) if keep_frames else resample(m, KEYFRAME_STEP_M)
     d.mkdir(parents=True, exist_ok=True)
     pd.DataFrame({'sequence': m.sequence, 'lidar_stamp': m.lidar_stamp, 'camera_stamp': m.camera_stamp,
                   'x': m.xyz[:, 0], 'y': m.xyz[:, 1], 'z': m.xyz[:, 2], 'yaw': m.yaw, 's': m.s,
                   'return_leg': False}).to_csv(d / 'map.csv', index=False, float_format='%.4f')
     rows = []
     for name, wanted in ((FREEWAY_SAME, {'same': 'FA'}), (FREEWAY_OPPOSITE, {'opposite': 'FB', 'absent': 'FE'})):
-        q = resample(track(Sequence(name, root, require_complete=False)), QUERY_STEP_M)
+        q = track(Sequence(name, root, require_complete=False))
+        q = (_same_frames(q, old_q.loc[old_q['sequence'] == name, 'lidar_stamp']) if keep_frames
+             else resample(q, QUERY_STEP_M))
         labels, near_d = label_queries(q, m)
         rows.append(pd.DataFrame({
             'sequence': name, 'lidar_stamp': q.lidar_stamp, 'camera_stamp': q.camera_stamp,
@@ -235,8 +250,10 @@ def main(argv=None):
     ap.add_argument('--root', type=Path, default=None)
     ap.add_argument('--out', type=Path, default=SPLITS_DIR)
     ap.add_argument('--freeway', action='store_true', help='only the Boreas Road Trip freeway split')
+    ap.add_argument('--keep-frames', action='store_true',
+                    help='freeway: keep the frames of the existing split, recompute positions and labels')
     args = ap.parse_args(argv)
-    res = {'freeway': build_freeway(args.root, args.out)} if args.freeway else build(args.root, args.out)
+    res = {'freeway': build_freeway(args.root, args.out, args.keep_frames)} if args.freeway else build(args.root, args.out)
     for split, q in res.items():
         m = load_map(split, args.out)
         print(f'== map {split}: {len(m)} keyframes')

@@ -391,6 +391,8 @@ def refine_only(run_dir: Path, cfg: RunConfig, log=print) -> None:
             T, fit, dt = refiner.refine(rec.frame, np.asarray(row['est']).reshape(4, 4))
             te2, re2 = pose_errors(T, rec.T_map_lidar)
             row.update(est_icp=_pose(T), te_icp=te2, re_icp=re2, fitness=fit, refine_s=dt)
+            if k % 500 == 0:
+                log(f'{path.name}: row {k + 1}/{len(rows)}')
         tmp = path.with_suffix('.tmp')
         tmp.write_text(''.join(json.dumps(r) + '\n' for r in rows))
         tmp.replace(path)

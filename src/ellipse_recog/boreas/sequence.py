@@ -7,7 +7,8 @@ Conventions (plan section 5):
   60 ms apart); its reference time is the image's time stamp;
 - the query frame is the LiDAR frame at the reference time: the scan is
   de-skewed to it with the body-frame velocity of the scan's pose row;
-- ground truth ``T_map_lidar = T_enu_camera(t_image) @ T_camera_lidar``.
+- ground truth ``T_map_lidar = T_enu_camera(t_image) @ T_camera_lidar``; ``T_camera_lidar`` is the calibration
+  file unless it disagrees with the two Applanix pose files (see ``Sequence.T_cam_lidar``).
 
 Ground truth lives in :class:`FrameRecord`, never in :class:`~ellipse_recog.api.Frame`.
 """
@@ -24,6 +25,7 @@ from ..api import Frame
 from .paths import allow_incomplete, boreas_root
 
 MAX_PAIR_GAP_US = 60_000
+CALIB_CHECK_DEG = 0.2
 
 
 def frame_uid(sequence: str, lidar_stamp: int) -> str:
@@ -143,8 +145,45 @@ class Sequence:
         return self.P[:3, :3].copy()
 
     @functools.cached_property
-    def T_cam_lidar(self) -> np.ndarray:
+    def T_cam_lidar_file(self) -> np.ndarray:
         return np.loadtxt(self.path / 'calib' / 'T_camera_lidar.txt')
+
+    @functools.cached_property
+    def T_cam_lidar_poses(self) -> np.ndarray:
+        """``T_camera_lidar`` implied by the two Applanix pose files: the camera pose interpolated to LiDAR row
+        times (rows with a camera row on each side within 0.2 s), rotation = chordal mean, translation = median."""
+        from scipy.spatial.transform import Rotation
+        cs, ls = self.camera.stamps, self.lidar.stamps
+        idx = np.where((ls > cs[0]) & (ls < cs[-1]))[0]
+        k = np.searchsorted(cs, ls[idx])
+        idx, k = idx[cs[k] - cs[k - 1] < 200_000], k[cs[k] - cs[k - 1] < 200_000]
+        idx, k = idx[::max(1, len(idx) // 5000)], k[::max(1, len(idx) // 5000)]
+        a = (ls[idx] - cs[k - 1]) / (cs[k] - cs[k - 1])
+        Ta, Tb = self.camera.T[k - 1], self.camera.T[k]
+        Ra, Rb = Rotation.from_matrix(Ta[:, :3, :3]), Rotation.from_matrix(Tb[:, :3, :3])
+        Rc = Ra * Rotation.from_rotvec(a[:, None] * (Ra.inv() * Rb).as_rotvec())
+        tc = (1 - a)[:, None] * Ta[:, :3, 3] + a[:, None] * Tb[:, :3, 3]
+        Tl = self.lidar.T[idx]
+        X = np.eye(4)
+        X[:3, :3] = (Rc.inv() * Rotation.from_matrix(Tl[:, :3, :3])).mean().as_matrix()
+        X[:3, 3] = np.median(Rc.inv().apply(Tl[:, :3, 3] - tc), axis=0)
+        return X
+
+    @functools.cached_property
+    def calib_disagreement_deg(self) -> float:
+        """Rotation angle between ``calib/T_camera_lidar.txt`` and the extrinsic implied by the pose files."""
+        D = self.T_cam_lidar_file[:3, :3].T @ self.T_cam_lidar_poses[:3, :3]
+        return float(np.degrees(np.arccos(np.clip((np.trace(D) - 1) / 2, -1, 1))))
+
+    @functools.cached_property
+    def T_cam_lidar(self) -> np.ndarray:
+        """The calibration file, unless it disagrees with the pose files by more than CALIB_CHECK_DEG: then the
+        extrinsic implied by the pose files. Original Boreas: 0.04 deg, file kept. Boreas Road Trip 2025: the file
+        is off by about 0.93 deg in pitch (scan pairs of one drive registered by ICP need a 0.92 deg correction of
+        the camera-based truth and none of ``lidar_poses.csv``; docs/boreas_log.md, 2026-11-16)."""
+        if self.calib_disagreement_deg > CALIB_CHECK_DEG:
+            return self.T_cam_lidar_poses
+        return self.T_cam_lidar_file
 
     @functools.cached_property
     def pairing(self) -> np.ndarray:

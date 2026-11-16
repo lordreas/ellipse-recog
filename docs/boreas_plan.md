@@ -141,6 +141,16 @@ which is what a perfect keyframe retrieval provides.
 
 This is one pair, registered scan to scan. It is not a statistic.
 
+**Boreas Road Trip (added 2026-11-16).** The 2025 sequences (freeway route) are in the same ENU frame and use
+the same LiDAR format (per-point time ±0.052 s, stamp mid-sweep). Their `calib/T_camera_lidar.txt` disagrees
+with the two Applanix pose files by 0.937 deg and 0.086 m (original Boreas: at most 0.001 deg). Scan pairs about
+25 m apart in one drive, registered by ICP from the truth: the camera-based truth needs a 0.92 deg correction
+about the vehicle's lateral axis (p10-p90 0.90-0.95 deg, 60 pairs); `lidar_poses.csv` needs -0.005 deg (Glen
+Shields: -0.011 deg). So the file is off in pitch, the pose files agree with the scans. `Sequence.T_cam_lidar`
+uses the extrinsic implied by the pose files when the file disagrees by more than 0.2 deg (only the 2025
+sequences). Effects of the file value, seen before the correction: opposite-direction poses 1.7 deg tilted
+against the truth (twice the error), and a vertically smeared dense map.
+
 **This machine.** RTX 5090 (32 GB), 16 cores, 60 GB RAM, Docker 28.5, Python
 3.12.3. **333 GB of disk are free** on `/` (the user freed space; it was 62 GB).
 That holds the map and `2020-12-01` sequences with the working data and the

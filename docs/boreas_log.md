@@ -1586,3 +1586,114 @@ wrong answer.
   were written again from the landmark run `tri_t5_g32`).
 - Results: `docs/demo_status.md`, item V7.
 
+## 2026-11-16: larger map, Boreas Road Trip freeway (user's request)
+
+Request: recall, false positive rate, latency and memory of the current Boreas setup with a much larger map.
+
+**Data.** Boreas Road Trip (arXiv 2602.16870), freeway route, same ENU frame as the original Boreas. Map split
+`freeway` (`splits.py`, `build_freeway`): map = southbound drive `boreas-2025-07-18-16-24` (57.4 km), keyframes every
+2 m: 22,003 (Glen Shields `outbound`: 2,237). Queries every 10 m, all test, nothing chosen on this data:
+- FA: second southbound drive `boreas-2025-08-13-11-52`, 5,679 (same direction);
+- FB: northbound drive `boreas-2025-08-13-07-54` where a map keyframe is within 15 m, 588 (opposite direction; the
+  two carriageways are mostly 15-50 m apart, so only about 20% of the northbound drive qualifies);
+- FE: northbound frames more than 50 m from every map keyframe, 247 (not in map);
+- FN: Glen Shields query frames (10 sequences) more than 50 m from every freeway keyframe, 5,178 (not in map).
+LiDAR only: the scans and poses of the needed frames, 114 GB (`download.py --only --no-images`); the runner option
+`images = false` (frames need a camera pose for the truth, not the image file).
+
+**Calibration of the 2025 sequences (found during this work; changes the ground truth).** The release's
+`calib/T_camera_lidar.txt` disagrees with the two Applanix pose files by 0.937 deg and 0.086 m (original Boreas:
+at most 0.001 deg). Scan pairs about 25 m apart in the map drive, registered by ICP from the truth
+(`small_gicp` GICP, 60 pairs): the camera-based truth needs a 0.92 deg correction about the vehicle's lateral axis
+(p10-p90 0.90-0.95 deg); with `lidar_poses.csv` -0.005 deg; Glen Shields -0.011 deg. So the file is off in
+pitch. Symptoms with the file value: opposite-direction answers tilted by 1.72 deg against the truth (median,
+p90 1.86; the error appears twice between opposite drives, the predicted axis matches), the ICP worsened the tilt
+of same-direction answers (0.13 to 0.51 deg), and the map objects were smeared in height. Fix:
+`Sequence.T_cam_lidar` uses the extrinsic implied by the pose files when the file disagrees by more than 0.2 deg
+(only the three 2025 sequences); the scan-pair test then gives -0.002 deg. The split keeps its frames (resampling
+with the corrected truth picks 4% other keyframes, which were not downloaded); positions move by 8.3 cm and 9 labels
+change (8 FB frames become `other`, 1 frame becomes FE; `build_freeway(keep_frames=True)`). All maps, caches and runs
+were rebuilt; the first runs are kept with the suffix `-calibfile` (results below in the last paragraph).
+
+**Methods.** Frozen `ours_engine_tri` and `ours_engine` (quads), PyTorch engine, unchanged
+(`configs/boreas/freeway.toml`). One process per method. Changes to the setup only:
+- GPU memory cap 26 GB instead of 5 GB. At 12 GB, 16 of the first 1,372 FA queries of the triples failed after the
+  engine's out-of-memory retries (working memory of single queries above 9 GB; partial run
+  `freeway-tri-12gb-partial`; the retries, 30 s per failing query, are meant for a shared GPU). Expandable allocator
+  segments. The cap changes no answer of a query below it: FN gave the same status for all 5,178 queries in two runs
+  except 10 out-of-memory errors of the 12 GB run (`freeway-tri-fn-loaded`, calibration file).
+- Engine cache file per map split (before: one file name for all splits, so a second split would have loaded the
+  Glen Shields engine).
+- Common ICP on a tiled dense map (`refine.py`, `TiledRefiner`, used above 5,000 map keyframes): same scans, voxel
+  merge and ICP schedule; the target of a query is the 100 m tiles within 100 m of the estimate. The whole map has
+  200.5 M points at 0.25 m (Glen Shields: 19 M; 394 M with the faulty calibration file, whose tilt smears the map);
+  the first try with the whole map was killed at the 26 GB RAM limit after 6,400 of 22,003 scans. Check on Glen Shields (`scripts/boreas/check_tiled_icp.py`, 1,194 estimates of
+  `gs-mem-ref`): tiled against whole map, largest difference 1.8 mm and 0.007 deg. Queries ran with `--no-refine`,
+  the after-ICP columns come from `--refine-only`.
+- Per query, the runner stores the GPU memory: peak allocated during the engine call and allocated after it
+  (`t_gpu_peak_mb`, `t_gpu_resident_mb`); working memory = peak - map.
+
+**Results** (runs `freeway-tri`, `freeway-quad`, idle machine; `scripts/boreas/freeway_report.py`,
+`data/work/demos/freeway/summary.csv`). Found = within 2 m and 5 deg before ICP. Glen Shields reference: run
+`gs-mem-ref` (engine.toml, test split, 200 queries per set; A/B/C in map, E not in map).
+
+| Set | n | triples found | quads found | wrong place / near | (0.25 m, 2 deg) before / after ICP, triples; quads |
+|---|---|---|---|---|---|
+| FA same direction | 5,679 | 5,380 (94.7%) | 5,209 (91.7%) | 0 / 0 | 5,356 / 5,367; 5,174 / 5,199 |
+| FB opposite direction | 588 | 555 (94.4%) | 532 (90.5%) | 0 / 0 | 550 / 553; 527 / 531 |
+| FE not in map (northbound) | 247 | 10 answered | 11 answered | 0 / 0 | 10 / 5; 6 / 5 (after ICP 5 of 10 and 6 of 11 stay within 2 m and 5 deg) |
+| FN not in map (Glen Shields) | 5,178 | 0 answered | 0 answered | | |
+| Glen Shields A / B / C | 200 each | 100 / 100 / 100% | 100 / 100 / 97% | 0 / 0 | 596 / 597; 588 / 591 |
+| Glen Shields E not in map | 200 | 0 answered | 0 answered | | |
+
+The FE answers are at the right place (at most 0.22 m and 0.36 deg off for the triples, 0.94 m and 1.04 deg for
+the quads): these queries are 51-77 m from the nearest map keyframe and see the map objects across the median
+strip; the label only uses the keyframe distance. No answer of either method on either map is more than 2 m or
+5 deg off before ICP.
+
+ICP: on the in-map sets it keeps every answer within 2 m and 5 deg and raises the (0.25 m, 2 deg) count (table);
+median error after ICP 7.6 cm and 0.05 deg on FA (before 8.3 cm and 0.06 deg); ICP time 54-65 ms median (Glen
+Shields 37-41 ms). On FE only 5 of the 10 (triples) and 6 of the 11 (quads) correct answers stay within 2 m
+and 5 deg; the others move 4-38 m away: these queries are 51-77 m from the map drive, and the dense map holds points
+up to 80 m from it, so the scan overlaps the map only at its edge.
+
+Latency of the engine (back-end, scan objects to pose; the object extraction does not depend on the map), median /
+95th / 99th percentile / maximum over all 11,692 queries: triples 35.8 / 43.9 / 49.0 / 78.9 ms (Glen Shields 16.9 /
+19.4 / 20.9 / 24.0); quads 41.9 / 85.3 / 97.6 / 119.8 ms (Glen Shields 14.6 / 20.2 / 23.1 / 28.2). No query over the
+budget, no error.
+
+Memory (`scripts/boreas/freeway_memory.py`, each map in a fresh process, `data/work/demos/freeway/memory.csv`;
+working memory from the runs):
+
+| | Glen Shields triples | freeway triples | Glen Shields quads | freeway quads |
+|---|---|---|---|---|
+| map objects | 68,699 | 626,189 | 68,699 | 626,189 |
+| map tuples | 4.18 M | 34.4 M | 1.90 M | 15.9 M |
+| GPU memory of the map | 379 MB | 2,926 MB | 217 MB | 1,627 MB |
+| GPU working memory per query, median / p95 / max | 0.11 / 0.41 / 0.91 GB | 1.54 / 4.01 / 11.04 GB | 0.28 / 0.65 / 1.00 GB | 2.43 / 4.77 / 7.13 GB |
+| largest GPU memory of one query (map + working) | | 13.9 GB | | 8.7 GB |
+| host memory increase after loading | 1.6 GB | 4.4 GB | 1.4 GB | 2.6 GB |
+| engine cache on disk | 260 MB | 2,136 MB | 149 MB | 1,255 MB |
+| landmark map folder | 123 MB | 1,042 MB | (shared) | (shared) |
+
+Build times: landmark map 625 s (Glen Shields 19.5 s), engine tuples about 4 min (triples) and 2 min (quads), tiled
+dense map 25 min (1,531 tiles, 200.5 M points, peak RAM about 2 GB). Object extraction ran beforehand, while the
+scans arrived.
+
+**Candidates and the cap.** Candidates per query, median: triples 510k on FA (Glen Shields 19k-23k), quads 155k
+(11k-20k). 4,462 of 5,679 FA queries of the triples reach the frozen cap of 400,000 (quads: 415): the lookups stop
+after the first query tuples (largest span first), and the later tuples give no votes. Ablation, not frozen:
+`ours_engine_tri_cap4m` (cap 4,000,000, 10 times, like the keyframes), 600 queries per set evenly spaced (run
+`freeway-cap4m`, `cap_ablation.csv`): FA 583 against 568 found of 600 (97.2 against 94.7%), FB 560 against 555 of
+588, FE 13 against 10 answered (all at the right place), FN 0 and 0, no wrong answer; engine time median / p95 /
+max 41 / 166 / 430 ms against 36 / 44 / 79 ms; largest GPU memory of one query 16.3 GB.
+
+**Where the misses are.** FA found share of the triples per 5 km of the drive: 93, 78, 88% in the first 15 km,
+95-100% after it. In the first runs (calibration file) the same section was the weakest (84, 66, 76%); there the
+share of query objects with a map object within 0.5 m at the true pose was 0.36-0.43 against 0.43-0.53 elsewhere,
+so scene change explains a part. Not analysed further.
+
+**First runs with the calibration file** (superseded, runs `*-calibfile`): triples FA 5,105 (89.9%), FB 557 of 596
+(93.5%), quads 5,051 (88.9%) and 526 (88.3%); FE 4 and 5 answered, all at the right place; FN 0; no wrong answer.
+(0.25 m, 2 deg) before / after ICP, triples: FA 4,540 / 3,918, FB 318 / 333. The corrected truth adds 4.8 (triples)
+and 2.8 points (quads) on FA.

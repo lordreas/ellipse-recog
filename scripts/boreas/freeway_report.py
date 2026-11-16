@@ -11,7 +11,9 @@ GPU state of all methods of the run), from ``torch.cuda`` (columns ``t_gpu_peak_
 query's working memory is peak - resident. The map's own GPU memory per method: ``freeway_memory.py``. Candidates per query
 from the stored debug text (``candidates=``; the frozen cap is 400,000).
 
-  env -u PYTHONPATH uv run python scripts/boreas/freeway_report.py freeway gs-mem-ref
+  env -u PYTHONPATH uv run python scripts/boreas/freeway_report.py freeway-tri freeway-quad gs-mem-ref
+  env -u PYTHONPATH uv run python scripts/boreas/freeway_report.py freeway-tri freeway-cap4m \
+      --same-queries-as freeway-cap4m --out cap_ablation.csv
 Output: data/work/demos/freeway/summary.csv (and printed)
 """
 from __future__ import annotations
@@ -48,9 +50,11 @@ def candidates(run_dir: Path, method: str, uids) -> pd.Series:
     return pd.Series(out, dtype=float)
 
 
-def table(run_id: str) -> pd.DataFrame:
+def table(run_id: str, uids=None) -> pd.DataFrame:
     run_dir = work_root() / 'runs' / run_id
     df = load_results(run_dir)
+    if uids is not None:
+        df = df[df['uid'].isin(uids)]
     man = json.loads((run_dir / 'manifest.json').read_text())
     rows = []
     for (meth, st), d in df.groupby(['method', 'set']):
@@ -64,7 +68,10 @@ def table(run_id: str) -> pd.DataFrame:
         r = dict(run=run_id, map_split=man['run']['map_split'], method=meth, set=st, n=len(d),
                  answered=int(ans.sum()))
         if st in ABSENT:
-            r.update(not_in_map_answered=int(ans.sum()))
+            # the label says: no map keyframe within 50 m; the map objects reach further, so an answer can still
+            # be at the right place
+            r.update(not_in_map_answered=int(ans.sum()), of_which_right_place=int(found.sum()),
+                     of_which_wrong_place=int((ans & (te > 15)).sum()))
         else:
             r.update(found=int(found.sum()), found_pct=100 * found.mean(),
                      near=int((ans & ~found & (te <= 15)).sum()), wrong_place=int((ans & (te > 15)).sum()),
@@ -89,9 +96,18 @@ def table(run_id: str) -> pd.DataFrame:
 
 
 def main():
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument('runs', nargs='+')
+    ap.add_argument('--same-queries-as', help='keep only the queries of this run (ablations on a subset)')
+    ap.add_argument('--out', default='summary.csv')
+    a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
-    t = pd.concat([table(r) for r in sys.argv[1:]], ignore_index=True)
-    t.to_csv(OUT / 'summary.csv', index=False)
+    uids = None
+    if a.same_queries_as:
+        uids = set(load_results(work_root() / 'runs' / a.same_queries_as)['uid'])
+    t = pd.concat([table(r, uids) for r in a.runs], ignore_index=True)
+    t.to_csv(OUT / a.out, index=False)
     with pd.option_context('display.width', 250, 'display.max_columns', 40, 'display.float_format', '{:.1f}'.format):
         print(t.drop(columns=['run']).to_string(index=False))
 
