@@ -7,7 +7,7 @@ feature of one physical object agrees between the query scan and the map; (b) se
 splits the map objects. Every choice is made on Glen Shields validation (map split `outbound`); the freeway
 tables are reported and choose nothing.
 
-Status (2026-11-17, 21:00): steps 1-4 done. After-ICP columns of the test and freeway runs: see step 4.
+Status (2026-11-17, 21:45): steps 1-4 done, with the after-ICP columns of the test and freeway runs.
 
 ## Verdict
 
@@ -388,7 +388,10 @@ weighted by the queries.
   answers it right (0.24 m). The key removed votes of the right group, and a group 2.6 m away won.
 - The two-feature key keeps every query (3,819) at 3.6 times fewer candidates, but it cannot be built as
   sub-tables (step 3).
-- After the common ICP: pending (`--refine-only` running).
+- After the common ICP (`--refine-only` on `scale-f-test`): found and still within 2 m and 5 deg, chosen key
+  3,809 against 3,813 frozen (C 1,518 against 1,522; A, B, B2, D equal); (0.25 m, 2 deg) before / after ICP:
+  key 3,761 / 3,789, frozen 3,769 / 3,793. hmean + density: 3,814 found after ICP, 3,767 / 3,794. cos mode:
+  3,796 found after ICP.
 
 ## Step 4: the freeway subsample
 
