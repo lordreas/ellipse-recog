@@ -1,6 +1,7 @@
 # Plan: memory and map size at larger scale
 
-Status: **for review** (2026-11-17). Nothing here is implemented. After the review, Opus agents implement the
+Status: **reviewed by the user on 2026-11-17** (decisions and agent list in section 8). Nothing here is
+implemented yet. After the review, Opus agents implement the
 approved items; the lead session checks them against the frozen runs.
 
 Request (user, 2026-11-17): the method needs much memory during voting on the 57 km freeway map. Ideas to
@@ -206,3 +207,52 @@ largest), map memory on the GPU and per km, map build time. Final variants also 
 
 I found no published sparse, coarse-to-fine vote table on the GPU for pose votes of tuple matches. Checked by
 a web search today: Tolias and Avrithis, Drost et al., Lee et al., and STD. The others are cited from memory.
+
+## 8. Decisions of the user and agent list (2026-11-17)
+
+**Decisions.**
+
+- D1: S1 first. **Every method that is compared runs in CUDA kernels, no PyTorch.** State today: the frozen
+  triples have a kernel version (`ours_gpu_tri_live`, item L9), but its lookup is the PyTorch grid; the quads
+  have one with a kernel lookup (`ours_gpu_vote_live`); the freeway runs used the PyTorch engine.
+- D2: **no tuning on the freeway split.** Settings are chosen on the Glen Shields validation region, as
+  relative quantities where they depend on the map size, and applied once to the freeway. Freeway ablation
+  tables are reported but do not choose a setting. The acceptance rule from now on is the **decision without
+  a line** of [night_2026-11-13.md](night_2026-11-13.md): count of the best group at least 3 times the best
+  group more than 5 m away, and a-contrario bound below 0.01. It replaces the tuned line `count >= a + b N`.
+- D3: the target is cross-dataset localisation (one scan; VBR, Boreas Road Trip, Oxford Spires, Grand Tour or
+  none), so 500 km and more. No test on those datasets now, but every structure is built for this scale.
+  Budgets (proposal): map at most 10 MB per km on the GPU (today 51), working memory of a query at most 1 GB
+  and independent of the map size, no structure that grows with the map area per query.
+- D4: the query may be a submap of several scans with odometry, with correct undistortion. Ablation wanted:
+  scan to scan (done), scan to submap map, submap to scan map, submap to submap.
+- D5: features come back as a tool for scale; the 2026-11-12 finding is evaluated again on the larger map.
+- New: compress the descriptor (for example 16-bit numbers; "4 float16") and ablate it.
+
+**The decision without a line on the stored freeway runs** (offline, `scripts/study/freeway_decision.py`,
+the 8 stored groups per query, nothing tuned; right = top group within 2 m and 5 deg of the truth):
+
+| Set | Queries | Triples: line | Triples: no line | Quads: line | Quads: no line |
+|---|---|---|---|---|---|
+| FA | 5,679 | 5,380 right, 0 wrong | 5,373, 0 | 5,209, 0 | 5,234, 0 |
+| FB | 588 | 555, 0 | 554, 0 | 532, 0 | 537, 0 |
+| FC | 4,955 | 1,963, 0 | 2,052, 0 | 1,459, 0 | 1,678, 0 |
+| FE | 247 | 10, 0 | 23, 0 | 11, 0 | 20, 0 |
+| FN | 5,178 | 0, 0 | 30, 0 | 0, 0 | 11, 1 |
+
+The 30 FN answers of the triples are Glen Shields frames of 2020-2021 (8 sequences, night and snow among
+them) that are 50-102 m from the freeway drive of 2025; all are at the right place. The one wrong answer of
+the quads has 4 matches of 28 objects and no second group. The ratio rule alone gives 8 wrong answers for the
+triples and the bound alone 128; both together give none. Known limit: the ratio rule failed on EuRoC and
+DigiForests (night report), so it is established for road scenes only.
+
+**Agents** (Opus; each owns its files; freeway-size GPU jobs take a lock; times and memory are measured on
+the idle machine by the kernels agent or the lead):
+
+| Agent | Work | Owns | Starts |
+|---|---|---|---|
+| kernels | S1 in-place lookup for triples and quads; S7 and the descriptor compression ablation (32-bit, 16-bit float, 16-bit fixed, 8-bit; 5 and 4 numbers); S2 compact candidates and sparse vote table; the decision without a line in kernels; reference runs of triples and quads on kernels (Glen Shields, freeway); S3 analysis on the vote keys | `src/ellipse_recog/gpu/` | first |
+| map | S4 stop list; S6 A thinning switches; S6 B oracle (which map objects carry the matches) | map tuple selection, `scripts/study/map_*` | first, CPU and Glen Shields until S1 is in |
+| features | S5 A: the 2026-11-12 gate again on the freeway, then repeatability and selectivity per feature (curvature, shape, height, intensity); S5 B (classes in the key) only if the rule of S5 is met | feature extraction, `scripts/study/feature_*` | first, offline |
+| submap | undistorted submaps on the map side and the query side (true relative poses first, then an odometry); the 2 x 2 ablation of D4; uses the oracle of the map agent | new module `submap`, its scripts | after the map agent's oracle |
+| lead (this session) | the decision without a line as an engine option and its check on all stored runs; the lock and the report table; checks every agent's numbers against the frozen runs; final freeze on Glen Shields validation | `core/decision.py`, configs, docs | now |
