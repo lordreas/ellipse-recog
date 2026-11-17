@@ -1977,10 +1977,19 @@ the decision without a line, without and with the term:
   `ours_engine_noline_local` of [noline.toml](../configs/boreas/noline.toml), Glen Shields validation, 523 queries):
   the same decision as `noline-val` for 523 of 523 queries of both methods (384 and 370 found, no wrong answer,
   none of the 109 not-in-map queries answered), poses equal to 1e-13.
-- **Status: variant, not a frozen choice.** The term was designed after a failure on the freeway. Glen Shields
-  validation with single scans has no wrong answer, so it shows only that the term costs nothing there. Independent
-  checks asked from the agents: the submap rows with wrong answers on Glen Shields validation (submap agent), and
-  full freeway runs with the term in the kernels (kernels agent).
+- **Independent check on Glen Shields validation (submap agent, checked from the result files).** The submap
+  study has rows with wrong answers under the decision without a line (queries that are submaps, maps of
+  windows). 13 rows of 523 queries were run again with the term (`scale-s-x-local-q`, `scale-s-x-local-m`;
+  [scale_submap.md](scale_submap.md), section "Local term of the bound"). Without the term 3 rows answer one
+  not-in-map query each, 19 to 20 km from the truth (count 27 of 270, 18 of 189, 10 of 31; bound 10^-2.2,
+  10^-11.1, 10^-5.4). With the term all 3 are refused (largest shifted count 25, 11 and 9; bound 10^0.2, 10^-1.2,
+  10^-0.1), no row answers a not-in-map query, and the found counts are the same in all 13 rows (one scan 384,
+  chosen submap 410). The 7 near answers stay (right place; heading error 5.0 to 6.0 deg or position 2.07 to
+  2.6 m).
+- **Status: variant, off by default; recommended to the user as part of the decision without a line.** The term
+  was designed after one failure on the freeway. On Glen Shields validation it then stopped 3 of 3 wrong-place
+  answers that it was not designed on and cost no right answer (single scans: 384 and 370 unchanged; 13 submap
+  rows unchanged). Open: the full freeway runs with the term in the kernels (kernels agent).
 
 ### Count at the refined pose (tried, not pursued)
 
