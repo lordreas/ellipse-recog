@@ -80,7 +80,7 @@ def bench(spec: str, Q: dict, repeat: int = 1) -> tuple[dict, pd.DataFrame]:
             res = be.run_compact(x) if g['compact'] else be.run(x)
         else:
             res = be.run_vote(x, m.params['vote'])
-        best, score, _ = m._decide(res, len(x))
+        best, score, _ = m._decide(res, x)
         return res, best, score
 
     for x in Q['x'][:5]:                                   # warm-up on real queries (allocator, kernels)

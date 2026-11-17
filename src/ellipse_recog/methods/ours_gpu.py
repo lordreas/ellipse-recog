@@ -50,8 +50,10 @@ from .ours_vote import VOTE_DEFAULTS, decide
 # compact (triples, in-place lookup): 8-byte candidates and a sparse vote table (scale item S2, same answers)
 # accept: 'line' (count >= a + b N, ours_vote.decide) or 'nfa' (the decision without a line of core/decision.py,
 #   decide_nfa, with the engine's inputs; the triples also take it from `engine.decision = "nfa"`)
+# nfa_local (with accept = 'nfa'): the local term of core/decision.py (log10_local): the top group's count at the
+#   shifted poses NFA_SHIFTS of its pooled pose, counted by the kernels (variant of 2026-11-17, not frozen)
 GPU_DEFAULTS = dict(top=8, decision='top_count', fused=False, votes=False, lookup='grid', gpu_memory_gb=4.0,
-                    live_extraction=False, tuple='quad', map='ours', compact=False, accept='line')
+                    live_extraction=False, tuple='quad', map='ours', compact=False, accept='line', nfa_local=False)
 
 
 def engine_map(workdir: Path, ecfg) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -117,6 +119,10 @@ class OursGpu(Ours):
             raise ValueError('vote parameters need gpu.decision = "vote"')
         if self.triple and self.ecfg.decision == 'nfa':
             self.params['gpu']['accept'] = 'nfa'
+            if self.ecfg.extra.get('nfa_local'):
+                self.params['gpu']['nfa_local'] = True
+        if self.params['gpu']['nfa_local'] and self.params['gpu']['accept'] != 'nfa':
+            raise ValueError('gpu.nfa_local needs the decision without a line (accept = "nfa")')
         if self.params['gpu']['accept'] not in ('line', 'nfa'):
             raise ValueError("gpu.accept must be 'line' or 'nfa'")
         self.backend = self.live = None
@@ -205,18 +211,25 @@ class OursGpu(Ours):
             cache.parent.mkdir(parents=True, exist_ok=True)
             np.savez(cache, **self.chance)
 
-    def _decide(self, res: dict, n: int):
+    def _decide(self, res: dict, x: np.ndarray):
         """(best group or None, score, details) by the configured acceptance rule."""
         if self.params['gpu']['accept'] == 'line':
             best, score = decide(res, self.params['vote'])
             return best, score, {}
-        from ..core.decision import chance_at, decide_nfa
+        from ..core.decision import NFA_SHIFTS, chance_at, decide_nfa
         if not res.get('groups'):
             return None, -np.inf, {}
+        n = len(x)
         top = int(np.lexsort((-res['votes'], -res['count']))[0])
         p = chance_at(self.chance, res['t'][top])
+        shc = None
+        if self.params['gpu']['nfa_local'] and res['count'][top] > 0:     # as the engine: the pooled pose
+            from ..gpu.kernels_tri import shift_counts
+            grid = self.backend.objects if self.triple else self.backend._vote_grid
+            shc = shift_counts(res['R_pool'][top], res['t_pool'][top], NFA_SHIFTS,
+                               self.backend.upload(np.asarray(x, np.float64)), grid)
         best, score, det = decide_nfa(res['count'], res['votes'], res['t'], n, int(res['fits']), p, None,
-                                      min_tests=self.n_views)
+                                      min_tests=self.n_views, shift_counts=shc)
         det['chance_p'] = p
         return best, score, det
 
@@ -307,7 +320,7 @@ class OursGpu(Ours):
             res = self.backend.run_compact(x) if self.params['gpu']['compact'] else self.backend.run(x)
         else:
             res = self.backend.run_vote(x, vote)
-        best, score, det = self._decide(res, len(x))
+        best, score, det = self._decide(res, x)
         timing.update(res.get('timing', {}))
         timing['backend_s'] = time.perf_counter() - t1
         # memory, not time (columns t_gpu_peak_mb, t_gpu_resident_mb, as ours_engine): working memory = peak - resident
@@ -326,6 +339,8 @@ class OursGpu(Ours):
         if det:
             debug.update(chance_p=np.array(det['chance_p']), log10_nfa=np.array(det['log10_nfa']),
                          count_far=np.array(det['count_far']))
+            if 'log10_local' in det:
+                debug.update(log10_local=np.array(det['log10_local']), shift_max=np.array(det['shift_max']))
         if res.get('groups'):
             order = np.lexsort((-res['votes'], -res['count']))
             if best is not None:

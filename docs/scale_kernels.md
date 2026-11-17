@@ -9,6 +9,25 @@ Status (2026-11-17, 23:10): S1, S7, S2, the decision without a line in the kerne
 validation reference runs and the S3 analysis are done; the Glen Shields test reference runs and the freeway runs
 with the lifted caps are running (sections below say which numbers exist). Times are measured under load.
 
+## Summary (numbers below; times measured under load)
+
+| Variant | Glen Shields val found (of 414) | GS test found (of 3,827 in map) | Freeway found FA / FB / FC | Wrong (all sets) | Candidates, freeway median | Engine ms, freeway median (bench, free GPU) | Working memory, freeway max | Map MB per km (freeway) |
+|---|---|---|---|---|---|---|---|---|
+| PyTorch engine, triples (stored runs) | 387 | 3,818 | 94.7 / 94.4 / 39.6% | 0 | 672k (cap 400k) | 36 (runner) | 11.0 GB (16.0 GB with the map) | 51.0 |
+| frozen kernel triples (`ours_gpu_tri_live` layout) | 387 | 3,818 | same answers (bench) | 0 | 505k (bench) | 2.36 | 404 MB | 30.4 |
+| S1, f32 (`ours_gpu_tri_s1sub`) | 387 | 3,818 | 94.7 / 94.4 / 39.6% | 0 | 672k | 2.21 | 152 MB | 19.6 |
+| S1 + S7 none + S2, line (`ours_gpu_tri_k`) | 387 | 3,818 | 94.7 / 94.4 / 39.6% | 0 | 672k | 9.7 | 81.6 MB | 7.6 |
+| the same, no line (`_noline`) | 384 | see step 5 | 94.6 / 94.0 / 41.4% | 0 (2 near) | 672k | 9.7 | 81.6 MB | 7.6 |
+| 8-byte triples (`ours_gpu_tri_k8`, further variant) | 387 | | same answers (bench) | 0 | | 10.1 | 81.6 MB | 5.4 |
+| cap 4 million, line (`_cap4m`) | 387 | | 97.0 / 95.2 / 43.8% | **1** (FC) | 672k | 10.9 | 350 MB | 7.6 |
+| no cap, line (`_nocap`) | 387 | | 96.9 / 94.9 / 43.8% | **1** (FC) | 672k | 10.7 | 668 MB | 7.6 |
+| PyTorch engine, quads (stored runs) | 368 | | 91.7 / 90.5 / 29.4% | 0 | 155k | 42 (runner) | 7.1 GB (8.9 GB with the map) | 28.3 |
+| quads S1 (`ours_gpu_quad_k`), line | 368 | see step 5 | 91.7 / 90.5 / 29.4% | 0 | 155k | 2.31 | 139 MB | 20.1 |
+| quads S1, no line | 370 | see step 5 | 92.2 / 91.3 / 33.5% | 0 (11 FC near) | 155k | | 139 MB | 20.1 |
+
+Every "same answers" is query by query: same status, poses within 1e-10 m (bit-identical against the frozen
+kernels on Glen Shields). Not-in-map answers are in step 5 (none at a wrong place).
+
 ## How to run
 
 - Glen Shields: [configs/boreas/kernels_gs.toml](../configs/boreas/kernels_gs.toml) (map split `outbound`,

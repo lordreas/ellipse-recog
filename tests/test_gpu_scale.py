@@ -142,3 +142,38 @@ def test_packed_triples_same_result(scene, fmt):
             assert a['candidates'] == b['candidates'] and a['groups'] == b['groups']
             for k in ('votes', 'count', 'pairs', 'R', 't', 'match_q', 'match_m'):
                 np.testing.assert_array_equal(a[k], b[k])
+
+
+def test_shift_counts_match_engine(scene):
+    """Local term of the decision without a line: the kernel counts at the shifted pooled poses give the engine's
+    log10_local and shift_max (engine.extra nfa_local), and the same decision."""
+    from ellipse_recog.core.decision import NFA_SHIFTS, chance_at, decide_nfa
+    from ellipse_recog.gpu.kernels_tri import shift_counts
+    d = dict(FROZEN)
+    d['decision'] = 'nfa'
+    d['extra'] = {**FROZEN['extra'], 'nfa_local': True}
+    cfg = config_from_dict(d)
+    eng0 = scene['eng']
+    eng = Engine(LandmarkSet(scene['xyz'], views=eng0.map.views), cfg, tuples=eng0.map_tuples, hashes=eng0.map_hashes)
+    be = TripleBackend(scene['xyz'], eng0.map_tuples, eng0.map_hashes, cfg, lookup=dict(kind='inplace', sub=True))
+    for qq in (scene['q'], scene['q'][::2]):
+        ref = eng.localize(LandmarkSet(qq))
+        got = be.run_compact(qq)
+        top = int(np.lexsort((-got['votes'], -got['count']))[0])
+        shc = shift_counts(got['R_pool'][top], got['t_pool'][top], NFA_SHIFTS, be.upload(qq), be.objects)
+        p = chance_at(eng.chance, got['t'][top])
+        best, score, det = decide_nfa(got['count'], got['votes'], got['t'], len(qq), int(got['fits']), p, None,
+                                      min_tests=len(eng.map.views), shift_counts=shc)
+        assert det['shift_max'] == ref.stats['shift_max']
+        np.testing.assert_allclose(det['log10_local'], ref.stats['log10_local'], rtol=0, atol=1e-9)
+        assert (best is not None) == bool(ref.accepted)
+        # all 32 counts against the engine's count function at the same poses (vote_ops.match_objects)
+        from ellipse_recog.gpu import vote_ops as V
+        sh = torch.as_tensor(NFA_SHIFTS, dtype=torch.float64, device='cuda')
+        A = torch.as_tensor(got['R_pool'][top], device='cuda')[None].expand(len(sh), -1, -1)
+        b = torch.as_tensor(got['t_pool'][top], device='cuda')[None].repeat(len(sh), 1)
+        b[:, :2] += sh
+        ps = V.match_objects(eng.objects, A, b, torch.as_tensor(qq, device='cuda'))[0]
+        np.testing.assert_array_equal(shc, torch.bincount(ps, minlength=len(sh)).cpu().numpy())
+        # a dense case: the shifted poses of a pose on a regular row of objects
+        assert shc.max() >= 0

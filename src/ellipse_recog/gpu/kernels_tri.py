@@ -267,3 +267,20 @@ def regroup(cand, ok, pool_, xq, mtup, xm, gpose, ng, radius: float, n_map_tuple
     launch('tri_regroup', _blocks(n, 128), 128, cand, ok, i32(n), pool_, xq, mtup, xm, gpose, ng, f64(radius),
            np.int64(n_map_tuples), t.keys, t.count, i32(t.bits), d.keys, i32(d.bits), gvotes, cnt, np.uint32(capacity))
     return t, gvotes, cnt
+
+
+# ---- local term of the decision without a line ----------------------------------------------------------------
+def shift_counts(R, t, shifts, xq, grid):
+    """Counts of ``group_solve3`` (unique matches) of the query objects ``xq`` at the pose (R, t + shift) for every
+    horizontal shift (S, 2) in map x, y. R (3, 3), t (3,) float64 numpy; returns (S,) int numpy."""
+    dev = xq.device
+    rt = torch.as_tensor(np.r_[np.asarray(R, np.float64).ravel(), np.asarray(t, np.float64)], device=dev)
+    sh = torch.as_tensor(np.ascontiguousarray(shifts, np.float64), device=dev)
+    nq = len(xq)
+    out = torch.zeros(len(sh), dtype=torch.int32, device=dev)
+    shared = nq * 4 + 4 + nq * 8 + 16
+    if shared > 44 * 1024:
+        raise ValueError(f'{nq} query objects exceed the shared memory of shift_counts')
+    launch('shift_counts', len(sh), 256, rt, sh, i32(len(sh)), xq, i32(nq), grid.ox, grid.ids, grid.start, grid.count,
+           grid.okeys, i32(grid.nkeys), *grid.scalars, out, shared=shared)
+    return out.cpu().numpy()

@@ -875,3 +875,85 @@ extern "C" __global__ void tri_regroup(const i64* __restrict__ cand, const int* 
     if (hash_insert(dkeys, nullptr, dbits, (unsigned long long)((g << 40) | ((i64)t * n_map_tuples + row))))
         atomicAdd(gvotes + g, 1ULL);
 }
+
+// =============================================================================================
+// local term of the decision without a line (core/decision.py, log10_local; engine.extra nfa_local): the count of
+// group_solve3 (unique matches within the count radius, float32 as vote_ops.match_objects) of the query at the
+// pose (R, t + shift_s) for every horizontal shift in map x, y. One block per shift; out[s] = number of matches.
+// =============================================================================================
+extern "C" __global__ void shift_counts(const double* __restrict__ Rt, const double* __restrict__ shifts, int nshift,
+                                        const double* __restrict__ xq, int nq,
+                                        const float* __restrict__ ox, const i64* __restrict__ oid,
+                                        const i64* __restrict__ ostart, const i64* __restrict__ ocount,
+                                        const i64* __restrict__ okeys, int nkeys,
+                                        int onx, int ony, float olox, float oloy, float oc_inv, float orad,
+                                        float orad2, float oinv_r2, double ocx, double ocy, double ocz,
+                                        int* __restrict__ out)
+{
+    extern __shared__ char smem[];
+    __shared__ int wcount[32];
+    const int sidx = blockIdx.x;
+    if (sidx >= nshift) return;
+    int* mq = (int*)smem;
+    long long* pk2 = (long long*)(mq + nq + (nq & 1));
+    double R[9];
+#pragma unroll
+    for (int k = 0; k < 9; ++k) R[k] = Rt[k];
+    const double t0 = Rt[9] + shifts[2 * sidx], t1 = Rt[10] + shifts[2 * sidx + 1], t2 = Rt[11];
+    const double tx = t0 - ocx, ty = t1 - ocy, tz = t2 - ocz;
+    for (int i = threadIdx.x; i < nq; i += blockDim.x) {
+        const double ax = xq[3 * i], ay = xq[3 * i + 1], az = xq[3 * i + 2];
+        const float px = (float)((R[0] * ax + R[1] * ay + R[2] * az) + tx);
+        const float py = (float)((R[3] * ax + R[4] * ay + R[5] * az) + ty);
+        const float pz = (float)((R[6] * ax + R[7] * ay + R[8] * az) + tz);
+        const long long bx = (long long)floorf(__fmul_rn(__fsub_rn(__fsub_rn(px, orad), olox), oc_inv));
+        const long long by = (long long)floorf(__fmul_rn(__fsub_rn(__fsub_rn(py, orad), oloy), oc_inv));
+        long long best = 0x7fffffffffffffffLL;
+        float bd = 0.f;
+#pragma unroll
+        for (int c = 0; c < 4; ++c) {
+            const long long cx = bx + (c >> 1), cy = by + (c & 1);
+            if (cx < 0 || cx >= onx || cy < 0 || cy >= ony) continue;
+            const i64 cid = cx * ony + cy;
+            i64 s0, n0;
+            ocell(okeys, nkeys, ostart, ocount, cid, s0, n0);
+            for (i64 e = s0; e < s0 + n0; ++e) {
+                const float dx = __fsub_rn(ox[3 * e], px), dy = __fsub_rn(ox[3 * e + 1], py), dz = __fsub_rn(ox[3 * e + 2], pz);
+                const float d2 = __fadd_rn(__fadd_rn(__fmul_rn(dx, dx), __fmul_rn(dz, dz)), __fmul_rn(dy, dy));
+                if (d2 <= orad2) {
+                    const long long pk = ((long long)__fmul_rn(__fmul_rn(d2, oinv_r2), 1048575.f) << 23) | e;
+                    if (pk < best) { best = pk; bd = d2; }
+                }
+            }
+        }
+        if (best != 0x7fffffffffffffffLL) {
+            long long qz = (long long)__fmul_rn(__fmul_rn(bd, oinv_r2), 1048575.f);
+            if (qz > 1048575) qz = 1048575;
+            mq[i] = (int)oid[best & ((1LL << 23) - 1)];
+            pk2[i] = (qz << 20) | i;
+        } else mq[i] = -1;
+    }
+    __syncthreads();
+    int base = 0;
+    {
+        const int lane = threadIdx.x & 31, w = threadIdx.x >> 5, nw = blockDim.x >> 5;
+        for (int r0 = 0; r0 < nq; r0 += blockDim.x) {
+            const int i = r0 + threadIdx.x;
+            bool win = false;
+            if (i < nq) {
+                const int m = mq[i];
+                if (m >= 0) {
+                    win = true;
+                    for (int j = 0; j < nq && win; ++j)
+                        if (j != i && mq[j] == m && pk2[j] < pk2[i]) win = false;
+                }
+            }
+            const unsigned b = __ballot_sync(FULL, win);
+            if (lane == 0) wcount[w] = __popc(b);
+            __syncthreads();
+            for (int j = 0; j < nw; ++j) base += wcount[j];
+            __syncthreads();
+        }
+    }
+    if (threadIdx.x == 0) out[sidx] = base;
+}
