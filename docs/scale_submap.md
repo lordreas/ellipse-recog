@@ -214,7 +214,35 @@ route (Glen Shields outbound: 4.48 km): the frozen scan map holds 380 MB, 84.8 M
 | objects, 10 m windows, seen by 2 keyframes | one scan | 93.7% (388) | 361 | 0 / 0 | 0 / 0 | 53% | 7.8% | 21k | 50,403 | 1.92 M | 894 | 42 |
 | objects, 20 m windows, seen by 2 keyframes | objects, 20 m, 0 m apart, 2 scans | 89.6% (371) | 363 | 0 / 0 | 0 / 0 | 51% | 8.5% | 36k | 56,550 | 1.96 M | 446 | 43 |
 
-MAP_MORE
+Windows have half overlap (one window every half length); keyframes are 2 m apart. "Seen by k keyframes": a
+merged object of the scan map is in the view of a window if at least k keyframes of the window observed it; the
+map keeps the objects of some view. Points windows: form (i), objects extracted once per window, merged over
+windows.
+
+Reading:
+
+- **Form points on the map side fails** for both query kinds (292-364 of 414): the window objects reappear in
+  the next window only for 41-48% (section 1), so a query object rarely meets the same window object.
+- **Form objects (views of windows over the scan-map objects) shrinks the map without loss.** Fewer views give
+  fewer and other triples: 10 m windows with 2 keyframes hold 1.92 M triples (46% of 4.18 M) and 42 MB per km
+  (half); one-scan queries find 388 (scan map 384) and submap queries 408 (scan map 410), no wrong answer.
+- **With submap queries the map can keep only stable objects.** Objects seen by 3 keyframes of a 40 m window:
+  33,407 objects (49%), 1.04 M triples (25%), 25 MB per km (30%); submap queries still find 396, more than one scan
+  on the scan map (384), no wrong answer; one-scan queries drop to 353. With 4 keyframes (20,879 objects, 0.65 M
+  triples, 18 MB per km) submap queries find 401 with one near answer (0.65 m, 5.02 deg). The map oracle of the
+  agent "map" found that the scan map cannot be thinned to stable objects for one-scan queries; a submap query
+  is itself made of stable objects (seen from points 4 m apart), so it matches them.
+- **The decision becomes less safe on some window maps.** 20 m windows with 2 keyframes answered one not-in-map
+  query with a submap query (18 of 189 objects matched at a wrong place 20 km away, chance p = 0.006 in that map
+  cell, log10 NFA -11): the a-contrario bound assumes independent objects, and a submap of stable roadside objects
+  is not. The line rejects it. Near answers (0.3-1.3 m, 5.0-6.0 deg) appear on 20 m windows (1-2 per run).
+
+**Choice (map): two operating points, both from this table.** (a) Half map: windows of 10 m, objects seen by 2
+keyframes (no loss for either query kind). (b) Stable map: windows of 40 m, objects seen by 3 keyframes (30% of
+the map; only with submap queries). Both are relative to the keyframe spacing of the map drive (2 m on Glen
+Shields, 2.6 m on the freeway). Section 3 and the freeway report both.
+
+MAP_FRONTIER
 
 ## 3. The 2 x 2 table on Glen Shields
 
