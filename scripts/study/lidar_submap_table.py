@@ -125,8 +125,26 @@ def object_rows(rid: str) -> list[dict]:
     return out
 
 
-CELLS = (('scan', 'scan', 'scan to scan'), ('scan', 'win', 'scan to submap map'), ('sub', 'scan', 'submap to scan map'),
-         ('sub', 'win', 'submap to submap'))
+def map_label(m: str) -> str:
+    """'scan map' or 'window map <length> m, <k> keyframes' (form objects) / 'points window map <length> m'."""
+    if m == 'scan':
+        return 'scan map'
+    p = m.split('-')
+    if 'pts' in m:
+        return f'points window map {p[0][1:]} m'
+    return f'window map {p[0][1:]} m, {p[2][3:]} keyframes'
+
+
+def cells_of(T: pd.DataFrame) -> list:
+    """(query kind, map, label) of every cell in the table: maps in order scan first, then by name."""
+    maps = sorted(set(T['map']), key=lambda m: (m != 'scan', m))
+    out = []
+    for m in maps:
+        for qk in ('scan', 'sub'):
+            if ((T['qk'] == qk) & (T['map'] == m)).any():
+                q = 'scan' if qk == 'scan' else 'submap'
+                out.append((qk, m, f'{q} to {map_label(m)}'))
+    return out
 
 
 def two_by_two(T: pd.DataFrame) -> str:
@@ -134,7 +152,6 @@ def two_by_two(T: pd.DataFrame) -> str:
     the other numbers per cell. Query ``scan`` / other = submap; map ``scan`` / other = submap map."""
     T = T.copy()
     T['qk'] = np.where(T['query'] == 'scan', 'scan', 'sub')
-    T['mk'] = np.where(T['map'] == 'scan', 'scan', 'win')
     sets = [s for s in ('A', 'B', 'B2', 'C', 'D', 'FA', 'FB', 'FC', 'FC 15-30 m', 'FC 30-40 m', 'FC 40-50 m', 'in-map')
             if s in set(T['set'])]
     absent = [s for s in ('E', 'FN') if s in set(T['set'])]
@@ -148,8 +165,8 @@ def two_by_two(T: pd.DataFrame) -> str:
         out.append('')
         out.append('| Cell | ' + ' | '.join(sets + absent) + ' |')
         out.append('|---|' + '---|' * (len(sets) + len(absent)))
-        for qk, mk, label in CELLS:
-            C = D[(D['qk'] == qk) & (D['mk'] == mk)]
+        for qk, mk, label in cells_of(T):
+            C = D[(D['qk'] == qk) & (D['map'] == mk)]
             if C.empty:
                 continue
             cells = []
@@ -179,8 +196,8 @@ def two_by_two(T: pd.DataFrame) -> str:
                'query objects | query triples | at query cap | candidates | at candidate cap | map objects | '
                'map triples | map MB per km |')
     out.append('|---|' + '---|' * 12)
-    for qk, mk, label in CELLS:
-        C = D[(D['qk'] == qk) & (D['mk'] == mk)]
+    for qk, mk, label in cells_of(T):
+        C = D[(D['qk'] == qk) & (D['map'] == mk)]
         if C.empty:
             continue
         r = C.iloc[0]

@@ -216,6 +216,21 @@ route (Glen Shields outbound: 4.48 km): the frozen scan map holds 380 MB, 84.8 M
 
 MAP_MORE
 
+## 3. The 2 x 2 table on Glen Shields
+
+Query: one scan, or the chosen submap (40 m, 4 m apart, form objects, oracle odometry). Map: the frozen scan map,
+or the chosen window map (objects of the scan map, one view per 10 m window, objects seen by 2 keyframes of the
+window). Runs `scale-s-val-2x2` (validation) and `scale-s-test-2x2` (test, 6 jobs), with the common ICP and the
+oracle; table script `lidar_submap_table.py --two-by-two`.
+
+### 3.1 Validation
+
+VAL_2X2
+
+### 3.2 Test
+
+TEST_2X2
+
 ## 4. Freeway (report; nothing chosen here)
 
 Map `freeway` (57.4 km, frozen objects and triples), the choices of section 2 applied once. Engine: the PyTorch
