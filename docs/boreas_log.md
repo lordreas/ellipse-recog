@@ -1892,3 +1892,97 @@ Right answers at (2 m, 5 deg), frozen triples (quads in brackets):
   of the triples stay moved (FC), 5 beyond 15 m. Freeway sweep, for information only (nothing is chosen on the
   freeway): gate 0.6 keeps 7,893 of 7,908, gate 0.7 keeps 7,904, gate 0.8 keeps all; Glen Shields validation
   does not separate gates between 0.48 and 0.60, and a gate of 0.8 starts to lose precise answers there.
+
+## 2026-11-17, night: checks of the agents' runs; one wrong answer with a lifted candidate cap; a local term for the bound
+
+### Agents' numbers checked from the result files
+
+Counts below are recomputed by the lead from `results.parquet` of each run (found = status ok and within 2 m and
+5 deg before ICP; near = 2-15 m; wrong = beyond 15 m), not copied from the agents' documents.
+
+- **Kernels, freeway, all 16,647 queries.** `scale-k-fw-tri-k` (reference triples on kernels: in-place lookup, no
+  stored descriptor, compact candidates) against `freeway-tri` + `freeway-tri-fc` (PyTorch engine): same status
+  for 16,647 of 16,647, 7,908 answered by both, largest pose difference 4.4e-11. `scale-k-fw-quad-s1sub` against
+  `freeway-quad` + `freeway-quad-fc`: 16,647 of 16,647, 7,211 answered, 3.6e-11. GPU peak of the triples run 517
+  MB with a map of 436 MB (7.6 MB per km); the PyTorch run peaked at 16.0 GB with a map of 2.9 GB.
+- **Kernels, decision without a line in the kernels** (`scale-k-fw-tri-k-noline`, `scale-k-fw-quad-k-noline`):
+  answered FA 5,373, FB 554, FC 2,052, FE 23, FN 28 (triples) and 5,234, 537, 1,671, 20, 10 (quads), the counts
+  of the offline table of the evening. No answer beyond 15 m. Near answers: triples 2 (2.08 and 2.10 m), quads 13
+  (0.65 to 3.2 m; two of them fail the 5 deg only).
+- **Map, stop list `cap_random` 20%** (`scale-m-fw-*`, `scale-m-test-*`, PyTorch engine, frozen line): freeway FA
+  5,423, FB 560, FC 2,045 found (frozen 5,380, 555, 1,963), FC after ICP 1,923, FE 10 answered, FN 0, no near or
+  wrong answer; Glen Shields test 3,821 found (frozen 3,818), 3,816 after ICP, none on E. `min_obs` 3 with the
+  stop list: freeway 5,361, 553, 1,821; test 3,807. (The agent's test table repeated the before-ICP numbers in
+  its after-ICP column; corrected in commit 5603fab.)
+- **Features** (evening): the chosen key finds 389 of 414 on validation (frozen 387), 3,814 on the test (3,818),
+  862 against 873 on the freeway stretch queries, no wrong answer; the agent's verdict is not to build the key.
+
+### The wrong answer of the lifted cap
+
+`scale-k-fw-tri-k-cap4m` (kernels agent; reference triples with `max_candidates` 4 million instead of 400,000;
+frozen line; a variant, not a frozen setting): FA 5,509 (97.0%), FB 560 (95.2%), FC 2,172 (43.8%), FE 13, FN 0, and
+**one answer at a wrong place**: FC query `4f2b5e4efc7b677e`, 3,158 m and 167 deg from the truth. It is the first
+wrong-place answer before ICP on the freeway in any run. Both rules accept it: count 49 of 178 objects against
+the line 47.1; no line: far count 15 (ratio 3.3), bound 10^-3.2.
+
+What happened ([wrong_cap4m.py](../scripts/study/wrong_cap4m.py), figure
+`data/work/demos/vote_study/wrong_cap4m.png` from [wrong_cap4m_fig.py](../scripts/study/wrong_cap4m_fig.py)):
+
+- The top group has 13 votes of 2.0 million candidates (the other groups 9 to 18), so the votes do not single it
+  out; its count does.
+- At the answer the map has a dense band of low objects on both sides of the road: 1,519 map objects within 80 m
+  (972 at the true place), chance table p = 0.1065 (99th percentile of the table), so 19 chance matches expected.
+- The query shifted along the band from -8 to +36 m matches 39 to 52 of its 178 objects at every 2 m step. The
+  count of 49 is the level of the band, not a peak. At the true place the count is 46 with a sharp peak: 4 to 20
+  at every shift of 6 m or more.
+- The ratio rule does not see it: it compares with the other vote groups (best 15), and the shifted poses get no
+  votes. The bound does not see it: the chance table is measured with random rotations, and a pose aligned with
+  the band matches 2.5 times more often than a random one.
+- At the frozen cap the group of this pose is not found (best count 17), so no rule is asked.
+
+### Local term of the bound (variant, off by default)
+
+`core/decision.py`: `NFA_SHIFTS` (32 poses: the top group's pooled pose moved by 6, 10, 14 and 18 m in 8
+directions each, same heading), `log10_local`, `decide_nfa(..., shift_counts=)`; engine option `nfa_local`
+(`core/engine.py`), commit 0795c2c. The query is counted at the 32 shifted poses with the rule of the group
+count. Each shifted pose is one more test with its own measured chance rate c_s / n:
+
+    H P(Binomial(n, p) >= k) + sum over s of P(Binomial(n, c_s / n) >= k) < 0.01
+
+No new threshold: the same 0.01; the rings lie beyond the 5 m of the ratio rule and inside the 20 m of the chance
+table. A correct answer has shifted counts at the chance level, so its term is far below the bound; on a band
+c_s is near k and one shifted pose alone gives a term near 0.5.
+
+Offline on the stored groups ([shift_contrast.py](../scripts/study/shift_contrast.py); approximation: the shifted
+counts are taken at the final pose, the engine takes them at the pooled pose). Right answers / near / wrong of
+the decision without a line, without and with the term:
+
+| Run | Without the term | With the term | Right answers lost |
+|---|---|---|---|
+| Glen Shields validation, triples | 384 / 0 / 0 | 384 / 0 / 0 | 0 |
+| Glen Shields validation, quads | 370 / 0 / 0 | 370 / 0 / 0 | 0 |
+| Freeway, triples, frozen cap | 8,028 / 2 / 0 | 8,024 / 2 / 0 | 4 (FA 2, FC 2) |
+| Freeway, triples, cap 4 million | 8,249 / 2 / 1 | 8,249 / 2 / 0 | 0 |
+| Freeway, quads | 7,459 / 13 / 0 | 7,452 / 12 / 0 | 7 |
+
+- The wrong answer is refused with a bound of 10^-0.06 (limit 10^-2). Margin of the right answers: the local term
+  is below 10^-6.7 for all 384 right answers on Glen Shields validation; on the freeway (cap 4 million) its 99.9th
+  percentile is 10^-5.7.
+- Two other forms were tried on the same data. p = the larger of the table value and the mean share at the shifted
+  poses: refuses the wrong answer by a small margin only (10^-1.7). p = the largest share at a shifted pose: safe,
+  but it loses 62 right answers of 8,028 (triples, frozen cap) and 100 of 7,459 (quads).
+- **Status: variant, not a frozen choice.** The term was designed after a failure on the freeway. Glen Shields
+  validation with single scans has no wrong answer, so it shows only that the term costs nothing there. Independent
+  checks asked from the agents: the submap rows with wrong answers on Glen Shields validation (submap agent), and
+  full freeway runs with the term in the kernels (kernels agent).
+
+### Count at the refined pose (tried, not pursued)
+
+The engine counts the matches of a group at its pooled pose and then refits the pose on them. For some right
+freeway answers the same query matches far more objects at the refitted pose (28 to 80, 50 to 92, 23 to 58).
+[recount.py](../scripts/study/recount.py) counts at the final pose and after one and two further fits (6 DoF),
+and applies the decisions to these counts. Glen Shields validation, decision without a line: triples 384 right
+with the stored count, 385 at the final pose, 383 and 382 after one and two more fits; quads 370, 374, 373, 372,
+with 1, 2 and 2 answers on the 109 not-in-map queries (none with the stored count; the local term stops one of
+them). The median count of the top group does not change (85). No gain on validation and new answers on
+not-in-map queries: not pursued.
