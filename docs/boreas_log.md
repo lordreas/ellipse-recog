@@ -1815,3 +1815,80 @@ Commands:
     env -u PYTHONPATH uv run python -m ellipse_recog.eval.run --config configs/boreas/freeway.toml \
         --run-id freeway-tri-fc --refine-only
     env -u PYTHONPATH uv run python scripts/boreas/freeway_bands.py freeway-tri freeway-quad freeway-tri-fc freeway-quad-fc
+
+## 2026-11-17, evening: decision without a line in the engine; what the common ICP does (user's decisions)
+
+Scale work started after the user's go on [scale_plan.md](scale_plan.md): three agents (kernels, map, features),
+results in `docs/scale_kernels.md`, `docs/scale_map.md`, `docs/scale_features.md`. This section holds the two
+items of the lead session.
+
+### Decision without a line (`decision = "nfa"`)
+
+- **Rule** ([decision.py](../src/ellipse_recog/core/decision.py), `decide_nfa`): the best group is answered if
+  its count is at least 3 times the best count more than 5 m away, and `H * P(Binomial(N, p) >= count) < 0.01`.
+  `N` = query objects. `p` = chance that a query object lands within the count radius (0.8 m) of a map object at
+  a wrong pose; it comes from a table measured on the map (per 40 m cell: map objects moved by random rigid
+  motions, `chance_table`), so a query costs one table read. No value is fitted to a data set.
+- **Change against the study of 2026-11-13:** `H` is the number of candidates, but at least the number of map
+  views (`nfa_tests = "views"`, the default). Reason: the one wrong answer of the quads on the freeway (an FN
+  frame with 4 of 28 objects matched) came from a query with a single candidate pose, so `H = 1` and the bound
+  was weak. A map with V views has at least V places for a chance group. The floor changes that one decision
+  and no other decision of any stored run (Glen Shields validation and test, freeway, triples and quads). It was
+  found on freeway data; it has no free value, and Glen Shields validation is identical with and without it.
+- **Engine option:** `decision = "nfa"` in the `engine` table of a method
+  ([noline.toml](../configs/boreas/noline.toml): `ours_engine_tri_noline`, `ours_engine_noline`). The frozen
+  methods keep the line. Live run `noline-val` (Glen Shields validation): 523 of 523 decisions equal the offline
+  rule for both methods.
+- **Result, offline on the stored groups** ([decision_check.py](../scripts/study/decision_check.py), table
+  `data/work/demos/vote_study/decision_check_table.csv`; right answers, "right" = top group within 2 m and 5 deg):
+
+| Data | Set | Queries | Triples: line | Triples: no line | Quads: line | Quads: no line |
+|---|---|---:|---:|---:|---:|---:|
+| Glen Shields validation | A, B, B2, C, D | 414 | 387 | 384 | 368 | 370 |
+| Glen Shields validation | E (not in map) | 109 | 0 answered | 0 answered | 0 answered | 0 answered |
+| Glen Shields test | A, B, B2, C, D | 3,827 | 3,818 | 3,816 | - | - |
+| Glen Shields test | E (not in map) | 615 | 0 answered | 0 answered | - | - |
+| Freeway | FA | 5,679 | 5,380 | 5,373 | 5,209 | 5,234 |
+| Freeway | FB | 588 | 555 | 554 | 532 | 537 |
+| Freeway | FC | 4,955 | 1,963 | 2,052 | 1,459 | 1,671 |
+| Freeway | FE | 247 | 10 | 23 | 11 | 20 |
+| Freeway | FN (not in map by label) | 5,178 | 0 answered | 28 answered | 0 answered | 10 answered |
+
+  Wrong answers: 0 in every cell. The FN answers are Glen Shields frames of 2020-2021 that are 50-102 m from the
+  freeway drive of 2025; every one is at the true place (label rule: more than 50 m = not in map). Each part of
+  the rule alone is not safe: ratio alone 8 wrong (freeway triples), bound alone 76 wrong.
+- **Limit (unchanged):** the 5 m of the ratio rule assume road scenes; the rule failed on EuRoC and DigiForests
+  in the night report of 2026-11-13.
+- The kernel methods get the same rule from the agent "kernels" (same function); their debug files will store
+  the groups so that this check also runs on them.
+
+### What the common ICP does to right answers, and a fitness gate (reference)
+
+Offline from the stored columns of each run ([icp_gate.py](../scripts/boreas/icp_gate.py), tables
+`data/work/demos/freeway/icp_gate.csv`, `icp_gate_sweep.csv`). The ICP fitness is the share of scan points within
+0.5 m of the dense map after the ICP. Gate: use the ICP pose only if the fitness is at least 0.5, else keep the
+pose of the method (`FITNESS_GATE` in [metrics.py](../src/ellipse_recog/eval/metrics.py)). The gate was chosen on
+Glen Shields validation only: there the answers that the ICP moves away have a fitness of 0.37-0.47 and the ones
+it keeps 0.61 or more. The columns "after ICP" of every run are unchanged; the gate is a third column in
+reports (`*_gate`).
+
+Right answers at (2 m, 5 deg), frozen triples (quads in brackets):
+
+| Data | Before ICP | After ICP | Moved out by the ICP | Of these beyond 15 m | After ICP with the gate |
+|---|---:|---:|---:|---:|---:|
+| Glen Shields validation | 387 (368) | 378 (364) | 9 (4), all in set C | 0 | 387 (368) |
+| Glen Shields test | 3,818 | 3,813 | 5, all in set C | 0 | 3,818 |
+| Freeway FA | 5,380 (5,209) | 5,380 (5,209) | 0 | 0 | 5,380 (5,209) |
+| Freeway FB | 555 (532) | 555 (532) | 0 | 0 | 555 (532) |
+| Freeway FC | 1,963 (1,459) | 1,843 (1,353) | 120 (106) | 32 (27) | 1,920 (1,426) |
+| Freeway FE | 10 (11) | 5 (6) | 5 (5) | 5 (2) | 10 (11) |
+
+- The ICP never moves a wrong answer to the right place (there is none), and it moves right answers away only
+  where the scan and the dense map overlap little: set C (other seasons) and the far carriageway (FC, FE). There
+  it costs 6.1% of the right answers of the triples (120 of 1,963; quads 7.3%), and 1.6% end more than 15 m off.
+- Where the overlap is good the ICP improves the precise level (0.25 m, 2 deg): Glen Shields test 3,769 to 3,793,
+  freeway FA 5,356 to 5,367.
+- With the gate of 0.5: no loss on Glen Shields (validation and test). On the freeway 43 of the 125 moved answers
+  of the triples stay moved (FC), 5 beyond 15 m. Freeway sweep, for information only (nothing is chosen on the
+  freeway): gate 0.6 keeps 7,893 of 7,908, gate 0.7 keeps 7,904, gate 0.8 keeps all; Glen Shields validation
+  does not separate gates between 0.48 and 0.60, and a gate of 0.8 starts to lose precise answers there.

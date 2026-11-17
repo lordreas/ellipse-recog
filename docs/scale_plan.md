@@ -256,3 +256,13 @@ the idle machine by the kernels agent or the lead):
 | features | S5 A: the 2026-11-12 gate again on the freeway, then repeatability and selectivity per feature (curvature, shape, height, intensity); S5 B (classes in the key) only if the rule of S5 is met | feature extraction, `scripts/study/feature_*` | first, offline |
 | submap | undistorted submaps on the map side and the query side (true relative poses first, then an odometry); the 2 x 2 ablation of D4; uses the oracle of the map agent | new module `submap`, its scripts | after the map agent's oracle |
 | lead (this session) | the decision without a line as an engine option and its check on all stored runs; the lock and the report table; checks every agent's numbers against the frozen runs; final freeze on Glen Shields validation | `core/decision.py`, configs, docs | now |
+
+## 9. Progress (2026-11-17, evening)
+
+- The user gave the go. Agents "kernels", "map" and "features" run; "submap" starts after the map oracle. Their
+  results: `docs/scale_kernels.md`, `docs/scale_map.md`, `docs/scale_features.md`.
+- GPU lock for all sessions: [gpu_lock.sh](../scripts/tools/gpu_lock.sh).
+- Lead, done: the decision without a line as an engine option (`decision = "nfa"`), with one change (tested
+  poses at least the number of map views), checked on all stored runs and in a live validation run; the ICP
+  fitness gate as reference columns and the table of what the ICP does. Both in
+  [boreas_log.md](boreas_log.md), section "2026-11-17, evening".
