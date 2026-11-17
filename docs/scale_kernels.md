@@ -171,6 +171,22 @@ Runs `scale-k-val-ours_gpu_tri_s7_*`; table `data/work/demos/scale/kernels/s7_va
 1 x radius costs 4.8 B per triple on Glen Shields (32 sub-cell offsets per occupied cell, 27 triples per cell)
 and about 1 B on the freeway (124 triples per cell).
 
+**Freeway** (57.36 km, 34,376,018 map triples, 626,189 map objects; GPU memory after the map load, bench; all
+answers identical to the PyTorch runs where checked):
+
+| Layout | Map on GPU, MB | Bytes per map triple (all map structures / triples) | MB per km |
+|---|---|---|---|
+| PyTorch engine (2026-11-16) | 2,926 | 89.2 | 51.0 |
+| frozen kernel layout (`ours_gpu_tri_live` lookup) | 1,746 | 53.3 | 30.4 |
+| in place, f32, cells 1 r (S1) | 1,125 | 34.3 | 19.6 |
+| chosen: in place, none, cells 2 r (`ours_gpu_tri_k`) | 436 | 13.3 | 7.6 |
+| alternative: none, cells 1 r (`ours_gpu_tri_k_sub`) | 470 | 14.3 | 8.2 |
+| further variant: none, 8-byte triples (`ours_gpu_tri_k8`) | 307 | 9.4 | 5.4 |
+
+The budget of 10 MB per km holds with the chosen layout (7.6) and with the 8-byte triples (5.4). The rest above the
+triples is the map objects (float64 positions, the sparse object grid of the count) and the cell table. Engine
+time: see the freeway timing tables (the chosen layout costs about 7 ms per query on the freeway).
+
 Reading: every 5-number storage gives the same found, wrong and not-in-map answers; the candidates differ by at
 most 6 of 47,412 (pairs at the radius). Four numbers are not enough on their own: the lookup returns 4.8 to 22
 times more candidates. Dropping a height difference keeps or raises the found count (386-391), dropping a
@@ -348,6 +364,16 @@ deg; after ICP = still within 2 m and 5 deg after the common ICP; wrong = answer
 | | FE | 247 | | | 10 (all at the right place; 5 stay after ICP) | 722k (85.4%) | 13.9 / 24.6 / 32.9 | 81.5 / 81.5 | |
 | | FN | 5,178 | | | 0 | 294k (26.2%) | 12.7 / 19.9 / 37.0 | 80.3 / 81.7 | |
 
-Wrong answers before ICP: 0 near, 0 wrong place in every set. Same answers as the PyTorch runs `freeway-tri` and
-`freeway-tri-fc` for all 16,647 queries (largest pose difference 4.4e-11 m), so S2 and the S7 storage are exact on
-the freeway too.
+| triples (b) no line `scale-k-fw-tri-k-noline` | FA | 5,679 | 5,372 (94.6%) + 1 near (2.08 m) | 5,373 / 0 / 0 | | 672k (78.6%) | 14.1 / 23.5 / 44.4 | 81.5 / 81.6 | 436 (7.6) |
+| | FB | 588 | 553 (94.0%) + 1 near (2.10 m) | 554 / 0 / 0 | | 353k (43.5%) | 13.3 / 23.4 / 42.8 | 80.9 / 81.5 | |
+| | FC | 4,955 | 2,052 (41.4%) | 1,932 / 87 / 33 | | 660k (80.4%) | 13.3 / 21.3 / 38.7 | 81.5 / 81.6 | |
+| | FE | 247 | | | 23 (all at the right place; 9 stay after ICP) | 722k (85.4%) | 14.4 / 25.2 / 36.5 | 81.5 / 81.5 | |
+| | FN | 5,178 | | | 28 (all at the right place: Glen Shields frames 50-102 m from the freeway; 1 stays after ICP) | 294k (26.2%) | 13.8 / 22.2 / 39.0 | 80.3 / 81.7 | |
+
+Triples, (a): no wrong answer before ICP (0 near, 0 wrong place in every set); same answers as the PyTorch runs
+`freeway-tri` and `freeway-tri-fc` for all 16,647 queries (largest pose difference 4.4e-11 m), so S2 and the S7
+storage are exact on the freeway too. (b): the answered counts equal the lead's offline table of the stored
+PyTorch groups (FA 5,373, FB 554, FC 2,052, FE 23, FN 28); 2 of the new answers are 2.08 and 2.10 m from the truth
+(near, not wrong place; the common ICP brings both within 2 m). The decision itself adds no wrong answer; the
+common ICP moves 33 correct FC answers to a wrong place (beyond 30 m from the map; known, log of 2026-11-17).
+After-ICP columns: 7,812 copied from the PyTorch runs (identical poses), 218 computed.
