@@ -12,8 +12,9 @@ installed (the odometry example of ``small_gicp``, plus the de-skew of KISS-ICP)
 - registration: every ``stride``-th point (3) of the scan, downsampled to ``voxel`` (0.5 m), VGICP against a
   Gaussian voxel map (``map_voxel`` 1 m) of the scans already registered, initial guess from constant velocity.
 
-The window is the query's submap length plus a margin (``margin`` m); a scan that is not on disk (freeway: only
-the downloaded scans) ends the window. The result is cached per query scan under ``cache_root``.
+The window is the query's submap length plus a margin (``margin`` m), at least ``span`` (50 m); a scan that is not
+on disk (freeway: only the downloaded scans) ends the window. The result is cached per query scan under
+``cache_root``.
 """
 from __future__ import annotations
 
@@ -73,9 +74,11 @@ class OdometryMotion:
     label = 'odometry'
 
     def __init__(self, seq: Sequence, cache_root: Path | None = None, margin: float = 10.0, voxel: float = 0.5,
-                 map_voxel: float = 1.0, max_corr: float = 2.0, threads: int = 6, max_scans: int = 400,
-                 stride: int = 3):
+                 map_voxel: float = 1.0, max_corr: float = 2.0, threads: int = 4, max_scans: int = 400,
+                 stride: int = 3, span: float = 50.0):
         self.seq = seq
+        self.span = span                              # least window length (m), so that one cached run serves
+                                                      # every submap length up to span - margin
         self.stamps = seq.lidar.stamps
         self.margin, self.voxel, self.map_voxel, self.max_corr = margin, voxel, map_voxel, max_corr
         self.threads, self.max_scans, self.stride = threads, max_scans, stride
@@ -91,14 +94,15 @@ class OdometryMotion:
 
     def window(self, iq: int, length: float) -> WindowOdometry:
         path = None
+        need = max(length + self.margin, self.span)
         if self.cache is not None:
-            path = self.cache / f'{int(self.stamps[iq])}-{length + self.margin:g}.npz'
+            path = self.cache / f'{int(self.stamps[iq])}-{need:g}.npz'
             if path.exists():
                 z = np.load(path)
                 idx = z['idx']
                 return WindowOdometry(self.stamps, {int(i): T for i, T in zip(idx, z['T'])},
                                       {int(i): r for i, r in zip(idx, z['rate'])})
-        poses, rates = self.run(iq, length + self.margin)
+        poses, rates = self.run(iq, need)
         if path is not None:
             path.parent.mkdir(parents=True, exist_ok=True)
             idx = np.array(sorted(poses))

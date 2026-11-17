@@ -92,3 +92,36 @@ def test_last_scan_of_oracle_submap_is_the_query_frame():
     near = np.linalg.norm(q0[:, :2], axis=1) < 30
     d, _ = cKDTree(q).query(q0[near][::20])
     assert np.median(d) < 0.15
+
+
+def test_log_se3_inverts_rate_transform():
+    from ellipse_recog.submap.odometry import log_se3
+    rng = np.random.default_rng(2)
+    for _ in range(5):
+        xi = np.r_[rng.normal(0, 3, 3), rng.normal(0, 0.4, 3)]
+        assert np.allclose(log_se3(rate_transform(xi, 1.0)), xi, atol=1e-9)
+    assert np.allclose(log_se3(np.eye(4)), 0)
+
+
+def test_window_views_half_overlap():
+    """Keyframes 2 m apart on a line, one object per keyframe seen by it and its two neighbours: windows of 10 m
+    every 5 m; min_obs 2 drops the objects seen by one keyframe of the window."""
+    from ellipse_recog.landmarks.map import LandmarkMap
+    from ellipse_recog.submap.build import window_views
+    K = 26                                            # 0 .. 50 m
+    T = np.tile(np.eye(4), (K, 1, 1))
+    T[:, 0, 3] = 2.0 * np.arange(K)
+    kf, owner = [], []
+    for k in range(K):
+        for o in (k - 1, k, k + 1):
+            if 0 <= o < K:
+                kf.append(k)
+                owner.append(o)
+    lm = LandmarkMap(np.c_[2.0 * np.arange(K), np.zeros((K, 2))], np.ones(K), np.ones(K), np.full(K, 3), {}, T,
+                     'objects', np.array(kf, np.int32), np.array(owner, np.int32))
+    views, refs = window_views(lm, 10.0, 1)
+    assert len(views) == 9                            # windows start at 0, 5, ..., 40 m
+    assert set(views[0]) == set(range(0, 7))          # keyframes 0-5 (0-10 m) see objects 0-6
+    views2, _ = window_views(lm, 10.0, 2)
+    assert set(views2[0]) == set(range(0, 6))         # object 6 is seen by keyframe 5 only
+    assert np.allclose(refs[0][0, 3], 4.0) or np.allclose(refs[0][0, 3], 6.0)

@@ -158,7 +158,10 @@ def main():
     ap.add_argument('--objects-only', action='store_true', help='build the query objects, no engine')
     ap.add_argument('--gpu-gb', type=float, default=5.0)
     ap.add_argument('--finalize', action='store_true')
+    ap.add_argument('--threads', type=int, default=4, help='CPU threads (PyTorch, ICP); shared machine')
     a = ap.parse_args()
+    import torch
+    torch.set_num_threads(a.threads)
     run_dir = work_root() / 'runs' / a.run_id
     if a.finalize:
         finalize(run_dir)
@@ -207,15 +210,18 @@ def main():
             if k % 50 == 0:
                 log(f'objects {k + 1}/{len(queries)}')
         return
+    import torch
+    mem0 = torch.cuda.memory_allocated() if torch.cuda.is_available() else 0
     lm_path, tuples_path, map_info = load_map(method, mspec, cfg, seqs, log)
     eng = method.engine
+    map_gpu_mb = ((torch.cuda.memory_allocated() - mem0) / 2 ** 20) if torch.cuda.is_available() else None
     log(f'map: {len(eng.map.x)} objects, {len(eng.map_tuples)} triples, {len(eng.map.views)} views')
     if a.shard == 0:
         man = dict(run=dict(name=a.run_id, map_split=cfg.map_split, sets=cfg.sets, split=cfg.split, every=a.every,
                             budget_s=None), git=git_commit(), started=time.strftime('%Y-%m-%d %H:%M:%S'),
                    query=None if qspec is None else qspec.__dict__, map=None if mspec is None else mspec.__dict__,
                    map_info=map_info, map_objects=int(len(eng.map.x)), map_triples=int(len(eng.map_tuples)),
-                   map_views=int(len(eng.map.views)), methods={name: method.config()},
+                   map_views=int(len(eng.map.views)), map_gpu_mb=map_gpu_mb, methods={name: method.config()},
                    maps={f'{name}__{d}': dict(map_dir=str(tuples_path.parent)) for d in ('nfa', 'line')})
         (run_dir / 'manifest.json').write_text(json.dumps(man, indent=1, default=str))
     oracle = None
@@ -230,6 +236,7 @@ def main():
     if not a.no_icp:
         from ellipse_recog.eval.refine import Refiner
         refiner = Refiner.for_split(cfg.map_split, work_root(), cfg.roots()[2], seqs, log=log)
+        refiner.threads = a.threads
     files = {d: run_dir / 'results' / f'{name}__{d}.s{a.shard}.jsonl' for d in ('nfa', 'line')}
     done = set()
     if files['nfa'].exists():
