@@ -157,15 +157,19 @@ Runs `scale-s-val-scan-scan`, `scale-s-x-*-scan`; table `data/work/demos/scale/s
 | 40 m, 8 m, objects, 2 | 96.9% (401) | 68/21/21/206/85 | 388 | 0 / 0 | 0 / 0 | 83% | 22.2% | 324 | 113 | 55k | 78% |
 | 60 m, 8 m, objects, 2 | 98.1% (406) | 68/21/21/210/86 | 398 | 0 / 0 | 0 / 0 | 81% | 18.1% | 256 | 190 | 43k | 94% |
 | 20 m, 2 m, points | 87.0% (360) | 62/19/18/191/70 | 348 | 0 / 0 | 0 / 0 | 48% | 4.6% | 56 | 221 | 27k | 96% |
+| 10 m, 2 m, points | 93.5% (387) | 69/21/20/201/76 | 373 | 0 / 0 | 0 / 0 | 53% | 6.7% | 86 | 214 | 29k | 96% |
+| 40 m, 4 m, points | 84.8% (351) | 61/19/17/185/69 | 341 | 0 / 0 | 0 / 0 | 47% | 4.1% | 44 | 235 | 26k | 97% |
+| 5 m, 1 m, points | 93.0% (385) | 69/21/19/205/71 | 375 | 0 / 0 | 0 / 0 | 54% | 7.5% | 96 | 204 | 31k | 95% |
 
 Spacing 0 m = every scan (0.7-1 m apart at the speeds of Glen Shields). Wrong answers count near and wrong-place
 answers of all sets, E included. "At query cap": share of the queries with 1,024 query triples.
 
 Reading:
 
-- **Form objects beats one scan; form points loses.** The best rows find 407-411 of 414 (98.3-99.3%) against 384
-  (92.8%) for one scan, with the same scan map, the same engine and no wrong answer. Form points (20 m, 2 m) finds
-  360: its objects are other objects than those of the scan map (48% within 0.8 m against 61%).
+- **Form objects beats one scan; form points does not.** The best rows find 407-411 of 414 (98.3-99.3%) against
+  384 (92.8%) for one scan, with the same scan map, the same engine and no wrong answer. Form points finds 385-387
+  with 5-10 m and 351-360 with 20-40 m: its objects are other objects than those of the scan map (47-54% within 0.8
+  m against 61%).
 - **The spacing decides, not the length.** An object of form objects must be seen in 2 scans of the submap. With
   every scan (0.7-1 m apart) noise and fragments pass this test: 20 m gives 882 objects of which 57% match, and
   finds 376, fewer than one scan. With 4 m between the scans the merged objects match the scan map better than
@@ -192,7 +196,25 @@ submap** (410 of 414, 0 wrong; frozen line 407). Of the two equal rows it needs 
 Runs `scale-s-x-*m*`; table `data/work/demos/scale/submap/tables/val_map.csv`. Map size on the GPU per km of map
 route (Glen Shields outbound: 4.48 km): the frozen scan map holds 380 MB, 84.8 MB per km.
 
-MAP_TABLE
+| Map | Query | found, no line | found, line | wrong answers | E answered | obj 0.8 | hit | candidates | map objects | map triples | views | MB per km |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| points, 20 m windows, seen in 2 windows | one scan | 70.5% (292) | 152 | 0 / 0 | 0 / 0 | 24% | 2.4% | 7k | 18,420 | 0.55 M | 446 | 16 |
+| points, 20 m windows, seen in 1 window | one scan | 75.1% (311) | 274 | 0 / 0 | 0 / 0 | 39% | 2.7% | 13k | 48,904 | 1.16 M | 446 | 28 |
+| points, 20 m windows, seen in 2 windows | points, 20 m, 2 m apart | 85.5% (354) | 256 | 0 / 0 | 0 / 0 | 29% | 4.1% | 4k | 18,420 | 0.55 M | 446 |  |
+| points, 20 m windows, seen in 1 window | points, 20 m, 2 m apart | 87.9% (364) | 335 | 0 / 0 | 0 / 0 | 42% | 4.5% | 8k | 48,904 | 1.16 M | 446 | 28 |
+| points, 40 m windows, seen in 1 window | points, 40 m, 4 m apart | 75.1% (311) | 255 | 0 / 0 | 0 / 0 | 31% | 2.2% | 4k | 29,879 | 0.60 M | 222 | 17 |
+| points, 40 m windows, seen in 1 window | one scan | 58.5% (242) | 148 | 0 / 0 | 0 / 0 | 25% | 1.1% | 7k | 29,879 | 0.60 M | 222 | 17 |
+| objects, 20 m windows, seen by 2 keyframes | one scan | 90.3% (374) | 353 | 2 / 0 | 0 / 0 | 55% | 4.7% | 15k | 56,550 | 1.96 M | 446 | 43 |
+| objects, 20 m windows, seen by 1 keyframes | objects, 40 m, 4 m apart, 2 scans | 94.4% (391) | 389 | 1 / 1 | 0 / 0 | 74% | 6.7% | 15k | 68,699 | 2.93 M | 446 | 61 |
+| objects, 20 m windows, seen by 1 keyframes | one scan | 77.5% (321) | 317 | 1 / 0 | 0 / 0 | 61% | 2.5% | 14k | 68,699 | 2.93 M | 446 | 61 |
+| objects, 20 m windows, seen by 2 keyframes | objects, 40 m, 4 m apart, 2 scans | 98.6% (408) | 399 | 1 / 0 | 1 / 0 | 70% | 10.9% | 17k | 56,550 | 1.96 M | 446 | 43 |
+| objects, 40 m windows, seen by 2 keyframes | objects, 40 m, 4 m apart, 2 scans | 92.5% (383) | 380 | 0 / 0 | 0 / 0 | 72% | 6.1% | 10k | 61,351 | 1.78 M | 222 | 39 |
+| objects, 40 m windows, seen by 2 keyframes | one scan | 73.9% (306) | 294 | 1 / 0 | 0 / 0 | 58% | 2.2% | 9k | 61,351 | 1.78 M | 222 | 39 |
+| objects, 10 m windows, seen by 2 keyframes | objects, 40 m, 4 m apart, 2 scans | 98.6% (408) | 401 | 0 / 0 | 0 / 0 | 68% | 12.1% | 23k | 50,403 | 1.92 M | 894 | 42 |
+| objects, 10 m windows, seen by 2 keyframes | one scan | 93.7% (388) | 361 | 0 / 0 | 0 / 0 | 53% | 7.8% | 21k | 50,403 | 1.92 M | 894 | 42 |
+| objects, 20 m windows, seen by 2 keyframes | objects, 20 m, 0 m apart, 2 scans | 89.6% (371) | 363 | 0 / 0 | 0 / 0 | 51% | 8.5% | 36k | 56,550 | 1.96 M | 446 | 43 |
+
+MAP_MORE
 
 ## 4. Freeway (report; nothing chosen here)
 
