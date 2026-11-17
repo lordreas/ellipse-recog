@@ -83,7 +83,8 @@ class EngineConfig:
     pool_radii: tuple[float, ...] = (4.0, 0.8, 0.8)
     count_radius: float = 0.8
     final_radius: float = 0.4
-    decision: str = 'line'                 # 'line': count >= accept_count + accept_slope * N | 'likelihood'
+    decision: str = 'line'                 # 'line': count >= accept_count + accept_slope * N | 'likelihood' |
+                                           # 'nfa': decision without a line (ratio rule and a-contrario bound)
     accept_count: float = 20.0
     accept_slope: float = 0.16
     log_odds_threshold: float = 20.7       # 'likelihood': natural log of 1e9

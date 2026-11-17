@@ -19,7 +19,11 @@ in 3D and 2D); only the values of :class:`~ellipse_recog.core.types.EngineConfig
    within ``count_radius``; output pose refitted on the counted matches, then once on those within
    ``final_radius``.
 7. Decision: ``'line'`` accepts the group with the highest count (ties: votes) if
-   ``count >= accept_count + accept_slope * N``; ``'likelihood'`` calls ``decision.decide``.
+   ``count >= accept_count + accept_slope * N``; ``'likelihood'`` calls ``decision.decide``; ``'nfa'`` is the
+   decision without a line (``decision.decide_nfa``: the count is at least ``nfa_ratio`` (3) times the best
+   count more than ``nfa_dist`` (5 m) away, and the a-contrario bound is below ``nfa_eps`` (0.01); the chance
+   of a match at a wrong pose comes from a table measured on the map, ``decision.chance_table``; the number
+   of tested poses is the number of candidates, with ``nfa_tests = 'views'`` at least the number of map views).
 
 The stage operations are those of ``gpu/torch_ops.py`` and ``gpu/vote_ops.py``; 2D poses and similarity
 poses go through them as 3D maps (:func:`core.fits.lift`). With the default ``EngineConfig`` the answers
@@ -73,7 +77,8 @@ EXTRA = dict(max_candidates=400_000, lookup_chunk=512, fit_chunk=262_144, min_la
              keep_votes=True, seed_members=64, full_cells=8, scale_step=0.05, quad_unit=None, lookup_cell=None, timed=False,
              map_tuple_cov=True, oom_attempts=6, regroup=None, vote_max_error=None, soft=None,
              max_tilt_deg=None, fit='full', scale_gate=None, kind_match=False, min_ratio=None, ratio_dist=5.0,
-             ratio_angle=15.0, tuple='quad', feat_min_cos=None)
+             ratio_angle=15.0, tuple='quad', feat_min_cos=None, nfa_eps=None, nfa_ratio=None, nfa_dist=None,
+             nfa_tests='views')
 PROB_EXTRA = ('map_var_max', 'map_var_l2', 'reach_max', 'prior_in_map', 'tuple_density', 'density_radius', 'log_odds_slope',
               'p_found')                                     # read by core/uncertainty.py and core/decision.py
 MAP_FIELDS = ('dim', 'take', 'neighborhood_radius', 'min_span', 'max_span')   # the map tuples depend on these
@@ -120,7 +125,7 @@ def _check(cfg: EngineConfig, map_: LandmarkSet) -> None:
         raise ValueError(f'vote_dof must be one of {VOTE_DOF}')
     if cfg.scale not in ('none', 'normalised', 'term'):
         raise ValueError("scale must be 'none', 'normalised' or 'term'")
-    if cfg.gate not in ('radius', 'covariance') or cfg.decision not in ('line', 'likelihood'):
+    if cfg.gate not in ('radius', 'covariance') or cfg.decision not in ('line', 'likelihood', 'nfa'):
         raise ValueError('unknown gate or decision')
     if cfg.vote_weight not in ('count', 'agreement', 'likelihood'):
         raise ValueError('unknown vote_weight')
@@ -246,6 +251,9 @@ class Engine:
             D = _prob('decision')
             self.logrho = torch.as_tensor(D.map_log_density(x, float(cfg.extra.get('density_radius', 5.0))),
                                           dtype=torch.float64, device=DEV)
+        self.chance = None
+        if cfg.decision == 'nfa':                            # chance of a match at a wrong pose, per map cell
+            self.chance = _prob('decision').chance_table(x, float(cfg.count_radius))
 
     def _tuple_cov(self, X, C, idx, scale_sigma, chunk: int = 1 << 18, normalised: bool | None = None,
                    unit: bool = True):
@@ -580,6 +588,15 @@ class Engine:
             score = float(score)
             cnt, vts = count.cpu().numpy(), votes.cpu().numpy()
             top = int(np.lexsort((-vts, -cnt))[0]) if best is None else best
+        elif cfg.decision == 'nfa':                         # decision without a line
+            D = _prob('decision')
+            cnt, vts = count.cpu().numpy(), votes.cpu().numpy()
+            tpos = tf.cpu().numpy()
+            top = int(np.lexsort((-vts, -cnt))[0])
+            p = D.chance_at(self.chance, tpos[top])
+            floor = len(self.map.views) if (opt['nfa_tests'] == 'views' and self.map.views is not None) else 0
+            best, score, det = D.decide_nfa(cnt, vts, tpos, N, len(R), p, opt, min_tests=floor)
+            res.stats.update(chance_p=p, log10_nfa=det['log10_nfa'], count_far=det['count_far'])
         else:
             cnt, vts = count.cpu().numpy(), votes.cpu().numpy()
             top = int(np.lexsort((-vts, -cnt))[0])

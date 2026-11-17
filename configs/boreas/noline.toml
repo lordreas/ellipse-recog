@@ -1,0 +1,69 @@
+# Decision without a line (user's decision of 2026-11-17, docs/scale_plan.md section 8): the frozen triples and
+# quads of the shared engine with `decision = "nfa"` in place of the tuned line `count >= a + b N`.
+# Rule (src/ellipse_recog/core/decision.py, decide_nfa): the count of the best group is at least 3 times the
+# best count more than 5 m away, and the a-contrario bound H * P(Binomial(N, p) >= count) is below 0.01
+# (p from a table measured on the map; H = candidates, at least the number of map views). No value is fitted
+# to a data set. Everything else equals `ours_engine_tri` and `ours_engine` of engine.toml; same map caches.
+#   scripts/tools/gpu_lock.sh shared env -u PYTHONPATH uv run python -m ellipse_recog.eval.run \
+#       --config configs/boreas/noline.toml --sets A B B2 C D E --split validation --run-id noline-val
+
+[run]
+name = "noline"
+map_split = "outbound"
+sets = ["A", "B", "B2", "C", "D", "E"]
+split = "validation"
+budget_s = 2.0
+refine = true
+
+[methods.ours_engine_tri_noline]
+method = "ours_engine"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_engine_tri_noline.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_engine_tri_noline.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_engine_tri_noline.engine]
+take = 8
+vote_dof = "gravity"
+decision = "nfa"
+[methods.ours_engine_tri_noline.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+
+[methods.ours_engine_noline]
+method = "ours_engine"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_engine_noline.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_engine_noline.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_engine_noline.engine]
+decision = "nfa"
