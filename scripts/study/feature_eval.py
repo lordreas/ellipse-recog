@@ -62,7 +62,7 @@ def table(d: pd.DataFrame) -> pd.DataFrame:
         te, _ = errors(s, False)
         ans = (s['status'] == 'ok').to_numpy()
         found = correct(s, '2m5d')
-        inmap = s['label'].isin(('same', 'opposite')).all()
+        inmap = bool(s['label'].isin(('same', 'opposite')).all() or str(g).startswith('FC'))   # FC: 15-50 m, in map
         cand_used = s['fits'] if 'fits' in s else np.nan
         cand_look = s['key_rows_in'].fillna(s['candidates']) if 'key_rows_in' in s else s.get('candidates')
         rows.append(dict(
@@ -137,7 +137,8 @@ def no_line(d: pd.DataFrame) -> pd.DataFrame:
                 acc = bool(k > 0 and k >= 3 * max(k2, 1) and log10_nfa(k, n, pch, H) < math.log10(0.01))
                 if acc:
                     kind = 'right' if (dist <= 2 and dyaw <= math.radians(5)) else ('near' if dist <= 15 else 'wrong place')
-        out.append(dict(method=r.method, grp=r.grp, uid=r.uid, inmap=r.label in ('same', 'opposite'), accepted=acc,
+        out.append(dict(method=r.method, grp=r.grp, uid=r.uid, inmap=r.label in ('same', 'opposite') or r.set == 'FC',
+                        accepted=acc,
                         kind=kind))
     o = pd.DataFrame(out)
     rows = []
@@ -163,6 +164,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--runs', nargs='+', required=True)
     ap.add_argument('--same-queries', action='store_true', help='only queries present in every run')
+    ap.add_argument('--uids-from', default=None, help='only the queries of this run')
     ap.add_argument('--out', default=None)
     ap.add_argument('--no-line', action='store_true', help='also the decision without a line, offline')
     a = ap.parse_args()
@@ -170,6 +172,8 @@ def main():
     if a.same_queries:
         sets = [set(load_results(W / 'runs' / r)['uid']) for r in a.runs]
         uids = set.intersection(*sets)
+    if a.uids_from:
+        uids = set(load_results(W / 'runs' / a.uids_from)['uid'])
     d = load(a.runs, uids)
     t = table(d)
     text = markdown(t) + '\n\nIn-map totals:\n\n' + md(totals(t))

@@ -66,8 +66,26 @@ sampled 4,000 per query and weighted):
   `ours_engine` on the same queries: 20%.
 - A key needs every pair to agree. With the smallest cosine of the three pairs instead of the mean: 30% of the
   other rows stay at 90% of the true rows.
-- Freeway (FA, FB, FC; same measure, thresholds of Glen Shields): pending (the job waits for the exclusive GPU
-  lock).
+
+Freeway, fixed subsample of 1,770 queries: the 1,188 queries of the three stretches and every 20th FA, every
+4th FB and every 20th FC query of the rest of the route (row order of the split). Lookup rows per query median
+473,754 (the cap of 400,000 cuts them), examined map triples median 40.2 million, rows at the true pose median 39
+(Glen Shields 116). Mean cosine over the three pairs:
+
+| set | queries | rows at the true pose | other rows kept at 99 / 95 / 90 / 80% of the true rows | Glen Shields threshold 0.941: true / other kept |
+|---|---|---|---|---|
+| FA (same direction) | 852 | 92,365 | 46 / 21 / 11 / 4% | 96 / 23% |
+| FB (opposite, 0-15 m) | 291 | 28,011 | 79 / 57 / 41 / 23% | 76 / 19% |
+| FC 15-30 m | 238 | 7,785 | 75 / 58 / 48 / 33% | 70 / 21% |
+| FC 30-50 m | 389 | 4,321 | 89 / 77 / 69 / 54% | 59 / 26% |
+| all | 1,770 | 132,482 | 71 / 43 / 26 / 10% | 89 / 23% |
+
+- Same direction (FA) the feature separates as on Glen Shields (11% of the others at 90%). From the opposite
+  direction it does not: at 90% of the true rows 41% (FB), 48% and 69% (FC) of the others stay; with the Glen
+  Shields threshold only 59-76% of the true rows stay. This repeats the 2026-11-12 finding (not stable between
+  viewing sides) on the larger map, more strongly: `geom` holds the visible extents and the lowest point
+  relative to the sensor, which change with the side and the range.
+- With the smallest cosine of the three pairs: 36% of the others stay at 90% (all sets).
 
 `geom` is a continuous similarity, not a class. Steps 2 and 3 measure what classes can do.
 
@@ -221,6 +239,29 @@ loses all its true rows, except slice0 at 90% (2 queries) and slice3 at 90% (3).
   2.90 (92.2% of true rows), top 3.55 (88.9%), density 3.32 (87.3%), hmean + density 3.66 (91.4%). Whether
   losing 8-11% of the true rows costs recall is measured in step 4.
 
+**Freeway, the Glen Shields designs applied unchanged** (the 1,188 stretch queries; only lookup rows whose
+three map objects lie in the stretches can be tested: 10% of the examined triples and 10% of the candidates;
+all rows at the true pose). Same cells; "rel" = borders at the same quantile levels of the freeway's own map
+objects (a relative quantity):
+
+| design | FA (597) | FB (192) | FC 15-30 m | FC 30-50 m | all in map | rel borders, all | queries losing every true row (of 1,147 with one) |
+|---|---|---|---|---|---|---|---|
+| hmean 90% | 2.67 / 1.62 / 90.0% | 2.86 / 1.86 / 92.0% | 2.92 / 1.80 / 82.4% | 1.80 / 1.29 / 93.7% | 2.54 / 1.61 / 89.9% | 2.59 / 1.66 / 91.4% | 14 |
+| top 90% | 2.87 / 1.75 / 87.8% | 3.16 / 2.07 / 86.1% | 2.97 / 1.86 / 82.9% | 1.97 / 1.38 / 92.9% | 2.73 / 1.73 / 87.3% | 2.96 / 1.85 / 89.3% | 17 |
+| top 95% | 2.07 / 1.46 / 94.8% | 2.18 / 1.61 / 94.3% | 2.15 / 1.54 / 90.5% | 1.57 / 1.22 / 97.6% | 2.00 / 1.44 / 94.5% | 2.00 / 1.45 / 95.4% | 5 |
+| density 90% | 2.84 / 2.69 / 91.6% | 2.98 / 2.91 / 91.3% | 2.69 / 2.60 / 85.5% | 2.61 / 2.48 / 87.1% | 2.79 / 2.66 / 91.1% | 2.88 / 2.68 / 90.2% | 20 |
+| hmean + density 90% | 3.37 / 2.14 / 91.4% | 3.51 / 2.41 / 93.1% | 3.56 / 2.34 / 86.1% | 2.32 / 1.70 / 93.8% | 3.20 / 2.11 / 91.4% | 3.08 / 2.07 / 92.3% | 15 |
+
+- On the freeway the height key saves half as much as on Glen Shields: top at 90% 1.73 times fewer candidates
+  (Glen Shields 3.55), 2.73 times fewer examined triples (5.13), 87.3% of the true rows kept. The freeway
+  objects are lower (map objects of the region, median top 1.78 m against 3.38 m on Glen Shields; 45% fall in
+  the lowest of the 5 top classes against 20%), so a height class splits them less, and the far FC queries (30-50 m)
+  gain least (1.38).
+- Borders at the freeway's own quantiles help little (1.85 instead of 1.73).
+- 17 of 1,147 stretch queries with rows at the true pose lose all of them (top at 90%); these are mostly FC
+  queries with few true rows (median rows at the true pose 39 per query on the freeway, 116 on Glen Shields).
+- Data: `data/work/demos/scale/features/key/report_freeway.md`.
+
 **Probe multiplication.** With the margins of these designs a query object probes about 2 classes: top at 90%
 2.1 of 5 classes (5% of the query objects probe one class), hmean at 90% 2.3 of 6. A query triple then probes
 9.4 (top) or 11.8 (hmean) class triples, so a key built as sub-tables needs about 10 cell lookups per probe
@@ -292,3 +333,50 @@ and `eval_val_cos.md`.
   feature keeps the probe multiplication at about 9 class triples per query triple. The two-feature key
   hmean + density at 90% is as good in answers (390; 395 without a line) but not buildable as sub-tables
   (4,444 class triples per query triple); it is applied to test as a second variant only.
+
+## Step 4: applied once to Glen Shields test
+
+Run `scale-f-test` (standard runner, test split, all 4,442 queries: A 382, B 318, B2 318, C 1,529, D 1,280 in
+map, E 615 not in map); reference: the frozen runs `engine-tri-test-ab`, `-c`, `-de`. Found = within 2 m and
+5 deg before ICP; counts per set; candidates = lookup rows that reach the fits, mean of the per-set medians
+weighted by the queries.
+
+| method | A | B | B2 | C | D | in-map found, line | in-map right, no line | E answered | near / wrong place, line | near / wrong place, no line | candidates, factor |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| frozen `ours_engine_tri` | 382 | 318 | 318 | 1,527 | 1,273 | 3,818 (99.76%) | 3,816 | 0 | 0 / 0 | 0 / 0 | 1 |
+| key: top 90% (chosen) | 382 | 318 | 318 | 1,523 | 1,273 | 3,814 (99.66%) | 3,808 | 0 | 0 / 0 | 1 / 0 | 4.21 |
+| cos: top 90% | 382 | 318 | 318 | 1,518 | 1,265 | 3,801 (99.32%) | 3,812 | 0 | 0 / 0 | 1 / 0 | 4.21 |
+| key: hmean + density 90% | 382 | 318 | 318 | 1,526 | 1,275 | 3,819 (99.79%) | 3,813 | 0 | 0 / 0 | 0 / 0 | 3.58 |
+
+- The chosen key loses 4 of 3,827 in-map queries (0.10 points), all in C (1,523 against 1,527, 0.26 points); D
+  is equal. Candidates fall 4.2 times (median per set 4,084-5,553 against 18,809-23,713). No wrong answer and
+  no not-in-map answer with the frozen line.
+- With the decision without a line (offline) the chosen key gives one near answer: query `b4bea66b67929392`
+  (set D) is accepted with its top group 2.6 m and 1.6 deg off (count 37, second group 8); the frozen method
+  answers it right (0.24 m). The key removed votes of the right group, and a group 2.6 m away won.
+- The two-feature key keeps every query (3,819) at 3.6 times fewer candidates, but it cannot be built as
+  sub-tables (step 3).
+- After the common ICP: pending (`--refine-only` running).
+
+## Step 4: the freeway subsample
+
+Runs `scale-f-fw-top90-key` and `scale-f-fw-top90-cos` (configuration
+[scale_features_freeway.toml](../configs/boreas/scale_features_freeway.toml), one process each, exclusive GPU
+lock, 2.3 and 2.1 min): the 1,188 stretch queries (FA 597, FB 192, FC 399). Map object features exist only in
+the stretches (71,663 of 626,189 map objects); every other map object counts as "every class". So the key
+removes rows at the true pose (they lie in the stretches) but only a few false rows (90% of them come from map
+triples outside the stretches): this run shows the cost of the key in found queries, not its gain from
+reaching the cap later. Reference: the frozen runs `freeway-tri` and `freeway-tri-fc` on the same queries.
+
+| method | FA (597) | FB (192) | FC 15-30 m (200) | FC 30-50 m (199) | all found, line | all right, no line | near / wrong place | queries at the cap |
+|---|---|---|---|---|---|---|---|---|
+| frozen `ours_engine_tri` | 583 (97.7%) | 176 (91.7%) | 63 (31.5%) | 51 (25.6%) | 873 (73.5%) | 891 | 0 / 0 | FA 68%, FC 79-88% |
+| key: top 90% | 580 (97.2%) | 173 (90.1%) | 59 (29.5%) | 50 (25.1%) | 862 (72.6%) | 877 | 0 / 0 | the same |
+| cos: top 90% | 577 (96.6%) | 172 (89.6%) | 54 (27.0%) | 47 (23.6%) | 850 (71.5%) | 862 | 0 / 0 | the same |
+
+- The key costs 11 of 1,188 queries (0.9 points) with the line, 14 without; no wrong answer. This is the cost
+  side only: with features on the whole map, step 3 expects 1.73 times fewer candidates (top at 90%), so a
+  capped query would reach later query triples (on the full freeway, 10 times the cap gave FA 94.7 to 97.2%).
+  That gain is not measured here.
+- A full measurement needs the features of all 22,003 map keyframes (about 45 min on 4 processes at the
+  measured 7 frames per second); not done, as the brief limits the extraction to stretches.
