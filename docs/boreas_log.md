@@ -1991,7 +1991,7 @@ not-in-map queries: not pursued.
 
 Freeway, for information (`recount_scale-k-fw-tri-k-noline.csv`, one further fit): the count at the refitted pose
 finds a few more queries with the decision without a line (FC 2,052 to 2,065 at the final pose and 2,083 after one
-more fit) and gives 5 and 8 wrong-place answers (FA 1, FC 3 to 6, FN 1), 9 to 13 with the cap of 4 million. The
+more fit) and gives 5 and 8 wrong-place answers (FA 1, FC 3 to 6, FN 1), 8 and 13 with the cap of 4 million. The
 local term stops 3 to 9 of them, not all: a fit that maximises the count also raises it at a wrong pose. The
 stored-count rows of the script reproduce the runs (5,380, 555, 1,963; 5,509, 560, 2,172 and the one wrong answer).
 
