@@ -7,7 +7,36 @@ feature of one physical object agrees between the query scan and the map; (b) se
 splits the map objects. Every choice is made on Glen Shields validation (map split `outbound`); the freeway
 tables are reported and choose nothing.
 
-Status: steps 1-3 and step 4 on Glen Shields validation done for Glen Shields; freeway parts of steps 1, 3, 4 and Glen Shields test are running.
+Status (2026-11-17, 21:00): steps 1-4 done. After-ICP columns of the test and freeway runs: see step 4.
+
+## Verdict
+
+- **Decision rule of the brief** (candidates at least 3 times fewer at a recall loss below 0.5 points on Glen
+  Shields validation, C and D do not fall): **met on Glen Shields validation** by a class key on one feature,
+  `top` (highest point of the object above the local ground, 5 classes, query margin 0.78 m): 3.64 times fewer
+  candidates, 5.13 times fewer examined triples, 389 against 387 of 414 found, C and D do not fall, no wrong
+  answer. Applied once to Glen Shields test: 4.21 times fewer candidates, 3,814 against 3,818 of 3,827 found
+  (-0.10 points; C -4, D 0), no wrong answer with the frozen line (one near answer with the decision without a
+  line).
+- **Not met where it matters, on the 57 km freeway** (the rule of the plan names the freeway): the same key
+  gives only 1.73 times fewer candidates there (2.73 times fewer examined triples) and keeps 87% of the rows
+  at the true pose; on the 1,188 stretch queries it costs 0.9 points (11 queries) while the gain from the cap
+  could not be measured. The freeway objects are lower and more alike, so one height class splits them less.
+- **Cost of building it:** with the margin a query object probes 2.1 of 5 classes, so a query triple probes 9.4
+  class triples: as sub-tables, about 10 cell lookups per probe. The best two-feature key (hmean + density)
+  probes 4,444 class triples per query triple: not buildable.
+- **Features:** only the height of the object above the local ground carries (top, hmean, base, profile; one
+  feature, rank correlation 0.89-0.96), stable over sessions and viewing sides, weaker beyond 60 m. Curvature,
+  roughness, eigenvalue shape and footprint pass 74-86% of random pairs at 90% agreement (factor 1.2-1.4):
+  not usable. Intensity depends on the season and on the sensor (2025 sensor: another scale): not usable for
+  cross-dataset maps. `geom` (the stored feature) separates as on 2026-11-12 in the same direction but fails
+  from the opposite direction on the freeway (59-76% of the true rows at the Glen Shields threshold).
+- **Recommendation:** do not build a class key into the lookup for scale. Its saving on the large map (1.7
+  times) is far below what S1/S4/S6 target, and the descriptor already holds the height differences, which
+  limits any height key. If wanted at all, the class can be tested inside a cell (one byte per map object,
+  no probe multiplication; no saving in examined triples) as a cheap candidate filter; its value then depends
+  on the recall gained by reaching the cap later, which needs the features of the whole freeway map (about
+  45 min of extraction on 4 processes).
 
 ## Data and code
 
