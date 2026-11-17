@@ -131,3 +131,32 @@ Runs `scale-s-val-scan-scan`, `scale-s-x-*-scan`; table `data/work/demos/scale/s
 | 40 m, 8 m, objects, 2 | 96.9% (401) | 68/21/21/206/85 | 388 | 0 / 0 | 0 / 0 | 83% | 22.2% | 324 | 113 | 55k | 78% |
 | 60 m, 8 m, objects, 2 | 98.1% (406) | 68/21/21/210/86 | 398 | 0 / 0 | 0 / 0 | 81% | 18.1% | 256 | 190 | 43k | 94% |
 | 20 m, 2 m, points | 87.0% (360) | 62/19/18/191/70 | 348 | 0 / 0 | 0 / 0 | 48% | 4.6% | 56 | 221 | 27k | 96% |
+
+Spacing 0 m = every scan (0.7-1 m apart at the speeds of Glen Shields). Wrong answers count near and wrong-place
+answers of all sets, E included. "At query cap": share of the queries with 1,024 query triples.
+
+Reading:
+
+- **Form objects beats one scan; form points loses.** The best rows find 407-411 of 414 (98.3-99.3%) against 384
+  (92.8%) for one scan, with the same scan map, the same engine and no wrong answer. Form points (20 m, 2 m) finds
+  360: its objects are other objects than those of the scan map (48% within 0.8 m against 61%).
+- **The spacing decides, not the length.** An object of form objects must be seen in 2 scans of the submap. With
+  every scan (0.7-1 m apart) noise and fragments pass this test: 20 m gives 882 objects of which 57% match, and
+  finds 376, fewer than one scan. With 4 m between the scans the merged objects match the scan map better than
+  the objects of one scan (74-78% within 0.8 m against 61%) and 15-20% of the query triples have a true hit (one
+  scan 11%). 40 m at 2 m with 3 scans per object (411) and 40 m at 4 m with 2 scans (410) are the same rule in
+  other words: an object must be seen from points at least about 4 m apart. At 8 m the submap has too few scans
+  (5) and loses objects (401).
+- **Length: 30-80 m are equal (406-410); 10-20 m at 4 m have only 3-5 scans.** 20 m at 2 m finds 409 but answered
+  one not-in-map query (wrong place, 27 of 270 objects matched, bound 10^-2.2, just below 10^-2): rejected.
+- **The decision has a thinner margin on not-in-map queries.** One scan: no E query passes the ratio test (largest
+  ratio 2.70); with submaps 1-2 of 109 E queries pass it (40 m at 4 m: 1, ratio 3.30) and are stopped by the bound
+  alone (smallest log10 NFA of an E query -7.1 for 40 m at 4 m, -7.3 for one scan). 5 m every scan answered one E
+  query (3 scans, 31 objects, 10 matched): with few scans the merge leaves fewer objects than one scan (median 64
+  against 98 on E), and the bound with N = 31 is weak.
+- The query cap acts on 97% of the submap queries (1,024 triples) as on 96% of the single scans; the candidate cap
+  (400,000) never acts on in-map queries (at most 3.7% of E queries for 80 m).
+
+**Choice (query): 40 m before the query, scans at least 4 m apart, form objects, an object seen in 2 scans of the
+submap** (410 of 414, 0 wrong; frozen line 407). Of the two equal rows it needs half the scans (10 instead of
+18), so half the downloads on the freeway and half the work per query.

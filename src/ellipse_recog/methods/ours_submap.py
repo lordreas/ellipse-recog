@@ -43,6 +43,24 @@ def submap_root() -> Path:
     return work_root() / 'demos' / 'scale' / 'submap'
 
 
+def save_engine_npz(path: Path, x: np.ndarray, views: list, ecfg, meta: dict) -> int:
+    """The file of ``Engine.save`` (map landmarks, views, configuration, map tuples and descriptors), computed on
+    the processor (``core.tuples.map_tuples``), so that a large map is built without holding the GPU.
+    ``Engine.load`` reads it. Returns the number of map tuples."""
+    from ..core.engine import config_to_dict
+    from ..core.tuples import map_tuples
+    tuples, hashes = map_tuples(np.asarray(x, np.float64), views, ecfg)
+    path = Path(path)
+    tmp = path.with_name(path.stem + '.tmp.npz')
+    np.savez(tmp, x=np.asarray(x, np.float64), scale_sigma=0.0, has_views=True,
+             views_flat=np.concatenate(views).astype(np.int64) if len(views) else np.zeros(0, np.int64),
+             views_len=np.array([len(v) for v in views], np.int64), tuples=np.asarray(tuples, np.int64),
+             hashes=np.asarray(hashes, np.float64), cfg=json.dumps(config_to_dict(ecfg), default=str),
+             meta=json.dumps(meta, default=str), version=1)
+    tmp.replace(path)
+    return int(len(tuples))
+
+
 @register('ours_submap')
 class OursSubmap(OursEngine):
     map_registry_name = 'ours'      # the scan map is the one of ``ours`` / ``ours_engine`` (same key, same folder)
@@ -95,9 +113,8 @@ class OursSubmap(OursEngine):
             info = dict(windows=len(views), map_objects=int(len(used)))
         t1 = time.perf_counter()
         lm.save(out / 'landmarks.npz')
-        eng = Engine(LandmarkSet(x, views=views, meta=dict(source=str(out))), self.ecfg)
-        eng.save(out / 'engine.npz')
-        info.update(map_triples=int(len(eng.map_tuples)), views=len(views), objects_s=t1 - t0,
+        n_tuples = save_engine_npz(out / 'engine.npz', x, views, self.ecfg, dict(source=str(out)))
+        info.update(map_triples=n_tuples, views=len(views), objects_s=t1 - t0,
                     tuples_s=time.perf_counter() - t1, spec=self.params.get('map_submap'))
         (out / 'info.json').write_text(json.dumps(info, indent=1, default=str))
 

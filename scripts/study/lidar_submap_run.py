@@ -159,6 +159,8 @@ def main():
     ap.add_argument('--count', action='store_true', help='oracle: candidates per probe and the cap')
     ap.add_argument('--no-icp', action='store_true')
     ap.add_argument('--objects-only', action='store_true', help='build the query objects, no engine')
+    ap.add_argument('--build-map', action='store_true',
+                    help='build the window map of --map (form objects: processor only) and stop')
     ap.add_argument('--gpu-gb', type=float, default=5.0)
     ap.add_argument('--finalize', action='store_true')
     ap.add_argument('--threads', type=int, default=4, help='CPU threads (PyTorch, ICP); shared machine')
@@ -216,6 +218,15 @@ def main():
                 qobj(seq, rec)
             if k % 50 == 0:
                 log(f'objects {k + 1}/{len(queries)}')
+        return
+    if a.build_map:
+        d = method.map_dir(cfg.map_split)
+        if mspec is not None and not (d / 'info.json').exists():
+            from ellipse_recog.eval.runner import map_frames
+            log(f'building window map {d}')
+            frames = map_frames(cfg, seqs, 1, False) if mspec.form == 'points' else iter(())
+            method.build_submap_map(frames, work_root() / 'maps' / cfg.map_split / FROZEN_MAP_DIR, d, log=log)
+        log(f'map {d}: {(d / "info.json").read_text() if (d / "info.json").exists() else "scan map"}')
         return
     import torch
     mem0 = torch.cuda.memory_allocated() if torch.cuda.is_available() else 0
