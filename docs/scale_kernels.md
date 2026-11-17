@@ -377,3 +377,60 @@ PyTorch groups (FA 5,373, FB 554, FC 2,052, FE 23, FN 28); 2 of the new answers 
 (near, not wrong place; the common ICP brings both within 2 m). The decision itself adds no wrong answer; the
 common ICP moves 33 correct FC answers to a wrong place (beyond 30 m from the map; known, log of 2026-11-17).
 After-ICP columns: 7,812 copied from the PyTorch runs (identical poses), 218 computed.
+
+## Step 6: S3 analysis (hierarchical vote table; offline, no build)
+
+[scripts/study/kernel_s3.py](../scripts/study/kernel_s3.py), on the vote keys of the S2 pipeline without a cap
+(`ours_gpu_tri_s2_nocap`; the vote keys do not depend on the storage of the map descriptors), 150 queries per set
+FA, FB, FC (evenly spaced). Per query: the candidate poses that pass the residual gate, their fine bins (3 m, 3 m,
+3 m, 10 deg; two grids shifted by half a bin, as the frozen votes) and coarse cells of C = 6, 12, 24 m in x and y
+and 20 deg in heading (z not split). Each coarse grid is shifted with its fine grid, so a fine bin lies in exactly
+one coarse cell of its grid and cannot have more distinct-pair votes than that cell; counts are distinct (query
+triple, map triple) pairs, as the frozen votes.
+
+- Exact rule, per grid: refine coarse cells from the largest count down; stop when the K-th largest fine count
+  found is at least the count of the next coarse cell. K = 32 is what the group choice reads (the 4 x 8 largest
+  bins of each grid), so the chosen groups equal those of the flat table; K = 8 is shown for comparison (it does
+  not guarantee the same groups). Reported: the share of the candidates that lie in the refined coarse cells
+  (the larger of the two grids), median and 90th percentile, and its inverse (reduction).
+- Fixed "top K cells" rule: the rank (by count) of the coarse cell that holds the correct group, i.e. a chosen
+  group within 2 m and 5 deg of the true pose (the analysis reads the truth; the method does not). The group is
+  lost if the rank is above K.
+
+Smoke test on Glen Shields validation (8 queries of sets A and C): the exact rule (K = 32) refines 2.1% (6 m),
+6.3% (12 m) and 31% (24 m) of the candidates (median); no correct group outside the 2 largest coarse cells.
+
+**Freeway results** (450 queries, 2026-11-17 22:20-22:49; `data/work/demos/scale/kernels/s3_queries.csv`,
+`s3_summary.csv`). Candidates passing the gate per query, median: FA 669k, FB 340k, FC 639k; largest 7.2 million.
+A correct group exists in 144 of 150 FA, 143 of 150 FB and 76 of 150 FC queries (always the top group).
+
+Exact rule, share of the candidates in the refined coarse cells, median / 90th percentile / largest over the 450
+queries (both grids, the larger share), and the median reduction:
+
+| Coarse cell | K = 32 (same groups as the flat table) | Reduction, median | K = 8 | Coarse cells refined, median (K = 32) |
+|---|---|---|---|---|
+| 6 m, 20 deg | 0.4% / 1.3% / 11.7% | 226-330 times (per set) | 0.2% / 0.5% / 8.8% | 216 |
+| 12 m, 20 deg | 3.2% / 14.6% / 40.3% | 21-54 times | 1.5% / 9.7% / 35.6% | 1,940 |
+| 24 m, 20 deg | 23.9% / 49.5% / 77.3% | 3.5-6.6 times | 17.0% / 42.2% / 73.3% | 11,316 |
+
+Fixed "top K cells" rule (6 m cells; correct groups lost of those that exist):
+
+| Set | Correct groups | top 1 | top 2 | top 4 | top 8 | top 16 | top 32 | top 64 |
+|---|---|---|---|---|---|---|---|---|
+| FA | 144 | 3 | 0 | 0 | 0 | 0 | 0 | 0 |
+| FB | 143 | 2 | 1 | 0 | 0 | 0 | 0 | 0 |
+| FC | 76 | 16 | 12 | 10 | 6 | 2 | 1 | 1 |
+
+With 12 m cells top 64 still loses 6 of 76 FC groups, with 24 m cells 22 of 76 (and 4 of 144 FA, 4 of 143 FB).
+
+Reading:
+- Small coarse cells work best: a large cell collects the false votes of a large area, so its count bounds its
+  fine bins loosely and the exact rule must open many cells. At 6 m the exact rule reads 0.4% of the candidates
+  (median) in fine bins; the plan's threshold (at least 5 times fewer with no lost group) is met at 6 m and 12 m
+  (worst query 8.5 and 2.5 times).
+- A fixed top-K rule loses true groups exactly where they are weak (FC, 15-50 m from the map), as the plan feared:
+  16 of 76 with the single best cell, still 1 with 64 cells. Only the exact rule is safe.
+- What level 0 costs: every candidate still needs its coarse key and a distinct-pair count per coarse cell (a sort
+  of all candidates, about 16 bytes each). S3 saves the fine keys, their sort and the recomputed fits of the 99.6%
+  of the candidates outside the refined cells. With S2 at the frozen cap the vote stage is already 82 MB; S3 pays
+  only when the cap is lifted on maps far larger than 57 km. Not built tonight.
