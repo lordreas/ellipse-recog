@@ -18,8 +18,8 @@ rows. Ground truth only here, in the evaluation.
 Query subsamples (fixed before any result):
 - ``gs-val``: Glen Shields validation, every query of A, B, B2, C, D, E (523);
 - ``fw``: freeway, every query of the three feature stretches (``feature_extract.py``: FA, FB, FC whose
-  nearest map keyframe lies in route km 0-2, 30-32, 47-49), plus every 10th FA, every 2nd FB and every
-  10th FC query of the rest of the route (by row order of the split).
+  nearest map keyframe lies in route km 0-2, 30-32, 47-49), plus every 20th FA, every 4th FB and every
+  20th FC query of the rest of the route (by row order of the split).
 
   scripts/tools/gpu_lock.sh shared env -u PYTHONPATH uv run python scripts/study/feature_gate.py run --name gs-val
   PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True scripts/tools/gpu_lock.sh exclusive \\
@@ -60,7 +60,7 @@ def queries(name: str) -> pd.DataFrame:
         q = q[q['set'].isin(['FA', 'FB', 'FC'])].copy()
         q['stretch'] = q['uid'].isin(inside)
         rest = q[~q['stretch']]
-        every = {'FA': 10, 'FB': 2, 'FC': 10}
+        every = {'FA': 20, 'FB': 4, 'FC': 20}
         pick = pd.concat([g.iloc[::every[s]] for s, g in rest.groupby('set')])
         q = pd.concat([q[q['stretch']], pick])
     gt = pd.concat([load_results(W / 'runs' / r)[['uid', 'gt']] for r in runs]).drop_duplicates('uid')

@@ -228,6 +228,12 @@ instead of one, each in a table about 5 times smaller. The two-feature key hmean
 of 48 class combinations per object and 4,444 class triples per query triple: not buildable as sub-tables.
 (Glen Shields validation; the freeway gives 2.0 and 7.9 for top.)
 
+**Key on fewer objects of the triple** (variant, to lower the probe multiplication; stored rows of step 1, Glen
+Shields validation, top at 90%): class of object A only: 96.1% of the true rows kept, candidates 1.86 times
+fewer, 2.1 probes per query triple; A and B: 92.1%, 2.78 times, about 4.4 probes; all three: 88.9%, 3.45 times
+(3.55 in the exact count above), 9.4 probes. hmean at 90%: 97.2% / 1.80, 94.2% / 2.47, 92.2% / 2.81. The
+objects add their factors nearly independently, so no position carries the key alone.
+
 ## Step 4: prototype on Glen Shields validation
 
 Method `ours_engine_feat` ([feature_method.py](../scripts/study/feature_method.py), run through
