@@ -41,10 +41,17 @@ from ..tuplehash.index import SpatialIndex
 from .ours import Ours, _RecordingVerifier
 from .ours_vote import VOTE_DEFAULTS, decide
 
-# lookup: 'grid' (built-in kernel) or a lookup of gpu/lookup_*.py made exact, e.g. 'grid_hash:cell=1', 'kdtree'
+# lookup: 'grid' (built-in kernel) or a lookup of gpu/lookup_*.py made exact, e.g. 'grid_hash:cell=1', 'kdtree';
+#   'inplace[:options]' (triples and quads): the lookup that tests in place (gpu/lookup_inplace.py, scale item S1;
+#   options sub=1, fmt=..., proj=..., step=...), the same candidates as the reference grid at the cap
 # tuple: 'quad' (ours_vote) or 'triple_gravity' (the engine's triples, values under `engine`)
+# map (quads): 'ours' (index.npz of the map folder) or 'engine' (map tuples of ours_engine with the default
+#   EngineConfig, its cache; the same tuples in the same order as the PyTorch engine's quads)
+# compact (triples, in-place lookup): 8-byte candidates and a sparse vote table (scale item S2, same answers)
+# accept: 'line' (count >= a + b N, ours_vote.decide) or 'nfa' (the decision without a line of core/decision.py,
+#   decide_nfa, with the engine's inputs; the triples also take it from `engine.decision = "nfa"`)
 GPU_DEFAULTS = dict(top=8, decision='top_count', fused=False, votes=False, lookup='grid', gpu_memory_gb=4.0,
-                    live_extraction=False, tuple='quad')
+                    live_extraction=False, tuple='quad', map='ours', compact=False, accept='line')
 
 
 def engine_map(workdir: Path, ecfg) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -99,7 +106,13 @@ class OursGpu(Ours):
             self.params['vote'] = {**VOTE_DEFAULTS, **(vote or {})}
         elif vote:
             raise ValueError('vote parameters need gpu.decision = "vote"')
+        if self.triple and self.ecfg.decision == 'nfa':
+            self.params['gpu']['accept'] = 'nfa'
+        if self.params['gpu']['accept'] not in ('line', 'nfa'):
+            raise ValueError("gpu.accept must be 'line' or 'nfa'")
         self.backend = self.live = None
+        self.chance = None
+        self.n_views = 0
 
     map_registry_name = 'ours'      # the map is the one of ``ours`` (same key, same folder)
 
@@ -113,15 +126,37 @@ class OursGpu(Ours):
         if g['decision'] not in (*DECISIONS, 'vote'):
             raise ValueError(f"unknown decision {g['decision']!r}; known: {sorted(DECISIONS) + ['vote']}")
         self.lmap = LandmarkMap.load(workdir / 'landmarks.npz')
-        z = np.load(workdir / 'index.npz')
-        feats = self._features(self.lmap.features, len(self.lmap))
-        # no k-d tree over the descriptors: the lookup runs in the GPU hash grid
-        self.index = SpatialIndex(self.lmap.xyz, feats, self.desc, 'geometry', z['tuples'], z['hashes'],
-                                  None, cKDTree(self.lmap.xyz))
         if g['gpu_memory_gb']:          # shared GPU: the caching allocator stays below this
             total = torch.cuda.get_device_properties(0).total_memory / 2 ** 30
             torch.cuda.set_per_process_memory_fraction(min(1.0, g['gpu_memory_gb'] / total))
-        lookup = None if g['lookup'] == 'grid' else make_lookup(g['lookup'], self.index.hashes, self.cfg.hash_radius)
+        if g['map'] == 'engine':
+            from ..core.types import EngineConfig
+            xm, tuples, hashes = engine_map(workdir, EngineConfig())
+            if xm.shape != self.lmap.xyz.shape or not np.array_equal(xm, self.lmap.xyz):
+                raise ValueError('the engine cache holds other map objects than landmarks.npz')
+        elif g['map'] == 'ours':
+            z = np.load(workdir / 'index.npz')
+            tuples, hashes = z['tuples'], z['hashes']
+        else:
+            raise ValueError(f"unknown gpu.map {g['map']!r}")
+        if g['lookup'].startswith('inplace'):
+            if g['decision'] != 'vote':
+                raise ValueError('the in-place lookup is for the vote decision')
+            from types import SimpleNamespace
+            from ..gpu.lookup_inplace import InplaceGrid, parse_spec
+            opt = parse_spec(g['lookup'])
+            lookup = InplaceGrid(hashes, self.cfg.hash_radius, tuples=tuples, sub=opt.get('sub', False),
+                                 fmt=opt.get('fmt', 'f32'), device='cuda')
+            # map tuples in the layout of the lookup (a candidate's row indexes them directly)
+            self.index = SimpleNamespace(xy=self.lmap.xyz, descriptor=self.desc, tuples=lookup.mtup.cpu().numpy(),
+                                         hashes=None)
+            del tuples, hashes
+        else:
+            feats = self._features(self.lmap.features, len(self.lmap))
+            # no k-d tree over the descriptors: the lookup runs in the GPU hash grid
+            self.index = SpatialIndex(self.lmap.xyz, feats, self.desc, 'geometry', tuples, hashes,
+                                      None, cKDTree(self.lmap.xyz))
+            lookup = None if g['lookup'] == 'grid' else make_lookup(g['lookup'], self.index.hashes, self.cfg.hash_radius)
         vote = self.params.get('vote')
         take = (vote['query_take'] or self.params['tuple_take']) if vote else self.params['tuple_take']
         self.backend = Backend(self.index, self.cfg, cap=self.params['query_cap'], take=take, fused=g['fused'],
@@ -139,6 +174,42 @@ class OursGpu(Ours):
         else:
             self.backend.run(local, top=g['top'])
         self._warm_live()
+        self._prepare_accept(Path(workdir))
+
+    def _prepare_accept(self, workdir: Path) -> None:
+        """Decision without a line: the chance table of the map (core/decision.chance_table, cached next to the
+        kernel outputs) and the number of map views (one per map keyframe that saw objects, as ours_engine)."""
+        if self.params['gpu']['accept'] != 'nfa':
+            return
+        from ..boreas.paths import work_root
+        from ..core.decision import chance_table
+        from .ours_engine import boreas_views
+        radius = float(self.ecfg.count_radius) if self.triple else float(self.cfg.verification_radius)
+        self.n_views = len(boreas_views(self.lmap))
+        cache = work_root() / 'demos' / 'scale' / 'kernels' / 'chance' / f'{workdir.parent.name}-{workdir.name}-r{radius}.npz'
+        if cache.exists():
+            z = np.load(cache)
+            self.chance = dict(key=z['key'], p=z['p'], cell=float(z['cell']), origin=z['origin'],
+                               default=float(z['default']))
+        else:
+            self.chance = chance_table(self.lmap.xyz, radius)
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            np.savez(cache, **self.chance)
+
+    def _decide(self, res: dict, n: int):
+        """(best group or None, score, details) by the configured acceptance rule."""
+        if self.params['gpu']['accept'] == 'line':
+            best, score = decide(res, self.params['vote'])
+            return best, score, {}
+        from ..core.decision import chance_at, decide_nfa
+        if not res.get('groups'):
+            return None, -np.inf, {}
+        top = int(np.lexsort((-res['votes'], -res['count']))[0])
+        p = chance_at(self.chance, res['t'][top])
+        best, score, det = decide_nfa(res['count'], res['votes'], res['t'], n, int(res['fits']), p, None,
+                                      min_tests=self.n_views)
+        det['chance_p'] = p
+        return best, score, det
 
     def _warm_live(self) -> None:
         if self.live is not None:
@@ -159,13 +230,18 @@ class OursGpu(Ours):
         xm, tuples, hashes = engine_map(workdir, self.ecfg)
         if xm.shape != self.lmap.xyz.shape or not np.array_equal(xm, self.lmap.xyz):
             raise ValueError('the engine cache holds other map objects than landmarks.npz')
-        self.backend = TripleBackend(xm, tuples, hashes, self.ecfg)
+        lookup = None
+        if g['lookup'] != 'grid':
+            from ..gpu.lookup_inplace import parse_spec
+            lookup = parse_spec(g['lookup'])
+        self.backend = TripleBackend(xm, tuples, hashes, self.ecfg, lookup=lookup)
         del tuples, hashes
         if g['live_extraction']:
             from ..landmarks.base import make_extractor
             self.live = make_extractor('objects_gpu', **self.params['landmark_params'])
         self.backend.warmup()
         self._warm_live()
+        self._prepare_accept(workdir)
 
     def localize(self, frame: Frame, budget_s: float | None = None) -> Estimate:
         t0 = time.perf_counter()
@@ -212,18 +288,41 @@ class OursGpu(Ours):
 
     def _localize_vote(self, x, lm, timing) -> Estimate:
         """Vote-first decision; the outputs of ``ours_vote.localize``."""
+        import torch
         vote = self.params['vote']
+        torch.cuda.reset_peak_memory_stats()
         t1 = time.perf_counter()
-        res = self.backend.run(x) if self.triple else self.backend.run_vote(x, vote)
-        best, score = decide(res, vote)
+        if self.triple:
+            res = self.backend.run_compact(x) if self.params['gpu']['compact'] else self.backend.run(x)
+        else:
+            res = self.backend.run_vote(x, vote)
+        best, score, det = self._decide(res, len(x))
         timing.update(res.get('timing', {}))
         timing['backend_s'] = time.perf_counter() - t1
+        # memory, not time (columns t_gpu_peak_mb, t_gpu_resident_mb, as ours_engine): working memory = peak - resident
+        timing['gpu_peak_mb'] = torch.cuda.max_memory_allocated() / 2 ** 20
+        timing['gpu_resident_mb'] = torch.cuda.memory_allocated() / 2 ** 20
         stats = {k: int(res[k]) for k in ('tuples', 'probes', 'candidates', 'fits', 'groups')}
         if self.triple:                     # members of the groups (largest of the two stages), repeated query
             stats.update({k: int(res[k]) for k in ('members', 'repeated') if k in res})
         debug = {'q_landmarks': lm.xyz, 'text': ' '.join(f'{k}={v}' for k, v in stats.items())}
         if res.get('groups'):
             debug['text'] += f" count={int(res['count'].max())} votes={int(res['votes'][0])}"
+        # the groups as ours_engine stores them (decision order: highest count, ties by votes, the accepted one
+        # first), so that decisions can be applied offline; vote_total = candidate poses that voted (the fits)
+        debug.update(n=np.array(len(x)), vote_total=np.array(int(res.get('fits', 0))), best_group=np.array(0),
+                     accepted=np.array(best is not None))
+        if det:
+            debug.update(chance_p=np.array(det['chance_p']), log10_nfa=np.array(det['log10_nfa']),
+                         count_far=np.array(det['count_far']))
+        if res.get('groups'):
+            order = np.lexsort((-res['votes'], -res['count']))
+            if best is not None:
+                order = np.r_[best, order[order != best]]
+            debug.update(group_t_cm=np.round(res['t'][order] * 100).astype(np.int64),
+                         group_yaw=np.arctan2(res['R'][order, 1, 0], res['R'][order, 0, 0]),
+                         group_count=res['count'][order], group_votes=np.asarray(res['votes'][order], float),
+                         group_t=res['t'][order])
         if best is None:
             return Estimate(None, -np.inf, timing, debug)
         T = np.eye(4)

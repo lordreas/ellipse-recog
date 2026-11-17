@@ -682,6 +682,7 @@ extern "C" __global__ void group_solve3(const unsigned long long* __restrict__ h
                                         const double* __restrict__ xm, int nm,
                                         const float* __restrict__ ox, const i64* __restrict__ oid,
                                         const i64* __restrict__ ostart, const i64* __restrict__ ocount,
+                                        const i64* __restrict__ okeys, int nkeys,
                                         int onx, int ony, float olox, float oloy, float oc_inv, float orad,
                                         float orad2, float oinv_r2, double ocx, double ocy, double ocz,
                                         const double* __restrict__ radii, int nradii, double final_radius,
@@ -730,7 +731,8 @@ extern "C" __global__ void group_solve3(const unsigned long long* __restrict__ h
             const long long cx = bx + (c >> 1), cy = by + (c & 1);
             if (cx < 0 || cx >= onx || cy < 0 || cy >= ony) continue;
             const i64 cid = cx * ony + cy;
-            const i64 s0 = ostart[cid], n0 = ocount[cid];
+            i64 s0, n0;
+            ocell(okeys, nkeys, ostart, ocount, cid, s0, n0);
             for (i64 e = s0; e < s0 + n0; ++e) {
                 const float dx = __fsub_rn(ox[3 * e], px), dy = __fsub_rn(ox[3 * e + 1], py), dz = __fsub_rn(ox[3 * e + 2], pz);
                 const float d2 = __fadd_rn(__fadd_rn(__fmul_rn(dx, dx), __fmul_rn(dz, dz)), __fmul_rn(dy, dy));

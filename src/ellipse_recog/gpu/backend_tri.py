@@ -47,9 +47,10 @@ def check_config(cfg) -> dict:
     """The engine options of ``cfg`` (``EngineConfig``) that the kernels implement; anything else raises."""
     from ..core.engine import EXTRA
     opt = {**EXTRA, **cfg.extra}
-    need = dict(dim=3, scale='none', vote_scale=False, gate='radius', vote_weight='count', decision='line',
-                vote_dof='gravity')
+    need = dict(dim=3, scale='none', vote_scale=False, gate='radius', vote_weight='count', vote_dof='gravity')
     bad = {k: getattr(cfg, k) for k, v in need.items() if getattr(cfg, k) != v}
+    if cfg.decision not in ('line', 'nfa'):            # 'nfa': applied by the method (ours_gpu) on the groups
+        bad['decision'] = cfg.decision
     if opt['tuple'] != 'triple_gravity':
         bad['extra.tuple'] = opt['tuple']
     if opt['fit'] != 'full':
@@ -73,20 +74,45 @@ def _expand(t) -> torch.Tensor:
     return torch.sort(torch.repeat_interleave(t.keys[used], t.count[used].long())).values
 
 
-class TripleBackend:
-    """Map structures on the GPU (map objects, map triples, lookup grid, object grid) and the query pipeline."""
+LOOKUP_DEFAULTS = dict(kind='grid', sub=False, fmt='f32', proj=None, step=None)
 
-    def __init__(self, xm: np.ndarray, tuples: np.ndarray, hashes: np.ndarray, cfg, device: str = 'cuda'):
+
+class TripleBackend:
+    """Map structures on the GPU (map objects, map triples, lookup grid, object grid) and the query pipeline.
+
+    ``lookup`` (all off by default, see ``LOOKUP_DEFAULTS``): ``kind = 'inplace'`` replaces the lookup by the one
+    that tests in place (``lookup_inplace.InplaceGrid``, item S1: same candidates at the cap, working memory
+    independent of the examined tuples); ``sub`` (cells of 1 x radius), ``fmt`` (storage of the map descriptors),
+    ``proj`` (4-number descriptors) and ``step`` are its options. The map triples are then stored in the layout
+    order of the lookup (no row array). The object grid of the count follows the engine's rule
+    (``core.lookup.object_grid``: dense cells, occupied cells only for wide maps)."""
+
+    def __init__(self, xm: np.ndarray, tuples: np.ndarray, hashes: np.ndarray, cfg, device: str = 'cuda',
+                 lookup: dict | None = None):
+        from ..core.lookup import object_grid
         self.cfg, self.opt = cfg, check_config(cfg)
         self.device = device
+        unknown = set(lookup or {}) - set(LOOKUP_DEFAULTS)
+        if unknown:
+            raise ValueError(f'unknown lookup options {sorted(unknown)}')
+        self.lk = {**LOOKUP_DEFAULTS, **(lookup or {})}
         xm = np.asarray(xm, np.float64)
         assert len(xm) < 1 << 23, 'pooled-pair keys pack 23 bits per map object'
         self.xm = torch.as_tensor(xm, device=device).contiguous()
-        self.mtup = torch.as_tensor(np.asarray(tuples, np.int32), device=device).contiguous()
         self.T = len(tuples)
         self.cap = int(cfg.query_cap)
-        self.grid = KT.TripleGrid(hashes, cfg.hash_radius)
-        self.objects = K.ObjectGridT(TO.ObjectGrid(xm, cfg.count_radius))
+        self.inplace = self.lk['kind'] == 'inplace'
+        if self.inplace:
+            from .lookup_inplace import InplaceGrid
+            self.grid = InplaceGrid(hashes, cfg.hash_radius, tuples=tuples, xm=xm, sub=bool(self.lk['sub']),
+                                    fmt=self.lk['fmt'], proj=self.lk['proj'], step=self.lk['step'], device=device)
+            self.mtup = self.grid.mtup
+        elif self.lk['kind'] == 'grid':
+            self.mtup = torch.as_tensor(np.asarray(tuples, np.int32), device=device).contiguous()
+            self.grid = KT.TripleGrid(hashes, cfg.hash_radius)
+        else:
+            raise ValueError(f"unknown lookup kind {self.lk['kind']!r}")
+        self.objects = K.ObjectGridT(object_grid(xm, cfg.count_radius))
         self.radii = torch.as_tensor(np.asarray(cfg.pool_radii, np.float64), device=device)
         self.n_ang = int(round(2 * math.pi / math.radians(cfg.vote_angle_deg)))
         self.ang_step = 2 * math.pi / self.n_ang
@@ -134,10 +160,15 @@ class TripleBackend:
         clock.mark('pool_s')
         h, good = self.descriptors(x, pool, ntup)
         clock.mark('desc_s')
-        cap = int(opt['max_candidates'])
-        keys = self.grid.keys(h, good, sort_above=0 if keep else cap)     # waits for the number of pairs
-        n_all = len(keys)
-        keys = keys[:cap]
+        cap = opt['max_candidates']
+        cap = None if cap is None else int(cap)
+        if self.inplace:
+            cand, n_all = self.grid.candidates(h, good, cap)                # waits for the number of pairs
+            keys = cand
+        else:
+            keys = self.grid.keys(h, good, sort_above=0 if keep else cap)     # waits for the number of pairs
+            n_all = len(keys)
+            keys = keys[:cap]
         n = len(keys)
         clock.mark('lookup_s')
         scal = torch.stack([torch.clamp(ntup[0].long(), max=self.cap), good.long().sum()])
@@ -148,7 +179,11 @@ class TripleBackend:
             s = scal.cpu().numpy()
             res.update(tuples=int(s[0]), probes=int(s[1]), timing=clock.times())
             return res
-        cand, tq, ok = KT.fit(keys, self.grid.ebits, self.grid.rows, pool, x, self.mtup, self.xm, cfg.fit_radius)
+        if self.inplace:
+            from .kernels_scale import tri_fit_c
+            tq, ok = tri_fit_c(cand, pool, x, self.mtup, self.xm, cfg.fit_radius)
+        else:
+            cand, tq, ok = KT.fit(keys, self.grid.ebits, self.grid.rows, pool, x, self.mtup, self.xm, cfg.fit_radius)
         clock.mark('fit_s')
         bins, pair, nfits = KT.vote_bins(tq, ok, cand, self.T, float(cfg.vote_cell), self.ang_step, self.n_ang)
         sb, order = torch.sort(bins)
@@ -195,6 +230,104 @@ class TripleBackend:
             return out
         res.update(tuples=int(tr[1]), probes=int(tr[2]), fits=int(tr[3]), members=int(tr[0]) // 3)
         tr = tr[4:]
+        g_n = int(tr[0])
+        gv = tr[1:1 + G].astype(np.int64)
+        go = tr[1 + G:1 + G + 27 * G].reshape(G, 27)
+        mt = tr[1 + G + 27 * G:].reshape(G, N, 2).astype(np.int64)
+        nmatch = go[:, 2].astype(np.int64)
+        pose = np.concatenate([np.full(nmatch[g], g) for g in range(g_n)]) if g_n else np.zeros(0, np.int64)
+        mq = np.concatenate([mt[g, :nmatch[g], 0] for g in range(g_n)]) if g_n else np.zeros(0, np.int64)
+        mm = np.concatenate([mt[g, :nmatch[g], 1] for g in range(g_n)]) if g_n else np.zeros(0, np.int64)
+        res.update(groups=g_n, votes=gv[:g_n], pairs=go[:g_n, 0].astype(np.int64), count=go[:g_n, 1].astype(np.int64),
+                   R_pool=go[:g_n, 3:12].reshape(-1, 3, 3), t_pool=go[:g_n, 12:15].copy(),
+                   R=go[:g_n, 15:24].reshape(-1, 3, 3), t=go[:g_n, 24:27].copy(),
+                   match_pose=pose, match_q=mq, match_m=mm, timing=clock.times())
+        return res
+
+    # ---- item S2: compact candidates and a sparse vote table ------------------------------------------------------
+    def run_compact(self, x_np: np.ndarray, timed: bool = False, member_cap: int | None = None,
+                    keep: bool = False) -> dict:
+        """``run`` with 8 bytes per candidate (needs the in-place lookup): (slot << 32 | layout row) and a twin
+        mask from the lookup; per grid, the bin keys of all candidates (fit recomputed), sorted, run lengths =
+        distinct-pair votes over the unique bins (the reference's vote tensor, so ``torch.topk`` sees the same
+        tensor); the chosen bins by key; members, pooled pairs and regroup recomputed from the candidate keys.
+        Same answers as ``run`` at the same cap; ``max_candidates = None`` lifts the cap.
+
+        Glue in libraries: tensor allocation, ``torch.sort`` (bin keys), ``torch.cumsum`` (run starts),
+        ``torch.topk`` (the reference's operation and tie order), ``torch.cat`` and one copy to the host.
+        ``keep``: also return the GPU tensors x, pool, cand (twin masks cleared) and the chosen bin keys (analysis)."""
+        from . import kernels_scale as KS
+        if not self.inplace:
+            raise ValueError('the compact pipeline needs the in-place lookup')
+        cfg, opt = self.cfg, self.opt
+        G = int(cfg.groups)
+        clock = _Clock(timed)
+        N = len(x_np)
+        res = dict(n=N, tuples=0, probes=0, candidates=0, fits=0, groups=0, count=np.zeros(0, int))
+        if N < max(int(opt['min_landmarks']), 4):
+            res['timing'] = clock.times()
+            return res
+        x = self.upload(np.asarray(x_np, np.float64))
+        pool, ntup = self.pool(x)
+        clock.mark('pool_s')
+        h, good = self.descriptors(x, pool, ntup)
+        clock.mark('desc_s')
+        cap = opt['max_candidates']
+        cap = None if cap is None or int(cap) <= 0 else int(cap)          # 0 or None: no cap
+        cand, n_all = self.grid.candidates(h, good, cap, nper=6)
+        n = len(cand)
+        clock.mark('lookup_s')
+        scal = KS.scal(ntup, self.cap, good)
+        res['candidates'] = n_all
+        if not n:
+            s = scal.cpu().numpy()
+            res.update(tuples=int(s[0]), probes=int(s[1]), timing=clock.times())
+            return res
+        ok = torch.empty(n, dtype=torch.int32, device=x.device)
+        nfits = torch.zeros(1, dtype=torch.int64, device=x.device)
+        inv_cell, inv_ang = 1.0 / float(cfg.vote_cell), 1.0 / self.ang_step
+        grids = [KS.grid_votes(cand, ok, nfits, g, g == 1, pool, x, self.mtup, self.xm, float(cfg.fit_radius), inv_cell,
+                               inv_ang, self.n_ang) for g in (0, 1)]            # waits twice for the number of bins
+        clock.mark('fit_vote_s')
+        (ub0, v0), (ub1, v1) = grids
+        if not len(ub0):                                   # no candidate passed the residual gate
+            s = scal.cpu().numpy()
+            res.update(tuples=int(s[0]), probes=int(s[1]), fits=0, timing=clock.times())
+            return res
+        top0 = torch.topk(v0, min(4 * G, len(v0)))
+        top1 = torch.topk(v1, min(4 * G, len(v1)))
+        gkey, gvotes, ng = KS.choose(top0, top1, ub0, ub1, G, float(cfg.vote_cell), self.ang_step)
+        res['bins'] = len(ub0) + len(ub1)
+        if keep:
+            res['_t'] = dict(x=x, pool=pool, cand=cand, ok=ok, gkey=gkey, ng=ng)
+        del grids, ub0, ub1, v0, v1, top0, top1
+        clock.mark('vote_s')
+        mcap = min(n, member_cap or self.member_cap)
+        pairs, cnt1 = KS.members(cand, ok, pool, x, self.mtup, self.xm, inv_cell, inv_ang, self.n_ang, gkey, ng, mcap)
+        bestq, bestm = KT.best(pairs, G, N, len(self.xm))
+        clock.mark('pool_pairs_s')
+        cnt2 = torch.zeros(1, dtype=torch.int32, device=x.device)
+        if opt['regroup']:
+            gpose = KT.group_pool(pairs, bestq, bestm, ng, G, x, self.xm, self.radii)
+            clock.mark('pooled_fit_s')
+            pairs, gvotes, cnt2 = KT.regroup(cand, ok, pool, x, self.mtup, self.xm, gpose, ng, float(opt['regroup']),
+                                             self.T, G, mcap)
+            bestq, bestm = KT.best(pairs, G, N, len(self.xm))
+            clock.mark('regroup_s')
+        gout, matches = KT.group_solve(pairs, bestq, bestm, ng, G, x, self.xm, self.objects, self.radii,
+                                       float(cfg.final_radius or 0.0))
+        clock.mark('group_s')
+        tr = torch.cat([cnt1.double(), cnt2.double(), scal.double(), nfits.double(), ng.double(), gvotes.double(),
+                        gout.reshape(-1), matches.double().reshape(-1)]).cpu().numpy()
+        clock.mark('transfer_s', sync=False)
+        members = max(int(tr[0]), 3 * int(tr[1]))
+        if members > 3 * mcap:                             # member tables too small: once more with room for all
+            self.repeats += 1                              # (the counters count beyond the room: exact size)
+            out = self.run_compact(x_np, timed, member_cap=members // 3 + 1, keep=keep)
+            out['repeated'] = 1
+            return out
+        res.update(tuples=int(tr[2]), probes=int(tr[3]), fits=int(tr[4]), members=members // 3)
+        tr = tr[5:]
         g_n = int(tr[0])
         gv = tr[1:1 + G].astype(np.int64)
         go = tr[1 + G:1 + G + 27 * G].reshape(G, 27)

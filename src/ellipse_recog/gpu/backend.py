@@ -110,13 +110,23 @@ class Backend:
         self.mtuples = torch.as_tensor(np.asarray(index.tuples, dtype=np.int32), device=device).contiguous()
         if impl == 'kernels':
             self.lookup = lookup if lookup is not None else K.HashGridK(index.hashes, cfg.hash_radius, device)
-            self.objects = K.ObjectGridK(index.xy, cfg.verification_radius, device=device)
-            if not hasattr(self.lookup, 'pairs'):
+            self._objects = None             # dense grid of the top-count decision, built on first use
+            if not hasattr(self.lookup, 'pairs') and not hasattr(self.lookup, 'candidates'):
                 self.prepare_cap_order()     # ahead of the first query above the candidate cap
         else:
             self.lookup = lookup if lookup is not None else TO.HashGrid(index.hashes, cfg.hash_radius)
             self.objects = TO.ObjectGrid(index.xy, cfg.verification_radius)
             self._pool_cpu = None
+
+    @property
+    def objects(self):
+        if self.impl == 'kernels' and self._objects is None:
+            self._objects = K.ObjectGridK(self.index.xy, self.cfg.verification_radius, device=self.device)
+        return self._objects
+
+    @objects.setter
+    def objects(self, v):
+        self._objects = v
 
     def upload(self, x_np: np.ndarray) -> torch.Tensor:
         """Query objects to the GPU through a pinned buffer (a pageable copy waits for the device)."""
@@ -219,8 +229,10 @@ class Backend:
         waits for the pair count, the number of kept fits and the bin counts (``torch.unique``)."""
         if self.impl != 'kernels':
             raise NotImplementedError('the vote decision runs with the kernels; the torch reference is ours_vote')
-        if self._vote_grid is None:
-            self._vote_grid = K.ObjectGridT(TO.ObjectGrid(self.index.xy, self.cfg.verification_radius))
+        if self._vote_grid is None:              # the engine's rule: dense cells, occupied cells only for wide maps
+            from ..core.lookup import object_grid
+            self._vote_grid = K.ObjectGridT(object_grid(np.asarray(self.index.xy, np.float64),
+                                                        self.cfg.verification_radius))
             assert len(self.index.xy) < 1 << 23
         G = int(vote['groups'])
         assert 0 < G < 127
@@ -367,6 +379,8 @@ class Backend:
         """Candidate keys (slot << 32 | map row) and their number before the cap. Above ``cap`` the first
         ``cap`` are kept in the order of ``torch_ops.HashGrid.query`` (probe, cell offset, map row), as in
         ``ours_vote``."""
+        if hasattr(self.lookup, 'candidates'):   # lookup_inplace.InplaceGrid: the same candidates, tested in place
+            return self.lookup.candidates(h, good, cap)
         if hasattr(self.lookup, 'pairs'):
             keys = self.lookup.pairs(h, good, with_cell=True)
             n = len(keys)

@@ -1,0 +1,735 @@
+# Kernel methods of the scale work (docs/scale_kernels.md) on Glen Shields (map split outbound): the methods of
+# configs/boreas/freeway_gpu.toml with the same values. Settings are chosen on the validation split only.
+#   scripts/tools/gpu_lock.sh shared env -u PYTHONPATH uv run python -m ellipse_recog.eval.run \
+#       --config configs/boreas/kernels_gs.toml --methods ours_gpu_tri_s1 --split validation --run-id scale-k-<name>
+
+[run]
+name = "kernels_gs"
+map_split = "outbound"
+sets = ["A", "B", "B2", "C", "D", "E"]
+split = "validation"
+budget_s = 2.0
+refine = true
+
+# ---- triples (frozen ours_engine_tri / ours_gpu_tri_live values), lookup that tests in place, cells 2 x radius
+[methods.ours_gpu_tri_s1]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_tri_s1.gpu]
+decision = "vote"
+tuple = "triple_gravity"
+live_extraction = false
+gpu_memory_gb = 4.0
+lookup = "inplace"
+[methods.ours_gpu_tri_s1.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.ours_gpu_tri_s1.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.ours_gpu_tri_s1.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_tri_s1.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+# ---- the same with cells of 1 x radius inside the reference cells (same candidates)
+[methods.ours_gpu_tri_s1sub]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_tri_s1sub.gpu]
+decision = "vote"
+tuple = "triple_gravity"
+live_extraction = false
+gpu_memory_gb = 4.0
+lookup = "inplace:sub=1"
+[methods.ours_gpu_tri_s1sub.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.ours_gpu_tri_s1sub.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.ours_gpu_tri_s1sub.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_tri_s1sub.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+# ---- the same as ours_gpu_tri_s1sub with live extraction of the query objects (landmarks/objects_gpu.py)
+[methods.ours_gpu_tri_s1sub_live]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_tri_s1sub_live.gpu]
+decision = "vote"
+tuple = "triple_gravity"
+live_extraction = true
+gpu_memory_gb = 4.0
+lookup = "inplace:sub=1"
+[methods.ours_gpu_tri_s1sub_live.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.ours_gpu_tri_s1sub_live.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.ours_gpu_tri_s1sub_live.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_tri_s1sub_live.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+# ---- quads (frozen ours_engine / ours_gpu_vote_live values), map tuples of the engine, lookup in place
+[methods.ours_gpu_quad_s1]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_quad_s1.gpu]
+decision = "vote"
+lookup = "inplace"
+map = "engine"
+live_extraction = false
+gpu_memory_gb = 4.0
+[methods.ours_gpu_quad_s1.vote]
+groups = 8
+cell = 3.0
+yaw_step_deg = 10.0
+pool_radii = [4.0, 0.8, 0.8]
+weighted = false
+final_radius = 0.4
+accept_count = 20.0
+accept_slope = 0.16
+[methods.ours_gpu_quad_s1.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_quad_s1.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+# ---- the same with cells of 1 x radius
+[methods.ours_gpu_quad_s1sub]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_quad_s1sub.gpu]
+decision = "vote"
+lookup = "inplace:sub=1"
+map = "engine"
+live_extraction = false
+gpu_memory_gb = 4.0
+[methods.ours_gpu_quad_s1sub.vote]
+groups = 8
+cell = 3.0
+yaw_step_deg = 10.0
+pool_radii = [4.0, 0.8, 0.8]
+weighted = false
+final_radius = 0.4
+accept_count = 20.0
+accept_slope = 0.16
+[methods.ours_gpu_quad_s1sub.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_quad_s1sub.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+
+# ---- the decision without a line (core/decision.py, decide_nfa; configs/boreas/noline.toml), triples and quads
+[methods.ours_gpu_tri_s1sub_noline]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_tri_s1sub_noline.gpu]
+decision = "vote"
+tuple = "triple_gravity"
+live_extraction = false
+gpu_memory_gb = 4.0
+lookup = "inplace:sub=1"
+[methods.ours_gpu_tri_s1sub_noline.engine]
+take = 8
+vote_dof = "gravity"
+decision = "nfa"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.ours_gpu_tri_s1sub_noline.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.ours_gpu_tri_s1sub_noline.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_tri_s1sub_noline.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_gpu_quad_s1sub_noline]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_quad_s1sub_noline.gpu]
+decision = "vote"
+lookup = "inplace:sub=1"
+map = "engine"
+accept = "nfa"
+live_extraction = false
+gpu_memory_gb = 4.0
+[methods.ours_gpu_quad_s1sub_noline.vote]
+groups = 8
+cell = 3.0
+yaw_step_deg = 10.0
+pool_radii = [4.0, 0.8, 0.8]
+weighted = false
+final_radius = 0.4
+accept_count = 20.0
+accept_slope = 0.16
+[methods.ours_gpu_quad_s1sub_noline.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_quad_s1sub_noline.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+
+# ---- item S7: storage of the map descriptors (gpu/lookup_inplace.py: fmt, proj); cells of 1 x radius
+[methods.ours_gpu_tri_s7_f16]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_tri_s7_f16.gpu]
+decision = "vote"
+tuple = "triple_gravity"
+live_extraction = false
+gpu_memory_gb = 4.0
+lookup = "inplace:sub=1,fmt=f16"
+[methods.ours_gpu_tri_s7_f16.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.ours_gpu_tri_s7_f16.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.ours_gpu_tri_s7_f16.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_tri_s7_f16.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_gpu_tri_s7_fx16]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_tri_s7_fx16.gpu]
+decision = "vote"
+tuple = "triple_gravity"
+live_extraction = false
+gpu_memory_gb = 4.0
+lookup = "inplace:sub=1,fmt=fx16"
+[methods.ours_gpu_tri_s7_fx16.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.ours_gpu_tri_s7_fx16.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.ours_gpu_tri_s7_fx16.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_tri_s7_fx16.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_gpu_tri_s7_rel8]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_tri_s7_rel8.gpu]
+decision = "vote"
+tuple = "triple_gravity"
+live_extraction = false
+gpu_memory_gb = 4.0
+lookup = "inplace:sub=1,fmt=rel8"
+[methods.ours_gpu_tri_s7_rel8.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.ours_gpu_tri_s7_rel8.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.ours_gpu_tri_s7_rel8.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_tri_s7_rel8.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_gpu_tri_s7_none]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_tri_s7_none.gpu]
+decision = "vote"
+tuple = "triple_gravity"
+live_extraction = false
+gpu_memory_gb = 4.0
+lookup = "inplace:sub=1,fmt=none"
+[methods.ours_gpu_tri_s7_none.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.ours_gpu_tri_s7_none.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.ours_gpu_tri_s7_none.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_tri_s7_none.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_gpu_tri_s7_f16_drop_dzc]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_tri_s7_f16_drop_dzc.gpu]
+decision = "vote"
+tuple = "triple_gravity"
+live_extraction = false
+gpu_memory_gb = 4.0
+lookup = "inplace:sub=1,fmt=f16,proj=drop_dzc"
+[methods.ours_gpu_tri_s7_f16_drop_dzc.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.ours_gpu_tri_s7_f16_drop_dzc.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.ours_gpu_tri_s7_f16_drop_dzc.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_tri_s7_f16_drop_dzc.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_gpu_tri_s7_f16_drop_dzb]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_tri_s7_f16_drop_dzb.gpu]
+decision = "vote"
+tuple = "triple_gravity"
+live_extraction = false
+gpu_memory_gb = 4.0
+lookup = "inplace:sub=1,fmt=f16,proj=drop_dzb"
+[methods.ours_gpu_tri_s7_f16_drop_dzb.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.ours_gpu_tri_s7_f16_drop_dzb.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.ours_gpu_tri_s7_f16_drop_dzb.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_tri_s7_f16_drop_dzb.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_gpu_tri_s7_f16_merge_dz]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_tri_s7_f16_merge_dz.gpu]
+decision = "vote"
+tuple = "triple_gravity"
+live_extraction = false
+gpu_memory_gb = 4.0
+lookup = "inplace:sub=1,fmt=f16,proj=merge_dz"
+[methods.ours_gpu_tri_s7_f16_merge_dz.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.ours_gpu_tri_s7_f16_merge_dz.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.ours_gpu_tri_s7_f16_merge_dz.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_tri_s7_f16_merge_dz.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_gpu_tri_s7_f16_drop_along]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_tri_s7_f16_drop_along.gpu]
+decision = "vote"
+tuple = "triple_gravity"
+live_extraction = false
+gpu_memory_gb = 4.0
+lookup = "inplace:sub=1,fmt=f16,proj=drop_along"
+[methods.ours_gpu_tri_s7_f16_drop_along.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.ours_gpu_tri_s7_f16_drop_along.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.ours_gpu_tri_s7_f16_drop_along.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_tri_s7_f16_drop_along.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_gpu_tri_s7_f16_drop_across]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_tri_s7_f16_drop_across.gpu]
+decision = "vote"
+tuple = "triple_gravity"
+live_extraction = false
+gpu_memory_gb = 4.0
+lookup = "inplace:sub=1,fmt=f16,proj=drop_across"
+[methods.ours_gpu_tri_s7_f16_drop_across.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.ours_gpu_tri_s7_f16_drop_across.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.ours_gpu_tri_s7_f16_drop_across.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_tri_s7_f16_drop_across.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_gpu_tri_s7_f16_drop_length]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_tri_s7_f16_drop_length.gpu]
+decision = "vote"
+tuple = "triple_gravity"
+live_extraction = false
+gpu_memory_gb = 4.0
+lookup = "inplace:sub=1,fmt=f16,proj=drop_length"
+[methods.ours_gpu_tri_s7_f16_drop_length.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.ours_gpu_tri_s7_f16_drop_length.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.ours_gpu_tri_s7_f16_drop_length.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_tri_s7_f16_drop_length.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+
+# ---- item S2: 8-byte candidates and a sparse vote table (gpu.compact), same answers at the same cap; the cap
+# lifted to 4 million and removed (max_candidates = 0) as variants (not frozen)
+[methods.ours_gpu_tri_s2]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_tri_s2.gpu]
+decision = "vote"
+tuple = "triple_gravity"
+live_extraction = false
+gpu_memory_gb = 4.0
+lookup = "inplace:sub=1"
+compact = true
+[methods.ours_gpu_tri_s2.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.ours_gpu_tri_s2.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.ours_gpu_tri_s2.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_tri_s2.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_gpu_tri_s2_cap4m]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_tri_s2_cap4m.gpu]
+decision = "vote"
+tuple = "triple_gravity"
+live_extraction = false
+gpu_memory_gb = 4.0
+lookup = "inplace:sub=1"
+compact = true
+[methods.ours_gpu_tri_s2_cap4m.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.ours_gpu_tri_s2_cap4m.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+max_candidates = 4000000
+[methods.ours_gpu_tri_s2_cap4m.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_tri_s2_cap4m.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_gpu_tri_s2_nocap]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_tri_s2_nocap.gpu]
+decision = "vote"
+tuple = "triple_gravity"
+live_extraction = false
+gpu_memory_gb = 4.0
+lookup = "inplace:sub=1"
+compact = true
+[methods.ours_gpu_tri_s2_nocap.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.ours_gpu_tri_s2_nocap.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+max_candidates = 0
+[methods.ours_gpu_tri_s2_nocap.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_tri_s2_nocap.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4

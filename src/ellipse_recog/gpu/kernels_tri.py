@@ -251,8 +251,8 @@ def group_solve(t: HashTable, bestq, bestm, ng, groups: int, xq, xm, grid, radii
     if shared > 44 * 1024:
         raise ValueError(f'{nq} query objects exceed the shared memory of group_solve3')
     launch('group_solve3', groups, 256, t.keys, t.count, i32(len(t)), bestq, bestm, ng, xq, i32(nq), xm, i32(nm),
-           grid.ox, grid.ids, grid.start, grid.count, *grid.scalars, radii, i32(len(radii)), f64(final_radius),
-           out, matches, shared=shared)
+           grid.ox, grid.ids, grid.start, grid.count, grid.okeys, i32(grid.nkeys), *grid.scalars, radii, i32(len(radii)),
+           f64(final_radius), out, matches, shared=shared)
     return out, matches
 
 

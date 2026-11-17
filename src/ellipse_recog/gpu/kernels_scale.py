@@ -1,0 +1,104 @@
+"""Wrappers of the kernels of the scale work (``cuda/scale.cu``; items S1 and S2 of ``docs/scale_plan.md``)."""
+from __future__ import annotations
+
+import functools
+
+import numpy as np
+import torch
+
+from . import kernels as K
+from .kernels import _blocks, f64, i32
+from .kernels_tri import PERM3
+
+SRC = K.SRC.with_name('scale.cu')
+
+
+@functools.lru_cache(None)
+def _module():
+    import cupy as cp
+    code = K._table('PERM3', PERM3) + SRC.read_text()
+    return cp.RawModule(code=code, options=('--std=c++17', '--fmad=false'))
+
+
+@functools.lru_cache(None)
+def kernel(name: str):
+    return _module().get_function(name)
+
+
+def launch(name: str, grid: int, block: int, *args, shared: int = 0):
+    import cupy as cp
+    call = lambda: kernel(name)((max(int(grid), 1),), (int(block),), tuple(K._arg(a) for a in args),  # noqa: E731
+                                shared_mem=int(shared))
+    stream = torch.cuda.current_stream()
+    if stream.cuda_stream == 0 and cp.cuda.get_current_stream().ptr == 0:
+        call()
+    else:
+        with cp.cuda.Stream.from_external(stream):
+            call()
+
+
+def tri_fit_c(cand, pool_, xq, mtup, xm, fit_radius: float):
+    """4-DoF fit of every candidate key (slot << 32 | layout row). Returns (tq (n, 4), ok (n,) int32)."""
+    n, dev = len(cand), xq.device
+    tq = torch.empty((n, 4), dtype=torch.float64, device=dev)
+    ok = torch.empty(n, dtype=torch.int32, device=dev)
+    launch('tri_fit_c', _blocks(n, 128), 128, cand, i32(n), pool_, xq, mtup, xm, f64(fit_radius), tq, ok)
+    return tq, ok
+
+
+# ---- item S2: compact candidates, sparse vote table --------------------------------------------------------------
+def scal(ntup, cap: int, good):
+    """[number of query triples (at most cap), number of good probes] (2,) int64 on the GPU."""
+    out = torch.empty(2, dtype=torch.int64, device=good.device)
+    launch('s2_scal', 1, 256, ntup, i32(cap), good, i32(len(good)), out)
+    return out
+
+
+def grid_votes(cand, ok, nfits, g: int, clear: bool, pool_, xq, mtup, xm, fit_radius: float, inv_cell: float,
+               inv_ang: float, nang: int):
+    """Unique bins of grid ``g`` in sorted order and their distinct-pair votes (the tensors ``bin_votes`` gives
+    for that grid). Sort and prefix sum in torch (library glue); one wait for the number of bins.
+    Returns (ub (u,) int64, votes (u,) int64)."""
+    n, dev = len(cand), cand.device
+    keys = torch.empty(n, dtype=torch.int64, device=dev)
+    launch('s2_bins', _blocks(n, 128), 128, cand, i32(n), pool_, xq, mtup, xm, f64(fit_radius), f64(inv_cell),
+           f64(inv_ang), i32(nang), i32(g), i32(int(clear)), keys, ok, nfits)
+    s = torch.sort(keys).values
+    del keys
+    flags = torch.empty(n, dtype=torch.int32, device=dev)
+    info = torch.zeros(2, dtype=torch.int64, device=dev)
+    launch('s2_runs', _blocks(n, 256), 256, s, i32(n), flags, info)
+    cum = torch.cumsum(flags, 0)
+    launch('s2_info', 1, 32, cum, i32(n), info)
+    nvalid, u = (int(v) for v in info.cpu().numpy())
+    ub = torch.empty(u, dtype=torch.int64, device=dev)
+    first = torch.empty(u, dtype=torch.int64, device=dev)
+    launch('s2_scatter', _blocks(n, 256), 256, s, i32(n), flags, cum, ub, first)
+    del s, flags, cum
+    votes = torch.empty(u, dtype=torch.int64, device=dev)
+    launch('s2_votes', _blocks(u, 256), 256, first, np.int64(u), np.int64(nvalid), votes)
+    return ub, votes
+
+
+def choose(top0, top1, ub0, ub1, groups: int, cell: float, ang: float):
+    assert groups <= 64
+    dev = ub0.device
+    gkey = torch.full((groups,), -1, dtype=torch.int64, device=dev)
+    gvotes = torch.zeros(groups, dtype=torch.int64, device=dev)
+    ng = torch.zeros(1, dtype=torch.int32, device=dev)
+    launch('s2_choose', 1, 32, top0.values.contiguous(), top0.indices.contiguous(), i32(len(top0.values)),
+           top1.values.contiguous(), top1.indices.contiguous(), i32(len(top1.values)), ub0, ub1, i32(groups), f64(cell),
+           f64(ang), gkey, gvotes, ng)
+    return gkey, gvotes, ng
+
+
+def members(cand, ok, pool_, xq, mtup, xm, inv_cell: float, inv_ang: float, nang: int, gkey, ng, capacity: int):
+    """Pooled pairs of the members of the chosen bins (``kernels_tri.members`` with the group found from the
+    recomputed bin keys). Returns (hash table, number of inserts wanted (1,))."""
+    from .kernels_tri import HashTable
+    n, dev = len(cand), cand.device
+    t = HashTable(3 * capacity, dev)
+    cnt = torch.zeros(1, dtype=torch.int32, device=dev)
+    launch('s2_members', _blocks(n, 128), 128, cand, ok, i32(n), pool_, xq, mtup, xm, f64(inv_cell), f64(inv_ang),
+           i32(nang), gkey, ng, t.keys, t.count, i32(t.bits), cnt, np.uint32(3 * capacity))
+    return t, cnt

@@ -1,0 +1,121 @@
+"""Scale work (docs/scale_plan.md): the lookup that tests in place (S1) against the frozen triple kernels and the
+PyTorch engine, on a synthetic levelled map; same candidates at the cap, same results."""
+import numpy as np
+import pytest
+
+torch = pytest.importorskip('torch')
+pytest.importorskip('cupy')
+if not torch.cuda.is_available():
+    pytest.skip('no CUDA device', allow_module_level=True)
+
+from ellipse_recog.core.engine import Engine, config_from_dict  # noqa: E402
+from ellipse_recog.core.types import LandmarkSet  # noqa: E402
+from ellipse_recog.gpu.backend_tri import TripleBackend  # noqa: E402
+
+OFFSET = np.array([2345.678, -1234.567, 3.0])
+FROZEN = dict(take=8, vote_dof='gravity', accept_count=24.0, accept_slope=0.13,
+              extra=dict(tuple='triple_gravity', regroup=1.5))
+
+
+def _cfg(**extra):
+    d = dict(FROZEN)
+    d['extra'] = {**FROZEN['extra'], **extra}
+    return config_from_dict(d)
+
+
+@pytest.fixture(scope='module')
+def scene():
+    rng = np.random.default_rng(11)
+    n = 2500
+    xyz = np.c_[rng.uniform(0, 500, n), rng.uniform(-30, 30, n), rng.uniform(-2, 6, n)] + OFFSET
+    views = [np.flatnonzero(np.abs(xyz[:, 0] - OFFSET[0] - c) < 45) for c in range(0, 520, 20)]
+    eng = Engine(LandmarkSet(xyz, views=views), _cfg())
+    center = OFFSET + np.array([250.0, 0.0, 0.0])
+    near = np.flatnonzero(np.linalg.norm(xyz[:, :2] - center[:2], axis=1) < 60)
+    near = near[rng.random(len(near)) < 0.6]
+    a = 1.1
+    R = np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1]])
+    t = center + np.array([0.3, -0.2, 1.5])
+    local = (xyz[near] - t) @ R + rng.normal(0, 0.05, (len(near), 3))
+    clutter = rng.uniform(-60, 60, (40, 3)) * np.array([1, 1, 0.05])
+    return dict(xyz=xyz, eng=eng, q=np.concatenate([local, clutter]))
+
+
+def _pairs_ref(be, q, cap):
+    """(slot, original row) of the frozen lookup, first ``cap`` in the reference order."""
+    T = be.run(q, keep=True)['_t']
+    s, r = be.rows_of(T['keys'])
+    return T, set(zip(s[:cap].tolist(), r[:cap].tolist()))
+
+
+@pytest.mark.parametrize('sub', [False, True])
+@pytest.mark.parametrize('cap', [None, 300, 123])
+def test_inplace_same_candidates_and_result(scene, sub, cap):
+    extra = {} if cap is None else dict(max_candidates=cap)
+    cfg = _cfg(**extra)
+    eng, q = scene['eng'], scene['q']
+    ref = TripleBackend(scene['xyz'], eng.map_tuples, eng.map_hashes, cfg)
+    new = TripleBackend(scene['xyz'], eng.map_tuples, eng.map_hashes, cfg, lookup=dict(kind='inplace', sub=sub))
+    T, pref = _pairs_ref(ref, q, cap if cap else 1 << 40)
+    # candidates of the in-place lookup, mapped back to the original map rows
+    good = T['good']
+    cand, n_all = new.grid.candidates(T['h'], good, cap if cap else 400_000)
+    from ellipse_recog.gpu.lookup_inplace import InplaceGrid
+    lay = InplaceGrid(eng.map_hashes, cfg.hash_radius, tuples=eng.map_tuples, sub=sub, keep_layout=True).layout
+    got = set(zip((cand >> 32).tolist(), lay[(cand & 0xffffffff).cpu().numpy()].tolist()))
+    assert n_all == len(T['keys']) or cap  # all pairs counted
+    assert got == pref and len(cand) == len(pref)
+    if cap:
+        assert n_all > cap                 # the cut lies inside the candidates
+    a, b = ref.run(q), new.run(q)
+    assert a['candidates'] == b['candidates'] and a['fits'] == b['fits'] and a['groups'] == b['groups']
+    for k in ('votes', 'count', 'pairs'):
+        np.testing.assert_array_equal(a[k], b[k])
+    for k in ('R', 't', 'R_pool', 't_pool'):
+        np.testing.assert_array_equal(a[k], b[k])
+
+
+def test_inplace_matches_engine(scene):
+    """The in-place lookup inside the kernels against the PyTorch engine (cap inside the candidates)."""
+    cfg = _cfg(max_candidates=300)
+    eng = Engine(LandmarkSet(scene['xyz']), cfg, tuples=scene['eng'].map_tuples, hashes=scene['eng'].map_hashes)
+    be = TripleBackend(scene['xyz'], eng.map_tuples, eng.map_hashes, cfg, lookup=dict(kind='inplace', sub=True))
+    got = be.run(scene['q'])
+    res = eng.localize(LandmarkSet(scene['q']))
+    order = np.lexsort((-got['votes'], -got['count']))
+    np.testing.assert_array_equal(got['count'][order], res.groups['count'])
+    np.testing.assert_array_equal(got['votes'][order], res.groups['votes'])
+    np.testing.assert_allclose(got['t'][order], res.groups['t'], rtol=0, atol=1e-9)
+
+
+@pytest.mark.parametrize('sub', [False, True])
+@pytest.mark.parametrize('cap', [None, 300, 123])
+def test_compact_same_result(scene, sub, cap):
+    """S2: 8-byte candidates and the sparse vote table give the result of the frozen kernels at the same cap."""
+    cfg = _cfg(**({} if cap is None else dict(max_candidates=cap)))
+    eng, q = scene['eng'], scene['q']
+    ref = TripleBackend(scene['xyz'], eng.map_tuples, eng.map_hashes, cfg)
+    new = TripleBackend(scene['xyz'], eng.map_tuples, eng.map_hashes, cfg, lookup=dict(kind='inplace', sub=sub))
+    for qq in (q, q[::2], q[: len(q) // 3]):
+        a, b = ref.run(qq), new.run_compact(qq)
+        assert a['candidates'] == b['candidates'] and a['fits'] == b['fits'] and a['groups'] == b['groups']
+        assert a['tuples'] == b['tuples'] and a['probes'] == b['probes'] and a.get('members') == b.get('members')
+        for k in ('votes', 'count', 'pairs', 'R', 't', 'R_pool', 't_pool', 'match_q', 'match_m'):
+            np.testing.assert_array_equal(a[k], b[k])
+
+
+def test_compact_twins_counted_once(scene):
+    """The distinct-pair rule: a query triple with several orderings that hit the same map triple in one bin votes
+    once (symmetric map triples make such twins)."""
+    rng = np.random.default_rng(5)
+    base = rng.uniform(0, 300, (400, 3)) * np.array([1, 0.2, 0.01])
+    xyz = np.concatenate([base, base + np.array([0.0, 0.0, 0.0])[None] + rng.normal(0, 0.01, base.shape)]) + OFFSET
+    cfg = _cfg()
+    eng = Engine(LandmarkSet(xyz), cfg)
+    ref = TripleBackend(xyz, eng.map_tuples, eng.map_hashes, cfg)
+    new = TripleBackend(xyz, eng.map_tuples, eng.map_hashes, cfg, lookup=dict(kind='inplace', sub=True))
+    q = xyz[np.linalg.norm(xyz[:, :2] - xyz[0, :2], axis=1) < 40] - xyz[0]
+    a, b = ref.run(q), new.run_compact(q)
+    assert a['groups'] == b['groups']
+    for k in ('votes', 'count', 'pairs', 't'):
+        np.testing.assert_array_equal(a[k], b[k])

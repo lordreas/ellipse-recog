@@ -315,7 +315,13 @@ class ObjectGridT:
     def __init__(self, og):
         self.og = og
         self.ox = og.x.contiguous()
-        self.ids, self.start, self.count = og.ids.contiguous(), og.start.contiguous(), og.count.contiguous()
+        self.ids = og.ids.contiguous()
+        if isinstance(og.count, torch.Tensor):          # dense cells (torch_ops.ObjectGrid)
+            self.start, self.count = og.start.contiguous(), og.count.contiguous()
+            self.okeys, self.nkeys = None, 0
+        else:                                           # occupied cells only (core.lookup.SparseObjectGrid)
+            self.start, self.count = og.start.values.contiguous(), og.count.values.contiguous()
+            self.okeys, self.nkeys = og.count.keys.contiguous(), len(og.count.keys)
         lo = og.lo.cpu().numpy()
         r, c = og.r, og.c
         # scalar operands as torch evaluates them on float32 tensors: the scalar in float32, a division
@@ -336,8 +342,8 @@ def group_solve(skey, packed, bestq, bestm, ng, groups: int, xq, xm, grid: Objec
     if shared > 48 * 1024:
         raise ValueError(f'{nq} query objects exceed the shared memory of group_solve')
     launch('group_solve', groups, 256, skey, packed, bestq, bestm, i32(len(skey)), ng, xq, i32(nq), xm, i32(nm),
-           grid.ox, grid.ids, grid.start, grid.count, *grid.scalars, radii, i32(len(radii)), f64(final_radius),
-           out, matches, shared=shared)
+           grid.ox, grid.ids, grid.start, grid.count, grid.okeys, i32(grid.nkeys), *grid.scalars, radii, i32(len(radii)),
+           f64(final_radius), out, matches, shared=shared)
     return out, matches
 
 
