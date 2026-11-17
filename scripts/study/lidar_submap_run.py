@@ -147,6 +147,8 @@ def main():
     ap.add_argument('--map-min-obs', type=int, default=2, help='window map (form points): windows that must see an object')
     ap.add_argument('--query-cap', type=int, default=None,
                     help='labelled ablation: query triples (frozen 1,024); part of the method name')
+    ap.add_argument('--extra', nargs='*', default=[],
+                    help='engine.extra options key=value (labelled variant, e.g. nfa_local=true); part of the name')
     ap.add_argument('--map-split', default=None)
     ap.add_argument('--sets', nargs='+', default=None)
     ap.add_argument('--split', default=None, help='validation | test | all')
@@ -183,6 +185,14 @@ def main():
     mparams = dict(conf['method'])
     if a.query_cap:
         mparams['engine'] = {**mparams['engine'], 'query_cap': a.query_cap}
+    extra_tag = ''
+    if a.extra:
+        ex = dict(mparams['engine'].get('extra', {}))
+        for kv in a.extra:
+            k, v = kv.split('=', 1)
+            ex[k] = json.loads(v)
+            extra_tag += f'-{k.replace("_", "")}{"" if v == "true" else v}'
+        mparams['engine'] = {**mparams['engine'], 'extra': ex}
 
     def make_method(mspec):
         return OursSubmap(map_submap=None if mspec is None else {k: getattr(mspec, k) for k in
@@ -191,7 +201,7 @@ def main():
                           map_min_obs=a.map_min_obs, gpu_memory_gb=a.gpu_gb, **mparams)
 
     def names_of(mspec):
-        return [f'{tag(qs)}{f"-qc{a.query_cap}" if a.query_cap else ""}__{tag(mspec, a.map_min_obs)}'
+        return [f'{tag(qs)}{f"-qc{a.query_cap}" if a.query_cap else ""}{extra_tag}__{tag(mspec, a.map_min_obs)}'
                 for qs in qspecs]
 
     mspec = mspecs[0]
@@ -352,6 +362,7 @@ def one(v, q, seq, rec, method, refiner, oracle, qcap, mcap, a, log) -> None:
                   count=int(g['count'][0]) if len(g.get('count', [])) else 0,
                   votes=int(g['votes'][0]) if len(g.get('count', [])) else 0,
                   count_far=int(st.get('count_far', 0)), log10_nfa=float(st.get('log10_nfa', np.nan)),
+                  log10_local=float(st.get('log10_local', np.nan)), shift_max=int(st.get('shift_max', -1)),
                   chance_p=float(st.get('chance_p', np.nan)), top_te=te_top if np.isfinite(te_top) else None,
                   top_re=re_top if np.isfinite(re_top) else None,
                   **{f'sub_{kk}': v for kk, v in info.items()}, **{f't_{kk}': float(v) for kk, v in timing.items()})
