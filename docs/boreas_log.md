@@ -1931,13 +1931,14 @@ What happened ([wrong_cap4m.py](../scripts/study/wrong_cap4m.py), figure
 - The top group has 13 votes of 2.0 million candidates (the other groups 9 to 18), so the votes do not single it
   out; its count does.
 - At the answer the map has a dense band of low objects on both sides of the road: 1,519 map objects within 80 m
-  (972 at the true place), chance table p = 0.1065 (99th percentile of the table), so 19 chance matches expected.
+  (972 at the true place), chance table p = 0.1065 (the 99th percentile of the table is 0.109), so 19 chance matches expected.
 - The query shifted along the band from -8 to +36 m matches 39 to 52 of its 178 objects at every 2 m step. The
-  count of 49 is the level of the band, not a peak. At the true place the count is 46 with a sharp peak: 4 to 20
-  at every shift of 6 m or more.
+  count of 49 is the level of the band, not a peak. At the true place the count is 46 with a sharp peak: at most
+  25 at any shift of 3 m or more (median 6 to 12 on rings of 3 to 40 m; at the answer the largest count on these
+  rings is 42 to 53).
 - The ratio rule does not see it: it compares with the other vote groups (best 15), and the shifted poses get no
   votes. The bound does not see it: the chance table is measured with random rotations, and a pose aligned with
-  the band matches 2.5 times more often than a random one.
+  the band matches about 2.5 times more often than a random one (46 of 178 against 0.1065).
 - At the frozen cap the group of this pose is not found (best count 17), so no rule is asked.
 
 ### Local term of the bound (variant, off by default)
@@ -1970,7 +1971,7 @@ the decision without a line, without and with the term:
   percentile is 10^-5.7.
 - Two other forms were tried on the same data. p = the larger of the table value and the mean share at the shifted
   poses: refuses the wrong answer by a small margin only (10^-1.7). p = the largest share at a shifted pose: safe,
-  but it loses 62 right answers of 8,028 (triples, frozen cap) and 100 of 7,459 (quads).
+  but it loses 62 right answers of 8,028 (triples, frozen cap) and 103 of 7,459 (quads).
 - **Status: variant, not a frozen choice.** The term was designed after a failure on the freeway. Glen Shields
   validation with single scans has no wrong answer, so it shows only that the term costs nothing there. Independent
   checks asked from the agents: the submap rows with wrong answers on Glen Shields validation (submap agent), and
@@ -1982,7 +1983,7 @@ The engine counts the matches of a group at its pooled pose and then refits the 
 freeway answers the same query matches far more objects at the refitted pose (28 to 80, 50 to 92, 23 to 58).
 [recount.py](../scripts/study/recount.py) counts at the final pose and after one and two further fits (6 DoF),
 and applies the decisions to these counts. Glen Shields validation, decision without a line: triples 384 right
-with the stored count, 385 at the final pose, 383 and 382 after one and two more fits; quads 370, 374, 373, 372,
+with the stored count, 385 at the final pose, 383 and 382 after one and two more fits; quads 370, 374, 373, 373,
 with 1, 2 and 2 answers on the 109 not-in-map queries (none with the stored count; the local term stops one of
 them). The median count of the top group does not change (85). No gain on validation and new answers on
 not-in-map queries: not pursued.
