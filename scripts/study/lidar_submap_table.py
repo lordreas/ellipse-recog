@@ -40,8 +40,12 @@ def run_rows(rid: str) -> list[dict]:
     d = work_root() / 'runs' / rid
     man = json.loads((d / 'manifest.json').read_text())
     df = load_results(d)
-    ofs = sorted(d.glob('oracle.s*.csv'))
-    O = pd.concat([pd.read_csv(f) for f in ofs]).drop_duplicates('uid') if ofs else None
+    ofs = sorted(d.glob('oracle*.csv'))
+    O = pd.concat([pd.read_csv(f) for f in ofs]) if ofs else None
+    if O is not None:
+        if 'variant' not in O:                    # runs with one query variant
+            O['variant'] = None
+        O = O.drop_duplicates(['uid', 'variant'])
     km = route_km(man['run']['map_split'])
     qs = splits_mod.load_queries(man['run']['map_split'])[['sequence', 'lidar_stamp', 'near_map_m']]
     df = df.merge(qs, on=['sequence', 'lidar_stamp'], how='left')
@@ -77,7 +81,8 @@ def run_rows(rid: str) -> list[dict]:
             if r['map_gpu_mb']:
                 r['mb_per_km'] = r['map_gpu_mb'] / km
             if O is not None:
-                o = O[O['uid'].isin(h['uid'])]
+                v = m.rsplit('__', 1)[0]
+                o = O[O['uid'].isin(h['uid']) & (O['variant'].isna() | (O['variant'] == v))]
                 if len(o):
                     r.update(obj_08=100 * o['share_08'].median(), d_matched=o['d_med_matched'].median(),
                              tri_exists_pct=100 * o['tri_exists'].sum() / max(o['n_triples'].sum(), 1),

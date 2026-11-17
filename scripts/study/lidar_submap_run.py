@@ -141,7 +141,7 @@ def line_accept(res, n: int, ecfg) -> bool:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--config', default=str(CONFIG))
-    ap.add_argument('--query', default='scan')
+    ap.add_argument('--query', nargs='+', default=['scan'], help='one or more query variants, run on the same map')
     ap.add_argument('--map', default='scan')
     ap.add_argument('--map-min-obs', type=int, default=2, help='window map (form points): windows that must see an object')
     ap.add_argument('--query-cap', type=int, default=None,
@@ -174,7 +174,7 @@ def main():
     run = dict(conf.get('run', {}))
     run.update({k: v for k, v in dict(map_split=a.map_split, sets=a.sets, split=a.split).items() if v is not None})
     cfg = RunConfig(name=a.run_id, map_split=run['map_split'], sets=run['sets'], split=run['split'], images=False)
-    qspec = parse_spec(a.query, conf.get('query', {}))
+    qspecs = [parse_spec(t, conf.get('query', {})) for t in a.query]
     mspec = parse_spec(a.map, conf.get('map', {}))
     mparams = dict(conf['method'])
     if a.query_cap:
@@ -183,7 +183,8 @@ def main():
                                                                ('length', 'spacing', 'form', 'merge_radius',
                                                                 'min_obs', 'motion')},
                         map_min_obs=a.map_min_obs, gpu_memory_gb=a.gpu_gb, **mparams)
-    name = f'{tag(qspec)}{f"-qc{a.query_cap}" if a.query_cap else ""}__{tag(mspec, a.map_min_obs)}'
+    names = [f'{tag(qs)}{f"-qc{a.query_cap}" if a.query_cap else ""}__{tag(mspec, a.map_min_obs)}' for qs in qspecs]
+    name = names[0]
     log_path = run_dir / f'run.s{a.shard}.log'
     run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / 'results').mkdir(exist_ok=True)
@@ -204,13 +205,14 @@ def main():
     if a.shard == 0:
         queries.to_csv(run_dir / 'queries.csv', index=False)
     queries = queries.iloc[a.shard::a.shards]
-    log(f'{name}: {len(queries)} queries (shard {a.shard}/{a.shards}): {queries["set"].value_counts().to_dict()}')
-    qobj = QueryObjects(qspec, method, cfg.map_split)
+    log(f'{names}: {len(queries)} queries (shard {a.shard}/{a.shards}): {queries["set"].value_counts().to_dict()}')
+    qobjs = [QueryObjects(qs, method, cfg.map_split) for qs in qspecs]
     if a.objects_only:
         for k, (_, q) in enumerate(queries.iterrows()):
             seq = seqs(q['sequence'])
             rec = seq.record(int(q['lidar_stamp']), with_image=False)
-            qobj(seq, rec)
+            for qobj in qobjs:
+                qobj(seq, rec)
             if k % 50 == 0:
                 log(f'objects {k + 1}/{len(queries)}')
         return
@@ -223,10 +225,16 @@ def main():
     if a.shard == 0:
         man = dict(run=dict(name=a.run_id, map_split=cfg.map_split, sets=cfg.sets, split=cfg.split, every=a.every,
                             budget_s=None), git=git_commit(), started=time.strftime('%Y-%m-%d %H:%M:%S'),
-                   query=None if qspec is None else qspec.__dict__, map=None if mspec is None else mspec.__dict__,
+                   query=[None if qs is None else qs.__dict__ for qs in qspecs],
+                   map=None if mspec is None else mspec.__dict__,
                    map_info=map_info, map_objects=int(len(eng.map.x)), map_triples=int(len(eng.map_tuples)),
-                   map_views=int(len(eng.map.views)), map_gpu_mb=map_gpu_mb, methods={name: method.config()},
-                   maps={f'{name}__{d}': dict(map_dir=str(tuples_path.parent)) for d in ('nfa', 'line')})
+                   map_views=int(len(eng.map.views)), map_gpu_mb=map_gpu_mb, methods={nm: method.config() for nm in names},
+                   maps={f'{nm}__{d}': dict(map_dir=str(tuples_path.parent)) for nm in names for d in ('nfa', 'line')})
+        mp = run_dir / 'manifest.json'
+        if mp.exists():                               # a second job on the same run adds its variants
+            old = json.loads(mp.read_text())
+            man['methods'] = {**old.get('methods', {}), **man['methods']}
+            man['maps'] = {**old.get('maps', {}), **man['maps']}
         (run_dir / 'manifest.json').write_text(json.dumps(man, indent=1, default=str))
     oracle = None
     if a.oracle:
@@ -241,89 +249,101 @@ def main():
         from ellipse_recog.eval.refine import Refiner
         refiner = Refiner.for_split(cfg.map_split, work_root(), cfg.roots()[2], seqs, log=log)
         refiner.threads = a.threads
-    files = {d: run_dir / 'results' / f'{name}__{d}.s{a.shard}.jsonl' for d in ('nfa', 'line')}
-    done = set()
-    if files['nfa'].exists():
-        for line in files['nfa'].read_text().splitlines():
-            try:
-                done.add(json.loads(line)['uid'])
-            except json.JSONDecodeError:
-                pass
-    ofile = run_dir / f'oracle.s{a.shard}.csv'
-    orows = pd.read_csv(ofile).to_dict('records') if (oracle and ofile.exists()) else []
-    fh = {d: open(p, 'a') for d, p in files.items()}
+    variants = []
+    for nm, qobj in zip(names, qobjs):
+        files = {d: run_dir / 'results' / f'{nm}__{d}.s{a.shard}.jsonl' for d in ('nfa', 'line')}
+        done = set()
+        if files['nfa'].exists():
+            for line in files['nfa'].read_text().splitlines():
+                try:
+                    done.add(json.loads(line)['uid'])
+                except json.JSONDecodeError:
+                    pass
+        ofile = run_dir / f'oracle.{nm}.s{a.shard}.csv'
+        orows = pd.read_csv(ofile).to_dict('records') if (oracle and ofile.exists()) else []
+        variants.append(dict(name=nm, qobj=qobj, fh={d: open(p, 'a') for d, p in files.items()}, done=done,
+                             ofile=ofile, orows=orows))
     qcap = int(method.ecfg.query_cap)
     mcap = int(eng.opt['max_candidates'])
     t_start = time.time()
     for k, (_, q) in enumerate(queries.iterrows()):
-        if q['uid'] in done:
+        todo = [v for v in variants if q['uid'] not in v['done']]
+        if not todo:
             continue
         seq = seqs(q['sequence'])
         stamp = int(q['lidar_stamp'])
         rec = seq.record(stamp, with_image=False)
-        status, err = 'ok', ''
-        t0 = time.perf_counter()
-        try:
-            x, info = qobj(seq, rec)
-            t1 = time.perf_counter()
-            res, timing = method.localize_objects(x, {'frontend_s': t1 - t0})
-        except Exception as e:  # noqa: BLE001  (recorded per query)
-            err = ''.join(traceback.format_exception_only(type(e), e)).strip()[-500:]
-            log(f'{rec.frame.uid}: {err}')
-            x, info, res, timing, status = np.zeros((0, 3)), {}, None, {}, 'error'
-        n = len(x)
-        st = res.stats if res is not None else {}
-        g = res.groups if res is not None else {}
-        T_top = None
-        if len(g.get('count', [])):
-            T_top = np.eye(4)
-            T_top[:3, :3], T_top[:3, 3] = g['R'][0], g['t'][0]
-        acc = {'nfa': bool(res is not None and res.accepted), 'line': res is not None and line_accept(res, n, method.ecfg)}
-        te_top, re_top = pose_errors(T_top, rec.T_map_lidar)
-        icp = None
-        if refiner is not None and T_top is not None and (acc['nfa'] or acc['line']):
-            icp = refiner.refine(rec.frame, T_top)
-        common = dict(uid=rec.frame.uid, sequence=rec.sequence, lidar_stamp=rec.lidar_stamp,
-                      camera_stamp=rec.camera_stamp, set=q['set'], label=q['label'], split=q['split'], s=float(q['s']),
-                      gt=_pose(rec.T_map_lidar), budget_s=None, error=err, n_obj=n,
-                      tuples=int(st.get('tuples', 0)), query_cap_hit=bool(st.get('tuples', 0) >= qcap),
-                      candidates=int(st.get('candidates', 0)), cand_cap_hit=bool(st.get('candidates', 0) >= mcap),
-                      fits=int(st.get('fits', 0)), groups=int(st.get('groups', 0)),
-                      count=int(g['count'][0]) if len(g.get('count', [])) else 0,
-                      votes=int(g['votes'][0]) if len(g.get('count', [])) else 0,
-                      count_far=int(st.get('count_far', 0)), log10_nfa=float(st.get('log10_nfa', np.nan)),
-                      chance_p=float(st.get('chance_p', np.nan)), top_te=te_top if np.isfinite(te_top) else None,
-                      top_re=re_top if np.isfinite(re_top) else None,
-                      **{f'sub_{kk}': v for kk, v in info.items()}, **{f't_{kk}': float(v) for kk, v in timing.items()})
-        for d in ('nfa', 'line'):
-            T = T_top if acc[d] else None
-            te, re = pose_errors(T, rec.T_map_lidar)
-            row = dict(common, method=f'{name}__{d}', est=_pose(T),
-                       score=(float(res.score) if d == 'nfa' else float(common['count'] - method.ecfg.accept_count
-                                                                       - method.ecfg.accept_slope * n)) if T is not None else None,
-                       te=te if np.isfinite(te) else None, re=re if np.isfinite(re) else None,
-                       status=status if status != 'ok' else ('ok' if T is not None else 'none'),
-                       total_s=time.perf_counter() - t0, backend_s=timing.get('backend_s'))
-            if T is not None and icp is not None:
-                te2, re2 = pose_errors(icp[0], rec.T_map_lidar)
-                row.update(est_icp=_pose(icp[0]), te_icp=te2, re_icp=re2, fitness=icp[1], refine_s=icp[2])
-            fh[d].write(json.dumps(row, default=float) + '\n')
-            fh[d].flush()
-        if oracle is not None and n:
-            mo, M, ocfg, cap = oracle
-            orow, _, _ = mo.one_query(M, x, rec.T_map_lidar, ocfg, cap, a.count)
-            orows.append(dict(uid=rec.frame.uid, set=q['set'], **orow))
-            if len(orows) % 25 == 0:
-                pd.DataFrame(orows).to_csv(ofile, index=False)
+        for v in todo:
+            one(v, q, seq, rec, method, refiner, oracle, qcap, mcap, a, log)
         if k % 25 == 0:
             log(f'query {k + 1}/{len(queries)} ({(time.time() - t_start) / 60:.1f} min)')
-    for f in fh.values():
-        f.close()
-    if oracle is not None:
-        pd.DataFrame(orows).to_csv(ofile, index=False)
+    for v in variants:
+        for f in v['fh'].values():
+            f.close()
+        if oracle is not None:
+            pd.DataFrame(v['orows']).to_csv(v['ofile'], index=False)
     log('done')
     if a.shards == 1:
         finalize(run_dir)
+
+
+def one(v, q, seq, rec, method, refiner, oracle, qcap, mcap, a, log) -> None:
+    """One query variant of one query: objects, engine, both decision rules, ICP, oracle; rows appended."""
+    name, qobj, fh = v['name'], v['qobj'], v['fh']
+    status, err = 'ok', ''
+    t0 = time.perf_counter()
+    try:
+        x, info = qobj(seq, rec)
+        t1 = time.perf_counter()
+        res, timing = method.localize_objects(x, {'frontend_s': t1 - t0})
+    except Exception as e:  # noqa: BLE001  (recorded per query)
+        err = ''.join(traceback.format_exception_only(type(e), e)).strip()[-500:]
+        log(f'{rec.frame.uid}: {err}')
+        x, info, res, timing, status = np.zeros((0, 3)), {}, None, {}, 'error'
+    n = len(x)
+    st = res.stats if res is not None else {}
+    g = res.groups if res is not None else {}
+    T_top = None
+    if len(g.get('count', [])):
+        T_top = np.eye(4)
+        T_top[:3, :3], T_top[:3, 3] = g['R'][0], g['t'][0]
+    acc = {'nfa': bool(res is not None and res.accepted), 'line': res is not None and line_accept(res, n, method.ecfg)}
+    te_top, re_top = pose_errors(T_top, rec.T_map_lidar)
+    icp = None
+    if refiner is not None and T_top is not None and (acc['nfa'] or acc['line']):
+        icp = refiner.refine(rec.frame, T_top)
+    common = dict(uid=rec.frame.uid, sequence=rec.sequence, lidar_stamp=rec.lidar_stamp,
+                  camera_stamp=rec.camera_stamp, set=q['set'], label=q['label'], split=q['split'], s=float(q['s']),
+                  gt=_pose(rec.T_map_lidar), budget_s=None, error=err, n_obj=n,
+                  tuples=int(st.get('tuples', 0)), query_cap_hit=bool(st.get('tuples', 0) >= qcap),
+                  candidates=int(st.get('candidates', 0)), cand_cap_hit=bool(st.get('candidates', 0) >= mcap),
+                  fits=int(st.get('fits', 0)), groups=int(st.get('groups', 0)),
+                  count=int(g['count'][0]) if len(g.get('count', [])) else 0,
+                  votes=int(g['votes'][0]) if len(g.get('count', [])) else 0,
+                  count_far=int(st.get('count_far', 0)), log10_nfa=float(st.get('log10_nfa', np.nan)),
+                  chance_p=float(st.get('chance_p', np.nan)), top_te=te_top if np.isfinite(te_top) else None,
+                  top_re=re_top if np.isfinite(re_top) else None,
+                  **{f'sub_{kk}': v for kk, v in info.items()}, **{f't_{kk}': float(v) for kk, v in timing.items()})
+    for d in ('nfa', 'line'):
+        T = T_top if acc[d] else None
+        te, re = pose_errors(T, rec.T_map_lidar)
+        row = dict(common, method=f'{name}__{d}', est=_pose(T),
+                   score=(float(res.score) if d == 'nfa' else float(common['count'] - method.ecfg.accept_count
+                                                                   - method.ecfg.accept_slope * n)) if T is not None else None,
+                   te=te if np.isfinite(te) else None, re=re if np.isfinite(re) else None,
+                   status=status if status != 'ok' else ('ok' if T is not None else 'none'),
+                   total_s=time.perf_counter() - t0, backend_s=timing.get('backend_s'))
+        if T is not None and icp is not None:
+            te2, re2 = pose_errors(icp[0], rec.T_map_lidar)
+            row.update(est_icp=_pose(icp[0]), te_icp=te2, re_icp=re2, fitness=icp[1], refine_s=icp[2])
+        fh[d].write(json.dumps(row, default=float) + '\n')
+        fh[d].flush()
+    if oracle is not None and n:
+        mo, M, ocfg, cap = oracle
+        orow, _, _ = mo.one_query(M, x, rec.T_map_lidar, ocfg, cap, a.count)
+        v['orows'].append(dict(uid=rec.frame.uid, set=q['set'], variant=name, **orow))
+        if len(v['orows']) % 25 == 0:
+            pd.DataFrame(v['orows']).to_csv(v['ofile'], index=False)
 
 
 if __name__ == '__main__':
