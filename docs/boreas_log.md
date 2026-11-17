@@ -1595,7 +1595,8 @@ Request: recall, false positive rate, latency and memory of the current Boreas s
 2 m: 22,003 (Glen Shields `outbound`: 2,237). Queries every 10 m, all test, nothing chosen on this data:
 - FA: second southbound drive `boreas-2025-08-13-11-52`, 5,679 (same direction);
 - FB: northbound drive `boreas-2025-08-13-07-54` where a map keyframe is within 15 m, 588 (opposite direction; the
-  two carriageways are mostly 15-50 m apart, so only about 20% of the northbound drive qualifies);
+  two carriageways are mostly 15-50 m apart, so only 10% of the northbound drive qualifies, 588 of 5,804 frames;
+  corrected 2026-11-17, the first text said about 20%; the 15-50 m frames are set FC, next section);
 - FE: northbound frames more than 50 m from every map keyframe, 247 (not in map);
 - FN: Glen Shields query frames (10 sequences) more than 50 m from every freeway keyframe, 5,178 (not in map).
 LiDAR only: the scans and poses of the needed frames, 114 GB (`download.py --only --no-images`); the runner option
@@ -1697,3 +1698,120 @@ so scene change explains a part. Not analysed further.
 (93.5%), quads 5,051 (88.9%) and 526 (88.3%); FE 4 and 5 answered, all at the right place; FN 0; no wrong answer.
 (0.25 m, 2 deg) before / after ICP, triples: FA 4,540 / 3,918, FB 318 / 333. The corrected truth adds 4.8 (triples)
 and 2.8 points (quads) on FA.
+
+## 2026-11-17: recall per distance to the map, northbound drive (user's request)
+
+Request: recall per band of the distance between the query and the map drive.
+
+**New set FC.** A wide median separates the two directions of the freeway. Of the 5,804 northbound query frames,
+588 (10%) have a map keyframe within 15 m (FB) and 247 (4%) are more than 50 m from every keyframe (FE). The other
+4,955 (85%) were in no set. FC = northbound frames 15-50 m from the nearest map keyframe whose heading differs from
+the query heading by more than 150 deg (`build_freeway`; the label stays `other`). FA, FB, FE and FN keep their
+frames and labels. 14 northbound frames stay in no set: 9 at 15-50 m fail the heading test (near both ends of the
+drive and at its km 14.2), 5 are within 15 m. `splits.py --freeway --keep-frames` on the committed split gives
+the new `queries.csv` byte for byte. Distance = horizontal distance from the true query position to the nearest map
+keyframe (`near_map_m`). Route position = arc length of that keyframe along the map drive (km from its north
+end), for FA and the northbound sets alike. Both read the truth: evaluator only.
+
+Runs `freeway-tri-fc` and `freeway-quad-fc`: frozen methods, same method settings and map as `freeway-tri` and
+`freeway-quad` (manifests compared; no engine change since), `--sets FC --no-refine`, then `--refine-only`. The FC
+scans were downloaded for this (4,947 files, 19.7 GB, `download.py --only --no-images`). All
+4,955 queries of both methods have status `ok` or `none`: no error, no late query. Largest GPU memory of one
+query: triples 16.0 GB (other sets: 13.9 GB), quads 8.9 GB (8.7 GB); below the 26 GB cap.
+
+**Results** (`scripts/boreas/freeway_bands.py`, `data/work/demos/freeway/bands*.csv`). Found = answered and
+within 2 m and 5 deg before ICP, in % of all queries of the band. FB and FE come from the runs of 2026-11-16; the
+script gives the same numbers as `summary.csv` for them.
+
+| Distance to the map | set | n | triples found | quads found | (0.25 m, 2 deg) before / after ICP, triples; quads | found and still within 2 m, 5 deg after ICP, triples; quads |
+|---|---|---|---|---|---|---|
+| 0-15 m | FB | 588 | 555 (94.4%) | 532 (90.5%) | 550 / 553; 527 / 531 | 555 of 555; 532 of 532 |
+| 15-20 m | FC | 466 | 332 (71.2%) | 244 (52.4%) | 326 / 332; 230 / 244 | 332 of 332; 244 of 244 |
+| 20-25 m | FC | 427 | 306 (71.7%) | 231 (54.1%) | 297 / 306; 213 / 231 | 306 of 306; 231 of 231 |
+| 25-30 m | FC | 61 | 58 (95.1%) | 54 (88.5%) | 58 / 58; 51 / 54 | 58 of 58; 54 of 54 |
+| 30-35 m | FC | 710 | 400 (56.3%) | 316 (44.5%) | 370 / 368; 279 / 294 | 390 of 400; 306 of 316 |
+| 35-40 m | FC | 1,023 | 321 (31.4%) | 210 (20.5%) | 298 / 247; 179 / 152 | 300 of 321; 191 of 210 |
+| 40-45 m | FC | 1,693 | 482 (28.5%) | 335 (19.8%) | 454 / 392; 314 / 277 | 412 of 482; 283 of 335 |
+| 45-50 m | FC | 575 | 64 (11.1%) | 69 (12.0%) | 58 / 44; 56 / 37 | 45 of 64; 44 of 69 |
+| all FC, 15-50 m | FC | 4,955 | 1,963 (39.6%) | 1,459 (29.4%) | 1,861 / 1,747; 1,322 / 1,289 | 1,843 of 1,963; 1,353 of 1,459 |
+| more than 50 m (not in map) | FE | 247 | 10 (4.0%) | 11 (4.5%) | 10 / 5; 6 / 5 | 5 of 10; 6 of 11 |
+
+Coarse bands, triples / quads: 0-15 m 94.4 / 90.5% (588), 15-30 m 73.0 / 55.5% (954), 30-40 m 41.6 / 30.4%
+(1,733), 40-50 m 24.1 / 17.8% (2,268). The 25-30 m band is small and lies at km 43-45 and 54, where the found
+share is high at all distances (see below).
+
+**Wrong answers: none.** No answer of either method in FA, FB, FC or FE is more than 2 m or 5 deg off before ICP:
+0 near, 0 wrong place (`bands_wrong.csv` is empty). Largest error of an FC answer: triples 1.49 m and 1.65 deg,
+quads 1.83 m and 2.47 deg (median 0.10 m). With more distance the methods answer less often; they do not answer
+wrongly.
+
+**ICP.** Up to 30 m the common ICP keeps every answer within 2 m and 5 deg and raises the (0.25 m, 2 deg) count
+(15-30 m, triples: 681 to 696 of 954). From 30 m on it moves correct answers away, more with distance: triples 10
+of 400 (30-35 m), 21 of 321, 70 of 482, 19 of 64 (45-50 m, 30%); quads 10 of 316, 19 of 210, 52 of 335, 25 of
+69 (36%); FE (from 2026-11-16) 5 of 10 and 5 of 11. In all FC, 120 of 1,963 (triples) and 106 of 1,459 (quads)
+correct answers leave the 2 m and 5 deg limit; after ICP, 32 and 27 of them are more than 15 m off (wrong place),
+the others 2-15 m. So in the outer bands the common ICP makes wrong answers that the methods did not give. The
+(0.25 m, 2 deg) count at 30-50 m falls from 1,180 to 1,051 (triples) and from 828 to 760 (quads). The moved
+answers come in runs of consecutive frames (triples, FC and FE: 125 answers in 35 cells of 500 m of the route).
+They move mostly across the road (triples, FC, median: 5.9 m across, 2.8 m along, 5.8 deg). ICP fitness (share
+of scan points within 0.5 m of the dense map after ICP), median: 0.47 for the moved FC answers, 0.90 for the
+kept ones (0.97-0.98 up to 25 m, 0.79-0.87 at 30-50 m). A fitness below 0.6 marks 88% of the moved answers and 3%
+of the kept ones (triples, FC and FE); this is not used as a gate. The dense map holds points up to 80 m from the
+map drive. At 30-50 m the query's own roadside is still inside that range, so the range limit (the reason given
+for FE) is not the full cause here; the map sees the northbound side only from across the median. Not checked
+further.
+
+**Distance or place.** The two are confounded along the route. Route position, quartiles: 15-30 m frames at
+km 47-52, 30-40 m at km 27-39, 40-50 m at km 10-24. Triples, found % (n) per band and 5 km of the route
+(`bands_cross.csv`; quads in the same file):
+
+| Distance | km 0-5 | 5-10 | 10-15 | 15-20 | 20-25 | 25-30 | 30-35 | 35-40 | 40-45 | 45-50 | 50-55 | 55-57 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 0-15 m | 89 (295) | | | | | | | | | | 100 (68) | 100 (225) |
+| 15-30 m | 100 (31) | | | | | | | | 100 (16) | 61 (473) | 84 (426) | 50 (8) |
+| 30-40 m | 100 (4) | 46 (57) | | 38 (150) | 31 (117) | 13 (172) | 23 (380) | 45 (500) | 73 (324) | 100 (28) | 100 (1) | |
+| 40-50 m | 8 (87) | 13 (441) | 24 (502) | 35 (348) | 39 (382) | 13 (330) | 24 (119) | | 27 (59) | | | |
+| FA, same direction | 93 (496) | 78 (495) | 88 (501) | 98 (500) | 98 (500) | 96 (499) | 99 (501) | 98 (499) | 99 (500) | 97 (501) | 96 (451) | 100 (236) |
+
+Checks on FB + FC (`bands_place.csv`, `bands_km.csv`; 1 km cells of the route):
+- Same distance, other place: in the 40-45 m band the found share per km is 5 / 25 / 53% (p10 / median / p90,
+  25 km with at least 10 queries; quads 1 / 15 / 43%). At a median distance of 41 m, km 25-30 gives 13% (67 of
+  502) and km 15-25 gives 36-37% (179 of 498, 186 of 499).
+- Same place, other distance: inside one km the bands differ by only 5-12 m in mean distance. 0-15 against
+  15-30 m (5 km, mean 7.8 against 19.9 m): the farther band is lower in 3 km, higher in 1, equal in 1 (triples;
+  quads lower in 4, higher in 1). 30-40 against 40-50 m (11 km, 37.8 against 42.6 m): lower in 7, higher in 4
+  (pooled 32 against 27%); quads lower in 6, higher in 5 (20 against 21%). Over all such km pairs, the farther
+  band is lower in 11 of 18 for both methods: no clear effect at this scale.
+- Along the route (57 km with at least 20 queries): the found share per km falls with the median distance (rank
+  correlation -0.75; quads -0.72) and rises with the FA found share of the same km (0.49; 0.46). FA was driven on
+  the same day as the northbound drive, so it measures scene change and map content at that km. With the other
+  variable removed (partial rank correlation): distance -0.71 (-0.70), FA 0.35 (0.41).
+- FA's weak section (km 5-15: 78 and 88%) is also weak northbound (16 and 24%), but the northbound drive is as
+  weak at km 25-35 (13 and 23%), where FA finds 96 and 99%. So the northbound drop is not FA's weak section.
+
+Finding: both contribute, and this drive cannot separate them fully. The place matters at a fixed distance
+(5-53% at 40-45 m). The distance is the best single predictor along the route and keeps its weight when the FA
+measure of the place is removed. But the median width is itself a property of the place, and inside one place the
+distance changes by only 5-12 m, too little to measure its own effect (11 of 18 km pairs point to a drop with
+distance). Not done, possible next check: the share of query objects with a map object within 0.5 m at the true
+pose, per query, against the found share (as for FA on 2026-11-16).
+
+**Latency** (engine, `backend_s`). Triples: median 41.6-47.1 ms and p95 50.8-58.1 ms per FC band, FB 34.9 / 44.1
+ms (run of 2026-11-16). The difference is the host copy of all votes for the debug files (`t_votes_out_s`):
+median 10.8 ms in the FC run, 3.6-3.9 ms in the runs of 2026-11-16, at the same number of votes (400,000), so
+2.8 times slower per vote (quads 2.0 times). The GPU stages take the same time on both days at the same candidate
+count. The cause on the machine is not known. Without the vote copy, triples: 32.1-34.7 ms median and 37.1-40.9
+ms p95 per FC band, FB 31.6 / 40.2 ms, so FC does not differ from FB. Quads without the copy: 30.8 ms (15-20 m) to
+56.6 ms (45-50 m) median, p95 55.9-77.4 ms, FB 33.1 / 71.1 ms; the quads' time follows their candidate count
+(median 105,000 at 15-20 m, 288,000 at 45-50 m). The triples reach the 400,000 candidate cap in 46-98% of the
+FC queries per band, so their time is flat. No query over the budget.
+
+Commands:
+
+    env -u PYTHONPATH uv run python -m ellipse_recog.boreas.splits --freeway --keep-frames
+    PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True env -u PYTHONPATH uv run python -m ellipse_recog.eval.run \
+        --config configs/boreas/freeway.toml --methods ours_engine_tri --sets FC --no-refine --run-id freeway-tri-fc
+    (same with --methods ours_engine --run-id freeway-quad-fc), then for each run id:
+    env -u PYTHONPATH uv run python -m ellipse_recog.eval.run --config configs/boreas/freeway.toml \
+        --run-id freeway-tri-fc --refine-only
+    env -u PYTHONPATH uv run python scripts/boreas/freeway_bands.py freeway-tri freeway-quad freeway-tri-fc freeway-quad-fc

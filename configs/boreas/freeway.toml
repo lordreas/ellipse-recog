@@ -3,7 +3,10 @@
 # Map split `freeway` (src/ellipse_recog/boreas/splits.py, build_freeway): map = southbound drive
 # boreas-2025-07-18-16-24; FA = second southbound drive (same view), FB = northbound drive (opposite view),
 # FE = northbound frames more than 50 m from the map, FN = Glen Shields query frames more than 50 m from the
-# map (not in map). All test; nothing is chosen on this data. LiDAR only: no images are on disk.
+# map (not in map). FC (added 2026-11-17) = northbound frames 15-50 m from the map with the opposite heading
+# (85% of the northbound drive, 4,955 of 5,804 frames; FB is 10%; runs freeway-tri-fc and freeway-quad-fc with
+# --sets FC, reported per distance band by scripts/boreas/freeway_bands.py). All test; nothing is chosen on
+# this data. LiDAR only: no images are on disk.
 # GPU memory cap: a query whose working memory exceeds the cap fails after the engine's retries (meant for a
 # shared GPU) and counts as not answered. At 12 GB, 16 of the first 1,372 FA queries of the triples failed so
 # (map 2.7 GB on the GPU, working memory up to more than 9 GB); 26 GB keeps every query below the cap on the 32 GB
@@ -19,7 +22,7 @@
 [run]
 name = "freeway"
 map_split = "freeway"
-sets = ["FA", "FB", "FE", "FN"]
+sets = ["FA", "FB", "FC", "FE", "FN"]
 split = "all"
 budget_s = 2.0
 refine = true

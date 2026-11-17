@@ -187,7 +187,11 @@ def build_freeway(root: Path | None = None, out: Path = SPLITS_DIR, keep_frames:
     is ``test``: nothing is chosen on this data. Sets:
     - ``FA``: the second southbound drive, label ``same``;
     - ``FB``: the northbound drive, label ``opposite`` (the carriageways are 15-50 m apart for most of
-      the route, so only part of it is labelled);
+      the route, so only 10% of it gets this label);
+    - ``FC`` (added 2026-11-17, user's request): the northbound drive between 15 and 50 m from the map, where
+      the nearest map keyframe has the opposite heading (difference > 150 deg). The label stays ``other``;
+      85% of the northbound drive is here (4,955 of 5,804 frames), because a wide median separates the two
+      directions. Reported per distance band (``near_map_m``, ``scripts/boreas/freeway_bands.py``);
     - ``FE``: the northbound drive, label ``absent`` (more than 50 m from every map keyframe);
     - ``FN``: query frames of the Glen Shields split (``outbound/queries.csv``, already on disk) that are
       more than 50 m from every freeway keyframe: not in this map.
@@ -212,10 +216,15 @@ def build_freeway(root: Path | None = None, out: Path = SPLITS_DIR, keep_frames:
         q = (_same_frames(q, old_q.loc[old_q['sequence'] == name, 'lidar_stamp']) if keep_frames
              else resample(q, QUERY_STEP_M))
         labels, near_d = label_queries(q, m)
+        sets = np.array([wanted.get(lb, '') for lb in labels], dtype=object)
+        if name == FREEWAY_OPPOSITE:
+            _, near_i = cKDTree(m.xyz[:, :2]).query(q.xyz[:, :2])
+            far = (labels == 'other') & (near_d > 15) & (angle_diff(q.yaw, m.yaw[near_i]) > np.radians(150))
+            sets[far] = 'FC'
         rows.append(pd.DataFrame({
             'sequence': name, 'lidar_stamp': q.lidar_stamp, 'camera_stamp': q.camera_stamp,
             'x': q.xyz[:, 0], 'y': q.xyz[:, 1], 'z': q.xyz[:, 2], 'yaw': q.yaw, 's': q.s,
-            'label': labels, 'near_map_m': near_d, 'set': [wanted.get(lb, '') for lb in labels], 'split': 'test'}))
+            'label': labels, 'near_map_m': near_d, 'set': sets, 'split': 'test'}))
     gs = load_queries('outbound', out)
     gs = gs[gs['set'] != ''].drop_duplicates(['sequence', 'lidar_stamp'])
     near_d, _ = cKDTree(m.xyz[:, :2]).query(gs[['x', 'y']].to_numpy())
