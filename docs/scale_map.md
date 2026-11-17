@@ -315,7 +315,10 @@ fewer objects gives a smaller count at the right pose, and the line was calibrat
 Script [scripts/study/map_decision.py](../scripts/study/map_decision.py): the rule of
 `scripts/study/freeway_decision.py` (best group at least 3 times the best group more than 5 m away, and
 a-contrario bound below 0.01), unchanged values, chance level measured on each variant's own map objects, on the
-8 stored groups per query. Right = the best group within 2 m and 5 deg. User's decision D2 makes this the
+8 stored groups per query. Number of tested poses in the bound: the candidates of the query (`vote_total`) alone,
+as in `freeway_decision.py`; the engine option (`decision = 'nfa'`) uses at least the number of map views, which
+is stricter (lead: frozen FN 28 answers with the engine rule against 30 here). All "no line" columns of this
+document use the candidates alone. Right = the best group within 2 m and 5 deg. User's decision D2 makes this the
 acceptance rule from now on; the runs themselves keep the frozen line.
 
 | Variant | top group at the truth | line: found | no line: right / wrong | answers on E (109) |
@@ -370,12 +373,14 @@ on E; variants, ratio against the frozen run on the same query (median per set);
 
 | Variant | triples | candidates (ratio, in map / E) | line: found of 3,827 in map | after ICP | no line: right / wrong | wrong (line) | answers on E (615) |
 |---|---|---|---|---|---|---|---|
-| frozen | 4,181,876 | 18,809-23,713 per set / 37,303 | 3,818 (99.76%) | 3,818 | 3,815 / 0 | 0 / 0 | 0 |
-| stop list 20% | 3,346,806 | 0.88-0.93 / 0.50 | 3,821 (99.84%) | 3,821 | 3,816 / 0 | 0 / 0 | 0 |
-| `min_obs` 3 + stop list | 2,491,064 | 0.66-0.73 / 0.36 | 3,807 (99.48%) | 3,807 | 3,818 / 0 | 0 / 0 | 0 |
+| frozen | 4,181,876 | 18,809-23,713 per set / 37,303 | 3,818 (99.76%) | 3,813 | 3,815 / 0 | 0 / 0 | 0 |
+| stop list 20% | 3,346,806 | 0.88-0.93 / 0.50 | 3,821 (99.84%) | 3,816 | 3,816 / 0 | 0 / 0 | 0 |
+| `min_obs` 3 + stop list | 2,491,064 | 0.66-0.73 / 0.36 | 3,807 (99.48%) | 3,802 | 3,818 / 0 | 0 / 0 | 0 |
 
 Per set (line, found): frozen A 382, B 318, B2 318, C 1,527, D 1,273; stop list 382, 318, 318, 1,527, 1,276
-(3 gained in D, none lost); `min_obs` 3 + stop list 382, 318, 317, 1,524, 1,266 (12 lost, 1 gained). Glen
+(3 gained in D, none lost); `min_obs` 3 + stop list 382, 318, 317, 1,524, 1,266 (12 lost, 1 gained). After ICP
+the common ICP moves 5 found answers of set C out of 2 m and 5 deg in each run (frozen C 1,522, stop list 1,522,
+`min_obs` 3 + stop list 1,519). Glen
 Shields test is nearly saturated (99.8% found), so it shows mainly that neither variant breaks anything: no
 wrong answer, no answer on E, fewer candidates (E: half and a third).
 
@@ -431,7 +436,11 @@ the cap; the probes it reaches beyond the old cap explain the gained queries.
 
 After the common ICP (FA, FB): every found answer stays within 2 m and 5 deg for all three, none moves to a wrong
 place; (0.25 m, 2 deg) before / after ICP, FA: frozen 5,356 / 5,367, stop list 5,405 / 5,410, `min_obs` 3 + stop
-list 5,347 / 5,348; FB: 550 / 553, 556 / 558, 547 / 551. FC and FE after ICP: see 4.3.
+list 5,347 / 5,348; FB: 550 / 553, 556 / 558, 547 / 551. On FC the common ICP moves answers away as it does for
+the frozen run (log of 2026-11-17): found answers that leave 2 m and 5 deg after ICP, frozen 120 of 1,963 (32 of
+them more than 15 m off), stop list 122 of 2,045 (29), `min_obs` 3 + stop list 112 of 1,821 (29); found after ICP
+1,843, 1,923, 1,709. FE after ICP: 5 of 10, 6 of 10, 4 of 6 stay within 2 m and 5 deg. The variants do not change
+this ICP effect; the methods themselves give no wrong answer.
 
 **Recall per 5 km of the route** (`map_route.py`, `fw_stop_route.md`, `fw_minobs3_route.md`): the stop list loses
 in no 5 km segment. In each of the 12 segments of FA and of FB + FC it gains at least as many queries as it loses
