@@ -370,6 +370,22 @@ deg; after ICP = still within 2 m and 5 deg after the common ICP; wrong = answer
 | | FE | 247 | | | 23 (all at the right place; 9 stay after ICP) | 722k (85.4%) | 14.4 / 25.2 / 36.5 | 81.5 / 81.5 | |
 | | FN | 5,178 | | | 28 (all at the right place: Glen Shields frames 50-102 m from the freeway; 1 stays after ICP) | 294k (26.2%) | 13.8 / 22.2 / 39.0 | 80.3 / 81.7 | |
 
+| quads (a) line `scale-k-fw-quad-s1sub` (= `ours_gpu_quad_k`) | FA | 5,679 | 5,209 (91.7%) | 5,209 / 0 / 0 | | 155k (7.3%) | 5.7 / 9.9 / 23.7 | 77.8 / 138.7 | 1,155 (20.1) |
+| | FB | 588 | 532 (90.5%) | 532 / 0 / 0 | | 105k (2.7%) | 5.4 / 9.6 / 19.0 | 65.4 / 138.7 | |
+| | FC | 4,955 | 1,459 (29.4%) | 1,353 / 79 / 27 | | 152k (10.7%) | 4.9 / 9.2 / 16.3 | 77.1 / 138.7 | |
+| | FE | 247 | | | 11 (all at the right place; 6 stay after ICP) | 124k (7.7%) | 5.0 / 9.3 / 14.3 | 70.3 / 138.7 | |
+| | FN | 5,178 | | | 0 | 139k (5.1%) | 5.5 / 9.4 / 17.4 | 74.0 / 138.7 | |
+| quads (b) no line `scale-k-fw-quad-k-noline` | FA | 5,679 | 5,234 (92.2%) | 5,234 / 0 / 0 | | 155k (7.3%) | 5.8 / 10.8 / 34.6 | 77.8 / 138.7 | 1,155 (20.1) |
+| | FB | 588 | 537 (91.3%) | 537 / 0 / 0 | | 105k (2.7%) | 5.4 / 9.2 / 15.6 | 65.4 / 138.7 | |
+| | FC | 4,955 | 1,660 (33.5%) + 11 near | 1,537 / 96 / 38 | | 152k (10.7%) | 5.0 / 9.0 / 21.3 | 77.1 / 138.7 | |
+| | FE | 247 | | | 20 (19 at the right place, 1 within 15 m; 10 stay after ICP) | 124k (7.7%) | 4.2 / 8.8 / 14.6 | 70.3 / 138.7 | |
+| | FN | 5,178 | | | 10 (9 at the right place, 1 within 15 m; 1 stays after ICP) | 139k (5.1%) | 5.9 / 9.3 / 33.7 | 74.0 / 138.7 | |
+
+Quads: (a) equals the PyTorch runs `freeway-quad` and `freeway-quad-fc` on all 16,647 queries (3.6e-11 m); (b)
+answers FA 5,234, FB 537, FC 1,671, FE 20, FN 10, the counts of the lead's offline table with the map-view floor;
+no answer at a wrong place before ICP (11 FC and 2 not-in-map answers are 2-15 m off). After-ICP columns: (a) all
+7,211 copied, (b) 7,182 copied and 290 computed.
+
 Triples, (a): no wrong answer before ICP (0 near, 0 wrong place in every set); same answers as the PyTorch runs
 `freeway-tri` and `freeway-tri-fc` for all 16,647 queries (largest pose difference 4.4e-11 m), so S2 and the S7
 storage are exact on the freeway too. (b): the answered counts equal the lead's offline table of the stored
@@ -434,3 +450,21 @@ Reading:
   of all candidates, about 16 bytes each). S3 saves the fine keys, their sort and the recomputed fits of the 99.6%
   of the candidates outside the refined cells. With S2 at the frozen cap the vote stage is already 82 MB; S3 pays
   only when the cap is lifted on maps far larger than 57 km. Not built tonight.
+
+### Glen Shields validation (6.66 km map; 523 queries)
+
+Found before ICP (after ICP within 2 m and 5 deg) per set; E is not in the map (answered). No wrong answer (near or
+wrong place) before or after ICP in any row. Candidates: no Glen Shields query reaches the cap. Times: runner,
+under load (load average 30-52). Map on the GPU from the bench: triples `k` 76 MB (11.4 MB per km; 26.6 MB of it is
+the dense object grid of this small map), quads `k` 214 MB.
+
+| Method | A (69) | B (21) | B2 (21) | C (217) | D (86) | All in map (414) | E answered (109) | Candidates median | Engine ms median / p95 / max | Working MB median / max |
+|---|---|---|---|---|---|---|---|---|---|---|
+| triples (a) line `scale-k-gs-validation-tri_k-nr` | 69 (69) | 21 (21) | 21 (21) | 203 (194) | 73 (73) | 387 (378), 93.5% | 0 | 36k-57k | 4.0-4.7 / 9.3 / 18.9 | 9.4 / 16.4 |
+| triples (b) no line `..._tri_k_noline-nr` | 68 (68) | 21 (21) | 21 (21) | 200 (193) | 74 (74) | 384 (377), 92.8% | 0 | as (a) | 3.4-4.7 / 13.6 / 21.2 | 9.4 / 16.4 |
+| quads (a) line `..._quad_k-nr` | 68 (68) | 21 (21) | 21 (21) | 187 (183) | 71 (71) | 368 (364), 88.9% | 0 | 7k-41k | 3.4-4.3 / 14.9 / 25.2 | 31.2 / 43.2 |
+| quads (b) no line `..._quad_k_noline-nr` | 66 (66) | 21 (21) | 21 (21) | 191 (187) | 71 (71) | 370 (366), 89.4% | 0 | as (a) | 3.0-6.3 / 12.4 / 18.3 | 31.2 / 43.2 |
+
+Identity: (a) triples equal `gpu-tri-val` (bit-identical) and `engine-tri-val`; (b) triples equal
+`noline-val:ours_engine_tri_noline` (523 of 523, 3.3e-13 m); (a) quads equal `engine-val` (2.9e-13 m); (b) quads
+equal `noline-val:ours_engine_noline` (2.9e-13 m). All after-ICP columns copied from those runs (identical poses).
