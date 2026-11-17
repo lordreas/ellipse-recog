@@ -67,3 +67,61 @@ min_fraction = 0.15
 min_extra = 4
 [methods.ours_engine_noline.engine]
 decision = "nfa"
+
+# Variants with the local term of the bound (2026-11-17, night): one more test per shifted pose of the top
+# group (32 poses, same heading, 6 to 18 m away) with its own measured chance rate; decision.log10_local.
+[methods.ours_engine_tri_noline_local]
+method = "ours_engine"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_engine_tri_noline_local.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_engine_tri_noline_local.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_engine_tri_noline_local.engine]
+take = 8
+vote_dof = "gravity"
+decision = "nfa"
+[methods.ours_engine_tri_noline_local.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+nfa_local = true
+
+[methods.ours_engine_noline_local]
+method = "ours_engine"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_engine_noline_local.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_engine_noline_local.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_engine_noline_local.engine]
+decision = "nfa"
+[methods.ours_engine_noline_local.engine.extra]
+nfa_local = true

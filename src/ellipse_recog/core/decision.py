@@ -226,14 +226,47 @@ def log10_nfa(k: int, n: int, p: float, H: int) -> float:
     return math.log10(max(H, 1)) + float(logsumexp(terms)) / math.log(10)
 
 
-def decide_nfa(count, votes, t, n: int, H: int, p: float, extra: dict | None = None, min_tests: int = 0):
+def nfa_shifts(radii=(6.0, 10.0, 14.0, 18.0), dirs: int = 8) -> np.ndarray:
+    """(32, 2) horizontal shifts of the local term: ``dirs`` directions on each ring, every second ring turned
+    by half a step. The rings lie beyond ``nfa_dist`` (5 m) and inside the 20 m of the chance table."""
+    out = []
+    for i, r in enumerate(radii):
+        a = (np.arange(dirs) + 0.5 * (i % 2)) * 2 * np.pi / dirs
+        out.append(r * np.stack([np.cos(a), np.sin(a)], 1))
+    return np.concatenate(out)
+
+
+NFA_SHIFTS = nfa_shifts()
+
+
+def log10_local(k: int, n: int, shift_counts) -> float:
+    """log10 of the local term: the sum over the shifted poses s of P(Binomial(n, c_s / n) >= k).
+
+    c_s is the count of the same query at the top group's pose moved by ``NFA_SHIFTS[s]`` (same heading, same
+    count rule). Each shifted pose is one more test with its own measured chance rate. Reason (2026-11-17,
+    freeway, candidate cap 4 million): a dense band of map objects along the road matched 40 to 52 of 178 query
+    objects at every pose aligned with the band; the chance table (random rotations) gave p = 0.11 there, the
+    bound held for a count of 49, and the answer was 3.2 km off. The other vote groups did not show it.
+    """
+    from scipy.special import bdtrc
+    c = np.asarray(shift_counts, dtype=np.float64)
+    if not len(c) or k <= 0:
+        return -np.inf
+    term = float(bdtrc(k - 1, int(n), np.clip(c / max(int(n), 1), 1e-4, 1 - 1e-9)).sum()) if k <= n else 0.0
+    return math.log10(term) if term > 0 else -np.inf
+
+
+def decide_nfa(count, votes, t, n: int, H: int, p: float, extra: dict | None = None, min_tests: int = 0,
+               shift_counts=None):
     """Decision without a line: (index of the accepted group or None, score, details).
 
     ``count``, ``votes`` (G,), ``t`` (G, d) group positions (the query origin in the map), ``n`` query
     landmarks, ``H`` candidate poses that voted, ``p`` from :func:`chance_at` at the top group's position,
-    ``min_tests`` the number of map views (0: H alone, the rule of the study).
+    ``min_tests`` the number of map views (0: H alone, the rule of the study). ``shift_counts`` (optional):
+    counts of the top group's pose at the shifted poses ``NFA_SHIFTS``; their term (:func:`log10_local`) is
+    added to the bound.
     ``score`` = log10(eps) - log10(NFA) of the top group (positive: the bound holds). ``details``: 'top',
-    'count_far', 'log10_nfa', 'ratio_ok', 'bound_ok'.
+    'count_far', 'log10_nfa', 'ratio_ok', 'bound_ok'; with ``shift_counts`` also 'log10_local', 'shift_max'.
     """
     opt = {**NFA_DEFAULTS, **{k: v for k, v in (extra or {}).items() if k in NFA_DEFAULTS and v is not None}}
     cnt, vts = _np(count).astype(np.float64), _np(votes).astype(np.float64)
@@ -244,8 +277,14 @@ def decide_nfa(count, votes, t, n: int, H: int, p: float, extra: dict | None = N
     far = np.linalg.norm(t[:, :2] - t[top, :2], axis=1) > float(opt['nfa_dist'])
     k, k2 = int(cnt[top]), (int(cnt[far].max()) if far.any() else 0)
     lnfa = log10_nfa(k, int(n), float(p), max(int(H), int(min_tests)))
+    det = {}
+    if shift_counts is not None:
+        loc = log10_local(k, int(n), shift_counts)
+        lnfa = float(np.logaddexp(lnfa * math.log(10), loc * math.log(10)) / math.log(10))
+        det = dict(log10_local=loc, shift_max=int(np.max(shift_counts)) if len(shift_counts) else 0)
     ratio_ok = k > 0 and k >= float(opt['nfa_ratio']) * max(k2, 1)
     bound_ok = k > 0 and lnfa < math.log10(float(opt['nfa_eps']))
     score = math.log10(float(opt['nfa_eps'])) - lnfa
     return (top if ratio_ok and bound_ok else None), float(score), dict(top=top, count_far=k2, log10_nfa=lnfa,
-                                                                         ratio_ok=bool(ratio_ok), bound_ok=bool(bound_ok))
+                                                                         ratio_ok=bool(ratio_ok), bound_ok=bool(bound_ok),
+                                                                         **det)

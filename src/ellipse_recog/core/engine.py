@@ -78,7 +78,7 @@ EXTRA = dict(max_candidates=400_000, lookup_chunk=512, fit_chunk=262_144, min_la
              map_tuple_cov=True, oom_attempts=6, regroup=None, vote_max_error=None, soft=None,
              max_tilt_deg=None, fit='full', scale_gate=None, kind_match=False, min_ratio=None, ratio_dist=5.0,
              ratio_angle=15.0, tuple='quad', feat_min_cos=None, nfa_eps=None, nfa_ratio=None, nfa_dist=None,
-             nfa_tests='views')
+             nfa_tests='views', nfa_local=False)
 PROB_EXTRA = ('map_var_max', 'map_var_l2', 'reach_max', 'prior_in_map', 'tuple_density', 'density_radius', 'log_odds_slope',
               'p_found')                                     # read by core/uncertainty.py and core/decision.py
 MAP_FIELDS = ('dim', 'take', 'neighborhood_radius', 'min_span', 'max_span')   # the map tuples depend on these
@@ -595,8 +595,21 @@ class Engine:
             top = int(np.lexsort((-vts, -cnt))[0])
             p = D.chance_at(self.chance, tpos[top])
             floor = len(self.map.views) if (opt['nfa_tests'] == 'views' and self.map.views is not None) else 0
-            best, score, det = D.decide_nfa(cnt, vts, tpos, N, len(R), p, opt, min_tests=floor)
+            shc = None
+            if opt['nfa_local'] and cnt[top] > 0:           # the same count at shifted poses of the top group
+                sh = torch.as_tensor(D.NFA_SHIFTS, dtype=torch.float64, device=DEV)
+                Ap, bp = lift(Rg[top:top + 1], tg[top:top + 1], sg[top:top + 1])   # pooled pose, as the count
+                As, bs = Ap.expand(len(sh), -1, -1), bp.repeat(len(sh), 1)
+                bs[:, :2] += sh
+                if kq is None:
+                    ps = V.match_objects(self.objects, As, bs, xq3)[0]
+                else:
+                    ps = self._kind_matches(As, bs, xq3, kq)[0]
+                shc = torch.bincount(ps, minlength=len(sh)).cpu().numpy()
+            best, score, det = D.decide_nfa(cnt, vts, tpos, N, len(R), p, opt, min_tests=floor, shift_counts=shc)
             res.stats.update(chance_p=p, log10_nfa=det['log10_nfa'], count_far=det['count_far'])
+            if shc is not None:
+                res.stats.update(log10_local=det['log10_local'], shift_max=det['shift_max'])
         else:
             cnt, vts = count.cpu().numpy(), votes.cpu().numpy()
             top = int(np.lexsort((-vts, -cnt))[0])
