@@ -125,12 +125,81 @@ def object_rows(rid: str) -> list[dict]:
     return out
 
 
+CELLS = (('scan', 'scan', 'scan to scan'), ('scan', 'win', 'scan to submap map'), ('sub', 'scan', 'submap to scan map'),
+         ('sub', 'win', 'submap to submap'))
+
+
+def two_by_two(T: pd.DataFrame) -> str:
+    """Markdown of the 2 x 2 cells: per set found % (count) with wrong answers (near + wrong place), then one row of
+    the other numbers per cell. Query ``scan`` / other = submap; map ``scan`` / other = submap map."""
+    T = T.copy()
+    T['qk'] = np.where(T['query'] == 'scan', 'scan', 'sub')
+    T['mk'] = np.where(T['map'] == 'scan', 'scan', 'win')
+    sets = [s for s in ('A', 'B', 'B2', 'C', 'D', 'FA', 'FB', 'FC', 'FC 15-30 m', 'FC 30-40 m', 'FC 40-50 m', 'in-map')
+            if s in set(T['set'])]
+    absent = [s for s in ('E', 'FN') if s in set(T['set'])]
+    out = []
+    for dec in ('nfa', 'line'):
+        D = T[T['decision'] == dec]
+        if D.empty:
+            continue
+        out.append(f'Decision {"without a line" if dec == "nfa" else "line (frozen)"}: found % (count), wrong answers '
+                   'in brackets when not 0; not-in-map sets: answered (of them wrong)')
+        out.append('')
+        out.append('| Cell | ' + ' | '.join(sets + absent) + ' |')
+        out.append('|---|' + '---|' * (len(sets) + len(absent)))
+        for qk, mk, label in CELLS:
+            C = D[(D['qk'] == qk) & (D['mk'] == mk)]
+            if C.empty:
+                continue
+            cells = []
+            for st in sets:
+                r = C[C['set'] == st]
+                if r.empty:
+                    cells.append('')
+                    continue
+                r = r.iloc[0]
+                w = int(r['near'] + r['wrong_place'])
+                cells.append(f"{r['found_pct']:.1f}% ({int(r['found'])})" + (f' [{w} wrong]' if w else ''))
+            for st in absent:
+                r = C[C['set'] == st]
+                if r.empty:
+                    cells.append('')
+                    continue
+                r = r.iloc[0]
+                w = int(r['near'] + r['wrong_place'])
+                cells.append(f"{int(r['answered'])} of {int(r['n'])}" + (f' ({w} wrong)' if w else ''))
+            out.append(f'| {label} | ' + ' | '.join(cells) + ' |')
+        out.append('')
+    D = T[(T['decision'] == 'nfa') & (T['set'] == 'in-map')]
+    out.append('In-map queries, decision without a line: found before / after the common ICP; oracle at the true pose; '
+               'query and map sizes (medians per query)')
+    out.append('')
+    out.append('| Cell | found before / after ICP | objects within 0.8 m | triples with a true hit | true hits | '
+               'query objects | query triples | at query cap | candidates | at candidate cap | map objects | '
+               'map triples | map MB per km |')
+    out.append('|---|' + '---|' * 12)
+    for qk, mk, label in CELLS:
+        C = D[(D['qk'] == qk) & (D['mk'] == mk)]
+        if C.empty:
+            continue
+        r = C.iloc[0]
+        icp = '' if not np.isfinite(r.get('found_icp', np.nan)) else f" / {int(r['found_icp'])}"
+        mb = f"{r['mb_per_km']:.0f}" if 'mb_per_km' in r and np.isfinite(r['mb_per_km']) else ''
+        out.append(f"| {label} | {int(r['found'])}{icp} | {r.get('obj_08', np.nan):.0f}% | "
+                   f"{r.get('tri_hit_pct', np.nan):.1f}% | {r.get('hits', np.nan):.0f} | {r['q_objects']:.0f} | "
+                   f"{r['q_triples']:.0f} | {r['at_query_cap']:.0f}% | {r['candidates'] / 1000:.0f}k | "
+                   f"{r['at_cand_cap']:.0f}% | {int(r['map_objects']):,} | {r['map_triples'] / 1e6:.2f} M | {mb} |")
+    return '\n'.join(out)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--runs', nargs='+', required=True)
     ap.add_argument('--decision', default='nfa', choices=['nfa', 'line', 'both'])
     ap.add_argument('--out', default=None)
     ap.add_argument('--objects', action='store_true', help='query object statistics instead')
+    ap.add_argument('--two-by-two', action='store_true', help='markdown of the 2 x 2 cells (both decisions)')
     a = ap.parse_args()
     if a.objects:
         T = pd.DataFrame([r for rid in a.runs for r in object_rows(rid)])
@@ -140,6 +209,12 @@ def main():
             T.to_csv(OUT / f'{a.out}.csv', index=False)
         return
     T = pd.DataFrame([r for rid in a.runs for r in run_rows(rid)])
+    if a.two_by_two:
+        if a.out:
+            OUT.mkdir(parents=True, exist_ok=True)
+            T.to_csv(OUT / f'{a.out}.csv', index=False)
+        print(two_by_two(T))
+        return
     if a.decision != 'both':
         T = T[T['decision'] == a.decision]
     if a.out:
