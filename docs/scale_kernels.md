@@ -203,6 +203,20 @@ shrinks by 1.3 times, not 4 times (lookup part 36.8 to 20.6 B).
   reference), one `torch.cat` and one copy to the host at the end. The compact pipeline waits for the host once
   per grid (number of bins) besides the lookup.
 
+**Freeway:** the reference triples `ours_gpu_tri_k` (S1 + S7 + S2) give the answers of the PyTorch runs on all
+16,647 freeway queries at the frozen cap (step 5). Working memory 81.6 MB at most (S1 alone 152 MB, frozen kernel
+layout 404 MB, PyTorch engine up to 16 GB). The memory per candidate of the compact pipeline: about 50 bytes at the
+peak (candidate 8, gate flag 4, one grid's keys 8, their sort 16 plus the library's scratch, run starts 12).
+
+**Lifted caps** (variants, off by default): on this map the pairs within the radius per query are 0.62 million
+(median), 3.45 million (99th percentile), 10.4 million (largest), so the cap of 4 million cuts 0.6% of the
+queries. Bench of 1,000 freeway queries (see the freeway timing tables): cap 4 million 483 answered (frozen cap
+470), no cap 481; working memory largest 278 MB (4 million) and 479 MB (no cap). The capped variant's working
+memory is bounded by the cap (about 50 B x 4 million = 0.2 GB plus the fixed buffers), independent of the map
+size. Without a cap it follows the candidates, which grow with the map (26 times more candidates for 8.2 times
+more map between Glen Shields and the freeway; plan section 1): about 0.5 GB at 57 km, so it would exceed 1 GB
+at a few hundred km. The full runs of both variants are in step 5.
+
 **Equality checks:** unit tests (three caps, both cell sizes, a map with twin triples); 20 Glen Shields map
 queries with 3.5 million candidates (0.55% with a twin mask): identical groups, votes, counts and poses; Glen
 Shields validation (`scale-k-val-ours_gpu_tri_s2`, `_cap4m`, `_nocap`): 523 of 523 queries with the same status
@@ -312,3 +326,28 @@ with `ours_gpu_tri_k` (first row):
 
 The quads bench rows are in the first table. Whether the extra answers of the lifted caps are right is in the
 full runs (step 5).
+
+## Step 5: reference runs on kernels (table of section 5 of the plan)
+
+Methods: triples `ours_gpu_tri_k` (in-place lookup, no stored descriptor, cells 2 x radius, compact pipeline;
+S1 + S7 + S2), quads `ours_gpu_quad_k` (in-place lookup, cells 1 x radius, engine map; S1); (a) the frozen line,
+(b) the decision without a line (`_noline`). Runs with `--no-refine`; the after-ICP columns come from
+[scripts/study/kernel_refine.py](../scripts/study/kernel_refine.py) (the stored result of the common ICP for every
+answer whose pose equals a donor's within 1e-6 m, a new ICP for the rest). Found = answered and within 2 m and 5
+deg; after ICP = still within 2 m and 5 deg after the common ICP; wrong = answered in map and more than 15 m off
+(near = the rest that is not found). Times are the runner's `backend_s` under load (load average in the run logs,
+`data/work/demos/scale/kernels/logs/`); the bench tables above give the back-end alone on a free GPU.
+
+### Freeway (57.36 km map; 16,647 queries)
+
+| Method | Set | n | Found before ICP | After ICP: found / near / wrong place | Not-in-map answered | Candidates median (at the cap) | Engine ms median / p95 / max | Working memory median / max, MB | Map on GPU MB (MB per km) |
+|---|---|---|---|---|---|---|---|---|---|
+| triples (a) line `scale-k-fw-tri-k` | FA | 5,679 | 5,380 (94.7%) | 5,380 / 0 / 0 | | 672k (78.6%) | 14.1 / 23.0 / 46.3 | 81.5 / 81.6 | 436 (7.6) |
+| | FB | 588 | 555 (94.4%) | 555 / 0 / 0 | | 353k (43.5%) | 12.9 / 22.3 / 41.3 | 80.9 / 81.5 | |
+| | FC | 4,955 | 1,963 (39.6%) | 1,843 / 88 / 32 | | 660k (80.4%) | 13.2 / 20.9 / 37.2 | 81.5 / 81.6 | |
+| | FE | 247 | | | 10 (all at the right place; 5 stay after ICP) | 722k (85.4%) | 13.9 / 24.6 / 32.9 | 81.5 / 81.5 | |
+| | FN | 5,178 | | | 0 | 294k (26.2%) | 12.7 / 19.9 / 37.0 | 80.3 / 81.7 | |
+
+Wrong answers before ICP: 0 near, 0 wrong place in every set. Same answers as the PyTorch runs `freeway-tri` and
+`freeway-tri-fc` for all 16,647 queries (largest pose difference 4.4e-11 m), so S2 and the S7 storage are exact on
+the freeway too.
