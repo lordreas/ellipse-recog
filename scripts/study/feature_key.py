@@ -111,6 +111,8 @@ def main():
     ap.add_argument('--choose', default='gs_validation')
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--report', action='store_true', help='only the tables of a finished run')
+    ap.add_argument('--designs', nargs='*', default=None, help='only these design names (default: all)')
+    ap.add_argument('--exam-every', type=int, default=1, help='count the examined triples of every n-th query only')
     a = ap.parse_args()
     if a.report:
         return report(a.region)
@@ -119,6 +121,8 @@ def main():
     names = [str(x) for x in P['names']]
     Fm, complete, pop_mask = P['Fm'], P['complete'], P['region']
     des = designs(a.choose)
+    if a.designs:
+        des = [d for d in des if d['name'] in a.designs]
     variants = [('abs', False)] + ([('rel', True)] if a.region == 'freeway' else [])
     fr = pd.read_csv(FEAT / f'frames_{a.region}.csv')
     q = fr[(fr['role'] == 'query') & fr['set'].isin(['A', 'B', 'B2', 'C', 'D', 'E', 'FA', 'FB', 'FC'])].copy()
@@ -140,7 +144,11 @@ def main():
         acc = {(v, k): [0, 0] for v, _ in variants for k in range(len(des))}
         tot = {'exam': 0, 'exam_meas': 0}
 
+        do_exam = i % a.exam_every == 0
+
         def examined(qv, mv):
+            if not do_exam:
+                return
             meas = comp_m[mv].all(1)
             tot['exam'] += len(mv)
             tot['exam_meas'] += int(meas.sum())
@@ -150,7 +158,7 @@ def main():
                     acc[(v, k)][0] += int(kept(parts, qv, mv).sum())
 
         res = lookup(eng, x, examined)
-        rec = dict(uid=r.uid, set=r.set, near_map_m=r.near_map_m, objects=len(x))
+        rec = dict(uid=r.uid, set=r.set, near_map_m=r.near_map_m, objects=len(x), exam_counted=do_exam)
         if res is None:
             rows.append(rec)
             continue

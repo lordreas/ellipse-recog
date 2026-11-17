@@ -103,11 +103,68 @@ def totals(t: pd.DataFrame) -> pd.DataFrame:
     return a.fillna(0)
 
 
+def no_line(d: pd.DataFrame) -> pd.DataFrame:
+    """The decision without a line (docs/night_2026-11-13.md; ``scripts/study/freeway_decision.py``), offline on the
+    stored groups of every row: accept the group with the largest count if it has at least 3 times the count of
+    the best group more than 5 m away and its a-contrario bound is below 0.01. Nothing is tuned. Right = the
+    accepted group within 2 m and 5 deg of the truth; near = within 15 m otherwise; wrong place = farther."""
+    import math
+    sys.path.insert(0, str(REPO / 'scripts' / 'study'))
+    from scipy.spatial import cKDTree
+    from vote_decision import chance_p, log10_nfa
+    maps, out = {}, []
+    for i, r in enumerate(d.itertuples()):
+        split = 'freeway' if str(r.set).startswith('F') else 'outbound'
+        if split not in maps:
+            lm = np.load(W / 'maps' / split / 'ours-681279b46ff1' / 'landmarks.npz')['xyz'].astype(float)
+            maps[split] = (lm, cKDTree(lm))
+        lm, tree = maps[split]
+        p = W / 'runs' / r.run / 'debug' / r.method / f'{r.uid}.npz'
+        acc, kind = False, ''
+        if p.exists():
+            z = np.load(p, allow_pickle=True)
+            gc = z['group_count'].astype(float) if 'group_count' in z.files else np.zeros(0)
+            if len(gc):
+                b = int(np.argmax(gc))
+                gpos = z['group_t_cm'][b] / 100.0
+                gt = np.asarray(r.gt, float).reshape(4, 4)
+                dyaw = abs((float(z['group_yaw'][b]) - math.atan2(gt[1, 0], gt[0, 0]) + np.pi) % (2 * np.pi) - np.pi)
+                dist = float(np.linalg.norm(gpos[:2] - gt[:2, 3]))
+                pch = chance_p(tree, lm, gpos, 0.8, np.random.default_rng(i))
+                n, k, H = int(z['n']), int(gc[b]), int(z['vote_total']) if 'vote_total' in z.files else 1
+                far = np.linalg.norm(z['group_t_cm'][:, :2] / 100 - gpos[:2], axis=1) > 5
+                k2 = int(gc[far].max()) if far.any() else 0
+                acc = bool(k > 0 and k >= 3 * max(k2, 1) and log10_nfa(k, n, pch, H) < math.log10(0.01))
+                if acc:
+                    kind = 'right' if (dist <= 2 and dyaw <= math.radians(5)) else ('near' if dist <= 15 else 'wrong place')
+        out.append(dict(method=r.method, grp=r.grp, uid=r.uid, inmap=r.label in ('same', 'opposite'), accepted=acc,
+                        kind=kind))
+    o = pd.DataFrame(out)
+    rows = []
+    for (m, g), s in o.groupby(['method', 'grp'], sort=False):
+        rows.append(dict(method=m, set=g, n=len(s), right=int((s.kind == 'right').sum()),
+                         near=int((s.kind == 'near').sum()), wrong_place=int((s.kind == 'wrong place').sum()),
+                         answered=int(s.accepted.sum()), inmap=bool(s.inmap.all())))
+    t = pd.DataFrame(rows)
+    t['o'] = t['set'].map({k: i for i, k in enumerate(ORDER)})
+    return t.sort_values(['method', 'o']).drop(columns='o')
+
+
+def md(t: pd.DataFrame, index: bool = True) -> str:
+    """Markdown table without the optional ``tabulate`` package."""
+    t = t.reset_index() if index else t
+    fmt = lambda v: f'{v:,.1f}' if isinstance(v, float) else (f'{v:,}' if isinstance(v, (int, np.integer)) else str(v))
+    lines = ['| ' + ' | '.join(map(str, t.columns)) + ' |', '|' + '---|' * len(t.columns)]
+    lines += ['| ' + ' | '.join(fmt(v) for v in row) + ' |' for row in t.itertuples(index=False)]
+    return '\n'.join(lines)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--runs', nargs='+', required=True)
     ap.add_argument('--same-queries', action='store_true', help='only queries present in every run')
     ap.add_argument('--out', default=None)
+    ap.add_argument('--no-line', action='store_true', help='also the decision without a line, offline')
     a = ap.parse_args()
     uids = None
     if a.same_queries:
@@ -115,7 +172,14 @@ def main():
         uids = set.intersection(*sets)
     d = load(a.runs, uids)
     t = table(d)
-    text = markdown(t) + '\n\nIn-map totals:\n\n' + totals(t).to_markdown(floatfmt='.1f')
+    text = markdown(t) + '\n\nIn-map totals:\n\n' + md(totals(t))
+    if a.no_line:
+        nl = no_line(d)
+        text += '\n\nDecision without a line (offline on the stored groups):\n\n' + md(nl, index=False)
+        tot = nl[nl.inmap].groupby('method')[['n', 'right', 'near', 'wrong_place']].sum()
+        tot['right_pct'] = 100 * tot.right / tot.n
+        tot['not_in_map_answered'] = nl[~nl.inmap].groupby('method')['answered'].sum()
+        text += '\n\nIn-map totals, without a line:\n\n' + md(tot.fillna(0))
     print(text)
     if a.out:
         Path(a.out).write_text(text)

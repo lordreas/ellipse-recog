@@ -7,7 +7,7 @@ feature of one physical object agrees between the query scan and the map; (b) se
 splits the map objects. Every choice is made on Glen Shields validation (map split `outbound`); the freeway
 tables are reported and choose nothing.
 
-Status: steps 1 (Glen Shields part), 2 and 3 (Glen Shields part) done; the rest is running.
+Status: steps 1-3 and step 4 on Glen Shields validation done for Glen Shields; freeway parts of steps 1, 3, 4 and Glen Shields test are running.
 
 ## Data and code
 
@@ -221,7 +221,14 @@ loses all its true rows, except slice0 at 90% (2 queries) and slice3 at 90% (3).
   2.90 (92.2% of true rows), top 3.55 (88.9%), density 3.32 (87.3%), hmean + density 3.66 (91.4%). Whether
   losing 8-11% of the true rows costs recall is measured in step 4.
 
-## Step 4: prototype (running)
+**Probe multiplication.** With the margins of these designs a query object probes about 2 classes: top at 90%
+2.1 of 5 classes (5% of the query objects probe one class), hmean at 90% 2.3 of 6. A query triple then probes
+9.4 (top) or 11.8 (hmean) class triples, so a key built as sub-tables needs about 10 cell lookups per probe
+instead of one, each in a table about 5 times smaller. The two-feature key hmean + density at 90% probes 16.5
+of 48 class combinations per object and 4,444 class triples per query triple: not buildable as sub-tables.
+(Glen Shields validation; the freeway gives 2.0 and 7.9 for top.)
+
+## Step 4: prototype on Glen Shields validation
 
 Method `ours_engine_feat` ([feature_method.py](../scripts/study/feature_method.py), run through
 [feature_run.py](../scripts/study/feature_run.py), configuration
@@ -230,9 +237,52 @@ Map object features: the median over the observations (from the map scans and ma
 features from the query scan (cached per frame). Two modes:
 
 - `key`: the engine's lookup grid is wrapped; rows whose object pairs disagree are removed before the cap, as a
-  key in the lookup would do. The count is unchanged. The examined triples are not reduced.
+  key in the lookup would do. The count is unchanged. The examined triples are not reduced (the grid still
+  examines them).
 - `cos`: the engine option `feat_min_cos`, with the classes encoded as unit vectors (map: one-hot class
-  combination; query: normalised indicator of the probed combinations; threshold 0.9 / sqrt(K)); a test checks
-  that this cosine test equals the class test. It acts after the cap, on the candidates and on the count.
+  combination; query: normalised indicator of the probed combinations; threshold 0.9 / sqrt(K));
+  [test_object_features.py](../tests/test_object_features.py) checks that this cosine test equals the class
+  test. It acts after the cap, on the candidates and on the count (a match whose classes disagree does not
+  count).
 
-Results: pending.
+Runs `scale-f-val-key` and `scale-f-val-cos` (standard runner, validation split, 523 queries; the first 176
+queries of `scale-f-val-key` ran with the common ICP, the rest without, because the machine was loaded; the
+after-ICP columns of these two runs are not reported). Reference: the frozen run `engine-tri-val`. Found =
+answered and within 2 m and 5 deg before ICP; "no line" = the decision without a line applied offline to the
+stored groups (ratio 3 at 5 m and a-contrario bound 0.01, as `scripts/study/freeway_decision.py`; nothing
+tuned). Candidates = lookup rows that reach the fits, pooled over all 523 queries.
+
+| method | A (69) | B (21) | B2 (21) | C (217) | D (86) | in-map found, line | in-map right, no line | E answered (109) | near / wrong place | candidates, factor |
+|---|---|---|---|---|---|---|---|---|---|---|
+| frozen `ours_engine_tri` | 69 | 21 | 21 | 203 | 73 | 387 (93.5%) | 384 (92.8%) | 0 | 0 / 0 | 1 |
+| key: hmean 90% | 69 | 21 | 21 | 203 | 74 | 388 (93.7%) | 390 | 0 | 0 / 0 | 2.71 |
+| key: hmean 95% | 69 | 21 | 21 | 203 | 73 | 387 (93.5%) | 387 | 0 | 0 / 0 | 1.85 |
+| key: top 90% | 69 | 21 | 21 | 203 | 75 | 389 (94.0%) | 390 | 0 | 0 / 0 | 3.64 |
+| key: top 95% | 69 | 21 | 21 | 204 | 75 | 390 (94.2%) | 389 | 0 | 0 / 0 | 2.12 |
+| key: density 90% | 68 | 21 | 21 | 202 | 75 | 387 (93.5%) | 389 | 0 | 0 / 0 | 3.03 |
+| key: hmean + density 90% | 69 | 21 | 21 | 204 | 75 | 390 (94.2%) | 395 | 0 | 0 / 0 | 3.33 |
+| key: hmean + density 95% | 69 | 21 | 21 | 204 | 76 | 391 (94.4%) | 388 | 0 | 0 / 0 | 1.97 |
+| cos: hmean 90% | 69 | 21 | 21 | 187 | 71 | 369 (89.1%) | 391 | 0 | 0 / 0 | 2.71 |
+| cos: top 90% | 69 | 21 | 21 | 189 | 71 | 371 (89.6%) | 393 | 0 | 0 / 0 | 3.64 |
+| cos: top 95% | 69 | 21 | 21 | 197 | 72 | 380 (91.8%) | 390 | 0 | 0 / 0 | 2.12 |
+| cos: density 90% | 68 | 21 | 21 | 191 | 73 | 374 (90.3%) | 392 | 0 | 0 / 0 | 3.03 |
+| cos: hmean + density 90% | 69 | 21 | 21 | 187 | 71 | 369 (89.1%) | 398 | 0 | 0 / 0 | 3.33 |
+
+Tables per set with candidates and the decision without a line: `data/work/demos/scale/features/eval_val_key.md`
+and `eval_val_cos.md`.
+
+- **Key mode:** no design loses a query. Found with the frozen line 387-391 of 414 (frozen 387); C and D do not
+  fall (C 202-204 against 203, D 73-76 against 73; density loses one query in A and one in C). No wrong answer,
+  no not-in-map answer. With the decision without a line: 387-395 against 384.
+- **Cos mode** (the engine option, which also filters the count): with the frozen line, C and D fall (C 187-197,
+  D 71-73), because the count of the right group falls by the matches whose classes disagree and the line was
+  calibrated without that. With the decision without a line it gains (390-398 against 384): the count of the
+  false groups falls more than that of the right group, which helps the ratio test.
+- **Choice (on validation only): `top` at 90% in key mode** (5 classes of the highest point above the local ground,
+  borders 1.58, 2.74, 4.07, 5.31 m; query margin 0.78 m). It meets the rule on validation: candidates 3.64 times
+  fewer (step 3: 3.55 pooled, examined triples 5.13 times fewer), 389 against 387 found, C and D do not fall,
+  no wrong answer. Reasons over the others: largest factor of the single features; one metric feature that does
+  not depend on the sensor (`density` depends on the beam count, intensity on the sensor scale); a single
+  feature keeps the probe multiplication at about 9 class triples per query triple. The two-feature key
+  hmean + density at 90% is as good in answers (390; 395 without a line) but not buildable as sub-tables
+  (4,444 class triples per query triple); it is applied to test as a second variant only.
