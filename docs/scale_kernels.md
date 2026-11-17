@@ -102,6 +102,23 @@ torch (`HashGrid`), not per query.
 | | | `gpu-vote-live-val-k2` (frozen kernels) | 523 | 523 | 9.0e-14 m |
 | `scale-k-test-tri-s1sub` | triples, cells 1 r, test split | `gpu-tri-test-{ab,c,de}` | 4,442 | 4,442 (3,818 answered) | 0 (bit-identical) |
 | | | `engine-tri-test-{ab,c,de}` | 4,442 | 4,442 | 1.6e-12 m |
+| `scale-k-fw-tri-s1sub` | triples, cells 1 r, freeway FA, FB, FC, FE, FN | `freeway-tri`, `freeway-tri-fc` (PyTorch) | 16,647 | 16,647 (7,908 answered) | 4.4e-11 m |
+
+Freeway, `scale-k-fw-tri-s1sub` against the PyTorch runs (same answers; times under load, load average 23-28;
+working memory = GPU peak during the engine call - allocated after it):
+
+| Set | n | Found (both) | Wrong | Candidates (all pairs), median | At the cap of 400,000 | Kernels: engine ms median / p95 / max | Kernels: working memory median / max, MB | PyTorch engine (2026-11-16): working memory median / max |
+|---|---|---|---|---|---|---|---|---|
+| FA | 5,679 | 5,380 (94.7%) | 0 | 672,114 | 78.6% | 5.5 / 11.0 / 29.0 | 152 / 152 | 1.54 / 11.04 GB (all sets) |
+| FB | 588 | 555 (94.4%) | 0 | 352,858 | 43.5% | 4.3 / 9.3 / 18.3 | 143 / 152 | |
+| FC | 4,955 | 1,963 (39.6%) | 0 | 659,658 | 80.4% | 5.2 / 9.4 / 37.4 | 152 / 152 | largest query 16.0 GB |
+| FE (not in map) | 247 | 10 answered, all at the right place | | 722,234 | 85.4% | 5.1 / 9.6 / 14.6 | 152 / 152 | |
+| FN (not in map) | 5,178 | 0 answered | | 293,898 | 26.2% | 3.8 / 9.0 / 20.6 | 132 / 152 | |
+
+Map structures on the GPU after the load: 1,125 MB (PyTorch engine 2,926 MB). The working memory is flat at
+152 MB: it is set by the buffers sized by the cap (400,000 candidates) and by the query tuples, not by the map.
+All pairs within the radius per freeway query (no cap): median 0.62 million, 99th percentile 3.45 million,
+largest 10.4 million (sample of 1,257 queries).
 
 Unit tests on a synthetic map (`tests/test_gpu_scale.py`): the same candidate set as the frozen lookup at caps
 that cut inside a bucket, for both cell sizes, and the same groups, votes, counts and poses (bit-identical).
