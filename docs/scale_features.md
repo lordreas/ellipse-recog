@@ -321,6 +321,9 @@ features from the query scan (cached per frame). Two modes:
   test. It acts after the cap, on the candidates and on the count (a match whose classes disagree does not
   count).
 
+Check of the wrapper: a key with one class (every row passes), 90 validation queries (15 per set, run
+`scale-f-check-identity`): the same status as `engine-tri-val` for all 90, largest pose difference 1.1e-13.
+
 Runs `scale-f-val-key` and `scale-f-val-cos` (standard runner, validation split, 523 queries; the first 176
 queries of `scale-f-val-key` ran with the common ICP, the rest without, because the machine was loaded; the
 after-ICP columns of these two runs are not reported). Reference: the frozen run `engine-tri-val`. Found =
