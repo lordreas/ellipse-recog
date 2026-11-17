@@ -27,6 +27,7 @@ Found / not found per query from the stored run (answered and within 2 m and 5 d
       --sets A B B2 C D --tag gs_val
   scripts/tools/mem_run.sh 12 env -u PYTHONPATH uv run python scripts/study/map_oracle.py --split freeway \
       --runs freeway-tri freeway-tri-fc --sets FA FB FC --every 5 --count --tag fw
+  (variant map of a run: --runs scale-m-thin-val --method tri_minobs3 --map-of-run)
 Outputs in data/work/demos/scale/map/: <tag>_queries.csv (one row per query), <tag>_objects.parquet (one row
 per query object), <tag>_hits.npz (map tuple row, probe rank and reached flag of every true hit),
 <tag>_summary.txt (the tables, also printed).
@@ -315,6 +316,8 @@ def main():
     ap.add_argument('--map', default=None, help='map folder (default: the frozen map of the split)')
     ap.add_argument('--cache', default=None, help='engine cache with the map triples (default: the frozen one)')
     ap.add_argument('--count', action='store_true', help='candidates per probe and the cap')
+    ap.add_argument('--map-of-run', action='store_true',
+                    help="map folder and engine cache of --method in the manifest of the first run")
     ap.add_argument('--tag', required=True)
     ap.add_argument('--summary-only', action='store_true', help='tables from the stored outputs of this tag')
     a = ap.parse_args()
@@ -330,6 +333,12 @@ def main():
     wr = work_root()
     mapdir = Path(a.map) if a.map else wr / 'maps' / a.split / FROZEN_MAP
     cache = Path(a.cache) if a.cache else wr / 'demos' / 'boreas' / 'engine' / FROZEN_CACHE[a.split]
+    if a.map_of_run:                                    # the map and engine cache that the run's method used
+        from ellipse_recog.methods.ours_engine import engine_cache_path
+        man = json.loads((wr / 'runs' / a.runs[0] / 'manifest.json').read_text())
+        p = man['methods'][a.method]
+        mapdir = Path(man['maps'][a.method]['map_dir'])
+        cache = engine_cache_path(mapdir, config_from_dict(p.get('engine')), p.get('map_select'))
     cfg, mparams = frozen_engine_cfg()
     cap = int({**EXTRA, **cfg.extra}['max_candidates'])
     t0 = time.time()

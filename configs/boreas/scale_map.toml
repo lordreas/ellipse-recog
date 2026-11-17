@@ -1,0 +1,753 @@
+# Scale plan, map agent (S4 stop list, S6 A thinning): variants of the frozen triples `ours_engine_tri`
+# (engine.toml). Every method here is ours_engine_tri with ONE change: a stop list on the map triples
+# (`map_select`, methods/ours_engine.py, core/tuples.select_map_tuples) or one switch of the map build
+# (`min_obs`, `keyframe_stride`, `merge_radius`). The decision is the frozen line (24 + 0.13 N); the debug
+# files keep the 8 groups for the decision without a line offline. Results: docs/scale_map.md.
+# `tri_ref` is ours_engine_tri unchanged (same map cache), as the reference inside the same runs.
+#
+# Glen Shields validation only (settings are chosen here; nothing is chosen on the freeway):
+#   scripts/tools/gpu_lock.sh shared env -u PYTHONPATH uv run python -m ellipse_recog.eval.run \
+#       --config configs/boreas/scale_map.toml --methods tri_ref tri_minobs3 tri_minobs5 tri_minobs10 --run-id scale-m-thin-val
+#   (run ids and method groups: docs/scale_map.md)
+
+[run]
+name = "scale_map"
+map_split = "outbound"
+sets = ["A", "B", "B2", "C", "D", "E"]
+split = "validation"
+budget_s = 2.0
+refine = true
+
+# ---- tri_ref: ours_engine_tri unchanged (reference)
+[methods.tri_ref]
+method = "ours_engine"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.tri_ref.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.tri_ref.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.tri_ref.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.tri_ref.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+
+# ---- tri_stop_span05: stop list cap_span: at most K triples per lookup cell, the longest |AB| stay; K or L removes 5% of the triples
+[methods.tri_stop_span05]
+method = "ours_engine"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.tri_stop_span05.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.tri_stop_span05.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.tri_stop_span05.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.tri_stop_span05.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.tri_stop_span05.map_select]
+rule = "cap_span"
+drop = 0.05
+
+# ---- tri_stop_span10: stop list cap_span: at most K triples per lookup cell, the longest |AB| stay; K or L removes 10% of the triples
+[methods.tri_stop_span10]
+method = "ours_engine"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.tri_stop_span10.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.tri_stop_span10.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.tri_stop_span10.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.tri_stop_span10.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.tri_stop_span10.map_select]
+rule = "cap_span"
+drop = 0.1
+
+# ---- tri_stop_span20: stop list cap_span: at most K triples per lookup cell, the longest |AB| stay; K or L removes 20% of the triples
+[methods.tri_stop_span20]
+method = "ours_engine"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.tri_stop_span20.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.tri_stop_span20.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.tri_stop_span20.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.tri_stop_span20.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.tri_stop_span20.map_select]
+rule = "cap_span"
+drop = 0.2
+
+# ---- tri_stop_span30: stop list cap_span: at most K triples per lookup cell, the longest |AB| stay; K or L removes 30% of the triples
+[methods.tri_stop_span30]
+method = "ours_engine"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.tri_stop_span30.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.tri_stop_span30.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.tri_stop_span30.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.tri_stop_span30.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.tri_stop_span30.map_select]
+rule = "cap_span"
+drop = 0.3
+
+# ---- tri_stop_rand05: stop list cap_random: at most K triples per lookup cell, fixed pseudo-random choice; K or L removes 5% of the triples
+[methods.tri_stop_rand05]
+method = "ours_engine"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.tri_stop_rand05.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.tri_stop_rand05.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.tri_stop_rand05.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.tri_stop_rand05.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.tri_stop_rand05.map_select]
+rule = "cap_random"
+drop = 0.05
+
+# ---- tri_stop_rand10: stop list cap_random: at most K triples per lookup cell, fixed pseudo-random choice; K or L removes 10% of the triples
+[methods.tri_stop_rand10]
+method = "ours_engine"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.tri_stop_rand10.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.tri_stop_rand10.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.tri_stop_rand10.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.tri_stop_rand10.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.tri_stop_rand10.map_select]
+rule = "cap_random"
+drop = 0.1
+
+# ---- tri_stop_rand20: stop list cap_random: at most K triples per lookup cell, fixed pseudo-random choice; K or L removes 20% of the triples
+[methods.tri_stop_rand20]
+method = "ours_engine"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.tri_stop_rand20.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.tri_stop_rand20.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.tri_stop_rand20.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.tri_stop_rand20.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.tri_stop_rand20.map_select]
+rule = "cap_random"
+drop = 0.2
+
+# ---- tri_stop_rand30: stop list cap_random: at most K triples per lookup cell, fixed pseudo-random choice; K or L removes 30% of the triples
+[methods.tri_stop_rand30]
+method = "ours_engine"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.tri_stop_rand30.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.tri_stop_rand30.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.tri_stop_rand30.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.tri_stop_rand30.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.tri_stop_rand30.map_select]
+rule = "cap_random"
+drop = 0.3
+
+# ---- tri_stop_drop05: stop list drop_cells: every triple of a cell with more than L triples goes; K or L removes 5% of the triples
+[methods.tri_stop_drop05]
+method = "ours_engine"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.tri_stop_drop05.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.tri_stop_drop05.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.tri_stop_drop05.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.tri_stop_drop05.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.tri_stop_drop05.map_select]
+rule = "drop_cells"
+drop = 0.05
+
+# ---- tri_stop_drop10: stop list drop_cells: every triple of a cell with more than L triples goes; K or L removes 10% of the triples
+[methods.tri_stop_drop10]
+method = "ours_engine"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.tri_stop_drop10.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.tri_stop_drop10.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.tri_stop_drop10.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.tri_stop_drop10.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.tri_stop_drop10.map_select]
+rule = "drop_cells"
+drop = 0.1
+
+# ---- tri_stop_drop20: stop list drop_cells: every triple of a cell with more than L triples goes; K or L removes 20% of the triples
+[methods.tri_stop_drop20]
+method = "ours_engine"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.tri_stop_drop20.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.tri_stop_drop20.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.tri_stop_drop20.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.tri_stop_drop20.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.tri_stop_drop20.map_select]
+rule = "drop_cells"
+drop = 0.2
+
+# ---- tri_stop_drop30: stop list drop_cells: every triple of a cell with more than L triples goes; K or L removes 30% of the triples
+[methods.tri_stop_drop30]
+method = "ours_engine"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.tri_stop_drop30.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.tri_stop_drop30.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.tri_stop_drop30.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.tri_stop_drop30.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.tri_stop_drop30.map_select]
+rule = "drop_cells"
+drop = 0.3
+
+# ---- tri_minobs3: map objects seen in at least 3 keyframes (frozen 2)
+[methods.tri_minobs3]
+method = "ours_engine"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+min_obs = 3
+[methods.tri_minobs3.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.tri_minobs3.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.tri_minobs3.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.tri_minobs3.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+
+# ---- tri_minobs5: map objects seen in at least 5 keyframes (frozen 2)
+[methods.tri_minobs5]
+method = "ours_engine"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+min_obs = 5
+[methods.tri_minobs5.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.tri_minobs5.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.tri_minobs5.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.tri_minobs5.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+
+# ---- tri_minobs10: map objects seen in at least 10 keyframes (frozen 2)
+[methods.tri_minobs10]
+method = "ours_engine"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+min_obs = 10
+[methods.tri_minobs10.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.tri_minobs10.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.tri_minobs10.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.tri_minobs10.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+
+# ---- tri_stride2: every 2th map keyframe (4 m apart; frozen every keyframe, 2 m)
+[methods.tri_stride2]
+method = "ours_engine"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+keyframe_stride = 2
+[methods.tri_stride2.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.tri_stride2.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.tri_stride2.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.tri_stride2.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+
+# ---- tri_stride5: every 5th map keyframe (10 m apart; frozen every keyframe, 2 m)
+[methods.tri_stride5]
+method = "ours_engine"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+keyframe_stride = 5
+[methods.tri_stride5.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.tri_stride5.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.tri_stride5.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.tri_stride5.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+
+# ---- tri_merge10: observations merged within 1.0 m (frozen 0.6 m)
+[methods.tri_merge10]
+method = "ours_engine"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+merge_radius = 1.0
+[methods.tri_merge10.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.tri_merge10.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.tri_merge10.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.tri_merge10.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+
+# ---- tri_views2: further variant (after the list): only map triples formed in at least 2 map views
+[methods.tri_views2]
+method = "ours_engine"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.tri_views2.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.tri_views2.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.tri_views2.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.tri_views2.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.tri_views2.map_select]
+rule = "min_views"
+views = 2
+
+# ---- tri_views3: further variant (after the list): only map triples formed in at least 3 map views
+[methods.tri_views3]
+method = "ours_engine"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.tri_views3.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.tri_views3.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.tri_views3.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.tri_views3.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.tri_views3.map_select]
+rule = "min_views"
+views = 3
+
+# ---- tri_stop_minobs3: step 4, second variant: min_obs 3 (chosen under the decision without a line) with the stop list cap_random 20% on its triples
+[methods.tri_stop_minobs3]
+method = "ours_engine"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+min_obs = 3
+[methods.tri_stop_minobs3.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.tri_stop_minobs3.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.tri_stop_minobs3.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.tri_stop_minobs3.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.tri_stop_minobs3.map_select]
+rule = "cap_random"
+drop = 0.2

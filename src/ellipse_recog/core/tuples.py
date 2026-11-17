@@ -10,6 +10,10 @@ all views, canonical order and descriptor from ``Descriptor.canonical``. This is
 ``methods/ours.keyframe_index`` over a list of index arrays instead of observation records, without the
 record cap and without the processor k-d trees.
 
+Map tuple selection (scale plan S4, off unless a method asks for it): :func:`select_map_tuples` keeps at most
+K map tuples per lookup cell of the descriptor space or drops whole crowded cells (a stop list); the method
+passes the kept tuples to ``Engine(..., tuples=, hashes=)`` and names its cache after the selection.
+
 Query tuples: the map rule on the query (``methods/ours._map_rule_pool``), largest span first, capped at
 ``query_cap``. Query descriptors: all valid orderings of every tuple on the GPU (``gpu/torch_ops.variants``
 in 3D, :func:`quad_variants` in 2D, both the rule of ``Descriptor.variants``).
@@ -106,6 +110,149 @@ def map_tuples(x: np.ndarray, views: list[np.ndarray] | None, cfg, chunk: int = 
         hs.append(h[valid])
         ts.append(np.take_along_axis(tt, order, axis=1)[valid])
     return np.concatenate(ts), np.concatenate(hs)
+
+
+# ---- map tuple selection (scale plan S4: stop list for crowded descriptor cells) -----------------------------
+SELECT_RULES = ('cap_span', 'cap_random', 'drop_cells', 'min_views')
+
+
+def map_tuple_views(x: np.ndarray, views: list[np.ndarray] | None, cfg, tuples: np.ndarray) -> np.ndarray:
+    """In how many views each of the given map tuples is formed by the rule of :func:`map_tuples` (the same
+    per-view pools; a tuple of ``map_tuples`` is formed in at least one view)."""
+    desc, scfg, take = descriptor(cfg), spatial_config(cfg), _take(cfg)
+    x = np.asarray(x, np.float64)
+    views = [np.arange(len(x))] if views is None else views
+    B = np.int64(len(x))
+
+    def key(t):
+        t = np.sort(np.asarray(t, np.int64), axis=1)
+        k = t[:, 0]
+        for j in range(1, t.shape[1]):
+            k = k * B + t[:, j]
+        return k
+
+    keys = []
+    for ids in views:
+        ids = np.unique(np.asarray(ids, np.int64))
+        if len(ids) < desc.points:
+            continue
+        local = _pool(x[ids], desc, scfg, take)
+        if len(local):
+            keys.append(key(ids[local]))
+    if not keys or not len(tuples):
+        return np.zeros(len(tuples), np.int64)
+    uk, cnt = np.unique(np.concatenate(keys), return_counts=True)
+    tk = key(tuples)
+    i = np.searchsorted(uk, tk).clip(max=len(uk) - 1)
+    return np.where(uk[i] == tk, cnt[i], 0)
+
+
+def cell_occupancy(hashes: np.ndarray, cell: float) -> tuple[np.ndarray, np.ndarray]:
+    """Lookup cell of every map tuple (cells of side ``cell`` in descriptor space, origin 0, the same for every
+    map) as a dense id, and the number of map tuples in each cell. Returns (cell id per tuple, count per cell)."""
+    k = np.floor(np.asarray(hashes, np.float64) / cell).astype(np.int64)
+    if not len(k):
+        return np.zeros(0, np.int64), np.zeros(0, np.int64)
+    k -= k.min(0)
+    bits = [int(v).bit_length() for v in k.max(0)]
+    if sum(bits) > 62:                                   # cannot pack: slower row-wise unique
+        _, inv, n = np.unique(k, axis=0, return_inverse=True, return_counts=True)
+        return inv.reshape(-1), n
+    key = np.zeros(len(k), np.int64)
+    for j, b in enumerate(bits):
+        key = (key << b) | k[:, j]
+    _, inv, n = np.unique(key, return_inverse=True, return_counts=True)
+    return inv.reshape(-1), n
+
+
+def stable_random(tuples: np.ndarray) -> np.ndarray:
+    """A fixed pseudo-random number per tuple from its object ids (splitmix64 of the sorted ids): the same
+    tuple gets the same number in every build, independent of the tuple order."""
+    t = np.sort(np.asarray(tuples, np.int64), axis=1).astype(np.uint64)
+    z = np.zeros(len(t), np.uint64)
+    with np.errstate(over='ignore'):
+        for j in range(t.shape[1]):
+            z = (z ^ t[:, j]) * np.uint64(0x9E3779B97F4A7C15)
+            z ^= z >> np.uint64(31)
+            z *= np.uint64(0xBF58476D1CE4E5B9)
+            z ^= z >> np.uint64(27)
+    return z
+
+
+def select_map_tuples(tuples: np.ndarray, hashes: np.ndarray, spec: dict, hash_radius: float,
+                      view_count: np.ndarray | None = None):
+    """Rows of the map tuples that a stop list keeps (sorted), and a dictionary that describes the selection.
+
+    ``spec``: ``rule`` one of :data:`SELECT_RULES`, ``drop`` the share of the map tuples to remove (relative
+    quantity, so that it transfers to a larger map), optional ``cell`` (default ``2 * hash_radius``, the cell of
+    the lookup grid).
+
+    - ``cap_span``: at most K tuples per cell, the K with the longest horizontal |AB| (``hashes[:, 0]``) stay;
+    - ``cap_random``: at most K tuples per cell, a fixed pseudo-random choice (:func:`stable_random`);
+    - ``drop_cells``: every tuple of a cell with more than L tuples goes;
+    - ``min_views`` (further variant, not a stop list): only tuples formed in at least ``views`` map views stay
+      (``view_count`` from :func:`map_tuple_views`); no ``drop``.
+
+    K (or L) is the smallest value that removes at most ``drop`` of the tuples. The description holds K or L,
+    the median and mean cell occupancy seen by a tuple, and the share removed.
+    """
+    rule = spec.get('rule')
+    if rule not in SELECT_RULES:
+        raise ValueError(f'map_select.rule must be one of {SELECT_RULES}')
+    unknown = set(spec) - {'rule', 'drop', 'cell', 'views'}
+    if unknown:
+        raise ValueError(f'unknown map_select keys {sorted(unknown)}')
+    if rule == 'min_views':
+        if view_count is None or len(view_count) != len(tuples):
+            raise ValueError('min_views needs the view count of every map tuple')
+        rows = np.flatnonzero(np.asarray(view_count) >= int(spec['views']))
+        T = len(tuples)
+        return rows, dict(rule=rule, views=int(spec['views']), tuples_in=T, limit=int(spec['views']),
+                          removed=int(T - len(rows)), removed_share=float(1 - len(rows) / max(T, 1)))
+    drop = float(spec['drop'])
+    cell = float(spec.get('cell') or 2 * hash_radius)
+    T = len(tuples)
+    inv, n = cell_occupancy(hashes, cell)
+    seen = n[inv]                                        # occupancy of the cell of each tuple
+    info = dict(rule=rule, drop_target=drop, cell=cell, tuples_in=T, cells=len(n),
+                occupancy_median=float(np.median(seen)) if T else 0.0, occupancy_mean=float(seen.mean()) if T else 0.0)
+    if not T or drop <= 0:
+        return np.arange(T), dict(info, limit=None, removed=0, removed_share=0.0)
+    budget = drop * T
+    if rule == 'drop_cells':
+        # removed(L) = sum of n over the cells with n > L; smallest L (a cell size that occurs) with
+        # removed(L) <= budget
+        ns = np.sort(n)
+        tail = np.r_[np.cumsum(ns[::-1])[::-1], 0]       # tail[i] = sum(ns[i:])
+        vals = np.unique(n)
+        removed = tail[np.searchsorted(ns, vals, side='right')]
+        L = int(vals[np.argmax(removed <= budget)])     # removed is 0 at the largest value
+        keep = seen <= L
+        limit = L
+    else:
+        # removed(K) = sum over cells of max(n - K, 0); smallest K with removed(K) <= budget
+        lo, hi = 1, int(n.max())
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if np.maximum(n - mid, 0).sum() <= budget:
+                hi = mid
+            else:
+                lo = mid + 1
+        K = lo
+        if rule == 'cap_span':
+            score = -np.asarray(hashes[:, 0], np.float64)          # longest first
+            tie = stable_random(tuples)
+            order = np.lexsort((tie, score, inv))
+        else:
+            order = np.lexsort((stable_random(tuples), inv))
+        first = np.r_[0, np.cumsum(n)[:-1]]                           # start of each cell in the sorted order
+        rank = np.empty(T, np.int64)
+        rank[order] = np.arange(T) - first[inv[order]]
+        keep = rank < K
+        limit = K
+    rows = np.flatnonzero(keep)
+    return rows, dict(info, limit=limit, limit_over_median=limit / max(info['occupancy_median'], 1e-9),
+                      removed=int(T - len(rows)), removed_share=float(1 - len(rows) / T))
 
 
 def query_pool(x: np.ndarray, cfg) -> np.ndarray:

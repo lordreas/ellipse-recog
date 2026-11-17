@@ -1,0 +1,124 @@
+# Scale plan, map agent, step 4: the map variants chosen on Glen Shields validation (docs/scale_map.md) applied
+# once to the freeway split. Same run settings as configs/boreas/freeway.toml (LiDAR only, GPU cap 26 GB, tiled
+# ICP via --refine-only). Nothing is chosen on this data. The decision is the frozen line; the 8 groups per
+# query are in the debug files for the decision without a line (scripts/study/map_decision.py).
+#   PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True scripts/tools/gpu_lock.sh exclusive env -u PYTHONPATH uv run \
+#       python -m ellipse_recog.eval.run --config configs/boreas/scale_map_freeway.toml --methods tri_stop_rand20 \
+#       --no-refine --run-id scale-m-fw-stop
+#   then: env -u PYTHONPATH uv run python -m ellipse_recog.eval.run --config configs/boreas/scale_map_freeway.toml \
+#       --run-id scale-m-fw-stop --refine-only
+
+[run]
+name = "scale_map_freeway"
+map_split = "freeway"
+sets = ["FA", "FB", "FC", "FE", "FN"]
+split = "all"
+budget_s = 2.0
+refine = true
+images = false
+
+# ---- tri_stop_rand20: primary (rule of docs/scale_map.md 2.2, frozen line): stop list cap_random, 20% of the triples removed
+[methods.tri_stop_rand20]
+method = "ours_engine"
+gpu_memory_gb = 26.0
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.tri_stop_rand20.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.tri_stop_rand20.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.tri_stop_rand20.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.tri_stop_rand20.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.tri_stop_rand20.map_select]
+rule = "cap_random"
+drop = 0.2
+
+# ---- tri_stop_minobs3: step 4, second variant: min_obs 3 (chosen under the decision without a line) with the stop list cap_random 20% on its triples
+[methods.tri_stop_minobs3]
+method = "ours_engine"
+gpu_memory_gb = 26.0
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+min_obs = 3
+[methods.tri_stop_minobs3.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.tri_stop_minobs3.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.tri_stop_minobs3.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.tri_stop_minobs3.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.tri_stop_minobs3.map_select]
+rule = "cap_random"
+drop = 0.2
+
+# ---- tri_views2: further variant after the list (docs/scale_map.md section 5): only map triples formed in at least 2 map views
+[methods.tri_views2]
+method = "ours_engine"
+gpu_memory_gb = 26.0
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.tri_views2.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.tri_views2.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.tri_views2.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.tri_views2.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.tri_views2.map_select]
+rule = "min_views"
+views = 2

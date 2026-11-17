@@ -11,6 +11,10 @@ options in ``[methods.<name>.engine.extra]``); the defaults are the frozen value
 The engine with its map tuples is cached in ``<work>/demos/boreas/engine/`` (key: map folder and the
 tuple fields of the configuration), so a second run does not rebuild the tuples.
 
+``map_select`` (scale plan S4, off by default): a stop list on the map tuples, ``{rule, drop[, cell]}`` of
+``core.tuples.select_map_tuples`` (or ``{rule = 'min_views', views}``: only tuples formed in at least that many
+map views); it is part of the cache name (:func:`engine_cache_path`) only when set.
+
 Debug payload (runner's ``debug/<method>/<uid>.npz``): the files of the multi-modal phase, plus map-frame
 positions in integer centimetres (the runner stores floats as float16, 2 m steps at 2 km):
 ``q_x``, ``est_R``, ``est_t``, ``est_t_cm``, ``est_s``, ``accepted``, ``matches``, ``count``, ``n``,
@@ -44,39 +48,98 @@ def boreas_views(lm) -> list[np.ndarray]:
     return [np.unique(v) for v in np.split(owner, start[1:])]
 
 
+def engine_cache_path(workdir: Path, ecfg, map_select: dict | None = None) -> Path:
+    """Cache file of the engine map tuples: ``<work>/demos/boreas/engine/<map folder>-<key>.npz``. The key is
+    ``core.engine.map_key``; a map tuple selection (``map_select``, scale plan S4) is part of the key only when
+    it is set, so the frozen cache names do not change. The kernel method (``ours_gpu.engine_map``) must use
+    this function to read the same selected tuples."""
+    workdir = Path(workdir)
+    k = map_key(ecfg)
+    if map_select:
+        k = {**k, 'map_select': {kk: map_select[kk] for kk in sorted(map_select)}}
+    key = hashlib.sha1(json.dumps(k, sort_keys=True).encode()).hexdigest()[:8]
+    # the map folder name is the same for every map split; splits other than ``outbound`` (whose
+    # cache files predate this rule) carry the split name
+    split = workdir.parent.name
+    stem = workdir.name if split == 'outbound' else f'{split}-{workdir.name}'
+    return workdir.parent.parent.parent / 'demos' / 'boreas' / 'engine' / f'{stem}-{key}.npz'
+
+
+def build_engine(workdir: Path, ecfg, map_select: dict | None = None, cache: bool = True, log=print,
+                 gpu: bool = True) -> Engine | None:
+    """The engine of the map in ``workdir``: loaded from its cache, or built (map tuples of the views, then the
+    selection ``map_select`` if set) and saved there. A selection starts from the tuples of the cache without
+    selection when that file exists (same tuples, no rebuild). ``gpu = False``: only write the cache file, on
+    the processor (``Engine.save`` of an engine without GPU set-up), and return None."""
+    from ..core.tuples import map_tuple_views, map_tuples, select_map_tuples
+    from ..landmarks.map import LandmarkMap
+    workdir = Path(workdir)
+    path = engine_cache_path(workdir, ecfg, map_select)
+    if cache and path.exists():
+        return Engine.load(path, ecfg) if gpu else None
+    if not gpu and not cache:
+        raise ValueError('gpu = False only writes the cache')
+    lm = LandmarkMap.load(workdir / 'landmarks.npz')
+    if lm.obs_kf is None:
+        raise RuntimeError('landmark map has no observation records; rebuild it')
+    m = LandmarkSet(lm.xyz, views=boreas_views(lm), meta=dict(source=str(workdir)))
+    if not map_select and gpu:
+        engine = Engine(m, ecfg)
+    elif not map_select:
+        tuples, hashes = map_tuples(m.x, m.views, ecfg)
+        engine = _cache_only(m, ecfg, tuples, hashes)
+    else:
+        full = engine_cache_path(workdir, ecfg)
+        if full.exists():
+            z = np.load(full, allow_pickle=False)
+            if not np.array_equal(z['x'], lm.xyz):
+                raise ValueError(f'{full} holds other map objects than {workdir}/landmarks.npz')
+            tuples, hashes = z['tuples'], z['hashes']
+        else:
+            tuples, hashes = map_tuples(m.x, m.views, ecfg)
+        nv = map_tuple_views(m.x, m.views, ecfg, tuples) if map_select.get('rule') == 'min_views' else None
+        rows, info = select_map_tuples(tuples, hashes, map_select, ecfg.hash_radius, nv)
+        log(f'  map tuple selection {map_select}: {info}')
+        m.meta['map_select'] = info
+        engine = (Engine(m, ecfg, tuples=tuples[rows], hashes=hashes[rows]) if gpu
+                  else _cache_only(m, ecfg, tuples[rows], hashes[rows]))
+    if cache:
+        engine.save(path)
+    return engine if gpu else None
+
+
+def _cache_only(m, ecfg, tuples, hashes) -> Engine:
+    """An engine object that holds only what ``Engine.save`` writes (map, configuration, tuples, descriptors;
+    the same dtypes as ``Engine.__init__``), without the GPU set-up: to write a cache on the processor."""
+    e = Engine.__new__(Engine)
+    e.map, e.cfg = m, ecfg
+    e.map_tuples = np.asarray(tuples, np.int64)
+    e.map_hashes = np.asarray(hashes, np.float64)
+    return e
+
+
 @register('ours_engine')
 class OursEngine(Ours):
     map_registry_name = 'ours'      # the map is the one of ``ours`` (same key, same folder)
 
     def __init__(self, engine: dict | None = None, gpu_memory_gb: float = 5.0, debug_votes: int = 20000,
-                 cache: bool = True, **params):
+                 cache: bool = True, map_select: dict | None = None, **params):
         super().__init__(**params)
         self.ecfg = config_from_dict(engine)
         self.params.update(engine=config_to_dict(self.ecfg), gpu_memory_gb=gpu_memory_gb, debug_votes=debug_votes,
                            cache=cache)
+        if map_select:      # only when set, so that the stored parameters of the frozen methods stay the same
+            from ..core.tuples import SELECT_RULES
+            rule = map_select.get('rule')
+            if rule not in SELECT_RULES or ('views' if rule == 'min_views' else 'drop') not in map_select:
+                raise ValueError(f'map_select needs rule (one of {SELECT_RULES}) and drop (min_views: views)')
+            self.params['map_select'] = dict(map_select)
         self.engine = None
 
     def load_map(self, workdir) -> None:
-        from ..landmarks.map import LandmarkMap
-        workdir = Path(workdir)
         if self.params['gpu_memory_gb']:
             limit_gpu_memory(self.params['gpu_memory_gb'])
-        key = hashlib.sha1(json.dumps(map_key(self.ecfg), sort_keys=True).encode()).hexdigest()[:8]
-        # the map folder name is the same for every map split; splits other than ``outbound`` (whose
-        # cache files predate this rule) carry the split name
-        split = workdir.parent.name
-        stem = workdir.name if split == 'outbound' else f'{split}-{workdir.name}'
-        cache = workdir.parent.parent.parent / 'demos' / 'boreas' / 'engine' / f'{stem}-{key}.npz'
-        if self.params['cache'] and cache.exists():
-            self.engine = Engine.load(cache, self.ecfg)
-        else:
-            lm = LandmarkMap.load(workdir / 'landmarks.npz')
-            if lm.obs_kf is None:
-                raise RuntimeError('landmark map has no observation records; rebuild it')
-            m = LandmarkSet(lm.xyz, views=boreas_views(lm), meta=dict(source=str(workdir)))
-            self.engine = Engine(m, self.ecfg)
-            if self.params['cache']:
-                self.engine.save(cache)
+        self.engine = build_engine(Path(workdir), self.ecfg, self.params.get('map_select'), self.params['cache'])
         self.engine.warmup()
 
     def localize(self, frame: Frame, budget_s: float | None = None) -> Estimate:
