@@ -6,7 +6,8 @@ submap to scan map, submap to submap. Frozen method: the triples `ours_engine_tr
 line (`decision = "nfa"`); the frozen line `count >= 24 + 0.13 N` is evaluated on the same groups. Choices are
 made on Glen Shields validation only; Glen Shields test and the freeway are reported once.
 
-Status: step 1 (construction) done; steps 2-5 below as they finish.
+Status: step 1 (construction) done; step 2 (choices on Glen Shields validation) in progress; steps 3-5 below as
+they finish.
 
 ## 1. Submap construction
 
@@ -72,3 +73,61 @@ Maps and engine caches: `data/work/demos/scale/submap/maps/<map split>/<name>-<k
 exactly: 384 of 414 in-map queries found with the decision without a line (A 68, B 21, B2 21, C 200, D 74), 387
 with the line, 0 wrong, 0 of 109 not-in-map queries answered. Its oracle numbers equal those of the map agent
 (set A: 68% of the query objects within 0.8 m, 14.1% of the query triples with a true hit).
+
+**Objects of the forms** (Glen Shields validation, 414 in-map queries, medians; table
+`data/work/demos/scale/submap/tables/val_objects.csv`; voxels per object of form objects: the largest observation):
+
+| Query | scans | objects | extent | voxels per object | objects before the merge |
+|---|---|---|---|---|---|
+| one scan | 1 | 187 | 1.59 m | 14 | |
+| form points, 20 m, 2 m apart | 9 | 221 | 1.60 m | 14 | |
+| form objects, 10 m, every scan | 13 | 468 | 1.64 m | 21 | 2,486 |
+| form objects, 20 m, every scan | 25 | 882 | 1.62 m | 21 | 4,865 |
+| form objects, 20 m, every scan, seen in 3 | 25 | 482 | 1.68 m | 27 | 4,865 |
+| form objects, 20 m, 4 m apart | 5 | 135 | 1.75 m | 27 | 936 |
+| form objects, 40 m, 4 m apart | 10 | 279 | 1.72 m | 26 | 1,815 |
+| form objects, 40 m, 2 m apart | 18 | 566 | 1.67 m | 24 | 3,266 |
+
+**Form points needs no other extractor values, and changing them does not help.** On 320 m of the map drive
+([lidar_submap_objects.py](../scripts/study/lidar_submap_objects.py), windows of keyframes on the true poses), the
+share of the objects of a window that reappear within 0.8 m in the window 10 m further is 30% for one scan, 32%
+(10 m windows), 41% (20 m), 48% (40 m). With 20 m windows, a smaller link distance of the clustering (slope 0.006
+instead of 0.012; or 0 with base 0.3 m), a larger footprint limit (8 m) or more points per object (12) give 41-44%;
+smaller link distances split objects (315 to 1,175 objects per window). The frozen values stay. The accumulated
+cloud joins neighbouring clusters that a single scan separates, so its objects are other objects than the
+single-scan objects of the scan map: at the true pose only 48% of them (20 m, 2 m apart) lie within 0.8 m of a
+scan-map object, against 61% for one scan.
+
+## 2. Choices on Glen Shields validation
+
+Map split `outbound`, `--split validation`, sets A, B, B2, C, D (414 in-map queries) and E (109 not in map).
+Decision without a line; the frozen line is in the run files. No ICP in the choice runs (the 2 x 2 runs of
+section 3 have it). Found = answered and within 2 m and 5 deg. obj 0.8 = median share of the query objects with
+a map object within 0.8 m at the true pose; hit = share of all query triples with a true hit (definitions of
+[scale_map.md](scale_map.md) section 1).
+
+### 2.1 Query submap against the scan map
+
+Runs `scale-s-val-scan-scan`, `scale-s-x-*-scan`; table `data/work/demos/scale/submap/tables/val_query_nfa.csv`.
+
+| Query (length, spacing, form, scans that must see an object) | found, no line | found per set A/B/B2/C/D | found, line | wrong answers, no line / line | E answered | obj 0.8 | hit | true hits (median) | query objects | candidates | at query cap |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| one scan | 92.8% (384) | 68/21/21/200/74 | 387 | 0 / 0 | 0 / 0 | 61% | 11.2% | 143 | 187 | 43k | 96% |
+| 5 m, 0 m, objects, 2 | 95.7% (396) | 68/21/20/209/78 | 392 | 1 / 0 | 1 / 0 | 66% | 14.5% | 180 | 250 | 49k | 98% |
+| 10 m, 0 m, objects, 2 | 94.7% (392) | 68/21/21/204/78 | 388 | 0 / 0 | 0 / 0 | 62% | 11.5% | 147 | 468 | 55k | 99% |
+| 20 m, 0 m, objects, 2 | 90.8% (376) | 66/21/21/192/76 | 372 | 0 / 0 | 0 / 0 | 57% | 8.2% | 106 | 882 | 62k | 99% |
+| 40 m, 2 m, objects, 2 | 96.9% (401) | 69/21/21/209/81 | 400 | 0 / 0 | 0 / 0 | 66% | 10.1% | 133 | 566 | 50k | 99% |
+| 10 m, 2 m, objects, 2 | 98.3% (407) | 69/21/21/213/83 | 401 | 0 / 0 | 0 / 0 | 76% | 18.0% | 242 | 147 | 52k | 93% |
+| 20 m, 2 m, objects, 2 | 98.8% (409) | 69/21/21/214/84 | 404 | 1 / 0 | 1 / 0 | 70% | 14.4% | 195 | 286 | 48k | 98% |
+| 20 m, 4 m, objects, 2 | 97.3% (403) | 69/21/21/209/83 | 401 | 0 / 0 | 0 / 0 | 78% | 19.7% | 284 | 134 | 52k | 90% |
+| 40 m, 4 m, objects, 2 | 99.0% (410) | 69/21/21/213/86 | 407 | 0 / 0 | 0 / 0 | 74% | 14.7% | 201 | 279 | 44k | 97% |
+| 20 m, 0 m, objects, 3 | 96.1% (398) | 68/21/21/206/82 | 396 | 0 / 0 | 0 / 0 | 66% | 12.1% | 154 | 482 | 55k | 99% |
+| 40 m, 1 m, objects, 2 | 94.7% (392) | 67/21/21/206/77 | 391 | 1 / 0 | 0 / 0 | 60% | 7.3% | 92 | 964 | 57k | 99% |
+| 60 m, 4 m, objects, 2 | 98.1% (406) | 69/21/21/209/86 | 403 | 0 / 0 | 0 / 0 | 73% | 12.5% | 162 | 420 | 43k | 97% |
+| 80 m, 4 m, objects, 2 | 98.3% (407) | 69/21/21/210/86 | 402 | 0 / 0 | 0 / 0 | 72% | 11.6% | 146 | 556 | 40k | 97% |
+| 30 m, 4 m, objects, 2 | 98.3% (407) | 69/21/21/211/85 | 400 | 0 / 0 | 0 / 0 | 76% | 17.0% | 236 | 204 | 46k | 97% |
+| 40 m, 2 m, objects, 3 | 99.3% (411) | 69/21/21/214/86 | 409 | 0 / 0 | 0 / 0 | 81% | 17.2% | 243 | 253 | 47k | 97% |
+| 40 m, 6 m, objects, 2 | 98.6% (408) | 69/21/21/211/86 | 400 | 0 / 0 | 0 / 0 | 79% | 18.1% | 258 | 173 | 44k | 96% |
+| 40 m, 8 m, objects, 2 | 96.9% (401) | 68/21/21/206/85 | 388 | 0 / 0 | 0 / 0 | 83% | 22.2% | 324 | 113 | 55k | 78% |
+| 60 m, 8 m, objects, 2 | 98.1% (406) | 68/21/21/210/86 | 398 | 0 / 0 | 0 / 0 | 81% | 18.1% | 256 | 190 | 43k | 94% |
+| 20 m, 2 m, points | 87.0% (360) | 62/19/18/191/70 | 348 | 0 / 0 | 0 / 0 | 48% | 4.6% | 56 | 221 | 27k | 96% |

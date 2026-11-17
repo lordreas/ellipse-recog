@@ -27,6 +27,7 @@ sys.path.insert(0, str(REPO / 'src'))
 from ellipse_recog.boreas import splits as splits_mod  # noqa: E402
 from ellipse_recog.boreas.sequence import Sequence, frame_uid  # noqa: E402
 from ellipse_recog.methods.ours_submap import submap_root  # noqa: E402
+from ellipse_recog.submap.build import select_scans  # noqa: E402
 from ellipse_recog.submap.motion import travelled  # noqa: E402
 
 MB_PER_SCAN = 3.7
@@ -37,6 +38,8 @@ def main():
     ap.add_argument('--set', required=True)
     ap.add_argument('--every', type=int, required=True)
     ap.add_argument('--span', type=float, required=True)
+    ap.add_argument('--spacing', type=float, default=None,
+                    help='only the scans an oracle submap of this spacing takes (default: every scan)')
     a = ap.parse_args()
     out = submap_root() / 'freeway'
     out.mkdir(parents=True, exist_ok=True)
@@ -51,6 +54,9 @@ def main():
         need = set()
         for t in h['lidar_stamp']:
             iq = seq.lidar_index(int(t))
+            if a.spacing is not None:
+                need.update(int(i) for i in select_scans(s, iq, a.span, a.spacing))
+                continue
             i = iq
             while i >= 0 and s[iq] - s[i] <= a.span:
                 need.add(i)
@@ -60,7 +66,8 @@ def main():
             st = int(seq.lidar.stamps[i])
             if not seq.scan_path(st).exists():
                 rows.append(dict(sequence=name, lidar_stamp=st, camera_stamp=0))
-    p = out / f'scans_{a.set}_e{a.every}_s{a.span:g}.csv'
+    sp = '' if a.spacing is None else f'_d{a.spacing:g}'
+    p = out / f'scans_{a.set}_e{a.every}_s{a.span:g}{sp}.csv'
     pd.DataFrame(rows, columns=['sequence', 'lidar_stamp', 'camera_stamp']).to_csv(p, index=False)
     print(f'{a.set}: {len(g)} queries, {n_all} scans within {a.span:g} m, {len(rows)} not on disk '
           f'(about {len(rows) * MB_PER_SCAN / 1000:.1f} GB) -> {p}')

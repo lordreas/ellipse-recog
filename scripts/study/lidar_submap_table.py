@@ -93,31 +93,34 @@ def run_rows(rid: str) -> list[dict]:
 
 
 def object_rows(rid: str) -> list[dict]:
-    """Query object statistics of a run (one row per query variant): objects, extent, voxels per object, scans
-    and points per submap; for one scan the frozen cached objects."""
+    """Query object statistics of a run (one row per query variant): objects, extent, voxels per object (form
+    objects: of the largest observation), scans and points per submap; for one scan the frozen cached objects."""
     d = work_root() / 'runs' / rid
     df = load_results(d)
-    df = df[df['method'].str.endswith('__nfa') & (df['label'] != 'absent')].drop_duplicates('uid')
-    q = df['method'].iloc[0].split('__')[0]
-    r = dict(run=rid, query=q, n=len(df), objects=df['n_obj'].median())
-    if 'sub_scans' in df:
-        r.update(scans=df['sub_scans'].median(), span_m=df['sub_span_m'].median(),
-                 points_m=df['sub_points'].median() / 1e6 if 'sub_points' in df else np.nan,
-                 raw_objects=df['sub_raw_objects'].median(), size_med=df['sub_size_med'].median(),
-                 vox_med=df['sub_vox_med'].median())
-    else:
-        from ellipse_recog.landmarks.base import CachedExtractor, Landmarks, make_extractor
-        import tomllib
-        with open(REPO / 'configs' / 'boreas' / 'scale_submap.toml', 'rb') as f:
-            lp = tomllib.load(f)['method']['landmark_params']
-        ex = CachedExtractor(make_extractor('objects', **lp))
-        sz, vx = [], []
-        for uid in df['uid']:
-            lm = Landmarks.load(ex.path(uid))
-            sz.append(np.median(lm.size))
-            vx.append(np.median(np.exp(lm.saliency)))
-        r.update(scans=1, size_med=float(np.median(sz)), vox_med=float(np.median(vx)))
-    return [r]
+    df = df[df['method'].str.endswith('__nfa') & (df['label'] != 'absent')]
+    out = []
+    for m, g in df.groupby('method'):
+        g = g.drop_duplicates('uid')
+        r = dict(run=rid, query=m.split('__')[0], n=len(g), objects=g['n_obj'].median())
+        if 'sub_scans' in g and g['sub_scans'].notna().any():
+            r.update(scans=g['sub_scans'].median(), span_m=g['sub_span_m'].median(),
+                     points_m=g['sub_points'].median() / 1e6 if 'sub_points' in g else np.nan,
+                     raw_objects=g['sub_raw_objects'].median(), size_med=g['sub_size_med'].median(),
+                     vox_med=g['sub_vox_med'].median())
+        else:
+            import tomllib
+            from ellipse_recog.landmarks.base import CachedExtractor, Landmarks, make_extractor
+            with open(REPO / 'configs' / 'boreas' / 'scale_submap.toml', 'rb') as f:
+                lp = tomllib.load(f)['method']['landmark_params']
+            ex = CachedExtractor(make_extractor('objects', **lp))
+            sz, vx = [], []
+            for uid in g['uid']:
+                lm = Landmarks.load(ex.path(uid))
+                sz.append(np.median(lm.size))
+                vx.append(np.median(np.exp(lm.saliency)))
+            r.update(scans=1, size_med=float(np.median(sz)), vox_med=float(np.median(vx)))
+        out.append(r)
+    return out
 
 
 def main():

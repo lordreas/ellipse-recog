@@ -154,6 +154,7 @@ def main():
     ap.add_argument('--run-id', required=True)
     ap.add_argument('--shard', type=int, default=0)
     ap.add_argument('--shards', type=int, default=1)
+    ap.add_argument('--part', default=None, help='file tag of this job in a run with several jobs (default s<shard>)')
     ap.add_argument('--oracle', action='store_true', help='map oracle numbers per query')
     ap.add_argument('--count', action='store_true', help='oracle: candidates per probe and the cap')
     ap.add_argument('--no-icp', action='store_true')
@@ -185,7 +186,8 @@ def main():
                         map_min_obs=a.map_min_obs, gpu_memory_gb=a.gpu_gb, **mparams)
     names = [f'{tag(qs)}{f"-qc{a.query_cap}" if a.query_cap else ""}__{tag(mspec, a.map_min_obs)}' for qs in qspecs]
     name = names[0]
-    log_path = run_dir / f'run.s{a.shard}.log'
+    part = a.part or f's{a.shard}'
+    log_path = run_dir / f'run.{part}.log'
     run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / 'results').mkdir(exist_ok=True)
 
@@ -202,8 +204,7 @@ def main():
     if a.uids:
         keep = set(Path(a.uids).read_text().split())
         queries = queries[queries['uid'].isin(keep)].reset_index(drop=True)
-    if a.shard == 0:
-        queries.to_csv(run_dir / 'queries.csv', index=False)
+    queries.to_csv(run_dir / f'queries.{part}.csv', index=False)
     queries = queries.iloc[a.shard::a.shards]
     log(f'{names}: {len(queries)} queries (shard {a.shard}/{a.shards}): {queries["set"].value_counts().to_dict()}')
     qobjs = [QueryObjects(qs, method, cfg.map_split) for qs in qspecs]
@@ -222,7 +223,7 @@ def main():
     eng = method.engine
     map_gpu_mb = ((torch.cuda.memory_allocated() - mem0) / 2 ** 20) if torch.cuda.is_available() else None
     log(f'map: {len(eng.map.x)} objects, {len(eng.map_tuples)} triples, {len(eng.map.views)} views')
-    if a.shard == 0:
+    if True:
         man = dict(run=dict(name=a.run_id, map_split=cfg.map_split, sets=cfg.sets, split=cfg.split, every=a.every,
                             budget_s=None), git=git_commit(), started=time.strftime('%Y-%m-%d %H:%M:%S'),
                    query=[None if qs is None else qs.__dict__ for qs in qspecs],
@@ -251,7 +252,7 @@ def main():
         refiner.threads = a.threads
     variants = []
     for nm, qobj in zip(names, qobjs):
-        files = {d: run_dir / 'results' / f'{nm}__{d}.s{a.shard}.jsonl' for d in ('nfa', 'line')}
+        files = {d: run_dir / 'results' / f'{nm}__{d}.{part}.jsonl' for d in ('nfa', 'line')}
         done = set()
         if files['nfa'].exists():
             for line in files['nfa'].read_text().splitlines():
@@ -259,7 +260,7 @@ def main():
                     done.add(json.loads(line)['uid'])
                 except json.JSONDecodeError:
                     pass
-        ofile = run_dir / f'oracle.{nm}.s{a.shard}.csv'
+        ofile = run_dir / f'oracle.{nm}.{part}.csv'
         orows = pd.read_csv(ofile).to_dict('records') if (oracle and ofile.exists()) else []
         variants.append(dict(name=nm, qobj=qobj, fh={d: open(p, 'a') for d, p in files.items()}, done=done,
                              ofile=ofile, orows=orows))
