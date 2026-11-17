@@ -43,6 +43,13 @@ def run_rows(rid: str) -> list[dict]:
     ofs = sorted(d.glob('oracle.s*.csv'))
     O = pd.concat([pd.read_csv(f) for f in ofs]).drop_duplicates('uid') if ofs else None
     km = route_km(man['run']['map_split'])
+    qs = splits_mod.load_queries(man['run']['map_split'])[['sequence', 'lidar_stamp', 'near_map_m']]
+    df = df.merge(qs, on=['sequence', 'lidar_stamp'], how='left')
+    fc = df['set'] == 'FC'
+    if fc.any():                                  # far carriageway: one row per band of distance to the map drive
+        band = pd.cut(df.loc[fc, 'near_map_m'], [15, 30, 40, 50], labels=['FC 15-30 m', 'FC 30-40 m', 'FC 40-50 m'])
+        df['band'] = None
+        df.loc[fc, 'band'] = band.astype(str)
     out = []
     for m, g in df.groupby('method'):
         g = g.drop_duplicates('uid').copy()
@@ -54,7 +61,10 @@ def run_rows(rid: str) -> list[dict]:
         g['ans'] = ans
         if 'te_icp' in g:
             g['found_icp'] = ans & (g['te_icp'].astype(float) <= 2) & (g['re_icp'].astype(float) <= 5)
-        for s, h in list(g.groupby('set')) + [('in-map', g[g['label'] != 'absent'])]:
+        groups = list(g.groupby('set')) + [('in-map', g[g['label'] != 'absent'])]
+        if 'band' in g and g['band'].notna().any():
+            groups += list(g[g['band'].notna()].groupby('band'))
+        for s, h in groups:
             r = dict(run=rid, method=m, decision=m.rsplit('__', 1)[-1], query=m.split('__')[0], map=m.split('__')[1],
                      set=s, n=len(h), found=int(h['found'].sum()), found_pct=100 * h['found'].mean() if len(h) else np.nan,
                      near=int(h['near'].sum()), wrong_place=int(h['wrongp'].sum()), answered=int(h['ans'].sum()),

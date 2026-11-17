@@ -144,6 +144,8 @@ def main():
     ap.add_argument('--query', default='scan')
     ap.add_argument('--map', default='scan')
     ap.add_argument('--map-min-obs', type=int, default=2, help='window map (form points): windows that must see an object')
+    ap.add_argument('--query-cap', type=int, default=None,
+                    help='labelled ablation: query triples (frozen 1,024); part of the method name')
     ap.add_argument('--map-split', default=None)
     ap.add_argument('--sets', nargs='+', default=None)
     ap.add_argument('--split', default=None, help='validation | test | all')
@@ -175,11 +177,13 @@ def main():
     qspec = parse_spec(a.query, conf.get('query', {}))
     mspec = parse_spec(a.map, conf.get('map', {}))
     mparams = dict(conf['method'])
+    if a.query_cap:
+        mparams['engine'] = {**mparams['engine'], 'query_cap': a.query_cap}
     method = OursSubmap(map_submap=None if mspec is None else {k: getattr(mspec, k) for k in
                                                                ('length', 'spacing', 'form', 'merge_radius',
                                                                 'min_obs', 'motion')},
                         map_min_obs=a.map_min_obs, gpu_memory_gb=a.gpu_gb, **mparams)
-    name = f'{tag(qspec)}__{tag(mspec, a.map_min_obs)}'
+    name = f'{tag(qspec)}{f"-qc{a.query_cap}" if a.query_cap else ""}__{tag(mspec, a.map_min_obs)}'
     log_path = run_dir / f'run.s{a.shard}.log'
     run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / 'results').mkdir(exist_ok=True)

@@ -140,8 +140,19 @@ class OdometryMotion:
 
         # bootstrap: the query scan needs a velocity for its own de-skew; the first pair is registered three
         # times, each time with the de-skew of the previous velocity estimate
+        # times, each time with the de-skew of the previous velocity estimate. The first registration has no
+        # prediction (a fast car moves 2-3 m between scans), so it runs coarse to fine: correspondences up to
+        # 3 times ``max_corr`` on 2 m voxels, then 1.5 times on 1 m voxels, then the normal registration.
         rq, T1 = zero, np.eye(4)
-        for _ in range(3):
+        for it in range(3):
+            if it == 0:
+                p_q, p_s = self._points(iq, rq), self._points(iq - 1, rq)
+                for vox, f in ((2 * self.voxel, 3.0), (self.voxel, 1.5)):
+                    tg = sg.GaussianVoxelMap(2 * vox)
+                    tg.insert(sg.preprocess_points(p_q, vox, num_threads=self.threads)[0])
+                    T1 = np.asarray(sg.align(tg, sg.preprocess_points(p_s, vox, num_threads=self.threads)[0], T1,
+                                             max_correspondence_distance=f * self.max_corr, num_threads=self.threads,
+                                             max_iterations=50).T_target_source)
             target = sg.GaussianVoxelMap(self.map_voxel)
             target.insert(prep(self._points(iq, rq)))
             src = prep(self._points(iq - 1, rq))
