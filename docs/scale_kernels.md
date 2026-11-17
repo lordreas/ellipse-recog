@@ -185,7 +185,10 @@ answers identical to the PyTorch runs where checked):
 | alternative: none, cells 1 r (`ours_gpu_tri_k_sub`) | 470 | 14.3 | 8.2 |
 | further variant: none, 8-byte triples (`ours_gpu_tri_k8`) | 307 | 9.4 | 5.4 |
 
-The budget of 10 MB per km holds with the chosen layout (7.6) and with the 8-byte triples (5.4). The rest above the
+The budget of 10 MB per km holds with the chosen layout (7.6) and with the 8-byte triples (5.4). The 8-byte
+triples gave the same answers on the 1,000 freeway bench queries and on all 523 Glen Shields validation queries
+(run `scale-k-gs-validation-tri_k8-nr`, bit-identical to `gpu-tri-val`; there 1.4% of the triples go through the
+side table). The rest above the
 triples is the map objects (float64 positions, the sparse object grid of the count) and the cell table. Engine
 time: see the freeway timing tables (the chosen layout costs about 7 ms per query on the freeway).
 
@@ -488,3 +491,26 @@ equal `noline-val:ours_engine_noline` (2.9e-13 m). All after-ICP columns copied 
   methods use the same kinds of glue. The reference grid of the lookup is built once per map with torch.
 - The 8-byte map triples need an order of the map objects along the drive (first map keyframe that saw an object);
   with another order more triples fall into the side table (98.6% fit on Glen Shields, 100% on the freeway).
+
+### Lifted cap (variant, not frozen): freeway, cap 4 million
+
+Run `scale-k-fw-tri-k-cap4m` (`ours_gpu_tri_k_cap4m`: the reference triples with `max_candidates = 4000000`,
+frozen line), all 16,647 freeway queries, `--no-refine` (no ICP columns: the poses differ from the stored runs).
+Under load (load average about 29).
+
+| Set | n | Found before ICP (frozen cap) | Wrong place | Not-in-map answered | Candidates median (at the 4M cap) | Engine ms median / p95 / max | Working memory median / max, MB |
+|---|---|---|---|---|---|---|---|
+| FA | 5,679 | 5,509, 97.0% (5,380, 94.7%) | 0 | | 672k (1.2%) | 15.6 / 33.2 / 111.4 | 84.6 / 349.9 |
+| FB | 588 | 560, 95.2% (555, 94.4%) | 0 | | 353k (3.9%) | 11.9 / 39.7 / 65.8 | 80.9 / 276.4 |
+| FC | 4,955 | 2,172, 43.8% (1,963, 39.6%) | **1** | | 660k (0.4%) | 13.8 / 29.5 / 57.6 | 84.5 / 277.9 |
+| FE | 247 | | | 13, all at the right place (10) | 722k (0.8%) | 14.1 / 39.6 / 53.0 | 85.2 / 276.0 |
+| FN | 5,178 | | | 0 (0) | 294k (0.1%) | 9.9 / 24.2 / 53.5 | 80.3 / 277.1 |
+
+**The wrong answer:** FC query `4f2b5e4efc7b677e` (2.0 million candidates) is answered 3,158 m and 167 deg off:
+its best group counts 49 matches against the line threshold of 47.1 (24 + 0.13 x 178 objects); the next groups
+count 15, 14, 8. The decision without a line accepts it too (49 >= 3 x 15, and the bound holds). Applied offline to
+the groups of this run ([scripts/study/kernel_decision_offline.py](../scripts/study/kernel_decision_offline.py)),
+the decision without a line answers FA 5,464, FB 557, FC 2,177 (1 wrong, this query), FE 27, FN 27 (all at the
+right place). At the frozen cap this query is not answered by either rule. So more candidates bring more found
+answers (+129 FA, +5 FB, +209 FC) and, on the full freeway, one wrong answer that neither acceptance rule stops;
+the rules were set at the frozen cap. Not analysed further tonight.
