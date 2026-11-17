@@ -1973,6 +1973,10 @@ the decision without a line, without and with the term:
 - Two other forms were tried on the same data. p = the larger of the table value and the mean share at the shifted
   poses: refuses the wrong answer by a small margin only (10^-1.7). p = the largest share at a shifted pose: safe,
   but it loses 62 right answers of 8,028 (triples, frozen cap) and 103 of 7,459 (quads).
+- Live run of the engine with the term (`noline-local-val`, methods `ours_engine_tri_noline_local` and
+  `ours_engine_noline_local` of [noline.toml](../configs/boreas/noline.toml), Glen Shields validation, 523 queries):
+  the same decision as `noline-val` for 523 of 523 queries of both methods (384 and 370 found, no wrong answer,
+  none of the 109 not-in-map queries answered), poses equal to 1e-13.
 - **Status: variant, not a frozen choice.** The term was designed after a failure on the freeway. Glen Shields
   validation with single scans has no wrong answer, so it shows only that the term costs nothing there. Independent
   checks asked from the agents: the submap rows with wrong answers on Glen Shields validation (submap agent), and
