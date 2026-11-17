@@ -355,6 +355,105 @@ objects, 2,491,064 triples (60% of the frozen map), 21,425 candidates per query 
 (frozen map 384), top group at the truth 403. No answer on E with either rule. It qualifies under the decision
 without a line, not under the line.
 
+## 4. Application: Glen Shields test and freeway
+
+Variants (section 3): **`tri_stop_rand20`** = frozen map with the stop list `cap_random` 20% (primary, chosen by
+the rule of 2.2 under the frozen line); **`tri_stop_minobs3`** = `min_obs` 3 and the same stop list on its
+triples (second, chosen by the same rule under the decision without a line). Engine: PyTorch (`ours_engine`),
+because the kernel method does not read `map_select` (section 2). Decision in the runs: the frozen line; the
+decision without a line offline (`map_decision.py`). Reference: the stored frozen runs on the same queries.
+
+### 4.1 Glen Shields test (A, B, B2, C, D, E; all 4,442 queries)
+
+Runs `scale-m-test-{ab,c,de}` against `engine-tri-test-{ab,c,de}`. Candidates: frozen, median per set (in map) and
+on E; variants, ratio against the frozen run on the same query (median per set); no query reaches the cap.
+
+| Variant | triples | candidates (ratio, in map / E) | line: found of 3,827 in map | after ICP | no line: right / wrong | wrong (line) | answers on E (615) |
+|---|---|---|---|---|---|---|---|
+| frozen | 4,181,876 | 18,809-23,713 per set / 37,303 | 3,818 (99.76%) | 3,818 | 3,815 / 0 | 0 / 0 | 0 |
+| stop list 20% | 3,346,806 | 0.88-0.93 / 0.50 | 3,821 (99.84%) | 3,821 | 3,816 / 0 | 0 / 0 | 0 |
+| `min_obs` 3 + stop list | 2,491,064 | 0.66-0.73 / 0.36 | 3,807 (99.48%) | 3,807 | 3,818 / 0 | 0 / 0 | 0 |
+
+Per set (line, found): frozen A 382, B 318, B2 318, C 1,527, D 1,273; stop list 382, 318, 318, 1,527, 1,276
+(3 gained in D, none lost); `min_obs` 3 + stop list 382, 318, 317, 1,524, 1,266 (12 lost, 1 gained). Glen
+Shields test is nearly saturated (99.8% found), so it shows mainly that neither variant breaks anything: no
+wrong answer, no answer on E, fewer candidates (E: half and a third).
+
+### 4.2 Freeway (FA, FB, FC, FE, FN; all 16,647 queries; nothing chosen here)
+
+Runs `scale-m-fw-{fab,fc,fen}` (both variants in one process per set group, exclusive GPU lock, GPU cap 26 GB,
+`--no-refine`, then `--refine-only` with the tiled ICP) against `freeway-tri` and `freeway-tri-fc`. All queries
+have status `ok` or `none`: no error. Map triples on the freeway: frozen 34,376,018; stop list 27,501,606 (K =
+3,547 per cell, 2.2 times the median occupancy 1,610); `min_obs` 3: 375,714 objects, 24,855,575 triples, 19,884,744
+after the stop list (K = 2,341).
+
+Line (the frozen decision), found = answered and within 2 m and 5 deg before ICP, count and % of the set:
+
+| Set | n | frozen | stop list 20% | `min_obs` 3 + stop list |
+|---|---|---|---|---|
+| FA same direction | 5,679 | 5,380 (94.7%) | 5,423 (95.5%) | 5,361 (94.4%) |
+| FB opposite, < 15 m | 588 | 555 (94.4%) | 560 (95.2%) | 553 (94.0%) |
+| FC opposite, 15-50 m | 4,955 | 1,963 (39.6%) | 2,045 (41.3%) | 1,821 (36.8%) |
+| FE not in map (> 50 m) | 247 | 10 answered | 10 answered | 6 answered |
+| FN not in map (Glen Shields) | 5,178 | 0 answered | 0 answered | 0 answered |
+| near / wrong place (all sets) | | 0 / 0 | 0 / 0 | 0 / 0 |
+
+All FE answers are at the right place (within 2 m and 5 deg; these frames see the map across the median, as in
+the frozen runs). Same queries, lost / gained against the frozen run: stop list FA 20 / 63, FB 3 / 8, FC 62 / 144;
+`min_obs` 3 + stop list FA 106 / 87, FB 11 / 9, FC 326 / 184.
+
+Decision without a line (offline, `map_decision.py`; the frozen rows equal the lead's table in
+[scale_plan.md](scale_plan.md) section 8): right / wrong.
+
+| Set | frozen | stop list 20% | `min_obs` 3 + stop list |
+|---|---|---|---|
+| FA | 5,373 / 0 | 5,413 / 0 | 5,380 / 0 |
+| FB | 554 / 0 | 564 / 0 | 556 / 0 |
+| FC | 2,052 / 0 | 2,162 / 0 | 2,167 / 0 |
+| FE | 23 / 0 | 21 / 0 | 22 / 0 |
+| FN | 30 / 0 | 24 / 0 | 22 / 0 |
+
+(FN answers are Glen Shields frames 50-102 m from the freeway drive that see it; at the right place, as the lead
+found for the frozen run.)
+
+Candidates per query on the same queries (median; share at the cap of 400,000; ratio against frozen, median):
+
+| Set | frozen | stop list 20% | `min_obs` 3 + stop list |
+|---|---|---|---|
+| FA | 509,683; 78.6% | 439,580; 63.0%; 0.80 | 358,257; 42.1%; 0.63 |
+| FB | 352,858; 43.5% | 272,610; 27.9%; 0.82 | 199,692; 18.5%; 0.62 |
+| FC | 513,129; 80.4% | 443,350; 64.6%; 0.81 | 363,208; 42.6%; 0.64 |
+| FE | 525,581; 85.4% | 461,092; 71.3%; 0.83 | 387,809; 47.4%; 0.65 |
+| FN | 293,898; 26.2% | 226,052; 9.6%; 0.78 | 163,936; 4.8%; 0.57 |
+
+The cap limits these numbers: most frozen queries stop at it. The stop list moves 16 points of FA queries below
+the cap; the probes it reaches beyond the old cap explain the gained queries.
+
+After the common ICP (FA, FB): every found answer stays within 2 m and 5 deg for all three, none moves to a wrong
+place; (0.25 m, 2 deg) before / after ICP, FA: frozen 5,356 / 5,367, stop list 5,405 / 5,410, `min_obs` 3 + stop
+list 5,347 / 5,348; FB: 550 / 553, 556 / 558, 547 / 551. FC and FE after ICP: see 4.3.
+
+**Recall per 5 km of the route** (`map_route.py`, `fw_stop_route.md`, `fw_minobs3_route.md`): the stop list loses
+in no 5 km segment. In each of the 12 segments of FA and of FB + FC it gains at least as many queries as it loses
+(largest loss: 12 of 498 queries in FB + FC km 5-10, with 12 gained). Regular posts along the road do not show
+up as a loss. `min_obs` 3 + stop list loses under the line in km 30-55 (FA 9-17 per segment, FB + FC km 35-50:
+34-64 per segment) and gains in km 0-10.
+
+| km | FA frozen | FA stop list | FB + FC frozen | FB + FC stop list |
+|---|---|---|---|---|
+| 0-5 | 463 of 496 | 463 | 305 of 417 | 309 |
+| 5-10 | 385 of 495 | 396 | 82 of 498 | 82 |
+| 10-15 | 440 of 501 | 448 | 122 of 502 | 128 |
+| 15-20 | 490 of 500 | 492 | 179 of 498 | 191 |
+| 20-25 | 492 of 500 | 496 | 186 of 499 | 192 |
+| 25-30 | 477 of 499 | 486 | 67 of 502 | 75 |
+| 30-35 | 497 of 501 | 497 | 115 of 499 | 135 |
+| 35-40 | 488 of 499 | 489 | 224 of 500 | 227 |
+| 40-45 | 494 of 500 | 495 | 268 of 399 | 278 |
+| 45-50 | 487 of 501 | 492 | 315 of 501 | 324 |
+| 50-55 | 432 of 451 | 433 | 427 of 495 | 436 |
+| 55-57 | 235 of 236 | 236 | 228 of 233 | 228 |
+
 ## 5. Further variant after the list: only triples formed in several map views
 
 **Idea (from the oracle, not in the plan).** The map is the union of the triples of 22,003 (freeway) or 2,237
