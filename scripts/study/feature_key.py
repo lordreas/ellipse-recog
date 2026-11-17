@@ -112,6 +112,8 @@ def main():
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--report', action='store_true', help='only the tables of a finished run')
     ap.add_argument('--designs', nargs='*', default=None, help='only these design names (default: all)')
+    ap.add_argument('--chunk', type=int, default=None, help='probes per lookup chunk (same rows, less GPU memory)')
+    ap.add_argument('--gpu-gb', type=float, default=26.0)
     ap.add_argument('--exam-every', type=int, default=1, help='count the examined triples of every n-th query only')
     a = ap.parse_args()
     if a.report:
@@ -132,7 +134,7 @@ def main():
     q = q.drop(columns=[c for c in ('near_map_m',) if c in q]).merge(meta, on=['sequence', 'lidar_stamp'], how='left')
     if a.limit:
         q = q.iloc[np.linspace(0, len(q) - 1, a.limit).astype(int)].reset_index(drop=True)
-    eng = load_engine(split)
+    eng = load_engine(split, gpu_gb=a.gpu_gb, chunk=a.chunk)
     mtabs = {v: map_tables(des, names, Fm, pop_mask, rel) for v, rel in variants}
     comp_m = torch.as_tensor(complete, device='cuda')
     rows = []

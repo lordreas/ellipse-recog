@@ -1,0 +1,132 @@
+# Scale plan S5, step 4 on the freeway (agent "features", 2026-11-17): the class keys chosen on Glen Shields validation
+# (configs/boreas/scale_features.toml), applied once to a fixed freeway subsample: the 1,188 FA, FB, FC queries of the
+# three feature stretches (route km 0-2, 30-32, 47-49; split file data/work/demos/scale/features/splits/freeway, a
+# copy of configs/splits/freeway with only these queries). Map object features exist only in the stretches; every
+# other map object counts as "every class" (wildcard), so false rows from the rest of the map are not removed here.
+# Nothing is chosen on this data. GPU cap 26 GB and expandable segments as configs/boreas/freeway.toml; exclusive lock:
+#   PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True scripts/tools/gpu_lock.sh exclusive env -u PYTHONPATH uv run \
+#       python scripts/study/feature_run.py --config configs/boreas/scale_features_freeway.toml --no-refine --run-id scale-f-fw
+
+[run]
+name = "scale_features_freeway"
+map_split = "freeway"
+sets = ["FA", "FB", "FC"]
+split = "all"
+budget_s = 2.0
+refine = true
+images = false
+splits_dir = "data/work/demos/scale/features/splits"
+
+# ---- feat_top90_key: top, 5 classes, query margin 0.7797; Glen Shields validation pairs: agreement 90.2%, random pass 42% ----
+[methods.feat_top90_key]
+method = "ours_engine_feat"
+gpu_memory_gb = 26.0
+mode = "key"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.feat_top90_key.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.feat_top90_key.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.feat_top90_key.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.feat_top90_key.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+
+[methods.feat_top90_key.key]
+features = ["top"]
+margin = [0.7796895943167821]
+borders = [[1.5840743780136108, 2.7380791664123536, 4.073096370697021, 5.313663387298584]]
+
+# ---- feat_top90_cos: top, 5 classes, query margin 0.7797; Glen Shields validation pairs: agreement 90.2%, random pass 42% ----
+[methods.feat_top90_cos]
+method = "ours_engine_feat"
+gpu_memory_gb = 26.0
+mode = "cos"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.feat_top90_cos.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.feat_top90_cos.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.feat_top90_cos.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.feat_top90_cos.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+
+[methods.feat_top90_cos.key]
+features = ["top"]
+margin = [0.7796895943167821]
+borders = [[1.5840743780136108, 2.7380791664123536, 4.073096370697021, 5.313663387298584]]
+
+# ---- feat_hmean_density90_key: hmean + density, 6 x 8 classes, query margin 0.8581, 2.189; Glen Shields validation pairs: agreement 90.2%, random pass 34% ----
+[methods.feat_hmean_density90_key]
+method = "ours_engine_feat"
+gpu_memory_gb = 26.0
+mode = "key"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.feat_hmean_density90_key.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.feat_hmean_density90_key.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.feat_hmean_density90_key.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.feat_hmean_density90_key.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+
+[methods.feat_hmean_density90_key.key]
+features = ["hmean", "density"]
+margin = [0.8580657634311207, 2.1886030568852637]
+borders = [[0.8755165239175161, 1.524000843365987, 2.500641018152237, 3.522761424382528, 4.590793649355571], [8.972170293331146, 9.611501574516296, 10.098001301288605, 10.523740768432617, 10.896764039993286, 11.262884378433228, 11.791387259960175]]

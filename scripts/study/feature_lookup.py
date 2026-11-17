@@ -34,15 +34,22 @@ def engine_config(method: str = 'ours_engine_tri', config: str = 'configs/boreas
     return config_from_dict(c.get('engine', {}))
 
 
-def load_engine(split: str, method: str = 'ours_engine_tri', gpu_gb: float = 26.0, cfg=None):
-    """The frozen engine of ``split`` ('outbound' or 'freeway') from its cache (the runner's file name)."""
+def load_engine(split: str, method: str = 'ours_engine_tri', gpu_gb: float = 26.0, cfg=None, chunk: int | None = None):
+    """The frozen engine of ``split`` ('outbound' or 'freeway') from its cache (the runner's file name).
+
+    ``chunk``: probes per lookup chunk (engine option ``lookup_chunk``, default 512). A smaller chunk lowers the
+    working memory and gives the same rows: rows are in probe order and the cap cuts the same first rows; only
+    the count of rows looked up after the cap (``n_look``) and of examined triples can be smaller."""
     from ellipse_recog.core.engine import Engine, limit_gpu_memory, map_key
     cfg = cfg or engine_config(method)
     key = hashlib.sha1(json.dumps(map_key(cfg), sort_keys=True).encode()).hexdigest()[:8]
     stem = MAP_DIR if split == 'outbound' else f'{split}-{MAP_DIR}'
     path = W / 'demos' / 'boreas' / 'engine' / f'{stem}-{key}.npz'
     limit_gpu_memory(gpu_gb)
-    return Engine.load(path, cfg)
+    eng = Engine.load(path, cfg)
+    if chunk:
+        eng.opt['lookup_chunk'] = int(chunk)
+    return eng
 
 
 def map_landmarks(split: str):

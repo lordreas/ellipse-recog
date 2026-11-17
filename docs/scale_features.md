@@ -30,8 +30,8 @@ Status: steps 1-3 and step 4 on Glen Shields validation done for Glen Shields; f
     E 109).
   - Freeway: three stretches of 2 km of the map drive, route km 0-2 (FB, 0-15 m), 30-32 (FC, 30-50 m) and
     47-49 (FC, 15-30 m), fixed before any feature was computed. Map keyframes with 150 m on both sides: 2,946
-    of 22,003. Queries whose nearest map keyframe (true position) lies in a stretch: 1,188 (FA 593, FB 192,
-    FC 403). 71,663 of the 626,189 map objects have all observations in these keyframes; only they have
+    of 22,003. Queries whose nearest map keyframe (true position) lies in a stretch: 1,188 (FA 597, FB 192,
+    FC 399). 71,663 of the 626,189 map objects have all observations in these keyframes; only they have
     features.
 - Pairs ([feature_pairs.py](../scripts/study/feature_pairs.py); ground truth only here): a true pair is a query
   object moved with the true pose whose nearest map object is within 0.8 m (the hash radius). A random pair is

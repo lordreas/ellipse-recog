@@ -75,7 +75,7 @@ def cmd_run(a):
     q = queries(a.name)
     if a.limit:
         q = q.iloc[np.linspace(0, len(q) - 1, a.limit).astype(int)].reset_index(drop=True)
-    eng = load_engine(split, a.method)
+    eng = load_engine(split, a.method, gpu_gb=a.gpu_gb, chunk=a.chunk)
     lm = map_landmarks(split)
     fm = torch.as_tensor(np.nan_to_num(lm.features['geom'].astype(np.float32)), device='cuda')
     rng = np.random.default_rng(0)
@@ -120,7 +120,7 @@ def cmd_run(a):
     OUT.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(per).to_csv(OUT / f'{a.name}{a.tag}_{a.method}_queries.csv', index=False)
     np.savez_compressed(OUT / f'{a.name}{a.tag}_{a.method}_rows.npz', **{k: np.concatenate(v) for k, v in rows.items()})
-    print(f'done {len(q)} queries in {time.time() - t0:.0f} s')
+    print(f'done {len(q)} queries in {time.time() - t0:.0f} s; GPU peak {torch.cuda.max_memory_allocated() / 2 ** 30:.2f} GB')
 
 
 def keep_cells(t, f, wf, keeps=(0.99, 0.95, 0.9, 0.8)):
@@ -206,6 +206,8 @@ def main():
     r.add_argument('--sample', type=int, default=4000)
     r.add_argument('--limit', type=int, default=0, help='test only: this many queries, evenly spaced')
     r.add_argument('--tag', default='')
+    r.add_argument('--chunk', type=int, default=None, help='probes per lookup chunk (same rows, less GPU memory)')
+    r.add_argument('--gpu-gb', type=float, default=26.0)
     p = sub.add_parser('report')
     p.add_argument('--name', nargs='+', required=True)
     p.add_argument('--method', default='ours_engine_tri')
