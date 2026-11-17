@@ -17,13 +17,13 @@ with the lifted caps are running (sections below say which numbers exist). Times
 | frozen kernel triples (`ours_gpu_tri_live` layout) | 387 | 3,818 | same answers (bench) | 0 | 505k (bench) | 2.36 | 404 MB | 30.4 |
 | S1, f32 (`ours_gpu_tri_s1sub`) | 387 | 3,818 | 94.7 / 94.4 / 39.6% | 0 | 672k | 2.21 | 152 MB | 19.6 |
 | S1 + S7 none + S2, line (`ours_gpu_tri_k`) | 387 | 3,818 | 94.7 / 94.4 / 39.6% | 0 | 672k | 9.7 | 81.6 MB | 7.6 |
-| the same, no line (`_noline`) | 384 | see step 5 | 94.6 / 94.0 / 41.4% | 0 (2 near) | 672k | 9.7 | 81.6 MB | 7.6 |
+| the same, no line (`_noline`) | 384 | 3,816 | 94.6 / 94.0 / 41.4% | 0 (2 near) | 672k | 9.7 | 81.6 MB | 7.6 |
 | 8-byte triples (`ours_gpu_tri_k8`, further variant) | 387 | | same answers (bench) | 0 | | 10.1 | 81.6 MB | 5.4 |
 | cap 4 million, line (`_cap4m`) | 387 | | 97.0 / 95.2 / 43.8% | **1** (FC) | 672k | 10.9 | 350 MB | 7.6 |
 | no cap, line (`_nocap`) | 387 | | 96.9 / 94.9 / 43.8% | **1** (FC) | 672k | 10.7 | 668 MB | 7.6 |
-| PyTorch engine, quads (stored runs) | 368 | | 91.7 / 90.5 / 29.4% | 0 | 155k | 42 (runner) | 7.1 GB (8.9 GB with the map) | 28.3 |
-| quads S1 (`ours_gpu_quad_k`), line | 368 | see step 5 | 91.7 / 90.5 / 29.4% | 0 | 155k | 2.31 | 139 MB | 20.1 |
-| quads S1, no line | 370 | see step 5 | 92.2 / 91.3 / 33.5% | 0 (11 FC near) | 155k | | 139 MB | 20.1 |
+| PyTorch engine, quads (stored runs) | 368 | 3,712 (`ours_vote`) | 91.7 / 90.5 / 29.4% | 0 | 155k | 42 (runner) | 7.1 GB (8.9 GB with the map) | 28.3 |
+| quads S1 (`ours_gpu_quad_k`), line | 368 | 3,712 | 91.7 / 90.5 / 29.4% | 0 | 155k | 2.31 | 139 MB | 20.1 |
+| quads S1, no line | 370 | 3,715 | 92.2 / 91.3 / 33.5% | 0 (11 FC near) | 155k | | 139 MB | 20.1 |
 
 Every "same answers" is query by query: same status, poses within 1e-10 m (bit-identical against the frozen
 kernels on Glen Shields). Not-in-map answers are in step 5 (none at a wrong place).
@@ -428,12 +428,14 @@ Found before ICP (after ICP within 2 m and 5 deg); no near or wrong-place answer
 | triples (a) line `scale-k-gs-test-tri_k-nr` | 382 (382) | 318 (318) | 318 (318) | 1,527 (1,522) | 1,273 (1,273) | 3,818 (3,813), 99.8% | 19k-37k | 3.0-4.4 / 13.1 / 25.0 | 9.3 / 21.9 |
 | triples (b) no line `..._tri_k_noline-nr` | 382 (382) | 318 (318) | 318 (318) | 1,523 (1,518) | 1,275 (1,275) | 3,816 (3,811), 99.7% | 19k-37k | 2.6-3.0 / 4.3 / 10.4 | 9.3 / 21.9 |
 | quads (a) line `..._quad_k-nr` | 382 (382) | 318 (318) | 313 (313) | 1,487 (1,482) | 1,212 (1,212) | 3,712 (3,707), 97.0% | 4k-20k | 1.7-3.3 / 3.9 / 7.8 | 31.2 / 37.5 |
+| quads (b) no line `..._quad_k_noline-nr` | 382 (382) | 318 (318) | 313 (313) | 1,483 (1,478) | 1,219 (1,219) | 3,715 (3,710), 97.1% | 4k-20k | 2.3-3.0 / 6.0 / 9.0 | 31.2 / 37.5 |
 
 Identity: (a) triples bit-identical to `gpu-tri-test-{ab,c,de}` (frozen kernels; the chosen S7 storage and S2
 applied once to the test split); (b) triples: the counts of the lead's offline table (A 382, B 318, B2 318, C 1,523,
 D 1,275, E 0); (a) quads identical to `vote-test-{ab,c,de}` (`ours_vote`, PyTorch; 1.7e-12 m) and
-`gpu-vote4-test-*` (frozen kernel quads). After-ICP columns copied from those runs (3 answers of (b) computed).
-The quads without a line on the test split are still running.
+`gpu-vote4-test-*` (frozen kernel quads). After-ICP columns copied from those runs (3 answers of the triples (b)
+and 10 of the quads (b) computed). The quads without a line have no stored reference on the test split (the
+lead's offline table has the triples only); 0 wrong, 0 of 615 not in map answered.
 
 ## Step 6: S3 analysis (hierarchical vote table; offline, no build)
 
