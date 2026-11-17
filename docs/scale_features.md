@@ -26,8 +26,8 @@ Status (2026-11-17, 21:00): steps 1-4 done. After-ICP columns of the test and fr
   class triples: as sub-tables, about 10 cell lookups per probe. The best two-feature key (hmean + density)
   probes 4,444 class triples per query triple: not buildable.
 - **Features:** only the height of the object above the local ground carries (top, hmean, base, profile; one
-  feature, rank correlation 0.89-0.96), stable over sessions and viewing sides, weaker beyond 60 m. Curvature,
-  roughness, eigenvalue shape and footprint pass 74-86% of random pairs at 90% agreement (factor 1.2-1.4):
+  feature, absolute rank correlation 0.81-0.96), stable over sessions and viewing sides, weaker beyond 60 m.
+  Curvature, roughness, eigenvalue shape and footprint pass 74-86% of random pairs at 90% agreement (factor 1.2-1.4):
   not usable. Intensity depends on the season and on the sensor (2025 sensor: another scale): not usable for
   cross-dataset maps. `geom` (the stored feature) separates as on 2026-11-12 in the same direction but fails
   from the opposite direction on the freeway (59-76% of the true rows at the Glen Shields threshold).
@@ -216,14 +216,14 @@ of the Glen Shields borders: hmean 93.9% agreement at 48% pass (about the same).
   of random pairs (Glen Shields; freeway 46%); at 95% it passes 53% (59%); at 99% 79% (79%). Two features
   together add little: 34% at 90%, 50% at 95%.
 - The useful features all measure height above the local ground (hmean, top, base, the profile slices); they
-  are one feature (rank correlation 0.89-0.96). They do not depend on the session (snow, rain, summer, night:
+  are one feature (absolute rank correlation 0.81-0.96). They do not depend on the session (snow, rain, summer, night:
   88-91% at the 90% key) or on the viewing side (opposite side 88-91% on Glen Shields, 96% on the freeway).
   They drop with range: 96.5% at 0-20 m, 86.6% at 60-100 m (Glen Shields).
 - Curvature, roughness, eigenvalue shape (linearity, planarity, scattering), footprint and width ratio are
   weak: at 90% agreement they pass 74-86% of random pairs (factor 1.2-1.4). Curvature is not a usable key.
 - Intensity depends on the session (int_mean at its 90% key: 96-97% in the 2020 sessions, 82-86% in snow,
-  summer and night) and on the sensor: the 2025 scans have another intensity scale (median 12 against 9,
-  99th percentile 63 against 100), so the Glen Shields borders do not split the freeway objects (pass 90%).
+  summer and night) and on the sensor: the 2025 scans have another intensity scale (in one scan of each:
+  median 12 against 9, 99th percentile 63 against 100), so the Glen Shields borders do not split the freeway objects (pass 90%).
   Not usable for cross-dataset maps.
 - `density` (points x range^2) depends on the viewing side and range (83-84% at 45-180 deg on Glen Shields).
 
@@ -403,7 +403,10 @@ reaching the cap later. Reference: the frozen runs `freeway-tri` and `freeway-tr
 | key: top 90% | 580 (97.2%) | 173 (90.1%) | 59 (29.5%) | 50 (25.1%) | 862 (72.6%) | 877 | 0 / 0 | the same |
 | cos: top 90% | 577 (96.6%) | 172 (89.6%) | 54 (27.0%) | 47 (23.6%) | 850 (71.5%) | 862 | 0 / 0 | the same |
 
-- The key costs 11 of 1,188 queries (0.9 points) with the line, 14 without; no wrong answer. This is the cost
+- The key costs 11 of 1,188 queries (0.9 points) with the line, 14 without; no wrong answer.
+- After the common ICP (`--refine-only` on `scale-f-fw-top90-key`): every found answer of the key stays within
+  2 m and 5 deg (580, 173, 59, 50); (0.25 m, 2 deg) before / after ICP: FA 576 / 580, FB 170 / 173, FC 15-30 m
+  57 / 59, FC 30-50 m 47 / 50 (frozen, same queries: 579 / 583, 172 / 176, 60 / 63, 47 / 51). This is the cost
   side only: with features on the whole map, step 3 expects 1.73 times fewer candidates (top at 90%), so a
   capped query would reach later query triples (on the full freeway, 10 times the cap gave FA 94.7 to 97.2%).
   That gain is not measured here.
