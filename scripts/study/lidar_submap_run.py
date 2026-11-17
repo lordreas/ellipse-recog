@@ -89,7 +89,8 @@ class QueryObjects:
         if spec is not None:
             from ellipse_recog.landmarks.objects_gpu import ObjectsGPU
             ex = ObjectsGPU(**method.params['landmark_params'])
-            scans = ScanObjectCache(submap_root() / 'scan_objects', ex)
+            # odometry: the de-skew rate of a scan depends on the query window, so no cache across queries
+            scans = ScanObjectCache(submap_root() / 'scan_objects', ex) if spec.motion == 'oracle' else None
             self.builder = QuerySubmap(spec, ex, Motions(spec.motion), scans,
                                        available=lambda seq, i: seq.scan_path(int(seq.lidar.stamps[i])).exists())
             self.dir = submap_root() / 'query_objects' / f'{spec.name()}-{spec.key()}'

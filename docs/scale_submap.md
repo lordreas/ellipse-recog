@@ -45,6 +45,23 @@ it to 1e-9 m).
   travelled distance (submap length + 10 m). The first pair is registered three times to give the query scan a
   velocity for its own de-skew.
 
+**Drift of the ICP odometry** ([lidar_submap_odometry.py](../scripts/study/lidar_submap_odometry.py), all 523
+Glen Shields validation queries, window 50 m; error of the relative pose scan to query scan against the pose
+file, `data/work/demos/scale/submap/odometry_gs_val.csv`):
+
+| Travel before the query | 5 m | 10 m | 20 m | 40 m |
+|---|---|---|---|---|
+| translation, median / p90 / largest | 0.023 / 0.050 / 0.149 m | 0.030 / 0.059 / 0.187 m | 0.045 / 0.081 / 0.286 m | 0.087 / 0.130 / 0.210 m |
+| rotation, median / p90 / largest | 0.049 / 0.126 / 0.587 deg | 0.057 / 0.144 / 0.587 deg | 0.069 / 0.152 / 0.648 deg | 0.095 / 0.183 / 0.504 deg |
+
+Velocity of the query scan (its de-skew): error 0.14 m/s median, 0.32 m/s p90 (2% at the median speed of 7.6
+m/s). One query is the first scan of its sequence: no scan before it, so its submap is the query scan alone, de-
+skewed with zero velocity (error 9.2 m/s). The first version of the odometry failed on 21 of the 109 E queries
+(off-route drive at 22-23 m/s, 2.2 m between scans): with no velocity yet, the first registration of the query
+scan locked at zero motion (up to 22 m drift over 40 m). The first registration now runs coarse to fine
+(correspondences up to 6 m on 1 m voxels, then 3 m on 0.5 m voxels, then the normal registration); all 109 E
+windows then drift 0.06 m (median) over 40 m. Both versions: the table above is the second.
+
 **Two forms** ([build.py](../src/ellipse_recog/submap/build.py)):
 
 - form (i) `points`: accumulate the de-skewed points, extract objects once;
