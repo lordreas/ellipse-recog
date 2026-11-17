@@ -1,0 +1,51 @@
+# Submaps on the map side and the query side (scale plan S6 C, decision D4; docs/scale_submap.md).
+# Driver: scripts/study/lidar_submap_run.py (the standard runner passes one scan, a submap query needs the scans
+# before it). Method: src/ellipse_recog/methods/ours_submap.py; the engine is unchanged.
+#
+# The method is the frozen triples `ours_engine_tri` (same objects, same engine values) with the decision
+# without a line (`decision = "nfa"`, user's decision of 2026-11-17). The frozen line count >= 24 + 0.13 N is
+# evaluated on the same groups (the top group is the same for both rules), so every run reports both.
+#
+# Query and map submaps are named below; the driver also takes inline specs (length:spacing:form:motion).
+# All lengths are metres. Choices are made on Glen Shields validation only (section 2 of docs/scale_submap.md).
+
+[run]
+map_split = "outbound"
+sets = ["A", "B", "B2", "C", "D", "E"]
+split = "validation"
+
+[method]
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[method.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[method.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[method.engine]
+take = 8
+vote_dof = "gravity"
+decision = "nfa"
+accept_count = 24.0
+accept_slope = 0.13
+[method.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+
+# ---- query submaps (oracle odometry unless motion = "odometry") ------------------------------------------------
+[query.scan]
+
+# ---- map submaps -------------------------------------------------------------------------------------------------
+[map.scan]

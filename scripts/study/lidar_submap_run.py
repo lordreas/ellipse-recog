@@ -1,0 +1,319 @@
+"""Submap ablation (scale plan S6 C, decision D4): query = one scan or a submap, map = per scan or per window.
+
+One run = one query variant against one map variant, on a set of queries of a map split. Per query: the query
+objects (frozen cached objects of the scan, or the objects of the query submap), the unchanged engine
+(``methods/ours_submap.py``, decision without a line; the frozen line is evaluated on the same groups), the
+common ICP on the query scan, and (``--oracle``) the map oracle numbers of ``scripts/study/map_oracle.py``
+(share of query objects with a map object within 0.8 m at the true pose, share of query triples with a true
+hit). Ground truth: the evaluator and the oracle read it; the method reads only the query objects. Exception,
+labelled: the oracle odometry inside a query submap (``motion = oracle``) uses the relative poses of the pose
+file.
+
+Rows in the runner's format: ``<work>/runs/<run id>/results/<method>.s<shard>.jsonl`` with the methods
+``<query>__<map>__nfa`` and ``<query>__<map>__line``; oracle rows in ``oracle.s<shard>.csv``. ``--finalize``
+writes ``results.parquet`` and ``report.md`` (``eval.runner.finalize``).
+
+  scripts/tools/gpu_lock.sh shared env -u PYTHONPATH uv run python scripts/study/lidar_submap_run.py \\
+      --query L20:2:points --map scan --oracle --run-id scale-s-val-q20
+Specs: ``scan`` or a name of ``configs/boreas/scale_submap.toml`` or ``length:spacing:form[:motion[:min_obs]]``.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+import tomllib
+import traceback
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / 'src'))
+sys.path.insert(0, str(REPO / 'scripts' / 'study'))
+from ellipse_recog.boreas import splits as splits_mod  # noqa: E402
+from ellipse_recog.boreas.paths import work_root  # noqa: E402
+from ellipse_recog.eval.runner import RunConfig, SequenceCache, _pose, finalize, git_commit, select_queries  # noqa: E402
+from ellipse_recog.geometry import pose_errors  # noqa: E402
+from ellipse_recog.methods.ours_submap import FROZEN_MAP_DIR, OursSubmap, submap_root  # noqa: E402
+from ellipse_recog.submap.build import QuerySubmap, ScanObjectCache, SubmapSpec  # noqa: E402
+
+CONFIG = REPO / 'configs' / 'boreas' / 'scale_submap.toml'
+
+
+def parse_spec(text: str, table: dict) -> SubmapSpec | None:
+    if text == 'scan':
+        return None
+    if text in table:
+        return SubmapSpec(**table[text]) if table[text] else None
+    p = text.split(':')
+    length = float(p[0].lstrip('L'))
+    kw = dict(length=length, spacing=float(p[1]) if len(p) > 1 else 0.0, form=p[2] if len(p) > 2 else 'points')
+    if len(p) > 3:
+        kw['motion'] = p[3]
+    if len(p) > 4:
+        kw['min_obs'] = int(p[4])
+    return SubmapSpec(**kw)
+
+
+def tag(spec: SubmapSpec | None, map_min_obs: int | None = None) -> str:
+    if spec is None:
+        return 'scan'
+    return spec.name() + (f'-w{map_min_obs}' if map_min_obs not in (None, 2) and spec.form == 'points' else '')
+
+
+class Motions:
+    """Motion source per sequence (oracle: pose file; odometry: ``submap.odometry``)."""
+
+    def __init__(self, kind: str):
+        self.kind, self.cache = kind, {}
+
+    def __call__(self, seq):
+        if seq.name not in self.cache:
+            if self.kind == 'oracle':
+                from ellipse_recog.submap.motion import OracleMotion
+                self.cache[seq.name] = OracleMotion(seq)
+            else:
+                from ellipse_recog.submap.odometry import OdometryMotion
+                self.cache[seq.name] = OdometryMotion(seq, cache_root=submap_root() / 'odometry')
+        return self.cache[seq.name]
+
+
+class QueryObjects:
+    """Query objects of a variant, cached per query uid (submaps) or the frozen object cache (one scan)."""
+
+    def __init__(self, spec: SubmapSpec | None, method: OursSubmap, split: str):
+        self.spec, self.method = spec, method
+        if spec is not None:
+            from ellipse_recog.landmarks.objects_gpu import ObjectsGPU
+            ex = ObjectsGPU(**method.params['landmark_params'])
+            scans = ScanObjectCache(submap_root() / 'scan_objects', ex)
+            self.builder = QuerySubmap(spec, ex, Motions(spec.motion), scans,
+                                       available=lambda seq, i: seq.scan_path(int(seq.lidar.stamps[i])).exists())
+            self.dir = submap_root() / 'query_objects' / f'{spec.name()}-{spec.key()}'
+            self.dir.mkdir(parents=True, exist_ok=True)
+
+    def __call__(self, seq, rec) -> tuple[np.ndarray, dict]:
+        if self.spec is None:
+            lm = self.method.extract(rec.frame)
+            return lm.xyz.astype(np.float64), {}
+        p = self.dir / rec.frame.uid[:2] / f'{rec.frame.uid}.npz'
+        if p.exists():
+            z = np.load(p)
+            return z['x'], json.loads(str(z['info']))
+        t0 = time.perf_counter()
+        x, info = self.builder.build(seq, rec.lidar_stamp)
+        info['build_s'] = time.perf_counter() - t0
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_name(p.stem + '.tmp.npz')
+        np.savez(tmp, x=x, info=json.dumps(info))
+        tmp.replace(p)
+        return x, info
+
+
+def load_map(method: OursSubmap, spec: SubmapSpec | None, cfg: RunConfig, seqs, log) -> tuple[Path, Path, dict]:
+    """Map folder and the paths the oracle reads (landmarks, map tuples); builds a window map if needed."""
+    from ellipse_recog.eval.runner import map_frames
+    from ellipse_recog.methods.ours_engine import engine_cache_path
+    wroot = work_root()
+    scan_dir = wroot / 'maps' / cfg.map_split / FROZEN_MAP_DIR
+    if spec is None:
+        method.load_map(scan_dir)
+        return scan_dir / 'landmarks.npz', engine_cache_path(scan_dir, method.ecfg), {}
+    d = method.map_dir(cfg.map_split)
+    if not (d / 'info.json').exists():
+        log(f'building window map {d}')
+        frames = map_frames(cfg, seqs, 1, False) if spec.form == 'points' else iter(())
+        method.build_submap_map(frames, scan_dir, d, log=log)
+    method.load_map(d)
+    return d / 'landmarks.npz', d / 'engine.npz', json.loads((d / 'info.json').read_text())
+
+
+def line_accept(res, n: int, ecfg) -> bool:
+    g = res.groups
+    if not len(g.get('count', [])):
+        return False
+    return bool(g['count'][0] >= ecfg.accept_count + ecfg.accept_slope * n and g['votes'][0] >= 1)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--config', default=str(CONFIG))
+    ap.add_argument('--query', default='scan')
+    ap.add_argument('--map', default='scan')
+    ap.add_argument('--map-min-obs', type=int, default=2, help='window map (form points): windows that must see an object')
+    ap.add_argument('--map-split', default=None)
+    ap.add_argument('--sets', nargs='+', default=None)
+    ap.add_argument('--split', default=None, help='validation | test | all')
+    ap.add_argument('--every', type=int, default=1, help='every k-th query per set (route order)')
+    ap.add_argument('--uids', default=None, help='file with query uids to keep (a fixed subsample)')
+    ap.add_argument('--run-id', required=True)
+    ap.add_argument('--shard', type=int, default=0)
+    ap.add_argument('--shards', type=int, default=1)
+    ap.add_argument('--oracle', action='store_true', help='map oracle numbers per query')
+    ap.add_argument('--count', action='store_true', help='oracle: candidates per probe and the cap')
+    ap.add_argument('--no-icp', action='store_true')
+    ap.add_argument('--objects-only', action='store_true', help='build the query objects, no engine')
+    ap.add_argument('--gpu-gb', type=float, default=5.0)
+    ap.add_argument('--finalize', action='store_true')
+    a = ap.parse_args()
+    run_dir = work_root() / 'runs' / a.run_id
+    if a.finalize:
+        finalize(run_dir)
+        print((run_dir / 'report.md').read_text()[:3000])
+        return
+    with open(a.config, 'rb') as f:
+        conf = tomllib.load(f)
+    run = dict(conf.get('run', {}))
+    run.update({k: v for k, v in dict(map_split=a.map_split, sets=a.sets, split=a.split).items() if v is not None})
+    cfg = RunConfig(name=a.run_id, map_split=run['map_split'], sets=run['sets'], split=run['split'], images=False)
+    qspec = parse_spec(a.query, conf.get('query', {}))
+    mspec = parse_spec(a.map, conf.get('map', {}))
+    mparams = dict(conf['method'])
+    method = OursSubmap(map_submap=None if mspec is None else {k: getattr(mspec, k) for k in
+                                                               ('length', 'spacing', 'form', 'merge_radius',
+                                                                'min_obs', 'motion')},
+                        map_min_obs=a.map_min_obs, gpu_memory_gb=a.gpu_gb, **mparams)
+    name = f'{tag(qspec)}__{tag(mspec, a.map_min_obs)}'
+    log_path = run_dir / f'run.s{a.shard}.log'
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / 'results').mkdir(exist_ok=True)
+
+    def log(msg):
+        line = time.strftime('%H:%M:%S ') + str(msg)
+        print(line, flush=True)
+        with open(log_path, 'a') as fh:
+            fh.write(line + '\n')
+
+    seqs = SequenceCache(None)
+    queries = select_queries(cfg)
+    if a.every > 1:
+        queries = pd.concat([g.iloc[::a.every] for _, g in queries.groupby('set', sort=False)]).reset_index(drop=True)
+    if a.uids:
+        keep = set(Path(a.uids).read_text().split())
+        queries = queries[queries['uid'].isin(keep)].reset_index(drop=True)
+    if a.shard == 0:
+        queries.to_csv(run_dir / 'queries.csv', index=False)
+    queries = queries.iloc[a.shard::a.shards]
+    log(f'{name}: {len(queries)} queries (shard {a.shard}/{a.shards}): {queries["set"].value_counts().to_dict()}')
+    qobj = QueryObjects(qspec, method, cfg.map_split)
+    if a.objects_only:
+        for k, (_, q) in enumerate(queries.iterrows()):
+            seq = seqs(q['sequence'])
+            rec = seq.record(int(q['lidar_stamp']), with_image=False)
+            qobj(seq, rec)
+            if k % 50 == 0:
+                log(f'objects {k + 1}/{len(queries)}')
+        return
+    lm_path, tuples_path, map_info = load_map(method, mspec, cfg, seqs, log)
+    eng = method.engine
+    log(f'map: {len(eng.map.x)} objects, {len(eng.map_tuples)} triples, {len(eng.map.views)} views')
+    if a.shard == 0:
+        man = dict(run=dict(name=a.run_id, map_split=cfg.map_split, sets=cfg.sets, split=cfg.split, every=a.every,
+                            budget_s=None), git=git_commit(), started=time.strftime('%Y-%m-%d %H:%M:%S'),
+                   query=None if qspec is None else qspec.__dict__, map=None if mspec is None else mspec.__dict__,
+                   map_info=map_info, map_objects=int(len(eng.map.x)), map_triples=int(len(eng.map_tuples)),
+                   map_views=int(len(eng.map.views)), methods={name: method.config()},
+                   maps={f'{name}__{d}': dict(map_dir=str(tuples_path.parent)) for d in ('nfa', 'line')})
+        (run_dir / 'manifest.json').write_text(json.dumps(man, indent=1, default=str))
+    oracle = None
+    if a.oracle:
+        import map_oracle
+        from ellipse_recog.core.engine import EXTRA
+        ocfg, _ = map_oracle.frozen_engine_cfg()
+        cap = int({**EXTRA, **ocfg.extra}['max_candidates'])
+        M = map_oracle.MapData(lm_path, tuples_path, count=a.count)
+        oracle = (map_oracle, M, ocfg, cap)
+    refiner = None
+    if not a.no_icp:
+        from ellipse_recog.eval.refine import Refiner
+        refiner = Refiner.for_split(cfg.map_split, work_root(), cfg.roots()[2], seqs, log=log)
+    files = {d: run_dir / 'results' / f'{name}__{d}.s{a.shard}.jsonl' for d in ('nfa', 'line')}
+    done = set()
+    if files['nfa'].exists():
+        for line in files['nfa'].read_text().splitlines():
+            try:
+                done.add(json.loads(line)['uid'])
+            except json.JSONDecodeError:
+                pass
+    ofile = run_dir / f'oracle.s{a.shard}.csv'
+    orows = pd.read_csv(ofile).to_dict('records') if (oracle and ofile.exists()) else []
+    fh = {d: open(p, 'a') for d, p in files.items()}
+    qcap = int(method.ecfg.query_cap)
+    mcap = int(eng.opt['max_candidates'])
+    t_start = time.time()
+    for k, (_, q) in enumerate(queries.iterrows()):
+        if q['uid'] in done:
+            continue
+        seq = seqs(q['sequence'])
+        stamp = int(q['lidar_stamp'])
+        rec = seq.record(stamp, with_image=False)
+        status, err = 'ok', ''
+        t0 = time.perf_counter()
+        try:
+            x, info = qobj(seq, rec)
+            t1 = time.perf_counter()
+            res, timing = method.localize_objects(x, {'frontend_s': t1 - t0})
+        except Exception as e:  # noqa: BLE001  (recorded per query)
+            err = ''.join(traceback.format_exception_only(type(e), e)).strip()[-500:]
+            log(f'{rec.frame.uid}: {err}')
+            x, info, res, timing, status = np.zeros((0, 3)), {}, None, {}, 'error'
+        n = len(x)
+        st = res.stats if res is not None else {}
+        g = res.groups if res is not None else {}
+        T_top = None
+        if len(g.get('count', [])):
+            T_top = np.eye(4)
+            T_top[:3, :3], T_top[:3, 3] = g['R'][0], g['t'][0]
+        acc = {'nfa': bool(res is not None and res.accepted), 'line': res is not None and line_accept(res, n, method.ecfg)}
+        te_top, re_top = pose_errors(T_top, rec.T_map_lidar)
+        icp = None
+        if refiner is not None and T_top is not None and (acc['nfa'] or acc['line']):
+            icp = refiner.refine(rec.frame, T_top)
+        common = dict(uid=rec.frame.uid, sequence=rec.sequence, lidar_stamp=rec.lidar_stamp,
+                      camera_stamp=rec.camera_stamp, set=q['set'], label=q['label'], split=q['split'], s=float(q['s']),
+                      gt=_pose(rec.T_map_lidar), budget_s=None, error=err, n_obj=n,
+                      tuples=int(st.get('tuples', 0)), query_cap_hit=bool(st.get('tuples', 0) >= qcap),
+                      candidates=int(st.get('candidates', 0)), cand_cap_hit=bool(st.get('candidates', 0) >= mcap),
+                      fits=int(st.get('fits', 0)), groups=int(st.get('groups', 0)),
+                      count=int(g['count'][0]) if len(g.get('count', [])) else 0,
+                      votes=int(g['votes'][0]) if len(g.get('count', [])) else 0,
+                      count_far=int(st.get('count_far', 0)), log10_nfa=float(st.get('log10_nfa', np.nan)),
+                      chance_p=float(st.get('chance_p', np.nan)), top_te=te_top if np.isfinite(te_top) else None,
+                      top_re=re_top if np.isfinite(re_top) else None,
+                      **{f'sub_{kk}': v for kk, v in info.items()}, **{f't_{kk}': float(v) for kk, v in timing.items()})
+        for d in ('nfa', 'line'):
+            T = T_top if acc[d] else None
+            te, re = pose_errors(T, rec.T_map_lidar)
+            row = dict(common, method=f'{name}__{d}', est=_pose(T),
+                       score=(float(res.score) if d == 'nfa' else float(common['count'] - method.ecfg.accept_count
+                                                                       - method.ecfg.accept_slope * n)) if T is not None else None,
+                       te=te if np.isfinite(te) else None, re=re if np.isfinite(re) else None,
+                       status=status if status != 'ok' else ('ok' if T is not None else 'none'),
+                       total_s=time.perf_counter() - t0, backend_s=timing.get('backend_s'))
+            if T is not None and icp is not None:
+                te2, re2 = pose_errors(icp[0], rec.T_map_lidar)
+                row.update(est_icp=_pose(icp[0]), te_icp=te2, re_icp=re2, fitness=icp[1], refine_s=icp[2])
+            fh[d].write(json.dumps(row, default=float) + '\n')
+            fh[d].flush()
+        if oracle is not None and n:
+            mo, M, ocfg, cap = oracle
+            orow, _, _ = mo.one_query(M, x, rec.T_map_lidar, ocfg, cap, a.count)
+            orows.append(dict(uid=rec.frame.uid, set=q['set'], **orow))
+            if len(orows) % 25 == 0:
+                pd.DataFrame(orows).to_csv(ofile, index=False)
+        if k % 25 == 0:
+            log(f'query {k + 1}/{len(queries)} ({(time.time() - t_start) / 60:.1f} min)')
+    for f in fh.values():
+        f.close()
+    if oracle is not None:
+        pd.DataFrame(orows).to_csv(ofile, index=False)
+    log('done')
+    if a.shards == 1:
+        finalize(run_dir)
+
+
+if __name__ == '__main__':
+    main()
