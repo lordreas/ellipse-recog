@@ -184,3 +184,20 @@ Runs `scale-s-x-*m*`; table `data/work/demos/scale/submap/tables/val_map.csv`. M
 route (Glen Shields outbound: 4.48 km): the frozen scan map holds 380 MB, 84.8 MB per km.
 
 MAP_TABLE
+
+## 4. Freeway (report; nothing chosen here)
+
+Map `freeway` (57.4 km, frozen objects and triples), the choices of section 2 applied once. Engine: the PyTorch
+engine under the exclusive GPU lock (GPU cap 16 GB; the kernel method with the in-place lookup of the agent
+"kernels" was not committed when these runs started). Common ICP: the tiled refiner of the freeway split.
+
+**Subsample and data.** Every 10th query of FA, FB, FC and every 20th of FN in route order (files
+`data/work/demos/scale/submap/freeway/uids_*.txt`): FA 568, FB 59, FC 496, FN 259. Only the map keyframes and
+the query frames of the freeway were on disk; the scans of the query submaps were fetched with
+`scripts/boreas/download.py --first <list> --only --no-images` (lists from
+[lidar_submap_freeway.py](../scripts/study/lidar_submap_freeway.py)): FC every scan within 40 m before the query
+(6,695 files, 27.9 GB; also for the odometry), FA and FB only the scans an oracle submap of 40 m at 4 m takes
+(2,944 files, 11.8 GB; 374 files, 1.6 GB). FN queries are Glen Shields frames, whose sequences are complete.
+41.3 GB in total.
+
+FREEWAY_TABLE

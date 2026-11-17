@@ -76,8 +76,10 @@ def run_rows(rid: str) -> list[dict]:
                      q_objects=float(h['n_obj'].median()), q_triples=float(h['tuples'].median()),
                      candidates=float(h['candidates'].median()), at_query_cap=100 * h['query_cap_hit'].mean(),
                      at_cand_cap=100 * h['cand_cap_hit'].mean(),
-                     map_objects=man.get('map_objects'), map_triples=man.get('map_triples'), map_views=man.get('map_views'),
-                     map_gpu_mb=man.get('map_gpu_mb'), route_km=km)
+                     route_km=km)
+            ms = man.get('map_stats', {}).get(m.rsplit('__', 1)[0])
+            ms = ms or {k: man.get(k) for k in ('map_objects', 'map_triples', 'map_views', 'map_gpu_mb')}
+            r.update(ms)
             if r['map_gpu_mb']:
                 r['mb_per_km'] = r['map_gpu_mb'] / km
             if O is not None:

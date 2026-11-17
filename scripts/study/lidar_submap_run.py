@@ -143,7 +143,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--config', default=str(CONFIG))
     ap.add_argument('--query', nargs='+', default=['scan'], help='one or more query variants, run on the same map')
-    ap.add_argument('--map', default='scan')
+    ap.add_argument('--map', nargs='+', default=['scan'], help='one or more maps, run one after the other')
     ap.add_argument('--map-min-obs', type=int, default=2, help='window map (form points): windows that must see an object')
     ap.add_argument('--query-cap', type=int, default=None,
                     help='labelled ablation: query triples (frozen 1,024); part of the method name')
@@ -179,16 +179,24 @@ def main():
     run.update({k: v for k, v in dict(map_split=a.map_split, sets=a.sets, split=a.split).items() if v is not None})
     cfg = RunConfig(name=a.run_id, map_split=run['map_split'], sets=run['sets'], split=run['split'], images=False)
     qspecs = [parse_spec(t, conf.get('query', {})) for t in a.query]
-    mspec = parse_spec(a.map, conf.get('map', {}))
+    mspecs = [parse_spec(t, conf.get('map', {})) for t in a.map]
     mparams = dict(conf['method'])
     if a.query_cap:
         mparams['engine'] = {**mparams['engine'], 'query_cap': a.query_cap}
-    method = OursSubmap(map_submap=None if mspec is None else {k: getattr(mspec, k) for k in
-                                                               ('length', 'spacing', 'form', 'merge_radius',
-                                                                'min_obs', 'motion')},
-                        map_min_obs=a.map_min_obs, gpu_memory_gb=a.gpu_gb, **mparams)
-    names = [f'{tag(qs)}{f"-qc{a.query_cap}" if a.query_cap else ""}__{tag(mspec, a.map_min_obs)}' for qs in qspecs]
-    name = names[0]
+
+    def make_method(mspec):
+        return OursSubmap(map_submap=None if mspec is None else {k: getattr(mspec, k) for k in
+                                                                 ('length', 'spacing', 'form', 'merge_radius',
+                                                                  'min_obs', 'motion')},
+                          map_min_obs=a.map_min_obs, gpu_memory_gb=a.gpu_gb, **mparams)
+
+    def names_of(mspec):
+        return [f'{tag(qs)}{f"-qc{a.query_cap}" if a.query_cap else ""}__{tag(mspec, a.map_min_obs)}'
+                for qs in qspecs]
+
+    mspec = mspecs[0]
+    method = make_method(mspec)
+    names = [nm for ms in mspecs for nm in names_of(ms)]
     part = a.part or f's{a.shard}'
     log_path = run_dir / f'run.{part}.log'
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -229,72 +237,82 @@ def main():
             method.build_submap_map(frames, work_root() / 'maps' / cfg.map_split / FROZEN_MAP_DIR, d, log=log)
         log(f'map {d}: {(d / "info.json").read_text() if (d / "info.json").exists() else "scan map"}')
         return
-    import torch
-    mem0 = torch.cuda.memory_allocated() if torch.cuda.is_available() else 0
-    lm_path, tuples_path, map_info = load_map(method, mspec, cfg, seqs, log)
-    eng = method.engine
-    map_gpu_mb = ((torch.cuda.memory_allocated() - mem0) / 2 ** 20) if torch.cuda.is_available() else None
-    log(f'map: {len(eng.map.x)} objects, {len(eng.map_tuples)} triples, {len(eng.map.views)} views')
-    if True:
-        man = dict(run=dict(name=a.run_id, map_split=cfg.map_split, sets=cfg.sets, split=cfg.split, every=a.every,
-                            budget_s=None), git=git_commit(), started=time.strftime('%Y-%m-%d %H:%M:%S'),
-                   query=[None if qs is None else qs.__dict__ for qs in qspecs],
-                   map=None if mspec is None else mspec.__dict__,
-                   map_info=map_info, map_objects=int(len(eng.map.x)), map_triples=int(len(eng.map_tuples)),
-                   map_views=int(len(eng.map.views)), map_gpu_mb=map_gpu_mb, methods={nm: method.config() for nm in names},
-                   maps={f'{nm}__{d}': dict(map_dir=str(tuples_path.parent)) for nm in names for d in ('nfa', 'line')})
-        mp = run_dir / 'manifest.json'
-        if mp.exists():                               # a second job on the same run adds its variants
-            old = json.loads(mp.read_text())
-            man['methods'] = {**old.get('methods', {}), **man['methods']}
-            man['maps'] = {**old.get('maps', {}), **man['maps']}
-        (run_dir / 'manifest.json').write_text(json.dumps(man, indent=1, default=str))
-    oracle = None
-    if a.oracle:
-        import map_oracle
-        from ellipse_recog.core.engine import EXTRA
-        ocfg, _ = map_oracle.frozen_engine_cfg()
-        cap = int({**EXTRA, **ocfg.extra}['max_candidates'])
-        M = map_oracle.MapData(lm_path, tuples_path, count=a.count)
-        oracle = (map_oracle, M, ocfg, cap)
     refiner = None
     if not a.no_icp:
         from ellipse_recog.eval.refine import Refiner
         refiner = Refiner.for_split(cfg.map_split, work_root(), cfg.roots()[2], seqs, log=log)
         refiner.threads = a.threads
-    variants = []
-    for nm, qobj in zip(names, qobjs):
-        files = {d: run_dir / 'results' / f'{nm}__{d}.{part}.jsonl' for d in ('nfa', 'line')}
-        done = set()
-        if files['nfa'].exists():
-            for line in files['nfa'].read_text().splitlines():
-                try:
-                    done.add(json.loads(line)['uid'])
-                except json.JSONDecodeError:
-                    pass
-        ofile = run_dir / f'oracle.{nm}.{part}.csv'
-        orows = pd.read_csv(ofile).to_dict('records') if (oracle and ofile.exists()) else []
-        variants.append(dict(name=nm, qobj=qobj, fh={d: open(p, 'a') for d, p in files.items()}, done=done,
-                             ofile=ofile, orows=orows))
-    qcap = int(method.ecfg.query_cap)
-    mcap = int(eng.opt['max_candidates'])
-    t_start = time.time()
-    for k, (_, q) in enumerate(queries.iterrows()):
-        todo = [v for v in variants if q['uid'] not in v['done']]
-        if not todo:
-            continue
-        seq = seqs(q['sequence'])
-        stamp = int(q['lidar_stamp'])
-        rec = seq.record(stamp, with_image=False)
-        for v in todo:
-            one(v, q, seq, rec, method, refiner, oracle, qcap, mcap, a, log)
-        if k % 25 == 0:
-            log(f'query {k + 1}/{len(queries)} ({(time.time() - t_start) / 60:.1f} min)')
-    for v in variants:
-        for f in v['fh'].values():
-            f.close()
-        if oracle is not None:
-            pd.DataFrame(v['orows']).to_csv(v['ofile'], index=False)
+    import torch
+    for mspec in mspecs:
+        import torch
+        mem0 = torch.cuda.memory_allocated() if torch.cuda.is_available() else 0
+        method = make_method(mspec)
+        names = names_of(mspec)
+        lm_path, tuples_path, map_info = load_map(method, mspec, cfg, seqs, log)
+        eng = method.engine
+        map_gpu_mb = ((torch.cuda.memory_allocated() - mem0) / 2 ** 20) if torch.cuda.is_available() else None
+        log(f'map: {len(eng.map.x)} objects, {len(eng.map_tuples)} triples, {len(eng.map.views)} views')
+        if True:
+            man = dict(run=dict(name=a.run_id, map_split=cfg.map_split, sets=cfg.sets, split=cfg.split, every=a.every,
+                                budget_s=None), git=git_commit(), started=time.strftime('%Y-%m-%d %H:%M:%S'),
+                       query=[None if qs is None else qs.__dict__ for qs in qspecs],
+                       map=None if mspec is None else mspec.__dict__,
+                       map_info=map_info, map_objects=int(len(eng.map.x)), map_triples=int(len(eng.map_tuples)),
+                       map_views=int(len(eng.map.views)), map_gpu_mb=map_gpu_mb, methods={nm: method.config() for nm in names},
+                       maps={f'{nm}__{d}': dict(map_dir=str(tuples_path.parent)) for nm in names for d in ('nfa', 'line')})
+            man['map_stats'] = {nm: dict(map_objects=int(len(eng.map.x)), map_triples=int(len(eng.map_tuples)),
+                                         map_views=int(len(eng.map.views)), map_gpu_mb=map_gpu_mb) for nm in names}
+            mp = run_dir / 'manifest.json'
+            if mp.exists():                               # another job or map on the same run adds its variants
+                old = json.loads(mp.read_text())
+                for k in ('methods', 'maps', 'map_stats'):
+                    man[k] = {**old.get(k, {}), **man[k]}
+            (run_dir / 'manifest.json').write_text(json.dumps(man, indent=1, default=str))
+        oracle = None
+        if a.oracle:
+            import map_oracle
+            from ellipse_recog.core.engine import EXTRA
+            ocfg, _ = map_oracle.frozen_engine_cfg()
+            cap = int({**EXTRA, **ocfg.extra}['max_candidates'])
+            M = map_oracle.MapData(lm_path, tuples_path, count=a.count)
+            oracle = (map_oracle, M, ocfg, cap)
+        variants = []
+        for nm, qobj in zip(names, qobjs):
+            files = {d: run_dir / 'results' / f'{nm}__{d}.{part}.jsonl' for d in ('nfa', 'line')}
+            done = set()
+            if files['nfa'].exists():
+                for line in files['nfa'].read_text().splitlines():
+                    try:
+                        done.add(json.loads(line)['uid'])
+                    except json.JSONDecodeError:
+                        pass
+            ofile = run_dir / f'oracle.{nm}.{part}.csv'
+            orows = pd.read_csv(ofile).to_dict('records') if (oracle and ofile.exists()) else []
+            variants.append(dict(name=nm, qobj=qobj, fh={d: open(p, 'a') for d, p in files.items()}, done=done,
+                                 ofile=ofile, orows=orows))
+        qcap = int(method.ecfg.query_cap)
+        mcap = int(eng.opt['max_candidates'])
+        t_start = time.time()
+        for k, (_, q) in enumerate(queries.iterrows()):
+            todo = [v for v in variants if q['uid'] not in v['done']]
+            if not todo:
+                continue
+            seq = seqs(q['sequence'])
+            stamp = int(q['lidar_stamp'])
+            rec = seq.record(stamp, with_image=False)
+            for v in todo:
+                one(v, q, seq, rec, method, refiner, oracle, qcap, mcap, a, log)
+            if k % 25 == 0:
+                log(f'query {k + 1}/{len(queries)} ({(time.time() - t_start) / 60:.1f} min)')
+        for v in variants:
+            for f in v['fh'].values():
+                f.close()
+            if oracle is not None:
+                pd.DataFrame(v['orows']).to_csv(v['ofile'], index=False)
+        del oracle, eng
+        method.engine = None
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
     log('done')
     if a.shards == 1:
         finalize(run_dir)
