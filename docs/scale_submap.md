@@ -226,9 +226,10 @@ Reading:
 - **Form objects (views of windows over the scan-map objects) shrinks the map without loss.** Fewer views give
   fewer and other triples: 10 m windows with 2 keyframes hold 1.92 M triples (46% of 4.18 M) and 42 MB per km
   (half); one-scan queries find 388 (scan map 384) and submap queries 408 (scan map 410), no wrong answer.
-- **With submap queries the map can keep only stable objects.** Objects seen by 3 keyframes of a 40 m window:
-  33,407 objects (49%), 1.04 M triples (25%), 25 MB per km (30%); submap queries still find 396, more than one scan
-  on the scan map (384), no wrong answer; one-scan queries drop to 353. With 4 keyframes (20,879 objects, 0.65 M
+- **With submap queries the map can keep only stable objects.** Objects seen by 3 keyframes of a 20 m window:
+  28,848 objects (42%), 0.98 M triples (23%), 24 MB per km (28%); submap queries still find 403, more than one
+  scan on the scan map (384), no wrong answer; one-scan queries find 379. 40 m windows with 3 keyframes are worse
+  at the same size (33,407 objects, 1.04 M triples; 396 and 353). With 4 keyframes of 40 m (20,879 objects, 0.65 M
   triples, 18 MB per km) submap queries find 401 with one near answer (0.65 m, 5.02 deg). The map oracle of the
   agent "map" found that the scan map cannot be thinned to stable objects for one-scan queries; a submap query
   is itself made of stable objects (seen from points 4 m apart), so it matches them.
@@ -238,17 +239,19 @@ Reading:
   is not. The line rejects it. Near answers (0.3-1.3 m, 5.0-6.0 deg) appear on 20 m windows (1-2 per run).
 
 **Choice (map): two operating points, both from this table.** (a) Half map: windows of 10 m, objects seen by 2
-keyframes (no loss for either query kind). (b) Stable map: windows of 40 m, objects seen by 3 keyframes (30% of
-the map; only with submap queries). Both are relative to the keyframe spacing of the map drive (2 m on Glen
-Shields, 2.6 m on the freeway). Section 3 and the freeway report both.
+keyframes (no loss for either query kind). (b) Stable map: windows of 20 m, objects seen by 3 keyframes (28% of
+the map in MB; small loss for one-scan queries, gain for submap queries). The 40 m windows with 3 keyframes were
+chosen first and replaced by (b) before any test or freeway run, when the 20 m row arrived (it was queued behind
+other jobs). Both are relative to the keyframe spacing of the map drive (2 m on Glen Shields, 2.6 m on the
+freeway). Section 3 and the freeway report both.
 
 MAP_FRONTIER
 
 ## 3. The 2 x 2 table on Glen Shields
 
 Query: one scan, or the chosen submap (40 m, 4 m apart, form objects, oracle odometry). Map: the frozen scan map,
-or the chosen window map (objects of the scan map, one view per 10 m window, objects seen by 2 keyframes of the
-window). Runs `scale-s-val-2x2` (validation) and `scale-s-test-2x2` (test, 6 jobs), with the common ICP and the
+or the chosen window maps (objects of the scan map, one view per window: (a) 10 m windows, objects seen by 2
+keyframes; (b) 20 m windows, objects seen by 3 keyframes). Runs `scale-s-val-2x2` (validation) and `scale-s-test-2x2` (test, 6 jobs), with the common ICP and the
 oracle; table script `lidar_submap_table.py --two-by-two`.
 
 ### 3.1 Validation
