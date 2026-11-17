@@ -21,7 +21,6 @@ Output: data/work/demos/scale/kernels/s3_queries.csv, s3_summary.csv
 from __future__ import annotations
 
 import argparse
-import heapq
 import math
 import sys
 import time
@@ -29,6 +28,8 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+
+torch = None
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'src'))
@@ -43,42 +44,64 @@ def decode(key: int):
     return g, ((k >> 40) & ((1 << 22) - 1)) - OX, ((k >> 18) & ((1 << 22) - 1)) - OX, k & 63
 
 
-def exact_share(fine_key, coarse_of_fine, pair, coarse_key, K: int) -> tuple[float, int, int]:
-    """Exact rule on one grid. fine_key / coarse_key / pair per candidate (numpy). Returns (share of candidates in
-    the refined coarse cells, refined cells, all coarse cells)."""
+def distinct_counts(key, pair):
+    """Distinct pairs per key (torch, GPU): (unique keys, counts)."""
+    import torch
+    u = torch.unique(torch.stack([key, pair], 1), dim=0)
+    return torch.unique_consecutive(u[:, 0], return_counts=True)
+
+
+def coarse_of(fine, f: int):
+    """Coarse key of fine keys (cells of f fine bins in x, y; 2 headings; z ignored)."""
+    kx = ((fine >> 40) & ((1 << 22) - 1)) - OX
+    ky = ((fine >> 18) & ((1 << 22) - 1)) - OX
+    ka = fine & 63
+    return ((torch_floordiv(kx, f) + OX) << 40) | ((torch_floordiv(ky, f) + OX) << 18) | (ka // 2)
+
+
+def torch_floordiv(a, f: int):
+    import torch
+    return torch.div(a, f, rounding_mode='floor')
+
+
+def exact_share(fine, pair, f: int, K: int):
+    """Exact rule on one grid (torch tensors per candidate). Returns (share of candidates in the refined coarse
+    cells, refined cells, all coarse cells, coarse keys and counts)."""
+    import torch
     n = len(pair)
-    if not n:
-        return 0.0, 0, 0
-    # distinct pairs per fine bin and per coarse cell
-    fk = np.unique(np.stack([fine_key, pair], 1), axis=0)[:, 0]
-    ufk, fcount = np.unique(fk, return_counts=True)
-    ck = np.unique(np.stack([coarse_key, pair], 1), axis=0)[:, 0]
-    uck, ccount = np.unique(ck, return_counts=True)
-    # coarse cell of every fine bin
-    first = {int(f): int(c) for f, c in zip(fine_key, coarse_of_fine)}
-    fine_by_cell: dict[int, list[int]] = {}
-    for f, c in zip(ufk, fcount):
-        fine_by_cell.setdefault(first[int(f)], []).append(int(c))
-    order = np.argsort(-ccount, kind='stable')
-    heap: list[int] = []                                   # the K largest fine counts so far (min-heap)
-    refined = []
-    for j, ci in enumerate(order):
-        refined.append(int(uck[ci]))
-        for v in fine_by_cell.get(int(uck[ci]), []):
-            if len(heap) < K:
-                heapq.heappush(heap, v)
-            elif v > heap[0]:
-                heapq.heapreplace(heap, v)
-        nxt = int(ccount[order[j + 1]]) if j + 1 < len(order) else 0
-        if len(heap) >= K and heap[0] >= nxt:
-            break
-        if j + 1 == len(order):
-            break
-    cand_in = np.isin(coarse_key, np.asarray(refined, np.int64)).sum()
-    return float(cand_in) / n, len(refined), len(uck)
+    coarse = coarse_of(fine, f)
+    ufk, fcount = distinct_counts(fine, pair)
+    uck, ccount = distinct_counts(coarse, pair)
+    order = torch.argsort(ccount, descending=True, stable=True)
+    rank = torch.empty_like(order)
+    rank[order] = torch.arange(len(order), device=order.device)
+    # coarse rank of every fine bin
+    fr = rank[torch.searchsorted(uck, coarse_of(ufk, f))]
+    cs = ccount[order]
+    C = len(cs)
+
+    def ok(j):                       # after refining the first j + 1 coarse cells, may we stop?
+        sel = fcount[fr <= j]
+        if len(sel) < K:
+            return j + 1 >= C
+        kth = torch.topk(sel, K).values[-1]
+        nxt = cs[j + 1] if j + 1 < C else torch.zeros((), dtype=cs.dtype, device=cs.device)
+        return bool(kth >= nxt)
+
+    lo, hi = 0, C - 1                # smallest j with ok(j) (monotone)
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if ok(mid):
+            hi = mid
+        else:
+            lo = mid + 1
+    refined = order[:lo + 1]
+    inside = torch.isin(coarse, uck[refined]).sum().item()
+    return inside / max(n, 1), lo + 1, C, uck, ccount
 
 
 def main():
+    global torch
     import torch
     from ellipse_recog.api import make_method
     from ellipse_recog.boreas.paths import work_root
@@ -116,9 +139,9 @@ def main():
         if '_t' in res and res.get('groups'):
             tt = res['_t']
             cand = tt['cand']
-            tq, ok = tri_fit_c(cand, tt['pool'], tt['x'], be.mtup, be.xm, float(be.cfg.fit_radius))
+            tq, ok = tri_fit_c(cand, tt['pool'], tt['x'], be.grid.tup, be.xm, float(be.cfg.fit_radius))
             keep = ok >= 0
-            tq, cand = tq[keep].cpu().numpy(), cand[keep].cpu().numpy()
+            tq, cand = tq[keep], cand[keep]
             pair = ((cand >> 32) // 6) * be.T + (cand & 0xffffffff)
             # correct group: a chosen group within 2 m and 5 deg of the truth (decision order of the groups)
             order = np.lexsort((-res['votes'], -res['count']))
@@ -133,31 +156,26 @@ def main():
             row.update(correct_group=-1 if correct is None else int(np.flatnonzero(order == correct)[0]))
             for g in (0, 1):
                 sh = 0.5 * g
-                kx = np.floor(tq[:, 0] / 3.0 + sh).astype(np.int64)
-                ky = np.floor(tq[:, 1] / 3.0 + sh).astype(np.int64)
-                kz = np.floor(tq[:, 2] / 3.0 + sh).astype(np.int64)
-                ka = np.floor(tq[:, 3] / math.radians(10.0) + sh).astype(np.int64) % NANG
-                fine = (((kx + OX) << 40) | ((ky + OX) << 18) | ((kz + OZ) << 6) | ka)
+                kx = torch.floor(tq[:, 0] / 3.0 + sh).long()
+                ky = torch.floor(tq[:, 1] / 3.0 + sh).long()
+                kz = torch.floor(tq[:, 2] / 3.0 + sh).long()
+                ka = torch.remainder(torch.floor(tq[:, 3] / math.radians(10.0) + sh).long(), NANG)
+                fine = ((kx + OX) << 40) | ((ky + OX) << 18) | ((kz + OZ) << 6) | ka
                 for C in a.cells:
                     f = int(round(C / 3.0))
-                    cx, cy, ca = np.floor_divide(kx, f), np.floor_divide(ky, f), np.floor_divide(ka, 2)
-                    coarse = ((cx + OX) << 40) | ((cy + OX) << 18) | ca
                     for K in (32, 8):
-                        share, nref, ncell = exact_share(fine, coarse, pair, coarse, K)
+                        share, nref, ncell, uck, ccount = exact_share(fine, pair, f, K)
                         row[f'g{g}_C{int(C)}_K{K}_share'] = share
                         row[f'g{g}_C{int(C)}_K{K}_cells'] = nref
                     row[f'g{g}_C{int(C)}_cells'] = ncell
-                    # rank of the coarse cell of the correct group (by distinct-pair count; ties counted ahead)
                     if correct is not None:
                         gg, gx, gy, ga = decode(int(gkey[correct]))
                         if gg == g:
-                            ck = np.unique(np.stack([coarse, pair], 1), axis=0)[:, 0]
-                            uc, cc = np.unique(ck, return_counts=True)
-                            mine = ((np.floor_divide(gx, f) + OX) << 40) | ((np.floor_divide(gy, f) + OX) << 18) | (ga // 2)
-                            j = np.searchsorted(uc, mine)
-                            own = int(cc[j]) if j < len(uc) and uc[j] == mine else 0
-                            row[f'C{int(C)}_rank'] = int((cc > own).sum()) + 1
-                            row[f'C{int(C)}_rank_ties'] = int((cc >= own).sum())
+                            mine = ((gx // f + OX) << 40) | ((gy // f + OX) << 18) | (ga // 2)
+                            j = int(torch.searchsorted(uck, torch.tensor(mine, device=uck.device)))
+                            own = int(ccount[j]) if j < len(uck) and int(uck[j]) == mine else 0
+                            row[f'C{int(C)}_rank'] = int((ccount > own).sum()) + 1
+                            row[f'C{int(C)}_rank_ties'] = int((ccount >= own).sum())
         rows.append(row)
         if qi % 50 == 0:
             print(f'{qi}/{len(queries)} {time.time() - t0:.0f} s', flush=True)

@@ -250,7 +250,7 @@ class OursGpu(Ours):
         if g['live_extraction']:
             from ..landmarks.base import make_extractor
             self.live = make_extractor('objects_gpu', **self.params['landmark_params'])
-        self.backend.warmup()
+        self.backend.warmup(compact=bool(g['compact']))
         self._warm_live()
         self._prepare_accept(workdir)
 

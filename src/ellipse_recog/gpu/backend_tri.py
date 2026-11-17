@@ -351,8 +351,11 @@ class TripleBackend:
                    match_pose=pose, match_q=mq, match_m=mm, timing=clock.times())
         return res
 
-    def warmup(self) -> None:
+    def warmup(self, compact: bool = False) -> None:
         """One query on map objects around the first one (kernel compilation, allocator)."""
         xm = self.xm.cpu().numpy()
         local = xm[np.linalg.norm(xm[:, :2] - xm[0, :2], axis=1) < 50] - xm[0]
-        self.run(local)
+        if compact or self.mtup is None:
+            self.run_compact(local)
+        else:
+            self.run(local)

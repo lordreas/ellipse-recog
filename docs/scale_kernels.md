@@ -103,6 +103,7 @@ torch (`HashGrid`), not per query.
 | `scale-k-test-tri-s1sub` | triples, cells 1 r, test split | `gpu-tri-test-{ab,c,de}` | 4,442 | 4,442 (3,818 answered) | 0 (bit-identical) |
 | | | `engine-tri-test-{ab,c,de}` | 4,442 | 4,442 | 1.6e-12 m |
 | `scale-k-fw-tri-s1sub` | triples, cells 1 r, freeway FA, FB, FC, FE, FN | `freeway-tri`, `freeway-tri-fc` (PyTorch) | 16,647 | 16,647 (7,908 answered) | 4.4e-11 m |
+| `scale-k-fw-quad-s1sub` | quads, cells 1 r, engine map, freeway | `freeway-quad`, `freeway-quad-fc` (PyTorch) | 16,647 | 16,647 (7,211 answered) | 3.6e-11 m |
 
 Freeway, `scale-k-fw-tri-s1sub` against the PyTorch runs (same answers; times under load, load average 23-28;
 working memory = GPU peak during the engine call - allocated after it):
@@ -270,3 +271,44 @@ not taken (4.8-22 times more candidates).
 The reference methods of step 5 are `ours_gpu_tri_k` (lookup `inplace:fmt=none`, `compact = true`), with
 `_noline`, `_cap4m`, `_nocap`; quads `ours_gpu_quad_k` (lookup `inplace:sub=1`, engine map) and `_noline`
 ([scripts/gpu/kernel_chosen_methods.py](../scripts/gpu/kernel_chosen_methods.py) writes them into both configs).
+
+## Timings on the freeway (measured under load)
+
+Same bench, 1,000 freeway queries (200 per set FA, FB, FC, FE, FN, evenly spaced), exclusive GPU lock,
+2026-11-17 21:11-21:12, **load average 20-28**. Output `data/work/demos/scale/kernels/bench_freeway.csv`.
+
+    PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True scripts/tools/gpu_lock.sh exclusive scripts/gpu/kernel_chain_a2.sh
+
+| Variant | Map on GPU, MB (MB per km, 57.36 km) | Build s / peak GB | Engine ms median / p95 / max | Working memory median / max, MB | Answers |
+|---|---|---|---|---|---|
+| frozen kernel triples (`ours_gpu_tri_frozen`, lookup writes all pairs) | 1,746 (30.4) | 5.0 / 4.3 | 2.36 / 3.95 / 9.63 | 185 / 404 | 470 answered of 1,000 |
+| S1, cells 1 r (`ours_gpu_tri_s1sub`) | 1,125 (19.6) | 12.5 / 5.0 | 2.21 / 3.13 / 12.2 | 152 / 152 | identical |
+| S1 + S2 (`ours_gpu_tri_s2`) | 1,125 (19.6) | 9.9 / 5.0 | 2.73 / 3.57 / 6.82 | 81.5 / 81.6 | identical |
+| chosen: S1 + S2 + S7 none, cells 2 r (`ours_gpu_tri_k`) | 436 (7.6) | 7.0 / 4.5 | 10.4 / 19.8 / 32.0 | 81.5 / 81.6 | identical |
+| frozen kernel quads (`ours_gpu_quad_frozen`, `index.npz`) | 1,594 (27.8) | 1.6 / 1.8 | 2.45 / 3.22 / 5.09 | 73.2 / 139.6 | 422 answered |
+| quads S1, cells 1 r, engine map (`ours_gpu_quad_s1sub`) | 1,155 (20.1) | 3.3 / 2.9 | 2.31 / 2.97 / 3.58 | 73.2 / 138.7 | identical (pose 1.5e-11 m) |
+
+The bench times are the back-end alone on a free GPU; the runner's `backend_s` in the runs is 2-3 times larger
+(the GPU is shared with other sessions there, and the runner adds its own work).
+
+**The cost of the chosen storage on the freeway.** Without a stored descriptor the lookup reads the three map
+objects of every examined triple. With cells of 2 x radius it examines many triples per probe, so the engine
+time rises from 2.7 to 10.4 ms (median) on the freeway, although Glen Shields showed only +0.7 ms (its cells are
+nearly empty). The choice stays (rule: Glen Shields only); the cells of 1 x radius examine far fewer triples (next
+rows).
+
+Second hold, 21:13-21:31 (it waited for the shared jobs), load average 15-24, same 1,000 queries; answers compared
+with `ours_gpu_tri_k` (first row):
+
+| Variant | Map on GPU, MB (MB per km) | Engine ms median / p95 / max | Working memory median / max, MB | Answered of 1,000 | Status changes |
+|---|---|---|---|---|---|
+| chosen `ours_gpu_tri_k` (none, cells 2 r) | 436 (7.6) | 9.72 / 19.0 / 31.6 | 81.5 / 81.6 | 470 | (reference) |
+| further variant `ours_gpu_tri_k8`: 8-byte map triples | 307 (5.4) | 10.1 / 19.6 / 31.5 | 81.5 / 81.6 | 470 | 0 (pose difference 0) |
+| alternative `ours_gpu_tri_k_sub` (none, cells 1 r) | 470 (8.2) | 5.95 / 11.3 / 17.7 | 81.5 / 81.6 | 470 | 0 |
+| cap 4 million, f32 cells 1 r (`ours_gpu_tri_s2_cap4m`) | 1,125 (19.6) | 2.98 / 7.84 / 11.4 | 82.7 / 278 | 483 | 29 |
+| no cap, f32 cells 1 r (`ours_gpu_tri_s2_nocap`) | 1,125 (19.6) | 2.86 / 7.64 / 17.2 | 82.7 / 479 | 481 | 31 |
+| cap 4 million, chosen storage (`ours_gpu_tri_k_cap4m`) | 436 (7.6) | 10.9 / 31.9 / 49.7 | 82.7 / 278 | 483 | 29 |
+| no cap, chosen storage (`ours_gpu_tri_k_nocap`) | 436 (7.6) | 10.7 / 31.7 / 66.8 | 82.7 / 479 | 481 | 31 |
+
+The quads bench rows are in the first table. Whether the extra answers of the lifted caps are right is in the
+full runs (step 5).
