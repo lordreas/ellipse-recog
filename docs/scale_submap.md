@@ -274,4 +274,32 @@ the query frames of the freeway were on disk; the scans of the query submaps wer
 (2,944 files, 11.8 GB; 374 files, 1.6 GB). FN queries are Glen Shields frames, whose sequences are complete.
 41.3 GB in total.
 
-FREEWAY_TABLE
+Runs `scale-s-fw-scanmap` (scan map), `scale-s-fw-winmap` (window maps), `scale-s-fw-odometry` (ICP odometry);
+table `data/work/demos/scale/submap/tables/fw_*.csv`. FN is not in the map by its label (more than 50 m from every
+freeway keyframe); its answers are Glen Shields frames 90-127 m from the freeway that the map sees (all within
+0.6 m of the truth), as in the stored runs.
+
+### 4.1 Scan map
+
+Decision without a line: found % (count), wrong answers in brackets when not 0; not-in-map sets: answered (of them wrong)
+
+| Cell | FA | FB | FC | FC 15-30 m | FC 30-40 m | FC 40-50 m | in-map | FN |
+|---|---|---|---|---|---|---|---|---|
+| scan to scan map | 94.9% (539) | 93.2% (55) | 42.5% (211) | 77.1% (74) | 44.4% (76) | 26.6% (61) | 71.7% (805) | 1 of 259 |
+| submap to scan map | 97.9% (556) | 94.9% (56) | 59.7% (296) | 87.5% (84) | 62.6% (107) | 45.9% (105) | 80.9% (908) | 3 of 259 |
+
+Decision line (frozen): found % (count), wrong answers in brackets when not 0; not-in-map sets: answered (of them wrong)
+
+| Cell | FA | FB | FC | FC 15-30 m | FC 30-40 m | FC 40-50 m | in-map | FN |
+|---|---|---|---|---|---|---|---|---|
+| scan to scan map | 95.1% (540) | 91.5% (54) | 40.3% (200) | 72.9% (70) | 41.5% (71) | 25.8% (59) | 70.7% (794) | 0 of 259 |
+| submap to scan map | 97.9% (556) | 94.9% (56) | 59.3% (294) | 86.5% (83) | 62.6% (107) | 45.4% (104) | 80.7% (906) | 0 of 259 |
+
+In-map queries, decision without a line: found before / after the common ICP; oracle at the true pose; query and map sizes (medians per query)
+
+| Cell | found before / after ICP | objects within 0.8 m | triples with a true hit | true hits | query objects | query triples | at query cap | candidates | at candidate cap | map objects | map triples | map MB per km |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| scan to scan map | 805 / 792 | 59% | 6.0% | 51 | 159 | 1024 | 94% | 507k | 78% | 626,189 | 34.38 M | 51 |
+| submap to scan map | 908 / 886 | 73% | 10.1% | 103 | 222 | 1024 | 99% | 546k | 89% | 626,189 | 34.38 M | 51 |
+
+FREEWAY_WIN
