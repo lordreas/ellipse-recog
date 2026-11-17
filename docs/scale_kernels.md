@@ -5,7 +5,9 @@ Items S1, S7, S2, the decision without a line in the kernels, the reference runs
 (`ours_gpu_tri_live`, `ours_gpu_vote_live`, `ours_engine_tri`, `ours_engine`) are unchanged. New run ids start
 with `scale-k-`. Outputs: `data/work/demos/scale/kernels/`.
 
-Status: work in progress; this file is updated after every step.
+Status (2026-11-17, 23:10): S1, S7, S2, the decision without a line in the kernels, the freeway and Glen Shields
+validation reference runs and the S3 analysis are done; the Glen Shields test reference runs and the freeway runs
+with the lifted caps are running (sections below say which numbers exist). Times are measured under load.
 
 ## How to run
 
@@ -468,3 +470,21 @@ the dense object grid of this small map), quads `k` 214 MB.
 Identity: (a) triples equal `gpu-tri-val` (bit-identical) and `engine-tri-val`; (b) triples equal
 `noline-val:ours_engine_tri_noline` (523 of 523, 3.3e-13 m); (a) quads equal `engine-val` (2.9e-13 m); (b) quads
 equal `noline-val:ours_engine_noline` (2.9e-13 m). All after-ICP columns copied from those runs (identical poses).
+
+## Not done, not verified, caveats
+
+- Times are measured under load (load average 15-56 on 16 cores); the lead repeats them on the idle machine. The
+  bench commands are given above. Memory numbers and answer identity do not depend on the load.
+- Quads: S1 only (in-place lookup, engine map). The compact pipeline (S2) and the storage options (S7) exist for the
+  triples only; the six-number ablation of the quads was not run.
+- The 4-number descriptors were run with float16 only (rel8 4-number variant built and smoke-tested on 10 queries).
+- S3: analysis only (by the plan), no hierarchical table built.
+- The no-cap variant keeps all candidates of a query (8 B each plus about 40 B in the vote stage at the peak): its
+  working memory grows with the candidates and so with the map (0.48 GB at most on 1,000 freeway queries); only
+  the capped variants meet "independent of the map size".
+- Library glue left in the query path of the kernel methods: tensor allocation (torch), `torch.cumsum` (bucket
+  offsets, run starts), `torch.sort` (bin keys; the one straddling bucket with 1 x radius cells), `torch.topk`
+  (kept for the reference's tie order), `torch.cat` and one copy to the host for the result. The frozen kernel
+  methods use the same kinds of glue. The reference grid of the lookup is built once per map with torch.
+- The 8-byte map triples need an order of the map objects along the drive (first map keyframe that saw an object);
+  with another order more triples fall into the side table (98.6% fit on Glen Shields, 100% on the freeway).
