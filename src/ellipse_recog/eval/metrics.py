@@ -8,9 +8,24 @@ import pandas as pd
 LEVELS = [('place', 15.0, 180.0), ('2m5d', 2.0, 5.0), ('0.5m5d', 0.5, 5.0), ('0.25m2d', 0.25, 2.0)]
 IN_MAP = ('same', 'opposite')
 BLOCK_M = 100.0
+# Reference only (2026-11-17, user's request): the common ICP with a fitness gate. The ICP result is used if its
+# fitness (share of scan points within 0.5 m of the dense map) is at least this value; otherwise the pose of
+# the method stays. Chosen on the Glen Shields validation region alone: the ICP moves 9 of 387 right answers
+# of the frozen triples out of (2 m, 5 deg) there, all with a fitness of 0.37-0.47, and the answers it keeps
+# have a fitness of 0.60 or more. The columns "after ICP" are not changed by this; see scripts/boreas/icp_gate.py.
+FITNESS_GATE = 0.5
 
 
-def errors(df: pd.DataFrame, icp: bool) -> tuple[np.ndarray, np.ndarray]:
+def errors(df: pd.DataFrame, icp) -> tuple[np.ndarray, np.ndarray]:
+    """Translation and rotation error per row (inf = no answer). ``icp``: False = pose of the method, True =
+    after the common ICP, 'gate' = after the ICP where its fitness is at least ``FITNESS_GATE``, else before."""
+    if icp == 'gate':
+        te0, re0 = errors(df, False)
+        if 'te_icp' not in df or 'fitness' not in df:
+            return te0, re0
+        te1, re1 = errors(df, True)
+        use = (pd.to_numeric(df['fitness'], errors='coerce').fillna(0.0).to_numpy() >= FITNESS_GATE) & np.isfinite(te1)
+        return np.where(use, te1, te0), np.where(use, re1, re0)
     te = df['te_icp' if icp else 'te'] if (not icp or 'te_icp' in df) else pd.Series(np.nan, index=df.index)
     re = df['re_icp' if icp else 're'] if (not icp or 're_icp' in df) else pd.Series(np.nan, index=df.index)
     te = pd.to_numeric(te, errors='coerce').fillna(np.inf).to_numpy()
@@ -19,7 +34,7 @@ def errors(df: pd.DataFrame, icp: bool) -> tuple[np.ndarray, np.ndarray]:
     return np.where(ok, te, np.inf), np.where(ok, re, np.inf)
 
 
-def correct(df: pd.DataFrame, level: str, icp: bool = False) -> np.ndarray:
+def correct(df: pd.DataFrame, level: str, icp=False) -> np.ndarray:
     _, t, r = next(L for L in LEVELS if L[0] == level)
     te, re = errors(df, icp)
     return (te <= t) & (re <= r)
@@ -33,6 +48,7 @@ def recall_table(df: pd.DataFrame, by=('method', 'set')) -> pd.DataFrame:
         for name, _, _ in LEVELS:
             row[name] = correct(g, name).mean()
             row[name + '_icp'] = correct(g, name, True).mean() if 'te_icp' in g else np.nan
+            row[name + '_gate'] = correct(g, name, 'gate').mean() if 'te_icp' in g else np.nan
         te, re = errors(g, False)
         good = correct(g, 'place')
         row['med_te'] = float(np.median(te[good])) if good.any() else np.nan

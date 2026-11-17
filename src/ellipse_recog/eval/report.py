@@ -63,6 +63,15 @@ def write_report(run_dir: Path, df: pd.DataFrame) -> dict:
             name = r['method'] + (' (reference)' if r['method'].split('@')[0] in REFERENCE else '')
             lines.append(f"| {name} | {r['n']} | " + ' | '.join(cells) + f" | {med} | {_pct(r['answered'])} |")
         lines.append('')
+    if has_icp and not shown.empty:
+        lines += [f'### Reference: ICP with a fitness gate of {M.FITNESS_GATE}', '',
+                  'The ICP result is used only if its fitness reaches the gate; otherwise the pose of the method '
+                  'stays. Each cell: after ICP / after ICP with the gate, %.', '',
+                  '| set | method | place | 2 m, 5° | 0.5 m, 5° | 0.25 m, 2° |', '|---|---|---:|---:|---:|---:|']
+        for _, r in shown.iterrows():
+            lines.append(f"| {r['set']} | {r['method']} | " +
+                         ' | '.join(f"{_pct(r[L + '_icp'])} / {_pct(r[L + '_gate'])}" for L, _, _ in M.LEVELS) + ' |')
+        lines.append('')
     tt = M.timing_table(df)
     if not tt.empty:
         lines += ['### Time per query (median / 95th percentile, s)', '', '| method | localize | ' +
