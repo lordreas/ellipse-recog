@@ -51,16 +51,25 @@ file, `data/work/demos/scale/submap/odometry_gs_val.csv`):
 
 | Travel before the query | 5 m | 10 m | 20 m | 40 m |
 |---|---|---|---|---|
-| translation, median / p90 / largest | 0.023 / 0.050 / 0.149 m | 0.030 / 0.059 / 0.187 m | 0.045 / 0.081 / 0.286 m | 0.087 / 0.130 / 0.210 m |
-| rotation, median / p90 / largest | 0.049 / 0.126 / 0.587 deg | 0.057 / 0.144 / 0.587 deg | 0.069 / 0.152 / 0.648 deg | 0.095 / 0.183 / 0.504 deg |
+| translation, median / p90 / largest | 0.023 / 0.050 / 0.148 m | 0.030 / 0.059 / 0.187 m | 0.046 / 0.081 / 0.286 m | 0.087 / 0.130 / 0.210 m |
+| rotation, median / p90 / largest | 0.048 / 0.125 / 0.587 deg | 0.057 / 0.144 / 0.587 deg | 0.069 / 0.152 / 0.648 deg | 0.095 / 0.182 / 0.504 deg |
+
+Freeway, far carriageway (FC subsample of section 4, 496 queries, 26 m/s median; only the scans within 40 m before
+the query are on disk, so 337 windows reach 40 m): 0.028 / 0.076 / 0.50 m and 0.033 / 0.062 / 0.17 deg at 10 m,
+0.042 / 0.116 / 0.70 m and 0.052 / 0.084 / 0.16 deg at 20 m, 0.076 / 0.152 / 0.67 m and 0.097 / 0.139 / 0.26 deg
+at 40 m (median / p90 / largest); velocity error 0.17 m/s median, 1.1 m/s p99, 2.3 m/s largest
+(`odometry_fw_fc.csv`).
 
 Velocity of the query scan (its de-skew): error 0.14 m/s median, 0.32 m/s p90 (2% at the median speed of 7.6
 m/s). One query is the first scan of its sequence: no scan before it, so its submap is the query scan alone, de-
-skewed with zero velocity (error 9.2 m/s). The first version of the odometry failed on 21 of the 109 E queries
-(off-route drive at 22-23 m/s, 2.2 m between scans): with no velocity yet, the first registration of the query
-scan locked at zero motion (up to 22 m drift over 40 m). The first registration now runs coarse to fine
-(correspondences up to 6 m on 1 m voxels, then 3 m on 0.5 m voxels, then the normal registration); all 109 E
-windows then drift 0.06 m (median) over 40 m. Both versions: the table above is the second.
+skewed with zero velocity (error 9.2 m/s). Two earlier versions of the first registration failed: from zero
+motion it locked at zero motion on 21 of the 109 E queries (off-route drive at 22-23 m/s; up to 22 m drift over
+40 m); coarse to fine it still failed on 6 of 361 FC windows (26-32 m/s), because two scans de-skewed with zero
+velocity (a sweep spans 3 m at 30 m/s) align best at a wrong shift on a freeway. Final rule
+(`OdometryMotion._first_pair`): 25 motion hypotheses (none; 1.5, 3, 4.5 m in 8 horizontal directions), each
+with both scans de-skewed with its own velocity and registered coarsely; the result with the most inliers that
+agrees with its hypothesis within 1 m is refined. The tables are those of the final rule (no failure on Glen
+Shields validation or FC).
 
 **Two forms** ([build.py](../src/ellipse_recog/submap/build.py)):
 
