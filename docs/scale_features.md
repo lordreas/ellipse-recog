@@ -1,0 +1,238 @@
+# Object features as a lookup key (scale plan item S5)
+
+Agent "features", started 2026-11-17 19:38. Plan: [scale_plan.md](scale_plan.md), item S5 and decision D5.
+Question of the user: can object features (curvature, shape, height, intensity) split the lookup, so that a
+query examines fewer map triples and gets fewer candidates on a large map? A key needs (a) repeatability: the
+feature of one physical object agrees between the query scan and the map; (b) selectivity: the feature
+splits the map objects. Every choice is made on Glen Shields validation (map split `outbound`); the freeway
+tables are reported and choose nothing.
+
+Status: steps 1 (Glen Shields part), 2 and 3 (Glen Shields part) done; the rest is running.
+
+## Data and code
+
+- Objects: the frozen extractor (`objects`, `max_range` 100 m, `max_footprint` 4 m, `min_extent_z` 0.25 m,
+  `min_points` 6). [object_features.py](../src/ellipse_recog/landmarks/object_features.py) repeats its steps and
+  keeps the points of every object. Every re-extracted frame was compared with the stored landmark cache
+  `objects-ec9a8b6d43`: all 6,894 frames give the same objects (count and centroids bit-identical). The caches
+  and maps were only read.
+- Features of one object from one scan (24 numbers): `height` (vertical extent), `top` and `base` (highest and
+  lowest point above the local ground), `hmean` (mean height of the voxel points above the local ground),
+  `major`, `minor`, `footprint`, eigenvalue shape `linearity`, `planarity`, `scattering`, `verticality`,
+  local surface `curvature` and `roughness` (median over the points, neighbours within 0.45 m), vertical
+  profile `slice0`-`slice3` (point share at 0.3-1, 1-2, 2-3, 3-6 m above ground), `width_ratio` (upper against
+  lower half), `nvox`, `density` (raw points x range^2), intensity `int_mean`, `int_std`, `int_med`.
+- Map object feature: a map object is merged from several observations (one per keyframe that saw it; Glen
+  Shields median 5 observations, freeway 6). Its feature is the median over its observations. The tables also
+  give the agreement with single observations ("per observation").
+- Frames ([feature_extract.py](../scripts/study/feature_extract.py), 4 processes, 9.6 min for the freeway):
+  - Glen Shields: all 2,237 map keyframes and the 523 validation queries (A 69, B 21, B2 21, C 217, D 86,
+    E 109).
+  - Freeway: three stretches of 2 km of the map drive, route km 0-2 (FB, 0-15 m), 30-32 (FC, 30-50 m) and
+    47-49 (FC, 15-30 m), fixed before any feature was computed. Map keyframes with 150 m on both sides: 2,946
+    of 22,003. Queries whose nearest map keyframe (true position) lies in a stretch: 1,188 (FA 593, FB 192,
+    FC 403). 71,663 of the 626,189 map objects have all observations in these keyframes; only they have
+    features.
+- Pairs ([feature_pairs.py](../scripts/study/feature_pairs.py); ground truth only here): a true pair is a query
+  object moved with the true pose whose nearest map object is within 0.8 m (the hash radius). A random pair is
+  every query object with one random map object of the region (Glen Shields: map objects within 100 m of a
+  validation query, 13,388; freeway: the 71,663 of the stretches). Glen Shields: 48,022 true pairs (60% of
+  80,068 query objects); freeway: 101,873 (60% of 170,455). Check of the observation order: an observation lies
+  0.20 m from its merged map object (median; p99 0.58 m, below the merge radius 0.6 m).
+
+## Step 1: the test of 2026-11-12 again (feature `geom`)
+
+Measure as on 2026-11-12: per candidate the cosine of the `geom` feature of its object pairs, mean over the
+pairs; the threshold that keeps a share of the candidates at the true pose (2 m, 5 deg heading); the share of
+the other candidates it keeps. Here for the frozen triples `ours_engine_tri`, on the engine's own lookup rows
+([feature_lookup.py](../scripts/study/feature_lookup.py) repeats the engine's lookup and fits; its candidate
+counts equal the stored runs). For triples every lookup row passes the fit (`fits` = `candidates` in every
+query), so "before" and "after the fit" are the same. Script: [feature_gate.py](../scripts/study/feature_gate.py).
+
+Glen Shields validation, all 523 queries (78,823 rows at the true pose, 28.9 million other rows; others
+sampled 4,000 per query and weighted):
+
+| set | queries | other rows kept at 99 / 95 / 90 / 80% of the true rows | fixed thresholds of "all": 90% (cos 0.941) true / other kept |
+|---|---|---|---|
+| A | 69 | 55 / 32 / 21 / 11% | 90 / 20% |
+| B | 21 | 42 / 18 / 11 / 5% | 94 / 15% |
+| B2 | 21 | 50 / 28 / 17 / 8% | 88 / 15% |
+| C | 217 | 57 / 31 / 20 / 11% | 90 / 20% |
+| D | 86 | 56 / 27 / 17 / 9% | 90 / 17% |
+| E (not in map) | 109 | - | - / 17% |
+| all | 523 | 54 / 29 / 19 / 10% | 90 / 19% |
+
+- At 90% of the true rows, 19% of the other rows stay (2026-11-12, quads of `ours_vote`: 16%). The frozen quads
+  `ours_engine` on the same queries: 20%.
+- A key needs every pair to agree. With the smallest cosine of the three pairs instead of the mean: 30% of the
+  other rows stay at 90% of the true rows.
+- Freeway (FA, FB, FC; same measure, thresholds of Glen Shields): pending (the job waits for the exclusive GPU
+  lock).
+
+`geom` is a continuous similarity, not a class. Steps 2 and 3 measure what classes can do.
+
+## Step 2: repeatability and selectivity per feature
+
+Script: [feature_study.py](../scripts/study/feature_study.py). Key design: k equal-frequency classes (borders =
+quantiles of the region's map objects), and a margin on the query side (a query value within the margin of a
+border probes both classes). Agreement = share of true pairs whose map class is probed; pass = share of random
+pairs whose map class is probed; factor = 1 / pass. For each target agreement the design with the largest
+factor (k from 2 to 8, 71 margins). Chosen on Glen Shields validation.
+
+**Glen Shields validation** (48,022 true pairs, 80,068 random pairs). Cells: classes, margin, agreement, pass,
+factor.
+
+| feature | true |d| p50 / p90 | random |d| p50 | rank corr. (true pairs) | MI, 8 classes (bits of 3) | key at 90% | key at 95% | key at 99% |
+|---|---|---|---|---|---|---|---|---|
+| hmean (m) | 0.21 / 1.07 | 1.58 | 0.90 | 1.20 | 6, 0.65, 90.1%, 38%, 2.65 | 5, 1.12, 95.1%, 53%, 1.89 | 6, 2.53, 99.0%, 79%, 1.26 |
+| top (m) | 0.26 / 1.35 | 1.73 | 0.88 | 1.08 | 5, 0.78, 90.2%, 42%, 2.37 | 8, 1.60, 95.0%, 55%, 1.81 | 8, 3.01, 99.1%, 81%, 1.24 |
+| slice3 | 0 / 0.36 | 0.43 | 0.86 | 0.69 | 4, 0.10, 90.0%, 48%, 2.10 | 8, 0.41, 95.4%, 60%, 1.66 | 2, 0.58, 99.0%, 85%, 1.18 |
+| base (m) | 0.19 / 1.38 | 1.49 | 0.82 | 0.82 | 4, 0.74, 90.0%, 48%, 2.09 | 8, 1.66, 95.2%, 61%, 1.65 | 4, 2.86, 99.3%, 86%, 1.17 |
+| slice0 | 0.02 / 0.28 | 0.21 | 0.83 | 0.69 | 6, 0.13, 90.3%, 57%, 1.76 | 8, 0.28, 95.3%, 66%, 1.52 | 6, 0.64, 99.1%, 83%, 1.20 |
+| density | 0.50 / 1.61 | 1.38 | 0.74 | 0.57 | 5, 1.17, 90.2%, 58%, 1.73 | 8, 1.83, 95.2%, 71%, 1.41 | 6, 2.87, 99.1%, 90%, 1.11 |
+| verticality | 0.10 / 0.51 | 0.34 | 0.73 | 0.54 | 6, 0.42, 90.2%, 68%, 1.48 | 5, 0.56, 95.5%, 80%, 1.25 | 2, 0.51, 99.1%, 92%, 1.09 |
+| height (m) | 0.31 / 1.29 | 0.69 | 0.69 | 0.49 | 4, 0.71, 90.0%, 68%, 1.47 | 6, 1.21, 95.2%, 81%, 1.24 | 2, 1.32, 99.1%, 94%, 1.07 |
+| int_std | 2.9 / 10.5 | 5.4 | 0.62 | 0.35 | 3, 5.2, 90.3%, 71%, 1.42 | 3, 7.5, 95.2%, 80%, 1.25 | 3, 14, 99.1%, 95%, 1.05 |
+| footprint | 0.63 / 2.02 | 1.30 | 0.66 | 0.42 | 8, 1.69, 90.4%, 71%, 1.41 | 5, 2.02, 95.0%, 82%, 1.22 | 5, 3.18, 99.1%, 95%, 1.06 |
+| int_mean | 3.9 / 15.8 | 7.2 | 0.59 | 0.31 | 2, 5.7, 90.8%, 73%, 1.38 | 2, 7.5, 95.1%, 82%, 1.22 | none |
+| major (m) | 0.37 / 1.29 | 0.79 | 0.64 | 0.38 | 8, 1.11, 90.2%, 73%, 1.38 | 8, 1.45, 95.0%, 83%, 1.20 | 5, 2.08, 99.1%, 97%, 1.03 |
+| scattering | 0.03 / 0.14 | 0.06 | 0.65 | 0.42 | 2, 0.04, 90.3%, 74%, 1.36 | 2, 0.06, 95.3%, 89%, 1.13 | none |
+| roughness (m) | 0.010 / 0.035 | 0.023 | 0.63 | 0.38 | 4, 0.02, 90.4%, 78%, 1.28 | 6, 0.04, 95.4%, 87%, 1.15 | 5, 0.05, 99.0%, 96%, 1.04 |
+| curvature | 0.015 / 0.060 | 0.031 | 0.62 | 0.36 | 2, 0.02, 90.7%, 80%, 1.26 | 3, 0.04, 95.1%, 88%, 1.14 | 2, 0.07, 99.1%, 97%, 1.03 |
+| linearity | 0.11 / 0.35 | 0.18 | 0.51 | 0.24 | 2, 0.18, 90.0%, 80%, 1.25 | 6, 0.38, 95.1%, 91%, 1.10 | none |
+| planarity | 0.09 / 0.30 | 0.13 | 0.43 | 0.17 | 2, 0.15, 90.5%, 84%, 1.19 | 6, 0.31, 95.0%, 92%, 1.08 | none |
+| width_ratio | 0.23 / 0.71 | 0.31 | 0.25 | 0.07 | 2, 0.40, 90.4%, 86%, 1.16 | 3, 0.69, 95.2%, 93%, 1.07 | none |
+
+Not in the table (factor at 90% below 1.6): slice1, slice2, nvox, minor, int_med. Curvature and roughness are
+NaN for 21% of the objects (fewer than 5 neighbours); NaN counts as "every class". Full table:
+`data/work/demos/scale/features/study_gs_validation.md`.
+
+Two features together (both must agree; search over the Pareto designs of the 8 best features):
+
+| target agreement | features | classes | agreement | random pass | factor |
+|---|---|---|---|---|---|
+| 90% | hmean + density | 6 x 8 | 90.2% | 34% | 2.93 |
+| 95% | hmean + density | 8 x 6 | 95.1% | 50% | 1.99 |
+| 97% | hmean + slice0 | 8 x 8 | 97.1% | 61% | 1.65 |
+| 99% | hmean + slice0 | 8 x 8 | 99.0% | 77% | 1.30 |
+
+Correlation between features (rank, over the map objects): the height group is one feature: top-hmean 0.96,
+base-hmean 0.93, hmean-slice3 0.93, hmean-slice0 -0.89; also minor-footprint 0.96, curvature-roughness 0.95,
+linearity-planarity -0.90, int_mean-int_med 0.88. So the best second feature is from another group (density).
+
+**Agreement by group** (true pairs; each feature with its 90% key of Glen Shields validation):
+
+| group | true pairs | hmean | top | base | slice0 | density | curvature | planarity | int_mean |
+|---|---|---|---|---|---|---|---|---|---|
+| (random pairs pass) | 80,068 | 38% | 42% | 48% | 57% | 58% | 80% | 84% | 73% |
+| set A (same direction, 2020-12) | 9,101 | 91.0% | 91.2% | 90.6% | 90.4% | 92.6% | 91.6% | 91.1% | 96.1% |
+| set B (opposite, map session) | 3,848 | 91.1% | 91.1% | 90.3% | 92.9% | 91.9% | 91.3% | 90.8% | 97.3% |
+| set B2 (opposite, 2020-12) | 3,679 | 88.2% | 89.3% | 88.3% | 91.0% | 91.7% | 90.6% | 90.2% | 95.3% |
+| set C (same direction, 2021) | 20,898 | 90.4% | 90.3% | 90.5% | 89.4% | 89.3% | 90.7% | 90.4% | 87.7% |
+| set D (opposite, 2021) | 10,496 | 89.1% | 89.1% | 89.0% | 90.8% | 88.8% | 89.4% | 90.4% | 88.2% |
+| range 0-20 m | 8,442 | 96.5% | 95.4% | 94.5% | 92.8% | 83.5% | 86.7% | 89.9% | 94.3% |
+| range 20-40 m | 17,700 | 89.8% | 90.4% | 89.7% | 91.7% | 89.3% | 89.5% | 90.4% | 94.3% |
+| range 40-60 m | 9,371 | 89.8% | 90.5% | 90.4% | 89.6% | 93.5% | 93.3% | 91.7% | 90.5% |
+| range 60-100 m | 12,509 | 86.6% | 86.2% | 87.3% | 87.1% | 93.6% | 93.0% | 90.3% | 83.5% |
+| view angle 0-45 deg | 34,015 | 90.6% | 90.3% | 90.8% | 90.5% | 93.0% | 91.1% | 90.9% | 91.3% |
+| view angle 45-135 deg | 12,079 | 88.8% | 89.8% | 88.1% | 89.7% | 83.3% | 89.2% | 89.7% | 89.5% |
+| view angle 135-180 deg | 1,928 | 89.8% | 90.7% | 88.1% | 90.6% | 84.4% | 92.3% | 89.3% | 88.5% |
+| session 2021-01 snow | 9,193 | 90.6% | 90.8% | 90.5% | 90.7% | 90.7% | 90.8% | 90.8% | 86.0% |
+| session 2021-04 rain | 10,801 | 89.7% | 90.6% | 89.8% | 90.2% | 91.1% | 91.3% | 90.6% | 94.9% |
+| session 2021-07 summer | 5,104 | 89.4% | 88.4% | 89.4% | 88.5% | 86.2% | 88.9% | 89.0% | 83.1% |
+| session 2021-09 night | 6,296 | 89.9% | 88.7% | 90.4% | 89.1% | 86.1% | 89.0% | 90.5% | 82.3% |
+
+Per observation (map side = one keyframe's object, 651,496 pairs): hmean 92.9%, top 91.8%, base 91.9%,
+density 90.8%, curvature 93.3%, int_mean 89.6%.
+
+**Freeway, the Glen Shields designs applied unchanged** (101,873 true pairs, 170,455 random pairs; full table
+`study_freeway_with_gs_validation.md`):
+
+| feature | key at 90% of Glen Shields: agreement, pass, factor | key at 95% | key at 99% |
+|---|---|---|---|
+| hmean | 92.5%, 46%, 2.15 | 96.4%, 59%, 1.71 | 99.2%, 79%, 1.26 |
+| top | 92.8%, 47%, 2.13 | 96.4%, 58%, 1.74 | 99.3%, 78%, 1.29 |
+| slice0 | 87.3%, 44%, 2.29 | 93.0%, 52%, 1.91 | 98.6%, 75%, 1.33 |
+| base | 92.8%, 60%, 1.68 | 96.6%, 70%, 1.42 | 99.4%, 87%, 1.14 |
+| density | 92.9%, 65%, 1.54 | 96.9%, 77%, 1.30 | 99.5%, 94%, 1.07 |
+| curvature | 91.6%, 79%, 1.26 | 94.9%, 86%, 1.16 | 99.1%, 97%, 1.04 |
+| int_mean | 97.8%, 90%, 1.12 | 98.8%, 92%, 1.09 | none |
+
+By set (90% keys): hmean FA 94.1%, FB 93.4%, FC 15-30 m 85.5%, FC 30-50 m 88.7%; top 94.4 / 93.1 / 86.6 /
+89.1%; density 95.0 / 91.8 / 89.6 / 86.6%. By range: hmean 97.5% at 0-20 m, 91.1% at 60-100 m. Viewing angle
+135-180 deg: hmean 96.3%. With the borders at the same quantile levels of the freeway's own map objects instead
+of the Glen Shields borders: hmean 93.9% agreement at 48% pass (about the same).
+
+**Reading of step 2.**
+
+- No feature is both repeatable and selective. At 90% agreement per object the best feature (hmean) passes 38%
+  of random pairs (Glen Shields; freeway 46%); at 95% it passes 53% (59%); at 99% 79% (79%). Two features
+  together add little: 34% at 90%, 50% at 95%.
+- The useful features all measure height above the local ground (hmean, top, base, the profile slices); they
+  are one feature (rank correlation 0.89-0.96). They do not depend on the session (snow, rain, summer, night:
+  88-91% at the 90% key) or on the viewing side (opposite side 88-91% on Glen Shields, 96% on the freeway).
+  They drop with range: 96.5% at 0-20 m, 86.6% at 60-100 m (Glen Shields).
+- Curvature, roughness, eigenvalue shape (linearity, planarity, scattering), footprint and width ratio are
+  weak: at 90% agreement they pass 74-86% of random pairs (factor 1.2-1.4). Curvature is not a usable key.
+- Intensity depends on the session (int_mean at its 90% key: 96-97% in the 2020 sessions, 82-86% in snow,
+  summer and night) and on the sensor: the 2025 scans have another intensity scale (median 12 against 9,
+  99th percentile 63 against 100), so the Glen Shields borders do not split the freeway objects (pass 90%).
+  Not usable for cross-dataset maps.
+- `density` (points x range^2) depends on the viewing side and range (83-84% at 45-180 deg on Glen Shields).
+
+## Step 3: what a key would save (Glen Shields validation)
+
+Script: [feature_key.py](../scripts/study/feature_key.py). The engine's lookup of every query, with each design
+of step 2 as a class key: a map triple is stored under the class triple of its objects; a query triple probes
+every class triple its objects allow. Counted per query: examined map triples (all triples of the probed grid
+cells) and those the key keeps; lookup rows (candidates) and those kept; rows at the true pose and those
+kept. No Glen Shields validation query reaches the cap, so the factor on candidates is exact here.
+
+Cells: factor on examined triples / factor on candidates / share of the true rows kept (pooled over the
+queries of the set). 414 in-map queries, 109 not in map.
+
+| design (step 2, per object) | A | B | B2 | C | D | E | all in map |
+|---|---|---|---|---|---|---|---|
+| hmean 90% | 4.82 / 3.06 / 88.9% | 4.27 / 2.74 / 94.4% | 4.43 / 2.84 / 90.1% | 4.65 / 2.86 / 92.3% | 4.54 / 2.91 / 94.7% | 3.98 / 2.50 | 4.64 / 2.90 / 92.2% |
+| hmean 95% | 2.50 / 1.99 / 94.9% | 2.26 / 1.79 / 97.4% | 2.30 / 1.81 / 95.3% | 2.43 / 1.90 / 97.4% | 2.34 / 1.86 / 98.2% | 2.35 / 1.82 | 2.41 / 1.90 / 96.9% |
+| hmean 99% | 1.30 / 1.23 / 98.4% | 1.28 / 1.21 / 99.3% | 1.28 / 1.21 / 98.6% | 1.35 / 1.27 / 99.5% | 1.30 / 1.23 / 99.7% | 1.39 / 1.30 | 1.32 / 1.25 / 99.2% |
+| top 90% | 5.33 / 3.67 / 87.4% | 5.30 / 3.70 / 89.6% | 5.35 / 3.73 / 83.6% | 5.03 / 3.44 / 89.0% | 5.20 / 3.75 / 91.7% | 4.99 / 3.12 | 5.13 / 3.55 / 88.9% |
+| top 95% | 2.75 / 2.19 / 94.1% | 2.70 / 2.14 / 95.1% | 2.70 / 2.14 / 93.0% | 2.65 / 2.10 / 95.7% | 2.65 / 2.15 / 97.1% | 2.90 / 2.09 | 2.67 / 2.13 / 95.4% |
+| density 90% | 3.41 / 3.32 / 88.7% | 2.75 / 2.66 / 90.8% | 2.84 / 2.76 / 87.3% | 3.64 / 3.50 / 85.2% | 3.18 / 3.06 / 88.6% | 2.97 / 2.96 | 3.43 / 3.32 / 87.3% |
+| slice0 90% | 5.00 / 4.24 / 73.7% | 4.59 / 3.95 / 83.4% | 4.61 / 4.11 / 76.4% | 4.40 / 3.89 / 78.7% | 4.21 / 3.78 / 82.4% | 8.61 / 6.53 | 4.47 / 3.94 / 78.8% |
+| hmean + density 90% | 5.70 / 3.87 / 89.9% | 4.43 / 3.07 / 93.5% | 4.72 / 3.26 / 88.1% | 5.59 / 3.74 / 90.7% | 5.02 / 3.44 / 94.0% | 4.40 / 3.09 | 5.40 / 3.66 / 91.4% |
+| hmean + density 95% | 2.79 / 2.23 / 94.9% | 2.24 / 1.84 / 97.2% | 2.30 / 1.87 / 95.5% | 2.71 / 2.15 / 96.3% | 2.45 / 1.99 / 97.8% | 2.40 / 1.93 | 2.63 / 2.11 / 96.4% |
+
+Every design in `data/work/demos/scale/features/key/report_gs_validation.md` (34 designs). No in-map query
+loses all its true rows, except slice0 at 90% (2 queries) and slice3 at 90% (3).
+
+**Reading of step 3.**
+
+- The true rows survive much better than "0.9 per object, 73% per triple": the 90% keys keep 87-92% of the
+  true rows. Objects that form a true triple are well seen, so their features agree more often than an
+  average true object pair.
+- The candidates fall much less than random pairs predict: hmean at 90% passes 38% of random object pairs
+  (5.5% of random triples), but keeps 34% of the candidates (factor 2.9). The candidates already agree in the
+  triple descriptor, which holds the height differences of the three centroids; so their objects are similar in
+  height, and the height key repeats part of what the descriptor knows.
+- The examined triples fall more (4.6 times for hmean at 90%): the probed grid cells hold triples far from the
+  probe, which the key splits better.
+- Against the rule (candidates at least 3 times fewer): only the 90% designs reach it or come close: hmean
+  2.90 (92.2% of true rows), top 3.55 (88.9%), density 3.32 (87.3%), hmean + density 3.66 (91.4%). Whether
+  losing 8-11% of the true rows costs recall is measured in step 4.
+
+## Step 4: prototype (running)
+
+Method `ours_engine_feat` ([feature_method.py](../scripts/study/feature_method.py), run through
+[feature_run.py](../scripts/study/feature_run.py), configuration
+[scale_features.toml](../configs/boreas/scale_features.toml)): the frozen `ours_engine_tri` with the class test.
+Map object features: the median over the observations (from the map scans and map poses, as any map); query
+features from the query scan (cached per frame). Two modes:
+
+- `key`: the engine's lookup grid is wrapped; rows whose object pairs disagree are removed before the cap, as a
+  key in the lookup would do. The count is unchanged. The examined triples are not reduced.
+- `cos`: the engine option `feat_min_cos`, with the classes encoded as unit vectors (map: one-hot class
+  combination; query: normalised indicator of the probed combinations; threshold 0.9 / sqrt(K)); a test checks
+  that this cosine test equals the class test. It acts after the cap, on the candidates and on the count.
+
+Results: pending.

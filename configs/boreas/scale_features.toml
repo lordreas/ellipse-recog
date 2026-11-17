@@ -1,0 +1,536 @@
+# Scale plan S5, step 4 (agent "features", 2026-11-17): prototype of an object class key on the frozen
+# triples `ours_engine_tri`. Method `ours_engine_feat` (scripts/study/feature_method.py, registered by
+# scripts/study/feature_run.py, which then calls the standard runner). Same map, objects, tuples and engine values
+# as `ours_engine_tri` in engine.toml; only the class test is added. Key designs (features, class borders, query
+# margin) were chosen on Glen Shields validation only (scripts/study/feature_study.py); nothing here is chosen on
+# test or on the freeway. Modes: "key" removes lookup rows whose object pairs disagree in class before the cap
+# (as a key in the lookup would; the count is unchanged); "cos" uses the engine option feat_min_cos (after the
+# cap, on candidates and on the count).
+#   env -u PYTHONPATH uv run python scripts/study/feature_run.py --config configs/boreas/scale_features.toml \
+#       --methods <name> --split validation --run-id scale-f-val-<name>
+
+[run]
+name = "scale_features"
+map_split = "outbound"
+sets = ["A", "B", "B2", "C", "D", "E"]
+split = "validation"
+budget_s = 2.0
+refine = true
+
+# ---- feat_hmean90_key: hmean, 6 classes, query margin 0.6549; Glen Shields validation pairs: agreement 90.1%, random pass 38% ----
+[methods.feat_hmean90_key]
+method = "ours_engine_feat"
+mode = "key"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.feat_hmean90_key.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.feat_hmean90_key.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.feat_hmean90_key.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.feat_hmean90_key.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+
+[methods.feat_hmean90_key.key]
+features = ["hmean"]
+margin = [0.6548985851405067]
+borders = [[0.8755165239175161, 1.524000843365987, 2.500641018152237, 3.522761424382528, 4.590793649355571]]
+
+# ---- feat_hmean90_cos: hmean, 6 classes, query margin 0.6549; Glen Shields validation pairs: agreement 90.1%, random pass 38% ----
+[methods.feat_hmean90_cos]
+method = "ours_engine_feat"
+mode = "cos"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.feat_hmean90_cos.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.feat_hmean90_cos.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.feat_hmean90_cos.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.feat_hmean90_cos.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+
+[methods.feat_hmean90_cos.key]
+features = ["hmean"]
+margin = [0.6548985851405067]
+borders = [[0.8755165239175161, 1.524000843365987, 2.500641018152237, 3.522761424382528, 4.590793649355571]]
+
+# ---- feat_hmean95_key: hmean, 5 classes, query margin 1.124; Glen Shields validation pairs: agreement 95.1%, random pass 53% ----
+[methods.feat_hmean95_key]
+method = "ours_engine_feat"
+mode = "key"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.feat_hmean95_key.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.feat_hmean95_key.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.feat_hmean95_key.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.feat_hmean95_key.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+
+[methods.feat_hmean95_key.key]
+features = ["hmean"]
+margin = [1.1242608719557179]
+borders = [[0.9879437446594239, 1.8638151645660401, 3.1146039962768555, 4.394298362731933]]
+
+# ---- feat_hmean95_cos: hmean, 5 classes, query margin 1.124; Glen Shields validation pairs: agreement 95.1%, random pass 53% ----
+[methods.feat_hmean95_cos]
+method = "ours_engine_feat"
+mode = "cos"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.feat_hmean95_cos.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.feat_hmean95_cos.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.feat_hmean95_cos.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.feat_hmean95_cos.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+
+[methods.feat_hmean95_cos.key]
+features = ["hmean"]
+margin = [1.1242608719557179]
+borders = [[0.9879437446594239, 1.8638151645660401, 3.1146039962768555, 4.394298362731933]]
+
+# ---- feat_top90_key: top, 5 classes, query margin 0.7797; Glen Shields validation pairs: agreement 90.2%, random pass 42% ----
+[methods.feat_top90_key]
+method = "ours_engine_feat"
+mode = "key"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.feat_top90_key.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.feat_top90_key.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.feat_top90_key.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.feat_top90_key.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+
+[methods.feat_top90_key.key]
+features = ["top"]
+margin = [0.7796895943167821]
+borders = [[1.5840743780136108, 2.7380791664123536, 4.073096370697021, 5.313663387298584]]
+
+# ---- feat_top90_cos: top, 5 classes, query margin 0.7797; Glen Shields validation pairs: agreement 90.2%, random pass 42% ----
+[methods.feat_top90_cos]
+method = "ours_engine_feat"
+mode = "cos"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.feat_top90_cos.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.feat_top90_cos.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.feat_top90_cos.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.feat_top90_cos.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+
+[methods.feat_top90_cos.key]
+features = ["top"]
+margin = [0.7796895943167821]
+borders = [[1.5840743780136108, 2.7380791664123536, 4.073096370697021, 5.313663387298584]]
+
+# ---- feat_top95_key: top, 8 classes, query margin 1.603; Glen Shields validation pairs: agreement 95.0%, random pass 55% ----
+[methods.feat_top95_key]
+method = "ours_engine_feat"
+mode = "key"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.feat_top95_key.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.feat_top95_key.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.feat_top95_key.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.feat_top95_key.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+
+[methods.feat_top95_key.key]
+features = ["top"]
+margin = [1.6026762333457587]
+borders = [[1.2070699781179428, 1.8492120802402496, 2.572456419467926, 3.379641890525818, 4.2400360107421875, 5.012369275093079, 5.696649342775345]]
+
+# ---- feat_top95_cos: top, 8 classes, query margin 1.603; Glen Shields validation pairs: agreement 95.0%, random pass 55% ----
+[methods.feat_top95_cos]
+method = "ours_engine_feat"
+mode = "cos"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.feat_top95_cos.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.feat_top95_cos.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.feat_top95_cos.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.feat_top95_cos.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+
+[methods.feat_top95_cos.key]
+features = ["top"]
+margin = [1.6026762333457587]
+borders = [[1.2070699781179428, 1.8492120802402496, 2.572456419467926, 3.379641890525818, 4.2400360107421875, 5.012369275093079, 5.696649342775345]]
+
+# ---- feat_density90_key: density, 5 classes, query margin 1.165; Glen Shields validation pairs: agreement 90.2%, random pass 58% ----
+[methods.feat_density90_key]
+method = "ours_engine_feat"
+mode = "key"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.feat_density90_key.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.feat_density90_key.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.feat_density90_key.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.feat_density90_key.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+
+[methods.feat_density90_key.key]
+features = ["density"]
+margin = [1.1650872518282547]
+borders = [[9.359324836730957, 10.189666175842286, 10.828256702423095, 11.45095272064209]]
+
+# ---- feat_density90_cos: density, 5 classes, query margin 1.165; Glen Shields validation pairs: agreement 90.2%, random pass 58% ----
+[methods.feat_density90_cos]
+method = "ours_engine_feat"
+mode = "cos"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.feat_density90_cos.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.feat_density90_cos.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.feat_density90_cos.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.feat_density90_cos.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+
+[methods.feat_density90_cos.key]
+features = ["density"]
+margin = [1.1650872518282547]
+borders = [[9.359324836730957, 10.189666175842286, 10.828256702423095, 11.45095272064209]]
+
+# ---- feat_hmean_density90_key: hmean + density, 6 x 8 classes, query margin 0.8581, 2.189; Glen Shields validation pairs: agreement 90.2%, random pass 34% ----
+[methods.feat_hmean_density90_key]
+method = "ours_engine_feat"
+mode = "key"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.feat_hmean_density90_key.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.feat_hmean_density90_key.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.feat_hmean_density90_key.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.feat_hmean_density90_key.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+
+[methods.feat_hmean_density90_key.key]
+features = ["hmean", "density"]
+margin = [0.8580657634311207, 2.1886030568852637]
+borders = [[0.8755165239175161, 1.524000843365987, 2.500641018152237, 3.522761424382528, 4.590793649355571], [8.972170293331146, 9.611501574516296, 10.098001301288605, 10.523740768432617, 10.896764039993286, 11.262884378433228, 11.791387259960175]]
+
+# ---- feat_hmean_density90_cos: hmean + density, 6 x 8 classes, query margin 0.8581, 2.189; Glen Shields validation pairs: agreement 90.2%, random pass 34% ----
+[methods.feat_hmean_density90_cos]
+method = "ours_engine_feat"
+mode = "cos"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.feat_hmean_density90_cos.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.feat_hmean_density90_cos.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.feat_hmean_density90_cos.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.feat_hmean_density90_cos.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+
+[methods.feat_hmean_density90_cos.key]
+features = ["hmean", "density"]
+margin = [0.8580657634311207, 2.1886030568852637]
+borders = [[0.8755165239175161, 1.524000843365987, 2.500641018152237, 3.522761424382528, 4.590793649355571], [8.972170293331146, 9.611501574516296, 10.098001301288605, 10.523740768432617, 10.896764039993286, 11.262884378433228, 11.791387259960175]]
+
+# ---- feat_hmean_density95_key: hmean + density, 8 x 6 classes, query margin 1.473, 2.868; Glen Shields validation pairs: agreement 95.1%, random pass 50% ----
+[methods.feat_hmean_density95_key]
+method = "ours_engine_feat"
+mode = "key"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.feat_hmean_density95_key.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.feat_hmean_density95_key.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.feat_hmean_density95_key.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.feat_hmean_density95_key.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+
+[methods.feat_hmean_density95_key.key]
+features = ["hmean", "density"]
+margin = [1.4730368720882927, 2.8675666667550153]
+borders = [[0.7422735877335072, 1.1779650747776031, 1.7277497425675392, 2.500641018152237, 3.2639056146144867, 4.0668525993824005, 4.853267073631287], [9.198133865992228, 9.948532899220785, 10.523740768432617, 11.010302066802979, 11.584799687067667]]
+
+# ---- feat_hmean_density95_cos: hmean + density, 8 x 6 classes, query margin 1.473, 2.868; Glen Shields validation pairs: agreement 95.1%, random pass 50% ----
+[methods.feat_hmean_density95_cos]
+method = "ours_engine_feat"
+mode = "cos"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.feat_hmean_density95_cos.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.feat_hmean_density95_cos.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.feat_hmean_density95_cos.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.feat_hmean_density95_cos.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+
+[methods.feat_hmean_density95_cos.key]
+features = ["hmean", "density"]
+margin = [1.4730368720882927, 2.8675666667550153]
+borders = [[0.7422735877335072, 1.1779650747776031, 1.7277497425675392, 2.500641018152237, 3.2639056146144867, 4.0668525993824005, 4.853267073631287], [9.198133865992228, 9.948532899220785, 10.523740768432617, 11.010302066802979, 11.584799687067667]]
