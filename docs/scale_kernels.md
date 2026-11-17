@@ -418,6 +418,23 @@ PyTorch groups (FA 5,373, FB 554, FC 2,052, FE 23, FN 28); 2 of the new answers 
 common ICP moves 33 correct FC answers to a wrong place (beyond 30 m from the map; known, log of 2026-11-17).
 After-ICP columns: 7,812 copied from the PyTorch runs (identical poses), 218 computed.
 
+### Glen Shields test (4,442 queries: A 382, B 318, B2 318, C 1,529, D 1,280 in map; E 615 not in map)
+
+Found before ICP (after ICP within 2 m and 5 deg); no near or wrong-place answer before or after ICP in any row;
+0 of 615 not-in-map queries answered. Times: runner, under load (load average 10-28).
+
+| Method | A | B | B2 | C | D | All in map (3,827) | Candidates median | Engine ms median / p95 / max | Working MB median / max |
+|---|---|---|---|---|---|---|---|---|---|
+| triples (a) line `scale-k-gs-test-tri_k-nr` | 382 (382) | 318 (318) | 318 (318) | 1,527 (1,522) | 1,273 (1,273) | 3,818 (3,813), 99.8% | 19k-37k | 3.0-4.4 / 13.1 / 25.0 | 9.3 / 21.9 |
+| triples (b) no line `..._tri_k_noline-nr` | 382 (382) | 318 (318) | 318 (318) | 1,523 (1,518) | 1,275 (1,275) | 3,816 (3,811), 99.7% | 19k-37k | 2.6-3.0 / 4.3 / 10.4 | 9.3 / 21.9 |
+| quads (a) line `..._quad_k-nr` | 382 (382) | 318 (318) | 313 (313) | 1,487 (1,482) | 1,212 (1,212) | 3,712 (3,707), 97.0% | 4k-20k | 1.7-3.3 / 3.9 / 7.8 | 31.2 / 37.5 |
+
+Identity: (a) triples bit-identical to `gpu-tri-test-{ab,c,de}` (frozen kernels; the chosen S7 storage and S2
+applied once to the test split); (b) triples: the counts of the lead's offline table (A 382, B 318, B2 318, C 1,523,
+D 1,275, E 0); (a) quads identical to `vote-test-{ab,c,de}` (`ours_vote`, PyTorch; 1.7e-12 m) and
+`gpu-vote4-test-*` (frozen kernel quads). After-ICP columns copied from those runs (3 answers of (b) computed).
+The quads without a line on the test split are still running.
+
 ## Step 6: S3 analysis (hierarchical vote table; offline, no build)
 
 [scripts/study/kernel_s3.py](../scripts/study/kernel_s3.py), on the vote keys of the S2 pipeline without a cap
