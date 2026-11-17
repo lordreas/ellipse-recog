@@ -514,3 +514,46 @@ the decision without a line answers FA 5,464, FB 557, FC 2,177 (1 wrong, this qu
 right place). At the frozen cap this query is not answered by either rule. So more candidates bring more found
 answers (+129 FA, +5 FB, +209 FC) and, on the full freeway, one wrong answer that neither acceptance rule stops;
 the rules were set at the frozen cap. Not analysed further tonight.
+
+### Lifted cap (variant, not frozen): freeway, no cap
+
+Run `scale-k-fw-tri-k-nocap` (`ours_gpu_tri_k_nocap`: `max_candidates = 0`, frozen line), all 16,647 freeway
+queries, `--no-refine`, under load (about 16-29).
+
+| Set | n | Found before ICP (frozen cap) | Wrong place | Not-in-map answered | Candidates median | Engine ms median / p95 / max | Working memory median / max, MB |
+|---|---|---|---|---|---|---|---|
+| FA | 5,679 | 5,505, 96.9% (5,380) | 0 | | 672k | 16.6 / 35.0 / 137.0 | 84.6 / 667.6 |
+| FB | 588 | 558, 94.9% (555) | 0 | | 353k | 13.3 / 42.9 / 69.6 | 80.9 / 478.6 |
+| FC | 4,955 | 2,170, 43.8% (1,963) | **1** (the same query as with the 4M cap) | | 660k | 15.3 / 31.5 / 76.7 | 84.5 / 483.6 |
+| FE | 247 | | | 13, all at the right place | 722k | 16.5 / 40.5 / 66.5 | 85.2 / 363.3 |
+| FN | 5,178 | | | 0 | 294k | 12.5 / 26.4 / 61.3 | 80.3 / 407.1 |
+
+The decision without a line applied offline to its groups: FA 5,457, FB 552, FC 2,176 (1 wrong, the same query),
+FE 27, FN 27 answered. Removing the cap entirely adds nothing over 4 million on this map (FA 5,505 against 5,509;
+the order of the candidates changes which groups win in a few queries) and raises the largest working memory from
+350 to 668 MB.
+
+## Local term (variant, designed after the cap-4M wrong answer on the freeway)
+
+**Label:** this term was designed by the lead on a freeway failure (FC query `4f2b5e4efc7b677e`, cap 4 million).
+Glen Shields validation has no wrong answer to test it on, so it is a variant and not a frozen choice.
+
+Rule (lead, [src/ellipse_recog/core/decision.py](../src/ellipse_recog/core/decision.py), `log10_local`,
+`NFA_SHIFTS`; commit 0795c2c): the bound of the decision without a line gets one more test per shifted pose of the
+top group: 32 horizontal shifts of 6-18 m at the same heading; for each, the unique-match count c_s of the query at
+the top group's pooled pose moved by the shift (count radius, the rule of the group count); the term
+sum_s P(Binomial(n, c_s / n) >= k) is added to the bound. Cause of the wrong answer (lead): a dense band of low map
+objects along the road matches 40-52 of 178 query objects at every pose aligned with the band; the chance table
+(random rotations) gives p = 0.11 there.
+
+Kernel version: `gpu.nfa_local = true` (quads) or `engine.extra.nfa_local = true` (triples, with `decision = "nfa"`);
+the 32 counts come from a new kernel `shift_counts` in
+[src/ellipse_recog/gpu/cuda/triples.cu](../src/ellipse_recog/gpu/cuda/triples.cu) (one block per shifted pose, the
+float32 match code of the frozen count kernel `group_solve3`) and are passed to `decide_nfa(..., shift_counts=...)`;
+no copy of the rule. The debug files hold `log10_local` and `shift_max`. Methods `ours_gpu_tri_k_noline_local`,
+`ours_gpu_tri_k_cap4m_noline_local`, `ours_gpu_quad_k_noline_local` in both configs.
+
+Offline first (the lead's [scripts/study/shift_contrast.py](../scripts/study/shift_contrast.py) on the groups of
+`scale-k-fw-tri-k-nocap`; counts at the final pose, an approximation): the local term refuses the wrong answer and
+keeps all 8,236 right answers of the decision without a line (FA 5,456, FB 551, FC 2,175, FE 27, FN 27; FA and FB
+keep 1 near answer each).
