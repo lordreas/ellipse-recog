@@ -1964,6 +1964,7 @@ the decision without a line, without and with the term:
 | Glen Shields validation, quads | 370 / 0 / 0 | 370 / 0 / 0 | 0 |
 | Freeway, triples, frozen cap | 8,028 / 2 / 0 | 8,024 / 2 / 0 | 4 (FA 2, FC 2) |
 | Freeway, triples, cap 4 million | 8,249 / 2 / 1 | 8,249 / 2 / 0 | 0 |
+| Freeway, triples, no cap | 8,236 / 2 / 1 | 8,236 / 2 / 0 | 0 |
 | Freeway, quads | 7,459 / 13 / 0 | 7,452 / 12 / 0 | 7 |
 
 - The wrong answer is refused with a bound of 10^-0.06 (limit 10^-2). Margin of the right answers: the local term
@@ -1987,3 +1988,18 @@ with the stored count, 385 at the final pose, 383 and 382 after one and two more
 with 1, 2 and 2 answers on the 109 not-in-map queries (none with the stored count; the local term stops one of
 them). The median count of the top group does not change (85). No gain on validation and new answers on
 not-in-map queries: not pursued.
+
+Freeway, for information (`recount_scale-k-fw-tri-k-noline.csv`, one further fit): the count at the refitted pose
+finds a few more queries with the decision without a line (FC 2,052 to 2,065 at the final pose and 2,083 after one
+more fit) and gives 5 and 8 wrong-place answers (FA 1, FC 3 to 6, FN 1), 9 to 13 with the cap of 4 million. The
+local term stops 3 to 9 of them, not all: a fit that maximises the count also raises it at a wrong pose. The
+stored-count rows of the script reproduce the runs (5,380, 555, 1,963; 5,509, 560, 2,172 and the one wrong answer).
+
+### No cap on the candidates (kernels agent's run, checked)
+
+`scale-k-fw-tri-k-nocap` (all candidates kept; frozen line): FA 5,505, FB 558, FC 2,170, FE 13, FN 0, and the same
+one wrong answer (`4f2b5e4efc7b677e`); no further wrong answer from the 0.6% of the queries with more than 4
+million candidates. GPU peak 1,103 MB with the 436 MB map; engine time 14.5 ms median, 31.9 ms p95, 137 ms largest
+(under load). With the decision without a line offline: 8,236 right, 2 near, the same wrong answer; the local term
+refuses it and loses no right answer. Lifting the cap from 4 million to none finds nothing more (FA 5,509 to
+5,505), so the cap of 4 million is the bounded-memory variant to carry on.
