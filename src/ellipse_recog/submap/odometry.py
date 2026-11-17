@@ -85,12 +85,51 @@ class OdometryMotion:
         self.cache = None if cache_root is None else Path(cache_root) / seq.name
         self.stats: dict = {}
 
-    def _points(self, i: int, rate: np.ndarray) -> np.ndarray:
+    def _raw(self, i: int) -> np.ndarray:
         raw = self.seq.load_scan_raw(int(self.stamps[i]))
         raw = raw[::self.stride]                      # registration only; the submap uses every point
         r = np.linalg.norm(raw[:, :2], axis=1)
-        raw = raw[(r > 2.5) & (r < 100.0)]
+        return raw[(r > 2.5) & (r < 100.0)]
+
+    def _points(self, i: int, rate: np.ndarray) -> np.ndarray:
+        raw = self._raw(i)
         return deskew(raw[:, :3], raw[:, 5], rate, 0.0)
+
+    def _first_pair(self, sg, iq: int) -> np.ndarray:
+        """Pose of the scan before the query scan without any prediction. Hypotheses of the motion between the
+        two scans: none, and 1.5, 3 and 4.5 m in 8 horizontal directions (a car moves up to 3.5 m between two
+        scans; the mounting of the sensor about the vertical is not assumed). For each, both scans are de-skewed
+        with the velocity of the hypothesis (at 30 m/s a sweep spans 3 m, and scans de-skewed with zero velocity
+        align best at the wrong shift on a freeway) and registered coarsely from it; the result with the most
+        inliers among those that agree with their hypothesis within 1 m (else among all) is refined."""
+        dt = (int(self.stamps[iq]) - int(self.stamps[iq - 1])) * 1e-6
+        raw_q = self._raw(iq)
+        raw_s = self._raw(iq - 1)
+        vox = 2 * self.voxel
+        starts = [np.zeros(2)] + [r * np.array([np.cos(a), np.sin(a)]) for r in (1.5, 3.0, 4.5)
+                                  for a in np.arange(8) * np.pi / 4]
+        found = []
+        for d in starts:
+            rate = np.r_[-d / dt, 0.0, 0.0, 0.0, 0.0]      # the previous scan lies at d: the car moves by -d
+            tg = sg.GaussianVoxelMap(2 * vox)
+            tg.insert(sg.preprocess_points(deskew(raw_q[:, :3], raw_q[:, 5], rate, 0.0), vox,
+                                           num_threads=self.threads)[0])
+            src = sg.preprocess_points(deskew(raw_s[:, :3], raw_s[:, 5], rate, 0.0), vox, num_threads=self.threads)[0]
+            T0 = np.eye(4)
+            T0[:2, 3] = d
+            r = sg.align(tg, src, T0, max_correspondence_distance=3.0 * self.max_corr, num_threads=self.threads,
+                         max_iterations=50)
+            T = np.asarray(r.T_target_source)
+            found.append((float(np.linalg.norm(T[:2, 3] - d)) <= 1.0, r.num_inliers, T, rate))
+        agree = [f for f in found if f[0]] or found
+        _, _, T1, rate = max(agree, key=lambda f: f[1])
+        tg = sg.GaussianVoxelMap(2 * self.voxel)
+        tg.insert(sg.preprocess_points(deskew(raw_q[:, :3], raw_q[:, 5], rate, 0.0), self.voxel,
+                                       num_threads=self.threads)[0])
+        src = sg.preprocess_points(deskew(raw_s[:, :3], raw_s[:, 5], rate, 0.0), self.voxel, num_threads=self.threads)[0]
+        r = sg.align(tg, src, T1, max_correspondence_distance=1.5 * self.max_corr, num_threads=self.threads,
+                     max_iterations=50)
+        return np.asarray(r.T_target_source)
 
     def window(self, iq: int, length: float) -> WindowOdometry:
         path = None
@@ -141,18 +180,11 @@ class OdometryMotion:
         # bootstrap: the query scan needs a velocity for its own de-skew; the first pair is registered three
         # times, each time with the de-skew of the previous velocity estimate
         # times, each time with the de-skew of the previous velocity estimate. The first registration has no
-        # prediction (a fast car moves 2-3 m between scans), so it runs coarse to fine: correspondences up to
-        # 3 times ``max_corr`` on 2 m voxels, then 1.5 times on 1 m voxels, then the normal registration.
+        # prediction (a fast car moves 2-3 m between scans): :meth:`_first_pair`.
         rq, T1 = zero, np.eye(4)
         for it in range(3):
             if it == 0:
-                p_q, p_s = self._points(iq, rq), self._points(iq - 1, rq)
-                for vox, f in ((2 * self.voxel, 3.0), (self.voxel, 1.5)):
-                    tg = sg.GaussianVoxelMap(2 * vox)
-                    tg.insert(sg.preprocess_points(p_q, vox, num_threads=self.threads)[0])
-                    T1 = np.asarray(sg.align(tg, sg.preprocess_points(p_s, vox, num_threads=self.threads)[0], T1,
-                                             max_correspondence_distance=f * self.max_corr, num_threads=self.threads,
-                                             max_iterations=50).T_target_source)
+                T1 = self._first_pair(sg, iq)
             target = sg.GaussianVoxelMap(self.map_voxel)
             target.insert(prep(self._points(iq, rq)))
             src = prep(self._points(iq - 1, rq))
