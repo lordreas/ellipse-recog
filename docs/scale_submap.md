@@ -177,3 +177,10 @@ Reading:
 **Choice (query): 40 m before the query, scans at least 4 m apart, form objects, an object seen in 2 scans of the
 submap** (410 of 414, 0 wrong; frozen line 407). Of the two equal rows it needs half the scans (10 instead of
 18), so half the downloads on the freeway and half the work per query.
+
+### 2.2 Map submaps
+
+Runs `scale-s-x-*m*`; table `data/work/demos/scale/submap/tables/val_map.csv`. Map size on the GPU per km of map
+route (Glen Shields outbound: 4.48 km): the frozen scan map holds 380 MB, 84.8 MB per km.
+
+MAP_TABLE
