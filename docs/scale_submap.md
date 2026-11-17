@@ -262,6 +262,52 @@ VAL_2X2
 
 TEST_2X2
 
+## Local term of the bound (variant)
+
+Lead's request (engine option `nfa_local`, commit 0795c2c): the rows of section 2 with a wrong answer, rerun on Glen
+Shields validation without ICP with `engine.extra.nfa_local = true` (driver option `--extra nfa_local=true`; the
+method passes `engine.extra` through unchanged), plus the chosen row and the one-scan row. Without the term: the
+stored runs of section 2 on the same 523 queries (same engine path; the term only adds to the bound). Runs
+`scale-s-x-local-q`, `scale-s-x-local-m`; script [lidar_submap_local.py](../scripts/study/lidar_submap_local.py);
+tables `val_local.csv`, `val_local_wrong.csv`. Wrong = near or wrong place, all sets.
+
+| Query | Map | found without / with | wrong without / with | E answered without / with |
+|---|---|---|---|---|
+| one scan | scan map | 384 / 384 | 0 / 0 | 0 / 0 |
+| 20 m, 2 m apart | scan map | 409 / 409 | 1 / 0 | 1 / 0 |
+| 40 m, 1 m apart | scan map | 392 / 392 | 1 / 1 | 0 / 0 |
+| 40 m, 4 m apart | scan map | 410 / 410 | 0 / 0 | 0 / 0 |
+| 5 m, 0 m apart | scan map | 396 / 396 | 1 / 0 | 1 / 0 |
+| one scan | 20 m windows, 1 keyframes | 321 / 321 | 1 / 1 | 0 / 0 |
+| 40 m, 4 m apart | 20 m windows, 1 keyframes | 391 / 391 | 1 / 1 | 0 / 0 |
+| one scan | 20 m windows, 2 keyframes | 374 / 374 | 2 / 2 | 0 / 0 |
+| 40 m, 4 m apart | 20 m windows, 2 keyframes | 408 / 408 | 1 / 0 | 1 / 0 |
+| one scan | 40 m windows, 2 keyframes | 306 / 306 | 1 / 1 | 0 / 0 |
+| 40 m, 4 m apart | 40 m windows, 2 keyframes | 383 / 383 | 0 / 0 | 0 / 0 |
+| one scan | 40 m windows, 4 keyframes | 364 / 364 | 0 / 0 | 0 / 0 |
+| 40 m, 4 m apart | 40 m windows, 4 keyframes | 401 / 401 | 1 / 1 | 0 / 0 |
+
+Every wrong answer of the rows (without the term), and what the term does:
+
+| Query | Map | set | error | count / n | count_far | shift_max | log10 NFA without / with | answered with |
+|---|---|---|---|---|---|---|---|---|
+| 20 m, 2 m apart | scan map | E | 19.7 km | 27 / 270 | 6 | 25 | -2.2 / 0.2 | no |
+| 40 m, 1 m apart | scan map | D | 0.77 m, 5.53 deg | 124 / 978 | 25 | 69 | -14.6 / -9.5 | yes |
+| 40 m, 4 m apart | 20 m windows, 1 keyframes | C | 1.26 m, 5.23 deg | 54 / 217 | 12 | 20 | -23.8 / -10.9 | yes |
+| 40 m, 4 m apart | 20 m windows, 2 keyframes | E | 20.0 km | 18 / 189 | 6 | 11 | -11.1 / -1.2 | no |
+| 40 m, 4 m apart | 40 m windows, 4 keyframes | C | 0.65 m, 5.02 deg | 25 / 229 | 7 | 7 | -4.0 / -4.0 | yes |
+| 5 m, 0 m apart | scan map | E | 19.3 km | 10 / 31 | 3 | 9 | -5.4 / -0.1 | no |
+| one scan | 20 m windows, 1 keyframes | C | 0.36 m, 5.96 deg | 28 / 167 | 5 | 13 | -3.6 / -3.3 | yes |
+| one scan | 20 m windows, 2 keyframes | C | 0.33 m, 5.67 deg | 25 / 167 | 7 | 11 | -2.5 / -2.4 | yes |
+| one scan | 20 m windows, 2 keyframes | D | 2.07 m, 2.01 deg | 32 / 170 | 7 | 16 | -6.4 / -3.5 | yes |
+| one scan | 40 m windows, 2 keyframes | C | 2.60 m, 1.59 deg | 38 / 127 | 5 | 10 | -25.1 / -12.5 | yes |
+
+Reading: the term refuses all three wrong-place answers (not-in-map queries answered 19-20 km away: shift counts
+up to 9-25 of the top count 10-27, so the same query lands as well 6-18 m beside the answer) and loses no right
+answer in any row (found identical in all 13 rows). The near answers stay: they are at the right place (0.3-2.6 m)
+with a heading error of 5.0-6.0 deg or a position error just above 2 m, and the term is not meant to refuse
+them.
+
 ## 4. Freeway (report; nothing chosen here)
 
 Map `freeway` (57.4 km, frozen objects and triples), the choices of section 2 applied once. Engine: the PyTorch
