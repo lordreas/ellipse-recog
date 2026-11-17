@@ -84,32 +84,35 @@ def main():
     from ellipse_recog.boreas.paths import work_root
     from ellipse_recog.eval.runner import RunConfig, SequenceCache, map_workdir, select_queries
     from ellipse_recog.gpu.kernels_scale import tri_fit_c
+    from ellipse_recog.landmarks.base import Landmarks
     ap = argparse.ArgumentParser()
+    ap.add_argument('--config', default='configs/boreas/freeway_gpu.toml')
+    ap.add_argument('--split', default='all')
+    ap.add_argument('--out-tag', default='')
     ap.add_argument('--method', default='ours_gpu_tri_s2_nocap')
     ap.add_argument('--sets', nargs='*', default=['FA', 'FB', 'FC'])
     ap.add_argument('--per-set', type=int, default=200)
     ap.add_argument('--cells', type=float, nargs='*', default=[6.0, 12.0, 24.0])
     ap.add_argument('--tops', type=int, nargs='*', default=[1, 2, 4, 8, 16, 32, 64])
     a = ap.parse_args()
-    run = RunConfig.load(ROOT / 'configs/boreas/freeway_gpu.toml')
+    run = RunConfig.load(ROOT / a.config)
     params = dict(run.methods[a.method])
     m = make_method(params.pop('method'), params)
     m.name = a.method
     m.load_map(map_workdir(m, run.map_split, work_root()))
     be = m.backend
-    run.sets, run.split, run.limit = a.sets, 'all', a.per_set
+    run.sets, run.split, run.limit = a.sets, a.split, a.per_set
     queries = select_queries(run)
     seqs = SequenceCache(None)
     out = work_root() / 'demos' / 'scale' / 'kernels'
     rows = []
     t0 = time.time()
     for qi, r in enumerate(queries.itertuples()):
-        rec = seqs(r.sequence).record(int(r.lidar_stamp), with_image=False)
-        x = m.extract(rec.frame).xyz.astype(np.float64)
+        x = Landmarks.load(m.extract.path(r.uid)).xyz.astype(np.float64)       # the object cache of the runs
         res = be.run_compact(x, keep=True)
-        row = dict(uid=rec.frame.uid, set=r.set, near_map_m=r.near_map_m, objects=len(x),
+        row = dict(uid=r.uid, set=r.set, near_map_m=r.near_map_m, objects=len(x),
                    candidates=int(res.get('candidates', 0)), fits=int(res.get('fits', 0)))
-        T = rec.T_map_lidar if hasattr(rec, 'T_map_lidar') else rec[-1]          # truth: evaluator only
+        T = seqs(r.sequence).gt_T_map_lidar(int(r.lidar_stamp))                 # truth: evaluator only
         if '_t' in res and res.get('groups'):
             tt = res['_t']
             cand = tt['cand']
@@ -158,10 +161,10 @@ def main():
         rows.append(row)
         if qi % 50 == 0:
             print(f'{qi}/{len(queries)} {time.time() - t0:.0f} s', flush=True)
-            pd.DataFrame(rows).to_csv(out / 's3_queries.csv', index=False)
+            pd.DataFrame(rows).to_csv(out / f's3{a.out_tag}_queries.csv', index=False)
         torch.cuda.empty_cache()
     df = pd.DataFrame(rows)
-    df.to_csv(out / 's3_queries.csv', index=False)
+    df.to_csv(out / f's3{a.out_tag}_queries.csv', index=False)
     summ = []
     for st, d in df.groupby('set'):
         for C in a.cells:
@@ -178,7 +181,7 @@ def main():
                     r[f'lost_top{K}'] = int((rk > K).sum())
             summ.append(r)
     s = pd.DataFrame(summ)
-    s.to_csv(out / 's3_summary.csv', index=False)
+    s.to_csv(out / f's3{a.out_tag}_summary.csv', index=False)
     with pd.option_context('display.width', 250, 'display.max_columns', 40, 'display.float_format', '{:.3f}'.format):
         print(s.to_string(index=False))
 

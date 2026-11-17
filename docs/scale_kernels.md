@@ -17,6 +17,32 @@ Status: work in progress; this file is updated after every step.
 - Query-by-query comparison with a method filter: [scripts/study/kernel_compare.py](../scripts/study/kernel_compare.py).
 - GPU bytes of the map per variant: [scripts/study/kernel_map_bytes.py](../scripts/study/kernel_map_bytes.py).
 - Tests: [tests/test_gpu_scale.py](../tests/test_gpu_scale.py).
+- Timing benches (one process per call, all variants on the same queries, load average stored):
+  [scripts/study/kernel_bench.py](../scripts/study/kernel_bench.py), driven by
+  [scripts/gpu/kernel_chain_a.sh](../scripts/gpu/kernel_chain_a.sh) (Glen Shields) and
+  [scripts/gpu/kernel_chain_a2.sh](../scripts/gpu/kernel_chain_a2.sh) (freeway), each under the exclusive lock.
+- Runs: [scripts/gpu/kernel_fw_runs.sh](../scripts/gpu/kernel_fw_runs.sh) (freeway, shared lock, `--no-refine`),
+  [scripts/gpu/kernel_gs_ref.sh](../scripts/gpu/kernel_gs_ref.sh) (Glen Shields, `--no-refine`); the after-ICP
+  columns with [scripts/study/kernel_refine.py](../scripts/study/kernel_refine.py): it copies the stored result of
+  the common ICP from a donor run (the PyTorch or frozen kernel run) for every answer with the same pose (within
+  1e-6 m) and runs the ICP only for the other answers (the ICP took over 1 s per query under tonight's load).
+- S3 analysis: [scripts/study/kernel_s3.py](../scripts/study/kernel_s3.py).
+
+Example commands:
+
+    # one Glen Shields validation run of a kernel method (shared GPU lock)
+    scripts/tools/gpu_lock.sh shared env -u PYTHONPATH uv run python -m ellipse_recog.eval.run \
+        --config configs/boreas/kernels_gs.toml --methods ours_gpu_tri_k --split validation --no-refine \
+        --run-id scale-k-gs-validation-tri_k-nr
+    # freeway, all five sets
+    PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True scripts/tools/gpu_lock.sh shared env -u PYTHONPATH uv run \
+        python -m ellipse_recog.eval.run --config configs/boreas/freeway_gpu.toml --methods ours_gpu_tri_k \
+        --no-refine --run-id scale-k-fw-tri-k
+    # after-ICP columns with the stored ICP of identical answers
+    env -u PYTHONPATH uv run python scripts/study/kernel_refine.py scale-k-fw-tri-k \
+        --config configs/boreas/freeway_gpu.toml --donors freeway-tri freeway-tri-fc
+    # section-5 table of runs (one row per run with --pooled)
+    env -u PYTHONPATH uv run python scripts/study/kernel_report.py scale-k-fw-tri-k --out fw_tri_k.csv
 
 Method options (`[methods.<name>.gpu]` of `ours_gpu`):
 
@@ -79,3 +105,151 @@ torch (`HashGrid`), not per query.
 
 Unit tests on a synthetic map (`tests/test_gpu_scale.py`): the same candidate set as the frozen lookup at caps
 that cut inside a bucket, for both cell sizes, and the same groups, votes, counts and poses (bit-identical).
+
+## S7: bytes per map triple and the compression of the stored descriptor
+
+**Layouts.** A map triple of the frozen kernels (`ours_gpu_tri_live`) holds three int32 object indices (12 B),
+the float32 descriptor in grid order (20 B), the int32 grid row (4 B) and a share of the cell table; the PyTorch
+engine holds 89 B (int64 indices, two descriptor copies). The in-place lookup stores the triples in grid order
+(no row array) and one descriptor copy. Storage options of the descriptor (`fmt`):
+
+- `f32`: float32 (exact);
+- `f16`: float16;
+- `fx16`: 16-bit fixed point, one step for all numbers = largest range / 65,000 (0.66 mm on Glen Shields);
+- `rel8`: 8 bits relative to the corner of the triple's lookup cell: step = cell / 256 (3.1 mm with cells of
+  1 x radius, 6.25 mm with 2 x radius). The grid order gives the high bits for free. (An absolute 8-bit code
+  would need a step of 0.31 m for the 80 m range; not run);
+- `none`: no stored descriptor; the lookup recomputes it in float64 from the three map objects and rounds it to
+  float32. It reproduced the stored float32 value in every test so far (same candidates); a map triple is then
+  its three indices;
+- 4 numbers (`proj`): an orthonormal projection of the 5 numbers, so every 5-number pair within the radius stays
+  a pair (more candidates, none lost): drop one number, or `merge_dz` = (zB - zA + zC - zA) / sqrt(2).
+
+**Glen Shields validation** (523 queries: 414 in map, 109 not in map; cells of 1 x radius unless stated; frozen
+line). Found = answered within 2 m and 5 deg before ICP. Candidates = all pairs within the radius, median.
+GPU map memory measured with [scripts/study/kernel_map_bytes.py](../scripts/study/kernel_map_bytes.py) (fresh
+process; triples, descriptors, cell tables, map objects and the object grid; Glen Shields has the dense object
+grid of the engine, 26.6 MB, which dominates the total there).
+
+| Variant | Lookup bytes per triple | Map on GPU, MB (B per triple) | MB per km (6.66 km) | Found of 414 | Wrong | Not-in-map answered of 109 | Candidates, median |
+|---|---|---|---|---|---|---|---|
+| frozen kernel layout (`gpu-tri-val`) | 36.8 | 235.5 (59.0) | 35.4 | 387 (93.5%) | 0 | 0 | 47,412 |
+| in place, f32, cells 2 r | 32.4 | 156.1 (39.1) | 23.4 | 387 | 0 | 0 | 47,412 |
+| in place, f32, cells 1 r | 36.8 | 175.0 (43.9) | 26.3 | 387 | 0 | 0 | 47,412 |
+| f16 | 26.8 | 134.6 (33.8) | 20.2 | 387 | 0 | 0 | 47,404 |
+| fx16 (0.66 mm) | 26.8 | | | 387 | 0 | 0 | 47,412 |
+| rel8 (3.1 mm) | 21.8 | 114.7 (28.8) | 17.2 | 387 | 0 | 0 | 47,418 |
+| rel8, cells 2 r (6.25 mm) | 17.4 | 96.3 (24.1) | 14.5 | | | | |
+| none | 16.8 | 94.8 (23.8) | 14.2 | 387 | 0 | 0 | 47,412 |
+| none, cells 2 r | 12.4 | 76.3 (19.1) | 11.5 | | | | |
+| 4 numbers f16, drop zC - zA | 20.6 (cells 4D) | | | 386 | 0 | 0 | 255,318 |
+| 4 numbers f16, drop zB - zA | | | | 391 | 0 | 0 | 353,435 |
+| 4 numbers f16, merge_dz | 20.6 | 108.9 (27.3) | 16.4 | 389 | 0 | 0 | 228,659 |
+| 4 numbers f16, drop c_along | | | | 385 | 0 | 0 | 475,941 |
+| 4 numbers f16, drop c_across | | | | 378 | 0 | 0 | 986,585 |
+| 4 numbers f16, drop L | | | | 372 | 0 | 0 | 1,037,955 |
+
+Runs `scale-k-val-ours_gpu_tri_s7_*`; table `data/work/demos/scale/kernels/s7_val_pooled.csv`. The cell table of
+1 x radius costs 4.8 B per triple on Glen Shields (32 sub-cell offsets per occupied cell, 27 triples per cell)
+and about 1 B on the freeway (124 triples per cell).
+
+Reading: every 5-number storage gives the same found, wrong and not-in-map answers; the candidates differ by at
+most 6 of 47,412 (pairs at the radius). Four numbers are not enough on their own: the lookup returns 4.8 to 22
+times more candidates. Dropping a height difference keeps or raises the found count (386-391), dropping a
+horizontal number lowers it (372-385); on a larger map the extra candidates fill the cap sooner. With the
+"4 float16" layout the descriptor shrinks from 20 to 8 bytes, but the triple indices (12 B) stay, so the map
+shrinks by 1.3 times, not 4 times (lookup part 36.8 to 20.6 B).
+
+## S2: compact candidates and a sparse vote table (triples)
+
+**What changed** (`gpu.compact = true`, needs the in-place lookup; `TripleBackend.run_compact`,
+[src/ellipse_recog/gpu/cuda/scale.cu](../src/ellipse_recog/gpu/cuda/scale.cu),
+[src/ellipse_recog/gpu/kernels_scale.py](../src/ellipse_recog/gpu/kernels_scale.py)):
+
+- A candidate is 8 bytes: probe << 32 | layout row. The lookup also writes a twin mask in the unused bits 48-53:
+  bit o' is set when an earlier ordering o' of the same query triple also hits the same map triple. Such a pair
+  comes earlier in the reference order, so it is kept whenever the candidate is kept.
+- Per grid (the two shifted vote grids, one after the other): one kernel fits every candidate again (the 4-DoF
+  fit of the frozen kernels, same operation order) and writes its bin key, or a sentinel when it fails the
+  residual gate or when a twin with the same bin exists (the reference counts distinct (query triple, map
+  triple) pairs per bin). The keys are sorted; run lengths over the sorted keys are the votes of the occupied
+  bins. This is the reference's vote tensor (same bins, same order), so `torch.topk` sees the same tensor and
+  breaks ties the same way.
+- The choice of the 8 groups by key (`s2_choose`, the greedy rule of the frozen kernels); members, pooled pairs
+  and the regroup test are recomputed from the 8-byte candidates (no per-candidate pose, no bin index, no
+  distinct-pair hash table).
+- Peak per candidate: the candidate (8 B), the gate flag (4 B), the keys of one grid and their sort (about 32 B).
+  `max_candidates = 0` lifts the cap; the member tables, when they must grow, grow to the counted members (not to
+  all candidates).
+- Glue in libraries: allocation, `torch.sort` (bin keys), `torch.cumsum` (run starts), `torch.topk` (as the
+  reference), one `torch.cat` and one copy to the host at the end. The compact pipeline waits for the host once
+  per grid (number of bins) besides the lookup.
+
+**Equality checks:** unit tests (three caps, both cell sizes, a map with twin triples); 20 Glen Shields map
+queries with 3.5 million candidates (0.55% with a twin mask): identical groups, votes, counts and poses; Glen
+Shields validation (`scale-k-val-ours_gpu_tri_s2`, `_cap4m`, `_nocap`): 523 of 523 queries with the same status
+and bit-identical poses as `gpu-tri-val` (no Glen Shields query reaches the cap of 400,000, so the three caps
+give the same answers there).
+
+## Step 4: the decision without a line in the kernel methods
+
+`gpu.accept = "nfa"` (quads) or `engine.decision = "nfa"` (triples) calls `decide_nfa` of
+[src/ellipse_recog/core/decision.py](../src/ellipse_recog/core/decision.py) on the up to 8 groups of the
+kernels, with the inputs of the PyTorch engine: group counts, votes and final positions, n = query objects, H =
+candidate poses that voted (the fits that pass the residual gate), p = `chance_at` at the top group's position,
+`min_tests` = number of map views (one per map keyframe that saw objects: 2,237 on `outbound`, 22,003 on
+`freeway`). The chance table (`chance_table` of the map objects, count radius 0.8 m) is computed once per map and
+cached in `data/work/demos/scale/kernels/chance/`. No copy of the rule.
+
+The debug files of the kernel methods now hold the groups as `ours_engine` stores them (`group_count`,
+`group_votes`, `group_t_cm`, `group_yaw`, `group_t`, `n`, `vote_total`, `best_group`, `accepted`; with `nfa`
+also `chance_p`, `log10_nfa`, `count_far`), so both decisions can be applied offline.
+
+Check against the PyTorch run `noline-val` (Glen Shields validation, 523 queries):
+
+| Run | Against | Same status | Answered | Largest pose difference |
+|---|---|---|---|---|
+| `scale-k-val-ours_gpu_tri_s1sub_noline` | `noline-val`, `ours_engine_tri_noline` | 523 of 523 | 384 and 384 | 3.3e-13 m |
+| `scale-k-val-ours_gpu_quad_s1sub_noline` | `noline-val`, `ours_engine_noline` | 523 of 523 | 370 and 370 | 2.9e-13 m |
+
+## Timings on Glen Shields validation (measured under load)
+
+[scripts/study/kernel_bench.py](../scripts/study/kernel_bench.py): every variant in one process, map loaded, 5
+warm-up queries, then the 523 validation queries through the back-end only (query objects from the object cache
+in, groups and decision out; the runner's `backend_s`), GPU peak per query; answers compared with the first
+variant. Exclusive GPU lock, 2026-11-17 20:48, **load average 16.1-17.6 on 16 cores** (other sessions' CPU jobs);
+the lead repeats the timing on the idle machine. Output `data/work/demos/scale/kernels/bench_outbound.csv`.
+
+    PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True scripts/tools/gpu_lock.sh exclusive scripts/gpu/kernel_chain_a.sh
+
+| Variant | Map on GPU, MB | Engine time median / p95 / max, ms | Working memory median / max, MB | Found of 414 | Pose difference to the first row |
+|---|---|---|---|---|---|
+| frozen triples (`ours_gpu_tri_live`) | 235.1 | 1.27 / 1.56 / 2.00 | 25.3 / 58.8 | 387 | (reference) |
+| S1, cells 2 r | 155.9 | 1.39 / 1.65 / 1.81 | 17.3 / 50.8 | 387 | 0 |
+| S1, cells 1 r | 173.4 | 1.55 / 1.82 / 4.52 | 17.3 / 50.8 | 387 | 0 |
+| S1 + S2 (compact), cells 1 r | 173.4 | 1.51 / 1.81 / 4.92 | 9.4 / 15.8 | 387 | 0 |
+| S7 f16 | 133.5 | 1.50 / 1.78 / 5.60 | 17.3 / 50.8 | 387 | 2.6 cm |
+| S7 rel8 | 113.6 | 1.69 / 2.00 / 4.72 | 17.3 / 50.8 | 387 | 1.1 cm |
+| S7 rel8, cells 2 r | 96.0 | 1.50 / 1.75 / 2.00 | 17.3 / 50.8 | 387 | 1.1 cm |
+| S7 none | 93.7 | 2.10 / 2.70 / 5.36 | 17.3 / 50.8 | 387 | 0 |
+| S7 none, cells 2 r | 76.1 | 2.08 / 3.31 / 6.45 | 17.3 / 50.8 | 387 | 0 |
+| S7 4 numbers f16, merge_dz | 108.7 | 1.73 / 2.07 / 6.07 | 50.4 / 84.9 | 389 | 8.0 cm (4 queries change status) |
+| frozen quads (`ours_gpu_vote_live`) | 219.9 | 1.66 / 1.91 / 4.00 | 12.6 / 43.2 | | (reference) |
+| quads S1, cells 2 r, engine map | 131.4 | 1.93 / 2.36 / 5.48 | 31.2 / 43.2 | | |
+| quads S1, cells 1 r, engine map | 213.8 | 2.09 / 2.54 / 4.68 | 31.2 / 43.2 | | |
+
+On Glen Shields the queries are small (45,003 candidates median), so the in-place lookup (two passes, one wait
+for the host, a prefix sum) is not faster than the frozen one; it bounds the working memory. Glen Shields does
+not show the gain of the 1 x radius cells (few triples per cell); the freeway does (next sections).
+
+**S7 choice** (rule fixed before the freeway runs, from Glen Shields validation only): every 5-number storage
+gives the same found, wrong and not-in-map answers; take the smallest map, `fmt=none` with cells of 2 x radius
+(12.4 B per triple in the lookup structure on Glen Shields, against 36.8 B in the frozen layout). Its answers are
+exact by construction: the kernel recomputes the descriptor with numpy's operations in float64 (square, sum,
+square root, the same products; no fused multiply-add), so the float32 value equals the stored one. Cost: +0.7 ms
+median per query on Glen Shields. The freeway times are reported but choose nothing. The 4-number descriptors are
+not taken (4.8-22 times more candidates).
+
+The reference methods of step 5 are `ours_gpu_tri_k` (lookup `inplace:fmt=none`, `compact = true`), with
+`_noline`, `_cap4m`, `_nocap`; quads `ours_gpu_quad_k` (lookup `inplace:sub=1`, engine map) and `_noline`
+([scripts/gpu/kernel_chosen_methods.py](../scripts/gpu/kernel_chosen_methods.py) writes them into both configs).

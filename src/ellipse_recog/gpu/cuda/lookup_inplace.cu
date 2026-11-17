@@ -59,10 +59,11 @@ struct Geo {
 };
 
 // descriptor of one map triple from its three objects (core/triples._descriptor, float64; FMT 4)
-__device__ __forceinline__ void tri_desc(const double* __restrict__ xm, const int* __restrict__ mtup, i64 e,
-                                         float (&v)[5])
+__device__ __forceinline__ void tri_desc(const double* __restrict__ xm, const Tup& tup, i64 e, float (&v)[5])
 {
-    const i64 a = mtup[3 * e], b = mtup[3 * e + 1], c = mtup[3 * e + 2];
+    int mm[3];
+    tri_objs(tup, e, mm);
+    const i64 a = mm[0], b = mm[1], c = mm[2];
     const double ax = xm[3 * a], ay = xm[3 * a + 1], az = xm[3 * a + 2];
     const double d0 = xm[3 * b] - ax, d1 = xm[3 * b + 1] - ay;
     const double L = sqrt(d0 * d0 + d1 * d1);
@@ -98,13 +99,12 @@ __device__ __forceinline__ float load_d(const void* __restrict__ store, i64 M, i
 template <int D, int FMT>
 __device__ __forceinline__ bool hit(const void* __restrict__ store, i64 M, i64 e, const float (&qf)[D],
                                     const float* __restrict__ dpar, const float (&corner)[D], float step, float r2,
-                                    const double* __restrict__ xm, const int* __restrict__ mtup,
-                                    const float* __restrict__ proj)
+                                    const double* __restrict__ xm, const Tup& tup, const float* __restrict__ proj)
 {
     float s[D];
     if constexpr (FMT == 4) {
         float v[5];
-        tri_desc(xm, mtup, e, v);
+        tri_desc(xm, tup, e, v);
         if (proj) {
 #pragma unroll
             for (int d = 0; d < D; ++d) {
@@ -158,7 +158,7 @@ __device__ __forceinline__ i64 twin_bits(int nper, int p, i64 e, const double* _
                                          const unsigned char* __restrict__ qgood, const float* __restrict__ proj,
                                          const void* __restrict__ store, i64 M, const float* __restrict__ dpar,
                                          const float (&corner)[D], float step, float r2, const double* __restrict__ xm,
-                                         const int* __restrict__ mtup)
+                                         const Tup& tup)
 {
     if (nper <= 0) return 0;
     const int o = p % nper, p0 = p - o;
@@ -167,7 +167,7 @@ __device__ __forceinline__ i64 twin_bits(int nper, int p, i64 e, const double* _
         if (!qgood[p0 + k]) continue;
         float q2[D];
         load_probe<D>(q, W, proj, p0 + k, q2);
-        if (hit<D, FMT>(store, M, e, q2, dpar, corner, step, r2, xm, mtup, proj)) mask |= 1LL << k;
+        if (hit<D, FMT>(store, M, e, q2, dpar, corner, step, r2, xm, tup, proj)) mask |= 1LL << k;
     }
     return mask << 48;
 }
@@ -179,7 +179,7 @@ __device__ void ip_pass(const double* __restrict__ q, int W, const unsigned char
                         const float* __restrict__ proj, const void* __restrict__ store, i64 M,
                         const float* __restrict__ dpar, const i64* __restrict__ ukeys, const int* __restrict__ cstart,
                         const int* __restrict__ substart, Geo g, const double* __restrict__ xm,
-                        const int* __restrict__ mtup, int* __restrict__ counts, const i64* __restrict__ cum, i64 limit,
+                        const Tup tup, int* __restrict__ counts, const i64* __restrict__ cum, i64 limit,
                         i64* __restrict__ out, int nper)
 {
     constexpr int NO = 1 << D;
@@ -236,13 +236,13 @@ __device__ void ip_pass(const double* __restrict__ q, int W, const unsigned char
                     for (int e0 = 0; e0 < n; e0 += 32) {
                         const int e = e0 + lane;
                         const bool h = e < n && hit<D, FMT>(store, M, (i64)st + e, qf, dpar, corner, step, g.r2, xm,
-                                                             mtup, proj);
+                                                             tup, proj);
                         const unsigned msk = __ballot_sync(FULL, h);
                         if (WRITE && h) {
                             const i64 at = base_out + n_hit + __popc(msk & lt);
                             out[at] = ((i64)p << 32) | (i64)(st + e)
                                     | twin_bits<D, FMT>(nper, p, (i64)st + e, q, W, qgood, proj, store, M, dpar, corner,
-                                                        step, g.r2, xm, mtup);
+                                                        step, g.r2, xm, tup);
                         }
                         n_hit += __popc(msk);
                     }
@@ -283,13 +283,13 @@ __device__ void ip_pass(const double* __restrict__ q, int W, const unsigned char
                             for (int e0 = 0; e0 < n; e0 += 32) {
                                 const int e = e0 + lane;
                                 const bool h = e < n && hit<D, FMT>(store, M, (i64)st + e, qf, dpar, corner, step, g.r2,
-                                                                     xm, mtup, proj);
+                                                                     xm, tup, proj);
                                 const unsigned msk = __ballot_sync(FULL, h);
                                 if (WRITE && h) {
                                     const i64 at = base_out + n_hit + __popc(msk & lt);
                                     out[at] = ((i64)p << 32) | (i64)(st + e)
                                             | twin_bits<D, FMT>(nper, p, (i64)st + e, q, W, qgood, proj, store, M, dpar,
-                                                                corner, step, g.r2, xm, mtup);
+                                                                corner, step, g.r2, xm, tup);
                                 }
                                 n_hit += __popc(msk);
                             }
@@ -308,10 +308,13 @@ __global__ void ip_count(const double* __restrict__ q, int W, const unsigned cha
                          const float* __restrict__ dpar, const i64* __restrict__ ukeys, const int* __restrict__ cstart,
                          const int* __restrict__ substart, const float* __restrict__ lo, float r, float cinv, float r2,
                          double cell, double half, double reach2, int bits, int ncells, int top_step,
-                         const double* __restrict__ xm, const int* __restrict__ mtup, int* __restrict__ counts)
+                         const double* __restrict__ xm, const int* __restrict__ mtup, const int2* __restrict__ pk,
+                         const int* __restrict__ n2o, const i64* __restrict__ exrow, const int* __restrict__ ext, int nexc,
+                         int* __restrict__ counts)
 {
     const Geo g{lo, r, cinv, r2, cell, half, reach2, bits, ncells, top_step};
-    ip_pass<D, SUB, FMT, 0>(q, W, qgood, P, proj, store, M, dpar, ukeys, cstart, substart, g, xm, mtup, counts, nullptr,
+    const Tup tup{mtup, pk, n2o, exrow, ext, nexc};
+    ip_pass<D, SUB, FMT, 0>(q, W, qgood, P, proj, store, M, dpar, ukeys, cstart, substart, g, xm, tup, counts, nullptr,
                             0, nullptr, 0);
 }
 
@@ -321,11 +324,13 @@ __global__ void ip_write(const double* __restrict__ q, int W, const unsigned cha
                          const float* __restrict__ dpar, const i64* __restrict__ ukeys, const int* __restrict__ cstart,
                          const int* __restrict__ substart, const float* __restrict__ lo, float r, float cinv, float r2,
                          double cell, double half, double reach2, int bits, int ncells, int top_step,
-                         const double* __restrict__ xm, const int* __restrict__ mtup, int* __restrict__ counts,
-                         const i64* __restrict__ cum, i64 limit, i64* __restrict__ out, int nper)
+                         const double* __restrict__ xm, const int* __restrict__ mtup, const int2* __restrict__ pk,
+                         const int* __restrict__ n2o, const i64* __restrict__ exrow, const int* __restrict__ ext, int nexc,
+                         int* __restrict__ counts, const i64* __restrict__ cum, i64 limit, i64* __restrict__ out, int nper)
 {
     const Geo g{lo, r, cinv, r2, cell, half, reach2, bits, ncells, top_step};
-    ip_pass<D, SUB, FMT, 1>(q, W, qgood, P, proj, store, M, dpar, ukeys, cstart, substart, g, xm, mtup, counts, cum,
+    const Tup tup{mtup, pk, n2o, exrow, ext, nexc};
+    ip_pass<D, SUB, FMT, 1>(q, W, qgood, P, proj, store, M, dpar, ukeys, cstart, substart, g, xm, tup, counts, cum,
                             limit, out, nper);
 }
 
@@ -343,14 +348,19 @@ extern "C" __global__ void ip_cut(const int* __restrict__ counts, const i64* __r
 // Reference order key of the pairs of the straddling bucket (SUB = 1): the original map row, recomputed as the
 // lexicographic key of the sorted object indices (the order of core/tuples.map_tuples, checked at build), or read
 // from `orig` when given.
-extern "C" __global__ void ip_rowkey(const i64* __restrict__ cand, i64 n, const int* __restrict__ mtup, int width,
+extern "C" __global__ void ip_rowkey(const i64* __restrict__ cand, i64 n, const int* __restrict__ mtup,
+                                     const int2* __restrict__ pk, const int* __restrict__ n2o,
+                                     const i64* __restrict__ exrow, const int* __restrict__ ext, int nexc,
                                      const int* __restrict__ orig, i64* __restrict__ key)
 {
     const i64 i = blockIdx.x * (i64)blockDim.x + threadIdx.x;
     if (i >= n) return;
     const i64 e = cand[i] & 0xffffffffLL;
     if (orig) { key[i] = orig[e]; return; }
-    i64 a = mtup[width * e], b = mtup[width * e + 1], c = mtup[width * e + 2], t;
+    const Tup tup{mtup, pk, n2o, exrow, ext, nexc};
+    int mm[3];
+    tri_objs(tup, e, mm);
+    i64 a = mm[0], b = mm[1], c = mm[2], t;
     if (a > b) { t = a; a = b; b = t; }
     if (b > c) { t = b; b = c; c = t; }
     if (a > b) { t = a; a = b; b = t; }

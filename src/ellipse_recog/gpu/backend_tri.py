@@ -74,7 +74,7 @@ def _expand(t) -> torch.Tensor:
     return torch.sort(torch.repeat_interleave(t.keys[used], t.count[used].long())).values
 
 
-LOOKUP_DEFAULTS = dict(kind='grid', sub=False, fmt='f32', proj=None, step=None)
+LOOKUP_DEFAULTS = dict(kind='grid', sub=False, fmt='f32', proj=None, step=None, idx=32, objorder=None)
 
 
 class TripleBackend:
@@ -104,8 +104,14 @@ class TripleBackend:
         self.inplace = self.lk['kind'] == 'inplace'
         if self.inplace:
             from .lookup_inplace import InplaceGrid
-            self.grid = InplaceGrid(hashes, cfg.hash_radius, tuples=tuples, xm=xm, sub=bool(self.lk['sub']),
+            self.grid = InplaceGrid(hashes, cfg.hash_radius, tuples=tuples, xm=self.xm, sub=bool(self.lk['sub']),
                                     fmt=self.lk['fmt'], proj=self.lk['proj'], step=self.lk['step'], device=device)
+            if int(self.lk['idx']) == 16:              # 8-byte map triples (compact pipeline only)
+                if self.lk['objorder'] is None:
+                    raise ValueError('idx=16 needs an order of the map objects (objorder)')
+                self.grid.pack(self.lk['objorder'])
+            elif int(self.lk['idx']) != 32:
+                raise ValueError('idx must be 32 or 16')
             self.mtup = self.grid.mtup
         elif self.lk['kind'] == 'grid':
             self.mtup = torch.as_tensor(np.asarray(tuples, np.int32), device=device).contiguous()
@@ -181,7 +187,9 @@ class TripleBackend:
             return res
         if self.inplace:
             from .kernels_scale import tri_fit_c
-            tq, ok = tri_fit_c(cand, pool, x, self.mtup, self.xm, cfg.fit_radius)
+            if self.mtup is None:
+                raise ValueError('8-byte map triples need the compact pipeline (gpu.compact)')
+            tq, ok = tri_fit_c(cand, pool, x, self.grid.tup, self.xm, cfg.fit_radius)
         else:
             cand, tq, ok = KT.fit(keys, self.grid.ebits, self.grid.rows, pool, x, self.mtup, self.xm, cfg.fit_radius)
         clock.mark('fit_s')
@@ -286,7 +294,7 @@ class TripleBackend:
         ok = torch.empty(n, dtype=torch.int32, device=x.device)
         nfits = torch.zeros(1, dtype=torch.int64, device=x.device)
         inv_cell, inv_ang = 1.0 / float(cfg.vote_cell), 1.0 / self.ang_step
-        grids = [KS.grid_votes(cand, ok, nfits, g, g == 1, pool, x, self.mtup, self.xm, float(cfg.fit_radius), inv_cell,
+        grids = [KS.grid_votes(cand, ok, nfits, g, g == 1, pool, x, self.grid.tup, self.xm, float(cfg.fit_radius), inv_cell,
                                inv_ang, self.n_ang) for g in (0, 1)]            # waits twice for the number of bins
         clock.mark('fit_vote_s')
         (ub0, v0), (ub1, v1) = grids
@@ -303,15 +311,16 @@ class TripleBackend:
         del grids, ub0, ub1, v0, v1, top0, top1
         clock.mark('vote_s')
         mcap = min(n, member_cap or self.member_cap)
-        pairs, cnt1 = KS.members(cand, ok, pool, x, self.mtup, self.xm, inv_cell, inv_ang, self.n_ang, gkey, ng, mcap)
+        pairs, cnt1 = KS.members(cand, ok, pool, x, self.grid.tup, self.xm, inv_cell, inv_ang, self.n_ang, gkey, ng,
+                                 mcap)
         bestq, bestm = KT.best(pairs, G, N, len(self.xm))
         clock.mark('pool_pairs_s')
         cnt2 = torch.zeros(1, dtype=torch.int32, device=x.device)
         if opt['regroup']:
             gpose = KT.group_pool(pairs, bestq, bestm, ng, G, x, self.xm, self.radii)
             clock.mark('pooled_fit_s')
-            pairs, gvotes, cnt2 = KT.regroup(cand, ok, pool, x, self.mtup, self.xm, gpose, ng, float(opt['regroup']),
-                                             self.T, G, mcap)
+            pairs, gvotes, cnt2 = KS.regroup(cand, ok, pool, x, self.grid.tup, self.xm, gpose, ng,
+                                             float(opt['regroup']), self.T, G, mcap)
             bestq, bestm = KT.best(pairs, G, N, len(self.xm))
             clock.mark('regroup_s')
         gout, matches = KT.group_solve(pairs, bestq, bestm, ng, G, x, self.xm, self.objects, self.radii,

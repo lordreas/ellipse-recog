@@ -59,17 +59,47 @@ def report(runs, cap=400_000, uids=None) -> pd.DataFrame:
     return t.merge(e, on=['run', 'method', 'set'], how='left')
 
 
+def pooled(t: pd.DataFrame) -> pd.DataFrame:
+    """One row per run and method: in-map sets together (found, near, wrong place, candidates as the median of
+    the set medians), not-in-map sets together (answered), engine time and memory as the largest set values."""
+    rows = []
+    for (run, meth), d in t.groupby(['run', 'method'], sort=False):
+        inm, absent = d[~d['set'].isin(ABSENT)], d[d['set'].isin(ABSENT)]
+        n = int(inm['n'].sum())
+        r = dict(run=run, method=meth, n_in_map=n, found=int(inm['found'].sum()),
+                 found_pct=100 * inm['found'].sum() / max(n, 1), near=int(inm['near'].sum()),
+                 wrong_place=int(inm['wrong_place'].sum()), n_not_in_map=int(absent['n'].sum()),
+                 not_in_map_answered=int(absent['not_in_map_answered'].sum()) if len(absent) else 0)
+        if 'found_icp' in inm:
+            r.update(found_icp=int(inm['found_icp'].sum()), wrong_icp=int(inm['wrong_icp'].sum()))
+        for c in ('cand_med', 'backend_ms_med'):
+            if c in d:
+                r[c] = float(np.average(d[c], weights=d['n']))
+        for c in ('backend_ms_p95', 'backend_ms_max', 'gpu_work_mb_med', 'gpu_work_mb_max', 'gpu_resident_all_mb'):
+            if c in d:
+                r[c] = float(d[c].max())
+        rows.append(r)
+    return pd.DataFrame(rows)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('runs', nargs='+')
     ap.add_argument('--cap', type=int, default=400_000)
     ap.add_argument('--same-queries-as')
     ap.add_argument('--out', default='report.csv')
+    ap.add_argument('--pooled', action='store_true', help='one row per run (in-map sets together)')
     a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     uids = set(load_results(work_root() / 'runs' / a.same_queries_as)['uid']) if a.same_queries_as else None
     t = report(a.runs, a.cap, uids)
     t.to_csv(OUT / a.out, index=False)
+    if a.pooled:
+        p = pooled(t)
+        p.to_csv(OUT / a.out.replace('.csv', '_pooled.csv'), index=False)
+        with pd.option_context('display.width', 300, 'display.max_columns', 40, 'display.float_format', '{:.2f}'.format):
+            print(p.to_string(index=False))
+        return
     cols = [c for c in ('run', 'method', 'set', 'n', 'found', 'found_pct', 'near', 'wrong_place', 'not_in_map_answered',
                         'found_icp', 'wrong_icp', 'cand_med', 'cand_at_cap_pct', 'backend_ms_med', 'backend_ms_p95',
                         'backend_ms_max', 'gpu_work_mb_med', 'gpu_work_mb_max', 'gpu_resident_all_mb') if c in t]

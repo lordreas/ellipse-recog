@@ -119,3 +119,26 @@ def test_compact_twins_counted_once(scene):
     assert a['groups'] == b['groups']
     for k in ('votes', 'count', 'pairs', 't'):
         np.testing.assert_array_equal(a[k], b[k])
+
+
+@pytest.mark.parametrize('fmt', ['f32', 'none'])
+def test_packed_triples_same_result(scene, fmt):
+    """8-byte map triples (anchor and two 16-bit offsets in another object order, a side table for the rest) give
+    the result of the plain triples."""
+    cfg = _cfg(max_candidates=300)
+    eng, q = scene['eng'], scene['q']
+    n = len(scene['xyz'])
+    order = np.argsort(scene['xyz'][:, 0], kind='stable')               # objects along x
+    ref = TripleBackend(scene['xyz'], eng.map_tuples, eng.map_hashes, cfg, lookup=dict(kind='inplace', sub=True))
+    new = TripleBackend(scene['xyz'], eng.map_tuples, eng.map_hashes, cfg,
+                        lookup=dict(kind='inplace', sub=True, fmt=fmt, idx=16, objorder=order))
+    new2 = TripleBackend(scene['xyz'], eng.map_tuples, eng.map_hashes, cfg, lookup=dict(kind='inplace', sub=True, fmt=fmt))
+    new2.grid.pack(np.random.default_rng(0).permutation(n), limit=200)  # many triples go to the side table
+    new2.mtup = None
+    assert 0 < new2.grid.n_exceptions < len(eng.map_tuples)
+    for qq in (q, q[::2]):
+        a = ref.run_compact(qq)
+        for b in (new.run_compact(qq), new2.run_compact(qq)):
+            assert a['candidates'] == b['candidates'] and a['groups'] == b['groups']
+            for k in ('votes', 'count', 'pairs', 'R', 't', 'match_q', 'match_m'):
+                np.testing.assert_array_equal(a[k], b[k])

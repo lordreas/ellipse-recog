@@ -76,6 +76,15 @@ def engine_map(workdir: Path, ecfg) -> tuple[np.ndarray, np.ndarray, np.ndarray]
     return z['x'], z['tuples'], z['hashes']
 
 
+def object_order(lm) -> np.ndarray:
+    """Map objects ordered by the first map keyframe that saw them (ties by index): objects of one triple are then
+    close in this order (the 8-byte map triples of gpu/lookup_inplace.py, ``idx=16``)."""
+    ok = lm.obs_owner >= 0
+    first = np.full(len(lm.xyz), np.iinfo(np.int64).max)
+    np.minimum.at(first, lm.obs_owner[ok].astype(np.int64), lm.obs_kf[ok].astype(np.int64))
+    return np.lexsort((np.arange(len(first)), first))
+
+
 @register('ours_gpu')
 class OursGpu(Ours):
     """``ours`` with the batch back-end on the GPU; the map is that of ``ours`` (same key, same folder)."""
@@ -234,6 +243,8 @@ class OursGpu(Ours):
         if g['lookup'] != 'grid':
             from ..gpu.lookup_inplace import parse_spec
             lookup = parse_spec(g['lookup'])
+            if lookup.get('idx') == 16:                # objects in the order of the first map keyframe that saw them
+                lookup['objorder'] = object_order(self.lmap)
         self.backend = TripleBackend(xm, tuples, hashes, self.ecfg, lookup=lookup)
         del tuples, hashes
         if g['live_extraction']:

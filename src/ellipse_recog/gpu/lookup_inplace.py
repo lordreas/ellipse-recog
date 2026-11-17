@@ -16,6 +16,8 @@ tuple array of the caller, so a candidate's layout row indexes them directly. Op
 - ``fmt``: storage of the map descriptors: ``f32`` (exact), ``f16``, ``fx16`` (16-bit fixed point, ``step``),
   ``rel8`` (8 bits relative to the (sub-)cell: step = cell / 256), ``none`` (recomputed from the three map objects
   at lookup time; triples only);
+- ``idx=16`` (``pack``): 8-byte map triples (anchor and two 16-bit offsets in an order of the objects along the
+  drive, decoded to the original indices); compact pipeline only;
 - ``proj``: (D, W) matrix; the map and probe descriptors are projected to D numbers (4-number triples).
 
 Glue left in libraries (no compute stage): torch allocations, ``torch.cumsum`` (prefix sum over the buckets) and
@@ -32,6 +34,8 @@ import torch
 from .kernels import _arg, _blocks, f32, f64, i32
 
 SRC = Path(__file__).with_name('cuda') / 'lookup_inplace.cu'
+_CODE = (SRC.with_name('tup.cuh').read_text() + SRC.read_text())   # read at import: a running process compiles
+                                                                     # the source it started with
 MARGIN = 1e-3                    # metres added to the radius for the box pruning (float rounding)
 FMTS = {'f32': 0, 'f16': 1, 'fx16': 2, 'rel8': 3, 'none': 4}
 BYTES = {'f32': 4, 'f16': 2, 'fx16': 2, 'rel8': 1, 'none': 0}
@@ -42,7 +46,7 @@ MAX_WARPS = 170 * 64
 def _module(D: int, sub: int, fmt: int):
     import cupy as cp
     names = [f'ip_count<{D}, {sub}, {fmt}>', f'ip_write<{D}, {sub}, {fmt}>']
-    m = cp.RawModule(code=SRC.read_text(), options=('--std=c++17', '--fmad=false'), name_expressions=names)
+    m = cp.RawModule(code=_CODE, options=('--std=c++17', '--fmad=false'), name_expressions=names)
     return m, names
 
 
@@ -86,6 +90,8 @@ def parse_spec(spec: str) -> dict:
             out['proj'] = np.asarray(PROJ[v], np.float64)
         elif k == 'step':
             out['step'] = float(v)
+        elif k == 'idx':
+            out['idx'] = int(v)
         else:
             raise ValueError(f'unknown in-place lookup option {k!r}')
     return out
@@ -160,6 +166,8 @@ class InplaceGrid:
         # map tuples in the layout order (the caller's tuple array)
         self.mtup = torch.as_tensor(np.ascontiguousarray(tuples[layout_np]).astype(np.int32), device=device)
         self.width = tuples.shape[1]
+        # map triples as the kernels read them (tup.cuh): plain form; the packed form replaces it (pack())
+        self.tup = (self.mtup, None, None, None, None, i32(0))
         # descriptor storage (D, M), structure of arrays
         hl = torch.as_tensor(hp, dtype=torch.float64, device=device)[layout]       # float64, layout order
         self.dpar = torch.zeros(D + 1, dtype=torch.float32, device=device)
@@ -200,10 +208,11 @@ class InplaceGrid:
         else:
             self.store = torch.zeros(1, dtype=torch.float32, device=device)
         del hl
-        self.xm = (torch.as_tensor(np.asarray(xm, np.float64), device=device).contiguous() if fmt == 'none'
-                   else None)
+        self.xm = None
+        if fmt == 'none':                     # the caller's tensor when it is one (no second copy)
+            self.xm = xm if torch.is_tensor(xm) else torch.as_tensor(np.asarray(xm, np.float64), device=device)
         # cell table and scalars of the reference grid
-        self.ukeys = g.ukeys.contiguous()
+        self.ukeys = g.ukeys.clone()          # unique_consecutive keeps the storage of its whole input
         self.cstart = cstart.int().contiguous()
         self.ncells = ncells
         self.top_step = 1 << (ncells.bit_length() - 1)
@@ -212,17 +221,61 @@ class InplaceGrid:
         # scalars of the float32 test as tri_lookup evaluates them; cell boxes in float64 (pruning, MARGIN)
         self.scal = (f32(g.r), np.float32(1.0) / np.float32(g.c), np.float32(g.r * g.r), f64(2 * half), f64(half),
                      f64((half + MARGIN) ** 2), i32(g.bits), i32(ncells), i32(self.top_step))
-        # reference row order of the straddling bucket (sub only)
+        # reference order inside the bucket that straddles the cap (sub only): HashGrid's entry order. It is the
+        # original row order when its sort kept equal cell keys in row order (checked here); then the original row
+        # is recomputed from the tuples when their order is lexicographic, else stored; if the sort did not keep
+        # the row order, the entry's position in HashGrid's order is stored (4 bytes per tuple).
         self.orig = None
-        if sub and not lexicographic(tuples):
-            self.orig = torch.as_tensor(layout_np.astype(np.int32), device=device)
+        if sub:
+            rows_np = order.cpu().numpy()
+            starts = np.zeros(len(rows_np), bool)
+            starts[cstart[:-1].cpu().numpy()] = True
+            stable = bool(np.all((rows_np[1:] > rows_np[:-1]) | starts[1:]))
+            if not stable:                      # layout row i is HashGrid entry perm[i]
+                self.orig = torch.as_tensor(perm.cpu().numpy().astype(np.int32), device=device)
+            elif not lexicographic(tuples):
+                self.orig = torch.as_tensor(layout_np.astype(np.int32), device=device)
+            self.stable = stable
         del g, order, layout, cstart
         self.fn = None
+
+    # ---- 8-byte map triples ------------------------------------------------------------------------------
+    def pack(self, objorder: np.ndarray, limit: int = 32767) -> None:
+        """Map triples as 8 bytes (``cuda/tup.cuh``): the anchor in the object order ``objorder`` (original object
+        indices in their new order, e.g. by the first map keyframe that saw them) and two signed 16-bit offsets;
+        triples whose offsets do not fit go to a side table. The kernels decode the original indices, so the
+        answers do not change. Only the compact pipeline (S2) reads this form."""
+        dev = self.mtup.device
+        t = self.mtup.cpu().numpy().astype(np.int64)
+        objorder = np.asarray(objorder, np.int64)
+        n = len(objorder)
+        assert n < 1 << 31 and np.array_equal(np.sort(objorder), np.arange(n)), 'objorder must permute the objects'
+        new = np.empty(n, np.int64)
+        new[objorder] = np.arange(n)
+        nt = new[t]
+        o1, o2 = nt[:, 1] - nt[:, 0], nt[:, 2] - nt[:, 0]
+        ok = (np.abs(o1) <= limit) & (np.abs(o2) <= limit)            # limit < 32767: tests of the side table
+        lo = np.where(ok, o1, -32768) & 0xffff
+        hi = np.where(ok, o2, 0) & 0xffff
+        pk = np.empty((len(t), 2), np.int32)
+        pk[:, 0] = nt[:, 0]
+        pk[:, 1] = (lo | (hi << 16)).astype(np.uint32).view(np.int32)
+        exrow = np.flatnonzero(~ok).astype(np.int64)
+        self.pk = torch.as_tensor(pk, device=dev).contiguous()
+        self.n2o = torch.as_tensor(objorder.astype(np.int32), device=dev)
+        self.exrow = torch.as_tensor(exrow, device=dev) if len(exrow) else torch.zeros(1, dtype=torch.int64, device=dev)
+        self.ext = (torch.as_tensor(t[~ok].astype(np.int32), device=dev).contiguous() if len(exrow)
+                    else torch.zeros(3, dtype=torch.int32, device=dev))
+        self.n_exceptions = int(len(exrow))
+        self.tup = (None, self.pk, self.n2o, self.exrow, self.ext, i32(len(exrow)))
+        self.mtup = None
 
     # ---- memory ------------------------------------------------------------------------------------------
     def nbytes(self) -> dict:
         """GPU bytes of the map structure: tuples, descriptors, cell tables, objects (fmt none), reference rows."""
-        out = dict(tuples=self.mtup.nbytes, descriptors=self.store.nbytes if self.fmt != 'none' else 0,
+        tb = (self.mtup.nbytes if self.mtup is not None else
+              self.pk.nbytes + self.n2o.nbytes + self.exrow.nbytes + self.ext.nbytes)
+        out = dict(tuples=tb, descriptors=self.store.nbytes if self.fmt != 'none' else 0,
                    cells=self.ukeys.nbytes + self.cstart.nbytes + (self.substart.nbytes if self.substart is not None
                                                                      else 0),
                    rows=self.orig.nbytes if self.orig is not None else 0)
@@ -250,7 +303,7 @@ class InplaceGrid:
         warps = min(max(nb, 1), MAX_WARPS)
         common = (h, i32(self.W if self.proj is not None else self.D), good, i32(P), self.proj, self.store,
                   np.int64(self.M), self.dpar, self.ukeys, self.cstart, self.substart, self.lo, *self.scal,
-                  self.xm, self.mtup)
+                  self.xm, *self.tup)
         _launch(count_fn, _blocks(32 * warps, 256), 256, *common, counts)
         cum = torch.cumsum(counts, 0, dtype=torch.int64)
         info = torch.tensor([0, -1, -1], dtype=torch.int64, device=dev)
@@ -268,8 +321,7 @@ class InplaceGrid:
             if self.sub and straddle:               # the straddling bucket in the reference row order
                 seg = out[start:end]
                 key = torch.empty_like(seg)
-                _launch(self.rowkey, _blocks(len(seg), 256), 256, seg, np.int64(len(seg)), self.mtup, i32(self.width),
-                        self.orig, key)
+                _launch(self.rowkey, _blocks(len(seg), 256), 256, seg, np.int64(len(seg)), *self.tup, self.orig, key)
                 out[start:end] = seg[torch.argsort(key)]
             out = out[:cap]
         return out, n_all

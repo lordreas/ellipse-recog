@@ -12,13 +12,15 @@ typedef long long i64;
 // tri_fit of triples.cu for one (slot, map tuple row): tq = (t, heading); returns the rms residual. Same
 // arithmetic, same order.
 __device__ __forceinline__ double fit4(int slot, i64 row, const int* __restrict__ pool, const double* __restrict__ xq,
-                                       const int* __restrict__ mtup, const double* __restrict__ xm, double (&tq)[4])
+                                       const Tup& tup, const double* __restrict__ xm, double (&tq)[4])
 {
     const int t = slot / 6, o = slot % 6;
     double S[3][3], T[3][3];
+    int mm[3];
+    tri_objs(tup, row, mm);
 #pragma unroll
     for (int k = 0; k < 3; ++k) {
-        const int qv = pool[3 * t + PERM3[o][k]], mv = mtup[3 * row + k];
+        const int qv = pool[3 * t + PERM3[o][k]], mv = mm[k];
 #pragma unroll
         for (int d = 0; d < 3; ++d) { S[k][d] = xq[3 * qv + d]; T[k][d] = xm[3 * (i64)mv + d]; }
     }
@@ -60,15 +62,16 @@ __device__ __forceinline__ double fit4(int slot, i64 row, const int* __restrict_
 
 // candidate key (slot << 32 | layout row) -> tq, ok (0 = passes the residual gate, -1 = not)
 extern "C" __global__ void tri_fit_c(const i64* __restrict__ cand, int n, const int* __restrict__ pool,
-                                     const double* __restrict__ xq, const int* __restrict__ mtup,
+                                     const double* __restrict__ xq, TUP_ARGS,
                                      const double* __restrict__ xm, double fit_radius, double* __restrict__ tq,
                                      int* __restrict__ ok)
 {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n) return;
+    TUP_MAKE(tup);
     const i64 key = cand[i];
     double v[4];
-    const double rms = fit4((int)((key >> 32) & 0xffff), key & 0xffffffffLL, pool, xq, mtup, xm, v);
+    const double rms = fit4((int)((key >> 32) & 0xffff), key & 0xffffffffLL, pool, xq, tup, xm, v);
     double* out = tq + 4 * (i64)i;
     out[0] = v[0]; out[1] = v[1]; out[2] = v[2]; out[3] = v[3];
     ok[i] = rms <= fit_radius ? 0 : -1;
@@ -95,18 +98,19 @@ __device__ __forceinline__ i64 bin_key(const double (&p)[4], int g, double inv_c
 // triple with the same map triple is in the same bin: the reference counts distinct (query triple, map triple)
 // pairs per bin). g = 0 also writes ok and the number of fits; clear: remove the twin masks from the keys.
 extern "C" __global__ void s2_bins(i64* __restrict__ cand, int n, const int* __restrict__ pool,
-                                   const double* __restrict__ xq, const int* __restrict__ mtup,
+                                   const double* __restrict__ xq, TUP_ARGS,
                                    const double* __restrict__ xm, double fit_radius, double inv_cell, double inv_ang,
                                    int nang, int g, int clear, i64* __restrict__ keys, int* __restrict__ ok,
                                    unsigned long long* __restrict__ nfits)
 {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n) return;
+    TUP_MAKE(tup);
     const i64 c = cand[i];
     const int slot = (int)((c >> 32) & 0xffff), mask = (int)((c >> 48) & 63);
     const i64 row = c & 0xffffffffLL;
     double tq[4];
-    const bool good = fit4(slot, row, pool, xq, mtup, xm, tq) <= fit_radius;
+    const bool good = fit4(slot, row, pool, xq, tup, xm, tq) <= fit_radius;
     if (g == 0) {
         ok[i] = good ? 0 : -1;
         if (good) atomicAdd(nfits, 1ULL);
@@ -117,7 +121,7 @@ extern "C" __global__ void s2_bins(i64* __restrict__ cand, int n, const int* __r
         for (int k = 0; k < 6 && mask; ++k) {
             if (!((mask >> k) & 1)) continue;
             double t2[4];
-            if (fit4(slot - slot % 6 + k, row, pool, xq, mtup, xm, t2) <= fit_radius
+            if (fit4(slot - slot % 6 + k, row, pool, xq, tup, xm, t2) <= fit_radius
                 && bin_key(t2, g, inv_cell, inv_ang, nang) == key) { key = S2_SENT; break; }
         }
     }
@@ -223,7 +227,7 @@ __device__ bool hash_insert(unsigned long long* __restrict__ keys, unsigned int*
 // reference); members = all candidates of the chosen bins that pass the gate.
 extern "C" __global__ void s2_members(const i64* __restrict__ cand, const int* __restrict__ ok, int n,
                                       const int* __restrict__ pool, const double* __restrict__ xq,
-                                      const int* __restrict__ mtup, const double* __restrict__ xm, double inv_cell,
+                                      TUP_ARGS, const double* __restrict__ xm, double inv_cell,
                                       double inv_ang, int nang, const i64* __restrict__ gkey,
                                       const int* __restrict__ ngroups, unsigned long long* __restrict__ hkeys,
                                       unsigned int* __restrict__ hcount, int tbits, unsigned int* __restrict__ cnt,
@@ -231,11 +235,12 @@ extern "C" __global__ void s2_members(const i64* __restrict__ cand, const int* _
 {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n || ok[i] < 0) return;
+    TUP_MAKE(tup);
     const i64 c = cand[i];
     const int slot = (int)((c >> 32) & 0xffff);
     const i64 row = c & 0xffffffffLL;
     double tq[4];
-    fit4(slot, row, pool, xq, mtup, xm, tq);
+    fit4(slot, row, pool, xq, tup, xm, tq);
     const i64 b0 = bin_key(tq, 0, inv_cell, inv_ang, nang), b1 = bin_key(tq, 1, inv_cell, inv_ang, nang);
     const int G = *ngroups;
     int g0 = -1, g1 = -1;
@@ -248,11 +253,68 @@ extern "C" __global__ void s2_members(const i64* __restrict__ cand, const int* _
     const unsigned int at = atomicAdd(cnt, 3u);
     if (at + 3 > capacity) return;
     const int t = slot / 6, o = slot % 6;
+    int mm[3];
+    tri_objs(tup, row, mm);
 #pragma unroll
     for (int a = 0; a < 3; ++a) {
-        const i64 q = pool[3 * t + PERM3[o][a]], m = mtup[3 * row + a];
+        const i64 q = pool[3 * t + PERM3[o][a]], m = mm[a];
         hash_insert(hkeys, hcount, tbits, (unsigned long long)((g << 56) | (q << 36) | m));
     }
+}
+
+// tri_regroup of triples.cu with the map triples read through the accessor (tup.cuh); same rule and outputs.
+extern "C" __global__ void s2_regroup(const i64* __restrict__ cand, const int* __restrict__ ok, int n,
+                                      const int* __restrict__ pool, const double* __restrict__ xq, TUP_ARGS,
+                                      const double* __restrict__ xm, const double* __restrict__ gpose,
+                                      const int* __restrict__ ngroups, double radius, i64 n_map_tuples,
+                                      unsigned long long* __restrict__ hkeys, unsigned int* __restrict__ hcount,
+                                      int tbits, unsigned long long* __restrict__ dkeys, int dbits,
+                                      unsigned long long* __restrict__ gvotes, unsigned int* __restrict__ cnt,
+                                      unsigned int capacity)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n || ok[i] < 0) return;
+    TUP_MAKE(tup);
+    const i64 c = cand[i];
+    const int slot = (int)(c >> 32), row = (int)(c & 0xffffffffLL), t = slot / 6, o = slot % 6;
+    int qv[3], mv[3];
+    tri_objs(tup, row, mv);
+    double P[3][3], Q[3][3];
+#pragma unroll
+    for (int k = 0; k < 3; ++k) {
+        qv[k] = pool[3 * t + PERM3[o][k]];
+#pragma unroll
+        for (int d = 0; d < 3; ++d) { P[k][d] = xq[3 * qv[k] + d]; Q[k][d] = xm[3 * (i64)mv[k] + d]; }
+    }
+    int gsel = -1;
+    {
+        const int G = *ngroups;
+        for (int g = 0; g < G && gsel < 0; ++g) {
+            const double* p = gpose + 13 * (i64)g;
+            if (p[0] < 3) continue;
+            bool all = true;
+            for (int k = 0; k < 3 && all; ++k) {
+                double e2 = 0.0;
+#pragma unroll
+                for (int d = 0; d < 3; ++d) {
+                    const double e = p[1 + 3 * d] * P[k][0] + p[2 + 3 * d] * P[k][1] + p[3 + 3 * d] * P[k][2] + p[10 + d]
+                                   - Q[k][d];
+                    e2 += e * e;
+                }
+                all = sqrt(e2) <= radius;
+            }
+            if (all) gsel = g;
+        }
+    }
+    if (gsel < 0) return;
+    const unsigned int at = atomicAdd(cnt, 1u);
+    if (at >= capacity) return;
+    const i64 g = gsel;
+#pragma unroll
+    for (int a = 0; a < 3; ++a)
+        hash_insert(hkeys, hcount, tbits, (unsigned long long)((g << 56) | ((i64)qv[a] << 36) | (i64)mv[a]));
+    if (hash_insert(dkeys, nullptr, dbits, (unsigned long long)((g << 40) | ((i64)t * n_map_tuples + row))))
+        atomicAdd(gvotes + g, 1ULL);
 }
 
 // [number of query triples (at most cap), number of good probes]

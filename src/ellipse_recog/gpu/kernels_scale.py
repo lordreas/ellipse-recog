@@ -11,12 +11,14 @@ from .kernels import _blocks, f64, i32
 from .kernels_tri import PERM3
 
 SRC = K.SRC.with_name('scale.cu')
+_CODE = SRC.with_name('tup.cuh').read_text() + SRC.read_text()   # read at import: a running process compiles
+                                                                   # the source it started with
 
 
 @functools.lru_cache(None)
 def _module():
     import cupy as cp
-    code = K._table('PERM3', PERM3) + SRC.read_text()
+    code = K._table('PERM3', PERM3) + _CODE
     return cp.RawModule(code=code, options=('--std=c++17', '--fmad=false'))
 
 
@@ -37,12 +39,13 @@ def launch(name: str, grid: int, block: int, *args, shared: int = 0):
             call()
 
 
-def tri_fit_c(cand, pool_, xq, mtup, xm, fit_radius: float):
-    """4-DoF fit of every candidate key (slot << 32 | layout row). Returns (tq (n, 4), ok (n,) int32)."""
+def tri_fit_c(cand, pool_, xq, tup, xm, fit_radius: float):
+    """4-DoF fit of every candidate key (slot << 32 | layout row). ``tup``: the map triples as the kernels read
+    them (``InplaceGrid.tup``). Returns (tq (n, 4), ok (n,) int32)."""
     n, dev = len(cand), xq.device
     tq = torch.empty((n, 4), dtype=torch.float64, device=dev)
     ok = torch.empty(n, dtype=torch.int32, device=dev)
-    launch('tri_fit_c', _blocks(n, 128), 128, cand, i32(n), pool_, xq, mtup, xm, f64(fit_radius), tq, ok)
+    launch('tri_fit_c', _blocks(n, 128), 128, cand, i32(n), pool_, xq, *tup, xm, f64(fit_radius), tq, ok)
     return tq, ok
 
 
@@ -54,14 +57,14 @@ def scal(ntup, cap: int, good):
     return out
 
 
-def grid_votes(cand, ok, nfits, g: int, clear: bool, pool_, xq, mtup, xm, fit_radius: float, inv_cell: float,
+def grid_votes(cand, ok, nfits, g: int, clear: bool, pool_, xq, tup, xm, fit_radius: float, inv_cell: float,
                inv_ang: float, nang: int):
     """Unique bins of grid ``g`` in sorted order and their distinct-pair votes (the tensors ``bin_votes`` gives
     for that grid). Sort and prefix sum in torch (library glue); one wait for the number of bins.
     Returns (ub (u,) int64, votes (u,) int64)."""
     n, dev = len(cand), cand.device
     keys = torch.empty(n, dtype=torch.int64, device=dev)
-    launch('s2_bins', _blocks(n, 128), 128, cand, i32(n), pool_, xq, mtup, xm, f64(fit_radius), f64(inv_cell),
+    launch('s2_bins', _blocks(n, 128), 128, cand, i32(n), pool_, xq, *tup, xm, f64(fit_radius), f64(inv_cell),
            f64(inv_ang), i32(nang), i32(g), i32(int(clear)), keys, ok, nfits)
     s = torch.sort(keys).values
     del keys
@@ -92,13 +95,26 @@ def choose(top0, top1, ub0, ub1, groups: int, cell: float, ang: float):
     return gkey, gvotes, ng
 
 
-def members(cand, ok, pool_, xq, mtup, xm, inv_cell: float, inv_ang: float, nang: int, gkey, ng, capacity: int):
+def members(cand, ok, pool_, xq, tup, xm, inv_cell: float, inv_ang: float, nang: int, gkey, ng, capacity: int):
     """Pooled pairs of the members of the chosen bins (``kernels_tri.members`` with the group found from the
     recomputed bin keys). Returns (hash table, number of inserts wanted (1,))."""
     from .kernels_tri import HashTable
     n, dev = len(cand), cand.device
     t = HashTable(3 * capacity, dev)
     cnt = torch.zeros(1, dtype=torch.int32, device=dev)
-    launch('s2_members', _blocks(n, 128), 128, cand, ok, i32(n), pool_, xq, mtup, xm, f64(inv_cell), f64(inv_ang),
+    launch('s2_members', _blocks(n, 128), 128, cand, ok, i32(n), pool_, xq, *tup, xm, f64(inv_cell), f64(inv_ang),
            i32(nang), gkey, ng, t.keys, t.count, i32(t.bits), cnt, np.uint32(3 * capacity))
     return t, cnt
+
+
+def regroup(cand, ok, pool_, xq, tup, xm, gpose, ng, radius: float, n_map_tuples: int, groups: int, capacity: int):
+    """``kernels_tri.regroup`` with the map triples read through ``tup``."""
+    from .kernels_tri import HashTable
+    n, dev = len(cand), cand.device
+    t = HashTable(3 * capacity, dev)
+    d = HashTable(capacity, dev, counts=False)
+    gvotes = torch.zeros(groups, dtype=torch.int64, device=dev)
+    cnt = torch.zeros(1, dtype=torch.int32, device=dev)
+    launch('s2_regroup', _blocks(n, 128), 128, cand, ok, i32(n), pool_, xq, *tup, xm, gpose, ng, f64(radius),
+           np.int64(n_map_tuples), t.keys, t.count, i32(t.bits), d.keys, i32(d.bits), gvotes, cnt, np.uint32(capacity))
+    return t, gvotes, cnt
