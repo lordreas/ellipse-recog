@@ -579,6 +579,14 @@ are read per query (Glen Shields 61 scans per window median, FC 15) and 1.0-2.2 
   (Glen Shields) and 1-2 s of driving on the freeway. Times were not measured (shared GPU); the GPU object
   extraction takes 13 ms for 10 accumulated scans and about 1 ms per scan.
 
+## 7. Further variant tried: a larger query cap (negative)
+
+The query cap of 1,024 triples acts on 97-100% of the submap queries. Labelled ablation (driver option
+`--query-cap 2048`, run `scale-s-x-qcap2048`, Glen Shields validation, no ICP): submap to scan map 410 (same) but
+one not-in-map query answered at a wrong place; submap to the 20 m window map 408 (+5); one scan to scan map 374
+(-10; line 391, +4); one scan to the 20 m window map 375 (-4). Candidates per query 4 times larger (190k against
+44k on the scan map). No gain that pays for the work and the wrong answer; the cap stays at 1,024.
+
 ## Commands
 
 GPU jobs under `scripts/tools/gpu_lock.sh shared` (Glen Shields) or `exclusive` (freeway, with
