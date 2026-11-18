@@ -287,7 +287,7 @@ All numbers in this section were recomputed by the lead from the result files of
 | S3 hierarchical vote table | Analysis only: the exact coarse-to-fine rule reads 0.4% of the candidates at 6 m cells; a fixed top-K rule loses true far-carriageway groups (agent). With S2 the vote stage is 82 MB already | not needed now |
 | S4 stop list | 20% of the triples in the most crowded lookup cells removed (chosen on Glen Shields validation): freeway FA 95.5%, FB 95.2%, FC 41.3% with the line, no wrong answer; loses in no 5 km segment | adopt |
 | S5 object features | Height above ground as a key: 3.6 times fewer candidates on Glen Shields, 1.7 times on the freeway (expected), 0.9 points lost there | not built |
-| S6 A thinning | Objects seen in 3 keyframes: 389 right without a line on validation, but freeway FC 36.8% (line). Triples formed in 2 map views: 13% of the triples, FA 90.9% | not adopted |
+| S6 A thinning | Objects seen in 3 keyframes, with the stop list (58% of the triples): freeway with the line FA 94.4%, FC 36.8%; without a line (offline, agent) FA 5,380 and FC 2,167 right against 5,413 and 2,162 for the stop list alone. Triples formed in 2 map views: 13% of the triples, FA 90.9% | not adopted; the first is a possible further saving under the decision without a line (not run on kernels) |
 | S6 B oracle | 55-75% of the query objects have a map object within 0.8 m at the true pose (far carriageway 39%); the map cannot be thinned to stable objects (agent) | done |
 | S6 C submaps, 2 x 2 | Query submap (40 m, scans 4 m apart, objects seen in 2 scans): Glen Shields validation 384 to 410 of 414, far carriageway 42.5 to 59.7% (subsample), no wrong place. Window maps keep this at half and a quarter of the map. ICP odometry in place of the oracle: -5 to +3 of 496 queries (agent) | adopt as the second query form |
 
@@ -311,7 +311,8 @@ S2), stop list 20%, candidate cap 4 million, decision without a line with the lo
 
 - Near answers before ICP (2-15 m): 2 on the freeway (FB 1, FC 1), none on Glen Shields.
 - The common ICP moves right answers away where the scan and the dense map overlap little, as for the frozen method
-  (log of 2026-11-17): FC 154 of 2,252 leave 2 m and 5 deg (39 of them beyond 15 m), FE 16 of 26, FN 22 of 23. With
+  (log of 2026-11-17): FC 155 of 2,252 leave 2 m and 5 deg (39 of them beyond 15 m; 1 near answer comes in), FE
+  16 of 26, FN 22 of 23. With
   the fitness gate of 0.5: FC 2,200, 4 beyond 15 m. Precise level (0.25 m, 2 deg) on the Glen Shields test: 3,763
   before, 3,792 after ICP.
 - Memory and time (idle machine, back-end alone): freeway map 357 MB = 6.2 MB per km (frozen PyTorch 2,926 MB =
