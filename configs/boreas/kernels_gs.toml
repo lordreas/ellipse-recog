@@ -1223,3 +1223,90 @@ fit_radius = 0.5
 verification_radius = 0.8
 min_fraction = 0.15
 min_extra = 4
+
+# ---- stop list of the map agent (scale plan S4; map_select, the selected triples of ours_engine, its cache):
+# chosen on Glen Shields validation by the map agent (cap_random, 20% of the triples dropped); with the line
+[methods.ours_gpu_tri_k_stop]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_tri_k_stop.gpu]
+decision = "vote"
+tuple = "triple_gravity"
+live_extraction = false
+gpu_memory_gb = 4.0
+lookup = "inplace:fmt=none"
+compact = true
+[methods.ours_gpu_tri_k_stop.engine]
+take = 8
+vote_dof = "gravity"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.ours_gpu_tri_k_stop.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+[methods.ours_gpu_tri_k_stop.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_tri_k_stop.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_gpu_tri_k_stop.map_select]
+rule = "cap_random"
+drop = 0.2
+
+# ---- combined variant (every part chosen on Glen Shields validation or exact): reference triples (S1 + S7 + S2),
+# stop list 20%, cap 4 million, decision without a line with the local term
+[methods.ours_gpu_tri_comb]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_tri_comb.gpu]
+decision = "vote"
+tuple = "triple_gravity"
+live_extraction = false
+gpu_memory_gb = 4.0
+lookup = "inplace:fmt=none"
+compact = true
+[methods.ours_gpu_tri_comb.engine]
+take = 8
+vote_dof = "gravity"
+decision = "nfa"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.ours_gpu_tri_comb.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+max_candidates = 4000000
+nfa_local = true
+[methods.ours_gpu_tri_comb.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_tri_comb.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_gpu_tri_comb.map_select]
+rule = "cap_random"
+drop = 0.2

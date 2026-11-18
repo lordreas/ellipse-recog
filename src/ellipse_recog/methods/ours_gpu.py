@@ -56,13 +56,24 @@ GPU_DEFAULTS = dict(top=8, decision='top_count', fused=False, votes=False, looku
                     live_extraction=False, tuple='quad', map='ours', compact=False, accept='line', nfa_local=False)
 
 
-def engine_map(workdir: Path, ecfg) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def engine_map(workdir: Path, ecfg, map_select: dict | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Map objects, map tuples and descriptors of ``ours_engine`` with the configuration ``ecfg`` (the same
-    cache file as ``OursEngine.load_map``; built by the engine and saved there if it is missing)."""
+    cache file as ``OursEngine.load_map``; built by the engine and saved there if it is missing). ``map_select``
+    (scale plan S4, stop list): the selected map tuples of ``ours_engine`` with the same selection (cache path
+    of ``ours_engine.engine_cache_path``, built on the processor by ``build_engine`` if missing)."""
     from ..core.engine import Engine, config_from_dict, map_key
     from ..core.types import LandmarkSet
     from .ours_engine import boreas_views
     workdir = Path(workdir)
+    if map_select:
+        from .ours_engine import build_engine, engine_cache_path
+        cache = engine_cache_path(workdir, ecfg, map_select)
+        if not cache.exists():
+            build_engine(workdir, ecfg, map_select, gpu=False)
+        z = np.load(cache, allow_pickle=False)
+        if map_key(config_from_dict(json.loads(str(z['cfg'])))) != map_key(ecfg):
+            raise ValueError(f'{cache} was built with another tuple configuration')
+        return z['x'], z['tuples'], z['hashes']
     key = hashlib.sha1(json.dumps(map_key(ecfg), sort_keys=True).encode()).hexdigest()[:8]
     split = workdir.parent.name           # same naming rule as OursEngine.load_map
     stem = workdir.name if split == 'outbound' else f'{split}-{workdir.name}'
@@ -91,8 +102,17 @@ def object_order(lm) -> np.ndarray:
 class OursGpu(Ours):
     """``ours`` with the batch back-end on the GPU; the map is that of ``ours`` (same key, same folder)."""
 
-    def __init__(self, gpu: dict | None = None, vote: dict | None = None, engine: dict | None = None, **params):
+    def __init__(self, gpu: dict | None = None, vote: dict | None = None, engine: dict | None = None,
+                 map_select: dict | None = None, **params):
         super().__init__(**params)
+        self.map_select = None
+        if map_select:      # stop list of the map triples (scale plan S4); only stored when set (frozen parameters)
+            from ..core.tuples import SELECT_RULES
+            rule = map_select.get('rule')
+            if rule not in SELECT_RULES or ('views' if rule == 'min_views' else 'drop') not in map_select:
+                raise ValueError(f'map_select needs rule (one of {SELECT_RULES}) and drop (min_views: views)')
+            self.map_select = dict(map_select)
+            self.params['map_select'] = dict(map_select)
         for name, given, known in (('gpu', gpu, GPU_DEFAULTS), ('vote', vote, VOTE_DEFAULTS)):
             unknown = set(given or {}) - set(known)
             if unknown:
@@ -249,7 +269,7 @@ class OursGpu(Ours):
             total = torch.cuda.get_device_properties(0).total_memory / 2 ** 30
             torch.cuda.set_per_process_memory_fraction(min(1.0, g['gpu_memory_gb'] / total))
         self.lmap = LandmarkMap.load(workdir / 'landmarks.npz')
-        xm, tuples, hashes = engine_map(workdir, self.ecfg)
+        xm, tuples, hashes = engine_map(workdir, self.ecfg, self.map_select)
         if xm.shape != self.lmap.xyz.shape or not np.array_equal(xm, self.lmap.xyz):
             raise ValueError('the engine cache holds other map objects than landmarks.npz')
         lookup = None
