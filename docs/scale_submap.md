@@ -389,7 +389,8 @@ In-map queries, decision without a line: found before / after the common ICP; or
 
 With the oracle odometry (section 4): 296 (scan map), 289 (10 m windows), 287 (20 m windows), against 291, 292, 286
 with the ICP odometry. The two wrong answers of the odometry rows are near answers at the right place (2.04 m and
-2.79 m, 2.6 and 2.8 deg). On FC the ICP odometry loses at most 5 of 496 queries (1%), within the noise of a
-second run of the same rule (it gains 3 on the 10 m windows).
+2.79 m, 2.6 and 2.8 deg). On FC the ICP odometry loses at most 5 of 496 queries (1%) and gains 3 on the 10 m
+windows: its submaps differ from the oracle submaps by the drift of section 1 (0.08 m median over 40 m), which
+changes single queries in both directions.
 
 ODOMETRY_VAL
