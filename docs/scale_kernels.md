@@ -5,9 +5,10 @@ Items S1, S7, S2, the decision without a line in the kernels, the reference runs
 (`ours_gpu_tri_live`, `ours_gpu_vote_live`, `ours_engine_tri`, `ours_engine`) are unchanged. New run ids start
 with `scale-k-`. Outputs: `data/work/demos/scale/kernels/`.
 
-Status (2026-11-17, 23:10): S1, S7, S2, the decision without a line in the kernels, the freeway and Glen Shields
-validation reference runs and the S3 analysis are done; the Glen Shields test reference runs and the freeway runs
-with the lifted caps are running (sections below say which numbers exist). Times are measured under load.
+Status (2026-11-18, 02:20): S1, S7, S2, the decision without a line in the kernels, all reference runs (Glen
+Shields validation and test, freeway), the lifted caps, the S3 analysis, the 8-byte map triples, the local term
+(lead's request) and the stop list in the kernels are done; three runs of the local term and the combined variant
+were still queued when this agent stopped (listed in their sections). Times are measured under load.
 
 ## Summary (numbers below; times measured under load)
 
@@ -623,6 +624,18 @@ Against the same groups without the term (cap 4M, decision without a line, offli
 with 1 wrong, FE 27, FN 27 answered): the term refuses the wrong FC answer, keeps all FA, FC, FE and FN answers
 and answers one FB query less. The time of the term (32 counts of the top group) is not measurable in the runner
 under load (FA median 15.5 ms against 15.6 ms with the line at the same cap).
+
+| `scale-k-fw-tri-k-noline-local` (frozen cap, no line, local term) | FA | 5,679 | 5,372 (1) | 0 | | 14.4 / 24.6 / 46.5 | 81.6 max |
+| | FB | 588 | 552 (1) | 0 | | 13.4 / 23.1 / 43.6 | |
+| | FC | 4,955 | 2,052 (0) | 0 | | 13.8 / 23.0 / 38.1 | |
+| | FE | 247 | | | 23, all at the right place | 14.6 / 26.5 / 32.6 | |
+| | FN | 5,178 | | | 28, all at the right place | 13.1 / 22.7 / 40.2 | |
+
+At the frozen cap the term refuses one right FB answer (553 to 552 found) and nothing else (the decision without a
+line alone: FA 5,372 + 1 near, FB 553 + 1 near, FC 2,052, FE 23, FN 28). Not finished when this agent stopped
+(02:20; queued, shared lock): the quads with the term on the freeway (`scale-k-fw-quad-k-noline-local`), the
+combined variant on Glen Shields test (`scale-k-gs-test-tri_comb-nr`) and on the freeway (`scale-k-fw-tri-comb`);
+scripts `scripts/gpu/kernel_local_chain.sh`, `scripts/gpu/kernel_comb_chain.sh`.
 
 ## Combined variant (every part chosen on Glen Shields validation or exact)
 
