@@ -609,6 +609,21 @@ count 60 against top counts of 40-150), so it cannot be tested there; it was des
 Unit test (`tests/test_gpu_scale.py::test_shift_counts_match_engine`): all 32 kernel counts equal the engine's
 `match_objects` counts at the same poses, and `log10_local`, `shift_max` and the decision equal the engine's.
 
+Freeway, all 16,647 queries, `--no-refine`, under load (load average 7-21):
+
+| Run | Set | n | Found (near) | Wrong place | Not-in-map answered | Engine ms median / p95 / max | Working MB median / max |
+|---|---|---|---|---|---|---|---|
+| `scale-k-fw-tri-k-cap4m-noline-local` (cap 4M, no line, local term) | FA | 5,679 | 5,463, 96.2% (1) | 0 | | 15.5 / 34.4 / 113.3 | 84.6 / 349.9 |
+| | FB | 588 | 555, 94.4% (1) | 0 | | 13.4 / 43.9 / 72.6 | 80.9 / 276.4 |
+| | FC | 4,955 | 2,176, 43.9% (0) | **0** | | 14.9 / 31.5 / 65.6 | 84.5 / 277.9 |
+| | FE | 247 | | | 27, all at the right place | 15.7 / 43.7 / 58.9 | 85.2 / 276.0 |
+| | FN | 5,178 | | | 27, all at the right place | 13.0 / 27.8 / 61.1 | 80.3 / 277.1 |
+
+Against the same groups without the term (cap 4M, decision without a line, offline: FA 5,464, FB 557, FC 2,177
+with 1 wrong, FE 27, FN 27 answered): the term refuses the wrong FC answer, keeps all FA, FC, FE and FN answers
+and answers one FB query less. The time of the term (32 counts of the top group) is not measurable in the runner
+under load (FA median 15.5 ms against 15.6 ms with the line at the same cap).
+
 ## Combined variant (every part chosen on Glen Shields validation or exact)
 
 `ours_gpu_tri_comb` (both configs): the reference triples (S1 lookup in place, S7 no stored descriptor, S2 compact
@@ -620,8 +635,9 @@ validation in the submap agent's runs, per the lead).
 
 The kernel method reads the selected map triples of `ours_engine` through `ours_engine.engine_cache_path`
 (`map_select` is part of the cache name only when set; the frozen names are unchanged). Identity check of the stop
-list alone: `ours_gpu_tri_k_stop` (line) against the map agent's PyTorch run `scale-m-stop-rand-val`
-(`tri_stop_rand20`, 386 found).
+list alone: `ours_gpu_tri_k_stop` (line, `scale-k-gs-validation-tri_k_stop-nr`) against the map agent's PyTorch
+run `scale-m-stop-rand-val` (`tri_stop_rand20`): the same status for 523 of 523 queries, 386 answered (all found,
+0 wrong), largest pose difference 3.3e-13 m.
 
 Runs queued at 01:30 (shared lock; the GPU was held by other agents' exclusive jobs): Glen Shields validation
 `scale-k-gs-validation-tri_k_stop-nr`, `scale-k-gs-validation-tri_comb-nr`, test `scale-k-gs-test-tri_comb-nr`,
