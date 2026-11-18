@@ -2085,3 +2085,33 @@ map:
 No answer at a wrong place; 2 near answers on the test (submap); none of the 109 and 615 not-in-map queries
 answered; FN 3 of 259 answered, all at the right place. The stop list and the lifted cap add to the gain of the
 submap on the far carriageway: PyTorch frozen map 59.7%, combined variant 67.9%.
+
+### After the common ICP: combined variant (lead)
+
+`scripts/study/kernel_refine.py` on the runs of `ours_gpu_tri_comb` (no donor: the poses differ from the stored
+runs, so the common ICP ran for every answer). Found within 2 m and 5 deg before / after ICP / after ICP with the
+fitness gate of 0.5:
+
+| Set | Before | After ICP | Near / wrong place after ICP | With the gate |
+|---|---|---|---|---|
+| Glen Shields validation (414) | 391 | 383 | 8 / 0 (set C) | 391 |
+| Glen Shields test (3,827) | 3,817 | 3,812 | 5 / 0 (set C) | 3,817 |
+| Freeway FA | 5,497 | 5,497 | 0 / 0 | 5,497 |
+| Freeway FB | 557 | 558 | 0 / 0 | 558 |
+| Freeway FC | 2,252 | 2,098 | 116 / 39 | 2,200 (4 beyond 15 m) |
+| Freeway FE (26 answered) | 26 | 10 | 4 / 12 | 26 |
+| Freeway FN (23 answered) | 23 | 1 | 8 / 14 | 23 |
+
+The ICP behaves as for the frozen method: it costs nothing where the overlap is good and moves right answers away
+beyond 30 m from the map drive. Precise level (0.25 m, 2 deg): Glen Shields test 3,763 before and 3,792 after
+ICP; freeway FA 5,483 and 5,483, FC 2,066 and 1,982. The same for `scale-k-fw-tri-k-cap4m-noline-local`: FA 5,463
+/ 5,464, FB 555 / 556, FC 2,176 / 2,019 (36 beyond 15 m; with the gate 2,124, 4 beyond 15 m).
+
+### Timing on the idle machine and process memory (lead)
+
+Tables in [scale_kernels.md](scale_kernels.md), last section. Back-end alone, load average 1.2-2.0. Freeway:
+frozen kernel layout 2.2 ms median with a 1,746 MB map; reference triples without a stored descriptor 9.2 ms with
+436 MB; combined variant 7.2 ms median, 13.2 ms p95, 21.1 ms largest with 357 MB and at most 158 MB of working
+memory. Glen Shields: 1.0 ms (frozen kernel triples) and 1.8 ms (combined). The GPU process holds a fixed 1,122
+MB (context and libraries) plus the allocator's reserve, which is within 35-100 MB of the reported counters; the
+kernels allocate nothing outside it.

@@ -266,3 +266,84 @@ the idle machine by the kernels agent or the lead):
   poses at least the number of map views), checked on all stored runs and in a live validation run; the ICP
   fitness gate as reference columns and the table of what the ICP does. Both in
   [boreas_log.md](boreas_log.md), section "2026-11-17, evening".
+
+## 10. Results of the night of 2026-11-17/18 and decisions for the user
+
+All numbers in this section were recomputed by the lead from the result files of the runs, unless marked
+"agent". Details and commands: [scale_kernels.md](scale_kernels.md), [scale_map.md](scale_map.md),
+[scale_features.md](scale_features.md), [scale_submap.md](scale_submap.md), and the log
+[boreas_log.md](boreas_log.md), sections "2026-11-17, evening" and "2026-11-17, night".
+
+### 10.1 Result per item
+
+| Item | Result | Verdict |
+|---|---|---|
+| S1 lookup in place | Kernel triples and quads give the answers of the PyTorch engine on all 16,647 freeway queries and on Glen Shields (pose differences below 5e-11 m). Working memory of a query 152 MB against up to 13-16 GB | done, exact |
+| S7 bytes per triple, compression | Every 5-number storage (float32, float16, 16-bit fixed, 8-bit relative) gives the same found counts. Chosen: no stored descriptor (the lookup recomputes it from the three map objects, exact): freeway map 436 MB = 7.6 MB per km (PyTorch 51, frozen kernel layout 30.4); with 8-byte triples 5.4. Four numbers are not enough: 4.8 to 22 times more candidates | done; "4 float16" answered: storing nothing is exact and smaller |
+| S2 compact candidates | 8-byte candidates, vote table from sorted keys: identical answers, working memory 82 MB at the frozen cap, 158-350 MB with a cap of 4 million | done, exact |
+| S2 lifted cap | Cap 4 million: FA 97.0%, FB 95.2%, FC 43.8% with the line, and one answer 3.2 km off (first wrong place on the freeway). No cap: nothing more found | variant; needs the local term |
+| Decision without a line | In the engine and the kernels (same function). Freeway: FA 94.6%, FB 94.0%, FC 41.4%, no wrong place; Glen Shields test 3,816 | done |
+| Local term of the bound (new) | One more test per shifted pose of the answer (32 poses, 6-18 m away). Refuses the wrong answer of the lifted cap and, on Glen Shields validation, 3 of 3 wrong-place answers of submap rows; costs 1 right answer of about 8,000 on the freeway, none on Glen Shields; 0.1-0.4 ms | variant; recommended |
+| S3 hierarchical vote table | Analysis only: the exact coarse-to-fine rule reads 0.4% of the candidates at 6 m cells; a fixed top-K rule loses true far-carriageway groups (agent). With S2 the vote stage is 82 MB already | not needed now |
+| S4 stop list | 20% of the triples in the most crowded lookup cells removed (chosen on Glen Shields validation): freeway FA 95.5%, FB 95.2%, FC 41.3% with the line, no wrong answer; loses in no 5 km segment | adopt |
+| S5 object features | Height above ground as a key: 3.6 times fewer candidates on Glen Shields, 1.7 times on the freeway (expected), 0.9 points lost there | not built |
+| S6 A thinning | Objects seen in 3 keyframes: 389 right without a line on validation, but freeway FC 36.8% (line). Triples formed in 2 map views: 13% of the triples, FA 90.9% | not adopted |
+| S6 B oracle | 55-75% of the query objects have a map object within 0.8 m at the true pose (far carriageway 39%); the map cannot be thinned to stable objects (agent) | done |
+| S6 C submaps, 2 x 2 | Query submap (40 m, scans 4 m apart, objects seen in 2 scans): Glen Shields validation 384 to 410 of 414, far carriageway 42.5 to 59.7% (subsample), no wrong place. Window maps keep this at half and a quarter of the map. ICP odometry in place of the oracle: -5 to +3 of 496 queries (agent) | adopt as the second query form |
+
+### 10.2 The combined variant
+
+`ours_gpu_tri_comb` in [freeway_gpu.toml](../configs/boreas/freeway_gpu.toml) and
+[kernels_gs.toml](../configs/boreas/kernels_gs.toml): triples on CUDA kernels (S1, S7 without stored descriptor,
+S2), stop list 20%, candidate cap 4 million, decision without a line with the local term. Found = within 2 m and
+5 deg; % of all queries of the set. Frozen = `ours_engine_tri` (PyTorch engine, line).
+
+| Set | n | Frozen: found before / after ICP | Combined: found before ICP | after ICP | after ICP with the gate | Wrong place before ICP |
+|---|---|---|---|---|---|---|
+| Glen Shields validation, in map | 414 | 387 / 378 | 391 (94.4%) | 383 | 391 | 0 |
+| Glen Shields test, in map | 3,827 | 3,818 / 3,813 | 3,817 (99.7%) | 3,812 | 3,817 | 0 |
+| Glen Shields test, E (not in map) | 615 | 0 answered | 0 answered | | | |
+| Freeway FA, same direction | 5,679 | 5,380 (94.7%) / 5,380 | 5,497 (96.8%) | 5,497 | 5,497 | 0 |
+| Freeway FB, opposite, within 15 m | 588 | 555 (94.4%) / 555 | 557 (94.7%) | 558 | 558 | 0 |
+| Freeway FC, opposite, 15-50 m | 4,955 | 1,963 (39.6%) / 1,843 | 2,252 (45.4%) | 2,098 | 2,200 | 0 |
+| Freeway FE, beyond 50 m | 247 | 10 answered, all right | 26 answered, all right | 10 stay | 26 | 0 |
+| Freeway FN, Glen Shields frames | 5,178 | 0 answered | 23 answered, all right | 1 stays | 23 | 0 |
+
+- Near answers before ICP (2-15 m): 2 on the freeway (FB 1, FC 1), none on Glen Shields.
+- The common ICP moves right answers away where the scan and the dense map overlap little, as for the frozen method
+  (log of 2026-11-17): FC 154 of 2,252 leave 2 m and 5 deg (39 of them beyond 15 m), FE 16 of 26, FN 22 of 23. With
+  the fitness gate of 0.5: FC 2,200, 4 beyond 15 m. Precise level (0.25 m, 2 deg) on the Glen Shields test: 3,763
+  before, 3,792 after ICP.
+- Memory and time (idle machine, back-end alone): freeway map 357 MB = 6.2 MB per km (frozen PyTorch 2,926 MB =
+  51), working memory at most 158 MB (frozen up to 13.0 GB), engine 7.2 ms median, 13.2 ms p95, 21.1 ms largest
+  (frozen PyTorch 36 ms median in the runner); Glen Shields 1.8 / 2.1 / 2.4 ms with a map of 67 MB. The process
+  holds 1.1 GB of CUDA context and libraries besides.
+- With a query submap on the same method (subsample of every 10th freeway query): FA 565 of 568 (99.5%; one scan
+  555), FB 57 of 59 (56), FC 337 of 496 (67.9%; one scan 226, 45.6%); with the ICP odometry FC 323 (65.1%). Glen
+  Shields validation 410 of 414, test 3,825 of 3,827 (2 near answers). No answer at a wrong place.
+- Recall per distance to the map drive: `data/work/demos/scale/bands_scale.csv`, figure `bands_scale.png`
+  ([scale_bands.py](../scripts/study/scale_bands.py)).
+
+Where each part was chosen: the storage, the lookup and the compact candidates are exact; the stop list on Glen
+Shields validation by a rule fixed before the results; the decision without a line by the user; the local term
+was designed on one freeway failure and then confirmed on Glen Shields validation rows it was not designed on; the
+cap of 4 million is a memory bound (no Glen Shields query reaches either cap, so validation cannot choose it; it
+was the first value tried, and no cap finds nothing more).
+
+### 10.3 Decisions for the user
+
+1. **Local term** as part of the decision without a line (engine option `nfa_local`, off by default today).
+   Recommended: yes.
+2. **Combined variant as the new reference** in place of the frozen triples with the line. The cap of 4 million
+   comes from the freeway (see above). Recommended: yes, with the frozen method kept as a row.
+3. **Query submap** as a second query form in the tables (it needs 40 m of travel before the query and an
+   odometry). The freeway numbers are a subsample of 10%; the full sets need about 400 GB of scans (357 GB free).
+4. **Storage cell size.** Cells of 2 x radius: 6.2-7.6 MB per km at 7-9 ms per query. Cells of 1 x radius: 8.2 MB
+   per km at 5.6 ms (not run with the stop list). Glen Shields cannot choose this; say which matters more.
+5. **Not-in-map label.** The label is "more than 50 m from every map keyframe". The better variants answer 23-27
+   such frames per set, all at the true place. Proposal: report them as "answered at the true place", not as
+   errors, or define the label by overlap.
+6. **ICP gate.** The gate of 0.5 (Glen Shields validation) leaves 4 FC answers beyond 15 m; the freeway sweep
+   suggests 0.7, but nothing is chosen on the freeway.
+7. **Not measured:** the full freeway effect of the feature key (about 45 minutes of extraction); window maps
+   with the stop list on kernels; quads with S2 and S7.
