@@ -352,3 +352,44 @@ In-map queries, decision without a line: found before / after the common ICP; or
 | submap to scan map | 908 / 886 | 73% | 10.1% | 103 | 222 | 1024 | 99% | 546k | 89% | 626,189 | 34.38 M | 51 |
 
 FREEWAY_WIN
+
+## 5. ICP odometry in place of the oracle odometry
+
+The chosen submap (40 m, 4 m apart, form objects) with the ICP odometry of section 1 (no pose file; its own
+velocity for the de-skew of every scan, the query scan included): Glen Shields validation (run
+`scale-s-val-odometry`) and the far carriageway FC (run `scale-s-fw-odometry`), on the scan map and both window
+maps. Glen Shields test was not run with the odometry: an odometry window costs 2-8 s of processor time per query
+(4,442 queries).
+
+### 5.1 Far carriageway (FC subsample, 496 queries)
+
+Decision without a line: found % (count), wrong answers in brackets when not 0; not-in-map sets: answered (of them wrong)
+
+| Cell | FC | FC 15-30 m | FC 30-40 m | FC 40-50 m | in-map |
+|---|---|---|---|---|---|
+| submap (ICP odometry) to scan map | 58.7% (291) [1 wrong] | 86.5% (83) | 62.0% (106) [1 wrong] | 44.5% (102) | 58.7% (291) [1 wrong] |
+| submap (ICP odometry) to window map 10 m, 2 keyframes | 58.9% (292) | 84.4% (81) | 62.6% (107) | 45.4% (104) | 58.9% (292) |
+| submap (ICP odometry) to window map 20 m, 3 keyframes | 57.7% (286) [1 wrong] | 83.3% (80) [1 wrong] | 60.8% (104) | 44.5% (102) | 57.7% (286) [1 wrong] |
+
+Decision line (frozen): found % (count), wrong answers in brackets when not 0; not-in-map sets: answered (of them wrong)
+
+| Cell | FC | FC 15-30 m | FC 30-40 m | FC 40-50 m | in-map |
+|---|---|---|---|---|---|
+| submap (ICP odometry) to scan map | 58.5% (290) [1 wrong] | 84.4% (81) | 62.6% (107) [1 wrong] | 44.5% (102) | 58.5% (290) [1 wrong] |
+| submap (ICP odometry) to window map 10 m, 2 keyframes | 56.7% (281) | 83.3% (80) | 61.4% (105) | 41.9% (96) | 56.7% (281) |
+| submap (ICP odometry) to window map 20 m, 3 keyframes | 50.6% (251) | 79.2% (76) | 53.2% (91) | 36.7% (84) | 50.6% (251) |
+
+In-map queries, decision without a line: found before / after the common ICP; oracle at the true pose; query and map sizes (medians per query)
+
+| Cell | found before / after ICP | objects within 0.8 m | triples with a true hit | true hits | query objects | query triples | at query cap | candidates | at candidate cap | map objects | map triples | map MB per km |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| submap (ICP odometry) to scan map | 291 / 270 | 47% | 3.5% | 26 | 221 | 1024 | 99% | 546k | 90% | 626,189 | 34.38 M | 51 |
+| submap (ICP odometry) to window map 10 m, 2 keyframes | 292 / 273 | 41% | 2.6% | 17 | 221 | 1024 | 99% | 345k | 40% | 447,686 | 15.18 M | 23 |
+| submap (ICP odometry) to window map 20 m, 3 keyframes | 286 / 267 | 34% | 2.2% | 13 | 221 | 1024 | 99% | 190k | 7% | 264,738 | 7.77 M | 12 |
+
+With the oracle odometry (section 4): 296 (scan map), 289 (10 m windows), 287 (20 m windows), against 291, 292, 286
+with the ICP odometry. The two wrong answers of the odometry rows are near answers at the right place (2.04 m and
+2.79 m, 2.6 and 2.8 deg). On FC the ICP odometry loses at most 5 of 496 queries (1%), within the noise of a
+second run of the same rule (it gains 3 on the 10 m windows).
+
+ODOMETRY_VAL
