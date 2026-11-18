@@ -384,3 +384,60 @@ place in any band.
 | 80-100 | 134 | 0.0% | 11.9% | 6.7% |
 | 100-150 | 332 | 0.0% | 0.6% | 0.6% |
 | > 150 | 4,679 | 0.0% | 0.0% | 0.0% |
+
+### 10.5 Quads in the new layout (2026-11-18, agent "quads"; counts recomputed by the lead)
+
+The user asked for the quads' map memory below 10 MB per km. Details: [scale_quads.md](scale_quads.md). An in-place
+lookup for quads existed before (`ours_gpu_quad_k`); the map side and the pipeline after the lookup were the old
+ones. The port did for the quads what sections 8-10 did for the triples.
+
+**Where the 20.1 MB per km went** (freeway, 15,947,491 map quads, 1,154.7 MB before, 291.6 MB after):
+
+| Array | Before, MB | After, MB |
+|---|---|---|
+| Stored descriptor (6 float32 per quad) | 365.0 | removed (recomputed from the 4 map objects) |
+| Second copy of the quads in the back end | 243.3 | removed (it reads the lookup's copy) |
+| Quads of the lookup (4 int32 per quad) | 243.3 | 243.3 (121.7 as 8-byte quads) |
+| Sub-cell table of the cells of 1 x radius | 193.9 | none (cells of 2 x radius) |
+| Original-row array | 60.8 | removed (recomputed) |
+| Map objects, object grid of the count, cell table | 48.3 | 48.3 |
+
+**Variants** (found = within 2 m and 5 deg; no answer at a wrong place in any row; times of the back end on the idle
+machine, 1,000 freeway queries, exclusive GPU lock):
+
+| Variant | FA / FB / FC found | FE / FN found | Glen Shields val / test found (of 414 / 3,827) | Candidates, median | Engine ms median / p95 / max | Working memory | Map, MB per km |
+|---|---|---|---|---|---|---|---|
+| Quads before (`ours_gpu_quad_k`, line) | 91.7 / 90.5 / 29.4% | 11 / 0 | 368 / 3,712 | 146,120 | 2.14 / 2.74 / 3.02 | 138.7 MB | 20.13 |
+| Quads, new layout, line (`_k2`; same answers) | 91.7 / 90.5 / 29.4% | 11 / 0 | 368 / 3,712 | 146,120 | 5.49 / 10.0 / 13.0 | 31.2 MB | 5.08 |
+| **Quads combined** (`ours_gpu_quad_comb`) | **93.3 / 92.2 / 34.2%** | 19 / 14 | **375 / 3,726** | 92,849 | 3.99 / 5.68 / 7.56 | 32.6 MB | **4.66** |
+| Quads combined, 8-byte quads (`_comb8`; same answers) | same | same | same (validation) | same | 4.40 / 6.83 / 9.57 | 31.2 MB | **2.79** |
+| Triples combined (`ours_gpu_tri_comb`, reference) | 96.8 / 94.7 / 45.4% | | 391 / 3,817 | | 7.2 median, 21 largest | 158 MB | 6.2 |
+
+- **Identity** (recomputed from the result files): `_k2` against the stored kernel run `scale-k-fw-quad-s1sub` and
+  against the PyTorch runs: 16,647 of 16,647 freeway queries with the same status, largest pose difference 2.2e-11 m
+  and 3.6e-11 m; `_comb8` against `_comb`: 16,647 of 16,647, 1.5e-11 m.
+- **Combined quad variant:** no stored descriptor, cells of 2 x radius, compact pipeline, stop list `cap_random`
+  10%, cap 4 million, decision without a line with the local term. The stop list share was chosen on Glen Shields
+  validation by the rule of the triples (no wrong answer, at most 2 found fewer than the reference, then fewest
+  candidates): 5% found 369, 10% 366, 20% 363, 30% 357 of 414; 10% is the choice. The triples took 20%.
+- **Near answers** of the combined quads: 15 (freeway FC 13 at 2.0-3.2 m, FN 1 with 6.7 deg, Glen Shields test D 1
+  at 1.19 m and 6.2 deg). Wrong place: 0. Not-in-map queries of Glen Shields (E) answered: 0.
+- **Cap:** no quad query reaches 4 million candidates (largest 1.15 million; 456,287 with the stop list).
+- **Time:** without the stored descriptor the lookup recomputes 6 numbers per map quad. A float32 pre-test with
+  error margins brought the freeway lookup from 11.8 to 3.4 ms. The combined variant takes 3.99 ms against 2.14 ms
+  before; the stop list pays a part of it back.
+- **Against the triples:** the quads now need less map memory (4.66 against 6.2 MB per km; 2.79 with 8-byte quads)
+  and less time (3.99 against 7.2 ms), and find less in every set (FC 34.2 against 45.4%).
+- **Fall-off with distance:** quad rows are in the second table of `scripts/study/scale_bands.py`; quads combined
+  93.1% at 0-5 m, 53.0% at 30-35 m, 19.3% at 50-60 m, 0.3% at 100-150 m.
+- **Not level sensors:** the quad descriptor, the fit and the count are 3D. The vote bins (x, y, heading), the
+  chance table and the local term (turn about the vertical, horizontal shifts) and the object extractor assume a
+  near-level sensor ([scale_quads.md](scale_quads.md), section "Parts of the quad pipeline that assume a near-level
+  sensor"). They must get a 6-DoF form before a dataset with a tilted or hand-held sensor.
+- **Caveats:** the recomputed descriptor repeats numpy's summation order of the machine that built the map cache
+  (check script `scripts/study/quad_desc_check.py` for a cache built elsewhere); the margins of the float32 pre-test
+  are from a rounding analysis, verified by equal candidate counts, not proved; the stop list was chosen under the
+  frozen line, not under the decision without a line; `_comb8` was not run on Glen Shields test.
+
+**Open for the user:** which quad map form is the reference: 16-byte quads (4.66 MB per km, 3.99 ms) or 8-byte
+quads (2.79 MB per km, 4.40 ms; same answers).
