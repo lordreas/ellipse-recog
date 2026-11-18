@@ -2048,3 +2048,40 @@ Live runs on kernels, `--no-refine`; found = within 2 m and 5 deg before ICP; ti
   under load (frozen 36 ms).
 - Quads with the local term on the freeway (`scale-k-fw-quad-k-noline-local`): one right answer lost (FA), no
   wrong place.
+
+### Submaps (submap agent's runs, checked from the result files)
+
+Details: [scale_submap.md](scale_submap.md). Query submap chosen on Glen Shields validation: the scans of the 40 m
+before the query, at least 4 m apart (about 10 scans), each de-skewed with the motion source, objects extracted
+per scan and kept if 2 scans of the submap see them. Counts recomputed by the lead (found = within 2 m and 5 deg
+before ICP; decision without a line).
+
+PyTorch engine, frozen scan map and window maps (`scale-s-val-2x2`, `scale-s-test-2x2`, `scale-s-fw-scanmap`,
+`scale-s-fw-winmap`; freeway = subsample of every 10th query: FA 568, FB 59, FC 496):
+
+| Query to map | Glen Shields validation (414) | Glen Shields test (3,827) | FA | FB | FC |
+|---|---|---|---|---|---|
+| scan to scan map | 384 | 3,816 | 539 | 55 | 211 (42.5%) |
+| submap to scan map | 410 | 3,825 | 556 | 56 | 296 (59.7%) |
+| scan to window map, 10 m windows | 388 | 3,804 | 542 | 55 | 187 |
+| submap to window map, 10 m windows | 408 | 3,826 | 561 | 56 | 289 |
+| scan to window map, 20 m windows | 379 | 3,782 | 522 | 55 | 180 |
+| submap to window map, 20 m windows | 403 | 3,822 | 553 | 56 | 287 |
+
+No answer at a wrong place in any cell; near answers at the right place (2-4.4 m or 5-6.4 deg): validation 0, test
+0 to 3 per cell, freeway 0 to 1 per cell. Not-in-map sets: E 0 answered; FN 0 to 3 of 259 answered, all at the
+right place.
+
+On the kernel methods (`scale-s-k-val`, `scale-s-k-test`, `scale-s-k-fw`; the agent's identity check: same status
+as the PyTorch cells for 523 of 523 validation queries in six cells). Combined variant `ours_gpu_tri_comb`, scan
+map:
+
+| Query | Glen Shields validation | after ICP | Glen Shields test | after ICP | FA (568) | FB (59) | FC (496) | in map after ICP |
+|---|---|---|---|---|---|---|---|---|
+| one scan | 391 | 383 | 3,817 | 3,812 | 555 (97.7%) | 56 | 226 (45.6%) | 823 of 837 |
+| submap, oracle odometry | 410 | 402 | 3,825 | 3,822 | 565 (99.5%) | 57 | 337 (67.9%) | 934 of 959 |
+| submap, ICP odometry | 408 | 400 | not run | | not run | not run | 323 (65.1%) | 299 of 323 |
+
+No answer at a wrong place; 2 near answers on the test (submap); none of the 109 and 615 not-in-map queries
+answered; FN 3 of 259 answered, all at the right place. The stop list and the lifted cap add to the gain of the
+submap on the far carriageway: PyTorch frozen map 59.7%, combined variant 67.9%.
