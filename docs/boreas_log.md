@@ -2040,4 +2040,11 @@ Live runs on kernels, `--no-refine`; found = within 2 m and 5 deg before ICP; ti
 - **Combined variant** `ours_gpu_tri_comb` (reference triples on kernels + stop list 20% + cap 4 million + decision
   without a line + local term): Glen Shields validation 391 of 414 found (A 68, B 21, B2 21, C 207, D 74; frozen
   line 387, no line 384), Glen Shields test 3,817 of 3,827 (A 382, B 318, B2 318, C 1,522, D 1,277; frozen 3,818),
-  no near or wrong answer, none of the 109 and 615 not-in-map queries answered. Freeway: run `scale-k-fw-tri-comb`.
+  no near or wrong answer, none of the 109 and 615 not-in-map queries answered.
+- **Combined variant on the freeway** (`scale-k-fw-tri-comb`, all 16,647 queries): FA 5,497 (96.8%), FB 557 (94.7%),
+  FC 2,252 (45.4%), FE 26 and FN 23 answered (all at the right place), 2 near answers, **no answer at a wrong
+  place**. Frozen method: 94.7%, 94.4%, 39.6%. Map 357 MB on the GPU (6.2 MB per km; frozen PyTorch 2,926 MB, 51
+  MB per km), working memory at most 198 MB (frozen up to 13.0 GB), engine 11.8 ms median, 17.7 ms p95 on FA
+  under load (frozen 36 ms).
+- Quads with the local term on the freeway (`scale-k-fw-quad-k-noline-local`): one right answer lost (FA), no
+  wrong place.

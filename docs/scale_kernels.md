@@ -662,3 +662,32 @@ Glen Shields validation, `scale-k-gs-validation-tri_comb-nr` (523 queries, `--no
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | combined | 68 | 21 | 21 | 207 | 74 | 391 (94.4%), 0 near, 0 wrong | 0 | 29k-32k | 5.8 / 16.1 / 20.7 | 9.2 / 9.7 | 66.7 MB |
 | reference triples, line (for comparison) | 69 | 21 | 21 | 203 | 73 | 387 (93.5%) | 0 | 36k-57k | | | 76 MB |
+
+### Freeway and Glen Shields test of the combined variant, and the quads with the local term (added by the lead, 02:40)
+
+The kernels agent stopped before these runs ended; its detached scripts finished them. Counts by the lead from the
+result files (found = status ok and within 2 m and 5 deg before ICP; near = 2-15 m; `--no-refine`; times under load,
+load average about 20).
+
+`scale-k-fw-tri-comb` (`ours_gpu_tri_comb`, all 16,647 freeway queries); in brackets the frozen method (PyTorch
+runs `freeway-tri`, `freeway-tri-fc`, line):
+
+| Set | n | Found | Near | Wrong place | Engine ms median / p95 / max | GPU peak, MB |
+|---|---|---|---|---|---|---|
+| FA | 5,679 | 5,497, 96.8% (5,380, 94.7%) | 0 | 0 | 11.8 / 17.7 / 35.3 | 555 |
+| FB | 588 | 557, 94.7% (555, 94.4%) | 1 | 0 | 11.1 / 19.2 / 40.2 | 515 |
+| FC | 4,955 | 2,252, 45.4% (1,963, 39.6%) | 1 | 0 | 12.0 / 18.3 / 36.1 | 514 |
+| FE | 247 | 26 answered, all at the right place (10) | 0 | 0 | 12.7 / 18.6 / 25.9 | 472 |
+| FN | 5,178 | 23 answered, all at the right place (0) | 0 | 0 | 10.7 / 17.0 / 43.2 | 482 |
+
+Map on the GPU 357 MB (6.2 MB per km; the stop list removes 20% of the triples), working memory at most 198 MB
+(frozen PyTorch run: map 2,926 MB, working memory up to 13.0 GB). Candidates that voted, median on every 7th
+query: FA 474k, FB 300k, FC 504k; none of the sampled queries at the cap of 4 million.
+
+`scale-k-gs-test-tri_comb-nr` (Glen Shields test, 4,442 queries): 3,817 of 3,827 found (A 382, B 318, B2 318, C
+1,522, D 1,277; frozen 3,818), no near or wrong answer, none of the 615 not-in-map queries answered; engine 3.8-4.5
+ms median per set, GPU peak 76 MB with a map of 67 MB.
+
+`scale-k-fw-quad-k-noline-local` (quads, decision without a line with the local term, freeway): FA 5,233, FB 537,
+FC 1,660, FE 20 answered, FN 10 answered; 13 near, 0 wrong place. Against `scale-k-fw-quad-k-noline`: one right
+answer lost (FA), none gained. Engine 2.8-3.3 ms median per set, 3.7-7.4 ms p95.
