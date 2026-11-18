@@ -642,3 +642,10 @@ run `scale-m-stop-rand-val` (`tri_stop_rand20`): the same status for 523 of 523 
 Runs queued at 01:30 (shared lock; the GPU was held by other agents' exclusive jobs): Glen Shields validation
 `scale-k-gs-validation-tri_k_stop-nr`, `scale-k-gs-validation-tri_comb-nr`, test `scale-k-gs-test-tri_comb-nr`,
 freeway `scale-k-fw-tri-comb` (after the local-term freeway runs). Results below when they exist.
+
+Glen Shields validation, `scale-k-gs-validation-tri_comb-nr` (523 queries, `--no-refine`, under load):
+
+| Set | A (69) | B (21) | B2 (21) | C (217) | D (86) | All in map (414) | E answered (109) | Candidates median | Engine ms median / p95 / max | Working MB median / max | Map on GPU |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| combined | 68 | 21 | 21 | 207 | 74 | 391 (94.4%), 0 near, 0 wrong | 0 | 29k-32k | 5.8 / 16.1 / 20.7 | 9.2 / 9.7 | 66.7 MB |
+| reference triples, line (for comparison) | 69 | 21 | 21 | 203 | 73 | 387 (93.5%) | 0 | 36k-57k | | | 76 MB |
