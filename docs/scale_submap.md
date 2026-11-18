@@ -256,7 +256,41 @@ oracle; table script `lidar_submap_table.py --two-by-two`.
 
 ### 3.1 Validation
 
-VAL_2X2
+Decision without a line: found % (count), wrong answers in brackets when not 0; not-in-map sets: answered (of them wrong)
+
+| Cell | A | B | B2 | C | D | in-map | E |
+|---|---|---|---|---|---|---|---|
+| scan to scan map | 98.6% (68) | 100.0% (21) | 100.0% (21) | 92.2% (200) | 86.0% (74) | 92.8% (384) | 0 of 109 |
+| submap to scan map | 100.0% (69) | 100.0% (21) | 100.0% (21) | 98.2% (213) | 100.0% (86) | 99.0% (410) | 0 of 109 |
+| scan to window map 10 m, 2 keyframes | 100.0% (69) | 100.0% (21) | 95.2% (20) | 94.0% (204) | 86.0% (74) | 93.7% (388) | 0 of 109 |
+| submap to window map 10 m, 2 keyframes | 98.6% (68) | 100.0% (21) | 100.0% (21) | 97.7% (212) | 100.0% (86) | 98.6% (408) | 0 of 109 |
+| scan to window map 20 m, 3 keyframes | 98.6% (68) | 100.0% (21) | 95.2% (20) | 91.2% (198) | 83.7% (72) | 91.5% (379) | 0 of 109 |
+| submap to window map 20 m, 3 keyframes | 98.6% (68) | 100.0% (21) | 100.0% (21) | 95.4% (207) | 100.0% (86) | 97.3% (403) | 0 of 109 |
+
+Decision line (frozen): found % (count), wrong answers in brackets when not 0; not-in-map sets: answered (of them wrong)
+
+| Cell | A | B | B2 | C | D | in-map | E |
+|---|---|---|---|---|---|---|---|
+| scan to scan map | 100.0% (69) | 100.0% (21) | 100.0% (21) | 93.5% (203) | 84.9% (73) | 93.5% (387) | 0 of 109 |
+| submap to scan map | 98.6% (68) | 100.0% (21) | 100.0% (21) | 97.2% (211) | 100.0% (86) | 98.3% (407) | 0 of 109 |
+| scan to window map 10 m, 2 keyframes | 100.0% (69) | 100.0% (21) | 95.2% (20) | 84.8% (184) | 77.9% (67) | 87.2% (361) | 0 of 109 |
+| submap to window map 10 m, 2 keyframes | 97.1% (67) | 100.0% (21) | 100.0% (21) | 95.4% (207) | 98.8% (85) | 96.9% (401) | 0 of 109 |
+| scan to window map 20 m, 3 keyframes | 95.7% (66) | 95.2% (20) | 95.2% (20) | 74.7% (162) | 73.3% (63) | 80.0% (331) | 0 of 109 |
+| submap to window map 20 m, 3 keyframes | 97.1% (67) | 100.0% (21) | 100.0% (21) | 90.3% (196) | 98.8% (85) | 94.2% (390) | 0 of 109 |
+
+In-map queries, decision without a line: found before / after the common ICP; oracle at the true pose; query and map sizes (medians per query)
+
+| Cell | found before / after ICP | objects within 0.8 m | triples with a true hit | true hits | query objects | query triples | at query cap | candidates | at candidate cap | map objects | map triples | map MB per km |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| scan to scan map | 384 / 377 | 61% | 11.2% | 143 | 187 | 1024 | 96% | 43k | 0% | 68,699 | 4.18 M | 85 |
+| submap to scan map | 410 / 402 | 74% | 14.7% | 201 | 279 | 1024 | 97% | 44k | 0% | 68,699 | 4.18 M | 85 |
+| scan to window map 10 m, 2 keyframes | 388 / 380 | 53% | 7.8% | 96 | 187 | 1024 | 96% | 21k | 0% | 50,403 | 1.92 M | 42 |
+| submap to window map 10 m, 2 keyframes | 408 / 400 | 68% | 12.1% | 155 | 279 | 1024 | 97% | 23k | 0% | 50,403 | 1.92 M | 42 |
+| scan to window map 20 m, 3 keyframes | 379 / 372 | 42% | 5.9% | 66 | 187 | 1024 | 96% | 11k | 0% | 28,848 | 0.98 M | 24 |
+| submap to window map 20 m, 3 keyframes | 403 / 394 | 57% | 10.1% | 126 | 279 | 1024 | 97% | 13k | 0% | 28,848 | 0.98 M | 24 |
+
+No wrong answer in any cell (decision without a line and line). The common ICP moves 7-9 right answers per cell
+out of (2 m, 5 deg), all in set C (other seasons), as in the stored runs.
 
 ### 3.2 Test
 
@@ -421,7 +455,39 @@ with the ICP odometry. The two wrong answers of the odometry rows are near answe
 windows: its submaps differ from the oracle submaps by the drift of section 1 (0.08 m median over 40 m), which
 changes single queries in both directions.
 
-ODOMETRY_VAL
+### 5.2 Glen Shields validation (523 queries)
+
+Decision without a line: found % (count), wrong answers in brackets when not 0; not-in-map sets: answered (of them wrong)
+
+| Cell | A | B | B2 | C | D | in-map | E |
+|---|---|---|---|---|---|---|---|
+| submap (ICP odometry) to scan map | 100.0% (69) | 100.0% (21) | 100.0% (21) | 98.6% (214) | 98.8% (85) | 99.0% (410) | 0 of 109 |
+| submap (ICP odometry) to window map 10 m, 2 keyframes | 100.0% (69) | 100.0% (21) | 100.0% (21) | 98.2% (213) | 96.5% (83) | 98.3% (407) | 0 of 109 |
+| submap (ICP odometry) to window map 20 m, 3 keyframes | 100.0% (69) | 100.0% (21) | 100.0% (21) | 97.2% (211) | 97.7% (84) | 98.1% (406) | 0 of 109 |
+
+Decision line (frozen): found % (count), wrong answers in brackets when not 0; not-in-map sets: answered (of them wrong)
+
+| Cell | A | B | B2 | C | D | in-map | E |
+|---|---|---|---|---|---|---|---|
+| submap (ICP odometry) to scan map | 98.6% (68) | 100.0% (21) | 100.0% (21) | 96.8% (210) | 98.8% (85) | 97.8% (405) | 0 of 109 |
+| submap (ICP odometry) to window map 10 m, 2 keyframes | 98.6% (68) | 100.0% (21) | 100.0% (21) | 96.8% (210) | 96.5% (83) | 97.3% (403) | 0 of 109 |
+| submap (ICP odometry) to window map 20 m, 3 keyframes | 95.7% (66) | 100.0% (21) | 100.0% (21) | 92.6% (201) | 97.7% (84) | 94.9% (393) | 0 of 109 |
+
+In-map queries, decision without a line: found before / after the common ICP; oracle at the true pose; query and map sizes (medians per query)
+
+| Cell | found before / after ICP | objects within 0.8 m | triples with a true hit | true hits | query objects | query triples | at query cap | candidates | at candidate cap | map objects | map triples | map MB per km |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| submap (ICP odometry) to scan map | 410 / 401 | 75% | 14.6% | 200 | 280 | 1024 | 97% | 44k | 0% | 68,699 | 4.18 M | 85 |
+| submap (ICP odometry) to window map 10 m, 2 keyframes | 407 / 398 | 68% | 11.9% | 151 | 280 | 1024 | 97% | 23k | 0% | 50,403 | 1.92 M | 42 |
+| submap (ICP odometry) to window map 20 m, 3 keyframes | 406 / 397 | 57% | 10.0% | 124 | 280 | 1024 | 97% | 13k | 0% | 28,848 | 0.98 M | 24 |
+
+With the oracle odometry: 410, 408, 403. The ICP odometry loses nothing on the scan map and 1 query on the 10 m
+windows, and gains 3 on the 20 m windows; no wrong answer, no not-in-map query answered.
+
+**What the odometry variant loses** (both data sets): at most 1% of the found queries in one cell, and it needs
+every scan of the window (10 Hz) for the registration, not only the scans of the submap, so 2-3 times more scans
+are read per query (Glen Shields 61 scans per window median, FC 15) and 2-8 s of processor time per window with
+this unoptimised odometry. The first registration needs care at freeway speed (section 1).
 
 ## 6. Verdict
 
