@@ -691,3 +691,67 @@ ms median per set, GPU peak 76 MB with a map of 67 MB.
 `scale-k-fw-quad-k-noline-local` (quads, decision without a line with the local term, freeway): FA 5,233, FB 537,
 FC 1,660, FE 20 answered, FN 10 answered; 13 near, 0 wrong place. Against `scale-k-fw-quad-k-noline`: one right
 answer lost (FA), none gained. Engine 2.8-3.3 ms median per set, 3.7-7.4 ms p95.
+
+## Timings on the idle machine and GPU process memory (lead, 2026-11-18, 02:50)
+
+All agents had finished; load average 1.2-2.0 on 16 cores (desktop programs only), exclusive GPU lock. Same bench
+as above ([kernel_bench.py](../scripts/study/kernel_bench.py), tags `idle-*` in `bench_freeway.csv` and
+`bench_outbound.csv`): the back-end alone, query objects in, groups and decision out (the local term included
+where the method has it). These replace the times measured under load.
+
+**Freeway**, 1,000 queries (200 per set FA, FB, FC, FE, FN):
+
+| Variant | Map on GPU, MB (per km) | Engine ms median / p95 / max | Working memory median / max, MB | Answered of 1,000 |
+|---|---|---|---|---|
+| frozen kernel layout (`ours_gpu_tri_frozen`) | 1,746 (30.4) | 2.23 / 3.82 / 5.73 | 185 / 404 | 470 |
+| S1 (`ours_gpu_tri_s1sub`) | 1,125 (19.6) | 2.02 / 2.70 / 3.27 | 152 / 152 | 470, identical |
+| S1 + S2 (`ours_gpu_tri_s2`) | 1,125 (19.6) | 2.44 / 3.22 / 4.38 | 81 / 82 | 470, identical |
+| reference `ours_gpu_tri_k` (no stored descriptor, cells 2 r) | 436 (7.6) | 9.22 / 17.8 / 27.9 | 81 / 82 | 470, identical |
+| `ours_gpu_tri_k_sub` (cells 1 r) | 470 (8.2) | 5.55 / 10.5 / 15.4 | 81 / 82 | 470, identical |
+| `ours_gpu_tri_k8` (8-byte triples) | 307 (5.4) | 9.73 / 18.9 / 30.4 | 81 / 82 | 470, identical |
+| `ours_gpu_tri_k_noline` | 436 (7.6) | 9.25 / 17.8 / 30.5 | 81 / 82 | 480 |
+| `ours_gpu_tri_k_noline_local` | 436 (7.6) | 9.67 / 18.3 / 31.3 | 81 / 82 | 480 |
+| `ours_gpu_tri_k_cap4m` | 436 (7.6) | 10.3 / 30.7 / 50.2 | 83 / 278 | 483 |
+| `ours_gpu_tri_k_cap4m_noline_local` | 436 (7.6) | 10.5 / 31.7 / 49.8 | 83 / 278 | 492 |
+| `ours_gpu_tri_k_stop` (stop list 20%, line) | 357 (6.2) | 6.83 / 9.58 / 14.0 | 81 / 82 | 477 |
+| combined `ours_gpu_tri_comb` | 357 (6.2) | 7.16 / 13.2 / 21.1 | 81 / 158 | 495 |
+| frozen kernel quads (`ours_gpu_quad_frozen`) | 1,594 (27.8) | 2.35 / 3.16 / 3.48 | 73 / 140 | 422 |
+| quads `ours_gpu_quad_k` | 1,155 (20.1) | 2.30 / 2.97 / 3.28 | 73 / 139 | 422, identical |
+| quads `ours_gpu_quad_k_noline_local` | 1,155 (20.1) | 2.38 / 3.00 / 3.64 | 73 / 139 | 443 |
+
+**Glen Shields validation**, 523 queries:
+
+| Variant | Map on GPU, MB (per km, 6.66 km) | Engine ms median / p95 / max | Working memory median / max, MB | Found of 414 |
+|---|---|---|---|---|
+| frozen kernel triples (`ours_gpu_tri_live`) | 235 (35.3) | 1.03 / 1.21 / 1.35 | 25 / 59 | 387 |
+| S1 | 173 (26.0) | 1.25 / 1.43 / 1.75 | 17 / 51 | 387 |
+| S1 + S2 | 173 (26.0) | 1.33 / 1.53 / 2.22 | 9 / 16 | 387 |
+| reference `ours_gpu_tri_k` | 76 (11.4) | 2.12 / 3.61 / 5.02 | 9 / 16 | 387 |
+| `ours_gpu_tri_k_noline_local` | 76 (11.4) | 2.17 / 3.43 / 4.76 | 9 / 16 | 384 |
+| `ours_gpu_tri_k_stop` | 67 (10.0) | 1.65 / 1.99 / 2.22 | 9 / 10 | 386 |
+| combined `ours_gpu_tri_comb` | 67 (10.0) | 1.82 / 2.10 / 2.43 | 9 / 10 | 391 |
+| frozen kernel quads (`ours_gpu_vote_live`) | 220 (33.0) | 1.44 / 1.61 / 1.97 | 13 / 43 | 368 |
+| quads `ours_gpu_quad_k` | 214 (32.1) | 1.93 / 2.37 / 2.84 | 31 / 43 | 368 |
+| quads `ours_gpu_quad_k_noline_local` | 214 (32.1) | 2.03 / 2.32 / 2.60 | 31 / 43 | 370 |
+
+Reading:
+
+- The local term costs 0.1 to 0.4 ms per query (32 more counts of the query objects).
+- The storage without a descriptor costs time on the large map: 9.2 ms against 2.4 ms (S1 + S2 with float32
+  descriptors, 19.6 MB per km). With cells of 1 x radius it is 5.6 ms at 8.2 MB per km. The stop list removes the
+  crowded cells, which are the expensive ones for this storage: 6.8 ms at 6.2 MB per km.
+- The combined variant: 7.2 ms median and 21 ms at most on the 57 km map, 1.8 ms on Glen Shields; working memory
+  at most 158 MB.
+
+**GPU memory of the process against the counters** (freeway, 1,000 bench queries, `nvidia-smi` for the process):
+
+| Method | Allocated after the map load (counter) | Reserved by the allocator | Process after the map load | Peak allocated in the queries | Process after the queries |
+|---|---|---|---|---|---|
+| combined | 357 MB | 402 MB | 1,524 MB | 515 MB | 1,672 MB |
+| reference `ours_gpu_tri_k` | 436 | 482 | 1,604 | 517 | 1,672 |
+| frozen kernel layout | 1,746 | 1,802 | 2,924 | 2,150 | 3,370 |
+
+The process holds a fixed 1,122 MB that does not depend on the map or the query (CUDA context 500 MB, libraries
+622 MB) plus the allocator's reserve, which is within 35 to 100 MB of the counters. The kernels allocate nothing
+outside this allocator (CuPy pool 0 MB; the kernels write into the allocator's buffers). So the map and working
+memory numbers of this document are the memory the method needs; the fixed 1.1 GB comes on top once per process.
