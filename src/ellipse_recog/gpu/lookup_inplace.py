@@ -17,7 +17,8 @@ tuple array of the caller, so a candidate's layout row indexes them directly. Op
   ``rel8`` (8 bits relative to the (sub-)cell: step = cell / 256), ``none`` (recomputed at lookup time from the
   three map objects of a triple or the four of a quad, exact; docs/scale_quads.md for the quads);
 - ``idx=16`` (``pack``): 8-byte map triples (anchor and two 16-bit offsets in an order of the objects along the
-  drive, decoded to the original indices); compact pipeline only;
+  drive, decoded to the original indices) and 8-byte map quads (25-bit anchor, three 13-bit offsets, ``pack4``);
+  compact pipeline only;
 - ``proj``: (D, W) matrix; the map and probe descriptors are projected to D numbers (4-number triples).
 
 Glue left in libraries (no compute stage): torch allocations, ``torch.cumsum`` (prefix sum over the buckets) and
@@ -247,11 +248,14 @@ class InplaceGrid:
         self.fn = None
 
     # ---- 8-byte map triples ------------------------------------------------------------------------------
-    def pack(self, objorder: np.ndarray, limit: int = 32767) -> None:
+    def pack(self, objorder: np.ndarray, limit: int | None = None) -> None:
         """Map triples as 8 bytes (``cuda/tup.cuh``): the anchor in the object order ``objorder`` (original object
         indices in their new order, e.g. by the first map keyframe that saw them) and two signed 16-bit offsets;
         triples whose offsets do not fit go to a side table. The kernels decode the original indices, so the
-        answers do not change. Only the compact pipeline (S2) reads this form."""
+        answers do not change. Only the compact pipeline (S2) reads this form. Quads: ``pack4``."""
+        if self.width == 4:
+            return self.pack4(objorder, 4095 if limit is None else limit)
+        limit = 32767 if limit is None else limit
         dev = self.mtup.device
         t = self.mtup.cpu().numpy().astype(np.int64)
         objorder = np.asarray(objorder, np.int64)
@@ -273,6 +277,36 @@ class InplaceGrid:
         self.exrow = torch.as_tensor(exrow, device=dev) if len(exrow) else torch.zeros(1, dtype=torch.int64, device=dev)
         self.ext = (torch.as_tensor(t[~ok].astype(np.int32), device=dev).contiguous() if len(exrow)
                     else torch.zeros(3, dtype=torch.int32, device=dev))
+        self.n_exceptions = int(len(exrow))
+        self.tup = (None, self.pk, self.n2o, self.exrow, self.ext, i32(len(exrow)))
+        self.mtup = None
+
+    def pack4(self, objorder: np.ndarray, limit: int = 4095) -> None:
+        """Map quads as 8 bytes (``quad_objs`` of ``cuda/tup.cuh``, docs/scale_quads.md item 9): the anchor (25 bits)
+        in the object order ``objorder`` and three signed 13-bit offsets of the other members; quads whose offsets
+        exceed ``limit`` (at most 4095) go to a side table (four int32 and the row, rows sorted). The kernels decode
+        the original indices, so the answers do not change. Only the compact pipeline reads this form."""
+        assert 0 < limit <= 4095
+        dev = self.mtup.device
+        t = self.mtup.cpu().numpy().astype(np.int64)
+        objorder = np.asarray(objorder, np.int64)
+        n = len(objorder)
+        assert n < 1 << 25 and np.array_equal(np.sort(objorder), np.arange(n)), 'objorder must permute the objects'
+        new = np.empty(n, np.int64)
+        new[objorder] = np.arange(n)
+        nt = new[t]
+        off = nt[:, 1:] - nt[:, :1]
+        ok = (np.abs(off) <= limit).all(1)
+        f = np.where(ok[:, None], off, 0) & 0x1fff
+        f[~ok, 0] = 0x1000                                            # -4096: the side table
+        w = (np.where(ok, nt[:, 0], 0).astype(np.uint64) | (f[:, 0].astype(np.uint64) << np.uint64(25))
+             | (f[:, 1].astype(np.uint64) << np.uint64(38)) | (f[:, 2].astype(np.uint64) << np.uint64(51)))
+        exrow = np.flatnonzero(~ok).astype(np.int64)
+        self.pk = torch.as_tensor(w.view(np.int64), device=dev).contiguous()
+        self.n2o = torch.as_tensor(objorder.astype(np.int32), device=dev)
+        self.exrow = torch.as_tensor(exrow, device=dev) if len(exrow) else torch.zeros(1, dtype=torch.int64, device=dev)
+        self.ext = (torch.as_tensor(t[~ok].astype(np.int32), device=dev).contiguous() if len(exrow)
+                    else torch.zeros(4, dtype=torch.int32, device=dev))
         self.n_exceptions = int(len(exrow))
         self.tup = (None, self.pk, self.n2o, self.exrow, self.ext, i32(len(exrow)))
         self.mtup = None
@@ -333,7 +367,7 @@ class InplaceGrid:
                 seg = out[start:end]
                 if self.width == 4 and self.orig is None:     # quads: two keys (lexicographic, 4 indices)
                     hi, lo = torch.empty_like(seg), torch.empty_like(seg)
-                    _launch(self.rowkey4, _blocks(len(seg), 256), 256, seg, np.int64(len(seg)), self.mtup, hi, lo)
+                    _launch(self.rowkey4, _blocks(len(seg), 256), 256, seg, np.int64(len(seg)), *self.tup, hi, lo)
                     perm = torch.sort(lo, stable=True).indices
                     perm = perm[torch.sort(hi[perm], stable=True).indices]
                 else:

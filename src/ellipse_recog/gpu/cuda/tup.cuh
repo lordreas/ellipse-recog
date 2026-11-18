@@ -32,6 +32,30 @@ __device__ __forceinline__ void tri_objs(const Tup& t, i64 row, int (&m)[3])
     m[0] = t.n2o[v.x]; m[1] = t.n2o[v.x + o1]; m[2] = t.n2o[v.x + o2];
 }
 
+// Map quads (lookup_inplace.py, InplaceGrid.pack for quads): plain, four int32 per row (mtup), or packed in 8 bytes
+// (pk read as one unsigned 64-bit word): bits 0-24 the anchor in the renumbering, then three signed 13-bit offsets of
+// the other members (bits 25-37, 38-50, 51-63); a quad whose offsets do not fit has the first offset -4096 and its
+// four indices in the side table (4 per row, rows sorted).
+__device__ __forceinline__ void quad_objs(const Tup& t, i64 row, int (&m)[4])
+{
+    if (t.mtup) {
+        m[0] = t.mtup[4 * row]; m[1] = t.mtup[4 * row + 1]; m[2] = t.mtup[4 * row + 2]; m[3] = t.mtup[4 * row + 3];
+        return;
+    }
+    const unsigned long long w = ((const unsigned long long*)t.pk)[row];
+    const int a = (int)(w & 0x1ffffffULL);
+    const int o1 = ((int)((w >> 25) & 0x1fffULL) ^ 0x1000) - 0x1000;
+    if (o1 == -4096) {
+        int lo = 0, hi = t.nexc;
+        while (lo < hi) { const int mid = (lo + hi) >> 1; if (t.exrow[mid] < row) lo = mid + 1; else hi = mid; }
+        m[0] = t.ext[4 * lo]; m[1] = t.ext[4 * lo + 1]; m[2] = t.ext[4 * lo + 2]; m[3] = t.ext[4 * lo + 3];
+        return;
+    }
+    const int o2 = ((int)((w >> 38) & 0x1fffULL) ^ 0x1000) - 0x1000;
+    const int o3 = ((int)((w >> 51) & 0x1fffULL) ^ 0x1000) - 0x1000;
+    m[0] = t.n2o[a]; m[1] = t.n2o[a + o1]; m[2] = t.n2o[a + o2]; m[3] = t.n2o[a + o3];
+}
+
 // kernel arguments of a Tup and its construction inside a kernel
 #define TUP_ARGS const int* __restrict__ mtup, const int2* __restrict__ pk, const int* __restrict__ n2o, \
                  const i64* __restrict__ exrow, const int* __restrict__ ext, int nexc

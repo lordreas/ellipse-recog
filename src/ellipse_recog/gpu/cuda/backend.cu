@@ -1295,14 +1295,50 @@ extern "C" __global__ void cap_order_keys(const i64* __restrict__ keys, int n, c
 
 #define Q2_SENT 0x7fffffffffffffffLL
 
-// fit_pairs for one candidate key: R, t and the residual gate
-__device__ __forceinline__ bool q2_fit(i64 key, const int* __restrict__ pool, const double* __restrict__ xq,
-                                       const int* __restrict__ mtup, const double* __restrict__ xm, double fit_radius,
-                                       double (&R)[9], double (&t)[3])
+// map quads of the compact kernels: plain (mtup, four int32 per row) or packed in 8 bytes (pk; the decoding of
+// quad_objs in tup.cuh, see lookup_inplace.py InplaceGrid.pack)
+#define Q2_TUP const int* __restrict__ mtup, const unsigned long long* __restrict__ pk, const int* __restrict__ n2o, \
+               const i64* __restrict__ exrow, const int* __restrict__ ext, int nexc
+#define Q2_PASS mtup, pk, n2o, exrow, ext, nexc
+__device__ __forceinline__ void q2_objs(Q2_TUP, i64 row, int (&m)[4])
+{
+    if (mtup) {
+        m[0] = mtup[4 * row]; m[1] = mtup[4 * row + 1]; m[2] = mtup[4 * row + 2]; m[3] = mtup[4 * row + 3];
+        return;
+    }
+    const unsigned long long w = pk[row];
+    const int a = (int)(w & 0x1ffffffULL);
+    const int o1 = ((int)((w >> 25) & 0x1fffULL) ^ 0x1000) - 0x1000;
+    if (o1 == -4096) {
+        int lo = 0, hi = nexc;
+        while (lo < hi) { const int mid = (lo + hi) >> 1; if (exrow[mid] < row) lo = mid + 1; else hi = mid; }
+        m[0] = ext[4 * lo]; m[1] = ext[4 * lo + 1]; m[2] = ext[4 * lo + 2]; m[3] = ext[4 * lo + 3];
+        return;
+    }
+    const int o2 = ((int)((w >> 38) & 0x1fffULL) ^ 0x1000) - 0x1000;
+    const int o3 = ((int)((w >> 51) & 0x1fffULL) ^ 0x1000) - 0x1000;
+    m[0] = n2o[a]; m[1] = n2o[a + o1]; m[2] = n2o[a + o2]; m[3] = n2o[a + o3];
+}
+
+// fit_pairs for one candidate key: R, t and the residual gate (the points of load_pair, then fit4)
+__device__ __forceinline__ bool q2_fit(i64 key, const int* __restrict__ pool, const double* __restrict__ xq, Q2_TUP,
+                                       const double* __restrict__ xm, double fit_radius, double (&R)[9], double (&t)[3])
 {
     int qv[4], mv[4];
     double S[4][3], T[4][3], rms;
-    load_pair(key, pool, xq, mtup, xm, qv, mv, S, T);
+    if (mtup) {
+        load_pair(key, pool, xq, mtup, xm, qv, mv, S, T);
+    } else {
+        const int slot = (int)(key >> 32), row = (int)(key & 0xffffffffLL);
+        const int tt = slot / 24, o = slot % 24;
+        q2_objs(Q2_PASS, row, mv);
+#pragma unroll
+        for (int k = 0; k < 4; ++k) {
+            qv[k] = pool[4 * tt + PERM[o][k]];
+#pragma unroll
+            for (int d = 0; d < 3; ++d) { S[k][d] = xq[3 * qv[k] + d]; T[k][d] = xm[3 * (i64)mv[k] + d]; }
+        }
+    }
     fit4(S, T, R, t, rms);
     return rms <= fit_radius;
 }
@@ -1324,8 +1360,8 @@ __device__ __forceinline__ i64 q2_bin(const double (&R)[9], const double (&t)[3]
 // the same query tuple with the same map quad (twin mask) passes the gate and falls into the same bin (the reference
 // counts distinct (query tuple, map quad) pairs per bin). g = 0 also counts the fits.
 extern "C" __global__ void q2_bins(const i64* __restrict__ cand, const int* __restrict__ twin, int n,
-                                   const int* __restrict__ pool, const double* __restrict__ xq,
-                                   const int* __restrict__ mtup, const double* __restrict__ xm, double fit_radius,
+                                   const int* __restrict__ pool, const double* __restrict__ xq, Q2_TUP,
+                                   const double* __restrict__ xm, double fit_radius,
                                    double cell, double yaw_step, int nyaw, int g, i64* __restrict__ keys,
                                    unsigned long long* __restrict__ nfits)
 {
@@ -1334,7 +1370,7 @@ extern "C" __global__ void q2_bins(const i64* __restrict__ cand, const int* __re
     const i64 c = cand[i];
     double R[9], t[3];
     i64 key = Q2_SENT;
-    if (q2_fit(c, pool, xq, mtup, xm, fit_radius, R, t)) {
+    if (q2_fit(c, pool, xq, Q2_PASS, xm, fit_radius, R, t)) {
         if (g == 0) atomicAdd(nfits, 1ULL);
         key = q2_bin(R, t, g, cell, yaw_step, nyaw);
         int mask = twin ? twin[i] : 0;
@@ -1343,7 +1379,7 @@ extern "C" __global__ void q2_bins(const i64* __restrict__ cand, const int* __re
             const int k = __ffs(mask) - 1;
             mask &= mask - 1;
             double R2[9], t2[3];
-            if (q2_fit(c - ((i64)(o - k) << 32), pool, xq, mtup, xm, fit_radius, R2, t2)
+            if (q2_fit(c - ((i64)(o - k) << 32), pool, xq, Q2_PASS, xm, fit_radius, R2, t2)
                 && q2_bin(R2, t2, g, cell, yaw_step, nyaw) == key) { key = Q2_SENT; break; }
         }
     }
@@ -1389,7 +1425,7 @@ extern "C" __global__ void q2_choose(const i64* __restrict__ v0, const i64* __re
 // vote_members for the members only: every candidate that passes the gate and whose bin of grid 1 (else of grid 0) is a
 // chosen one writes its four (group, query object, map object) keys; cnt counts the keys wanted (beyond capacity too).
 extern "C" __global__ void q2_members(const i64* __restrict__ cand, int n, const int* __restrict__ pool,
-                                      const double* __restrict__ xq, const int* __restrict__ mtup,
+                                      const double* __restrict__ xq, Q2_TUP,
                                       const double* __restrict__ xm, double fit_radius, double cell, double yaw_step,
                                       int nyaw, const i64* __restrict__ gkey, const int* __restrict__ ngroups,
                                       i64* __restrict__ mkey, unsigned int* __restrict__ cnt, unsigned int capacity)
@@ -1398,7 +1434,7 @@ extern "C" __global__ void q2_members(const i64* __restrict__ cand, int n, const
     if (i >= n) return;
     const i64 c = cand[i];
     double R[9], t[3];
-    if (!q2_fit(c, pool, xq, mtup, xm, fit_radius, R, t)) return;
+    if (!q2_fit(c, pool, xq, Q2_PASS, xm, fit_radius, R, t)) return;
     const i64 b0 = q2_bin(R, t, 0, cell, yaw_step, nyaw), b1 = q2_bin(R, t, 1, cell, yaw_step, nyaw);
     const int G = *ngroups;
     int g0 = -1, g1 = -1;
@@ -1411,9 +1447,11 @@ extern "C" __global__ void q2_members(const i64* __restrict__ cand, int n, const
     const unsigned int at = atomicAdd(cnt, 4u);
     if (at + 4 > capacity) return;
     const int slot = (int)(c >> 32), row = (int)(c & 0xffffffffLL), tt = slot / 24, o = slot % 24;
+    int mv[4];
+    q2_objs(Q2_PASS, row, mv);
 #pragma unroll
     for (int a = 0; a < 4; ++a) {
-        const i64 q = pool[4 * tt + PERM[o][a]], m = mtup[4 * (i64)row + a];
+        const i64 q = pool[4 * tt + PERM[o][a]], m = mv[a];
         mkey[at + a] = (g << 56) | (q << 36) | m;
     }
 }
@@ -1618,14 +1656,14 @@ extern "C" __global__ void q2_group_solve(const i64* __restrict__ skey, const i6
 
 // debug/test: R, t (Rt, 12 per candidate) and the gate of every candidate key by the code of the compact kernels
 extern "C" __global__ void q2_fit_rt(const i64* __restrict__ cand, int n, const int* __restrict__ pool,
-                                     const double* __restrict__ xq, const int* __restrict__ mtup,
+                                     const double* __restrict__ xq, Q2_TUP,
                                      const double* __restrict__ xm, double fit_radius, double* __restrict__ Rt,
                                      int* __restrict__ ok)
 {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n) return;
     double R[9], t[3];
-    ok[i] = q2_fit(cand[i], pool, xq, mtup, xm, fit_radius, R, t) ? 0 : -1;
+    ok[i] = q2_fit(cand[i], pool, xq, Q2_PASS, xm, fit_radius, R, t) ? 0 : -1;
     for (int k = 0; k < 9; ++k) Rt[12 * (i64)i + k] = R[k];
     for (int k = 0; k < 3; ++k) Rt[12 * (i64)i + 9 + k] = t[k];
 }

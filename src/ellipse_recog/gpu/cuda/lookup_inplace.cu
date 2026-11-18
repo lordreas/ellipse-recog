@@ -90,11 +90,11 @@ __device__ __forceinline__ double edot(const double (&a)[3], const double (&b)[3
 // each squared difference is at most the float32 sum of all six (the terms are not negative and rounding is
 // monotone), so the test stops as soon as one exceeds r2 (same result as the full test); the objects C and D are
 // loaded only when the numbers before them pass. ip_quad_desc64 below computes the same numbers (check, tests).
-__device__ __forceinline__ bool quad_hit(const double* __restrict__ xm, const int* __restrict__ mtup, i64 e,
-                                         const float (&qf)[6], float r2)
+__device__ __forceinline__ bool quad_hit(const double* __restrict__ xm, const int (&m)[4], const float (&qf)[6],
+                                         float r2)
 {
     float s[6];
-    const i64 ia = mtup[4 * e], ib = mtup[4 * e + 1];
+    const i64 ia = m[0], ib = m[1];
     const double a0 = xm[3 * ia], a1 = xm[3 * ia + 1], a2 = xm[3 * ia + 2];
     double u[3] = {xm[3 * ib] - a0, xm[3 * ib + 1] - a1, xm[3 * ib + 2] - a2};
     const double length = sqrt((u[0] * u[0] + u[1] * u[1]) + u[2] * u[2]);
@@ -103,7 +103,7 @@ __device__ __forceinline__ bool quad_hit(const double* __restrict__ xm, const in
     if (s[0] > r2) return false;
     const double nu = fmax(length, 1e-30);
     u[0] = u[0] / nu; u[1] = u[1] / nu; u[2] = u[2] / nu;
-    const i64 ic = mtup[4 * e + 2];
+    const i64 ic = m[2];
     const double r0[3] = {xm[3 * ic] - a0, xm[3 * ic + 1] - a1, xm[3 * ic + 2] - a2};
     const double al0 = edot(r0, u);
     df = __fsub_rn((float)al0, qf[1]);
@@ -118,7 +118,7 @@ __device__ __forceinline__ bool quad_hit(const double* __restrict__ xm, const in
     df = __fsub_rn((float)edot(r0, n), qf[2]);
     s[2] = __fmul_rn(df, df);
     if (s[2] > r2) return false;
-    const i64 id = mtup[4 * e + 3];
+    const i64 id = m[3];
     const double r1[3] = {xm[3 * id] - a0, xm[3 * id + 1] - a1, xm[3 * id + 2] - a2};
     df = __fsub_rn((float)edot(r1, u), qf[3]);
     s[3] = __fmul_rn(df, df);
@@ -154,15 +154,15 @@ __device__ __forceinline__ bool quad_hit(const double* __restrict__ xm, const in
         if (dd_ > 0.f) acc += dd_ * dd_;                                    \
         if (acc > RR) return false;                                         \
     }
-__device__ __forceinline__ bool quad_pre(const double* __restrict__ xm, const int* __restrict__ mtup, i64 e,
-                                         const float (&qf)[6], float r2)
+__device__ __forceinline__ bool quad_pre(const double* __restrict__ xm, const int (&m)[4], const float (&qf)[6],
+                                         float r2)
 {
     if (!QPRE) return true;
     const float U = 5.9604645e-08f;                          // 2^-24
     const float R = sqrtf(r2) + 1e-4f;
     const float RR = (R * R) * 1.00002f;
     float acc = 0.f;
-    const i64 ia = mtup[4 * e], ib = mtup[4 * e + 1];
+    const i64 ia = m[0], ib = m[1];
     const double a0 = xm[3 * ia], a1 = xm[3 * ia + 1], a2 = xm[3 * ia + 2];
     const float d0 = (float)(xm[3 * ib] - a0), d1 = (float)(xm[3 * ib + 1] - a1), d2 = (float)(xm[3 * ib + 2] - a2);
     const float L = sqrtf((d0 * d0 + d1 * d1) + d2 * d2);
@@ -170,7 +170,7 @@ __device__ __forceinline__ bool quad_pre(const double* __restrict__ xm, const in
     QP_ADD(L, 0, 16.f * U * M);
     if (!(L > 1e-3f)) return true;
     const float ux = d0 / L, uy = d1 / L, uz = d2 / L;
-    const i64 ic = mtup[4 * e + 2];
+    const i64 ic = m[2];
     const float c0 = (float)(xm[3 * ic] - a0), c1 = (float)(xm[3 * ic + 1] - a1), c2 = (float)(xm[3 * ic + 2] - a2);
     M = fmaxf(M, sqrtf((c0 * c0 + c1 * c1) + c2 * c2));
     const float al0 = (c0 * ux + c1 * uy) + c2 * uz;
@@ -178,7 +178,7 @@ __device__ __forceinline__ bool quad_pre(const double* __restrict__ xm, const in
     float n0 = c0 - al0 * ux, n1 = c1 - al0 * uy, n2 = c2 - al0 * uz;
     const float hv = sqrtf((n0 * n0 + n1 * n1) + n2 * n2);
     QP_ADD(hv, 2, 256.f * U * M);
-    const i64 id = mtup[4 * e + 3];
+    const i64 id = m[3];
     const float f0 = (float)(xm[3 * id] - a0), f1 = (float)(xm[3 * id + 1] - a1), f2 = (float)(xm[3 * id + 2] - a2);
     M = fmaxf(M, sqrtf((f0 * f0 + f1 * f1) + f2 * f2));
     const float al1 = (f0 * ux + f1 * uy) + f2 * uz;
@@ -258,7 +258,9 @@ __device__ __forceinline__ bool hit(const void* __restrict__ store, i64 M, i64 e
 {
     float s[D];
     if constexpr (FMT == 4 && D == 6) {
-        return quad_pre(xm, tup.mtup, e, qf, r2) && quad_hit(xm, tup.mtup, e, qf, r2);
+        int m4[4];
+        quad_objs(tup, e, m4);
+        return quad_pre(xm, m4, qf, r2) && quad_hit(xm, m4, qf, r2);
     } else if constexpr (FMT == 4) {
         float v[5];
         tri_desc(xm, tup, e, v);
@@ -483,7 +485,9 @@ __device__ __forceinline__ void qb_flush(const i64* __restrict__ qb, int cnt, in
     const int lane = threadIdx.x & 31;
     const unsigned lt = (1u << lane) - 1;
     const i64 e = lane < cnt ? qb[lane] : 0;
-    const bool h = lane < cnt && quad_hit(xm, tup.mtup, e, qf, r2);
+    int m4[4] = {0, 0, 0, 0};
+    if (lane < cnt) quad_objs(tup, e, m4);
+    const bool h = lane < cnt && quad_hit(xm, m4, qf, r2);
     const unsigned msk = __ballot_sync(FULL, h);
     if (WRITE && h) {
         const float corner[6] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
@@ -572,7 +576,9 @@ __device__ void ip_pass_q(const double* __restrict__ q, const unsigned char* __r
                     const int st = cstart[pos], n = cstart[pos + 1] - st;
                     for (int e0 = 0; e0 < n; e0 += 32) {
                         const int e = e0 + lane;
-                        const bool ok = e < n && quad_pre(xm, tup.mtup, (i64)st + e, qf, g.r2);
+                        int m4[4] = {0, 0, 0, 0};
+                        if (e < n) quad_objs(tup, (i64)st + e, m4);
+                        const bool ok = e < n && quad_pre(xm, m4, qf, g.r2);
                         qb_add<WRITE>(qb, nb, (i64)st + e, ok, p, qf, g.r2, xm, tup, n_hit, base_out, out, aux, nper,
                                       q, qgood);
                     }
@@ -601,7 +607,9 @@ __device__ void ip_pass_q(const double* __restrict__ q, const unsigned char* __r
                             const int st = __shfl_sync(FULL, sst, src), n = __shfl_sync(FULL, sn, src);
                             for (int e0 = 0; e0 < n; e0 += 32) {
                                 const int e = e0 + lane;
-                                const bool ok = e < n && quad_pre(xm, tup.mtup, (i64)st + e, qf, g.r2);
+                                int m4[4] = {0, 0, 0, 0};
+                                if (e < n) quad_objs(tup, (i64)st + e, m4);
+                                const bool ok = e < n && quad_pre(xm, m4, qf, g.r2);
                                 qb_add<WRITE>(qb, nb, (i64)st + e, ok, p, qf, g.r2, xm, tup, n_hit, base_out, out, aux,
                                               nper, q, qgood);
                             }
@@ -692,13 +700,18 @@ extern "C" __global__ void ip_rowkey(const i64* __restrict__ cand, i64 n, const 
 // lexicographic order of the sorted four object indices (core/tuples.map_tuples, checked at build); 21 bits per index
 // give two keys, hi = (a << 21 | b) and lo = (c << 21 | d) (the caller sorts by lo, then stably by hi).
 extern "C" __global__ void ip_rowkey4(const i64* __restrict__ cand, i64 n, const int* __restrict__ mtup,
+                                      const int2* __restrict__ pk, const int* __restrict__ n2o,
+                                      const i64* __restrict__ exrow, const int* __restrict__ ext, int nexc,
                                       i64* __restrict__ hi, i64* __restrict__ lo)
 {
     const i64 i = blockIdx.x * (i64)blockDim.x + threadIdx.x;
     if (i >= n) return;
     const i64 e = cand[i] & 0xffffffffLL;
+    const Tup tup{mtup, pk, n2o, exrow, ext, nexc};
+    int m4[4];
+    quad_objs(tup, e, m4);
     i64 v[4], t;
-    for (int k = 0; k < 4; ++k) v[k] = mtup[4 * e + k];
+    for (int k = 0; k < 4; ++k) v[k] = m4[k];
     // sorting network of four
     if (v[0] > v[1]) { t = v[0]; v[0] = v[1]; v[1] = t; }
     if (v[2] > v[3]) { t = v[2]; v[2] = v[3]; v[3] = t; }

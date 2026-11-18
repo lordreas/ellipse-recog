@@ -192,6 +192,12 @@ class OursGpu(Ours):
                 if fmt == 'none' else None
             lookup = InplaceGrid(hashes, self.cfg.hash_radius, tuples=tuples, xm=xm_gpu, sub=opt.get('sub', False),
                                  fmt=fmt, step=opt.get('step'), device='cuda')
+            if opt.get('idx', 32) == 16:              # 8-byte map quads (compact pipeline only)
+                if not g['compact']:
+                    raise ValueError('8-byte map quads (idx=16) need gpu.compact')
+                lookup.pack(object_order(self.lmap))
+            elif opt.get('idx', 32) != 32:
+                raise ValueError('idx must be 32 or 16')
             # the back-end reads the map tuples (and objects) of the lookup, in its layout (a candidate's row indexes
             # them directly); no second copy
             self.index = SimpleNamespace(xy=self.lmap.xyz, descriptor=self.desc, tuples=None, hashes=None)

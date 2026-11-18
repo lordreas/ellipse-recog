@@ -410,13 +410,14 @@ def cap_order_keys(keys, q, hm, lo, cell: float, r: float, rowbits: int):
 
 
 # ---- compact quads (docs/scale_quads.md: item S2 for the quads) -----------------------------------------------------
-def q2_bins(cand, twin, pool_, xq, mtuples, xm, fit_radius: float, cell: float, yaw_step: float, nyaw: int, g: int,
+def q2_bins(cand, twin, pool_, xq, tup, xm, fit_radius: float, cell: float, yaw_step: float, nyaw: int, g: int,
             nfits):
     """Bin key of grid ``g`` of every candidate key (sentinel: fails the gate, or a twin in the same bin); grid 0
-    adds the number of fits to ``nfits``. Returns keys (n,) int64."""
+    adds the number of fits to ``nfits``. ``tup``: the map quads as the kernels read them (``InplaceGrid.tup``:
+    plain or 8-byte form). Returns keys (n,) int64."""
     n = len(cand)
     keys = torch.empty(n, dtype=torch.int64, device=cand.device)
-    launch('q2_bins', _blocks(n, 128), 128, cand, twin, i32(n), pool_, xq, mtuples, xm, f64(fit_radius), f64(cell),
+    launch('q2_bins', _blocks(n, 128), 128, cand, twin, i32(n), pool_, xq, *tup, xm, f64(fit_radius), f64(cell),
            f64(yaw_step), i32(nyaw), i32(g), keys, nfits)
     return keys
 
@@ -434,14 +435,14 @@ def q2_choose(top0, top1, ub0, ub1, groups: int, cell: float, yaw_step: float):
     return gkey, gvotes, ng
 
 
-def q2_members(cand, pool_, xq, mtuples, xm, fit_radius: float, cell: float, yaw_step: float, nyaw: int, gkey, ng,
+def q2_members(cand, pool_, xq, tup, xm, fit_radius: float, cell: float, yaw_step: float, nyaw: int, gkey, ng,
                capacity: int):
     """Pooled-pair keys of the members of the chosen bins (unused entries: the sentinel). Returns (keys (capacity,),
     number of keys wanted (1,) int32)."""
     n, dev = len(cand), cand.device
     mkey = torch.full((capacity,), 0x7fffffffffffffff, dtype=torch.int64, device=dev)
     cnt = torch.zeros(1, dtype=torch.int32, device=dev)
-    launch('q2_members', _blocks(n, 128), 128, cand, i32(n), pool_, xq, mtuples, xm, f64(fit_radius), f64(cell),
+    launch('q2_members', _blocks(n, 128), 128, cand, i32(n), pool_, xq, *tup, xm, f64(fit_radius), f64(cell),
            f64(yaw_step), i32(nyaw), gkey, ng, mkey, cnt, np.uint32(capacity))
     return mkey, cnt
 
@@ -475,10 +476,10 @@ def q2_group_solve(skey, packed, bestq, hk, hv, tbits: int, ng, groups: int, xq,
     return out, matches
 
 
-def q2_fit_rt(cand, pool_, xq, mtuples, xm, fit_radius: float):
+def q2_fit_rt(cand, pool_, xq, tup, xm, fit_radius: float):
     """Test: (Rt (n, 12), ok (n,)) of every candidate key by the fit code of the compact kernels."""
     n, dev = len(cand), cand.device
     Rt = torch.empty((n, 12), dtype=torch.float64, device=dev)
     ok = torch.empty(n, dtype=torch.int32, device=dev)
-    launch('q2_fit_rt', _blocks(n, 128), 128, cand, i32(n), pool_, xq, mtuples, xm, f64(fit_radius), Rt, ok)
+    launch('q2_fit_rt', _blocks(n, 128), 128, cand, i32(n), pool_, xq, *tup, xm, f64(fit_radius), Rt, ok)
     return Rt, ok

@@ -108,12 +108,16 @@ class Backend:
         self._pinned = torch.empty((0, 3), dtype=torch.float64).pin_memory()
         # the in-place lookup (lookup_inplace.InplaceGrid) holds the map tuples in its layout order (a candidate's row
         # indexes them) and, without stored descriptors, the map objects: no second copy of either
-        lk_xm, lk_tup = getattr(lookup, 'xm', None), getattr(lookup, 'mtup', None)
+        lk_xm = getattr(lookup, 'xm', None)
         self.xm = lk_xm if lk_xm is not None else \
             torch.as_tensor(index.xy, dtype=torch.float64, device=device).contiguous()
-        self.mtuples = lk_tup if lk_tup is not None else \
-            torch.as_tensor(np.asarray(index.tuples, dtype=np.int32), device=device).contiguous()
-        self.n_tuples = len(self.mtuples)
+        if hasattr(lookup, 'tup'):          # plain (mtup) or 8-byte map quads (mtup None: compact pipeline only)
+            self.mtuples, self.n_tuples = lookup.mtup, int(lookup.M)
+            self.tup = lookup.tup
+        else:
+            self.mtuples = torch.as_tensor(np.asarray(index.tuples, dtype=np.int32), device=device).contiguous()
+            self.n_tuples = len(self.mtuples)
+            self.tup = (self.mtuples, None, None, None, None, np.int32(0))
         self.member_cap = 16384             # members of all groups per query before the repeat (compact pipeline)
         self.repeats = 0
         if impl == 'kernels':
@@ -237,6 +241,8 @@ class Backend:
         waits for the pair count, the number of kept fits and the bin counts (``torch.unique``)."""
         if self.impl != 'kernels':
             raise NotImplementedError('the vote decision runs with the kernels; the torch reference is ours_vote')
+        if self.mtuples is None:
+            raise ValueError('8-byte map quads need the compact pipeline (gpu.compact)')
         self._ensure_vote_grid()
         G = int(vote['groups'])
         assert 0 < G < 127
@@ -354,7 +360,7 @@ class Backend:
         nfits = torch.zeros(1, dtype=torch.int64, device=x.device)
         grids = []
         for g in (0, 1):                                   # waits twice for the number of bins
-            keys = K.q2_bins(cand, twin, pool, x, self.mtuples, self.xm, fr, cell, ystep, ny, g, nfits)
+            keys = K.q2_bins(cand, twin, pool, x, self.tup, self.xm, fr, cell, ystep, ny, g, nfits)
             grids.append(KS.key_runs(keys))
             del keys
         del twin
@@ -371,7 +377,7 @@ class Backend:
         del grids, ub0, ub1, v0, v1, top0, top1
         clock.mark('vote_s')
         mcap = member_cap or self.member_cap
-        mkey, cnt = K.q2_members(cand, pool, x, self.mtuples, self.xm, fr, cell, ystep, ny, gkey, ng, 4 * mcap)
+        mkey, cnt = K.q2_members(cand, pool, x, self.tup, self.xm, fr, cell, ystep, ny, gkey, ng, 4 * mcap)
         skey = torch.sort(mkey).values
         del mkey
         packed, bestq, hk, hv, tbits = K.q2_pool_runs(skey, G, N)

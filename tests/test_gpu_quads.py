@@ -125,9 +125,14 @@ def test_compact_fit_bits(scene):
     h, good = be.descriptors(x, pool, ntup)
     cand, _ = be.lookup.candidates(h, good, None)
     Rt, _, cnt = K.fit_pairs(cand, pool, x, be.mtuples, be.xm, CFG.fit_radius)
-    Rt2, ok = K.q2_fit_rt(cand, pool, x, be.mtuples, be.xm, CFG.fit_radius)
+    Rt2, ok = K.q2_fit_rt(cand, pool, x, be.tup, be.xm, CFG.fit_radius)
     np.testing.assert_array_equal(Rt.cpu().numpy().view(np.int64), Rt2.cpu().numpy().view(np.int64))
     np.testing.assert_array_equal(cnt.cpu().numpy(), ok.cpu().numpy())
+    be.lookup.pack(np.random.default_rng(2).permutation(len(scene['xyz'])), limit=300)   # 8-byte quads, side table
+    assert 0 < be.lookup.n_exceptions < len(scene['tuples'])
+    Rt3, ok3 = K.q2_fit_rt(cand, pool, x, be.lookup.tup, be.xm, CFG.fit_radius)
+    np.testing.assert_array_equal(Rt.cpu().numpy().view(np.int64), Rt3.cpu().numpy().view(np.int64))
+    np.testing.assert_array_equal(cnt.cpu().numpy(), ok3.cpu().numpy())
 
 
 def test_compact_twins_counted_once():
@@ -179,3 +184,41 @@ def test_cap_keeps_reference_pairs(scene, sub, fmt):
         assert n_all == len(ref)
         got = set(zip((cand >> 32).tolist(), lk.layout[(cand & 0xffffffff).cpu().numpy()].tolist()))
         assert got == set(ref[:cap]) and len(cand) == cap
+
+
+@pytest.mark.parametrize('sub', [False, True])
+def test_packed_quads_same_result(scene, sub):
+    """8-byte map quads (25-bit anchor and three 13-bit offsets in another object order, a side table for the rest)
+    give the candidates, twin masks and results of the plain quads (compact pipeline, caps inside the candidates)."""
+    n = len(scene['xyz'])
+    ref = _backend(scene, 'none', sub)
+    news = []
+    for order, limit in ((np.argsort(scene['xyz'][:, 0], kind='stable'), 4095),     # objects along x
+                         (np.random.default_rng(0).permutation(n), 300)):          # many quads in the side table
+        xm = torch.as_tensor(scene['xyz'], dtype=torch.float64, device='cuda').contiguous()
+        lk = InplaceGrid(scene['hashes'], CFG.hash_radius, tuples=scene['tuples'], xm=xm, sub=sub, fmt='none')
+        lk.pack(order, limit=limit)
+        assert lk.mtup is None and lk.pk.element_size() * lk.pk.numel() == 8 * len(scene['tuples'])
+        index = SimpleNamespace(xy=scene['xyz'], descriptor=Descriptor('frame', 3, 4), tuples=None, hashes=None)
+        news.append(Backend(index, CFG, cap=1024, lookup=lk))
+    assert news[1].lookup.n_exceptions > 0
+    with pytest.raises(ValueError):
+        news[0].run_vote(scene['q'], dict(VOTE_DEFAULTS))
+    x = ref.upload(scene['q'])
+    pool, ntup = ref.pool(x)
+    h, good = ref.descriptors(x, pool, ntup)
+    _, n_all = ref.lookup.candidates(h, good, None)
+    for cap in (400_000, n_all // 3 + 1):
+        ca, _, ta = ref.lookup.candidates(h, good, cap, nper=24, aux=True)
+        vote = {**VOTE_DEFAULTS, 'max_candidates': cap}
+        a = ref.run_vote_compact(scene['q'], vote)
+        for new in news:
+            cb, _, tb = new.lookup.candidates(h, good, cap, nper=24, aux=True)
+            np.testing.assert_array_equal(ca.cpu().numpy(), cb.cpu().numpy())
+            np.testing.assert_array_equal(ta.cpu().numpy(), tb.cpu().numpy())
+            b = new.run_vote_compact(scene['q'], vote)
+            for k in ('candidates', 'fits', 'groups', 'members'):
+                assert a[k] == b[k], k
+            for k in ('votes', 'count', 'pairs'):
+                np.testing.assert_array_equal(a[k], b[k])
+            np.testing.assert_allclose(a['t'], b['t'], rtol=0, atol=1e-9)

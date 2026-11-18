@@ -5,6 +5,11 @@ Full sets (16,647 freeway queries; here the 5,790 northbound ones):
   frozen      PyTorch runs freeway-tri + freeway-tri-fc (line)
   no line     scale-k-fw-tri-k-noline (kernels, decision without a line)
   combined    scale-k-fw-tri-comb (kernels, stop list 20%, cap 4 million, no line, local term)
+Quads (second table only, all 16,647 queries; docs/scale_quads.md):
+  quads frozen   PyTorch runs freeway-quad + freeway-quad-fc (line)
+  quads, no line + local term   scale-k-fw-quad-k-noline-local (kernels, stored descriptors)
+  quads, new layout (line)      scale-q-fw-k2 (no stored descriptor, compact; same answers as the frozen quads)
+  quads combined                scale-q-fw-comb (stop list 10%, cap 4 million, no line, local term)
 Subsample of the submap work (every 10th query of FB and FC), scan map, combined variant:
   one scan, submap (oracle odometry), submap (ICP odometry; FC only)
 Found = answered and within 2 m and 5 deg before ICP. The truth is read for the evaluation only.
@@ -31,6 +36,10 @@ LABELS_ALL = ['0-5', '5-15', '15-20', '20-25', '25-30', '30-35', '35-40', '40-45
 FULL = {'frozen (one scan, line)': (['freeway-tri', 'freeway-tri-fc'], None),
         'kernels, no line': (['scale-k-fw-tri-k-noline'], None),
         'combined (one scan)': (['scale-k-fw-tri-comb'], None)}
+QUADS = {'quads frozen (line)': (['freeway-quad', 'freeway-quad-fc'], None),
+         'quads, kernels, no line, local term': (['scale-k-fw-quad-k-noline-local'], None),
+         'quads, new layout (line)': (['scale-q-fw-k2'], None),
+         'quads combined': (['scale-q-fw-comb'], None)}
 SUB = {'combined, one scan (subsample)': (['scale-s-k-fw'], 'scan@ours_gpu_tri_comb__scan__nfa'),
        'combined, submap (subsample)': (['scale-s-k-fw'], 'L40-s4-obj2-oracle@ours_gpu_tri_comb__scan__nfa'),
        'combined, submap, ICP odometry (subsample)': (['scale-s-k-fw'], 'L40-s4-obj2-odometry@ours_gpu_tri_comb__scan__nfa')}
@@ -73,7 +82,8 @@ def main():
     # every freeway query (all five sets) by its distance to the map drive, no in-map / not-in-map label
     # (decision of 2026-11-18: an answer at the true place counts at every distance; report the fall-off)
     rows = []
-    for name, (runs, _) in FULL.items():
+    ALL = {**FULL, **{k: v for k, v in QUADS.items() if all((W / 'runs' / r).exists() for r in v[0])}}
+    for name, (runs, _) in ALL.items():
         d = pd.concat([load_results(W / 'runs' / r) for r in runs], ignore_index=True)
         d = d.drop_duplicates(['sequence', 'lidar_stamp']).merge(q, on=['sequence', 'lidar_stamp'], validate='one_to_one')
         ok = d['status'].eq('ok')
@@ -90,10 +100,10 @@ def main():
     with pd.option_context('display.width', 250):
         print('all 16,647 freeway queries: found % per band (queries per band in the first row)')
         print(ta.pivot(index='variant', columns='band', values='n').iloc[:1].to_string())
-        print(ta.pivot(index='variant', columns='band', values='found_pct').loc[list(FULL)].to_string())
+        print(ta.pivot(index='variant', columns='band', values='found_pct').loc[list(ALL)].to_string())
         print('found / near / wrong counts:')
         ta['fnw'] = ta['found'].astype(str) + ' / ' + ta['near'].astype(str) + ' / ' + ta['wrong'].astype(str)
-        print(ta.pivot(index='variant', columns='band', values='fnw').loc[list(FULL)].to_string())
+        print(ta.pivot(index='variant', columns='band', values='fnw').loc[list(ALL)].to_string())
 
     import matplotlib
     matplotlib.use('Agg')
