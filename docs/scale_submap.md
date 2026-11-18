@@ -394,3 +394,30 @@ windows: its submaps differ from the oracle submaps by the drift of section 1 (0
 changes single queries in both directions.
 
 ODOMETRY_VAL
+
+## 6. Verdict
+
+- **A query submap helps, in form objects only.** 40 m of travel, scans at least 4 m apart, objects extracted per
+  scan and kept if seen in 2 scans of the submap. On the frozen scan map with the frozen engine and the decision
+  without a line: Glen Shields validation 384 to 410 of 414 in-map queries; freeway FA 94.9 to 97.9%, FB 93.2 to
+  94.9%, far carriageway FC 42.5 to 59.7% (40-50 m from the map drive: 26.6 to 45.9%); no wrong answer in any of
+  these cells. Why: the merged objects are seen from points at least 4 m apart, so they match a map object within
+  0.8 m more often than the objects of one scan (Glen Shields 61 to 74%, freeway 59 to 73%), and 1.5-1.9 times
+  more query triples have a true hit in the map.
+- **Accumulated points (form i) do not help** on either side: clustering the denser cloud gives other objects
+  than the single-scan objects of the map, and objects of two windows 10 m apart coincide for only 41-48%.
+- **The map can shrink with submap queries.** Map views over windows of the frozen objects: 10 m windows, objects
+  seen by 2 keyframes: half the map (Glen Shields 42 MB per km against 85; freeway 23 against 51) with no loss for
+  either query kind; 20 m windows, objects seen by 3 keyframes: 24 MB per km on Glen Shields and 12 MB per km on
+  the freeway, and submap queries still beat one scan on the full map (validation 403 against 384; FA 97.4 against
+  94.9%; FC 57.9 against 42.5%). One-scan queries lose on that map. The plan's budget of 10 MB per km (D3) is
+  within reach together with the 36-byte triples of item S7.
+- **Odometry costs almost nothing.** The ICP odometry (no pose file, own de-skew) drifts 0.08-0.09 m over 40 m
+  (median) and changes the found count by -5 to +3 of 496 FC queries against the oracle odometry.
+- **Risk: the decision without a line has a thinner margin with submaps.** Among the exploration rows, three
+  answered not-in-map queries at a wrong place (none of them a chosen row); the lead's local term of the bound
+  removes all three and no right answer. Near answers (right place, 2-4 m or 5-6 deg; the common ICP corrects
+  them) appear in some cells.
+- **Not shown:** the scans of a query submap must exist before the query: 40 m at 4 m apart is about 10 scans
+  (Glen Shields) and 1-2 s of driving on the freeway. Times were not measured (shared GPU); the GPU object
+  extraction takes 13 ms for 10 accumulated scans and about 1 ms per scan.
