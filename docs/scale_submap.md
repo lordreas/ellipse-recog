@@ -294,7 +294,46 @@ out of (2 m, 5 deg), all in set C (other seasons), as in the stored runs.
 
 ### 3.2 Test
 
-TEST_2X2
+Decision without a line: found % (count), wrong answers in brackets when not 0; not-in-map sets: answered (of them wrong)
+
+| Cell | A | B | B2 | C | D | in-map | E |
+|---|---|---|---|---|---|---|---|
+| scan to scan map | 100.0% (382) | 100.0% (318) | 100.0% (318) | 99.6% (1523) | 99.6% (1275) | 99.7% (3816) | 0 of 615 |
+| submap to scan map | 100.0% (382) | 100.0% (318) | 100.0% (318) | 99.9% (1528) [1 wrong] | 99.9% (1279) | 99.9% (3825) [1 wrong] | 0 of 615 |
+| scan to window map 10 m, 2 keyframes | 100.0% (382) | 100.0% (318) | 99.7% (317) | 99.3% (1519) [1 wrong] | 99.1% (1268) [2 wrong] | 99.4% (3804) [3 wrong] | 0 of 615 |
+| submap to window map 10 m, 2 keyframes | 100.0% (382) | 100.0% (318) | 100.0% (318) | 100.0% (1529) | 99.9% (1279) | 100.0% (3826) | 0 of 615 |
+| scan to window map 20 m, 3 keyframes | 100.0% (382) | 100.0% (318) | 99.7% (317) | 98.4% (1505) | 98.4% (1260) [3 wrong] | 98.8% (3782) [3 wrong] | 0 of 615 |
+| submap to window map 20 m, 3 keyframes | 100.0% (382) | 100.0% (318) | 100.0% (318) | 99.9% (1527) [1 wrong] | 99.8% (1277) | 99.9% (3822) [1 wrong] | 0 of 615 |
+
+Decision line (frozen): found % (count), wrong answers in brackets when not 0; not-in-map sets: answered (of them wrong)
+
+| Cell | A | B | B2 | C | D | in-map | E |
+|---|---|---|---|---|---|---|---|
+| scan to scan map | 100.0% (382) | 100.0% (318) | 100.0% (318) | 99.9% (1527) | 99.5% (1273) | 99.8% (3818) | 0 of 615 |
+| submap to scan map | 100.0% (382) | 100.0% (318) | 100.0% (318) | 99.9% (1528) [1 wrong] | 100.0% (1280) | 100.0% (3826) [1 wrong] | 0 of 615 |
+| scan to window map 10 m, 2 keyframes | 100.0% (382) | 100.0% (318) | 99.7% (317) | 99.1% (1516) | 98.8% (1264) | 99.2% (3797) | 0 of 615 |
+| submap to window map 10 m, 2 keyframes | 100.0% (382) | 100.0% (318) | 100.0% (318) | 100.0% (1529) | 99.9% (1279) | 100.0% (3826) | 0 of 615 |
+| scan to window map 20 m, 3 keyframes | 100.0% (382) | 100.0% (318) | 99.7% (317) | 95.9% (1467) | 96.2% (1231) | 97.1% (3715) | 0 of 615 |
+| submap to window map 20 m, 3 keyframes | 100.0% (382) | 100.0% (318) | 100.0% (318) | 99.9% (1527) | 99.7% (1276) | 99.8% (3821) | 0 of 615 |
+
+In-map queries, decision without a line: found before / after the common ICP; oracle at the true pose; query and map sizes (medians per query)
+
+| Cell | found before / after ICP | objects within 0.8 m | triples with a true hit | true hits | query objects | query triples | at query cap | candidates | at candidate cap | map objects | map triples | map MB per km |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| scan to scan map | 3816 / 3811 | 59% | 7.7% | 93 | 191 | 1024 | 100% | 22k | 0% | 68,699 | 4.18 M | 85 |
+| submap to scan map | 3825 / 3821 | 71% | 12.9% | 177 | 301 | 1024 | 100% | 29k | 0% | 68,699 | 4.18 M | 85 |
+| scan to window map 10 m, 2 keyframes | 3804 / 3802 | 53% | 5.3% | 61 | 191 | 1024 | 100% | 9k | 0% | 50,403 | 1.92 M | 42 |
+| submap to window map 10 m, 2 keyframes | 3826 / 3821 | 67% | 10.6% | 136 | 301 | 1024 | 100% | 14k | 0% | 50,403 | 1.92 M | 42 |
+| scan to window map 20 m, 3 keyframes | 3782 / 3780 | 45% | 4.1% | 44 | 191 | 1024 | 100% | 5k | 0% | 28,848 | 0.98 M | 24 |
+| submap to window map 20 m, 3 keyframes | 3822 / 3818 | 59% | 9.3% | 114 | 301 | 1024 | 100% | 8k | 0% | 28,848 | 0.98 M | 24 |
+
+All wrong answers on test are near answers at the right place (2.0-4.3 m or 6.4 deg; after the common ICP 0.02-0.07
+m); no not-in-map query is answered. Scan to scan reproduces the stored offline check (3,816 of 3,827).
+
+Reading: Glen Shields test is nearly saturated for one scan (99.7%), so the cells differ by at most 44 queries.
+The submap keeps the map-size gain without loss: submap to the 10 m window map 3,826 (100.0%, no wrong answer),
+to the 20 m window map 3,822 with 24% of the map triples. One scan on the 20 m window map loses 34 queries (C and
+D, other seasons).
 
 ## Local term of the bound (variant)
 
@@ -420,7 +459,7 @@ Reading:
 The chosen submap (40 m, 4 m apart, form objects) with the ICP odometry of section 1 (no pose file; its own
 velocity for the de-skew of every scan, the query scan included): Glen Shields validation (run
 `scale-s-val-odometry`) and the far carriageway FC (run `scale-s-fw-odometry`), on the scan map and both window
-maps. Glen Shields test was not run with the odometry: an odometry window costs 2-8 s of processor time per query
+maps. Glen Shields test was not run with the odometry: an odometry window costs 1-6 s of processor time per query
 (4,442 queries).
 
 ### 5.1 Far carriageway (FC subsample, 496 queries)
@@ -486,7 +525,7 @@ windows, and gains 3 on the 20 m windows; no wrong answer, no not-in-map query a
 
 **What the odometry variant loses** (both data sets): at most 1% of the found queries in one cell, and it needs
 every scan of the window (10 Hz) for the registration, not only the scans of the submap, so 2-3 times more scans
-are read per query (Glen Shields 61 scans per window median, FC 15) and 2-8 s of processor time per window with
+are read per query (Glen Shields 61 scans per window median, FC 15) and 1.0-2.2 s of processor time per window (median; p90 5.5 s on Glen Shields, shared machine) with
 this unoptimised odometry. The first registration needs care at freeway speed (section 1).
 
 ## 6. Verdict
