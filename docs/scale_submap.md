@@ -328,7 +328,7 @@ table `data/work/demos/scale/submap/tables/fw_*.csv`. FN is not in the map by it
 freeway keyframe); its answers are Glen Shields frames 90-127 m from the freeway that the map sees (all within
 0.6 m of the truth), as in the stored runs.
 
-### 4.1 Scan map
+### 4.1 The 2 x 2 table on the freeway
 
 Decision without a line: found % (count), wrong answers in brackets when not 0; not-in-map sets: answered (of them wrong)
 
@@ -336,6 +336,10 @@ Decision without a line: found % (count), wrong answers in brackets when not 0; 
 |---|---|---|---|---|---|---|---|---|
 | scan to scan map | 94.9% (539) | 93.2% (55) | 42.5% (211) | 77.1% (74) | 44.4% (76) | 26.6% (61) | 71.7% (805) | 1 of 259 |
 | submap to scan map | 97.9% (556) | 94.9% (56) | 59.7% (296) | 87.5% (84) | 62.6% (107) | 45.9% (105) | 80.9% (908) | 3 of 259 |
+| scan to window map 10 m, 2 keyframes | 95.4% (542) | 93.2% (55) | 37.7% (187) [1 wrong] | 74.0% (71) | 39.8% (68) | 21.0% (48) [1 wrong] | 69.8% (784) [1 wrong] | 0 of 259 |
+| submap to window map 10 m, 2 keyframes | 98.8% (561) | 94.9% (56) | 58.3% (289) | 85.4% (82) | 60.8% (104) | 45.0% (103) | 80.7% (906) | 3 of 259 |
+| scan to window map 20 m, 3 keyframes | 91.9% (522) [1 wrong] | 93.2% (55) | 36.3% (180) | 69.8% (67) | 34.5% (59) | 23.6% (54) | 67.4% (757) [1 wrong] | 0 of 259 |
+| submap to window map 20 m, 3 keyframes | 97.4% (553) | 94.9% (56) | 57.9% (287) [1 wrong] | 84.4% (81) [1 wrong] | 60.8% (104) | 44.5% (102) | 79.8% (896) [1 wrong] | 2 of 259 |
 
 Decision line (frozen): found % (count), wrong answers in brackets when not 0; not-in-map sets: answered (of them wrong)
 
@@ -343,6 +347,10 @@ Decision line (frozen): found % (count), wrong answers in brackets when not 0; n
 |---|---|---|---|---|---|---|---|---|
 | scan to scan map | 95.1% (540) | 91.5% (54) | 40.3% (200) | 72.9% (70) | 41.5% (71) | 25.8% (59) | 70.7% (794) | 0 of 259 |
 | submap to scan map | 97.9% (556) | 94.9% (56) | 59.3% (294) | 86.5% (83) | 62.6% (107) | 45.4% (104) | 80.7% (906) | 0 of 259 |
+| scan to window map 10 m, 2 keyframes | 94.5% (537) | 93.2% (55) | 33.1% (164) | 67.7% (65) | 33.3% (57) | 18.3% (42) | 67.3% (756) | 0 of 259 |
+| submap to window map 10 m, 2 keyframes | 98.8% (561) | 94.9% (56) | 57.5% (285) | 85.4% (82) | 60.8% (104) | 43.2% (99) | 80.3% (902) | 0 of 259 |
+| scan to window map 20 m, 3 keyframes | 89.6% (509) [1 wrong] | 89.8% (53) | 26.2% (130) | 62.5% (60) | 21.6% (37) | 14.4% (33) | 61.6% (692) [1 wrong] | 0 of 259 |
+| submap to window map 20 m, 3 keyframes | 97.5% (554) | 93.2% (55) | 51.8% (257) | 81.2% (78) | 54.4% (93) | 37.6% (86) | 77.1% (866) | 0 of 259 |
 
 In-map queries, decision without a line: found before / after the common ICP; oracle at the true pose; query and map sizes (medians per query)
 
@@ -350,8 +358,28 @@ In-map queries, decision without a line: found before / after the common ICP; or
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | scan to scan map | 805 / 792 | 59% | 6.0% | 51 | 159 | 1024 | 94% | 507k | 78% | 626,189 | 34.38 M | 51 |
 | submap to scan map | 908 / 886 | 73% | 10.1% | 103 | 222 | 1024 | 99% | 546k | 89% | 626,189 | 34.38 M | 51 |
+| scan to window map 10 m, 2 keyframes | 784 / 773 | 52% | 4.2% | 34 | 159 | 1024 | 94% | 277k | 28% | 447,686 | 15.18 M | 23 |
+| submap to window map 10 m, 2 keyframes | 906 / 887 | 67% | 7.6% | 69 | 222 | 1024 | 99% | 336k | 37% | 447,686 | 15.18 M | 23 |
+| scan to window map 20 m, 3 keyframes | 757 / 749 | 42% | 3.2% | 24 | 159 | 1024 | 94% | 150k | 7% | 264,738 | 7.77 M | 12 |
+| submap to window map 20 m, 3 keyframes | 896 / 880 | 56% | 6.4% | 53 | 222 | 1024 | 99% | 185k | 8% | 264,738 | 7.77 M | 12 |
 
-FREEWAY_WIN
+All wrong answers in this table are near answers at the right place (2.1-4.4 m, 1.5-4.5 deg; after the common ICP
+0.04-0.13 m). The FN answers are at the true place (see above).
+
+Reading:
+
+- **A submap query helps most where the map drive saw least: the far carriageway.** FC 42.5 to 59.7% on the scan
+  map; per band 77 to 88% (15-30 m), 44 to 63% (30-40 m), 27 to 46% (40-50 m). Same direction (FA) 94.9 to 97.9%,
+  near opposite direction (FB) 55 to 56 of 59. Matched query objects 59 to 73% and true triple hits 6.0 to 10.1%
+  of the query triples (in-map sets). No wrong answer.
+- **The window maps keep this gain at a quarter of the map.** Submap queries on 10 m windows (23 MB per km, 15.2 M
+  triples against 34.4 M) find 80.7% of the in-map subsample (scan map 80.9%), on 20 m windows with 3 keyframes
+  (12 MB per km, 7.8 M triples) 79.8%; one scan on the full scan map finds 71.7%. One-scan queries lose on the
+  window maps (69.8% and 67.4%).
+- **The window maps also cut the work of a query.** Candidates per query (median) fall from 507-546k to 150-336k,
+  and the share of queries at the candidate cap of 400,000 from 78-89% to 7-37%.
+- The frozen line gives the same picture (submap to scan map 80.7% against 70.7%), with larger losses on the
+  20 m windows for one scan (61.6%).
 
 ## 5. ICP odometry in place of the oracle odometry
 
@@ -402,7 +430,7 @@ ODOMETRY_VAL
   without a line: Glen Shields validation 384 to 410 of 414 in-map queries; freeway FA 94.9 to 97.9%, FB 93.2 to
   94.9%, far carriageway FC 42.5 to 59.7% (40-50 m from the map drive: 26.6 to 45.9%); no wrong answer in any of
   these cells. Why: the merged objects are seen from points at least 4 m apart, so they match a map object within
-  0.8 m more often than the objects of one scan (Glen Shields 61 to 74%, freeway 59 to 73%), and 1.5-1.9 times
+  0.8 m more often than the objects of one scan (Glen Shields 61 to 74%, freeway 59 to 73%), and 1.3-1.9 times
   more query triples have a true hit in the map.
 - **Accumulated points (form i) do not help** on either side: clustering the denser cloud gives other objects
   than the single-scan objects of the map, and objects of two windows 10 m apart coincide for only 41-48%.
