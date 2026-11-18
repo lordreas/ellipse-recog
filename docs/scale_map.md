@@ -5,8 +5,30 @@ Agent "map", night of 2026-11-17. Items S6 B (oracle), S4 (stop list) and S6 A (
 chosen on Glen Shields validation only; freeway tables choose nothing. Ground truth is read only by the
 evaluation scripts, never by a method.
 
-Status: steps 1-3 done (oracle; stop list, chosen `cap_random` 20%; thinning, none under the frozen line,
-`min_obs` 3 under the decision without a line). Step 4 (Glen Shields test, freeway) below as it finishes.
+Status: all four steps done, plus one further variant (section 5). Runs, caches and tables:
+`data/work/runs/scale-m-*`, `data/work/demos/scale/map/`.
+
+## Summary
+
+- **Which part of the map carries the matches.** Objects seen in more than 10 keyframes are matched 5.6-7.6
+  times as often as objects seen in 2, but the objects seen in at most 5 keyframes are 75-80% of the map and carry
+  44-57% of the matches (section 1.2). Of the triples, the 13% that are formed in at least two map views carry
+  49-55% of the true hits (section 5).
+- **Submap question.** A one-sided view lies within the 0.8 m radius of the merged map object for two thirds of
+  the objects (median 0.30 m), and the view from the opposite direction is not farther (section 1.3). The
+  far-carriageway queries (FC) fail because objects and triples are missing from the map, not because of
+  centroid error.
+- **Stop list (S4), chosen on Glen Shields validation: `cap_random`, 20% of the triples removed.** Glen Shields
+  test 3,821 of 3,827 found (frozen 3,818); freeway FA 95.5% (frozen 94.7%), FB 95.2% (94.4%), FC 41.3% (39.6%);
+  no wrong answer; no 5 km segment of the route loses. Map 20% smaller, candidates 0.8 times per query on the freeway
+  (cap limited), 0.5 times on the Glen Shields not-in-map queries (E).
+- **Thinning (S6 A).** Under the frozen line no switch qualifies; the losses come from the line, not the votes
+  (the top group stays at the truth). Under the decision without a line `min_obs` 3 qualifies; with the stop list
+  it has 58% of the freeway triples and gives FC 2,167 right (frozen 2,052), 0 wrong.
+- **Map memory on the freeway (GPU, measured):** frozen 51.0 MB per km, stop list 41.0, `min_obs` 3 + stop list
+  29.6. **Only the multi-view rule (section 5) meets the 10 MB per km budget:** 12.8% of the triples, 410 MB = 7.1
+  MB per km, candidates 0.16 times, 98.4% found on Glen Shields test and 90.9% on FA (frozen 94.7%), no wrong
+  place.
 
 ## 1. Map oracle (S6 B)
 
@@ -256,12 +278,12 @@ found by only one of the two.
 | random 10% | 3,763,968 | 344 (76) | 39,629 | 0.89 | 385 (93.0%) | 377 | 0 / 0 / 0 | 2 / 0 | 69 / 21 / 21 / 201 / 73 |
 | **random 20%** | 3,346,806 | 309 (68) | 30,332 | 0.69 | **386 (93.2%)** | 379 | 0 / 0 / 0 | 3 / 2 | 69 / 21 / 21 / 201 / 74 |
 | random 30% | 2,932,323 | 274 (61) | 22,894 | 0.52 | 382 (92.3%) | 375 | 0 / 0 / 0 | 7 / 2 | 69 / 21 / 21 / 198 / 73 |
-| drop cells 5% | 3,973,900 | | 43,967 | 1.00 | 386 (93.2%) | 378 | 0 / 0 / 0 | 1 / 0 | 69 / 21 / 21 / 202 / 73 |
-| drop cells 10% | 3,764,686 | | 40,471 | 0.95 | 386 (93.2%) | 378 | 0 / 0 / 0 | 1 / 0 | 69 / 21 / 21 / 202 / 73 |
-| drop cells 20% | 3,347,413 | | 29,935 | 0.70 | 384 (92.8%) | 376 | 0 / 0 / 0 | 5 / 2 | 69 / 21 / 21 / 200 / 73 |
-| drop cells 30% | 2,930,978 | | 21,315 | 0.49 | 381 (92.0%) | 373 | 0 / 0 / 0 | 6 / 0 | 69 / 21 / 21 / 198 / 72 |
+| drop cells 5% | 3,973,900 | 362 (80) | 43,967 | 1.00 | 386 (93.2%) | 378 | 0 / 0 / 0 | 1 / 0 | 69 / 21 / 21 / 202 / 73 |
+| drop cells 10% | 3,764,686 | 344 (76) | 40,471 | 0.95 | 386 (93.2%) | 378 | 0 / 0 / 0 | 1 / 0 | 69 / 21 / 21 / 202 / 73 |
+| drop cells 20% | 3,347,413 | 309 (68) | 29,935 | 0.70 | 384 (92.8%) | 376 | 0 / 0 / 0 | 5 / 2 | 69 / 21 / 21 / 200 / 73 |
+| drop cells 30% | 2,930,978 | 274 (61) | 21,315 | 0.49 | 381 (92.0%) | 373 | 0 / 0 / 0 | 6 / 0 | 69 / 21 / 21 / 198 / 72 |
 
-(drop cells: the map memory follows when the GPU gate opens; it follows the triples, 89 bytes per triple.)
+(The map memory follows the triples: 89 bytes per triple plus 26 MB for the 68,699 objects.)
 
 **Choice (rule of 2.2): `cap_random`, 20% of the triples removed.** It finds 386 of 414 (reference 387) with
 no wrong answer and the fewest candidates of the qualifying variants (30,332, 0.69 times the reference per
@@ -286,7 +308,8 @@ map: `gs_val_tri_*_{queries.csv,summary.txt}` (`map_oracle.py --map-of-run`).
 | `keyframe_stride` 5 | 13,618 | 508,268 | 6,096 | 278 (67.1%) | 278 | 0 / 0 / 0 | 58 / 20 / 17 / 129 / 54 |
 | `merge_radius` 1.0 m | 59,297 | 4,329,139 | 44,094 | 381 (92.0%) | 374 | 0 / 0 / 0 | 69 / 21 / 21 / 196 / 74 |
 
-(Map memory follows the triples, about 89 bytes per triple; measured values follow when the GPU gate opens.)
+Map memory on the GPU (MB, per km of the 4.51 km drive): frozen 380 (84), `min_obs` 3 290 (64), `min_obs` 5 178
+(39), `min_obs` 10 75 (17), `keyframe_stride` 2 179 (40), `keyframe_stride` 5 67 (15), `merge_radius` 1.0 391 (87).
 
 Oracle on the variant maps (all query objects of the 414 queries; hits = true hits per query, median; >= 10 /
 >= 20: queries with at least that many hits):
@@ -347,7 +370,8 @@ qualifying map).
 **What step 4 applies.** Primary, by the rule fixed before the results (frozen line): `cap_random` 20% on the
 frozen map (`tri_stop`). Second, labelled variant, by the same rule under the decision without a line that D2
 makes the acceptance rule: `min_obs` 3 with `cap_random` 20% (`tri_stop_minobs3`; the stop list as chosen in 2.3,
-the thinning as chosen here). It is first run on Glen Shields validation to check that the combination still
+the thinning as chosen here; under the decision without a line the stop-list rule alone would pick `drop_cells`
+30%, which was not run further). It is first run on Glen Shields validation to check that the combination still
 qualifies.
 
 ### 3.2 The second variant on Glen Shields validation
@@ -486,7 +510,71 @@ Glen Shields validation (run `scale-m-views-val`; same columns as 2.3 and 3.1):
 
 Per set (line), `min_views` 2: A 69, B 21, B2 20, C 193, D 68 of 69, 21, 21, 217, 86.
 
+Map memory on the GPU: `min_views` 2 73 MB (16 MB per km; the 68,699 objects take 26 MB of it), `min_views` 3
+43 MB (9 MB per km); frozen 380 MB (84).
+
 `min_views` 2 does not meet the choice rule (it loses 16 queries under the line, 9 without a line), so it is not
-the chosen setting. It is the only variant here that reaches the map budget of the plan: 13% of the triples is
-about 11 MB per km on Glen Shields and, with the freeway's 12.8%, about 7 MB per km there (89 bytes per triple;
-measured values follow). It is run on the freeway as a labelled further variant.
+the chosen setting. It is the only variant here that meets the map budget of the plan on the freeway (below: 7.1 MB per km). It is run on Glen Shields test and the freeway as a labelled further variant:
+
+**Glen Shields test** (runs `scale-m-test-views-{ab,c,de}`; 4,442 queries): found 3,767 of 3,827 in-map queries
+(98.4%; frozen 3,818): A 382, B 318, B2 317, C 1,495, D 1,255; after ICP 3,763. One near answer (D, 2.10 m and
+2.3 deg before ICP, 0.06 m after; the right place just over the 2 m limit), no wrong place, no answer on E.
+Without a line: 3,776 right, 0 wrong. Candidates 0.16 times the frozen run per query (median, every set).
+
+**Freeway** (runs `scale-m-fw-views-{fab,fc,fen}`; 4,395,657 triples, 12.8%; map on the GPU 410 MB = 7.1 MB per
+km, frozen 2,927 MB = 51.0):
+
+| Set | n | frozen (line) | `min_views` 2 (line) | frozen (no line) | `min_views` 2 (no line) | candidates (median; at cap) |
+|---|---|---|---|---|---|---|
+| FA | 5,679 | 5,380 (94.7%) | 5,160 (90.9%) | 5,373 | 5,180 | 83,857; 3.0% (frozen 509,683; 78.6%) |
+| FB | 588 | 555 (94.4%) | 536 (91.2%) | 554 | 538 | 44,198; 9.0% |
+| FC | 4,955 | 1,963 (39.6%) | 1,652 (33.3%) | 2,052 | 1,868 (+1 near) | 81,668; 2.0% |
+| FE | 247 | 10 answered | 12 answered | 23 | 27 | 91,507; 8.1% |
+| FN | 5,178 | 0 answered | 0 answered | 30 | 21 | 37,512; 0.8% |
+
+No near or wrong answer under the line; all FE answers at the right place. Without a line one FC answer is near
+(best group 2.2 m and 1.4 deg off; the frozen run did not answer this query). After ICP (line): FA and FB keep
+every found answer; FC 1,549 of 1,652 stay (22 more than 15 m off after ICP, the known ICP effect on the far
+carriageway); FE 6 of 12. Per 5 km of the route (`fw_views_route.md`), FA loses 1-53 queries per segment (largest
+at km 25-30: 477 -> 431); FB + FC loses most at km 15-20 and 30-50 (up to 69 per segment).
+
+**Reading.** With 13% of the triples and 16% of the candidates the multi-view map keeps 96% of the found FA
+queries (5,160 of 5,380) and 98.7% on Glen Shields test, with no wrong place. It is not a free lunch: FC loses 16%
+of its found queries. But it is the only variant that reaches the map budget of the plan, and it removes the cap
+problem (3% of FA queries at the cap instead of 79%), so the candidate cap no longer decides which query tuples
+vote. Not chosen; proposed for the review as the scale direction (section 6).
+
+## 6. Table of the plan (section 5) and open points
+
+Found = answered and within 2 m and 5 deg before ICP (line), % of all queries of the set. Wrong = near / wrong
+place over all in-map sets (line). Not-in-map: answers on E (Glen Shields, 615) and FN (5,178); FE answers are
+at the right place and counted as found. Map memory: the engine cache loaded alone on the GPU (MB), per km of
+the map drive (Glen Shields 4.51 km, freeway 57.36 km). Candidates: median per query (freeway FA; share of FA
+queries at the cap). Times are not reported here (shared machine; the kernels agent measures them).
+
+| Variant | triples (freeway) | map on the GPU (freeway): MB, MB per km | candidates FA (at cap) | GS test found (A, B, B2, C, D) | FA / FB / FC / FE found | wrong | E / FN answered |
+|---|---|---|---|---|---|---|---|
+| frozen | 34,376,018 | 2,927 MB, 51.0 | 509,683 (78.6%) | 99.8% (382, 318, 318, 1,527, 1,273) | 94.7 / 94.4 / 39.6 / 4.0% | 0 / 0 | 0 / 0 |
+| stop list 20% (chosen) | 27,501,606 | 2,349 MB, 41.0 | 439,580 (63.0%) | 99.8% (382, 318, 318, 1,527, 1,276) | 95.5 / 95.2 / 41.3 / 4.0% | 0 / 0 | 0 / 0 |
+| `min_obs` 3 + stop list | 19,884,744 | 1,696 MB, 29.6 | 358,257 (42.1%) | 99.5% (382, 318, 317, 1,524, 1,266) | 94.4 / 94.0 / 36.8 / 2.4% | 0 / 0 | 0 / 0 |
+| `min_views` 2 (further) | 4,395,657 | 410 MB, 7.1 | 83,857 (3.0%) | 98.4% (382, 318, 317, 1,495, 1,255) | 90.9 / 91.2 / 33.3 / 4.9% | 1 / 0 | 0 / 0 |
+
+Open points and what others need:
+
+- **Kernel method.** `ours_gpu.engine_map` names its cache by `map_key` alone and has no `map_select`
+  parameter, so the stop list and the multi-view map ran on the PyTorch engine only. Needed (agent kernels):
+  accept `map_select` and read the triples through `methods.ours_engine.engine_cache_path(workdir, ecfg,
+  map_select)` (or `build_engine`). Thinned maps (`min_obs`) need nothing: they have their own map folder.
+- **The line and thinner maps.** The frozen line counts matched objects, so it rejects right poses on a map with
+  fewer objects (section 3). Any map reduction should be judged with the decision without a line, or the line
+  must scale with the map density.
+- **Multi-view map as the scale direction (proposal for the review).** 12.8% of the triples, 16% of the
+  candidates, no cap problem; it loses 4 points on FA and 6 points on FC. Two things could recover part of it:
+  keep single-view triples where the descriptor space is sparse (the stop list shows that the hits lie there),
+  and S7 (36 bytes per triple instead of about 85). Not tested here. At 7.1 MB per km the map objects take a
+  large share: on Glen Shields 26 MB of 73 MB are object structures (about 370 bytes per object), so S7 should
+  look at the object grid too.
+- **Oracle for the submap agent.** `map_oracle.py --map-of-run` measures object matches, triple hits and the cap
+  on any map variant with the true pose; the submap maps can be checked the same way.
+- **Not done:** votes weighted by the cell occupancy (needs an engine change, described in section 2); the
+  stop-list share as a multiple of the median occupancy instead of a share removed (section 2).
