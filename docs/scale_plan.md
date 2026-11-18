@@ -348,3 +348,39 @@ was the first value tried, and no cap finds nothing more).
    suggests 0.7, but nothing is chosen on the freeway.
 7. **Not measured:** the full freeway effect of the feature key (about 45 minutes of extraction); window maps
    with the stop list on kernels; quads with S2 and S7.
+
+### 10.4 Decisions of the user (2026-11-18)
+
+1. **Combined variant** (`ours_gpu_tri_comb`) is the reference method. The frozen triples with the line stay as a
+   row of the tables.
+2. **Local term** is part of the decision without a line (it is set in the combined variant; the engine default
+   stays off so that the stored parameters of the frozen methods do not change).
+3. **No in-map label by distance.** An answer at the true place counts as found at every distance to the map
+   drive; an answer more than 15 m from the truth is a wrong place. The report gives the fall-off of recall with
+   the distance (table below).
+4. **ICP:** not run and not reported from now on (it moved right answers away at 30 m and more from the map
+   drive). The gate question is closed.
+5. **Query submap** is a second query form. **Descriptors of 4 numbers or 16 bits:** closed (no stored descriptor
+   is exact and smaller). The storage stays at cells of 2 x radius (6.2 MB per km).
+
+**Fall-off with the distance to the map drive** (all 16,647 freeway queries, one scan, found = within 2 m and
+5 deg; `scripts/study/scale_bands.py`, `data/work/demos/scale/bands_all.csv`). No variant answers at a wrong
+place in any band.
+
+| Distance to the nearest map keyframe, m | Queries | Frozen (line) | Kernels, no line | Combined |
+|---|---|---|---|---|
+| 0-5 | 5,902 | 94.5% | 94.3% | 96.5% |
+| 5-15 | 365 | 98.6% | 98.4% | 98.4% |
+| 15-20 | 466 | 71.2% | 74.7% | 78.3% |
+| 20-25 | 427 | 71.7% | 76.3% | 77.5% |
+| 25-30 | 61 | 95.1% | 98.4% | 98.4% |
+| 30-35 | 710 | 56.3% | 60.8% | 63.7% |
+| 35-40 | 1,023 | 31.4% | 33.2% | 37.7% |
+| 40-45 | 1,693 | 28.5% | 28.4% | 33.3% |
+| 45-50 | 575 | 11.1% | 11.3% | 16.3% |
+| 50-60 | 88 | 5.7% | 17.0% | 23.9% |
+| 60-70 | 120 | 2.5% | 7.5% | 6.7% |
+| 70-80 | 72 | 2.8% | 12.5% | 12.5% |
+| 80-100 | 134 | 0.0% | 11.9% | 6.7% |
+| 100-150 | 332 | 0.0% | 0.6% | 0.6% |
+| > 150 | 4,679 | 0.0% | 0.0% | 0.0% |

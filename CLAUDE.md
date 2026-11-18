@@ -28,8 +28,12 @@ already verified about the dataset.
 
 - Ground truth never reaches a method's `localize`; only the map builder, the
   evaluator and the audit read it.
-- Every result is reported before and after the common ICP, never only after.
-  Methods themselves do no dense registration; the runner applies the ICP.
+- Results are the poses of the method itself. Methods do no dense registration.
+  From 2026-11-18 the common ICP is not run and not reported (user decision: it
+  moved right answers away at 30 m and more from the map drive).
+- No in-map label by distance: an answer within 2 m and 5 deg of the truth is
+  found at every distance to the map; beyond 15 m it is a wrong place. Report the
+  fall-off of recall with the distance to the map drive.
 - Commit on the branch `boreas-eval`; never push unless the user asks.
 - Data lives under `BOREAS_ROOT` (full sequences, no streaming) and
   `WORK_ROOT`; both are outside git. Check free disk space before downloads and

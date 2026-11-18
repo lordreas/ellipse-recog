@@ -25,6 +25,9 @@ sys.path.insert(0, str(ROOT / 'src'))
 
 EDGES = [0, 15, 20, 25, 30, 35, 40, 45, 50, 1000]
 LABELS = ['0-15', '15-20', '20-25', '25-30', '30-35', '35-40', '40-45', '45-50', '> 50']
+EDGES_ALL = [0, 5, 15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 100, 150, 1e9]
+LABELS_ALL = ['0-5', '5-15', '15-20', '20-25', '25-30', '30-35', '35-40', '40-45', '45-50', '50-60', '60-70', '70-80',
+              '80-100', '100-150', '> 150']
 FULL = {'frozen (one scan, line)': (['freeway-tri', 'freeway-tri-fc'], None),
         'kernels, no line': (['scale-k-fw-tri-k-noline'], None),
         'combined (one scan)': (['scale-k-fw-tri-comb'], None)}
@@ -66,6 +69,31 @@ def main():
         print('queries per band')
         print(n.to_string())
         print('wrong place, all bands:', t.groupby('variant')['wrong'].sum().to_dict())
+
+    # every freeway query (all five sets) by its distance to the map drive, no in-map / not-in-map label
+    # (decision of 2026-11-18: an answer at the true place counts at every distance; report the fall-off)
+    rows = []
+    for name, (runs, _) in FULL.items():
+        d = pd.concat([load_results(W / 'runs' / r) for r in runs], ignore_index=True)
+        d = d.drop_duplicates(['sequence', 'lidar_stamp']).merge(q, on=['sequence', 'lidar_stamp'], validate='one_to_one')
+        ok = d['status'].eq('ok')
+        te, re = d['te'].astype(float), d['re'].astype(float)
+        d['found'], d['near'], d['wrong'] = ok & (te <= 2) & (re <= 5), ok & ~((te <= 2) & (re <= 5)) & (te <= 15), ok & (te > 15)
+        d['band'] = pd.cut(d['near_map_m'], EDGES_ALL, labels=LABELS_ALL, right=True, include_lowest=True)
+        g = d.groupby('band', observed=False).agg(n=('found', 'size'), found=('found', 'sum'), near=('near', 'sum'),
+                                                  wrong=('wrong', 'sum'))
+        g['variant'] = name
+        rows.append(g.reset_index())
+    ta = pd.concat(rows, ignore_index=True)
+    ta['found_pct'] = (100 * ta['found'] / ta['n'].where(ta['n'] > 0)).round(1)
+    ta.to_csv(out / 'bands_all.csv', index=False)
+    with pd.option_context('display.width', 250):
+        print('all 16,647 freeway queries: found % per band (queries per band in the first row)')
+        print(ta.pivot(index='variant', columns='band', values='n').iloc[:1].to_string())
+        print(ta.pivot(index='variant', columns='band', values='found_pct').loc[list(FULL)].to_string())
+        print('found / near / wrong counts:')
+        ta['fnw'] = ta['found'].astype(str) + ' / ' + ta['near'].astype(str) + ' / ' + ta['wrong'].astype(str)
+        print(ta.pivot(index='variant', columns='band', values='fnw').loc[list(FULL)].to_string())
 
     import matplotlib
     matplotlib.use('Agg')
