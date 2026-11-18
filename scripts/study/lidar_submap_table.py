@@ -140,9 +140,9 @@ def cells_of(T: pd.DataFrame) -> list:
     maps = sorted(set(T['map']), key=lambda m: (m != 'scan', m))
     out = []
     for m in maps:
-        for qk in ('scan', 'sub'):
+        for qk in ('scan', 'sub', 'odo'):
             if ((T['qk'] == qk) & (T['map'] == m)).any():
-                q = 'scan' if qk == 'scan' else 'submap'
+                q = {'scan': 'scan', 'sub': 'submap', 'odo': 'submap (ICP odometry)'}[qk]
                 out.append((qk, m, f'{q} to {map_label(m)}'))
     return out
 
@@ -152,7 +152,8 @@ def two_by_two(T: pd.DataFrame) -> str:
     the other numbers per cell. Query ``scan`` / other = submap; map ``scan`` / other = submap map."""
     T = T.copy()
     base = T['query'].str.split('@').str[0]
-    T['qk'] = np.where((base == 'scan') | base.str.startswith('scan-'), 'scan', 'sub')
+    T['qk'] = np.where((base == 'scan') | base.str.startswith('scan-'), 'scan',
+                       np.where(base.str.contains('odometry'), 'odo', 'sub'))
     sets = [s for s in ('A', 'B', 'B2', 'C', 'D', 'FA', 'FB', 'FC', 'FC 15-30 m', 'FC 30-40 m', 'FC 40-50 m', 'in-map')
             if s in set(T['set'])]
     absent = [s for s in ('E', 'FN') if s in set(T['set'])]

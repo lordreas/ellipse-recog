@@ -605,7 +605,73 @@ map and on both window maps; found 384, 410, 388, 408, 379, 403; frozen line 387
 position difference of the answers 1.1e-12 m. The kernel method forms, caps (1,024) and orders the query triples
 of a submap query like the engine; nothing differs.
 
-KERNEL_COMB
+**The scan-map column on `ours_gpu_tri_comb`** (kernels: stop list 20% of the map triples, candidate cap 4
+million, decision without a line with the local term; scan map only: the stop list is a property of the method's
+own map, and window maps with a stop list were not built). Runs `scale-s-k-val`, `scale-s-k-test` (4 jobs),
+`scale-s-k-fw` (the freeway subsample of section 4; FA, FB, FC, FN), common ICP and oracle (the oracle against the
+method's selected map triples). "Map MB per km": GPU memory allocated by the method's map load (PyTorch counter),
+divided by the route length.
+
+Glen Shields validation:
+
+Decision without a line: found % (count), wrong answers in brackets when not 0; not-in-map sets: answered (of them wrong)
+
+| Cell | A | B | B2 | C | D | in-map | E |
+|---|---|---|---|---|---|---|---|
+| scan to scan map | 98.6% (68) | 100.0% (21) | 100.0% (21) | 95.4% (207) | 86.0% (74) | 94.4% (391) | 0 of 109 |
+| submap to scan map | 100.0% (69) | 100.0% (21) | 100.0% (21) | 98.2% (213) | 100.0% (86) | 99.0% (410) | 0 of 109 |
+| submap (ICP odometry) to scan map | 100.0% (69) | 100.0% (21) | 100.0% (21) | 97.7% (212) | 98.8% (85) | 98.6% (408) | 0 of 109 |
+
+Decision line (frozen): found % (count), wrong answers in brackets when not 0; not-in-map sets: answered (of them wrong)
+
+| Cell | A | B | B2 | C | D | in-map | E |
+|---|---|---|---|---|---|---|---|
+| scan to scan map | 100.0% (69) | 100.0% (21) | 100.0% (21) | 92.6% (201) | 86.0% (74) | 93.2% (386) | 0 of 109 |
+| submap to scan map | 98.6% (68) | 100.0% (21) | 100.0% (21) | 96.8% (210) | 100.0% (86) | 98.1% (406) | 0 of 109 |
+| submap (ICP odometry) to scan map | 98.6% (68) | 100.0% (21) | 100.0% (21) | 97.2% (211) | 98.8% (85) | 98.1% (406) | 0 of 109 |
+
+In-map queries, decision without a line: found before / after the common ICP; oracle at the true pose; query and map sizes (medians per query)
+
+| Cell | found before / after ICP | objects within 0.8 m | triples with a true hit | true hits | query objects | query triples | at query cap | candidates | at candidate cap | map objects | map triples | map MB per km |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| scan to scan map | 391 / 383 | 61% | 9.7% | 117 | 187 | 1024 | 96% | 30k | 0% | 68,699 | 3.35 M | 15 |
+| submap to scan map | 410 / 402 | 74% | 13.0% | 168 | 279 | 1024 | 97% | 33k | 0% | 68,699 | 3.35 M | 15 |
+| submap (ICP odometry) to scan map | 408 / 400 | 75% | 12.9% | 167 | 280 | 1024 | 97% | 33k | 0% | 68,699 | 3.35 M | 15 |
+
+Freeway subsample (FA 568, FB 59, FC 496, FN 259):
+
+Decision without a line: found % (count), wrong answers in brackets when not 0; not-in-map sets: answered (of them wrong)
+
+| Cell | FA | FB | FC | FC 15-30 m | FC 30-40 m | FC 40-50 m | in-map | FN |
+|---|---|---|---|---|---|---|---|---|
+| scan to scan map | 97.7% (555) | 94.9% (56) | 45.6% (226) | 77.1% (74) | 48.0% (82) | 30.6% (70) | 74.5% (837) | 0 of 259 |
+| submap to scan map | 99.5% (565) | 96.6% (57) | 67.9% (337) | 89.6% (86) | 71.3% (122) | 56.3% (129) | 85.4% (959) | 3 of 259 |
+| submap (ICP odometry) to scan map |  |  | 65.1% (323) | 89.6% (86) | 69.6% (119) | 51.5% (118) | 65.1% (323) |  |
+
+Decision line (frozen): found % (count), wrong answers in brackets when not 0; not-in-map sets: answered (of them wrong)
+
+| Cell | FA | FB | FC | FC 15-30 m | FC 30-40 m | FC 40-50 m | in-map | FN |
+|---|---|---|---|---|---|---|---|---|
+| scan to scan map | 97.7% (555) | 93.2% (55) | 46.0% (228) | 74.0% (71) | 48.5% (83) | 32.3% (74) | 74.6% (838) | 0 of 259 |
+| submap to scan map | 99.5% (565) | 96.6% (57) | 68.5% (340) | 89.6% (86) | 71.3% (122) | 57.6% (132) | 85.7% (962) | 0 of 259 |
+| submap (ICP odometry) to scan map |  |  | 67.5% (335) | 88.5% (85) | 70.8% (121) | 56.3% (129) | 67.5% (335) |  |
+
+In-map queries, decision without a line: found before / after the common ICP; oracle at the true pose; query and map sizes (medians per query)
+
+| Cell | found before / after ICP | objects within 0.8 m | triples with a true hit | true hits | query objects | query triples | at query cap | candidates | at candidate cap | map objects | map triples | map MB per km |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| scan to scan map | 837 / 823 | 59% | 5.4% | 46 | 159 | 1024 | 94% | 471k | 0% | 626,189 | 27.50 M | 6 |
+| submap to scan map | 959 / 934 | 73% | 9.2% | 89 | 222 | 1024 | 99% | 577k | 0% | 626,189 | 27.50 M | 6 |
+| submap (ICP odometry) to scan map | 323 / 299 | 47% | 3.1% | 22 | 221 | 1024 | 99% | 588k | 0% | 626,189 | 27.50 M | 6 |
+
+KERNEL_TEST
+
+Reading: on the combined kernel method the submap keeps its gain and nothing goes wrong. Glen Shields validation
+391 to 410 (ICP odometry 408); freeway FA 97.7 to 99.5%, FB 56 to 57 of 59, far carriageway FC 45.6 to 67.9%
+(ICP odometry 65.1%); per FC band 77 to 90% (15-30 m), 48 to 71% (30-40 m), 31 to 56% (40-50 m). The larger
+candidate cap helps submap queries more than single scans on FC (PyTorch frozen engine at the cap of 400,000:
+42.5 and 59.7%). No wrong answer in any cell; the 3 FN answers of the submap are at the true place (as in section
+4).
 
 ## Commands
 
