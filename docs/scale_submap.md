@@ -6,8 +6,10 @@ submap to scan map, submap to submap. Frozen method: the triples `ours_engine_tr
 line (`decision = "nfa"`); the frozen line `count >= 24 + 0.13 N` is evaluated on the same groups. Choices are
 made on Glen Shields validation only; Glen Shields test and the freeway are reported once.
 
-Status: step 1 (construction) done; step 2 (choices on Glen Shields validation) in progress; steps 3-5 below as
-they finish.
+Status (2026-11-18, 02:30): all five steps done: construction (section 1), choices on Glen Shields validation
+(2), the 2 x 2 table on Glen Shields validation and test (3), the freeway report on a fixed subsample (4), the ICP
+odometry in place of the oracle odometry on Glen Shields validation and the far carriageway (5); verdict in
+section 6. Extra: the lead's local term of the bound on the rows with wrong answers.
 
 ## 1. Submap construction
 
@@ -134,7 +136,7 @@ a map object within 0.8 m at the true pose; hit = share of all query triples wit
 
 ### 2.1 Query submap against the scan map
 
-Runs `scale-s-val-scan-scan`, `scale-s-x-*-scan`; table `data/work/demos/scale/submap/tables/val_query_nfa.csv`.
+Runs `scale-s-val-scan-scan`, `scale-s-x-*-scan`; table `data/work/demos/scale/submap/tables/val_query.csv`.
 
 | Query (length, spacing, form, scans that must see an object) | found, no line | found per set A/B/B2/C/D | found, line | wrong answers, no line / line | E answered | obj 0.8 | hit | true hits (median) | query objects | candidates | at query cap |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -205,8 +207,8 @@ route (Glen Shields outbound: 4.48 km): the frozen scan map holds 380 MB, 84.8 M
 | points, 40 m windows, seen in 1 window | points, 40 m, 4 m apart | 75.1% (311) | 255 | 0 / 0 | 0 / 0 | 31% | 2.2% | 4k | 29,879 | 0.60 M | 222 | 17 |
 | points, 40 m windows, seen in 1 window | one scan | 58.5% (242) | 148 | 0 / 0 | 0 / 0 | 25% | 1.1% | 7k | 29,879 | 0.60 M | 222 | 17 |
 | objects, 20 m windows, seen by 2 keyframes | one scan | 90.3% (374) | 353 | 2 / 0 | 0 / 0 | 55% | 4.7% | 15k | 56,550 | 1.96 M | 446 | 43 |
-| objects, 20 m windows, seen by 1 keyframes | objects, 40 m, 4 m apart, 2 scans | 94.4% (391) | 389 | 1 / 1 | 0 / 0 | 74% | 6.7% | 15k | 68,699 | 2.93 M | 446 | 61 |
-| objects, 20 m windows, seen by 1 keyframes | one scan | 77.5% (321) | 317 | 1 / 0 | 0 / 0 | 61% | 2.5% | 14k | 68,699 | 2.93 M | 446 | 61 |
+| objects, 20 m windows, seen by 1 keyframe | objects, 40 m, 4 m apart, 2 scans | 94.4% (391) | 389 | 1 / 1 | 0 / 0 | 74% | 6.7% | 15k | 68,699 | 2.93 M | 446 | 61 |
+| objects, 20 m windows, seen by 1 keyframe | one scan | 77.5% (321) | 317 | 1 / 0 | 0 / 0 | 61% | 2.5% | 14k | 68,699 | 2.93 M | 446 | 61 |
 | objects, 20 m windows, seen by 2 keyframes | objects, 40 m, 4 m apart, 2 scans | 98.6% (408) | 399 | 1 / 0 | 1 / 0 | 70% | 10.9% | 17k | 56,550 | 1.96 M | 446 | 43 |
 | objects, 10 m windows, seen by 2 keyframes | objects, 40 m, 4 m apart, 2 scans | 98.6% (408) | 401 | 0 / 0 | 0 / 0 | 68% | 12.1% | 23k | 50,403 | 1.92 M | 894 | 42 |
 | objects, 10 m windows, seen by 2 keyframes | one scan | 93.7% (388) | 361 | 0 / 0 | 0 / 0 | 53% | 7.8% | 21k | 50,403 | 1.92 M | 894 | 42 |
@@ -269,8 +271,10 @@ triples. These rows were not taken into section 3; they are the next step if the
 
 Query: one scan, or the chosen submap (40 m, 4 m apart, form objects, oracle odometry). Map: the frozen scan map,
 or the chosen window maps (objects of the scan map, one view per window: (a) 10 m windows, objects seen by 2
-keyframes; (b) 20 m windows, objects seen by 3 keyframes). Runs `scale-s-val-2x2` (validation) and `scale-s-test-2x2` (test, 6 jobs), with the common ICP and the
-oracle; table script `lidar_submap_table.py --two-by-two`.
+keyframes; (b) 20 m windows, objects seen by 3 keyframes). Runs `scale-s-val-2x2` (validation) and `scale-s-test-2x2` (test, 9 jobs), with the common ICP and the
+oracle; table script `lidar_submap_table.py --two-by-two`; tables `val_2x2.csv`, `test_2x2.csv`. The first two test
+jobs (sets A, B, B2) also ran the 40 m window map that (b) replaced; those rows are kept apart in
+`data/work/runs/scale-s-test-2x2/extra_m40o3/` and are not in the tables.
 
 ### 3.1 Validation
 
@@ -369,8 +373,8 @@ tables `val_local.csv`, `val_local_wrong.csv`. Wrong = near or wrong place, all 
 | 40 m, 1 m apart | scan map | 392 / 392 | 1 / 1 | 0 / 0 |
 | 40 m, 4 m apart | scan map | 410 / 410 | 0 / 0 | 0 / 0 |
 | 5 m, 0 m apart | scan map | 396 / 396 | 1 / 0 | 1 / 0 |
-| one scan | 20 m windows, 1 keyframes | 321 / 321 | 1 / 1 | 0 / 0 |
-| 40 m, 4 m apart | 20 m windows, 1 keyframes | 391 / 391 | 1 / 1 | 0 / 0 |
+| one scan | 20 m windows, 1 keyframe | 321 / 321 | 1 / 1 | 0 / 0 |
+| 40 m, 4 m apart | 20 m windows, 1 keyframe | 391 / 391 | 1 / 1 | 0 / 0 |
 | one scan | 20 m windows, 2 keyframes | 374 / 374 | 2 / 2 | 0 / 0 |
 | 40 m, 4 m apart | 20 m windows, 2 keyframes | 408 / 408 | 1 / 0 | 1 / 0 |
 | one scan | 40 m windows, 2 keyframes | 306 / 306 | 1 / 1 | 0 / 0 |
@@ -384,11 +388,11 @@ Every wrong answer of the rows (without the term), and what the term does:
 |---|---|---|---|---|---|---|---|---|
 | 20 m, 2 m apart | scan map | E | 19.7 km | 27 / 270 | 6 | 25 | -2.2 / 0.2 | no |
 | 40 m, 1 m apart | scan map | D | 0.77 m, 5.53 deg | 124 / 978 | 25 | 69 | -14.6 / -9.5 | yes |
-| 40 m, 4 m apart | 20 m windows, 1 keyframes | C | 1.26 m, 5.23 deg | 54 / 217 | 12 | 20 | -23.8 / -10.9 | yes |
+| 40 m, 4 m apart | 20 m windows, 1 keyframe | C | 1.26 m, 5.23 deg | 54 / 217 | 12 | 20 | -23.8 / -10.9 | yes |
 | 40 m, 4 m apart | 20 m windows, 2 keyframes | E | 20.0 km | 18 / 189 | 6 | 11 | -11.1 / -1.2 | no |
 | 40 m, 4 m apart | 40 m windows, 4 keyframes | C | 0.65 m, 5.02 deg | 25 / 229 | 7 | 7 | -4.0 / -4.0 | yes |
 | 5 m, 0 m apart | scan map | E | 19.3 km | 10 / 31 | 3 | 9 | -5.4 / -0.1 | no |
-| one scan | 20 m windows, 1 keyframes | C | 0.36 m, 5.96 deg | 28 / 167 | 5 | 13 | -3.6 / -3.3 | yes |
+| one scan | 20 m windows, 1 keyframe | C | 0.36 m, 5.96 deg | 28 / 167 | 5 | 13 | -3.6 / -3.3 | yes |
 | one scan | 20 m windows, 2 keyframes | C | 0.33 m, 5.67 deg | 25 / 167 | 7 | 11 | -2.5 / -2.4 | yes |
 | one scan | 20 m windows, 2 keyframes | D | 2.07 m, 2.01 deg | 32 / 170 | 7 | 16 | -6.4 / -3.5 | yes |
 | one scan | 40 m windows, 2 keyframes | C | 2.60 m, 1.59 deg | 38 / 127 | 5 | 10 | -25.1 / -12.5 | yes |
@@ -543,8 +547,8 @@ windows, and gains 3 on the 20 m windows; no wrong answer, no not-in-map query a
 
 **What the odometry variant loses** (both data sets): at most 1% of the found queries in one cell, and it needs
 every scan of the window (10 Hz) for the registration, not only the scans of the submap, so 2-3 times more scans
-are read per query (Glen Shields 61 scans per window median, FC 15) and 1.0-2.2 s of processor time per window (median; p90 5.5 s on Glen Shields, shared machine) with
-this unoptimised odometry. The first registration needs care at freeway speed (section 1).
+are read per query (Glen Shields 61 scans per window median, FC 15) and 1.0-2.2 s of processor time per window
+(median; p90 5.5 s on Glen Shields, shared machine) with this unoptimised odometry. The first registration needs care at freeway speed (section 1).
 
 ## 6. Verdict
 
@@ -561,10 +565,12 @@ this unoptimised odometry. The first registration needs care at freeway speed (s
   seen by 2 keyframes: half the map (Glen Shields 42 MB per km against 85; freeway 23 against 51) with no loss for
   either query kind; 20 m windows, objects seen by 3 keyframes: 24 MB per km on Glen Shields and 12 MB per km on
   the freeway, and submap queries still beat one scan on the full map (validation 403 against 384; FA 97.4 against
-  94.9%; FC 57.9 against 42.5%). One-scan queries lose on that map. The plan's budget of 10 MB per km (D3) is
-  within reach together with the 36-byte triples of item S7.
+  94.9%; FC 57.9 against 42.5%; Glen Shields test 3,822 against 3,816). One-scan queries lose on that map. The
+  plan's budget of 10 MB per km (D3) is within reach together with the 36-byte triples of item S7 (about 5 MB per
+  km for this map, computed from 89 to 36 bytes per triple, not measured).
 - **Odometry costs almost nothing.** The ICP odometry (no pose file, own de-skew) drifts 0.08-0.09 m over 40 m
-  (median) and changes the found count by -5 to +3 of 496 FC queries against the oracle odometry.
+  (median) and changes the found count by -5 to +3 of 496 FC queries and by -1 to +3 of 414 Glen Shields
+  validation queries against the oracle odometry, without a wrong answer at a wrong place.
 - **Risk: the decision without a line has a thinner margin with submaps.** Among the exploration rows, three
   answered not-in-map queries at a wrong place (none of them a chosen row); the lead's local term of the bound
   removes all three and no right answer. Near answers (right place, 2-4 m or 5-6 deg; the common ICP corrects
