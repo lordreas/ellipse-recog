@@ -2016,3 +2016,28 @@ million candidates. GPU peak 1,103 MB with the 436 MB map; engine time 14.5 ms m
 (under load). With the decision without a line offline: 8,236 right, 2 near, the same wrong answer; the local term
 refuses it and loses no right answer. Lifting the cap from 4 million to none finds nothing more (FA 5,509 to
 5,505), so the cap of 4 million is the bounded-memory variant to carry on.
+
+### Local term and stop list in the kernels (kernels agent's runs, checked from the result files)
+
+Live runs on kernels, `--no-refine`; found = within 2 m and 5 deg before ICP; times under load.
+
+| Run | FA | FB | FC | FE answered | FN answered | Near | Wrong place |
+|---|---|---|---|---|---|---|---|
+| frozen cap, line (`scale-k-fw-tri-k`) | 5,380 (94.7%) | 555 (94.4%) | 1,963 (39.6%) | 10 | 0 | 0 | 0 |
+| frozen cap, no line (`-noline`) | 5,372 | 553 | 2,052 (41.4%) | 23 | 28 | 2 | 0 |
+| frozen cap, no line, local term (`-noline-local`) | 5,372 | 552 | 2,052 | 23 | 28 | 2 | 0 |
+| cap 4 million, line (`-cap4m`) | 5,509 (97.0%) | 560 (95.2%) | 2,172 (43.8%) | 13 | 0 | 0 | **1** |
+| cap 4 million, no line, local term (`-cap4m-noline-local`) | 5,463 (96.2%) | 555 (94.4%) | 2,176 (43.9%) | 27 | 27 | 2 | 0 |
+
+- The live term costs one right answer (FB) at either cap and removes the wrong answer; the offline estimate was
+  4 lost at the frozen cap and 0 at 4 million (it counted at the final pose, the kernels count at the pooled pose).
+  All FE and FN answers are at the right place.
+- Cap 4 million with the term: GPU peak 786 MB with the 436 MB map (working memory 350 MB), engine time 15.5 ms
+  median, 34 ms p95, 113 ms largest (under load).
+- Stop list in the kernel method (`map_select`, commit 275ac23): `scale-k-gs-validation-tri_k_stop-nr` gives the
+  found queries of the map agent's PyTorch run `scale-m-stop-rand-val` (`tri_stop_rand20`): 386, none lost, none
+  gained.
+- **Combined variant** `ours_gpu_tri_comb` (reference triples on kernels + stop list 20% + cap 4 million + decision
+  without a line + local term): Glen Shields validation 391 of 414 found (A 68, B 21, B2 21, C 207, D 74; frozen
+  line 387, no line 384), Glen Shields test 3,817 of 3,827 (A 382, B 318, B2 318, C 1,522, D 1,277; frozen 3,818),
+  no near or wrong answer, none of the 109 and 615 not-in-map queries answered. Freeway: run `scale-k-fw-tri-comb`.
