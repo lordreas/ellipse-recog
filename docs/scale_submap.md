@@ -6,10 +6,11 @@ submap to scan map, submap to submap. Frozen method: the triples `ours_engine_tr
 line (`decision = "nfa"`); the frozen line `count >= 24 + 0.13 N` is evaluated on the same groups. Choices are
 made on Glen Shields validation only; Glen Shields test and the freeway are reported once.
 
-Status (2026-11-18, 02:30): all five steps done: construction (section 1), choices on Glen Shields validation
+Status (2026-11-18, 03:00): all five steps done: construction (section 1), choices on Glen Shields validation
 (2), the 2 x 2 table on Glen Shields validation and test (3), the freeway report on a fixed subsample (4), the ICP
 odometry in place of the oracle odometry on Glen Shields validation and the far carriageway (5); verdict in
-section 6. Extra: the lead's local term of the bound on the rows with wrong answers.
+section 6. Extra: the lead's local term of the bound on the rows with wrong answers; the cells on the kernel
+methods (section 8).
 
 ## 1. Submap construction
 
@@ -575,6 +576,10 @@ are read per query (Glen Shields 61 scans per window median, FC 15) and 1.0-2.2 
   answered not-in-map queries at a wrong place (none of them a chosen row); the lead's local term of the bound
   removes all three and no right answer. Near answers (right place, 2-4 m or 5-6 deg; the common ICP corrects
   them) appear in some cells.
+- **On the kernel methods (D1)** the submap cells are identical to the PyTorch cells (523 of 523 queries, all
+  six cells of validation), and on the combined kernel method (stop list, cap 4 million, local term) the submap
+  gives validation 391 to 410, test 3,817 to 3,825, FA 97.7 to 99.5%, FC 45.6 to 67.9% (ICP odometry 65.1%), no
+  wrong answer at a wrong place (section 8).
 - **Not shown:** the scans of a query submap must exist before the query: 40 m at 4 m apart is about 10 scans
   (Glen Shields) and 1-2 s of driving on the freeway. Times were not measured (shared GPU); the GPU object
   extraction takes 13 ms for 10 accumulated scans and about 1 ms per scan.
@@ -664,7 +669,31 @@ In-map queries, decision without a line: found before / after the common ICP; or
 | submap to scan map | 959 / 934 | 73% | 9.2% | 89 | 222 | 1024 | 99% | 577k | 0% | 626,189 | 27.50 M | 6 |
 | submap (ICP odometry) to scan map | 323 / 299 | 47% | 3.1% | 22 | 221 | 1024 | 99% | 588k | 0% | 626,189 | 27.50 M | 6 |
 
-KERNEL_TEST
+Glen Shields test:
+
+Decision without a line: found % (count), wrong answers in brackets when not 0; not-in-map sets: answered (of them wrong)
+
+| Cell | A | B | B2 | C | D | in-map | E |
+|---|---|---|---|---|---|---|---|
+| scan to scan map | 100.0% (382) | 100.0% (318) | 100.0% (318) | 99.5% (1522) | 99.8% (1277) | 99.7% (3817) | 0 of 615 |
+| submap to scan map | 100.0% (382) | 100.0% (318) | 100.0% (318) | 99.9% (1528) [1 wrong] | 99.9% (1279) [1 wrong] | 99.9% (3825) [2 wrong] | 0 of 615 |
+
+Decision line (frozen): found % (count), wrong answers in brackets when not 0; not-in-map sets: answered (of them wrong)
+
+| Cell | A | B | B2 | C | D | in-map | E |
+|---|---|---|---|---|---|---|---|
+| scan to scan map | 100.0% (382) | 100.0% (318) | 100.0% (318) | 99.9% (1527) | 99.7% (1276) | 99.8% (3821) | 0 of 615 |
+| submap to scan map | 100.0% (382) | 100.0% (318) | 100.0% (318) | 99.9% (1528) [1 wrong] | 99.8% (1278) [1 wrong] | 99.9% (3824) [2 wrong] | 0 of 615 |
+
+In-map queries, decision without a line: found before / after the common ICP; oracle at the true pose; query and map sizes (medians per query)
+
+| Cell | found before / after ICP | objects within 0.8 m | triples with a true hit | true hits | query objects | query triples | at query cap | candidates | at candidate cap | map objects | map triples | map MB per km |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| scan to scan map | 3817 / 3812 | 59% | 7.4% | 88 | 191 | 1024 | 100% | 19k | 0% | 68,699 | 3.35 M | 15 |
+| submap to scan map | 3825 / 3822 | 71% | 12.4% | 164 | 301 | 1024 | 100% | 25k | 0% | 68,699 | 3.35 M | 15 |
+
+The two wrong answers on test are near answers at the right place (2.44 m and 1.7 deg; 1.25 m and 5.03 deg; after
+the common ICP 0.05 and 0.10 m). One scan reproduces the kernels agent's count (3,817).
 
 Reading: on the combined kernel method the submap keeps its gain and nothing goes wrong. Glen Shields validation
 391 to 410 (ICP odometry 408); freeway FA 97.7 to 99.5%, FB 56 to 57 of 59, far carriageway FC 45.6 to 67.9%
