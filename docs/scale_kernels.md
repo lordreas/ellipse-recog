@@ -595,3 +595,16 @@ Offline first (the lead's [scripts/study/shift_contrast.py](../scripts/study/shi
 `scale-k-fw-tri-k-nocap`; counts at the final pose, an approximation): the local term refuses the wrong answer and
 keeps all 8,236 right answers of the decision without a line (FA 5,456, FB 551, FC 2,175, FE 27, FN 27; FA and FB
 keep 1 near answer each).
+
+Kernel runs with the local term, Glen Shields validation (523 queries; `--no-refine`):
+
+| Run | Answered | Wrong | Against |
+|---|---|---|---|
+| `scale-k-gs-validation-tri_k_noline_local-nr` | 384 | 0 | the same status as `noline-local-val:ours_engine_tri_noline_local` (523 of 523, 3.3e-13 m) and as the kernels without the term (0 answers lost) |
+| `scale-k-gs-validation-tri_k_cap4m_noline_local-nr` | 384 | 0 | the same as without the cap (no Glen Shields query reaches it) |
+| `scale-k-gs-validation-quad_k_noline_local-nr` | 370 | 0 | the same status as `noline-local-val:ours_engine_noline_local` (2.9e-13 m) and as the kernels without the term |
+
+On Glen Shields validation the term refuses nothing (median log10 of the term -36, largest +1.0; largest shifted
+count 60 against top counts of 40-150), so it cannot be tested there; it was designed on the freeway failure.
+Unit test (`tests/test_gpu_scale.py::test_shift_counts_match_engine`): all 32 kernel counts equal the engine's
+`match_objects` counts at the same poses, and `log10_local`, `shift_max` and the decision equal the engine's.
