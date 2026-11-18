@@ -208,11 +208,25 @@ route (Glen Shields outbound: 4.48 km): the frozen scan map holds 380 MB, 84.8 M
 | objects, 20 m windows, seen by 1 keyframes | objects, 40 m, 4 m apart, 2 scans | 94.4% (391) | 389 | 1 / 1 | 0 / 0 | 74% | 6.7% | 15k | 68,699 | 2.93 M | 446 | 61 |
 | objects, 20 m windows, seen by 1 keyframes | one scan | 77.5% (321) | 317 | 1 / 0 | 0 / 0 | 61% | 2.5% | 14k | 68,699 | 2.93 M | 446 | 61 |
 | objects, 20 m windows, seen by 2 keyframes | objects, 40 m, 4 m apart, 2 scans | 98.6% (408) | 399 | 1 / 0 | 1 / 0 | 70% | 10.9% | 17k | 56,550 | 1.96 M | 446 | 43 |
-| objects, 40 m windows, seen by 2 keyframes | objects, 40 m, 4 m apart, 2 scans | 92.5% (383) | 380 | 0 / 0 | 0 / 0 | 72% | 6.1% | 10k | 61,351 | 1.78 M | 222 | 39 |
-| objects, 40 m windows, seen by 2 keyframes | one scan | 73.9% (306) | 294 | 1 / 0 | 0 / 0 | 58% | 2.2% | 9k | 61,351 | 1.78 M | 222 | 39 |
 | objects, 10 m windows, seen by 2 keyframes | objects, 40 m, 4 m apart, 2 scans | 98.6% (408) | 401 | 0 / 0 | 0 / 0 | 68% | 12.1% | 23k | 50,403 | 1.92 M | 894 | 42 |
 | objects, 10 m windows, seen by 2 keyframes | one scan | 93.7% (388) | 361 | 0 / 0 | 0 / 0 | 53% | 7.8% | 21k | 50,403 | 1.92 M | 894 | 42 |
+| objects, 40 m windows, seen by 2 keyframes | objects, 40 m, 4 m apart, 2 scans | 92.5% (383) | 380 | 0 / 0 | 0 / 0 | 72% | 6.1% | 10k | 61,351 | 1.78 M | 222 | 39 |
+| objects, 40 m windows, seen by 2 keyframes | one scan | 73.9% (306) | 294 | 1 / 0 | 0 / 0 | 58% | 2.2% | 9k | 61,351 | 1.78 M | 222 | 39 |
 | objects, 20 m windows, seen by 2 keyframes | objects, 20 m, 0 m apart, 2 scans | 89.6% (371) | 363 | 0 / 0 | 0 / 0 | 51% | 8.5% | 36k | 56,550 | 1.96 M | 446 | 43 |
+| objects, 20 m windows, seen by 3 keyframes | objects, 40 m, 4 m apart, 2 scans | 97.3% (403) | 390 | 0 / 0 | 0 / 0 | 57% | 10.1% | 13k | 28,848 | 0.98 M | 446 | 24 |
+| objects, 20 m windows, seen by 3 keyframes | one scan | 91.5% (379) | 331 | 0 / 0 | 0 / 0 | 42% | 5.9% | 11k | 28,848 | 0.98 M | 446 | 24 |
+| objects, 40 m windows, seen by 3 keyframes | objects, 40 m, 4 m apart, 2 scans | 95.7% (396) | 385 | 0 / 0 | 0 / 0 | 61% | 9.1% | 10k | 33,407 | 1.04 M | 222 | 25 |
+| objects, 40 m windows, seen by 3 keyframes | one scan | 85.3% (353) | 323 | 0 / 0 | 0 / 0 | 46% | 3.6% | 9k | 33,407 | 1.04 M | 222 | 25 |
+| objects, 40 m windows, seen by 4 keyframes | objects, 40 m, 4 m apart, 2 scans | 96.9% (401) | 375 | 1 / 0 | 0 / 0 | 51% | 8.9% | 9k | 20,879 | 0.65 M | 222 | 18 |
+| objects, 40 m windows, seen by 4 keyframes | one scan | 87.9% (364) | 305 | 0 / 0 | 0 / 0 | 37% | 4.3% | 7k | 20,879 | 0.65 M | 222 | 18 |
+| objects, 20 m windows, seen by 4 keyframes | objects, 40 m, 4 m apart, 2 scans | 96.1% (398) | 363 | 0 / 0 | 0 / 0 | 45% | 7.2% | 7k | 17,192 | 0.53 M | 446 | 16 |
+| objects, 40 m windows, seen by 5 keyframes | objects, 40 m, 4 m apart, 2 scans | 96.6% (400) | 364 | 0 / 0 | 0 / 0 | 43% | 7.7% | 6k | 14,318 | 0.43 M | 222 | 14 |
+| objects, 80 m windows, seen by 4 keyframes | objects, 40 m, 4 m apart, 2 scans | 92.3% (382) | 369 | 0 / 0 | 0 / 0 | 55% | 6.5% | 6k | 23,616 | 0.66 M | 110 | 18 |
+| objects, 80 m windows, seen by 6 keyframes | objects, 40 m, 4 m apart, 2 scans | 92.3% (382) | 345 | 0 / 0 | 0 / 0 | 41% | 6.5% | 5k | 12,518 | 0.35 M | 110 | 12 |
+| objects, 20 m windows, seen by 4 keyframes | one scan | 88.4% (366) | 293 | 0 / 0 | 0 / 0 | 32% | 5.4% | 7k | 17,192 | 0.53 M | 446 | 16 |
+| objects, 40 m windows, seen by 5 keyframes | one scan | 87.2% (361) | 273 | 1 / 0 | 0 / 0 | 31% | 4.5% | 6k | 14,318 | 0.43 M | 222 | 14 |
+| objects, 80 m windows, seen by 4 keyframes | one scan | 80.0% (331) | 288 | 0 / 0 | 0 / 0 | 40% | 2.5% | 5k | 23,616 | 0.66 M | 110 | 18 |
+| objects, 80 m windows, seen by 6 keyframes | one scan | 80.7% (334) | 254 | 0 / 0 | 0 / 0 | 29% | 3.2% | 4k | 12,518 | 0.35 M | 110 | 12 |
 
 Windows have half overlap (one window every half length); keyframes are 2 m apart. "Seen by k keyframes": a
 merged object of the scan map is in the view of a window if at least k keyframes of the window observed it; the
@@ -245,7 +259,11 @@ chosen first and replaced by (b) before any test or freeway run, when the 20 m r
 other jobs). Both are relative to the keyframe spacing of the map drive (2 m on Glen Shields, 2.6 m on the
 freeway). Section 3 and the freeway report both.
 
-MAP_FRONTIER
+**How far the map can shrink for submap queries** (rows with 4-6 keyframes): 40 m windows, objects seen by 5
+keyframes: 14,318 objects (21%), 0.43 M triples (10%), 14 MB per km; submap queries find 400 (more than one scan on
+the full map, 384), no wrong answer, but the frozen line finds only 364 there (the line was tuned for single
+scans on the full map). 80 m windows lose (382 with 4 or 6 keyframes): one view per 40 m is too coarse for the
+triples. These rows were not taken into section 3; they are the next step if the map must shrink further.
 
 ## 3. The 2 x 2 table on Glen Shields
 
