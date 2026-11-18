@@ -578,3 +578,36 @@ are read per query (Glen Shields 61 scans per window median, FC 15) and 1.0-2.2 
 - **Not shown:** the scans of a query submap must exist before the query: 40 m at 4 m apart is about 10 scans
   (Glen Shields) and 1-2 s of driving on the freeway. Times were not measured (shared GPU); the GPU object
   extraction takes 13 ms for 10 accumulated scans and about 1 ms per scan.
+
+## Commands
+
+GPU jobs under `scripts/tools/gpu_lock.sh shared` (Glen Shields) or `exclusive` (freeway, with
+`scripts/tools/mem_run.sh 12` and `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`); every Python call as
+`env -u PYTHONPATH uv run python ...` with at most 4 threads.
+
+    # choices (section 2): query variants on the scan map, map variants (window maps are built on first use;
+    # form objects also on the processor: --build-map)
+    scripts/study/lidar_submap_run.py --run-id scale-s-x-qA1-scan --map scan --oracle --no-icp \
+        --query L10:2:objects L20:2:objects L20:4:objects L40:4:objects
+    scripts/study/lidar_submap_run.py --run-id scale-s-x-m10o --map L10:0:objects --oracle --no-icp --query scan L40:4:objects
+    # 2 x 2 (section 3); test in parts by set and shard (--part, --shard, --shards)
+    scripts/study/lidar_submap_run.py --run-id scale-s-val-2x2 --map scan L10:0:objects L20:0:objects:oracle:3 \
+        --oracle --query scan L40:4:objects
+    scripts/study/lidar_submap_run.py --run-id scale-s-test-2x2 --part c0 --split test --sets C --shard 0 --shards 2 \
+        --map scan L10:0:objects L20:0:objects:oracle:3 --oracle --query scan L40:4:objects
+    # freeway (section 4): subsample, scan lists, downloads, runs
+    scripts/study/lidar_submap_freeway.py --set FC --every 10 --span 40
+    scripts/study/lidar_submap_freeway.py --set FA --every 10 --span 40 --spacing 4
+    scripts/boreas/download.py --sequences boreas-2025-08-13-07-54 --first <scans csv> --only --no-images
+    scripts/study/lidar_submap_run.py --run-id scale-s-fw-scanmap --part fc --map-split freeway --split all --sets FC \
+        --uids data/work/demos/scale/submap/freeway/uids_FC_e10.txt --map scan --gpu-gb 16 --oracle --query scan L40:4:objects
+    # odometry (sections 1 and 5)
+    scripts/study/lidar_submap_odometry.py --tag gs_val
+    scripts/study/lidar_submap_run.py --run-id scale-s-val-odometry --map scan L10:0:objects L20:0:objects:oracle:3 \
+        --oracle --query L40:4:objects:odometry
+    # tables
+    scripts/study/lidar_submap_table.py --runs scale-s-test-2x2 --two-by-two --out test_2x2
+    scripts/study/lidar_submap_objects.py; scripts/study/lidar_submap_local.py
+
+Specs: `length:spacing:form[:motion[:min_obs]]` in metres; on the map side `min_obs` is the number of keyframes of
+a window (form objects) and `--map-min-obs` the number of windows (form points).
