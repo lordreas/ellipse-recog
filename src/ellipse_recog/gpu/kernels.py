@@ -407,3 +407,78 @@ def cap_order_keys(keys, q, hm, lo, cell: float, r: float, rowbits: int):
     launch('cap_order_keys', _blocks(len(keys), 256), 256, keys, i32(len(keys)), q, hm, lo, f64(cell), f64(r),
            i32(rowbits), out)
     return out
+
+
+# ---- compact quads (docs/scale_quads.md: item S2 for the quads) -----------------------------------------------------
+def q2_bins(cand, twin, pool_, xq, mtuples, xm, fit_radius: float, cell: float, yaw_step: float, nyaw: int, g: int,
+            nfits):
+    """Bin key of grid ``g`` of every candidate key (sentinel: fails the gate, or a twin in the same bin); grid 0
+    adds the number of fits to ``nfits``. Returns keys (n,) int64."""
+    n = len(cand)
+    keys = torch.empty(n, dtype=torch.int64, device=cand.device)
+    launch('q2_bins', _blocks(n, 128), 128, cand, twin, i32(n), pool_, xq, mtuples, xm, f64(fit_radius), f64(cell),
+           f64(yaw_step), i32(nyaw), i32(g), keys, nfits)
+    return keys
+
+
+def q2_choose(top0, top1, ub0, ub1, groups: int, cell: float, yaw_step: float):
+    """``vote_choose`` on the unique bins of the two grids; returns (chosen bin keys, group votes, number of groups)."""
+    assert groups <= 64
+    dev = ub0.device
+    gkey = torch.full((groups,), -1, dtype=torch.int64, device=dev)
+    gvotes = torch.zeros(groups, dtype=torch.int64, device=dev)
+    ng = torch.zeros(1, dtype=torch.int32, device=dev)
+    launch('q2_choose', 1, 32, top0.values.contiguous(), top0.indices.contiguous(), i32(len(top0.values)),
+           top1.values.contiguous(), top1.indices.contiguous(), i32(len(top1.values)), ub0, ub1, i32(groups),
+           f64(cell), f64(yaw_step), gkey, gvotes, ng)
+    return gkey, gvotes, ng
+
+
+def q2_members(cand, pool_, xq, mtuples, xm, fit_radius: float, cell: float, yaw_step: float, nyaw: int, gkey, ng,
+               capacity: int):
+    """Pooled-pair keys of the members of the chosen bins (unused entries: the sentinel). Returns (keys (capacity,),
+    number of keys wanted (1,) int32)."""
+    n, dev = len(cand), cand.device
+    mkey = torch.full((capacity,), 0x7fffffffffffffff, dtype=torch.int64, device=dev)
+    cnt = torch.zeros(1, dtype=torch.int32, device=dev)
+    launch('q2_members', _blocks(n, 128), 128, cand, i32(n), pool_, xq, mtuples, xm, f64(fit_radius), f64(cell),
+           f64(yaw_step), i32(nyaw), gkey, ng, mkey, cnt, np.uint32(capacity))
+    return mkey, cnt
+
+
+def q2_pool_runs(skey, groups: int, nq: int):
+    """``pool_runs`` with the per-map-object maxima in a hash table. Returns (packed, bestq, table keys, values,
+    table bits)."""
+    n, dev = len(skey), skey.device
+    tbits = max(10, int(2 * n).bit_length())
+    packed = torch.empty(n, dtype=torch.int64, device=dev)
+    bestq = torch.zeros(groups * nq, dtype=torch.int64, device=dev)
+    hk = torch.full((1 << tbits,), -1, dtype=torch.int64, device=dev)
+    hv = torch.zeros(1 << tbits, dtype=torch.int64, device=dev)
+    launch('q2_pool_runs', _blocks(n, 256), 256, skey, i32(n), i32(nq), packed, bestq, hk, hv, i32(tbits))
+    return packed, bestq, hk, hv, tbits
+
+
+def q2_group_solve(skey, packed, bestq, hk, hv, tbits: int, ng, groups: int, xq, xm, grid: ObjectGridT, radii,
+                   final_radius: float):
+    """``group_solve`` with the hash table of ``q2_pool_runs``."""
+    nq, nm = len(xq), len(xm)
+    dev = xq.device
+    out = torch.zeros((groups, 27), dtype=torch.float64, device=dev)
+    matches = torch.empty((groups, nq, 2), dtype=torch.int32, device=dev)
+    shared = (3 * nq + 1) * 4 + 8 * nq + nq + 16
+    if shared > 48 * 1024:
+        raise ValueError(f'{nq} query objects exceed the shared memory of group_solve')
+    launch('q2_group_solve', groups, 256, skey, packed, bestq, hk, hv, i32(tbits), i32(len(skey)), ng, xq, i32(nq), xm,
+           i32(nm), grid.ox, grid.ids, grid.start, grid.count, grid.okeys, i32(grid.nkeys), *grid.scalars, radii,
+           i32(len(radii)), f64(final_radius), out, matches, shared=shared)
+    return out, matches
+
+
+def q2_fit_rt(cand, pool_, xq, mtuples, xm, fit_radius: float):
+    """Test: (Rt (n, 12), ok (n,)) of every candidate key by the fit code of the compact kernels."""
+    n, dev = len(cand), cand.device
+    Rt = torch.empty((n, 12), dtype=torch.float64, device=dev)
+    ok = torch.empty(n, dtype=torch.int32, device=dev)
+    launch('q2_fit_rt', _blocks(n, 128), 128, cand, i32(n), pool_, xq, mtuples, xm, f64(fit_radius), Rt, ok)
+    return Rt, ok

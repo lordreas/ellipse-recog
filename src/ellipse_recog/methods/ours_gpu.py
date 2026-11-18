@@ -47,7 +47,10 @@ from .ours_vote import VOTE_DEFAULTS, decide
 # tuple: 'quad' (ours_vote) or 'triple_gravity' (the engine's triples, values under `engine`)
 # map (quads): 'ours' (index.npz of the map folder) or 'engine' (map tuples of ours_engine with the default
 #   EngineConfig, its cache; the same tuples in the same order as the PyTorch engine's quads)
-# compact (triples, in-place lookup): 8-byte candidates and a sparse vote table (scale item S2, same answers)
+# compact (in-place lookup): 8-byte candidates and a sparse vote table (scale item S2, same answers); triples
+#   (TripleBackend.run_compact) and quads (Backend.run_vote_compact, docs/scale_quads.md)
+# map_select (quads with map = 'engine', triples): the stop list of the map tuples (core/tuples.select_map_tuples), the
+#   selected tuples of ours_engine (its cache); quads take the selection with the default EngineConfig (quads)
 # accept: 'line' (count >= a + b N, ours_vote.decide) or 'nfa' (the decision without a line of core/decision.py,
 #   decide_nfa, with the engine's inputs; the triples also take it from `engine.decision = "nfa"`)
 # nfa_local (with accept = 'nfa'): the local term of core/decision.py (log10_local): the top group's count at the
@@ -166,9 +169,11 @@ class OursGpu(Ours):
             torch.cuda.set_per_process_memory_fraction(min(1.0, g['gpu_memory_gb'] / total))
         if g['map'] == 'engine':
             from ..core.types import EngineConfig
-            xm, tuples, hashes = engine_map(workdir, EngineConfig())
+            xm, tuples, hashes = engine_map(workdir, EngineConfig(), self.map_select)
             if xm.shape != self.lmap.xyz.shape or not np.array_equal(xm, self.lmap.xyz):
                 raise ValueError('the engine cache holds other map objects than landmarks.npz')
+        elif self.map_select:
+            raise ValueError('map_select (quads) needs gpu.map = "engine"')
         elif g['map'] == 'ours':
             z = np.load(workdir / 'index.npz')
             tuples, hashes = z['tuples'], z['hashes']
@@ -180,18 +185,25 @@ class OursGpu(Ours):
             from types import SimpleNamespace
             from ..gpu.lookup_inplace import InplaceGrid, parse_spec
             opt = parse_spec(g['lookup'])
-            lookup = InplaceGrid(hashes, self.cfg.hash_radius, tuples=tuples, sub=opt.get('sub', False),
-                                 fmt=opt.get('fmt', 'f32'), device='cuda')
-            # map tuples in the layout of the lookup (a candidate's row indexes them directly)
-            self.index = SimpleNamespace(xy=self.lmap.xyz, descriptor=self.desc, tuples=lookup.mtup.cpu().numpy(),
-                                         hashes=None)
-            del tuples, hashes
+            fmt = opt.get('fmt', 'f32')
+            # without stored descriptors the lookup recomputes them from the map objects: one GPU copy of the objects,
+            # shared with the back-end
+            xm_gpu = torch.as_tensor(np.asarray(self.lmap.xyz, np.float64), device='cuda').contiguous() \
+                if fmt == 'none' else None
+            lookup = InplaceGrid(hashes, self.cfg.hash_radius, tuples=tuples, xm=xm_gpu, sub=opt.get('sub', False),
+                                 fmt=fmt, step=opt.get('step'), device='cuda')
+            # the back-end reads the map tuples (and objects) of the lookup, in its layout (a candidate's row indexes
+            # them directly); no second copy
+            self.index = SimpleNamespace(xy=self.lmap.xyz, descriptor=self.desc, tuples=None, hashes=None)
+            del tuples, hashes, xm_gpu
         else:
             feats = self._features(self.lmap.features, len(self.lmap))
             # no k-d tree over the descriptors: the lookup runs in the GPU hash grid
             self.index = SpatialIndex(self.lmap.xyz, feats, self.desc, 'geometry', tuples, hashes,
                                       None, cKDTree(self.lmap.xyz))
             lookup = None if g['lookup'] == 'grid' else make_lookup(g['lookup'], self.index.hashes, self.cfg.hash_radius)
+        if g['compact'] and not g['lookup'].startswith('inplace'):
+            raise ValueError('gpu.compact needs the in-place lookup')
         vote = self.params.get('vote')
         take = (vote['query_take'] or self.params['tuple_take']) if vote else self.params['tuple_take']
         self.backend = Backend(self.index, self.cfg, cap=self.params['query_cap'], take=take, fused=g['fused'],
@@ -205,11 +217,20 @@ class OursGpu(Ours):
         xy = self.index.xy
         local = xy[np.linalg.norm(xy[:, :2] - xy[0, :2], axis=1) < 50] - xy[0]
         if vote:
-            self.backend.run_vote(local, vote)
+            self.run_backend(local)
         else:
             self.backend.run(local, top=g['top'])
         self._warm_live()
         self._prepare_accept(Path(workdir))
+
+    def run_backend(self, x: np.ndarray) -> dict:
+        """Groups of one query by the vote decision (query objects in): the back-end of the configured variant."""
+        g = self.params['gpu']
+        if self.triple:
+            return self.backend.run_compact(x) if g['compact'] else self.backend.run(x)
+        if g['compact']:
+            return self.backend.run_vote_compact(x, self.params['vote'])
+        return self.backend.run_vote(x, self.params['vote'])
 
     def _prepare_accept(self, workdir: Path) -> None:
         """Decision without a line: the chance table of the map (core/decision.chance_table, cached next to the
@@ -333,13 +354,9 @@ class OursGpu(Ours):
     def _localize_vote(self, x, lm, timing) -> Estimate:
         """Vote-first decision; the outputs of ``ours_vote.localize``."""
         import torch
-        vote = self.params['vote']
         torch.cuda.reset_peak_memory_stats()
         t1 = time.perf_counter()
-        if self.triple:
-            res = self.backend.run_compact(x) if self.params['gpu']['compact'] else self.backend.run(x)
-        else:
-            res = self.backend.run_vote(x, vote)
+        res = self.run_backend(x)
         best, score, det = self._decide(res, x)
         timing.update(res.get('timing', {}))
         timing['backend_s'] = time.perf_counter() - t1
@@ -347,8 +364,8 @@ class OursGpu(Ours):
         timing['gpu_peak_mb'] = torch.cuda.max_memory_allocated() / 2 ** 20
         timing['gpu_resident_mb'] = torch.cuda.memory_allocated() / 2 ** 20
         stats = {k: int(res[k]) for k in ('tuples', 'probes', 'candidates', 'fits', 'groups')}
-        if self.triple:                     # members of the groups (largest of the two stages), repeated query
-            stats.update({k: int(res[k]) for k in ('members', 'repeated') if k in res})
+        # members of the groups (compact pipelines; triples: largest of the two stages), repeated query
+        stats.update({k: int(res[k]) for k in ('members', 'repeated') if k in res})
         debug = {'q_landmarks': lm.xyz, 'text': ' '.join(f'{k}={v}' for k, v in stats.items())}
         if res.get('groups'):
             debug['text'] += f" count={int(res['count'].max())} votes={int(res['votes'][0])}"

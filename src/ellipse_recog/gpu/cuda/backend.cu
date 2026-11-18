@@ -1286,3 +1286,346 @@ extern "C" __global__ void cap_order_keys(const i64* __restrict__ keys, int n, c
     }
     out[i] = (slot << (rowbits + 6)) | ((i64)c << rowbits) | row;
 }
+
+// =============================================================================================
+// compact quads (docs/scale_quads.md, item S2 for the quads): a candidate is 8 bytes (slot << 32 | layout row) and an
+// int32 twin mask from the lookup (bit k: the earlier ordering k of the same query tuple also hits the map quad);
+// fits, bin keys and members are recomputed from the candidate keys with the code of fit_pairs and vote_bins3.
+// =============================================================================================
+
+#define Q2_SENT 0x7fffffffffffffffLL
+
+// fit_pairs for one candidate key: R, t and the residual gate
+__device__ __forceinline__ bool q2_fit(i64 key, const int* __restrict__ pool, const double* __restrict__ xq,
+                                       const int* __restrict__ mtup, const double* __restrict__ xm, double fit_radius,
+                                       double (&R)[9], double (&t)[3])
+{
+    int qv[4], mv[4];
+    double S[4][3], T[4][3], rms;
+    load_pair(key, pool, xq, mtup, xm, qv, mv, S, T);
+    fit4(S, T, R, t, rms);
+    return rms <= fit_radius;
+}
+
+// bin key of grid g (vote_bins3, the grid bit 62 included)
+__device__ __forceinline__ i64 q2_bin(const double (&R)[9], const double (&t)[3], int g, double cell, double yaw_step,
+                                      int nyaw)
+{
+    const double yaw = atan2(R[3], R[0]);
+    const double shift = g ? 0.5 : 0.0;
+    const i64 kx = (i64)floor(t[0] / cell + shift) + (1LL << 22);
+    const i64 ky = (i64)floor(t[1] / cell + shift) + (1LL << 22);
+    i64 ka = (i64)floor(yaw / yaw_step + shift) % nyaw;
+    if (ka < 0) ka += nyaw;
+    return ((i64)g << 62) | (kx << 32) | (ky << 8) | ka;
+}
+
+// Bin key of grid g of every candidate: the sentinel when it fails the residual gate, or when an earlier ordering of
+// the same query tuple with the same map quad (twin mask) passes the gate and falls into the same bin (the reference
+// counts distinct (query tuple, map quad) pairs per bin). g = 0 also counts the fits.
+extern "C" __global__ void q2_bins(const i64* __restrict__ cand, const int* __restrict__ twin, int n,
+                                   const int* __restrict__ pool, const double* __restrict__ xq,
+                                   const int* __restrict__ mtup, const double* __restrict__ xm, double fit_radius,
+                                   double cell, double yaw_step, int nyaw, int g, i64* __restrict__ keys,
+                                   unsigned long long* __restrict__ nfits)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    const i64 c = cand[i];
+    double R[9], t[3];
+    i64 key = Q2_SENT;
+    if (q2_fit(c, pool, xq, mtup, xm, fit_radius, R, t)) {
+        if (g == 0) atomicAdd(nfits, 1ULL);
+        key = q2_bin(R, t, g, cell, yaw_step, nyaw);
+        int mask = twin ? twin[i] : 0;
+        const int o = (int)((c >> 32) % 24);
+        while (mask) {
+            const int k = __ffs(mask) - 1;
+            mask &= mask - 1;
+            double R2[9], t2[3];
+            if (q2_fit(c - ((i64)(o - k) << 32), pool, xq, mtup, xm, fit_radius, R2, t2)
+                && q2_bin(R2, t2, g, cell, yaw_step, nyaw) == key) { key = Q2_SENT; break; }
+        }
+    }
+    keys[i] = key;
+}
+
+// vote_choose with the unique bins of the two grids in separate arrays (ub1 = ub[u0:] of the reference); outputs the
+// keys of the chosen bins (with the grid bit), their votes and the number of groups. One thread.
+extern "C" __global__ void q2_choose(const i64* __restrict__ v0, const i64* __restrict__ i0, int n0,
+                                     const i64* __restrict__ v1, const i64* __restrict__ i1, int n1,
+                                     const i64* __restrict__ ub0, const i64* __restrict__ ub1, int groups, double cell,
+                                     double yaw_step, i64* __restrict__ gkey, i64* __restrict__ gvotes,
+                                     int* __restrict__ ngroups)
+{
+    if (blockIdx.x || threadIdx.x) return;
+    const double two_pi = 2 * 3.141592653589793;
+    double kc[64][3];
+    i64 kb[64], kv[64];
+    int nk = 0, a = 0, b = 0;
+    while ((a < n0 || b < n1) && nk < groups) {
+        const bool from0 = b >= n1 || (a < n0 && v0[a] >= v1[b]);
+        const i64 v = from0 ? v0[a] : v1[b];
+        const i64 full = from0 ? ub0[i0[a]] : ub1[i1[b]];
+        const double shift = from0 ? 0.0 : 0.5;
+        if (from0) ++a; else ++b;
+        const i64 key = full & ~(1LL << 62);
+        const i64 kx = (key >> 32) - (1LL << 22), ky = ((key >> 8) & 0xffffff) - (1LL << 22), ka = key & 0xff;
+        const double c0 = ((double)kx - shift + 0.5) * cell, c1 = ((double)ky - shift + 0.5) * cell,
+                     c2 = ((double)ka - shift + 0.5) * yaw_step;
+        bool ok = true;
+        for (int j = 0; j < nk && ok; ++j) {
+            const double d0 = fabs(c0 - kc[j][0]), d1 = fabs(c1 - kc[j][1]);
+            double d2 = fabs(c2 - kc[j][2]);
+            d2 = fmin(d2, two_pi - d2);
+            if (d0 < cell - 1e-9 && d1 < cell - 1e-9 && d2 < yaw_step - 1e-9) ok = false;
+        }
+        if (ok) { kc[nk][0] = c0; kc[nk][1] = c1; kc[nk][2] = c2; kb[nk] = full; kv[nk] = v; ++nk; }
+    }
+    for (int j = 0; j < nk; ++j) { gkey[j] = kb[j]; gvotes[j] = kv[j]; }
+    *ngroups = nk;
+}
+
+// vote_members for the members only: every candidate that passes the gate and whose bin of grid 1 (else of grid 0) is a
+// chosen one writes its four (group, query object, map object) keys; cnt counts the keys wanted (beyond capacity too).
+extern "C" __global__ void q2_members(const i64* __restrict__ cand, int n, const int* __restrict__ pool,
+                                      const double* __restrict__ xq, const int* __restrict__ mtup,
+                                      const double* __restrict__ xm, double fit_radius, double cell, double yaw_step,
+                                      int nyaw, const i64* __restrict__ gkey, const int* __restrict__ ngroups,
+                                      i64* __restrict__ mkey, unsigned int* __restrict__ cnt, unsigned int capacity)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    const i64 c = cand[i];
+    double R[9], t[3];
+    if (!q2_fit(c, pool, xq, mtup, xm, fit_radius, R, t)) return;
+    const i64 b0 = q2_bin(R, t, 0, cell, yaw_step, nyaw), b1 = q2_bin(R, t, 1, cell, yaw_step, nyaw);
+    const int G = *ngroups;
+    int g0 = -1, g1 = -1;
+    for (int j = 0; j < G; ++j) {
+        if (gkey[j] == b1) g1 = j;
+        if (gkey[j] == b0) g0 = j;
+    }
+    const i64 g = g1 >= 0 ? g1 : g0;
+    if (g < 0) return;
+    const unsigned int at = atomicAdd(cnt, 4u);
+    if (at + 4 > capacity) return;
+    const int slot = (int)(c >> 32), row = (int)(c & 0xffffffffLL), tt = slot / 24, o = slot % 24;
+#pragma unroll
+    for (int a = 0; a < 4; ++a) {
+        const i64 q = pool[4 * tt + PERM[o][a]], m = mtup[4 * (i64)row + a];
+        mkey[at + a] = (g << 56) | (q << 36) | m;
+    }
+}
+
+// best packed value per (group, map object) in a hash table (open addressing; keys g << 40 | m, values atomic maxima),
+// in place of the dense (groups x map objects) array of pool_runs: the working memory does not grow with the map.
+#define Q2_EMPTY 0xffffffffffffffffULL
+__device__ __forceinline__ unsigned int q2_slot(unsigned long long key, int tbits)
+{
+    return (unsigned int)((key * 0x9E3779B97F4A7C15ULL) >> (64 - tbits));
+}
+
+__device__ void q2_hmax(unsigned long long* __restrict__ hk, unsigned long long* __restrict__ hv, int tbits,
+                        unsigned long long key, unsigned long long v)
+{
+    const unsigned int mask = (1u << tbits) - 1;
+    unsigned int s = q2_slot(key, tbits);
+    while (true) {
+        const unsigned long long prev = atomicCAS(hk + s, Q2_EMPTY, key);
+        if (prev == Q2_EMPTY || prev == key) { atomicMax(hv + s, v); return; }
+        s = (s + 1) & mask;
+    }
+}
+
+__device__ __forceinline__ unsigned long long q2_hget(const unsigned long long* __restrict__ hk,
+                                                      const unsigned long long* __restrict__ hv, int tbits,
+                                                      unsigned long long key)
+{
+    const unsigned int mask = (1u << tbits) - 1;
+    unsigned int s = q2_slot(key, tbits);
+    while (true) {
+        const unsigned long long k = hk[s];
+        if (k == key) return hv[s];
+        if (k == Q2_EMPTY) return 0;
+        s = (s + 1) & mask;
+    }
+}
+
+// pool_runs with the per-map-object maxima in the hash table
+extern "C" __global__ void q2_pool_runs(const i64* __restrict__ skey, int n, int nq, i64* __restrict__ packed,
+                                        unsigned long long* __restrict__ bestq, unsigned long long* __restrict__ hk,
+                                        unsigned long long* __restrict__ hv, int tbits)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    const i64 k = skey[i];
+    packed[i] = -1;
+    if (k == Q2_SENT || (i > 0 && skey[i - 1] == k)) return;
+    int e = i + 1;
+    while (e < n && skey[e] == k) ++e;
+    const i64 g = k >> 56, q = (k >> 36) & 0xfffff, m = k & 0xfffffffffLL;
+    const i64 pk = ((i64)(e - i) << 40) | ((1LL << 40) - 1 - ((q << 23) | m));   // q < 2^17, m < 2^23
+    packed[i] = pk;
+    atomicMax(bestq + g * nq + q, (unsigned long long)pk);
+    q2_hmax(hk, hv, tbits, (unsigned long long)((g << 40) | m), (unsigned long long)pk);
+}
+
+// group_solve with the per-map-object maxima read from the hash table (q2_pool_runs); otherwise the same code
+extern "C" __global__ void q2_group_solve(const i64* __restrict__ skey, const i64* __restrict__ packed,
+                                          const unsigned long long* __restrict__ bestq,
+                                          const unsigned long long* __restrict__ hk,
+                                          const unsigned long long* __restrict__ hv, int tbits, int nsorted,
+                                          const int* __restrict__ ngroups, const double* __restrict__ xq, int nq,
+                                          const double* __restrict__ xm, int nm,
+                                          const float* __restrict__ ox, const i64* __restrict__ oid,
+                                          const i64* __restrict__ ostart, const i64* __restrict__ ocount,
+                                          const i64* __restrict__ okeys, int nkeys,
+                                          int onx, int ony, float olox, float oloy, float oc_inv, float orad,
+                                          float orad2, float oinv_r2, double ocx, double ocy, double ocz,
+                                          const double* __restrict__ radii, int nradii, double final_radius,
+                                          double* __restrict__ out, int* __restrict__ matches)
+{
+    extern __shared__ char smem[];
+    __shared__ double red[32];
+    __shared__ double sh12[12];
+    __shared__ int np_sh, nmatch_sh;
+    const int g = blockIdx.x;
+    if (g >= *ngroups) return;
+    int* qi = (int*)smem;                         // pooled pairs (<= nq: one per query object)
+    int* mi = qi + nq;
+    int* mq = mi + nq;                            // map id matched by each query object
+    long long* pk2 = (long long*)(mq + nq + ((3 * nq) & 1));
+    unsigned char* use = (unsigned char*)(pk2 + nq);
+    // range of the group in the sorted keys (the key of a non-member has group field 127)
+    int lo = 0, hi = nsorted;
+    while (lo < hi) { const int mid = (lo + hi) >> 1; if ((skey[mid] >> 56) < g) lo = mid + 1; else hi = mid; }
+    const int a0 = lo;
+    hi = nsorted;
+    while (lo < hi) { const int mid = (lo + hi) >> 1; if ((skey[mid] >> 56) <= g) lo = mid + 1; else hi = mid; }
+    const int a1 = lo;
+    if (threadIdx.x == 0) { np_sh = 0; nmatch_sh = 0; }
+    __syncthreads();
+    // kept pairs: run starts whose packed value is the best of its query object and of its map object
+    for (int i = a0 + threadIdx.x; i < a1; i += blockDim.x) {
+        const i64 pk = packed[i];
+        if (pk < 0) continue;
+        const i64 k = skey[i];
+        const int q = (int)((k >> 36) & 0xfffff), m = (int)(k & 0xfffffffffLL);
+        if ((unsigned long long)pk == bestq[(i64)g * nq + q]
+            && (unsigned long long)pk == q2_hget(hk, hv, tbits, (unsigned long long)(((i64)g << 40) | m))) {
+            const int at = atomicAdd(&np_sh, 1);
+            qi[at] = q; mi[at] = m;
+        }
+    }
+    __syncthreads();
+    const int np = np_sh;
+    double R[9], t[3];
+    int cnt;
+    for (int i = threadIdx.x; i < np; i += blockDim.x) use[i] = 1;
+    __syncthreads();
+    block_fit(np, qi, mi, use, xq, xm, red, sh12, R, t, cnt);
+    for (int k = 0; k < nradii; ++k) {
+        block_select(np, qi, mi, xq, xm, R, t, radii[k], use);
+        block_fit(np, qi, mi, use, xq, xm, red, sh12, R, t, cnt);
+    }
+    const int npair = cnt;
+    double* o = out + 27 * (i64)g;
+    if (threadIdx.x == 0) {
+        o[0] = npair;
+        for (int k = 0; k < 9; ++k) o[3 + k] = R[k];
+        for (int k = 0; k < 3; ++k) o[12 + k] = t[k];
+    }
+    // ---- matches at the pooled pose (float32 as vote_ops.match_objects)
+    const double tx = t[0] - ocx, ty = t[1] - ocy, tz = t[2] - ocz;
+    for (int i = threadIdx.x; i < nq; i += blockDim.x) {
+        const double ax = xq[3 * i], ay = xq[3 * i + 1], az = xq[3 * i + 2];
+        const float px = (float)((R[0] * ax + R[1] * ay + R[2] * az) + tx);
+        const float py = (float)((R[3] * ax + R[4] * ay + R[5] * az) + ty);
+        const float pz = (float)((R[6] * ax + R[7] * ay + R[8] * az) + tz);
+        const long long bx = (long long)floorf(__fmul_rn(__fsub_rn(__fsub_rn(px, orad), olox), oc_inv));
+        const long long by = (long long)floorf(__fmul_rn(__fsub_rn(__fsub_rn(py, orad), oloy), oc_inv));
+        long long best = 0x7fffffffffffffffLL;
+        float bd = 0.f;
+#pragma unroll
+        for (int c = 0; c < 4; ++c) {
+            const long long cx = bx + (c >> 1), cy = by + (c & 1);
+            if (cx < 0 || cx >= onx || cy < 0 || cy >= ony) continue;
+            const i64 cid = cx * ony + cy;
+            i64 s0, n0;
+            ocell(okeys, nkeys, ostart, ocount, cid, s0, n0);
+            for (i64 e = s0; e < s0 + n0; ++e) {
+                const float dx = __fsub_rn(ox[3 * e], px), dy = __fsub_rn(ox[3 * e + 1], py), dz = __fsub_rn(ox[3 * e + 2], pz);
+                const float d2 = __fadd_rn(__fadd_rn(__fmul_rn(dx, dx), __fmul_rn(dz, dz)), __fmul_rn(dy, dy));
+                if (d2 <= orad2) {
+                    // (quantised distance, entry) as the reference's 20-bit packing, with 23 bits for the entry
+                    const long long pk = ((long long)__fmul_rn(__fmul_rn(d2, oinv_r2), 1048575.f) << 23) | e;
+                    if (pk < best) { best = pk; bd = d2; }
+                }
+            }
+        }
+        if (best != 0x7fffffffffffffffLL) {
+            long long qz = (long long)__fmul_rn(__fmul_rn(bd, oinv_r2), 1048575.f);
+            if (qz > 1048575) qz = 1048575;
+            mq[i] = (int)oid[best & ((1LL << 23) - 1)];
+            pk2[i] = (qz << 20) | i;
+        } else mq[i] = -1;
+    }
+    __syncthreads();
+    // closest query object per map object
+    for (int i = threadIdx.x; i < nq; i += blockDim.x) {
+        const int m = mq[i];
+        if (m < 0) continue;
+        bool win = true;
+        for (int j = 0; j < nq && win; ++j)
+            if (j != i && mq[j] == m && pk2[j] < pk2[i]) win = false;
+        if (win) {
+            const int at = atomicAdd(&nmatch_sh, 1);
+            qi[at] = i; mi[at] = m;                      // the pooled pairs are no longer needed
+        }
+    }
+    __syncthreads();
+    const int nmatch = nmatch_sh;
+    for (int i = threadIdx.x; i < nmatch; i += blockDim.x) {
+        matches[2 * ((i64)g * nq + i)] = qi[i];
+        matches[2 * ((i64)g * nq + i) + 1] = mi[i];
+        use[i] = 1;
+    }
+    __syncthreads();
+    // ---- output pose: fit on the matches, one pass within final_radius (used with >= 6 pairs)
+    double Rf[9], tf[3];
+    int nf;
+    block_fit(nmatch, qi, mi, use, xq, xm, red, sh12, Rf, tf, nf);
+    if (final_radius > 0) {
+        double R2[9], t2[3];
+        int n2;
+        block_select(nmatch, qi, mi, xq, xm, Rf, tf, final_radius, use);
+        block_fit(nmatch, qi, mi, use, xq, xm, red, sh12, R2, t2, n2);
+        if (n2 >= 6) {
+#pragma unroll
+            for (int k = 0; k < 9; ++k) Rf[k] = R2[k];
+#pragma unroll
+            for (int k = 0; k < 3; ++k) tf[k] = t2[k];
+        }
+    }
+    if (threadIdx.x == 0) {
+        o[1] = npair >= 3 ? nmatch : 0;
+        o[2] = nmatch;
+        for (int k = 0; k < 9; ++k) o[15 + k] = Rf[k];
+        for (int k = 0; k < 3; ++k) o[24 + k] = tf[k];
+    }
+}
+
+// debug/test: R, t (Rt, 12 per candidate) and the gate of every candidate key by the code of the compact kernels
+extern "C" __global__ void q2_fit_rt(const i64* __restrict__ cand, int n, const int* __restrict__ pool,
+                                     const double* __restrict__ xq, const int* __restrict__ mtup,
+                                     const double* __restrict__ xm, double fit_radius, double* __restrict__ Rt,
+                                     int* __restrict__ ok)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    double R[9], t[3];
+    ok[i] = q2_fit(cand[i], pool, xq, mtup, xm, fit_radius, R, t) ? 0 : -1;
+    for (int k = 0; k < 9; ++k) Rt[12 * (i64)i + k] = R[k];
+    for (int k = 0; k < 3; ++k) Rt[12 * (i64)i + 9 + k] = t[k];
+}

@@ -118,3 +118,24 @@ def regroup(cand, ok, pool_, xq, tup, xm, gpose, ng, radius: float, n_map_tuples
     launch('s2_regroup', _blocks(n, 128), 128, cand, ok, i32(n), pool_, xq, *tup, xm, gpose, ng, f64(radius),
            np.int64(n_map_tuples), t.keys, t.count, i32(t.bits), d.keys, i32(d.bits), gvotes, cnt, np.uint32(capacity))
     return t, gvotes, cnt
+
+
+def key_runs(keys):
+    """Unique values of int64 keys in sorted order (the sentinel excluded) and their run lengths: the second half of
+    ``grid_votes`` for keys computed elsewhere (the compact quads, ``Backend.run_vote_compact``). Sort and prefix sum
+    in torch; one wait for the number of bins. Returns (ub (u,) int64, votes (u,) int64)."""
+    n, dev = len(keys), keys.device
+    s = torch.sort(keys).values
+    flags = torch.empty(n, dtype=torch.int32, device=dev)
+    info = torch.zeros(2, dtype=torch.int64, device=dev)
+    launch('s2_runs', _blocks(n, 256), 256, s, i32(n), flags, info)
+    cum = torch.cumsum(flags, 0)
+    launch('s2_info', 1, 32, cum, i32(n), info)
+    nvalid, u = (int(v) for v in info.cpu().numpy())
+    ub = torch.empty(u, dtype=torch.int64, device=dev)
+    first = torch.empty(u, dtype=torch.int64, device=dev)
+    launch('s2_scatter', _blocks(n, 256), 256, s, i32(n), flags, cum, ub, first)
+    del s, flags, cum
+    votes = torch.empty(u, dtype=torch.int64, device=dev)
+    launch('s2_votes', _blocks(u, 256), 256, first, np.int64(u), np.int64(nvalid), votes)
+    return ub, votes

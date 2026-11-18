@@ -1040,3 +1040,350 @@ min_extra = 4
 [methods.ours_gpu_tri_comb.map_select]
 rule = "cap_random"
 drop = 0.2
+
+# ---- quads with the memory work (docs/scale_quads.md): no stored descriptor (fmt=none), cells of 2 x (n2, c2) and 1 x
+# radius (n1, c1), frozen (n) and compact (c) pipeline; k2 = the exact reference of the chosen layout
+# (inplace:fmt=none); stop list variants (cap_random) and the combined quad variant
+[methods.ours_gpu_quad_n2]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_quad_n2.gpu]
+decision = "vote"
+lookup = "inplace:fmt=none"
+map = "engine"
+live_extraction = false
+gpu_memory_gb = 8.0
+[methods.ours_gpu_quad_n2.vote]
+groups = 8
+cell = 3.0
+yaw_step_deg = 10.0
+pool_radii = [4.0, 0.8, 0.8]
+weighted = false
+final_radius = 0.4
+accept_count = 20.0
+accept_slope = 0.16
+[methods.ours_gpu_quad_n2.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_quad_n2.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_gpu_quad_n1]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_quad_n1.gpu]
+decision = "vote"
+lookup = "inplace:sub=1,fmt=none"
+map = "engine"
+live_extraction = false
+gpu_memory_gb = 8.0
+[methods.ours_gpu_quad_n1.vote]
+groups = 8
+cell = 3.0
+yaw_step_deg = 10.0
+pool_radii = [4.0, 0.8, 0.8]
+weighted = false
+final_radius = 0.4
+accept_count = 20.0
+accept_slope = 0.16
+[methods.ours_gpu_quad_n1.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_quad_n1.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_gpu_quad_c2]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_quad_c2.gpu]
+decision = "vote"
+lookup = "inplace:fmt=none"
+compact = true
+map = "engine"
+live_extraction = false
+gpu_memory_gb = 8.0
+[methods.ours_gpu_quad_c2.vote]
+groups = 8
+cell = 3.0
+yaw_step_deg = 10.0
+pool_radii = [4.0, 0.8, 0.8]
+weighted = false
+final_radius = 0.4
+accept_count = 20.0
+accept_slope = 0.16
+[methods.ours_gpu_quad_c2.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_quad_c2.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_gpu_quad_c1]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_quad_c1.gpu]
+decision = "vote"
+lookup = "inplace:sub=1,fmt=none"
+compact = true
+map = "engine"
+live_extraction = false
+gpu_memory_gb = 8.0
+[methods.ours_gpu_quad_c1.vote]
+groups = 8
+cell = 3.0
+yaw_step_deg = 10.0
+pool_radii = [4.0, 0.8, 0.8]
+weighted = false
+final_radius = 0.4
+accept_count = 20.0
+accept_slope = 0.16
+[methods.ours_gpu_quad_c1.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_quad_c1.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_gpu_quad_k2]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_quad_k2.gpu]
+decision = "vote"
+lookup = "inplace:fmt=none"
+compact = true
+map = "engine"
+live_extraction = false
+gpu_memory_gb = 8.0
+[methods.ours_gpu_quad_k2.vote]
+groups = 8
+cell = 3.0
+yaw_step_deg = 10.0
+pool_radii = [4.0, 0.8, 0.8]
+weighted = false
+final_radius = 0.4
+accept_count = 20.0
+accept_slope = 0.16
+[methods.ours_gpu_quad_k2.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_quad_k2.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_gpu_quad_stop05]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_quad_stop05.gpu]
+decision = "vote"
+lookup = "inplace:fmt=none"
+compact = true
+map = "engine"
+live_extraction = false
+gpu_memory_gb = 8.0
+[methods.ours_gpu_quad_stop05.vote]
+groups = 8
+cell = 3.0
+yaw_step_deg = 10.0
+pool_radii = [4.0, 0.8, 0.8]
+weighted = false
+final_radius = 0.4
+accept_count = 20.0
+accept_slope = 0.16
+[methods.ours_gpu_quad_stop05.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_quad_stop05.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_gpu_quad_stop05.map_select]
+rule = "cap_random"
+drop = 0.05
+[methods.ours_gpu_quad_stop10]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_quad_stop10.gpu]
+decision = "vote"
+lookup = "inplace:fmt=none"
+compact = true
+map = "engine"
+live_extraction = false
+gpu_memory_gb = 8.0
+[methods.ours_gpu_quad_stop10.vote]
+groups = 8
+cell = 3.0
+yaw_step_deg = 10.0
+pool_radii = [4.0, 0.8, 0.8]
+weighted = false
+final_radius = 0.4
+accept_count = 20.0
+accept_slope = 0.16
+[methods.ours_gpu_quad_stop10.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_quad_stop10.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_gpu_quad_stop10.map_select]
+rule = "cap_random"
+drop = 0.10
+[methods.ours_gpu_quad_stop20]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_quad_stop20.gpu]
+decision = "vote"
+lookup = "inplace:fmt=none"
+compact = true
+map = "engine"
+live_extraction = false
+gpu_memory_gb = 8.0
+[methods.ours_gpu_quad_stop20.vote]
+groups = 8
+cell = 3.0
+yaw_step_deg = 10.0
+pool_radii = [4.0, 0.8, 0.8]
+weighted = false
+final_radius = 0.4
+accept_count = 20.0
+accept_slope = 0.16
+[methods.ours_gpu_quad_stop20.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_quad_stop20.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_gpu_quad_stop20.map_select]
+rule = "cap_random"
+drop = 0.20
+[methods.ours_gpu_quad_stop30]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_quad_stop30.gpu]
+decision = "vote"
+lookup = "inplace:fmt=none"
+compact = true
+map = "engine"
+live_extraction = false
+gpu_memory_gb = 8.0
+[methods.ours_gpu_quad_stop30.vote]
+groups = 8
+cell = 3.0
+yaw_step_deg = 10.0
+pool_radii = [4.0, 0.8, 0.8]
+weighted = false
+final_radius = 0.4
+accept_count = 20.0
+accept_slope = 0.16
+[methods.ours_gpu_quad_stop30.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_quad_stop30.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_gpu_quad_stop30.map_select]
+rule = "cap_random"
+drop = 0.30

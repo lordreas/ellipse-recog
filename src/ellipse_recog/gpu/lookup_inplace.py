@@ -14,8 +14,8 @@ tuple array of the caller, so a candidate's layout row indexes them directly. Op
 
 - ``sub``: cells of 1 x radius inside the reference cells (2^D sub-cells, only those within the radius are read);
 - ``fmt``: storage of the map descriptors: ``f32`` (exact), ``f16``, ``fx16`` (16-bit fixed point, ``step``),
-  ``rel8`` (8 bits relative to the (sub-)cell: step = cell / 256), ``none`` (recomputed from the three map objects
-  at lookup time; triples only);
+  ``rel8`` (8 bits relative to the (sub-)cell: step = cell / 256), ``none`` (recomputed at lookup time from the
+  three map objects of a triple or the four of a quad, exact; docs/scale_quads.md for the quads);
 - ``idx=16`` (``pack``): 8-byte map triples (anchor and two 16-bit offsets in an order of the objects along the
   drive, decoded to the original indices); compact pipeline only;
 - ``proj``: (D, W) matrix; the map and probe descriptors are projected to D numbers (4-number triples).
@@ -99,13 +99,17 @@ def parse_spec(spec: str) -> dict:
 
 def lexicographic(tuples: np.ndarray) -> bool:
     """Whether the map tuple order is the lexicographic order of the sorted object indices of each tuple (the order
-    of ``core.tuples.map_tuples``; then the reference row order is recomputed from the tuples)."""
+    of ``core.tuples.map_tuples``; then the reference row order is recomputed from the tuples). Triples and quads,
+    object indices below 2^21."""
     t = np.asarray(tuples)
-    if t.shape[1] != 3 or len(t) < 2 or int(t.max()) >= 1 << 21:
+    if t.shape[1] not in (3, 4) or len(t) < 2 or int(t.max()) >= 1 << 21:
         return False
     s = np.sort(t, 1).astype(np.int64)
-    k = (s[:, 0] << 42) | (s[:, 1] << 21) | s[:, 2]
-    return bool(np.all(k[1:] > k[:-1]))
+    if t.shape[1] == 3:
+        k = (s[:, 0] << 42) | (s[:, 1] << 21) | s[:, 2]
+        return bool(np.all(k[1:] > k[:-1]))
+    hi, lo = (s[:, 0] << 21) | s[:, 1], (s[:, 2] << 21) | s[:, 3]
+    return bool(np.all((hi[1:] > hi[:-1]) | ((hi[1:] == hi[:-1]) & (lo[1:] > lo[:-1]))))
 
 
 class InplaceGrid:
@@ -125,8 +129,11 @@ class InplaceGrid:
             assert proj.shape[1] == self.W
             hp = hashes @ proj.T
             self.proj = torch.as_tensor(proj, dtype=torch.float32, device=device).contiguous()
-        if fmt == 'none' and (tuples.shape[1] != 3 or xm is None):
-            raise ValueError("fmt 'none' recomputes triple descriptors: give the triples and the map objects")
+        if fmt == 'none' and (xm is None or (tuples.shape[1], hashes.shape[1]) not in ((3, 5), (4, 6))):
+            raise ValueError("fmt 'none' recomputes the descriptors of triples (5 numbers) or quads (6 numbers): give "
+                             "the tuples and the map objects")
+        if fmt == 'none' and proj is not None and tuples.shape[1] != 3:
+            raise ValueError('proj is for triples')
         g = HashGrid(hp, radius)                        # the reference grid (torch, once at map load)
         D = g.dim
         self.D, self.sub, self.fmt = D, bool(sub), fmt
@@ -288,12 +295,15 @@ class InplaceGrid:
             self.fn = (m.get_function(names[0]), m.get_function(names[1]))
             self.cut = m.get_function('ip_cut')
             self.rowkey = m.get_function('ip_rowkey')
+            self.rowkey4 = m.get_function('ip_rowkey4')
         return self.fn
 
-    def candidates(self, h: torch.Tensor, good: torch.Tensor, cap: int | None, nper: int = 0):
+    def candidates(self, h: torch.Tensor, good: torch.Tensor, cap: int | None, nper: int = 0, aux: bool = False):
         """h (P, W) float64 probes, good (P,) uint8. Returns (candidate keys (n,) int64, number of all pairs).
         One wait for the host: the number of pairs. ``nper`` > 0 (orderings per query tuple, item S2): bits 48 and
-        up of a key hold its twin mask (earlier orderings of the same tuple that hit the same map tuple)."""
+        up of a key hold its twin mask (earlier orderings of the same tuple that hit the same map tuple); with
+        ``aux`` (quads: 24 orderings) the masks go to a side array instead and the result is (keys, number of all
+        pairs, masks (n,) int32)."""
         count_fn, write_fn = self._fns()
         P = len(good)
         dev = h.device
@@ -314,14 +324,27 @@ class InplaceGrid:
         straddle = over and end > cap                   # else the cap falls on a bucket border
         size = (end if straddle else cap) if over else n_all
         out = torch.empty(size, dtype=torch.int64, device=dev)
+        tw = torch.zeros(size, dtype=torch.int32, device=dev) if aux else None
         if size:
             limit = cap if over else 1 << 62
-            _launch(write_fn, _blocks(32 * warps, 256), 256, *common, counts, cum, np.int64(limit), out, i32(nper))
+            _launch(write_fn, _blocks(32 * warps, 256), 256, *common, counts, cum, np.int64(limit), out, i32(nper), tw)
         if over:
             if self.sub and straddle:               # the straddling bucket in the reference row order
                 seg = out[start:end]
-                key = torch.empty_like(seg)
-                _launch(self.rowkey, _blocks(len(seg), 256), 256, seg, np.int64(len(seg)), *self.tup, self.orig, key)
-                out[start:end] = seg[torch.argsort(key)]
+                if self.width == 4 and self.orig is None:     # quads: two keys (lexicographic, 4 indices)
+                    hi, lo = torch.empty_like(seg), torch.empty_like(seg)
+                    _launch(self.rowkey4, _blocks(len(seg), 256), 256, seg, np.int64(len(seg)), self.mtup, hi, lo)
+                    perm = torch.sort(lo, stable=True).indices
+                    perm = perm[torch.sort(hi[perm], stable=True).indices]
+                else:
+                    key = torch.empty_like(seg)
+                    _launch(self.rowkey, _blocks(len(seg), 256), 256, seg, np.int64(len(seg)), *self.tup, self.orig,
+                            key)
+                    perm = torch.argsort(key)
+                out[start:end] = seg[perm]
+                if tw is not None:
+                    tw[start:end] = tw[start:end][perm]
             out = out[:cap]
-        return out, n_all
+            if tw is not None:
+                tw = tw[:cap]
+        return (out, n_all, tw) if aux else (out, n_all)

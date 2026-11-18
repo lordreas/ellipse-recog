@@ -76,10 +76,7 @@ def bench(spec: str, Q: dict, repeat: int = 1) -> tuple[dict, pd.DataFrame]:
     g = m.params['gpu']
 
     def once(x):
-        if m.triple:
-            res = be.run_compact(x) if g['compact'] else be.run(x)
-        else:
-            res = be.run_vote(x, m.params['vote'])
+        res = m.run_backend(x)
         best, score, _ = m._decide(res, x)
         return res, best, score
 
@@ -124,9 +121,11 @@ def main():
     ap.add_argument('--per-set', type=int, default=300)
     ap.add_argument('--variants', nargs='+', required=True)
     ap.add_argument('--tag', default='')
+    ap.add_argument('--out', default='', help='output folder of the tables (default demos/scale/kernels)')
     a = ap.parse_args()
     from ellipse_recog.boreas.paths import work_root
-    out = work_root() / 'demos' / 'scale' / 'kernels'
+    out = Path(a.out) if a.out else work_root() / 'demos' / 'scale' / 'kernels'
+    out.mkdir(parents=True, exist_ok=True)
     c0, _, m0 = a.variants[0].partition(':')
     Q = query_objects(a.split, a.sets, a.per_set, ROOT / c0, m0)
     infos, dfs = [], []
@@ -138,7 +137,8 @@ def main():
             same = (ref['accepted'] == d['accepted'])
             both = ref['accepted'] & d['accepted']
             dpos = np.hypot(ref.loc[both, 'tx'] - d.loc[both, 'tx'], ref.loc[both, 'ty'] - d.loc[both, 'ty'])
-            info.update(status_differ=int((~same).sum()), max_pos_diff_m=float(dpos.max()) if len(dpos) else 0.0)
+            info.update(status_differ=int((~same).sum()), max_pos_diff_m=float(dpos.max()) if len(dpos) else 0.0,
+                        candidates_differ=int((ref['candidates'] != d['candidates']).sum()))
         info['tag'] = a.tag
         print(json.dumps(info, default=float), flush=True)
         infos.append(info)
