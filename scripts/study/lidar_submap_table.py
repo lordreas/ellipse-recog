@@ -151,7 +151,8 @@ def two_by_two(T: pd.DataFrame) -> str:
     """Markdown of the 2 x 2 cells: per set found % (count) with wrong answers (near + wrong place), then one row of
     the other numbers per cell. Query ``scan`` / other = submap; map ``scan`` / other = submap map."""
     T = T.copy()
-    T['qk'] = np.where(T['query'] == 'scan', 'scan', 'sub')
+    base = T['query'].str.split('@').str[0]
+    T['qk'] = np.where((base == 'scan') | base.str.startswith('scan-'), 'scan', 'sub')
     sets = [s for s in ('A', 'B', 'B2', 'C', 'D', 'FA', 'FB', 'FC', 'FC 15-30 m', 'FC 30-40 m', 'FC 40-50 m', 'in-map')
             if s in set(T['set'])]
     absent = [s for s in ('E', 'FN') if s in set(T['set'])]

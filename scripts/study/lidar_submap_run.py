@@ -114,22 +114,116 @@ class QueryObjects:
         return x, info
 
 
-def load_map(method: OursSubmap, spec: SubmapSpec | None, cfg: RunConfig, seqs, log) -> tuple[Path, Path, dict]:
-    """Map folder and the paths the oracle reads (landmarks, map tuples); builds a window map if needed."""
+def load_map(method: OursSubmap, spec: SubmapSpec | None, cfg: RunConfig, seqs, log,
+             build_only: bool = False) -> tuple[Path, Path, dict]:
+    """Map folder and the paths the oracle reads (landmarks, map tuples); builds a window map if needed.
+    ``build_only``: do not load the PyTorch engine (a kernel method answers)."""
     from ellipse_recog.eval.runner import map_frames
     from ellipse_recog.methods.ours_engine import engine_cache_path
     wroot = work_root()
     scan_dir = wroot / 'maps' / cfg.map_split / FROZEN_MAP_DIR
     if spec is None:
-        method.load_map(scan_dir)
+        if not build_only:
+            method.load_map(scan_dir)
         return scan_dir / 'landmarks.npz', engine_cache_path(scan_dir, method.ecfg), {}
     d = method.map_dir(cfg.map_split)
     if not (d / 'info.json').exists():
         log(f'building window map {d}')
         frames = map_frames(cfg, seqs, 1, False) if spec.form == 'points' else iter(())
         method.build_submap_map(frames, scan_dir, d, log=log)
-    method.load_map(d)
+    if not build_only:
+        method.load_map(d)
     return d / 'landmarks.npz', d / 'engine.npz', json.loads((d / 'info.json').read_text())
+
+
+def npz_rows(path: Path, key: str) -> int:
+    """Number of rows of one array of an ``npz`` file, from its header (the array is not read)."""
+    import zipfile
+    with zipfile.ZipFile(path) as zf, zf.open(f'{key}.npy') as f:
+        version = np.lib.format.read_magic(f)
+        read = np.lib.format.read_array_header_1_0 if version == (1, 0) else np.lib.format.read_array_header_2_0
+        return int(read(f)[0][0])
+
+
+class KernelMethod:
+    """A kernel method of the agent "kernels" (``methods/ours_gpu.py``, triples on custom CUDA kernels) behind the
+    interface the driver uses (``localize_objects``, ``ecfg``, ``engine``): query objects in, groups and decision
+    out, as ``scripts/study/kernel_bench.py`` does. Scan map: the method's own ``load_map`` (its map folder, its
+    engine cache, its stop list). Window map: the method's ``TripleBackend`` built from the window map's objects and
+    triples (the structures the method builds from any map triples; the map views give the number of views of the
+    decision without a line, the chance table is measured on the window map's objects as the method does)."""
+
+    def __init__(self, spec: str):
+        from ellipse_recog.api import make_method
+        cfg_path, _, name = spec.partition(':')
+        run = RunConfig.load(REPO / cfg_path)
+        params = dict(run.methods[name])
+        self.m = make_method(params.pop('method'), params)
+        self.m.name = self.name = name
+        self.spec = spec
+        if not self.m.triple:
+            raise ValueError('kernel methods of the triples only')
+        self.ecfg = self.m.ecfg
+        self.map_select = self.m.map_select
+
+    def load_scan(self, map_split: str) -> Path:
+        from ellipse_recog.eval.runner import map_workdir
+        wd = map_workdir(self.m, map_split, work_root())
+        self.m.load_map(wd)
+        self._summary(self.m.lmap.xyz, None)
+        return wd
+
+    def load_window(self, d: Path) -> None:
+        import torch
+        from ellipse_recog.core.decision import chance_table
+        from ellipse_recog.gpu.backend_tri import TripleBackend
+        from ellipse_recog.gpu.lookup_inplace import parse_spec
+        g = self.m.params['gpu']
+        if self.map_select:
+            raise ValueError('window maps with a stop list are not built here')
+        if g['gpu_memory_gb']:
+            total = torch.cuda.get_device_properties(0).total_memory / 2 ** 30
+            torch.cuda.set_per_process_memory_fraction(min(1.0, g['gpu_memory_gb'] / total))
+        z = np.load(d / 'engine.npz', allow_pickle=False)
+        lookup = parse_spec(g['lookup']) if g['lookup'] != 'grid' else None
+        if lookup and lookup.get('idx') == 16:
+            raise ValueError('object order of idx=16 needs the observation records of a scan map')
+        self.m.backend = TripleBackend(z['x'], z['tuples'], z['hashes'], self.ecfg, lookup=lookup)
+        self.m.backend.warmup(compact=bool(g['compact']))
+        views = np.split(z['views_flat'], np.cumsum(z['views_len'])[:-1]) if len(z['views_len']) else []
+        if g['accept'] == 'nfa':
+            self.m.n_views = len(views)
+            self.m.chance = chance_table(z['x'], float(self.ecfg.count_radius))
+        self._summary(z['x'], views, n_tuples=len(z['tuples']))
+
+    def _summary(self, x, views, n_tuples=None):
+        from types import SimpleNamespace
+        from ellipse_recog.core.engine import EXTRA
+        nv = self.m.n_views if views is None else len(views)
+        nt = n_tuples if n_tuples is not None else int(getattr(self.m.backend, 'n_tuples', 0) or 0)
+        self.engine = SimpleNamespace(map=SimpleNamespace(x=np.asarray(x), views=[None] * nv),
+                                      map_tuples=range(nt), opt={**EXTRA, **self.ecfg.extra})
+
+    def localize_objects(self, x: np.ndarray, timing: dict | None = None):
+        from types import SimpleNamespace
+        timing = dict(timing or {})
+        x = np.asarray(x, np.float64)
+        t1 = time.perf_counter()
+        g = self.m.params['gpu']
+        res = self.m.backend.run_compact(x) if g['compact'] else self.m.backend.run(x)
+        best, score, det = self.m._decide(res, x)
+        timing['backend_s'] = time.perf_counter() - t1
+        stats = {k: float(res.get(k, 0)) for k in ('tuples', 'probes', 'candidates', 'fits', 'groups')}
+        stats.update({k: float(det[k]) for k in ('count_far', 'log10_nfa', 'chance_p', 'log10_local', 'shift_max')
+                      if k in det})
+        groups = {}
+        if res.get('groups'):
+            order = np.lexsort((-res['votes'], -res['count']))
+            if best is not None:
+                order = np.r_[best, order[order != best]]
+            groups = dict(R=res['R'][order], t=res['t'][order], count=res['count'][order], votes=res['votes'][order])
+        return SimpleNamespace(accepted=best is not None, score=float(score) if best is not None else -np.inf,
+                               groups=groups, stats=stats), timing
 
 
 def line_accept(res, n: int, ecfg) -> bool:
@@ -147,6 +241,8 @@ def main():
     ap.add_argument('--map-min-obs', type=int, default=2, help='window map (form points): windows that must see an object')
     ap.add_argument('--query-cap', type=int, default=None,
                     help='labelled ablation: query triples (frozen 1,024); part of the method name')
+    ap.add_argument('--kernel', default=None,
+                    help='answer with a kernel method instead of the PyTorch engine: <config.toml>:<method>')
     ap.add_argument('--extra', nargs='*', default=[],
                     help='engine.extra options key=value (labelled variant, e.g. nfa_local=true); part of the name')
     ap.add_argument('--map-split', default=None)
@@ -201,7 +297,8 @@ def main():
                           map_min_obs=a.map_min_obs, gpu_memory_gb=a.gpu_gb, **mparams)
 
     def names_of(mspec):
-        return [f'{tag(qs)}{f"-qc{a.query_cap}" if a.query_cap else ""}{extra_tag}__{tag(mspec, a.map_min_obs)}'
+        ktag = f'@{a.kernel.partition(":")[2]}' if a.kernel else ''
+        return [f'{tag(qs)}{f"-qc{a.query_cap}" if a.query_cap else ""}{extra_tag}{ktag}__{tag(mspec, a.map_min_obs)}'
                 for qs in qspecs]
 
     mspec = mspecs[0]
@@ -258,7 +355,16 @@ def main():
         mem0 = torch.cuda.memory_allocated() if torch.cuda.is_available() else 0
         method = make_method(mspec)
         names = names_of(mspec)
-        lm_path, tuples_path, map_info = load_map(method, mspec, cfg, seqs, log)
+        lm_path, tuples_path, map_info = load_map(method, mspec, cfg, seqs, log, build_only=bool(a.kernel))
+        if a.kernel:                                  # the kernel method answers; PyTorch only built the map files
+            from ellipse_recog.methods.ours_engine import engine_cache_path
+            method = KernelMethod(a.kernel)
+            if mspec is None:
+                wd = method.load_scan(cfg.map_split)
+                lm_path, tuples_path = wd / 'landmarks.npz', engine_cache_path(wd, method.ecfg, method.map_select)
+                method.engine.map_tuples = range(npz_rows(tuples_path, 'tuples'))
+            else:
+                method.load_window(tuples_path.parent)
         eng = method.engine
         map_gpu_mb = ((torch.cuda.memory_allocated() - mem0) / 2 ** 20) if torch.cuda.is_available() else None
         log(f'map: {len(eng.map.x)} objects, {len(eng.map_tuples)} triples, {len(eng.map.views)} views')
@@ -268,7 +374,8 @@ def main():
                        query=[None if qs is None else qs.__dict__ for qs in qspecs],
                        map=None if mspec is None else mspec.__dict__,
                        map_info=map_info, map_objects=int(len(eng.map.x)), map_triples=int(len(eng.map_tuples)),
-                       map_views=int(len(eng.map.views)), map_gpu_mb=map_gpu_mb, methods={nm: method.config() for nm in names},
+                       map_views=int(len(eng.map.views)), map_gpu_mb=map_gpu_mb,
+                       methods={nm: (method.m.config() if a.kernel else method.config()) for nm in names},
                        maps={f'{nm}__{d}': dict(map_dir=str(tuples_path.parent)) for nm in names for d in ('nfa', 'line')})
             man['map_stats'] = {nm: dict(map_objects=int(len(eng.map.x)), map_triples=int(len(eng.map_tuples)),
                                          map_views=int(len(eng.map.views)), map_gpu_mb=map_gpu_mb) for nm in names}
@@ -321,6 +428,8 @@ def main():
                 pd.DataFrame(v['orows']).to_csv(v['ofile'], index=False)
         del oracle, eng
         method.engine = None
+        if a.kernel:
+            method.m.backend = None
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
     log('done')
