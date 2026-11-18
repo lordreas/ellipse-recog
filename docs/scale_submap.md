@@ -587,6 +587,26 @@ one not-in-map query answered at a wrong place; submap to the 20 m window map 40
 (-10; line 391, +4); one scan to the 20 m window map 375 (-4). Candidates per query 4 times larger (190k against
 44k on the scan map). No gain that pays for the work and the wrong answer; the cap stays at 1,024.
 
+## 8. On the kernel methods
+
+User's decision D1: every compared method runs in CUDA kernels. The kernel methods of the agent "kernels"
+(`methods/ours_gpu.py`, triples on custom kernels; configs `kernels_gs.toml`, `freeway_gpu.toml`) answer the query
+objects of this work through the driver option `--kernel <config>:<method>` (class `KernelMethod` of
+[lidar_submap_run.py](../scripts/study/lidar_submap_run.py), as `scripts/study/kernel_bench.py`: query objects in,
+`TripleBackend.run_compact`, the method's own `_decide`). Scan map: the method's own `load_map` (its map folder,
+engine cache, stop list). Window maps: the method's `TripleBackend` built from the window map's objects and
+triples; the number of views and the chance table of the decision without a line come from the window map. No
+file of the agent "kernels" was changed.
+
+**Identity check** (`ours_gpu_tri_k_noline`, Glen Shields validation, 523 queries, no ICP; run `scale-s-k-val-id`,
+script [lidar_submap_kernels.py](../scripts/study/lidar_submap_kernels.py)): against the PyTorch cells of
+`scale-s-val-2x2`, the same status for all 523 queries in all six cells (one scan and the chosen submap on the scan
+map and on both window maps; found 384, 410, 388, 408, 379, 403; frozen line 387 and 407 on the scan map), largest
+position difference of the answers 1.1e-12 m. The kernel method forms, caps (1,024) and orders the query triples
+of a submap query like the engine; nothing differs.
+
+KERNEL_COMB
+
 ## Commands
 
 GPU jobs under `scripts/tools/gpu_lock.sh shared` (Glen Shields) or `exclusive` (freeway, with
