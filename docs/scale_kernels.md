@@ -608,3 +608,21 @@ On Glen Shields validation the term refuses nothing (median log10 of the term -3
 count 60 against top counts of 40-150), so it cannot be tested there; it was designed on the freeway failure.
 Unit test (`tests/test_gpu_scale.py::test_shift_counts_match_engine`): all 32 kernel counts equal the engine's
 `match_objects` counts at the same poses, and `log10_local`, `shift_max` and the decision equal the engine's.
+
+## Combined variant (every part chosen on Glen Shields validation or exact)
+
+`ours_gpu_tri_comb` (both configs): the reference triples (S1 lookup in place, S7 no stored descriptor, S2 compact
+pipeline: exact), the stop list of the map agent (`map_select = {rule = "cap_random", drop = 0.2}`, chosen by the
+map agent on Glen Shields validation with a rule fixed before the results), cap 4 million (S2 variant; on Glen
+Shields validation no query reaches either cap), the decision without a line (user's decision) with the local term
+(variant; designed after the freeway failure, refuses 3 of 3 wrong-place answers on 13 rows of Glen Shields
+validation in the submap agent's runs, per the lead).
+
+The kernel method reads the selected map triples of `ours_engine` through `ours_engine.engine_cache_path`
+(`map_select` is part of the cache name only when set; the frozen names are unchanged). Identity check of the stop
+list alone: `ours_gpu_tri_k_stop` (line) against the map agent's PyTorch run `scale-m-stop-rand-val`
+(`tri_stop_rand20`, 386 found).
+
+Runs queued at 01:30 (shared lock; the GPU was held by other agents' exclusive jobs): Glen Shields validation
+`scale-k-gs-validation-tri_k_stop-nr`, `scale-k-gs-validation-tri_comb-nr`, test `scale-k-gs-test-tri_comb-nr`,
+freeway `scale-k-fw-tri-comb` (after the local-term freeway runs). Results below when they exist.
