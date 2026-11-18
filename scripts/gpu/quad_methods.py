@@ -9,7 +9,8 @@ blocks of these names (and the section comment written by this script) are repla
 - ``ours_gpu_quad_comb``: the reference with the stop list ``cap_random`` ``DROP`` (argument), cap of 4 million, the
   decision without a line with the local term (the quad counterpart of ``ours_gpu_tri_comb``);
   ``ours_gpu_quad_comb_alt``: the same with the other cell size (bench only);
-- ``ours_gpu_quad_k8``, ``ours_gpu_quad_comb8``: ``_k2`` and ``_comb`` with 8-byte map quads (``idx=16``, exact).
+- ``ours_gpu_quad_k8``, ``ours_gpu_quad_comb8``: ``_k2`` and ``_comb`` with 8-byte map quads (``idx=16``, exact);
+- ``ours_gpu_quad_k2_nocap``, ``ours_gpu_quad_n2_cap4m``: working memory beyond the frozen cap (measurement only).
 
     env -u PYTHONPATH uv run python scripts/gpu/quad_methods.py "inplace:fmt=none" 0.2
 """
@@ -63,6 +64,10 @@ def main():
             out.append(make('ours_gpu_quad_comb_alt', other, compact=True,
                             extra_gpu='accept = "nfa"\nnfa_local = true\n', vote_extra='max_candidates = 4000000\n',
                             select=drop))
+            # working memory beyond the frozen cap (memory measurement only): the compact reference without a cap and
+            # the frozen pipeline with a cap of 4 million (its lookup returns nothing with max_candidates = 0)
+            out.append(make('ours_gpu_quad_k2_nocap', spec, compact=True, vote_extra='max_candidates = 0\n'))
+            out.append(make('ours_gpu_quad_n2_cap4m', 'inplace:fmt=none', vote_extra='max_candidates = 4000000\n'))
             # item 9: 8-byte map quads (exact): the reference with the line and the combined variant
             out.append(make('ours_gpu_quad_k8', spec + ',idx=16', compact=True))
             out.append(make('ours_gpu_quad_comb8', spec + ',idx=16', compact=True,

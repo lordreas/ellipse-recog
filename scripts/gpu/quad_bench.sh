@@ -12,7 +12,7 @@ O=data/work/demos/scale/quads
 PY="env -u PYTHONPATH uv run python"
 G=configs/boreas/kernels_gs.toml
 F=configs/boreas/freeway_gpu.toml
-V="ours_gpu_quad_k ours_gpu_quad_n2 ours_gpu_quad_n1 ours_gpu_quad_c2 ours_gpu_quad_c1 ours_gpu_quad_comb ours_gpu_quad_comb_alt"
+V="ours_gpu_quad_k ours_gpu_quad_n2 ours_gpu_quad_n1 ours_gpu_quad_c2 ours_gpu_quad_c1 ours_gpu_quad_k8 ours_gpu_quad_comb ours_gpu_quad_comb_alt ours_gpu_quad_comb8"
 echo "bench start $(date +%T) load $(cut -d' ' -f1 /proc/loadavg)"
 $PY scripts/study/kernel_bench.py --split outbound --sets A B B2 C D E --per-set 1000 --tag $tag-gs --out $O \
   --variants $(for v in $V; do echo $G:$v; done) > $L/bench_$tag-gs.log 2>&1; echo "gs exit $? $(date +%T)"

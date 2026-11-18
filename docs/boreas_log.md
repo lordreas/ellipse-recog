@@ -2115,3 +2115,39 @@ frozen kernel layout 2.2 ms median with a 1,746 MB map; reference triples withou
 memory. Glen Shields: 1.0 ms (frozen kernel triples) and 1.8 ms (combined). The GPU process holds a fixed 1,122
 MB (context and libraries) plus the allocator's reserve, which is within 35-100 MB of the reported counters; the
 kernels allocate nothing outside it.
+
+## 2026-11-18: memory work for the quads (agent "quads")
+
+Details, tables and commands: [scale_quads.md](scale_quads.md). Run ids `scale-q-*`, outputs
+`data/work/demos/scale/quads/`.
+
+- **Map arrays (item 1).** The quad map on the GPU was 1,154.7 MB on the freeway (75.9 B per quad): the float32
+  descriptor (24 B), two copies of the quad indices (the back-end's own and the lookup's, 16 B each), the sub-cell
+  table of the 1 x radius cells (12.75 B), a row array (4 B), objects and cell tables (3 B). The second copy and the
+  row array are removed for every quad method (the row order is recomputed from the four sorted indices); the frozen
+  `ours_gpu_quad_k` now needs 850.6 MB with the same answers.
+- **No stored descriptor for quads (item 2).** The lookup recomputes the 6 numbers from the four map objects.
+  `np.einsum` sums three products as (p0 + p2) + p1 on this machine; with that order the kernel gives the stored
+  float64 descriptor bit by bit for all 17.8 million map quads (freeway and Glen Shields). A float32 pre-test with
+  error margins rejects far quads; the exact test runs on the kept ones, 32 at a time per warp. Same pairs everywhere.
+- **Cells (item 3).** Freeway, idle machine: 2 x radius 291.6 MB (5.08 MB per km), 1 x radius 485.6 MB (8.46); engine
+  5.5 and 4.2 ms median (compact). Chosen: 2 x radius (memory first, as the user's decision for the triples).
+- **Identity (item 4).** `ours_gpu_quad_k2` (no descriptor, cells 2 x radius, compact) gives the stored answers on all
+  16,647 freeway queries (also against the PyTorch runs), all 4,442 Glen Shields test and 523 validation queries
+  (poses within 3.6e-11 m); `_c1` (cells 1 x radius) the same on the freeway.
+- **Compact pipeline for quads (item 5).** 8-byte candidates and an int32 twin mask (24 orderings do not fit in the
+  key), bins recomputed with the fit code of `fit_pairs`, members from the keys, the dense (groups x map objects)
+  array of `pool_runs` replaced by a hash table. Working memory at most 31.2 MB at the frozen cap (frozen pipeline
+  138.7 MB); about 70 bytes per candidate without a cap.
+- **Stop list (item 6).** Rule fixed before the runs (the map agent's rule, frozen line, at least 366 of 414 and no
+  wrong answer, fewest candidates): `cap_random` 10% (5%: 369, 10%: 366, 20%: 363, 30%: 357 found).
+- **Cap (item 7).** No quad query reaches 4 million pairs (largest 1.15 million without, 456,287 with the stop list);
+  1,247 freeway queries exceed the frozen cap of 400,000 without the stop list, 10 with it.
+- **Combined quad variant (item 8)** `ours_gpu_quad_comb`: freeway FA 5,301 (93.3%), FB 542 (92.2%), FC 1,695
+  (34.2%), FE 19, FN 14 found, 14 near, no wrong place; Glen Shields validation 375 of 414, test 3,726 of 3,827 (1
+  near), nothing answered on E. Map 267.3 MB = 4.66 MB per km; engine 4.0 ms median, 7.6 ms largest (idle, 1,000
+  freeway queries); working memory at most 32.6 MB.
+- **8-byte quads (item 9).** 25-bit anchor and three 13-bit offsets in the order of the first map keyframe that saw an
+  object, side table for the rest: combined variant 160.2 MB = 2.79 MB per km, 4.4 ms, the same answers.
+- The quad pipeline's planar assumptions (vote bins in x, y, yaw; group neighbours; count grid in x, y; chance table
+  and local term with rotations about the vertical and horizontal shifts) are listed in scale_quads.md, not changed.
