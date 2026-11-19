@@ -2151,3 +2151,32 @@ Details, tables and commands: [scale_quads.md](scale_quads.md). Run ids `scale-q
   object, side table for the rest: combined variant 160.2 MB = 2.79 MB per km, 4.4 ms, the same answers.
 - The quad pipeline's planar assumptions (vote bins in x, y, yaw; group neighbours; count grid in x, y; chance table
   and local term with rotations about the vertical and horizontal shifts) are listed in scale_quads.md, not changed.
+
+## 2026-11-19: cloth simulation filter as the ground step, an ablation (agent "csf")
+
+Details, tables and commands: [extractor_csf.md](extractor_csf.md). Run ids `csf-*`, outputs `data/work/demos/csf/`.
+The user's instruction: ablate the filter, do not apply it. The default extractor and every stored cache, map and run
+are unchanged.
+
+- **Option.** `landmarks/objects.py`: `ground = "csf"` (off by default) takes the height above ground from the cloth of
+  the cloth simulation filter (package `cloth-simulation-filter` 1.1.7, extra `lidar`) in place of the 3 x 3 cell
+  minimum; the steps after the ground step do not change. The parameters enter the cache key only when the option is
+  set (default key `objects-ec9a8b6d43` tested). Processor code only; the GPU extractor has no such option.
+- **Not deterministic with threads.** The library's parallel cloth step changes the cloth with the thread count (up to
+  0.35 m on one scan between 1 and 4 threads). All object sets were extracted with one thread per process.
+- **Driver check.** The stored ground step through the new driver gives the stored map (68,699 objects, same
+  positions), the stored repeatability (61.5%) and the stored runs query by query (`csf-val-default`: triples 391,
+  quads 375 of 414, 523 of 523 statuses and poses equal); DigiForests M1 176, D2 282 / 236 (frozen line), as stored.
+- **Object level, Glen Shields validation** (414 in-map queries): stored ground step 187 objects per scan, 61.5% found
+  again within 0.8 m at the true pose, 107 matched (medians). Cloth variants (resolution 0.5 / 1 / 2 m, rigidness 1-3,
+  slope smoothing, split at 0.5 m): 168-181 objects, 60.7-64.0% found again, 93-106 matched. Higher share, fewer
+  matched objects: the cloth removes far high objects whose 3 x 3 window has no ground and low objects (it lies
+  0.04-0.13 m above the cell minimum). The route is flat (road grade at most 4%).
+- **Glen Shields validation, end to end** (no ICP; triples / quads of 414; stored 391 / 375): cloth with the
+  realtime_trees values 382 / 369; library defaults 375 / 371 (2 near quad answers); resolution 0.5 m (outside the
+  pre-set rule) 391 / 376 with as many queries gained as lost. No wrong place, no not-in-map query answered. The loss
+  is largest on the snow sequence (triples 72 to 65 and 61). No gain, so the test split was not run.
+- **DigiForests (sloped forest floor):** cloth 177 / 190 on M1 (stored 176), D2 across sessions 235 / 591 (282), inside
+  sessions 204 / 521 (236), fewer wrong answers (6 against 10, 2 against 4).
+- **Time per scan** (processor, under load): cell minimum 10 ms, cloth 189 ms (1 m, one thread), 103 ms (four threads),
+  1,414 ms (0.5 m, one thread); forest scans (40 m): 7.3 against 47.6 ms.
