@@ -57,10 +57,11 @@ def launch(name: str, grid: int, block: int, *args, shared: int = 0):
 
 
 # ---- stage 1: query triples ----------------------------------------------------------------------
-def pool(x: torch.Tensor, cfg, cap: int, take: int):
+def pool(x: torch.Tensor, cfg, cap: int, take: int, tag: torch.Tensor | None = None, weight: float = 1.0):
     """x (N, 3) float64. Same triples and order as ``core.tuples.query_pool`` (``wide_pool`` with 3 points and
     ``take`` neighbours, largest span first, at most ``cap``). Returns (pool (cap, 3) int32, number of triples
-    (1,) int32 on the GPU; rows beyond it undefined)."""
+    (1,) int32 on the GPU; rows beyond it undefined). ``tag`` (N,) bool and ``weight`` != 1: the cap with the tag
+    weight (``kernels.tag_cap``; off by default, the path without it is unchanged)."""
     n = len(x)
     assert n < 1 << 16, 'triple keys pack 16 bits per object index'
     if not 2 <= take <= 8:
@@ -83,6 +84,11 @@ def pool(x: torch.Tensor, cfg, cap: int, take: int):
     G = _blocks(28 * n, 256)
     rank = torch.zeros(28 * n, dtype=torch.int32, device=dev)
     launch('pool_rank3', G * G, 256, key, span, nvalid, i32(G), rank)
+    if tag is not None and weight != 1.0:           # tag weight: the whole ranked pool, then the weighted cap
+        from .kernels import tag_cap
+        full = torch.empty((28 * n, 3), dtype=torch.int32, device=dev)
+        launch('pool_write3', G, 256, key, nvalid, rank, i32(28 * n), full)
+        return tag_cap(full, nvalid, cap, tag, weight)
     launch('pool_write3', G, 256, key, nvalid, rank, i32(cap), out)
     return out, nvalid
 

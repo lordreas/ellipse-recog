@@ -22,27 +22,34 @@ class Landmarks:
     features: dict[str, np.ndarray] = field(default_factory=dict)  # name -> (M, D) float32, L2-normalised; NaN row = missing
     kind: str = ''
     extract_s: float = 0.0
+    tag: np.ndarray | None = None    # (M,) int8 kind of each landmark (0 = object, 1 = corner); None = all of one kind.
+                                     # Only the map builder (merge per tag) and the tag weight of the tuple selection
+                                     # read it (methods/ours_gpu.py ``tag_weight``)
 
     def __len__(self) -> int:
         return len(self.xyz)
 
     def take(self, idx) -> 'Landmarks':
         return Landmarks(self.xyz[idx], self.saliency[idx], self.size[idx],
-                         {k: v[idx] for k, v in self.features.items()}, self.kind, self.extract_s)
+                         {k: v[idx] for k, v in self.features.items()}, self.kind, self.extract_s,
+                         None if self.tag is None else self.tag[idx])
 
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         import os
         tmp = path.with_name(f'{path.stem}.{os.getpid()}.tmp.npz')   # unique per process: caches are shared
+        extra = {} if self.tag is None else {'tag': np.asarray(self.tag, np.int8)}
         np.savez(tmp, xyz=self.xyz, saliency=self.saliency, size=self.size, kind=np.array(self.kind),
-                 extract_s=np.array(self.extract_s), **{f'f_{k}': v.astype(np.float16) for k, v in self.features.items()})
+                 extract_s=np.array(self.extract_s), **extra,
+                 **{f'f_{k}': v.astype(np.float16) for k, v in self.features.items()})
         tmp.replace(path)
 
     @classmethod
     def load(cls, path: Path) -> 'Landmarks':
         z = np.load(path)
         feats = {k[2:]: z[k].astype(np.float32) for k in z.files if k.startswith('f_')}
-        return cls(z['xyz'], z['saliency'], z['size'], feats, str(z['kind']), float(z['extract_s']))
+        return cls(z['xyz'], z['saliency'], z['size'], feats, str(z['kind']), float(z['extract_s']),
+                   z['tag'] if 'tag' in z.files else None)
 
     @classmethod
     def empty(cls, kind: str) -> 'Landmarks':

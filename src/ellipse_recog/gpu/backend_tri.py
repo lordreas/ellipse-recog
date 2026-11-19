@@ -104,6 +104,8 @@ class TripleBackend:
         self._pinned = torch.empty((0, 3), dtype=torch.float64).pin_memory()
         self.member_cap = 2048                  # members of all groups per query before the repeat (validation: < 1k)
         self.repeats = 0                        # queries repeated because the member buffers were too small
+        # tag weight of the query cap (docs/spires_e2e.md; off by default): set per query by the method
+        self.query_tag, self.tag_weight = None, 1.0
 
     def upload(self, x_np: np.ndarray) -> torch.Tensor:
         n = len(x_np)
@@ -115,7 +117,7 @@ class TripleBackend:
 
     # ---- stages (exposed for the stage-by-stage comparison) --------------------------------------
     def pool(self, x):
-        return KT.pool(x, self.cfg, self.cap, int(self.cfg.take))
+        return KT.pool(x, self.cfg, self.cap, int(self.cfg.take), self.query_tag, self.tag_weight)
 
     def descriptors(self, x, pool, ntup):
         return KT.descriptors(x, pool, ntup, float(self.cfg.order_slack))
@@ -330,8 +332,8 @@ class TripleBackend:
 
     def warmup(self, compact: bool = False) -> None:
         """One query on map objects around the first one (kernel compilation, allocator)."""
-        xm = self.xm.cpu().numpy()
-        local = xm[np.linalg.norm(xm[:, :2] - xm[0, :2], axis=1) < 50] - xm[0]
+        from ..methods.ours_gpu import warmup_objects
+        local = warmup_objects(self.xm.cpu().numpy())
         if compact or self.mtup is None:
             self.run_compact(local)
         else:

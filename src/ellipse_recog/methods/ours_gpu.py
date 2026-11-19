@@ -92,6 +92,21 @@ def engine_map(workdir: Path, ecfg, map_select: dict | None = None) -> tuple[np.
     return z['x'], z['tuples'], z['hashes']
 
 
+WARMUP_MAX = 2300      # objects of the warm-up query (group_solve holds a query of at most 2,339 objects; the largest
+                       # warm-up of a stored Boreas map of `ours` is 2,043 objects, so nothing changes there)
+
+
+def warmup_objects(xy: np.ndarray) -> np.ndarray:
+    """The warm-up query: map objects within 50 m of the first one, relative to it; at most the ``WARMUP_MAX``
+    nearest (a dense indoor map holds more within 50 m; on Boreas the cap is not reached, so nothing changes there).
+    It only compiles the kernels and fills the allocator; its answer is not used."""
+    d = np.linalg.norm(xy[:, :2] - xy[0, :2], axis=1)
+    local = np.flatnonzero(d < 50)
+    if len(local) > WARMUP_MAX:
+        local = local[np.argsort(d[local], kind='stable')[:WARMUP_MAX]]
+    return xy[local] - xy[0]
+
+
 def object_order(lm) -> np.ndarray:
     """Map objects ordered by the first map keyframe that saw them (ties by index): objects of one triple are then
     close in this order (the 8-byte map triples of gpu/lookup_inplace.py, ``idx=16``)."""
@@ -106,11 +121,21 @@ class OursGpu(Ours):
     """``ours`` with the batch back-end on the GPU; the map is that of ``ours`` (same key, same folder)."""
 
     def __init__(self, gpu: dict | None = None, vote: dict | None = None, engine: dict | None = None,
-                 map_select: dict | None = None, vote3d: dict | None = None, **params):
+                 map_select: dict | None = None, vote3d: dict | None = None, tag_weight: float | None = None,
+                 **params):
         super().__init__(**params)
         self.map_select = None
         self.vote3d = None
         self._frame_uid = ''
+        # tag weight (docs/spires_e2e.md, off by default): a tuple with at least one tagged landmark (Landmarks.tag > 0,
+        # e.g. a three-plane corner) is w times as likely to be kept by the query cap (kernels.tag_cap: rank r / w) and
+        # by the stop list of the map tuples (map_select cap_random: weighted draw); w = 1 is the path without it
+        self.tag_weight = 1.0
+        if tag_weight is not None:          # only stored when set (frozen parameters)
+            if not float(tag_weight) > 0:
+                raise ValueError('tag_weight must be positive')
+            self.tag_weight = float(tag_weight)
+            self.params['tag_weight'] = float(tag_weight)
         if vote3d:          # upright-free vote bins (gpu/vote3d.py, docs/scale_vote3d.md); only stored when set
             from ..gpu.vote3d import parse_options
             self.vote3d = parse_options(dict(vote3d))
@@ -165,6 +190,21 @@ class OursGpu(Ours):
 
     map_registry_name = 'ours'      # the map is the one of ``ours`` (same key, same folder)
 
+    def _map_select(self) -> dict | None:
+        """The stop list of the map tuples, with the tag weight when it is on (part of the engine cache name)."""
+        if self.map_select and self.tag_weight != 1.0:
+            return {**self.map_select, 'weight': self.tag_weight}
+        return self.map_select
+
+    def _set_query_tag(self, lm) -> None:
+        """Tagged query landmarks for the weighted query cap (only with the tag weight on)."""
+        tag = getattr(lm, 'tag', None)
+        if self.tag_weight == 1.0 or tag is None:
+            self.backend.query_tag = None
+            return
+        import torch
+        self.backend.query_tag = torch.as_tensor(np.asarray(tag) > 0, device='cuda')
+
     def load_map(self, workdir) -> None:
         import torch
         from ..gpu.backend import DECISIONS, Backend, make_lookup
@@ -180,7 +220,7 @@ class OursGpu(Ours):
             torch.cuda.set_per_process_memory_fraction(min(1.0, g['gpu_memory_gb'] / total))
         if g['map'] == 'engine':
             from ..core.types import EngineConfig
-            xm, tuples, hashes = engine_map(workdir, EngineConfig(), self.map_select)
+            xm, tuples, hashes = engine_map(workdir, EngineConfig(), self._map_select())
             if xm.shape != self.lmap.xyz.shape or not np.array_equal(xm, self.lmap.xyz):
                 raise ValueError('the engine cache holds other map objects than landmarks.npz')
         elif self.map_select:
@@ -225,6 +265,7 @@ class OursGpu(Ours):
         take = (vote['query_take'] or self.params['tuple_take']) if vote else self.params['tuple_take']
         self.backend = Backend(self.index, self.cfg, cap=self.params['query_cap'], take=take, fused=g['fused'],
                                lookup=lookup)
+        self.backend.tag_weight = self.tag_weight
         self.decide = DECISIONS.get(g['decision'])
         if g['live_extraction']:
             from ..landmarks.base import make_extractor
@@ -232,7 +273,7 @@ class OursGpu(Ours):
         # warm-up (kernel compilation, allocator) on map objects around the first one, so that the first
         # query's time is not inflated
         xy = self.index.xy
-        local = xy[np.linalg.norm(xy[:, :2] - xy[0, :2], axis=1) < 50] - xy[0]
+        local = warmup_objects(xy)
         if vote:
             self.run_backend(local)
         else:
@@ -338,7 +379,7 @@ class OursGpu(Ours):
             total = torch.cuda.get_device_properties(0).total_memory / 2 ** 30
             torch.cuda.set_per_process_memory_fraction(min(1.0, g['gpu_memory_gb'] / total))
         self.lmap = LandmarkMap.load(workdir / 'landmarks.npz')
-        xm, tuples, hashes = engine_map(workdir, self.ecfg, self.map_select)
+        xm, tuples, hashes = engine_map(workdir, self.ecfg, self._map_select())
         if xm.shape != self.lmap.xyz.shape or not np.array_equal(xm, self.lmap.xyz):
             raise ValueError('the engine cache holds other map objects than landmarks.npz')
         lookup = None
@@ -348,6 +389,7 @@ class OursGpu(Ours):
             if lookup.get('idx') == 16:                # objects in the order of the first map keyframe that saw them
                 lookup['objorder'] = object_order(self.lmap)
         self.backend = TripleBackend(xm, tuples, hashes, self.ecfg, lookup=lookup)
+        self.backend.tag_weight = self.tag_weight
         del tuples, hashes
         if g['live_extraction']:
             from ..landmarks.base import make_extractor
@@ -415,8 +457,10 @@ class OursGpu(Ours):
                 from scipy.spatial.transform import Rotation
                 Q = Rotation.from_euler('y', float(self.vote3d.rotate_tilt_deg), degrees=True).as_matrix()
             x = np.ascontiguousarray(x @ Q.T)
+        self._set_query_tag(lm)
         t1 = time.perf_counter()
         res = self.run_backend(x)
+        self.backend.query_tag = None
         best, score, det = self._decide(res, x)
         if Q is not None and res.get('groups'):
             res['R'], res['R_pool'] = res['R'] @ Q, res['R_pool'] @ Q

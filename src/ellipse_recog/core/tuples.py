@@ -179,13 +179,42 @@ def stable_random(tuples: np.ndarray) -> np.ndarray:
     return z
 
 
+def tag_weighted_keys(tuples: np.ndarray, tagged: np.ndarray, weight: float) -> np.ndarray:
+    """Sort keys of the weighted random choice of ``cap_random`` (tag weight, docs/spires_e2e.md): the exponential race
+    of Efraimidis and Spirakis (2006). u = the pseudo-random number of :func:`stable_random` in (0, 1); key =
+    -ln(1 - u) / w with w = ``weight`` for a tuple with a tagged landmark (``tagged``) and 1 otherwise; the K
+    smallest keys of a cell stay. This is a draw without replacement with probabilities proportional to w: a tagged
+    tuple is w times as likely to be drawn first. The key grows with u, so with w = 1 it keeps the order of
+    :func:`stable_random` (ties of the 53-bit u are broken by the 64-bit number, see :func:`select_map_tuples`)."""
+    z = stable_random(tuples)
+    u = ((z >> np.uint64(11)).astype(np.float64) + 0.5) / float(1 << 53)
+    return -np.log1p(-u) / np.where(np.asarray(tagged, bool), float(weight), 1.0)
+
+
+def weighted_cap(tagged: np.ndarray, cap: int, weight: float) -> np.ndarray:
+    """Rows of a ranked tuple pool (rank order: largest span first) that the query cap keeps with the tag weight
+    (docs/spires_e2e.md). The cap is a deterministic ranking, not a draw; the closest equivalent of "w times as likely
+    to be kept": a tuple with a tagged landmark takes the rank r / w instead of r (r = 0, 1, ...), the ``cap`` tuples
+    with the smallest such rank stay (ties by r), in their original rank order. If the cap keeps the first share f of
+    a pool, a tagged tuple stays when its rank lies in the first share w f: under a uniform rank its chance to stay is
+    w times larger (at most 1). With w = 1, or a pool not larger than the cap, these are the first ``cap`` rows."""
+    n = len(tagged)
+    if n <= cap or weight == 1:
+        return np.arange(min(n, cap))
+    r = np.arange(n, dtype=np.float64)
+    eff = np.where(np.asarray(tagged, bool), r / float(weight), r)
+    return np.sort(np.lexsort((r, eff))[:cap])
+
+
 def select_map_tuples(tuples: np.ndarray, hashes: np.ndarray, spec: dict, hash_radius: float,
-                      view_count: np.ndarray | None = None):
+                      view_count: np.ndarray | None = None, tagged: np.ndarray | None = None):
     """Rows of the map tuples that a stop list keeps (sorted), and a dictionary that describes the selection.
 
     ``spec``: ``rule`` one of :data:`SELECT_RULES`, ``drop`` the share of the map tuples to remove (relative
     quantity, so that it transfers to a larger map), optional ``cell`` (default ``2 * hash_radius``, the cell of
-    the lookup grid).
+    the lookup grid), optional ``weight`` (tag weight w, ``cap_random`` only; default 1 = off): a tuple with a tagged
+    landmark (``tagged``, one flag per tuple) is w times as likely to be kept (:func:`tag_weighted_keys`); K is the
+    same as without the weight, only the choice inside a crowded cell changes.
 
     - ``cap_span``: at most K tuples per cell, the K with the longest horizontal |AB| (``hashes[:, 0]``) stay;
     - ``cap_random``: at most K tuples per cell, a fixed pseudo-random choice (:func:`stable_random`);
@@ -199,9 +228,17 @@ def select_map_tuples(tuples: np.ndarray, hashes: np.ndarray, spec: dict, hash_r
     rule = spec.get('rule')
     if rule not in SELECT_RULES:
         raise ValueError(f'map_select.rule must be one of {SELECT_RULES}')
-    unknown = set(spec) - {'rule', 'drop', 'cell', 'views'}
+    unknown = set(spec) - {'rule', 'drop', 'cell', 'views', 'weight'}
     if unknown:
         raise ValueError(f'unknown map_select keys {sorted(unknown)}')
+    weight = float(spec.get('weight', 1.0))
+    if weight != 1.0:
+        if rule != 'cap_random':
+            raise ValueError('map_select.weight (tag weight) is for rule = "cap_random"')
+        if tagged is None or len(tagged) != len(tuples):
+            raise ValueError('map_select.weight needs one tag flag per map tuple')
+        if not weight > 0:
+            raise ValueError('map_select.weight must be positive')
     if rule == 'min_views':
         if view_count is None or len(view_count) != len(tuples):
             raise ValueError('min_views needs the view count of every map tuple')
@@ -243,6 +280,9 @@ def select_map_tuples(tuples: np.ndarray, hashes: np.ndarray, spec: dict, hash_r
             score = -np.asarray(hashes[:, 0], np.float64)          # longest first
             tie = stable_random(tuples)
             order = np.lexsort((tie, score, inv))
+        elif weight != 1.0:                                           # tag weight (off by default)
+            order = np.lexsort((stable_random(tuples), tag_weighted_keys(tuples, tagged, weight), inv))
+            info.update(weight=weight, tagged=int(np.count_nonzero(tagged)))
         else:
             order = np.lexsort((stable_random(tuples), inv))
         first = np.r_[0, np.cumsum(n)[:-1]]                           # start of each cell in the sorted order

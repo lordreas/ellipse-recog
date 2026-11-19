@@ -90,10 +90,31 @@ def _count_warps(n: int) -> int:
 
 
 # ---- stage 1: query tuple selection ------------------------------------------------------------
-def pool(x: torch.Tensor, cfg, cap: int, take: int | None = None):
+def tag_cap(full: torch.Tensor, nvalid: torch.Tensor, cap: int, tag: torch.Tensor, weight: float):
+    """The query cap with the tag weight (``core.tuples.weighted_cap``, docs/spires_e2e.md) on the GPU. ``full``
+    (M, k) int32: the whole ranked pool (largest span first; the first ``nvalid`` rows are valid); ``tag`` (N,) bool:
+    the tagged query landmarks. A tuple with a tagged landmark takes the rank r / w; the ``cap`` tuples with the
+    smallest such rank stay (ties by r), in their original rank order. Returns (pool (cap, k) int32, nvalid): the
+    number of tuples before the cap, as without the weight."""
+    m = int(nvalid[0])
+    out = torch.empty((cap, full.shape[1]), dtype=torch.int32, device=full.device)
+    if m <= cap:
+        out[:m] = full[:m]
+        return out, nvalid
+    has = tag[full[:m].long()].any(1)
+    r = torch.arange(m, dtype=torch.float64, device=full.device)
+    eff = torch.where(has, r / float(weight), r)
+    keep = torch.sort(torch.argsort(eff, stable=True)[:cap]).values
+    out[:] = full[keep]
+    return out, nvalid
+
+
+def pool(x: torch.Tensor, cfg, cap: int, take: int | None = None, tag: torch.Tensor | None = None,
+         weight: float = 1.0):
     """x (N, 3) float64. Same tuples and order as ``_map_rule_pool(cap, take)``: ``take = None`` is
     ``tuple_pool``'s map rule (3 of the 5 nearest, distance test), an int is ``wide_pool`` (3 of the
-    ``take`` nearest, squared-distance test; ``take <= 5`` here).
+    ``take`` nearest, squared-distance test; ``take <= 5`` here). ``tag`` (N,) bool and ``weight`` != 1: the cap
+    with the tag weight (:func:`tag_cap`; off by default, the path without it is unchanged).
 
     Returns (pool (cap, 4) int32, number of tuples (1,) int32 on the GPU, rows beyond it undefined)."""
     n = len(x)
@@ -113,6 +134,10 @@ def pool(x: torch.Tensor, cfg, cap: int, take: int | None = None):
     rnb = cfg.neighborhood_radius if take is None else cfg.neighborhood_radius ** 2
     launch('pool_tuples', _blocks(10 * n, 128), 128, x, i32(n), i32(nn), near, f64(rnb), i32(take is not None),
            f64(cfg.min_span), f64(cfg.max_span), key, span, nvalid)
+    if tag is not None and weight != 1.0:           # tag weight: the whole ranked pool, then the weighted cap
+        full = torch.empty((10 * n, 4), dtype=torch.int32, device=dev)
+        launch('pool_rank', _blocks(10 * n, 256), 256, key, span, nvalid, i32(10 * n), full, shared=256 * 16)
+        return tag_cap(full, nvalid, cap, tag, weight)
     launch('pool_rank', _blocks(10 * n, 256), 256, key, span, nvalid, i32(cap), out, shared=256 * 16)
     return out, nvalid
 

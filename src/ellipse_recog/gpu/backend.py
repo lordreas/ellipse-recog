@@ -120,6 +120,8 @@ class Backend:
             self.tup = (self.mtuples, None, None, None, None, np.int32(0))
         self.member_cap = 16384             # members of all groups per query before the repeat (compact pipeline)
         self.repeats = 0
+        # tag weight of the query cap (docs/spires_e2e.md; off by default): set per query by the method
+        self.query_tag, self.tag_weight = None, 1.0
         if impl == 'kernels':
             self.lookup = lookup if lookup is not None else K.HashGridK(index.hashes, cfg.hash_radius, device)
             self._objects = None             # dense grid of the top-count decision, built on first use
@@ -151,8 +153,9 @@ class Backend:
 
     # ---- stages (kernels) ----------------------------------------------------------------------
     def pool(self, x: torch.Tensor):
-        """x (N, 3) float64 -> (pool (cap, 4) int32, number of tuples (1,) int32)."""
-        return K.pool(x, self.cfg, self.cap, self.take)
+        """x (N, 3) float64 -> (pool (cap, 4) int32, number of tuples (1,) int32). With ``query_tag`` (N,) bool and
+        ``tag_weight`` != 1 the cap keeps tuples with a tagged landmark preferentially (``kernels.tag_cap``)."""
+        return K.pool(x, self.cfg, self.cap, self.take, self.query_tag, self.tag_weight)
 
     def descriptors(self, x, pool, ntuples):
         """-> (h (24 cap, 6) float64, good (24 cap,) uint8), slot = 24 x tuple + ordering."""

@@ -13,7 +13,9 @@ tuple fields of the configuration), so a second run does not rebuild the tuples.
 
 ``map_select`` (scale plan S4, off by default): a stop list on the map tuples, ``{rule, drop[, cell]}`` of
 ``core.tuples.select_map_tuples`` (or ``{rule = 'min_views', views}``: only tuples formed in at least that many
-map views); it is part of the cache name (:func:`engine_cache_path`) only when set.
+map views); it is part of the cache name (:func:`engine_cache_path`) only when set. ``weight`` in it (the tag weight
+of ``ours_gpu.tag_weight``, docs/spires_e2e.md): map tuples with a tagged map object (``LandmarkMap.tag``) are that
+many times as likely to be kept by ``cap_random``.
 
 Debug payload (runner's ``debug/<method>/<uid>.npz``): the files of the multi-modal phase, plus map-frame
 positions in integer centimetres (the runner stores floats as float16, 2 m steps at 2 km):
@@ -98,7 +100,11 @@ def build_engine(workdir: Path, ecfg, map_select: dict | None = None, cache: boo
         else:
             tuples, hashes = map_tuples(m.x, m.views, ecfg)
         nv = map_tuple_views(m.x, m.views, ecfg, tuples) if map_select.get('rule') == 'min_views' else None
-        rows, info = select_map_tuples(tuples, hashes, map_select, ecfg.hash_radius, nv)
+        tagged = None
+        if float(map_select.get('weight', 1.0)) != 1.0:     # tag weight (docs/spires_e2e.md): tuples with a tagged object
+            tag = np.zeros(len(lm.xyz), np.int8) if lm.tag is None else np.asarray(lm.tag)
+            tagged = (tag[np.asarray(tuples, np.int64)] > 0).any(1)
+        rows, info = select_map_tuples(tuples, hashes, map_select, ecfg.hash_radius, nv, tagged)
         log(f'  map tuple selection {map_select}: {info}')
         m.meta['map_select'] = info
         engine = (Engine(m, ecfg, tuples=tuples[rows], hashes=hashes[rows]) if gpu
