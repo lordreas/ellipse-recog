@@ -11,8 +11,9 @@ from .kernels import _blocks, f64, i32
 from .kernels_tri import PERM3
 
 SRC = K.SRC.with_name('scale.cu')
-_CODE = SRC.with_name('tup.cuh').read_text() + SRC.read_text()   # read at import: a running process compiles
-                                                                   # the source it started with
+# read at import: a running process compiles the source it started with; item_math.cuh: the per-item maths shared
+# with the CPU engine
+_CODE = SRC.with_name('item_math.cuh').read_text() + SRC.with_name('tup.cuh').read_text() + SRC.read_text()
 
 
 @functools.lru_cache(None)

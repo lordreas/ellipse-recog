@@ -1,16 +1,15 @@
 // Kernels of the scale work (docs/scale_plan.md, items S1 and S2) for the triples, loaded by ../kernels_scale.py.
 // Compiled without fused multiply-add (explicit fma() calls stay), like the exact kernels of triples.cu, whose
-// operation order they repeat. kernels_scale.py prepends PERM3 (the 6 orderings of 3 points, itertools order).
+// operation order they repeat. kernels_scale.py prepends PERM3 (the 6 orderings of 3 points, itertools order) and
+// item_math.cuh (the fit and the bin key, shared with the CPU engine; TRI_OX, TRI_OZ).
 
 typedef long long i64;
 
 #define S2_SENT 0x7fffffffffffffffLL
-#define TRI_OX (1LL << 21)
-#define TRI_OZ (1LL << 11)
 #define LOW48 0x0000ffffffffffffLL
 
 // tri_fit of triples.cu for one (slot, map tuple row): tq = (t, heading); returns the rms residual. Same
-// arithmetic, same order.
+// arithmetic, same order (tri_fit_pts of item_math.cuh).
 __device__ __forceinline__ double fit4(int slot, i64 row, const int* __restrict__ pool, const double* __restrict__ xq,
                                        const Tup& tup, const double* __restrict__ xm, double (&tq)[4])
 {
@@ -24,40 +23,7 @@ __device__ __forceinline__ double fit4(int slot, i64 row, const int* __restrict_
 #pragma unroll
         for (int d = 0; d < 3; ++d) { S[k][d] = xq[3 * qv + d]; T[k][d] = xm[3 * (i64)mv + d]; }
     }
-    const double third = 1.0 / 3.0;
-    double sc[3], tc[3], a[3][3], b[3][3];
-#pragma unroll
-    for (int d = 0; d < 3; ++d) {
-        sc[d] = ((S[0][d] + S[1][d]) + S[2][d]) * third;
-        tc[d] = ((T[0][d] + T[1][d]) + T[2][d]) * third;
-    }
-#pragma unroll
-    for (int k = 0; k < 3; ++k)
-#pragma unroll
-        for (int d = 0; d < 3; ++d) { a[k][d] = S[k][d] - sc[d]; b[k][d] = T[k][d] - tc[d]; }
-    double p[3];
-#pragma unroll
-    for (int k = 0; k < 3; ++k) p[k] = a[k][0] * b[k][1] - a[k][1] * b[k][0];
-    const double num = (p[0] + p[2]) + p[1];
-    const double e0 = a[0][0] * b[0][0], e1 = a[0][1] * b[0][1], e2 = a[1][0] * b[1][0], e3 = a[1][1] * b[1][1],
-                 e4 = a[2][0] * b[2][0], e5 = a[2][1] * b[2][1];
-    const double den = ((e0 + e4) + e2) + ((e1 + e5) + e3);
-    const double ang = atan2(num, den);
-    const double c = cos(ang), s = sin(ang);
-    double tr[3];
-    tr[0] = tc[0] - fma(-s, sc[1], c * sc[0]);
-    tr[1] = tc[1] - fma(c, sc[1], s * sc[0]);
-    tr[2] = tc[2] - sc[2];
-    double q[3];
-#pragma unroll
-    for (int k = 0; k < 3; ++k) {
-        const double m0 = S[k][0] * c + S[k][1] * (-s), m1 = S[k][0] * s + S[k][1] * c, m2 = S[k][2];
-        const double r0 = (m0 + tr[0]) - T[k][0], r1 = (m1 + tr[1]) - T[k][1], r2 = (m2 + tr[2]) - T[k][2];
-        q[k] = (r0 * r0 + r2 * r2) + r1 * r1;
-    }
-    tq[0] = tr[0]; tq[1] = tr[1]; tq[2] = tr[2];
-    tq[3] = atan2(s, c);
-    return sqrt(((q[0] + q[2]) + q[1]) * third);
+    return tri_fit_pts(S, T, tq);
 }
 
 // candidate key (slot << 32 | layout row) -> tq, ok (0 = passes the residual gate, -1 = not)
@@ -82,17 +48,7 @@ extern "C" __global__ void tri_fit_c(const i64* __restrict__ cand, int n, const 
 // (sorted bin keys with run lengths); everything else is recomputed from the candidate keys.
 // =============================================================================================
 
-// bin key of grid g (tri_vote_bins of triples.cu, same arithmetic)
-__device__ __forceinline__ i64 bin_key(const double (&p)[4], int g, double inv_cell, double inv_ang, int nang)
-{
-    const double shift = g ? 0.5 : 0.0;
-    const i64 kx = (i64)floor(__dadd_rn(__dmul_rn(p[0], inv_cell), shift));
-    const i64 ky = (i64)floor(__dadd_rn(__dmul_rn(p[1], inv_cell), shift));
-    const i64 kz = (i64)floor(__dadd_rn(__dmul_rn(p[2], inv_cell), shift));
-    i64 ka = (i64)floor(__dadd_rn(__dmul_rn(p[3], inv_ang), shift)) % nang;
-    if (ka < 0) ka += nang;
-    return ((i64)g << 62) | ((kx + TRI_OX) << 40) | ((ky + TRI_OX) << 18) | ((kz + TRI_OZ) << 6) | ka;
-}
+// bin_key (the bin key of grid g, tri_vote_bins of triples.cu) is in item_math.cuh.
 
 // Bin key of grid g of every candidate (sentinel: fails the residual gate, or an earlier ordering of the same query
 // triple with the same map triple is in the same bin: the reference counts distinct (query triple, map triple)

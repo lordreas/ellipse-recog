@@ -14,3 +14,7 @@ viewer.html
 external/standalone/
 external/native_runtime/
 .vscode/
+
+# CPU engine builds (src/ellipse_recog/cpu/build.py) and the ISPC release binary (docs/scale_cpu.md)
+src/ellipse_recog/cpu/_build/
+external/ispc/

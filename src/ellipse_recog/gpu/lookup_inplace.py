@@ -35,8 +35,9 @@ import torch
 from .kernels import _arg, _blocks, f32, f64, i32
 
 SRC = Path(__file__).with_name('cuda') / 'lookup_inplace.cu'
-_CODE = (SRC.with_name('tup.cuh').read_text() + SRC.read_text())   # read at import: a running process compiles
-                                                                     # the source it started with
+# read at import: a running process compiles the source it started with; item_math.cuh: the per-item maths shared
+# with the CPU engine
+_CODE = (SRC.with_name('item_math.cuh').read_text() + SRC.with_name('tup.cuh').read_text() + SRC.read_text())
 MARGIN = 1e-3                    # metres added to the radius for the box pruning (float rounding)
 FMTS = {'f32': 0, 'f16': 1, 'fx16': 2, 'rel8': 3, 'none': 4}
 BYTES = {'f32': 4, 'f16': 2, 'fx16': 2, 'rel8': 1, 'none': 0}

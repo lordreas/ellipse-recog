@@ -40,7 +40,7 @@ def _table(name: str, a: np.ndarray) -> str:
 @functools.lru_cache(None)
 def _module(exact: bool):
     import cupy as cp
-    code = _table('PERM', PERM) + _table('COMBO', COMBO) + SRC.read_text()
+    code = _table('PERM', PERM) + _table('COMBO', COMBO) + SRC.with_name('item_math.cuh').read_text() + SRC.read_text()
     opts = ('--std=c++17', '--fmad=false' if exact else '--fmad=true')
     return cp.RawModule(code=code, options=opts)
 

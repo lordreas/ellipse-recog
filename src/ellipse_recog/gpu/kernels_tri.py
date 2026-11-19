@@ -32,7 +32,8 @@ EXACT = ('knn8', 'pool_triples', 'pool_rank3', 'pool_write3', 'tri_descriptors',
 def _module(exact: bool):
     import cupy as cp
     code = (K._table('PERM', K.PERM) + K._table('COMBO', K.COMBO) + K._table('PERM3', PERM3)
-            + K._table('COMBO2', COMBO2) + K.SRC.read_text() + SRC.read_text())
+            + K._table('COMBO2', COMBO2) + SRC.with_name('item_math.cuh').read_text() + K.SRC.read_text()
+            + SRC.read_text())
     opts = ('--std=c++17', '--fmad=false' if exact else '--fmad=true')
     return cp.RawModule(code=code, options=opts)
 

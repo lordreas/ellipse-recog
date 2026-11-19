@@ -35,165 +35,16 @@ typedef unsigned long long u64;
 
 #include <cuda_fp16.h>
 
-// float32 sum of the squared differences in torch's order of a contiguous last dimension (measured)
-template <int D> __device__ __forceinline__ float dsum(const float (&s)[D]);
-template <> __device__ __forceinline__ float dsum<4>(const float (&s)[4])
-{
-    return __fadd_rn(__fadd_rn(s[0], s[2]), __fadd_rn(s[1], s[3]));
-}
-template <> __device__ __forceinline__ float dsum<5>(const float (&s)[5])
-{
-    return __fadd_rn(__fadd_rn(__fadd_rn(s[0], s[4]), s[2]), __fadd_rn(s[1], s[3]));
-}
-template <> __device__ __forceinline__ float dsum<6>(const float (&s)[6])
-{
-    return __fadd_rn(__fadd_rn(__fadd_rn(s[0], s[4]), s[2]), __fadd_rn(__fadd_rn(s[1], s[5]), s[3]));
-}
-
-struct Geo {
-    const float* lo;        // (D,) float32 grid origin of HashGrid
-    float r, cinv, r2;      // radius (float32), float32(1) / float32(2 r), float32(r * r)
-    double cell, half;      // 2 r and r in float64 (boxes)
-    double reach2;          // (r + MARGIN)^2
-    int bits, ncells, top_step;
-};
+// The radius test of a map tuple, the cells of a bucket and the descriptors recomputed from the map objects (dsum,
+// Geo, bucket_cell, find_cell, tri_desc_m, edot, quad_hit, quad_pre) are in item_math.cuh, shared with the CPU engine.
 
 // descriptor of one map triple from its three objects (core/triples._descriptor, float64; FMT 4)
 __device__ __forceinline__ void tri_desc(const double* __restrict__ xm, const Tup& tup, i64 e, float (&v)[5])
 {
     int mm[3];
     tri_objs(tup, e, mm);
-    const i64 a = mm[0], b = mm[1], c = mm[2];
-    const double ax = xm[3 * a], ay = xm[3 * a + 1], az = xm[3 * a + 2];
-    const double d0 = xm[3 * b] - ax, d1 = xm[3 * b + 1] - ay;
-    const double L = sqrt(d0 * d0 + d1 * d1);
-    const double Lc = fmax(L, 1e-30);
-    const double ux = d0 / Lc, uy = d1 / Lc;
-    const double rx = xm[3 * c] - ax, ry = xm[3 * c + 1] - ay;
-    v[0] = (float)L;
-    v[1] = (float)(rx * ux + ry * uy);
-    v[2] = (float)((-rx) * uy + ry * ux);
-    v[3] = (float)(xm[3 * b + 2] - az);
-    v[4] = (float)(xm[3 * c + 2] - az);
+    tri_desc_m(xm, mm, v);
 }
-
-// Descriptor of one map quad from its four objects (FMT 4, D = 6): Descriptor.encode_ordered of the 3D frame descriptor
-// of tuplehash in float64 with numpy's operation order (no fused multiply-add): np.linalg.norm sums the three squares
-// in order, ((s0 + s1) + s2); np.einsum sums three products as (p0 + p2) + p1 (its SIMD horizontal sum; measured on
-// the machine that built the map caches, numpy 2.4); np.cross is a1 b2 - a2 b1, ... The map quad rows hold the
-// objects in canonical order (Descriptor.canonical), so the stored descriptor is encode_ordered(x[row]).
-__device__ __forceinline__ double edot(const double (&a)[3], const double (&b)[3])
-{
-    return (a[0] * b[0] + a[2] * b[2]) + a[1] * b[1];
-}
-// float32 radius test of map quad e against the probe qf, the descriptor computed number by number:
-// each squared difference is at most the float32 sum of all six (the terms are not negative and rounding is
-// monotone), so the test stops as soon as one exceeds r2 (same result as the full test); the objects C and D are
-// loaded only when the numbers before them pass. ip_quad_desc64 below computes the same numbers (check, tests).
-__device__ __forceinline__ bool quad_hit(const double* __restrict__ xm, const int (&m)[4], const float (&qf)[6],
-                                         float r2)
-{
-    float s[6];
-    const i64 ia = m[0], ib = m[1];
-    const double a0 = xm[3 * ia], a1 = xm[3 * ia + 1], a2 = xm[3 * ia + 2];
-    double u[3] = {xm[3 * ib] - a0, xm[3 * ib + 1] - a1, xm[3 * ib + 2] - a2};
-    const double length = sqrt((u[0] * u[0] + u[1] * u[1]) + u[2] * u[2]);
-    float df = __fsub_rn((float)length, qf[0]);
-    s[0] = __fmul_rn(df, df);
-    if (s[0] > r2) return false;
-    const double nu = fmax(length, 1e-30);
-    u[0] = u[0] / nu; u[1] = u[1] / nu; u[2] = u[2] / nu;
-    const i64 ic = m[2];
-    const double r0[3] = {xm[3 * ic] - a0, xm[3 * ic + 1] - a1, xm[3 * ic + 2] - a2};
-    const double al0 = edot(r0, u);
-    df = __fsub_rn((float)al0, qf[1]);
-    s[1] = __fmul_rn(df, df);
-    if (s[1] > r2) return false;
-    double n[3];
-#pragma unroll
-    for (int d = 0; d < 3; ++d) n[d] = r0[d] - al0 * u[d];
-    const double hv = sqrt((n[0] * n[0] + n[1] * n[1]) + n[2] * n[2]);
-    const double nv = fmax(hv, 1e-30);
-    n[0] = n[0] / nv; n[1] = n[1] / nv; n[2] = n[2] / nv;
-    df = __fsub_rn((float)edot(r0, n), qf[2]);
-    s[2] = __fmul_rn(df, df);
-    if (s[2] > r2) return false;
-    const i64 id = m[3];
-    const double r1[3] = {xm[3 * id] - a0, xm[3 * id + 1] - a1, xm[3 * id + 2] - a2};
-    df = __fsub_rn((float)edot(r1, u), qf[3]);
-    s[3] = __fmul_rn(df, df);
-    if (s[3] > r2) return false;
-    df = __fsub_rn((float)edot(r1, n), qf[4]);
-    s[4] = __fmul_rn(df, df);
-    if (s[4] > r2) return false;
-    double w[3];
-    w[0] = u[1] * n[2] - u[2] * n[1];
-    w[1] = u[2] * n[0] - u[0] * n[2];
-    w[2] = u[0] * n[1] - u[1] * n[0];
-    df = __fsub_rn((float)edot(r1, w), qf[5]);
-    s[5] = __fmul_rn(df, df);
-    return dsum<6>(s) <= r2;
-}
-
-// Float32 pre-test of map quad e (only rejects; quad_hit decides every quad it keeps). The six numbers v'_k are
-// computed in float32 from the float64 coordinate differences to A. With m_k a bound of the float32 error of number k,
-// lb_k = max(|v'_k - q_k| - m_k, 0) is a lower bound of the real distance in that number, so sum lb_k^2 > (r + 1e-4)^2
-// proves that the real distance exceeds r + 1e-4 m and the exact float32 test (rounding errors of a few micrometres)
-// rejects the quad. The partial sum is tested after every number (it only grows). Error bounds, first order, with
-// u = 2^-24 and M the largest of |AB|, |AC|, |AD| (float32, no fused multiply-add in this module): |AB| 4.5 u M, the
-// along-AB numbers of C and D 13 u M, the height h of C 52 u M, the numbers of D on the unit normal n and on
-// w = u x n 110 u M^2 / h + 19 u M. The margins below are 3.5 to 5 times these bounds; the sum is compared with
-// (r + 1e-4)^2 (1 + 2e-5) to cover its own rounding. Degenerate quads (|AB| or h small against the error) skip the
-// numbers that divide by them. QPRE = 0 switches the pre-test off.
-#ifndef QPRE
-#define QPRE 1
-#endif
-#define QP_ADD(v, k, m)                                                     \
-    {                                                                       \
-        const float dd_ = fabsf((v) - qf[k]) - (m);                          \
-        if (dd_ > 0.f) acc += dd_ * dd_;                                    \
-        if (acc > RR) return false;                                         \
-    }
-__device__ __forceinline__ bool quad_pre(const double* __restrict__ xm, const int (&m)[4], const float (&qf)[6],
-                                         float r2)
-{
-    if (!QPRE) return true;
-    const float U = 5.9604645e-08f;                          // 2^-24
-    const float R = sqrtf(r2) + 1e-4f;
-    const float RR = (R * R) * 1.00002f;
-    float acc = 0.f;
-    const i64 ia = m[0], ib = m[1];
-    const double a0 = xm[3 * ia], a1 = xm[3 * ia + 1], a2 = xm[3 * ia + 2];
-    const float d0 = (float)(xm[3 * ib] - a0), d1 = (float)(xm[3 * ib + 1] - a1), d2 = (float)(xm[3 * ib + 2] - a2);
-    const float L = sqrtf((d0 * d0 + d1 * d1) + d2 * d2);
-    float M = L;
-    QP_ADD(L, 0, 16.f * U * M);
-    if (!(L > 1e-3f)) return true;
-    const float ux = d0 / L, uy = d1 / L, uz = d2 / L;
-    const i64 ic = m[2];
-    const float c0 = (float)(xm[3 * ic] - a0), c1 = (float)(xm[3 * ic + 1] - a1), c2 = (float)(xm[3 * ic + 2] - a2);
-    M = fmaxf(M, sqrtf((c0 * c0 + c1 * c1) + c2 * c2));
-    const float al0 = (c0 * ux + c1 * uy) + c2 * uz;
-    QP_ADD(al0, 1, 64.f * U * M);
-    float n0 = c0 - al0 * ux, n1 = c1 - al0 * uy, n2 = c2 - al0 * uz;
-    const float hv = sqrtf((n0 * n0 + n1 * n1) + n2 * n2);
-    QP_ADD(hv, 2, 256.f * U * M);
-    const i64 id = m[3];
-    const float f0 = (float)(xm[3 * id] - a0), f1 = (float)(xm[3 * id + 1] - a1), f2 = (float)(xm[3 * id + 2] - a2);
-    M = fmaxf(M, sqrtf((f0 * f0 + f1 * f1) + f2 * f2));
-    const float al1 = (f0 * ux + f1 * uy) + f2 * uz;
-    QP_ADD(al1, 3, 64.f * U * M);
-    if (!(hv > 0.01f) || !(hv > 4096.f * U * M)) return true;
-    n0 = n0 / hv; n1 = n1 / hv; n2 = n2 / hv;
-    const float m45 = U * (512.f * M * M / hv + 128.f * M);
-    const float v4 = (f0 * n0 + f1 * n1) + f2 * n2;
-    QP_ADD(v4, 4, m45);
-    const float w0 = uy * n2 - uz * n1, w1 = uz * n0 - ux * n2, w2 = ux * n1 - uy * n0;
-    const float v5 = (f0 * w0 + f1 * w1) + f2 * w2;
-    QP_ADD(v5, 5, m45);
-    return true;
-}
-#undef QP_ADD
 
 // float64 descriptors of map quads (check of the arithmetic of quad_hit against the stored descriptors): out (n, 6)
 extern "C" __global__ void ip_quad_desc64(const double* __restrict__ xm, const int* __restrict__ mtup, i64 n,
@@ -372,24 +223,9 @@ __device__ void ip_pass(const double* __restrict__ q, int W, const unsigned char
             i64 key = 0, cidx[D];
             bool in = true;
             double box2 = 0.0;
-#pragma unroll
-            for (int d = 0; d < D; ++d) {
-                const i64 base = (i64)floorf(__fmul_rn(__fsub_rn(__fsub_rn(qf[d], g.r), g.lo[d]), g.cinv));
-                const i64 c = base + ((o >> (D - 1 - d)) & 1);
-                cidx[d] = c;
-                in &= c >= 0 && c < side;
-                key = (key << g.bits) | (c < 0 ? 0 : (c >= side ? side - 1 : c));
-                const double b0 = (double)g.lo[d] + (double)c * g.cell, b1 = b0 + g.cell, qd = (double)qf[d];
-                const double t = fmax(fmax(b0 - qd, qd - b1), 0.0);
-                box2 += t * t;
-            }
+            bucket_cell<D>(qf, o, g, side, cidx, key, in, box2);
             int pos = -1;
-            if (in && box2 <= g.reach2) {
-                int a = 0;
-                for (int step = g.top_step; step > 0; step >>= 1)
-                    if (a + step <= g.ncells && ukeys[a + step - 1] < key) a += step;
-                if (a < g.ncells && ukeys[a] == key) pos = a;
-            }
+            if (in && box2 <= g.reach2) find_cell(ukeys, g, key, pos);
             if (pos >= 0) {
                 float corner[D];
                 float step = 0.f;
@@ -552,24 +388,9 @@ __device__ void ip_pass_q(const double* __restrict__ q, const unsigned char* __r
             i64 key = 0, cidx[D];
             bool in = true;
             double box2 = 0.0;
-#pragma unroll
-            for (int d = 0; d < D; ++d) {
-                const i64 base = (i64)floorf(__fmul_rn(__fsub_rn(__fsub_rn(qf[d], g.r), g.lo[d]), g.cinv));
-                const i64 c = base + ((o >> (D - 1 - d)) & 1);
-                cidx[d] = c;
-                in &= c >= 0 && c < side;
-                key = (key << g.bits) | (c < 0 ? 0 : (c >= side ? side - 1 : c));
-                const double b0 = (double)g.lo[d] + (double)c * g.cell, b1 = b0 + g.cell, qd = (double)qf[d];
-                const double t = fmax(fmax(b0 - qd, qd - b1), 0.0);
-                box2 += t * t;
-            }
+            bucket_cell<D>(qf, o, g, side, cidx, key, in, box2);
             int pos = -1;
-            if (in && box2 <= g.reach2) {
-                int a = 0;
-                for (int step = g.top_step; step > 0; step >>= 1)
-                    if (a + step <= g.ncells && ukeys[a + step - 1] < key) a += step;
-                if (a < g.ncells && ukeys[a] == key) pos = a;
-            }
+            if (in && box2 <= g.reach2) find_cell(ukeys, g, key, pos);
             if (pos >= 0) {
                 int nb = 0;
                 if constexpr (SUB == 0) {

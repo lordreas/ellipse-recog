@@ -175,13 +175,8 @@ extern "C" __global__ void pool_write3(const i64* __restrict__ key, const int* _
 // h = [L, C along AB, C across AB, z_B - z_A, z_C - z_A], horizontal frame of AB
 // =============================================================================================
 
-__device__ __forceinline__ double hdist(const double (&p)[3][3], int a, int b)
-{
-    const double dx = p[a][0] - p[b][0], dy = p[a][1] - p[b][1];
-    return sqrt(dx * dx + dy * dy);
-}
-
-// One thread per (triple, ordering): slot = 6 * triple + ordering (index into PERM3).
+// One thread per (triple, ordering): slot = 6 * triple + ordering (index into PERM3). The descriptor and the slack
+// rule: tri_query_desc of item_math.cuh (shared with the CPU engine).
 extern "C" __global__ void tri_descriptors(const double* __restrict__ x, const int* __restrict__ pool,
                                            const int* __restrict__ ntuples, int cap, double slack, double slack3,
                                            double* __restrict__ h, unsigned char* __restrict__ good)
@@ -198,26 +193,12 @@ extern "C" __global__ void tri_descriptors(const double* __restrict__ x, const i
 #pragma unroll
         for (int d = 0; d < 3; ++d) p[k][d] = x[3 * i + d];
     }
-    const double h01 = hdist(p, 0, 1), h02 = hdist(p, 0, 2), h12 = hdist(p, 1, 2);
-    const double longest = fmax(fmax(h01, h02), h12);
-    bool ok = h01 >= (longest - slack) - 1e-10;
-    ok &= h02 <= (h12 + slack3) + 1e-10;
-    const double d0 = p[1][0] - p[0][0], d1 = p[1][1] - p[0][1];
-    const double L = sqrt(d0 * d0 + d1 * d1);
-    const double Lc = fmax(L, 1e-30);
-    const double ux = d0 / Lc, uy = d1 / Lc;
-    const double rx = p[2][0] - p[0][0], ry = p[2][1] - p[0][1];
     double v[5];
-    v[0] = L;
-    v[1] = rx * ux + ry * uy;
-    v[2] = (-rx) * uy + ry * ux;
-    v[3] = p[1][2] - p[0][2];
-    v[4] = p[2][2] - p[0][2];
-    bool finite = true;
+    const bool ok = tri_query_desc(p, slack, slack3, v);
     double* out = h + 5 * (i64)s;
 #pragma unroll
-    for (int d = 0; d < 5; ++d) { out[d] = v[d]; finite &= isfinite(v[d]); }
-    good[s] = ok && L > 1e-6 && finite;
+    for (int d = 0; d < 5; ++d) out[d] = v[d];
+    good[s] = ok;
 }
 
 // =============================================================================================

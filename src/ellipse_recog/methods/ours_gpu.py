@@ -126,7 +126,7 @@ class OursGpu(Ours):
             raise ValueError("gpu.tuple must be 'quad' or 'triple_gravity'")
         if self.triple:
             from ..core.engine import config_from_dict, config_to_dict
-            from ..gpu.backend_tri import check_config
+            from ..gpu.tri_config import check_config
             if self.params['gpu']['decision'] != 'vote' or vote:
                 raise ValueError('triples: gpu.decision = "vote", values under `engine` (no `vote` table)')
             self.ecfg = config_from_dict(engine)
@@ -271,14 +271,27 @@ class OursGpu(Ours):
         p = chance_at(self.chance, res['t'][top])
         shc = None
         if self.params['gpu']['nfa_local'] and res['count'][top] > 0:     # as the engine: the pooled pose
-            from ..gpu.kernels_tri import shift_counts
-            grid = self.backend.objects if self.triple else self.backend._vote_grid
-            shc = shift_counts(res['R_pool'][top], res['t_pool'][top], NFA_SHIFTS,
-                               self.backend.upload(np.asarray(x, np.float64)), grid)
+            shc = self._shift_counts(res['R_pool'][top], res['t_pool'][top], NFA_SHIFTS, x)
         best, score, det = decide_nfa(res['count'], res['votes'], res['t'], n, int(res['fits']), p, None,
                                       min_tests=self.n_views, shift_counts=shc)
         det['chance_p'] = p
         return best, score, det
+
+    def _shift_counts(self, R, t, shifts, x) -> np.ndarray:
+        """Counts of the local term: the query at the pose (R, t + shift) for every shift (kernels_tri.shift_counts)."""
+        from ..gpu.kernels_tri import shift_counts
+        grid = self.backend.objects if self.triple else self.backend._vote_grid
+        return shift_counts(R, t, shifts, self.backend.upload(np.asarray(x, np.float64)), grid)
+
+    def _mem_begin(self) -> None:
+        import torch
+        torch.cuda.reset_peak_memory_stats()
+
+    def _mem_end(self, res: dict) -> dict:
+        """Memory, not time (columns t_gpu_peak_mb, t_gpu_resident_mb, as ours_engine): working memory = peak - resident."""
+        import torch
+        return {'gpu_peak_mb': torch.cuda.max_memory_allocated() / 2 ** 20,
+                'gpu_resident_mb': torch.cuda.memory_allocated() / 2 ** 20}
 
     def _warm_live(self) -> None:
         if self.live is not None:
@@ -359,16 +372,13 @@ class OursGpu(Ours):
 
     def _localize_vote(self, x, lm, timing) -> Estimate:
         """Vote-first decision; the outputs of ``ours_vote.localize``."""
-        import torch
-        torch.cuda.reset_peak_memory_stats()
+        self._mem_begin()
         t1 = time.perf_counter()
         res = self.run_backend(x)
         best, score, det = self._decide(res, x)
         timing.update(res.get('timing', {}))
         timing['backend_s'] = time.perf_counter() - t1
-        # memory, not time (columns t_gpu_peak_mb, t_gpu_resident_mb, as ours_engine): working memory = peak - resident
-        timing['gpu_peak_mb'] = torch.cuda.max_memory_allocated() / 2 ** 20
-        timing['gpu_resident_mb'] = torch.cuda.memory_allocated() / 2 ** 20
+        timing.update(self._mem_end(res))
         stats = {k: int(res[k]) for k in ('tuples', 'probes', 'candidates', 'fits', 'groups')}
         # members of the groups (compact pipelines; triples: largest of the two stages), repeated query
         stats.update({k: int(res[k]) for k in ('members', 'repeated') if k in res})

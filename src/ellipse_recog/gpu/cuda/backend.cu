@@ -6,8 +6,8 @@
 // counts and votes are compiled with contraction; they decide against a radius, and the decision
 // is exact because every value close to the radius is recomputed in float64.
 //
-// kernels.py prepends the tables PERM (the 24 orderings of four points, itertools order) and
-// COMBO (the 10 3-subsets of five neighbours).
+// kernels.py prepends the tables PERM (the 24 orderings of four points, itertools order),
+// COMBO (the 10 3-subsets of five neighbours) and item_math.cuh (the per-item maths shared with the CPU engine).
 
 typedef long long i64;
 #define FULL 0xffffffffu
@@ -169,13 +169,9 @@ extern "C" __global__ void pool_rank(const i64* __restrict__ key, const double* 
 // stage 2: the 24 orderings of every tuple and their descriptors (Descriptor.variants, frame 3D 4)
 // =============================================================================================
 
-__device__ __forceinline__ double dot3(const double (&a)[3], const double (&b)[3])
-{
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-}
-
 // One thread per (tuple, ordering): slot = 24 * tuple + ordering. good[slot] = 1 if the ordering
-// passes the rule of Descriptor.variants and encode_ordered marks it valid.
+// passes the rule of Descriptor.variants and encode_ordered marks it valid (quad_query_desc of item_math.cuh, shared
+// with the CPU engine).
 extern "C" __global__ void descriptors(const double* __restrict__ x, const int* __restrict__ pool,
                                        const int* __restrict__ ntuples, int cap, double noise,
                                        double* __restrict__ h, unsigned char* __restrict__ good)
@@ -193,58 +189,12 @@ extern "C" __global__ void descriptors(const double* __restrict__ x, const int* 
 #pragma unroll
         for (int d = 0; d < 3; ++d) { p[k][d] = x[3 * i + d]; finite &= isfinite(p[k][d]); }
     }
-    double dist[4][4], longest = 0.0;
-#pragma unroll
-    for (int a = 0; a < 4; ++a)
-#pragma unroll
-        for (int b = 0; b < 4; ++b) {
-            const double dx = p[a][0] - p[b][0], dy = p[a][1] - p[b][1], dz = p[a][2] - p[b][2];
-            dist[a][b] = sqrt(dx * dx + dy * dy + dz * dz);
-            longest = fmax(longest, dist[a][b]);
-        }
-    const double slack = 6 * noise + 1e-10;
-    bool ok = dist[0][1] >= longest - slack;
-    const double s0 = ((dist[0][0] + dist[0][1]) + dist[0][2]) + dist[0][3];
-    const double s1 = ((dist[1][0] + dist[1][1]) + dist[1][2]) + dist[1][3];
-    ok &= s0 <= s1 + 4 * slack;
-    // u: unit base direction, as in variants and encode_ordered
-    double u[3] = {p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]};
-    const double length = sqrt(dot3(u, u));
-    const double nu = fmax(length, 1e-30);
-    u[0] = u[0] / nu; u[1] = u[1] / nu; u[2] = u[2] / nu;
-    double rel[2][3], along[2], height[2];
-#pragma unroll
-    for (int k = 0; k < 2; ++k) {
-#pragma unroll
-        for (int d = 0; d < 3; ++d) rel[k][d] = p[2 + k][d] - p[0][d];
-        along[k] = dot3(rel[k], u);
-        double e[3];
-#pragma unroll
-        for (int d = 0; d < 3; ++d) e[d] = rel[k][d] - along[k] * u[d];
-        height[k] = sqrt(dot3(e, e));
-    }
-    ok &= height[0] >= fmax(height[0], height[1]) - slack;
-    // encode_ordered
-    bool valid = finite && length > 1e-8;
-    double v[3];
-#pragma unroll
-    for (int d = 0; d < 3; ++d) v[d] = rel[0][d] - along[0] * u[d];
-    const double hv = sqrt(dot3(v, v));
-    valid &= hv > 1e-6 * length;
-    const double nv = fmax(hv, 1e-30);
-    v[0] = v[0] / nv; v[1] = v[1] / nv; v[2] = v[2] / nv;
-    double w[3];
-    w[0] = u[1] * v[2] - u[2] * v[1];
-    w[1] = u[2] * v[0] - u[0] * v[2];
-    w[2] = u[0] * v[1] - u[1] * v[0];
+    double v[6];
+    const bool ok = quad_query_desc(p, finite, noise, v);
     double* out = h + 6 * (i64)s;
-    out[0] = length;
-    out[1] = along[0];
-    out[2] = dot3(rel[0], v);
-    out[3] = along[1];
-    out[4] = dot3(rel[1], v);
-    out[5] = dot3(rel[1], w);
-    good[s] = ok && valid;
+#pragma unroll
+    for (int d = 0; d < 6; ++d) out[d] = v[d];
+    good[s] = ok;
 }
 
 // =============================================================================================
@@ -352,211 +302,8 @@ extern "C" __global__ void grid_lookup(const double* __restrict__ q, const unsig
 // cyclic Jacobi when the largest eigenvalue is not separated)
 // =============================================================================================
 
-template <int I, int J> __device__ __forceinline__ double cof(const double (&A)[4][4])
-{
-    constexpr int r0 = I == 0 ? 1 : 0, r1 = I <= 1 ? 2 : 1, r2 = I <= 2 ? 3 : 2;
-    constexpr int c0 = J == 0 ? 1 : 0, c1 = J <= 1 ? 2 : 1, c2 = J <= 2 ? 3 : 2;
-    const double m = A[r0][c0] * (A[r1][c1] * A[r2][c2] - A[r1][c2] * A[r2][c1])
-                   - A[r0][c1] * (A[r1][c0] * A[r2][c2] - A[r1][c2] * A[r2][c0])
-                   + A[r0][c2] * (A[r1][c0] * A[r2][c1] - A[r1][c1] * A[r2][c0]);
-    return ((I + J) & 1) ? -m : m;
-}
-
-template <int J> __device__ __forceinline__ void adj_col(const double (&A)[4][4], double (&v)[4])
-{
-    v[0] = cof<0, J>(A); v[1] = cof<1, J>(A); v[2] = cof<2, J>(A); v[3] = cof<3, J>(A);
-}
-
-template <int P, int Q> __device__ __forceinline__ void jrot(double (&A)[4][4], double (&V)[4][4])
-{
-    const double apq = A[P][Q];
-    if (apq == 0.0) return;
-    const double theta = (A[Q][Q] - A[P][P]) / (2.0 * apq);
-    const double tt = (theta >= 0 ? 1.0 : -1.0) / (fabs(theta) + sqrt(theta * theta + 1.0));
-    const double c = 1.0 / sqrt(tt * tt + 1.0), s = tt * c;
-#pragma unroll
-    for (int k = 0; k < 4; ++k) {
-        const double akp = A[k][P], akq = A[k][Q];
-        A[k][P] = c * akp - s * akq; A[k][Q] = s * akp + c * akq;
-    }
-#pragma unroll
-    for (int k = 0; k < 4; ++k) {
-        const double apk = A[P][k], aqk = A[Q][k];
-        A[P][k] = c * apk - s * aqk; A[Q][k] = s * apk + c * aqk;
-    }
-#pragma unroll
-    for (int k = 0; k < 4; ++k) {
-        const double vkp = V[k][P], vkq = V[k][Q];
-        V[k][P] = c * vkp - s * vkq; V[k][Q] = s * vkp + c * vkq;
-    }
-}
-
-__device__ void jacobi_top(const double (&N)[4][4], double (&v)[4])
-{
-    double A[4][4], V[4][4];
-#pragma unroll
-    for (int a = 0; a < 4; ++a)
-#pragma unroll
-        for (int b = 0; b < 4; ++b) { A[a][b] = N[a][b]; V[a][b] = a == b; }
-    for (int sweep = 0; sweep < 30; ++sweep) {
-        const double off = A[0][1] * A[0][1] + A[0][2] * A[0][2] + A[0][3] * A[0][3]
-                         + A[1][2] * A[1][2] + A[1][3] * A[1][3] + A[2][3] * A[2][3];
-        const double dia = A[0][0] * A[0][0] + A[1][1] * A[1][1] + A[2][2] * A[2][2] + A[3][3] * A[3][3];
-        if (off <= 1e-32 * dia) break;
-        jrot<0, 1>(A, V); jrot<0, 2>(A, V); jrot<0, 3>(A, V);
-        jrot<1, 2>(A, V); jrot<1, 3>(A, V); jrot<2, 3>(A, V);
-    }
-    int best = 0;
-    double bv = A[0][0];
-#pragma unroll
-    for (int k = 1; k < 4; ++k)
-        if (A[k][k] > bv) { bv = A[k][k]; best = k; }
-#pragma unroll
-    for (int k = 0; k < 4; ++k) v[k] = best == 0 ? V[k][0] : best == 1 ? V[k][1] : best == 2 ? V[k][2] : V[k][3];
-}
-
-// One step of inverse iteration: v <- (A)^-1 v / |.|, LU with partial pivoting; pivots below `tiny`
-// (A is singular up to rounding) are replaced by `tiny`.
-__device__ void inverse_step(const double (&A)[4][4], double (&v)[4], double tiny)
-{
-    double L[4][4], b[4], rp[4];
-#pragma unroll
-    for (int r = 0; r < 4; ++r) {
-        b[r] = v[r];
-#pragma unroll
-        for (int c = 0; c < 4; ++c) L[r][c] = A[r][c];
-    }
-#pragma unroll
-    for (int col = 0; col < 4; ++col) {
-        int p = col;
-        double pm = fabs(L[col][col]);
-#pragma unroll
-        for (int r = col + 1; r < 4; ++r)
-            if (fabs(L[r][col]) > pm) { pm = fabs(L[r][col]); p = r; }
-#pragma unroll
-        for (int r = col + 1; r < 4; ++r)
-            if (r == p) {
-#pragma unroll
-                for (int c = 0; c < 4; ++c) { const double tmp = L[col][c]; L[col][c] = L[r][c]; L[r][c] = tmp; }
-                const double tb = b[col]; b[col] = b[r]; b[r] = tb;
-            }
-        double piv = L[col][col];
-        if (fabs(piv) < tiny) piv = piv < 0 ? -tiny : tiny;
-        rp[col] = 1.0 / piv;
-#pragma unroll
-        for (int r = col + 1; r < 4; ++r) {
-            const double f = L[r][col] * rp[col];
-#pragma unroll
-            for (int c = col + 1; c < 4; ++c) L[r][c] -= f * L[col][c];
-            b[r] -= f * b[col];
-        }
-    }
-#pragma unroll
-    for (int r = 3; r >= 0; --r) {
-        double acc = b[r];
-#pragma unroll
-        for (int c = r + 1; c < 4; ++c) acc -= L[r][c] * v[c];
-        v[r] = acc * rp[r];
-    }
-    const double nv = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2] + v[3] * v[3]);
-#pragma unroll
-    for (int r = 0; r < 4; ++r) v[r] = v[r] / nv;
-}
-
-// Rotation of Horn's solution from the cross-covariance m[a][b] = sum s_a t_b; l0 is an upper bound of
-// the largest eigenvalue of Horn's matrix (Newton's method starts there).
-__device__ void horn_rotation(const double (&m)[3][3], double l0, double (&R)[9])
-{
-    const double xx = m[0][0], xy = m[0][1], xz = m[0][2], yx = m[1][0], yy = m[1][1], yz = m[1][2],
-                 zx = m[2][0], zy = m[2][1], zz = m[2][2];
-    const double N[4][4] = {{xx + yy + zz, yz - zy, zx - xz, xy - yx},
-                            {yz - zy, xx - yy - zz, xy + yx, zx + xz},
-                            {zx - xz, xy + yx, -xx + yy - zz, yz + zy},
-                            {xy - yx, zx + xz, yz + zy, -xx - yy + zz}};
-    // characteristic polynomial l^4 + c2 l^2 + c1 l + c0 (N is traceless)
-    double fro = 0.0;
-#pragma unroll
-    for (int a = 0; a < 3; ++a)
-#pragma unroll
-        for (int b = 0; b < 3; ++b) fro += m[a][b] * m[a][b];
-    const double c2 = -2.0 * fro;
-    const double det = xx * (yy * zz - yz * zy) - xy * (yx * zz - yz * zx) + xz * (yx * zy - yy * zx);
-    const double c1 = -8.0 * det;
-    const double c0 = N[0][0] * cof<0, 0>(N) + N[0][1] * cof<0, 1>(N) + N[0][2] * cof<0, 2>(N) + N[0][3] * cof<0, 3>(N);
-    double l = l0;                                        // upper bound of the largest eigenvalue
-    for (int it = 0; it < 60; ++it) {
-        const double l2 = l * l, b = (l2 + c2) * l, a = b + c1;
-        const double den = 2.0 * l2 * l + b + a;
-        if (den == 0.0) break;
-        const double step = (a * l + c0) / den;
-        l -= step;
-        if (fabs(step) <= 1e-15 * fabs(l) || step == 0.0) break;
-    }
-    double A[4][4];
-#pragma unroll
-    for (int a = 0; a < 4; ++a)
-#pragma unroll
-        for (int b = 0; b < 4; ++b) A[a][b] = N[a][b] - (a == b ? l : 0.0);
-    const double d0 = fabs(cof<0, 0>(A)), d1 = fabs(cof<1, 1>(A)), d2 = fabs(cof<2, 2>(A)), d3 = fabs(cof<3, 3>(A));
-    double v[4];
-    const double dm = fmax(fmax(d0, d1), fmax(d2, d3));
-    const double scale = fmax(fabs(l), 1e-300);
-    if (!(dm > 0.0) || !isfinite(dm)) jacobi_top(N, v);
-    else {
-        if (dm == d0) adj_col<0>(A, v);
-        else if (dm == d1) adj_col<1>(A, v);
-        else if (dm == d2) adj_col<2>(A, v);
-        else adj_col<3>(A, v);
-        // The adjugate column has an error of about eps / gap^2 when the two largest eigenvalues are
-        // close (measured: 8e-7 at a relative gap of 2e-5); inverse iteration brings it to eps / gap.
-        inverse_step(A, v, 0x1p-60 * scale);
-        inverse_step(A, v, 0x1p-60 * scale);
-    }
-    const double nq = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2] + v[3] * v[3]);
-    const double w = v[0] / nq, x = v[1] / nq, y = v[2] / nq, z = v[3] / nq;
-    R[0] = w * w + x * x - y * y - z * z; R[1] = 2 * (x * y - w * z);         R[2] = 2 * (x * z + w * y);
-    R[3] = 2 * (x * y + w * z);         R[4] = w * w - x * x + y * y - z * z; R[5] = 2 * (y * z - w * x);
-    R[6] = 2 * (x * z - w * y);         R[7] = 2 * (y * z + w * x);         R[8] = w * w - x * x - y * y + z * z;
-}
-
-// S, T: four source (query) and target (map) points. Output R (row-major), t with T ~ R S + t,
-// and the root mean square residual, as tuplehash.index.fit_rigid.
-__device__ void fit4(const double (&S)[4][3], const double (&T)[4][3], double (&R)[9], double (&t)[3], double& rms)
-{
-    double sc[3], tc[3];
-#pragma unroll
-    for (int d = 0; d < 3; ++d) {
-        sc[d] = (((S[0][d] + S[1][d]) + S[2][d]) + S[3][d]) / 4.0;
-        tc[d] = (((T[0][d] + T[1][d]) + T[2][d]) + T[3][d]) / 4.0;
-    }
-    double s[4][3], u[4][3], m[3][3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}}, g = 0.0;
-#pragma unroll
-    for (int i = 0; i < 4; ++i)
-#pragma unroll
-        for (int d = 0; d < 3; ++d) {
-            s[i][d] = S[i][d] - sc[d];
-            u[i][d] = T[i][d] - tc[d];
-            g += s[i][d] * s[i][d] + u[i][d] * u[i][d];
-        }
-#pragma unroll
-    for (int i = 0; i < 4; ++i)
-#pragma unroll
-        for (int a = 0; a < 3; ++a)
-#pragma unroll
-            for (int b = 0; b < 3; ++b) m[a][b] += s[i][a] * u[i][b];
-    horn_rotation(m, 0.5 * g, R);
-#pragma unroll
-    for (int d = 0; d < 3; ++d) t[d] = tc[d] - (R[3 * d] * sc[0] + R[3 * d + 1] * sc[1] + R[3 * d + 2] * sc[2]);
-    double e2 = 0.0;
-#pragma unroll
-    for (int i = 0; i < 4; ++i)
-#pragma unroll
-        for (int d = 0; d < 3; ++d) {
-            const double e = R[3 * d] * s[i][0] + R[3 * d + 1] * s[i][1] + R[3 * d + 2] * s[i][2] - u[i][d];
-            e2 += e * e;
-        }
-    rms = sqrt(e2 / 4.0);
-}
+// cof, adj_col, jrot, jacobi_top, inverse_step, horn_rotation and fit4 (rigid fit from four point pairs) are in
+// item_math.cuh, shared with the CPU engine.
 
 // Pair key (slot << 32 | map tuple row) -> ordered query tuple, map tuple and their points.
 __device__ __forceinline__ void load_pair(i64 key, const int* __restrict__ pool, const double* __restrict__ xq,
@@ -1343,18 +1090,7 @@ __device__ __forceinline__ bool q2_fit(i64 key, const int* __restrict__ pool, co
     return rms <= fit_radius;
 }
 
-// bin key of grid g (vote_bins3, the grid bit 62 included)
-__device__ __forceinline__ i64 q2_bin(const double (&R)[9], const double (&t)[3], int g, double cell, double yaw_step,
-                                      int nyaw)
-{
-    const double yaw = atan2(R[3], R[0]);
-    const double shift = g ? 0.5 : 0.0;
-    const i64 kx = (i64)floor(t[0] / cell + shift) + (1LL << 22);
-    const i64 ky = (i64)floor(t[1] / cell + shift) + (1LL << 22);
-    i64 ka = (i64)floor(yaw / yaw_step + shift) % nyaw;
-    if (ka < 0) ka += nyaw;
-    return ((i64)g << 62) | (kx << 32) | (ky << 8) | ka;
-}
+// q2_bin (bin key of grid g, vote_bins3 with the grid bit 62) is in item_math.cuh.
 
 // Bin key of grid g of every candidate: the sentinel when it fails the residual gate, or when an earlier ordering of
 // the same query tuple with the same map quad (twin mask) passes the gate and falls into the same bin (the reference
