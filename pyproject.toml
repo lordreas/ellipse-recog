@@ -18,8 +18,8 @@ dependencies = [
 [project.optional-dependencies]
 # Boreas data layer (devkit for pose conversion and de-skewing, image I/O, tables)
 boreas = ["asrl-pyboreas>=2.0", "opencv-python>=4.8", "pandas>=2.2"]
-# ICP: common refinement and ground-truth check
-lidar = ["small-gicp>=1.0"]
+# ICP: common refinement and ground-truth check; cloth simulation filter (ground ablation of the object extractor)
+lidar = ["small-gicp>=1.0", "cloth-simulation-filter>=1.1"]
 # Playback
 viz = ["rerun-sdk>=0.42"]
 # Learned image features: CLIP, DINOv2, SAM, local features and matching

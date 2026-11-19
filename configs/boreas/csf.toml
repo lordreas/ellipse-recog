@@ -1,0 +1,339 @@
+# Ablation of the ground step of the object extractor (docs/extractor_csf.md): the cloth simulation filter (CSF)
+# in place of the 3 x 3 cell minimum. The default extractor does not change; `ground = "csf"` is an option of
+# landmarks/objects.py (off by default). Settings are chosen on Glen Shields validation only.
+#
+# Object level (scripts/study/csf_ground.py): [base] holds the landmark parameters of the combined variants
+# (ours_gpu_tri_comb, ours_gpu_quad_comb); [variants.<name>] adds the ground step.
+#   OMP_NUM_THREADS=1 scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python scripts/study/csf_ground.py \
+#       extract --variant csf_base --workers 4
+#   env -u PYTHONPATH uv run python scripts/study/csf_ground.py objects --variant csf_base
+# End to end (methods below; run ids csf-*):
+#   scripts/tools/gpu_lock.sh shared scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python -m \
+#       ellipse_recog.eval.run --config configs/boreas/csf.toml --methods csf_tri_comb --split validation \
+#       --run-id csf-val-tri
+
+[run]
+name = "csf"
+map_split = "outbound"
+sets = ["A", "B", "B2", "C", "D", "E"]
+split = "validation"
+budget_s = 2.0
+refine = false                 # ICP is not run (user decision of 2026-11-18)
+
+[base]                         # landmark parameters of ours_gpu_tri_comb and ours_gpu_quad_comb (kernels_gs.toml)
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+
+# ---- object-level variants (Glen Shields validation): the stored ground step, then the cloth filter
+[variants.grid]                # the stored extractor (3 x 3 minimum of 2 m cells); its cache already exists
+[variants.csf_base]            # realtime_trees values: library defaults with slope smoothing off, no split
+ground = "csf"
+[variants.csf_base.csf]
+[variants.csf_lib]             # library defaults: slope smoothing on, split at 0.5 m
+ground = "csf"
+[variants.csf_lib.csf]
+slope_smooth = true
+class_threshold = 0.5
+[variants.csf_r05]             # cloth resolution 0.5 m
+ground = "csf"
+[variants.csf_r05.csf]
+resolution = 0.5
+[variants.csf_r2]              # cloth resolution 2 m (realtime_trees offline notebook)
+ground = "csf"
+[variants.csf_r2.csf]
+resolution = 2.0
+[variants.csf_rig1]            # rigidness 1 (steep slopes in the paper)
+ground = "csf"
+[variants.csf_rig1.csf]
+rigidness = 1
+[variants.csf_rig2]            # rigidness 2 (relief in the paper)
+ground = "csf"
+[variants.csf_rig2.csf]
+rigidness = 2
+[variants.csf_smooth]          # slope smoothing on (library default)
+ground = "csf"
+[variants.csf_smooth.csf]
+slope_smooth = true
+[variants.csf_t05]             # the library's split at 0.5 m (library default class threshold)
+ground = "csf"
+[variants.csf_t05.csf]
+class_threshold = 0.5
+
+# ---- end to end: the stored combined variants (default ground; their maps and caches exist and are only read)
+[methods.ours_gpu_tri_comb]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_tri_comb.gpu]
+decision = "vote"
+tuple = "triple_gravity"
+live_extraction = false
+gpu_memory_gb = 4.0
+lookup = "inplace:fmt=none"
+compact = true
+[methods.ours_gpu_tri_comb.engine]
+take = 8
+vote_dof = "gravity"
+decision = "nfa"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.ours_gpu_tri_comb.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+max_candidates = 4000000
+nfa_local = true
+[methods.ours_gpu_tri_comb.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_tri_comb.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_gpu_tri_comb.map_select]
+rule = "cap_random"
+drop = 0.2
+
+[methods.ours_gpu_quad_comb]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_quad_comb.gpu]
+decision = "vote"
+lookup = "inplace:fmt=none"
+compact = true
+accept = "nfa"
+nfa_local = true
+map = "engine"
+live_extraction = false
+gpu_memory_gb = 4.0
+[methods.ours_gpu_quad_comb.vote]
+groups = 8
+cell = 3.0
+yaw_step_deg = 10.0
+pool_radii = [4.0, 0.8, 0.8]
+weighted = false
+final_radius = 0.4
+accept_count = 20.0
+accept_slope = 0.16
+max_candidates = 4000000
+[methods.ours_gpu_quad_comb.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_quad_comb.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_gpu_quad_comb.map_select]
+rule = "cap_random"
+drop = 0.10
+
+# ---- end to end with the cloth filter: the combined variants, map and queries re-extracted with `ground = "csf"`
+# (everything else as above). csf_*_base: the realtime_trees values (variant csf_base).
+[methods.csf_tri_base]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.csf_tri_base.gpu]
+decision = "vote"
+tuple = "triple_gravity"
+live_extraction = false
+gpu_memory_gb = 4.0
+lookup = "inplace:fmt=none"
+compact = true
+[methods.csf_tri_base.engine]
+take = 8
+vote_dof = "gravity"
+decision = "nfa"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.csf_tri_base.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+max_candidates = 4000000
+nfa_local = true
+[methods.csf_tri_base.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+ground = "csf"
+[methods.csf_tri_base.landmark_params.csf]
+[methods.csf_tri_base.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.csf_tri_base.map_select]
+rule = "cap_random"
+drop = 0.2
+
+[methods.csf_quad_base]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.csf_quad_base.gpu]
+decision = "vote"
+lookup = "inplace:fmt=none"
+compact = true
+accept = "nfa"
+nfa_local = true
+map = "engine"
+live_extraction = false
+gpu_memory_gb = 4.0
+[methods.csf_quad_base.vote]
+groups = 8
+cell = 3.0
+yaw_step_deg = 10.0
+pool_radii = [4.0, 0.8, 0.8]
+weighted = false
+final_radius = 0.4
+accept_count = 20.0
+accept_slope = 0.16
+max_candidates = 4000000
+[methods.csf_quad_base.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+ground = "csf"
+[methods.csf_quad_base.landmark_params.csf]
+[methods.csf_quad_base.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.csf_quad_base.map_select]
+rule = "cap_random"
+drop = 0.10
+
+# csf_*_lib: library defaults (variant csf_lib: slope smoothing on, split at 0.5 m)
+[methods.csf_tri_lib]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.csf_tri_lib.gpu]
+decision = "vote"
+tuple = "triple_gravity"
+live_extraction = false
+gpu_memory_gb = 4.0
+lookup = "inplace:fmt=none"
+compact = true
+[methods.csf_tri_lib.engine]
+take = 8
+vote_dof = "gravity"
+decision = "nfa"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.csf_tri_lib.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+max_candidates = 4000000
+nfa_local = true
+[methods.csf_tri_lib.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+ground = "csf"
+[methods.csf_tri_lib.landmark_params.csf]
+slope_smooth = true
+class_threshold = 0.5
+[methods.csf_tri_lib.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.csf_tri_lib.map_select]
+rule = "cap_random"
+drop = 0.2
+
+[methods.csf_quad_lib]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.csf_quad_lib.gpu]
+decision = "vote"
+lookup = "inplace:fmt=none"
+compact = true
+accept = "nfa"
+nfa_local = true
+map = "engine"
+live_extraction = false
+gpu_memory_gb = 4.0
+[methods.csf_quad_lib.vote]
+groups = 8
+cell = 3.0
+yaw_step_deg = 10.0
+pool_radii = [4.0, 0.8, 0.8]
+weighted = false
+final_radius = 0.4
+accept_count = 20.0
+accept_slope = 0.16
+max_candidates = 4000000
+[methods.csf_quad_lib.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+ground = "csf"
+[methods.csf_quad_lib.landmark_params.csf]
+slope_smooth = true
+class_threshold = 0.5
+[methods.csf_quad_lib.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.csf_quad_lib.map_select]
+rule = "cap_random"
+drop = 0.10

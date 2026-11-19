@@ -29,6 +29,18 @@ min_points = 8
 max_range = 40.0
 voxel = 0.1
 position = "axis"
+# Ablation of 2026-11-19 (docs/extractor_csf.md): the frozen "trunks" values with the cloth simulation filter as the
+# ground step (landmarks/objects.py, ground = "csf"; realtime_trees values: library defaults, slope smoothing off).
+[extract.trunks_csf]
+min_height = 0.5
+max_height = 3.0
+max_footprint = 1.2
+min_extent_z = 1.0
+min_points = 8
+max_range = 40.0
+voxel = 0.1
+ground = "csf"
+[extract.trunks_csf.csf]
 
 [map]
 merge_radius = 0.6         # m (ours: 0.6)
