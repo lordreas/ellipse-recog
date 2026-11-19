@@ -441,3 +441,72 @@ machine, 1,000 freeway queries, exclusive GPU lock):
 
 **Open for the user:** which quad map form is the reference: 16-byte quads (4.66 MB per km, 3.99 ms) or 8-byte
 quads (2.79 MB per km, 4.40 ms; same answers).
+
+### 10.6 Upright-free voting for the quads (2026-11-19; [scale_vote3d.md](scale_vote3d.md))
+
+**User's decision of 2026-11-19: the upright-free quads are the quad reference.** Method `v3_quat_nb_q`
+(`configs/boreas/vote3d_gs.toml`, `vote3d_fw.toml`): the combined quads of section 10.5 with new vote bins.
+
+- **Bins:** x and y in bins of 3 m, and the full 3D rotation as a unit quaternion on the faces of the 4D cube
+  (18 cells per face axis, about 10 deg). One grid; the 1,024 largest bins are summed with their 243 neighbours.
+  The rotation is binned in the frame of the first query tuple, so no axis of the sensor is special.
+- **Results** (counts recomputed by the lead from the result files; today's x, y, yaw bins in brackets): Glen
+  Shields validation 378 found (375), test 3,739 (3,726); freeway FA 5,342 (94.1%), FB 550 (93.5%), FC 1,773
+  (35.8%), FE 19, FN 12 (5,301 / 542 / 1,695 / 19 / 14); 11 near answers, no answer at a wrong place.
+- **Rotation test:** each query turned by a random 3D rotation gives the same status in 523 of 523, 4,442 of 4,442
+  and 16,646 of 16,647 queries. With today's bins a pitch of 60 / 80 / 85 / 90 deg gives 370 / 354 / 342 / 315 found
+  on Glen Shields validation.
+- **Variants that did not help on Glen Shields validation:** a rotation gate inside the groups (373 to 376), z bins
+  of 3 m (372), the permutohedral lattice (374 to 375, working memory 304 MB on the freeway), a 6-DoF chance model
+  (13 to 17 of 109 not-in-map queries pass the bound).
+- **Caveats:** the number of summed bins was changed from 64 to 1,024 on validation (370 to 378); 2 of 615
+  not-in-map test queries pass the bound and are refused by the ratio rule only; the chance table and the local
+  term still use the level form; the object extractor still needs the vertical; the CPU engine (section 10.7) has
+  today's bins only.
+- **Merged code check** (run `scale-m-gs-val-merge`): `ours_gpu_quad_comb` 523 of 523 equal to `scale-q-gs-val-comb`;
+  `v3_quat_nb_q` 523 of 523 equal to `scale-v-gs-val-D2`.
+
+### 10.7 The query path on the processor (2026-11-19; [scale_cpu.md](scale_cpu.md))
+
+Methods `ours_cpu_tri_comb` and `ours_cpu_quad_comb`: the combined variants in C++ with OpenMP, the lookup loop also
+in ISPC; the per-item maths is one header shared with the kernels (`gpu/cuda/item_math.cuh`). No GPU library is loaded.
+
+- **Same answers** (checked by the lead from the runs `scale-c-f-*`): same status as the GPU in every query of Glen
+  Shields validation (523), test (4,442) and the freeway (16,647), triples and quads; largest position difference
+  2.2e-11 m.
+- **Time per query**, freeway map, idle machine (Ryzen 7 9800X3D, 8 cores), median of 1,000 queries:
+
+  | Freeway, ms | 1 thread | 8 threads | 16 threads | GPU | Map in RAM |
+  |---|---|---|---|---|---|
+  | triples, plain C++ | 323.8 | 45.8 | 35.0 | 7.16 | 354.3 MB (6.2 MB per km) |
+  | triples, ISPC | 183.8 | 26.8 | 25.9 | | 354.3 MB |
+  | triples, ISPC, stored descriptors | 98.6 | 17.6 | 16.7 | | 878.9 MB (15.3 MB per km) |
+  | quads, plain C++ | 403.7 | 55.9 | 37.3 | 3.99 | 264.5 MB (4.6 MB per km) |
+  | quads, ISPC | 184.8 | 26.0 | 22.7 | | 264.5 MB |
+  | quads, ISPC, stored descriptors | 56.3 | 10.9 | 9.7 | | 593.0 MB (10.3 MB per km) |
+
+- **Memory against time:** without stored descriptors each tested map tuple loads 3 or 4 objects from scattered
+  memory (a median freeway query tests 18 to 26 million tuples); the GPU hides this wait, the processor does not.
+  Stored descriptors (6 float32 per quad, 5 per triple) are read in order: the lookup of the quads drops from 17.2
+  to 3.4 ms at 16 threads, for 328.5 MB more RAM.
+- Working memory per query: quads 17 MB median, 52 MB largest; triples 40 to 48 MB median, 202 MB largest.
+- An AVX2-only build with ISPC is 16% (triples) and 35% (quads) slower at 8 threads, 1 to 3% with stored descriptors.
+- **Caveats:** ISPC and the option variants were checked on the 1,523 bench queries, the plain C++ path on all sets;
+  NEON is not built; the upright-free bins of section 10.6 are not in the CPU engine; one block of timings was
+  repeated because a wait loop of the agent used one core (the tables use the clean rows only).
+
+### 10.8 Extractor studies (2026-11-19): cloth simulation filter, plane clusters, corners
+
+Ablations only; no default was changed.
+
+- **Cloth simulation filter as the ground step** ([extractor_csf.md](extractor_csf.md)): Glen Shields validation,
+  triples 391 with today's ground step against 382 (values of the realtime trees code), 375 (library defaults) and
+  391 (0.5 m cloth); quads 375 against 369 / 371 / 376; DigiForests D2 282 to 235 and 236 to 204; 189 ms per scan
+  against 10 ms (one thread).
+- **Landmarks without a vertical** ([extractor_planes.md](extractor_planes.md); Oxford Spires, Christ Church 02 as
+  the map, 03 as the queries, and Glen Shields): plane-removal clusters repeat as often as today's objects in the
+  town (60.0% within 0.8 m) and less indoors (one scan 66.3% against 83.8%, 1 s submap 78.5% against 81.2%); their
+  chance level is about twice as high. Three-plane corners are precise (3 to 9 cm) and rare (median 0 per scan).
+  Today's objects levelled by the IMU repeat as well as levelled by the ground truth (83.8% against 84.4%).
+- **Next (agent started 2026-11-19):** end-to-end runs on the Christ Church pair with the upright-free quads, and
+  corners added to today's objects with a sampling weight of 1, 2 and 4 (user's request; no tuning).
