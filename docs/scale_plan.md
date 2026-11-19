@@ -510,3 +510,32 @@ Ablations only; no default was changed.
   Today's objects levelled by the IMU repeat as well as levelled by the ground truth (83.8% against 84.4%).
 - **Next (agent started 2026-11-19):** end-to-end runs on the Christ Church pair with the upright-free quads, and
   corners added to today's objects with a sampling weight of 1, 2 and 4 (user's request; no tuning).
+
+### 10.9 Christ Church end to end, and corners added to today's objects (2026-11-19; [spires_e2e.md](spires_e2e.md))
+
+Oxford Spires, sequence 02 as the map, 03 as the 252 queries (hall level 215, staircase 37). All values frozen from
+Boreas. Counts recomputed by the lead from the result files (runs `scale-x-*`).
+
+| Landmark set | Upright-free quads `v3_quat_nb_q` | with z bins | today's quads | triples |
+|---|---|---|---|---|
+| today's objects, IMU-levelled, one scan | 27 | 27 | 29 (1 wrong place) | 4 |
+| today's objects, IMU-levelled, 1 s submap | 47 | 42 | 30 | 20 |
+| plane clusters, one scan | 43 (2 near) | 38 | 32 | - |
+| plane clusters, 1 s submap | **133** (1 near, 1 wrong place) | 129 | 135 (3 near) | - |
+| today's objects + corners, one scan | 35 | | | |
+| today's objects + corners, 1 s submap | 71 | | | |
+
+- **The method finds the place more often than it answers.** The top group is within 2 m of the truth in 208 (one
+  scan) and 236 (submap) of 252 queries for the triples, and in 107 to 197 for the upright-free quads. The ratio rule
+  refuses most of them: top count 29 against 21 for the best group more than 5 m away (triples, median). The rivals
+  are other places of the self-similar hall, half of them turned by 160 to 180 deg.
+- Found answers are precise: 0.06 to 0.10 m median. Engine 1.2 to 1.7 ms.
+- z bins did not help (42 against 47, 129 against 133). A random 3D rotation of the query gives the same result.
+- **Corners added to today's objects** (support 1.6 m; option `tag_weight`, off by default): Glen Shields validation
+  triples 391 to 397, upright-free quads 378 to 383, no answer at a wrong place, 0 of 109 not-in-map queries
+  answered. Christ Church 27 to 35 (one scan) and 47 to 71 (submap; staircase 8 to 24).
+- **The sampling weight adds nothing:** weight 2 / 4 gives 397 / 393 (triples) and 383 / 383 (quads) on Glen
+  Shields, 34 / 32 and 71 / 74 on Christ Church.
+- **Caveats:** one pair of one day; the corner effect in the town is +5 to +6 queries on one split and one run, not
+  checked on the test split or the freeway; corner extraction is processor code at about 0.9 s per scan; the ratio
+  rule was not changed (that would be tuning on this pair).
