@@ -239,6 +239,56 @@ def nfa_shifts(radii=(6.0, 10.0, 14.0, 18.0), dirs: int = 8) -> np.ndarray:
 NFA_SHIFTS = nfa_shifts()
 
 
+# ---- 6-DoF form of the chance table and of the local term (variant of 2026-11-19, docs/scale_vote3d.md; off by
+# default: used only by methods with vote3d.decision6) ----
+def chance_table_6dof(xm: np.ndarray, radius: float, cell: float = 40.0, reach: float = 40.0, trials: int = 16,
+                      max_points: int = 300, seed: int = 0, workers: int = 8) -> dict:
+    """:func:`chance_table` with a 6-DoF wrong pose: the map landmarks near the cell are turned about their centroid by
+    a rotation uniform in SO(3) and shifted by 3-20 m in a direction uniform on the sphere. Same cells, same keys."""
+    from scipy.spatial import cKDTree
+    from scipy.spatial.transform import Rotation
+    xm = np.asarray(xm, dtype=np.float64)
+    rng = np.random.default_rng(seed)
+    origin = xm[:, :2].min(0) if len(xm) else np.zeros(2)
+    ij = np.floor((xm[:, :2] - origin) / cell).astype(np.int64)
+    key = (ij[:, 0] << 32) | ij[:, 1]
+    order = np.argsort(key, kind='stable')
+    ukey, start = np.unique(key[order], return_index=True)
+    tree = cKDTree(xm)
+    p = np.full(len(ukey), 1e-3)
+    for c, (a, b) in enumerate(zip(start, np.r_[start[1:], len(order)])):
+        centre = xm[order[a:b]].mean(0)
+        idx = np.asarray(tree.query_ball_point(centre, reach), dtype=np.int64)
+        if len(idx) < 5:
+            continue
+        if len(idx) > max_points:
+            idx = idx[np.linspace(0, len(idx) - 1, max_points).round().astype(np.int64)]
+        P = xm[idx] - centre
+        rot = Rotation.random(trials, random_state=rng).as_matrix()
+        direc = rng.normal(size=(trials, 3))
+        direc /= np.linalg.norm(direc, axis=1, keepdims=True)
+        shift = rng.uniform(3, 20, trials)[:, None] * direc
+        Q = np.einsum('tij,nj->tni', rot, P) + centre + shift[:, None, :]
+        dist, _ = tree.query(Q.reshape(-1, 3), distance_upper_bound=radius, workers=workers)
+        p[c] = max(float(np.isfinite(dist).mean()), 1e-4)
+    return dict(key=ukey, p=p, cell=float(cell), origin=origin, default=1e-3)
+
+
+def nfa_shifts_3d(radii=(6.0, 10.0, 14.0, 18.0), dirs: int = 8) -> np.ndarray:
+    """(32, 3) shifts of the 6-DoF local term: 32 directions of a Fibonacci sphere (spread evenly over the sphere),
+    the ring radii in turn (6, 10, 14, 18 m)."""
+    k = len(radii) * dirs
+    i = np.arange(k) + 0.5
+    z = 1 - 2 * i / k
+    phi = np.pi * (1 + 5 ** 0.5) * i
+    d = np.c_[np.sqrt(1 - z ** 2) * np.cos(phi), np.sqrt(1 - z ** 2) * np.sin(phi), z]
+    r = np.asarray(radii, np.float64)[np.arange(k) % len(radii)]
+    return d * r[:, None]
+
+
+NFA_SHIFTS_3D = nfa_shifts_3d()
+
+
 def log10_local(k: int, n: int, shift_counts) -> float:
     """log10 of the local term: the sum over the shifted poses s of P(Binomial(n, c_s / n) >= k).
 

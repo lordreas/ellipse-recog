@@ -106,9 +106,15 @@ class OursGpu(Ours):
     """``ours`` with the batch back-end on the GPU; the map is that of ``ours`` (same key, same folder)."""
 
     def __init__(self, gpu: dict | None = None, vote: dict | None = None, engine: dict | None = None,
-                 map_select: dict | None = None, **params):
+                 map_select: dict | None = None, vote3d: dict | None = None, **params):
         super().__init__(**params)
         self.map_select = None
+        self.vote3d = None
+        self._frame_uid = ''
+        if vote3d:          # upright-free vote bins (gpu/vote3d.py, docs/scale_vote3d.md); only stored when set
+            from ..gpu.vote3d import parse_options
+            self.vote3d = parse_options(dict(vote3d))
+            self.params['vote3d'] = dict(vote3d)
         if map_select:      # stop list of the map triples (scale plan S4); only stored when set (frozen parameters)
             from ..core.tuples import SELECT_RULES
             rule = map_select.get('rule')
@@ -148,6 +154,11 @@ class OursGpu(Ours):
             raise ValueError('gpu.nfa_local needs the decision without a line (accept = "nfa")')
         if self.params['gpu']['accept'] not in ('line', 'nfa'):
             raise ValueError("gpu.accept must be 'line' or 'nfa'")
+        if self.vote3d is not None and (self.triple or self.params['gpu']['decision'] != 'vote'
+                                        or not self.params['gpu']['compact']):
+            raise ValueError('vote3d is for the quads with the vote decision and the compact pipeline (gpu.compact)')
+        if self.vote3d is not None and self.vote3d.decision6 and self.params['gpu']['accept'] != 'nfa':
+            raise ValueError('vote3d.decision6 needs the decision without a line (gpu.accept = "nfa")')
         self.backend = self.live = None
         self.chance = None
         self.n_views = 0
@@ -228,12 +239,17 @@ class OursGpu(Ours):
             self.backend.run(local, top=g['top'])
         self._warm_live()
         self._prepare_accept(Path(workdir))
+        if self.vote3d is not None:     # compile the decision's kernels before the first query
+            self._decide(self.run_backend(local), local)
 
     def run_backend(self, x: np.ndarray) -> dict:
         """Groups of one query by the vote decision (query objects in): the back-end of the configured variant."""
         g = self.params['gpu']
         if self.triple:
             return self.backend.run_compact(x) if g['compact'] else self.backend.run(x)
+        if self.vote3d is not None:
+            from ..gpu.vote3d import run_vote_v3
+            return run_vote_v3(self.backend, x, self.params['vote'], self.vote3d)
         if g['compact']:
             return self.backend.run_vote_compact(x, self.params['vote'])
         return self.backend.run_vote(x, self.params['vote'])
@@ -248,11 +264,18 @@ class OursGpu(Ours):
         from .ours_engine import boreas_views
         radius = float(self.ecfg.count_radius) if self.triple else float(self.cfg.verification_radius)
         self.n_views = len(boreas_views(self.lmap))
-        cache = work_root() / 'demos' / 'scale' / 'kernels' / 'chance' / f'{workdir.parent.name}-{workdir.name}-r{radius}.npz'
+        six = self.vote3d is not None and self.vote3d.decision6      # 6-DoF chance table (variant, gpu/vote3d.py)
+        cache = work_root() / 'demos' / 'scale' / 'kernels' / 'chance' / \
+            f'{workdir.parent.name}-{workdir.name}-r{radius}{"-6dof" if six else ""}.npz'
         if cache.exists():
             z = np.load(cache)
             self.chance = dict(key=z['key'], p=z['p'], cell=float(z['cell']), origin=z['origin'],
                                default=float(z['default']))
+        elif six:
+            from ..core.decision import chance_table_6dof
+            self.chance = chance_table_6dof(self.lmap.xyz, radius)
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            np.savez(cache, **self.chance)
         else:
             self.chance = chance_table(self.lmap.xyz, radius)
             cache.parent.mkdir(parents=True, exist_ok=True)
@@ -270,7 +293,13 @@ class OursGpu(Ours):
         top = int(np.lexsort((-res['votes'], -res['count']))[0])
         p = chance_at(self.chance, res['t'][top])
         shc = None
-        if self.params['gpu']['nfa_local'] and res['count'][top] > 0:     # as the engine: the pooled pose
+        if self.params['gpu']['nfa_local'] and res['count'][top] > 0 and self.vote3d is not None \
+                and self.vote3d.decision6:                               # 6-DoF form: shifts in 3D (variant)
+            from ..core.decision import NFA_SHIFTS_3D
+            from ..gpu.vote3d import shift_counts3
+            shc = shift_counts3(res['R_pool'][top], res['t_pool'][top], NFA_SHIFTS_3D,
+                                self.backend.upload(np.asarray(x, np.float64)), self.backend._vote_grid)
+        elif self.params['gpu']['nfa_local'] and res['count'][top] > 0:     # as the engine: the pooled pose
             shc = self._shift_counts(res['R_pool'][top], res['t_pool'][top], NFA_SHIFTS, x)
         best, score, det = decide_nfa(res['count'], res['votes'], res['t'], n, int(res['fits']), p, None,
                                       min_tests=self.n_views, shift_counts=shc)
@@ -329,6 +358,7 @@ class OursGpu(Ours):
 
     def localize(self, frame: Frame, budget_s: float | None = None) -> Estimate:
         t0 = time.perf_counter()
+        self._frame_uid = frame.uid             # the rotation of the rotation test (vote3d.rotate_seed) depends on it
         if self.live is not None:
             lm = self.live.extract(frame)
             front_wall = time.perf_counter() - t0
@@ -373,16 +403,33 @@ class OursGpu(Ours):
     def _localize_vote(self, x, lm, timing) -> Estimate:
         """Vote-first decision; the outputs of ``ours_vote.localize``."""
         self._mem_begin()
+        Q = None
+        if self.vote3d is not None and (self.vote3d.rotate_seed is not None or self.vote3d.rotate_tilt_deg is not None):
+            # rotation test (evaluation of the upright-free voting): the query objects turned by a rotation uniform in
+            # SO(3) (or by a fixed pitch about the sensor's y axis) about the sensor origin after the extraction; the
+            # answer is turned back (R = R' Q, t unchanged)
+            from ..gpu.vote3d import query_rotation
+            if self.vote3d.rotate_seed is not None:
+                Q = query_rotation(self.vote3d.rotate_seed, self._frame_uid)
+            else:
+                from scipy.spatial.transform import Rotation
+                Q = Rotation.from_euler('y', float(self.vote3d.rotate_tilt_deg), degrees=True).as_matrix()
+            x = np.ascontiguousarray(x @ Q.T)
         t1 = time.perf_counter()
         res = self.run_backend(x)
         best, score, det = self._decide(res, x)
+        if Q is not None and res.get('groups'):
+            res['R'], res['R_pool'] = res['R'] @ Q, res['R_pool'] @ Q
         timing.update(res.get('timing', {}))
         timing['backend_s'] = time.perf_counter() - t1
         timing.update(self._mem_end(res))
         stats = {k: int(res[k]) for k in ('tuples', 'probes', 'candidates', 'fits', 'groups')}
         # members of the groups (compact pipelines; triples: largest of the two stages), repeated query
         stats.update({k: int(res[k]) for k in ('members', 'repeated') if k in res})
+        stats.update({k: int(res[k]) for k in ('members_gated',) if k in res})
         debug = {'q_landmarks': lm.xyz, 'text': ' '.join(f'{k}={v}' for k, v in stats.items())}
+        if Q is not None:
+            debug['rot_Q'] = Q
         if res.get('groups'):
             debug['text'] += f" count={int(res['count'].max())} votes={int(res['votes'][0])}"
         # the groups as ours_engine stores them (decision order: highest count, ties by votes, the accepted one

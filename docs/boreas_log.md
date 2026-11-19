@@ -2205,3 +2205,30 @@ kernels and today's extractor unchanged; `tuplehash` unchanged.
   with the true vertical (83.8% against 84.4%).
 - The optional end-to-end quad run was not made (condition not met). Times of the processor prototypes: town
   1.08 s and 0.89 s per scan, hand-held 0.23 s and 0.22 s (today's processor extractor 0.45 s and 0.07 s).
+
+## 2026-11-19: upright-free voting for the quads (agent "vote3d")
+
+Details, tables and commands: [scale_vote3d.md](scale_vote3d.md). Run ids `scale-v-*`, outputs
+`data/work/demos/scale/vote3d/`. Every new behaviour is behind the method table `vote3d` (absent = unchanged).
+
+- **Today's members' rotations.** A member's 4-point fit gives only its bin (x, y, yaw = atan2(R10, R00)); its
+  rotation is then dropped. The group pools the members' object pairs (mutual best support), fits them and refines
+  with fixed passes (4, 0.8, 0.8 m).
+- **Step A, rotation gate** (members within theta of the pooled rotation, then pool, fit and count again): Glen Shields
+  validation 373 / 375 / 376 / 375 found at 5 / 10 / 15 / 20 deg against 375, margins unchanged. Diagnosis with the
+  truth: 16% of the top group's members are not true; a 10 deg gate removes 27% of them and 4% of the true ones.
+- **Step D, quaternion cube bins**: largest component positive, 4 faces, tangent warp, 18 cells per face axis (centre
+  cell 10 deg; cell volumes 7.8-10.0 deg, ratio 2.11). Two shifted grids keep 46% of a true group, neighbour sums of
+  the 243 neighbour bins 98% (today's bins 80%). Bins in the frame of the first query tuple make the voting exactly
+  invariant to the sensor's orientation. Chosen (rule fixed on validation): `v3_quat_nb_q`, 378 of 414 (today 375), 0
+  near, 0 wrong, 0 E; z bins of 3 m lose 6.
+- **Step P, permutohedral lattice** of x, y and the quaternion (both lifts): 374 of 414.
+- **Rotation test**: the chosen variant gives the same status for 523 of 523 validation, 4,442 of 4,442 test and
+  16,646 of 16,647 freeway queries (poses within 2.2e-11 m) under a random rotation per query. Today's bins lose 60
+  validation queries at a pitch of 90 deg (375 to 315, 3 near).
+- **Glen Shields test**: 3,739 of 3,827 (today 3,726), 0 near (1), 0 wrong, 0 of 615 E. **Freeway**: FA 5,342, FB 550,
+  FC 1,773, FE 19, FN 12 found (today 5,301 / 542 / 1,695 / 19 / 14), 11 near (14), 0 wrong place.
+- **Decision**: unchanged (it works in the map frame; invariant in the rotation test). Its 6-DoF form lets 13-17 of
+  109 E queries pass the bound (today 0); not recommended.
+- Identity: `ours_gpu_quad_comb` with this code gives the stored answers on validation (523 of 523) and test (4,442 of
+  4,442); the new pipeline with today's bins equals `run_vote_compact` (unit test, validation run).

@@ -40,6 +40,8 @@ class OursCpu(OursGpu):
             bad['map'] = g['map']
         if bad:
             raise NotImplementedError(f'ours_cpu runs the combined variants only; unsupported gpu values {bad}')
+        if self.vote3d is not None:
+            raise NotImplementedError('ours_cpu has the x, y, yaw vote bins only (no vote3d)')
         if not self.triple:
             vote = self.params['vote']
             if (vote['query_take'] or self.params['tuple_take']) is not None:
