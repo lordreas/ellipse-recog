@@ -2180,3 +2180,28 @@ are unchanged.
   sessions 204 / 521 (236), fewer wrong answers (6 against 10, 2 against 4).
 - **Time per scan** (processor, under load): cell minimum 10 ms, cloth 189 ms (1 m, one thread), 103 ms (four threads),
   1,414 ms (0.5 m, one thread); forest scans (40 m): 7.3 against 47.6 ms.
+
+## 2026-11-19: landmarks without a vertical: plane-removal clusters and three-plane corners (agent "planes")
+
+Investigation, nothing becomes a default; details, parameters and caveats in
+[extractor_planes.md](extractor_planes.md). New files only: `landmarks/planes.py`, `landmarks/plane_clusters.py`,
+`landmarks/plane_corners.py` (kinds of `make_extractor`), `spires.py` and `spires_submap.py` (Oxford Spires reader,
+1 s submaps with GICP odometry), `scripts/study/extractor_planes*.py`, `scripts/study/spires_download.py`. Engine,
+kernels and today's extractor unchanged; `tuplehash` unchanged.
+
+- **Data.** Oxford Spires (CC BY-NC-SA 4.0), Christ Church 02 (map) and 03 (queries; indoor, staircase): raw
+  LiDAR, IMU, trajectories, calibration, 7.62 GB in `data/datasets/oxford_spires/`. Ground truth checked by GICP
+  against the map scans: 0.8 cm and 0.13 deg median, once the reference time is the sweep middle (with the sweep
+  start: 10 cm, the uncompensated translation of the sweep).
+- **Plane clusters** (large planes removed without a vertical, rest clustered): town (Glen Shields validation, 414
+  queries) 302 per scan, 60.0% within 0.8 m (today's objects 187, 60.0%), chance at a random 3D pose 1.3% (0.7%);
+  indoors one scan 19 per scan, 66.3% (32, 83.8%), chance 3.0% (3.3%); indoor 1 s submaps 42, 78.5% (34, 81.2%),
+  chance 3.3% (1.7%). Ratio to the 3D chance below today's everywhere (47 / 83, 22 / 25, 24 / 49); against a
+  turn about the vertical better indoors, worse in the town.
+- **Three-plane corners**: 0 per scan (median) in every setting; matched corners 3-9 cm from the map corner
+  (median), but no quads. Building bases are hidden in the town; the old interior has arches and doorways at its
+  corners.
+- **Today's objects on the hand-held data** with the IMU gravity (1.9 deg median tilt error) repeat as well as
+  with the true vertical (83.8% against 84.4%).
+- The optional end-to-end quad run was not made (condition not met). Times of the processor prototypes: town
+  1.08 s and 0.89 s per scan, hand-held 0.23 s and 0.22 s (today's processor extractor 0.45 s and 0.07 s).
