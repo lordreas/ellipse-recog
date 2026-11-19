@@ -36,6 +36,8 @@ VARIANTS = {
     'avx2': dict(arch='avx2'),
     'avx2_ispc': dict(arch='avx2', simd='ispc'),
     'avx2_ispc_store': dict(arch='avx2', simd='ispc', store=True),
+    'no_prefetch': dict(prefetch=0),
+    'ispc_no_prefetch': dict(simd='ispc', prefetch=0),
 }
 
 

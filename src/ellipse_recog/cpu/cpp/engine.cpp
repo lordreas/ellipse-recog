@@ -98,7 +98,7 @@ struct CParams {
     int use_store;             // 1: stored float32 descriptors (map.store)
     int simd;                  // 0: scalar lookup, 1: ISPC lookup (if built)
     int chunk;                 // good probes per work item of the lookup
-    int pad;
+    int prefetch;              // scalar lookup without stored descriptors: prefetch the objects this many entries ahead
     i64 max_candidates;        // <= 0: no cap
     double rnb, min_span, max_span, slack;   // triples: rnb = squared radius; quads: radius; slack: order_slack / noise
     double fit_radius, cell, inv_cell, ang_step, inv_ang;
@@ -369,7 +369,7 @@ static inline bool hit_test(const CMap& M, i64 e, const float* qf, bool store)
 // good probe and also hits e. Returns the number of map tuples tested.
 template <int D, bool WRITE, typename F>
 static inline i64 probe_pairs(const CMap& M, const Geo& g, i64 side, const float* qf_all, const unsigned char* good, int p,
-                              int nper, bool store, bool simd, F&& emit)
+                              int nper, bool store, bool simd, int pf, F&& emit)
 {
     float qf[D];
     for (int d = 0; d < D; ++d) qf[d] = qf_all[(size_t)D * p + d];
@@ -402,10 +402,10 @@ static inline i64 probe_pairs(const CMap& M, const Geo& g, i64 side, const float
                 const i64 e = (i64)st + e0;
                 if (D == 5)
                     nh = store ? ispc::tri_hits_store(M.store, M.ntup, e, m, qf, M.r2, hits, LANES8)
-                               : ispc::tri_hits(M.xm, M.mtup + 3 * e, m, qf, M.r2, hits, LANES8);
+                               : ispc::tri_hits(M.xm, M.mtup + 3 * e, m, qf, M.r2, hits, LANES8, pf);
                 else
                     nh = store ? ispc::quad_hits_store(M.store, M.ntup, e, m, qf, M.r2, hits, LANES8)
-                               : ispc::quad_hits(M.xm, M.mtup + 4 * e, m, qf, M.r2, hits, LANES8);
+                               : ispc::quad_hits(M.xm, M.mtup + 4 * e, m, qf, M.r2, hits, LANES8, pf);
                 for (int j = 0; j < nh; ++j) on_hit((i64)st + e0 + hits[j]);
             }
             continue;
@@ -413,6 +413,17 @@ static inline i64 probe_pairs(const CMap& M, const Geo& g, i64 side, const float
 #else
         (void)simd;
 #endif
+        if (pf > 0 && !store) {               // software prefetch of the map objects (no effect on the result)
+            constexpr int W = D == 5 ? 3 : 4;
+            for (int e = st; e < st + n; ++e) {
+                if (e + pf < st + n) {
+                    const int* t = M.mtup + (i64)W * (e + pf);
+                    for (int k = 0; k < W; ++k) __builtin_prefetch(M.xm + 3 * (i64)t[k]);
+                }
+                if (hit_test<D>(M, e, qf, store)) on_hit(e);
+            }
+            continue;
+        }
         for (int e = st; e < st + n; ++e)
             if (hit_test<D>(M, e, qf, store)) on_hit(e);
     }
@@ -454,7 +465,7 @@ static i64 lookup(const CMap& M, const CParams& P, const std::vector<double>& h,
             i64 tested = 0;
             for (int j = c * CH; j < std::min((c + 1) * CH, ngp); ++j) {
                 const int p = W.gp[j];
-                tested += probe_pairs<D, true>(M, g, side, W.qf.data(), good.data(), p, nper, store, simd,
+                tested += probe_pairs<D, true>(M, g, side, W.qf.data(), good.data(), p, nper, store, simd, P.prefetch,
                                                [&](i64 e, unsigned mask) { K.push_back(((i64)p << 32) | e); T.push_back(mask); });
             }
             W.cn[c] = (i64)K.size();
@@ -483,7 +494,7 @@ static i64 lookup(const CMap& M, const CParams& P, const std::vector<double>& h,
         for (int c = 0; c < nch; ++c) {
             i64 cnt = 0, tested = 0;
             for (int j = c * CH; j < std::min((c + 1) * CH, ngp); ++j)
-                tested += probe_pairs<D, false>(M, g, side, W.qf.data(), good.data(), W.gp[j], nper, store, simd,
+                tested += probe_pairs<D, false>(M, g, side, W.qf.data(), good.data(), W.gp[j], nper, store, simd, P.prefetch,
                                                 [&](i64, unsigned) { ++cnt; });
             W.cn[c] = cnt;
             W.ctest[c] = tested;
@@ -500,7 +511,7 @@ static i64 lookup(const CMap& M, const CParams& P, const std::vector<double>& h,
             if (at >= kept) continue;
             for (int j = c * CH; j < std::min((c + 1) * CH, ngp) && at < kept; ++j) {
                 const int p = W.gp[j];
-                probe_pairs<D, true>(M, g, side, W.qf.data(), good.data(), p, nper, store, simd, [&](i64 e, unsigned mask) {
+                probe_pairs<D, true>(M, g, side, W.qf.data(), good.data(), p, nper, store, simd, P.prefetch, [&](i64 e, unsigned mask) {
                     if (at < kept) { cand[at] = ((i64)p << 32) | e; tw[at] = mask; ++at; }
                 });
             }

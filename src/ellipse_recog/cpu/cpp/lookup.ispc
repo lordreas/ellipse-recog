@@ -73,14 +73,23 @@ static inline bool tri_test(uniform const double xm[], int a, int b, int c, unif
 }
 
 // the map triples of the range are contiguous (3 int32 each): full blocks of lanes load them with aos_to_soa3, the
-// last partial block gathers
+// last partial block gathers. pf > 0: prefetch the objects of the block pf entries (rounded up to whole blocks) ahead
+// (a memory hint only).
 export uniform int tri_hits(uniform const double xm[], uniform const int mtup[], uniform int n,
                             uniform const float qf[5], uniform float r2, uniform int hits[],
-                            uniform const int perm[])
+                            uniform const int perm[], uniform int pf)
 {
     uniform int nh = 0;
     uniform int j0 = 0;
+    const uniform int pfb = pf > 0 ? ((pf + programCount - 1) / programCount) * programCount : 0;
     for (; j0 + programCount <= n; j0 += programCount) {
+        if (pfb && j0 + pfb + programCount <= n) {
+            int pa, pb, pc;
+            aos_to_soa3((uniform int* uniform)&mtup[3 * (j0 + pfb)], &pa, &pb, &pc);
+            prefetch_l1(&xm[3 * pa]);
+            prefetch_l1(&xm[3 * pb]);
+            prefetch_l1(&xm[3 * pc]);
+        }
         int a, b, c;
         aos_to_soa3((uniform int* uniform)&mtup[3 * j0], &a, &b, &c);
         const int j = j0 + programIndex;
@@ -241,14 +250,23 @@ static inline bool quad_test(uniform const double xm[], int ia, int ib, int ic, 
 // the map quads of the range are contiguous (4 int32 each): full blocks with aos_to_soa4, the last block gathers
 export uniform int quad_hits(uniform const double xm[], uniform const int mtup[], uniform int n,
                              uniform const float qf[6], uniform float r2, uniform int hits[],
-                            uniform const int perm[])
+                            uniform const int perm[], uniform int pf)
 {
     const uniform float U = 5.9604645e-08f;                          // 2^-24
     const uniform float R = sqrt(r2) + 1e-4f;
     const uniform float RR = (R * R) * 1.00002f;
     uniform int nh = 0;
     uniform int j0 = 0;
+    const uniform int pfb = pf > 0 ? ((pf + programCount - 1) / programCount) * programCount : 0;
     for (; j0 + programCount <= n; j0 += programCount) {
+        if (pfb && j0 + pfb + programCount <= n) {
+            int pa, pb, pc, pd;
+            aos_to_soa4((uniform int* uniform)&mtup[4 * (j0 + pfb)], &pa, &pb, &pc, &pd);
+            prefetch_l1(&xm[3 * pa]);
+            prefetch_l1(&xm[3 * pb]);
+            prefetch_l1(&xm[3 * pc]);
+            prefetch_l1(&xm[3 * pd]);
+        }
         int ia, ib, ic, id;
         aos_to_soa4((uniform int* uniform)&mtup[4 * j0], &ia, &ib, &ic, &id);
         const int j = j0 + programIndex;

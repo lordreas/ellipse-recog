@@ -120,13 +120,13 @@ def test_lookup_matches_brute_force(tri, quad, kind):
 
 @pytest.mark.parametrize('kind', [3, 4])
 def test_lookup_variants_same(tri, quad, kind):
-    """One pass and count-then-write, stored and recomputed descriptors, ISPC and plain C++: the same candidates in the
-    same order and the same twin masks."""
+    """One pass and count-then-write, stored and recomputed descriptors, ISPC and plain C++, with and without prefetch:
+    the same candidates in the same order and the same twin masks."""
     sc = tri if kind == 3 else quad
     ref = _engine(sc, kind).candidates(sc['q'])
-    variants = [dict(lookup_mode='countwrite'), dict(store=True)]
+    variants = [dict(lookup_mode='countwrite'), dict(store=True), dict(prefetch=0)]
     if HAS_ISPC:
-        variants += [dict(simd='ispc'), dict(simd='ispc', store=True)]
+        variants += [dict(simd='ispc'), dict(simd='ispc', store=True), dict(simd='ispc', prefetch=0)]
     for v in variants:
         got = _engine(sc, kind, **v).candidates(sc['q'])
         np.testing.assert_array_equal(got[0], ref[0])

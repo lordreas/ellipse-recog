@@ -41,7 +41,7 @@ class CMap(C.Structure):
 class CParams(C.Structure):
     _fields_ = [('kind', C.c_int), ('query_cap', C.c_int), ('take', C.c_int), ('nang', C.c_int), ('groups', C.c_int),
                 ('nradii', C.c_int), ('min_landmarks', C.c_int), ('lookup_mode', C.c_int), ('use_store', C.c_int),
-                ('simd', C.c_int), ('chunk', C.c_int), ('pad', C.c_int), ('max_candidates', C.c_int64),
+                ('simd', C.c_int), ('chunk', C.c_int), ('prefetch', C.c_int), ('max_candidates', C.c_int64),
                 ('rnb', C.c_double), ('min_span', C.c_double), ('max_span', C.c_double), ('slack', C.c_double),
                 ('fit_radius', C.c_double), ('cell', C.c_double), ('inv_cell', C.c_double), ('ang_step', C.c_double),
                 ('inv_ang', C.c_double), ('regroup', C.c_double), ('final_radius', C.c_double),
@@ -193,7 +193,9 @@ class CpuMap:
                     + (0 if og['okeys'] is None else og['okeys'].nbytes))
 
 
-CPU_DEFAULTS = dict(threads=8, lookup_mode='onepass', store=False, simd='none', arch='native', chunk=4)
+# prefetch: entries ahead whose map objects the lookup prefetches when it recomputes the descriptors (a memory hint, no
+# effect on any number); None = 8 for the plain C++ loop, 16 for ISPC (one block of AVX-512 lanes, two of AVX2), 0 = off
+CPU_DEFAULTS = dict(threads=8, lookup_mode='onepass', store=False, simd='none', arch='native', chunk=4, prefetch=None)
 
 
 class CpuEngine:
@@ -230,6 +232,8 @@ class CpuEngine:
         p.use_store = int(bool(self.opt['store']))
         p.simd = int(self.opt['simd'] == 'ispc')
         p.chunk = int(self.opt['chunk'])
+        pf = self.opt['prefetch']
+        p.prefetch = (8 if self.opt['simd'] == 'none' else 16) if pf is None else int(pf)
         mc = v.get('max_candidates')
         p.max_candidates = 0 if mc is None or int(mc) <= 0 else int(mc)
         p.rnb, p.min_span, p.max_span, p.slack = (float(v[k]) for k in ('rnb', 'min_span', 'max_span', 'slack'))

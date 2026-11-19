@@ -1,7 +1,7 @@
 """Write the CPU methods into the kernel configs (docs/scale_cpu.md): ``ours_cpu_<x>`` = the section of
 ``ours_gpu_<x>`` with ``method = "ours_cpu"`` and a ``cpu`` table (cpu.engine.CPU_DEFAULTS), so both run the same
-method values. Variants for the CPU study: the stored float32 descriptor (``_store``) and the lookup that counts, then
-writes (``_cw``). Idempotent: sections that exist are replaced.
+method values. Variants for the CPU study: the stored float32 descriptor (``_store``), the lookup that counts, then
+writes (``_cw``), the lookup loop in ISPC (``_ispc``). Idempotent: sections that exist are replaced.
 
     env -u PYTHONPATH uv run python scripts/study/cpu_methods.py
 """
@@ -21,6 +21,8 @@ VARIANTS = {   # cpu method: (gpu method, cpu options)
     'ours_cpu_quad_comb_store': ('ours_gpu_quad_comb', {'store': True}),
     'ours_cpu_tri_comb_cw': ('ours_gpu_tri_comb', {'lookup_mode': 'countwrite'}),
     'ours_cpu_quad_comb_cw': ('ours_gpu_quad_comb', {'lookup_mode': 'countwrite'}),
+    'ours_cpu_tri_comb_ispc': ('ours_gpu_tri_comb', {'simd': 'ispc'}),
+    'ours_cpu_quad_comb_ispc': ('ours_gpu_quad_comb', {'simd': 'ispc'}),
 }
 HEADER = ('# ---- CPU engine of the combined variants (docs/scale_cpu.md; written by scripts/study/cpu_methods.py): the '
           'values of\n# the GPU section, method ours_cpu, options in [cpu]\n')

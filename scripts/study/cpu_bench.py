@@ -107,7 +107,7 @@ def parse_cpu(items: list[str]) -> dict:
     for it in items:
         k, _, v = it.partition('=')
         out[k] = {'true': True, 'false': False, '1': True, '0': False}.get(v.lower(), v) if k == 'store' else \
-            (int(v) if k in ('threads', 'chunk') else v)
+            (int(v) if k in ('threads', 'chunk', 'prefetch') else v)
     return out
 
 
