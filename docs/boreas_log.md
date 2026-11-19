@@ -2232,3 +2232,30 @@ Details, tables and commands: [scale_vote3d.md](scale_vote3d.md). Run ids `scale
   109 E queries pass the bound (today 0); not recommended.
 - Identity: `ours_gpu_quad_comb` with this code gives the stored answers on validation (523 of 523) and test (4,442 of
   4,442); the new pipeline with today's bins equals `run_vote_compact` (unit test, validation run).
+
+## 2026-11-19: the query path on the processor (agent "cpu")
+
+Details, commands and tables: [scale_cpu.md](scale_cpu.md). Commits 3f5f88b, 095f590, 50764ef and the documentation
+commit.
+
+- **Methods** `ours_cpu_tri_comb` and `ours_cpu_quad_comb` (and `_store`, `_cw`, `_ispc`) in freeway_gpu.toml and
+  kernels_gs.toml: the values of the GPU sections, the map arrays built with numpy, every stage of the compact pipeline
+  in C++ with OpenMP (`src/ellipse_recog/cpu/`, one shared library, g++ `-O3 -fopenmp -ffp-contract=off`, ctypes), the
+  lookup loop also in ISPC (compress-store with AVX-512, a mask table with AVX2). No torch, no CuPy, no GPU.
+- **Shared per-item maths:** `gpu/cuda/item_math.cuh` (descriptors, cells, radius tests, fits, bin keys), moved
+  unchanged out of the four CUDA files. PTX: 206 of 217 kernel bodies byte-identical, 11 with the same instructions in
+  another order; Glen Shields validation GPU run of both combined variants unchanged (triples bit-identical).
+- **Identity:** same status in every query of Glen Shields validation, test and the freeway for both variants (runs
+  `scale-c-f-*`; poses within 3.6e-12 m and 2.2e-11 m). A fault of the engine (stale per-thread keys in small queries)
+  changed 58 freeway quad answers in the first run and is fixed.
+- **Not bit by bit:** the GPU compiles the quad fits, the pooled fits and the counts with `--fmad=true`, and atan2 /
+  sin / cos differ between CUDA and glibc; the fits differ in the last bits (at most 5e-9 m), the gates and bin keys
+  never (138 million fits checked). `torch.topk`'s tie order on CUDA was measured and is repeated.
+- **Tested map tuples per query** (freeway median / largest): triples 25.7 / 79.8 million, quads 18.1 / 50.0 million.
+- **Time** (freeway, 1,000 bench queries, idle machine, median at 1 / 8 threads): triples plain C++ 323.8 / 45.8 ms,
+  ISPC 183.8 / 26.8 ms, ISPC with stored descriptors 98.6 / 17.6 ms (GPU 7.16 ms); quads 403.7 / 55.9 ms, 184.8 /
+  26.0 ms, 56.3 / 10.9 ms (GPU 3.99 ms). The stored descriptors cost +524.6 and +328.5 MB of map (freeway). AVX2-only
+  build with ISPC: +16% and +35% engine time. Glen Shields, 8 threads, ISPC with stored descriptors: 2.9 ms for both
+  (GPU 1.82 and 2.46 ms).
+- Three timing blocks ran beside a busy wait loop of the agent's own monitor (one core) and were repeated with the same
+  tags; the tables use the repeated rows.
