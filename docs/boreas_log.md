@@ -2259,3 +2259,34 @@ commit.
   (GPU 1.82 and 2.46 ms).
 - Three timing blocks ran beside a busy wait loop of the agent's own monitor (one core) and were repeated with the same
   tags; the tables use the repeated rows.
+
+## 2026-11-19: end-to-end on Oxford Spires; objects plus three-plane corners with a tag weight (agent "spires")
+
+Details, tables and commands: [spires_e2e.md](spires_e2e.md). Code commit 79d39ac. Runs `scale-x-*`. Nothing tuned;
+every method value is the frozen Boreas value.
+
+- **Christ Church 03 against 02 (252 queries), frozen methods.** Best: plane clusters on 1 s submaps with
+  `v3_quat_nb_q`, 133 found (hall 107 of 215, staircase 26 of 37), 1 near, 1 wrong place. Today's objects
+  (IMU-levelled): 27 (one scan) and 47 (submap) with `v3_quat_nb_q`; triples 4 and 20. The top group lies at the truth
+  far more often (triples: 208 and 236 of 252); the ratio rule refuses because the hall is self-similar (rivals median
+  16 m from the truth, half of the triples' rivals turned by 160-180 deg). No frozen value with a scale reason limits
+  the result; the one changed value (objects' minimum range 2.5 -> 1.0 m, marked rows) gives mixed changes (+6 to +10
+  for the upright-free quads, -5 to -8 for today's bins).
+- **Corners added to today's objects** (support 1.6 m; a corner within 0.4 m of an object would be dropped, none is):
+  Glen Shields validation triples 391 -> 397, upright-free quads 378 -> 383, 0 near, 0 wrong, 0 E answered; Spires
+  27 -> 35 (one scan), 47 -> 71 (submap). The tag weight w = 2, 4 adds nothing (397 / 393, 383 / 383, 34 / 32,
+  71 / 74).
+- **Changes to the engine** (all off by default; without the option the code path is unchanged, identity run
+  `scale-x-gs-val-ref`: 523 of 523 queries with the stored status for `ours_gpu_quad_comb`, `ours_gpu_tri_comb` and
+  `v3_quat_nb_q`, pose entries within 8.5e-14):
+  - option `tag_weight` of `ours_gpu`: a tuple with at least one tagged landmark is w times as likely to be kept.
+    Query cap (a deterministic ranking by span): rank r / w (`core.tuples.weighted_cap`, `gpu/kernels.tag_cap`; the
+    existing kernels rank the whole pool, then a stable sort on the GPU). Map stop list `cap_random` (a pseudo-random
+    draw per crowded cell): Efraimidis-Spirakis keys -ln(1 - u) / w (`core.tuples.tag_weighted_keys`,
+    `select_map_tuples(weight, tagged)`, `ours_engine.build_engine`); the number of removed tuples does not change.
+  - `Landmarks.tag`, `LandmarkMap.tag`; the map builder merges per tag (`landmarks.map.merge_tagged`; untagged input:
+    unchanged path; the object part of a tagged map equals the objects-only map bit by bit).
+  - new extractor kind `objects_corners`; option `Objects.min_range` (default 2.5 m, cache key unchanged).
+  - the warm-up query of `ours_gpu.load_map` and `TripleBackend.warmup` takes at most 2,300 map objects (a dense
+    indoor map exceeded the shared memory of `group_solve`; stored Boreas maps of `ours` reach at most 2,043).
+  - not changed: tuple rule, descriptors, lookup, fits, votes, groups, count, decision; no CUDA source.
