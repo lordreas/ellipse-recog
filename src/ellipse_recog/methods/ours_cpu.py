@@ -64,7 +64,7 @@ class OursCpu(OursGpu):
         cmap = CpuMap(xm, tuples, hashes, radius, count_radius, store=bool(c['store']))
         del tuples, hashes
         self.backend = CpuEngine(cmap, 3 if self.triple else 4, values,
-                                 {k: c[k] for k in ('threads', 'lookup_mode', 'store', 'simd', 'arch', 'chunk', 'prefetch')})
+                                 {k: c[k] for k in ('threads', 'lookup_mode', 'store', 'simd', 'arch', 'chunk', 'prefetch', 'par_min')})
         self.map_bytes = cmap.nbytes()
         # warm-up on map objects around the first one (thread pool, buffers), as the GPU methods
         local = xm[np.linalg.norm(xm[:, :2] - xm[0, :2], axis=1) < 50] - xm[0]

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Timing benches of the CPU methods on the idle machine (docs/scale_cpu.md). Every block waits until the 1-minute load
-# average is below 1.5 (other sessions' jobs must have ended); the load average is stored with every row.
+# Timing benches of the CPU methods on the idle machine (docs/scale_cpu.md). Every block waits until other processes use
+# less than half a core (measured over 3 s); the load average and the other processes' CPU use during the block are
+# stored with every row.
 # Threads bound to cores (OMP_PLACES=cores, OMP_PROC_BIND=close): 1, 4 and 8 threads on separate cores, 16 = both
 # hardware threads of every core. Usage: scripts/cpu/cpu_bench_chain.sh <tag prefix>
 set -uo pipefail
@@ -13,7 +14,7 @@ b() {   # tag, split, ref, variant, extra args
   local tag="$1" split="$2" ref="$3" var="$4"; shift 4
   echo "$(date '+%F %T') start $tag $split $var $* load $(cut -d' ' -f1-3 /proc/loadavg)" >> "$logs/bench_chain.log"
   scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python scripts/study/cpu_bench.py --split "$split" \
-      --variants "$var" --ref "$ref" --tag "$tag" --wait-idle 1.5 "$@" >> "$logs/bench_$tag.log" 2>&1
+      --variants "$var" --ref "$ref" --tag "$tag" --wait-idle 0.5 "$@" >> "$logs/bench_$tag.log" 2>&1
   echo "$(date '+%F %T') end $tag rc $? load $(cut -d' ' -f1-3 /proc/loadavg)" >> "$logs/bench_chain.log"
 }
 GS=configs/boreas/kernels_gs.toml

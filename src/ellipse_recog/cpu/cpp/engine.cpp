@@ -99,6 +99,8 @@ struct CParams {
     int simd;                  // 0: scalar lookup, 1: ISPC lookup (if built)
     int chunk;                 // good probes per work item of the lookup
     int prefetch;              // scalar lookup without stored descriptors: prefetch the objects this many entries ahead
+    int par_min;               // members and regroup run in parallel from this many candidates on
+    int pad1;
     i64 max_candidates;        // <= 0: no cap
     double rnb, min_span, max_span, slack;   // triples: rnb = squared radius; quads: radius; slack: order_slack / noise
     double fit_radius, cell, inv_cell, ang_step, inv_ang;
@@ -1188,10 +1190,14 @@ extern "C" int cpu_run(const CMap* Mp, const CParams* Pp, const double* x, int n
     // members of the chosen bins: grid 1 first (the reference); their pooled-pair keys with support
     const int TH = omp_get_max_threads();
     if ((int)W.tl.size() < TH) { W.tl.resize(TH); W.tl2.resize(TH); }
+    // every per-thread list is emptied here: a stage that runs on fewer threads (small queries) must not see the keys
+    // that another thread left from an earlier query
+    for (auto& v : W.tl) v.clear();
+    for (auto& v : W.tl2) v.clear();
     const i64* raw = W.raw.p;
     const i64* cand = W.cand.p;
     i64 m1 = 0;
-#pragma omp parallel reduction(+ : m1) if (kept > 16384)
+#pragma omp parallel reduction(+ : m1) if (kept > P.par_min)
     {
         auto& L = W.tl[omp_get_thread_num()];
         L.clear();
@@ -1253,7 +1259,9 @@ extern "C" int cpu_run(const CMap* Mp, const CParams* Pp, const double* x, int n
         out->t_pooled = t5b - t5;
         const double radius = P.regroup;
         const i64 NT = M.ntup;
-#pragma omp parallel reduction(+ : m2) if (kept > 16384)
+        for (auto& v : W.tl) v.clear();
+        for (auto& v : W.tl2) v.clear();
+#pragma omp parallel reduction(+ : m2) if (kept > P.par_min)
         {
             auto& L = W.tl[omp_get_thread_num()];
             auto& L2 = W.tl2[omp_get_thread_num()];

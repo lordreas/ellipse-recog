@@ -5,7 +5,9 @@ The same query objects as the GPU bench (``data/work/demos/scale/kernels/bench_<
 call (``run_backend`` + ``_decide``: query objects in, groups and decision out, the local term included). Per variant
 the map is loaded once; then for every thread count 5 warm-up queries and all bench queries. The answers (accepted,
 pose) are compared query by query with a stored GPU bench (``--ref variant:tag`` in ``bench_<split>_queries.csv`` of
-the kernel or quad folder) and between the thread counts. Run on the idle machine only (the load average is stored).
+the kernel or quad folder) and between the thread counts. Run on the idle machine only: ``--wait-idle c`` waits before
+every block until other processes use fewer than c cores; the load average and the cores other processes used during
+the block (``other_cores``, from /proc/stat minus this process) are stored with every row.
 Must run without a GPU: ``CUDA_VISIBLE_DEVICES=""``; the script checks that CuPy is not imported and that torch has not
 initialised CUDA.
 
@@ -37,6 +39,22 @@ STAGES = ('pool_s', 'lookup_s', 'fit_s', 'vote_s', 'members_s', 'pooled_s', 'reg
 
 def loadavg() -> float:
     return float(Path('/proc/loadavg').read_text().split()[0])
+
+
+def cpu_sample() -> tuple[float, float, float]:
+    """(busy seconds of all CPUs, CPU seconds of this process, wall time) for the CPU use of other processes."""
+    f = Path('/proc/stat').read_text().split('\n')[0].split()[1:]
+    v = [int(x) for x in f]
+    hz = 100.0
+    busy = (v[0] + v[1] + v[2] + v[5] + v[6] + (v[7] if len(v) > 7 else 0)) / hz
+    st = Path('/proc/self/stat').read_text().rsplit(')', 1)[1].split()
+    own = (int(st[11]) + int(st[12])) / hz
+    return busy, own, time.time()
+
+
+def other_cores(a, b) -> float:
+    """Cores used by other processes between two samples."""
+    return max(0.0, ((b[0] - a[0]) - (b[1] - a[1])) / max(b[2] - a[2], 1e-9))
 
 
 def rss_mb() -> float:
@@ -140,11 +158,15 @@ def bench(spec: str, Q: dict, threads: list[int], ref: pd.DataFrame | None, limi
     infos, dfs = [], []
     for th in threads:
         be.set_threads(th)
-        if wait_idle:                                      # the machine must be idle: wait for the load to settle
+        if wait_idle:                    # the machine must be idle: other processes below `wait_idle` cores for 3 s
             t_w = time.time()
-            while loadavg() > wait_idle and time.time() - t_w < 900:
-                time.sleep(5)
+            while time.time() - t_w < 1800:
+                a0 = cpu_sample()
+                time.sleep(3)
+                if other_cores(a0, cpu_sample()) < wait_idle:
+                    break
         load0 = loadavg()
+        s0 = cpu_sample()
         for x in xs[:5]:
             once(x)
         rows = []
@@ -164,7 +186,8 @@ def bench(spec: str, Q: dict, threads: list[int], ref: pd.DataFrame | None, limi
             rows.append(r)
         df = pd.DataFrame(rows)
         info = dict(variant=name, config=cfg_path, map_split=run.map_split, threads=th, cpu=m.params['cpu'],
-                    loadavg_start=load0, loadavg_end=loadavg(), queries=len(df), build_s=build, map_mb=map_mb,
+                    loadavg_start=load0, loadavg_end=loadavg(), other_cores=other_cores(s0, cpu_sample()),
+                    queries=len(df), build_s=build, map_mb=map_mb,
                     map_parts_mb={k: v / 2 ** 20 for k, v in m.map_bytes.items()}, rss_before_mb=r0,
                     rss_after_mb=rss_mb(), maxrss_mb=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024,
                     ms_med=df['ms'].median(), ms_p95=df['ms'].quantile(0.95), ms_max=df['ms'].max(),
@@ -197,7 +220,8 @@ def main():
     ap.add_argument('--limit', type=int, default=0, help='first N queries only (smoke test)')
     ap.add_argument('--tag', default='')
     ap.add_argument('--cpu', nargs='*', default=[], help='overrides of the cpu table, e.g. simd=ispc arch=avx2 store=1')
-    ap.add_argument('--wait-idle', type=float, default=0.0, help='wait until the 1-minute load average is below this')
+    ap.add_argument('--wait-idle', type=float, default=0.0,
+                    help='wait until other processes use fewer cores than this (measured over 3 s)')
     ap.add_argument('--no-save', action='store_true')
     a = ap.parse_args()
     from ellipse_recog.boreas.paths import work_root

@@ -146,6 +146,22 @@ def test_threads_same_result(tri, quad, kind):
 
 
 @pytest.mark.parametrize('kind', [3, 4])
+def test_engine_keeps_no_state(tri, quad, kind):
+    """A query gives the same result on a fresh engine and after a larger query on the same engine (the buffers kept
+    between queries carry nothing over; small queries run some stages on one thread)."""
+    sc = tri if kind == 3 else quad
+    small = sc['q'][::3]                                       # 7 (triples) and 73 (quads) candidates; the query 414, 695
+    fresh = _engine(sc, kind, threads=8, par_min=100).run(small)
+    e = _engine(sc, kind, threads=8, par_min=100)              # the large query in parallel, the small one on one thread
+    big = e.run(sc['q'])
+    assert big['candidates'] > 100 > fresh['candidates']
+    after = e.run(small)
+    assert fresh['groups'] == after['groups']
+    for k in ('votes', 'count', 'pairs', 'members', 'R', 't', 'match_q', 'match_m'):
+        np.testing.assert_array_equal(fresh.get(k), after.get(k))
+
+
+@pytest.mark.parametrize('kind', [3, 4])
 def test_finds_the_pose(tri, quad, kind):
     """The best group of the synthetic query is at the true pose."""
     sc = tri if kind == 3 else quad
