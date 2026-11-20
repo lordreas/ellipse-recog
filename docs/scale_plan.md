@@ -607,3 +607,23 @@ result files of the runs `scale-c3-*`.
   GPU, 10.34 with stored descriptors, 2.74 with 8-byte quads).
 - **Not ported to the CPU:** the variants that are not the reference (two shifted grids, lattice, rotation gate,
   6-DoF decision).
+
+### 10.12 Corners on Glen Shields test and the freeway (2026-11-20; [corners_check.md](corners_check.md))
+
+User's request of 2026-11-20 ("check them on Glen Shields and the freeway; I guess there they don't add a lot").
+Agent "corners" (Opus); one run per cell, values of `corners_gs.toml` frozen, weight 1; the lead recomputed the
+counts and the gained and lost queries from the runs `corner-*`.
+
+- **Glen Shields test (3,827 in-map queries):** triples 3,817 to 3,818 found (+5 / -4); upright-free quads 3,739 to
+  3,753 (+18 / -4). No near answer, no wrong place, 0 of 615 not-in-map queries answered, in every cell.
+- **Spread of the method** (quads, objects alone, other seeds of the random stop list): 3,738 and 3,739 found,
+  +7 / -8 and +10 / -10 against the frozen seed. The quad gain of +14 net is above this spread; the triples' +1 is
+  inside it.
+- **Freeway (16,647 queries):** triples 8,355 to 8,355 (+10 / -10), quads 7,696 to 7,696 (+4 / -4); near answers
+  and wrong places unchanged (2 / 0 and 11 / 0). Corners are rare there: 6.7% of the map keyframes have one,
+  4.7 corners per km of map (Glen Shields 154 per km; agent's counts).
+- **Cost (agent, not recomputed):** extraction 0.5 to 0.6 s per scan on one thread on the quiet machine (objects
+  0.22 to 0.26 s); map +0.15 to +0.22 MB per km on Glen Shields, unchanged on the freeway.
+- **User's decision stands: corners are not a default.** They stay as the kind `objects_corners`.
+- **New engine option** `map_select.seed` (seed of the random stop list; absent = the frozen draw; stored stop
+  lists reproduced tuple by tuple): the tool to measure the spread of the method.
