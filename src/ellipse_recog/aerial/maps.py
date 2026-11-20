@@ -54,6 +54,15 @@ def build_map(name: str, half_m: float, variants: dict | None = None, centre=CEN
     if name.startswith('sat_'):
         from .satmap import sat_map
         return sat_map(name[4:], half_m, centre=centre)
+    if name.startswith('mixsat_'):                    # satellite landmarks inside the tiles, footprints outside
+        from .satmap import sat_map
+        s = sat_map(name[7:])
+        b = s.meta['box']
+        m = msb_map(half_m, centre=centre)
+        out = ~((m.x[:, 0] >= b['e0']) & (m.x[:, 0] <= b['e1']) & (m.x[:, 1] >= b['n0']) & (m.x[:, 1] <= b['n1']))
+        x = np.r_[s.x, m.x[out]]
+        return LandmarkSet(x, meta=dict(kind=name, half_m=half_m, km2=(2 * half_m / 1000) ** 2, box=b,
+                                        n_sat=len(s), n_footprints=int(out.sum())))
     raise ValueError(name)
 
 

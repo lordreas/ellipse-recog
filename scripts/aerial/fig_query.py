@@ -43,9 +43,15 @@ def main():
     g, H = float(d['gsd']), float(d['height'])
     img, valid, nad = F.query_image(a.frame, M, g, H)
     strip = int(z['strip'])
-    q = z['q_x']
+    q = z['q_x'][:, :2]
+    qf = float(z['q_factor']) if 'q_factor' in z.files else 1.0
+    if 'q_factor' not in z.files:                    # runs of the first part: the measured height scaled the query
+        import tomllib
+        rc = tomllib.load(open(f'{REPO}/configs/aerial/{summ["config"]}', 'rb')).get('run', {})
+        if rc.get('height_source') == 'rangefinder':
+            qf = float(F.agl[a.frame]) / float(rc.get('height', 80.0))
     # landmarks of the query in the image of the reference frame (strips extend beyond it)
-    uv = query_to_pixels(q, nad, g)
+    uv = query_to_pixels(q / qf, nad, g)
     m = MP.build_map(summ['map'], summ['half_m'])
     acc = bool(z['accepted'])
     Rt, tt, st = z['true_R'], z['true_t'], float(z['true_s'])
@@ -75,27 +81,29 @@ def main():
     half = 110
     box = (c[0] - half, c[1] - half, c[0] + half, c[1] + half)
     sat = None
-    try:
+    satmap_ = summ['map'].startswith(('sat_', 'mixsat_'))
+    if satmap_:                                       # student tiles (this machine only), drawn with the calibration
         from ellipse_recog.aerial import satellite as S
-        cache = S.TileCache(os.environ.get('AERIAL_SAT_SOURCE', 'esri_world_imagery'), int(os.environ.get('AERIAL_SAT_ZOOM', 18)))
-        sat, sv = S.raster(cache, *box, 0.5)
-        if sv.mean() < 0.5:
+        from ellipse_recog.aerial import satmap as SM
+        sh = np.asarray(json.load(open(SM.SHIFT))['shift_en'])
+        sat, sv = S.raster(S.student_cache(20), box[0] + sh[0], box[1] + sh[1], box[2] + sh[0], box[3] + sh[1], 0.5)
+        if sv.mean() < 0.3:
             sat = None
-    except Exception:
-        sat = None
     if sat is not None:
         ax2.imshow(cv2.cvtColor(sat, cv2.COLOR_BGR2RGB), extent=(box[0], box[2], box[1], box[3]))
-    b = buildings.load()
-    st_, P, cen = b['outline_start'], b['outline'], b['centroid']
-    sel = np.flatnonzero((np.abs(cen[:, 0] - c[0]) < half + 30) & (np.abs(cen[:, 1] - c[1]) < half + 30))
-    ax2.add_collection(PolyCollection([P[st_[k]:st_[k + 1]] for k in sel], facecolor='#d9d9d9' if sat is None else 'none',
-                                      edgecolor='#636363', lw=0.6))
+    if not satmap_:
+        b = buildings.load()
+        st_, P, cen = b['outline_start'], b['outline'], b['centroid']
+        sel = np.flatnonzero((np.abs(cen[:, 0] - c[0]) < half + 30) & (np.abs(cen[:, 1] - c[1]) < half + 30))
+        ax2.add_collection(PolyCollection([P[st_[k]:st_[k + 1]] for k in sel], facecolor='#d9d9d9', edgecolor='#636363',
+                                          lw=0.6))
+    m = type(m)(m.x[:, :2], meta=m.meta)
     mx = m.x[(np.abs(m.x[:, 0] - c[0]) < half) & (np.abs(m.x[:, 1] - c[1]) < half)]
     ax2.scatter(mx[:, 0], mx[:, 1], s=14, c='#2166ac', label='map landmarks')
     # true and estimated footprint of the reference image
     hgt, wid = img.shape[:2]
     corners = np.array([[0, 0], [wid, 0], [wid, hgt], [0, hgt], [0, 0]], float)
-    qc = np.c_[corners[:, 0] - nad[0], -(corners[:, 1] - nad[1])] * g
+    qc = np.c_[corners[:, 0] - nad[0], -(corners[:, 1] - nad[1])] * g * qf
     ft = st * qc @ Rt.T + tt
     ax2.plot(ft[:, 0], ft[:, 1], 'g--', lw=1.5, label='true footprint')
     fe = se * qc @ Re.T + te
@@ -117,7 +125,7 @@ def main():
     ax2.set_ylim(box[1], box[3])
     ax2.set_aspect('equal')
     err = math.hypot(*(te - tt))
-    src = 'satellite + building map' if sat is not None else 'building map (Microsoft footprints)'
+    src = 'satellite map (student tiles)' if satmap_ else 'building map (Microsoft footprints)'
     ax2.set_title(f'{src}; {len(mt)} matched pairs (magenta)\n'
                   + (f'answer {err:.1f} m from the truth, scale {se:.2f} (true {st:.2f})' if acc else
                      f'refused; best group {err:.0f} m from the truth'), fontsize=11)

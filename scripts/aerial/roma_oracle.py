@@ -126,9 +126,91 @@ def analyse(a):
                   open(f'{OUT}/sat/sat_shift.json', 'w'), indent=1)
 
 
+def structure(a):
+    """Where the confident RoMa matches lie (drone side) and whether each detector fires there."""
+    from ellipse_recog.aerial.segments import FEATURES
+    V = tomllib.load(open(f'{REPO}/configs/aerial/variants.toml', 'rb'))
+    F, M = Frames(), Mount.load()
+    fi = {k: i for i, k in enumerate(FEATURES)}
+    rng = np.random.default_rng(0)
+    cls_counts = dict(roof=0, tree=0, other=0)
+    acc = {v: [0, 0, 0, 0, 0] for v in a.variants}       # matches near a landmark, matches, random near, landmarks near a match, landmarks
+    n_img = 0
+    for line in open(f'{DIR}/pairs.txt'):
+        name = line.split()[0]
+        p = f'{DIR}/out/{name}.npz'
+        if not os.path.exists(p):
+            continue
+        i = int(name)
+        z = np.load(p)
+        bx = np.load(f'{DIR}/img/{name}_box.npz')
+        g = float(bx['gsd'])
+        n = int(round(2 * HALF / g))
+        ka, kb, c = z['kpts_a'], z['kpts_b'], z['certainty']
+        dv = (kb - ka) * g
+        conf = c >= a.cert
+        if conf.sum() < 20:
+            continue
+        off = np.median(dv[conf], 0)
+        good = conf & (np.linalg.norm(dv - off, axis=1) <= a.tol)
+        ma = ka[good]
+        if len(ma) < 10:
+            continue
+        n_img += 1
+        R, t, s = F.true_similarity(i, M, 80.0)
+
+        def to_box(q):
+            en = s * q @ R.T                                  # relative to the nadir point (metres)
+            return np.c_[en[:, 0] / g + n / 2, n / 2 - en[:, 1] / g]
+        # class of each match from the drone segments (CLIP class; inside = within the radius of the segment area)
+        d = Q._load(i)
+        seg = d['seg']
+        prob = Q.clip_prob(i)
+        sq = Q.pixels_to_query(seg[:, [fi['cx'], fi['cy']]], d['nadir'], float(d['gsd']))
+        sb = to_box(sq)
+        rad = np.sqrt(seg[:, fi['area_px']] / np.pi) * float(d['gsd']) * s / g
+        roofish = (prob[:, 0] >= 0.5) if prob is not None else np.zeros(len(seg), bool)
+        treeish = ((prob[:, 1] >= 0.4) if prob is not None else np.zeros(len(seg), bool)) | (seg[:, fi['exg']] > 15)
+        lab = np.full(len(ma), 'other', dtype=object)
+        for k in np.argsort(-seg[:, fi['area_px']]):          # smaller segments last (they win)
+            if not (roofish[k] or treeish[k]):
+                continue
+            inside = np.linalg.norm(ma - sb[k], axis=1) <= rad[k]
+            lab[inside] = 'roof' if roofish[k] else 'tree'
+        for k in cls_counts:
+            cls_counts[k] += int((lab == k).sum())
+        valid = bx['valid'] if 'valid' in bx.files else np.ones((n, n), bool)
+        vy, vx = np.nonzero(valid)
+        rnd = np.c_[vx, vy][rng.choice(len(vx), size=min(len(ma), len(vx)), replace=False)] + 0.5
+        from scipy.spatial import cKDTree
+        for v in a.variants:
+            q, _, _ = Q.frame_points(i, V[v])
+            if not len(q):
+                acc[v][1] += len(ma)
+                continue
+            lb = to_box(q)
+            tl = cKDTree(lb)
+            r_px = a.radius / g
+            acc[v][0] += int(np.isfinite(tl.query(ma, distance_upper_bound=r_px)[0]).sum())
+            acc[v][1] += len(ma)
+            acc[v][2] += int(np.isfinite(tl.query(rnd, distance_upper_bound=r_px)[0]).sum()) * len(ma) / max(len(rnd), 1)
+            inb = (lb[:, 0] > 0) & (lb[:, 0] < n) & (lb[:, 1] > 0) & (lb[:, 1] < n)
+            tm = cKDTree(ma)
+            acc[v][3] += int(np.isfinite(tm.query(lb[inb], distance_upper_bound=r_px)[0]).sum())
+            acc[v][4] += int(inb.sum())
+    tot = sum(cls_counts.values())
+    print(f'{n_img} tune images; confident correct RoMa matches by drone segment class: '
+          + ', '.join(f'{k} {v / max(tot, 1):.2f}' for k, v in cls_counts.items()) + f' (of {tot})')
+    for v, (mn, mt, rn, ln, lt) in acc.items():
+        print(f'  {v}: matches with a landmark within {a.radius:g} m {mn / max(mt, 1):.2f} (random points '
+              f'{rn / max(mt, 1):.2f}); landmarks with a confident match within {a.radius:g} m {ln / max(lt, 1):.2f}')
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('step', choices=['prepare', 'analyse'])
+    ap.add_argument('step', choices=['prepare', 'analyse', 'structure'])
+    ap.add_argument('--variants', nargs='*', default=['seg_roof30', 'cor_roofc', 'seg_tree', 'seg_treec', 'seg_all',
+                                                       'kp_superpoint', 'kp_aliked', 'kp_disk'])
     ap.add_argument('--part', default='tune')
     ap.add_argument('--every', type=int, default=4)
     ap.add_argument('--n', type=int, default=60)
@@ -139,7 +221,7 @@ def main():
     ap.add_argument('--radius', type=float, default=3.0)
     ap.add_argument('--save-shift', action='store_true')
     a = ap.parse_args()
-    prepare(a) if a.step == 'prepare' else analyse(a)
+    {'prepare': prepare, 'analyse': analyse, 'structure': structure}[a.step](a)
 
 
 if __name__ == '__main__':

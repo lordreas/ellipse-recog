@@ -70,6 +70,15 @@ def main():
     ap.add_argument('--strip', type=int, default=0)
     ap.add_argument('--every', type=int, default=2)
     ap.add_argument('--exclude-flight', action='store_true')
+    ap.add_argument('--notinmap-radius', type=float, default=0.0,
+                    help='not-in-map test: per query, the map without the landmarks within this distance of the '
+                         'nadir points of the query images (a map per query)')
+    ap.add_argument('--backend', default='core', choices=['core', 'cuda_tri'],
+                    help="core: core/engine.py; cuda_tri: the CUDA triple reference (aerial/tri_gpu.py)")
+    ap.add_argument('--map-select', default=None, help='stop list of cuda_tri, e.g. cap_random:0.2')
+    ap.add_argument('--distractors', type=float, default=0.0,
+                    help='km2 of map: the real satellite landmarks plus mirrored, turned copies (aerial/distractors.py; '
+                         'cost and chance answers only)')
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--gpu-gb', type=float, default=8.0)
     ap.add_argument('--debug', type=int, default=40)
@@ -102,26 +111,67 @@ def main():
     t0 = time.time()
     from ellipse_recog.core.engine import map_key
     import hashlib
+    lift3 = cfg.dim == 3                              # triples with gravity: 3D points with z = 0 (levelled image)
+    if lift3:
+        mp = LandmarkSet(np.c_[mp.x, np.zeros(len(mp))], kind=mp.kind, meta=mp.meta)
+    sel = None
+    if a.map_select:
+        rule, drop = a.map_select.split(':')
+        sel = dict(rule=rule, drop=float(drop))
+
+    def make_engine(m, tuples=None, hashes=None):
+        if a.backend == 'cuda_tri':
+            from ellipse_recog.aerial.tri_gpu import TriGpuEngine
+            return TriGpuEngine(m.x, cfg, map_select=sel, tuples=tuples, hashes=hashes)
+        return Engine(m, cfg, tuples=tuples, hashes=hashes)
+    part = centres = cell = None
+    if a.distractors:                                 # the real part plus mirrored copies (chance answers only)
+        from ellipse_recog.aerial import distractors as DS
+        box = mp.meta['box']
+        xu, part, centres, cell = DS.copies(mp.x, box, a.distractors)
+        dkey = hashlib.sha1(json.dumps([a.map, a.distractors, map_key(cfg)], sort_keys=True,
+                                       default=str).encode()).hexdigest()[:12]
+        dpath = f'{OUT}/maps/distract_{a.map}_{int(a.distractors)}_{dkey}.npz'
+        if os.path.exists(dpath):
+            z = np.load(dpath)
+            tu, hu = z['tuples'], z['hashes']
+        else:
+            tu, hu = DS.union_tuples(xu, part, cfg)
+            os.makedirs(os.path.dirname(dpath), exist_ok=True)
+            np.savez(dpath, tuples=tu, hashes=hu)
+        km2_real = mp.meta['km2']
+        mp = LandmarkSet(xu, meta={**mp.meta, 'km2': len(centres) * cell[0] * cell[1] / 1e6, 'copies': len(centres) - 1,
+                                   'km2_real': km2_real})
+        eng = make_engine(mp, tu, hu)
+        del tu, hu
     key = hashlib.sha1(json.dumps([a.map, a.half, a.exclude_flight, map_key(cfg)], sort_keys=True,
                                   default=str).encode()).hexdigest()[:12]
     mpath = f'{OUT}/maps/{a.map}_h{int(a.half)}_{key}.npz'
-    if os.path.exists(mpath) and len(mp) > 20000:   # large maps: tuples built once (same landmarks, same rule)
+    if a.distractors:
+        pass
+    elif a.backend == 'core' and os.path.exists(mpath) and len(mp) > 20000:   # large maps: tuples built once
         eng = Engine.load(mpath, cfg)
     else:
-        eng = Engine(mp, cfg)
-        if len(mp) > 20000:
+        eng = make_engine(mp)
+        if a.backend == 'core' and len(mp) > 20000 and not a.distractors:
             eng.save(mpath)
     build_s = time.time() - t0
-    eng.warmup()
-    map_bytes = int(eng.map_tuples.nbytes + eng.map_hashes.nbytes + mp.x.nbytes)
-    print(f'{a.run_id}: map {len(mp)} landmarks, {len(eng.map_tuples)} tuples, {map_bytes / 1e6:.1f} MB '
+    if a.backend == 'core':
+        eng.warmup()
+        map_bytes = int(eng.map_tuples.nbytes + eng.map_hashes.nbytes + mp.x.nbytes)
+        n_tuples = len(eng.map_tuples)
+    else:
+        map_bytes, n_tuples = eng.map_bytes, eng.n_tuples
+    print(f'{a.run_id}: map {len(mp)} landmarks, {n_tuples} tuples, {map_bytes / 1e6:.1f} MB '
           f'({map_bytes / 1e6 / mp.meta["km2"]:.3f} MB/km2), build {build_s:.1f} s; {len(frames)} queries', flush=True)
     dbg_dir = f'{OUT}/debug/{a.run_id}'
     os.makedirs(dbg_dir, exist_ok=True)
     rng = np.random.default_rng(0)
     dbg = set(rng.choice(len(frames), size=min(a.debug, len(frames)), replace=False).tolist())
     rows = []
-    in_map = not a.exclude_flight
+    in_map = not a.exclude_flight and not a.notinmap_radius
+    from scipy.spatial import cKDTree
+    mtree = cKDTree(mp.x[:, :2]) if a.notinmap_radius else None
     for k, i in enumerate(frames):
         tq = time.perf_counter()
         if a.strip:
@@ -131,22 +181,35 @@ def main():
         else:
             q, sc, kind = Q.frame_points(int(i), var)
             nf = 1
+            fs = [int(i)]
         t_front = time.perf_counter() - tq
         R_true, t_true, s_true = F.true_similarity(int(i), M, height)
+        q_factor = 1.0                                # metres at the assumed height -> query units (figures only)
         if height_source == 'rangefinder':           # height above ground measured on board (LiDAR range)
             f = float(F.agl[i]) / height
             q = q * f
             s_true = s_true / f
+            q_factor *= f
         if jitter is not None:                       # unknown scale: the query in arbitrary units
             f = float(np.exp(np.random.default_rng(int(i)).uniform(np.log(jitter[0]), np.log(jitter[1]))))
             q = q * f
             s_true = s_true / f
-        qs = LandmarkSet(q if len(q) else np.zeros((0, 2)), scale_sigma=scale_sigma)
+            q_factor *= f
+        if lift3:
+            q = np.c_[q, np.zeros(len(q))] if len(q) else np.zeros((0, 3))
+        qs = LandmarkSet(q if len(q) else np.zeros((0, cfg.dim)), scale_sigma=scale_sigma)
+        e = eng
+        if a.notinmap_radius:                        # the map without the place of this query
+            near = set()
+            for f_ in fs:
+                near.update(mtree.query_ball_point(F.enu[f_, :2], a.notinmap_radius))
+            keep = np.setdiff1d(np.arange(len(mp)), np.fromiter(near, int, len(near)))
+            e = make_engine(LandmarkSet(mp.x[keep], meta=mp.meta)) if len(keep) >= 4 else None
         t1 = time.perf_counter()
-        if len(q) < 4:
+        if len(q) < 4 or e is None:
             res = Result(n=len(q))
         else:
-            res = eng.localize(qs)
+            res = e.localize(qs)
         t_eng = time.perf_counter() - t1
         answered = bool(res.accepted and res.R is not None)
         te = re = np.nan
@@ -173,6 +236,9 @@ def main():
                    best_count=int(gc[0]) if len(gc) else 0, log10_nfa=res.stats.get('log10_nfa', np.nan),
                    engine_ms=t_eng * 1e3, front_ms=t_front * 1e3, e=F.enu[i, 0], n_=F.enu[i, 1])
         row['near'] = bool(answered and in_map and not row['found'] and not row['wrong_place'])
+        if centres is not None:                       # distractor map: in which part does the answer fall?
+            row['answer_part'] = DS.part_of(res.t, centres, cell) if answered else -2
+            row['in_copy'] = bool(answered and row['answer_part'] != 0)
         rows.append(row)
         if k in dbg or answered:
             v = res.votes or {}
@@ -187,7 +253,8 @@ def main():
                      group_s=np.asarray(g.get('s', np.zeros(0))), group_count=gc,
                      vote_t=np.asarray(v.get('t', np.zeros((0, 2))))[:, :2],
                      vote_yaw=np.arctan2(vR[:, 1, 0], vR[:, 0, 0]) if len(vR) else np.zeros(0),
-                     vote_group=np.asarray(v.get('group', np.zeros(0))), strip=a.strip, height=height)
+                     vote_group=np.asarray(v.get('group', np.zeros(0))), strip=a.strip, height=height,
+                     q_factor=q_factor)
         if k % 25 == 0:
             df = pd.DataFrame(rows)
             print(f'{k}/{len(frames)} found {df.found.sum()} near {df.near.sum()} wrong {df.wrong_place.sum()} '
@@ -196,7 +263,7 @@ def main():
     os.makedirs(f'{OUT}/results', exist_ok=True)
     df.to_csv(f'{OUT}/results/{a.run_id}.csv', index=False)
     s = dict(run=a.run_id, map=a.map, half_m=a.half, km2=mp.meta['km2'], map_landmarks=len(mp),
-             map_tuples=int(len(eng.map_tuples)), map_mb=map_bytes / 1e6, map_mb_per_km2=map_bytes / 1e6 / mp.meta['km2'],
+             map_tuples=int(n_tuples), map_mb=map_bytes / 1e6, backend=a.backend, map_mb_per_km2=map_bytes / 1e6 / mp.meta['km2'],
              variant=a.variant, config=os.path.basename(a.config), part=a.part, strip=a.strip, in_map=in_map,
              queries=len(df), found=int(df.found.sum()), found_5=int(df.found_5.sum()), found_25=int(df.found_25.sum()),
              near=int(df.near.sum()), wrong_place=int(df.wrong_place.sum()), answered=int(df.answered.sum()),
@@ -204,7 +271,8 @@ def main():
              candidates_median=float(df.candidates.median()), engine_ms_median=float(df.engine_ms.median()),
              true_group_top=int((df.true_rank == 0).sum()), true_group_any=int((df.true_rank >= 0).sum()),
              te_median_found=float(df.te[df.found].median()) if df.found.any() else None, timing='under load',
-             scale_sigma=scale_sigma, height=height)
+             scale_sigma=scale_sigma, height=height,
+             copies=mp.meta.get('copies', 0), in_copy=int(df['in_copy'].sum()) if 'in_copy' in df else 0)
     sp = f'{OUT}/results/summary.json'
     allsum = json.load(open(sp)) if os.path.exists(sp) else {}
     allsum[a.run_id] = s

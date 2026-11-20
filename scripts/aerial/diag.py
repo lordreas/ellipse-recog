@@ -60,7 +60,7 @@ def main():
     os.makedirs(f'{OUT}/diag', exist_ok=True)
     for vname in a.variants:
         var = V[vname]
-        mp = MP.build_map(a.map, a.half, V)
+        mp = MP.build_map(f'sat_{vname}' if a.map == 'sat' else a.map, a.half, V)   # 'sat': the same detector
         tree = cKDTree(mp.x)
         rows = []
         for i in frames:

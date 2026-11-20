@@ -1,0 +1,38 @@
+# Triples with the known vertical (extra.tuple = "triple_gravity"; the two height numbers are 0 since z = 0) on the
+# satellite map, scale KNOWN (query in metres from the measured height above ground). The same values for the PyTorch
+# engine (core/engine.py, dim 3) and the CUDA reference (--backend cuda_tri: aerial/tri_gpu.py, the steps of
+# ours_gpu_tri_comb). Only values, no logic; chosen on the tuning part only.
+[run]
+height = 80.0
+height_source = "rangefinder"
+scale_sigma = 0.0
+found_m = 10.0
+found_deg = 5.0
+wrong_m = 50.0
+
+[engine]
+dim = 3
+take = 8
+neighborhood_radius = 80.0
+min_span = 10.0
+max_span = 150.0
+query_cap = 1024
+hash_radius = 2.0
+fit_radius = 3.0
+vote_cell = 5.0
+vote_angle_deg = 10.0
+vote_dof = "gravity"
+scale = "none"
+vote_scale = false
+groups = 8
+pool_radii = [8.0, 3.0, 3.0]
+count_radius = 3.0
+final_radius = 2.0
+decision = "nfa"
+
+[engine.extra]
+tuple = "triple_gravity"
+regroup = 3.0
+max_candidates = 4000000
+nfa_local = true
+min_landmarks = 5
