@@ -51,7 +51,11 @@ MAPS = {
     'd2': OWN_MAPS / 'd2',
     'venman_trunks': OWN_MAPS / 'venman_trunks',
     'd2_trunks': OWN_MAPS / 'd2_trunks',
+    # Glen Shields and the freeway in their common Boreas frame (both splits use one ENU origin; 717 of the 2,237 Glen
+    # Shields map keyframes lie within 20 m of a freeway map keyframe): one part of the joint map (build_combined)
+    'boreas': OWN_MAPS / 'boreas',
 }
+COMBINED = {'boreas': ('gs', 'fw')}
 # stored reference runs (method -> run id) of the queries of a pack
 REFS = {
     'gs-val': {'v3_quat_nb_q': 'scale-v-gs-val-D2', 'ours_gpu_tri_comb': 'scale-k-gs-validation-tri_comb-nr'},
@@ -270,6 +274,42 @@ def build_pack(name: str) -> Pack:
         raise KeyError(name)
     p.save(QUERIES / f'{name}.npz')
     return p
+
+
+def build_combined(name: str) -> Path:
+    """Maps that share one frame (``COMBINED``) as one landmark map: the objects, observation records and keyframes of
+    every member map one after the other, positions unchanged (no merge across the members: a place in both maps holds
+    both maps' objects). ``.built`` lists the members with their keyframe and object ranges."""
+    from ..landmarks.map import LandmarkMap
+    wd = MAPS[name]
+    if (wd / 'landmarks.npz').exists():
+        return wd
+    parts, members, n_obj, n_kf = [], [], 0, 0
+    for m in COMBINED[name]:
+        lm = LandmarkMap.load(MAPS[m] / 'landmarks.npz')
+        parts.append((lm, n_obj, n_kf))
+        members.append(dict(name=m, objects=[n_obj, n_obj + len(lm.xyz)], keyframes=[n_kf, n_kf + len(lm.keyframes)],
+                            km=map_length_km(lm.keyframes)))
+        n_obj += len(lm.xyz)
+        n_kf += len(lm.keyframes)
+    cat = lambda f: np.concatenate([f(lm, o, k) for lm, o, k in parts])          # noqa: E731
+    jm = LandmarkMap(cat(lambda lm, o, k: lm.xyz), cat(lambda lm, o, k: lm.saliency), cat(lambda lm, o, k: lm.size),
+                     cat(lambda lm, o, k: lm.n_obs), {}, cat(lambda lm, o, k: lm.keyframes), 'objects',
+                     cat(lambda lm, o, k: lm.obs_kf.astype(np.int64) + k).astype(np.int32),
+                     cat(lambda lm, o, k: np.where(lm.obs_owner >= 0, lm.obs_owner.astype(np.int64) + o, -1))
+                     .astype(np.int32))
+    wd.mkdir(parents=True, exist_ok=True)
+    jm.save(wd / 'landmarks.npz')
+    (wd / '.built').write_text(json.dumps(dict(members=members, objects=n_obj, keyframes=n_kf,
+                                               km=sum(m['km'] for m in members)), indent=1))
+    return wd
+
+
+def members(name: str) -> list[dict]:
+    """Member maps of a map (one member, the map itself, unless it is a ``COMBINED`` map)."""
+    if name in COMBINED:
+        return json.loads((build_combined(name) / '.built').read_text())['members']
+    return [dict(name=name)]
 
 
 def map_length_km(keyframes: np.ndarray, gap: float = 50.0) -> float:

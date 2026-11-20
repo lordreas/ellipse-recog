@@ -123,7 +123,14 @@ def cmd_joint(a):
     ``--jitter`` m, own seed per copy), placed after the real parts."""
     fixed = None
     if a.like:
-        fixed = {p['name']: p for p in J.placement(D.JOINT_MAPS / a.like)['parts']}
+        fixed = {}
+        for p in J.placement(D.JOINT_MAPS / a.like)['parts']:
+            fixed[p['name']] = p
+            for m in p.get('members') or []:          # a member alone keeps the place of its combined part
+                fixed[m['name']] = {**p, 'name': m['name'], 'source': m['name'], 'members': None}
+    for p in a.parts:
+        if p in D.COMBINED:
+            D.build_combined(p)
     parts = [J.Part(name=p, source=p) for p in a.parts]
     s = 0
     for spec in a.distractors or []:                    # src:k or src:k:a-b (keyframes a to b of the source only)
@@ -136,6 +143,29 @@ def cmd_joint(a):
                                 kind='distractor', kf_range=kfr))
     wd = J.build(a.name, parts, seed=a.seed, gap=a.gap, fixed=fixed)
     print(wd)
+
+
+def cmd_union(a):
+    """Engine caches of a joint map as the union of the parts' own caches (cross/joint.union_caches), then the chance
+    table of the decision (the method's own rule on the joint map)."""
+    from ellipse_recog.api import make_method
+    from ellipse_recog.core.types import EngineConfig
+    from ellipse_recog.landmarks.map import LandmarkMap
+    cfg = methods_config()
+    ms = {}
+    for name in a.methods:
+        p = dict(cfg[name])
+        m = make_method(p.pop('method'), p)
+        ms[name] = (m.ecfg if m.triple else EngineConfig(), m._map_select())
+    t0 = time.time()
+    J.union_caches(a.map.split(':', 1)[1], ms)
+    t1 = time.time()
+    p = dict(cfg[a.methods[0]])
+    m = make_method(p.pop('method'), p)
+    wd = map_dir(a.map)
+    m.lmap = LandmarkMap.load(wd / 'landmarks.npz')
+    m._prepare_accept(wd)
+    print(f'{a.map}: union caches {t1 - t0:.0f} s, chance table {time.time() - t1:.0f} s', flush=True)
 
 
 def cmd_prebuild(a):
@@ -249,7 +279,6 @@ def cmd_run(a):
     wd = map_dir(a.map)
     joint = a.map.startswith('joint:')
     regions = J.Regions(wd) if joint else None
-    parts = {p['name'] for p in J.placement(wd)['parts']} if joint else set()
     rd = work_root() / 'runs' / a.run_id
     (rd / 'results').mkdir(parents=True, exist_ok=True)
     man_path = rd / 'manifest.json'
@@ -257,14 +286,16 @@ def cmd_run(a):
     man.update(map=a.map, map_dir=str(wd), git=git_commit(), config=str(CONFIG.relative_to(REPO)),
                placement=J.placement(wd) if joint else None, gpu_gb=a.gpu_gb)
     packs = {}
-    for name in a.packs:
+    for spec in a.packs:                                # name or name@k (every k-th query of that pack)
+        name, k = (spec.split('@') + [None])[:2]
+        every = int(k) if k else a.every
         p = D.Pack.load(name)
-        if a.every > 1:
-            p = p.take(np.arange(0, len(p), a.every))
+        if every > 1:
+            p = p.take(np.arange(0, len(p), every))
         if a.limit:
             p = p.take(np.arange(min(a.limit, len(p))))
         packs[name] = p
-        man['packs'][name] = dict(queries=len(p), every=a.every, limit=a.limit)
+        man['packs'][name] = dict(queries=len(p), every=every, limit=a.limit)
     for name in a.methods:
         todo = [pk for pk in packs if a.force or not (rd / 'results' / pk / f'{name}.jsonl').exists()]
         if not todo:
@@ -296,8 +327,10 @@ def cmd_run(a):
             G = None
             if not joint:
                 G = np.eye(4)
-            elif dmap in parts:
+            elif regions.part_of(dmap) is not None:
                 G = regions.G(dmap)
+            elif a.truth_like:          # dataset left out (step D): its true place where the full joint map holds it
+                G = J.Regions(D.JOINT_MAPS / a.truth_like).G(dmap)
             out = rd / 'results' / pk / f'{name}.jsonl'
             out.parent.mkdir(parents=True, exist_ok=True)
             rows = []
@@ -347,7 +380,7 @@ def cmd_run(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['packs', 'maps', 'inventory', 'joint', 'prebuild', 'run'])
+    ap.add_argument('cmd', choices=['packs', 'maps', 'inventory', 'joint', 'union', 'prebuild', 'run'])
     ap.add_argument('--names', nargs='*')
     ap.add_argument('--name')
     ap.add_argument('--parts', nargs='*', default=list(D.JOINT_ORDER))
@@ -365,8 +398,10 @@ def main():
     ap.add_argument('--every', type=int, default=1, help='every k-th query of each pack')
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--force', action='store_true')
+    ap.add_argument('--truth-like', help='step D: the true place of a left-out dataset from this joint map')
     a = ap.parse_args()
-    {'packs': cmd_packs, 'maps': cmd_maps, 'inventory': cmd_inventory, 'joint': cmd_joint, 'prebuild': cmd_prebuild,
+    {'packs': cmd_packs, 'maps': cmd_maps, 'inventory': cmd_inventory, 'joint': cmd_joint, 'union': cmd_union,
+     'prebuild': cmd_prebuild,
      'run': cmd_run}[a.cmd](a)
 
 

@@ -192,9 +192,54 @@ def cmd_change(a):
         pd.DataFrame(detail).to_csv(OUT / a.out.replace('.md', '_lost.csv'), index=False)
 
 
+def _engine_meta(path: Path) -> dict:
+    z = np.load(path, allow_pickle=False)
+    return json.loads(str(z['meta'])).get('map_select', {}), z
+
+
+def cmd_stoplist(a):
+    """The stop list (map_select cap_random) of the own maps and of a joint map: tuples before, the limit K per lookup
+    cell, removed share; per dataset of the joint map the share of its own tuples that the joint stop list removes."""
+    from ellipse_recog.core.engine import map_key
+    from ellipse_recog.core.types import EngineConfig
+    from ellipse_recog.methods.ours_engine import engine_cache_path
+    from ellipse_recog.core.engine import config_from_dict
+    from ellipse_recog.cross.joint import placement
+    sys.path.insert(0, str(REPO / 'scripts' / 'cross'))
+    from make_config import source
+    lines = ['| Method | Map | Tuples before | Limit K per cell | Removed share | Kept |', '|---|---|---|---|---|---|']
+    per = ['| Method | Dataset | Tuples before (own map) | Kept, own map | Kept in the joint map | Removed share own / '
+           'joint |', '|---|---|---|---|---|---|']
+    for method in ('v3_quat_nb_q', 'ours_gpu_tri_comb'):
+        m = source(method)
+        ecfg = config_from_dict(m['engine']) if 'engine' in m else EngineConfig()
+        sel = dict(m['map_select'])
+        own = {}
+        for name in D.JOINT_ORDER:
+            info, z = _engine_meta(engine_cache_path(D.MAPS[name], ecfg, sel))
+            own[name] = (info['tuples_in'], len(z['tuples']))
+            lines.append(f"| {method} | own {name} | {info['tuples_in']} | {info['limit']} | "
+                         f"{info['removed_share']:.3f} | {len(z['tuples'])} |")
+        wd = D.JOINT_MAPS / a.joint_map
+        info, z = _engine_meta(engine_cache_path(wd, ecfg, sel))
+        lines.append(f"| {method} | joint {a.joint_map} | {info['tuples_in']} | {info['limit']} | "
+                     f"{info['removed_share']:.3f} | {len(z['tuples'])} |")
+        first = np.asarray(z['tuples'])[:, 0]
+        for p in placement(wd)['parts']:
+            lo, hi = p['objects']
+            kept = int(((first >= lo) & (first < hi)).sum())
+            tin, ko = own[p['source']]
+            per.append(f"| {method} | {p['name']} | {tin} | {ko} | {kept} | {1 - ko / tin:.3f} / {1 - kept / tin:.3f} |")
+    txt = '\n'.join(lines) + '\n\n' + '\n'.join(per)
+    print(txt)
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / f'stoplist_{a.joint_map}.md').write_text(txt + '\n')
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['identity', 'summary', 'change'])
+    ap.add_argument('cmd', choices=['identity', 'summary', 'change', 'stoplist'])
+    ap.add_argument('--joint-map', default='all5')
     ap.add_argument('--run')
     ap.add_argument('--runs', nargs='*', default=[])
     ap.add_argument('--own', nargs='*', default=[])
@@ -202,7 +247,7 @@ def main():
     ap.add_argument('--packs', nargs='*')
     ap.add_argument('--out')
     a = ap.parse_args()
-    {'identity': cmd_identity, 'summary': cmd_summary, 'change': cmd_change}[a.cmd](a)
+    {'identity': cmd_identity, 'summary': cmd_summary, 'change': cmd_change, 'stoplist': cmd_stoplist}[a.cmd](a)
 
 
 if __name__ == '__main__':

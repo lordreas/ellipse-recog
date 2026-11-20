@@ -2290,3 +2290,21 @@ every method value is the frozen Boreas value.
   - the warm-up query of `ours_gpu.load_map` and `TripleBackend.warmup` takes at most 2,300 map objects (a dense
     indoor map exceeded the shared memory of `group_solve`; stored Boreas maps of `ours` reach at most 2,043).
   - not changed: tuple rule, descriptors, lookup, fits, votes, groups, count, decision; no CUDA source.
+
+## 2026-11-20: joint map of several datasets, first step (agent "cross")
+
+Details, tables and commands: [cross_dataset.md](cross_dataset.md). Run ids `cross-*`; caches under
+`data/work/demos/cross/`. Nothing tuned; every method value is the frozen Boreas value (configs/cross/cross.toml is a
+checked copy of `v3_quat_nb_q` and `ours_gpu_tri_comb`).
+
+- **Change to the engine** (one; it changes no stored run): `TripleBackend.warmup` takes at most
+  `kernels_tri.GROUP_SOLVE3_MAX` = 2,144 map objects for its warm-up query (`ours_gpu.warmup_objects` got a `limit`
+  argument; default `WARMUP_MAX` = 2,300 as before, so the quads are unchanged). Reason: the DigiForests D2 map with
+  today's objects holds more than 2,300 objects within 50 m of its first object, and the warm-up of the triples raised
+  "2300 query objects exceed the shared memory of group_solve3" (that kernel holds 2,144). The warm-up answer is not
+  used; Boreas maps hold at most 2,043 objects there, so their warm-up is the same query as before.
+- **Identity** (own maps, new driver `scripts/cross/cross.py`): same class in every query against the stored runs:
+  Glen Shields validation 523 of 523 (`scale-v-gs-val-D2`, `scale-k-gs-validation-tri_comb-nr`), test 4,442 of 4,442
+  (`scale-v-gs-test-nbq`, `scale-k-gs-test-tri_comb-nr`), freeway 16,647 of 16,647 (`scale-v-fw-nbq`,
+  `scale-k-fw-tri-comb`), Christ Church 252 of 252 (`scale-x-spires-obj1`); answer positions within 2.2e-11 m.
+- No other engine file changed. The joint map is an ordinary `LandmarkMap` (src/ellipse_recog/cross/joint.py).

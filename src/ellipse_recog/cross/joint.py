@@ -26,7 +26,7 @@ from pathlib import Path
 import numpy as np
 
 from ..landmarks.map import LandmarkMap
-from .data import JOINT_MAPS, MAPS, map_length_km
+from .data import COMBINED, JOINT_MAPS, MAPS, map_length_km, members
 
 
 @dataclass
@@ -45,6 +45,7 @@ class Part:
     km: float = 0.0
     kind: str = 'real'                 # 'real' | 'distractor'
     kf_range: list | None = None       # keyframes [a, b) of the source map only (a stretch of the route)
+    members: list | None = None        # maps that share the part's frame (data.COMBINED): name, keyframe range
 
 
 def _transform(yaw: float, offset, mirror: bool) -> np.ndarray:
@@ -132,6 +133,9 @@ def build(name: str, parts: list[Part], *, seed: int = 20261120, gap: float = 50
         part.objects = [n_obj, n_obj + len(lm.xyz)]
         part.keyframes = [n_kf, n_kf + len(lm.keyframes)]
         part.km = map_length_km(lm.keyframes)
+        if part.kind == 'real' and part.source in COMBINED and part.kf_range is None:
+            part.members = members(part.source)
+            part.km = float(sum(m['km'] for m in part.members))
         xs.append(_apply(G, lm.xyz))
         sal.append(lm.saliency)
         size.append(lm.size)
@@ -161,6 +165,98 @@ def build(name: str, parts: list[Part], *, seed: int = 20261120, gap: float = 50
     return wd
 
 
+def _sub_map(jm: LandmarkMap, part: dict) -> LandmarkMap:
+    """The objects, keyframes and observation records of one part of a joint map (joint-frame positions)."""
+    a, b = part['objects']
+    ka, kb = part['keyframes']
+    sel = (jm.obs_kf >= ka) & (jm.obs_kf < kb)
+    own = jm.obs_owner[sel].astype(np.int64)
+    return LandmarkMap(jm.xyz[a:b], jm.saliency[a:b], jm.size[a:b], jm.n_obs[a:b], {}, jm.keyframes[ka:kb], jm.kind,
+                       (jm.obs_kf[sel] - ka).astype(np.int32), np.where(own >= 0, own - a, -1).astype(np.int32), None)
+
+
+def union_caches(name: str, methods: dict, log=print) -> None:
+    """Engine caches of joint map ``name`` as the union of the parts' own caches: every part keeps the map tuples and
+    the stop list of its own map (the method's frozen ``map_select``, a share of the part's own tuples), the object
+    indices shifted by the part's start. Real parts read the caches of their own maps (``MAPS``; a combined part the
+    caches of its members); a distractor part gets its own cache, built by ``build_engine`` on its objects (joint-frame
+    positions, its own folder ``OWN_MAPS/parts_<name>/<part>``). The descriptors of a real part are those of its own
+    frame: a rigid motion changes them only by rounding (1e-12 m), and the in-place lookup recomputes every descriptor
+    from the map objects and visits every cell within the radius plus a margin, so the candidates are the same.
+    Object indices are stored as int32 (the kernels read int32; the engine writes int64), descriptors as float64.
+
+    ``methods``: method name -> (EngineConfig, map_select). Writes ``engine_cache_path(<joint folder>, ecfg, sel)``."""
+    import gc
+    from ..core.engine import config_to_dict
+    from ..methods.ours_engine import boreas_views, build_engine, engine_cache_path
+    from .data import OWN_MAPS
+    wd = JOINT_MAPS / name
+    info = placement(wd)
+    jm = LandmarkMap.load(wd / 'landmarks.npz')
+    for method, (ecfg, sel) in methods.items():
+        path = engine_cache_path(wd, ecfg, sel)
+        if path.exists():
+            log(f'  {method}: {path.name} exists')
+            continue
+        t0 = time.perf_counter()
+        pieces, total, meta = [], 0, []
+        for p in info['parts']:
+            if p.get('kind', 'real') == 'real' and not p.get('kf_range') and p.get('keep', 1.0) >= 1.0 \
+                    and p.get('jitter', 0.0) <= 0.0:
+                mem = p.get('members') or [dict(name=p['source'], objects=[0, p['objects'][1] - p['objects'][0]])]
+                for m in mem:
+                    src = engine_cache_path(MAPS[m['name']], ecfg, sel)
+                    if not src.exists():
+                        build_engine(MAPS[m['name']], ecfg, sel, gpu=False, log=log)
+                    pieces.append((src, p['objects'][0] + m['objects'][0]))
+            else:
+                pwd = OWN_MAPS / f'parts_{name}' / p['name']
+                if not (pwd / 'landmarks.npz').exists():
+                    pwd.mkdir(parents=True, exist_ok=True)
+                    _sub_map(jm, p).save(pwd / 'landmarks.npz')
+                src = engine_cache_path(pwd, ecfg, sel)
+                if not src.exists():
+                    build_engine(pwd, ecfg, sel, gpu=False, log=log)
+                    gc.collect()
+                pieces.append((src, p['objects'][0]))
+        counts = []
+        for src, off in pieces:
+            z = np.load(src, allow_pickle=False)
+            counts.append(len(z['tuples']))
+        total = int(sum(counts))
+        width_t, width_h = None, None
+        tup = hsh = None
+        at = 0
+        for (src, off), n in zip(pieces, counts):
+            z = np.load(src, allow_pickle=False)
+            t, h = z['tuples'], z['hashes']
+            if tup is None:
+                width_t, width_h = t.shape[1], h.shape[1]
+                tup = np.empty((total, width_t), np.int32)
+                hsh = np.empty((total, width_h), np.float64)
+            tup[at:at + n] = t + off
+            hsh[at:at + n] = h
+            ms = json.loads(str(z['meta'])).get('map_select', {})
+            meta.append(dict(source=str(src), offset=int(off), tuples=int(n), tuples_in=ms.get('tuples_in'),
+                             limit=ms.get('limit')))
+            at += n
+            del z, t, h
+            gc.collect()
+        assert int(tup.max()) < len(jm.xyz)
+        views = boreas_views(jm)
+        tmp = path.with_name(path.stem + '.tmp.npz')
+        path.parent.mkdir(parents=True, exist_ok=True)
+        np.savez(tmp, x=jm.xyz, scale_sigma=0.0, has_views=True,
+                 views_flat=np.concatenate(views).astype(np.int64), views_len=np.array([len(v) for v in views], np.int64),
+                 tuples=tup, hashes=hsh, cfg=json.dumps(config_to_dict(ecfg), default=str),
+                 meta=json.dumps(dict(source=str(wd), union=meta, map_select=dict(rule=sel.get('rule'), union=True,
+                                                                                   tuples=total))), version=1)
+        tmp.replace(path)
+        log(f'  {method}: union of {len(pieces)} caches, {total} map tuples, {time.perf_counter() - t0:.0f} s')
+        del tup, hsh
+        gc.collect()
+
+
 def placement(wd: Path) -> dict:
     return json.loads((Path(wd) / 'placement.json').read_text())
 
@@ -178,10 +274,24 @@ class Regions:
         for p in self.parts:
             a, b = p['keyframes']
             self.label[a:b] = p['name']
+            for m in p.get('members') or []:          # maps that share one frame: the member of the keyframe
+                self.label[a + m['keyframes'][0]:a + m['keyframes'][1]] = m['name']
         self.tree = cKDTree(kf)
 
+    def part_of(self, dataset: str) -> dict | None:
+        """The real part that holds the map of ``dataset`` (itself or as a member), or None."""
+        for p in self.parts:
+            if p.get('kind', 'real') != 'real':
+                continue
+            if p['name'] == dataset or any(m['name'] == dataset for m in p.get('members') or []):
+                return p
+        return None
+
     def G(self, name: str) -> np.ndarray:
-        return np.asarray(next(p['G'] for p in self.parts if p['name'] == name), np.float64)
+        p = self.part_of(name)
+        if p is None:
+            raise KeyError(name)
+        return np.asarray(p['G'], np.float64)
 
     def of(self, xy) -> tuple[str, float]:
         d, i = self.tree.query(np.asarray(xy, np.float64)[:2])
