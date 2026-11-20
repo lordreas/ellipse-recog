@@ -16,7 +16,7 @@ from ..core.types import LandmarkSet
 WORK = os.environ.get('WORK_ROOT', '/home/leonard/git/ellipse-recog/data/work')
 
 # map extents (ENU metres, square half-widths around the centre of the flight)
-CENTRE = (250.0, 250.0)
+CENTRE = (280.0, 230.0)                     # centre of the flight (E -149..714, N -61..525)
 
 
 def box(half_m: float, centre=CENTRE):

@@ -32,6 +32,7 @@ def main():
     import sys
     phi0 = float(sys.argv[1]) if len(sys.argv) > 1 else None
     gap = int(sys.argv[2]) if len(sys.argv) > 2 else 10
+    npairs = int(sys.argv[3]) if len(sys.argv) > 3 else 80
     fr = np.load(f'{OUT}/frames.npz')
     path = str(fr['bag'])
     enu, yaw, agl, ok = fr['enu'], fr['yaw'], fr['agl'], fr['ok']
@@ -41,7 +42,7 @@ def main():
     cand = cand[cand + gap < len(enu)]
     cand = cand[cruise[cand + gap]]
     rng = np.random.default_rng(0)
-    pick = np.sort(rng.choice(cand, size=min(80, len(cand)), replace=False))
+    pick = np.sort(rng.choice(cand, size=min(npairs, len(cand)), replace=False))
     sift = cv2.SIFT_create(2000)
     bf = cv2.BFMatcher()
     s = 0.25
@@ -79,6 +80,8 @@ def main():
     r = np.array(rows)
     phi = np.angle(np.exp(1j * (r[:, 1] - r[:, 2])))
     phi_mean = np.angle(np.mean(np.exp(1j * phi)))
+    dev = np.degrees(np.angle(np.exp(1j * (phi - phi_mean))))
+    phi_mean = phi_mean + np.radians(np.median(dev))     # robust: median of the deviations from the circular mean
     dev = np.degrees(np.angle(np.exp(1j * (phi - phi_mean))))
     ratio = r[:, 4] / r[:, 3]
     out = dict(phi_rad=float(phi_mean), phi_deg=float(np.degrees(phi_mean)), phi_sd_deg=float(dev.std()),

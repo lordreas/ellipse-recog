@@ -1,0 +1,8 @@
+# Spatial split of AMtown01, fixed 2026-11-20 before the first engine run (scripts/aerial/make_split.py).
+# u = ax * east + ay * north (along the flight lines); tune: u < line - margin; report: u > line + margin.
+# cruise images: tune 5090, report 5084, in the margin 2261
+[split]
+ax = 0.933921
+ay = 0.357479
+line = 295.30
+margin = 75.0

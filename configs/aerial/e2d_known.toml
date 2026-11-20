@@ -1,8 +1,10 @@
 # Shared engine in 2D, aerial demo (MARS-LVIG AMtown), scale KNOWN to about 10 percent:
-# query in metres at the planned height of 80 m above ground (truth 76-89 m), scale prior 0.1 with the gate.
+# query in metres from the height above ground measured on board (the LiDAR range plays a downward
+# rangefinder; the planned 80 m is not enough: the ground rises by 35 m), scale prior 0.1 with the gate.
 # Only values, no logic. Values chosen on the tuning part only.
 [run]
 height = 80.0
+height_source = "rangefinder"
 scale_sigma = 0.1
 found_m = 10.0
 found_deg = 5.0

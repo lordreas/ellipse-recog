@@ -83,6 +83,7 @@ def main():
     found_m, found_deg = float(run.get('found_m', 10.0)), float(run.get('found_deg', 5.0))
     wrong_m = float(run.get('wrong_m', 50.0))
     jitter = run.get('scale_jitter')                 # [lo, hi]: query multiplied by a log-uniform factor
+    height_source = run.get('height_source', 'nominal')   # 'nominal': the assumed height; 'rangefinder': measured
     V = tomllib.load(open(f'{REPO}/configs/aerial/variants.toml', 'rb'))
     var = V[a.variant]
     F, M = Frames(), Mount.load()
@@ -122,6 +123,10 @@ def main():
             nf = 1
         t_front = time.perf_counter() - tq
         R_true, t_true, s_true = F.true_similarity(int(i), M, height)
+        if height_source == 'rangefinder':           # height above ground measured on board (LiDAR range)
+            f = float(F.agl[i]) / height
+            q = q * f
+            s_true = s_true / f
         if jitter is not None:                       # unknown scale: the query in arbitrary units
             f = float(np.exp(np.random.default_rng(int(i)).uniform(np.log(jitter[0]), np.log(jitter[1]))))
             q = q * f

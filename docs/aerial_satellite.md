@@ -66,6 +66,20 @@ and runs once a source is cleared.
 
 ## 6. Figures
 
-## 7. What the LiDAR could add
+## 7. What the LiDAR could add (not part of this task)
+
+- **True orthophoto of the query.** At 80 m with an 80 x 70 deg field of view, a 6 m roof at the image edge is
+  displaced by up to 5 m outward (relief displacement); the satellite shows the same roof shifted by its own,
+  different lean. The Livox Avia gives the surface heights under the drone, so the drone image can be
+  orthorectified onto the ground (or onto the roofs) before detection; centroids then agree to the
+  satellite's own lean only.
+- **Height above ground per image** (used here as a stand-in for a downward rangefinder): the ground under
+  AMtown rises by about 35 m to the south-east, so the planned altitude does not give the scale.
+- **Object kinds without appearance**: height and shape of each object (roof, tree crown, wall) from the
+  points, a kind that does not depend on light or season (engine option `kind_match`).
+- **3D landmarks for a 3D map**: with a digital surface model of the map area the same objects could be matched
+  as 3D points (the 3D path of the engine) or with the known vertical (triples).
+- **Ground-only landmarks**: points of the ground (road crossings, field corners) are where the two views agree
+  exactly; the LiDAR separates ground from objects.
 
 ## 8. Commands
