@@ -26,7 +26,7 @@ All numbers are measured unless marked "estimated". Times were measured while ot
 - **Why the losses:** the forests at the common values are dense (190-330 objects per scan); at wrong poses they match
   many query objects by chance, so the ratio rule (top count 3 x the best group more than 5 m away) refuses, and their
   groups take the 8 vote groups. Without them (or with the forests at their own sparse values) Glen Shields loses only
-  7 / 35 queries (validation / test, quads). The bound itself refuses few (34 of 1,066 lost queries).
+  7 / 35-39 queries (validation / test, quads). The bound itself refuses few (34 of 1,066 lost queries).
 - **Two builder findings:** (1) Glen Shields and the freeway share the Boreas frame and road; placed apart they make
   one place appear twice and the ratio rule refuses (validation 378 -> 246). (2) The engine's stop list over the
   joint map removes 54% of Venman's quads (10% in its own map); the joint map keeps every dataset's own stop list
@@ -65,8 +65,8 @@ between consecutive map keyframes; a step above 50 m (a jump between two parts o
 "Common" = today's objects with the frozen Boreas values; "trunks" = min_height 0.5, max_height 3.0,
 max_footprint 1.2, min_extent_z 1.0, min_points 8, max_range 40, voxel 0.1 (`configs/forest/d2.toml`). Table file:
 `data/work/demos/cross/tables/inventory.md`; query packs `data/work/demos/cross/queries/<pack>.npz`. Licences: Boreas
-CC BY 4.0, Oxford Spires CC BY-NC-SA 4.0, WildScenes / Wild-Places CC BY-NC-SA 4.0 (CSIRO), DigiForests: see
-docs/forest_benchmark.md and the forest progress file (not checked again here).
+CC BY 4.0, Oxford Spires CC BY-NC-SA 4.0, Wild-Places CC BY-NC-SA 4.0 (provider page); the licences of the WildScenes
+clouds and of DigiForests were not checked again here.
 
 - **Levelling.** Boreas: the vehicle LiDAR is level (as in every stored run). Christ Church: the IMU gravity of the
   hand-held unit (the set `obj1` of docs/spires_e2e.md; the answer is turned back to the scan frame). Forests: the
@@ -103,7 +103,7 @@ evaluation only, `joint.Regions`).
    freeway map keyframe (the road trip starts on the Glen Shields roads). Placed apart (map `all5`), that road is in
    the joint map twice, and the ratio rule refuses: Glen Shields validation 378 -> 246 found (quads), 391 -> 197 (triples), and the FN frames of the freeway are answered in the Glen Shields copy (4,280 and 4,410 "wrong places" that are the right place in the other copy; section 3.3). So datasets that share a frame form one part in their
    common frame (`data.COMBINED`: part `boreas` = Glen Shields + freeway; objects of both maps are kept, not merged).
-   The other parts are disjoint by construction (Oxford, Brisbane, Switzerland).
+   The other parts are disjoint places (Oxford, Brisbane, the DigiForests plot).
 2. **A stop list over the joint map is not a per-dataset quantity.** The engine's rule (`map_select cap_random`, drop
    10% / 20% of all tuples, at most K per lookup cell) applied to the joint map takes K from the whole map. The forest
    maps with the common values crowd a few lookup cells, so the joint stop list removes far more of their tuples than
@@ -152,7 +152,7 @@ round them when the map centre lies D away (D = 0 is the float64 count):
 Files: `data/work/demos/cross/tables/precision_gs.csv`, `precision_fw.csv` (one row per answer, count per D).
 
 The counts change by 1 to 4 at the border of the 0.8 m radius; the changes have both signs. On the stored freeway map
-(46 km long) the count already lives with D up to about 25 km. This is a plain defect of precision. It was **not fixed**:
+(46 km long) the count already lives with D up to about 25 km (estimated from the map box). This is a plain defect of precision. It was **not fixed**:
 the fix touches six kernels and the CPU engine (proposal: keep float32 and store each position as a high and a low
 float32 part, or positions relative to a tile origin); it changes no answer of today's maps when off. Decision for
 the lead (section 9).
@@ -191,7 +191,8 @@ files and RAM; run manifests `data/work/runs/cross-*/manifest.json`, logs `data/
 | Venman own (common values) | 2.42 | 30,853 (12,700) | 761,120 | 14.6 (6.0) | 1,481,682 | 20.0 (8.3) |
 | D2 own (common values) | 0.35 | 13,125 (37,500) | 427,863 | 7.7 (21.9) | 900,603 | 12.4 (35.4) |
 | Joint `all5bu` | 65.28 | 741,642 (11,400) | 17,304,064 | 320.5 (4.91) | 33,347,211 | 432.0 (6.62) |
-| Distractor map `e100` | 102.17 | 1,101,335 (10,800) | 25,348,421 | 467.3 (4.57) | | |
+| Distractor map `e100` | 102.17 | 1,101,335 (10,800) | 25,348,421 | 467.3 (4.57) | 48,628,632 | 630.2 (6.17) |
+| Distractor map `e250` | 249.2 | 2,443,767 (9,800) | 55,429,653 | 1,012.5 (4.06) | | |
 @@COSTE@@
 
 - **Per km of map** (freeway density, the bulk of a road map): GPU 4.7 MB (quads) and 6.2 MB (triples); host files
@@ -236,6 +237,17 @@ four GPU jobs at once; the times are not comparable between the two columns). Wo
 | | triples | 1,100 | 436 -> **421** | 0 | 0 | 664 -> 679 | 359,827 -> 1,297,326 | 15.2 -> 54.8 | 63 -> 217 |
 | D2 | quads | 706 | 658 -> **639** | 14 | 0 | 35 -> 53 | 14,578 -> 183,114 | 8.0 -> 14.1 | 31 -> 88 |
 | | triples | 706 | 648 -> **649** | 3 | 0 | 56 -> 54 | 17,757 -> 388,584 | 2.4 -> 34.7 | 4 -> 101 |
+
+Per query set, found own -> joint (quads; triples), from `tables/change_all5bu.md`:
+
+| Set | Queries | Quads | Triples |
+|---|---|---|---|
+| GS validation A / B / B2 / C / D / E | 69 / 21 / 21 / 217 / 86 / 109 | 67->65 / 21->21 / 21->21 / 199->186 / 70->70 / 0->0 | 68->63 / 21->21 / 21->21 / 207->182 / 74->75 / 0->0 |
+| GS test A / B / B2 / C / D / E | 382 / 318 / 318 / 1,529 / 1,280 / 615 | 382->382 / 318->318 / 315->313 / 1,487->1,427 / 1,237->1,185 / 0->0 | 382->382 / 318->318 / 318->318 / 1,522->1,489 / 1,277->1,262 / 0->0 |
+| Freeway FA / FB / FC / FE / FN | 5,679 / 588 / 4,955 / 247 / 5,178 | 5,342->5,236 / 550->539 / 1,773->1,662 / 19->13 / 12->4,199 | 5,497->5,467 / 557->558 / 2,252->2,219 / 26->26 / 23->4,371 |
+| Christ Church hall / staircase | 215 / 37 | 27->22 / 0->0 | 1->0 / 3->0 |
+| Venman V-02 | 1,100 | 511->502 | 436->421 |
+| D2 2023-10 / 2024-07 | 404 / 302 | 378->376 / 280->263 | 384->385 / 264->264 |
 
 - **Freeway +3,953 / +4,286:** the FN set (5,178 Glen Shields frames) is now found through the Glen Shields map of the
   same part (FN 12 -> 4,199 quads, 23 -> 4,371 triples). The other freeway sets lose: FA 5,342 -> 5,236, FB 550 -> 539,
@@ -379,6 +391,12 @@ row is `cross-joint-all5bu` on the same 2,060 queries. Quads only (section 7). T
 | `e100` | 102.2 | 1,101,335 | 25,348,421 | 467 (4.57) | 3.8 GB | 1,216 (329 / 576 / 22 / 126 / 163) | 5 | 2 | **0** | 241,368 / 3.1 M | 0 | 32.8 / 86.6 | 31 / 176 |
 | `e250` | 249.2 | 2,443,767 | 55,429,653 | 1,013 (4.06) | 7.0 GB | 1,041 (276 / 535 / 24 / 125 / 81) | 2 | 2 | **0** | 471,519 / 6.4 M | 123 (all Venman) | 20.9 / 78.8 | 31 / 230 |
 @@E500@@
+| triples: `all5bu` (sample) | 65.3 | 741,642 | 33,347,211 triples | 432 (6.62) | | 1,264 (362 / 634 / 0 / 104 / 164) | 1 | 0 | **0** | 492,414 / 3.3 M | 0 | 31.8 / 67.4 | 97 / 219 |
+| triples: `e100` | 102.2 | 1,101,335 | 48,628,632 triples | 630 (6.17) | 5.2 GB | 1,263 (361 / 634 / 0 / 104 / 164) | 1 | 0 | **0** | 749,158 / 4.6 M | 3 | 19.0 / 48.4 | 144 / 270 |
+
+The triples lose nothing at 102 km (1,264 -> 1,263); their host RAM at load is 5.2 GB at 102 km (about 51 MB per km),
+so a triple map above about 190 km does not load under the 10 GB rule (estimated); `e250` and `e500` were not run
+with the triples.
 
 - **No chance answer in a copy** at 102 and 249 km (the 2 wrong places in real parts are the Christ Church query in
   Venman and the Venman query inside Venman of section 3.1).
@@ -452,14 +470,18 @@ KITTI-360 cvlibs.net/datasets/kitti-360; Wild-Places csiro-robotics.github.io/Wi
 **Not done:**
 
 - The float32 count fix and the 23-bit object index widening (decisions below); no engine change besides the warm-up.
-- The triples in the distractor test above 100 km (the triples' engine caches need 25 MB per km on the host; the
-  e250 build was not run for lack of time; @@TRIE@@).
+- The triples in the distractor test above 100 km: their load needs about 51 MB of RAM per km (5.2 GB at 102 km), so
+  `e250` would exceed the 10 GB rule (estimated); not run.
 - An idle-machine timing (every time here is under load; command in section 8).
 - More forest sessions (Venman V-03, Karawatha), the TreeLoc++ tree observations, query submaps, the CPU engine.
 - No dataset was downloaded (step F is a proposal).
 - The licence of DigiForests was not checked again.
 
 ## 8. Commands
+
+Disk: the engine caches of the finished maps `all5`, `all5b`, `all5bt`, `nof` and `loo-*` were deleted after their
+runs (budget); the landmark maps and placements stay in `data/work/demos/cross/maps/cross_joint/`, and the commands
+below rebuild the caches (union caches in seconds, `all5b` in 10 minutes).
 
 Environment: `export WORK_ROOT=<repo>/data/work BOREAS_ROOT=<repo>/data/boreas`; every Python process through
 `scripts/tools/mem_run.sh` (at most 10 GB), every GPU job through `scripts/tools/gpu_lock.sh shared`.
