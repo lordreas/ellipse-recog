@@ -26,12 +26,34 @@ no position prior, a new front-end, the shared engine (`src/ellipse_recog/core/`
 - Camera pose (truth): RTK position at the image time (linear interpolation of the 5 Hz fixes), attitude
   quaternion (100 Hz), mount `R_body_cam = Rz(phi) diag(1, -1, -1)` (optical axis down). The mount heading phi was
   measured from the images: image-to-image similarity (SIFT, RANSAC) of image pairs 2 s apart against the RTK
-  displacement, both images levelled with the attitude (`scripts/aerial/calib_mount.py`, 80 pairs).
+  displacement, both images levelled with the attitude (`scripts/aerial/calib_mount.py`, 400 pairs over the whole
+  flight): **phi = 179.3 deg** (median absolute deviation 1.3 deg per pair). The same pairs give the height from
+  the image motion: 1.018 times the LiDAR height (scale check of f and of the LiDAR height).
 - Height above ground (truth): median LiDAR range near the optical axis (Livox x axis points down).
 - Query image: undistorted, levelled with the tilt from gravity only (roll and pitch; the heading is removed
   before use), resampled to 0.25 m per pixel for an assumed height of 80 m. The query frame is x right, y up,
   origin at the nadir point, in metres at the assumed height. The true image-to-map similarity is
   `p = s R q + t` with R the camera heading, t the RTK east-north position and s = true height / 80.
+- Constant offsets of the truth, fitted on the tune part only (`scripts/aerial/truth_offset.py`, 1,275 pairs of
+  drone roof centroid and footprint centroid within 6 m, robust joint fit `d = a + R b`): map shift a = (0.57, 0.15) m
+  east-north (georeference of the footprints against RTK), nadir shift b = (1.51, -0.80) m in the image frame
+  (a mount tilt of about 1.2 deg or an image time offset; the two cannot be told apart at constant speed). Median
+  pair distance 3.02 m before, 2.37 m after. Stored in `data/work/demos/aerial/mount.json`, used for both parts.
+- Check by eye: building footprints drawn into 5 levelled drone images with the truth sit on the roofs within about
+  1-3 m (`fig/truth_overlay_{2500,5000,7500,9000,11200}.png`).
+- **Nadir assumption.** Body tilt over the cruise: median 3.5 deg, 95th percentile 6.5 deg, up to 21 deg in the
+  turns. At 80 m, 3.5 deg moves the nadir point by 4.9 m, so the query image is levelled with roll and pitch (an
+  IMU gives them without GNSS); without levelling the image-to-map map is not a similarity.
+- **Flatness.** Height above ground at cruise (constant altitude above take-off): 78 m median, 50-88 m. The ground
+  rises by about 35 m to the south-east. Inside one image the relief is small, but the planned 80 m does not give
+  the scale to 10% everywhere: case (b) uses the measured height above ground (the LiDAR range plays a downward
+  laser rangefinder) with a prior of 10%.
+- **Relief displacement.** With 80 x 70 deg field of view at 80 m, a point h above the ground at distance r from
+  the nadir point appears r h / H further out: a 6 m roof at 60 m from the nadir point moves 4.5 m. The satellite
+  shows roofs shifted by its own lean. Two passes of opposite heading over the same roof therefore disagree by up to
+  9 m (see the drone-to-drone repeatability in section 4).
+- Ground sampling distance: 5.5 cm at 80 m (native); queries are resampled to 0.25 m (segments) and 0.5 m
+  (keypoints, the satellite resolution). One image covers about 135 m x 113 m (0.015 km2).
 
 ## 3. Satellite source and terms of use
 

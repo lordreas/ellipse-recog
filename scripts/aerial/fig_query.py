@@ -58,8 +58,12 @@ def main():
     ax1.imshow(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
     ax1.scatter(uv[:, 0], uv[:, 1], s=30, facecolors='none', edgecolors='yellow', linewidths=1.2,
                 label=f'query landmarks ({len(q)})')
-    ax1.set_xlim(min(0, uv[:, 0].min() - 10) if len(uv) else 0, max(img.shape[1], uv[:, 0].max() + 10) if len(uv) else img.shape[1])
-    ax1.set_ylim(max(img.shape[0], uv[:, 1].max() + 10) if len(uv) else img.shape[0], min(0, uv[:, 1].min() - 10) if len(uv) else 0)
+    if strip and len(uv):                            # a strip reaches beyond the reference image
+        ax1.set_xlim(min(0, uv[:, 0].min() - 10), max(img.shape[1], uv[:, 0].max() + 10))
+        ax1.set_ylim(max(img.shape[0], uv[:, 1].max() + 10), min(0, uv[:, 1].min() - 10))
+    else:
+        ax1.set_xlim(0, img.shape[1])
+        ax1.set_ylim(img.shape[0], 0)
     L = 20 / g
     ax1.plot([15, 15 + L], [img.shape[0] - 15] * 2, 'w-', lw=4)
     ax1.text(15 + L / 2, img.shape[0] - 25, '20 m', color='w', ha='center', fontsize=11)
@@ -121,7 +125,7 @@ def main():
     ax2.set_xticks([])
     ax2.set_yticks([])
     fig.suptitle(a.title or f'{a.run}', fontsize=12)
-    fig.tight_layout()
+    fig.tight_layout(rect=(0, 0, 1, 0.95))
     os.makedirs(f'{OUT}/fig', exist_ok=True)
     fig.savefig(f'{OUT}/fig/query_{a.run}_{a.frame}.png', dpi=100)
 

@@ -8,8 +8,8 @@ LOCK=/home/leonard/git/ellipse-recog/scripts/tools/gpu_lock.sh
 PY="env -u PYTHONPATH OMP_NUM_THREADS=2 nice -n 10 uv run python"
 MEM="scripts/tools/mem_run.sh"
 PART=${PART:-tune}
-K=configs/aerial/e2d_known_c.toml
-U=configs/aerial/e2d_unknown_c.toml
+K=configs/aerial/e2d_known_d.toml
+U=configs/aerial/e2d_unknown_d.toml
 run() { $LOCK shared $MEM 12 $PY scripts/aerial/run.py --part $PART --every 1 --debug 20 "$@" > /dev/null 2>&1 || echo "FAILED $*"; }
 # (A) single images: roof corners (CLIP roof class) against footprint vertices
 run --run-id aerial-$PART-A-known-1km --map msbc --half 500 --variant cor_roofc --config $K
