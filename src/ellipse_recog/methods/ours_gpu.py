@@ -50,7 +50,8 @@ from .ours_vote import VOTE_DEFAULTS, decide
 # compact (in-place lookup): 8-byte candidates and a sparse vote table (scale item S2, same answers); triples
 #   (TripleBackend.run_compact) and quads (Backend.run_vote_compact, docs/scale_quads.md)
 # map_select (quads with map = 'engine', triples): the stop list of the map tuples (core/tuples.select_map_tuples), the
-#   selected tuples of ours_engine (its cache); quads take the selection with the default EngineConfig (quads)
+#   selected tuples of ours_engine (its cache); quads take the selection with the default EngineConfig (quads);
+#   optional map_select.seed (cap_random; absent = the frozen draw): another fixed draw (docs/corners_check.md)
 # accept: 'line' (count >= a + b N, ours_vote.decide) or 'nfa' (the decision without a line of core/decision.py,
 #   decide_nfa, with the engine's inputs; the triples also take it from `engine.decision = "nfa"`)
 # nfa_local (with accept = 'nfa'): the local term of core/decision.py (log10_local): the top group's count at the

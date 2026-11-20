@@ -165,12 +165,20 @@ def cell_occupancy(hashes: np.ndarray, cell: float) -> tuple[np.ndarray, np.ndar
     return inv.reshape(-1), n
 
 
-def stable_random(tuples: np.ndarray) -> np.ndarray:
+def stable_random(tuples: np.ndarray, seed: int = 0) -> np.ndarray:
     """A fixed pseudo-random number per tuple from its object ids (splitmix64 of the sorted ids): the same
-    tuple gets the same number in every build, independent of the tuple order."""
+    tuple gets the same number in every build, independent of the tuple order. ``seed`` (default 0, the frozen
+    numbers; docs/corners_check.md): the start value of the mix is the splitmix64 finaliser of the seed (0 for seed 0),
+    so another seed gives another fixed draw."""
     t = np.sort(np.asarray(tuples, np.int64), axis=1).astype(np.uint64)
     z = np.zeros(len(t), np.uint64)
     with np.errstate(over='ignore'):
+        if seed:
+            s = np.uint64(int(seed) % (1 << 64)) * np.uint64(0x9E3779B97F4A7C15)
+            s ^= s >> np.uint64(31)
+            s *= np.uint64(0xBF58476D1CE4E5B9)
+            s ^= s >> np.uint64(27)
+            z[:] = s
         for j in range(t.shape[1]):
             z = (z ^ t[:, j]) * np.uint64(0x9E3779B97F4A7C15)
             z ^= z >> np.uint64(31)
@@ -179,14 +187,14 @@ def stable_random(tuples: np.ndarray) -> np.ndarray:
     return z
 
 
-def tag_weighted_keys(tuples: np.ndarray, tagged: np.ndarray, weight: float) -> np.ndarray:
+def tag_weighted_keys(tuples: np.ndarray, tagged: np.ndarray, weight: float, seed: int = 0) -> np.ndarray:
     """Sort keys of the weighted random choice of ``cap_random`` (tag weight, docs/spires_e2e.md): the exponential race
     of Efraimidis and Spirakis (2006). u = the pseudo-random number of :func:`stable_random` in (0, 1); key =
     -ln(1 - u) / w with w = ``weight`` for a tuple with a tagged landmark (``tagged``) and 1 otherwise; the K
     smallest keys of a cell stay. This is a draw without replacement with probabilities proportional to w: a tagged
     tuple is w times as likely to be drawn first. The key grows with u, so with w = 1 it keeps the order of
     :func:`stable_random` (ties of the 53-bit u are broken by the 64-bit number, see :func:`select_map_tuples`)."""
-    z = stable_random(tuples)
+    z = stable_random(tuples, seed)
     u = ((z >> np.uint64(11)).astype(np.float64) + 0.5) / float(1 << 53)
     return -np.log1p(-u) / np.where(np.asarray(tagged, bool), float(weight), 1.0)
 
@@ -214,7 +222,9 @@ def select_map_tuples(tuples: np.ndarray, hashes: np.ndarray, spec: dict, hash_r
     quantity, so that it transfers to a larger map), optional ``cell`` (default ``2 * hash_radius``, the cell of
     the lookup grid), optional ``weight`` (tag weight w, ``cap_random`` only; default 1 = off): a tuple with a tagged
     landmark (``tagged``, one flag per tuple) is w times as likely to be kept (:func:`tag_weighted_keys`); K is the
-    same as without the weight, only the choice inside a crowded cell changes.
+    same as without the weight, only the choice inside a crowded cell changes. Optional ``seed`` (``cap_random``
+    only; default 0 = the frozen draw; docs/corners_check.md): another fixed pseudo-random draw
+    (:func:`stable_random`), K unchanged; for the spread of the method between draws.
 
     - ``cap_span``: at most K tuples per cell, the K with the longest horizontal |AB| (``hashes[:, 0]``) stay;
     - ``cap_random``: at most K tuples per cell, a fixed pseudo-random choice (:func:`stable_random`);
@@ -228,9 +238,12 @@ def select_map_tuples(tuples: np.ndarray, hashes: np.ndarray, spec: dict, hash_r
     rule = spec.get('rule')
     if rule not in SELECT_RULES:
         raise ValueError(f'map_select.rule must be one of {SELECT_RULES}')
-    unknown = set(spec) - {'rule', 'drop', 'cell', 'views', 'weight'}
+    unknown = set(spec) - {'rule', 'drop', 'cell', 'views', 'weight', 'seed'}
     if unknown:
         raise ValueError(f'unknown map_select keys {sorted(unknown)}')
+    seed = int(spec.get('seed', 0))
+    if seed and rule != 'cap_random':
+        raise ValueError('map_select.seed is for rule = "cap_random"')
     weight = float(spec.get('weight', 1.0))
     if weight != 1.0:
         if rule != 'cap_random':
@@ -281,10 +294,12 @@ def select_map_tuples(tuples: np.ndarray, hashes: np.ndarray, spec: dict, hash_r
             tie = stable_random(tuples)
             order = np.lexsort((tie, score, inv))
         elif weight != 1.0:                                           # tag weight (off by default)
-            order = np.lexsort((stable_random(tuples), tag_weighted_keys(tuples, tagged, weight), inv))
+            order = np.lexsort((stable_random(tuples, seed), tag_weighted_keys(tuples, tagged, weight, seed), inv))
             info.update(weight=weight, tagged=int(np.count_nonzero(tagged)))
         else:
-            order = np.lexsort((stable_random(tuples), inv))
+            order = np.lexsort((stable_random(tuples, seed), inv))
+        if seed:
+            info.update(seed=seed)
         first = np.r_[0, np.cumsum(n)[:-1]]                           # start of each cell in the sorted order
         rank = np.empty(T, np.int64)
         rank[order] = np.arange(T) - first[inv[order]]
