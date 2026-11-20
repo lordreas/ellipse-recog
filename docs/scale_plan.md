@@ -662,3 +662,34 @@ query 10.9 MB median, 36 MB largest.
 - **Number formats for more than 500 km:** the agent "limits" widens the 23-bit object index of the pooled-pair and
   count keys, adds the count without the float32 loss as an option, and makes the load of the 500 km map fit the
   10 GB rule (document `docs/scale_limits.md` when it is done).
+
+### 10.14 Number formats and host memory for more than 500 km (2026-11-20; [scale_limits.md](scale_limits.md))
+
+Agent "limits"; the lead recomputed the counts of this section from the stored poses (identity, option on, shift
+test, 500 km run). Tests: 409 passed, 1 skipped.
+
+- **Object index:** the map-object field of the pooled-pair and count keys has 27 bits (was 23): 134 M objects, about
+  12,000 km of freeway or 8,800 km of town. Query objects below 2^13. No answer changed: Glen Shields validation,
+  523 of 523 with the same status for the triples, the 16-byte and 8-byte quads and the CPU engine (pose difference
+  0 for the triples and the CPU, 6.4e-14 m for the GPU quads, which is their run-to-run spread).
+- **Count without the float32 loss:** option `count_local`, off by default. The place-dependent arithmetic of the
+  count runs in float64; only the differences to the map objects are float32. With the map moved by 250 km and
+  1,000 km, all 523 queries keep their status (pose difference below 5e-10 m) for the triples, the 8-byte quads and
+  the CPU. Without the option the same shift changes 1-2 statuses of 523 and moves poses by up to 6.9 cm.
+  Against the stored references with the option on: Glen Shields validation and test, same status in all queries
+  (391 / 3,817 triples, 378 / 3,739 quads); freeway quads 16,647 of 16,647 (7,696 found); freeway triples one query
+  goes from found to refused (8,355 to 8,354; rival count 13 to 14 against a top count of 39, ratio rule). Cost
+  (agent, under load): +28% on the count kernel, about 3 microseconds per query on the GPU; 12 bytes less per map
+  object.
+- **Map load:** the 500.7 km distractor map now loads: host RAM peak 2.56 GB (was killed at 10.9 GB), GPU load peak
+  5.7 GB; union build 1.31 GB (was 8.3 GB). GPU map 2.27 MB per km (8-byte quads), 3.77 (16-byte).
+- **The 500 km run** (8-byte quads, the sample of 2,060 queries): found 1,017 (65 km: 1,264; 249 km: 1,041), no
+  answer in a copy, 2 near, 2 wrong place. The 2 wrong answers are the 2 of the 65 km joint map (section 10.10).
+  Median 732,500 candidates; 196 queries at the cap of 4 M, all Venman; 36 ms median (under load). The 16-byte quads
+  give the same counts. With `count_local`: 1,018.
+- **Open:** the 8-byte quads stop at 2^25 objects (33.5 M, about 3,000 km of freeway). Shorter offsets (12 bits,
+  28-bit anchor) move 2.7% (freeway) to 12.2% (Glen Shields) of the quads into the side table (+0.1 to +0.8 MB per
+  km); the agent proposes to choose the layout per map. Not built. The triples were not run at 500 km. The GPU load
+  peak grows with the map (14 GB at about 1,250 km of quads). Recall falls with the map size; that is the method,
+  not the number format.
+- **Decision for the user:** make `count_local` the default (new reference runs: one freeway triple answer less).
