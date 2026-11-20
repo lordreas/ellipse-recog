@@ -94,7 +94,7 @@ def counts(d: pd.DataFrame) -> dict:
     out = {k: int(c.get(k, 0)) for k in CLASSES}
     out['queries'] = len(d)
     if 'ans_part' in d:
-        other = d['cls'].isin(['near', 'wrong', 'false', 'found']) & d['ans_part'].notna() & (d['ans_part'] != d['dataset'])
+        other = d['cls'].isin(['near', 'wrong', 'false']) & d['ans_part'].notna() & (d['ans_part'] != d['dataset'])
         out['other_dataset'] = int(other.sum())
     else:
         out['other_dataset'] = 0
@@ -150,6 +150,8 @@ def cmd_change(a):
              'dataset (joint) | Refused own / joint | Lost: refused by ratio / bound global / bound local / ratio + '
              'bound / answered elsewhere | Lost with the rival in another dataset | Candidates median own / joint | '
              'Engine ms median own / joint | Working MB max own / joint |', '|' + '---|' * 15]
+    sets = ['| Pack | Method | Set | Queries | Found own | Found joint | Near joint | Wrong place joint |',
+            '|---|---|---|---|---|---|---|---|']
     detail = []
     for (own_run, joint_run) in zip(a.own, a.joint):
         do, dj = load(own_run), load(joint_run)
@@ -179,17 +181,105 @@ def cmd_change(a):
                          f"{cj['ms_med']:.2f} | {co['wm_max']:.1f} / {cj['wm_max']:.1f} |")
             for u in common[lost.to_numpy()]:
                 r = j.loc[u]
-                detail.append(dict(pack=pk, method=method, uid=u, own_count=o.at[u, 'top_count'],
-                                   joint_count=r.get('top_count'), why=why.loc[u], rival_part=r.get('rival_part'),
-                                   rival_count=r.get('rival_count'), own_rival=o.at[u, 'rival_count'],
-                                   log10_nfa_own=o.at[u, 'log10_nfa'], log10_nfa_joint=r.get('log10_nfa'),
-                                   log10_global_joint=r.get('log10_global'), H_own=o.at[u, 'H'], H_joint=r.get('H')))
-    txt = '\n'.join(lines)
+                detail.append(dict(pack=pk, method=method, uid=u, set=r['set'], n=r['n'], own_count=o.at[u, 'top_count'],
+                                   joint_count=r.get('top_count'), true_group_joint=_true_group(r), why=why.loc[u],
+                                   rival_part=r.get('rival_part'), rival_count=r.get('rival_count'),
+                                   own_rival=o.at[u, 'rival_count'], log10_nfa_own=o.at[u, 'log10_nfa'],
+                                   log10_nfa_joint=r.get('log10_nfa'), log10_global_joint=r.get('log10_global'),
+                                   log10_local_joint=r.get('log10_local'), H_own=o.at[u, 'H'], H_joint=r.get('H'),
+                                   p_own=o.at[u, 'chance_p'], p_joint=r.get('chance_p'),
+                                   cand_own=o.at[u, 'candidates'], cand_joint=r.get('candidates')))
+            for s, gs in j.groupby('set'):
+                sets.append(f"| {pk} | {method} | {s} | {len(gs)} | {int((o.loc[gs.index, 'cls'] == 'found').sum())} | "
+                            f"{int((gs['cls'] == 'found').sum())} | {int((gs['cls'] == 'near').sum())} | "
+                            f"{int((gs['cls'] == 'wrong').sum())} |")
+    txt = '\n'.join(lines) + '\n\nPer query set (found own / joint; near and wrong place on the joint map):\n\n' + \
+        '\n'.join(sets)
     print(txt)
     if a.out:
         OUT.mkdir(parents=True, exist_ok=True)
         (OUT / a.out).write_text(txt + '\n')
         pd.DataFrame(detail).to_csv(OUT / a.out.replace('.md', '_lost.csv'), index=False)
+
+
+def _true_group(r) -> int | None:
+    """Largest count of a stored group within 2 m (x, y) of the truth (None: no such group among the first 8)."""
+    gt, g, c = r.get('gt'), r.get('groups_t'), r.get('groups_count')
+    if gt is None or not isinstance(g, list) or not len(g):
+        return None
+    t = np.asarray(gt, np.float64).reshape(4, 4)[:2, 3]
+    d = np.linalg.norm(np.asarray(g, np.float64)[:, :2] - t, axis=1)
+    return int(np.asarray(c)[d <= 2.0].max()) if (d <= 2.0).any() else None
+
+
+def cmd_scale(a):
+    """Step E (distractor test, cost and chance answers only): per map size and method on one fixed query sample:
+    map objects, tuples, GPU map, km, time, working memory, candidates, found, answers in a distractor copy (false),
+    other wrong places. ``--base`` (the joint map without copies) is restricted to the uids of the sample."""
+    lines = ['| Map | Method | km | Map objects | Map tuples | GPU map MB | MB per km | Load s | Queries | Found | '
+             'Near | Wrong place in a real part | Answers in a distractor copy | Candidates median / max | Queries at the '
+             'cap | Engine ms median / p95 / max | Working MB median / max |', '|' + '---|' * 17]
+    runs = list(a.runs)
+    uids = None
+    frames = {}
+    for run in runs:
+        d = load(run)
+        frames[run] = d
+        u = set(zip(d['pack'], d['uid']))
+        uids = u if uids is None else uids & u
+    if a.base:
+        runs = [a.base] + runs
+        d = load(a.base)
+        frames[a.base] = d[[k in uids for k in zip(d['pack'], d['uid'])]]
+    for run in runs:
+        d, man = frames[run], manifest(run)
+        for method, g in d.groupby('method', sort=False):
+            mi = man['methods'][method]
+            copy = g['ans_part'].fillna('').str.contains('~') & (g['cls'] != 'found')
+            wrong_real = (g['cls'] == 'wrong') & ~copy
+            wm = g['t_gpu_peak_mb'] - g['t_gpu_resident_mb']
+            lines.append(f"| {man['map']} | {method} | {mi['km']:.1f} | {mi['map_objects']} | {mi['map_tuples']} | "
+                         f"{mi['gpu_map_mb']:.0f} | {mi['gpu_map_mb'] / mi['km']:.2f} | {mi['load_map_s']:.0f} | {len(g)} | "
+                         f"{int((g['cls'] == 'found').sum())} | {int((g['cls'] == 'near').sum())} | {int(wrong_real.sum())} | "
+                         f"{int(copy.sum())} | {g['candidates'].median():.0f} / {g['candidates'].max():.0f} | "
+                         f"{int((g['candidates'] >= 4_000_000).sum())} | {1000 * g['t_backend_s'].median():.2f} / "
+                         f"{1000 * g['t_backend_s'].quantile(0.95):.2f} / {1000 * g['t_backend_s'].max():.2f} | "
+                         f"{wm.median():.1f} / {wm.max():.1f} |")
+    txt = '\n'.join(lines)
+    print(txt)
+    if a.out:
+        OUT.mkdir(parents=True, exist_ok=True)
+        (OUT / a.out).write_text(txt + '\n')
+
+
+def cmd_bound(a):
+    """The map-size terms of the decision, own map against joint map, on the queries found on both: chance p at the
+    top group (ratio joint / own), H = max(candidate poses that voted, map views), and the bound (log10 NFA)."""
+    lines = ['| Pack | Method | Queries found on both | p joint / own: median (p10-p90) | H own median | H joint median | '
+             'Map views own / joint | log10 bound own / joint (median) | log10 H joint / own (median) |',
+             '|' + '---|' * 9]
+    for own_run, joint_run in zip(a.own, a.joint):
+        do, dj = load(own_run), load(joint_run)
+        mo, mj = manifest(own_run), manifest(joint_run)
+        for (pk, method), gj in dj.groupby(['pack', 'method'], sort=False):
+            go = do[(do['pack'] == pk) & (do['method'] == method)]
+            if not len(go):
+                continue
+            o, j = go.set_index('uid'), gj.set_index('uid')
+            both = o.index[(o['cls'] == 'found')].intersection(j.index[j['cls'] == 'found'])
+            if not len(both):
+                continue
+            r = (j.loc[both, 'chance_p'] / o.loc[both, 'chance_p']).astype(float)
+            h = np.log10(j.loc[both, 'H'].astype(float) / o.loc[both, 'H'].astype(float))
+            lines.append(f"| {pk} | {method} | {len(both)} | {r.median():.2f} ({r.quantile(0.1):.2f}-{r.quantile(0.9):.2f}) | "
+                         f"{o.loc[both, 'H'].median():.0f} | {j.loc[both, 'H'].median():.0f} | "
+                         f"{mo['methods'][method]['n_views']} / {mj['methods'][method]['n_views']} | "
+                         f"{o.loc[both, 'log10_nfa'].median():.1f} / {j.loc[both, 'log10_nfa'].median():.1f} | {h.median():.2f} |")
+    txt = '\n'.join(lines)
+    print(txt)
+    if a.out:
+        OUT.mkdir(parents=True, exist_ok=True)
+        (OUT / a.out).write_text(txt + '\n')
 
 
 def _engine_meta(path: Path) -> dict:
@@ -226,10 +316,13 @@ def cmd_stoplist(a):
                      f"{info['removed_share']:.3f} | {len(z['tuples'])} |")
         first = np.asarray(z['tuples'])[:, 0]
         for p in placement(wd)['parts']:
-            lo, hi = p['objects']
-            kept = int(((first >= lo) & (first < hi)).sum())
-            tin, ko = own[p['source']]
-            per.append(f"| {method} | {p['name']} | {tin} | {ko} | {kept} | {1 - ko / tin:.3f} / {1 - kept / tin:.3f} |")
+            mem = p.get('members') or [dict(name=p['source'], objects=[0, p['objects'][1] - p['objects'][0]])]
+            for m in mem:
+                lo, hi = p['objects'][0] + m['objects'][0], p['objects'][0] + m['objects'][1]
+                kept = int(((first >= lo) & (first < hi)).sum())
+                tin, ko = own[m['name']]
+                per.append(f"| {method} | {m['name']} | {tin} | {ko} | {kept} | {1 - ko / tin:.3f} / "
+                           f"{1 - kept / tin:.3f} |")
     txt = '\n'.join(lines) + '\n\n' + '\n'.join(per)
     print(txt)
     OUT.mkdir(parents=True, exist_ok=True)
@@ -238,7 +331,8 @@ def cmd_stoplist(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['identity', 'summary', 'change', 'stoplist'])
+    ap.add_argument('cmd', choices=['identity', 'summary', 'change', 'stoplist', 'bound', 'scale'])
+    ap.add_argument('--base')
     ap.add_argument('--joint-map', default='all5')
     ap.add_argument('--run')
     ap.add_argument('--runs', nargs='*', default=[])
@@ -247,7 +341,8 @@ def main():
     ap.add_argument('--packs', nargs='*')
     ap.add_argument('--out')
     a = ap.parse_args()
-    {'identity': cmd_identity, 'summary': cmd_summary, 'change': cmd_change, 'stoplist': cmd_stoplist}[a.cmd](a)
+    {'identity': cmd_identity, 'summary': cmd_summary, 'change': cmd_change, 'stoplist': cmd_stoplist,
+     'bound': cmd_bound, 'scale': cmd_scale}[a.cmd](a)
 
 
 if __name__ == '__main__':
