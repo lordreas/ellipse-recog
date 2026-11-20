@@ -1,0 +1,201 @@
+"""Place recognition of drone images in the map with the shared engine (one run = one result file).
+
+    scripts/tools/gpu_lock.sh shared scripts/tools/mem_run.sh 8 env -u PYTHONPATH uv run python \
+        scripts/aerial/run.py --run-id aerial-msb-known-tune --map msb --half 400 --variant seg_roof \
+        --config configs/aerial/e2d_known.toml --part tune [--strip 3] [--exclude-flight]
+
+The query is the landmark set of one image (or of a strip of 2 k + 1 processed images joined with the
+image-to-image motion) in metres at the assumed height (config [run] height); ``scale_sigma`` from the config
+(0: unknown scale). The engine never sees the truth. Found = within found_m and found_deg of the true pose
+(config [run]); also reported at 5 m and 25 m; wrong place = answered more than 50 m from the truth.
+``--exclude-flight`` removes the map landmarks around the whole flight: every query is then not in the map.
+
+Output: data/work/demos/aerial/results/<run id>.csv (one row per query) and summary.json;
+debug files data/work/demos/aerial/debug/<run id>/<frame>.npz for figures.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import time
+import tomllib
+
+import numpy as np
+import pandas as pd
+
+from ellipse_recog.aerial import maps as MP
+from ellipse_recog.aerial import queries as Q
+from ellipse_recog.aerial.data import OUT, Frames, Mount
+from ellipse_recog.core.engine import Engine, config_from_dict, limit_gpu_memory
+from ellipse_recog.core.types import LandmarkSet, Result
+
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def load_config(path):
+    c = tomllib.load(open(path, 'rb'))
+    eng = dict(c.get('engine', {}))
+    extra = eng.pop('extra', {})
+    cfg = config_from_dict(eng)
+    cfg.extra.update(extra)
+    return cfg, c.get('run', {})
+
+
+def part_frames(F, part, cache_frames):
+    sp = tomllib.load(open(f'{REPO}/configs/aerial/split.toml', 'rb'))['split']
+    e = F.enu[cache_frames, 0] * sp['ax'] + F.enu[cache_frames, 1] * sp['ay']
+    if part == 'tune':
+        return cache_frames[e < sp['line'] - sp['margin']]
+    if part == 'report':
+        return cache_frames[e > sp['line'] + sp['margin']]
+    return cache_frames
+
+
+def errors(R, t, R_true, t_true):
+    te = float(np.hypot(*(np.asarray(t)[:2] - t_true)))
+    a = math.atan2(R[1, 0], R[0, 0]) - math.atan2(R_true[1, 0], R_true[0, 0])
+    return te, abs((math.degrees(a) + 180) % 360 - 180)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--run-id', required=True)
+    ap.add_argument('--map', default='msb')
+    ap.add_argument('--half', type=float, default=400.0)
+    ap.add_argument('--variant', required=True)
+    ap.add_argument('--config', required=True)
+    ap.add_argument('--part', default='tune', choices=['tune', 'report', 'all'])
+    ap.add_argument('--strip', type=int, default=0)
+    ap.add_argument('--every', type=int, default=2)
+    ap.add_argument('--exclude-flight', action='store_true')
+    ap.add_argument('--limit', type=int, default=0)
+    ap.add_argument('--gpu-gb', type=float, default=8.0)
+    ap.add_argument('--debug', type=int, default=40)
+    a = ap.parse_args()
+    if not a.run_id.startswith('aerial-'):
+        raise SystemExit('run ids start with aerial-')
+    limit_gpu_memory(a.gpu_gb)
+    cfg, run = load_config(a.config)
+    height = float(run.get('height', 80.0))
+    scale_sigma = float(run.get('scale_sigma', 0.0))
+    found_m, found_deg = float(run.get('found_m', 10.0)), float(run.get('found_deg', 5.0))
+    wrong_m = float(run.get('wrong_m', 50.0))
+    jitter = run.get('scale_jitter')                 # [lo, hi]: query multiplied by a log-uniform factor
+    V = tomllib.load(open(f'{REPO}/configs/aerial/variants.toml', 'rb'))
+    var = V[a.variant]
+    F, M = Frames(), Mount.load()
+    cf = Q.cached_frames()
+    frames = part_frames(F, a.part, cf)[::a.every]
+    if a.limit:
+        frames = frames[:a.limit]
+    allf = list(cf)
+    motion = Q.motion_table() if a.strip else None
+    mp = MP.build_map(a.map, a.half, V)
+    if a.exclude_flight:
+        fl = F.enu[cf, :2]
+        lo, hi = fl.min(0) - 150, fl.max(0) + 150
+        keep = ~((mp.x[:, 0] > lo[0]) & (mp.x[:, 0] < hi[0]) & (mp.x[:, 1] > lo[1]) & (mp.x[:, 1] < hi[1]))
+        mp = LandmarkSet(mp.x[keep], meta={**mp.meta, 'excluded_flight_box': [*lo, *hi]})
+    t0 = time.time()
+    eng = Engine(mp, cfg)
+    build_s = time.time() - t0
+    eng.warmup()
+    map_bytes = int(eng.map_tuples.nbytes + eng.map_hashes.nbytes + mp.x.nbytes)
+    print(f'{a.run_id}: map {len(mp)} landmarks, {len(eng.map_tuples)} tuples, {map_bytes / 1e6:.1f} MB '
+          f'({map_bytes / 1e6 / mp.meta["km2"]:.3f} MB/km2), build {build_s:.1f} s; {len(frames)} queries', flush=True)
+    dbg_dir = f'{OUT}/debug/{a.run_id}'
+    os.makedirs(dbg_dir, exist_ok=True)
+    rng = np.random.default_rng(0)
+    dbg = set(rng.choice(len(frames), size=min(a.debug, len(frames)), replace=False).tolist())
+    rows = []
+    in_map = not a.exclude_flight
+    for k, i in enumerate(frames):
+        tq = time.perf_counter()
+        if a.strip:
+            j = allf.index(i)
+            fs = allf[max(0, j - a.strip):j + a.strip + 1]
+            q, sc, kind, nf = Q.strip_points(fs, int(i), var, motion)
+        else:
+            q, sc, kind = Q.frame_points(int(i), var)
+            nf = 1
+        t_front = time.perf_counter() - tq
+        R_true, t_true, s_true = F.true_similarity(int(i), M, height)
+        if jitter is not None:                       # unknown scale: the query in arbitrary units
+            f = float(np.exp(np.random.default_rng(int(i)).uniform(np.log(jitter[0]), np.log(jitter[1]))))
+            q = q * f
+            s_true = s_true / f
+        qs = LandmarkSet(q if len(q) else np.zeros((0, 2)), scale_sigma=scale_sigma)
+        t1 = time.perf_counter()
+        if len(q) < 4:
+            res = Result(n=len(q))
+        else:
+            res = eng.localize(qs)
+        t_eng = time.perf_counter() - t1
+        answered = bool(res.accepted and res.R is not None)
+        te = re = np.nan
+        if answered:
+            te, re = errors(res.R, res.t, R_true, t_true)
+        g = res.groups or {}
+        gc = np.asarray(g.get('count', []))
+        true_rank = -1
+        if len(gc):
+            for jg in range(len(gc)):
+                tj, rj = errors(g['R'][jg], g['t'][jg], R_true, t_true)
+                if tj <= found_m and rj <= found_deg:
+                    true_rank = jg
+                    break
+        row = dict(run=a.run_id, frame=int(i), part=a.part, in_map=in_map, n=len(q), frames=nf, answered=answered,
+                   te=te, re=re, s_est=float(res.s) if answered else np.nan, s_true=s_true,
+                   found=bool(in_map and answered and te <= found_m and re <= found_deg),
+                   found_5=bool(in_map and answered and te <= 5 and re <= found_deg),
+                   found_25=bool(in_map and answered and te <= 25 and re <= found_deg),
+                   wrong_place=bool(answered and (not in_map or te > wrong_m)),
+                   count=res.count, score=res.score, count_other=res.stats.get('count_other', np.nan),
+                   candidates=res.stats.get('candidates', 0), fits=res.stats.get('fits', 0),
+                   groups=res.stats.get('groups', 0), true_rank=true_rank,
+                   best_count=int(gc[0]) if len(gc) else 0, log10_nfa=res.stats.get('log10_nfa', np.nan),
+                   engine_ms=t_eng * 1e3, front_ms=t_front * 1e3, e=F.enu[i, 0], n_=F.enu[i, 1])
+        row['near'] = bool(answered and in_map and not row['found'] and not row['wrong_place'])
+        rows.append(row)
+        if k in dbg or answered:
+            v = res.votes or {}
+            vR = np.asarray(v.get('R', np.zeros((0, 3, 3))))
+            np.savez(f'{dbg_dir}/{int(i):06d}.npz', q_x=q, q_kind=kind, frame=int(i),
+                     est_R=res.R if res.R is not None else np.full((2, 2), np.nan),
+                     est_t=np.asarray(res.t)[:2] if res.t is not None else np.full(2, np.nan), est_s=res.s,
+                     accepted=answered, true_R=R_true, true_t=t_true, true_s=s_true,
+                     matches=res.matches if res.matches is not None else np.zeros((0, 2), int),
+                     group_t=np.asarray(g.get('t', np.zeros((0, 2))))[:, :2] if len(gc) else np.zeros((0, 2)),
+                     group_R=np.asarray(g.get('R', np.zeros((0, 2, 2))))[:, :2, :2] if len(gc) else np.zeros((0, 2, 2)),
+                     group_s=np.asarray(g.get('s', np.zeros(0))), group_count=gc,
+                     vote_t=np.asarray(v.get('t', np.zeros((0, 2))))[:, :2],
+                     vote_yaw=np.arctan2(vR[:, 1, 0], vR[:, 0, 0]) if len(vR) else np.zeros(0),
+                     vote_group=np.asarray(v.get('group', np.zeros(0))), strip=a.strip, height=height)
+        if k % 25 == 0:
+            df = pd.DataFrame(rows)
+            print(f'{k}/{len(frames)} found {df.found.sum()} near {df.near.sum()} wrong {df.wrong_place.sum()} '
+                  f'{time.time() - t0:.0f} s', flush=True)
+    df = pd.DataFrame(rows)
+    os.makedirs(f'{OUT}/results', exist_ok=True)
+    df.to_csv(f'{OUT}/results/{a.run_id}.csv', index=False)
+    s = dict(run=a.run_id, map=a.map, half_m=a.half, km2=mp.meta['km2'], map_landmarks=len(mp),
+             map_tuples=int(len(eng.map_tuples)), map_mb=map_bytes / 1e6, map_mb_per_km2=map_bytes / 1e6 / mp.meta['km2'],
+             variant=a.variant, config=os.path.basename(a.config), part=a.part, strip=a.strip, in_map=in_map,
+             queries=len(df), found=int(df.found.sum()), found_5=int(df.found_5.sum()), found_25=int(df.found_25.sum()),
+             near=int(df.near.sum()), wrong_place=int(df.wrong_place.sum()), answered=int(df.answered.sum()),
+             refused=int((~df.answered).sum()), landmarks_median=float(df.n.median()),
+             candidates_median=float(df.candidates.median()), engine_ms_median=float(df.engine_ms.median()),
+             true_group_top=int((df.true_rank == 0).sum()), true_group_any=int((df.true_rank >= 0).sum()),
+             te_median_found=float(df.te[df.found].median()) if df.found.any() else None, timing='under load',
+             scale_sigma=scale_sigma, height=height)
+    sp = f'{OUT}/results/summary.json'
+    allsum = json.load(open(sp)) if os.path.exists(sp) else {}
+    allsum[a.run_id] = s
+    json.dump(allsum, open(sp, 'w'), indent=1)
+    print(json.dumps(s, indent=1))
+
+
+if __name__ == '__main__':
+    main()

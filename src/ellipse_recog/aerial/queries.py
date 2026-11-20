@@ -1,0 +1,170 @@
+"""Query landmark sets of the aerial demo from the drone front-end cache (no ground truth inside).
+
+A detector variant turns the cached per-frame detections into points in the query frame (metres at the assumed
+height, x right, y up, origin at the nadir point). A strip query joins several processed frames with the
+image-to-image motion (similarities between levelled images) into the frame of its middle image.
+"""
+from __future__ import annotations
+
+import os
+from functools import lru_cache
+
+import numpy as np
+
+from .camera import pixels_to_query
+from .landmarks import radius_nms
+from .segments import FEATURES
+
+WORK = os.environ.get('WORK_ROOT', '/home/leonard/git/ellipse-recog/data/work')
+CACHE = f'{WORK}/demos/aerial/cache/drone'
+FI = {k: i for i, k in enumerate(FEATURES)}
+
+
+@lru_cache(maxsize=4096)
+def _load(frame: int, cache: str = CACHE):
+    z = np.load(f'{cache}/{frame:06d}.npz')
+    return {k: z[k] for k in z.files}
+
+
+def cached_frames(cache: str = CACHE) -> np.ndarray:
+    return np.array(sorted(int(f[:6]) for f in os.listdir(cache) if f[:6].isdigit()))
+
+
+def select_segments(seg: np.ndarray, gsd: float, rule: dict) -> np.ndarray:
+    """Boolean mask of the segments kept by ``rule`` (keys: min_area, max_area in m2 at the assumed height,
+    min_rect, max_exg, min_exg, max_border, min_solidity, max_elong)."""
+    a = seg[:, FI['area_px']] * gsd * gsd
+    keep = (a >= rule.get('min_area', 0)) & (a <= rule.get('max_area', np.inf))
+    keep &= seg[:, FI['rect']] >= rule.get('min_rect', 0)
+    keep &= seg[:, FI['solidity']] >= rule.get('min_solidity', 0)
+    keep &= seg[:, FI['elong']] <= rule.get('max_elong', np.inf)
+    keep &= seg[:, FI['exg']] <= rule.get('max_exg', np.inf)
+    keep &= seg[:, FI['exg']] >= rule.get('min_exg', -np.inf)
+    keep &= seg[:, FI['border']] <= rule.get('max_border', 1.0)
+    return keep
+
+
+def frame_points(frame: int, variant: dict, cache: str = CACHE):
+    """(points (N, 2) in metres of the query frame, score (N,), kind (N,)) of one processed frame."""
+    d = _load(frame, cache)
+    kind_rule = variant.get('kinds')
+    if variant['type'] == 'segments':
+        seg, g = d['seg'], float(d['gsd'])
+        if not len(seg):
+            return np.zeros((0, 2)), np.zeros(0), np.zeros(0, int)
+        keep = select_segments(seg, g, variant.get('rule', {}))
+        seg = seg[keep]
+        q = pixels_to_query(seg[:, [FI['cx'], FI['cy']]], d['nadir'], g)
+        sc = seg[:, FI['score']]
+        kind = np.full(len(q), -1)
+        if kind_rule:
+            kind = segment_kind(seg, g, kind_rule)
+        if variant.get('nms_by') == 'area':          # larger segment first (whole roof before its parts)
+            sc = seg[:, FI['area_px']] * g * g
+        if variant.get('nms_m'):
+            k = radius_nms(q, sc, variant['nms_m'])
+            q, sc, kind = q[k], sc[k], kind[k]
+        return q, sc, kind
+    if variant['type'] == 'keypoints':
+        g = float(variant['gsd'])
+        kp = d[f"kp_{variant['method']}_{g}"]
+        nad = d[f'kp_nadir_{g}']
+        if not len(kp):
+            return np.zeros((0, 2)), np.zeros(0), np.zeros(0, int)
+        q = pixels_to_query(kp[:, :2], nad, g)
+        sc = kp[:, 2]
+        k = radius_nms(q, sc, variant.get('nms_m', 4.0))
+        q, sc = q[k], sc[k]
+        lo, hi = q.min(0), q.max(0)
+        area_km2 = float(np.prod(hi - lo)) / 1e6
+        cap = max(4, int(round(variant.get('density', 4000) * area_km2)))
+        return q[:cap], sc[:cap], np.full(min(cap, len(q)), -1)
+    raise ValueError(variant['type'])
+
+
+def segment_kind(seg, gsd, rule) -> np.ndarray:
+    """0 = roof-like (rectangular, not green), 1 = vegetation (green), -1 other."""
+    kind = np.full(len(seg), -1)
+    green = seg[:, FI['exg']] > rule.get('green_exg', 15)
+    roof = (~green) & (seg[:, FI['rect']] >= rule.get('roof_rect', 0.75))
+    kind[roof] = 0
+    kind[green] = 1
+    return kind
+
+
+def motion_table(cache: str = CACHE):
+    z = np.load(f'{cache}/motion.npz')
+    return {(int(i), int(j)): (A, int(n)) for i, j, A, n in zip(z['i'], z['j'], z['A'], z['n'])}
+
+
+def chain_to(frames: list[int], ref: int, motion: dict, gsd: float):
+    """Similarity (2x3, pixel units of the levelled images) from each frame to the reference frame, by chaining
+    consecutive motions. None for a frame whose chain has a gap."""
+    out = {ref: np.array([[1.0, 0, 0], [0, 1.0, 0]])}
+    k0 = frames.index(ref)
+
+    def inv(A):
+        M = np.vstack([A, [0, 0, 1]])
+        return np.linalg.inv(M)[:2]
+
+    def comp(A, B):                                   # A after B
+        return (np.vstack([A, [0, 0, 1]]) @ np.vstack([B, [0, 0, 1]]))[:2]
+    for direction in (1, -1):
+        cur = out[ref]
+        for k in range(k0 + direction, len(frames) if direction > 0 else -1, direction):
+            a, b = (frames[k - 1], frames[k]) if direction > 0 else (frames[k], frames[k + 1])
+            A, n = motion.get((a, b), (None, 0))
+            if A is None or not np.isfinite(A).all() or n < 15:
+                break
+            # A maps pixels of a to pixels of b
+            step = inv(A) if direction > 0 else A          # pixels of frames[k] -> pixels of its neighbour
+            cur = comp(cur, step)
+            out[frames[k]] = cur
+    return out
+
+
+def strip_points(frames: list[int], ref: int, variant: dict, motion: dict, merge_m: float = 2.0,
+                 cache: str = CACHE):
+    """Landmarks of several frames in the query frame of ``ref`` (duplicates within ``merge_m`` merged)."""
+    d0 = _load(ref, cache)
+    g = float(d0['gsd'])
+    nad = d0['nadir']
+    T = chain_to(frames, ref, motion, g)
+    P, S, K, src = [], [], [], []
+    for f in frames:
+        if f not in T:
+            continue
+        q, sc, kind = frame_points(f, variant, cache)
+        if not len(q):
+            continue
+        df = _load(f, cache)
+        if variant['type'] == 'keypoints':
+            gk = float(variant['gsd'])
+            px = q / gk * np.array([1, -1]) + df[f'kp_nadir_{gk}']
+            px = px * (gk / g) + (df['nadir'] - df[f'kp_nadir_{gk}'] * (gk / g))   # into the segment image grid
+        else:
+            px = q / g * np.array([1, -1]) + df['nadir']
+        A = T[f]
+        pr = px @ A[:, :2].T + A[:, 2]
+        P.append(pixels_to_query(pr, nad, g))
+        S.append(sc)
+        K.append(kind)
+        src.append(np.full(len(q), f))
+    if not P:
+        return np.zeros((0, 2)), np.zeros(0), np.zeros(0, int), 0
+    P, S, K, src = np.concatenate(P), np.concatenate(S), np.concatenate(K), np.concatenate(src)
+    # merge repeated detections: greedy clusters by score, mean position
+    from scipy.spatial import cKDTree
+    order = np.argsort(-S)
+    tree = cKDTree(P)
+    used = np.zeros(len(P), bool)
+    out_p, out_s, out_k = [], [], []
+    for i in order:
+        if used[i]:
+            continue
+        nb = [j for j in tree.query_ball_point(P[i], merge_m) if not used[j]]
+        used[nb] = True
+        out_p.append(P[nb].mean(0))
+        out_s.append(S[i] * np.sqrt(len(nb)))
+        out_k.append(K[i])
+    return np.array(out_p), np.array(out_s), np.array(out_k), len(T)

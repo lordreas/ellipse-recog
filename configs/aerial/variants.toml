@@ -1,0 +1,62 @@
+# Query-side detector variants of the aerial demo (scripts/aerial/diag.py, run.py). Only values, no logic.
+# Segments: SAM ViT-B masks of the levelled drone image at 0.25 m per pixel (assumed height 80 m);
+# areas in m2 at the assumed height.
+
+[seg_all]
+type = "segments"
+rule = { min_area = 8.0, max_area = 3000.0, max_border = 0.02 }
+nms_m = 3.0
+
+[seg_roof]
+type = "segments"
+rule = { min_area = 15.0, max_area = 1500.0, min_rect = 0.75, max_exg = 15.0, max_border = 0.02 }
+nms_m = 3.0
+
+[seg_roof_loose]
+type = "segments"
+rule = { min_area = 10.0, max_area = 2000.0, min_rect = 0.6, max_exg = 25.0, max_border = 0.02 }
+nms_m = 3.0
+
+[seg_tree]
+type = "segments"
+rule = { min_area = 8.0, max_area = 400.0, min_exg = 15.0, max_border = 0.02 }
+nms_m = 3.0
+
+[kp_superpoint]
+type = "keypoints"
+method = "superpoint"
+gsd = 0.5
+nms_m = 5.0
+density = 3000
+
+[kp_aliked]
+type = "keypoints"
+method = "aliked"
+gsd = 0.5
+nms_m = 5.0
+density = 3000
+
+[kp_disk]
+type = "keypoints"
+method = "disk"
+gsd = 0.5
+nms_m = 5.0
+density = 3000
+
+[seg_roof30]
+type = "segments"
+rule = { min_area = 30.0, max_area = 1500.0, min_rect = 0.8, max_exg = 10.0, max_border = 0.02 }
+nms_m = 6.0
+nms_by = "area"
+
+[seg_roof60]
+type = "segments"
+rule = { min_area = 60.0, max_area = 1500.0, min_rect = 0.75, max_exg = 10.0, max_border = 0.02 }
+nms_m = 8.0
+nms_by = "area"
+
+[seg_big]
+type = "segments"
+rule = { min_area = 30.0, max_area = 3000.0, max_border = 0.02 }
+nms_m = 6.0
+nms_by = "area"
