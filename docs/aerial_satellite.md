@@ -82,6 +82,13 @@ map is built from the building footprints: objects that Microsoft detected in sa
 The satellite-image code path is ready (`aerial/satellite.py`, `aerial/satmap.py`, `scripts/aerial/roma_oracle.py`)
 and runs once a source is cleared.
 
+**Update (2026-11-20 afternoon, part 2):** the user's student supplied the tiles he uses (Google imagery, faint
+watermark), unpacked by the lead under `data/datasets/mars_lvig/AMtown01/maps/student_tiles/` (zoom 19: 374 tiles,
+0.229 m per pixel; zoom 20: 1,496 tiles, 0.114 m per pixel; the same box of 1.29 km x 0.99 km, the flight area only).
+They are used on this machine only; no tile was downloaded from any provider and no tile or crop was sent to an outside
+service; figures with tiles stay under `data/work/demos/aerial/`. A 50 km satellite map still needs tiles of the
+surroundings from a source the user clears (section 13).
+
 ## 4. Landmarks before hashing
 
 Drone side (`scripts/aerial/drone_frontend.py`, every 25th image = every 2.5 s of the cruise, 498 images): the
@@ -271,12 +278,66 @@ landmarks detected per 500 m chunk by `aerial/satmap.py`), and the RoMa oracle:
 
 ## 9. Open points and decisions for the user
 
-- **Satellite source**: no source found whose terms allow storing 0.3-1 m imagery of this area (section 3). Which
-  source does the student use, and under which terms? With a cleared source the image path runs as it is.
+(First part; the answers of part 2 are in sections 10-14.)
+
+- Satellite source: answered in part 2 (the student's tiles, flight area only; section 3).
 - The building map is a weak map for this flight: the report part is mostly fields and hillside (median 3 buildings
-  per image). A satellite map would add tree crowns, field corners and paths (tree crowns repeat 0.48 drone to drone
-  against 0.10 chance, more than roofs).
-- The engine finds far less than the pose-search bound of the corners (43 against 182 of 204 on tune): the 2D quad
-  needs four found-again points. A 2D triple tuple (three points with the known scale), like the triples with the
-  known vertical in 3D, would need three; it would be an engine option (not done: the rules forbid redesigning the
-  tuple hash in this task).
+  per image). Tree crowns did not carry over to the satellite image (section 11).
+- The engine found far less than the pose-search bound of the corners: the 2D quad needs four found-again points.
+  The user approved 2D triples as an engine option (part 2, section 12).
+
+# Part 2 (2026-11-20 afternoon): the satellite tiles of the user's student, and triples
+
+## 10. Satellite map and georeference check (A)
+
+- **Mosaic.** The tiles are read into the local ENU frame north up (`aerial/satellite.py`: `student_cache`, `raster`;
+  `scripts/aerial/sat_mosaic.py`). Usable box: east -358 to 929 m, north -260 to 730 m, **1.27 km2**.
+- **Zoom.** Zoom 20 holds real detail beyond zoom 19: on 120 m windows at 0.114 m per pixel the high-frequency
+  energy (variance of the Laplacian) of zoom 20 is 1.8 times that of zoom 19 resampled; both zooms have the same
+  georeference (phase correlation 0.00 m). Choice: **zoom 20 resampled to 0.25 m per pixel**, the resolution of the
+  drone segment images (keypoints at 0.5 m), so that the same detector sees the same scale on both sides.
+- **Georeference** (`scripts/aerial/roma_oracle.py prepare | analyse --save-shift`, tune part only): RoMa v2 between
+  the drone image (levelled, true height, turned north up with the true heading: an oracle) and the tile crop at the
+  true place, 160 m boxes at 0.25 m, 68 tune images. 715 confident matches per pair (certainty >= 0.9), 78% of them
+  within 3 m of the truth. Per image, the median offset of the confident matches: **(-1.34, -0.62) m east-north**
+  (satellite minus truth), spread of the per-image offsets around it 0.57 m (median), 1.34 m (90th percentile); the
+  same in every flight direction (east -1.1 to -1.7 m). One constant shift, so it is applied to the satellite map
+  landmarks as a calibration of the evaluation (`demos/aerial/sat/sat_shift.json`); it never reaches a method. The
+  truth is the one of part 1 (RTK, attitude, mount, the tune-part offsets of section 2).
+
+## 11. Landmarks from the satellite image (B)
+
+The satellite front-end (`scripts/aerial/sat_frontend.py`) runs the drone detectors unchanged on 99 chunks of 160 m
+(120 m core, 20 m overlap) of the mosaic: SAM ViT-B segments with outline vertices, CLIP classes, SuperPoint / ALIKED
+/ DISK at 0.5 m. Each map point comes from the core of one chunk. Build time 93 s for the 1.27 km2 (under load).
+Found again drone to satellite at the true pose within 3 m, tune part (204 images; `diag/sat_*_tune_r3_h650.csv`):
+
+| Landmark (same detector both sides) | per image | map per km2 | found again | chance (mean / max) | pose-search bound |
+|---|---|---|---|---|---|
+| roof centroids (`seg_roof30`) | 15 | 669 | **0.37** | 0.035 / 0.21 | 107 / 204 (strips of 7: 156 / 204) |
+| roof corners, CLIP roof class (`cor_roofc`) | 112 | 1,652 | 0.27 | 0.10 / 0.26 | 129 / 204 |
+| SuperPoint at 0.5 m | 34 | 2,929 | 0.28 | 0.09 / 0.26 | 80 / 204 |
+| ALIKED at 0.5 m | 40 | 3,570 | 0.16 | 0.11 / 0.26 | - |
+| DISK at 0.5 m | 36 | 3,734 | 0.18 | 0.14 / 0.34 | - |
+| all segments | 156 | 3,126 | 0.25 | 0.11 / 0.22 | - |
+| corners of all non-green segments (`cor_ground`) | 184 | 11,217 | 0.65 | 0.32 / 0.56 | - |
+| tree crowns (SAM, green) | 80 | 286 | 0.03 | 0.02 / 0.09 | - (dropped) |
+| tree crowns (SAM, CLIP tree class) | 59 | 106 | 0.006 | 0.008 | - (dropped) |
+
+- **Roof centroids** are the landmark kept for the engine: the best share against chance (10 times), and the engine
+  puts the true group first more often with them than with corners or keypoints (tune: 46-57 of 204 single images
+  against 26-42 for corners and 7-17 for SuperPoint, section 12).
+- **Tree crowns do not carry over:** SAM splits the drone's 5.5 cm image into single crowns (60-80 per image) but
+  the satellite canopy into few large blobs (286 tree segments per km2 in the map against about 5,000 per km2 seen
+  from the drone). A crown detector that works at the satellite resolution would be needed (not done).
+- **RoMa v2 as the oracle** (`roma_oracle.py structure`, 64 tune images, 42,277 confident correct matches): they lie
+  on roofs 35%, on trees 16%, on the ground 50% (roads, walls, field edges; by the drone segment that holds the
+  point). Within 3 m of a confident match lie 55% of the drone roof centroids, 50% of the roof corners, 47%
+  (SuperPoint) to 53% (DISK) of the keypoints and 23-25% of the tree crowns. So the structure that survives the
+  change of view is roofs and ground lines; the ground lines are not point landmarks yet (corners of ground segments
+  repeat at 0.65 but against a chance of 0.32: too dense).
+- **The two map sources** (satellite roofs and Microsoft footprints, inside the tile box; `scripts/aerial/source_agreement.py`):
+  21% of the 853 satellite roof centroids have a footprint centroid within 3 m (30% within 5 m), 41% of the 445
+  footprints have a satellite roof within 3 m; 46% of the satellite roof centroids lie on a footprint polygon (2 m).
+  Footprint vertices against satellite roof corners: 45% / 37% within 3 m. They are different landmark sets of the
+  same buildings.
