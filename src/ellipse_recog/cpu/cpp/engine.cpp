@@ -179,7 +179,7 @@ struct Mem {                   // bytes of the engine's buffers in use (working 
 };
 
 struct VoteTab {               // vote3d: open-addressing table (bin key -> votes) of one partition of the group-by
-    std::vector<i64> keys, votes;
+    std::vector<std::pair<i64, i64>> kv;     // (key, votes) per slot; empty slot: key SENT
     u64 mask = 0;
     int tb = 0;
 };
@@ -1239,29 +1239,82 @@ static void v3_tables(Work& W, int NP, Mem& mem)
         while (((size_t)1 << tb) < 2 * L.size()) ++tb;
         T.tb = tb;
         T.mask = ((u64)1 << tb) - 1;
-        T.keys.assign((size_t)1 << tb, SENT);
-        T.votes.assign((size_t)1 << tb, 0);
+        T.kv.assign((size_t)1 << tb, std::make_pair(SENT, (i64)0));
         for (const auto& kv : L) {
             u64 h = ((u64)kv.first * 0xC2B2AE3D27D4EB4FULL) >> (64 - tb);
-            while (T.keys[h] != SENT) h = (h + 1) & T.mask;
-            T.keys[h] = kv.first;
-            T.votes[h] = kv.second;
+            while (T.kv[h].first != SENT) h = (h + 1) & T.mask;
+            T.kv[h] = kv;
         }
-        bytes += (double)T.keys.size() * 16;
+        bytes += (double)T.kv.size() * 16;
     }
     mem.add(bytes);
 }
 
-static inline i64 v3_votes_of(const Work& W, int pbits, i64 key)
+// sum of the votes of the bins `keys` (c keys): the table slots of all keys are computed and prefetched first, then
+// probed (integer sum, order-free)
+static inline i64 v3_sum_votes(const Work& W, int pbits, const i64* keys, int c)
 {
-    const VoteTab& T = W.vt[part_of(key, pbits)];
-    u64 h = ((u64)key * 0xC2B2AE3D27D4EB4FULL) >> (64 - T.tb);
-    for (;;) {
-        const i64 k = T.keys[h];
-        if (k == key) return T.votes[h];
-        if (k == SENT) return 0;
-        h = (h + 1) & T.mask;
+    const int B = 64;
+    const std::pair<i64, i64>* base[B];
+    u64 slot[B], mask[B];
+    i64 s = 0;
+    for (int e0 = 0; e0 < c; e0 += B) {
+        const int m = std::min(B, c - e0);
+        for (int j = 0; j < m; ++j) {
+            const VoteTab& T = W.vt[part_of(keys[e0 + j], pbits)];
+            base[j] = T.kv.data();
+            mask[j] = T.mask;
+            slot[j] = ((u64)keys[e0 + j] * 0xC2B2AE3D27D4EB4FULL) >> (64 - T.tb);
+            __builtin_prefetch(base[j] + slot[j]);
+        }
+        for (int j = 0; j < m; ++j) {
+            const i64 key = keys[e0 + j];
+            u64 h = slot[j];
+            for (;;) {
+                const i64 k = base[j][h].first;
+                if (k == key) { s += base[j][h].second; break; }
+                if (k == SENT) break;
+                h = (h + 1) & mask[j];
+            }
+        }
     }
+    return s;
+}
+
+// The sorted unique neighbour keys of a bin of grid 0 (the row of v3_nbsum: the keys of v3_nbkey for e < NB, sorted,
+// duplicates removed); returns their number. A bin with every rotation index in [1, n - 2] and every translation field
+// in [1, 2^bits - 2] (no face border, no wrap) gets its 3^d neighbours directly in ascending order: they are the key
+// plus the offsets times the field strides (no carry), and the fields are packed from x down to the last rotation
+// index, so the lexicographic order of the offsets is the order of the keys (all different). Same row as the general
+// path (unit test test_neighbour_rows_match_kernel: every rotation cell against the kernel).
+static int v3_row(i64 key, const double* lay, int NB, i64* row)
+{
+    i64 tr[3];
+    int face, r[3];
+    v3_decode(key, lay, tr, face, r);
+    const int bx = (int)lay[5], by = (int)lay[6], bz = (int)lay[7], rb = (int)lay[8], n = (int)lay[9];
+    bool interior = n >= 3;
+    for (int k = 0; k < 3; ++k) interior = interior && r[k] >= 1 && r[k] <= n - 2;
+    interior = interior && tr[0] >= 1 && tr[0] <= (1LL << bx) - 2 && tr[1] >= 1 && tr[1] <= (1LL << by) - 2;
+    if (bz) interior = interior && tr[2] >= 1 && tr[2] <= (1LL << bz) - 2;
+    if (interior) {
+        const i64 Sc = 1, Sb = 1LL << rb, Sa = 1LL << (2 * rb), Sz = 1LL << (2 + 3 * rb), Sy = Sz << bz, Sx = Sy << by;
+        const i64 base = key & ~(1LL << 62);
+        const int zlo = bz ? -1 : 0, zhi = bz ? 1 : 0;
+        int m = 0;
+        for (int dx = -1; dx <= 1; ++dx)
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dz = zlo; dz <= zhi; ++dz) {
+                    const i64 t = base + dx * Sx + dy * Sy + dz * Sz;
+                    for (int da = -1; da <= 1; ++da)
+                        for (int db = -1; db <= 1; ++db)
+                            for (int dc = -1; dc <= 1; ++dc) row[m++] = t + da * Sa + db * Sb + dc * Sc;
+                }
+        return m;
+    }
+    for (int e = 0; e < NB; ++e) row[e] = v3_nbkey(tr, face, r, e, lay);
+    std::sort(row, row + NB);
+    return (int)(std::unique(row, row + NB) - row);
 }
 
 // The k largest bins (votes, key) in the order of torch.topk on CUDA. k <= 32: top_list (bitonic rule). k > 32
@@ -1340,17 +1393,10 @@ static void v3_nbsum(const Work& W, int pbits, const std::vector<std::pair<i64, 
     nbv.resize(ntop);
 #pragma omp parallel for schedule(dynamic, 8) if (ntop > 16)
     for (int j = 0; j < ntop; ++j) {
-        i64 tr[3];
-        int face, r[3];
-        v3_decode(top[j].second, lay, tr, face, r);
         i64* row = &rows[(size_t)j * NB];
-        for (int e = 0; e < NB; ++e) row[e] = v3_nbkey(tr, face, r, e, lay);
-        std::sort(row, row + NB);
-        const int c = (int)(std::unique(row, row + NB) - row);
+        const int c = v3_row(top[j].second, lay, NB, row);
         rown[j] = c;
-        i64 s = 0;
-        for (int e = 0; e < c; ++e) s += v3_votes_of(W, pbits, row[e]);
-        nbv[j] = s;
+        nbv[j] = v3_sum_votes(W, pbits, row, c);
     }
 }
 
@@ -1781,15 +1827,7 @@ extern "C" void cpu_debug_v3_rows(const CParams* Pp, const i64* keys, i64 n, i64
     const double* lay = Pp->lay;
     const int NB = lay[7] > 0 ? 729 : 243;
 #pragma omp parallel for schedule(static)
-    for (i64 j = 0; j < n; ++j) {
-        i64 tr[3];
-        int face, r[3];
-        v3_decode(keys[j], lay, tr, face, r);
-        i64* row = rows + j * NB;
-        for (int e = 0; e < NB; ++e) row[e] = v3_nbkey(tr, face, r, e, lay);
-        std::sort(row, row + NB);
-        rown[j] = (int)(std::unique(row, row + NB) - row);
-    }
+    for (i64 j = 0; j < n; ++j) rown[j] = v3_row(keys[j], lay, NB, rows + j * NB);
 }
 
 // torch.topk emulation on a plain vote vector (index = position): values and indices of the top k <= 32

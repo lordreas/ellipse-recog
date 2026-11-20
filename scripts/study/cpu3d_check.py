@@ -43,12 +43,28 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--split', required=True, choices=sorted(CONFIG))
     ap.add_argument('--limit', type=int, default=0, help='evenly spaced subset of the bench queries')
+    ap.add_argument('--fmad-false', action='store_true',
+                    help='the keys, frames and fits from the same module text compiled with --fmad=false (a check of '
+                         'the cause of differing keys; the GPU method keeps --fmad=true)')
     a = ap.parse_args()
     import torch
     from ellipse_recog.boreas.paths import work_root
     from ellipse_recog.gpu import kernels as K
     from ellipse_recog.gpu import vote3d as V
     from ellipse_recog.gpu.kernels import _blocks, f64, i32
+    if a.fmad_false:                # same source as vote3d._module, other contraction flag; launches through V.launch
+        import cupy as cp
+        mod = cp.RawModule(code=K._table('PERM', K.PERM) + K._table('COMBO', K.COMBO) + V._CODE,
+                           options=('--std=c++17', '--fmad=false'))
+        V.kernel = lambda name: mod.get_function(name)                    # noqa: E731
+
+        def fit_rt(cand, pool, xq, tup, xm, fr):
+            n = len(cand)
+            Rt = torch.empty((n, 12), dtype=torch.float64, device='cuda')
+            ok = torch.empty(n, dtype=torch.int32, device='cuda')
+            V.launch('q2_fit_rt', _blocks(n, 128), 128, cand, i32(n), pool, xq, *tup, xm, f64(fr), Rt, ok)
+            return Rt, ok
+        K.q2_fit_rt = fit_rt
     uid, xs = queries(a.split, a.limit)
     g = load(a.split, 'v3_quat_nb_q')
     c = load(a.split, 'ours_cpu_v3')
@@ -94,19 +110,23 @@ def main():
                                     fit_same=bool(np.array_equal(gRt[i], cRt[i])), frame_same=bool(np.array_equal(gF, cF)),
                                     t_diff=float(np.abs(gRt[i, 9:] - cRt[i, 9:]).max()),
                                     R_diff=float(np.abs(gRt[i, :9] - cRt[i, :9]).max())))
-        ga, cb = V.run_vote_v3(be, x, vote, opt), ce.run(x)
-        same = ga.get('groups', 0) == cb.get('groups', 0) and ga.get('bins') == cb.get('bins')
-        if same and ga.get('groups'):
-            same = bool(np.array_equal(ga['votes'], cb['votes']) and np.array_equal(ga['count'], cb['count'])
-                        and np.array_equal(ga['pairs'], cb['pairs']))
-        r.update(bins=cb.get('bins', 0), groups=cb.get('groups', 0), same_groups=same,
-                 pose_diff=float(np.abs(ga['t'] - cb['t']).max()) if same and ga.get('groups') else 0.0)
+        if not a.fmad_false:            # the whole query on both (the GPU method's own module)
+            ga, cb = V.run_vote_v3(be, x, vote, opt), ce.run(x)
+            same = ga.get('groups', 0) == cb.get('groups', 0) and ga.get('bins') == cb.get('bins')
+            if same and ga.get('groups'):
+                same = bool(np.array_equal(ga['votes'], cb['votes']) and np.array_equal(ga['count'], cb['count'])
+                            and np.array_equal(ga['pairs'], cb['pairs']))
+            r.update(bins=cb.get('bins', 0), groups=cb.get('groups', 0), same_groups=same,
+                     pose_diff=float(np.abs(ga['t'] - cb['t']).max()) if same and ga.get('groups') else 0.0)
+        else:
+            r.update(same_groups=True, pose_diff=0.0)
         rows.append(r)
     out = work_root() / 'demos' / 'scale' / 'cpu3d'
     out.mkdir(parents=True, exist_ok=True)
     df = pd.DataFrame(rows)
-    df.to_csv(out / f'check_v3_{a.split}.csv', index=False)
-    pd.DataFrame(keyrows).to_csv(out / f'check_v3_{a.split}_keys.csv', index=False)
+    tag = '_nofma' if a.fmad_false else ''
+    df.to_csv(out / f'check_v3_{a.split}{tag}.csv', index=False)
+    pd.DataFrame(keyrows).to_csv(out / f'check_v3_{a.split}{tag}_keys.csv', index=False)
     s = dict(queries=len(df), candidates=int(df['candidates'].sum()), fits=int(df['fits'].fillna(0).sum()),
              same_gate=int(df['same_gate'].fillna(True).sum()), frames_with_other_bits=int((df['frame_bits_differ'] > 0).sum()),
              max_frame_diff=float(df['max_frame_diff'].max()), fits_with_other_bits=int(df['fit_bits_differ'].sum()),
@@ -114,7 +134,7 @@ def main():
              keys_differ=int(df['keys_differ'].sum()), queries_with_key_diff=int((df['keys_differ'] > 0).sum()),
              same_groups=int(df['same_groups'].sum()), max_pose_diff=float(df['pose_diff'].max()))
     print(s)
-    print(f'written {out}/check_v3_{a.split}.csv')
+    print(f'written {out}/check_v3_{a.split}{tag}.csv')
 
 
 if __name__ == '__main__':
