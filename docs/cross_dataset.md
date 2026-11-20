@@ -117,10 +117,19 @@ the lead (section 9).
 - the chance p is a per-40 m-cell rate measured on the map itself (map objects near the cell turned and shifted by
   3-20 m). The parts are more than 5 km apart, so a cell's neighbourhood holds only its own part: p is the same
   quantity in the joint map. Its values differ from the own map's only through the cell partition (yaw, offset) and the
-  random draws (one generator over all cells in key order): @@PRATIO@@
+  random draws (one generator over all cells in key order). Measured on the queries found on both maps
+  (`report.py bound`, `tables/bound_all5bu.md`), p at the answer, joint / own, median (p10-p90): freeway 1.01
+  (0.64-1.69), Christ Church 1.04, Venman 1.06 (0.69-1.32), D2 1.20, Glen Shields 1.22-1.43 (0.81-2.10). The rise on
+  Glen Shields is not noise alone: where Glen Shields and the freeway overlap, both maps' objects are in the part, the
+  map is denser there, and more of the turned and shifted objects land on an object. The spread of 0.64-2.1 on a single
+  query comes from the other cells and draws (16 draws per cell; not separated from the density effect here).
 - H = max(candidate poses that voted, number of map views): the views add up over the datasets (2,237 on Glen Shields,
   26,183 in the joint map, so +1.07 in log10 of the bound where the views dominate), and the candidate poses grow with
-  the candidates. So the bound gets stricter as the map grows, as designed: @@HGROWTH@@
+  the candidates. So the bound gets stricter as the map grows, as designed. Measured (same queries): log10 H joint /
+  own, median: Glen Shields +1.05 to +1.14, D2 +1.10, Christ Church +2.05, Venman +0.23, freeway +0.11; the median
+  bound of the found Glen Shields queries moves from 10^-50.5 to 10^-49.2 (quads, validation), far below the 10^-2 of
+  the rule. So **the decision holds for a joint map as a relative quantity**: p stays a local rate, H counts the places
+  of the whole map. What it does not do: compare places of different density (next item).
 - the ratio rule (top count at least 3 times the best group more than 5 m away) compares raw counts between places;
   in a joint map the rival can lie in another dataset of another density (section 3.2).
 
@@ -159,7 +168,13 @@ files and RAM; run manifests `data/work/runs/cross-*/manifest.json`, logs `data/
 
 ## 4. Leave one dataset out (step D)
 
-@@LOO@@
+Maps `loo-<dataset>`: the reference joint map without one dataset, every other part at its place in `all5b`, union
+caches. The left-out dataset's queries are run against it; their truth is placed as in the full map (`--truth-like
+all5bu`). Leaving out Glen Shields or the freeway leaves the other Boreas map in the same frame: an answer at the true
+place through the other map is right (found), not false. Every other answer is a false answer. Runs `cross-loo-*`
+(`report.py loo`, `tables/loo.md`).
+
+@@LOOTABLE@@
 
 ## 5. Distractor test to 500 km (step E; cost and chance answers only)
 

@@ -158,6 +158,9 @@ def cmd_union(a):
         m = make_method(p.pop('method'), p)
         ms[name] = (m.ecfg if m.triple else EngineConfig(), m._map_select())
     t0 = time.time()
+    if a.shard:                                         # i/k: build the distractor part caches of one shard only
+        J.union_caches(a.map.split(':', 1)[1], ms, shard=tuple(int(v) for v in a.shard.split('/')))
+        return
     J.union_caches(a.map.split(':', 1)[1], ms)
     t1 = time.time()
     p = dict(cfg[a.methods[0]])
@@ -398,6 +401,7 @@ def main():
     ap.add_argument('--every', type=int, default=1, help='every k-th query of each pack')
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--force', action='store_true')
+    ap.add_argument('--shard', help='union: i/k, build the distractor part caches of shard i of k only')
     ap.add_argument('--truth-like', help='step D: the true place of a left-out dataset from this joint map')
     a = ap.parse_args()
     {'packs': cmd_packs, 'maps': cmd_maps, 'inventory': cmd_inventory, 'joint': cmd_joint, 'union': cmd_union,

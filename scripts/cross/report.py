@@ -212,6 +212,31 @@ def _true_group(r) -> int | None:
     return int(np.asarray(c)[d <= 2.0].max()) if (d <= 2.0).any() else None
 
 
+def cmd_loo(a):
+    """Step D: the queries of a dataset against the joint map without that dataset. Every answer away from the truth
+    is a false answer; an answer at the true place through another map of the same frame (Glen Shields and freeway)
+    is found. Per run, pack and method: answers, found there, near, false (wrong place) and the part it landed in."""
+    lines = ['| Map | Pack | Method | Queries | Answers | Found (true place, through another map) | Near | False '
+             '(beyond 15 m) | Parts of the false answers | Refused | Log10 bound of the false answers (max) |',
+             '|' + '---|' * 11]
+    for run in a.runs:
+        d, man = load(run), manifest(run)
+        for (pk, method), g in d.groupby(['pack', 'method'], sort=False):
+            ans = g['cls'] != 'none'
+            false = g['cls'].isin(['wrong', 'false'])
+            parts = g.loc[false, 'ans_part'].value_counts().to_dict() if 'ans_part' in g else {}
+            worst = g.loc[false, 'log10_nfa'].max() if false.any() else np.nan
+            lines.append(f"| {man['map']} | {pk} | {method} | {len(g)} | {int(ans.sum())} | "
+                         f"{int((g['cls'] == 'found').sum())} | {int((g['cls'] == 'near').sum())} | {int(false.sum())} | "
+                         f"{', '.join(f'{k} {v}' for k, v in parts.items()) or '-'} | {int((~ans).sum())} | "
+                         f"{worst:.1f} |")
+    txt = '\n'.join(lines)
+    print(txt)
+    if a.out:
+        OUT.mkdir(parents=True, exist_ok=True)
+        (OUT / a.out).write_text(txt + '\n')
+
+
 def cmd_scale(a):
     """Step E (distractor test, cost and chance answers only): per map size and method on one fixed query sample:
     map objects, tuples, GPU map, km, time, working memory, candidates, found, answers in a distractor copy (false),
@@ -331,7 +356,7 @@ def cmd_stoplist(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['identity', 'summary', 'change', 'stoplist', 'bound', 'scale'])
+    ap.add_argument('cmd', choices=['identity', 'summary', 'change', 'stoplist', 'bound', 'scale', 'loo'])
     ap.add_argument('--base')
     ap.add_argument('--joint-map', default='all5')
     ap.add_argument('--run')
@@ -342,7 +367,7 @@ def main():
     ap.add_argument('--out')
     a = ap.parse_args()
     {'identity': cmd_identity, 'summary': cmd_summary, 'change': cmd_change, 'stoplist': cmd_stoplist,
-     'bound': cmd_bound, 'scale': cmd_scale}[a.cmd](a)
+     'bound': cmd_bound, 'scale': cmd_scale, 'loo': cmd_loo}[a.cmd](a)
 
 
 if __name__ == '__main__':

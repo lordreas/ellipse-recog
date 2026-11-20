@@ -175,7 +175,7 @@ def _sub_map(jm: LandmarkMap, part: dict) -> LandmarkMap:
                        (jm.obs_kf[sel] - ka).astype(np.int32), np.where(own >= 0, own - a, -1).astype(np.int32), None)
 
 
-def union_caches(name: str, methods: dict, log=print) -> None:
+def union_caches(name: str, methods: dict, log=print, shard: tuple[int, int] | None = None) -> None:
     """Engine caches of joint map ``name`` as the union of the parts' own caches: every part keeps the map tuples and
     the stop list of its own map (the method's frozen ``map_select``, a share of the part's own tuples), the object
     indices shifted by the part's start. Real parts read the caches of their own maps (``MAPS``; a combined part the
@@ -200,7 +200,18 @@ def union_caches(name: str, methods: dict, log=print) -> None:
             continue
         t0 = time.perf_counter()
         pieces, total, meta = [], 0, []
-        for p in info['parts']:
+        for j, p in enumerate(info['parts']):
+            if shard is not None:                   # build only the distractor part caches of this shard, no union
+                if p.get('kind', 'real') == 'real' or j % shard[1] != shard[0]:
+                    continue
+                pwd = OWN_MAPS / f'parts_{name}' / p['name']
+                if not (pwd / 'landmarks.npz').exists():
+                    pwd.mkdir(parents=True, exist_ok=True)
+                    _sub_map(jm, p).save(pwd / 'landmarks.npz')
+                if not engine_cache_path(pwd, ecfg, sel).exists():
+                    build_engine(pwd, ecfg, sel, gpu=False, log=log)
+                    gc.collect()
+                continue
             if p.get('kind', 'real') == 'real' and not p.get('kf_range') and p.get('keep', 1.0) >= 1.0 \
                     and p.get('jitter', 0.0) <= 0.0:
                 mem = p.get('members') or [dict(name=p['source'], objects=[0, p['objects'][1] - p['objects'][0]])]
@@ -219,6 +230,9 @@ def union_caches(name: str, methods: dict, log=print) -> None:
                     build_engine(pwd, ecfg, sel, gpu=False, log=log)
                     gc.collect()
                 pieces.append((src, p['objects'][0]))
+        if shard is not None:
+            log(f'  {method}: shard {shard[0]} of {shard[1]} built')
+            continue
         counts = []
         for src, off in pieces:
             z = np.load(src, allow_pickle=False)
