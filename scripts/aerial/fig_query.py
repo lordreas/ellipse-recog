@@ -1,0 +1,130 @@
+"""Figure of one query: the levelled drone image with its landmarks (left) next to the map around the answer
+(right: satellite raster if on disk, building footprints, map landmarks), matched pairs joined by lines.
+
+    scripts/tools/mem_run.sh 4 env -u PYTHONPATH uv run python scripts/aerial/fig_query.py --run RUN_ID --frame F
+Output: data/work/demos/aerial/fig/query_<run>_<frame>.png
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import tomllib
+
+import matplotlib
+
+matplotlib.use('Agg')
+import cv2  # noqa: E402
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+from matplotlib.collections import PolyCollection  # noqa: E402
+from matplotlib.patches import ConnectionPatch  # noqa: E402
+
+from ellipse_recog.aerial import buildings  # noqa: E402
+from ellipse_recog.aerial import maps as MP  # noqa: E402
+from ellipse_recog.aerial import queries as Q  # noqa: E402
+from ellipse_recog.aerial.camera import query_to_pixels  # noqa: E402
+from ellipse_recog.aerial.data import OUT, Frames, Mount  # noqa: E402
+
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--run', required=True)
+    ap.add_argument('--frame', type=int, required=True)
+    ap.add_argument('--title', default=None)
+    a = ap.parse_args()
+    summ = json.load(open(f'{OUT}/results/summary.json'))[a.run]
+    z = np.load(f'{OUT}/debug/{a.run}/{a.frame:06d}.npz')
+    F, M = Frames(), Mount.load()
+    d = Q._load(a.frame)
+    g, H = float(d['gsd']), float(d['height'])
+    img, valid, nad = F.query_image(a.frame, M, g, H)
+    strip = int(z['strip'])
+    q = z['q_x']
+    # landmarks of the query in the image of the reference frame (strips extend beyond it)
+    uv = query_to_pixels(q, nad, g)
+    m = MP.build_map(summ['map'], summ['half_m'])
+    acc = bool(z['accepted'])
+    Rt, tt, st = z['true_R'], z['true_t'], float(z['true_s'])
+    if acc:
+        Re, te, se = z['est_R'], z['est_t'], float(z['est_s'])
+    else:
+        gR, gt, gs = z['group_R'], z['group_t'], z['group_s']
+        Re, te, se = (gR[0], gt[0], float(gs[0])) if len(gt) else (Rt, tt, st)
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15, 7.5))
+    ax1.imshow(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
+    ax1.scatter(uv[:, 0], uv[:, 1], s=30, facecolors='none', edgecolors='yellow', linewidths=1.2,
+                label=f'query landmarks ({len(q)})')
+    ax1.set_xlim(min(0, uv[:, 0].min() - 10) if len(uv) else 0, max(img.shape[1], uv[:, 0].max() + 10) if len(uv) else img.shape[1])
+    ax1.set_ylim(max(img.shape[0], uv[:, 1].max() + 10) if len(uv) else img.shape[0], min(0, uv[:, 1].min() - 10) if len(uv) else 0)
+    L = 20 / g
+    ax1.plot([15, 15 + L], [img.shape[0] - 15] * 2, 'w-', lw=4)
+    ax1.text(15 + L / 2, img.shape[0] - 25, '20 m', color='w', ha='center', fontsize=11)
+    ax1.set_title(f'drone image, frame {a.frame}' + (f' (strip of {2 * strip + 1} images, landmarks of all)' if strip else '')
+                  + '\nlevelled with gravity, heading unknown', fontsize=11)
+    ax1.axis('off')
+    # right: map around the answer (north up)
+    c = te if acc else tt
+    half = 110
+    box = (c[0] - half, c[1] - half, c[0] + half, c[1] + half)
+    sat = None
+    try:
+        from ellipse_recog.aerial import satellite as S
+        cache = S.TileCache(os.environ.get('AERIAL_SAT_SOURCE', 'esri_world_imagery'), int(os.environ.get('AERIAL_SAT_ZOOM', 18)))
+        sat, sv = S.raster(cache, *box, 0.5)
+        if sv.mean() < 0.5:
+            sat = None
+    except Exception:
+        sat = None
+    if sat is not None:
+        ax2.imshow(cv2.cvtColor(sat, cv2.COLOR_BGR2RGB), extent=(box[0], box[2], box[1], box[3]))
+    b = buildings.load()
+    st_, P, cen = b['outline_start'], b['outline'], b['centroid']
+    sel = np.flatnonzero((np.abs(cen[:, 0] - c[0]) < half + 30) & (np.abs(cen[:, 1] - c[1]) < half + 30))
+    ax2.add_collection(PolyCollection([P[st_[k]:st_[k + 1]] for k in sel], facecolor='#d9d9d9' if sat is None else 'none',
+                                      edgecolor='#636363', lw=0.6))
+    mx = m.x[(np.abs(m.x[:, 0] - c[0]) < half) & (np.abs(m.x[:, 1] - c[1]) < half)]
+    ax2.scatter(mx[:, 0], mx[:, 1], s=14, c='#2166ac', label='map landmarks')
+    # true and estimated footprint of the reference image
+    hgt, wid = img.shape[:2]
+    corners = np.array([[0, 0], [wid, 0], [wid, hgt], [0, hgt], [0, 0]], float)
+    qc = np.c_[corners[:, 0] - nad[0], -(corners[:, 1] - nad[1])] * g
+    ft = st * qc @ Rt.T + tt
+    ax2.plot(ft[:, 0], ft[:, 1], 'g--', lw=1.5, label='true footprint')
+    fe = se * qc @ Re.T + te
+    ax2.plot(fe[:, 0], fe[:, 1], 'r-' if acc else 'r:', lw=1.5, label='answer footprint' if acc else 'best group (refused)')
+    pm = se * q @ Re.T + te
+    ax2.scatter(pm[:, 0], pm[:, 1], s=30, facecolors='none', edgecolors='orange', linewidths=1.0,
+                label='query landmarks at the answer' if acc else 'query landmarks at the best group')
+    mt = z['matches']
+    for qi, mi in mt[:60]:
+        con = ConnectionPatch(xyA=uv[qi], coordsA=ax1.transData, xyB=m.x[mi], coordsB=ax2.transData, color='#e7298a',
+                              lw=0.8, alpha=0.8)
+        fig.add_artist(con)
+        ax2.plot(*m.x[mi], 'o', ms=8, mfc='none', mec='#e7298a', mew=1.5)
+    ax2.plot([box[0] + 10, box[0] + 60], [box[1] + 10] * 2, 'k-', lw=4)
+    ax2.text(box[0] + 35, box[1] + 16, '50 m', ha='center', fontsize=11)
+    ax2.annotate('N', xy=(box[2] - 15, box[3] - 10), xytext=(box[2] - 15, box[3] - 45),
+                 arrowprops=dict(arrowstyle='->', lw=2), ha='center', fontsize=12)
+    ax2.set_xlim(box[0], box[2])
+    ax2.set_ylim(box[1], box[3])
+    ax2.set_aspect('equal')
+    err = math.hypot(*(te - tt))
+    src = 'satellite + building map' if sat is not None else 'building map (Microsoft footprints)'
+    ax2.set_title(f'{src}; {len(mt)} matched pairs (magenta)\n'
+                  + (f'answer {err:.1f} m from the truth, scale {se:.2f} (true {st:.2f})' if acc else
+                     f'refused; best group {err:.0f} m from the truth'), fontsize=11)
+    ax2.legend(loc='lower right', fontsize=8)
+    ax2.set_xticks([])
+    ax2.set_yticks([])
+    fig.suptitle(a.title or f'{a.run}', fontsize=12)
+    fig.tight_layout()
+    os.makedirs(f'{OUT}/fig', exist_ok=True)
+    fig.savefig(f'{OUT}/fig/query_{a.run}_{a.frame}.png', dpi=100)
+
+
+if __name__ == '__main__':
+    main()

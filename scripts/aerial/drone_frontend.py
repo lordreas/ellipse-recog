@@ -76,11 +76,12 @@ def main():
     for k, i in enumerate(frames):
         dst = f'{CACHE}/{i:06d}.npz'
         img = None
-        if not os.path.exists(dst):
+        redo = os.path.exists(dst) and 'corners' not in np.load(dst).files
+        if not os.path.exists(dst) or redo:
             raw = F.image(i)
             img, valid, nad = F.query_image(i, M, a.gsd, a.height, img=raw)
-            seg = S.segments(img, valid)
-            out = dict(frame=i, gsd=a.gsd, height=a.height, nadir=nad, shape=img.shape[:2], seg=seg)
+            seg, corners = S.segments(img, valid, corner_eps=0.75 / a.gsd)
+            out = dict(frame=i, gsd=a.gsd, height=a.height, nadir=nad, shape=img.shape[:2], seg=seg, corners=corners)
             for g in a.kp_gsd:
                 im2, v2, nad2 = F.query_image(i, M, g, a.height, img=raw)
                 out[f'kp_nadir_{g}'] = nad2

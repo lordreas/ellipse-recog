@@ -24,11 +24,13 @@ def generator(model: str = 'facebook/sam-vit-base'):
     return _GEN[model]
 
 
-def segment_features(img: np.ndarray, valid: np.ndarray, masks, scores) -> np.ndarray:
-    """One row of FEATURES per mask (pixel units; colours 0-255 of the BGR image)."""
+def segment_features(img: np.ndarray, valid: np.ndarray, masks, scores, corner_eps: float | None = None):
+    """One row of FEATURES per mask (pixel units; colours 0-255 of the BGR image). With ``corner_eps`` (pixels)
+    also the outline vertices of every mask (Douglas-Peucker with that tolerance) as rows (mask row, x, y)."""
     import cv2
     inner = cv2.erode(valid.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
     rows = []
+    corners = []
     f = img.astype(np.float32)
     for m, s in zip(masks, scores):
         m = np.asarray(m, bool)
@@ -47,15 +49,22 @@ def segment_features(img: np.ndarray, valid: np.ndarray, masks, scores) -> np.nd
         sd = float(f[m].std(0).mean())
         exg = float(2 * bgr[1] - bgr[0] - bgr[2])
         border = float((~inner[m]).mean())
+        if corner_eps is not None:
+            v = cv2.approxPolyDP(c, corner_eps, True).reshape(-1, 2)
+            if len(v) <= 16:
+                corners.extend((len(rows), float(x), float(y)) for x, y in v)
         rows.append((xs.mean(), ys.mean(), a, float(s), rect, solidity, elong, bgr[2], bgr[1], bgr[0], exg, sd, border))
-    return np.asarray(rows, np.float64).reshape(-1, len(FEATURES))
+    feats = np.asarray(rows, np.float64).reshape(-1, len(FEATURES))
+    if corner_eps is None:
+        return feats
+    return feats, np.asarray(corners, np.float64).reshape(-1, 3)
 
 
 def segments(img: np.ndarray, valid: np.ndarray, points_per_batch: int = 64, pred_iou: float = 0.86,
-             stability: float = 0.9) -> np.ndarray:
+             stability: float = 0.9, corner_eps: float | None = None):
     import cv2
     from PIL import Image
     gen = generator()
     o = gen(Image.fromarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB)), points_per_batch=points_per_batch,
             pred_iou_thresh=pred_iou, stability_score_thresh=stability)
-    return segment_features(img, valid, o['masks'], o['scores'])
+    return segment_features(img, valid, o['masks'], o['scores'], corner_eps)

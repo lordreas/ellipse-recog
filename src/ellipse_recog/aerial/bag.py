@@ -237,6 +237,21 @@ def float32_stamped(b: bytes) -> dict:
     return dict(value=r.take('f')[0])
 
 
+DATASETS = '/home/leonard/git/ellipse-recog/data/datasets'
+DOWNLOAD = '/home/leonard/Downloads/Unconfirmed 338258.crdownload'
+
+
+def find_bag() -> str:
+    """The AMtown bag: under data/datasets (name with 'amtown' in any spelling), else in Downloads (complete,
+    then still downloading). Read only."""
+    import glob
+    for root in (DATASETS, os.path.dirname(DOWNLOAD)):
+        for p in sorted(glob.glob(f'{root}/**/*', recursive=True)):
+            if 'amtown' in os.path.basename(p).lower() and p.lower().endswith('.bag'):
+                return p
+    return DOWNLOAD
+
+
 def default_index_path(bag_path: str) -> Path:
     work = Path(os.environ.get('WORK_ROOT', '/home/leonard/git/ellipse-recog/data/work'))
     return work / 'demos' / 'aerial' / 'bag_index.npz'

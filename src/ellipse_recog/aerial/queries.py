@@ -65,6 +65,20 @@ def frame_points(frame: int, variant: dict, cache: str = CACHE):
             k = radius_nms(q, sc, variant['nms_m'])
             q, sc, kind = q[k], sc[k], kind[k]
         return q, sc, kind
+    if variant['type'] == 'corners':                 # outline vertices of the selected segments
+        seg, g = d['seg'], float(d['gsd'])
+        cor = d['corners'] if 'corners' in d else np.zeros((0, 3))
+        if not len(seg) or not len(cor):
+            return np.zeros((0, 2)), np.zeros(0), np.zeros(0, int)
+        rows = np.flatnonzero(select_segments(seg, g, variant.get('rule', {})))
+        if variant.get('seg_nms_m'):                 # one segment per object first (larger first)
+            cq = pixels_to_query(seg[rows][:, [FI['cx'], FI['cy']]], d['nadir'], g)
+            rows = rows[radius_nms(cq, seg[rows, FI['area_px']], variant['seg_nms_m'])]
+        sel = np.isin(cor[:, 0].astype(int), rows)
+        q = pixels_to_query(cor[sel, 1:], d['nadir'], g)
+        sc = seg[cor[sel, 0].astype(int), FI['area_px']]
+        k = radius_nms(q, sc, variant.get('nms_m', 1.5))
+        return q[k], sc[k], np.full(len(k), -1)
     if variant['type'] == 'keypoints':
         g = float(variant['gsd'])
         kp = d[f"kp_{variant['method']}_{g}"]

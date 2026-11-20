@@ -47,6 +47,10 @@ class Frames:
         z = np.load(path or f'{OUT}/frames.npz')
         self.z = {k: z[k] for k in z.files}
         self.bag = str(z['bag'])
+        if not os.path.exists(self.bag) or self.bag.endswith('.crdownload'):
+            found = B.find_bag()                     # the bag was completed or moved: same bytes, same offsets
+            if os.path.exists(found) and os.path.getsize(found) >= int(self.z['offset'].max() + self.z['length'].max()):
+                self.bag = found
         self.n = len(self.z['t'])
         # position at the corrected image time
         t = self.z['t'] + IMG_TIME_OFFSET

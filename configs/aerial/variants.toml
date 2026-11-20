@@ -60,3 +60,9 @@ type = "segments"
 rule = { min_area = 30.0, max_area = 3000.0, max_border = 0.02 }
 nms_m = 6.0
 nms_by = "area"
+
+[cor_roof30]
+type = "corners"
+rule = { min_area = 30.0, max_area = 1500.0, min_rect = 0.8, max_exg = 10.0, max_border = 0.02 }
+seg_nms_m = 6.0
+nms_m = 1.5

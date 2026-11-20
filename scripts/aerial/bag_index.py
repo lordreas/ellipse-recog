@@ -7,24 +7,12 @@ run this again later to extend the index.
 from __future__ import annotations
 
 import argparse
-import glob
 import os
 import time
 
 import numpy as np
 
 from ellipse_recog.aerial import bag as B
-
-DATASETS = '/home/leonard/git/ellipse-recog/data/datasets'
-DOWNLOAD = '/home/leonard/Downloads/Unconfirmed 338258.crdownload'
-
-
-def find_bag() -> str:
-    """The complete bag under data/datasets (name with 'amtown' in any spelling), else the growing download."""
-    for p in sorted(glob.glob(f'{DATASETS}/**/*', recursive=True)):
-        if 'amtown' in os.path.basename(p).lower() and p.endswith('.bag'):
-            return p
-    return DOWNLOAD
 
 
 def main():
@@ -33,7 +21,7 @@ def main():
     ap.add_argument('--out', default=None)
     ap.add_argument('--fresh', action='store_true')
     a = ap.parse_args()
-    path = a.bag or find_bag()
+    path = a.bag or B.find_bag()
     out = a.out or str(B.default_index_path(path))
     os.makedirs(os.path.dirname(out), exist_ok=True)
     idx = None

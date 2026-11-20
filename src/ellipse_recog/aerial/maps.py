@@ -33,9 +33,24 @@ def msb_map(half_m: float, min_area: float = 15.0, centre=CENTRE) -> LandmarkSet
                                          km2=(2 * half_m / 1000) ** 2))
 
 
+def msb_corner_map(half_m: float, min_area: float = 15.0, centre=CENTRE, merge_m: float = 1.5) -> LandmarkSet:
+    """Outline vertices of the Microsoft footprints (vertices closer than ``merge_m`` merged)."""
+    from . import buildings
+    from .landmarks import radius_nms
+    b = buildings.load()
+    c, a, st, P = b['centroid'], b['area'], b['outline_start'], b['outline']
+    e0, n0, e1, n1 = box(half_m, centre)
+    sel = np.flatnonzero((a >= min_area) & (c[:, 0] >= e0) & (c[:, 0] <= e1) & (c[:, 1] >= n0) & (c[:, 1] <= n1))
+    v = np.concatenate([P[st[k]:st[k + 1]] for k in sel]) if len(sel) else np.zeros((0, 2))
+    keep = radius_nms(v, np.zeros(len(v)), merge_m) if len(v) else np.zeros(0, int)
+    return LandmarkSet(v[keep], meta=dict(kind='msbc', half_m=half_m, km2=(2 * half_m / 1000) ** 2))
+
+
 def build_map(name: str, half_m: float, variants: dict | None = None, centre=CENTRE) -> LandmarkSet:
     if name == 'msb':
         return msb_map(half_m, centre=centre)
+    if name == 'msbc':
+        return msb_corner_map(half_m, centre=centre)
     if name.startswith('sat_'):
         from .satmap import sat_map
         return sat_map(name[4:], half_m, centre=centre)
