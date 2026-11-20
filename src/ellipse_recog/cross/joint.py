@@ -44,6 +44,7 @@ class Part:
     keyframes: list = field(default_factory=lambda: [0, 0])
     km: float = 0.0
     kind: str = 'real'                 # 'real' | 'distractor'
+    kf_range: list | None = None       # keyframes [a, b) of the source map only (a stretch of the route)
 
 
 def _transform(yaw: float, offset, mirror: bool) -> np.ndarray:
@@ -60,8 +61,22 @@ def _apply(G: np.ndarray, x: np.ndarray) -> np.ndarray:
     return np.asarray(x, np.float64) @ G[:3, :3].T + G[:3, 3]
 
 
+def _stretch(lm: LandmarkMap, a: int, b: int) -> LandmarkMap:
+    """The map of keyframes [a, b): their observations, the objects they saw, keyframe indices from 0."""
+    sel = (lm.obs_kf >= a) & (lm.obs_kf < b)
+    used = np.zeros(len(lm.xyz), bool)
+    used[lm.obs_owner[sel & (lm.obs_owner >= 0)]] = True
+    new = np.full(len(lm.xyz), -1, np.int64)
+    new[used] = np.arange(int(used.sum()))
+    owner = np.where(lm.obs_owner[sel] >= 0, new[np.maximum(lm.obs_owner[sel], 0)], -1).astype(np.int32)
+    return LandmarkMap(lm.xyz[used], lm.saliency[used], lm.size[used], lm.n_obs[used], {}, lm.keyframes[a:b], lm.kind,
+                       (lm.obs_kf[sel] - a).astype(np.int32), owner, None if lm.tag is None else lm.tag[used])
+
+
 def _copy_map(lm: LandmarkMap, part: Part) -> LandmarkMap:
-    """The part's own-frame map after the keep and jitter rules (identity for a real part)."""
+    """The part's own-frame map after the stretch, keep and jitter rules (identity for a real part)."""
+    if part.kf_range is not None:
+        lm = _stretch(lm, *part.kf_range)
     if part.keep >= 1.0 and part.jitter <= 0.0:
         return lm
     rng = np.random.default_rng(part.seed)
@@ -75,15 +90,22 @@ def _copy_map(lm: LandmarkMap, part: Part) -> LandmarkMap:
 
 
 def build(name: str, parts: list[Part], *, seed: int = 20261120, gap: float = 5000.0, row_width: float = 200_000.0,
-          log=print) -> Path:
+          fixed: dict | None = None, log=print) -> Path:
     """Write the joint map ``JOINT_MAPS/<name>/landmarks.npz`` and ``placement.json``; nothing is rebuilt if the folder
-    exists. The yaw of part k is the k-th draw of ``default_rng(seed)`` (uniform in [0, 2 pi))."""
+    exists. The yaw of part k is the k-th draw of ``default_rng(seed)`` (uniform in [0, 2 pi)). ``fixed``: part name ->
+    the placement dict of another joint map (yaw, offset): the part keeps that place (leave-one-out maps keep the places
+    of the full joint map); the other parts are laid out after the fixed ones."""
     wd = JOINT_MAPS / name
     if (wd / 'landmarks.npz').exists():
         return wd
     t0 = time.perf_counter()
     rng = np.random.default_rng(seed)
     cx = cy = row_h = 0.0
+    if fixed:                                      # the new parts start in a new row after the fixed ones
+        for p in fixed.values():
+            G = np.asarray(p['G'])
+            lm = LandmarkMap.load(MAPS[p['source']] / 'landmarks.npz')
+            cy = max(cy, float(_apply(G, lm.xyz)[:, 1].max()) + gap)
     xs, sal, size, nobs, kfs, okf, oown, tags = [], [], [], [], [], [], [], []
     n_obj = n_kf = 0
     any_tag = False
@@ -91,15 +113,20 @@ def build(name: str, parts: list[Part], *, seed: int = 20261120, gap: float = 50
         lm = _copy_map(LandmarkMap.load(MAPS[part.source] / 'landmarks.npz'), part)
         if lm.obs_kf is None:
             raise RuntimeError(f'{part.source}: the map has no observation records')
-        part.yaw = float(rng.uniform(0.0, 2.0 * math.pi))
-        R = _transform(part.yaw, [0.0, 0.0, 0.0], part.mirror)
-        xr = _apply(R, lm.xyz)
-        lo, hi = xr[:, :2].min(0), xr[:, :2].max(0)
-        w, h = hi - lo
-        if cx > 0 and cx + w > row_width:          # next row
-            cx, cy, row_h = 0.0, cy + row_h + gap, 0.0
-        off = [float(round(cx - lo[0])), float(round(cy - lo[1])), 0.0]
-        cx, row_h = cx + w + gap, max(row_h, h)
+        if fixed and part.name in fixed:
+            fp = fixed[part.name]
+            assert fp['source'] == part.source and bool(fp['mirror']) == part.mirror
+            part.yaw, off = float(fp['yaw']), list(fp['offset'])
+        else:
+            part.yaw = float(rng.uniform(0.0, 2.0 * math.pi))
+            R = _transform(part.yaw, [0.0, 0.0, 0.0], part.mirror)
+            xr = _apply(R, lm.xyz)
+            lo, hi = xr[:, :2].min(0), xr[:, :2].max(0)
+            w, h = hi - lo
+            if cx > 0 and cx + w > row_width:          # next row
+                cx, cy, row_h = 0.0, cy + row_h + gap, 0.0
+            off = [float(round(cx - lo[0])), float(round(cy - lo[1])), 0.0]
+            cx, row_h = cx + w + gap, max(row_h, h)
         G = _transform(part.yaw, off, part.mirror)
         part.offset, part.G = off, G.tolist()
         part.objects = [n_obj, n_obj + len(lm.xyz)]

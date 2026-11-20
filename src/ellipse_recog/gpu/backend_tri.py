@@ -333,7 +333,9 @@ class TripleBackend:
     def warmup(self, compact: bool = False) -> None:
         """One query on map objects around the first one (kernel compilation, allocator)."""
         from ..methods.ours_gpu import warmup_objects
-        local = warmup_objects(self.xm.cpu().numpy())
+        # at most the objects that group_solve3 holds (the warm-up of a dense forest map exceeded it; Boreas maps hold
+        # at most 2,043 objects within 50 m of the first one, so their warm-up does not change)
+        local = warmup_objects(self.xm.cpu().numpy(), min(KT.GROUP_SOLVE3_MAX, 2300))
         if compact or self.mtup is None:
             self.run_compact(local)
         else:

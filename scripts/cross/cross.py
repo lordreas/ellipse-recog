@@ -74,11 +74,67 @@ def cmd_maps(a):
             print(forest, values, json.loads((wd / '.built').read_text()), flush=True)
 
 
+EXTRACTORS = {
+    'common': "today's objects, frozen Boreas values " + json.dumps(D.FROZEN),
+    'trunks': 'objects, forest values "trunks" (configs/forest/d2.toml): min_height 0.5, max_height 3.0, '
+              'max_footprint 1.2, min_extent_z 1.0, min_points 8, max_range 40, voxel 0.1',
+}
+LANDMARK_SOURCE = {
+    'gs': 'data/work/landmarks/objects-ec9a8b6d43 (CachedExtractor of the reference methods)',
+    'fw': 'data/work/landmarks/objects-ec9a8b6d43',
+    'cc': 'data/work/demos/extractors/spires/cache (key objects; IMU-levelled; docs/extractor_planes.md)',
+    'venman': 'data/work/demos/cross/forest/venman_<session>_common.npz (scripts/cross/forest_extract.py)',
+    'd2': 'data/work/demos/cross/forest/d2_<session>_common.npz (scripts/cross/forest_extract.py)',
+    'venman_trunks': 'data/work/demos/forest/d2/venman_<session>_trunks.npz + _level2.npz (forest pipeline)',
+    'd2_trunks': 'data/work/demos/forest/d2/d2_<session>_trunks.npz + _level2.npz (forest pipeline)',
+}
+
+
+def cmd_inventory(a):
+    """Step A: per map, the landmark set, its extractor and values, scans, landmarks per scan and km."""
+    from ellipse_recog.landmarks.map import LandmarkMap
+    lines = ['| Map | Extractor and values | Landmark source | Map scans | Landmarks per map scan (median) | Map objects | '
+             'Map km | Objects per km | Query packs: queries, landmarks per query (median, p10-p90) |',
+             '|' + '---|' * 9]
+    rows = []
+    for mname, packs in D.PACKS_OF_MAP.items():
+        lm = LandmarkMap.load(D.MAPS[mname] / 'landmarks.npz')
+        per_kf = np.bincount(lm.obs_kf, minlength=len(lm.keyframes))
+        km = D.map_length_km(lm.keyframes)
+        qtxt = []
+        for pk in packs:
+            P = D.Pack.load(pk)
+            n = np.diff(P.off)
+            qtxt.append(f'{pk} {len(P)}, {np.median(n):.0f} ({np.percentile(n, 10):.0f}-{np.percentile(n, 90):.0f})')
+            rows.append(dict(map=mname, pack=pk, queries=len(P), q_median=float(np.median(n))))
+        ext = EXTRACTORS[D.DATASETS[packs[0]].extractor]
+        lines.append(f'| {mname} | {ext} | {LANDMARK_SOURCE[mname]} | {len(lm.keyframes)} | {np.median(per_kf):.0f} | '
+                     f'{len(lm.xyz)} | {km:.2f} | {len(lm.xyz) / km:.0f} | {"; ".join(qtxt)} |')
+    txt = '\n'.join(lines)
+    print(txt)
+    out = D.CROSS / 'tables'
+    out.mkdir(parents=True, exist_ok=True)
+    (out / 'inventory.md').write_text(txt + '\n')
+
+
 def cmd_joint(a):
+    """Joint map of ``--parts`` (real datasets); ``--like M``: the parts keep their places in joint map M (leave-one-out
+    maps); ``--distractors src:k ...``: k mirrored copies of map src (keep ``--keep`` of the objects, jitter
+    ``--jitter`` m, own seed per copy), placed after the real parts."""
+    fixed = None
+    if a.like:
+        fixed = {p['name']: p for p in J.placement(D.JOINT_MAPS / a.like)['parts']}
     parts = [J.Part(name=p, source=p) for p in a.parts]
-    for i, (src, k) in enumerate(a.distractors or []):
-        pass
-    wd = J.build(a.name, parts, seed=a.seed, gap=a.gap)
+    s = 0
+    for spec in a.distractors or []:                    # src:k or src:k:a-b (keyframes a to b of the source only)
+        f = spec.split(':')
+        src, k = f[0], int(f[1])
+        kfr = [int(v) for v in f[2].split('-')] if len(f) > 2 else None
+        for i in range(k):
+            s += 1
+            parts.append(J.Part(name=f'{src}~{s}', source=src, mirror=True, keep=a.keep, jitter=a.jitter, seed=1000 + s,
+                                kind='distractor', kf_range=kfr))
+    wd = J.build(a.name, parts, seed=a.seed, gap=a.gap, fixed=fixed)
     print(wd)
 
 
@@ -291,11 +347,14 @@ def cmd_run(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['packs', 'maps', 'joint', 'prebuild', 'run'])
+    ap.add_argument('cmd', choices=['packs', 'maps', 'inventory', 'joint', 'prebuild', 'run'])
     ap.add_argument('--names', nargs='*')
     ap.add_argument('--name')
     ap.add_argument('--parts', nargs='*', default=list(D.JOINT_ORDER))
     ap.add_argument('--distractors', nargs='*')
+    ap.add_argument('--like')
+    ap.add_argument('--keep', type=float, default=0.8)
+    ap.add_argument('--jitter', type=float, default=0.05)
     ap.add_argument('--seed', type=int, default=20261120)
     ap.add_argument('--gap', type=float, default=5000.0)
     ap.add_argument('--map')
@@ -307,7 +366,8 @@ def main():
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--force', action='store_true')
     a = ap.parse_args()
-    {'packs': cmd_packs, 'maps': cmd_maps, 'joint': cmd_joint, 'prebuild': cmd_prebuild, 'run': cmd_run}[a.cmd](a)
+    {'packs': cmd_packs, 'maps': cmd_maps, 'inventory': cmd_inventory, 'joint': cmd_joint, 'prebuild': cmd_prebuild,
+     'run': cmd_run}[a.cmd](a)
 
 
 if __name__ == '__main__':

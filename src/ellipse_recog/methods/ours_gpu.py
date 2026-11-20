@@ -96,14 +96,15 @@ WARMUP_MAX = 2300      # objects of the warm-up query (group_solve holds a query
                        # warm-up of a stored Boreas map of `ours` is 2,043 objects, so nothing changes there)
 
 
-def warmup_objects(xy: np.ndarray) -> np.ndarray:
-    """The warm-up query: map objects within 50 m of the first one, relative to it; at most the ``WARMUP_MAX``
-    nearest (a dense indoor map holds more within 50 m; on Boreas the cap is not reached, so nothing changes there).
-    It only compiles the kernels and fills the allocator; its answer is not used."""
+def warmup_objects(xy: np.ndarray, limit: int = WARMUP_MAX) -> np.ndarray:
+    """The warm-up query: map objects within 50 m of the first one, relative to it; at most the ``limit`` nearest
+    (a dense indoor map holds more within 50 m; on Boreas the cap is not reached, so nothing changes there).
+    It only compiles the kernels and fills the allocator; its answer is not used. The triples pass the smaller limit of
+    their group kernel (``kernels_tri.GROUP_SOLVE3_MAX``; docs/cross_dataset.md: a dense forest map holds more)."""
     d = np.linalg.norm(xy[:, :2] - xy[0, :2], axis=1)
     local = np.flatnonzero(d < 50)
-    if len(local) > WARMUP_MAX:
-        local = local[np.argsort(d[local], kind='stable')[:WARMUP_MAX]]
+    if len(local) > limit:
+        local = local[np.argsort(d[local], kind='stable')[:limit]]
     return xy[local] - xy[0]
 
 

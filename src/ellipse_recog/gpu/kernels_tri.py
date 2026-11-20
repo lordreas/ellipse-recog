@@ -246,6 +246,9 @@ def group_pool(t: HashTable, bestq, bestm, ng, groups: int, xq, xm, radii):
     return out
 
 
+GROUP_SOLVE3_MAX = (44 * 1024 - 20) // 21      # 2,144 query objects: the shared memory of group_solve3 (below)
+
+
 def group_solve(t: HashTable, bestq, bestm, ng, groups: int, xq, xm, grid, radii, final_radius: float):
     """The steps of ``kernels.group_solve`` (same outputs: (groups, 27) and the matches) on the pooled pairs of
     the hash table, with one reduction round per set of fit sums and the pairs and matches in query order
