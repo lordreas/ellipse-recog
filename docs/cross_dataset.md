@@ -220,8 +220,9 @@ files and RAM; run manifests `data/work/runs/cross-*/manifest.json`, logs `data/
 **Own maps reproduce the stored runs** (`report.py identity`): same class in every query: Glen Shields validation
 523 of 523 (`v3_quat_nb_q` 378 found against `scale-v-gs-val-D2`, `ours_gpu_tri_comb` 391 against
 `scale-k-gs-validation-tri_comb-nr`), test 4,442 of 4,442 (3,739; 3,817), freeway 16,647 of 16,647 (7,696; 8,355),
-Christ Church 252 of 252 (27; 4); answer positions within 2.2e-11 m. Runs `cross-own-gs`, `-fw`, `-cc`; the forests
-have no stored run (`cross-own-venman`, `-d2`, `-venman_trunks`, `-d2_trunks`).
+Christ Church 252 of 252 (27; 4); answer positions within 2.2e-11 m. Runs `cross-own-gs`, `-fw`, `-cc`; Glen
+Shields validation repeated with the final code (warm-up change included): `cross-own-gs-final`, 523 of 523 for both
+methods. The forests have no stored run (`cross-own-venman`, `-d2`, `-venman_trunks`, `-d2_trunks`).
 
 **Own map -> joint map `all5bu`** (65.3 km; runs `cross-own-*`, `cross-joint-all5bu`; `tables/summary_own_all5bu.md`,
 `tables/change_all5bu.md`, lost queries `tables/change_all5bu_lost.csv`). Wrong place: none on the own maps.
