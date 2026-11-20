@@ -2388,3 +2388,19 @@ frozen (`corners_gs.toml`, tag weight off).
   and freeway runs in 4,442 of 4,442 and 16,647 of 16,647 queries. Tests: `tests/test_stop_seed.py`.
 - Not changed: tuple rule, descriptors, lookup, fits, votes, groups, count, decision, extractors. No crash or limit
   forced a change.
+
+## 2026-11-20 (afternoon): 2D triples as an engine option (agent "aerial", user's decision of 2026-11-20)
+
+- **New option `extra['tuple'] = 'triple_2d'` of the 2D engine (`dim = 2`), off by default** (`core/triples.py`:
+  `canonical_2d`, `variants_2d`; `core/tuples.py`: `triple_2d`, width, map tuples, query descriptors; `core/engine.py`:
+  config check). Tuples of 3 landmarks (each with every 2 of its `take` nearest, as the 3D triples); ordering rule of
+  the 3D triples on 2D distances. `scale = 'none'`: 3 numbers (|AB|, C along and across AB; equivalent to the three
+  side lengths, signed: the handedness is known from above); `scale = 'normalised'`: 2 numbers (C along / |AB|, across
+  / |AB|), the triangle's shape only, per-probe lookup radius `hash_radius / |AB|`, similarity candidate fits (3
+  pairs), the scale from the fits and the votes (`vote_scale`), optional prior and gate (`scale_gate`). Lookup, votes,
+  groups, count and decision unchanged.
+- Identity with the option off: the 10 stored tune runs of the first aerial part rerun (`aerial-tune-ident-*`): 2,040
+  of 2,040 rows with the same status, largest difference 1.3e-13 m (`scripts/aerial/identity_check.py`).
+  Tests: `tests/test_aerial.py` (descriptor invariance; engine recovers a similarity, metric and shape).
+- The CUDA triple reference (`ours_gpu_tri_comb`) runs unchanged on the aerial points (3D with z = 0); glue only
+  (`aerial/tri_gpu.py`), no kernel change.
