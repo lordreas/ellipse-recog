@@ -646,3 +646,19 @@ The upright-free bins cost no time against today's bins (10.8 against 10.9 ms at
 1.3 ms at 8 threads; the lookup (3.6 ms) and the fits (5.0 ms) are the larger stages. The 8-byte quads are slower on
 the CPU (31.0 against 26.1 ms, ISPC at 8 threads) because the lookup decodes every tested quad. Working memory per
 query 10.9 MB median, 36 MB largest.
+
+### 10.13 Decisions of the user (2026-11-20, afternoon) and the work started on them
+
+- **The 8-byte quads are the quad reference** (`v3_quat_nb_q8`; CPU `ours_cpu_v3_8`). Reason: same status as the
+  16-byte quads in all 21,612 queries (section 10.11), 2.79 against 4.66 MB of map per km. The 16-byte form stays
+  as a variant (it is faster on the processor: 26.1 against 31.0 ms, ISPC at 8 threads).
+- **Corners stay an option, off by default** (section 10.12: they add in some places, nothing on the freeway, and
+  they lose nothing).
+- **Aerial demo:** the user's student gave satellite tiles of the flight area (zoom 19 and 20, 1.29 km x 1.00 km,
+  `data/datasets/mars_lvig/AMtown01/maps/student_tiles/`). The tiles carry a Google watermark: local use only, no
+  further download. The user approves triples for this demo, also in a scale-invariant form for the query (the
+  flight height is not always known). The aerial agent works on this (second part of
+  [aerial_satellite.md](aerial_satellite.md)).
+- **Number formats for more than 500 km:** the agent "limits" widens the 23-bit object index of the pooled-pair and
+  count keys, adds the count without the float32 loss as an option, and makes the load of the 500 km map fit the
+  10 GB rule (document `docs/scale_limits.md` when it is done).
