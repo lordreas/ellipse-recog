@@ -21,7 +21,44 @@ no position prior, a new front-end, the shared engine (`src/ellipse_recog/core/`
 
 ## 2. Geometry and truth
 
+- Frame: local east-north-up tangent frame at 39.92 N, 44.825 E (`aerial/geo.py`); the map, the truth and the
+  answers are in its east and north metres.
+- Camera pose (truth): RTK position at the image time (linear interpolation of the 5 Hz fixes), attitude
+  quaternion (100 Hz), mount `R_body_cam = Rz(phi) diag(1, -1, -1)` (optical axis down). The mount heading phi was
+  measured from the images: image-to-image similarity (SIFT, RANSAC) of image pairs 2 s apart against the RTK
+  displacement, both images levelled with the attitude (`scripts/aerial/calib_mount.py`, 80 pairs).
+- Height above ground (truth): median LiDAR range near the optical axis (Livox x axis points down).
+- Query image: undistorted, levelled with the tilt from gravity only (roll and pitch; the heading is removed
+  before use), resampled to 0.25 m per pixel for an assumed height of 80 m. The query frame is x right, y up,
+  origin at the nadir point, in metres at the assumed height. The true image-to-map similarity is
+  `p = s R q + t` with R the camera heading, t the RTK east-north position and s = true height / 80.
+
 ## 3. Satellite source and terms of use
+
+Need: imagery at 0.3 to 1 m per pixel over the flight and up to 50 km around it, with terms that allow storing
+it for offline processing. Candidates checked on 2026-11-20 (requests carried only the coordinates of this public
+dataset):
+
+| Source | Resolution here | Terms | Usable |
+|---|---|---|---|
+| Esri World Imagery (Vantor/Maxar, Earthstar) | 0.3-1.2 m (Vivid) | Esri Master License Agreement; item page: "This layer is not intended to be used to export tiles for offline"; export only through the "World Imagery (for Export)" layer inside ArcGIS apps with an account; Esri's terms summary forbids systematic harvesting of basemap tiles | no bulk download, no offline store |
+| Google Maps / Map Tiles API | about 0.3-0.6 m | Google Maps Platform terms: no scraping, no bulk download, no storing outside the service; needs an API key | no |
+| Bing Maps, Mapbox Satellite, Yandex | about 0.3-1 m | storing / bulk download of tiles forbidden; key needed | no |
+| OpenAerialMap (CC BY 4.0) | drone maps | nothing within 50 km (only Yerevan city drone maps) | no cover |
+| Maxar Open Data (CC BY-NC 4.0) | 0.3-0.5 m | events only; no Armenia event | no cover |
+| Satellogic EarthView (CC BY 4.0) | 1 m | scattered 384 m patches, 12.9 TB, gated; no contiguous cover known | not useful |
+| Copernicus VHR mosaics | 2-4 m | EEA countries only | no cover |
+| Armenian national geoportal (Cadastre Committee) | orthophoto, unknown | viewing free; download terms not published | unclear, not used |
+| Sentinel-2 (Copernicus, open) | 10 m | open | too coarse (one image = 13 x 11 pixels) |
+| **Microsoft Global ML Building Footprints** | polygons detected in satellite imagery | **ODbL; bulk download offered by the provider** | **yes, 50 km and more** |
+
+Result: no image source at 0.3-1 m allows a stored map of 50 km (nor of the flight area). This was reported to the
+lead at 12:24 (question for the user: which source does the student use, under which terms?). Until an answer the
+map is built from the building footprints: objects that Microsoft detected in satellite imagery (Bing / Maxar,
+2014-2024), as polygons with no image. 67 MB for the 15 files that touch the 50 km box
+(`data/datasets/mars_lvig/buildings_ms/`), 548,389 buildings within +-60 km, 481,082 within +-50 km.
+The satellite-image code path is ready (`aerial/satellite.py`, `aerial/satmap.py`, `scripts/aerial/roma_oracle.py`)
+and runs once a source is cleared.
 
 ## 4. Landmarks before hashing
 
