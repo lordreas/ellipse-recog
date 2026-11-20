@@ -112,9 +112,9 @@ class SparseObjectGrid:
 
 
 def object_grid(xyz, radius: float, max_cells: int = 50_000_000, center=None):
-    """``ObjectGrid`` (dense cells, as ``ours_vote``) unless it would hold more than ``max_cells`` cells. ``center``: the
-    origin of the float32 positions instead of the mean of the objects (a precision test of the count,
-    docs/scale_limits.md)."""
+    """``ObjectGrid`` (dense cells, as ``ours_vote``) unless it would hold more than ``max_cells`` cells.
+    ``center``: the origin of the float32 positions instead of the mean of the objects (a precision test of the
+    count, docs/scale_limits.md)."""
     import numpy as np
     from ..gpu.torch_ops import ObjectGrid
     ext = np.ptp(np.asarray(xyz)[:, :2], axis=0) / (2 * radius) + 4

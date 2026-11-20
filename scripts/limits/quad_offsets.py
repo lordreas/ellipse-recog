@@ -26,9 +26,31 @@ from ellipse_recog.boreas.paths import work_root  # noqa: E402
 LIMITS = {'25+3x13 (today)': 4095, '28+3x12': 2047, '31+3x11': 1023, '34+3x10': 511}
 
 
+def hilbert_order(xy: np.ndarray, cell: float) -> np.ndarray:
+    """Objects sorted along a Hilbert curve over cells of ``cell`` metres (x, y), ties by index: an object order in
+    which places, not first sightings, are close (an alternative to ``object_order``; measurement only)."""
+    ij = np.floor((xy - xy.min(0)) / cell).astype(np.int64)
+    k = max(1, int(ij.max()).bit_length())
+    x, y = ij[:, 0].copy(), ij[:, 1].copy()
+    d = np.zeros(len(x), np.int64)
+    s = 1 << (k - 1)
+    while s > 0:                                          # xy2d of the Hilbert curve, vectorised
+        rx = (x & s) > 0
+        ry = (y & s) > 0
+        d += s * s * ((3 * rx) ^ ry)
+        swap = ~ry
+        flip = swap & rx
+        x = np.where(flip, s - 1 - x, x)
+        y = np.where(flip, s - 1 - y, y)
+        x, y = np.where(swap, y, x), np.where(swap, x, y)
+        s >>= 1
+    return np.lexsort((np.arange(len(d)), d))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--maps', nargs='+', default=['own:gs', 'own:fw', 'joint:all5bu'])
+    ap.add_argument('--order', default='keyframe', help="'keyframe' (object_order, today) or 'hilbert:<cell m>'")
     ap.add_argument('--out', default=None)
     a = ap.parse_args()
     from ellipse_recog.core.types import EngineConfig
@@ -45,7 +67,8 @@ def main():
         wd = D.MAPS[name] if kind == 'own' else D.JOINT_MAPS / name
         lm = LandmarkMap.load(wd / 'landmarks.npz')
         km = J.placement(wd)['km'] if kind == 'joint' else D.map_length_km(lm.keyframes)
-        order = object_order(lm)
+        order = object_order(lm) if a.order == 'keyframe' else \
+            hilbert_order(np.asarray(lm.xyz, np.float64)[:, :2], float(a.order.split(':')[1]))
         new = np.empty(len(order), np.int64)
         new[order] = np.arange(len(order))
         t = npz_mmap(engine_cache_path(wd, EngineConfig(), sel), ('tuples',))['tuples']
@@ -55,7 +78,7 @@ def main():
             nt = new[read_rows(t, s, s + (1 << 22)).astype(np.int64)]
             mx = np.abs(nt[:, 1:] - nt[:, :1]).max(1)
             hist += np.bincount(np.ceil(np.log2(mx + 1)).astype(np.int64), minlength=64)[:64]
-        row = dict(map=spec, km=round(float(km), 2), objects=int(len(order)), quads=int(M),
+        row = dict(map=spec, order=a.order, km=round(float(km), 2), objects=int(len(order)), quads=int(M),
                    quads_per_km=round(M / km))
         for lab, lim in LIMITS.items():
             b = int(np.log2(lim + 1))                           # offsets of b bits magnitude: |off| <= 2^b - 1
@@ -64,7 +87,8 @@ def main():
                             mb_per_km=(8 * M + 24 * over) / km / 2 ** 20)
         rows.append(row)
         print(json.dumps(row), flush=True)
-    out = Path(a.out) if a.out else work_root() / 'demos' / 'limits' / 'tables' / 'quad_offsets.json'
+    tag = '' if a.order == 'keyframe' else '_' + a.order.replace(':', '')
+    out = Path(a.out) if a.out else work_root() / 'demos' / 'limits' / 'tables' / f'quad_offsets{tag}.json'
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(rows, indent=1))
     print(out)

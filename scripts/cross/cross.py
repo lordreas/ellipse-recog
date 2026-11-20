@@ -289,7 +289,8 @@ def cmd_run(a):
     (rd / 'results').mkdir(parents=True, exist_ok=True)
     man_path = rd / 'manifest.json'
     man = json.loads(man_path.read_text()) if man_path.exists() else dict(methods={}, packs={})
-    man.update(map=a.map, map_dir=str(wd), git=git_commit(), config=str(Path(a.config).resolve().relative_to(REPO)) if a.config else str(CONFIG.relative_to(REPO)),
+    cfg_path = Path(a.config).resolve() if a.config else CONFIG
+    man.update(map=a.map, map_dir=str(wd), git=git_commit(), config=str(cfg_path.relative_to(REPO)),
                placement=J.placement(wd) if joint else None, gpu_gb=a.gpu_gb)
     packs = {}
     for spec in a.packs:                                # name or name@k (every k-th query of that pack)

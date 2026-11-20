@@ -2404,3 +2404,31 @@ frozen (`corners_gs.toml`, tag weight off).
   Tests: `tests/test_aerial.py` (descriptor invariance; engine recovers a similarity, metric and shape).
 - The CUDA triple reference (`ours_gpu_tri_comb`) runs unchanged on the aerial points (3D with z = 0); glue only
   (`aerial/tri_gpu.py`), no kernel change.
+
+## 2026-11-20: limits of the number formats and of the host memory for joint maps of 500 km and more (agent "limits")
+
+Details, tables and commands: [scale_limits.md](scale_limits.md). Runs `limits-*`. Engine changes:
+
+- **Key widths** (`gpu/cuda/item_math.cuh`, `gpu/limits.py`; kernels and CPU engine): the pooled-pair support keys
+  hold map objects below 2^27 (was 2^23) and query objects below 2^13 (was 2^17); the count keys hold grid entries
+  below 2^32 (was 2^23); the triples' regroup pair keys have 56 bits for (query triple x map triples + row) (was 40).
+  The order of every key is unchanged, so no choice changes. Identity on Glen Shields validation with the final code:
+  523 of 523 queries with the stored status and group counts for `ours_gpu_tri_comb`, `v3_quat_nb_q`, `v3_quat_nb_q8`,
+  `ours_cpu_v3` (pose difference 0, 8.5e-14, 6.4e-14, 0 m; two runs of the same quad code differ by 6.4e-14 m).
+  Test: `tests/test_limits.py` (map objects above 2^23).
+- **Option `count_local`** (method value, off by default, only stored when set; `gpu/count_grid.py`,
+  `count_near_local`): the match count takes the moved query object, its grid cell and its difference to each map
+  object in float64 and casts only the difference to float32. Off: the kernels run the old code. On: the count does not
+  depend on where the map centre lies (Glen Shields validation moved by 250 and 1,000 km: 523 of 523 with the same
+  status and counts) and equals the float64 count at every pooled pose. Against the stored runs: 1 top count changed
+  on Glen Shields validation (quads), 1 per method on test, 105-136 of 16,647 on the freeway; one freeway triple query
+  found -> refused (ratio rule border). Not the default; decision for the user.
+- **Test value `count_center`** (method value): the centre of the reference count's float32 positions (precision
+  test only). `core/lookup.object_grid` and `SparseObjectGrid` take an optional `center` (three lines; default the mean).
+- **Map load and union** (`gpu/mapload.py`, `lookup_inplace.InplaceGrid`, `ours_gpu.engine_map`,
+  `cross/joint.union_caches`): memory-mapped engine caches read in chunks, the reference grid built in chunks (the same
+  layout), no float64 descriptor copy without stored descriptors, `pack4` in chunks, the GPU cache released after the
+  load, the union written chunk by chunk (the same arrays). The 500.7 km distractor map loads with 2.6 GB of RAM (was
+  killed at 10.9 GB); its union builds with 1.3 GB (was 8.3 GB).
+- Not changed: the method, every frozen value, the 8-byte quad layout (proposal for more than 2^25 objects in
+  scale_limits.md section 3).
