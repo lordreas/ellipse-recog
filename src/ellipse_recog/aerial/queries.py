@@ -88,6 +88,9 @@ def frame_points(frame: int, variant: dict, cache: str = CACHE):
             cq = pixels_to_query(seg[rows][:, [FI['cx'], FI['cy']]], d['nadir'], g)
             rows = rows[radius_nms(cq, seg[rows, FI['area_px']], variant['seg_nms_m'])]
         sel = np.isin(cor[:, 0].astype(int), rows)
+        b = variant.get('border_m', 3.0) / g         # vertices on the image edge are cuts, not corners
+        h, w = d['shape']
+        sel &= (cor[:, 1] > b) & (cor[:, 1] < w - 1 - b) & (cor[:, 2] > b) & (cor[:, 2] < h - 1 - b)
         q = pixels_to_query(cor[sel, 1:], d['nadir'], g)
         sc = seg[cor[sel, 0].astype(int), FI['area_px']]
         k = radius_nms(q, sc, variant.get('nms_m', 1.5))
@@ -150,9 +153,10 @@ def chain_to(frames: list[int], ref: int, motion: dict, gsd: float):
     return out
 
 
-def strip_points(frames: list[int], ref: int, variant: dict, motion: dict, merge_m: float = 2.0,
+def strip_points(frames: list[int], ref: int, variant: dict, motion: dict, merge_m: float | None = None,
                  cache: str = CACHE):
     """Landmarks of several frames in the query frame of ``ref`` (duplicates within ``merge_m`` merged)."""
+    merge_m = variant.get('merge_m', 3.0) if merge_m is None else merge_m
     d0 = _load(ref, cache)
     g = float(d0['gsd'])
     nad = d0['nadir']

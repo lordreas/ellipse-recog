@@ -100,7 +100,17 @@ def main():
         keep = ~((mp.x[:, 0] > lo[0]) & (mp.x[:, 0] < hi[0]) & (mp.x[:, 1] > lo[1]) & (mp.x[:, 1] < hi[1]))
         mp = LandmarkSet(mp.x[keep], meta={**mp.meta, 'excluded_flight_box': [*lo, *hi]})
     t0 = time.time()
-    eng = Engine(mp, cfg)
+    from ellipse_recog.core.engine import map_key
+    import hashlib
+    key = hashlib.sha1(json.dumps([a.map, a.half, a.exclude_flight, map_key(cfg)], sort_keys=True,
+                                  default=str).encode()).hexdigest()[:12]
+    mpath = f'{OUT}/maps/{a.map}_h{int(a.half)}_{key}.npz'
+    if os.path.exists(mpath) and len(mp) > 20000:   # large maps: tuples built once (same landmarks, same rule)
+        eng = Engine.load(mpath, cfg)
+    else:
+        eng = Engine(mp, cfg)
+        if len(mp) > 20000:
+            eng.save(mpath)
     build_s = time.time() - t0
     eng.warmup()
     map_bytes = int(eng.map_tuples.nbytes + eng.map_hashes.nbytes + mp.x.nbytes)

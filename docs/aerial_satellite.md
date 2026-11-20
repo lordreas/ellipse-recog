@@ -62,6 +62,21 @@ and runs once a source is cleared.
 
 ## 4. Landmarks before hashing
 
+Drone side (`scripts/aerial/drone_frontend.py`, every 25th image = every 2.5 s of the cruise, 498 images): the
+levelled image at 0.25 m per pixel goes through SAM ViT-B automatic masks (`facebook/sam-vit-base`, Apache-2.0;
+transformers pipeline, 32 x 32 points); per mask: centroid, area, rectangularity, solidity, elongation, colour,
+excess green, the share on the image border and the outline vertices (Douglas-Peucker, 0.75 m). The same image at
+0.5 m per pixel goes through SuperPoint, ALIKED and DISK (`lightglue` package; weights: SuperPoint Magic Leap
+non-commercial, ALIKED BSD-3, DISK as published by kornia). CLIP ViT-B-16 (LAION-2B, open_clip) gives a zero-shot
+class per segment (`scripts/aerial/clip_segments.py`). Descriptors are never used for the lookup.
+
+Map side: building footprint centroids (`msb`) or footprint vertices merged within 1.5 m (`msbc`).
+
+Measurements (`scripts/aerial/diag.py`, tune part, per query in `data/work/demos/aerial/diag/*.csv`): found-again
+share at the true pose within r, chance level (`core/diagnose.chance_level`, 100 random turns and placements on map
+landmarks), pose-search bound (headings every 5 deg, translations binned at r over the 1 km map, true scale; the
+truth must beat every pose more than 10 m or 10 deg away).
+
 ## 5. Place recognition with the shared engine
 
 ## 6. Figures
