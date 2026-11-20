@@ -35,7 +35,8 @@ class CMap(C.Structure):
                 ('okeys', C.c_void_p), ('nkeys', C.c_int), ('onx', C.c_int), ('ony', C.c_int), ('pad2', C.c_int),
                 ('olox', C.c_float), ('oloy', C.c_float), ('oc_inv', C.c_float), ('orad', C.c_float),
                 ('orad2', C.c_float), ('oinv_r2', C.c_float), ('ocx', C.c_double), ('ocy', C.c_double),
-                ('ocz', C.c_double)]
+                ('ocz', C.c_double), ('pk', C.c_void_p), ('n2o', C.c_void_p), ('exrow', C.c_void_p),
+                ('ext', C.c_void_p), ('nexc', C.c_int64)]
 
 
 class CParams(C.Structure):
@@ -46,7 +47,8 @@ class CParams(C.Structure):
                 ('rnb', C.c_double), ('min_span', C.c_double), ('max_span', C.c_double), ('slack', C.c_double),
                 ('fit_radius', C.c_double), ('cell', C.c_double), ('inv_cell', C.c_double), ('ang_step', C.c_double),
                 ('inv_ang', C.c_double), ('regroup', C.c_double), ('final_radius', C.c_double),
-                ('radii', C.c_double * 8)]
+                ('radii', C.c_double * 8), ('v3', C.c_int), ('v3_query', C.c_int), ('v3_ntop', C.c_int),
+                ('v3_pad', C.c_int), ('lay', C.c_double * 32)]
 
 
 class COut(C.Structure):
@@ -54,10 +56,13 @@ class COut(C.Structure):
                                          'tested')] + \
                [(k, C.c_double) for k in ('t_pool', 't_lookup', 't_fit', 't_vote', 't_members', 't_pooled', 't_regroup',
                                           't_group', 't_total', 'work_bytes')] + \
-               [('gvotes', C.c_int64 * 64), ('gout', C.c_double * (64 * 27))]
+               [('gvotes', C.c_int64 * 64), ('gout', C.c_double * (64 * 27))] + \
+               [(k, C.c_double) for k in ('t_vgroup', 't_vtop', 't_vnb')]
 
 
-STAGES = ('t_pool', 't_lookup', 't_fit', 't_vote', 't_members', 't_pooled', 't_regroup', 't_group')
+# t_vgroup, t_vtop, t_vnb (vote3d): parts of t_vote (votes per bin, the largest bins, neighbour sums and the choice)
+STAGES = ('t_pool', 't_lookup', 't_fit', 't_vote', 't_members', 't_pooled', 't_regroup', 't_group', 't_vgroup', 't_vtop',
+          't_vnb')
 
 _LIBS: dict = {}
 
@@ -84,6 +89,12 @@ def load(arch: str = 'native', simd: str = 'none') -> C.CDLL:
         lib.cpu_debug_quad_fit.argtypes = lib.cpu_debug_tri_fit.argtypes
         lib.cpu_topk32.argtypes = [C.c_void_p, C.c_int64, C.c_int, C.c_void_p, C.c_void_p]
         lib.cpu_topk32.restype = C.c_int
+        lib.cpu_topk_v3.argtypes = [C.c_void_p, C.c_int64, C.c_int, C.c_void_p, C.c_void_p, C.c_void_p]
+        lib.cpu_topk_v3.restype = C.c_int
+        lib.cpu_debug_quad_rows.argtypes = [C.POINTER(CMap), C.c_void_p, C.c_int64, C.c_void_p]
+        lib.cpu_debug_v3_rows.argtypes = [C.POINTER(CParams), C.c_void_p, C.c_int64, C.c_void_p, C.c_void_p]
+        lib.cpu_debug_v3_keys.argtypes = [C.POINTER(CMap), C.POINTER(CParams), C.c_void_p, C.c_int, C.c_void_p,
+                                          C.c_void_p, C.c_int64, C.c_void_p, C.c_void_p, C.c_void_p]
         lib.cpu_has_ispc.restype = C.c_int
         lib.cpu_max_threads.restype = C.c_int
         _LIBS[key] = lib
@@ -150,15 +161,40 @@ def object_grid(xyz: np.ndarray, radius: float, max_cells: int = 50_000_000) -> 
     return out
 
 
+def pack_quads(t: np.ndarray, objorder: np.ndarray, limit: int = 4095) -> dict:
+    """Map quads (layout order, (T, 4)) in 8 bytes: ``InplaceGrid.pack4`` of gpu/lookup_inplace.py in numpy (the same
+    words): the anchor (25 bits) in the object order ``objorder`` and three signed 13-bit offsets; quads whose offsets
+    exceed ``limit`` have the first offset -4096 and their four indices in the side table (rows sorted)."""
+    assert 0 < limit <= 4095
+    t = np.asarray(t, np.int64)
+    objorder = np.asarray(objorder, np.int64)
+    n = len(objorder)
+    assert n < 1 << 25 and np.array_equal(np.sort(objorder), np.arange(n)), 'objorder must permute the objects'
+    new = np.empty(n, np.int64)
+    new[objorder] = np.arange(n)
+    nt = new[t]
+    off = nt[:, 1:] - nt[:, :1]
+    ok = (np.abs(off) <= limit).all(1)
+    f = np.where(ok[:, None], off, 0) & 0x1fff
+    f[~ok, 0] = 0x1000                                            # -4096: the side table
+    w = (np.where(ok, nt[:, 0], 0).astype(np.uint64) | (f[:, 0].astype(np.uint64) << np.uint64(25))
+         | (f[:, 1].astype(np.uint64) << np.uint64(38)) | (f[:, 2].astype(np.uint64) << np.uint64(51)))
+    exrow = np.flatnonzero(~ok).astype(np.int64)
+    return dict(pk=np.ascontiguousarray(w), n2o=np.ascontiguousarray(objorder, np.int32),
+                exrow=exrow if len(exrow) else np.zeros(1, np.int64),
+                ext=np.ascontiguousarray(t[~ok], np.int32) if len(exrow) else np.zeros(4, np.int32), nexc=len(exrow))
+
+
 class CpuMap:
     """Map arrays of the CPU engine (numpy, kept alive here) and their ``CMap`` view.
 
     xm (M, 3) map objects, tuples (T, 3 or 4) and hashes (T, 5 or 6) of the engine cache (the same arrays the GPU method
     reads), ``radius`` the lookup radius, ``count_radius`` the radius of the count grid; ``store``: also keep the
-    float32 descriptors (D, T) in layout order."""
+    float32 descriptors (D, T) in layout order; ``objorder`` (quads): keep the map quads in 8 bytes (``pack_quads``,
+    the form of the GPU option ``idx=16``) instead of four int32."""
 
     def __init__(self, xm: np.ndarray, tuples: np.ndarray, hashes: np.ndarray, radius: float, count_radius: float,
-                 store: bool = False):
+                 store: bool = False, objorder: np.ndarray | None = None, pack_limit: int = 4095):
         self.xm = np.ascontiguousarray(xm, np.float64)
         g = reference_grid(hashes, radius)
         self.grid = g
@@ -166,11 +202,25 @@ class CpuMap:
         self.store = (np.ascontiguousarray(np.asarray(hashes, np.float64)[g['layout']].astype(np.float32).T)
                       if store else None)
         del g['layout']
+        self.packed = None
+        width = self.mtup.shape[1]
+        if objorder is not None:
+            if width != 4:
+                raise ValueError('8-byte map tuples on the CPU: quads only')
+            self.packed = pack_quads(self.mtup, objorder, pack_limit)   # pack_limit < 4095: tests of the side table
+            self.ntup = len(self.mtup)
+            self.mtup = None
+        else:
+            self.ntup = len(self.mtup)
         og = object_grid(self.xm, count_radius)
         self.og = og
         m = CMap()
         m.xm, m.nm = _ptr(self.xm), len(self.xm)
-        m.mtup, m.ntup, m.width, m.D = _ptr(self.mtup), len(self.mtup), self.mtup.shape[1], g['D']
+        m.mtup, m.ntup, m.width, m.D = _ptr(self.mtup), self.ntup, width, g['D']
+        if self.packed is not None:
+            pk = self.packed
+            m.pk, m.n2o, m.exrow, m.ext, m.nexc = _ptr(pk['pk']), _ptr(pk['n2o']), _ptr(pk['exrow']), _ptr(pk['ext']), \
+                pk['nexc']
         m.store = _ptr(self.store)
         m.ukeys, m.cstart, m.ncells, m.top_step, m.bits = _ptr(g['ukeys']), _ptr(g['cstart']), g['ncells'], \
             g['top_step'], g['bits']
@@ -187,7 +237,8 @@ class CpuMap:
     def nbytes(self) -> dict:
         """RAM of the map arrays the query reads, by part."""
         g, og = self.grid, self.og
-        return dict(objects=self.xm.nbytes, tuples=self.mtup.nbytes,
+        tb = self.mtup.nbytes if self.packed is None else sum(self.packed[k].nbytes for k in ('pk', 'n2o', 'exrow', 'ext'))
+        return dict(objects=self.xm.nbytes, tuples=tb,
                     descriptors=0 if self.store is None else self.store.nbytes,
                     cells=g['ukeys'].nbytes + g['cstart'].nbytes + g['lo'].nbytes,
                     count_grid=sum(og[k].nbytes for k in ('ox', 'oid', 'ostart', 'ocount') if og[k] is not None)
@@ -201,11 +252,30 @@ CPU_DEFAULTS = dict(threads=8, lookup_mode='onepass', store=False, simd='none', 
                     par_min=16384)
 
 
+def check_v3(opt) -> None:
+    """The upright-free bins of the CPU engine: ``vote3d`` with bins = 'quat', border = 'nbsum' (the quad reference
+    ``v3_quat_nb_q``), any frame, z bins, rotation step and number of top bins; the rotation test and the pitch test
+    (``rotate_seed``, ``rotate_tilt_deg``) run in the method. Not ported: two shifted grids, the lattice, the rotation
+    gate, the 6-DoF decision."""
+    bad = []
+    if opt.bins != 'quat' or opt.border != 'nbsum':
+        bad.append(f'bins {opt.bins!r} with border {opt.border!r}')
+    if opt.rot_gate_deg:
+        bad.append('rot_gate_deg')
+    if opt.decision6:
+        bad.append('decision6')
+    if bad:
+        raise NotImplementedError(f'the CPU engine has the vote3d bins quat + nbsum only, not {", ".join(bad)}')
+
+
 class CpuEngine:
     """The query path of one variant on the CPU. ``kind`` 3 (triples, values of an ``EngineConfig``) or 4 (quads,
-    ``SpatialConfig`` of ``ours`` and the ``vote`` values of ``ours_vote``). ``opt``: ``CPU_DEFAULTS``."""
+    ``SpatialConfig`` of ``ours`` and the ``vote`` values of ``ours_vote``). ``opt``: ``CPU_DEFAULTS``. ``v3`` (quads):
+    the upright-free bins (``gpu.vote3d_config.V3Options``, see ``check_v3``) with the ``vote`` table ``vote`` (its
+    cell and yaw step enter the key layout)."""
 
-    def __init__(self, cmap: CpuMap, kind: int, values: dict, opt: dict | None = None):
+    def __init__(self, cmap: CpuMap, kind: int, values: dict, opt: dict | None = None, v3=None,
+                 vote: dict | None = None):
         self.map = cmap
         self.kind = kind
         self.values = dict(values)
@@ -245,6 +315,16 @@ class CpuEngine:
         p.ang_step, p.inv_ang = float(v['ang_step']), float(v['inv_ang'])
         p.regroup = float(v.get('regroup') or 0.0)
         p.final_radius = float(v['final_radius'] or 0.0)
+        self.v3 = v3
+        if v3 is not None:
+            from ..gpu.vote3d_config import NB_TOP, layout_array
+            if kind != 4:
+                raise ValueError('vote3d is for the quads')
+            check_v3(v3)
+            lay, self.v3_bits, _, self.v3_wraps = layout_array(cmap.xm, vote, v3)
+            p.v3, p.v3_query, p.v3_ntop = 1, int(v3.rot_frame == 'query'), int(v3.nb_top or NB_TOP)
+            for k in range(32):
+                p.lay[k] = float(lay[k])
         self.p = p
         self.G = p.groups
         self.repeats = 0
@@ -333,6 +413,27 @@ class CpuEngine:
         fn(C.byref(self.map.c), C.byref(self.p), _ptr(x), len(x), _ptr(cand), len(cand), _ptr(out), _ptr(ok))
         return out, ok
 
+    def v3_keys(self, x_np, cand: np.ndarray, twin: np.ndarray):
+        """vote3d: (fit keys (n,), vote keys (n,), frame F (3, 3)) of candidate keys with their twin masks (the keys of
+        v3_bins before and after the twin rule; the sentinel when the fit fails the gate)."""
+        if self.v3 is None:
+            raise ValueError('no vote3d bins in this engine')
+        x = np.ascontiguousarray(x_np, np.float64)
+        cand = np.ascontiguousarray(cand, np.int64)
+        twin = np.ascontiguousarray(twin, np.uint32)
+        raw, vk, F = np.zeros(len(cand), np.int64), np.zeros(len(cand), np.int64), np.zeros(9)
+        self.lib.cpu_debug_v3_keys(C.byref(self.map.c), C.byref(self.p), _ptr(x), len(x), _ptr(cand), _ptr(twin),
+                                   len(cand), _ptr(raw), _ptr(vk), _ptr(F))
+        return raw, vk, F.reshape(3, 3)
+
+    def v3_rows(self, keys: np.ndarray):
+        """vote3d: (rows (n, 3^d) whose first rown[j] entries are the sorted unique neighbour keys of bin j, rown)."""
+        keys = np.ascontiguousarray(keys, np.int64)
+        NB = 729 if self.p.lay[7] > 0 else 243
+        rows, n = np.zeros((len(keys), NB), np.int64), np.zeros(len(keys), np.int32)
+        self.lib.cpu_debug_v3_rows(C.byref(self.p), _ptr(keys), len(keys), _ptr(rows), _ptr(n))
+        return rows, n
+
 
 def topk32(v: np.ndarray, k: int):
     """torch.topk(v, k) of CUDA for k <= 32 (values, indices), the engine's emulation."""
@@ -341,6 +442,43 @@ def topk32(v: np.ndarray, k: int):
     tv, ti = np.zeros(32, np.int64), np.zeros(32, np.int64)
     m = lib.cpu_topk32(_ptr(v), len(v), int(k), _ptr(tv), _ptr(ti))
     return tv[:m], ti[:m]
+
+
+def topk_v3(v: np.ndarray, k: int):
+    """The top bins of the vote3d path (values, indices) for a vote vector whose index is the bin key, through the
+    engine's own selection (partitions of the group-by, heaps per thread): torch.topk's order of CUDA."""
+    lib = load()
+    v = np.ascontiguousarray(v, np.int64)
+    tv, ti = np.zeros(max(k, 1), np.int64), np.zeros(max(k, 1), np.int64)
+    ctx = C.c_void_p(lib.cpu_ctx_new())
+    try:
+        m = lib.cpu_topk_v3(_ptr(v), len(v), int(k), _ptr(tv), _ptr(ti), ctx)
+    finally:
+        lib.cpu_ctx_free(ctx)
+    return tv[:m], ti[:m]
+
+
+def v3_all_rotation_keys(lay: np.ndarray, tr=(0, 0, 0)) -> np.ndarray:
+    """Every bin key of grid 0 with the translation fields ``tr`` (x, y[, z]) and any rotation cell of the cube (4
+    faces x n^3 cells): the key layout of vote3d.cu (v3_key, mode 1)."""
+    by, bz, rb, n = int(lay[6]), int(lay[7]), int(lay[8]), int(lay[9])
+    t = np.int64(tr[0])
+    t = (t << by) | np.int64(tr[1])
+    if bz:
+        t = (t << bz) | np.int64(tr[2] if len(tr) > 2 else 0)
+    f, a, b, c = (v.ravel().astype(np.int64) for v in np.meshgrid(np.arange(4), np.arange(n), np.arange(n),
+                                                                     np.arange(n), indexing='ij'))
+    rot = (((f << rb | a) << rb | b) << rb) | c
+    return (t << (2 + 3 * rb)) | rot
+
+
+def quad_rows(cmap: CpuMap, rows: np.ndarray) -> np.ndarray:
+    """The four objects of map quads (layout rows) as the engine reads them (plain or 8-byte form)."""
+    lib = load()
+    rows = np.ascontiguousarray(rows, np.int64)
+    out = np.zeros((len(rows), 4), np.int32)
+    lib.cpu_debug_quad_rows(C.byref(cmap.c), _ptr(rows), len(rows), _ptr(out))
+    return out
 
 
 def values_triples(ecfg) -> dict:

@@ -87,6 +87,12 @@ struct CMap {
     int nkeys, onx, ony, pad2;
     float olox, oloy, oc_inv, orad, orad2, oinv_r2;
     double ocx, ocy, ocz;
+    // 8-byte map quads (option; then mtup is null): InplaceGrid.pack4 of lookup_inplace.py, quad_objs of tup.cuh
+    const u64* pk;             // per layout row: anchor (25 bits) in the object order, three signed 13-bit offsets
+    const int* n2o;            // object order -> original object index
+    const i64* exrow;          // side table: rows (sorted) whose offsets do not fit, and their four objects
+    const int* ext;
+    i64 nexc;
 };
 
 struct CParams {
@@ -106,6 +112,11 @@ struct CParams {
     double fit_radius, cell, inv_cell, ang_step, inv_ang;
     double regroup, final_radius;
     double radii[8];
+    // upright-free vote bins (vote3d table, docs/scale_cpu3d.md): v3 = 1: one grid of x, y, [z] and the rotation on the
+    // quaternion cube, neighbour sums of the v3_ntop largest bins; v3_query = 1: the rotation binned in the frame of
+    // the first query tuple (written into a copy of lay per query); lay: the 32 layout numbers of vote3d_config.py
+    int v3, v3_query, v3_ntop, v3_pad;
+    double lay[32];
 };
 
 struct COut {
@@ -114,7 +125,31 @@ struct COut {
     double work_bytes;         // largest sum of the engine's buffers in the query
     i64 gvotes[64];
     double gout[64 * 27];      // per group: npair, count, nmatch, R_pool, t_pool, R, t
+    double t_vgroup, t_vtop, t_vnb;   // vote3d: parts of t_vote (votes per bin, the largest bins, neighbour sums + choice)
 };
+}
+
+// map quad of layout row `row`: the plain form (mtup) or the 8-byte form (quad_objs of tup.cuh: anchor in the object
+// order, three signed 13-bit offsets; first offset -4096: the four indices are in the side table)
+static inline void quad_row(const CMap& M, i64 row, int (&m)[4])
+{
+    if (M.mtup) {
+        const int* t = M.mtup + 4 * row;
+        m[0] = t[0]; m[1] = t[1]; m[2] = t[2]; m[3] = t[3];
+        return;
+    }
+    const u64 w = M.pk[row];
+    const int a = (int)(w & 0x1ffffffULL);
+    const int o1 = ((int)((w >> 25) & 0x1fffULL) ^ 0x1000) - 0x1000;
+    if (o1 == -4096) {
+        i64 lo = 0, hi = M.nexc;
+        while (lo < hi) { const i64 mid = (lo + hi) >> 1; if (M.exrow[mid] < row) lo = mid + 1; else hi = mid; }
+        m[0] = M.ext[4 * lo]; m[1] = M.ext[4 * lo + 1]; m[2] = M.ext[4 * lo + 2]; m[3] = M.ext[4 * lo + 3];
+        return;
+    }
+    const int o2 = ((int)((w >> 38) & 0x1fffULL) ^ 0x1000) - 0x1000;
+    const int o3 = ((int)((w >> 51) & 0x1fffULL) ^ 0x1000) - 0x1000;
+    m[0] = M.n2o[a]; m[1] = M.n2o[a + o1]; m[2] = M.n2o[a + o2]; m[3] = M.n2o[a + o3];
 }
 
 static inline double now() { return omp_get_wtime(); }
@@ -143,7 +178,14 @@ struct Mem {                   // bytes of the engine's buffers in use (working 
     void sub(double b) { live -= b; }
 };
 
+struct VoteTab {               // vote3d: open-addressing table (bin key -> votes) of one partition of the group-by
+    std::vector<i64> keys, votes;
+    u64 mask = 0;
+    int tb = 0;
+};
+
 struct Work {
+    std::vector<VoteTab> vt;
     std::vector<std::vector<i64>> ck;          // per-chunk candidate keys (lookup)
     std::vector<std::vector<unsigned>> ct;     // per-chunk twin masks
     std::vector<i64> cn, ctest, coff;
@@ -354,8 +396,8 @@ static inline bool hit_test(const CMap& M, i64 e, const float* qf, bool store)
         return dsum<D>(s) <= M.r2;
     }
     if constexpr (D == 6) {
-        const int* t = M.mtup + 4 * e;
-        const int m4[4] = {t[0], t[1], t[2], t[3]};
+        int m4[4];
+        quad_row(M, e, m4);
         const float(&q)[6] = *reinterpret_cast<const float(*)[6]>(qf);
         return quad_pre(M.xm, m4, q, M.r2) && quad_hit(M.xm, m4, q, M.r2);
     } else {
@@ -405,9 +447,15 @@ static inline i64 probe_pairs(const CMap& M, const Geo& g, i64 side, const float
                 if (D == 5)
                     nh = store ? ispc::tri_hits_store(M.store, M.ntup, e, m, qf, M.r2, hits, LANES8)
                                : ispc::tri_hits(M.xm, M.mtup + 3 * e, m, qf, M.r2, hits, LANES8, pf);
-                else
-                    nh = store ? ispc::quad_hits_store(M.store, M.ntup, e, m, qf, M.r2, hits, LANES8)
-                               : ispc::quad_hits(M.xm, M.mtup + 4 * e, m, qf, M.r2, hits, LANES8, pf);
+                else if (store)
+                    nh = ispc::quad_hits_store(M.store, M.ntup, e, m, qf, M.r2, hits, LANES8);
+                else if (M.mtup)
+                    nh = ispc::quad_hits(M.xm, M.mtup + 4 * e, m, qf, M.r2, hits, LANES8, pf);
+                else {                    // 8-byte quads: the objects of the block decoded first
+                    int q4[4 * 256];
+                    for (int j = 0; j < m; ++j) quad_row(M, e + j, *reinterpret_cast<int(*)[4]>(q4 + 4 * j));
+                    nh = ispc::quad_hits(M.xm, q4, m, qf, M.r2, hits, LANES8, pf);
+                }
                 for (int j = 0; j < nh; ++j) on_hit((i64)st + e0 + hits[j]);
             }
             continue;
@@ -415,7 +463,7 @@ static inline i64 probe_pairs(const CMap& M, const Geo& g, i64 side, const float
 #else
         (void)simd;
 #endif
-        if (pf > 0 && !store) {               // software prefetch of the map objects (no effect on the result)
+        if (pf > 0 && !store && M.mtup) {     // software prefetch of the map objects (no effect on the result)
             constexpr int W = D == 5 ? 3 : 4;
             for (int e = st; e < st + n; ++e) {
                 if (e + pf < st + n) {
@@ -551,7 +599,8 @@ static inline bool quad_fit_cand(i64 key, const std::vector<int>& pool, const do
     const i64 row = key & 0xffffffffLL;
     const int tt = slot / 24, o = slot % 24;
     double S[4][3], T[4][3], rms;
-    const int* mm = M.mtup + 4 * row;
+    int mm[4];
+    quad_row(M, row, mm);
     for (int k = 0; k < 4; ++k) {
         const int qv = pool[4 * tt + PERM4[o][k]];
         const i64 mv = mm[k];
@@ -744,9 +793,9 @@ static void bitonic32(i64 (&K)[32], i64 (&V)[32], int m)
 
 // top list of grid g: up to 32 (votes, bin key) in the order of torch.topk on the vote tensor (index order of a bin =
 // order of its key)
-static int top_list(Work& W, int NPused, int g, i64 u, i64 (&tv)[32], i64 (&tk)[32])
+static int top_list(Work& W, int NPused, int g, i64 u, i64 (&tv)[32], i64 (&tk)[32], int kmax = 32)
 {
-    const int k = (int)std::min<i64>(32, u);
+    const int k = (int)std::min<i64>(std::min(kmax, 32), u);
     if (k <= 0) return 0;
     // k-th largest vote
     std::vector<i64> best;
@@ -1131,6 +1180,203 @@ static void concat(std::vector<std::vector<i64>>& parts, std::vector<i64>& out)
 }
 
 // =====================================================================================================================
+// upright-free vote bins of the quads (vote3d.cu with bins = "quat", border = "nbsum"; docs/scale_vote3d.md and
+// docs/scale_cpu3d.md): one grid of x, y, [z] and the rotation on the cube of the quaternion, the neighbour sums of the
+// ntop largest bins, the greedy choice on the sums, the members = the candidates in the neighbourhood of a chosen bin.
+// The per-item maths (bin keys, neighbour keys, frame of the query) is the code of item_math.cuh that the kernels
+// compile. What differs by design and keeps the result: the votes per bin come from the hash group-by (as for today's
+// bins), the votes of a neighbour from a hash table instead of a binary search in the sorted bins, and the group of a
+// member from one sorted table of the chosen neighbourhoods instead of one binary search per group.
+// =====================================================================================================================
+
+// fit and bin key of every candidate (v3_bins, grid 0): raw[i] the key (SENT when the fit fails the residual gate),
+// vk[i] the vote key (SENT also when an earlier ordering of the same query tuple with the same map quad passes the
+// gate and has the same key: votes count distinct (query tuple, map quad) pairs)
+static i64 v3_fit_bins(const CMap& M, const CParams& P, const std::vector<int>& pool, const double* xq, i64 n,
+                       const double* lay, Work& W, Mem& mem)
+{
+    const i64* cand = W.cand.p;
+    const unsigned* tw = W.twin.p;
+    i64* raw = W.raw.ensure(std::max<i64>(n, 1));
+    i64* vk = W.vk.ensure(std::max<i64>(n, 1));
+    mem.add((double)n * 16.0);
+    i64 nfits = 0;
+#pragma omp parallel for schedule(static) reduction(+ : nfits) if (n > 2048)
+    for (i64 i = 0; i < n; ++i) {
+        const i64 key = cand[i];
+        double R[9], t[3];
+        if (!quad_fit_cand(key, pool, xq, M, P.fit_radius, R, t)) {
+            raw[i] = vk[i] = SENT;
+            continue;
+        }
+        const i64 b = v3_key(R, t, 0, lay);
+        i64 v = b;
+        const unsigned mask = tw[i];
+        const int o = (int)((key >> 32) % 24);
+        for (int k = 0; k < 24 && (mask >> k); ++k) {
+            if (!((mask >> k) & 1)) continue;
+            double R2[9], t2[3];
+            if (quad_fit_cand(key - ((i64)(o - k) << 32), pool, xq, M, P.fit_radius, R2, t2)
+                && v3_key(R2, t2, 0, lay) == b) { v = SENT; break; }
+        }
+        raw[i] = b;
+        vk[i] = v;
+        ++nfits;
+    }
+    return nfits;
+}
+
+// open-addressing table (bin key -> votes) of every partition of group_by, for the votes of the neighbour bins
+static void v3_tables(Work& W, int NP, Mem& mem)
+{
+    if ((int)W.vt.size() < NP) W.vt.resize(NP);
+    double bytes = 0;
+#pragma omp parallel for schedule(dynamic, 1) reduction(+ : bytes) if (NP > 1)
+    for (int p = 0; p < NP; ++p) {
+        VoteTab& T = W.vt[p];
+        const auto& L = W.parts[p];
+        int tb = 4;
+        while (((size_t)1 << tb) < 2 * L.size()) ++tb;
+        T.tb = tb;
+        T.mask = ((u64)1 << tb) - 1;
+        T.keys.assign((size_t)1 << tb, SENT);
+        T.votes.assign((size_t)1 << tb, 0);
+        for (const auto& kv : L) {
+            u64 h = ((u64)kv.first * 0xC2B2AE3D27D4EB4FULL) >> (64 - tb);
+            while (T.keys[h] != SENT) h = (h + 1) & T.mask;
+            T.keys[h] = kv.first;
+            T.votes[h] = kv.second;
+        }
+        bytes += (double)T.keys.size() * 16;
+    }
+    mem.add(bytes);
+}
+
+static inline i64 v3_votes_of(const Work& W, int pbits, i64 key)
+{
+    const VoteTab& T = W.vt[part_of(key, pbits)];
+    u64 h = ((u64)key * 0xC2B2AE3D27D4EB4FULL) >> (64 - T.tb);
+    for (;;) {
+        const i64 k = T.keys[h];
+        if (k == key) return T.votes[h];
+        if (k == SENT) return 0;
+        h = (h + 1) & T.mask;
+    }
+}
+
+// The k largest bins (votes, key) in the order of torch.topk on CUDA. k <= 32: top_list (bitonic rule). k > 32
+// (measured 2026-11-20, torch 2.15: 7,380 int64 tensors of 1 to 3 million entries with many ties, k 33 to 1,024; the
+// path of a stable sort): votes descending, ties in index order, and the index of a bin is the rank of its key.
+static void v3_top(Work& W, int NP, i64 u, int k, std::vector<std::pair<i64, i64>>& top)
+{
+    top.clear();
+    if (k <= 0) return;
+    if (k <= 32) {
+        i64 tv[32], tk[32];
+        const int m = top_list(W, NP, 0, u, tv, tk, k);
+        for (int j = 0; j < m && j < k; ++j) top.push_back({tv[j], tk[j]});
+        return;
+    }
+    const int T = omp_get_max_threads();
+    // k-th largest vote
+    std::vector<std::vector<i64>> loc(T);
+#pragma omp parallel if (NP > 1)
+    {
+        auto& h = loc[omp_get_thread_num()];
+        h.clear();
+#pragma omp for schedule(dynamic, 4)
+        for (int p = 0; p < NP; ++p)
+            for (const auto& kv : W.parts[p]) {
+                if ((int)h.size() < k) { h.push_back(kv.second); std::push_heap(h.begin(), h.end(), std::greater<i64>()); }
+                else if (kv.second > h.front()) {
+                    std::pop_heap(h.begin(), h.end(), std::greater<i64>());
+                    h.back() = kv.second;
+                    std::push_heap(h.begin(), h.end(), std::greater<i64>());
+                }
+            }
+    }
+    std::vector<i64> best;
+    for (auto& h : loc) best.insert(best.end(), h.begin(), h.end());
+    std::sort(best.begin(), best.end(), std::greater<i64>());
+    const i64 kth = best[std::min<size_t>(k, best.size()) - 1];
+    // bins above kth (fewer than k) and the k smallest keys among the bins equal to kth
+    std::vector<std::vector<std::pair<i64, i64>>> lg(T), le(T);
+#pragma omp parallel if (NP > 1)
+    {
+        auto& G = lg[omp_get_thread_num()];
+        auto& E = le[omp_get_thread_num()];            // max-heap by key, at most k
+#pragma omp for schedule(dynamic, 4)
+        for (int p = 0; p < NP; ++p)
+            for (const auto& kv : W.parts[p]) {
+                if (kv.second > kth) G.push_back({kv.second, kv.first});
+                else if (kv.second == kth) {
+                    if ((int)E.size() < k) { E.push_back(kv); std::push_heap(E.begin(), E.end()); }
+                    else if (kv.first < E.front().first) {
+                        std::pop_heap(E.begin(), E.end());
+                        E.back() = kv;
+                        std::push_heap(E.begin(), E.end());
+                    }
+                }
+            }
+    }
+    for (auto& v : lg) top.insert(top.end(), v.begin(), v.end());
+    std::sort(top.begin(), top.end(), [](const std::pair<i64, i64>& a, const std::pair<i64, i64>& b) {
+        return a.first > b.first || (a.first == b.first && a.second < b.second);
+    });
+    std::vector<std::pair<i64, i64>> eq;
+    for (auto& v : le) eq.insert(eq.end(), v.begin(), v.end());
+    std::sort(eq.begin(), eq.end());
+    for (size_t j = 0; j < eq.size() && (int)top.size() < k; ++j) top.push_back({eq[j].second, eq[j].first});
+}
+
+// Neighbour sums of the top bins (v3_nbsum): per top bin the sorted unique keys of its 3^d neighbour bins (row of NB
+// slots, the first rown[j] used) and the sum of their votes (integer, order-free)
+static void v3_nbsum(const Work& W, int pbits, const std::vector<std::pair<i64, i64>>& top, const double* lay, int NB,
+                     std::vector<i64>& rows, std::vector<int>& rown, std::vector<i64>& nbv)
+{
+    const int ntop = (int)top.size();
+    rows.resize((size_t)ntop * NB);
+    rown.resize(ntop);
+    nbv.resize(ntop);
+#pragma omp parallel for schedule(dynamic, 8) if (ntop > 16)
+    for (int j = 0; j < ntop; ++j) {
+        i64 tr[3];
+        int face, r[3];
+        v3_decode(top[j].second, lay, tr, face, r);
+        i64* row = &rows[(size_t)j * NB];
+        for (int e = 0; e < NB; ++e) row[e] = v3_nbkey(tr, face, r, e, lay);
+        std::sort(row, row + NB);
+        const int c = (int)(std::unique(row, row + NB) - row);
+        rown[j] = c;
+        i64 s = 0;
+        for (int e = 0; e < c; ++e) s += v3_votes_of(W, pbits, row[e]);
+        nbv[j] = s;
+    }
+}
+
+// greedy choice on the sums (v3_nbchoose): the top bins by their sums descending (ties in top order: torch.sort,
+// stable); a bin in the neighbourhood of a chosen one is skipped. Returns the number of groups; gj: the top row of
+// every group, gvotes: its sum.
+static int v3_choose(const std::vector<std::pair<i64, i64>>& top, const std::vector<i64>& rows,
+                     const std::vector<int>& rown, const std::vector<i64>& nbv, int NB, int groups, int* gj, i64* gvotes)
+{
+    const int ntop = (int)top.size();
+    std::vector<int> order(ntop);
+    for (int j = 0; j < ntop; ++j) order[j] = j;
+    std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return nbv[a] > nbv[b]; });
+    int nk = 0;
+    for (int i = 0; i < ntop && nk < groups; ++i) {
+        const int jj = order[i];
+        const i64 key = top[jj].second;
+        bool ok = true;
+        for (int g = 0; g < nk && ok; ++g)
+            if (v3_inrow(&rows[(size_t)gj[g] * NB], rown[gj[g]], key)) ok = false;
+        if (ok) { gj[nk] = jj; gvotes[nk] = nbv[jj]; ++nk; }
+    }
+    return nk;
+}
+
+// =====================================================================================================================
 // one query
 // =====================================================================================================================
 
@@ -1171,62 +1417,130 @@ extern "C" int cpu_run(const CMap* Mp, const CParams* Pp, const double* x, int n
     double t2 = now();
     out->t_lookup = t2 - t1;
     if (!kept) { out->t_total = now() - t0; out->work_bytes = mem.peak; return 0; }
-    // fits and bin keys, votes
-    const i64 nfits = fit_bins(M, P, pool, x, kept, W, mem);
-    double t3 = now();
-    out->t_fit = t3 - t2;
-    i64 u0 = 0, u1 = 0;
-    const int NPused = group_by(W.vk.p, 2 * kept, W, mem, u0, u1);
-    out->bins = u0 + u1;
-    if (!u0) { out->t_total = now() - t0; out->work_bytes = mem.peak; return 0; }
-    out->fits = nfits;
-    i64 tv0[32], tk0[32], tv1[32], tk1[32];
-    const int n0 = top_list(W, NPused, 0, u0, tv0, tk0);
-    const int n1 = top_list(W, NPused, 1, u1, tv1, tk1);
-    i64 gkey[64], gvotes[64];
-    const int ng = choose(P, tv0, tk0, n0, tv1, tk1, n1, gkey, gvotes);
-    double t4 = now();
-    out->t_vote = t4 - t3;
-    // members of the chosen bins: grid 1 first (the reference); their pooled-pair keys with support
     const int TH = omp_get_max_threads();
     if ((int)W.tl.size() < TH) { W.tl.resize(TH); W.tl2.resize(TH); }
-    // every per-thread list is emptied here: a stage that runs on fewer threads (small queries) must not see the keys
-    // that another thread left from an earlier query
-    for (auto& v : W.tl) v.clear();
-    for (auto& v : W.tl2) v.clear();
-    const i64* raw = W.raw.p;
     const i64* cand = W.cand.p;
-    i64 m1 = 0;
-#pragma omp parallel reduction(+ : m1) if (kept > P.par_min)
-    {
-        auto& L = W.tl[omp_get_thread_num()];
-        L.clear();
-#pragma omp for schedule(static)
-        for (i64 i = 0; i < kept; ++i) {
-            if (raw[2 * i] == SENT) continue;
-            const i64 b0 = raw[2 * i], b1 = raw[2 * i + 1];
-            int g0 = -1, g1 = -1;
-            for (int j = 0; j < ng; ++j) {
-                if (gkey[j] == b1) g1 = j;
-                if (gkey[j] == b0) g0 = j;
+    i64 m1 = 0, gvotes[64];
+    int ng = 0;
+    double t4;
+    // member key of candidate i in group g: (group << 56 | query object << 36 | map object) of its pairs
+    auto member_keys = [&](std::vector<i64>& L, i64 i, i64 g) {
+        const int slot = (int)(cand[i] >> 32);
+        const i64 row = cand[i] & 0xffffffffLL;
+        if (tri) {
+            const int t = slot / 6, o = slot % 6;
+            for (int a = 0; a < 3; ++a) {
+                const i64 q = pool[3 * t + PERM3[o][a]], m = M.mtup[3 * row + a];
+                L.push_back((g << 56) | (q << 36) | m);
             }
-            const i64 g = g1 >= 0 ? g1 : g0;
-            if (g < 0) continue;
-            ++m1;
-            const int slot = (int)(cand[i] >> 32);
-            const i64 row = cand[i] & 0xffffffffLL;
-            if (tri) {
-                const int t = slot / 6, o = slot % 6;
-                for (int a = 0; a < 3; ++a) {
-                    const i64 q = pool[3 * t + PERM3[o][a]], m = M.mtup[3 * row + a];
-                    L.push_back((g << 56) | (q << 36) | m);
+        } else {
+            const int t = slot / 24, o = slot % 24;
+            int mv[4];
+            quad_row(M, row, mv);
+            for (int a = 0; a < 4; ++a) {
+                const i64 q = pool[4 * t + PERM4[o][a]], m = mv[a];
+                L.push_back((g << 56) | (q << 36) | m);
+            }
+        }
+    };
+    if (!tri && P.v3) {
+        // ---- upright-free bins: frame, fits and keys, votes per bin, the largest bins, neighbour sums, choice
+        double lay[32];
+        for (int k = 0; k < 32; ++k) lay[k] = P.lay[k];
+        if (P.v3_query) v3_query_frame(x, pool.data(), nvalid, lay + 16);
+        const i64 nfits = v3_fit_bins(M, P, pool, x, kept, lay, W, mem);
+        double t3 = now();
+        out->t_fit = t3 - t2;
+        i64 u0 = 0, u1 = 0;
+        const int NPused = group_by(W.vk.p, kept, W, mem, u0, u1);
+        out->bins = u0;
+        if (!u0) { out->t_total = now() - t0; out->work_bytes = mem.peak; return 0; }
+        out->fits = nfits;
+        int pbits = 0;
+        while ((1 << pbits) < NPused) ++pbits;
+        v3_tables(W, NPused, mem);
+        double t3a = now();
+        out->t_vgroup = t3a - t3;
+        const int ntop = (int)std::min<i64>(P.v3_ntop > 0 ? P.v3_ntop : 1024, u0);
+        std::vector<std::pair<i64, i64>> top;
+        v3_top(W, NPused, u0, ntop, top);
+        double t3b = now();
+        out->t_vtop = t3b - t3a;
+        const int NB = lay[7] > 0 ? 729 : 243;
+        std::vector<i64> rows, nbv;
+        std::vector<int> rown;
+        v3_nbsum(W, pbits, top, lay, NB, rows, rown, nbv);
+        mem.add((double)rows.size() * 8 + (double)top.size() * 28);
+        int gj[64];
+        ng = v3_choose(top, rows, rown, nbv, NB, G, gj, gvotes);
+        t4 = now();
+        out->t_vnb = t4 - t3b;
+        out->t_vote = t4 - t3;
+        // members: the first group whose neighbourhood holds the candidate's bin (one sorted table of the
+        // neighbourhoods of the chosen bins, the smallest group per key)
+        std::vector<std::pair<i64, int>> tab;
+        for (int g = 0; g < ng; ++g)
+            for (int e = 0; e < rown[gj[g]]; ++e) tab.push_back({rows[(size_t)gj[g] * NB + e], g});
+        std::sort(tab.begin(), tab.end());
+        tab.erase(std::unique(tab.begin(), tab.end(), [](const std::pair<i64, int>& a, const std::pair<i64, int>& b) {
+            return a.first == b.first; }), tab.end());
+        const i64* raw = W.raw.p;
+        for (auto& v : W.tl) v.clear();
+        for (auto& v : W.tl2) v.clear();
+#pragma omp parallel reduction(+ : m1) if (kept > P.par_min)
+        {
+            auto& L = W.tl[omp_get_thread_num()];
+            L.clear();
+#pragma omp for schedule(static)
+            for (i64 i = 0; i < kept; ++i) {
+                const i64 b0 = raw[i];
+                if (b0 == SENT) continue;
+                const auto it = std::lower_bound(tab.begin(), tab.end(), std::make_pair(b0, -1));
+                if (it == tab.end() || it->first != b0) continue;
+                ++m1;
+                member_keys(L, i, it->second);
+            }
+        }
+    } else {
+        // fits and bin keys, votes
+        const i64 nfits = fit_bins(M, P, pool, x, kept, W, mem);
+        double t3 = now();
+        out->t_fit = t3 - t2;
+        i64 u0 = 0, u1 = 0;
+        const int NPused = group_by(W.vk.p, 2 * kept, W, mem, u0, u1);
+        out->bins = u0 + u1;
+        if (!u0) { out->t_total = now() - t0; out->work_bytes = mem.peak; return 0; }
+        out->fits = nfits;
+        i64 tv0[32], tk0[32], tv1[32], tk1[32];
+        const int n0 = top_list(W, NPused, 0, u0, tv0, tk0);
+        const int n1 = top_list(W, NPused, 1, u1, tv1, tk1);
+        i64 gkey[64];
+        ng = choose(P, tv0, tk0, n0, tv1, tk1, n1, gkey, gvotes);
+        t4 = now();
+        out->t_vote = t4 - t3;
+        // members of the chosen bins: grid 1 first (the reference); their pooled-pair keys with support
+        // every per-thread list is emptied here: a stage that runs on fewer threads (small queries) must not see the
+        // keys that another thread left from an earlier query
+        for (auto& v : W.tl) v.clear();
+        for (auto& v : W.tl2) v.clear();
+        const i64* raw = W.raw.p;
+#pragma omp parallel reduction(+ : m1) if (kept > P.par_min)
+        {
+            auto& L = W.tl[omp_get_thread_num()];
+            L.clear();
+#pragma omp for schedule(static)
+            for (i64 i = 0; i < kept; ++i) {
+                if (raw[2 * i] == SENT) continue;
+                const i64 b0 = raw[2 * i], b1 = raw[2 * i + 1];
+                int g0 = -1, g1 = -1;
+                for (int j = 0; j < ng; ++j) {
+                    if (gkey[j] == b1) g1 = j;
+                    if (gkey[j] == b0) g0 = j;
                 }
-            } else {
-                const int t = slot / 24, o = slot % 24;
-                for (int a = 0; a < 4; ++a) {
-                    const i64 q = pool[4 * t + PERM4[o][a]], m = M.mtup[4 * row + a];
-                    L.push_back((g << 56) | (q << 36) | m);
-                }
+                const i64 g = g1 >= 0 ? g1 : g0;
+                if (g < 0) continue;
+                ++m1;
+                member_keys(L, i, g);
             }
         }
     }
@@ -1259,6 +1573,7 @@ extern "C" int cpu_run(const CMap* Mp, const CParams* Pp, const double* x, int n
         out->t_pooled = t5b - t5;
         const double radius = P.regroup;
         const i64 NT = M.ntup;
+        const i64* raw = W.raw.p;
         for (auto& v : W.tl) v.clear();
         for (auto& v : W.tl2) v.clear();
 #pragma omp parallel reduction(+ : m2) if (kept > P.par_min)
@@ -1411,6 +1726,69 @@ extern "C" void cpu_debug_quad_fit(const CMap* Mp, const CParams* Pp, const doub
         ok_out[i] = quad_fit_cand(cand[i], pool, x, *Mp, Pp->fit_radius, R, t) ? 0 : -1;
         for (int k = 0; k < 9; ++k) rt_out[12 * i + k] = R[k];
         for (int k = 0; k < 3; ++k) rt_out[12 * i + 9 + k] = t[k];
+    }
+}
+
+// the four objects of map quads (layout rows) as the engine reads them (plain or 8-byte form)
+extern "C" void cpu_debug_quad_rows(const CMap* Mp, const i64* rows, i64 n, int* out)
+{
+    for (i64 i = 0; i < n; ++i) {
+        int m[4];
+        quad_row(*Mp, rows[i], m);
+        for (int a = 0; a < 4; ++a) out[4 * i + a] = m[a];
+    }
+}
+
+// vote3d: the top k bins of a vote vector whose index is the bin key, through v3_top (partitions as the group-by of a
+// large query: 8 by the hash of the key); values and keys in the order of torch.topk
+extern "C" int cpu_topk_v3(const i64* v, i64 u, int k, i64* tv, i64* ti, void* ctx)
+{
+    Work& W = *(Work*)ctx;
+    const int pbits = 3, NP = 1 << pbits;
+    if ((int)W.parts.size() < NP) W.parts.resize(NP);
+    for (int p = 0; p < NP; ++p) W.parts[p].clear();
+    for (i64 i = 0; i < u; ++i) W.parts[part_of(i, pbits)].push_back({i, v[i]});
+    k = (int)std::min<i64>(k, u);
+    std::vector<std::pair<i64, i64>> top;
+    v3_top(W, NP, u, k, top);
+    for (size_t j = 0; j < top.size(); ++j) { tv[j] = top[j].first; ti[j] = top[j].second; }
+    return (int)top.size();
+}
+
+// vote3d: frame of the query, fit keys and vote keys (twin rule) of candidate keys with their twin masks (v3_bins)
+extern "C" void cpu_debug_v3_keys(const CMap* Mp, const CParams* Pp, const double* x, int n, const i64* cand,
+                                  const unsigned* twin, i64 nc, i64* raw_out, i64* vk_out, double* F_out)
+{
+    const CParams& P = *Pp;
+    std::vector<int> pool;
+    const int nvalid = query_pool(x, n, P, pool);
+    double lay[32];
+    for (int k = 0; k < 32; ++k) lay[k] = P.lay[k];
+    if (P.v3_query) v3_query_frame(x, pool.data(), nvalid, lay + 16);
+    for (int k = 0; k < 9; ++k) F_out[k] = lay[16 + k];
+    Work W;
+    Mem mem;
+    std::memcpy(W.cand.ensure(std::max<i64>(nc, 1)), cand, nc * sizeof(i64));
+    std::memcpy(W.twin.ensure(std::max<i64>(nc, 1)), twin, nc * sizeof(unsigned));
+    v3_fit_bins(*Mp, P, pool, x, nc, lay, W, mem);
+    std::memcpy(raw_out, W.raw.p, nc * sizeof(i64));
+    std::memcpy(vk_out, W.vk.p, nc * sizeof(i64));
+}
+
+// vote3d: the sorted unique neighbour keys of bins (rows of NB = 3^d slots, the first rown[j] used)
+extern "C" void cpu_debug_v3_rows(const CParams* Pp, const i64* keys, i64 n, i64* rows, int* rown)
+{
+    const double* lay = Pp->lay;
+    const int NB = lay[7] > 0 ? 729 : 243;
+#pragma omp parallel for schedule(static)
+    for (i64 j = 0; j < n; ++j) {
+        i64 tr[3];
+        int face, r[3];
+        v3_decode(keys[j], lay, tr, face, r);
+        i64* row = rows + j * NB;
+        for (int e = 0; e < NB; ++e) row[e] = v3_nbkey(tr, face, r, e, lay);
+        std::sort(row, row + NB);
+        rown[j] = (int)(std::unique(row, row + NB) - row);
     }
 }
 

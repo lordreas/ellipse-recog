@@ -56,6 +56,9 @@ def modules(read):
                          + hdr + read('backend.cu') + read('triples.cu'), '--fmad=true', []),
         'scale': (table('PERM3', PERM3) + hdr + read('tup.cuh') + read('scale.cu'), '--fmad=false', []),
         'lookup_inplace': (hdr + read('tup.cuh') + read('lookup_inplace.cu'), '--fmad=false', names_ip),
+        # upright-free bins (gpu/vote3d.py; docs/scale_cpu3d.md): item_math.cuh + backend.cu + vote3d.cu, --fmad=true
+        'vote3d': (table('PERM', PERM) + table('COMBO', COMBO) + hdr + read('backend.cu') + read('vote3d.cu'),
+                   '--fmad=true', []),
     }
 
 

@@ -138,7 +138,7 @@ class OursGpu(Ours):
             self.tag_weight = float(tag_weight)
             self.params['tag_weight'] = float(tag_weight)
         if vote3d:          # upright-free vote bins (gpu/vote3d.py, docs/scale_vote3d.md); only stored when set
-            from ..gpu.vote3d import parse_options
+            from ..gpu.vote3d_config import parse_options       # no torch: also read by ours_cpu
             self.vote3d = parse_options(dict(vote3d))
             self.params['vote3d'] = dict(vote3d)
         if map_select:      # stop list of the map triples (scale plan S4); only stored when set (frozen parameters)
@@ -451,7 +451,7 @@ class OursGpu(Ours):
             # rotation test (evaluation of the upright-free voting): the query objects turned by a rotation uniform in
             # SO(3) (or by a fixed pitch about the sensor's y axis) about the sensor origin after the extraction; the
             # answer is turned back (R = R' Q, t unchanged)
-            from ..gpu.vote3d import query_rotation
+            from ..gpu.vote3d_config import query_rotation
             if self.vote3d.rotate_seed is not None:
                 Q = query_rotation(self.vote3d.rotate_seed, self._frame_uid)
             else:

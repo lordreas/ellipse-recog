@@ -34,7 +34,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'src'))
 
 BENCH = {'freeway': 'bench_freeway_FA-FB-FC-FE-FN_200.npz', 'outbound': 'bench_outbound_A-B-B2-C-D-E_1000.npz'}
-STAGES = ('pool_s', 'lookup_s', 'fit_s', 'vote_s', 'members_s', 'pooled_s', 'regroup_s', 'group_s', 'engine_s')
+STAGES = ('pool_s', 'lookup_s', 'fit_s', 'vote_s', 'members_s', 'pooled_s', 'regroup_s', 'group_s', 'engine_s',
+          'vgroup_s', 'vtop_s', 'vnb_s', 'decide_s')     # vgroup, vtop, vnb: parts of vote_s (vote3d); decide: _decide
 
 
 def loadavg() -> float:
@@ -82,7 +83,7 @@ def reference(split: str, spec: str | None) -> pd.DataFrame | None:
     from ellipse_recog.boreas.paths import work_root
     variant, _, tag = spec.partition(':')
     frames = []
-    for folder in ('kernels', 'quads'):
+    for folder in ('kernels', 'quads', 'vote3d', 'cpu3d'):
         p = work_root() / 'demos' / 'scale' / folder / f'bench_{split}_queries.csv'
         q = work_root() / 'demos' / 'scale' / folder / f'bench_{split}.csv'
         if not p.exists():
@@ -151,7 +152,9 @@ def bench(spec: str, Q: dict, threads: list[int], ref: pd.DataFrame | None, limi
 
     def once(x):
         res = m.run_backend(x)
+        t = time.perf_counter()
         best, score, _ = m._decide(res, x)
+        res.setdefault('timing', {})['decide_s'] = time.perf_counter() - t
         return res, best, score
 
     xs = Q['x'][:limit] if limit else Q['x']
@@ -223,6 +226,7 @@ def main():
     ap.add_argument('--wait-idle', type=float, default=0.0,
                     help='wait until other processes use fewer cores than this (measured over 3 s)')
     ap.add_argument('--no-save', action='store_true')
+    ap.add_argument('--out', default='cpu', help='output folder under demos/scale (default cpu)')
     a = ap.parse_args()
     from ellipse_recog.boreas.paths import work_root
     z = np.load(work_root() / 'demos' / 'scale' / 'kernels' / BENCH[a.split], allow_pickle=False)
@@ -235,7 +239,7 @@ def main():
         dfs += d
     if a.no_save:
         return
-    out = work_root() / 'demos' / 'scale' / 'cpu'
+    out = work_root() / 'demos' / 'scale' / a.out
     out.mkdir(parents=True, exist_ok=True)
     t = pd.DataFrame(infos).assign(tag=a.tag)
     for col in ('cpu', 'map_parts_mb', 'ref_differing'):

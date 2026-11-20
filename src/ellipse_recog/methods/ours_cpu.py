@@ -8,7 +8,9 @@ compact pipeline of the in-place lookup without stored descriptors runs in C++ w
 
 Supported: the combined variants, i.e. ``gpu.decision = "vote"``, ``gpu.lookup = "inplace:fmt=none"``,
 ``gpu.compact = true``, no live extraction; triples (``gpu.tuple = "triple_gravity"``) and quads (``gpu.map =
-"engine"``, query tuples of ``tuple_pool``'s map rule). Options in the ``cpu`` table (``cpu.engine.CPU_DEFAULTS``):
+"engine"``, query tuples of ``tuple_pool``'s map rule). Quads also with 8-byte map quads (``gpu.lookup =
+"inplace:fmt=none,idx=16"``) and with the upright-free bins of the quad reference ``v3_quat_nb_q`` (table ``vote3d``
+with bins = "quat", border = "nbsum"; docs/scale_cpu3d.md). Options in the ``cpu`` table (``cpu.engine.CPU_DEFAULTS``):
 ``threads``, ``lookup_mode`` (``onepass``: per-chunk buffers; ``countwrite``: count, then write, as the GPU),
 ``store`` (keep the float32 descriptors, more memory, no recomputation), ``simd`` (``none``; ``ispc``: the lookup loop
 in ISPC), ``arch`` (``native``, ``avx2``, ``avx512``), ``chunk`` (good probes per work item of the lookup).
@@ -36,12 +38,17 @@ class OursCpu(OursGpu):
         g = self.params['gpu']
         need = dict(decision='vote', lookup='inplace:fmt=none', compact=True, live_extraction=False)
         bad = {k: g[k] for k, v in need.items() if g[k] != v}
+        # 8-byte map quads (the GPU option idx=16): quads only
+        self.packed = not self.triple and g['lookup'] == 'inplace:fmt=none,idx=16'
+        if self.packed:
+            bad.pop('lookup')
         if not self.triple and g['map'] != 'engine':
             bad['map'] = g['map']
         if bad:
             raise NotImplementedError(f'ours_cpu runs the combined variants only; unsupported gpu values {bad}')
-        if self.vote3d is not None:
-            raise NotImplementedError('ours_cpu has the x, y, yaw vote bins only (no vote3d)')
+        if self.vote3d is not None:                 # upright-free bins: quat + nbsum (cpu/engine.py check_v3)
+            from ..cpu.engine import check_v3
+            check_v3(self.vote3d)
         if not self.triple:
             vote = self.params['vote']
             if (vote['query_take'] or self.params['tuple_take']) is not None:
@@ -63,10 +70,15 @@ class OursCpu(OursGpu):
             values = values_quads(self.cfg, self.params['vote'], self.params['query_cap'])
         if xm.shape != self.lmap.xyz.shape or not np.array_equal(xm, self.lmap.xyz):
             raise ValueError('the engine cache holds other map objects than landmarks.npz')
-        cmap = CpuMap(xm, tuples, hashes, radius, count_radius, store=bool(c['store']))
+        objorder = None
+        if self.packed:                             # objects in the order of the first map keyframe that saw them
+            from .ours_gpu import object_order
+            objorder = object_order(self.lmap)
+        cmap = CpuMap(xm, tuples, hashes, radius, count_radius, store=bool(c['store']), objorder=objorder)
         del tuples, hashes
         self.backend = CpuEngine(cmap, 3 if self.triple else 4, values,
-                                 {k: c[k] for k in ('threads', 'lookup_mode', 'store', 'simd', 'arch', 'chunk', 'prefetch', 'par_min')})
+                                 {k: c[k] for k in ('threads', 'lookup_mode', 'store', 'simd', 'arch', 'chunk', 'prefetch', 'par_min')},
+                                 v3=self.vote3d, vote=self.params.get('vote'))
         self.map_bytes = cmap.nbytes()
         # warm-up on map objects around the first one (thread pool, buffers), as the GPU methods
         local = xm[np.linalg.norm(xm[:, :2] - xm[0, :2], axis=1) < 50] - xm[0]

@@ -3,127 +3,12 @@
 // module (gpu/vote3d.py), so a candidate's fit is the code of q2_fit (the code of fit_pairs, same flags) and today's bin
 // is q2_bin. Nothing here is used unless a method sets the `vote3d` table.
 //
-// Parameters of a query in `lay` (doubles, see vote3d.py Layout):
-//   0 ox, 1 oy, 2 oz          origin of the translation fields (map box minus a margin)
-//   3 cell, 4 zcell           x, y bin size; z bin size (0: no z field)
-//   5 bx, 6 by, 7 bz, 8 rb    field widths in bits (x, y, z, one rotation index)
-//   9 n                       rotation cells per face axis (cube of the quaternion)
-//   10 rot_step (rad)         rotation scale (suppression rule of the lattice; the lattice scale of the quaternion)
-//   11 mode                   0 today's (x, y, yaw), 1 quaternion cube, 2 permutohedral lattice
-//   12 yaw_step, 13 nyaw      mode 0
-//   14 alpha, 15 qs, 25 d     mode 2: lattice scale, quaternion unit (chord of rot_step), lattice dimension
-//   16..24 F                  frame of the bins (row-major): the rotation binned is R F (identity, or the frame of the
-//                             first query tuple, which turns with the query: R F does not change when the query turns)
+// Parameters of a query in `lay`: see the vote3d section of item_math.cuh. The per-item maths of the bins (v3_rf,
+// v3_quat, v3_rotbin, v3_cellquat, v3_field, v3_key, v3_decode, v3_nbkey, v3_inrow, v3_query_frame) moved unchanged
+// into item_math.cuh on 2026-11-20 (shared with the CPU engine, docs/scale_cpu3d.md); vote3d.py prepends that file.
 // =============================================================================================
 
-#define V3_SENT 0x7fffffffffffffffLL
-#define V3_PI 3.141592653589793
 #define PLD 8                      // lattice dimension + 1, at most (d <= 7)
-
-__device__ __forceinline__ void v3_rf(const double (&R)[9], const double* __restrict__ lay, double (&B)[9])
-{
-    const double* F = lay + 16;
-#pragma unroll
-    for (int a = 0; a < 3; ++a)
-#pragma unroll
-        for (int b = 0; b < 3; ++b) B[3 * a + b] = R[3 * a] * F[b] + R[3 * a + 1] * F[3 + b] + R[3 * a + 2] * F[6 + b];
-}
-
-// Unit quaternion (w, x, y, z) of a rotation matrix (row-major), Shepperd's method: the largest of 4 q_k^2 is computed
-// first, so the largest component is positive (sign rule of the bins: q and -q are one rotation). Returns its index.
-__device__ int v3_quat(const double (&R)[9], double (&q)[4])
-{
-    const double tr = R[0] + R[4] + R[8];
-    const double d[4] = {1.0 + tr, 1.0 + 2.0 * R[0] - tr, 1.0 + 2.0 * R[4] - tr, 1.0 + 2.0 * R[8] - tr};
-    int k = 0;
-#pragma unroll
-    for (int i = 1; i < 4; ++i) if (d[i] > d[k]) k = i;
-    const double s = 2.0 * sqrt(fmax(d[k], 1e-300));            // 4 |q_k|
-    if (k == 0) { q[0] = 0.25 * s; q[1] = (R[7] - R[5]) / s; q[2] = (R[2] - R[6]) / s; q[3] = (R[3] - R[1]) / s; }
-    else if (k == 1) { q[0] = (R[7] - R[5]) / s; q[1] = 0.25 * s; q[2] = (R[1] + R[3]) / s; q[3] = (R[2] + R[6]) / s; }
-    else if (k == 2) { q[0] = (R[2] - R[6]) / s; q[1] = (R[1] + R[3]) / s; q[2] = 0.25 * s; q[3] = (R[5] + R[7]) / s; }
-    else { q[0] = (R[3] - R[1]) / s; q[1] = (R[2] + R[6]) / s; q[2] = (R[5] + R[7]) / s; q[3] = 0.25 * s; }
-    const double nq = sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
-#pragma unroll
-    for (int i = 0; i < 4; ++i) q[i] /= nq;
-    return k;
-}
-
-// Face and three cell indices of a quaternion on the cube of the 4D space (face = index of the largest |component|,
-// made positive; the three others divided by it; tangent warp s = 4/pi atan(u), so the cells have nearly equal
-// volume on the rotation group); n cells per axis, shift 0 or 0.5 (then n + 1 cells, half cells at the face border).
-__device__ i64 v3_rotbin(const double (&q)[4], int n, double shift, int rb)
-{
-    int k = 0;
-#pragma unroll
-    for (int i = 1; i < 4; ++i) if (fabs(q[i]) > fabs(q[k])) k = i;
-    const double qk = q[k];
-    i64 key = k;
-    const int top = shift > 0 ? n : n - 1;
-#pragma unroll
-    for (int i = 0; i < 4; ++i) {
-        if (i == k) continue;
-        const double s = atan(q[i] / qk) * (4.0 / V3_PI);          // in [-1, 1]
-        i64 c = (i64)floor((s + 1.0) * 0.5 * n + shift);
-        c = c < 0 ? 0 : (c > top ? top : c);
-        key = (key << rb) | c;
-    }
-    return key;
-}
-
-// quaternion of the centre of rotation cell (face, a, b, c) of the grid with this shift; s may lie outside [-1, 1]
-// (neighbour cells beyond the face border: their centre is re-binned)
-__device__ void v3_cellquat(int face, const double (&s)[3], double (&q)[4])
-{
-    int j = 0;
-#pragma unroll
-    for (int i = 0; i < 4; ++i) {
-        if (i == face) { q[i] = 1.0; continue; }
-        q[i] = tan(s[j++] * (V3_PI / 4.0));
-    }
-    const double nq = sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
-#pragma unroll
-    for (int i = 0; i < 4; ++i) q[i] /= nq;
-}
-
-__device__ __forceinline__ i64 v3_field(double v, double origin, double cell, double shift, int bits)
-{
-    const i64 c = (i64)floor((v - origin) / cell + shift);
-    return c & ((1LL << bits) - 1);                               // beyond the field: wraps (aliasing, see the doc)
-}
-
-// Bin key of grid g (shift 0 or 0.5 in every field). Mode 0: today's q2_bin (bit-identical keys); mode 1: x, y, [z],
-// face, three rotation indices.
-__device__ i64 v3_key(const double (&R)[9], const double (&t)[3], int g, const double* __restrict__ lay)
-{
-    const int mode = (int)lay[11];
-    if (mode == 0) return q2_bin(R, t, g, lay[3], lay[12], (int)lay[13]);
-    const double shift = g ? 0.5 : 0.0;
-    const int bx = (int)lay[5], by = (int)lay[6], bz = (int)lay[7], rb = (int)lay[8], n = (int)lay[9];
-    double B[9], q[4];
-    v3_rf(R, lay, B);
-    v3_quat(B, q);
-    i64 key = v3_field(t[0], lay[0], lay[3], shift, bx);
-    key = (key << by) | v3_field(t[1], lay[1], lay[3], shift, by);
-    if (bz) key = (key << bz) | v3_field(t[2], lay[2], lay[4], shift, bz);
-    key = (key << (2 + 3 * rb)) | v3_rotbin(q, n, shift, rb);
-    return ((i64)g << 62) | key;
-}
-
-// fields of a mode-1 key: translation indices, face, rotation indices
-__device__ void v3_decode(i64 key, const double* __restrict__ lay, i64 (&tr)[3], int& face, int (&r)[3])
-{
-    const int by = (int)lay[6], bz = (int)lay[7], rb = (int)lay[8];
-    key &= ~(1LL << 62);
-    const i64 m = (1LL << rb) - 1;
-    r[2] = (int)(key & m); key >>= rb;
-    r[1] = (int)(key & m); key >>= rb;
-    r[0] = (int)(key & m); key >>= rb;
-    face = (int)(key & 3); key >>= 2;
-    tr[2] = bz ? (key & ((1LL << bz) - 1)) : 0; key >>= bz;
-    tr[1] = key & ((1LL << by) - 1); key >>= by;
-    tr[0] = key;
-}
 
 // Bin key of grid g of every candidate (q2_bins with the bins of `lay`): the sentinel when it fails the residual gate,
 // or when an earlier ordering of the same query tuple with the same map quad (twin) passes the gate and has the same key.
@@ -159,27 +44,7 @@ extern "C" __global__ void v3_frame(const double* __restrict__ xq, const int* __
                                     const int* __restrict__ ntup, double* __restrict__ lay)
 {
     if (blockIdx.x || threadIdx.x) return;
-    double* F = lay + 16;
-    for (int k = 0; k < 9; ++k) F[k] = (k % 4) == 0;
-    if (*ntup <= 0) return;
-    const int a = pool[0], b = pool[1];
-    double u[3], v[3], w[3];
-    for (int d = 0; d < 3; ++d) u[d] = xq[3 * b + d] - xq[3 * a + d];
-    const double lu = sqrt(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]);
-    if (!(lu > 1e-9)) return;
-    for (int d = 0; d < 3; ++d) u[d] /= lu;
-    double lv = 0.0;
-    for (int j = 2; j < 4 && !(lv > 1e-6 * lu); ++j) {
-        const int c = pool[j];
-        double e[3], al = 0.0;
-        for (int d = 0; d < 3; ++d) { e[d] = xq[3 * c + d] - xq[3 * a + d]; al += e[d] * u[d]; }
-        for (int d = 0; d < 3; ++d) v[d] = e[d] - al * u[d];
-        lv = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-    }
-    if (!(lv > 1e-6 * lu)) return;
-    for (int d = 0; d < 3; ++d) v[d] /= lv;
-    w[0] = u[1] * v[2] - u[2] * v[1]; w[1] = u[2] * v[0] - u[0] * v[2]; w[2] = u[0] * v[1] - u[1] * v[0];
-    for (int d = 0; d < 3; ++d) { F[3 * d] = u[d]; F[3 * d + 1] = v[d]; F[3 * d + 2] = w[d]; }
+    v3_query_frame(xq, pool, *ntup, lay + 16);
 }
 
 // Two bins are one place (greedy group choice): mode 0 the rule of q2_choose; mode 1 the same rule per field (centres
@@ -265,7 +130,7 @@ extern "C" __global__ void v3_nbsum(const i64* __restrict__ tidx, int ntop, cons
     __shared__ unsigned long long ssum;
     const int j = blockIdx.x;
     if (j >= ntop) return;
-    const int bx = (int)lay[5], by = (int)lay[6], bz = (int)lay[7], rb = (int)lay[8], n = (int)lay[9];
+    const int bz = (int)lay[7];
     const int dims = bz ? 6 : 5;
     int NB = 1;
     for (int k = 0; k < dims; ++k) NB *= 3;
@@ -275,29 +140,7 @@ extern "C" __global__ void v3_nbsum(const i64* __restrict__ tidx, int ntop, cons
     v3_decode(key, lay, tr, face, r);
     for (int e = threadIdx.x; e < S; e += blockDim.x) {
         i64 nk = V3_SENT;
-        if (e < NB) {
-            int o = e, off[6];
-            for (int k = 0; k < dims; ++k) { off[k] = o % 3 - 1; o /= 3; }
-            const int dz = bz ? off[2] : 0;
-            const int* ro = off + (bz ? 3 : 2);
-            i64 nx = (tr[0] + off[0]) & ((1LL << bx) - 1), ny = (tr[1] + off[1]) & ((1LL << by) - 1);
-            i64 nz = bz ? ((tr[2] + dz) & ((1LL << bz) - 1)) : 0;
-            int c3[3];
-            bool inside = true;
-            for (int k = 0; k < 3; ++k) { c3[k] = r[k] + ro[k]; inside = inside && c3[k] >= 0 && c3[k] < n; }
-            i64 rot;
-            if (inside) rot = ((((i64)face << rb | c3[0]) << rb | c3[1]) << rb) | c3[2];
-            else {
-                double s[3], q[4];
-                for (int k = 0; k < 3; ++k) s[k] = ((double)c3[k] + 0.5) * (2.0 / n) - 1.0;
-                v3_cellquat(face, s, q);
-                rot = v3_rotbin(q, n, 0.0, rb);
-            }
-            nk = nx;
-            nk = (nk << by) | ny;
-            if (bz) nk = (nk << bz) | nz;
-            nk = (nk << (2 + 3 * rb)) | rot;
-        }
+        if (e < NB) nk = v3_nbkey(tr, face, r, e, lay);
         sk[e] = nk;
     }
     if (threadIdx.x == 0) ssum = 0;
@@ -339,14 +182,6 @@ extern "C" __global__ void v3_nbsum(const i64* __restrict__ tidx, int ntop, cons
         const i64 k = sk[e];
         if (k != V3_SENT && (e == 0 || sk[e - 1] != k)) row[pos[e]] = k;
     }
-}
-
-// membership of a key in a row of nbk (sorted unique keys, then the sentinel): binary search
-__device__ __forceinline__ bool v3_inrow(const i64* __restrict__ row, int S, i64 key)
-{
-    int lo = 0, hi = S;
-    while (lo < hi) { const int mid = (lo + hi) >> 1; if (row[mid] < key) lo = mid + 1; else hi = mid; }
-    return lo < S && row[lo] == key;
 }
 
 // Greedy choice on the neighbour sums (one thread): the top bins in `order` (their sums descending, ties in the raw
