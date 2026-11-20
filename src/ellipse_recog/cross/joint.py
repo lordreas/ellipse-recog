@@ -178,7 +178,8 @@ def _sub_map(jm: LandmarkMap, part: dict) -> LandmarkMap:
                        (jm.obs_kf[sel] - ka).astype(np.int32), np.where(own >= 0, own - a, -1).astype(np.int32), None)
 
 
-def union_caches(name: str, methods: dict, log=print, shard: tuple[int, int] | None = None) -> None:
+def union_caches(name: str, methods: dict, log=print, shard: tuple[int, int] | None = None,
+                 out_dir: Path | None = None) -> None:
     """Engine caches of joint map ``name`` as the union of the parts' own caches: every part keeps the map tuples and
     the stop list of its own map (the method's frozen ``map_select``, a share of the part's own tuples), the object
     indices shifted by the part's start. Real parts read the caches of their own maps (``MAPS``; a combined part the
@@ -188,7 +189,8 @@ def union_caches(name: str, methods: dict, log=print, shard: tuple[int, int] | N
     from the map objects and visits every cell within the radius plus a margin, so the candidates are the same.
     Object indices are stored as int32 (the kernels read int32; the engine writes int64), descriptors as float64.
 
-    ``methods``: method name -> (EngineConfig, map_select). Writes ``engine_cache_path(<joint folder>, ecfg, sel)``."""
+    ``methods``: method name -> (EngineConfig, map_select). Writes ``engine_cache_path(<joint folder>, ecfg, sel)``
+    (``out_dir``: the same file name in that folder instead)."""
     import gc
     from ..core.engine import config_to_dict
     from ..methods.ours_engine import boreas_views, build_engine, engine_cache_path
@@ -198,6 +200,8 @@ def union_caches(name: str, methods: dict, log=print, shard: tuple[int, int] | N
     jm = LandmarkMap.load(wd / 'landmarks.npz')
     for method, (ecfg, sel) in methods.items():
         path = engine_cache_path(wd, ecfg, sel)
+        if out_dir is not None:
+            path = Path(out_dir) / path.name
         if path.exists():
             log(f'  {method}: {path.name} exists')
             continue
@@ -236,41 +240,56 @@ def union_caches(name: str, methods: dict, log=print, shard: tuple[int, int] | N
         if shard is not None:
             log(f'  {method}: shard {shard[0]} of {shard[1]} built')
             continue
-        counts = []
+        # streamed (docs/scale_limits.md item 4): the parts' caches as memory maps, the union written chunk by chunk,
+        # so neither the parts nor the union exist in RAM whole (the same arrays as the whole-array union of before)
+        from ..gpu.mapload import CHUNK, NpzWriter, npz_mmap, read_rows
+        srcs = []
         for src, off in pieces:
+            mm = npz_mmap(src, ('tuples', 'hashes'))
             z = np.load(src, allow_pickle=False)
-            counts.append(len(z['tuples']))
-        total = int(sum(counts))
-        width_t, width_h = None, None
-        tup = hsh = None
-        at = 0
-        for (src, off), n in zip(pieces, counts):
-            z = np.load(src, allow_pickle=False)
-            t, h = z['tuples'], z['hashes']
-            if tup is None:
-                width_t, width_h = t.shape[1], h.shape[1]
-                tup = np.empty((total, width_t), np.int32)
-                hsh = np.empty((total, width_h), np.float64)
-            tup[at:at + n] = t + off
-            hsh[at:at + n] = h
             ms = json.loads(str(z['meta'])).get('map_select', {})
-            meta.append(dict(source=str(src), offset=int(off), tuples=int(n), tuples_in=ms.get('tuples_in'),
-                             limit=ms.get('limit')))
-            at += n
-            del z, t, h
-            gc.collect()
-        assert int(tup.max()) < len(jm.xyz)
+            del z
+            srcs.append((src, off, mm['tuples'], mm['hashes']))
+            meta.append(dict(source=str(src), offset=int(off), tuples=int(len(mm['tuples'])),
+                             tuples_in=ms.get('tuples_in'), limit=ms.get('limit')))
+        total = int(sum(len(t) for _, _, t, _ in srcs))
+        width_t, width_h = srcs[0][2].shape[1], srcs[0][3].shape[1]
+        tmax = [-1]
+
+        def tuple_chunks():
+            for _, off, t, _ in srcs:
+                for c0 in range(0, len(t), CHUNK):
+                    c = read_rows(t, c0, c0 + CHUNK).astype(np.int64) + off
+                    if len(c):
+                        tmax[0] = max(tmax[0], int(c.max()))
+                    yield c.astype(np.int32)
+
+        def hash_chunks():
+            for _, _, _, h in srcs:
+                for c0 in range(0, len(h), CHUNK):
+                    yield read_rows(h, c0, c0 + CHUNK).astype(np.float64)
+
         views = boreas_views(jm)
         tmp = path.with_name(path.stem + '.tmp.npz')
         path.parent.mkdir(parents=True, exist_ok=True)
-        np.savez(tmp, x=jm.xyz, scale_sigma=0.0, has_views=True,
-                 views_flat=np.concatenate(views).astype(np.int64), views_len=np.array([len(v) for v in views], np.int64),
-                 tuples=tup, hashes=hsh, cfg=json.dumps(config_to_dict(ecfg), default=str),
-                 meta=json.dumps(dict(source=str(wd), union=meta, map_select=dict(rule=sel.get('rule'), union=True,
-                                                                                   tuples=total))), version=1)
+        w = NpzWriter(tmp)
+        w.add('x', jm.xyz)
+        w.add('scale_sigma', 0.0)
+        w.add('has_views', True)
+        w.add('views_flat', np.concatenate(views).astype(np.int64))
+        w.add('views_len', np.array([len(v) for v in views], np.int64))
+        del views
+        w.stream('tuples', (total, width_t), np.int32, tuple_chunks())
+        assert tmax[0] < len(jm.xyz)
+        w.stream('hashes', (total, width_h), np.float64, hash_chunks())
+        w.add('cfg', json.dumps(config_to_dict(ecfg), default=str))
+        w.add('meta', json.dumps(dict(source=str(wd), union=meta, map_select=dict(rule=sel.get('rule'), union=True,
+                                                                                  tuples=total))))
+        w.add('version', 1)
+        w.close()
+        del srcs
         tmp.replace(path)
         log(f'  {method}: union of {len(pieces)} caches, {total} map tuples, {time.perf_counter() - t0:.0f} s')
-        del tup, hsh
         gc.collect()
 
 

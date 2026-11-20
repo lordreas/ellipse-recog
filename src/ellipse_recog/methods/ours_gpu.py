@@ -77,10 +77,7 @@ def engine_map(workdir: Path, ecfg, map_select: dict | None = None) -> tuple[np.
         cache = engine_cache_path(workdir, ecfg, map_select)
         if not cache.exists():
             build_engine(workdir, ecfg, map_select, gpu=False)
-        z = np.load(cache, allow_pickle=False)
-        if map_key(config_from_dict(json.loads(str(z['cfg'])))) != map_key(ecfg):
-            raise ValueError(f'{cache} was built with another tuple configuration')
-        return z['x'], z['tuples'], z['hashes']
+        return _read_cache(cache, ecfg)
     key = hashlib.sha1(json.dumps(map_key(ecfg), sort_keys=True).encode()).hexdigest()[:8]
     split = workdir.parent.name           # same naming rule as OursEngine.load_map
     stem = workdir.name if split == 'outbound' else f'{split}-{workdir.name}'
@@ -90,10 +87,21 @@ def engine_map(workdir: Path, ecfg, map_select: dict | None = None) -> tuple[np.
         if lm.obs_kf is None:
             raise RuntimeError('landmark map has no observation records; rebuild it')
         Engine(LandmarkSet(lm.xyz, views=boreas_views(lm), meta=dict(source=str(workdir))), ecfg).save(cache)
+    return _read_cache(cache, ecfg)
+
+
+def _read_cache(cache: Path, ecfg) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Map objects (in RAM), map tuples and descriptors (memory maps of the uncompressed cache: no whole copy in RAM,
+    docs/scale_limits.md item 4) of an engine cache, checked against the tuple configuration."""
+    from ..core.engine import config_from_dict, map_key
+    from ..gpu.mapload import npz_mmap
     z = np.load(cache, allow_pickle=False)
     if map_key(config_from_dict(json.loads(str(z['cfg'])))) != map_key(ecfg):
         raise ValueError(f'{cache} was built with another tuple configuration')
-    return z['x'], z['tuples'], z['hashes']
+    x = z['x']
+    del z
+    m = npz_mmap(cache, ('tuples', 'hashes'))
+    return x, m['tuples'], m['hashes']
 
 
 WARMUP_MAX = 2300      # objects of the warm-up query (group_solve holds a query of at most 2,339 objects; the largest
@@ -299,6 +307,7 @@ class OursGpu(Ours):
         self._prepare_accept(Path(workdir))
         if self.vote3d is not None:     # compile the decision's kernels before the first query
             self._decide(self.run_backend(local), local)
+        torch.cuda.empty_cache()        # the load-time scratch back to the shared GPU (no effect on any answer)
 
     def run_backend(self, x: np.ndarray) -> dict:
         """Groups of one query by the vote decision (query objects in): the back-end of the configured variant."""
@@ -415,6 +424,7 @@ class OursGpu(Ours):
         self.backend.warmup(compact=bool(g['compact']))
         self._warm_live()
         self._prepare_accept(workdir)
+        torch.cuda.empty_cache()        # the load-time scratch back to the shared GPU (no effect on any answer)
 
     def localize(self, frame: Frame, budget_s: float | None = None) -> Estimate:
         t0 = time.perf_counter()

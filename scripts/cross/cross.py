@@ -42,9 +42,12 @@ CONFIG = REPO / 'configs' / 'cross' / 'cross.toml'
 FOUND_M, FOUND_DEG, WRONG_M = 2.0, 5.0, 15.0
 
 
-def methods_config() -> dict:
-    """The methods of configs/cross/cross.toml, checked against their source configs (values unchanged)."""
+def methods_config(path: Path | None = None) -> dict:
+    """The methods of configs/cross/cross.toml, checked against their source configs (values unchanged); ``path``:
+    another config (``--config``; e.g. configs/limits/cross_limits.toml, written by its own generator), not checked."""
     from make_config import SOURCES, source
+    if path is not None and Path(path).resolve() != CONFIG:
+        return tomllib.loads(Path(path).read_text())['methods']
     cfg = tomllib.loads(CONFIG.read_text())['methods']
     for name in SOURCES:
         if cfg[name] != source(name):
@@ -151,7 +154,7 @@ def cmd_union(a):
     from ellipse_recog.api import make_method
     from ellipse_recog.core.types import EngineConfig
     from ellipse_recog.landmarks.map import LandmarkMap
-    cfg = methods_config()
+    cfg = methods_config(a.config)
     ms = {}
     for name in a.methods:
         p = dict(cfg[name])
@@ -176,7 +179,7 @@ def cmd_prebuild(a):
     from ellipse_recog.core.types import EngineConfig
     from ellipse_recog.landmarks.map import LandmarkMap
     from ellipse_recog.methods.ours_gpu import engine_map
-    cfg = methods_config()
+    cfg = methods_config(a.config)
     wd = map_dir(a.map)
     for name in a.methods:
         p = dict(cfg[name])
@@ -278,7 +281,7 @@ def cmd_run(a):
     from ellipse_recog.api import make_method
     from ellipse_recog.landmarks.base import Landmarks
     from ellipse_recog.eval.runner import git_commit
-    cfg = methods_config()
+    cfg = methods_config(a.config)
     wd = map_dir(a.map)
     joint = a.map.startswith('joint:')
     regions = J.Regions(wd) if joint else None
@@ -286,7 +289,7 @@ def cmd_run(a):
     (rd / 'results').mkdir(parents=True, exist_ok=True)
     man_path = rd / 'manifest.json'
     man = json.loads(man_path.read_text()) if man_path.exists() else dict(methods={}, packs={})
-    man.update(map=a.map, map_dir=str(wd), git=git_commit(), config=str(CONFIG.relative_to(REPO)),
+    man.update(map=a.map, map_dir=str(wd), git=git_commit(), config=str(Path(a.config).resolve().relative_to(REPO)) if a.config else str(CONFIG.relative_to(REPO)),
                placement=J.placement(wd) if joint else None, gpu_gb=a.gpu_gb)
     packs = {}
     for spec in a.packs:                                # name or name@k (every k-th query of that pack)
@@ -409,6 +412,7 @@ def main():
     ap.add_argument('--force', action='store_true')
     ap.add_argument('--shard', help='union: i/k, build the distractor part caches of shard i of k only')
     ap.add_argument('--truth-like', help='step D: the true place of a left-out dataset from this joint map')
+    ap.add_argument('--config', help='methods config (default configs/cross/cross.toml, checked against its sources)')
     a = ap.parse_args()
     {'packs': cmd_packs, 'maps': cmd_maps, 'inventory': cmd_inventory, 'joint': cmd_joint, 'union': cmd_union,
      'prebuild': cmd_prebuild,

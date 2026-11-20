@@ -136,7 +136,13 @@ class InplaceGrid:
                              "the tuples and the map objects")
         if fmt == 'none' and proj is not None and tuples.shape[1] != 3:
             raise ValueError('proj is for triples')
-        g = HashGrid(hp, radius)                        # the reference grid (torch, once at map load)
+        if fmt == 'none' and not sub and proj is None:
+            # the reference grid built in chunks (gpu/mapload.py, docs/scale_limits.md item 4): the same layout, no
+            # whole-array temporaries on the host or the GPU (the hashes may be a memory map of the engine cache)
+            from .mapload import hash_grid_chunked
+            g = hash_grid_chunked(hp, radius, device=device)
+        else:
+            g = HashGrid(hp, radius)                    # the reference grid (torch, once at map load)
         D = g.dim
         self.D, self.sub, self.fmt = D, bool(sub), fmt
         self.M = len(hp)
@@ -170,15 +176,16 @@ class InplaceGrid:
         else:
             perm = None
             layout = order
-        layout_np = layout.cpu().numpy()
+        layout_np = layout.cpu().numpy() if keep_layout or sub else None
         self.layout = layout_np if keep_layout else None
-        # map tuples in the layout order (the caller's tuple array)
-        self.mtup = torch.as_tensor(np.ascontiguousarray(tuples[layout_np]).astype(np.int32), device=device)
+        # map tuples in the layout order (the caller's tuple array): uploaded in chunks, gathered on the GPU
+        from .mapload import gather_rows
+        self.mtup = gather_rows(tuples, layout, device=device)
         self.width = tuples.shape[1]
         # map triples as the kernels read them (tup.cuh): plain form; the packed form replaces it (pack())
         self.tup = (self.mtup, None, None, None, None, i32(0))
-        # descriptor storage (D, M), structure of arrays
-        hl = torch.as_tensor(hp, dtype=torch.float64, device=device)[layout]       # float64, layout order
+        # descriptor storage (D, M), structure of arrays; none without stored descriptors (fmt 'none')
+        hl = torch.as_tensor(hp, dtype=torch.float64, device=device)[layout] if fmt != 'none' else None
         self.dpar = torch.zeros(D + 1, dtype=torch.float32, device=device)
         if fmt == 'f32':
             self.store = hl.float().T.contiguous()
@@ -282,31 +289,42 @@ class InplaceGrid:
         self.tup = (None, self.pk, self.n2o, self.exrow, self.ext, i32(len(exrow)))
         self.mtup = None
 
-    def pack4(self, objorder: np.ndarray, limit: int = 4095) -> None:
+    def pack4(self, objorder: np.ndarray, limit: int = 4095, chunk: int = 1 << 22) -> None:
         """Map quads as 8 bytes (``quad_objs`` of ``cuda/tup.cuh``, docs/scale_quads.md item 9): the anchor (25 bits)
         in the object order ``objorder`` and three signed 13-bit offsets of the other members; quads whose offsets
         exceed ``limit`` (at most 4095) go to a side table (four int32 and the row, rows sorted). The kernels decode
-        the original indices, so the answers do not change. Only the compact pipeline reads this form."""
+        the original indices, so the answers do not change. Only the compact pipeline reads this form. Packed
+        ``chunk`` rows at a time (the same words; docs/scale_limits.md item 4)."""
+        from .limits import QUAD8_ANCHOR_BITS
         assert 0 < limit <= 4095
         dev = self.mtup.device
-        t = self.mtup.cpu().numpy().astype(np.int64)
         objorder = np.asarray(objorder, np.int64)
         n = len(objorder)
-        assert n < 1 << 25 and np.array_equal(np.sort(objorder), np.arange(n)), 'objorder must permute the objects'
+        assert n < 1 << QUAD8_ANCHOR_BITS and np.array_equal(np.sort(objorder), np.arange(n)), \
+            'objorder must permute the objects (at most 2^25)'
         new = np.empty(n, np.int64)
         new[objorder] = np.arange(n)
-        nt = new[t]
-        off = nt[:, 1:] - nt[:, :1]
-        ok = (np.abs(off) <= limit).all(1)
-        f = np.where(ok[:, None], off, 0) & 0x1fff
-        f[~ok, 0] = 0x1000                                            # -4096: the side table
-        w = (np.where(ok, nt[:, 0], 0).astype(np.uint64) | (f[:, 0].astype(np.uint64) << np.uint64(25))
-             | (f[:, 1].astype(np.uint64) << np.uint64(38)) | (f[:, 2].astype(np.uint64) << np.uint64(51)))
-        exrow = np.flatnonzero(~ok).astype(np.int64)
-        self.pk = torch.as_tensor(w.view(np.int64), device=dev).contiguous()
+        M = len(self.mtup)
+        pk = torch.empty(M, dtype=torch.int64, device=dev)
+        exrows, exts = [], []
+        for a in range(0, M, chunk):
+            t = self.mtup[a:a + chunk].cpu().numpy().astype(np.int64)
+            nt = new[t]
+            off = nt[:, 1:] - nt[:, :1]
+            ok = (np.abs(off) <= limit).all(1)
+            f = np.where(ok[:, None], off, 0) & 0x1fff
+            f[~ok, 0] = 0x1000                                        # -4096: the side table
+            w = (np.where(ok, nt[:, 0], 0).astype(np.uint64) | (f[:, 0].astype(np.uint64) << np.uint64(25))
+                 | (f[:, 1].astype(np.uint64) << np.uint64(38)) | (f[:, 2].astype(np.uint64) << np.uint64(51)))
+            pk[a:a + len(t)] = torch.as_tensor(w.view(np.int64), device=dev)
+            exrows.append(np.flatnonzero(~ok).astype(np.int64) + a)
+            exts.append(t[~ok].astype(np.int32))
+            del t, nt, off, ok, f, w
+        exrow = np.concatenate(exrows) if exrows else np.zeros(0, np.int64)
+        self.pk = pk
         self.n2o = torch.as_tensor(objorder.astype(np.int32), device=dev)
         self.exrow = torch.as_tensor(exrow, device=dev) if len(exrow) else torch.zeros(1, dtype=torch.int64, device=dev)
-        self.ext = (torch.as_tensor(t[~ok].astype(np.int32), device=dev).contiguous() if len(exrow)
+        self.ext = (torch.as_tensor(np.concatenate(exts), device=dev).contiguous() if len(exrow)
                     else torch.zeros(4, dtype=torch.int32, device=dev))
         self.n_exceptions = int(len(exrow))
         self.tup = (None, self.pk, self.n2o, self.exrow, self.ext, i32(len(exrow)))
