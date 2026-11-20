@@ -2315,3 +2315,42 @@ checked copy of `v3_quat_nb_q` and `ours_gpu_tri_comb`).
   Glen Shields map), Christ Church 27 -> 22 / 4 -> 0, Venman 511 -> 502 / 436 -> 421, D2 658 -> 639 / 648 -> 649; one
   answer in another dataset. Leave one out: 1 false answer in 2 x 23,670 queries. Distractor test: 0 answers in a copy
   at 102 and 249 km; the 500.7 km map does not load under 10 GB of RAM.
+
+## 2026-11-20: the upright-free quad reference on the CPU; 16-byte against 8-byte quads (agent "cpu3d")
+
+Details, tables and commands: [scale_cpu3d.md](scale_cpu3d.md). Code commits 5be0744, 50a1101, b904bd7 (and the
+documentation commit). Runs `scale-c3-*`.
+
+- **8-byte map quads under the upright-free bins** (`v3_quat_nb_q8` = `v3_quat_nb_q` with `idx=16`, GPU): the same
+  status as the stored 16-byte runs in every query (Glen Shields validation 523, test 4,442, freeway 16,647; pose within
+  1.5e-11 m); map 2.79 instead of 4.66 MB per km (freeway), GPU working memory 31.2 MB for both, engine +0.46 to
+  +0.75 ms per freeway query (median 4.61 against 3.86 / 4.15 ms, light load). Limits: 33.5 million map objects
+  (anchor of 25 bits, about 3,100 km at today's density); the side table (offsets beyond +-4,095) holds 0.013% of the
+  freeway quads and 3.2% of the Glen Shields quads and grows with the drives over one place, not with the map length.
+- **Engine changes** (no option changes what the GPU computes):
+  - the per-item maths of the upright-free bins moved unchanged from `gpu/cuda/vote3d.cu` into
+    `gpu/cuda/item_math.cuh` (`v3_rf`, `v3_quat`, `v3_rotbin`, `v3_cellquat`, `v3_field`, `v3_key`, `v3_decode`,
+    `v3_inrow`; new names for inline code: `v3_nbkey` = loop body of `v3_nbsum`, `v3_query_frame` = body of
+    `v3_frame`). PTX against 62f7405: every module byte-identical except `v3_frame` (same instructions, other order)
+    and `v3_nbsum` (integer moves); `v3_nbsum` before and after gives the same rows on every rotation cell of the cube;
+    run `scale-c3-gpu-gs-val`: 523 of 523 as `scale-v-gs-val-D2` (6.4e-14 m).
+  - `V3Options`, `parse_options`, the key layout (`layout_array`), `query_rotation`, `cube_cell_volumes` moved from
+    `gpu/vote3d.py` to the torch-free `gpu/vote3d_config.py` (imported by `vote3d.py` and `ours_gpu.py`).
+  - CPU engine: the bins of `v3_quat_nb_q` (`vote3d` with bins quat, border nbsum; any frame, z, step, top count) and
+    the 8-byte map quads (`gpu.lookup = "inplace:fmt=none,idx=16"`); `torch.topk`'s tie order for k above 32 measured
+    on CUDA (values descending, ties in index order) and repeated; `top_list` takes k (default 32: old path
+    unchanged). Not ported: shift2, lattice, gate, 6-DoF decision (`NotImplementedError`).
+  - `ours_cpu_tri_comb` and `ours_cpu_quad_comb` without `vote3d` (run `scale-c3-old-gs-val`) give yesterday's
+    `scale-c-f-gs-val` bit by bit (523 of 523, pose difference 0).
+- **Identity CPU against GPU** (`v3_quat_nb_q`, query by query): Glen Shields validation 523 of 523
+  (`scale-c3-cpu-gs-val`, 378 found), test 4,442 of 4,442 (`scale-c3-cpu-gs-test`, 3,739 found), freeway 16,647 of
+  16,647 (`scale-c3-cpu-fw`, ISPC with stored descriptors; 7,665 found, 9 near, 0 wrong place); poses within 1.5e-11 m.
+  No bin key differs in 29.2 million candidates of 723 bench queries; frames and fits differ in the last bits by the
+  GPU's contraction only (with `--fmad=false`: the same bits; default not changed). Rotation test on the CPU: 523 of
+  523 with the same status.
+- **Faster exact neighbour sums on the CPU**: the rotation part of a neighbour row from a table per cell size (built
+  once with `v3_nbkey`), translation offsets in ascending order: no tan, atan or sort per query (same rows on every
+  rotation cell against the kernel).
+- **Time under load** (freeway, 8 threads, median): plain C++ 69.6 ms, ISPC 38.2 ms, ISPC with stored descriptors
+  16.0 ms; today's bins in the same session 71.1 / 38.6 / 15.9 ms. Map RAM 4.61 MB per km (as the GPU), 10.34 with
+  stored descriptors, 2.74 with 8-byte quads. Idle-machine bench: `scripts/cpu/cpu3d_bench_chain.sh idle` (the lead).
