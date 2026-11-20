@@ -66,3 +66,21 @@ type = "corners"
 rule = { min_area = 30.0, max_area = 1500.0, min_rect = 0.8, max_exg = 10.0, max_border = 0.02 }
 seg_nms_m = 6.0
 nms_m = 1.5
+
+[seg_roofc]
+type = "segments"
+rule = { min_area = 20.0, max_area = 2000.0, min_p_roof = 0.5, max_border = 0.02 }
+nms_m = 6.0
+nms_by = "area"
+
+[seg_roofc30]
+type = "segments"
+rule = { min_area = 30.0, max_area = 1500.0, min_rect = 0.7, min_p_roof = 0.3, max_border = 0.02 }
+nms_m = 6.0
+nms_by = "area"
+
+[cor_roofc]
+type = "corners"
+rule = { min_area = 20.0, max_area = 2000.0, min_p_roof = 0.5, max_border = 0.02 }
+seg_nms_m = 6.0
+nms_m = 1.5

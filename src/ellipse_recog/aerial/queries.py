@@ -30,9 +30,17 @@ def cached_frames(cache: str = CACHE) -> np.ndarray:
     return np.array(sorted(int(f[:6]) for f in os.listdir(cache) if f[:6].isdigit()))
 
 
-def select_segments(seg: np.ndarray, gsd: float, rule: dict) -> np.ndarray:
+def clip_prob(frame: int, cache: str = CACHE):
+    p = f'{cache}_clip/{frame:06d}.npz'
+    if not os.path.exists(p):
+        return None
+    return np.load(p)['prob']
+
+
+def select_segments(seg: np.ndarray, gsd: float, rule: dict, prob: np.ndarray | None = None) -> np.ndarray:
     """Boolean mask of the segments kept by ``rule`` (keys: min_area, max_area in m2 at the assumed height,
-    min_rect, max_exg, min_exg, max_border, min_solidity, max_elong)."""
+    min_rect, max_exg, min_exg, max_border, min_solidity, max_elong; with the CLIP probabilities ``prob``:
+    min_p_roof, min_p_tree)."""
     a = seg[:, FI['area_px']] * gsd * gsd
     keep = (a >= rule.get('min_area', 0)) & (a <= rule.get('max_area', np.inf))
     keep &= seg[:, FI['rect']] >= rule.get('min_rect', 0)
@@ -41,6 +49,11 @@ def select_segments(seg: np.ndarray, gsd: float, rule: dict) -> np.ndarray:
     keep &= seg[:, FI['exg']] <= rule.get('max_exg', np.inf)
     keep &= seg[:, FI['exg']] >= rule.get('min_exg', -np.inf)
     keep &= seg[:, FI['border']] <= rule.get('max_border', 1.0)
+    for k, c in (('min_p_roof', 0), ('min_p_tree', 1)):
+        if k in rule:
+            if prob is None:
+                raise FileNotFoundError('the rule needs the CLIP probabilities (scripts/aerial/clip_segments.py)')
+            keep &= prob[:, c] >= rule[k]
     return keep
 
 
@@ -52,7 +65,7 @@ def frame_points(frame: int, variant: dict, cache: str = CACHE):
         seg, g = d['seg'], float(d['gsd'])
         if not len(seg):
             return np.zeros((0, 2)), np.zeros(0), np.zeros(0, int)
-        keep = select_segments(seg, g, variant.get('rule', {}))
+        keep = select_segments(seg, g, variant.get('rule', {}), clip_prob(frame, cache))
         seg = seg[keep]
         q = pixels_to_query(seg[:, [FI['cx'], FI['cy']]], d['nadir'], g)
         sc = seg[:, FI['score']]
@@ -70,7 +83,7 @@ def frame_points(frame: int, variant: dict, cache: str = CACHE):
         cor = d['corners'] if 'corners' in d else np.zeros((0, 3))
         if not len(seg) or not len(cor):
             return np.zeros((0, 2)), np.zeros(0), np.zeros(0, int)
-        rows = np.flatnonzero(select_segments(seg, g, variant.get('rule', {})))
+        rows = np.flatnonzero(select_segments(seg, g, variant.get('rule', {}), clip_prob(frame, cache)))
         if variant.get('seg_nms_m'):                 # one segment per object first (larger first)
             cq = pixels_to_query(seg[rows][:, [FI['cx'], FI['cy']]], d['nadir'], g)
             rows = rows[radius_nms(cq, seg[rows, FI['area_px']], variant['seg_nms_m'])]

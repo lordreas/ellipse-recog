@@ -26,20 +26,22 @@ class Mount:
     phi: float                      # rad, heading of the camera x axis relative to the body x axis
     tilt: tuple = (0.0, 0.0)        # rad, small tilt of the mount about body x, y
     shift_en: tuple = (0.0, 0.0)    # m, constant offset of the map georeference against RTK (truth side)
+    shift_q: tuple = (0.0, 0.0)     # m, constant offset of the nadir point in the query frame (mount tilt; truth side)
 
     @classmethod
     def load(cls, path=None):
         path = path or f'{OUT}/mount.json'
+        c = json.load(open(f'{OUT}/calib_mount.json'))
         if os.path.exists(path):
             d = json.load(open(path))
-            return cls(d['phi'], tuple(d.get('tilt', (0.0, 0.0))), tuple(d.get('shift_en', (0.0, 0.0))))
-        c = json.load(open(f'{OUT}/calib_mount.json'))
+            return cls(c['phi_rad'], tuple(d.get('tilt', (0.0, 0.0))), tuple(d.get('shift_en', (0.0, 0.0))),
+                       tuple(d.get('shift_q', (0.0, 0.0))))
         return cls(c['phi_rad'])
 
     def save(self, path=None, **extra):
         path = path or f'{OUT}/mount.json'
-        json.dump(dict(phi=self.phi, tilt=list(self.tilt), shift_en=list(self.shift_en), **extra), open(path, 'w'),
-                  indent=1)
+        json.dump(dict(phi=self.phi, tilt=list(self.tilt), shift_en=list(self.shift_en), shift_q=list(self.shift_q),
+                       **extra), open(path, 'w'), indent=1)
 
 
 class Frames:
@@ -86,8 +88,9 @@ class Frames:
         Rc = self.R_enu_cam(i, mount)
         theta, tilt = C.camera_heading_tilt(Rc)
         s = float(self.agl[i]) / height_used
-        t = self.enu[i, :2] + np.asarray(mount.shift_en)
-        return C.rot2(float(theta)), t, s
+        R = C.rot2(float(theta))
+        t = self.enu[i, :2] + np.asarray(mount.shift_en) + R @ np.asarray(mount.shift_q)
+        return R, t, s
 
     def tilt_deg(self, i: int, mount: Mount) -> float:
         return float(C.camera_heading_tilt(self.R_enu_cam(i, mount))[1])
