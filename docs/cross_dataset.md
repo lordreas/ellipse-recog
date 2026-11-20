@@ -36,7 +36,11 @@ All numbers are measured unless marked "estimated". Times were measured while ot
 - **The decision and the map size:** p stays a local rate; H = max(candidate poses, map views) adds up over the
   datasets (views 2,237 -> 26,183 for Glen Shields: the bound 10^1.1 stricter), as designed. Not covered: places of
   different density (the ratio rule above).
-- **500 km (distractor test, cost and chance answers only):** @@ANSWER500@@
+- **500 km (distractor test, cost and chance answers only):** a map of 500.7 km (4.65 M objects, 103.6 M quads) was built (union of 24
+  part caches, 8.3 GB of RAM) but **does not load under the 10 GB rule**: the run was killed at 10.9 GB after 25 s (the
+  lookup grid is built from all descriptors at once). At 102 and 249 km: **no answer in a distractor copy**; found on a
+  fixed sample of 2,060 queries 1,264 -> 1,216 -> 1,041 (quads; the ratio rule against mirrored copies), median
+  candidates x2.5 at 249 km, the 4 M cap reached by 123 queries; GPU map 4.1-4.9 MB per km.
 - **What breaks with the map size:** the float32 count (relative to the map centre: 17% of the counts change by 1-3 at
   250 km; not fixed), the 23-bit object index (8.4 M objects, about 770 km of freeway), the host memory of the map build
   and load (9.6 GB for the engine's build at 65 km; 28 MB per km at load), and the query cost (candidates x2.5 at
@@ -137,7 +141,7 @@ evaluation only, `joint.Regions`).
 | Candidate cap (4 M per query) | absolute; the candidates grow with the map | no query at the cap in the 65 km map (largest 3.6 M, freeway triples) | reached at 249 km (123 Venman queries, quads; section 5); the cap then drops candidates (correct, fewer found) |
 | Number of vote groups (8 per query) | absolute | in the 65 km map the true group is missing from the 8 for 76 of the 141 lost Glen Shields quad queries (section 3.2) | more places, more rival groups: not a format limit, a design limit |
 | Engine build on the host (`build_engine` over the whole map, then the stop list) | int64 tuples + float64 descriptors (80 bytes per quad, 64 per triple), all views at once | 9.6 GB of RAM for the 65 km joint map: the 10 GB process rule allows no larger map built this way | breaks; the union builder (one part at a time) needs 4.7 GB at 249 km |
-| Engine cache loaded by the method (`engine_map`, `InplaceGrid`) | the whole cache in RAM, then converted | 7.0 GB at 249 km (quads; run `cross-scale-e250`) | @@HOST500@@ |
+| Engine cache loaded by the method (`engine_map`, `InplaceGrid`) | the whole cache in RAM, then converted | 7.0 GB at 249 km (quads; run `cross-scale-e250`) | breaks: the 500.7 km map (103.6 M quads) was killed at 10.9 GB of RAM during the load (run `cross-scale-e500`, exit 137 after 25 s): the cache in RAM (int32 tuples 1.7 GB, float64 descriptors 5.0 GB) plus the copies of `InplaceGrid` (gathered tuples, their int32 conversion, float32 descriptors for `HashGrid`) |
 
 **The float32 count** (`scripts/cross/precision.py`): for every answered query of the own-map runs (every 2nd of Glen
 Shields, every 8th of the freeway) the count at the answer pose was recomputed with the positions rounded as the kernels
@@ -193,7 +197,7 @@ files and RAM; run manifests `data/work/runs/cross-*/manifest.json`, logs `data/
 | Joint `all5bu` | 65.28 | 741,642 (11,400) | 17,304,064 | 320.5 (4.91) | 33,347,211 | 432.0 (6.62) |
 | Distractor map `e100` | 102.17 | 1,101,335 (10,800) | 25,348,421 | 467.3 (4.57) | 48,628,632 | 630.2 (6.17) |
 | Distractor map `e250` | 249.2 | 2,443,767 (9,800) | 55,429,653 | 1,012.5 (4.06) | | |
-@@COSTE@@
+| Distractor map `e500` | 500.7 | 4,653,980 (9,300) | 103,610,413 | not loaded (host RAM, section 2.1) | | |
 
 - **Per km of map** (freeway density, the bulk of a road map): GPU 4.7 MB (quads) and 6.2 MB (triples); host files
   1.25 MB for the landmark map, 20 MB (quads) and 31 MB (triples) for the engine caches as the engine writes them
@@ -202,7 +206,8 @@ files and RAM; run manifests `data/work/runs/cross-*/manifest.json`, logs `data/
   stop list over all of them) peaked at **9.6 GB of RAM for the 65 km joint map** (`prebuild-all5b.log`, both methods;
   41.7 M triples before the stop list, about 230 bytes per triple). Under the 10 GB rule per process no larger joint
   map can be built that way. The union builder needs one part at a time plus the result: 4.0 GB for `all5bu` (both
-  methods), 3.4 GB for `e100` (quads) @@BUILDE@@.
+  methods), 3.4 GB for `e100` (quads), 4.7 GB for `e250` and 8.3 GB for `e500` (quads; the result arrays of 64
+  bytes per quad dominate, so at about 600 km the union of the quads exceeds 10 GB as well, estimated).
 - **Per query**: the lookup visits every map tuple in the probed descriptor cells, so the candidates grow with the map
   (Glen Shields validation, quads: median 17,000 on its own map, 211,000 in the 65 km joint map; section 3). The
   candidate cap (4 M) bounds the working memory, not the growth below it. The query cost does not stay constant as
@@ -382,15 +387,16 @@ pessimistic direction for recall). Maps: `e100` = reference + a 32 km stretch of
 objects).
 Union caches (every copy with its own stop list, built by `build_engine` on the copy). One fixed sample of 2,060
 queries: Glen Shields validation (all 523), every 20th freeway query (833), Christ Church (252), every 4th Venman (275)
-and D2 query (177). Runs `cross-scale-e100`, `cross-scale-e250` (`report.py scale`, `tables/scale.md`); the reference
-row is `cross-joint-all5bu` on the same 2,060 queries. Quads only (section 7). Times under load.
+and D2 query (177). Runs `cross-scale-e100`, `cross-scale-e250`, `cross-scale-e500` (killed at load; log
+`data/work/demos/cross/logs/cross-scale-e500-v3_quat_nb_q.log`) (`report.py scale`, `tables/scale.md`); the reference
+row is `cross-joint-all5bu` on the same 2,060 queries. Quads at every size, triples at 102 km. Times under load.
 
 | Map | km | Map objects | Map quads | GPU map MB (per km) | Host RAM peak of the run | Found (GS val / freeway / CC / Venman / D2) | Near | Wrong place in a real part | **Answers in a distractor copy** | Candidates median / max | Queries at the 4 M cap | Engine ms median / p95 | Working MB median / max |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `all5bu` (sample) | 65.3 | 741,642 | 17,304,064 | 320 (4.91) | | 1,264 (363 / 589 / 22 / 127 / 163) | 5 | 2 | **0** | 188,300 / 2.8 M | 0 | 10.0 / 54.6 | 31 / 162 |
 | `e100` | 102.2 | 1,101,335 | 25,348,421 | 467 (4.57) | 3.8 GB | 1,216 (329 / 576 / 22 / 126 / 163) | 5 | 2 | **0** | 241,368 / 3.1 M | 0 | 32.8 / 86.6 | 31 / 176 |
 | `e250` | 249.2 | 2,443,767 | 55,429,653 | 1,013 (4.06) | 7.0 GB | 1,041 (276 / 535 / 24 / 125 / 81) | 2 | 2 | **0** | 471,519 / 6.4 M | 123 (all Venman) | 20.9 / 78.8 | 31 / 230 |
-@@E500@@
+| `e500` | 500.7 | 4,653,980 | 103,610,413 | not loaded | **killed at 10.9 GB** (exit 137, 25 s into the load) | - | - | - | - | - | - | - | - |
 | triples: `all5bu` (sample) | 65.3 | 741,642 | 33,347,211 triples | 432 (6.62) | | 1,264 (362 / 634 / 0 / 104 / 164) | 1 | 0 | **0** | 492,414 / 3.3 M | 0 | 31.8 / 67.4 | 97 / 219 |
 | triples: `e100` | 102.2 | 1,101,335 | 48,628,632 triples | 630 (6.17) | 5.2 GB | 1,263 (361 / 634 / 0 / 104 / 164) | 1 | 0 | **0** | 749,158 / 4.6 M | 3 | 19.0 / 48.4 | 144 / 270 |
 
@@ -402,14 +408,14 @@ with the triples.
   Venman and the Venman query inside Venman of section 3.1).
 - **Recall falls with the map size**: 1,264 -> 1,216 -> 1,041 found (-18% at 249 km). 231 of the 232 queries lost at
   249 km still have the true group on top; the ratio rule refuses them against a rival in a copy (Glen Shields copies
-  97, D2 copies 83, freeway copies 41). D2 halves (163 -> 81): its two mirrored copies are rivals for every D2 query.
+  97, D2 copies 83, freeway copies 41). D2 halves (163 -> 81): its two mirrored copies hold the rivals.
 - **Cost per query grows with the map**: median candidates 188,000 -> 241,000 -> 472,000 (x2.5 for x3.8 the map);
   123 Venman queries reach the 4 M candidate cap at 249 km (the cap then drops candidates; Venman still finds 125 of
   275). Engine time and the working memory median stay in the same range under load (the cap bounds the memory:
   largest 230 MB).
 - **Map memory per km stays flat** (GPU 4.9 -> 4.1 MB per km; the copies keep 80% of the objects). The host RAM of the
-  run grows linearly: 3.8 GB at 102 km, 7.0 GB at 249 km (about 28 MB per km at load; the engine cache in RAM plus
-  the conversions of `InplaceGrid`).
+  run grows with it: 3.8 GB at 102 km, 7.0 GB at 249 km (28-37 MB per km at load; the engine cache in RAM plus the
+  conversions of `InplaceGrid`), and the 500.7 km map was killed at 10.9 GB.
 
 ## 6. Proposal: datasets to add next (step F; no download)
 
@@ -463,7 +469,7 @@ KITTI-360 cvlibs.net/datasets/kitti-360; Wild-Places csiro-robotics.github.io/Wi
   rule; the copies are pessimistic rivals, but the direction is clear.
 - **Query cost grows with the map**: candidates x2.5 at 249 km; the cap is reached at 249 km.
 - **Host memory**: the engine's own build over a whole joint map needs 9.6 GB at 65 km; loading a map needs about
-  28 MB of RAM per km (7.0 GB at 249 km); @@HOSTNOTE@@
+  28 MB of RAM per km (7.0 GB at 249 km); the 500.7 km map does not load under the 10 GB rule (killed at 10.9 GB).
 - **Float32 count**: changes the count of 17% of the answers by 1-3 at 250 km from the map centre (section 2.1).
 - Christ Church stays weak (27 of 252 on its own map; the ratio rule in the self-similar hall, as the user noted).
 
@@ -539,7 +545,10 @@ Environment: `export WORK_ROOT=<repo>/data/work BOREAS_ROOT=<repo>/data/boreas`;
    town). The tie-break order stays the same, so today's answers do not change.
 6. **Host memory per km of map** (load: about 28 MB per km for the quads; build with the engine's rule: 9.6 GB at
    65 km): a streamed build and a lighter cache format (int32 indices, no host copy of the descriptors after the GPU
-   grid is built) are needed for 500 km under the 10 GB rule. @@DEC500@@
+   grid is built) are needed for 500 km under the 10 GB rule. Measured: the union build of 500.7 km needs 8.3 GB; the load
+   of it was killed at 10.9 GB. The allocation is the whole-map construction of the lookup grid (`InplaceGrid`,
+   `HashGrid`: all descriptors at once on the host, then on the GPU, where (from the code) the 103.6 M x 6 int64 cell indices take
+   5 GB); a chunked construction is an engine change, not done here (rule: do not raise the limit; report).
 7. **Query cost**: the candidates grow with the map; at 500 km a coarse first stage (the submaps or the hierarchical
    vote table of the scale plan, items S3 and S6) is needed if the time per query must stay flat.
 8. **Step F**: which dataset first (my recommendation: Boreas Road Trip routes, then VBR car sequences); the lead to

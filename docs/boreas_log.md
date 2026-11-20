@@ -2308,3 +2308,10 @@ checked copy of `v3_quat_nb_q` and `ours_gpu_tri_comb`).
   (`scale-v-gs-test-nbq`, `scale-k-gs-test-tri_comb-nr`), freeway 16,647 of 16,647 (`scale-v-fw-nbq`,
   `scale-k-fw-tri-comb`), Christ Church 252 of 252 (`scale-x-spires-obj1`); answer positions within 2.2e-11 m.
 - No other engine file changed. The joint map is an ordinary `LandmarkMap` (src/ellipse_recog/cross/joint.py).
+- **Results** (counts from `data/work/runs/cross-*/results/<pack>/<method>.jsonl`): reference joint map `all5bu`
+  (Glen Shields + freeway as one part in their common frame, Christ Church, Venman and D2 with the common values, each
+  part with its own stop list; 65.3 km): found own -> joint, quads / triples: Glen Shields validation 378 -> 363 /
+  391 -> 362, test 3,739 -> 3,625 / 3,817 -> 3,769, freeway 7,696 -> 11,649 / 8,355 -> 12,641 (FN found through the
+  Glen Shields map), Christ Church 27 -> 22 / 4 -> 0, Venman 511 -> 502 / 436 -> 421, D2 658 -> 639 / 648 -> 649; one
+  answer in another dataset. Leave one out: 1 false answer in 2 x 23,670 queries. Distractor test: 0 answers in a copy
+  at 102 and 249 km; the 500.7 km map does not load under 10 GB of RAM.
