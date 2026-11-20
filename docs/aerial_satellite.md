@@ -341,3 +341,182 @@ Found again drone to satellite at the true pose within 3 m, tune part (204 image
   footprints have a satellite roof within 3 m; 46% of the satellite roof centroids lie on a footprint polygon (2 m).
   Footprint vertices against satellite roof corners: 45% / 37% within 3 m. They are different landmark sets of the
   same buildings.
+
+## 12. Place recognition in the satellite map of the flight area (C)
+
+Landmarks: roof centroids (`seg_roof30`) in the drone images and in the satellite map (853 landmarks, 669 per km2,
+shift-corrected). Same split, queries (204 tune, 203 report, every 2.5 s), limits and runner as part 1; one image or a
+strip of 7 images (15 s). Not-in-map test (column "not in map answered"): per query, the map without every landmark
+within 150 m of the nadir points of the query's images (a map per query). Variants:
+
+- **quads** (part 1 engine path), scale known (measured height, prior 0.1, gate) and unknown (factor 0.5-2, no prior);
+- **triples, scale known, the CUDA reference `ours_gpu_tri_comb`**: it runs on these points **as they are**, no code
+  change: 3D points with z = 0 (the image is levelled, so the vertical is known; the two height numbers of its
+  5-number descriptor are 0), scale from the measured height (`aerial/tri_gpu.py` is glue: the map triples of the
+  engine, the stop list `cap_random` 20%, `TripleBackend` with the in-place lookup and the compact pipeline, the
+  decision of `ours_gpu`). Values set on the tune part (`configs/aerial/sat_tri3d_known.toml`): take 8, neighbourhood
+  80 m, spans 10-150 m, lookup tolerance (hash radius) 2 m, fit radius 3 m, vote cells 5 m and 10 deg, regroup 3 m,
+  count radius 3 m, final radius 2 m, pooled passes 8 / 3 / 3 m, candidate cap 4 million; decision ratio 1.5, eps 0.01;
+- **triples, scale-invariant** (new engine option `triple_2d`, `scale = 'normalised'`, 2 numbers: the triangle's
+  shape; the scale from the 3-pair similarity fits and the scale votes), with the measured height as a prior of 0.1
+  and with the scale unknown to a factor 0.5-2 (no prior).
+
+Decision values chosen on the tune part only (`scripts/aerial/sat_tune{2,3,4}.sh`): ratio 3 (the default) and 2
+refuse nearly every query; ratio 1.5 with eps 0.01 where it gave zero wrong places and zero not-in-map answers on
+tune, else eps 0.001 (`configs/aerial/sat_final/`, `scripts/aerial/sat_freeze.py`).
+
+### 12.1 Results on the satellite map of the flight area (1.27 km2; roof centroids, 853 map landmarks)
+
+Counts per run from `results/aerial-<part>-S-<family>-s<0|3>[-nim].csv` (`scripts/aerial/summary.py`). "First" = the
+best group of the engine is within 10 m and 5 deg of the truth (answered or not); the pose-search bound is the
+ceiling of any lookup on these landmarks. Times under load (another agent used the GPU); front-end time per query:
+3.2 s per drone image (SAM ViT-B, three keypoint nets and the SIFT motion, part 1; a strip reuses the images of the
+stream), map front-end 93 s for the 1.27 km2. Map bytes: PyTorch engine arrays (tuples, descriptors, landmarks); CUDA
+triples: landmarks plus 12 bytes per map triple after the 20% stop list, no stored descriptor.
+
+| Part | Query | Family | Landmarks | Found 10 m (= 5 m = 25 m) | Near | Wrong place | No answer | Not in map answered | First | Bound | Candidates | Engine ms (median / p95) | Map MB/km2 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| tune | image | quads, scale known | 15 | 8 | 0 | 0 | 196 | 0 / 204 | 46 | 107 | 925 | 10.2 / 12.5 | 0.94 |
+| tune | image | **triples CUDA, scale known** | 15 | **14** | 0 | 0 | 190 | 0 / 204 | 52 | 107 | 746 | **1.1 / 1.3** | **0.12** |
+| tune | image | triples shape, prior 0.1 | 15 | 10 | 0 | 0 | 194 | 0 / 204 | 52 | 107 | 26,283 | 9.2 / 11.8 | 0.44 |
+| tune | image | quads, scale 0.5-2 unknown | 15 | 8 | 0 | 0 | 196 | 0 / 204 | 35 | 107 | 805 | 11.2 / 15.0 | 1.00 |
+| tune | image | triples shape, scale 0.5-2 unknown | 15 | 11 | 0 | 0 | 193 | 0 / 204 | 37 | 107 | 27,122 | 8.9 / 11.5 | 0.46 |
+| tune | strip of 7 | quads, scale known | 38 | 36 | 0 | 0 | 168 | 0 / 204 | 65 | 156 | 9,443 | 14.2 / 15.1 | 0.94 |
+| tune | strip of 7 | **triples CUDA, scale known** | 38 | **47** | 0 | 0 | 157 | 0 / 204 | 82 | 156 | 3,762 | **1.2 / 1.6** | **0.12** |
+| tune | strip of 7 | triples shape, prior 0.1 | 38 | 42 | 0 | 0 | 162 | 0 / 204 | 79 | 156 | 181,568 | 11.7 / 15.2 | 0.44 |
+| tune | strip of 7 | quads, scale unknown | 38 | 22 | 0 | 0 | 182 | 0 / 204 | 47 | 156 | 11,954 | 14.8 / 17.5 | 1.00 |
+| tune | strip of 7 | triples shape, scale unknown | 38 | 32 | 0 | 0 | 172 | 0 / 204 | 57 | 156 | 227,096 | 14.0 / 28.1 | 0.46 |
+| **report** | image | quads, scale known | 9 | **3** | 0 | **0** | 200 | **0 / 203** | 23 | 47 | 143 | 8.4 / 12.6 | 0.94 |
+| **report** | image | **triples CUDA, scale known** | 9 | **5** | 0 | **0** | 198 | **0 / 203** | 31 | 47 | 170 | **1.0 / 1.1** | **0.12** |
+| **report** | image | triples shape, prior 0.1 | 9 | **3** | 0 | **0** | 200 | **0 / 203** | 27 | 47 | 7,936 | 26.1 / 42.9 | 0.44 |
+| **report** | image | quads, scale unknown | 9 | **2** | 0 | **0** | 201 | **0 / 203** | 21 | 47 | 108 | 9.7 / 14.8 | 1.00 |
+| **report** | image | triples shape, scale unknown | 9 | **6** | 0 | **0** | 197 | **0 / 203** | 25 | 47 | 8,151 | 8.9 / 12.8 | 0.46 |
+| **report** | strip of 7 | quads, scale known | 31 | **4** | 0 | **0** | 199 | **0 / 203** | 21 | 82 | 9,036 | 13.3 / 15.4 | 0.94 |
+| **report** | strip of 7 | **triples CUDA, scale known** | 31 | **16** | 0 | **0** | 187 | **0 / 203** | 33 | 82 | 2,345 | **1.1 / 1.3** | **0.12** |
+| **report** | strip of 7 | triples shape, prior 0.1 | 31 | **16** | 0 | **0** | 187 | **0 / 203** | 34 | 82 | 167,574 | 10.9 / 15.9 | 0.44 |
+| **report** | strip of 7 | quads, scale unknown | 31 | **3** | 0 | **0** | 200 | **0 / 203** | 14 | 82 | 4,847 | 15.6 / 52.2 | 1.00 |
+| **report** | strip of 7 | triples shape, scale unknown | 31 | **9** | 0 | **0** | 194 | **0 / 203** | 27 | 82 | 128,908 | 11.8 / 29.5 | 0.46 |
+
+Reading:
+
+- **Triples beat quads** on the same landmarks, as the user expected: report strips 16 (CUDA triples and shape
+  triples) against 4 (quads), tune 47 / 42 against 36; the true group comes first more often (report strips 33-34
+  against 21). The CUDA reference is 10 times faster than the PyTorch engines (1.1 ms) and has the smallest map
+  (0.12 MB/km2).
+- **No wrong place and no not-in-map answer** in any report row (and none on tune at the frozen values). Every found
+  answer (297 over all rows of both parts) is 0.1-2.0 m and at most 1.4 deg from the truth (median 0.8 m).
+- **Scale-invariant triples work**: with the scale unknown to a factor 0.5-2 the shape triples keep 6 / 9 of the
+  report found (prior 0.1: 3 / 16) and lose about a third on tune strips (32 against 42); quads lose more (22 against
+  36). Their cost is the lookup: two numbers per tuple give 10-50 times the candidates of the metric triples (median
+  8,000-230,000 per query), which the votes and the scale gate must sort out; the decision (ratio 1.5, the bound)
+  then refuses most right groups of single images (report: 24 of 27 right first groups refused with the prior).
+- **The decision is the main loss**: of the right first groups, report strips CUDA 17 of 33 and single images 26 of 31
+  were refused. The ratio rule needs the right group to count 1.5 times the best group elsewhere; with 9-38 roof
+  landmarks a group elsewhere matches 4-10 of them (the 3 pairs of its triple plus chance).
+- **The report part is harder than the tune part** in the landmarks, not in the engine: 9 roof landmarks per image
+  against 15, found again 0.28 against 0.37 (chance 0.10 against 0.04), pose-search bound 47 / 82 of 203 against 107 /
+  156 of 204 (`diag/sat_seg_roof30_report_*`). The south-east of the report part is hillside without roofs.
+- Against the pose-search bound the engine finds 16 of 82 (report strips) and 47 of 156 (tune strips): the loss is
+  half in the lookup (true group first 33 of 82) and half in the decision.
+
+## 13. The larger map (D): distractors and the mixed map, not real surroundings
+
+The tiles cover the flight area only (1.27 km2). Two substitutes, named for what they are:
+
+**(a) Distractor maps: cost and chance answers only.** The satellite landmarks of the flight area stay in place (the
+real part); mirrored, turned copies (80% of the landmarks kept, 0.05 m noise, own yaw; the recipe of the cross-dataset
+distractor test) fill a grid of cells around it (`aerial/distractors.py`; map tuples built per copy). A rotation
+cannot map the scene onto its mirror image, so no query has a true match in a copy. Queries: strips of 7 images, frozen
+values. Counts from `results/aerial-<part>-D<km2>-*.csv` (`scripts/aerial/distract_table.py`):
+
+| Map | Copies | Landmarks | Family | Map tuples | Map MB | Found tune / report | Answers in a copy | Wrong place (real part) | Candidates median (report) | Engine ms median (report) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1.27 km2 (no copies) | 0 | 853 | CUDA triples | 11,050 (after the stop list) | 0.15 | 47 / 16 | - | 0 / 0 | 2,345 | 1.1 |
+| 25 km2 | 13 | 9,775 | CUDA triples | 121,322 | 2 | 39 / 7 | 0 / 0 | 0 / 0 | 20,354 | 1.5 |
+| 625 km2 | 352 | 241,019 | CUDA triples | 2,976,858 | 42 | 22 / 2 | 0 / 0 | 0 / 0 | 484,560 | 5.2 |
+| 2,500 km2 (50 x 50 km) | 1,411 | 963,711 | CUDA triples | 11,905,471 | 166 | 17 / 1 | 0 / 0 | 0 / 0 | 1,934,032 | 14.8 |
+| 25 km2 | 13 | 9,775 | quads | 209,045 | 14 | 18 / 1 | 0 / 0 | 0 / 0 | 100,452 | 16.2 |
+| 625 km2 | 352 | 241,019 | quads | 5,128,961 | 332 | 5 / 0 | 0 / 0 | 0 / 0 | 520,147 | 33.9 |
+| 2,500 km2 | 1,411 | 963,711 | quads | 20,499,963 | 1,327 | 1 / 0 | 0 / 0 | 0 / 0 | 596,919 | 34.8 |
+| 25 km2 | 13 | 9,775 | shape triples (prior 0.1) | 151,548 | 6 | 24 / 2 | 0 / 0 | 0 / 0 | 1,891,637 | 29.0 |
+| 625 km2 | 352 | 241,019 | shape triples | 3,721,003 | 153 | 3 / 0 | 0 / 0 | 0 / 0 | 25,212,860 | 119.4 |
+| 2,500 km2 | 1,411 | 963,711 | shape triples (lookup chunk 16) | 14,881,239 | 611 | 0 / 0 | 0 / **1** | 0 / 0 | 4,635,674 | 354.0 |
+
+- **One answer falls in a copy**: the shape triples at 2,500 km2 answered one report strip (frame 9091, 18 roofs, count 9
+  against 6 elsewhere, log10 NFA -2.7) in a mirrored copy 19.5 km away; every other row has no answer in a copy and
+  no wrong place in the real part. For the metric triples and the quads the bound grows with the number of
+  candidate poses, so the decision gets stricter as the map grows.
+- **Found falls with the map size**: CUDA triples 47 to 17 (tune) and 16 to 1 (report) from 1.27 to 2,500 km2. The
+  roof layout of a town repeats in its mirrored copies; with 30-40 roofs per strip the right group does not stand
+  out by the ratio 1.5 against a copy. The copies are harder rivals than other real towns would be (same statistics,
+  many near-symmetric streets), so this is an estimate in the pessimistic direction for recall.
+- **Cost per km2 and per query**: CUDA triples 0.066 MB per km2 of map at 2,500 km2 (166 MB), 14.8 ms per query at
+  1.9 million candidates (the 4 million cap is not reached in the median); quads 0.53 MB per km2 (PyTorch engine) and
+  35 ms; the shape triples' two numbers give 25 million candidates per query already at 625 km2 (cap 4 million for the
+  fits) and 119 ms: the scale-free lookup does not scale without more numbers per tuple or a scale prior in the lookup.
+  The 2,500 km2 shape-triple run needed a smaller lookup chunk (16 probes; the default 512 asked for about 130 million
+  pairs at once and failed); same answers on 25 km2 (204 of 204 rows, 1e-14 m). The lookup stops after the chunk that
+  passes the 4 million cap, so the candidate count of that row (4.6 million) is near the cap and not comparable with
+  the 25 million of the 625 km2 row (chunks of 512 probes).
+
+**(b) Mixed map: satellite roofs inside the tiles, building footprints outside (50 x 50 km box, 71,817 landmarks).**
+Inside the tile box 853 satellite roof centroids, outside 70,964 Microsoft footprint centroids (`mixsat_seg_roof30`).
+Strips of 7 images, frozen values (`results/aerial-<part>-M2500-*.csv`):
+
+| Family | Map tuples | Map MB | Found tune / report | Wrong place tune / report | Candidates median (report) | Engine ms median (report) |
+|---|---|---|---|---|---|---|
+| CUDA triples | 841,226 | 12 | 25 / 2 | **1** / 0 | 100,018 | 2.1 |
+| quads | 1,439,967 | 93 | 10 / 1 | 0 / 0 | 449,173 | 29.4 |
+| shape triples | 1,050,797 | 43 | 10 / 3 | 0 / 0 | 7,311,151 | 80.7 |
+
+- The two sources agree weakly inside the tile box (section 11: 21% of the satellite roofs have a footprint centroid
+  within 3 m, 41% of the footprints a satellite roof), so the surroundings are a different landmark type with a
+  different density (footprints 30-50 per km2 outside the town against 669 satellite roofs per km2 inside). One tune
+  strip was answered at a wrong place (CUDA triples).
+
+**What a real 50 km test still needs:** satellite tiles of the surroundings (about 2,500 km2 at zoom 19-20: zoom 20 needs about 1,160 tiles per km2, 2.9 million tiles; zoom 19 about
+290 per km2, 0.73 million) from a source the user clears, then the same front-end
+(`scripts/aerial/sat_frontend.py`, 93 s per 1.27 km2 under load, so about 50 hours for 2,500 km2 on this GPU at the
+current SAM settings) and the same runs (`scripts/aerial/sat_final.sh`). Real surroundings are fields, hills and other
+villages; the test would show recall against real rivals instead of mirrored copies.
+
+## 14. Part 2: engine change, figures, commands, open points
+
+- **Engine change:** option `extra['tuple'] = 'triple_2d'` (2D triples; metric or shape), off by default; with it off
+  the 10 stored tune runs of part 1 give the same status in 2,040 of 2,040 rows (largest difference 1.3e-13 m;
+  `scripts/aerial/identity_check.py aerial-tune aerial-tune-ident`); `pytest` 389 passed, 6 skipped (5 more skips
+  than on boreas-eval: tests that need data under the worktree's empty `data/`). Log entry in `docs/boreas_log.md`.
+  The CUDA triple reference ran without any change (glue `aerial/tri_gpu.py`).
+- **Figures** (`data/work/demos/aerial/fig/`, with tiles: this machine only): `sat_mosaic.png` (the map with the 853
+  roof landmarks and the track), `sat_mosaic_crop.png` (200 m view: roof centroids, roof corners, tree segments),
+  `query_aerial-report-S-tri3d_known-s0_7466.png` (found: one image, 13 matched roofs, 0.95 m),
+  `query_aerial-report-S-tri3d_known-s3_4116.png` (refused: strip, the best group 294 m away with 9 matched roofs, shown
+  at that place). The part-1 query figures were redrawn: their drone landmarks had been drawn with the query scaled
+  by the measured height (up to 10% off in the left panel; the counts were not affected).
+- **Commands** (after `scripts/aerial/run_all.sh` of part 1):
+
+      export WORK_ROOT=/home/leonard/git/ellipse-recog/data/work
+      M="scripts/tools/mem_run.sh 8 env -u PYTHONPATH HF_HUB_OFFLINE=1 uv run python"
+      L=/home/leonard/git/ellipse-recog/scripts/tools/gpu_lock.sh
+      $M scripts/aerial/sat_mosaic.py                                  # mosaic, zoom check, extent
+      $M scripts/aerial/roma_oracle.py prepare --part tune --every 3 --n 70
+      $L shared scripts/tools/mem_run.sh 10 env -u PYTHONPATH \
+          /home/leonard/git/ellipse-recog/data/work/envs/romav2/.venv/bin/python -I scripts/aerial/roma_pairs.py \
+          $WORK_ROOT/demos/aerial/roma/pairs.txt $WORK_ROOT/demos/aerial/roma/out 5000 base
+      $M scripts/aerial/roma_oracle.py analyse --part tune --save-shift  # georeference shift (tune)
+      $M scripts/aerial/roma_oracle.py structure --part tune             # what RoMa matches
+      $L shared $M scripts/aerial/sat_frontend.py                        # satellite landmarks
+      $M scripts/aerial/diag.py --map sat --part tune --every 1 --radius 3 --half 650 [--bound] [--strip 3] --variants seg_roof30 ...
+      bash scripts/aerial/sat_tune2.sh; bash scripts/aerial/sat_tune3.sh; bash scripts/aerial/sat_tune4.sh   # tune choices
+      python3 scripts/aerial/sat_freeze.py                               # frozen configs
+      bash scripts/aerial/sat_final_all.sh; bash scripts/aerial/sat_d2500_tri2d.sh   # all frozen runs, both parts
+      env -u PYTHONPATH uv run python scripts/aerial/summary.py 'aerial-report-S-*'
+      env -u PYTHONPATH uv run python scripts/aerial/distract_table.py 'aerial-report-D*' 'aerial-report-M*'
+
+- **Open points for the user:**
+  - A real 50 km test needs satellite tiles of the surroundings from a cleared source (section 13).
+  - The decision is the main loss with sparse landmarks: half of the right first groups are refused by the ratio
+    rule (1.5). A rule that compares counts above the 3 pairs every triple brings, or more landmarks per query
+    (ground lines, tree crowns at the satellite scale), would be the next step; both are proposals, not done.
+  - The scale-free triples cost 10-50 times the candidates of the metric ones and do not scale to large maps without a
+    scale prior in the lookup (a coarse prior from a barometer or the planned altitude would cut it).

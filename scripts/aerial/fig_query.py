@@ -56,7 +56,7 @@ def main():
     acc = bool(z['accepted'])
     Rt, tt, st = z['true_R'], z['true_t'], float(z['true_s'])
     if acc:
-        Re, te, se = z['est_R'], z['est_t'], float(z['est_s'])
+        Re, te, se = z['est_R'][:2, :2], z['est_t'][:2], float(z['est_s'])
     else:
         gR, gt, gs = z['group_R'], z['group_t'], z['group_s']
         Re, te, se = (gR[0], gt[0], float(gs[0])) if len(gt) else (Rt, tt, st)
@@ -77,7 +77,7 @@ def main():
                   + '\nlevelled with gravity, heading unknown', fontsize=11)
     ax1.axis('off')
     # right: map around the answer (north up)
-    c = te if acc else tt
+    c = te                                           # the answer, or the best group of a refused query
     half = 110
     box = (c[0] - half, c[1] - half, c[0] + half, c[1] + half)
     sat = None
