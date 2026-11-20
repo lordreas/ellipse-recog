@@ -310,11 +310,17 @@ def cmd_run(a):
         m.name = name
         torch.cuda.synchronize()
         before = torch.cuda.memory_allocated()
+        torch.cuda.reset_peak_memory_stats()
         t0 = time.perf_counter()
         m.load_map(wd)
         torch.cuda.synchronize()
         load_s = time.perf_counter() - t0
-        info = dict(load_map_s=load_s, gpu_map_mb=(torch.cuda.memory_allocated() - before) / 2 ** 20,
+        load_peak = torch.cuda.max_memory_allocated() / 2 ** 20
+        # the load-time scratch (descriptor grid, sorts) stays in the caching allocator; give it back to the shared GPU
+        # (no effect on the answers)
+        torch.cuda.empty_cache()
+        info = dict(load_map_s=load_s, gpu_load_peak_mb=load_peak,
+                    gpu_map_mb=(torch.cuda.memory_allocated() - before) / 2 ** 20,
                     map_objects=int(len(m.lmap.xyz)), map_tuples=_map_tuples(m), n_views=int(m.n_views),
                     km=D.map_length_km(m.lmap.keyframes) if not joint else J.placement(wd)['km'],
                     config=m.config())

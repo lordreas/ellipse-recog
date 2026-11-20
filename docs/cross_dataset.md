@@ -164,7 +164,123 @@ files and RAM; run manifests `data/work/runs/cross-*/manifest.json`, logs `data/
 
 ## 3. Runs (step C)
 
-@@RUNS@@
+### 3.1 Own maps (identity) and the reference joint map `all5bu`
+
+**Own maps reproduce the stored runs** (`report.py identity`): same class in every query: Glen Shields validation
+523 of 523 (`v3_quat_nb_q` 378 found against `scale-v-gs-val-D2`, `ours_gpu_tri_comb` 391 against
+`scale-k-gs-validation-tri_comb-nr`), test 4,442 of 4,442 (3,739; 3,817), freeway 16,647 of 16,647 (7,696; 8,355),
+Christ Church 252 of 252 (27; 4); answer positions within 2.2e-11 m. Runs `cross-own-gs`, `-fw`, `-cc`; the forests
+have no stored run (`cross-own-venman`, `-d2`, `-venman_trunks`, `-d2_trunks`).
+
+**Own map -> joint map `all5bu`** (65.3 km; runs `cross-own-*`, `cross-joint-all5bu`; `tables/summary_own_all5bu.md`,
+`tables/change_all5bu.md`, lost queries `tables/change_all5bu_lost.csv`). Wrong place: none on the own maps.
+Candidates: median. Engine time: median, under load (own maps with one job at a time, the joint map with three to
+four GPU jobs at once; the times are not comparable between the two columns). Working memory: largest.
+
+| Pack | Method | Queries | Found own -> joint | Near joint | Wrong place joint (dataset) | Refused own -> joint | Candidates own -> joint | Engine ms own -> joint | Working MB own -> joint |
+|---|---|---|---|---|---|---|---|---|---|
+| GS validation | quads | 523 | 378 -> **363** | 0 | 0 | 145 -> 160 | 16,963 -> 211,131 | 2.5 -> 8.4 | 31 -> 64 |
+| | triples | 523 | 391 -> **362** | 0 | 0 | 132 -> 161 | 30,332 -> 443,375 | 2.1 -> 26.2 | 10 -> 124 |
+| GS test | quads | 4,442 | 3,739 -> **3,625** | 0 | 0 | 703 -> 817 | 10,121 -> 114,888 | 2.4 -> 6.0 | 31 -> 67 |
+| | triples | 4,442 | 3,817 -> **3,769** | 0 | 0 | 625 -> 673 | 19,618 -> 247,516 | 1.8 -> 23.0 | 10 -> 153 |
+| Freeway | quads | 16,647 | 7,696 -> **11,649** | 10 | 0 | 8,940 -> 4,988 | 92,849 -> 127,610 | 5.7 -> 6.9 | 32 -> 67 |
+| | triples | 16,647 | 8,355 -> **12,641** | 1 | 0 | 8,290 -> 4,005 | 368,225 -> 399,633 | 9.9 -> 27.7 | 198 -> 244 |
+| Christ Church | quads | 252 | 27 -> **22** | 0 | **1 (Venman)** | 225 -> 229 | 2,003 -> 230,572 | 1.6 -> 14.3 | 31 -> 43 |
+| | triples | 252 | 4 -> **0** | 0 | 0 | 248 -> 252 | 7,069 -> 1,300,234 | 1.4 -> 40.6 | 4 -> 219 |
+| Venman | quads | 1,100 | 511 -> **502** | 3 | **1 (Venman, 47 m, turned 177 deg)** | 589 -> 594 | 999,451 -> 1,647,132 | 30.6 -> 50.0 | 117 -> 174 |
+| | triples | 1,100 | 436 -> **421** | 0 | 0 | 664 -> 679 | 359,827 -> 1,297,326 | 15.2 -> 54.8 | 63 -> 217 |
+| D2 | quads | 706 | 658 -> **639** | 14 | 0 | 35 -> 53 | 14,578 -> 183,114 | 8.0 -> 14.1 | 31 -> 88 |
+| | triples | 706 | 648 -> **649** | 3 | 0 | 56 -> 54 | 17,757 -> 388,584 | 2.4 -> 34.7 | 4 -> 101 |
+
+- **Freeway +3,953 / +4,286:** the FN set (5,178 Glen Shields frames) is now found through the Glen Shields map of the
+  same part (FN 12 -> 4,199 quads, 23 -> 4,371 triples). The other freeway sets lose: FA 5,342 -> 5,236, FB 550 -> 539,
+  FC 1,773 -> 1,662, FE 19 -> 13 (quads); FA 5,497 -> 5,467, FC 2,252 -> 2,219 (triples).
+- **Glen Shields** loses in sets C and D (the part of the route the freeway map also covers, and the end of it):
+  quads C 1,487 -> 1,427, D 1,237 -> 1,185 (test); the not-in-map set E stays at 0 answers in every run.
+- **Answers in another dataset: 1** (a Christ Church hall query, 40 objects, answered in Venman with 21 matched, rival
+  7, bound 10^-2.1). One Venman answer is wrong inside Venman. No town or freeway query is answered in a forest.
+
+### 3.2 Why queries are lost (rule that refused them)
+
+`report.py change` takes the decision terms that every result row stores (top count, best group more than 5 m away,
+log10 bound with and without the local term, H, p, the first 8 groups and their positions) and names the rule:
+
+| Pack | Method | Lost / gained | Refused by: ratio only / bound (global term) / bound (local term) / ratio and bound / answered elsewhere | Dataset of the rival group (best group more than 5 m away) | True group among the 8 groups |
+|---|---|---|---|---|---|
+| GS validation | quads | 18 / 3 | 7 / 0 / 0 / 11 / 0 | Venman 9, D2 5, freeway 2, CC 1, GS 1 | 7 of 18 |
+| | triples | 33 / 4 | 29 / 0 / 0 / 4 / 0 | D2 23, Venman 6, freeway 3, GS 1 | 29 of 33 |
+| GS test | quads | 123 / 9 | 55 / 2 / 0 / 66 / 0 | Venman 60, D2 38, freeway 15, GS 10 | 58 of 123 |
+| | triples | 52 / 4 | 46 / 0 / 0 / 6 / 0 | D2 35, freeway 10, GS 7 | 46 of 52 |
+| Freeway | quads | 318 / 4,271 | 85 / 18 / 0 / 214 / 1 | Venman 171, freeway 86, D2 43, GS 15, CC 3 | 101 of 318 |
+| | triples | 307 / 4,593 | 141 / 1 / 0 / 165 / 0 | freeway 234, Venman 28, GS 24, D2 21 | 155 of 307 |
+| Christ Church | quads | 20 / 15 | 13 / 0 / 1 / 6 / 0 | Venman 15, D2 4, CC 1 | 13 of 20 |
+| | triples | 4 / 0 | 4 / 0 / 0 / 0 / 0 | D2 4 | 4 of 4 |
+| Venman | quads | 53 / 44 | 13 / 7 / 3 / 29 / 1 | Venman 44, freeway 6, D2 3 | 16 of 53 |
+| | triples | 103 / 88 | 100 / 0 / 0 / 3 / 0 | Venman 72, D2 31 | 100 of 103 |
+| D2 | quads | 30 / 11 | 0 / 2 / 0 / 19 / 9 | D2 21, freeway 6, Venman 2, GS 1 | 10 of 30 |
+| | triples | 5 / 6 | 4 / 0 / 0 / 0 / 1 | D2 5 | 5 of 5 |
+
+Reading:
+
+- **The forests at the common values are the rivals.** Venman and D2 extracted with the Boreas values hold 190-330
+  objects per scan and 12,700-37,500 objects per km. A town query placed at a wrong pose in such a forest matches many
+  objects by chance: the lost Glen Shields quad queries have a rival with a median count of 14-16 against a true group
+  of 51-78, so the ratio rule (3 x) refuses some, and the forests' many candidates take vote groups: for 76 of the 141
+  lost Glen Shields quad queries the true group is not among the 8 groups at all (the query has no chance to be
+  answered). The bound alone refuses few: of the 1,066 lost queries (all rows), ratio rule alone 497, ratio and bound
+  523, bound alone 30 (global term) and 4 (local term), answered elsewhere 12.
+- **Without the dense forests** the losses mostly vanish (map `nof` = Boreas + Christ Church; map `all5bt` = the
+  forests at their own "trunks" values, labelled, not one extractor): Glen Shields validation quads 378 / 371 / 371,
+  test 3,739 / 3,704 / 3,700 (own / `nof` / `all5bt`); triples 391 / 385 / 384 and 3,817 / 3,805 / 3,804. The small
+  rest (-7, -35 quads) comes from the Boreas part itself (not analysed per query; the two Boreas maps overlap, the
+  joined part is denser there and p rises, section 2.1).
+- **The ratio rule compares raw counts between places of different density.** This is the measured limit of the
+  decision for a joint map; changing it is a method change (section 9).
+- Christ Church is fragile on any map (weak counts at the ratio limit, docs/spires_e2e.md): `nof` gives 33 and 7
+  found (own 27 and 4) without any forest; the yaw and offset of the part move bins and cells.
+
+### 3.3 The variants of the joint map (found; wrong place in brackets)
+
+| Pack | Method | Own | `all5`: apart | `all5b`: engine's stop list | **`all5bu`: union (reference)** | `nof`: Boreas + CC | `all5bt`: forests at "trunks" |
+|---|---|---|---|---|---|---|---|
+| GS validation | quads | 378 | 246 | 367 | **363** | 371 | 371 |
+| | triples | 391 | 197 | 370 | **362** | 385 | 384 |
+| GS test | quads | 3,739 | 2,716 (5) | 3,678 | **3,625** | 3,704 | 3,700 |
+| | triples | 3,817 | 2,658 | 3,788 | **3,769** | 3,805 | 3,804 |
+| Freeway | quads | 7,696 | 7,430 (4,280) | 11,895 | **11,649** | 11,926 | |
+| | triples | 8,355 | 8,126 (4,410) | 12,693 (1) | **12,641** | 12,700 | |
+| Christ Church | quads | 27 | 27 | 28 | **22 (1)** | 33 | 34 |
+| | triples | 4 | 1 | 1 | **0** | 7 | 5 |
+| Venman | quads | 511 | 409 (2) | 396 | **502 (1)** | | 237 -> 200 (trunks) |
+| | triples | 436 | 443 | 444 | **421** | | 129 -> 101 (trunks) |
+| D2 | quads | 658 | 623 | 629 | **639** | | 475 -> 389 (trunks) |
+| | triples | 648 | 650 | 649 | **649** | | 533 -> 362 (trunks) |
+
+- `all5` (Glen Shields and freeway apart): the 4,280 / 4,410 "wrong places" of the freeway are FN frames answered in
+  the Glen Shields copy, and the 5 Glen Shields ones are answers in the freeway copy (43.5 km off in the joint frame,
+  turned by the 149 deg between the two parts' yaws): the right place in the other copy. The ratio rule refuses many
+  more (Glen Shields validation 378 -> 246; 131 of the 133 lost have their rival in the freeway copy).
+- `all5b` (the engine's stop list over the whole map): Venman finds 106 quads fewer than with the union (54% of
+  its quads removed); the freeway and Glen Shields gain a little (their share removed drops to 7-9%). One freeway triple answer
+  is 1,469 m off inside the freeway (FC; count 43, rival 14, bound 10^-4.5): a false answer that the own map does not
+  give.
+- The forests at their own values ("trunks", 25-36 objects per scan) lose much more in the joint map (D2 475 -> 389
+  quads, 533 -> 362 triples): with few objects per query the bound needs a lower chance rate, and H grew by
+  log10 2 (256 -> 26,183 views). The common values find more on both forests on their own maps (Venman 511 against 237
+  quads; D2 658 against 475) and keep it in the joint map.
+
+### 3.4 Fall-off with the distance to the map drive
+
+Freeway without FN (11,469 queries), quads, found / queries per band of the distance to the nearest freeway map
+keyframe (the bands of docs/scale_plan.md section 10.4):
+
+| m | 0-5 | 5-15 | 15-20 | 20-25 | 25-30 | 30-35 | 35-40 | 40-45 | 45-50 | 50-60 | 60-70 | 70-80 | 80-100 | 100-150 | > 150 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| own map | 5,540 / 5,902 | 351 / 364 | 279 / 467 | 266 / 427 | 59 / 61 | 383 / 710 | 286 / 1,023 | 423 / 1,693 | 78 / 575 | 14 / 53 | 4 / 26 | 0 / 16 | 1 / 28 | 0 / 34 | 0 / 90 |
+| joint `all5bu` | 5,426 | 348 | 269 | 255 | 55 | 369 | 275 | 386 | 54 | 9 | 3 | 0 | 1 | 0 | 0 |
+
+The joint map costs 2% at 0-5 m and up to 30% of the found at 45-60 m (weak far-carriageway groups lose the ratio
+rule against forest rivals first).
 
 ## 4. Leave one dataset out (step D)
 
@@ -174,7 +290,26 @@ all5bu`). Leaving out Glen Shields or the freeway leaves the other Boreas map in
 place through the other map is right (found), not false. Every other answer is a false answer. Runs `cross-loo-*`
 (`report.py loo`, `tables/loo.md`).
 
-@@LOOTABLE@@
+| Left out | Queries | Method | Answers | Found (true place, through the other Boreas map) | Near | **False answers** (part they landed in) | Refused |
+|---|---|---|---|---|---|---|---|
+| Glen Shields | 523 + 4,442 | quads | 1,096 | 117 + 975 | 0 + 4 | **0** | 406 + 3,463 |
+| | | triples | 1,306 | 151 + 1,153 | 0 + 2 | **0** | 372 + 3,287 |
+| Freeway | 16,647 | quads | 4,398 | 4,398 | 0 | **0** | 12,249 |
+| | | triples | 4,586 | 4,586 | 0 | **0** | 12,061 |
+| Christ Church | 252 | quads | 1 | 0 | 0 | **1** (Venman; 21 of 40 objects matched, rival 7, bound 10^-2.1) | 251 |
+| | | triples | 0 | 0 | 0 | **0** | 252 |
+| Venman | 1,100 | quads | 0 | | | **0** | 1,100 |
+| | | triples | 0 | | | **0** | 1,100 |
+| D2 | 706 | quads | 0 | | | **0** | 706 |
+| | | triples | 0 | | | **0** | 706 |
+
+- **One false answer in 2 x 23,670 leave-one-out queries** (both methods): the Christ Church hall query `c3ac15360f90e316` with 40
+  objects, answered in Venman, the same query and the same answer as in the full joint map (section 3.1). Its bound
+  (10^-2.1) is just below the 10^-2 of the rule; its 21 matches lie in a dense forest.
+- Leaving out Glen Shields or the freeway shows the overlap: the freeway map finds 117 of 523 Glen Shields validation
+  queries (quads) at the true place, the Glen Shields map 4,398 freeway queries (mostly FN, the Glen Shields frames).
+- The forests' queries are never answered in a town or on the freeway, and the town and freeway queries never in a
+  forest, in any leave-one-out run.
 
 ## 5. Distractor test to 500 km (step E; cost and chance answers only)
 
