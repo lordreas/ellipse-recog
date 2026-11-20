@@ -226,6 +226,7 @@ def members(inv0, inv1, table, cand, pool_, mtup, capacity: int):
 
 def best(t: HashTable, groups: int, nq: int, nm: int):
     """Best packed support per (group, query object) and per (group, map object) (as ``pool_runs``)."""
+    K.check_key_limits(nq, nm)
     dev = t.keys.device
     bestq = torch.zeros(groups * nq, dtype=torch.int64, device=dev)
     bestm = torch.zeros(groups * nm, dtype=torch.int64, device=dev)

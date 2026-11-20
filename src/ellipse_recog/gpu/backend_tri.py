@@ -65,8 +65,7 @@ class TripleBackend:
     (``core.lookup.object_grid``: dense cells, occupied cells only for wide maps)."""
 
     def __init__(self, xm: np.ndarray, tuples: np.ndarray, hashes: np.ndarray, cfg, device: str = 'cuda',
-                 lookup: dict | None = None):
-        from ..core.lookup import object_grid
+                 lookup: dict | None = None, count_local: bool = False, count_center=None):
         self.cfg, self.opt = cfg, check_config(cfg)
         self.device = device
         unknown = set(lookup or {}) - set(LOOKUP_DEFAULTS)
@@ -74,7 +73,7 @@ class TripleBackend:
             raise ValueError(f'unknown lookup options {sorted(unknown)}')
         self.lk = {**LOOKUP_DEFAULTS, **(lookup or {})}
         xm = np.asarray(xm, np.float64)
-        assert len(xm) < 1 << 23, 'pooled-pair keys pack 23 bits per map object'
+        K.check_key_limits(n_map=len(xm))
         self.xm = torch.as_tensor(xm, device=device).contiguous()
         self.T = len(tuples)
         self.cap = int(cfg.query_cap)
@@ -95,7 +94,8 @@ class TripleBackend:
             self.grid = KT.TripleGrid(hashes, cfg.hash_radius)
         else:
             raise ValueError(f"unknown lookup kind {self.lk['kind']!r}")
-        self.objects = K.ObjectGridT(object_grid(xm, cfg.count_radius))
+        # count grid: the reference, or the option count_local / the test count_center (docs/scale_limits.md)
+        self.objects = K.count_grid(xm, cfg.count_radius, self.xm, count_local, count_center)
         self.radii = torch.as_tensor(np.asarray(cfg.pool_radii, np.float64), device=device)
         self.n_ang = int(round(2 * math.pi / math.radians(cfg.vote_angle_deg)))
         self.ang_step = 2 * math.pi / self.n_ang

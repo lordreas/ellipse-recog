@@ -26,6 +26,9 @@ from pathlib import Path
 import numpy as np
 import torch
 
+# key fields of the pooled pairs and of the match count (docs/scale_limits.md)
+from .limits import CK_EBITS, PK_MBITS, PK_QBITS, check_key_limits  # noqa: F401
+
 SRC = Path(__file__).with_name('cuda') / 'backend.cu'
 PERM = np.array(list(permutations(range(4))), dtype=np.int32)          # (24, 4), itertools order
 COMBO = np.array(list(combinations(range(5), 3)), dtype=np.int32)      # (10, 3)
@@ -325,6 +328,7 @@ def vote_members(inv0, inv1, t0, t1, keys, kept, pool_, mtuples):
 
 
 def pool_runs(skey, groups: int, nq: int, nm: int):
+    check_key_limits(nq, nm)
     n = len(skey)
     dev = skey.device
     packed = torch.empty(n, dtype=torch.int64, device=dev)
@@ -353,10 +357,57 @@ class ObjectGridT:
         # as a multiplication by the float32 reciprocal
         self.scalars = (i32(og.nx), i32(og.ny), np.float32(lo[0]), np.float32(lo[1]),
                         np.float32(1.0) / np.float32(c), np.float32(r), np.float32(r * r),
-                        np.float32(1.0) / np.float32(r * r), *(f64(v) for v in og.center.cpu().numpy()))
+                        np.float32(1.0) / np.float32(r * r), *(f64(v) for v in og.center.cpu().numpy()),
+                        *LOCAL_OFF)
+        self.local = False
 
 
-def group_solve(skey, packed, bestq, bestm, ng, groups: int, xq, xm, grid: ObjectGridT, radii, final_radius: float):
+# the kernel arguments of the option count_local when it is off: olocal, lo x, lo y, cell, radius, xm
+LOCAL_OFF = (i32(0), f64(0.0), f64(0.0), f64(0.0), f64(0.0), None)
+
+
+class ObjectGridL:
+    """Kernel arguments of the count grid of the option ``count_local`` (``count_grid.local_grid``; docs/scale_limits.md):
+    no float32 positions (``ox`` is null), the kernels read the float64 map objects ``xm`` (the back-end's GPU copy)
+    through the entry's object id. The float32 scalars of the radius test are those of ``ObjectGridT``."""
+
+    def __init__(self, xyz: np.ndarray, radius: float, xm: torch.Tensor):
+        from .count_grid import local_grid
+        g = local_grid(np.asarray(xyz, np.float64), radius)
+        dev = xm.device
+        t = lambda a: torch.as_tensor(np.ascontiguousarray(a), dtype=torch.int64, device=dev)  # noqa: E731
+        self.og = None
+        self.ox = None
+        self.ids, self.start, self.count = t(g['oid']), t(g['ostart']), t(g['ocount'])
+        self.okeys, self.nkeys = (None, 0) if g['okeys'] is None else (t(g['okeys']), len(g['okeys']))
+        self.xm = xm
+        r = float(radius)
+        self.scalars = (i32(g['nx']), i32(g['ny']), np.float32(0.0), np.float32(0.0), np.float32(0.0), np.float32(r),
+                        g['orad2'], g['oinv_r2'], f64(0.0), f64(0.0), f64(0.0),
+                        i32(1), f64(g['lo'][0]), f64(g['lo'][1]), f64(g['c']), f64(g['r']), xm)
+        self.local = True
+
+    def nbytes(self) -> int:
+        return sum(a.nbytes for a in (self.ids, self.start, self.count, self.okeys) if a is not None)
+
+
+def count_grid(xyz: np.ndarray, radius: float, xm: torch.Tensor | None = None, local: bool = False,
+               center=None):
+    """The count grid of the back-ends: the reference (``ObjectGridT`` of ``core.lookup.object_grid``: float32 positions
+    relative to the map centre; ``center`` replaces the mean of the map objects, a test of the precision) or, with
+    ``local``, the grid of the option ``count_local`` (``ObjectGridL``; needs ``xm``, the float64 map objects on the GPU,
+    in the order of ``xyz``)."""
+    from ..core.lookup import object_grid
+    if local:
+        if center is not None:
+            raise ValueError('count_center is a test of the reference count (count_local off)')
+        return ObjectGridL(xyz, radius, xm)
+    if center is None:
+        return ObjectGridT(object_grid(np.asarray(xyz, np.float64), radius))
+    return ObjectGridT(object_grid(np.asarray(xyz, np.float64), radius, center=np.asarray(center, np.float64)))
+
+
+def group_solve(skey, packed, bestq, bestm, ng, groups: int, xq, xm, grid, radii, final_radius: float):
     """One block per group: pooled fit, passes, match count, final fits. Returns (out (groups, 27) float64,
     matches (groups, nq, 2) int32)."""
     nq, nm = len(xq), len(xm)
@@ -475,6 +526,7 @@ def q2_members(cand, pool_, xq, tup, xm, fit_radius: float, cell: float, yaw_ste
 def q2_pool_runs(skey, groups: int, nq: int):
     """``pool_runs`` with the per-map-object maxima in a hash table. Returns (packed, bestq, table keys, values,
     table bits)."""
+    check_key_limits(nq)
     n, dev = len(skey), skey.device
     tbits = max(10, int(2 * n).bit_length())
     packed = torch.empty(n, dtype=torch.int64, device=dev)
@@ -485,7 +537,7 @@ def q2_pool_runs(skey, groups: int, nq: int):
     return packed, bestq, hk, hv, tbits
 
 
-def q2_group_solve(skey, packed, bestq, hk, hv, tbits: int, ng, groups: int, xq, xm, grid: ObjectGridT, radii,
+def q2_group_solve(skey, packed, bestq, hk, hv, tbits: int, ng, groups: int, xq, xm, grid, radii,
                    final_radius: float):
     """``group_solve`` with the hash table of ``q2_pool_runs``."""
     nq, nm = len(xq), len(xm)

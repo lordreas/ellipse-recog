@@ -91,7 +91,8 @@ class BatchResult:
 
 class Backend:
     def __init__(self, index, cfg, *, cap: int = 1024, take: int | None = None, impl: str = 'kernels',
-                 lookup=None, fused: bool = False, lookup_chunk: int | None = None, device: str = 'cuda'):
+                 lookup=None, fused: bool = False, lookup_chunk: int | None = None, device: str = 'cuda',
+                 count_local: bool = False, count_center=None):
         if take is not None and not 3 <= take <= 5:
             raise NotImplementedError('query tuples: the map rule of tuple_pool or wide_pool with 3 to 5 neighbours')
         d = index.descriptor
@@ -101,6 +102,10 @@ class Backend:
             raise ValueError(f'unknown impl {impl!r}')
         self.index, self.cfg, self.cap, self.impl, self.fused, self.device = index, cfg, cap, impl, fused, device
         self.take, self.lookup_chunk = take, lookup_chunk
+        # match count of the vote decision (docs/scale_limits.md): count_local (option, off by default) takes the
+        # differences to the map objects in float64; count_center (a precision test of the reference count) replaces
+        # the map centre of its float32 positions
+        self.count_local, self.count_center = bool(count_local), count_center
         self._cap_order = None
         self.fused_votes = True
         self.no_kept_wait = True             # all candidates in the vote kernels: no wait for the kept fits
@@ -316,10 +321,9 @@ class Backend:
 
     def _ensure_vote_grid(self):
         if self._vote_grid is None:              # the engine's rule: dense cells, occupied cells only for wide maps
-            from ..core.lookup import object_grid
-            self._vote_grid = K.ObjectGridT(object_grid(np.asarray(self.index.xy, np.float64),
-                                                        self.cfg.verification_radius))
-            assert len(self.index.xy) < 1 << 23
+            self._vote_grid = K.count_grid(np.asarray(self.index.xy, np.float64), self.cfg.verification_radius,
+                                           self.xm, self.count_local, self.count_center)
+            K.check_key_limits(n_map=len(self.index.xy))
 
     def run_vote_compact(self, x_np: np.ndarray, vote: dict, timed: bool = False, member_cap: int | None = None) -> dict:
         """``run_vote`` with 8 bytes per candidate (docs/scale_quads.md, item S2 of the scale plan for the quads; needs

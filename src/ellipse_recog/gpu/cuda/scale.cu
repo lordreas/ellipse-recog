@@ -269,7 +269,7 @@ extern "C" __global__ void s2_regroup(const i64* __restrict__ cand, const int* _
 #pragma unroll
     for (int a = 0; a < 3; ++a)
         hash_insert(hkeys, hcount, tbits, (unsigned long long)((g << 56) | ((i64)qv[a] << 36) | (i64)mv[a]));
-    if (hash_insert(dkeys, nullptr, dbits, (unsigned long long)((g << 40) | ((i64)t * n_map_tuples + row))))
+    if (hash_insert(dkeys, nullptr, dbits, (unsigned long long)((g << RK_GSHIFT) | ((i64)t * n_map_tuples + row))))
         atomicAdd(gvotes + g, 1ULL);
 }
 

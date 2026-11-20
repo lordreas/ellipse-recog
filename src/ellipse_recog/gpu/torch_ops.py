@@ -134,8 +134,9 @@ def kabsch(S: torch.Tensor, Tm: torch.Tensor, solver: str = 'horn'):
 class ObjectGrid:
     """Map objects in a dense 2D grid (cell = 2 x radius, 4 cells per lookup), 3D distance test."""
 
-    def __init__(self, xyz: np.ndarray, radius: float):
-        self.center = torch.as_tensor(xyz.mean(0), device=DEV)
+    def __init__(self, xyz: np.ndarray, radius: float, center=None):
+        # center: the origin of the float32 positions (default the mean; a precision test, docs/scale_limits.md)
+        self.center = torch.as_tensor(xyz.mean(0) if center is None else center, device=DEV)
         x = (torch.as_tensor(xyz, device=DEV) - self.center).float()
         self.r, self.c, self.n = radius, 2 * radius, len(x)
         self.lo = x[:, :2].min(0).values - self.c

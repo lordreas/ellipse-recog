@@ -38,6 +38,21 @@ typedef long long i64;
 #define TRI_OZ (1LL << 11)
 #endif
 
+// Key fields of the pooled pairs and of the match count (docs/scale_limits.md; widened on 2026-11-20 from 23 bits of the
+// map object, the values in Python: gpu/kernels.py PK_QBITS, PK_MBITS, CK_EBITS).
+// - Pooled-pair support: support << 40 | (2^40 - 1 - (q << PK_MBITS | m)), support < 2^23 (bits 40-62), query object
+//   q < 2^PK_QBITS, map object m < 2^PK_MBITS. Ties go to the lower (q, m) in lexicographic order for every split of
+//   the 40 bits, so the split changes no choice.
+// - Count key: (quantised squared distance, 20 bits) << CK_EBITS | entry of the object grid, entry < 2^CK_EBITS (the
+//   object ids are int32: < 2^31). The order of (distance, entry) does not depend on CK_EBITS.
+#define PK_QBITS 13
+#define PK_MBITS 27
+#define CK_EBITS 32
+#define CK_EMASK ((1LL << CK_EBITS) - 1)
+// Distinct (query triple, map triple) pairs of the regroup votes (triples): group << RK_GSHIFT | (t * map triples + row),
+// t < query_cap; the pair field holds 2^56 (was 2^40: 1.07 G map triples at query_cap 1024)
+#define RK_GSHIFT 56
+
 // =============================================================================================
 // lookup (lookup_inplace.cu): reference cells of 2 x radius, radius test in float32
 // =============================================================================================
@@ -840,6 +855,54 @@ IM_D void v3_query_frame(const double* __restrict__ xq, const int* __restrict__ 
     for (int d = 0; d < 3; ++d) v[d] /= lv;
     w[0] = u[1] * v[2] - u[2] * v[1]; w[1] = u[2] * v[0] - u[0] * v[2]; w[2] = u[0] * v[1] - u[1] * v[0];
     for (int d = 0; d < 3; ++d) { F[3 * d] = u[d]; F[3 * d + 1] = v[d]; F[3 * d + 2] = w[d]; }
+}
+
+// =============================================================================================
+// match count with the option `count_local` (docs/scale_limits.md; off by default)
+// =============================================================================================
+
+// The nearest map object of the query object a at the pose (R, t) with every number that depends on the place in
+// float64: the moved query object p = R a + t, its cell in the grid of gpu/count_grid.local_grid (origin lo, cell c =
+// 2 x radius r, cells in float64), and the differences of the map objects xm (float64, original ids oid) to p. On these
+// differences, cast to float32, the float32 arithmetic of the reference count follows unchanged (sum order, radius
+// test, 20-bit quantised distance, tie by the grid entry). So the count does not depend on where the map centre lies
+// (the reference count rounds the positions relative to the map centre to float32: 16 mm apart at 250 km).
+// Returns (quantised squared distance << CK_EBITS | entry) of the nearest map object within the radius, or the
+// sentinel; bd: its float32 squared distance.
+IM_HD i64 count_near_local(const double (&R)[9], double t0, double t1, double t2, double ax, double ay, double az,
+                           const double* xm, const i64* oid, const i64* ostart, const i64* ocount, const i64* okeys,
+                           int nkeys, int onx, int ony, double lox, double loy, double c, double r, float orad2,
+                           float oinv_r2, float& bd)
+{
+    const double px = (R[0] * ax + R[1] * ay + R[2] * az) + t0;
+    const double py = (R[3] * ax + R[4] * ay + R[5] * az) + t1;
+    const double pz = (R[6] * ax + R[7] * ay + R[8] * az) + t2;
+    const i64 bx = (i64)floor(((px - r) - lox) / c);
+    const i64 by = (i64)floor(((py - r) - loy) / c);
+    i64 best = 0x7fffffffffffffffLL;
+    for (int k = 0; k < 4; ++k) {
+        const i64 cx = bx + (k >> 1), cy = by + (k & 1);
+        if (cx < 0 || cx >= onx || cy < 0 || cy >= ony) continue;
+        const i64 cid = cx * ony + cy;
+        i64 s0 = 0, n0 = 0;
+        if (!okeys) { s0 = ostart[cid]; n0 = ocount[cid]; }
+        else {                                     // occupied cells only: binary search of the sorted cell ids
+            int a = 0, b = nkeys;
+            while (a < b) { const int m = (a + b) >> 1; if (okeys[m] < cid) a = m + 1; else b = m; }
+            if (a < nkeys && okeys[a] == cid) { s0 = ostart[a]; n0 = ocount[a]; }
+        }
+        for (i64 e = s0; e < s0 + n0; ++e) {
+            const i64 id = oid[e];
+            const float dx = __double2float_rn(xm[3 * id] - px), dy = __double2float_rn(xm[3 * id + 1] - py),
+                        dz = __double2float_rn(xm[3 * id + 2] - pz);
+            const float d2 = __fadd_rn(__fadd_rn(__fmul_rn(dx, dx), __fmul_rn(dz, dz)), __fmul_rn(dy, dy));
+            if (d2 <= orad2) {
+                const i64 pk = ((i64)__fmul_rn(__fmul_rn(d2, oinv_r2), 1048575.f) << CK_EBITS) | e;
+                if (pk < best) { best = pk; bd = d2; }
+            }
+        }
+    }
+    return best;
 }
 
 #endif  // ITEM_MATH_CUH

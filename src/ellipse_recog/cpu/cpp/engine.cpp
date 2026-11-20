@@ -95,6 +95,9 @@ struct CMap {
     const i64* exrow;          // side table: rows (sorted) whose offsets do not fit, and their four objects
     const int* ext;
     i64 nexc;
+    // option count_local (docs/scale_limits.md): the grid of gpu/count_grid.local_grid (ox unused; positions from xm)
+    int olocal, pad3;
+    double llox, lloy, lc, lr;
 };
 
 struct CParams {
@@ -1044,31 +1047,36 @@ static int match_count(const CMap& M, const double (&R)[9], double t0, double t1
     const double tx = t0 - M.ocx, ty = t1 - M.ocy, tz = t2 - M.ocz;
     for (int i = 0; i < nq; ++i) {
         const double ax = xq[3 * i], ay = xq[3 * i + 1], az = xq[3 * i + 2];
-        const float px = (float)((R[0] * ax + R[1] * ay + R[2] * az) + tx);
-        const float py = (float)((R[3] * ax + R[4] * ay + R[5] * az) + ty);
-        const float pz = (float)((R[6] * ax + R[7] * ay + R[8] * az) + tz);
-        const i64 bx = (i64)floorf(((px - M.orad) - M.olox) * M.oc_inv);
-        const i64 by = (i64)floorf(((py - M.orad) - M.oloy) * M.oc_inv);
         i64 best = 0x7fffffffffffffffLL;
         float bd = 0.f;
-        for (int c = 0; c < 4; ++c) {
-            const i64 cx = bx + (c >> 1), cy = by + (c & 1);
-            if (cx < 0 || cx >= M.onx || cy < 0 || cy >= M.ony) continue;
-            i64 s0, n0;
-            ocell(M, cx * M.ony + cy, s0, n0);
-            for (i64 e = s0; e < s0 + n0; ++e) {
-                const float dx = M.ox[3 * e] - px, dy = M.ox[3 * e + 1] - py, dz = M.ox[3 * e + 2] - pz;
-                const float d2 = (dx * dx + dz * dz) + dy * dy;
-                if (d2 <= M.orad2) {
-                    const i64 pk = ((i64)((d2 * M.oinv_r2) * 1048575.f) << 23) | e;
-                    if (pk < best) { best = pk; bd = d2; }
+        if (M.olocal)                              // option count_local (docs/scale_limits.md)
+            best = count_near_local(R, t0, t1, t2, ax, ay, az, M.xm, M.oid, M.ostart, M.ocount, M.okeys, M.nkeys,
+                                    M.onx, M.ony, M.llox, M.lloy, M.lc, M.lr, M.orad2, M.oinv_r2, bd);
+        else {
+            const float px = (float)((R[0] * ax + R[1] * ay + R[2] * az) + tx);
+            const float py = (float)((R[3] * ax + R[4] * ay + R[5] * az) + ty);
+            const float pz = (float)((R[6] * ax + R[7] * ay + R[8] * az) + tz);
+            const i64 bx = (i64)floorf(((px - M.orad) - M.olox) * M.oc_inv);
+            const i64 by = (i64)floorf(((py - M.orad) - M.oloy) * M.oc_inv);
+            for (int c = 0; c < 4; ++c) {
+                const i64 cx = bx + (c >> 1), cy = by + (c & 1);
+                if (cx < 0 || cx >= M.onx || cy < 0 || cy >= M.ony) continue;
+                i64 s0, n0;
+                ocell(M, cx * M.ony + cy, s0, n0);
+                for (i64 e = s0; e < s0 + n0; ++e) {
+                    const float dx = M.ox[3 * e] - px, dy = M.ox[3 * e + 1] - py, dz = M.ox[3 * e + 2] - pz;
+                    const float d2 = (dx * dx + dz * dz) + dy * dy;
+                    if (d2 <= M.orad2) {
+                        const i64 pk = ((i64)((d2 * M.oinv_r2) * 1048575.f) << CK_EBITS) | e;
+                        if (pk < best) { best = pk; bd = d2; }
+                    }
                 }
             }
         }
         if (best != 0x7fffffffffffffffLL) {
             i64 qz = (i64)((bd * M.oinv_r2) * 1048575.f);
             if (qz > 1048575) qz = 1048575;
-            mq[i] = (int)M.oid[best & ((1LL << 23) - 1)];
+            mq[i] = (int)M.oid[best & CK_EMASK];
             pk2[i] = (qz << 20) | i;
         } else mq[i] = -1;
     }
@@ -1127,7 +1135,7 @@ static void group_solve(const std::vector<std::pair<int, int>>& pairs, const CPa
 
 // Pooled pairs of every group from the (group << 56 | query object << 36 | map object) keys and their support
 // (hash_best + pooled_pairs of triples.cu; q2_pool_runs + q2_group_solve of backend.cu): packed support =
-// support << 40 | (2^40 - 1 - (q << 23 | m)); a pair is kept when its value is the best of its query object and of its
+// support << 40 | (2^40 - 1 - (q << PK_MBITS | m)); a pair is kept when its value is the best of its query object and of its
 // map object in the group. In query-object order. kc: sorted by key.
 static void pooled_pairs(const std::vector<std::pair<i64, u64>>& kc, int G,
                          std::vector<std::vector<std::pair<int, int>>>& pairs)
@@ -1139,7 +1147,7 @@ static void pooled_pairs(const std::vector<std::pair<i64, u64>>& kc, int G,
     for (size_t j = 0; j < kc.size(); ++j) {
         const i64 k = kc[j].first;
         const i64 g = k >> 56, q = (k >> 36) & 0xfffff, m = k & 0xfffffffffLL;
-        pk[j] = (kc[j].second << 40) | ((1ULL << 40) - 1 - (u64)((q << 23) | m));
+        pk[j] = (kc[j].second << 40) | ((1ULL << 40) - 1 - (u64)((q << PK_MBITS) | m));
         u64& b = bm[(g << 36) | m];
         b = std::max(b, pk[j]);
     }
@@ -1705,7 +1713,7 @@ extern "C" int cpu_run(const CMap* Mp, const CParams* Pp, const double* x, int n
                 ++m2;
                 const i64 g = gsel;
                 for (int a = 0; a < 3; ++a) L.push_back((g << 56) | ((i64)qv[a] << 36) | (i64)mv[a]);
-                L2.push_back((g << 40) | ((i64)t * NT + row));
+                L2.push_back((g << RK_GSHIFT) | ((i64)t * NT + row));
             }
         }
         concat(W.tl, mk);
@@ -1715,7 +1723,7 @@ extern "C" int cpu_run(const CMap* Mp, const CParams* Pp, const double* x, int n
         std::sort(pk.begin(), pk.end());
         pk.erase(std::unique(pk.begin(), pk.end()), pk.end());
         for (int j = 0; j < G; ++j) gv[j] = 0;
-        for (i64 v : pk) ++gv[v >> 40];
+        for (i64 v : pk) ++gv[v >> RK_GSHIFT];
         mem.add((double)(mk.capacity() + pk.capacity()) * 8);
         pooled_pairs(kc, G, pairs);
         out->t_regroup = now() - t5b;

@@ -522,6 +522,7 @@ extern "C" __global__ void v3_shift_counts(const double* __restrict__ Rt, const 
                                            const i64* __restrict__ okeys, int nkeys,
                                            int onx, int ony, float olox, float oloy, float oc_inv, float orad,
                                            float orad2, float oinv_r2, double ocx, double ocy, double ocz,
+                                           int olocal, double llox, double lloy, double lc, double lr, const double* __restrict__ lxm,
                                            int* __restrict__ out)
 {
     extern __shared__ char smem[];
@@ -537,33 +538,38 @@ extern "C" __global__ void v3_shift_counts(const double* __restrict__ Rt, const 
     const double tx = t0 - ocx, ty = t1 - ocy, tz = t2 - ocz;
     for (int i = threadIdx.x; i < nq; i += blockDim.x) {
         const double ax = xq[3 * i], ay = xq[3 * i + 1], az = xq[3 * i + 2];
-        const float px = (float)((R[0] * ax + R[1] * ay + R[2] * az) + tx);
-        const float py = (float)((R[3] * ax + R[4] * ay + R[5] * az) + ty);
-        const float pz = (float)((R[6] * ax + R[7] * ay + R[8] * az) + tz);
-        const long long bx = (long long)floorf(__fmul_rn(__fsub_rn(__fsub_rn(px, orad), olox), oc_inv));
-        const long long by = (long long)floorf(__fmul_rn(__fsub_rn(__fsub_rn(py, orad), oloy), oc_inv));
         long long best = 0x7fffffffffffffffLL;
         float bd = 0.f;
+        if (olocal)                                // option count_local (docs/scale_limits.md)
+            best = count_near_local(R, t0, t1, t2, ax, ay, az, lxm, oid, ostart, ocount, okeys, nkeys,
+                                    onx, ony, llox, lloy, lc, lr, orad2, oinv_r2, bd);
+        else {
+            const float px = (float)((R[0] * ax + R[1] * ay + R[2] * az) + tx);
+            const float py = (float)((R[3] * ax + R[4] * ay + R[5] * az) + ty);
+            const float pz = (float)((R[6] * ax + R[7] * ay + R[8] * az) + tz);
+            const long long bx = (long long)floorf(__fmul_rn(__fsub_rn(__fsub_rn(px, orad), olox), oc_inv));
+            const long long by = (long long)floorf(__fmul_rn(__fsub_rn(__fsub_rn(py, orad), oloy), oc_inv));
 #pragma unroll
-        for (int c = 0; c < 4; ++c) {
-            const long long cx = bx + (c >> 1), cy = by + (c & 1);
-            if (cx < 0 || cx >= onx || cy < 0 || cy >= ony) continue;
-            const i64 cid = cx * ony + cy;
-            i64 s0, n0;
-            ocell(okeys, nkeys, ostart, ocount, cid, s0, n0);
-            for (i64 e = s0; e < s0 + n0; ++e) {
-                const float dx = __fsub_rn(ox[3 * e], px), dy = __fsub_rn(ox[3 * e + 1], py), dz = __fsub_rn(ox[3 * e + 2], pz);
-                const float d2 = __fadd_rn(__fadd_rn(__fmul_rn(dx, dx), __fmul_rn(dz, dz)), __fmul_rn(dy, dy));
-                if (d2 <= orad2) {
-                    const long long pk = ((long long)__fmul_rn(__fmul_rn(d2, oinv_r2), 1048575.f) << 23) | e;
-                    if (pk < best) { best = pk; bd = d2; }
+            for (int c = 0; c < 4; ++c) {
+                const long long cx = bx + (c >> 1), cy = by + (c & 1);
+                if (cx < 0 || cx >= onx || cy < 0 || cy >= ony) continue;
+                const i64 cid = cx * ony + cy;
+                i64 s0, n0;
+                ocell(okeys, nkeys, ostart, ocount, cid, s0, n0);
+                for (i64 e = s0; e < s0 + n0; ++e) {
+                    const float dx = __fsub_rn(ox[3 * e], px), dy = __fsub_rn(ox[3 * e + 1], py), dz = __fsub_rn(ox[3 * e + 2], pz);
+                    const float d2 = __fadd_rn(__fadd_rn(__fmul_rn(dx, dx), __fmul_rn(dz, dz)), __fmul_rn(dy, dy));
+                    if (d2 <= orad2) {
+                        const long long pk = ((long long)__fmul_rn(__fmul_rn(d2, oinv_r2), 1048575.f) << CK_EBITS) | e;
+                        if (pk < best) { best = pk; bd = d2; }
+                    }
                 }
             }
         }
         if (best != 0x7fffffffffffffffLL) {
             long long qz = (long long)__fmul_rn(__fmul_rn(bd, oinv_r2), 1048575.f);
             if (qz > 1048575) qz = 1048575;
-            mq[i] = (int)oid[best & ((1LL << 23) - 1)];
+            mq[i] = (int)oid[best & CK_EMASK];
             pk2[i] = (qz << 20) | i;
         } else mq[i] = -1;
     }

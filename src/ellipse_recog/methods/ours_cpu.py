@@ -74,7 +74,8 @@ class OursCpu(OursGpu):
         if self.packed:                             # objects in the order of the first map keyframe that saw them
             from .ours_gpu import object_order
             objorder = object_order(self.lmap)
-        cmap = CpuMap(xm, tuples, hashes, radius, count_radius, store=bool(c['store']), objorder=objorder)
+        cmap = CpuMap(xm, tuples, hashes, radius, count_radius, store=bool(c['store']), objorder=objorder,
+                      count_local=self.count_local, count_center=self.count_center)
         del tuples, hashes
         self.backend = CpuEngine(cmap, 3 if self.triple else 4, values,
                                  {k: c[k] for k in ('threads', 'lookup_mode', 'store', 'simd', 'arch', 'chunk', 'prefetch', 'par_min')},

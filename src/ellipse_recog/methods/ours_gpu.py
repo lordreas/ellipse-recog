@@ -56,6 +56,9 @@ from .ours_vote import VOTE_DEFAULTS, decide
 #   decide_nfa, with the engine's inputs; the triples also take it from `engine.decision = "nfa"`)
 # nfa_local (with accept = 'nfa'): the local term of core/decision.py (log10_local): the top group's count at the
 #   shifted poses NFA_SHIFTS of its pooled pose, counted by the kernels (variant of 2026-11-17, not frozen)
+# count_local (method value, off by default, only stored when set; docs/scale_limits.md): the match count of the vote
+#   decision takes the differences to the map objects in float64, so it does not depend on where the map centre lies;
+#   count_center (method value, a precision test of the reference count only): the origin of its float32 positions
 GPU_DEFAULTS = dict(top=8, decision='top_count', fused=False, votes=False, lookup='grid', gpu_memory_gb=4.0,
                     live_extraction=False, tuple='quad', map='ours', compact=False, accept='line', nfa_local=False)
 
@@ -124,8 +127,20 @@ class OursGpu(Ours):
 
     def __init__(self, gpu: dict | None = None, vote: dict | None = None, engine: dict | None = None,
                  map_select: dict | None = None, vote3d: dict | None = None, tag_weight: float | None = None,
-                 **params):
+                 count_local: bool | None = None, count_center: list | None = None, **params):
         super().__init__(**params)
+        # match count (docs/scale_limits.md): only stored when set, so the frozen parameters do not change
+        self.count_local = bool(count_local)
+        if count_local is not None:
+            self.params['count_local'] = bool(count_local)
+        self.count_center = None
+        if count_center is not None:
+            if self.count_local:
+                raise ValueError('count_center is a test of the reference count (count_local off)')
+            self.count_center = [float(v) for v in count_center]
+            if len(self.count_center) != 3:
+                raise ValueError('count_center: three numbers')
+            self.params['count_center'] = list(self.count_center)
         self.map_select = None
         self.vote3d = None
         self._frame_uid = ''
@@ -266,7 +281,7 @@ class OursGpu(Ours):
         vote = self.params.get('vote')
         take = (vote['query_take'] or self.params['tuple_take']) if vote else self.params['tuple_take']
         self.backend = Backend(self.index, self.cfg, cap=self.params['query_cap'], take=take, fused=g['fused'],
-                               lookup=lookup)
+                               lookup=lookup, count_local=self.count_local, count_center=self.count_center)
         self.backend.tag_weight = self.tag_weight
         self.decide = DECISIONS.get(g['decision'])
         if g['live_extraction']:
@@ -390,7 +405,8 @@ class OursGpu(Ours):
             lookup = parse_spec(g['lookup'])
             if lookup.get('idx') == 16:                # objects in the order of the first map keyframe that saw them
                 lookup['objorder'] = object_order(self.lmap)
-        self.backend = TripleBackend(xm, tuples, hashes, self.ecfg, lookup=lookup)
+        self.backend = TripleBackend(xm, tuples, hashes, self.ecfg, lookup=lookup, count_local=self.count_local,
+                                     count_center=self.count_center)
         self.backend.tag_weight = self.tag_weight
         del tuples, hashes
         if g['live_extraction']:

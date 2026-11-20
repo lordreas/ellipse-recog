@@ -149,8 +149,11 @@ def build(name: str, parts: list[Part], *, seed: int = 20261120, gap: float = 50
         n_kf += len(lm.keyframes)
         log(f'  part {part.name}: {len(lm.xyz)} objects, {len(lm.keyframes)} keyframes, {part.km:.2f} km, '
             f'yaw {math.degrees(part.yaw):.1f} deg, offset {off[:2]}')
-    if n_obj >= 1 << 23:
-        log(f'  warning: {n_obj} map objects, above the 2^23 of the pooled-pair keys of the kernels')
+    from ..gpu.limits import PK_MBITS, QUAD8_ANCHOR_BITS
+    if n_obj >= 1 << PK_MBITS:
+        log(f'  warning: {n_obj} map objects, above the 2^{PK_MBITS} of the pooled-pair keys of the kernels')
+    elif n_obj >= 1 << QUAD8_ANCHOR_BITS:
+        log(f'  warning: {n_obj} map objects, above the 2^{QUAD8_ANCHOR_BITS} of the anchor of the 8-byte map quads')
     jm = LandmarkMap(np.concatenate(xs), np.concatenate(sal), np.concatenate(size), np.concatenate(nobs), {},
                      np.concatenate(kfs), 'objects', np.concatenate(okf).astype(np.int32),
                      np.concatenate(oown).astype(np.int32), np.concatenate(tags) if any_tag else None)

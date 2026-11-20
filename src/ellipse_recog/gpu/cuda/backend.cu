@@ -621,7 +621,7 @@ extern "C" __global__ void vote_members(const i64* __restrict__ inv0, const i64*
 }
 
 // Pooled pairs, run starts of the sorted keys: support = run length; packed = support << 40 |
-// (2^40 - 1 - (q << 23 | m)), so ties go to the lower map id within a query object and to the lower
+// (2^40 - 1 - (q << PK_MBITS | m)), so ties go to the lower map id within a query object and to the lower
 // query id within a map object (vote_ops.pool_pairs); atomic maxima per (group, query object) and
 // per (group, map object).
 extern "C" __global__ void pool_runs(const i64* __restrict__ skey, int n, int nq, int nm,
@@ -636,7 +636,7 @@ extern "C" __global__ void pool_runs(const i64* __restrict__ skey, int n, int nq
     int e = i + 1;
     while (e < n && skey[e] == k) ++e;
     const i64 g = k >> 56, q = (k >> 36) & 0xfffff, m = k & 0xfffffffffLL;
-    const i64 pk = ((i64)(e - i) << 40) | ((1LL << 40) - 1 - ((q << 23) | m));   // q < 2^17, m < 2^23
+    const i64 pk = ((i64)(e - i) << 40) | ((1LL << 40) - 1 - ((q << PK_MBITS) | m));   // q < 2^PK_QBITS, m < 2^PK_MBITS
     packed[i] = pk;
     atomicMax(bestq + g * nq + q, (unsigned long long)pk);
     atomicMax(bestm + g * nm + m, (unsigned long long)pk);
@@ -761,6 +761,7 @@ extern "C" __global__ void group_solve(const i64* __restrict__ skey, const i64* 
                                        const i64* __restrict__ okeys, int nkeys,
                                        int onx, int ony, float olox, float oloy, float oc_inv, float orad,
                                        float orad2, float oinv_r2, double ocx, double ocy, double ocz,
+                                       int olocal, double llox, double lloy, double lc, double lr, const double* __restrict__ lxm,
                                        const double* __restrict__ radii, int nradii, double final_radius,
                                        double* __restrict__ out, int* __restrict__ matches)
 {
@@ -817,34 +818,39 @@ extern "C" __global__ void group_solve(const i64* __restrict__ skey, const i64* 
     const double tx = t[0] - ocx, ty = t[1] - ocy, tz = t[2] - ocz;
     for (int i = threadIdx.x; i < nq; i += blockDim.x) {
         const double ax = xq[3 * i], ay = xq[3 * i + 1], az = xq[3 * i + 2];
-        const float px = (float)((R[0] * ax + R[1] * ay + R[2] * az) + tx);
-        const float py = (float)((R[3] * ax + R[4] * ay + R[5] * az) + ty);
-        const float pz = (float)((R[6] * ax + R[7] * ay + R[8] * az) + tz);
-        const long long bx = (long long)floorf(__fmul_rn(__fsub_rn(__fsub_rn(px, orad), olox), oc_inv));
-        const long long by = (long long)floorf(__fmul_rn(__fsub_rn(__fsub_rn(py, orad), oloy), oc_inv));
         long long best = 0x7fffffffffffffffLL;
         float bd = 0.f;
+        if (olocal)                                // option count_local (docs/scale_limits.md)
+            best = count_near_local(R, t[0], t[1], t[2], ax, ay, az, lxm, oid, ostart, ocount, okeys, nkeys,
+                                    onx, ony, llox, lloy, lc, lr, orad2, oinv_r2, bd);
+        else {
+            const float px = (float)((R[0] * ax + R[1] * ay + R[2] * az) + tx);
+            const float py = (float)((R[3] * ax + R[4] * ay + R[5] * az) + ty);
+            const float pz = (float)((R[6] * ax + R[7] * ay + R[8] * az) + tz);
+            const long long bx = (long long)floorf(__fmul_rn(__fsub_rn(__fsub_rn(px, orad), olox), oc_inv));
+            const long long by = (long long)floorf(__fmul_rn(__fsub_rn(__fsub_rn(py, orad), oloy), oc_inv));
 #pragma unroll
-        for (int c = 0; c < 4; ++c) {
-            const long long cx = bx + (c >> 1), cy = by + (c & 1);
-            if (cx < 0 || cx >= onx || cy < 0 || cy >= ony) continue;
-            const i64 cid = cx * ony + cy;
-            i64 s0, n0;
-            ocell(okeys, nkeys, ostart, ocount, cid, s0, n0);
-            for (i64 e = s0; e < s0 + n0; ++e) {
-                const float dx = __fsub_rn(ox[3 * e], px), dy = __fsub_rn(ox[3 * e + 1], py), dz = __fsub_rn(ox[3 * e + 2], pz);
-                const float d2 = __fadd_rn(__fadd_rn(__fmul_rn(dx, dx), __fmul_rn(dz, dz)), __fmul_rn(dy, dy));
-                if (d2 <= orad2) {
-                    // (quantised distance, entry) as the reference's 20-bit packing, with 23 bits for the entry
-                    const long long pk = ((long long)__fmul_rn(__fmul_rn(d2, oinv_r2), 1048575.f) << 23) | e;
-                    if (pk < best) { best = pk; bd = d2; }
+            for (int c = 0; c < 4; ++c) {
+                const long long cx = bx + (c >> 1), cy = by + (c & 1);
+                if (cx < 0 || cx >= onx || cy < 0 || cy >= ony) continue;
+                const i64 cid = cx * ony + cy;
+                i64 s0, n0;
+                ocell(okeys, nkeys, ostart, ocount, cid, s0, n0);
+                for (i64 e = s0; e < s0 + n0; ++e) {
+                    const float dx = __fsub_rn(ox[3 * e], px), dy = __fsub_rn(ox[3 * e + 1], py), dz = __fsub_rn(ox[3 * e + 2], pz);
+                    const float d2 = __fadd_rn(__fadd_rn(__fmul_rn(dx, dx), __fmul_rn(dz, dz)), __fmul_rn(dy, dy));
+                    if (d2 <= orad2) {
+                        // (quantised distance, entry) as the reference's 20-bit packing, with CK_EBITS bits for the entry
+                        const long long pk = ((long long)__fmul_rn(__fmul_rn(d2, oinv_r2), 1048575.f) << CK_EBITS) | e;
+                        if (pk < best) { best = pk; bd = d2; }
+                    }
                 }
             }
         }
         if (best != 0x7fffffffffffffffLL) {
             long long qz = (long long)__fmul_rn(__fmul_rn(bd, oinv_r2), 1048575.f);
             if (qz > 1048575) qz = 1048575;
-            mq[i] = (int)oid[best & ((1LL << 23) - 1)];
+            mq[i] = (int)oid[best & CK_EMASK];
             pk2[i] = (qz << 20) | i;
         } else mq[i] = -1;
     }
@@ -1239,7 +1245,7 @@ extern "C" __global__ void q2_pool_runs(const i64* __restrict__ skey, int n, int
     int e = i + 1;
     while (e < n && skey[e] == k) ++e;
     const i64 g = k >> 56, q = (k >> 36) & 0xfffff, m = k & 0xfffffffffLL;
-    const i64 pk = ((i64)(e - i) << 40) | ((1LL << 40) - 1 - ((q << 23) | m));   // q < 2^17, m < 2^23
+    const i64 pk = ((i64)(e - i) << 40) | ((1LL << 40) - 1 - ((q << PK_MBITS) | m));   // q < 2^PK_QBITS, m < 2^PK_MBITS
     packed[i] = pk;
     atomicMax(bestq + g * nq + q, (unsigned long long)pk);
     q2_hmax(hk, hv, tbits, (unsigned long long)((g << 40) | m), (unsigned long long)pk);
@@ -1257,6 +1263,7 @@ extern "C" __global__ void q2_group_solve(const i64* __restrict__ skey, const i6
                                           const i64* __restrict__ okeys, int nkeys,
                                           int onx, int ony, float olox, float oloy, float oc_inv, float orad,
                                           float orad2, float oinv_r2, double ocx, double ocy, double ocz,
+                                          int olocal, double llox, double lloy, double lc, double lr, const double* __restrict__ lxm,
                                           const double* __restrict__ radii, int nradii, double final_radius,
                                           double* __restrict__ out, int* __restrict__ matches)
 {
@@ -1314,34 +1321,39 @@ extern "C" __global__ void q2_group_solve(const i64* __restrict__ skey, const i6
     const double tx = t[0] - ocx, ty = t[1] - ocy, tz = t[2] - ocz;
     for (int i = threadIdx.x; i < nq; i += blockDim.x) {
         const double ax = xq[3 * i], ay = xq[3 * i + 1], az = xq[3 * i + 2];
-        const float px = (float)((R[0] * ax + R[1] * ay + R[2] * az) + tx);
-        const float py = (float)((R[3] * ax + R[4] * ay + R[5] * az) + ty);
-        const float pz = (float)((R[6] * ax + R[7] * ay + R[8] * az) + tz);
-        const long long bx = (long long)floorf(__fmul_rn(__fsub_rn(__fsub_rn(px, orad), olox), oc_inv));
-        const long long by = (long long)floorf(__fmul_rn(__fsub_rn(__fsub_rn(py, orad), oloy), oc_inv));
         long long best = 0x7fffffffffffffffLL;
         float bd = 0.f;
+        if (olocal)                                // option count_local (docs/scale_limits.md)
+            best = count_near_local(R, t[0], t[1], t[2], ax, ay, az, lxm, oid, ostart, ocount, okeys, nkeys,
+                                    onx, ony, llox, lloy, lc, lr, orad2, oinv_r2, bd);
+        else {
+            const float px = (float)((R[0] * ax + R[1] * ay + R[2] * az) + tx);
+            const float py = (float)((R[3] * ax + R[4] * ay + R[5] * az) + ty);
+            const float pz = (float)((R[6] * ax + R[7] * ay + R[8] * az) + tz);
+            const long long bx = (long long)floorf(__fmul_rn(__fsub_rn(__fsub_rn(px, orad), olox), oc_inv));
+            const long long by = (long long)floorf(__fmul_rn(__fsub_rn(__fsub_rn(py, orad), oloy), oc_inv));
 #pragma unroll
-        for (int c = 0; c < 4; ++c) {
-            const long long cx = bx + (c >> 1), cy = by + (c & 1);
-            if (cx < 0 || cx >= onx || cy < 0 || cy >= ony) continue;
-            const i64 cid = cx * ony + cy;
-            i64 s0, n0;
-            ocell(okeys, nkeys, ostart, ocount, cid, s0, n0);
-            for (i64 e = s0; e < s0 + n0; ++e) {
-                const float dx = __fsub_rn(ox[3 * e], px), dy = __fsub_rn(ox[3 * e + 1], py), dz = __fsub_rn(ox[3 * e + 2], pz);
-                const float d2 = __fadd_rn(__fadd_rn(__fmul_rn(dx, dx), __fmul_rn(dz, dz)), __fmul_rn(dy, dy));
-                if (d2 <= orad2) {
-                    // (quantised distance, entry) as the reference's 20-bit packing, with 23 bits for the entry
-                    const long long pk = ((long long)__fmul_rn(__fmul_rn(d2, oinv_r2), 1048575.f) << 23) | e;
-                    if (pk < best) { best = pk; bd = d2; }
+            for (int c = 0; c < 4; ++c) {
+                const long long cx = bx + (c >> 1), cy = by + (c & 1);
+                if (cx < 0 || cx >= onx || cy < 0 || cy >= ony) continue;
+                const i64 cid = cx * ony + cy;
+                i64 s0, n0;
+                ocell(okeys, nkeys, ostart, ocount, cid, s0, n0);
+                for (i64 e = s0; e < s0 + n0; ++e) {
+                    const float dx = __fsub_rn(ox[3 * e], px), dy = __fsub_rn(ox[3 * e + 1], py), dz = __fsub_rn(ox[3 * e + 2], pz);
+                    const float d2 = __fadd_rn(__fadd_rn(__fmul_rn(dx, dx), __fmul_rn(dz, dz)), __fmul_rn(dy, dy));
+                    if (d2 <= orad2) {
+                        // (quantised distance, entry) as the reference's 20-bit packing, with CK_EBITS bits for the entry
+                        const long long pk = ((long long)__fmul_rn(__fmul_rn(d2, oinv_r2), 1048575.f) << CK_EBITS) | e;
+                        if (pk < best) { best = pk; bd = d2; }
+                    }
                 }
             }
         }
         if (best != 0x7fffffffffffffffLL) {
             long long qz = (long long)__fmul_rn(__fmul_rn(bd, oinv_r2), 1048575.f);
             if (qz > 1048575) qz = 1048575;
-            mq[i] = (int)oid[best & ((1LL << 23) - 1)];
+            mq[i] = (int)oid[best & CK_EMASK];
             pk2[i] = (qz << 20) | i;
         } else mq[i] = -1;
     }

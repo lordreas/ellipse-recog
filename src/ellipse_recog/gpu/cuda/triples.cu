@@ -450,7 +450,7 @@ extern "C" __global__ void tri_members(const i64* __restrict__ inv0, const i64* 
     }
 }
 
-// Support of every pooled pair packed as pool_runs packs it (support << 40 | (2^40 - 1 - (q << 23 | m)): ties
+// Support of every pooled pair packed as pool_runs packs it (support << 40 | (2^40 - 1 - (q << PK_MBITS | m)): ties
 // to the lower map id within a query object, to the lower query id within a map object); maxima per (group,
 // query object) and per (group, map object).
 extern "C" __global__ void hash_best(const unsigned long long* __restrict__ hkeys, const unsigned int* __restrict__ hcount,
@@ -462,7 +462,7 @@ extern "C" __global__ void hash_best(const unsigned long long* __restrict__ hkey
     const unsigned long long k = hkeys[s];
     if (k == HASH_EMPTY) return;
     const i64 g = (i64)(k >> 56), q = (i64)((k >> 36) & 0xfffff), m = (i64)(k & 0xfffffffffULL);
-    const unsigned long long pk = ((unsigned long long)hcount[s] << 40) | ((1ULL << 40) - 1 - (unsigned long long)((q << 23) | m));
+    const unsigned long long pk = ((unsigned long long)hcount[s] << 40) | ((1ULL << 40) - 1 - (unsigned long long)((q << PK_MBITS) | m));
     atomicMax(bestq + g * nq + q, pk);
     atomicMax(bestm + g * nm + m, pk);
 }
@@ -596,7 +596,7 @@ __device__ int pooled_pairs(int g, const unsigned long long* __restrict__ hkeys,
         const unsigned long long k = hkeys[s];
         if (k == HASH_EMPTY || (int)(k >> 56) != g) continue;
         const i64 q = (i64)((k >> 36) & 0xfffff), m = (i64)(k & 0xfffffffffULL);
-        const unsigned long long pk = ((unsigned long long)hcount[s] << 40) | ((1ULL << 40) - 1 - (unsigned long long)((q << 23) | m));
+        const unsigned long long pk = ((unsigned long long)hcount[s] << 40) | ((1ULL << 40) - 1 - (unsigned long long)((q << PK_MBITS) | m));
         if (pk == bestq[(i64)g * nq + q] && pk == bestm[(i64)g * nm + m]) pm[q] = (int)m;
     }
     __syncthreads();
@@ -666,6 +666,7 @@ extern "C" __global__ void group_solve3(const unsigned long long* __restrict__ h
                                         const i64* __restrict__ okeys, int nkeys,
                                         int onx, int ony, float olox, float oloy, float oc_inv, float orad,
                                         float orad2, float oinv_r2, double ocx, double ocy, double ocz,
+                                        int olocal, double llox, double lloy, double lc, double lr, const double* __restrict__ lxm,
                                         const double* __restrict__ radii, int nradii, double final_radius,
                                         double* __restrict__ out, int* __restrict__ matches)
 {
@@ -700,33 +701,38 @@ extern "C" __global__ void group_solve3(const unsigned long long* __restrict__ h
     const double tx = t[0] - ocx, ty = t[1] - ocy, tz = t[2] - ocz;
     for (int i = threadIdx.x; i < nq; i += blockDim.x) {
         const double ax = xq[3 * i], ay = xq[3 * i + 1], az = xq[3 * i + 2];
-        const float px = (float)((R[0] * ax + R[1] * ay + R[2] * az) + tx);
-        const float py = (float)((R[3] * ax + R[4] * ay + R[5] * az) + ty);
-        const float pz = (float)((R[6] * ax + R[7] * ay + R[8] * az) + tz);
-        const long long bx = (long long)floorf(__fmul_rn(__fsub_rn(__fsub_rn(px, orad), olox), oc_inv));
-        const long long by = (long long)floorf(__fmul_rn(__fsub_rn(__fsub_rn(py, orad), oloy), oc_inv));
         long long best = 0x7fffffffffffffffLL;
         float bd = 0.f;
+        if (olocal)                                // option count_local (docs/scale_limits.md)
+            best = count_near_local(R, t[0], t[1], t[2], ax, ay, az, lxm, oid, ostart, ocount, okeys, nkeys,
+                                    onx, ony, llox, lloy, lc, lr, orad2, oinv_r2, bd);
+        else {
+            const float px = (float)((R[0] * ax + R[1] * ay + R[2] * az) + tx);
+            const float py = (float)((R[3] * ax + R[4] * ay + R[5] * az) + ty);
+            const float pz = (float)((R[6] * ax + R[7] * ay + R[8] * az) + tz);
+            const long long bx = (long long)floorf(__fmul_rn(__fsub_rn(__fsub_rn(px, orad), olox), oc_inv));
+            const long long by = (long long)floorf(__fmul_rn(__fsub_rn(__fsub_rn(py, orad), oloy), oc_inv));
 #pragma unroll
-        for (int c = 0; c < 4; ++c) {
-            const long long cx = bx + (c >> 1), cy = by + (c & 1);
-            if (cx < 0 || cx >= onx || cy < 0 || cy >= ony) continue;
-            const i64 cid = cx * ony + cy;
-            i64 s0, n0;
-            ocell(okeys, nkeys, ostart, ocount, cid, s0, n0);
-            for (i64 e = s0; e < s0 + n0; ++e) {
-                const float dx = __fsub_rn(ox[3 * e], px), dy = __fsub_rn(ox[3 * e + 1], py), dz = __fsub_rn(ox[3 * e + 2], pz);
-                const float d2 = __fadd_rn(__fadd_rn(__fmul_rn(dx, dx), __fmul_rn(dz, dz)), __fmul_rn(dy, dy));
-                if (d2 <= orad2) {
-                    const long long pk = ((long long)__fmul_rn(__fmul_rn(d2, oinv_r2), 1048575.f) << 23) | e;
-                    if (pk < best) { best = pk; bd = d2; }
+            for (int c = 0; c < 4; ++c) {
+                const long long cx = bx + (c >> 1), cy = by + (c & 1);
+                if (cx < 0 || cx >= onx || cy < 0 || cy >= ony) continue;
+                const i64 cid = cx * ony + cy;
+                i64 s0, n0;
+                ocell(okeys, nkeys, ostart, ocount, cid, s0, n0);
+                for (i64 e = s0; e < s0 + n0; ++e) {
+                    const float dx = __fsub_rn(ox[3 * e], px), dy = __fsub_rn(ox[3 * e + 1], py), dz = __fsub_rn(ox[3 * e + 2], pz);
+                    const float d2 = __fadd_rn(__fadd_rn(__fmul_rn(dx, dx), __fmul_rn(dz, dz)), __fmul_rn(dy, dy));
+                    if (d2 <= orad2) {
+                        const long long pk = ((long long)__fmul_rn(__fmul_rn(d2, oinv_r2), 1048575.f) << CK_EBITS) | e;
+                        if (pk < best) { best = pk; bd = d2; }
+                    }
                 }
             }
         }
         if (best != 0x7fffffffffffffffLL) {
             long long qz = (long long)__fmul_rn(__fmul_rn(bd, oinv_r2), 1048575.f);
             if (qz > 1048575) qz = 1048575;
-            mq[i] = (int)oid[best & ((1LL << 23) - 1)];
+            mq[i] = (int)oid[best & CK_EMASK];
             pk2[i] = (qz << 20) | i;
         } else mq[i] = -1;
     }
@@ -853,7 +859,7 @@ extern "C" __global__ void tri_regroup(const i64* __restrict__ cand, const int* 
     for (int a = 0; a < 3; ++a)
         hash_insert(hkeys, hcount, tbits, (unsigned long long)((g << 56) | ((i64)qv[a] << 36) | (i64)mv[a]));
     // votes of the group: distinct (query triple, map triple) pairs of its members (core/votes.distinct_count)
-    if (hash_insert(dkeys, nullptr, dbits, (unsigned long long)((g << 40) | ((i64)t * n_map_tuples + row))))
+    if (hash_insert(dkeys, nullptr, dbits, (unsigned long long)((g << RK_GSHIFT) | ((i64)t * n_map_tuples + row))))
         atomicAdd(gvotes + g, 1ULL);
 }
 
@@ -869,6 +875,7 @@ extern "C" __global__ void shift_counts(const double* __restrict__ Rt, const dou
                                         const i64* __restrict__ okeys, int nkeys,
                                         int onx, int ony, float olox, float oloy, float oc_inv, float orad,
                                         float orad2, float oinv_r2, double ocx, double ocy, double ocz,
+                                        int olocal, double llox, double lloy, double lc, double lr, const double* __restrict__ lxm,
                                         int* __restrict__ out)
 {
     extern __shared__ char smem[];
@@ -884,33 +891,38 @@ extern "C" __global__ void shift_counts(const double* __restrict__ Rt, const dou
     const double tx = t0 - ocx, ty = t1 - ocy, tz = t2 - ocz;
     for (int i = threadIdx.x; i < nq; i += blockDim.x) {
         const double ax = xq[3 * i], ay = xq[3 * i + 1], az = xq[3 * i + 2];
-        const float px = (float)((R[0] * ax + R[1] * ay + R[2] * az) + tx);
-        const float py = (float)((R[3] * ax + R[4] * ay + R[5] * az) + ty);
-        const float pz = (float)((R[6] * ax + R[7] * ay + R[8] * az) + tz);
-        const long long bx = (long long)floorf(__fmul_rn(__fsub_rn(__fsub_rn(px, orad), olox), oc_inv));
-        const long long by = (long long)floorf(__fmul_rn(__fsub_rn(__fsub_rn(py, orad), oloy), oc_inv));
         long long best = 0x7fffffffffffffffLL;
         float bd = 0.f;
+        if (olocal)                                // option count_local (docs/scale_limits.md)
+            best = count_near_local(R, t0, t1, t2, ax, ay, az, lxm, oid, ostart, ocount, okeys, nkeys,
+                                    onx, ony, llox, lloy, lc, lr, orad2, oinv_r2, bd);
+        else {
+            const float px = (float)((R[0] * ax + R[1] * ay + R[2] * az) + tx);
+            const float py = (float)((R[3] * ax + R[4] * ay + R[5] * az) + ty);
+            const float pz = (float)((R[6] * ax + R[7] * ay + R[8] * az) + tz);
+            const long long bx = (long long)floorf(__fmul_rn(__fsub_rn(__fsub_rn(px, orad), olox), oc_inv));
+            const long long by = (long long)floorf(__fmul_rn(__fsub_rn(__fsub_rn(py, orad), oloy), oc_inv));
 #pragma unroll
-        for (int c = 0; c < 4; ++c) {
-            const long long cx = bx + (c >> 1), cy = by + (c & 1);
-            if (cx < 0 || cx >= onx || cy < 0 || cy >= ony) continue;
-            const i64 cid = cx * ony + cy;
-            i64 s0, n0;
-            ocell(okeys, nkeys, ostart, ocount, cid, s0, n0);
-            for (i64 e = s0; e < s0 + n0; ++e) {
-                const float dx = __fsub_rn(ox[3 * e], px), dy = __fsub_rn(ox[3 * e + 1], py), dz = __fsub_rn(ox[3 * e + 2], pz);
-                const float d2 = __fadd_rn(__fadd_rn(__fmul_rn(dx, dx), __fmul_rn(dz, dz)), __fmul_rn(dy, dy));
-                if (d2 <= orad2) {
-                    const long long pk = ((long long)__fmul_rn(__fmul_rn(d2, oinv_r2), 1048575.f) << 23) | e;
-                    if (pk < best) { best = pk; bd = d2; }
+            for (int c = 0; c < 4; ++c) {
+                const long long cx = bx + (c >> 1), cy = by + (c & 1);
+                if (cx < 0 || cx >= onx || cy < 0 || cy >= ony) continue;
+                const i64 cid = cx * ony + cy;
+                i64 s0, n0;
+                ocell(okeys, nkeys, ostart, ocount, cid, s0, n0);
+                for (i64 e = s0; e < s0 + n0; ++e) {
+                    const float dx = __fsub_rn(ox[3 * e], px), dy = __fsub_rn(ox[3 * e + 1], py), dz = __fsub_rn(ox[3 * e + 2], pz);
+                    const float d2 = __fadd_rn(__fadd_rn(__fmul_rn(dx, dx), __fmul_rn(dz, dz)), __fmul_rn(dy, dy));
+                    if (d2 <= orad2) {
+                        const long long pk = ((long long)__fmul_rn(__fmul_rn(d2, oinv_r2), 1048575.f) << CK_EBITS) | e;
+                        if (pk < best) { best = pk; bd = d2; }
+                    }
                 }
             }
         }
         if (best != 0x7fffffffffffffffLL) {
             long long qz = (long long)__fmul_rn(__fmul_rn(bd, oinv_r2), 1048575.f);
             if (qz > 1048575) qz = 1048575;
-            mq[i] = (int)oid[best & ((1LL << 23) - 1)];
+            mq[i] = (int)oid[best & CK_EMASK];
             pk2[i] = (qz << 20) | i;
         } else mq[i] = -1;
     }

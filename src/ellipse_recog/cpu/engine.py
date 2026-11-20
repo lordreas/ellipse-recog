@@ -36,7 +36,8 @@ class CMap(C.Structure):
                 ('olox', C.c_float), ('oloy', C.c_float), ('oc_inv', C.c_float), ('orad', C.c_float),
                 ('orad2', C.c_float), ('oinv_r2', C.c_float), ('ocx', C.c_double), ('ocy', C.c_double),
                 ('ocz', C.c_double), ('pk', C.c_void_p), ('n2o', C.c_void_p), ('exrow', C.c_void_p),
-                ('ext', C.c_void_p), ('nexc', C.c_int64)]
+                ('ext', C.c_void_p), ('nexc', C.c_int64), ('olocal', C.c_int), ('pad3', C.c_int),
+                ('llox', C.c_double), ('lloy', C.c_double), ('lc', C.c_double), ('lr', C.c_double)]
 
 
 class CParams(C.Structure):
@@ -133,13 +134,14 @@ def reference_grid(hashes: np.ndarray, radius: float) -> dict:
                 r2=np.float32(radius * radius), cell=2 * half, half=half, reach2=(half + 1e-3) ** 2)
 
 
-def object_grid(xyz: np.ndarray, radius: float, max_cells: int = 50_000_000) -> dict:
+def object_grid(xyz: np.ndarray, radius: float, max_cells: int = 50_000_000, center=None) -> dict:
     """``core.lookup.object_grid(xyz, radius)`` (dense cells, or occupied cells only for wide maps) with the kernel
-    scalars of ``kernels.ObjectGridT``."""
+    scalars of ``kernels.ObjectGridT``. ``center``: the origin of the float32 positions instead of the mean (a precision
+    test, docs/scale_limits.md)."""
     xyz = np.asarray(xyz, np.float64)
     ext = np.ptp(xyz[:, :2], axis=0) / (2 * radius) + 4
     sparse = float(ext[0]) * float(ext[1]) > max_cells
-    center = xyz.mean(0)
+    center = xyz.mean(0) if center is None else np.asarray(center, np.float64)
     x = (xyz - center).astype(np.float32)
     c = 2 * float(radius)
     lo = (x[:, :2].min(0) - np.float32(c)).astype(np.float32)
@@ -194,8 +196,11 @@ class CpuMap:
     the form of the GPU option ``idx=16``) instead of four int32."""
 
     def __init__(self, xm: np.ndarray, tuples: np.ndarray, hashes: np.ndarray, radius: float, count_radius: float,
-                 store: bool = False, objorder: np.ndarray | None = None, pack_limit: int = 4095):
+                 store: bool = False, objorder: np.ndarray | None = None, pack_limit: int = 4095,
+                 count_local: bool = False, count_center=None):
+        from ..gpu.limits import check_key_limits
         self.xm = np.ascontiguousarray(xm, np.float64)
+        check_key_limits(n_map=len(self.xm))
         g = reference_grid(hashes, radius)
         self.grid = g
         self.mtup = np.ascontiguousarray(np.asarray(tuples)[g['layout']], np.int32)
@@ -212,7 +217,17 @@ class CpuMap:
             self.mtup = None
         else:
             self.ntup = len(self.mtup)
-        og = object_grid(self.xm, count_radius)
+        # count grid: the reference, or the option count_local (gpu/count_grid.py; no float32 positions) or the test
+        # count_center (docs/scale_limits.md)
+        if count_local:
+            from ..gpu.count_grid import local_grid
+            if count_center is not None:
+                raise ValueError('count_center is a test of the reference count (count_local off)')
+            og = local_grid(self.xm, count_radius)
+            og.update(ox=None, lo=np.zeros(2, np.float32), oc_inv=np.float32(0.0), orad=np.float32(count_radius),
+                      center=np.zeros(3), llo=og['lo'])
+        else:
+            og = object_grid(self.xm, count_radius, center=count_center)
         self.og = og
         m = CMap()
         m.xm, m.nm = _ptr(self.xm), len(self.xm)
@@ -232,6 +247,9 @@ class CpuMap:
         m.olox, m.oloy = float(og['lo'][0]), float(og['lo'][1])
         m.oc_inv, m.orad, m.orad2, m.oinv_r2 = og['oc_inv'], og['orad'], og['orad2'], og['oinv_r2']
         m.ocx, m.ocy, m.ocz = (float(v) for v in og['center'])
+        if count_local:
+            m.olocal, m.llox, m.lloy, m.lc, m.lr = 1, float(og['llo'][0]), float(og['llo'][1]), float(og['c']), \
+                float(og['r'])
         self.c = m
 
     def nbytes(self) -> dict:
@@ -342,8 +360,10 @@ class CpuEngine:
 
     # ---- one query ---------------------------------------------------------------------------------------------------
     def run(self, x_np: np.ndarray, timed: bool = False) -> dict:
+        from ..gpu.limits import check_key_limits
         x = np.ascontiguousarray(x_np, np.float64)
         N, G = len(x), self.G
+        check_key_limits(n_query=N)
         out = COut()
         matches = np.zeros((G, max(N, 1), 2), np.int32)
         rc = self.lib.cpu_run(C.byref(self.map.c), C.byref(self.p), _ptr(x), N, C.byref(out), _ptr(matches), self.ctx)

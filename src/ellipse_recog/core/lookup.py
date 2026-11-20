@@ -95,8 +95,8 @@ class SparseObjectGrid:
     same fields and cell ids, but ``count`` and ``start`` hold only occupied cells (looked up by binary
     search). ``vote_ops.match_objects`` works on it unchanged."""
 
-    def __init__(self, xyz, radius: float):
-        self.center = torch.as_tensor(xyz.mean(0), device=DEV)
+    def __init__(self, xyz, radius: float, center=None):
+        self.center = torch.as_tensor(xyz.mean(0) if center is None else center, device=DEV)
         x = (torch.as_tensor(xyz, device=DEV) - self.center).float()
         self.r, self.c, self.n = radius, 2 * radius, len(x)
         self.lo = x[:, :2].min(0).values - self.c
@@ -111,11 +111,13 @@ class SparseObjectGrid:
         self.offsets = torch.tensor([[0, 0], [0, 1], [1, 0], [1, 1]], device=DEV)
 
 
-def object_grid(xyz, radius: float, max_cells: int = 50_000_000):
-    """``ObjectGrid`` (dense cells, as ``ours_vote``) unless it would hold more than ``max_cells`` cells."""
+def object_grid(xyz, radius: float, max_cells: int = 50_000_000, center=None):
+    """``ObjectGrid`` (dense cells, as ``ours_vote``) unless it would hold more than ``max_cells`` cells. ``center``: the
+    origin of the float32 positions instead of the mean of the objects (a precision test of the count,
+    docs/scale_limits.md)."""
     import numpy as np
     from ..gpu.torch_ops import ObjectGrid
     ext = np.ptp(np.asarray(xyz)[:, :2], axis=0) / (2 * radius) + 4
     if float(ext[0]) * float(ext[1]) > max_cells:
-        return SparseObjectGrid(xyz, radius)
-    return ObjectGrid(xyz, radius)
+        return SparseObjectGrid(xyz, radius, center)
+    return ObjectGrid(xyz, radius, center)
