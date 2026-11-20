@@ -627,3 +627,22 @@ counts and the gained and lost queries from the runs `corner-*`.
 - **User's decision stands: corners are not a default.** They stay as the kind `objects_corners`.
 - **New engine option** `map_select.seed` (seed of the random stop list; absent = the frozen draw; stored stop
   lists reproduced tuple by tuple): the tool to measure the spread of the method.
+
+**Idle-machine timing of section 10.11** (lead, 2026-11-20 15:00, `scripts/cpu/cpu3d_bench_chain.sh idle`, tables by
+`scripts/study/cpu3d_tables.py --prefix idle --max-other 0.6`; other processes used 0.2 to 0.4 cores). Upright-free
+quad reference on the CPU, engine with decision, median ms at 1 / 8 / 16 threads; same answers as the GPU bench in
+all 1,000 freeway and 523 Glen Shields bench queries at every thread count:
+
+| Variant | Freeway | Glen Shields | Map MB per km (freeway) |
+|---|---|---|---|
+| plain C++ | 383.9 / 53.2 / 37.3 | 95.8 / 13.4 / 9.5 | 4.61 |
+| ISPC | 187.3 / 26.1 / 22.4 | 46.2 / 6.9 / 5.5 | 4.61 |
+| ISPC + stored descriptors | 60.0 / 10.8 / 9.5 | 16.3 / 3.0 / 2.5 | 10.34 |
+| 8-byte quads, ISPC (8 threads) | 31.0 | 8.5 | 2.74 |
+| today's bins, ISPC + stored descriptors (8 threads) | 10.9 | 3.0 | 10.34 |
+| GPU `v3_quat_nb_q` / 8-byte (agent's bench) | 3.86-4.15 / 4.61 | 2.34 / 2.44 | 4.66 / 2.79 |
+
+The upright-free bins cost no time against today's bins (10.8 against 10.9 ms at 8 threads). The vote stage takes
+1.3 ms at 8 threads; the lookup (3.6 ms) and the fits (5.0 ms) are the larger stages. The 8-byte quads are slower on
+the CPU (31.0 against 26.1 ms, ISPC at 8 threads) because the lookup decodes every tested quad. Working memory per
+query 10.9 MB median, 36 MB largest.
