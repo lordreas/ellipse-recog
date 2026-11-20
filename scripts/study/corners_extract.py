@@ -15,8 +15,8 @@ Two modes:
   frame: a stopped job resumes where it stopped (``--reset-claims`` first removes the claims of frames without a cache
   entry). Each worker appends one row per extracted frame to ``D/times_w<K>.csv``: load time (scan read and deskew),
   extraction time (object cache read, corner extraction, merge, cache writes), corners, objects.
-- ``--bench N``: extract the first N frames again without any cache read or write and print the times per scan
-  (the command for a timing on the idle machine).
+- ``--bench N``: extract N frames (evenly spread over the frame list) again without any cache read or write and print
+  the times per scan (the command for a timing on the idle machine).
 
     OMP_NUM_THREADS=1 scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python scripts/study/corners_extract.py \
         --config configs/boreas/corners_gs.toml --method tri_corners_w1 --workers 8
@@ -125,12 +125,13 @@ def worker(a, params: dict, rows: list) -> None:
 
 
 def bench(params: dict, rows: list, n: int) -> None:
-    """Extract the first ``n`` frames without any cache (objects and corners) and print the times per scan."""
+    """Extract ``n`` frames spread evenly over the list (every k-th) without any cache (objects and corners) and print
+    the times per scan."""
     from ellipse_recog.boreas.sequence import Sequence
     from ellipse_recog.landmarks.objects_corners import ObjectsCorners
     ex = ObjectsCorners(**params, inner_cache=False)
     seqs, tl, tobj, tcor = {}, [], [], []
-    for name, stamp in rows[:n]:
+    for name, stamp in rows[::max(1, len(rows) // n)][:n]:
         if name not in seqs:
             seqs[name] = Sequence(name, require_complete=False)
         ta = time.perf_counter()

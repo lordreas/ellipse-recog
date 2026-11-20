@@ -4,7 +4,8 @@ Shields test and on the freeway, triples ``ours_gpu_tri_comb`` and upright-free 
 Classes (user's decision of 2026-11-18): found = answered within 2 m and 5 deg; wrong place = answered beyond 15 m;
 near = the other answers; refused = no answer. The truth is read here (evaluation) only.
 
-    env -u PYTHONPATH uv run python scripts/study/corners_check.py stopcheck configs/boreas/corners_check_gs.toml:v3_quat_nb_q ...
+    env -u PYTHONPATH uv run python scripts/study/corners_check.py stopcheck \
+        configs/boreas/corners_check_gs.toml:v3_quat_nb_q ...
     env -u PYTHONPATH uv run python scripts/study/corners_check.py identity NEW_RUN:METHOD=OLD_RUN:METHOD ...
     env -u PYTHONPATH uv run python scripts/study/corners_check.py table gs        (or fw)
     env -u PYTHONPATH uv run python scripts/study/corners_check.py corners gs      (or fw): corner statistics
@@ -38,12 +39,14 @@ DATA = {
                       'tri corners': 'corner-gs-test-corners:tri_corners_w1',
                       'quad objects': 'scale-v-gs-test-nbq:v3_quat_nb_q',
                       'quad corners': 'corner-gs-test-corners:v3nbq_corners_w1',
-                      'quad objects seed 1': 'corner-gs-test-seed1:v3_quat_nb_q_seed1'},
+                      'quad objects seed 1': 'corner-gs-test-seed1:v3_quat_nb_q_seed1',
+                      'quad objects seed 2': 'corner-gs-test-seed2:v3_quat_nb_q_seed2'},
                time={'tri objects': 'corner-gs-test-ref:ours_gpu_tri_comb',
                      'tri corners': 'corner-gs-test-corners:tri_corners_w1',
                      'quad objects': 'corner-gs-test-ref:v3_quat_nb_q',
                      'quad corners': 'corner-gs-test-corners:v3nbq_corners_w1',
-                     'quad objects seed 1': 'corner-gs-test-seed1:v3_quat_nb_q_seed1'}),
+                     'quad objects seed 1': 'corner-gs-test-seed1:v3_quat_nb_q_seed1',
+                     'quad objects seed 2': 'corner-gs-test-seed2:v3_quat_nb_q_seed2'}),
     'fw': dict(name='Freeway', config='configs/boreas/corners_fw.toml', split='all',
                sets=['FA', 'FB', 'FC', 'FE', 'FN'], notin=[],
                cells={'tri objects': 'scale-k-fw-tri-comb:ours_gpu_tri_comb',
@@ -55,7 +58,8 @@ DATA = {
                      'quad objects': 'corner-fw-quad-ref:v3_quat_nb_q',
                      'quad corners': 'corner-fw-quad-corners:v3nbq_corners_w1'}),
 }
-PAIRS = [('tri objects', 'tri corners'), ('quad objects', 'quad corners'), ('quad objects', 'quad objects seed 1')]
+PAIRS = [('tri objects', 'tri corners'), ('quad objects', 'quad corners'), ('quad objects', 'quad objects seed 1'),
+         ('quad objects', 'quad objects seed 2'), ('quad objects seed 1', 'quad objects seed 2')]
 EDGES = [0, 5, 15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 100, 150, 1e9]
 LABELS = ['0-5', '5-15', '15-20', '20-25', '25-30', '30-35', '35-40', '40-45', '45-50', '50-60', '60-70', '70-80',
           '80-100', '100-150', '> 150']
@@ -73,6 +77,11 @@ def load(spec: str) -> pd.DataFrame:
     wrong = ans & (te > 15.0)
     d['cls'] = np.select([found, wrong, ans], ['found', 'wrong', 'near'], 'refused')
     return d.set_index('uid')
+
+
+def done(spec: str) -> bool:
+    """The run of ``run:method`` has its results file."""
+    return (work_root() / 'runs' / spec.split(':')[0] / 'results.parquet').exists()
 
 
 def debug_value(spec: str, uids, key: str) -> np.ndarray:
@@ -125,8 +134,8 @@ def cmd_stopcheck(a):
     from ellipse_recog.core.types import EngineConfig
     from ellipse_recog.eval.runner import RunConfig, map_workdir
     from ellipse_recog.methods.ours_engine import engine_cache_path
-    lines = ['| Config: method | Map tuples before the stop list | Kept (stored cache) | Kept (current code) | Same '
-             'tuples, same order |', '|---|---|---|---|---|']
+    lines = ['| Config: method | Map tuples before the stop list | Kept (stored cache) | Kept (current code) | '
+             'K (tuples per cell) | Same tuples, same order |', '|---|---|---|---|---|---|']
     for spec in a.args:
         cfgp, _, name = spec.partition(':')
         cfg = RunConfig.load(REPO / cfgp)
@@ -151,7 +160,7 @@ def cmd_stopcheck(a):
         same = (np.array_equal(full['tuples'][rows], stored['tuples'])
                 and np.array_equal(full['hashes'][rows], stored['hashes']))
         lines.append(f"| {spec} | {len(full['tuples']):,} | {len(stored['tuples']):,} | {len(rows):,} | "
-                     f"{'yes' if same else 'NO'} |")
+                     f"{info.get('limit')} | {'yes' if same else 'NO'} |")
     write(a.out or 'stopcheck.md', '\n'.join(lines) + '\n')
 
 
@@ -194,7 +203,7 @@ def map_info(cfg, method: str) -> dict:
     km = float(np.linalg.norm(np.diff(lm.keyframes[:, :3, 3], axis=0), axis=1).sum()) / 1000
     tag = np.zeros(len(lm.xyz), np.int8) if lm.tag is None else np.asarray(lm.tag)
     return dict(folder=wd.name, km=km, landmarks=len(lm.xyz), objects=int((tag == 0).sum()),
-                corners=int((tag == 1).sum()), keyframes=len(lm.keyframes))
+                corners=int((tag == 1).sum()), keyframes=len(lm.keyframes), xyz_objects=lm.xyz[tag == 0])
 
 
 def cmd_corners(a):
@@ -206,9 +215,14 @@ def cmd_corners(a):
     q = q.set_index('uid')
     cq = cq.join(q[['set']])
     mo, mc = map_info(cfg, 'ours_gpu_tri_comb'), map_info(cfg, 'tri_corners_w1')
+    xo, xc = mo.pop('xyz_objects'), mc.pop('xyz_objects')
+    same = xo.shape == xc.shape and np.array_equal(xo, xc)
     lines = [f"# Corners, {d['name']}", '',
-             f"Map: {mc['keyframes']:,} keyframes, {mc['km']:.2f} km of map drive (sum of the keyframe steps); merged map "
-             f"objects alone {mo['landmarks']:,} (folder {mo['folder']}); objects plus corners {mc['landmarks']:,} = "
+             f"Object part of the corner map equal to the objects-only map (same rows, bit by bit): "
+             f"{'yes' if same else 'NO'}.", '',
+             f"Map: {mc['keyframes']:,} keyframes, {mc['km']:.2f} km of map drive (sum of the keyframe steps); "
+             f"merged map objects alone {mo['landmarks']:,} (folder {mo['folder']}); objects plus corners "
+             f"{mc['landmarks']:,} = "
              f"{mc['objects']:,} objects + {mc['corners']:,} corners (folder {mc['folder']}).", '',
              '| Frames | Scans | Missing in the cache | Corners per scan: mean / median / p90 / largest | Scans with >= 1 '
              'corner | Objects per scan (median) |', '|---|---|---|---|---|---|']
@@ -217,14 +231,15 @@ def cmd_corners(a):
         ok = c['corners'].notna()
         v = c.loc[ok, 'corners']
         lines.append(f"| {label} | {len(c):,} | {int((~ok).sum())} | {v.mean():.2f} / {v.median():.0f} / "
-                     f"{v.quantile(0.9):.0f} / {v.max():.0f} | {int((v > 0).sum()):,} ({100 * (v > 0).mean():.1f}%) | "
+                     f"{v.quantile(0.9):.0f} / {v.max():.0f} | {int((v > 0).sum()):,} "
+                     f"({100 * (v > 0).mean():.1f}%) | "
                      f"{c.loc[ok, 'objects'].median():.0f} |")
     row('map keyframes', cm)
     row('queries, all', cq)
     for s in d['sets']:
         row(f'queries {s}', cq[cq['set'] == s])
-    lines += ['', f"Map corners per km: {mc['corners'] / mc['km']:.1f} (merged); keyframe corners per km before the merge: "
-              f"{cm['corners'].sum() / mc['km']:.1f}; map objects per km: {mo['landmarks'] / mo['km']:.1f}.", '']
+    lines += ['', f"Map corners per km: {mc['corners'] / mc['km']:.1f} (merged); keyframe corners per km before the "
+              f"merge: {cm['corners'].sum() / mc['km']:.1f}; map objects per km: {mo['landmarks'] / mo['km']:.1f}.", '']
     OUT.mkdir(parents=True, exist_ok=True)
     cm.to_csv(OUT / f'corners_map_{key}.csv')
     cq.to_csv(OUT / f'corners_queries_{key}.csv')
@@ -236,7 +251,7 @@ def cmd_corners(a):
 def cmd_table(a):
     key = a.args[0]
     d = DATA[key]
-    cells = {k: v for k, v in d['cells'].items() if (work_root() / 'runs' / v.split(':')[0]).exists()}
+    cells = {k: v for k, v in d['cells'].items() if done(v)}
     res = {k: load(v) for k, v in cells.items()}
     ref = next(iter(res.values()))
     qcsv = pd.read_csv(work_root() / 'runs' / cells['tri objects'].split(':')[0] / 'queries.csv').set_index('uid')
@@ -254,17 +269,17 @@ def cmd_table(a):
              'Cells: ' + '; '.join(f'{k} = `{v}`' for k, v in cells.items()) + '.', '',
              '## Counts per query set (found / near / wrong place / refused)', '',
              '| Cell | ' + ' | '.join(f'{s} ({int((ref["set"] == s).sum())})' for s in d['sets']) +
-             ' | In map: found / near / wrong | Engine ms median, p90 |', '|' + '---|' * (len(d['sets']) + 3)]
+             ' | ' + ('In map' if d['notin'] else 'All sets') + ': found / near / wrong / refused |',
+             '|' + '---|' * (len(d['sets']) + 2)]
     for k, r in res.items():
         cs = []
         for s in d['sets']:
             c = r.loc[r['set'] == s, 'cls'].value_counts()
             cs.append(f"{c.get('found', 0)} / {c.get('near', 0)} / {c.get('wrong', 0)} / {c.get('refused', 0)}")
         inm = r[~r['set'].isin(d['notin'])]['cls'].value_counts()
-        t = 1000 * r['t_backend_s'].astype(float)
         lines.append(f"| {k} | " + ' | '.join(cs) + f" | {inm.get('found', 0)} / {inm.get('near', 0)} / "
-                     f"{inm.get('wrong', 0)} | {t.median():.2f}, {t.quantile(0.9):.2f} |")
-    tcells = {k: v for k, v in d['time'].items() if (work_root() / 'runs' / v.split(':')[0]).exists()}
+                     f"{inm.get('wrong', 0)} / {inm.get('refused', 0)} |")
+    tcells = {k: v for k, v in d['time'].items() if done(v)}
     if tcells:
         lines += ['', '## Engine time and working memory, runs of this study (same day, shared GPU lock, machine '
                   'under load)', '', '| Cell | Run: method | Engine ms median / p90 / largest | Working GPU memory '

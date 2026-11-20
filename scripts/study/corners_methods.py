@@ -14,8 +14,9 @@
   2026-11-20: one run each on Glen Shields test and on the freeway): the frozen ``ours_gpu_tri_comb`` and
   ``v3_quat_nb_q`` (Glen Shields: kernels_gs.toml, vote3d_gs.toml; freeway: freeway_gpu.toml, vote3d_fw.toml) and
   their copies on objects plus corners with w = 1 only (``tri_corners_w1``, ``v3nbq_corners_w1``: the same blocks as in
-  corners_gs.toml). Glen Shields also has ``ours_gpu_quad_comb`` (identity run) and ``v3_quat_nb_q_seed1``: the
-  frozen quads with ``map_select.seed = 1`` (another pseudo-random draw of the stop list; the spread of the method).
+  corners_gs.toml). Glen Shields also has ``ours_gpu_quad_comb`` (identity run) and ``v3_quat_nb_q_seed1`` /
+  ``_seed2``: the frozen quads with ``map_select.seed = 1`` / 2 (other pseudo-random draws of the stop list; the
+  spread of the method).
 
 Every value is the frozen value of the source table; nothing is tuned.
 
@@ -152,7 +153,8 @@ def check_configs(base: dict, kg: str, v3: str) -> None:
     out.append(variant(base['ours_gpu_tri_comb'], 'ours_gpu_tri_comb', 'tri_corners_w1', 1, True))
     out.append(variant(base['v3_quat_nb_q'], 'v3_quat_nb_q', 'v3nbq_corners_w1', 1, True))
     out.append('\n# ---- the frozen quads with another seed of the stop list (spread of the method)\n')
-    out.append(seeded(base['v3_quat_nb_q'], 'v3_quat_nb_q', 'v3_quat_nb_q_seed1', 1))
+    for seed in (1, 2):
+        out.append(seeded(base['v3_quat_nb_q'], 'v3_quat_nb_q', f'v3_quat_nb_q_seed{seed}', seed))
     (ROOT / 'configs/boreas/corners_check_gs.toml').write_text(''.join(out))
 
     fw = (ROOT / 'configs/boreas/freeway_gpu.toml').read_text()

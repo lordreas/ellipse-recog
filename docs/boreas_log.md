@@ -2363,3 +2363,28 @@ documentation commit). Runs `scale-c3-*`.
   values in `configs/aerial/e2d_{known,unknown}_d.toml`, chosen on a spatial tune part.
 - No satellite image source at 0.3-1 m allows a stored map here (terms of use; question to the user open); the map
   is the Microsoft building footprints (ODbL). Results per query: `data/work/demos/aerial/results/aerial-*.csv`.
+
+## 2026-11-20: objects plus three-plane corners on Glen Shields test and the freeway (agent "corners")
+
+Details, tables and commands: [corners_check.md](corners_check.md). Runs `corner-*`. One run per cell; every value
+frozen (`corners_gs.toml`, tag weight off).
+
+- **Glen Shields test** (3,827 in map, 615 not in map): triples 3,817 -> 3,818 found (+5 / -4), upright-free quads
+  3,739 -> 3,753 (+18 / -4); 0 near, 0 wrong place, 0 of 615 E answered in every cell. Three draws of the quads' stop
+  list without corners: 3,739 / 3,738 / 3,739 found, 15-20 queries change between two draws (net -1 to +1). The
+  quads' gain is above that spread; the triples' change is not.
+- **Freeway** (16,647): triples 8,355 -> 8,355 (+10 / -10), quads 7,696 -> 7,696 (+4 / -4); FC triples +7 / -7,
+  quads +4 / -1; near and wrong place unchanged (2 / 0 and 11 / 0). Corners are rare there: 6.7% of the map keyframes,
+  9.5% of FC queries; 4.7 merged map corners per km (town 154).
+- Map on the GPU: Glen Shields +2.2% (triples) / +1.8% (quads), freeway unchanged (6.23 and 4.66 MB per km). Corner
+  extraction 0.49-0.61 s per scan on one thread at a load average of 1 (objects 0.22-0.26 s).
+- **Engine change** (off by default): option `map_select.seed` of the stop list `cap_random`
+  (`core.tuples.stable_random(tuples, seed)`, `tag_weighted_keys(..., seed)`, `select_map_tuples`): another fixed
+  pseudo-random draw with the same limit K; absent or 0 is the frozen draw bit by bit (the start value of the mix is
+  the splitmix64 finaliser of the seed, 0 for seed 0). For the spread of the method only. Identity: run
+  `corner-gs-val-ref` gives the stored status in 523 of 523 queries for `ours_gpu_quad_comb`, `ours_gpu_tri_comb`,
+  `v3_quat_nb_q`; the stop lists of the 6 stored engine caches (4 Glen Shields, 2 freeway) recomputed with this code are
+  the same tuples in the same order; the reruns `corner-gs-test-ref` and `corner-fw-*-ref` reproduce the stored test
+  and freeway runs in 4,442 of 4,442 and 16,647 of 16,647 queries. Tests: `tests/test_stop_seed.py`.
+- Not changed: tuple rule, descriptors, lookup, fits, votes, groups, count, decision, extractors. No crash or limit
+  forced a change.
