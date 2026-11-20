@@ -12,7 +12,37 @@ All numbers are measured unless marked "estimated". Times were measured while ot
 
 ## Answer
 
-@@ANSWER@@
+- **Built:** one joint map of the five LiDAR datasets on disk, one extractor with one set of values (today's objects,
+  frozen Boreas values): Boreas Glen Shields and freeway (one part in their common frame), Oxford Spires Christ Church,
+  Wild-Places Venman (WildScenes submaps) and DigiForests D2 (both extracted here with the common values). 65.3 km,
+  741,642 objects; GPU map 320 MB (quads, 4.9 MB per km) and 432 MB (triples, 6.6 MB per km). No dataset label reaches
+  the method; the dataset of an answer follows from its position. On their own maps both methods reproduce the stored
+  runs exactly (same class in all 523 + 4,442 + 16,647 + 252 queries).
+- **Joint map, quads / triples, found own -> joint** (reference map `all5bu`): Glen Shields validation 378 -> 363 /
+  391 -> 362, test 3,739 -> 3,625 / 3,817 -> 3,769; freeway 7,696 -> 11,649 / 8,355 -> 12,641 (the 5,178 Glen Shields
+  frames of the freeway set FN are now found through the Glen Shields map); Christ Church 27 -> 22 / 4 -> 0; Venman
+  511 -> 502 / 436 -> 421; D2 658 -> 639 / 648 -> 649. **One answer in another dataset** (a Christ Church hall query
+  answered in Venman); no town or freeway query is answered in a forest.
+- **Why the losses:** the forests at the common values are dense (190-330 objects per scan); at wrong poses they match
+  many query objects by chance, so the ratio rule (top count 3 x the best group more than 5 m away) refuses, and their
+  groups take the 8 vote groups. Without them (or with the forests at their own sparse values) Glen Shields loses only
+  7 / 35 queries (validation / test, quads). The bound itself refuses few (34 of 1,066 lost queries).
+- **Two builder findings:** (1) Glen Shields and the freeway share the Boreas frame and road; placed apart they make
+  one place appear twice and the ratio rule refuses (validation 378 -> 246). (2) The engine's stop list over the
+  joint map removes 54% of Venman's quads (10% in its own map); the joint map keeps every dataset's own stop list
+  (union of the own caches).
+- **Leave one dataset out:** 1 false answer in 2 x 23,670 queries (the same Christ Church query, in Venman). Glen
+  Shields left out: 117 of 523 validation queries are still found through the freeway map (same frame), 0 false.
+- **The decision and the map size:** p stays a local rate; H = max(candidate poses, map views) adds up over the
+  datasets (views 2,237 -> 26,183 for Glen Shields: the bound 10^1.1 stricter), as designed. Not covered: places of
+  different density (the ratio rule above).
+- **500 km (distractor test, cost and chance answers only):** @@ANSWER500@@
+- **What breaks with the map size:** the float32 count (relative to the map centre: 17% of the counts change by 1-3 at
+  250 km; not fixed), the 23-bit object index (8.4 M objects, about 770 km of freeway), the host memory of the map build
+  and load (9.6 GB for the engine's build at 65 km; 28 MB per km at load), and the query cost (candidates x2.5 at
+  249 km, the 4 M cap reached). Section 2.1, decisions in section 9.
+- **Next datasets (proposal):** Boreas Road Trip routes (470 km of drives, CC BY 4.0, same sensor and frame), then
+  VBR car sequences (Rome, 32.5 km, CC BY-SA 4.0); section 6.
 
 ## 1. Inventory (step A)
 
@@ -22,7 +52,21 @@ height band 0.3-6 m), on a level cloud. Map = the map builder of Boreas (`landma
 objects moved with the true pose, merged within 0.6 m, seen in at least 2 keyframes). Map length = the sum of the steps
 between consecutive map keyframes; a step above 50 m (a jump between two parts of a route) is not counted.
 
-@@INVENTORY@@
+| Map (dataset) | Extractor values | Landmarks from | Map scans | Landmarks per map scan (median) | Map objects | Map km | Objects per km | Queries, landmarks per query (median, p10-p90) |
+|---|---|---|---|---|---|---|---|---|
+| `gs` Boreas Glen Shields (outbound) | common | `data/work/landmarks/objects-ec9a8b6d43` (the reference methods' cache) | 2,237 | 182 | 68,699 | 4.51 | 15,200 | validation 523: 177 (82-288); test 4,442: 182 (104-284) |
+| `fw` Boreas Road Trip freeway | common | the same cache | 22,003 | 166 | 626,189 | 57.36 | 10,900 | 16,647: 162 (101-246) |
+| `cc` Oxford Spires Christ Church | common, IMU-levelled | `data/work/demos/extractors/spires/cache` (key `objects`) | 607 | 23 | 2,776 | 0.63 | 4,400 | 252: 32 (17-47) |
+| `venman` Wild-Places Venman (WildScenes submaps) | common | `data/work/demos/cross/forest/venman_*_common.npz` (extracted here) | 1,080 | 189 | 30,853 | 2.42 | 12,700 | 1,100: 213 (118-272) |
+| `d2` DigiForests D2 | common | `data/work/demos/cross/forest/d2_*_common.npz` (extracted here) | 256 | 321 | 13,125 | 0.35 | 37,500 | 706: 334 (280-383) |
+| `venman_trunks` (labelled) | forest "trunks" | `data/work/demos/forest/d2/venman_*_trunks.npz` + `_level2.npz` | 1,080 | 32 | 4,877 | 2.42 | 2,000 | 1,100: 36 (13-62) |
+| `d2_trunks` (labelled) | forest "trunks" | `data/work/demos/forest/d2/d2_*_trunks.npz` + `_level2.npz` | 256 | 35 | 1,071 | 0.35 | 3,100 | 706: 25 (16-33) |
+
+"Common" = today's objects with the frozen Boreas values; "trunks" = min_height 0.5, max_height 3.0,
+max_footprint 1.2, min_extent_z 1.0, min_points 8, max_range 40, voxel 0.1 (`configs/forest/d2.toml`). Table file:
+`data/work/demos/cross/tables/inventory.md`; query packs `data/work/demos/cross/queries/<pack>.npz`. Licences: Boreas
+CC BY 4.0, Oxford Spires CC BY-NC-SA 4.0, WildScenes / Wild-Places CC BY-NC-SA 4.0 (CSIRO), DigiForests: see
+docs/forest_benchmark.md and the forest progress file (not checked again here).
 
 - **Levelling.** Boreas: the vehicle LiDAR is level (as in every stored run). Christ Church: the IMU gravity of the
   hand-held unit (the set `obj1` of docs/spires_e2e.md; the answer is turned back to the scan frame). Forests: the
@@ -57,7 +101,7 @@ evaluation only, `joint.Regions`).
 1. **Glen Shields and the freeway are not different places.** Both Boreas splits use one ENU frame (the 5,178 FN rows
    have the same x, y in both split tables), and 717 of the 2,237 Glen Shields map keyframes lie within 20 m of a
    freeway map keyframe (the road trip starts on the Glen Shields roads). Placed apart (map `all5`), that road is in
-   the joint map twice, and the ratio rule refuses: @@APART@@ So datasets that share a frame form one part in their
+   the joint map twice, and the ratio rule refuses: Glen Shields validation 378 -> 246 found (quads), 391 -> 197 (triples), and the FN frames of the freeway are answered in the Glen Shields copy (4,280 and 4,410 "wrong places" that are the right place in the other copy; section 3.3). So datasets that share a frame form one part in their
    common frame (`data.COMBINED`: part `boreas` = Glen Shields + freeway; objects of both maps are kept, not merged).
    The other parts are disjoint by construction (Oxford, Brisbane, Switzerland).
 2. **A stop list over the joint map is not a per-dataset quantity.** The engine's rule (`map_select cap_random`, drop
@@ -90,9 +134,10 @@ evaluation only, `joint.Regions`).
 | Object grid of the count (`core.lookup.object_grid`) | dense cells unless above 50 M cells, then occupied cells only (int64 keys) | | holds |
 | Chance table (`decision.chance_table`) | 40 m cells, `i << 32 \| j` from the map minimum | 171,000 km | holds |
 | Stop list (`select_map_tuples`) | a share of the map's tuples, K per cell from the whole map | relative to the whole map, not to a dataset | see finding 2; the union keeps it per dataset |
-| Candidate cap (4 M per query) | absolute | | @@CAP@@ |
-| Number of vote groups (8 per query) | absolute | | @@GROUPS@@ |
-| Engine cache on the host (`build_engine`, `engine_map`) | int64 tuples + float64 descriptors: 80 bytes per quad, 64 per triple; the whole array in RAM at load | | @@HOST@@ |
+| Candidate cap (4 M per query) | absolute; the candidates grow with the map | no query at the cap in the 65 km map (largest 3.6 M, freeway triples) | reached at 249 km (123 Venman queries, quads; section 5); the cap then drops candidates (correct, fewer found) |
+| Number of vote groups (8 per query) | absolute | in the 65 km map the true group is missing from the 8 for 76 of the 141 lost Glen Shields quad queries (section 3.2) | more places, more rival groups: not a format limit, a design limit |
+| Engine build on the host (`build_engine` over the whole map, then the stop list) | int64 tuples + float64 descriptors (80 bytes per quad, 64 per triple), all views at once | 9.6 GB of RAM for the 65 km joint map: the 10 GB process rule allows no larger map built this way | breaks; the union builder (one part at a time) needs 4.7 GB at 249 km |
+| Engine cache loaded by the method (`engine_map`, `InplaceGrid`) | the whole cache in RAM, then converted | 7.0 GB at 249 km (quads; run `cross-scale-e250`) | @@HOST500@@ |
 
 **The float32 count** (`scripts/cross/precision.py`): for every answered query of the own-map runs (every 2nd of Glen
 Shields, every 8th of the freeway) the count at the answer pose was recomputed with the positions rounded as the kernels
@@ -279,8 +324,8 @@ keyframe (the bands of docs/scale_plan.md section 10.4):
 | own map | 5,540 / 5,902 | 351 / 364 | 279 / 467 | 266 / 427 | 59 / 61 | 383 / 710 | 286 / 1,023 | 423 / 1,693 | 78 / 575 | 14 / 53 | 4 / 26 | 0 / 16 | 1 / 28 | 0 / 34 | 0 / 90 |
 | joint `all5bu` | 5,426 | 348 | 269 | 255 | 55 | 369 | 275 | 386 | 54 | 9 | 3 | 0 | 1 | 0 | 0 |
 
-The joint map costs 2% at 0-5 m and up to 30% of the found at 45-60 m (weak far-carriageway groups lose the ratio
-rule against forest rivals first).
+The joint map costs 2% of the found at 0-5 m and about a third at 45-60 m (78 -> 54, 14 -> 9): the far queries have
+weak true groups, and the rivals of the 318 lost freeway queries lie in Venman (171), the freeway (86) and D2 (43).
 
 ## 4. Leave one dataset out (step D)
 
@@ -313,7 +358,40 @@ place through the other map is right (found), not false. Every other answer is a
 
 ## 5. Distractor test to 500 km (step E; cost and chance answers only)
 
-@@SCALE@@
+**This test measures cost and chance answers only.** The distractors are copies of the maps on disk, not new places:
+each copy is mirrored (y -> -y in its own frame), keeps a fixed random 80% of the objects, moves every kept object by
+Gaussian noise of 0.05 m, and gets its own yaw and place (`--like all5b`: the real parts stay where they are in the
+joint map). A proper rigid motion cannot map a scene onto its mirror image, so no query has a true match in a copy
+unless the scene is mirror-symmetric; a mirrored town or forest has the same object statistics as the original and
+many near-symmetric structures, so the copies are harder rivals than other real places would be (an estimate in the
+pessimistic direction for recall). Maps: `e100` = reference + a 32 km stretch of the freeway + 1 Glen Shields copy
+(102.2 km); `e250` = reference + 2 freeway copies, a 41 km stretch, 5 Glen Shields, 2 Venman and 2 D2 copies (249.2 km);
+`e500` = reference + 7 freeway, 6 Glen Shields, 2 Venman, 2 D2 and 2 Christ Church copies (500.7 km, 4,653,980
+objects).
+Union caches (every copy with its own stop list, built by `build_engine` on the copy). One fixed sample of 2,060
+queries: Glen Shields validation (all 523), every 20th freeway query (833), Christ Church (252), every 4th Venman (275)
+and D2 query (177). Runs `cross-scale-e100`, `cross-scale-e250` (`report.py scale`, `tables/scale.md`); the reference
+row is `cross-joint-all5bu` on the same 2,060 queries. Quads only (section 7). Times under load.
+
+| Map | km | Map objects | Map quads | GPU map MB (per km) | Host RAM peak of the run | Found (GS val / freeway / CC / Venman / D2) | Near | Wrong place in a real part | **Answers in a distractor copy** | Candidates median / max | Queries at the 4 M cap | Engine ms median / p95 | Working MB median / max |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `all5bu` (sample) | 65.3 | 741,642 | 17,304,064 | 320 (4.91) | | 1,264 (363 / 589 / 22 / 127 / 163) | 5 | 2 | **0** | 188,300 / 2.8 M | 0 | 10.0 / 54.6 | 31 / 162 |
+| `e100` | 102.2 | 1,101,335 | 25,348,421 | 467 (4.57) | 3.8 GB | 1,216 (329 / 576 / 22 / 126 / 163) | 5 | 2 | **0** | 241,368 / 3.1 M | 0 | 32.8 / 86.6 | 31 / 176 |
+| `e250` | 249.2 | 2,443,767 | 55,429,653 | 1,013 (4.06) | 7.0 GB | 1,041 (276 / 535 / 24 / 125 / 81) | 2 | 2 | **0** | 471,519 / 6.4 M | 123 (all Venman) | 20.9 / 78.8 | 31 / 230 |
+@@E500@@
+
+- **No chance answer in a copy** at 102 and 249 km (the 2 wrong places in real parts are the Christ Church query in
+  Venman and the Venman query inside Venman of section 3.1).
+- **Recall falls with the map size**: 1,264 -> 1,216 -> 1,041 found (-18% at 249 km). 231 of the 232 queries lost at
+  249 km still have the true group on top; the ratio rule refuses them against a rival in a copy (Glen Shields copies
+  97, D2 copies 83, freeway copies 41). D2 halves (163 -> 81): its two mirrored copies are rivals for every D2 query.
+- **Cost per query grows with the map**: median candidates 188,000 -> 241,000 -> 472,000 (x2.5 for x3.8 the map);
+  123 Venman queries reach the 4 M candidate cap at 249 km (the cap then drops candidates; Venman still finds 125 of
+  275). Engine time and the working memory median stay in the same range under load (the cap bounds the memory:
+  largest 230 MB).
+- **Map memory per km stays flat** (GPU 4.9 -> 4.1 MB per km; the copies keep 80% of the objects). The host RAM of the
+  run grows linearly: 3.8 GB at 102 km, 7.0 GB at 249 km (about 28 MB per km at load; the engine cache in RAM plus
+  the conversions of `InplaceGrid`).
 
 ## 6. Proposal: datasets to add next (step F; no download)
 
@@ -354,7 +432,32 @@ KITTI-360 cvlibs.net/datasets/kitti-360; Wild-Places csiro-robotics.github.io/Wi
 
 ## 7. What does not work, and what was not done
 
-@@NOTDONE@@
+**Does not work (measured reason):**
+
+- **Dense clutter of another dataset is a rival.** The forests at the common values hold 190-330 objects per scan; at a
+  wrong pose they match 10-40 query objects by chance, and the ratio rule (raw counts, 3 x) and the 8 vote groups do not
+  know that this part of the map is dense. Glen Shields test loses 114 found queries (quads, 3,739 -> 3,625), the
+  freeway 318, and one hall query is answered in a forest (section 3).
+- **Overlapping datasets placed apart** make one place appear twice (section 2, finding 1). Datasets that share a
+  frame must share their place in the joint map.
+- **The engine's stop list over the joint map** removes 54% of Venman's quads (section 2, finding 2).
+- **Recall falls as similar places are added** (section 5: -18% at 249 km with mirrored copies), through the ratio
+  rule; the copies are pessimistic rivals, but the direction is clear.
+- **Query cost grows with the map**: candidates x2.5 at 249 km; the cap is reached at 249 km.
+- **Host memory**: the engine's own build over a whole joint map needs 9.6 GB at 65 km; loading a map needs about
+  28 MB of RAM per km (7.0 GB at 249 km); @@HOSTNOTE@@
+- **Float32 count**: changes the count of 17% of the answers by 1-3 at 250 km from the map centre (section 2.1).
+- Christ Church stays weak (27 of 252 on its own map; the ratio rule in the self-similar hall, as the user noted).
+
+**Not done:**
+
+- The float32 count fix and the 23-bit object index widening (decisions below); no engine change besides the warm-up.
+- The triples in the distractor test above 100 km (the triples' engine caches need 25 MB per km on the host; the
+  e250 build was not run for lack of time; @@TRIE@@).
+- An idle-machine timing (every time here is under load; command in section 8).
+- More forest sessions (Venman V-03, Karawatha), the TreeLoc++ tree observations, query submaps, the CPU engine.
+- No dataset was downloaded (step F is a proposal).
+- The licence of DigiForests was not checked again.
 
 ## 8. Commands
 
@@ -397,4 +500,29 @@ Environment: `export WORK_ROOT=<repo>/data/work BOREAS_ROOT=<repo>/data/boreas`;
 
 ## 9. Decisions for the user and the lead
 
-@@DECISIONS@@
+1. **Datasets that share a frame form one part** of the joint map (Boreas Glen Shields + freeway now; the other Boreas
+   Road Trip routes later). Recommended: yes (section 2, finding 1; section 3.3).
+2. **Stop list per dataset** (the union of the own maps' tuples, `all5bu`) as the joint map's rule, instead of the
+   engine's rule over the whole map (`all5b`). Recommended: yes: it keeps each dataset's frozen selection, it is built
+   one part at a time (bounded memory, a new dataset does not touch the others), and the forests keep their tuples.
+   The engine-rule map finds a little more on the Boreas sets (Glen Shields test 3,678 against 3,625 quads; freeway
+   11,895 against 11,649) and much less in Venman (396 against 502).
+3. **Forests in the joint map**: with the common values they are dense clutter that costs the towns and the freeway
+   (section 3.2); with their own values they lose themselves. Options: (a) keep the common values and accept the
+   losses; (b) a density-aware rival in the decision (compare the rival's bound, not its raw count): a method change,
+   to be designed and frozen on Glen Shields validation; (c) keep forests out of the road map. Not decided by me.
+4. **Float32 count fix** (high and low float32 parts of every position, or positions relative to a tile origin; six
+   kernels and the CPU engine; off by default, exact on today's maps): needed before maps of 250 km and more.
+5. **23-bit object index** (pooled-pair and count keys): widen before 8.4 M objects (about 770 km of freeway, 550 km of
+   town). The tie-break order stays the same, so today's answers do not change.
+6. **Host memory per km of map** (load: about 28 MB per km for the quads; build with the engine's rule: 9.6 GB at
+   65 km): a streamed build and a lighter cache format (int32 indices, no host copy of the descriptors after the GPU
+   grid is built) are needed for 500 km under the 10 GB rule. @@DEC500@@
+7. **Query cost**: the candidates grow with the map; at 500 km a coarse first stage (the submaps or the hierarchical
+   vote table of the scale plan, items S3 and S6) is needed if the time per query must stay flat.
+8. **Step F**: which dataset first (my recommendation: Boreas Road Trip routes, then VBR car sequences); the lead to
+   check the GrandTour terms before any download.
+9. **Shared GPU**: four of my joint-map jobs at once filled the GPU on 2026-11-20 at about 14:00 (load-time scratch of
+   6-7 GB each kept by the caching allocator); seven of my jobs failed with CUDA out of memory and were repeated; other
+   agents' jobs at that time may have been hit. The driver now releases the cache after loading the map. The rule
+   "shared below 4 GB" should hold the load-time peak too.
