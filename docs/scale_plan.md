@@ -539,3 +539,45 @@ Boreas. Counts recomputed by the lead from the result files (runs `scale-x-*`).
 - **Caveats:** one pair of one day; the corner effect in the town is +5 to +6 queries on one split and one run, not
   checked on the test split or the freeway; corner extraction is processor code at about 0.9 s per scan; the ratio
   rule was not changed (that would be tuning on this pair).
+
+### 10.10 One joint map of the datasets on disk (2026-11-20; [cross_dataset.md](cross_dataset.md))
+
+User's go of 2026-11-20 for the cross-dataset work. Agent "cross" (Opus); the lead recomputed every count below
+from the stored poses (`data/work/runs/cross-*/results/<pack>/<method>.jsonl`, not from the agent's class field).
+Methods frozen (`v3_quat_nb_q`, `ours_gpu_tri_comb`), no threshold changed, one extractor with the frozen Boreas
+values for all datasets.
+
+- **Joint map `all5bu`:** Glen Shields and freeway (one part, they share the Boreas frame), Christ Church,
+  Wild-Places Venman, DigiForests D2. 65.3 km, 741,642 objects; GPU map 4.9 MB per km (quads), 6.6 (triples).
+- **Own maps reproduce the stored runs** (same class in all 523 + 4,442 + 16,647 + 252 queries).
+- **Found, own map to joint map (quads / triples):** Glen Shields validation 378 to 363 / 391 to 362; test 3,739
+  to 3,625 / 3,817 to 3,769; freeway 7,696 to 11,649 / 8,355 to 12,641 (set FN, the Glen Shields part of the
+  freeway drives, is now found through the Glen Shields map: 12 to 4,199 / 23 to 4,371); Christ Church 27 to 22 /
+  4 to 0; Venman 511 to 502 / 436 to 421; D2 658 to 639 / 648 to 649.
+- **Wrong answers in the joint map:** 2 of 2 x 23,670 queries, both quads: one Christ Church hall query answered
+  in Venman, one Venman query at a wrong place of Venman. No town or freeway query is answered in another dataset.
+- **Leave one dataset out:** 1 false answer (the same Christ Church query, in Venman). With Glen Shields left out,
+  117 of 523 validation queries are found through the freeway map, and 4,398 freeway queries are found through
+  the Glen Shields map when the freeway is left out (same roads, so these are right answers).
+- **Cause of the losses (agent's analysis, not recomputed):** the forests at the common values hold 190 to 330
+  objects per scan; at wrong poses they match many query objects by chance, the ratio rule refuses and their
+  groups take the 8 vote groups. Without the forests Glen Shields loses 7 (validation) and 35 (test) queries.
+- **Two rules of the builder:** datasets that share a frame are one part (placed apart, the shared road is in the
+  map twice and the ratio rule refuses: validation 378 to 246); each dataset keeps its own stop list (a stop list
+  over the whole map removes 54% of Venman's quads).
+- **Distractor test (mirrored copies; cost and chance answers only):** fixed sample of 2,060 queries, quads:
+  found 1,264 (65 km), 1,216 (102 km), 1,041 (249 km); no answer in a copy; median candidates 188k, 241k, 472k;
+  123 queries at the 4 million cap at 249 km. **The 500.7 km map does not load:** killed at 10.9 GB of host
+  memory (the lookup grid is built from all descriptors at once).
+- **Limits found, not fixed:** float32 object counts relative to the map centre (the count changes by 1 to 3 in
+  17% of the Glen Shields answers at 250 km from the centre); the 23-bit object index (8.4 million objects, about
+  770 km of freeway or 550 km of town); host memory of map build and load (28 to 37 MB per km at load); query
+  cost grows with the map (candidates x 2.5 at 249 km).
+- **One engine change:** the warm-up query of the triples is capped at the 2,144 objects that their group kernel
+  holds (a dense forest map crashed it); stored Boreas maps are below the cap.
+- **Open for the user:** (1) the ratio rule compares raw counts across places of different density (forests
+  against roads): accept, keep forests apart, or a density-aware rule (a method change, same family as the
+  postponed indoor question); (2) fix the float32 count and widen the object index before 250 km; (3) a streamed
+  map build and load for 500 km; (4) a coarse first stage if the query time must stay flat; (5) next data: Boreas
+  Road Trip routes (470 km, same sensor and frame, CC BY 4.0), then VBR, further Spires sites, GrandTour.
+- Times in the document are under load (four agents); the idle command is in its section 8.
