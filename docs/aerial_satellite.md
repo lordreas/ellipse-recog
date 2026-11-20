@@ -99,9 +99,137 @@ share at the true pose within r, chance level (`core/diagnose.chance_level`, 100
 landmarks), pose-search bound (headings every 5 deg, translations binned at r over the 1 km map, true scale; the
 truth must beat every pose more than 10 m or 10 deg away).
 
+### 4.1 Drone landmarks against the building map (tune part, 204 images, map 1 km2, r = 3 m)
+
+| Candidate (variant) | landmarks per image | found again | chance (mean / max) | pose-search bound | verdict |
+|---|---|---|---|---|---|
+| roof centroids, shape rule (`seg_roof30`) | 15 | 0.26 | 0.02 / 0.17 | 69 / 204 (34%) | kept (strips) |
+| large roof centroids (`seg_roof60`) | 10 | 0.33 | 0.02 / 0.21 | 63 / 204 | too few per image |
+| all roof-like parts (`seg_roof`) | 38 | 0.15 | 0.02 / 0.11 | 75 / 204 | roof parts, not roofs |
+| all segments >= 30 m2 (`seg_big`) | 65 | 0.08 | 0.02 / 0.08 | 42 / 204 | dropped: clutter |
+| roof corners vs footprint vertices (`cor_roof30`) | 71 | 0.40 | 0.11 / 0.28 | **165 / 204 (81%)** | kept |
+| roof corners, CLIP roof class (`cor_roofc`) | 112 | 0.37 | 0.11 / 0.27 | **182 / 204 (89%)** | kept (single images, row A) |
+| tree crowns vs footprint centroids (`seg_tree`, control) | 80 | 0.005 | 0.02 | 0 / 204 | control: below chance, as it must be |
+
+Roof detections lie on a footprint in 62% (`seg_roof30`) and 66% of the footprints in view get one; the CLIP roof
+class does not raise this precision (60%) but raises the recall to 79% (`seg_roofc`). Centroid noise after the
+truth offsets: 2.4 m median; it does not grow with the distance from the nadir point, so it is segmentation
+against footprint shape more than relief.
+
+### 4.2 Drone-to-drone repeatability (an upper bound for any satellite map)
+
+Without satellite images, the same detectors were run on two drone images of the same ground from different
+passes (150 tune pairs, nadir points less than 80 m apart, mostly neighbouring or opposite flight lines,
+minutes apart), both placed with the truth (`scripts/aerial/repeat_drone.py`, r = 3 m):
+
+| Detector | landmarks in the common part | found again | chance |
+|---|---|---|---|
+| SuperPoint at 0.5 m | 18 | 0.25 | 0.07 |
+| ALIKED at 0.5 m | 22 | 0.15 | 0.07 |
+| DISK at 0.5 m | 22 | 0.19 | 0.09 |
+| roof centroids | 9 | 0.36 | 0.03 |
+| tree crowns (SAM, green) | 40 | 0.48 | 0.10 |
+| roof corners (CLIP roof) | 54 | 0.51 | 0.15 |
+
+Learned keypoints at the satellite resolution repeat worst even between two drone images of the same day and
+camera; objects repeat best. Against a satellite image (other sensor, season, lean) the shares can only drop. This
+is the first measured answer to the user's question about the landmark kind: objects (tree crowns, roofs, roof
+corners) rather than keypoints. RoMa v2 (installed, `data/work/envs/romav2`, 0.8 s per pair at 640 px) could not be
+run as the oracle at the true place without satellite images.
+
 ## 5. Place recognition with the shared engine
 
-## 6. Figures
+Setup (`scripts/aerial/run.py`, one CSV per run under `data/work/demos/aerial/results/<run id>.csv`, one row per
+query; `scripts/aerial/summary.py` recomputes the table from these files):
+
+- Engine: `core/engine.py` unchanged, 2D (`dim = 2`, astrometry quad of `tuplehash`), normalised descriptor with
+  scale votes (similarity), decision without a line (`decision = "nfa"`, local term on). No engine code was
+  changed; only values in `configs/aerial/*.toml`. The engine is the PyTorch one of all 2D demos.
+- Heading unknown always. Scale (a) unknown: the query (metres at 80 m) is multiplied by a random log-uniform factor
+  in [0.5, 2] per query, no prior (`e2d_unknown_d.toml`); (b) known to about 10%: query in metres from the height
+  above ground measured on board (the LiDAR range plays a downward laser rangefinder), prior 0.1 with the scale
+  gate at 2 sigma (`e2d_known_d.toml`).
+- Queries: one every 2.5 s of the cruise (every 25th image): 204 tune, 204 report (report part fixed before the
+  first run, see the split above). (i) one image; (ii) a strip of 7 images (15 s, about 60 m of flight) joined by
+  the image-to-image motion (SIFT similarities between consecutive levelled images, chained to the middle image;
+  repeated detections merged within 3 m).
+- Found = answer within 10 m and 5 deg of the true nadir point and heading (also 5 m and 25 m); wrong place =
+  answered more than 50 m away; near = answered, neither. Not-in-map test: the same queries against the 5 km map
+  with every map landmark within 150 m of the flight removed.
+- Values chosen on the tune part only (sweeps `aerial-tune-e2d_*`, configs in `configs/aerial/sweep/`): take 8
+  nearest, lookup radius 4 m, count radius 3 m, vote cell 5 m and 20 deg, 24 groups, ratio rule 1.5 (ratio 3 refused
+  every tune query), eps 0.001 (eps 0.01 answered 3 of 204 not-in-map tune queries at log10 NFA -2.0 to -2.5).
+
+### 5.1 Results (A: single images, roof corners against footprint vertices; B: strips of 7 images, roof centroids against footprint centroids)
+
+Counts per run from `results/aerial-<part>-<row>.csv`; "first" = the best group of the engine is within 10 m and
+5 deg of the truth (answered or not). Engine time = median per query, under load (other agents ran), PyTorch
+engine; map MB/km2 = tuples, descriptors and landmarks of the PyTorch engine.
+
+| Part | Row | Map | Queries | Landmarks | Found 10 m (5 m / 25 m) | Near | Wrong place | Refused | First | Engine ms | Map MB/km2 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| tune | A known scale | 1 km2 (1,913 vertices) | 204 | 112 | 18 (18 / 18) | 0 | 0 | 186 | 43 | 28 | 2.64 |
+| tune | A known scale | 5 x 5 km | 204 | 112 | 8 (8 / 8) | 0 | 0 | 196 | 25 | 26 | 0.34 |
+| tune | A known scale | 25 x 25 km | 204 | 112 | 2 (2 / 2) | 0 | 0 | 202 | 5 | 31 | 0.15 |
+| tune | A unknown scale | 1 km2 | 204 | 112 | 12 (12 / 12) | 0 | 0 | 192 | 24 | 28 | 2.67 |
+| tune | A not in map | 5 x 5 km without the flight | 204 | 112 | - | - | 0 | 204 | - | 28 | 0.23 |
+| tune | B known scale | 1 km2 (382 buildings) | 204 | 38 | 15 (15 / 15) | 0 | 0 | 189 | 40 | 18 | 0.51 |
+| tune | B known scale | 5 x 5 km | 204 | 38 | 8 (8 / 8) | 0 | 0 | 196 | 26 | 19 | 0.07 |
+| tune | B known scale | 100 x 100 km (461,866 buildings) | 204 | 38 | 0 | 0 | 0 | 204 | 0 | 25 | 0.06 |
+| tune | B unknown scale | 1 km2 | 204 | 38 | 9 (9 / 9) | 0 | 0 | 195 | 35 | 19 | 0.58 |
+| tune | B not in map | 5 x 5 km without the flight | 204 | 38 | - | - | 0 | 204 | - | 19 | 0.05 |
+| **report** | A known scale | 1 km2 | 203 | 42 | **4** (4 / 4) | 0 | **0** | 199 | 19 | 23 | 2.64 |
+| **report** | A known scale | 5 x 5 km | 203 | 42 | **3** (3 / 3) | 0 | **0** | 200 | 11 | 23 | 0.34 |
+| **report** | A known scale | 25 x 25 km | 203 | 42 | **1** (1 / 1) | 0 | **0** | 202 | 2 | 28 | 0.15 |
+| **report** | A unknown scale | 1 km2 | 203 | 42 | **2** (2 / 2) | 0 | **0** | 201 | 13 | 26 | 2.67 |
+| **report** | A not in map | 5 x 5 km without the flight | 203 | 42 | - | - | **0** | 203 | - | 23 | 0.23 |
+| **report** | B known scale | 1 km2 | 203 | 31 | **4** (4 / 4) | 0 | **0** | 199 | 19 | 17 | 0.51 |
+| **report** | B known scale | 5 x 5 km | 203 | 31 | **2** (2 / 2) | 0 | **0** | 201 | 16 | 19 | 0.07 |
+| **report** | B known scale | 100 x 100 km | 203 | 31 | **0** | 0 | **0** | 203 | 0 | 24 | 0.06 |
+| **report** | B unknown scale | 1 km2 | 203 | 31 | **2** (2 / 2) | 0 | **0** | 201 | 12 | 17 | 0.58 |
+| **report** | B not in map | 5 x 5 km without the flight | 203 | 31 | - | - | **1** | 202 | - | 17 | 0.05 |
+
+Reading:
+
+- Every found answer (90 over all rows) is 0.2-2.3 m and 0.0-2.4 deg from the truth; found at 5 m = found at 10 m = found at 25 m:
+  there are no near answers. Wrong places: 0 among all in-map queries of both parts; 1 of 203 not-in-map report
+  queries (strip of frame 3116, 1,573 m away, count 10 against 6, log10 NFA -3.1).
+- **The report part has far fewer buildings**: footprint buildings per image median 3 (39 images with none, 112
+  with fewer than 5) against 8 on the tune part (16 with fewer than 5); the south-east of the report part is a bare
+  hillside (`buildings_per_frame.csv`). Even among images with 10 or more buildings the report part finds less
+  (A: 3 of 42 against 13 of 84 on tune; B: 2 of 42 against 15 of 84), so the tune values transfer only in part.
+- The engine proposes the right pose (true group first in 19-43 of about 200 at 1 km2) but refuses most of them:
+  found answers count 9-17 matches against 6-10 for the best group elsewhere (strips, B) and 29-69 against 13-43
+  (corners, A); the right groups that were refused had a median count of 10 against 7 (B) and 37.5 against 25 (A).
+  The ratio rule at 1.5 and eps 0.001 keep the answers clean and cost most of the found.
+- **Map size**: the right group falls from first place quickly as the map grows: corners 43 (1 km2), 25 (25 km2),
+  5 (625 km2) of 204 tune queries; centroid strips 40, 26, 0 (10,000 km2). Building corners and centroids are too
+  regular (rectangles in rows along streets) to tell one town from the next without more landmarks per query.
+- The pose-search bound of the corners (182 of 204 tune queries) is far above what the engine finds (43 first):
+  a quad needs four found-again corners in matching neighbourhoods (0.4^4 of the quads), while the bound counts
+  single points. The votes show it: in the debug files the median query has 18 candidate poses within 5 m and
+  10 deg of the truth among 89,000.
+- Unknown scale (factor 0.5-2) costs about a third of the found answers (A 18 to 12, B 15 to 9 on tune).
+- Time: drone front-end 3.2 s per image under load (SAM ViT-B on 0.25 m images, three keypoint nets, SIFT for the
+  motion; 498 images in 1,610 s); engine 17-31 ms per query (PyTorch, under load). Map build of the 100 km box:
+  466 s for 9.6 million tuples (once, then loaded from `maps/msb_h50000_*.npz`, 621 MB).
+- Map memory (PyTorch engine arrays; the compact kernel layout of the Boreas work would be smaller): 0.06 MB/km2
+  for the building centroids of the 100 km box, 0.15 MB/km2 for the footprint vertices of the 25 km box; the cost
+  per query does not grow with the map (candidate cap 400,000), the map cost grows with the number of buildings.
+
+## 6. Figures (`data/work/demos/aerial/fig/`)
+
+| File | Shows |
+|---|---|
+| `track.png` | flight track over the building footprints, the split line and the margin, scale bar, north |
+| `truth_overlay_{2500,5000,7500,7716,9000,11200}.png` | footprints drawn into the levelled drone image with the truth (truth check); 11200 is the bare hillside |
+| `landmarks_2516.png`, `landmarks_4241.png` | what the front-end detects (corners, roof centroids) against the map at the true pose; found again filled |
+| `found_again.png` | found-again share, chance level and pose-search bound per candidate (tune part) |
+| `query_aerial-report-A-known-25km_4241.png` | found query: one image, map 25 x 25 km, matched pairs |
+| `query_aerial-report-B-known-1km_4741.png` | found query: a strip of 7 images, matched pairs |
+| `track_A-known-1km.png`, `track_B-known-1km.png` | every query of both parts on the map: found / near / wrong / refused |
+| `query_aerial-report-A-known-1km_7716.png` | failure: best group 432 m away, refused |
+| `query_aerial-report-A-known-1km_7516.png` | failure: right group (0.3 m) refused by the ratio rule |
 
 ## 7. What the LiDAR could add (not part of this task)
 
@@ -120,3 +248,35 @@ truth must beat every pose more than 10 m or 10 deg away).
   exactly; the LiDAR separates ground from objects.
 
 ## 8. Commands
+
+Everything from the bag (read only) to the figures: `bash scripts/aerial/run_all.sh` (index, frame table, mount,
+drone front-end on the GPU, truth overlays, then `scripts/aerial/experiments.sh`: CLIP classes, truth offsets,
+diagnosis, repeatability, the frozen engine runs of both parts, figures). The split
+(`configs/aerial/split.toml`) is never rewritten. Single steps:
+
+    export WORK_ROOT=/home/leonard/git/ellipse-recog/data/work
+    scripts/tools/mem_run.sh 4 env -u PYTHONPATH uv run python scripts/aerial/bag_index.py
+    scripts/tools/mem_run.sh 6 env -u PYTHONPATH uv run python scripts/aerial/frames.py
+    /home/leonard/git/ellipse-recog/scripts/tools/gpu_lock.sh shared scripts/tools/mem_run.sh 8 \
+        env -u PYTHONPATH HF_HUB_OFFLINE=1 uv run python scripts/aerial/drone_frontend.py
+    PART=tune bash scripts/aerial/runs_final.sh ; PART=report bash scripts/aerial/runs_final.sh
+    env -u PYTHONPATH uv run python scripts/aerial/summary.py 'aerial-report-*'
+
+Satellite path, once a source is cleared (not run): put the tiles under
+`data/datasets/mars_lvig/satellite/<source>/<z>/<x>/<y>.jpg` (or call `aerial.satellite.fetch` with an allowed
+source), set `AERIAL_SAT_SOURCE` / `AERIAL_SAT_ZOOM`, then `--map sat_<variant>` in `diag.py` / `run.py` (map
+landmarks detected per 500 m chunk by `aerial/satmap.py`), and the RoMa oracle:
+`scripts/aerial/roma_oracle.py prepare`, `scripts/aerial/roma_pairs.py` in `data/work/envs/romav2`,
+`roma_oracle.py analyse`.
+
+## 9. Open points and decisions for the user
+
+- **Satellite source**: no source found whose terms allow storing 0.3-1 m imagery of this area (section 3). Which
+  source does the student use, and under which terms? With a cleared source the image path runs as it is.
+- The building map is a weak map for this flight: the report part is mostly fields and hillside (median 3 buildings
+  per image). A satellite map would add tree crowns, field corners and paths (tree crowns repeat 0.48 drone to drone
+  against 0.10 chance, more than roofs).
+- The engine finds far less than the pose-search bound of the corners (43 against 182 of 204 on tune): the 2D quad
+  needs four found-again points. A 2D triple tuple (three points with the known scale), like the triples with the
+  known vertical in 3D, would need three; it would be an engine option (not done: the rules forbid redesigning the
+  tuple hash in this task).

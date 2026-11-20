@@ -2354,3 +2354,12 @@ documentation commit). Runs `scale-c3-*`.
 - **Time under load** (freeway, 8 threads, median): plain C++ 69.6 ms, ISPC 38.2 ms, ISPC with stored descriptors
   16.0 ms; today's bins in the same session 71.1 / 38.6 / 15.9 ms. Map RAM 4.61 MB per km (as the GPU), 10.34 with
   stored descriptors, 2.74 with 8-byte quads. Idle-machine bench: `scripts/cpu/cpu3d_bench_chain.sh idle` (the lead).
+
+## 2026-11-20: aerial demo, nadir drone images against a building map (agent "aerial")
+
+- New front-end only (`src/ellipse_recog/aerial/`, `scripts/aerial/`, `configs/aerial/`), MARS-LVIG AMtown01;
+  document `docs/aerial_satellite.md`. **No change to the engine or to `tuplehash`**: `core/engine.py` in 2D with
+  the existing options (normalised descriptor, scale votes, scale gate, decision `nfa` with the local term); only
+  values in `configs/aerial/e2d_{known,unknown}_d.toml`, chosen on a spatial tune part.
+- No satellite image source at 0.3-1 m allows a stored map here (terms of use; question to the user open); the map
+  is the Microsoft building footprints (ODbL). Results per query: `data/work/demos/aerial/results/aerial-*.csv`.

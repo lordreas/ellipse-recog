@@ -35,6 +35,7 @@ def main():
     a = ap.parse_args()
     V = tomllib.load(open(f'{REPO}/configs/aerial/variants.toml', 'rb'))
     F, M = Frames(), Mount.load()
+    M.shift_en, M.shift_q = (0.0, 0.0), (0.0, 0.0)  # fit from the RTK + attitude + mount truth alone
     frames = part_frames(F, 'tune', Q.cached_frames())
     mp = MP.build_map(a.map, 500)
     tree = cKDTree(mp.x)

@@ -35,6 +35,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--run', nargs='*', default=[])
     ap.add_argument('--margin', type=float, default=150.0)
+    ap.add_argument('--combine', default=None, help='draw all --run files in one figure with this name')
+    ap.add_argument('--title', default=None)
     a = ap.parse_args()
     F = Frames()
     b = buildings.load()
@@ -44,6 +46,8 @@ def main():
     sp = tomllib.load(open(f'{REPO}/configs/aerial/split.toml', 'rb'))['split'] if os.path.exists(
         f'{REPO}/configs/aerial/split.toml') else None
     runs = a.run or [None]
+    if a.combine:
+        runs = [a.combine]
     for run in runs:
         fig, ax = plt.subplots(figsize=(10, 9))
         ax.add_collection(PolyCollection(footprint_polys(b, box), facecolor='#d9d9d9', edgecolor='#737373', lw=0.5,
@@ -61,13 +65,14 @@ def main():
                     transform=ax.transAxes, fontsize=9)
         title = 'MARS-LVIG AMtown01: flight track over the building map'
         if run:
-            df = pd.read_csv(f'{OUT}/results/{run}.csv')
+            files = a.run if a.combine else [run]
+            df = pd.concat([pd.read_csv(f'{OUT}/results/{r}.csv') for r in files])
             st = np.where(df.found, 'found', np.where(df.wrong_place, 'wrong', np.where(df.answered, 'near', 'refused')))
             for k, c in COL.items():
                 s = st == k
                 ax.scatter(df.e[s], df.n_[s], s=28, c=c, edgecolors='k', linewidths=0.4, zorder=5,
                            label=f'{k}: {int(s.sum())}')
-            title = f'{run}: {len(df)} queries'
+            title = a.title or f'{run}: {len(df)} queries'
         # scale bar and north arrow
         x0, y0 = box[0] + 30, box[1] + 60
         ax.plot([x0, x0 + 200], [y0, y0], 'k-', lw=3)
