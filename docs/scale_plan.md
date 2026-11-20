@@ -675,7 +675,7 @@ test, 500 km run). Tests: 409 passed, 1 skipped.
 - **Count without the float32 loss:** option `count_local`, off by default. The place-dependent arithmetic of the
   count runs in float64; only the differences to the map objects are float32. With the map moved by 250 km and
   1,000 km, all 523 queries keep their status (pose difference below 5e-10 m) for the triples, the 8-byte quads and
-  the CPU. Without the option the same shift changes 1-2 statuses of 523 and moves poses by up to 6.9 cm.
+  the CPU. Without the option the same shift changes 0 to 2 statuses of 523 and moves poses by up to 6.9 cm.
   Against the stored references with the option on: Glen Shields validation and test, same status in all queries
   (391 / 3,817 triples, 378 / 3,739 quads); freeway quads 16,647 of 16,647 (7,696 found); freeway triples one query
   goes from found to refused (8,355 to 8,354; rival count 13 to 14 against a top count of 39, ratio rule). Cost
