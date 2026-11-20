@@ -581,3 +581,29 @@ values for all datasets.
   map build and load for 500 km; (4) a coarse first stage if the query time must stay flat; (5) next data: Boreas
   Road Trip routes (470 km, same sensor and frame, CC BY 4.0), then VBR, further Spires sites, GrandTour.
 - Times in the document are under load (four agents); the idle command is in its section 8.
+
+### 10.11 The upright-free quad reference on the processor; 8-byte quads (2026-11-20; [scale_cpu3d.md](scale_cpu3d.md))
+
+User's request of 2026-11-20. Agent "cpu3d" (Opus); the lead recomputed the counts and the identity below from the
+result files of the runs `scale-c3-*`.
+
+- **8-byte against 16-byte map quads under the upright-free bins (GPU):** same status in all 523 + 4,442 + 16,647
+  queries (largest pose difference 1.5e-11 m). Map 2.79 against 4.66 MB per km; GPU working memory equal (31 MB);
+  freeway engine time 4.61 / 7.41 / 10.34 ms against 3.86-4.15 / 5.50-5.94 / 7.36-8.05 ms (median / p95 / max,
+  agent's timing under light load). Limit of the 8-byte form (agent): 25-bit anchor = 33.5 million objects, about
+  3,000 km at the freeway density; its side table grows with the number of drives over one place (3.2% of the
+  quads on Glen Shields, 0.013% on the freeway), not measured on a map of many drives.
+  **Agent's recommendation, shared by the lead: 8-byte quads as the map form of the quad reference.**
+- **Upright-free bins on the CPU engine:** same status as the GPU reference `v3_quat_nb_q` in all 523 (validation,
+  378 found), 4,442 (test, 3,739 found) and 16,647 (freeway, 7,696 found, 11 near, 0 wrong) queries; largest pose
+  difference 1.5e-11 m. The random-rotation run gives the same status in all 523 validation queries. The 8-byte
+  quads on the CPU give the same status on validation and test. Without `vote3d` the CPU methods reproduce the
+  runs of 2026-11-19 with pose difference 0.
+- **Cause of the last-bit differences (agent, not recomputed):** fused multiply-add in the GPU's vote3d module;
+  with `--fmad=false` no fit and no frame differs. The GPU build default is unchanged (open decision).
+- **Times are under load** (four agents): freeway at 8 threads 69.6 / 38.2 / 16.0 ms (plain C++ / ISPC / ISPC with
+  stored descriptors), equal to today's bins in the same session (71.1 / 38.6 / 15.9); the vote stage takes 1.8 ms
+  of it. Idle command: `scripts/cpu/cpu3d_bench_chain.sh idle`. Map RAM as on 2026-11-19 (4.61 MB per km as the
+  GPU, 10.34 with stored descriptors, 2.74 with 8-byte quads).
+- **Not ported to the CPU:** the variants that are not the reference (two shifted grids, lattice, rotation gate,
+  6-DoF decision).
