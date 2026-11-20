@@ -110,3 +110,60 @@ def variants_std(P, slack: float):
     ti, oi = torch.nonzero(good, as_tuple=True)
     h = s[ti, oi]
     return h, h[:, 2], ti, oi
+
+
+# ---- 2D triples (option ``extra['tuple'] = 'triple_2d'``, dim = 2; 2026-11-20, aerial demo, off by default) ----
+# Both point sets are seen from above with the same handedness (a nadir image levelled with gravity and a north-up
+# map), so a triple of 2D points has 6 - 3 = 3 invariants under a rotation and a translation in the plane (scale
+# known) and 6 - 4 = 2 under a similarity (scale unknown). Ordering: the rule of the triples above, on 2D distances.
+#   metric, ``scale = 'none'``:       h = [L, c_along, c_across]        (equivalent to the three side lengths, signed)
+#   shape,  ``scale = 'normalised'``: h = [c_along / L, c_across / L]  (the scale comes out of the fit and the votes)
+WIDTH_2D = {False: 3, True: 2}
+
+
+def _descriptor_2d(P, xp, normalised: bool):
+    a, b, c = P[..., 0, :], P[..., 1, :], P[..., 2, :]
+    d = b - a
+    L = (d[..., 0] ** 2 + d[..., 1] ** 2) ** 0.5
+    Lc = xp.maximum(L, xp.full_like(L, 1e-30)) if xp is np else L.clamp_min(1e-30)
+    ux, uy = d[..., 0] / Lc, d[..., 1] / Lc
+    rx, ry = c[..., 0] - a[..., 0], c[..., 1] - a[..., 1]
+    along = rx * ux + ry * uy
+    across = -rx * uy + ry * ux
+    if normalised:
+        return xp.stack([along / Lc, across / Lc], -1), L
+    return xp.stack([L, along, across], -1), L
+
+
+def canonical_2d(P: np.ndarray, normalised: bool = False):
+    """Map triples (T, 3, 2) -> descriptors (T, 3 or 2), canonical order (T, 3) and validity (T,)."""
+    P = np.asarray(P, np.float64)
+    w = WIDTH_2D[bool(normalised)]
+    if len(P) == 0:
+        return np.empty((0, w)), np.empty((0, 3), int), np.empty(0, bool)
+    hd = _hdist(P, np)
+    pairs = np.array([[0, 1], [0, 2], [1, 2]])
+    row = np.arange(len(P))
+    base = pairs[np.argmax(hd[:, pairs[:, 0], pairs[:, 1]], axis=1)].copy()
+    third = 3 - base.sum(1)
+    flip = hd[row, base[:, 0], third] > hd[row, base[:, 1], third]
+    base[flip] = base[flip, ::-1]
+    order = np.column_stack([base, third])
+    h, L = _descriptor_2d(np.take_along_axis(P, order[:, :, None], axis=1), np, bool(normalised))
+    valid = np.isfinite(h).all(1) & (L > 1e-6)
+    return h, order, valid
+
+
+def variants_2d(P, slack: float, normalised: bool = False):
+    """Query triples P (T, 3, 2) on the GPU: descriptors of every valid ordering (the slack rule of ``variants``),
+    |AB|, triple index and ordering index into ``PERM3``."""
+    import torch
+    perm = torch.as_tensor(PERM3, device=P.device)
+    pp = P[:, perm]                                              # (T, 6, 3, 2)
+    hd = _hdist(pp, torch)
+    good = hd[..., 0, 1] >= hd.amax((-1, -2)) - slack - 1e-10
+    good &= hd[..., 0, 2] <= hd[..., 1, 2] + 3 * slack + 1e-10
+    h, L = _descriptor_2d(pp, torch, bool(normalised))
+    good &= (L > 1e-6) & torch.isfinite(h).all(-1)
+    ti, oi = torch.nonzero(good, as_tuple=True)
+    return h[ti, oi], L[ti, oi], ti, oi

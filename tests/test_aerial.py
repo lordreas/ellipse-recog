@@ -80,3 +80,47 @@ def test_pose_search_bound_clean_query_wins():
     q = (near - c) @ R
     b = pose_search_bound(q, m, R, c, 1.0, 2.0, (0, 0, 400, 400))
     assert b['win'] and b['true'] == len(q)
+
+
+def test_triple_2d_descriptor_invariance():
+    from ellipse_recog.core.triples import canonical_2d
+    rng = np.random.default_rng(1)
+    P = rng.uniform(-20, 20, (50, 3, 2))
+    th, s, t = 0.7, 1.6, np.array([5.0, -3.0])
+    R = np.array([[np.cos(th), -np.sin(th)], [np.sin(th), np.cos(th)]])
+    Q = s * P @ R.T + t
+    h1, o1, v1 = canonical_2d(P, normalised=True)
+    h2, o2, v2 = canonical_2d(Q, normalised=True)
+    assert np.allclose(h1, h2, atol=1e-9) and (o1 == o2).all()
+    m1, _, _ = canonical_2d(P, normalised=False)
+    m2, _, _ = canonical_2d(Q, normalised=False)
+    assert np.allclose(m2, s * m1, atol=1e-9)
+    # a mirrored triangle changes the sign of the across coordinate (handedness is known from above)
+    h3, _, _ = canonical_2d(P * np.array([1, -1]), normalised=True)
+    assert np.allclose(h3[:, 1], -h1[:, 1], atol=1e-9)
+
+
+def test_triple_2d_engine_finds_similarity():
+    import pytest
+    torch = pytest.importorskip('torch')
+    if not torch.cuda.is_available():
+        pytest.skip('GPU engine')
+    from ellipse_recog.core.engine import Engine
+    from ellipse_recog.core.types import EngineConfig, LandmarkSet
+    rng = np.random.default_rng(3)
+    m = rng.uniform(0, 600, (1500, 2))
+    c = np.array([300.0, 300.0])
+    near = m[np.abs(m - c).max(1) < 50]
+    th, s = 1.1, 1.3
+    R = np.array([[np.cos(th), -np.sin(th)], [np.sin(th), np.cos(th)]])
+    q = ((near - c) @ R) / s                               # map = s R q + c
+    for scale, sigma in (('normalised', 0.0), ('none', 0.0)):
+        qq = q * s if scale == 'none' else q
+        cfg = EngineConfig(dim=2, take=6, neighborhood_radius=60.0, min_span=5.0, max_span=120.0, hash_radius=0.5,
+                           fit_radius=0.5, vote_cell=3.0, scale=scale, vote_scale=scale == 'normalised',
+                           count_radius=0.5, final_radius=0.3, pool_radii=(2.0, 0.5, 0.5), decision='nfa',
+                           extra=dict(tuple='triple_2d', min_landmarks=5))
+        res = Engine(LandmarkSet(m), cfg).localize(LandmarkSet(qq, scale_sigma=sigma))
+        assert res.accepted and np.hypot(*(res.t - c)) < 0.05
+        assert abs(np.arctan2(res.R[1, 0], res.R[0, 0]) - th) < 1e-3
+        assert abs(res.s - (s if scale == 'normalised' else 1.0)) < 1e-3

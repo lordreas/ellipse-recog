@@ -18,6 +18,10 @@ import numpy as np
 from . import geo
 
 DATA = Path('/home/leonard/git/ellipse-recog/data/datasets/mars_lvig/satellite')
+# Tiles of the user's student (Google imagery with a watermark; 2026-11-20): use on this machine only, never send a
+# tile or a crop to an outside service, never download more. Zoom 19 (0.229 m) and 20 (0.114 m), flight area only.
+STUDENT_ROOT = Path('/home/leonard/git/ellipse-recog/data/datasets/mars_lvig/AMtown01/maps')
+STUDENT = 'student_tiles'
 
 
 @dataclass
@@ -106,6 +110,10 @@ class TileCache:
         if len(self._c) > self.size:
             self._c.pop(next(iter(self._c)))
         return img
+
+
+def student_cache(z: int = 19) -> 'TileCache':
+    return TileCache(STUDENT, z, STUDENT_ROOT)
 
 
 def raster(cache: TileCache, e0: float, n0: float, e1: float, n1: float, gsd: float, origin=geo.ORIGIN):

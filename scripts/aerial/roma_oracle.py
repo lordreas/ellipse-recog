@@ -66,7 +66,7 @@ def prepare(a):
     F, M = Frames(), Mount.load()
     frames = part_frames(F, a.part, Q.cached_frames())[::a.every][:a.n]
     os.makedirs(f'{DIR}/img', exist_ok=True)
-    cache = S.TileCache(S.SOURCE if hasattr(S, 'SOURCE') else 'esri_world_imagery', a.zoom)
+    cache = S.student_cache(a.zoom)
     lines = []
     for i in frames:
         d, dv, t = north_up_drone(F, M, int(i), a.gsd)
@@ -93,14 +93,37 @@ def analyse(a):
             continue
         z = np.load(p)
         ka, kb, c = z['kpts_a'], z['kpts_b'], z['certainty']
-        err = np.linalg.norm(ka - kb, axis=1) * a.gsd        # same north-up box: identity at the truth
-        good = (c >= a.cert) & (err <= a.tol)
-        rows.append(dict(frame=int(name), matches=len(ka), confident=int((c >= a.cert).sum()), good=int(good.sum()),
-                         good_share_of_confident=float(good.sum() / max((c >= a.cert).sum(), 1)),
-                         err_median_confident=float(np.median(err[c >= a.cert])) if (c >= a.cert).any() else np.nan))
+        dv = (kb - ka) * a.gsd                               # same north-up box: zero at the truth
+        d_en = np.c_[dv[:, 0], -dv[:, 1]]                    # satellite position - drone position (east, north)
+        err = np.linalg.norm(d_en, axis=1)
+        conf = c >= a.cert
+        # per image: robust offset of the confident matches (median), and the share of them near that offset
+        off = np.median(d_en[conf], 0) if conf.sum() >= 20 else np.full(2, np.nan)
+        near_off = np.linalg.norm(d_en[conf] - off, axis=1) <= a.tol if conf.sum() >= 20 else np.zeros(0, bool)
+        good = conf & (err <= a.tol)
+        rows.append(dict(frame=int(name), matches=len(ka), confident=int(conf.sum()), good=int(good.sum()),
+                         good_share_of_confident=float(good.sum() / max(conf.sum(), 1)),
+                         err_median_confident=float(np.median(err[conf])) if conf.any() else np.nan,
+                         off_e=float(off[0]), off_n=float(off[1]),
+                         consistent_share=float(near_off.mean()) if len(near_off) else np.nan))
     df = pd.DataFrame(rows)
     df.to_csv(f'{DIR}/oracle_{a.part}.csv', index=False)
     print(df.describe().T[['mean', '50%']])
+    ok = df.confident >= 20
+    oe, on = df.off_e[ok], df.off_n[ok]
+    me, mn = float(np.median(oe)), float(np.median(on))
+    mad = float(np.median(np.hypot(oe - me, on - mn)))
+    print(f'offset satellite - truth over {int(ok.sum())} images: median ({me:.2f}, {mn:.2f}) m east-north, '
+          f'median distance of the per-image offsets from it {mad:.2f} m, 90th percentile '
+          f'{np.percentile(np.hypot(oe - me, on - mn), 90):.2f} m')
+    if a.save_shift and a.part == 'tune':
+        import json
+        json.dump(dict(shift_en=[round(me, 2), round(mn, 2)], images=int(ok.sum()), spread_median_m=round(mad, 2),
+                       spread_p90_m=round(float(np.percentile(np.hypot(oe - me, on - mn), 90)), 2),
+                       meaning='satellite position minus true drone position of the same ground point (median of the '
+                               'per-image RoMa v2 offsets of confident matches, tune part); subtracted from every '
+                               'satellite map landmark (calibration of the evaluation, never seen by a method)'),
+                  open(f'{OUT}/sat/sat_shift.json', 'w'), indent=1)
 
 
 def main():
@@ -109,11 +132,12 @@ def main():
     ap.add_argument('--part', default='tune')
     ap.add_argument('--every', type=int, default=4)
     ap.add_argument('--n', type=int, default=60)
-    ap.add_argument('--gsd', type=float, default=0.5)
-    ap.add_argument('--zoom', type=int, default=18)
+    ap.add_argument('--gsd', type=float, default=0.25)
+    ap.add_argument('--zoom', type=int, default=20)
     ap.add_argument('--cert', type=float, default=0.9)
     ap.add_argument('--tol', type=float, default=3.0)
     ap.add_argument('--radius', type=float, default=3.0)
+    ap.add_argument('--save-shift', action='store_true')
     a = ap.parse_args()
     prepare(a) if a.step == 'prepare' else analyse(a)
 

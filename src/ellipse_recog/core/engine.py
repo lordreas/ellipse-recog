@@ -54,6 +54,11 @@ only if the count is at least this times ``stats['count_other']``, the best coun
 of at least this value, and the count keeps only matches above it; the nearest map landmark is taken first,
 then tested).
 
+``tuple = 'triple_2d'`` (2D, option of 2026-11-20, off by default; :func:`core.triples.canonical_2d`): tuples of 3
+landmarks in the plane (each with every 2 of its ``take`` nearest); ``scale = 'none'``: 3 numbers (|AB| and C in the
+frame of AB), rigid candidate fits; ``scale = 'normalised'``: the 2 numbers of the triangle's shape, similarity
+candidate fits, the scale from the fits and the votes (``vote_scale``). Same lookup, votes, groups, count and decision.
+
 ``tuple = 'triple_gravity'`` (3D, both sets levelled, z up; :mod:`core.triples`): tuples of 3 landmarks
 (each with every 2 of its ``take`` nearest), 5-number descriptor invariant to heading and 3D translation,
 4-DoF candidate fits; the pooled and final fits follow ``fit`` ('full': 6 DoF, 'gravity': 4 DoF). Not for
@@ -129,8 +134,13 @@ def _check(cfg: EngineConfig, map_: LandmarkSet) -> None:
         raise ValueError('unknown gate or decision')
     if cfg.vote_weight not in ('count', 'agreement', 'likelihood'):
         raise ValueError('unknown vote_weight')
-    if cfg.extra.get('tuple', 'quad') not in ('quad', 'triple_gravity', 'triple_std'):
-        raise ValueError("extra['tuple'] must be 'quad', 'triple_gravity' or 'triple_std'")
+    if cfg.extra.get('tuple', 'quad') not in ('quad', 'triple_gravity', 'triple_std', 'triple_2d'):
+        raise ValueError("extra['tuple'] must be 'quad', 'triple_gravity', 'triple_std' or 'triple_2d'")
+    if cfg.extra.get('tuple', 'quad') == 'triple_2d':
+        if cfg.dim != 2 or cfg.scale not in ('none', 'normalised'):
+            raise ValueError("2D triples: dim = 2 and scale = 'none' (metric) or 'normalised' (shape) only")
+        if cfg.gate != 'radius' or cfg.vote_weight != 'count':
+            raise NotImplementedError('2D triples: no descriptor covariance (gate radius, vote_weight count)')
     if cfg.extra.get('tuple', 'quad') in ('triple_gravity', 'triple_std'):
         if cfg.dim != 3 or cfg.scale != 'none':
             raise ValueError('triples with the known vertical: dim = 3 and scale = none only')

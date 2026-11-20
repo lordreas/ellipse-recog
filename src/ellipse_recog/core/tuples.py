@@ -35,8 +35,15 @@ def similarity(cfg) -> bool:
 
 
 def triple(cfg) -> bool:
-    """Triples with a known vertical (``extra['tuple'] = 'triple_gravity'``, :mod:`core.triples`)."""
-    return cfg.extra.get('tuple', 'quad') in ('triple_gravity', 'triple_std')
+    """Triples with a known vertical (``extra['tuple'] = 'triple_gravity'``, :mod:`core.triples`), or 2D triples
+    (``'triple_2d'``, option of 2026-11-20)."""
+    return cfg.extra.get('tuple', 'quad') in ('triple_gravity', 'triple_std', 'triple_2d')
+
+
+def triple_2d(cfg) -> bool:
+    """2D triples (``extra['tuple'] = 'triple_2d'``, dim = 2): metric with ``scale = 'none'``, the triangle shape
+    only with ``scale = 'normalised'`` (:func:`core.triples.canonical_2d`)."""
+    return cfg.extra.get('tuple', 'quad') == 'triple_2d'
 
 
 def triple_std(cfg) -> bool:
@@ -54,7 +61,9 @@ def descriptor(cfg) -> Descriptor:
 
 def width(cfg) -> int:
     """Number of descriptor values."""
-    from .triples import WIDTH, WIDTH_STD
+    from .triples import WIDTH, WIDTH_2D, WIDTH_STD
+    if triple_2d(cfg):
+        return WIDTH_2D[cfg.scale == 'normalised']
     return (WIDTH_STD if triple_std(cfg) else WIDTH) if triple(cfg) else descriptor(cfg).width
 
 
@@ -98,9 +107,12 @@ def map_tuples(x: np.ndarray, views: list[np.ndarray] | None, cfg, chunk: int = 
         return np.empty((0, desc.points), np.int64), np.empty((0, width(cfg)))
     pool = np.unique(np.sort(np.concatenate(pools), axis=1), axis=0)
     if triple(cfg):
-        from .triples import canonical, canonical_std
+        from .triples import canonical, canonical_2d, canonical_std
         if triple_std(cfg):
             canonical = canonical_std
+        elif triple_2d(cfg):
+            norm = cfg.scale == 'normalised'
+            canonical = lambda P: canonical_2d(P, norm)  # noqa: E731
     else:
         canonical = desc.canonical
     hs, ts = [], []
@@ -348,6 +360,9 @@ def query_descriptors(P, cfg):
     ``torch_ops.ORD``; ``w`` and the layout equal ``descriptor(cfg).width`` and ``Descriptor.canonical``."""
     import torch
     noise = cfg.order_slack / 6.0
+    if triple_2d(cfg):
+        from .triples import variants_2d
+        return variants_2d(P, cfg.order_slack, cfg.scale == 'normalised')
     if triple(cfg):
         from .triples import variants as triple_variants, variants_std
         return (variants_std if triple_std(cfg) else triple_variants)(P, cfg.order_slack)
@@ -369,7 +384,7 @@ def coordinate_scale(cfg, width: int):
     coordinates are multiplied by this length so that one metric radius applies to all 5 numbers. None =
     the descriptor of ``tuplehash`` unchanged."""
     unit = cfg.extra.get('quad_unit')
-    if unit is None or cfg.dim != 2 or cfg.scale == 'normalised':
+    if unit is None or cfg.dim != 2 or cfg.scale == 'normalised' or triple(cfg):
         return None
     return np.array([1.0] + [float(unit)] * (width - 1))
 
