@@ -1,0 +1,37 @@
+# Shared engine in 2D, aerial demo (MARS-LVIG AMtown), scale KNOWN to about 10 percent:
+# query in metres from the height above ground measured on board (the LiDAR range plays a downward
+# rangefinder; the planned 80 m is not enough: the ground rises by 35 m), scale prior 0.1 with the gate.
+# Only values, no logic. Chosen on the tuning part (2026-11-20): take 8, hash radius 4 m, ratio 1.5
+# (sweeps aerial-tune-*; ratio 3 refused every query, 0 wrong place at 1.5 on tune).
+[run]
+height = 80.0
+height_source = "rangefinder"
+scale_sigma = 0.1
+found_m = 10.0
+found_deg = 5.0
+wrong_m = 50.0
+
+[engine]
+dim = 2
+take = 8
+neighborhood_radius = 80.0
+min_span = 10.0
+max_span = 150.0
+query_cap = 1024
+hash_radius = 4.0
+fit_radius = 3.0
+vote_cell = 5.0
+vote_angle_deg = 10.0
+scale = "normalised"
+vote_scale = true
+pool_radii = [8.0, 3.0, 3.0]
+count_radius = 3.0
+final_radius = 2.0
+decision = "nfa"
+
+[engine.extra]
+scale_gate = 2.0
+nfa_local = true
+nfa_ratio = 1.5
+min_landmarks = 5
+max_candidates = 400000
