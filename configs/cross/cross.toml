@@ -1,0 +1,96 @@
+# Reference methods of the cross-dataset runs (docs/cross_dataset.md), copied unchanged from
+# configs/boreas/vote3d_gs.toml (v3_quat_nb_q) and configs/boreas/kernels_gs.toml (ours_gpu_tri_comb)
+# by scripts/cross/make_config.py. scripts/cross/cross.py checks at load that every value equals the
+# source; only gpu.gpu_memory_gb (the allocator limit of the process, not a value of the method) is set per
+# run (--gpu-gb).
+
+[methods.v3_quat_nb_q]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.v3_quat_nb_q.gpu]
+decision = "vote"
+lookup = "inplace:fmt=none"
+compact = true
+accept = "nfa"
+nfa_local = true
+map = "engine"
+live_extraction = false
+gpu_memory_gb = 4.0
+[methods.v3_quat_nb_q.vote]
+groups = 8
+cell = 3.0
+yaw_step_deg = 10.0
+pool_radii = [4.0, 0.8, 0.8]
+weighted = false
+final_radius = 0.4
+accept_count = 20.0
+accept_slope = 0.16
+max_candidates = 4000000
+[methods.v3_quat_nb_q.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.v3_quat_nb_q.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.v3_quat_nb_q.map_select]
+rule = "cap_random"
+drop = 0.1
+[methods.v3_quat_nb_q.vote3d]
+bins = "quat"
+border = "nbsum"
+rot_frame = "query"
+
+[methods.ours_gpu_tri_comb]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_tri_comb.gpu]
+decision = "vote"
+tuple = "triple_gravity"
+live_extraction = false
+gpu_memory_gb = 4.0
+lookup = "inplace:fmt=none"
+compact = true
+[methods.ours_gpu_tri_comb.engine]
+take = 8
+vote_dof = "gravity"
+decision = "nfa"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.ours_gpu_tri_comb.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+max_candidates = 4000000
+nfa_local = true
+[methods.ours_gpu_tri_comb.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_tri_comb.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_gpu_tri_comb.map_select]
+rule = "cap_random"
+drop = 0.2
