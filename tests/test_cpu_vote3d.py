@@ -184,25 +184,29 @@ def test_neighbour_rows_match_kernel(scene, step):
     some of these centres lie on a border, where the clamp or a tie of two equal components decides)."""
     import torch
     from ellipse_recog.gpu import vote3d as V
-    e = _cpu(scene, dict(bins='quat', border='nbsum', rot_step_deg=step))
-    lay = np.ctypeslib.as_array(e.p.lay).copy()
-    keys = np.sort(v3_all_rotation_keys(lay, tr=(5, 7)))
-    S, NB = 256, 243
-    dev = 'cuda'
-    ub = torch.as_tensor(keys, device=dev)
-    votes = torch.ones(len(keys), dtype=torch.int64, device=dev)
-    tidx = torch.arange(len(keys), device=dev)
-    nbk = torch.empty((len(keys), S), dtype=torch.int64, device=dev)
-    nbn = torch.empty(len(keys), dtype=torch.int32, device=dev)
-    nbv = torch.empty(len(keys), dtype=torch.int64, device=dev)
-    V.launch('v3_nbsum', len(keys), 256, tidx, np.int32(len(keys)), ub, votes, np.int32(len(keys)),
-             torch.as_tensor(lay, device=dev), np.int32(S), nbk, nbn, nbv)
-    rows, n = e.v3_rows(keys)
-    g, gn = nbk.cpu().numpy(), nbn.cpu().numpy()
-    np.testing.assert_array_equal(gn, n)
-    for j in range(len(keys)):
-        np.testing.assert_array_equal(g[j, :n[j]], rows[j, :n[j]])
-    assert rows.shape[1] == NB
+    for z in (0.0, 3.0):
+        e = _cpu(scene, dict(bins='quat', border='nbsum', rot_step_deg=step, vote_z=z))
+        lay = np.ctypeslib.as_array(e.p.lay).copy()
+        bx, by, bz = (int(v) for v in lay[5:8])
+        S, NB = (1024, 729) if bz else (256, 243)
+        for tr in ((5, 7, 3), (0, 0, 0), ((1 << bx) - 1, (1 << by) - 1, (1 << bz) - 1 if bz else 0)):
+            keys = np.sort(v3_all_rotation_keys(lay, tr=tr))
+            dev = 'cuda'
+            ub = torch.as_tensor(keys, device=dev)
+            votes = torch.ones(len(keys), dtype=torch.int64, device=dev)
+            tidx = torch.arange(len(keys), device=dev)
+            nbk = torch.empty((len(keys), S), dtype=torch.int64, device=dev)
+            nbn = torch.empty(len(keys), dtype=torch.int32, device=dev)
+            nbv = torch.empty(len(keys), dtype=torch.int64, device=dev)
+            V.launch('v3_nbsum', len(keys), 256, tidx, np.int32(len(keys)), ub, votes, np.int32(len(keys)),
+                     torch.as_tensor(lay, device=dev), np.int32(S), nbk, nbn, nbv)
+            g, gn = nbk.cpu().numpy(), nbn.cpu().numpy()
+            for table in (True, False):
+                rows, n = e.v3_rows(keys, table=table)
+                assert rows.shape[1] == NB
+                np.testing.assert_array_equal(gn, n)
+                np.testing.assert_array_equal(np.where(np.arange(NB)[None, :] < n[:, None], g[:, :NB], 0),
+                                              np.where(np.arange(NB)[None, :] < n[:, None], rows, 0))
 
 
 @pytest.mark.skipif(not _cuda(), reason='no CUDA device')

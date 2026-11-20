@@ -92,7 +92,7 @@ def load(arch: str = 'native', simd: str = 'none') -> C.CDLL:
         lib.cpu_topk_v3.argtypes = [C.c_void_p, C.c_int64, C.c_int, C.c_void_p, C.c_void_p, C.c_void_p]
         lib.cpu_topk_v3.restype = C.c_int
         lib.cpu_debug_quad_rows.argtypes = [C.POINTER(CMap), C.c_void_p, C.c_int64, C.c_void_p]
-        lib.cpu_debug_v3_rows.argtypes = [C.POINTER(CParams), C.c_void_p, C.c_int64, C.c_void_p, C.c_void_p]
+        lib.cpu_debug_v3_rows.argtypes = [C.POINTER(CParams), C.c_void_p, C.c_int64, C.c_void_p, C.c_void_p, C.c_int]
         lib.cpu_debug_v3_keys.argtypes = [C.POINTER(CMap), C.POINTER(CParams), C.c_void_p, C.c_int, C.c_void_p,
                                           C.c_void_p, C.c_int64, C.c_void_p, C.c_void_p, C.c_void_p]
         lib.cpu_has_ispc.restype = C.c_int
@@ -426,12 +426,13 @@ class CpuEngine:
                                    len(cand), _ptr(raw), _ptr(vk), _ptr(F))
         return raw, vk, F.reshape(3, 3)
 
-    def v3_rows(self, keys: np.ndarray):
-        """vote3d: (rows (n, 3^d) whose first rown[j] entries are the sorted unique neighbour keys of bin j, rown)."""
+    def v3_rows(self, keys: np.ndarray, table: bool = True):
+        """vote3d: (rows (n, 3^d) whose first rown[j] entries are the sorted unique neighbour keys of bin j, rown);
+        ``table``: the engine's path (rotation table), else every key by v3_nbkey and a sort."""
         keys = np.ascontiguousarray(keys, np.int64)
         NB = 729 if self.p.lay[7] > 0 else 243
         rows, n = np.zeros((len(keys), NB), np.int64), np.zeros(len(keys), np.int32)
-        self.lib.cpu_debug_v3_rows(C.byref(self.p), _ptr(keys), len(keys), _ptr(rows), _ptr(n))
+        self.lib.cpu_debug_v3_rows(C.byref(self.p), _ptr(keys), len(keys), _ptr(rows), _ptr(n), int(table))
         return rows, n
 
 

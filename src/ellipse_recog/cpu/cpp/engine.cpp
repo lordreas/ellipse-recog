@@ -21,6 +21,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <memory>
+#include <mutex>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -1281,34 +1283,76 @@ static inline i64 v3_sum_votes(const Work& W, int pbits, const i64* keys, int c)
     return s;
 }
 
+// Rotation part of the neighbours of every rotation cell (4 faces x n^3): the sorted unique rotation fields (face and
+// three indices, 2 + 3 rb bits) of v3_nbkey for the 27 rotation offsets, computed once per (n, rb) with v3_nbkey itself
+// (translation offset 0). The rotation part of a neighbour key depends on the rotation cell and offset only, and the
+// translation part on the translation fields and offset only (v3_nbkey: key = translation << (2 + 3 rb) | rotation).
+struct RotNb {
+    int n = 0, rb = 0;
+    std::vector<int> rot;              // 27 per cell, the first cnt[cell] used, ascending
+    std::vector<unsigned char> cnt;
+};
+
+static const RotNb& v3_rot_table(const double* lay)
+{
+    static std::mutex mu;
+    static std::vector<std::unique_ptr<RotNb>> cache;
+    const int n = (int)lay[9], rb = (int)lay[8];
+    std::lock_guard<std::mutex> lock(mu);
+    for (const auto& t : cache)
+        if (t->n == n && t->rb == rb) return *t;
+    auto t = std::make_unique<RotNb>();
+    t->n = n;
+    t->rb = rb;
+    const i64 cells = 4LL * n * n * n;
+    t->rot.assign(27 * cells, 0);
+    t->cnt.assign(cells, 0);
+    double l2[32];
+    for (int k = 0; k < 32; ++k) l2[k] = lay[k];
+    l2[7] = 0;                                         // no z field: e = x + 3 y + 9 (ra + 3 rb + 9 rc) digits
+    const i64 tr0[3] = {0, 0, 0};
+    for (i64 cell = 0; cell < cells; ++cell) {
+        const int face = (int)(cell / ((i64)n * n * n));
+        const int r[3] = {(int)(cell / (n * n) % n), (int)(cell / n % n), (int)(cell % n)};
+        i64 k[27];
+        for (int j = 0; j < 27; ++j) k[j] = v3_nbkey(tr0, face, r, 4 + 9 * j, l2);   // x, y digits 1: offset 0
+        std::sort(k, k + 27);
+        const int c = (int)(std::unique(k, k + 27) - k);
+        t->cnt[cell] = (unsigned char)c;
+        for (int j = 0; j < c; ++j) t->rot[27 * cell + j] = (int)k[j];
+    }
+    cache.push_back(std::move(t));
+    return *cache.back();
+}
+
 // The sorted unique neighbour keys of a bin of grid 0 (the row of v3_nbsum: the keys of v3_nbkey for e < NB, sorted,
-// duplicates removed); returns their number. A bin with every rotation index in [1, n - 2] and every translation field
-// in [1, 2^bits - 2] (no face border, no wrap) gets its 3^d neighbours directly in ascending order: they are the key
-// plus the offsets times the field strides (no carry), and the fields are packed from x down to the last rotation
-// index, so the lexicographic order of the offsets is the order of the keys (all different). Same row as the general
-// path (unit test test_neighbour_rows_match_kernel: every rotation cell against the kernel).
-static int v3_row(i64 key, const double* lay, int NB, i64* row)
+// duplicates removed); returns their number. When no translation field wraps (every field in [1, 2^bits - 2]), the row
+// is the translation offsets in ascending lexicographic order (x, y, [z]; the fields are packed from x down, so these
+// translation parts ascend and differ) times the sorted unique rotation part of the cell (v3_rot_table): ascending and
+// unique without a sort, without tan and atan per query. Otherwise the keys of v3_nbkey, sorted. Same row either way
+// (unit test test_neighbour_rows_match_kernel: every rotation cell, also at the ends of the translation fields, against
+// the kernel).
+static int v3_row(i64 key, const double* lay, int NB, i64* row, const RotNb* tab)
 {
     i64 tr[3];
     int face, r[3];
     v3_decode(key, lay, tr, face, r);
     const int bx = (int)lay[5], by = (int)lay[6], bz = (int)lay[7], rb = (int)lay[8], n = (int)lay[9];
-    bool interior = n >= 3;
-    for (int k = 0; k < 3; ++k) interior = interior && r[k] >= 1 && r[k] <= n - 2;
-    interior = interior && tr[0] >= 1 && tr[0] <= (1LL << bx) - 2 && tr[1] >= 1 && tr[1] <= (1LL << by) - 2;
-    if (bz) interior = interior && tr[2] >= 1 && tr[2] <= (1LL << bz) - 2;
-    if (interior) {
-        const i64 Sc = 1, Sb = 1LL << rb, Sa = 1LL << (2 * rb), Sz = 1LL << (2 + 3 * rb), Sy = Sz << bz, Sx = Sy << by;
-        const i64 base = key & ~(1LL << 62);
-        const int zlo = bz ? -1 : 0, zhi = bz ? 1 : 0;
+    bool inside = tr[0] >= 1 && tr[0] <= (1LL << bx) - 2 && tr[1] >= 1 && tr[1] <= (1LL << by) - 2;
+    if (bz) inside = inside && tr[2] >= 1 && tr[2] <= (1LL << bz) - 2;
+    if (inside && tab) {
+        const i64 cell = (((i64)face * n + r[0]) * n + r[1]) * n + r[2];
+        const int* rk = &tab->rot[27 * cell];
+        const int c = tab->cnt[cell];
+        const int zlo = bz ? -1 : 0, zhi = bz ? 1 : 0, sh = 2 + 3 * rb;
         int m = 0;
         for (int dx = -1; dx <= 1; ++dx)
             for (int dy = -1; dy <= 1; ++dy)
                 for (int dz = zlo; dz <= zhi; ++dz) {
-                    const i64 t = base + dx * Sx + dy * Sy + dz * Sz;
-                    for (int da = -1; da <= 1; ++da)
-                        for (int db = -1; db <= 1; ++db)
-                            for (int dc = -1; dc <= 1; ++dc) row[m++] = t + da * Sa + db * Sb + dc * Sc;
+                    i64 t = ((tr[0] + dx) << by) | (tr[1] + dy);
+                    if (bz) t = (t << bz) | (tr[2] + dz);
+                    t <<= sh;
+                    for (int j = 0; j < c; ++j) row[m++] = t | rk[j];
                 }
         return m;
     }
@@ -1391,10 +1435,11 @@ static void v3_nbsum(const Work& W, int pbits, const std::vector<std::pair<i64, 
     rows.resize((size_t)ntop * NB);
     rown.resize(ntop);
     nbv.resize(ntop);
+    const RotNb* tab = &v3_rot_table(lay);
 #pragma omp parallel for schedule(dynamic, 8) if (ntop > 16)
     for (int j = 0; j < ntop; ++j) {
         i64* row = &rows[(size_t)j * NB];
-        const int c = v3_row(top[j].second, lay, NB, row);
+        const int c = v3_row(top[j].second, lay, NB, row, tab);
         rown[j] = c;
         nbv[j] = v3_sum_votes(W, pbits, row, c);
     }
@@ -1822,12 +1867,13 @@ extern "C" void cpu_debug_v3_keys(const CMap* Mp, const CParams* Pp, const doubl
 }
 
 // vote3d: the sorted unique neighbour keys of bins (rows of NB = 3^d slots, the first rown[j] used)
-extern "C" void cpu_debug_v3_rows(const CParams* Pp, const i64* keys, i64 n, i64* rows, int* rown)
+extern "C" void cpu_debug_v3_rows(const CParams* Pp, const i64* keys, i64 n, i64* rows, int* rown, int table)
 {
     const double* lay = Pp->lay;
     const int NB = lay[7] > 0 ? 729 : 243;
+    const RotNb* tab = table ? &v3_rot_table(lay) : nullptr;
 #pragma omp parallel for schedule(static)
-    for (i64 j = 0; j < n; ++j) rown[j] = v3_row(keys[j], lay, NB, rows + j * NB);
+    for (i64 j = 0; j < n; ++j) rown[j] = v3_row(keys[j], lay, NB, rows + j * NB, tab);
 }
 
 // torch.topk emulation on a plain vote vector (index = position): values and indices of the top k <= 32
