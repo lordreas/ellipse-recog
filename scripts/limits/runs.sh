@@ -4,7 +4,8 @@
 #   scripts/limits/runs.sh <set>:<run-id>:<config>:<method>[,<method>...] ...
 # <set>: gs-validation, gs-test or fw (all five freeway sets; the config decides the map). <config>: a file under
 # configs/ (e.g. boreas/kernels_gs.toml, limits/limits_gs.toml). Logs: $WORK_ROOT/demos/limits/logs/<run-id>.log
-# GPU_LOCK: the lock script of the main checkout (one lock file for every worktree).
+# GPU_LOCK: the lock script of the main checkout (one lock file for every worktree). SRC: a folder with a copy of
+# src/ (e.g. git archive HEAD src) that the runs import instead of the worktree's sources (edits do not reach them).
 set -u
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$root"
@@ -23,7 +24,8 @@ for a in "$@"; do
     *) echo "unknown set $set"; continue ;;
   esac
   echo "$id start $(date +%T) load $(cut -d' ' -f1 /proc/loadavg)"
-  /usr/bin/time -v nice -n 10 scripts/tools/mem_run.sh 10 "$lock" shared env -u PYTHONPATH uv run python \
+  if [ -n "${SRC:-}" ]; then pp=(env PYTHONPATH="$SRC/src"); else pp=(env -u PYTHONPATH); fi
+  /usr/bin/time -v nice -n 10 scripts/tools/mem_run.sh 10 "$lock" shared "${pp[@]}" uv run python \
     -m ellipse_recog.eval.run --config "configs/$cfg" $args --methods ${ms//,/ } --no-refine --run-id "$id" \
     > "$L/$id.log" 2>&1
   echo "$id exit $? $(date +%T) load $(cut -d' ' -f1 /proc/loadavg) $(grep 'Maximum resident' "$L/$id.log")"
