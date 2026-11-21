@@ -184,6 +184,7 @@ class InplaceGrid:
         self.width = tuples.shape[1]
         # map triples as the kernels read them (tup.cuh): plain form; the packed form replaces it (pack())
         self.tup = (self.mtup, None, None, None, None, i32(0))
+        self.form = 'plain'                             # 'plain' (int32 per object), 'pack4' (8-byte quads), 'pack3'
         # descriptor storage (D, M), structure of arrays; none without stored descriptors (fmt 'none')
         hl = torch.as_tensor(hp, dtype=torch.float64, device=device)[layout] if fmt != 'none' else None
         self.dpar = torch.zeros(D + 1, dtype=torch.float32, device=device)
@@ -288,6 +289,7 @@ class InplaceGrid:
         self.n_exceptions = int(len(exrow))
         self.tup = (None, self.pk, self.n2o, self.exrow, self.ext, i32(len(exrow)))
         self.mtup = None
+        self.form = 'pack3'
 
     def pack4(self, objorder: np.ndarray, limit: int = 4095, chunk: int = 1 << 22) -> None:
         """Map quads as 8 bytes (``quad_objs`` of ``cuda/tup.cuh``, docs/scale_quads.md item 9): the anchor (25 bits)
@@ -295,13 +297,15 @@ class InplaceGrid:
         exceed ``limit`` (at most 4095) go to a side table (four int32 and the row, rows sorted). The kernels decode
         the original indices, so the answers do not change. Only the compact pipeline reads this form. Packed
         ``chunk`` rows at a time (the same words; docs/scale_limits.md item 4)."""
-        from .limits import QUAD8_ANCHOR_BITS
+        from .limits import quad8_fits
         assert 0 < limit <= 4095
         dev = self.mtup.device
         objorder = np.asarray(objorder, np.int64)
         n = len(objorder)
-        assert n < 1 << QUAD8_ANCHOR_BITS and np.array_equal(np.sort(objorder), np.arange(n)), \
-            'objorder must permute the objects (at most 2^25)'
+        if not quad8_fits(n):         # more objects than the 25-bit anchor holds: the 16-byte form stays (same answers)
+            self.form = 'plain'
+            return
+        assert np.array_equal(np.sort(objorder), np.arange(n)), 'objorder must permute the objects'
         new = np.empty(n, np.int64)
         new[objorder] = np.arange(n)
         M = len(self.mtup)
@@ -329,6 +333,7 @@ class InplaceGrid:
         self.n_exceptions = int(len(exrow))
         self.tup = (None, self.pk, self.n2o, self.exrow, self.ext, i32(len(exrow)))
         self.mtup = None
+        self.form = 'pack4'
 
     # ---- memory ------------------------------------------------------------------------------------------
     def nbytes(self) -> dict:

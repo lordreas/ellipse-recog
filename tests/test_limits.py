@@ -264,3 +264,60 @@ def test_method_count_default(name):
     with pytest.raises(ValueError):
         p = {**base, 'count_local': True, 'count_center': [1.0, 2.0, 3.0]}
         make_method(p.pop('method'), p)
+
+
+@pytest.fixture(scope='module')
+def big_quads(scenes):
+    """The quad scene behind 2^25 + 11 padding objects (more than the 25-bit anchor of the 8-byte quads holds)."""
+    sc = scenes[4]
+    n = (1 << limits.QUAD8_ANCHOR_BITS) + 11
+    rng = np.random.default_rng(7)
+    pad = OFFSET + np.array([-50_000.0, 0.0, 0.0]) + rng.uniform(0, 100, (n, 3)) * np.array([1, 0.5, 0.05])
+    xyz = np.concatenate([pad, sc['xyz']])
+    del pad
+    return dict(xyz=xyz, tuples=sc['tuples'] + n, n=n, order=np.arange(len(xyz))[::-1].copy())
+
+
+def test_cpu_quads_above_2_25_objects(scenes, big_quads):
+    """8-byte quads requested on a map above 2^25 objects: the 16-byte form, the result of the 16-byte map."""
+    from ellipse_recog.gpu.vote3d_config import parse_options
+    sc, b = scenes[4], big_quads
+    assert not limits.quad8_fits(len(b['xyz']))
+
+    def run(m):
+        return CpuEngine(m, 4, _values(sc), {'threads': 4}, v3=parse_options(V3), vote=VOTE).run(sc['q'])
+
+    m8 = CpuMap(b['xyz'], b['tuples'], sc['hashes'], *_radii(sc), objorder=b['order'], count_local=True)
+    assert m8.packed is None and m8.mtup is not None
+    a = run(m8)
+    del m8
+    c = run(CpuMap(b['xyz'], b['tuples'], sc['hashes'], *_radii(sc), count_local=True))
+    _same(a, c)
+    np.testing.assert_array_equal(a['t'], c['t'])
+    assert a['match_m'].min() >= b['n']
+
+
+@pytest.mark.skipif(not _cuda(), reason='no CUDA device')
+def test_gpu_quads_above_2_25_objects(scenes, big_quads):
+    import torch
+    from types import SimpleNamespace
+    from ellipse_recog.gpu.backend import Backend
+    from ellipse_recog.gpu.lookup_inplace import InplaceGrid
+    from ellipse_recog.gpu.vote3d import run_vote_v3
+    from ellipse_recog.gpu.vote3d_config import parse_options
+    from ellipse_recog.tuplehash.descriptors import Descriptor
+    sc, b = scenes[4], big_quads
+    xm = torch.as_tensor(b['xyz'], dtype=torch.float64, device='cuda').contiguous()
+    out = []
+    for pack in (True, False):
+        lk = InplaceGrid(sc['hashes'], QCFG.hash_radius, tuples=b['tuples'], xm=xm, fmt='none')
+        if pack:
+            lk.pack(b['order'])
+        assert lk.form == 'plain' and lk.mtup is not None
+        index = SimpleNamespace(xy=b['xyz'], descriptor=Descriptor('frame', 3, 4), tuples=None, hashes=None)
+        be = Backend(index, QCFG, cap=1024, lookup=lk, count_local=True)
+        out.append(run_vote_v3(be, sc['q'], VOTE, parse_options(V3)))
+        del be, lk
+        torch.cuda.empty_cache()
+    _same(out[0], out[1])
+    assert out[0]['match_m'].min() >= b['n']

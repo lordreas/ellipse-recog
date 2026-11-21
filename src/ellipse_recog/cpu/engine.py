@@ -209,6 +209,9 @@ class CpuMap:
         del g['layout']
         self.packed = None
         width = self.mtup.shape[1]
+        from ..gpu.limits import quad8_fits
+        if objorder is not None and not quad8_fits(len(objorder)):
+            objorder = None           # more objects than the 25-bit anchor holds: the 16-byte form (same answers)
         if objorder is not None:
             if width != 4:
                 raise ValueError('8-byte map tuples on the CPU: quads only')
