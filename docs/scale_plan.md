@@ -707,3 +707,32 @@ test, 500 km run). Tests: 409 passed, 1 skipped.
 - **Tiles of the surroundings:** the user allowed the download for private use. The lead runs it
   (`scripts/aerial/fetch_tiles.py`, zoom 19, 50 km x 50 km = 731,025 tiles, rings outwards from the flight area,
   6 requests per second, it stops on refusals; same source as the student's tiles). The tiles stay on this machine.
+
+### 10.16 New reference runs, quad form per map, map load without the GPU peak (2026-11-21; [scale_limits.md](scale_limits.md) section 10)
+
+Agent "limits", second part; the lead recomputed the counts from the stored poses. Tests: 417 passed, 1 skipped.
+
+- **`count_local` is on by default** (GPU methods and CPU engine). The old count stays as an option and still
+  reproduces the stored old runs (523 of 523 on Glen Shields validation).
+- **New reference runs** (run ids `ref2-gpu-*`, `ref2-cpu-*`; found of all queries of the split):
+
+  | Method | Glen Shields validation (523) | Glen Shields test (4,442) | Freeway (16,647) |
+  |---|---|---|---|
+  | Triples `ours_gpu_tri_comb` | 391 | 3,817 | 8,354 (2 near) |
+  | Quads `v3_quat_nb_q8` (reference), `v3_quat_nb_q`, CPU `ours_cpu_v3_8`, `ours_cpu_v3` | 378 | 3,739 | 7,696 (11 near) |
+
+  No wrong place in any run; no answer to a not-in-map query on Glen Shields. The four quad methods have the same
+  status in every query. Against the old references: one freeway triple query less (8,355 to 8,354), nothing else.
+- **Joint map `all5bu`** with the 8-byte quads and the triples (run `ref2-cross-all5bu`): same status as the stored
+  `cross-joint-all5bu` in 23,670 of 23,670 queries (quads) and 23,669 of 23,670 (triples: one freeway query more,
+  12,641 to 12,642 found). The 2 wrong answers of section 10.10 stay.
+- **Quad form per map:** 8 bytes below 2^25 objects, the 16-byte form above (+1.5 MB per km; same answers).
+- **Map load:** the lookup order is computed once and stored in a layout file next to the engine cache
+  (1.8-5.8 MB of disk per km). Later loads copy it to the GPU: the 500 km map peaks at 1,292 MB with 1,062 MB
+  resident (was 5,661 MB), same answers in all 2,060 sample queries. The agent's estimate: a 14 GB GPU is full at
+  about 3,900 km of quads or 2,350 km of triples.
+- **Triples:** the per-query table over all map objects is a hash table now (same answers; working memory per
+  query 18-92 MB, was 94-106 MB, agent's measurement).
+- **Open:** the first load of a map builds the layout file on the host (38 bytes per tuple of RAM: 10 GB at about
+  1,250 km of quads); the triples were not run at 500 km; the aerial glue (`aerial/tri_gpu.py`) keeps the old count
+  (map of 50 km at most: 2 mm steps; the frozen aerial runs are unchanged by this merge, 204 of 204 twice).
