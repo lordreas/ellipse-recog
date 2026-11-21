@@ -513,7 +513,8 @@ villages; the test would show recall against real rivals instead of mirrored cop
       env -u PYTHONPATH uv run python scripts/aerial/summary.py 'aerial-report-S-*'
       env -u PYTHONPATH uv run python scripts/aerial/distract_table.py 'aerial-report-D*' 'aerial-report-M*'
 
-- **Open points for the user:**
+- **Open points for the user** (state of part 2; part 3 answers the first with the lead's download, section 17,
+  and the second with denser landmarks, sections 15-16):
   - A real 50 km test needs satellite tiles of the surroundings from a cleared source (section 13).
   - The decision is the main loss with sparse landmarks: half of the right first groups are refused by the ratio
     rule (1.5). A rule that compares counts above the 3 pairs every triple brings, or more landmarks per query
@@ -582,3 +583,149 @@ The line direction is the strongest attribute: it keeps the true matches of the 
 chance matches. No engine option uses a direction (and the CUDA triples have no `kind_match`), so it stays a proposal:
 a direction per landmark, turned by the candidate's heading, checked in the count like `kind_match` (or a direction
 relative to the tuple frame as one more descriptor number).
+
+### 15.1 What the engine finds with each landmark set (tune part, flight-area map, CUDA triples)
+
+The study counts by what the engine finds. CUDA triples (`--backend cuda_tri`, stop list 20%) with the part-2 values
+(count radius 3 m unless named), decision ratio 1.5 and eps 0.01; "first" = the best group is the true pose;
+204 tune queries each, 0 wrong places in every row. Ratio 3 refuses nearly every query with every set; ratio 2 keeps
+about a third to a half (`results/aerial-tune-sat_tri3d_known_*_p3*`).
+
+| Landmark set | Per image | Single images: found (first) | Strips of 7: found (first) |
+|---|---|---|---|
+| roof centroids (SAM, part 2) | 15 | 14 (52) | 47 (82) |
+| LSD junctions | 42 | 8 (52) | 18 (54) |
+| LSD long-line mid points | 12 | 5 (15) | 18 (41) |
+| roof centroids + LSD mid points | 27 | 24 (58) | 49 (74) |
+| Harris + LSD mid points | 56 | 23 (64) | 30 (55) |
+| Harris 0.5 m, 3,000 per km2 | 43 | 28 (63) | 57 (71) |
+| **Harris 0.5 m, 5,000 per km2** | 72 | **67 (126)** | **69 (114)** |
+| Harris 0.5 m, 8,000 per km2 | 116 | 62 (106) | 70 (108) |
+| Harris 0.5 m, 12,000 per km2 | 174 | 50 (103) | 60 (86) |
+| **Harris 5,000, count radius 2 m (frozen)** | 72 | **81 (126)** | **80 (111)** |
+| same, map from zoom 19 (frozen variant) | 72 | 77 (122) | 78 (110) |
+| 2D quads (control), Harris 5,000, part-2 quad values | 72 | 50 (84) | 56 (73) |
+| 2D quads (control), Harris 3,000 | 43 | 28 (53) | 28 (38) |
+| 2D quads (control), Harris 8,000 | 116 | 23 (31) | 17 (32) |
+
+- **Harris corners at 5,000 per km2 are the best set**: 5.8 times the found single images of the roof centroids
+  (81 against 14), at 4 ms per drone image and 0.6 s per km2 of map on one core. Denser sets raise the found-again
+  share but also the chance, and the engine finds less above 5,000 per km2.
+- **The 3D-style triples beat the 2D quads** on the same corners (81 against 50 single images, 80 against 56 strips;
+  Harris 3,000: 28 / 57 against 28 / 28; Harris 8,000: 62 / 70 against 23 / 17). At ratio 2 the quads keep 7-20
+  (`results/aerial-tune-sat_quad_known_d_harris05*_p3q_*`, `scripts/aerial/p3_tune5.sh`).
+- Count radius 2 m (frozen) against 3 m: 81 / 80 against 67 / 69; count 1.5 m 62-66; lookup tolerance 2.5 m 72 / 87.
+- **Not in map** (tune, a map per query without the landmarks within 150 m of the query): 0 of 204 answered for single
+  images and for strips, at eps 0.01 and 0.001.
+- **Decision proposal** (replay of the per-query files, `scripts/aerial/decision_proposal.py`, no engine change): the
+  ratio rule on the counts above the 3 pairs that every triple brings ((count - 3) >= r (count elsewhere - 3)) answers
+  87 / 83 at ratio 1.5 (now 81 / 80) and 60 / 68 at ratio 2 (now 38 / 61), with no answer at another pose on tune and no
+  not-in-map answer: a safer ratio at the same yield.
+
+## 16. Frozen reference and the one report run (flight-area map)
+
+**Frozen on the tune part** (before any report run):
+
+- **Landmarks:** Harris corners at 0.5 m, NMS 3 m, the strongest 5,000 per km2, on images at 0.25 m per pixel (drone
+  images levelled with the attitude and scaled with the measured height above ground; satellite chunks from the
+  zoom-19 tiles, the zoom of the larger map). Variant `d_harris05_d5k_z19`.
+- **Engine:** the CUDA triples (`--backend cuda_tri`, stop list `cap_random` 20%), values in
+  `configs/aerial/p3_final/tri_harris5k.toml`: the part-2 values with count radius 2 m; decision ratio 1.5, eps 0.01.
+- **Control:** 2D quads on the same corners, `configs/aerial/p3_final/quad_harris5k.toml` (part-2 quad values,
+  ratio 1.5, eps 0.01).
+- Runs `aerial-<part>-H-{tri,quad}-s{0,3}[-nim]` (`scripts/aerial/p3_final_flight.sh`); map 6,127 landmarks in
+  1.27 km2. Not-in-map test as in section 12 (map per query without the landmarks within 150 m).
+
+| Part | Query | Engine | Landmarks | Found 10 m (= 5 m = 25 m) | Near | Wrong place | No answer | Not in map answered | First | Bound | Candidates | Engine ms | Map MB/km2 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| tune | image | **triples CUDA** | 72 | **77** | 0 | 0 | 127 | 0 / 204 | 122 | 196 | 469,140 | 12.4 | 0.85 |
+| tune | image | quads | 72 | 56 | 0 | 0 | 148 | 0 / 204 | 85 | 196 | 401,422 | 369 | 7.2 |
+| tune | strip of 7 | **triples CUDA** | 140 | **78** | 0 | 0 | 126 | 0 / 204 | 110 | BOUND_TS | 455,262 | 15.4 | 0.85 |
+| tune | strip of 7 | quads | 140 | 48 | 1 | 0 | 155 | 0 / 204 | 67 | BOUND_TS | 330,390 | 288 | 7.2 |
+| **report** | image | **triples CUDA** | 59 | **33** | 0 | **1** | 169 | **0 / 203** | 66 | BOUND_RI | 437,319 | 3.9 | 0.85 |
+| **report** | image | quads | 59 | **13** | 0 | **0** | 190 | **0 / 203** | 34 | BOUND_RI | 418,948 | 36 | 7.2 |
+| **report** | strip of 7 | **triples CUDA** | 131 | **60** | 0 | **0** | 143 | **0 / 203** | 83 | BOUND_RS | 485,083 | 4.0 | 0.85 |
+| **report** | strip of 7 | quads | 131 | **14** | 0 | **0** | 189 | **0 / 203** | 28 | BOUND_RS | 402,455 | 36 | 7.2 |
+
+Engine times are medians under load (other agents used the GPU and the CPU; the quads run in the PyTorch engine).
+
+Reading:
+
+- **The new landmarks multiply what is found on the report part:** single images 33 against 5 with the roof
+  centroids of part 2 (section 12.1), strips 60 against 16, with the same engine and the same decision. The true
+  group comes first in 66 / 83 of 203 (part 2: 31 / 33).
+- **One wrong place on the report part** (single images; the first in parts 2 and 3 on the flight-area map): frame
+  11016, an image over the orchard on the hillside (rows of young trees, no building). 16 Harris corners match a
+  place 192 m away in the village, the best group elsewhere counts 10 (ratio 1.6), log10 NFA -2.5. The found answers
+  of this row lie at -2.2 to -7.2, so the bound does not separate it; the proposed rule on the counts above 3 keeps it
+  at ratio 1.5 (13 against 7) and refuses it at ratio 2. The strip of 7 around this image is not answered (27
+  against 22). Figure `fig/query_aerial-report-H-tri-s0_11016.png`: the rows of trees give corners in a regular
+  pattern, and 16 of them fit corners of houses and yards at the wrong place.
+- **Triples against quads on the same corners:** report 33 / 60 against 13 / 14; the quads are also 10-100 times
+  slower here (PyTorch engine, 0.4 million candidates per query).
+- **Not in map:** 0 of 203 answered in all four report rows, 0 of 204 on tune.
+- **Accuracy:** found answers on report 0.86 m median, 1.77 m at the 95th percentile, 2.80 m at most from the true
+  nadir point; heading 0.37 deg median, 2.68 deg at most (120 answers of the 8 report rows; all 248 found answers of
+  the triple rows of both parts: 0.99 m median, 4.87 m at most). Found at 10 m is the same as found at 5 m and 25 m
+  in every row.
+- **Front-end per drone image** (reference set, one core, under load): 26.6 ms (JPEG decode 14.2 ms, levelling and
+  resampling to 0.25 m 6.5 ms, Harris 5.8 ms); part 2 needed 3.2 s per image (SAM on the GPU and three keypoint
+  nets). Map front-end 0.6 s per km2 for the detector alone (one core).
+- **Figures** (`data/work/demos/aerial/fig/`, with tiles: this machine only): `types_1441.png`, `types_5541.png`
+  (landmark types on one drone image, turned north up with the true pose for the figure only, and the satellite crop
+  of the same 160 m box; filled = a counterpart within 3 m in the other view: Harris 46 of 79, line junctions 28 of
+  55, long-line mid points 2 of 11, roof centroids 8 of 16, tree tops 7 of 47 on frame 5541),
+  `query_aerial-report-H-tri-s0_4541.png` (found: one image, 34 matched corners, 0.3 m),
+  `query_aerial-report-H-tri-s0_11016.png` (the wrong place).
+
+## 17. The real larger map (zoom-19 tiles of the lead's download)
+
+**Tiles.** The lead downloads zoom-19 tiles of the same source, ring by ring from the centre of the flight area
+(`data/datasets/mars_lvig/AMtown01/maps/google_sat/19/`; started 17:26, 5-6 tiles per s, about 290 tiles per km2,
+so about 75 km2 per hour). This agent reads them on this machine only and downloads nothing. Tiles needed (the
+chunk windows of the box): +-2.5 km 7,832, +-5 km 30,450, +-12.5 km 185,757, +-25 km 733,586.
+
+**Map front-end** (`scripts/aerial/bigmap_frontend.py`, background job, resumable): chunks with 120 m cores and 160 m
+windows on the grid of the flight-area map (so the flight-area chunks are a subset), nearest to the centre first. A
+chunk runs when every tile of its window is on disk and older than 60 s (a tile being written is not read); files are
+written under a temporary name and then renamed. Output `cache/bigmap/<detector>/<i>_<j>.npz` (ENU of the core
+points); the georeference shift measured in the flight area (-1.34, -0.62 m, section 10) is subtracted everywhere
+(whether it holds 25 km away is not known). Speed (one core, `nice 10`, processing time only): 730 km2/h with the
+frozen detector alone, 410-450 km2/h with four detectors (the first 43.7 km2 also have Harris 3,000 and 2,000 per
+km2 and LSD). No GPU (0 MB). Disk 0.53 MB per km2 for the frozen detector (1.3 GB for 2,500 km2). The download sets
+the pace: the front-end is 10 times faster.
+
+**Map tuples block by block** (`aerial/blocktuples.py`): the rule of the engine (each landmark with every pair of
+its 8 nearest within 80 m, spans 10-150 m) for the anchors of one 1 km block at a time, on the block plus an 81 m
+margin, duplicates removed. Against the one-piece build on the flight-area map: 97,415 against 97,422 tuples (ties
+of equal distances on the 0.5 m pixel grid pick other neighbours). The map file of a box is cached
+(`maps/big_<variant>_h<half>_<key>_blocks.npz`).
+
+**Results** (frozen reference, section 16; runs `aerial-<part>-B<K>km-tri-s<0|3>`, `scripts/aerial/p3_final_big.sh`;
+the not-in-map test is not run on these maps: section 16 has it):
+
+| Map | Landmarks | Map triples | Map MB (per km2) | Part | Query | Found | Wrong place | No answer | First | Candidates (median) | Engine ms |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| flight area 1.27 km2 | 6,127 | 97,415 | 1.1 (0.85) | tune | image / strip | 77 / 78 | 0 / 0 | 127 / 126 | 122 / 110 | 0.47M / 0.46M | 12 / 15 |
+| +-2.5 km, 25 km2 | 122,174 | 1,571,361 | 21.8 (0.87) | tune | image / strip | 61 / 46 | 0 / 0 | 143 / 158 | 70 / 55 | 9.2M / 9.0M | 52 / 52 |
+| flight area 1.27 km2 | 6,127 | 97,415 | 1.1 (0.85) | **report** | image / strip | **33 / 60** | **1 / 0** | 169 / 143 | 66 / 83 | 0.44M / 0.49M | 4 / 4 |
+| +-2.5 km, 25 km2 | 122,174 | 1,571,361 | 21.8 (0.87) | **report** | image / strip | **22 / 22** | **0 / 0** | 181 / 181 | 35 / 32 | 8.6M / 9.6M | 54 / 55 |
+BIG100_ROWS
+
+**The candidate cap** (tune check, not frozen: `configs/aerial/p3_final/tri_harris5k_cap{16m,64m}.toml`,
+`scripts/aerial/p3_capcheck.sh`). Every query makes about 0.37 million candidates per km2 of map; the frozen cap of
+4 million (set on the flight-area map, where no query reaches it) keeps the first ones in the reference order and
+drops the rest. On the 25 km2 map:
+
+| Cap | Single images: found (first) | Strips: found (first) | Wrong place | Engine ms | GPU peak (PyTorch) |
+|---|---|---|---|---|---|
+| 4 million (frozen) | 61 (70) | 46 (55) | 0 | 52 | |
+| 16 million | 65 (93) | 67 (78) | 0 | 43 | |
+| 64 million | 65 (93) | 67 (78) | 0 | 43 | 885 MB |
+CAP100_ROWS
+
+Without the cap the 25 km2 map keeps 65 / 67 of the 77 / 78 found on the flight-area map (tune). The strips lose
+most to the cap (46 against 67): the cap keeps the candidates of the query triples with the largest spans (the
+reference order), and in a strip the largest spans join images far apart.
+
+BIG_READING

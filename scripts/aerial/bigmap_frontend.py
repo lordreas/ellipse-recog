@@ -7,7 +7,8 @@ older than a minute (a tile being written is not read). One pass processes every
 job sleeps M minutes and repeats until the whole box is done. Resumable: done chunks are skipped.
 
     scripts/tools/mem_run.sh 6 env -u PYTHONPATH uv run python scripts/aerial/bigmap_frontend.py --half-km 25 \
-        --detectors harris05 [--watch 10] [--sam]
+        --detectors harris05_d5k [--watch 5] [--sam]
+(the frozen reference needs only harris05_d5k; the first 43.7 km2 also have harris05, harris05_d2k and lsd025)
 Output: data/work/demos/aerial/cache/bigmap/<detector>/<i>_<j>.npz (ENU of the core points, tiles as they are), and
 bigmap/progress.json (chunks done, km2, km2 per hour). Tiles stay on this machine.
 """
@@ -118,6 +119,7 @@ def one_pass(a, sam) -> int:
     prog = json.load(open(pp)) if os.path.exists(pp) else dict(done=0, seconds=0.0, km2=0.0)
     t_start = time.time()
     n_new = left = 0
+    pass_s = 0.0
     for (i, j) in chunk_list(a.half_km):
         if all(os.path.exists(f'{BIG}/{d}/{i}_{j}.npz') for d in names):
             continue
@@ -151,6 +153,7 @@ def one_pass(a, sam) -> int:
         n_new += 1
         prog['done'] += 1
         prog['seconds'] += time.time() - t0
+        pass_s += time.time() - t0
         prog['km2'] += CORE * CORE / 1e6
         if n_new % 500 == 0:
             prog['km2_per_hour'] = prog['km2'] / max(prog['seconds'], 1e-9) * 3600
@@ -161,7 +164,9 @@ def one_pass(a, sam) -> int:
         import torch
         prog['gpu_peak_mb'] = torch.cuda.max_memory_allocated() / 2 ** 20
     json.dump(prog, open(pp, 'w'), indent=1)
-    print(f"{time.strftime('%Y-%m-%d %H:%M')} pass: {n_new} new chunks; total {prog['done']} chunks, "
+    rate = n_new * CORE * CORE / 1e6 / max(pass_s, 1e-9) * 3600
+    print(f"{time.strftime('%Y-%m-%d %H:%M')} pass: {n_new} new chunks ({rate:.0f} km2/h with "
+          f"{' '.join(names)}); total {prog['done']} chunks, "
           f"{prog['km2']:.1f} km2, {prog.get('km2_per_hour', 0):.1f} km2/h (processing time only); "
           f"{left} chunks of the +-{a.half_km:g} km box wait for tiles", flush=True)
     return left
@@ -174,7 +179,13 @@ def main():
     ap.add_argument('--sam', action='store_true', help='SAM segments with outline vertices and CLIP classes (GPU)')
     ap.add_argument('--max-hours', type=float, default=1e9)
     ap.add_argument('--watch', type=float, default=0.0, help='minutes between passes until the box is done (0: one pass)')
+    ap.add_argument('--left', action='store_true', help='only print the chunks of the box not done; exit 0 when none')
     a = ap.parse_args()
+    if a.left:
+        cl = chunk_list(a.half_km)
+        n = sum(not all(os.path.exists(f'{BIG}/{d}/{i}_{j}.npz') for d in a.detectors) for i, j in cl)
+        print(f'+-{a.half_km:g} km: {len(cl) - n} of {len(cl)} chunks done, {n} left', flush=True)
+        sys.exit(0 if n == 0 else 1)
     sam = Sam() if a.sam else None
     while True:
         left = one_pass(a, sam)
