@@ -621,7 +621,9 @@ of section 10.2 with the load of before; `scripts/limits/report_ref2.sh ids`, `e
 | `e500` sample (2,060) | `v3_quat_nb_q8` | `limits-e500` (`_cl`) | `ref2-e500` | 2,060 of 2,060 | 0 | 2.3e-11 m |
 | | `v3_quat_nb_q` | `limits-e500` (`_cl`) | `ref2-e500` | 2,060 of 2,060 | 0 | 2.3e-11 m |
 
-The triples' hash table is part of the triple rows (the dense array before).
+The triples' hash table is part of the triple rows (the dense array before). The final code (a602a08: the cell table
+built chunk by chunk, the fallback without write access) rebuilt the layout file of `e500` and gives `ref2-e500` again
+(run `ref2-e500-head`, `v3_quat_nb_q8`: 2,060 of 2,060, 0 counts changed, 2.2e-11 m).
 
 **When is a GPU full after the change** (resident map plus the working memory of one query, the largest measured: 230
 MB for the quads on `e500`, 270 MB for the triples on `e100`; the allocator limit of the process; at the densities of
