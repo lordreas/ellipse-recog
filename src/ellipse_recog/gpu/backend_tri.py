@@ -51,7 +51,7 @@ def _expand(t) -> torch.Tensor:
     return torch.sort(torch.repeat_interleave(t.keys[used], t.count[used].long())).values
 
 
-LOOKUP_DEFAULTS = dict(kind='grid', sub=False, fmt='f32', proj=None, step=None, idx=32, objorder=None)
+LOOKUP_DEFAULTS = dict(kind='grid', sub=False, fmt='f32', proj=None, step=None, idx=32, objorder=None, cache=None)
 
 
 class TripleBackend:
@@ -78,7 +78,13 @@ class TripleBackend:
         self.T = len(tuples)
         self.cap = int(cfg.query_cap)
         self.inplace = self.lk['kind'] == 'inplace'
-        if self.inplace:
+        if self.inplace and self.lk['cache'] is not None and self.lk['fmt'] == 'none' and not self.lk['sub'] \
+                and self.lk['proj'] is None and int(self.lk['idx']) == 32:
+            # the layout file of the engine cache ``cache`` (gpu/layout_cache.py): the load is an upload
+            from .lookup_inplace import InplaceGrid
+            self.grid = InplaceGrid.from_cache(self.lk['cache'], cfg.hash_radius, xm=self.xm, device=device)
+            self.mtup = self.grid.mtup
+        elif self.inplace:
             from .lookup_inplace import InplaceGrid
             self.grid = InplaceGrid(hashes, cfg.hash_radius, tuples=tuples, xm=self.xm, sub=bool(self.lk['sub']),
                                     fmt=self.lk['fmt'], proj=self.lk['proj'], step=self.lk['step'], device=device)

@@ -86,14 +86,14 @@ def read_rows(a: np.ndarray, lo: int, hi: int) -> np.ndarray:
     return out
 
 
-def hash_grid_chunked(hashes: np.ndarray, radius: float, device='cuda', chunk: int = CHUNK) -> SimpleNamespace:
-    """``torch_ops.HashGrid(hashes, radius)`` without the sorted descriptors: fields ``rows`` (the argsort of the cell
-    keys), ``ukeys``, ``start``, ``count``, ``lo``, ``bits``, ``dim``, ``r``, ``c``; ``h`` is None. Each operation of
-    ``HashGrid.__init__`` runs on chunks of rows (element-wise, so the same numbers), the minimum and the maximum over
-    the chunks, the sort over all keys. Three reads of ``hashes`` (minimum, maximum cell index, keys)."""
+def grid_keys(hashes: np.ndarray, radius: float, device='cuda', chunk: int = CHUNK, host: bool = False):
+    """The cell keys of ``torch_ops.HashGrid(hashes, radius)``, computed on the GPU in chunks of rows (the same float32
+    operations per row): (lo (D,) float32 tensor, bits, keys (M,) int64: a GPU tensor, or with ``host`` a numpy array
+    filled chunk by chunk, so the GPU holds one chunk only). Three reads of ``hashes``: the minimum, the largest cell
+    index (the bit width of the keys), the keys."""
     import torch
     M, dim = hashes.shape
-    r, c = radius, 2 * radius
+    c = 2 * radius
     dev = torch.device(device)
 
     def h32(a):
@@ -105,25 +105,35 @@ def hash_grid_chunked(hashes: np.ndarray, radius: float, device='cuda', chunk: i
         lo = m if lo is None else torch.minimum(lo, m)
     lo = lo - c
     imax = 0
-    for a in range(0, M, chunk):                     # pass 2: the largest cell index (the bit width of the keys)
+    for a in range(0, M, chunk):                     # pass 2: the largest cell index
         imax = max(imax, int(torch.floor((h32(a) - lo) / c).long().max().item()))
     bits = int(imax + 2).bit_length()
     assert bits * dim <= 62
-    key = torch.empty(M, dtype=torch.long, device=dev)
+    key = np.empty(M, np.int64) if host else torch.empty(M, dtype=torch.long, device=dev)
     for a in range(0, M, chunk):                     # pass 3: the keys
         idx = torch.floor((h32(a) - lo) / c).long()
         k = torch.zeros(idx.shape[:-1], dtype=torch.long, device=dev)
         for d in range(dim):
             k = (k << bits) | idx[..., d]
-        key[a:a + len(k)] = k
+        key[a:a + len(k)] = k.cpu().numpy() if host else k
         del idx, k
+    return lo, bits, key
+
+
+def hash_grid_chunked(hashes: np.ndarray, radius: float, device='cuda', chunk: int = CHUNK) -> SimpleNamespace:
+    """``torch_ops.HashGrid(hashes, radius)`` without the sorted descriptors: fields ``rows`` (the argsort of the cell
+    keys), ``ukeys``, ``start``, ``count``, ``lo``, ``bits``, ``dim``, ``r``, ``c``; ``h`` is None. Each operation of
+    ``HashGrid.__init__`` runs on chunks of rows (element-wise, so the same numbers), the minimum and the maximum over
+    the chunks, the sort over all keys."""
+    import torch
+    lo, bits, key = grid_keys(hashes, radius, device, chunk)
     order = torch.argsort(key)
     skey = key[order]
     del key
     ukeys, count = torch.unique_consecutive(skey, return_counts=True)
     del skey
-    return SimpleNamespace(r=r, c=c, dim=dim, lo=lo, bits=bits, rows=order, h=None, ukeys=ukeys,
-                           start=torch.cumsum(count, 0) - count, count=count)
+    return SimpleNamespace(r=radius, c=2 * radius, dim=hashes.shape[1], lo=lo, bits=bits, rows=order, h=None,
+                           ukeys=ukeys, start=torch.cumsum(count, 0) - count, count=count)
 
 
 class NpzWriter:

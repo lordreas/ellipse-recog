@@ -77,6 +77,71 @@ def test_inplace_grid_chunked_load():
             assert torch.equal(x, y)
 
 
+def _same_grid(a, b):
+    for k in ('M', 'D', 'W', 'width', 'radius', 'ncells', 'top_step', 'bits', 'form', 'sub', 'fmt'):
+        assert getattr(a, k) == getattr(b, k), k
+    for k in ('ukeys', 'cstart', 'lo', 'dpar', 'store', 'xm'):
+        x, y = getattr(a, k), getattr(b, k)
+        assert x.dtype == y.dtype and torch.equal(x, y), k
+    for x, y in zip(a.tup, b.tup):
+        if isinstance(x, torch.Tensor):
+            assert x.dtype == y.dtype and torch.equal(x, y)
+        else:
+            assert (x is None and y is None) or x == y
+    for x, y in zip(a.scal, b.scal):
+        assert type(x) is type(y) and x == y
+
+
+@pytest.mark.skipif(not _cuda(), reason='no CUDA device')
+@pytest.mark.parametrize('width', [3, 4])
+def test_layout_file_same_grid(tmp_path, width):
+    """The lookup from its layout file (gpu/layout_cache.py) holds the arrays of the lookup built at load, for the
+    plain form (triples, quads) and the 8-byte quads (small chunks); the file is built again when the cache changes."""
+    from ellipse_recog.core.engine import config_from_dict
+    from ellipse_recog.core.tuples import map_tuples
+    from ellipse_recog.core.types import EngineConfig
+    from ellipse_recog.gpu import layout_cache as LC
+    from ellipse_recog.gpu.lookup_inplace import InplaceGrid
+    rng = np.random.default_rng(width)
+    n = 1500
+    xyz = np.c_[rng.uniform(0, 400, n), rng.uniform(-25, 25, n), rng.uniform(-2, 6, n)]
+    views = [np.flatnonzero(np.abs(xyz[:, 0] - c) < 40) for c in range(0, 420, 20)]
+    cfg = EngineConfig() if width == 4 else config_from_dict(dict(take=8, vote_dof='gravity',
+                                                                 extra=dict(tuple='triple_gravity')))
+    tuples, hashes = map_tuples(xyz, views, cfg)
+    cache = tmp_path / 'map-key.npz'
+    np.savez(cache, x=xyz, tuples=np.asarray(tuples, np.int32), hashes=hashes)
+    xm = torch.as_tensor(xyz, dtype=torch.float64, device='cuda')
+    ref = InplaceGrid(hashes, 0.8, tuples=tuples, xm=xm, fmt='none')
+    LC.build_layout(cache, 0.8, None, chunk=999, log=lambda *a: None)
+    got = InplaceGrid.from_cache(cache, 0.8, xm=xm)
+    _same_grid(ref, got)
+    if width == 4:                                         # the 8-byte quads
+        order = np.lexsort((np.arange(n), xyz[:, 0]))
+        ref.pack(order)
+        LC.build_layout(cache, 0.8, order, chunk=777, log=lambda *a: None)
+        got = InplaceGrid.from_cache(cache, 0.8, xm=xm, objorder=order)
+        assert got.form == 'pack4'
+        _same_grid(ref, got)
+        assert not LC.valid(LC.layout_path(cache, 0.8, 'pack4'), cache, 0.8, order[::-1].copy())
+    path = LC.layout_path(cache, 0.8, 'plain')
+    assert LC.valid(path, cache, 0.8)
+    np.savez(cache, x=xyz, tuples=np.asarray(tuples, np.int32)[::-1].copy(), hashes=hashes[::-1].copy())
+    assert not LC.valid(path, cache, 0.8)                  # another cache: the layout is built again
+    got = InplaceGrid.from_cache(cache, 0.8, xm=xm)
+    _same_grid(InplaceGrid(hashes[::-1].copy(), 0.8, tuples=np.asarray(tuples)[::-1].copy(), xm=xm, fmt='none'), got)
+
+
+def test_sort_order_matches_torch():
+    """numpy's stable argsort of int64 keys with many ties gives the order of torch.argsort on the GPU (the layout)."""
+    if not _cuda():
+        pytest.skip('no CUDA device')
+    rng = np.random.default_rng(0)
+    for n in (5000, 300_000, 3_000_000):
+        key = rng.integers(0, max(2, n // 50), n).astype(np.int64)
+        dev = torch.argsort(torch.as_tensor(key, device='cuda')).cpu().numpy()
+        np.testing.assert_array_equal(np.argsort(key, kind='stable'), dev)
+
 def test_npz_writer(tmp_path):
     """The streamed .npz reads back with np.load and npz_mmap (the same arrays as np.savez)."""
     from ellipse_recog.gpu.mapload import NpzWriter

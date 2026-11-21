@@ -30,8 +30,12 @@ def main():
     ap.add_argument('--label', default='')
     ap.add_argument('--gpu-gb', type=float, default=14.0)
     ap.add_argument('--out', default=None)
+    ap.add_argument('--no-layout', action='store_true', help='build the lookup at the load (no layout file)')
     a = ap.parse_args()
     import torch
+    if a.no_layout:
+        from ellipse_recog.methods import ours_gpu
+        ours_gpu.LAYOUT_FILES = False
     from ellipse_recog.api import make_method
     from ellipse_recog.boreas.paths import work_root
     from ellipse_recog.cross import data as D

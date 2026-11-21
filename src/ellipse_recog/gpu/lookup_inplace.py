@@ -256,6 +256,63 @@ class InplaceGrid:
         del g, order, layout, cstart
         self.fn = None
 
+    # ---- the layout written at map-build time (gpu/layout_cache.py, docs/scale_limits.md item 3b) ----------------
+    @classmethod
+    def from_layout(cls, path, xm, device: str = 'cuda') -> 'InplaceGrid':
+        """The grid of ``InplaceGrid(hashes, radius, tuples=..., xm=xm, fmt='none')`` (and ``pack`` for the 8-byte quads)
+        from its layout file: every array uploaded in chunks into its final GPU tensor, no other GPU memory."""
+        from .layout_cache import upload_rows
+        from .mapload import npz_mmap
+        z = np.load(path, allow_pickle=False)
+        self = cls.__new__(cls)
+        form = str(z['form'])
+        D, W, M, r = int(z['dim']), int(z['width']), int(z['M']), float(z['radius'])
+        self.W, self.proj, self.D, self.sub, self.fmt = D, None, D, False, 'none'
+        self.M, self.radius, self.width = M, r, W
+        self.substart = self.layout = self.orig = self.fn = None
+        if form == 'plain':
+            self.mtup = upload_rows(npz_mmap(path, ('mtup',))['mtup'], device)
+            self.tup = (self.mtup, None, None, None, None, i32(0))
+        elif form == 'pack4':
+            self.pk = upload_rows(npz_mmap(path, ('pk',))['pk'], device)
+            exrow, ext = z['exrow'], z['ext']
+            self.n2o = torch.as_tensor(z['n2o'], device=device)
+            self.exrow = torch.as_tensor(exrow, device=device) if len(exrow) else \
+                torch.zeros(1, dtype=torch.int64, device=device)
+            self.ext = torch.as_tensor(ext, device=device).contiguous() if len(exrow) else \
+                torch.zeros(4, dtype=torch.int32, device=device)
+            self.n_exceptions = int(len(exrow))
+            self.tup = (None, self.pk, self.n2o, self.exrow, self.ext, i32(len(exrow)))
+            self.mtup = None
+        else:
+            raise ValueError(f'{path}: unknown layout form {form!r}')
+        self.form = form
+        self.dpar = torch.zeros(D + 1, dtype=torch.float32, device=device)
+        self.store = torch.zeros(1, dtype=torch.float32, device=device)
+        self.xm = xm if torch.is_tensor(xm) else torch.as_tensor(np.asarray(xm, np.float64), device=device)
+        self.ukeys = torch.as_tensor(z['ukeys'], device=device).contiguous()
+        self.cstart = torch.as_tensor(z['cstart'], device=device).contiguous()
+        self.ncells = int(len(z['ukeys']))
+        self.top_step = 1 << (self.ncells.bit_length() - 1)
+        self.lo = torch.as_tensor(z['lo'], device=device).contiguous()
+        self.bits = int(z['bits'])
+        half = r
+        self.scal = (f32(r), np.float32(1.0) / np.float32(2 * r), np.float32(r * r), f64(2 * half), f64(half),
+                     f64((half + MARGIN) ** 2), i32(self.bits), i32(self.ncells), i32(self.top_step))
+        return self
+
+    @classmethod
+    def from_cache(cls, cache, radius: float, xm, objorder=None, device: str = 'cuda', log=print) -> 'InplaceGrid':
+        """The grid of an engine cache without stored descriptors through its layout file (built if missing or out of
+        date); ``objorder``: the 8-byte quads (the 16-byte form above 2^25 objects)."""
+        from .layout_cache import build_layout, form_of, layout_path, valid
+        from .mapload import npz_mmap
+        width = int(npz_mmap(cache, ('tuples',))['tuples'].shape[1])
+        path = layout_path(cache, radius, form_of(width, objorder))
+        if not valid(path, cache, radius, objorder):
+            build_layout(cache, radius, objorder, device=device, log=log)
+        return cls.from_layout(path, xm, device)
+
     # ---- 8-byte map triples ------------------------------------------------------------------------------
     def pack(self, objorder: np.ndarray, limit: int | None = None) -> None:
         """Map triples as 8 bytes (``cuda/tup.cuh``): the anchor in the object order ``objorder`` (original object

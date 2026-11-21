@@ -70,7 +70,12 @@ def engine_map(workdir: Path, ecfg, map_select: dict | None = None) -> tuple[np.
     cache file as ``OursEngine.load_map``; built by the engine and saved there if it is missing). ``map_select``
     (scale plan S4, stop list): the selected map tuples of ``ours_engine`` with the same selection (cache path
     of ``ours_engine.engine_cache_path``, built on the processor by ``build_engine`` if missing)."""
-    from ..core.engine import Engine, config_from_dict, map_key
+    return _read_cache(engine_cache_file(workdir, ecfg, map_select), ecfg)
+
+
+def engine_cache_file(workdir: Path, ecfg, map_select: dict | None = None) -> Path:
+    """The engine cache file of ``engine_map`` (built if it is missing)."""
+    from ..core.engine import Engine, map_key
     from ..core.types import LandmarkSet
     from .ours_engine import boreas_views
     workdir = Path(workdir)
@@ -79,7 +84,7 @@ def engine_map(workdir: Path, ecfg, map_select: dict | None = None) -> tuple[np.
         cache = engine_cache_path(workdir, ecfg, map_select)
         if not cache.exists():
             build_engine(workdir, ecfg, map_select, gpu=False)
-        return _read_cache(cache, ecfg)
+        return cache
     key = hashlib.sha1(json.dumps(map_key(ecfg), sort_keys=True).encode()).hexdigest()[:8]
     split = workdir.parent.name           # same naming rule as OursEngine.load_map
     stem = workdir.name if split == 'outbound' else f'{split}-{workdir.name}'
@@ -89,7 +94,13 @@ def engine_map(workdir: Path, ecfg, map_select: dict | None = None) -> tuple[np.
         if lm.obs_kf is None:
             raise RuntimeError('landmark map has no observation records; rebuild it')
         Engine(LandmarkSet(lm.xyz, views=boreas_views(lm), meta=dict(source=str(workdir))), ecfg).save(cache)
-    return _read_cache(cache, ecfg)
+    return cache
+
+
+# the in-place lookup without stored descriptors is loaded from its layout file (gpu/layout_cache.py, written next to
+# the engine cache at the first load; docs/scale_limits.md item 3b): the load peak on the GPU is the resident map. False:
+# the grid is built at every load (the same arrays)
+LAYOUT_FILES = True
 
 
 def _read_cache(cache: Path, ecfg) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -270,14 +281,22 @@ class OursGpu(Ours):
             # shared with the back-end
             xm_gpu = torch.as_tensor(np.asarray(self.lmap.xyz, np.float64), device='cuda').contiguous() \
                 if fmt == 'none' else None
-            lookup = InplaceGrid(hashes, self.cfg.hash_radius, tuples=tuples, xm=xm_gpu, sub=opt.get('sub', False),
-                                 fmt=fmt, step=opt.get('step'), device='cuda')
-            if opt.get('idx', 32) == 16:              # 8-byte map quads (compact pipeline only)
-                if not g['compact']:
-                    raise ValueError('8-byte map quads (idx=16) need gpu.compact')
-                lookup.pack(object_order(self.lmap))
-            elif opt.get('idx', 32) != 32:
+            idx = opt.get('idx', 32)
+            if idx not in (16, 32):
                 raise ValueError('idx must be 32 or 16')
+            if idx == 16 and not g['compact']:
+                raise ValueError('8-byte map quads (idx=16) need gpu.compact')
+            # 8-byte map quads (compact pipeline only; the 16-byte form above 2^25 objects)
+            objorder = object_order(self.lmap) if idx == 16 else None
+            if LAYOUT_FILES and fmt == 'none' and not opt.get('sub') and g['map'] == 'engine':
+                from ..core.types import EngineConfig
+                cache = engine_cache_file(workdir, EngineConfig(), self._map_select())
+                lookup = InplaceGrid.from_cache(cache, self.cfg.hash_radius, xm=xm_gpu, objorder=objorder)
+            else:
+                lookup = InplaceGrid(hashes, self.cfg.hash_radius, tuples=tuples, xm=xm_gpu,
+                                     sub=opt.get('sub', False), fmt=fmt, step=opt.get('step'), device='cuda')
+                if objorder is not None:
+                    lookup.pack(objorder)
             # the back-end reads the map tuples (and objects) of the lookup, in its layout (a candidate's row indexes
             # them directly); no second copy
             self.index = SimpleNamespace(xy=self.lmap.xyz, descriptor=self.desc, tuples=None, hashes=None)
@@ -418,6 +437,8 @@ class OursGpu(Ours):
             lookup = parse_spec(g['lookup'])
             if lookup.get('idx') == 16:                # objects in the order of the first map keyframe that saw them
                 lookup['objorder'] = object_order(self.lmap)
+            if LAYOUT_FILES:                           # the layout file of the engine cache (gpu/layout_cache.py)
+                lookup['cache'] = engine_cache_file(workdir, self.ecfg, self._map_select())
         self.backend = TripleBackend(xm, tuples, hashes, self.ecfg, lookup=lookup, count_local=self.count_local,
                                      count_center=self.count_center)
         self.backend.tag_weight = self.tag_weight
