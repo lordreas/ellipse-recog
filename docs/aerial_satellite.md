@@ -725,7 +725,7 @@ the not-in-map test is not run on these maps: section 16 has it):
 | +-5 km, 100 km2 | 487,614 | 6,358,169 | 88.0 (0.88) | **report** | image / strip | **9 / 4** | **0 / 0** | 194 / 199 | 9 / 5 | 33.0M / 37.4M | 67 / 70 |
 
 Map triples after the 20% stop list. Map MB: landmarks plus 12 bytes per map triple. The map tuples of the 100 km2
-box are built in about 10 s (host peak of a run 1.9 GB); the map file on disk is 254 MB per 100 km2 (tuples and
+box were written 13 s after the start of the first run (host peak of a run 1.9 GB); the map file on disk is 254 MB per 100 km2 (tuples and
 descriptors before the stop list). Engine times are medians under load.
 
 **The candidate cap decides the result on the larger maps** (tune check, not frozen:
