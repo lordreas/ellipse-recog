@@ -12,10 +12,15 @@ export BOREAS_ROOT="${BOREAS_ROOT:-/home/leonard/git/ellipse-recog/data/boreas}"
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True OMP_NUM_THREADS=3
 lock="${GPU_LOCK:-/home/leonard/git/ellipse-recog/scripts/tools/gpu_lock.sh}"
 map="$1"; id="$2"; packs="$3"; methods="$4"; gb="${5:-4}"
+cfg="${CONFIG-configs/limits/cross_limits.toml}"          # CONFIG="": configs/cross/cross.toml (checked against its sources)
+cfgarg=(); if [ -n "$cfg" ]; then cfgarg=(--config "$cfg"); fi
+# SNAP: a folder with copies of src/ and scripts/ (git archive HEAD src scripts) whose cross.py runs (edits of the
+# worktree do not reach a long run)
+if [ -n "${SNAP:-}" ]; then py=("$root/.venv/bin/python" "$SNAP/scripts/cross/cross.py"); else
+  py=(uv run python scripts/cross/cross.py); fi
 L="$WORK_ROOT/demos/limits/logs"
 mkdir -p "$L"
 log="$L/$id.log"
-/usr/bin/time -v nice -n 10 scripts/tools/mem_run.sh 10 "$lock" shared env -u PYTHONPATH uv run python \
-  scripts/cross/cross.py run --config configs/limits/cross_limits.toml --map "$map" --packs $packs \
-  --methods $methods --run-id "$id" --gpu-gb "$gb" >> "$log" 2>&1
+/usr/bin/time -v nice -n 10 scripts/tools/mem_run.sh 10 "$lock" shared env -u PYTHONPATH "${py[@]}" run \
+  "${cfgarg[@]}" --map "$map" --packs $packs --methods $methods --run-id "$id" --gpu-gb "$gb" >> "$log" 2>&1
 echo "exit $? $id"; grep -v Warning "$log" | grep -E "^$id|Maximum resident|Elapsed \(wall|Killed|rror" | tail -20
