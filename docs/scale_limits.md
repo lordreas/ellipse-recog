@@ -547,8 +547,9 @@ keys on the GPU one chunk of 4.2 M tuples at a time (the same float32 operations
 `e500`, quads and triples, `scripts/limits/sort_check.py`; and a unit test), the tuples written in the sorted order (and
 packed for the 8-byte quads). Every load reads this file and copies it to the GPU in chunks into the final arrays
 (`InplaceGrid.from_layout`). The file holds the engine cache's name, size and modification time (and the object
-order's SHA-1 for the 8-byte quads); a changed cache makes the next load build the file again. It is used by every
-reference method (in-place lookup without stored descriptors); `ours_gpu.LAYOUT_FILES = False` builds at every load.
+order's SHA-1 for the 8-byte quads); a changed cache makes the next load build the file again. Without write access
+or room next to the cache, the load builds the grid in memory as before (test). It is used by every reference method
+(in-place lookup without stored descriptors); `ours_gpu.LAYOUT_FILES = False` builds at every load.
 
 Measured (`scripts/limits/load_mem.sh`; one process per load; GPU allocated memory; host `ru_maxrss` with a process base
 of 0.57 GB; count defaults of 2026-11-21; `tables/load_mem.jsonl`). "Before" is the chunked load of 2026-11-20 (the

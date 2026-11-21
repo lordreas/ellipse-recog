@@ -310,7 +310,15 @@ class InplaceGrid:
         width = int(npz_mmap(cache, ('tuples',))['tuples'].shape[1])
         path = layout_path(cache, radius, form_of(width, objorder))
         if not valid(path, cache, radius, objorder):
-            build_layout(cache, radius, objorder, device=device, log=log)
+            try:
+                build_layout(cache, radius, objorder, device=device, log=log)
+            except OSError as e:              # no room or no write access next to the cache: build at the load
+                log(f'layout file of {Path(cache).name} not written ({e}); the grid is built at the load')
+                m = npz_mmap(cache, ('tuples', 'hashes'))
+                g = cls(m['hashes'], radius, tuples=m['tuples'], xm=xm, fmt='none', device=device)
+                if objorder is not None:
+                    g.pack(objorder)
+                return g
         return cls.from_layout(path, xm, device)
 
     # ---- 8-byte map triples ------------------------------------------------------------------------------

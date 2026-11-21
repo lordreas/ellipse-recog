@@ -132,6 +132,34 @@ def test_layout_file_same_grid(tmp_path, width):
     _same_grid(InplaceGrid(hashes[::-1].copy(), 0.8, tuples=np.asarray(tuples)[::-1].copy(), xm=xm, fmt='none'), got)
 
 
+@pytest.mark.skipif(not _cuda(), reason='no CUDA device')
+def test_layout_file_not_writable(tmp_path):
+    """No write access next to the engine cache: the grid is built at the load (the same arrays)."""
+    import os
+    from ellipse_recog.core.tuples import map_tuples
+    from ellipse_recog.core.types import EngineConfig
+    from ellipse_recog.gpu.lookup_inplace import InplaceGrid
+    if os.geteuid() == 0:
+        pytest.skip('root writes everywhere')
+    rng = np.random.default_rng(9)
+    n = 800
+    xyz = np.c_[rng.uniform(0, 200, n), rng.uniform(-25, 25, n), rng.uniform(-2, 6, n)]
+    views = [np.flatnonzero(np.abs(xyz[:, 0] - c) < 40) for c in range(0, 220, 20)]
+    tuples, hashes = map_tuples(xyz, views, EngineConfig())
+    d = tmp_path / 'ro'
+    d.mkdir()
+    cache = d / 'map-key.npz'
+    np.savez(cache, x=xyz, tuples=np.asarray(tuples, np.int32), hashes=hashes)
+    xm = torch.as_tensor(xyz, dtype=torch.float64, device='cuda')
+    d.chmod(0o555)
+    try:
+        got = InplaceGrid.from_cache(cache, 0.8, xm=xm, log=lambda *a: None)
+    finally:
+        d.chmod(0o755)
+    assert not list(d.glob('*.layout-*'))
+    _same_grid(InplaceGrid(hashes, 0.8, tuples=tuples, xm=xm, fmt='none'), got)
+
+
 def test_sort_order_matches_torch():
     """numpy's stable argsort of int64 keys with many ties gives the order of torch.argsort on the GPU (the layout)."""
     if not _cuda():
