@@ -7,6 +7,13 @@ changing any answer on today's maps. Source of the task: [cross_dataset.md](cros
 load). Reference methods: triples `ours_gpu_tri_comb`, quads `v3_quat_nb_q8` (8-byte map quads, the quad reference
 from 2026-11-20) and `v3_quat_nb_q` (16 bytes), CPU engine `ours_cpu_v3`.
 
+**Update of 2026-11-21 (section 10).** By the user's decision `count_local` is the default of the GPU methods and the
+CPU method; the new reference runs `ref2-*` (Glen Shields validation, test, freeway; the joint map `all5bu`) replace the
+stored ones for comparisons. Above 2^25 map objects the 8-byte quads keep the 16-byte form. The map load reads a layout
+file written at the first load: the GPU load peak is the resident map plus one query's working memory (1,292 MB for a
+map of 1,062 MB at 500.7 km, was 5,661 MB). The triples' per-query table per map object is a hash table. Sections 1-9
+are the state of 2026-11-20 except the corrected rows of the table of limits.
+
 ## Answer
 
 1. **Object index.** The map-object field of the pooled-pair keys is 27 bits (was 23), the grid entry of the count keys
@@ -48,16 +55,16 @@ from 2026-11-20) and `v3_quat_nb_q` (16 bytes), CPU engine `ours_cpu_v3`.
 | Distinct (query triple, map triple) pairs of the regroup votes `g << 40 \| (t x map triples + row)` (triples) | 40 bits: 1.07 G map triples at `query_cap` 1,024 (2,250 km) | `g << RK_GSHIFT` with `RK_GSHIFT` 56 | 7.0e13 map triples at `query_cap` 1,024 (the int32 rows bind first) |
 | Map tuple rows in the candidate keys (`c & 0xffffffff`, int32) | 2.1 G tuples | unchanged | 8,600-10,400 km of quads, 4,500 km of triples |
 | Vote pair of the triples (`(inv << sh) \| pair`, `sh + 21 <= 62`) | `query_cap` x map triples < 2^41 | unchanged | 2.1 G map triples (as the rows) |
-| Anchor of the 8-byte map quads (`pack4`, `quad_objs`) | 25 bits | unchanged (section 3) | 33,554,432 objects (3,080 km of freeway) |
-| Match count positions | float32 relative to the map centre | option `count_local`: float64 differences (off by default) | with the option: the float64 range of the map coordinates; without: 16 mm spacing at 250 km |
+| Anchor of the 8-byte map quads (`pack4`, `quad_objs`) | 25 bits | unchanged; above 2^25 objects the 16-byte form (section 10.4, 2026-11-21) | 8-byte form up to 33,554,432 objects (3,080 km of freeway); above, 16 bytes per quad up to the 2^27 of the keys |
+| Match count positions | float32 relative to the map centre | `count_local`: float64 differences (an option on 2026-11-20, the methods' default from 2026-11-21) | the float64 range of the map coordinates; `count_local = false`: 16 mm spacing at 250 km |
 | Vote bins, quads (`vote3d.make_layout`) and triples (`tri_vote_bins`) | | unchanged | 12,600 km per axis; +-6,291 km |
 | Chance table, object grid, lookup cells | | unchanged | [cross_dataset.md](cross_dataset.md) section 2.1 |
-| Engine cache load (`engine_map`, `InplaceGrid`) | the whole cache in RAM, then converted copies; GPU float64 descriptor copies | memory map, chunked grid, gather on the GPU | host: 4.0 MB per km above the process base of 0.57 GB (2.6 GB at 500.7 km); GPU load peak 49-58 bytes per map tuple (14 GB at about 260 M quads, 1,250 km) |
+| Engine cache load (`engine_map`, `InplaceGrid`) | the whole cache in RAM, then converted copies; GPU float64 descriptor copies | memory map, chunked grid, gather on the GPU (2026-11-20); from 2026-11-21 a layout file written at the first load (section 10.5) | host: 2.4 GB at 500.7 km (first load 4.6 GB); GPU load peak: the resident map plus one query's working memory (was 49-58 bytes per map tuple) |
 | Union of the engine caches (`joint.union_caches`) | the whole union in RAM (64 bytes per quad) | streamed | host: the landmark map and its views (1.3 GB at 500.7 km) |
 
-Not a format limit, from the code: the triples' `hash_best` keeps one dense array per query, (groups x map objects)
+Not a format limit, from the code: the triples' `hash_best` kept one dense array per query, (groups x map objects)
 int64: 64 bytes per map object per query (298 MB at 4.65 M objects, 8.6 GB at 134 M). The quads
-use a hash table there (`q2_pool_runs`). This grows with the map; it is the next limit of the triples.
+use a hash table there (`q2_pool_runs`). From 2026-11-21 the triples use a hash table too (section 10.6).
 
 ## 2. Object index width (item 1)
 
@@ -415,3 +422,196 @@ the scripts take the GPU lock of the main checkout (`GPU_LOCK`) and `mem_run.sh 
    constants but costs +0.1 to +0.8 MB per km on today's maps.
 3. **Next memory limits**: the GPU load peak (49-58 bytes per map tuple, 14 GB at about 260 M quads) and the triples'
    dense per-query arrays (64 bytes per map object).
+
+## 10. Second part (2026-11-21): the count default, new reference runs, the quad form per map, the GPU load peak
+
+User decisions of 2026-11-21: `count_local` is the default; new reference runs; the 8-byte quads may fall back to the
+16-byte form on big maps; explain and remove the GPU peak during the map load. Run ids `ref2-*` (reference runs and
+their checks) and `limits-old-gs-val`. Long runs ran from a copy of the sources of one commit (`SRC`/`SNAP` of the run
+scripts), so that later edits did not reach them: the reference runs `ref2-gpu-*`, `ref2-cpu-*` from 2c85265 (count
+default, the load of 2026-11-20), the checks `ref2-id-*`, `ref2-e500`, `ref2-cross-all5bu` from 666a7a1 (with the layout
+files and the triples' hash table). Every time is under load (the aerial agent and the lead's download ran at the
+same time; load average 6-10 on 16 threads).
+
+### 10.1 `count_local` on by default
+
+`methods/ours_gpu.py` (the GPU methods and, through it, `ours_cpu`): `count_local` is true unless the config sets
+`count_local = false` (the float32 count of the runs before 2026-11-21) or the test value `count_center` (which implies
+false). The value is now always written to the method's parameters, so every manifest names the count it used. The
+library classes (`Backend`, `TripleBackend`, `CpuMap`) keep their default off, so code that builds them directly does
+not change: `aerial/tri_gpu.py` (the aerial agent's glue) builds `TripleBackend` itself and keeps the float32 count; it
+follows the new default only if it passes `count_local=True` (its file, not changed here). Configs: `configs/limits/*.toml` have `<name>_old` variants
+(`count_local = false`); `configs/cross/cross.toml` now also holds `v3_quat_nb_q8` (source `configs/boreas/cpu3d_gs.toml`).
+
+Tests: `tests/test_limits.py::test_method_count_default` (default, false, implied false, the error for both set); the
+kernels' old count is still checked against the torch reference by the existing tests (`test_vote*`, `test_gpu_*`).
+The old count with this code against the stored runs (run `limits-old-gs-val`, `ref2-cpu-gs-val:ours_cpu_v3_old`;
+`scripts/limits/report_ref2.sh old`):
+
+| Method (`count_local = false`) | Stored run | Same status | Group counts changed | Largest pose difference |
+|---|---|---|---|---|
+| `ours_gpu_tri_comb` | `scale-k-gs-validation-tri_comb-nr` | 523 of 523 | 0 | 0 |
+| `v3_quat_nb_q8` | `scale-c3-g8-gs-val` | 523 of 523 | 0 | 1.0e-13 m |
+| `v3_quat_nb_q` | `scale-v-gs-val-D2` | 523 of 523 | 0 | 6.4e-14 m |
+| `ours_cpu_v3` | `scale-c3-cpu-gs-val` | 523 of 523 | 0 | 0 |
+
+### 10.2 New reference runs (the defaults of 2026-11-21)
+
+One run each, every value frozen (the source configs copied unchanged into `configs/limits/limits_gs.toml`,
+`limits_fw.toml`), no refine, no value chosen. Found = within 2 m and 5 deg; wrong place = an answer beyond 15 m; the
+not-in-map sets (E on Glen Shields; FE, FN on the freeway) are counted with the others here, as in the stored runs
+(`scripts/limits/report_ref2.sh ref2`):
+
+REF2_TABLE
+
+Against the runs of 2026-11-20 with the option on (`limits-cl-*`, the same count, the load of before): every run has
+the same status in every query and no changed group count; the pose differs by 0 (triples, CPU engine) or by at most
+9.1e-13 m (GPU quads: the order of the shared-memory atomics, section 2). `ours_cpu_v3_8` (8-byte quads on the CPU)
+gives the answers of `ours_cpu_v3` in every query (pose difference 0).
+
+REF2_CHECKS
+
+### 10.3 The new cross-dataset reference: the joint map `all5bu`
+
+The joint map `all5bu` of [cross_dataset.md](cross_dataset.md) (65.3 km: Boreas Glen Shields and freeway as one part,
+Christ Church, Venman, D2; union caches), every query pack, with `v3_quat_nb_q8` and `ours_gpu_tri_comb` at the
+defaults (run `ref2-cross-all5bu`, `scripts/cross/cross.py` with `configs/cross/cross.toml`), against the stored
+`cross-joint-all5bu` (`v3_quat_nb_q` with 16-byte quads and the float32 count; `ours_gpu_tri_comb` with the float32
+count), query by query (`scripts/limits/report_ref2.sh all5bu`):
+
+ALL5BU_TABLE
+
+### 10.4 The quad form chosen per map
+
+`gpu/limits.quad8_fits(n)`: below 2^25 map objects the 8-byte quads of today; above, a method that asks for them
+(`idx=16`) keeps the 16-byte form (four int32 per quad) automatically: `InplaceGrid.pack4` returns without packing
+(`form = 'plain'`), `CpuMap` drops the object order, the layout file of section 10.5 is written in the plain form. The
+16-byte form is the one of `v3_quat_nb_q`, the same kernels and the same answers; no new kernel code. Chosen over the
+28-bit anchor with 12-bit offsets because it needs no change of the packed layout (simple) and gives the 16-byte
+method's answers by construction (safe).
+
+Cost, as if `e500` were above the limit (its own numbers, run `ref2-e500` with the layout load): map tuples 16 bytes
+per quad instead of 8.2 (8-byte form with its side table of 0.82%); GPU map 1,816 MB instead of 1,062 MB (3.63 instead
+of 2.12 MB per km, +1.51 MB per km); layout file 1.67 GB instead of 0.88 GB. Time on the `e500` sample under load:
+engine median 33.9 ms (16-byte) and 45.1 ms (8-byte), p95 111 and 148 ms; the same 1,018 found, the same answers in
+2,060 of 2,060 queries (2.3e-11 m). The 8-byte form is not faster here (it decodes each quad); the difference lies within
+the spread of the machine's load.
+
+Tests (`tests/test_limits.py`): a quad scene behind 2^25 + 11 padding objects; the CPU engine and the kernels with the
+8-byte form requested give the groups, votes, counts, matches and poses of the 16-byte map (and the matched map
+indices lie above 2^25).
+
+### 10.5 The GPU peak during the map load
+
+**What the peak was (for the user).** The in-place lookup keeps the map tuples sorted by the cell of their descriptor,
+so that a probe reads one contiguous range per cell. The load built this order on the GPU every time: it computed an
+8-byte cell key for every map tuple, sorted all keys in one sort (the sort holds the keys, the sorted keys, the order
+and a scratch buffer: about 32 bytes per tuple at once), then copied the tuples into the sorted order (the unsorted and
+the sorted copy at the same time: 32 bytes per quad). Only the sorted tuples (8 or 16 bytes per quad) and a small cell
+table stay on the GPU. So the GPU briefly held 4 to 5 times the final map: 49-58 bytes per map tuple against 11-19
+resident (5.7 GB at 500.7 km for a map of 1.1 GB).
+
+**The change.** The sorted order does not change between loads of the same map. It is now computed once, the first
+time a map is loaded, and written to disk next to the engine cache (the layout file, `gpu/layout_cache.py`): the cell
+keys on the GPU one chunk of 4.2 M tuples at a time (the same float32 operations as before), the sort on the host
+(numpy's stable sort, the order of the GPU sort: equal on the 7 engine caches of Glen Shields, the freeway, `e100` and
+`e500`, quads and triples, `scripts/limits/sort_check.py`; and a unit test), the tuples written in the sorted order (and
+packed for the 8-byte quads). Every load reads this file and copies it to the GPU in chunks into the final arrays
+(`InplaceGrid.from_layout`). The file holds the engine cache's name, size and modification time (and the object
+order's SHA-1 for the 8-byte quads); a changed cache makes the next load build the file again. It is used by every
+reference method (in-place lookup without stored descriptors); `ours_gpu.LAYOUT_FILES = False` builds at every load.
+
+Measured (`scripts/limits/load_mem.sh`; one process per load; GPU allocated memory; host `ru_maxrss` with a process base
+of 0.57 GB; count defaults of 2026-11-21; `tables/load_mem.jsonl`). "Before" is the chunked load of 2026-11-20 (the
+float32 count then, so its GPU map is 12 bytes per object larger):
+
+| Map | Method | Map tuples | GPU map (per km) | GPU load peak: before / first load (builds the file) / later loads | Load time: before / first / later | Host peak: first / later | Layout file on disk (per km) |
+|---|---|---|---|---|---|---|---|
+| `e100` (102.2 km) | `v3_quat_nb_q8` | 25,348,421 | 268 MB (2.62) | 1,394 / 365 / 365 MB | 2.9 / 8.6 / 1.2 s | 2.29 / 1.29 GB | 227 MB (2.2 MB) |
+| `e250` (249.2 km) | `v3_quat_nb_q8` | 55,429,653 | 579 MB (2.32) | 3,035 / 775 / 775 MB | 6.8 / 27.7 / 2.1 s | 3.17 / 1.69 GB | 487 MB (2.0 MB) |
+| `e500` (500.7 km) | `v3_quat_nb_q8` | 103,610,413 | 1,062 MB (2.12) | 5,661 / 1,292 / 1,292 MB | 12.2 / 58.9 / 7.2 s | 4.56 / 2.35 GB | 884 MB (1.8 MB) |
+| `e100` | `v3_quat_nb_q` | 25,348,421 | 449 MB (4.39) | 1,394 / 546 / 546 MB | 1.7 / 6.2 / 1.1 s | 1.85 / 1.28 GB | 417 MB (4.1 MB) |
+| `e250` | `v3_quat_nb_q` | 55,429,653 | 973 MB (3.91) | 3,035 / 1,169 / 1,169 MB | 3.6 / 18.6 / 2.3 s | 2.71 / 1.67 GB | 901 MB (3.6 MB) |
+| `e500` | `v3_quat_nb_q` | 103,610,413 | 1,816 MB (3.63) | 5,661 / 2,045 / 2,045 MB | 8.1 / 31.3 / 4.7 s | 4.07 / 2.31 GB | 1,674 MB (3.3 MB) |
+| Freeway own (57.4 km) | `ours_gpu_tri_comb` | 27,501,606 | 347 MB (6.05) | 1,279 / 490 / 490 MB | 2.6 / 7.8 / 0.6 s | 2.10 / 1.11 GB | 333 MB (5.8 MB) |
+| `e100` | `ours_gpu_tri_comb` | 48,628,632 | 611 MB (5.98) | 2,262 / 759 / 759 MB | 2.3 / 12.7 / 0.9 s | 2.17 / 1.22 GB | 587 MB (5.7 MB) |
+
+The GPU load peak is now the resident map plus 97-230 MB: the working memory of the warm-up query that `load_map` runs
+(the same amount for the 8-byte and the 16-byte quads on one map). Per map tuple: 13-15 bytes (8-byte quads), 21-23
+(16-byte quads), 16-19 (triples) against 11, 18 and 13 resident; before 57-58 (quads) and 49 (triples). The first load
+takes 5-52 s longer (the keys and the host sort); its host peak lies 4.0 GB above the process base at 103.6 M quads
+(38 bytes per tuple: the keys, their order, the sorted keys, the rows being gathered), so 10 GB at about 260 M tuples
+(1,250 km of quads). Disk, cell table included: 8.5 bytes per quad in the 8-byte form, 16.2 in the 16-byte form, 12.1
+per triple; 1.8-5.8 MB per km next to the engine cache (the engine cache of `e500` holds 6.9 GB).
+
+Identity (the layout load and the triples' hash table of section 10.6, from commit 666a7a1, against the reference runs
+of section 10.2 with the load of before; `scripts/limits/report_ref2.sh ids`, `e500`):
+
+IDS_TABLE
+
+**When is a GPU full after the change** (resident map plus the working memory of one query, the largest measured: 230
+MB for the quads on `e500`, 270 MB for the triples on `e100`; the allocator limit of the process; at the densities of
+`e500` for the quads, 207,000 quads and 9,300 objects per km, and of `e100` for the triples, 476,000 triples per km):
+
+| Method | Bytes per km resident | 14 GB full at | 32 GB full at | The format limit before it |
+|---|---|---|---|---|
+| `v3_quat_nb_q8` (8-byte form up to 2^25 objects, 3,600 km at 9,300 objects per km; 16-byte above) | 2.12 MB (up to 3,600 km), then 3.63 MB | 3,880 km (16-byte form) | 8,960 km | int32 tuple rows: 10,370 km |
+| `v3_quat_nb_q` | 3.63 MB | 3,880 km | 8,960 km | int32 tuple rows: 10,370 km |
+| `ours_gpu_tri_comb` | 5.98 MB | 2,350 km | 4,500 km: the int32 tuple rows (2.1 G triples) come first | 2^31 triples at 4,510 km |
+
+A 14 GB process holds about 3,900 km of quads or 2,350 km of triples; a 32 GB GPU (no other job) about 9,000 km of quads,
+and the triples stop at 4,500 km on the int32 rows. The CUDA context (a few hundred MB) lies outside the allocator
+limit.
+
+### 10.6 The triples' per-query table
+
+`kernels_tri.best` / `hash_best` (`triples.cu`): the best support per (group, map object) is now kept in a hash table
+(keys group << 40 | map object, values the atomic maximum; `q2_hmax` / `q2_hget` of the quads) instead of a dense
+(groups x map objects) int64 array: the working memory of a query no longer grows with the map (was 64 bytes per map
+object: 298 MB at 4.65 M objects, 8.6 GB at 134 M). The table has room for every pooled-pair key of the query (twice as
+many slots). Same maxima, so the same pooled pairs: tests `test_gpu_triples`, `test_cpu_engine`, `test_limits`
+(triples on the GPU against the CPU engine, map objects above 2^23) and the identity runs above.
+
+The triples on `e500` were not run: the union cache of the triples needs the triple caches of the 19 distractor parts
+(`build_engine` on the processor, the engine's own build), not built here.
+
+### 10.7 What does not work, not done, commands, decisions (second part)
+
+- **First load of a map**: 5-52 s longer and a host peak of about 38 bytes per tuple above the process base; 10 GB at
+  about 260 M tuples (1,250 km of quads). Above that the host sort would need pieces (a merge of sorted runs); not
+  done.
+- **The layout file must match its engine cache**: a cache rebuilt in place (same name) gets a new size or modification
+  time, and the next load builds the file again; a cache copied with its old time and size would not be noticed.
+- The layout files of the stored Boreas maps were written next to their engine caches (`data/work/demos/boreas/engine/`,
+  `*.layout-*.npz`, 92 MB) and those of the joint maps next to theirs (`data/work/demos/cross/demos/boreas/engine/`,
+  5.0 GB with `e500`); they can be deleted, the next load builds them again.
+- Not done: the triples on `e500`; an idle-machine timing (commands below, exclusive lock).
+
+Commands:
+
+    git archive <commit> src scripts | tar -x -C <snap> && bash <link data configs external docs into <snap>>
+    SRC=<snap> scripts/limits/runs.sh gs-validation:ref2-gpu-gs-val:limits/limits_gs.toml:ours_gpu_tri_comb,v3_quat_nb_q8,v3_quat_nb_q \
+        gs-validation:limits-old-gs-val:limits/limits_gs.toml:ours_gpu_tri_comb_old,v3_quat_nb_q8_old,v3_quat_nb_q_old \
+        gs-test:ref2-gpu-gs-test:limits/limits_gs.toml:ours_gpu_tri_comb,v3_quat_nb_q8,v3_quat_nb_q \
+        fw:ref2-gpu-fw:limits/limits_fw.toml:ours_gpu_tri_comb,v3_quat_nb_q8,v3_quat_nb_q
+    SRC=<snap> scripts/limits/runs.sh gs-validation:ref2-cpu-gs-val:limits/limits_gs.toml:ours_cpu_v3_8,ours_cpu_v3,ours_cpu_v3_old \
+        gs-test:ref2-cpu-gs-test:limits/limits_gs.toml:ours_cpu_v3_8,ours_cpu_v3 fw:ref2-cpu-fw:limits/limits_fw.toml:ours_cpu_v3_8,ours_cpu_v3
+    SNAP=<snap of 666a7a1> scripts/limits/ref2_runs.sh          # ref2-id-gs-val, ref2-e500, ref2-cross-all5bu, ref2-id-fw
+    scripts/limits/report_ref2.sh old; scripts/limits/report_ref2.sh ref2; scripts/limits/report_ref2.sh ids
+    scripts/limits/report_ref2.sh e500; scripts/limits/report_ref2.sh all5bu
+    scripts/limits/load_mem.sh layout-build configs/cross/cross.toml v3_quat_nb_q8 joint:e100 joint:e250 joint:e500   # first load
+    scripts/limits/load_mem.sh layout configs/cross/cross.toml v3_quat_nb_q8 joint:e100 joint:e250 joint:e500         # later loads
+    LOAD_ARGS=--no-layout scripts/limits/load_mem.sh chunked configs/cross/cross.toml v3_quat_nb_q8 joint:e500      # the load of before
+    scripts/tools/gpu_lock.sh shared scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python scripts/limits/sort_check.py own:gs own:fw joint:e100 joint:e500
+    # idle machine (the lead): exclusive lock, one job
+    scripts/tools/gpu_lock.sh exclusive scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python scripts/cross/cross.py run \
+        --map joint:e500 --packs gs-val fw@20 cc venman@4 d2@4 --methods v3_quat_nb_q8 v3_quat_nb_q --run-id ref2-idle-e500 --gpu-gb 14
+
+Decisions for the user (second part):
+
+1. **Layout files**: written next to every engine cache at the first load (1.8-5.8 MB per km of disk). Keep them as
+   the default (recommended: the load peak is the resident map, later loads take 1-7 s), or switch them off
+   (`ours_gpu.LAYOUT_FILES`) where disk matters more than the GPU.
+2. **The quad form above 2^25 objects** is the 16-byte form (+1.5 MB per km against the 8-byte form on `e500`). If
+   that memory matters above 3,600 km, the 28-bit anchor with 12-bit offsets (section 3, form (a) for such maps only)
+   would cost +0.09 MB per km instead; not built.
