@@ -452,10 +452,12 @@ extern "C" __global__ void tri_members(const i64* __restrict__ inv0, const i64* 
 
 // Support of every pooled pair packed as pool_runs packs it (support << 40 | (2^40 - 1 - (q << PK_MBITS | m)): ties
 // to the lower map id within a query object, to the lower query id within a map object); maxima per (group,
-// query object) and per (group, map object).
+// query object) in a dense array and per (group, map object) in a hash table (keys g << 40 | m, values atomic maxima;
+// q2_hmax of backend.cu; 2026-11-21, docs/scale_limits.md: was a dense (groups x map objects) array, 64 bytes per map
+// object per query). The same maxima, so the same pairs.
 extern "C" __global__ void hash_best(const unsigned long long* __restrict__ hkeys, const unsigned int* __restrict__ hcount,
                                      int tsize, int nq, int nm, unsigned long long* __restrict__ bestq,
-                                     unsigned long long* __restrict__ bestm)
+                                     unsigned long long* __restrict__ mk, unsigned long long* __restrict__ mv, int mbits)
 {
     const int s = blockIdx.x * blockDim.x + threadIdx.x;
     if (s >= tsize) return;
@@ -464,7 +466,7 @@ extern "C" __global__ void hash_best(const unsigned long long* __restrict__ hkey
     const i64 g = (i64)(k >> 56), q = (i64)((k >> 36) & 0xfffff), m = (i64)(k & 0xfffffffffULL);
     const unsigned long long pk = ((unsigned long long)hcount[s] << 40) | ((1ULL << 40) - 1 - (unsigned long long)((q << PK_MBITS) | m));
     atomicMax(bestq + g * nq + q, pk);
-    atomicMax(bestm + g * nm + m, pk);
+    q2_hmax(mk, mv, mbits, (unsigned long long)((g << 40) | m), pk);
 }
 
 // =============================================================================================
@@ -587,8 +589,8 @@ __device__ bool block_select2(int np, const int* __restrict__ qi, const int* __r
 // ints of scratch. Returns the number of pairs (all threads).
 __device__ int pooled_pairs(int g, const unsigned long long* __restrict__ hkeys, const unsigned int* __restrict__ hcount,
                             int tsize, const unsigned long long* __restrict__ bestq,
-                            const unsigned long long* __restrict__ bestm, int nq, int nm, int* pm, int* qi, int* mi,
-                            int* wcount)
+                            const unsigned long long* __restrict__ mk, const unsigned long long* __restrict__ mv,
+                            int mbits, int nq, int nm, int* pm, int* qi, int* mi, int* wcount)
 {
     for (int q = threadIdx.x; q < nq; q += blockDim.x) pm[q] = -1;
     __syncthreads();
@@ -597,7 +599,8 @@ __device__ int pooled_pairs(int g, const unsigned long long* __restrict__ hkeys,
         if (k == HASH_EMPTY || (int)(k >> 56) != g) continue;
         const i64 q = (i64)((k >> 36) & 0xfffff), m = (i64)(k & 0xfffffffffULL);
         const unsigned long long pk = ((unsigned long long)hcount[s] << 40) | ((1ULL << 40) - 1 - (unsigned long long)((q << PK_MBITS) | m));
-        if (pk == bestq[(i64)g * nq + q] && pk == bestm[(i64)g * nm + m]) pm[q] = (int)m;
+        if (pk == bestq[(i64)g * nq + q] && pk == q2_hget(mk, mv, mbits, (unsigned long long)(((i64)g << 40) | m)))
+            pm[q] = (int)m;
     }
     __syncthreads();
     const int lane = threadIdx.x & 31, w = threadIdx.x >> 5, nw = blockDim.x >> 5;
@@ -622,7 +625,8 @@ __device__ int pooled_pairs(int g, const unsigned long long* __restrict__ hkeys,
 extern "C" __global__ void group_pool(const unsigned long long* __restrict__ hkeys,
                                       const unsigned int* __restrict__ hcount, int tsize,
                                       const unsigned long long* __restrict__ bestq,
-                                      const unsigned long long* __restrict__ bestm,
+                                      const unsigned long long* __restrict__ mk, const unsigned long long* __restrict__ mv,
+                                      int mbits,
                                       const int* __restrict__ ngroups, const double* __restrict__ xq, int nq,
                                       const double* __restrict__ xm, int nm, const double* __restrict__ radii,
                                       int nradii, double* __restrict__ out)
@@ -637,7 +641,7 @@ extern "C" __global__ void group_pool(const unsigned long long* __restrict__ hke
     int* mi = qi + nq;
     int* pm = mi + nq;
     unsigned char* use = (unsigned char*)(pm + nq);
-    const int np = pooled_pairs(g, hkeys, hcount, tsize, bestq, bestm, nq, nm, pm, qi, mi, wcount);
+    const int np = pooled_pairs(g, hkeys, hcount, tsize, bestq, mk, mv, mbits, nq, nm, pm, qi, mi, wcount);
     double R[9], t[3];
     int cnt;
     for (int i = threadIdx.x; i < np; i += blockDim.x) use[i] = 1;
@@ -658,7 +662,8 @@ extern "C" __global__ void group_pool(const unsigned long long* __restrict__ hke
 extern "C" __global__ void group_solve3(const unsigned long long* __restrict__ hkeys,
                                         const unsigned int* __restrict__ hcount, int tsize,
                                         const unsigned long long* __restrict__ bestq,
-                                        const unsigned long long* __restrict__ bestm,
+                                        const unsigned long long* __restrict__ mk,
+                                        const unsigned long long* __restrict__ mv, int mbits,
                                         const int* __restrict__ ngroups, const double* __restrict__ xq, int nq,
                                         const double* __restrict__ xm, int nm,
                                         const float* __restrict__ ox, const i64* __restrict__ oid,
@@ -681,7 +686,7 @@ extern "C" __global__ void group_solve3(const unsigned long long* __restrict__ h
     int* mq = mi + nq;
     long long* pk2 = (long long*)(mq + nq + ((3 * nq) & 1));
     unsigned char* use = (unsigned char*)(pk2 + nq);
-    const int np = pooled_pairs(g, hkeys, hcount, tsize, bestq, bestm, nq, nm, mq, qi, mi, wcount);   // mq: scratch
+    const int np = pooled_pairs(g, hkeys, hcount, tsize, bestq, mk, mv, mbits, nq, nm, mq, qi, mi, wcount);   // mq: scratch
     double R[9], t[3];
     int cnt;
     for (int i = threadIdx.x; i < np; i += blockDim.x) use[i] = 1;

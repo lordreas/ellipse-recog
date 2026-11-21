@@ -225,13 +225,18 @@ def members(inv0, inv1, table, cand, pool_, mtup, capacity: int):
 
 
 def best(t: HashTable, groups: int, nq: int, nm: int):
-    """Best packed support per (group, query object) and per (group, map object) (as ``pool_runs``)."""
+    """Best packed support per (group, query object) (dense, groups x query objects) and per (group, map object) (a
+    hash table with room for every key of ``t``: (keys, values, bits); was a dense groups x map objects array, 64 bytes
+    per map object per query) (as ``pool_runs``)."""
     K.check_key_limits(nq, nm)
     dev = t.keys.device
     bestq = torch.zeros(groups * nq, dtype=torch.int64, device=dev)
-    bestm = torch.zeros(groups * nm, dtype=torch.int64, device=dev)
-    launch('hash_best', _blocks(len(t), 256), 256, t.keys, t.count, i32(len(t)), i32(nq), i32(nm), bestq, bestm)
-    return bestq, bestm
+    mbits = _bits(len(t))
+    mk = torch.full((1 << mbits,), -1, dtype=torch.int64, device=dev)
+    mv = torch.zeros(1 << mbits, dtype=torch.int64, device=dev)
+    launch('hash_best', _blocks(len(t), 256), 256, t.keys, t.count, i32(len(t)), i32(nq), i32(nm), bestq, mk, mv,
+           i32(mbits))
+    return bestq, (mk, mv, i32(mbits))
 
 
 # ---- stages 6 and 7: pooled fits, regroup ----------------------------------------------------------
@@ -242,7 +247,7 @@ def group_pool(t: HashTable, bestq, bestm, ng, groups: int, xq, xm, radii):
     shared = 3 * nq * 4 + nq + 16
     if shared > 44 * 1024:
         raise ValueError(f'{nq} query objects exceed the shared memory of group_pool')
-    launch('group_pool', groups, 256, t.keys, t.count, i32(len(t)), bestq, bestm, ng, xq, i32(nq), xm, i32(nm), radii,
+    launch('group_pool', groups, 256, t.keys, t.count, i32(len(t)), bestq, *bestm, ng, xq, i32(nq), xm, i32(nm), radii,
            i32(len(radii)), out, shared=shared)
     return out
 
@@ -261,7 +266,7 @@ def group_solve(t: HashTable, bestq, bestm, ng, groups: int, xq, xm, grid, radii
     shared = (3 * nq + 1) * 4 + 8 * nq + nq + 16
     if shared > 44 * 1024:
         raise ValueError(f'{nq} query objects exceed the shared memory of group_solve3')
-    launch('group_solve3', groups, 256, t.keys, t.count, i32(len(t)), bestq, bestm, ng, xq, i32(nq), xm, i32(nm),
+    launch('group_solve3', groups, 256, t.keys, t.count, i32(len(t)), bestq, *bestm, ng, xq, i32(nq), xm, i32(nm),
            grid.ox, grid.ids, grid.start, grid.count, grid.okeys, i32(grid.nkeys), *grid.scalars, radii, i32(len(radii)),
            f64(final_radius), out, matches, shared=shared)
     return out, matches
