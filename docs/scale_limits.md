@@ -464,7 +464,28 @@ counted among the queries in the map, the answers to the not-in-map queries (set
 freeway, whose places the freeway map does not hold) apart (`scripts/limits/ref2_table.py`, the counting of
 `scripts/study/cpu3d_report.py`):
 
-REF2_TABLE
+| Set | Method | Run | Queries (in map / not in map) | Found | Near | Wrong place | Not in map answered |
+|---|---|---|---|---|---|---|---|
+| Glen Shields validation | `ours_gpu_tri_comb` | `ref2-gpu-gs-val` | 414 / 109 | 391 | 0 | 0 | 0 (0 found) |
+| Glen Shields validation | `v3_quat_nb_q8` | `ref2-gpu-gs-val` | 414 / 109 | 378 | 0 | 0 | 0 (0 found) |
+| Glen Shields validation | `v3_quat_nb_q` | `ref2-gpu-gs-val` | 414 / 109 | 378 | 0 | 0 | 0 (0 found) |
+| Glen Shields validation | `ours_cpu_v3_8` | `ref2-cpu-gs-val` | 414 / 109 | 378 | 0 | 0 | 0 (0 found) |
+| Glen Shields validation | `ours_cpu_v3` | `ref2-cpu-gs-val` | 414 / 109 | 378 | 0 | 0 | 0 (0 found) |
+| Glen Shields test | `ours_gpu_tri_comb` | `ref2-gpu-gs-test` | 3,827 / 615 | 3,817 | 0 | 0 | 0 (0 found) |
+| Glen Shields test | `v3_quat_nb_q8` | `ref2-gpu-gs-test` | 3,827 / 615 | 3,739 | 0 | 0 | 0 (0 found) |
+| Glen Shields test | `v3_quat_nb_q` | `ref2-gpu-gs-test` | 3,827 / 615 | 3,739 | 0 | 0 | 0 (0 found) |
+| Glen Shields test | `ours_cpu_v3_8` | `ref2-cpu-gs-test` | 3,827 / 615 | 3,739 | 0 | 0 | 0 (0 found) |
+| Glen Shields test | `ours_cpu_v3` | `ref2-cpu-gs-test` | 3,827 / 615 | 3,739 | 0 | 0 | 0 (0 found) |
+| Freeway | `ours_gpu_tri_comb` | `ref2-gpu-fw` | 11,222 / 5,425 | 8,305 | 2 | 0 | 49 (49 found) |
+| Freeway | `v3_quat_nb_q8` | `ref2-gpu-fw` | 11,222 / 5,425 | 7,665 | 9 | 0 | 33 (31 found) |
+| Freeway | `v3_quat_nb_q` | `ref2-gpu-fw` | 11,222 / 5,425 | 7,665 | 9 | 0 | 33 (31 found) |
+| Freeway | `ours_cpu_v3_8` | `ref2-cpu-fw` | 11,222 / 5,425 | 7,665 | 9 | 0 | 33 (31 found) |
+| Freeway | `ours_cpu_v3` | `ref2-cpu-fw` | 11,222 / 5,425 | 7,665 | 9 | 0 | 33 (31 found) |
+
+On the freeway the not-in-map queries (FE, FN) that are answered are FN frames (Glen Shields frames) on the roads the
+freeway map also covers; almost all are answered at their true place (31 of 33, 49 of 49), as in the stored runs. Every
+count equals the one of the runs of 2026-11-20 with the option on (next table); against the stored runs with the
+float32 count the differences are those of section 4.4 (one freeway triple query found -> refused).
 
 Against the runs of 2026-11-20 with the option on (`limits-cl-*`, the same count, the load of before), query by query:
 
@@ -478,7 +499,7 @@ Against the runs of 2026-11-20 with the option on (`limits-cl-*`, the same count
 | | `ours_cpu_v3`, `ours_cpu_v3_8` | `limits-cl-gs-test:ours_cpu_v3_cl` | 4,442 of 4,442 | 0 | 0 |
 | Freeway | `ours_gpu_tri_comb` | `limits-cl-fw:ours_gpu_tri_comb_cl` | 16,647 of 16,647 | 0 | 0 |
 | | `v3_quat_nb_q8`, `v3_quat_nb_q` | `limits-cl-fw:v3_quat_nb_q8_cl` | 16,647 of 16,647 | 0 | 2.2e-11 m, 1.5e-11 m |
-CPUFW_ROWS
+| | `ours_cpu_v3`, `ours_cpu_v3_8` | `limits-cl-fw:v3_quat_nb_q8_cl` (GPU) | 16,647 of 16,647 | 0 | 2.2e-11 m (CPU against GPU; 0 between the two CPU forms) |
 
 The pose differs by 0 for the triples and the CPU engine and in the last bits for the GPU quads (the order of the
 shared-memory atomics, section 2). `ours_cpu_v3_8` (8-byte quads on the CPU) gives the answers of `ours_cpu_v3` in every
