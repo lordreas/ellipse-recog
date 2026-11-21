@@ -693,3 +693,17 @@ test, 500 km run). Tests: 409 passed, 1 skipped.
   peak grows with the map (14 GB at about 1,250 km of quads). Recall falls with the map size; that is the method,
   not the number format.
 - **Decision for the user:** make `count_local` the default (new reference runs: one freeway triple answer less).
+
+### 10.15 Decisions of the user (2026-11-21) and the work started on them
+
+- **`count_local` is the default** ("it seems to work just as well and better"). New reference runs with the
+  defaults (run ids `ref2-*`) by the agent "limits".
+- **Quad layout per map:** the 8-byte form below 2^25 objects; above it a wider anchor or the 16-byte form (the user
+  accepts the 16-byte form for big maps).
+- **GPU peak during the map load:** explain it and remove it (agent "limits").
+- **Aerial demo:** the landmarks are the key. The agent studies corner detectors, semantic masks, line features and
+  tree tops for what is found again between drone and satellite images. The metric CUDA triples are the aerial
+  reference.
+- **Tiles of the surroundings:** the user allowed the download for private use. The lead runs it
+  (`scripts/aerial/fetch_tiles.py`, zoom 19, 50 km x 50 km = 731,025 tiles, rings outwards from the flight area,
+  6 requests per second, it stops on refusals; same source as the student's tiles). The tiles stay on this machine.
