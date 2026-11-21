@@ -246,3 +246,21 @@ def test_local_grid_cells():
         b = np.floor(((p[:2] - 0.8) - g['lo']) / g['c']).astype(np.int64)
         win = {(b[0] + i) * g['ny'] + b[1] + j for i in (0, 1) for j in (0, 1)}
         assert set(cell[near].tolist()) <= win
+
+
+@pytest.mark.parametrize('name', ['v3_quat_nb_q8', 'ours_cpu_v3'])
+def test_method_count_default(name):
+    """count_local is the methods' default from 2026-11-21 (stored in the parameters); count_local = false and the test
+    value count_center give the float32 count of the runs before."""
+    import tomllib
+    from ellipse_recog.api import make_method
+    root = Path(limits.__file__).resolve().parents[3]
+    base = tomllib.loads((root / 'configs' / 'boreas' / 'cpu3d_gs.toml').read_text())['methods'][name]
+    for extra, want in (({}, True), ({'count_local': False}, False), ({'count_center': [1.0, 2.0, 3.0]}, False),
+                        ({'count_local': True}, True)):
+        p = {**base, **extra}
+        m = make_method(p.pop('method'), p)
+        assert m.count_local is want and m.params['count_local'] is want
+    with pytest.raises(ValueError):
+        p = {**base, 'count_local': True, 'count_center': [1.0, 2.0, 3.0]}
+        make_method(p.pop('method'), p)

@@ -56,9 +56,11 @@ from .ours_vote import VOTE_DEFAULTS, decide
 #   decide_nfa, with the engine's inputs; the triples also take it from `engine.decision = "nfa"`)
 # nfa_local (with accept = 'nfa'): the local term of core/decision.py (log10_local): the top group's count at the
 #   shifted poses NFA_SHIFTS of its pooled pose, counted by the kernels (variant of 2026-11-17, not frozen)
-# count_local (method value, off by default, only stored when set; docs/scale_limits.md): the match count of the vote
-#   decision takes the differences to the map objects in float64, so it does not depend on where the map centre lies;
-#   count_center (method value, a precision test of the reference count only): the origin of its float32 positions
+# count_local (method value, on by default from 2026-11-21, the user's decision; docs/scale_limits.md): the match count
+#   of the vote decision takes the differences to the map objects in float64, so it does not depend on where the map
+#   centre lies; count_local = false: the count of the runs before 2026-11-21 (float32 positions relative to the map
+#   centre); count_center (method value, a precision test of that count only, implies count_local = false): the origin
+#   of its float32 positions
 GPU_DEFAULTS = dict(top=8, decision='top_count', fused=False, votes=False, lookup='grid', gpu_memory_gb=4.0,
                     live_extraction=False, tuple='quad', map='ours', compact=False, accept='line', nfa_local=False)
 
@@ -137,14 +139,16 @@ class OursGpu(Ours):
                  map_select: dict | None = None, vote3d: dict | None = None, tag_weight: float | None = None,
                  count_local: bool | None = None, count_center: list | None = None, **params):
         super().__init__(**params)
-        # match count (docs/scale_limits.md): only stored when set, so the frozen parameters do not change
+        # match count (docs/scale_limits.md): count_local on unless set false (or implied false by count_center); stored
+        # in the parameters, so a run's manifest names the count it used
+        if count_local is None:
+            count_local = count_center is None
         self.count_local = bool(count_local)
-        if count_local is not None:
-            self.params['count_local'] = bool(count_local)
+        self.params['count_local'] = self.count_local
         self.count_center = None
         if count_center is not None:
             if self.count_local:
-                raise ValueError('count_center is a test of the reference count (count_local off)')
+                raise ValueError('count_center is a test of the float32 count (count_local = false)')
             self.count_center = [float(v) for v in count_center]
             if len(self.count_center) != 3:
                 raise ValueError('count_center: three numbers')

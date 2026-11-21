@@ -9,7 +9,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 SOURCES = {'v3_quat_nb_q': ('configs/boreas/vote3d_gs.toml', 'v3_quat_nb_q'),
-           'ours_gpu_tri_comb': ('configs/boreas/kernels_gs.toml', 'ours_gpu_tri_comb')}
+           'ours_gpu_tri_comb': ('configs/boreas/kernels_gs.toml', 'ours_gpu_tri_comb'),
+           'v3_quat_nb_q8': ('configs/boreas/cpu3d_gs.toml', 'v3_quat_nb_q8')}      # the quad reference from 2026-11-20
 OUT = REPO / 'configs' / 'cross' / 'cross.toml'
 
 
@@ -38,7 +39,8 @@ def _emit(prefix: str, d: dict, out: list[str]) -> None:
 
 def main():
     lines = ['# Reference methods of the cross-dataset runs (docs/cross_dataset.md), copied unchanged from',
-             '# configs/boreas/vote3d_gs.toml (v3_quat_nb_q) and configs/boreas/kernels_gs.toml (ours_gpu_tri_comb)',
+             '# configs/boreas/vote3d_gs.toml (v3_quat_nb_q), configs/boreas/kernels_gs.toml (ours_gpu_tri_comb) and',
+             '# configs/boreas/cpu3d_gs.toml (v3_quat_nb_q8, the 8-byte quads, the quad reference from 2026-11-20)',
              '# by scripts/cross/make_config.py. scripts/cross/cross.py checks at load that every value equals the',
              '# source; only gpu.gpu_memory_gb (the allocator limit of the process, not a value of the method) is set per',
              '# run (--gpu-gb).', '']

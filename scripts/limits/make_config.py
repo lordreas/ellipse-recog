@@ -1,7 +1,8 @@
 """Write the configs of docs/scale_limits.md: the reference methods copied unchanged from their source configs, and
 variants that differ by one method value only.
 
-- ``<name>_cl``: ``count_local = true`` (the option of the match count, docs/scale_limits.md);
+- ``<name>_cl``: ``count_local = true`` (the match count of docs/scale_limits.md; the default from 2026-11-21);
+- ``<name>_old``: ``count_local = false`` (the float32 count of the runs before 2026-11-21);
 - ``<name>_pin`` (cross config only): ``count_center`` = the mean of the Glen Shields map objects (the reference
   count with its centre pinned: the control of the shift test);
 - ``v3_quat_nb_q8_far`` (cross config only): ``count_center`` = (-250 km, 5 km, 0) in the frame of the joint maps, 250
@@ -28,9 +29,11 @@ sys.path.insert(0, str(REPO / 'scripts' / 'cross'))
 from make_config import _emit  # noqa: E402  (scripts/cross/make_config.py: the TOML writer)
 
 GS = {'ours_gpu_tri_comb': 'configs/boreas/kernels_gs.toml', 'v3_quat_nb_q': 'configs/boreas/vote3d_gs.toml',
-      'v3_quat_nb_q8': 'configs/boreas/cpu3d_gs.toml', 'ours_cpu_v3': 'configs/boreas/cpu3d_gs.toml'}
+      'v3_quat_nb_q8': 'configs/boreas/cpu3d_gs.toml', 'ours_cpu_v3': 'configs/boreas/cpu3d_gs.toml',
+      'ours_cpu_v3_8': 'configs/boreas/cpu3d_gs.toml'}
 FW = {'ours_gpu_tri_comb': 'configs/boreas/freeway_gpu.toml', 'v3_quat_nb_q': 'configs/boreas/vote3d_fw.toml',
-      'v3_quat_nb_q8': 'configs/boreas/cpu3d_fw.toml'}
+      'v3_quat_nb_q8': 'configs/boreas/cpu3d_fw.toml', 'ours_cpu_v3': 'configs/boreas/cpu3d_fw.toml',
+      'ours_cpu_v3_8': 'configs/boreas/cpu3d_fw.toml'}
 RUN = {'gs': 'configs/boreas/cpu3d_gs.toml', 'fw': 'configs/boreas/vote3d_fw.toml'}
 OUT = REPO / 'configs' / 'limits'
 FAR = [-250_000.0, 5_000.0, 0.0]
@@ -52,6 +55,7 @@ def methods(src: dict, pin: list[float] | None) -> dict:
         m = source(path, name)
         out[name] = m
         out[f'{name}_cl'] = {**m, 'count_local': True}
+        out[f'{name}_old'] = {**m, 'count_local': False}
         if pin is not None:
             out[f'{name}_pin'] = {**m, 'count_center': pin}
     return out
