@@ -13,7 +13,7 @@ shift || true
 T=configs/aerial/p3_final/tri_harris5k.toml
 Q=configs/aerial/p3_final/quad_harris5k.toml
 V=${VARIANT:-d_harris05_d5k_z19}
-run() { $LOCK shared scripts/tools/mem_run.sh 14 $PY scripts/aerial/run.py --part $PART --every 1 --debug 20 \
+run() { $LOCK shared scripts/tools/mem_run.sh ${MEM:-14} $PY scripts/aerial/run.py --part $PART --every 1 --debug 20 \
         --variant $V "$@" > /dev/null 2>&1 || echo "FAILED $*"; }
 CUDA="--backend cuda_tri --map-select cap_random:0.2"
 if [ "$WHAT" = flight ]; then

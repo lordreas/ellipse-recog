@@ -562,6 +562,10 @@ from zoom 19. The same detector runs on both (`aerial/detectors.py`, `scripts/ae
 
 - **Zoom 19 against zoom 20 on the map side:** the same shares (Harris 0.40 / 0.40, LSD junctions 0.425 / 0.424, LSD
   mid points 0.35 / 0.33, Harris 5,000: 0.481 / 0.482); the larger map can use zoom 19.
+- **Pose-search bound** (the ceiling of any lookup on these landmarks; tune, single images / strips of 7, of 204):
+  Harris 5,000 per km2 196 / 203; Harris 3,000 159 / 184; LSD junctions 164 / 193; roofs + LSD mid points
+  139 / 189; LSD mid points 42 / 119; roof centroids of part 2 107 / 156. On the report part, Harris 5,000 (zoom
+  19): 150 / 193 of 203 (found again 0.46 against chance 0.16; part 2 roof centroids: 47 / 82).
 - **What does not work:** the CLIP class of a SAM segment differs between the views (a roof seen at 5.5 cm and at
   0.23 m is not classed the same; the satellite has 41 road segments in 1.27 km2), so semantic classes from a
   zero-shot classifier are not a usable attribute; tree tops from one image repeat at 0.23 against 0.09-0.11
@@ -640,20 +644,27 @@ about a third to a half (`results/aerial-tune-sat_tri3d_known_*_p3*`).
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | tune | image | **triples CUDA** | 72 | **77** | 0 | 0 | 127 | 0 / 204 | 122 | 196 | 469,140 | 12.4 | 0.85 |
 | tune | image | quads | 72 | 56 | 0 | 0 | 148 | 0 / 204 | 85 | 196 | 401,422 | 369 | 7.2 |
-| tune | strip of 7 | **triples CUDA** | 140 | **78** | 0 | 0 | 126 | 0 / 204 | 110 | BOUND_TS | 455,262 | 15.4 | 0.85 |
-| tune | strip of 7 | quads | 140 | 48 | 1 | 0 | 155 | 0 / 204 | 67 | BOUND_TS | 330,390 | 288 | 7.2 |
-| **report** | image | **triples CUDA** | 59 | **33** | 0 | **1** | 169 | **0 / 203** | 66 | BOUND_RI | 437,319 | 3.9 | 0.85 |
-| **report** | image | quads | 59 | **13** | 0 | **0** | 190 | **0 / 203** | 34 | BOUND_RI | 418,948 | 36 | 7.2 |
-| **report** | strip of 7 | **triples CUDA** | 131 | **60** | 0 | **0** | 143 | **0 / 203** | 83 | BOUND_RS | 485,083 | 4.0 | 0.85 |
-| **report** | strip of 7 | quads | 131 | **14** | 0 | **0** | 189 | **0 / 203** | 28 | BOUND_RS | 402,455 | 36 | 7.2 |
+| tune | strip of 7 | **triples CUDA** | 140 | **78** | 0 | 0 | 126 | 0 / 204 | 110 | 203 | 455,262 | 15.4 | 0.85 |
+| tune | strip of 7 | quads | 140 | 48 | 1 | 0 | 155 | 0 / 204 | 67 | 203 | 330,390 | 288 | 7.2 |
+| **report** | image | **triples CUDA** | 59 | **33** | 0 | **1** | 169 | **0 / 203** | 66 | 150 | 437,319 | 3.9 | 0.85 |
+| **report** | image | quads | 59 | **13** | 0 | **0** | 190 | **0 / 203** | 34 | 150 | 418,948 | 36 | 7.2 |
+| **report** | strip of 7 | **triples CUDA** | 131 | **60** | 0 | **0** | 143 | **0 / 203** | 83 | 193 | 485,083 | 4.0 | 0.85 |
+| **report** | strip of 7 | quads | 131 | **14** | 0 | **0** | 189 | **0 / 203** | 28 | 193 | 402,455 | 36 | 7.2 |
 
 Engine times are medians under load (other agents used the GPU and the CPU; the quads run in the PyTorch engine).
+Bound: pose-search bound of the frozen landmarks (tune: on the zoom-20 map, which has the same found-again shares).
 
 Reading:
 
 - **The new landmarks multiply what is found on the report part:** single images 33 against 5 with the roof
   centroids of part 2 (section 12.1), strips 60 against 16, with the same engine and the same decision. The true
   group comes first in 66 / 83 of 203 (part 2: 31 / 33).
+- **Against the pose-search bound** (report 150 / 193 of 203): the engine puts the true group first in 66 / 83 and
+  answers 33 / 60. Most of the loss is before the decision (84 of 117 single images, 110 of 133 strips): the bound
+  counts every landmark within 3 m at the true pose, the triples need found-again landmarks in the same
+  neighbourhood of 8 and a count radius of 2 m. The report part
+  is still harder than tune (bound 150 against 196 for single images; found again 0.46 against 0.48, chance 0.16
+  against 0.15), but much less than with the roof centroids (bound 47 against 107).
 - **One wrong place on the report part** (single images; the first in parts 2 and 3 on the flight-area map): frame
   11016, an image over the orchard on the hillside (rows of young trees, no building). 16 Harris corners match a
   place 192 m away in the village, the best group elsewhere counts 10 (ratio 1.6), log10 NFA -2.5. The found answers
@@ -710,22 +721,103 @@ the not-in-map test is not run on these maps: section 16 has it):
 | +-2.5 km, 25 km2 | 122,174 | 1,571,361 | 21.8 (0.87) | tune | image / strip | 61 / 46 | 0 / 0 | 143 / 158 | 70 / 55 | 9.2M / 9.0M | 52 / 52 |
 | flight area 1.27 km2 | 6,127 | 97,415 | 1.1 (0.85) | **report** | image / strip | **33 / 60** | **1 / 0** | 169 / 143 | 66 / 83 | 0.44M / 0.49M | 4 / 4 |
 | +-2.5 km, 25 km2 | 122,174 | 1,571,361 | 21.8 (0.87) | **report** | image / strip | **22 / 22** | **0 / 0** | 181 / 181 | 35 / 32 | 8.6M / 9.6M | 54 / 55 |
-BIG100_ROWS
+| +-5 km, 100 km2 | 487,614 | 6,358,169 | 88.0 (0.88) | tune | image / strip | 20 / 15 | **1** / 0 | 183 / 189 | 22 / 18 | 35.7M / 35.1M | 70 / 66 |
+| +-5 km, 100 km2 | 487,614 | 6,358,169 | 88.0 (0.88) | **report** | image / strip | **9 / 4** | **0 / 0** | 194 / 199 | 9 / 5 | 33.0M / 37.4M | 67 / 70 |
 
-**The candidate cap** (tune check, not frozen: `configs/aerial/p3_final/tri_harris5k_cap{16m,64m}.toml`,
-`scripts/aerial/p3_capcheck.sh`). Every query makes about 0.37 million candidates per km2 of map; the frozen cap of
-4 million (set on the flight-area map, where no query reaches it) keeps the first ones in the reference order and
-drops the rest. On the 25 km2 map:
+Map triples after the 20% stop list. Map MB: landmarks plus 12 bytes per map triple. The map tuples of the 100 km2
+box are built in about 10 s (host peak of a run 1.9 GB); the map file on disk is 254 MB per 100 km2 (tuples and
+descriptors before the stop list). Engine times are medians under load.
 
-| Cap | Single images: found (first) | Strips: found (first) | Wrong place | Engine ms | GPU peak (PyTorch) |
-|---|---|---|---|---|---|
-| 4 million (frozen) | 61 (70) | 46 (55) | 0 | 52 | |
-| 16 million | 65 (93) | 67 (78) | 0 | 43 | |
-| 64 million | 65 (93) | 67 (78) | 0 | 43 | 885 MB |
-CAP100_ROWS
+**The candidate cap decides the result on the larger maps** (tune check, not frozen:
+`configs/aerial/p3_final/tri_harris5k_cap{16m,64m}.toml`, `scripts/aerial/p3_capcheck.sh`). Every query makes about
+0.37 million candidates per km2 of map (0.47M at 1.27 km2, 9.2M at 25 km2, 35.7M at 100 km2). The frozen cap of 4
+million was set on the flight-area map, where no query reaches it. Above the cap the backend keeps the candidates of
+the first query triples in the reference order (largest spans first) and drops the rest; the number of fits in the
+bound (the tests of the NFA) then stays at 4 million.
 
-Without the cap the 25 km2 map keeps 65 / 67 of the 77 / 78 found on the flight-area map (tune). The strips lose
-most to the cap (46 against 67): the cap keeps the candidates of the query triples with the largest spans (the
-reference order), and in a strip the largest spans join images far apart.
+| Map | Cap | Single images: found (first) | Strips: found (first) | Wrong place | Engine ms | GPU peak (PyTorch) |
+|---|---|---|---|---|---|---|
+| 25 km2 | 4 million (frozen) | 61 (70) | 46 (55) | 0 | 52 | |
+| 25 km2 | 16 million | 65 (93) | 67 (78) | 0 | 43 | |
+| 25 km2 | 64 million (no query reaches it) | 65 (93) | 67 (78) | 0 | 43 | 0.9 GB |
+| 100 km2 | 4 million (frozen) | 20 (22) | 15 (18) | 1 / 0 | 70 | 0.5 GB |
+| 100 km2 | 16 million | 49 (57) | 41 (44) | 0 | 108 | 1.3 GB |
+| 100 km2 | 64 million (above the median of 35.7M) | 56 (82) | 52 (62) | 0 | 164 | 3.3-3.4 GB |
+| 100 km2 | 64 million, lookup tolerance 1.5 m (15.5M candidates) | 56 (69) | 46 (48) | 0 | 76 | 1.6-1.7 GB |
+| 100 km2 | 64 million, stop list 50% (16.0M candidates; 0.59 MB/km2) | 53 (66) | 40 (44) | 0 | 73 | 1.5 GB |
 
-BIG_READING
+The last two rows are value checks on tune for fewer candidates per km2 (`tri_harris5k_cap64m_h15.toml`;
+`SELECT=cap_random:0.5`): each halves the candidates. The smaller lookup tolerance keeps the single images (56) and
+loses 6 strips; the stronger stop list loses 3 single images and 12 strips.
+
+Reading:
+
+- **Without a binding cap the larger map keeps most of what the flight-area map finds** (tune): 77 / 78 at 1.27
+  km2, 65 / 67 at 25 km2, 56 / 52 at 100 km2 (single images / strips), 0 wrong place. With the frozen cap the 100
+  km2 map finds 20 / 15 on tune and 9 / 4 on report.
+- **The wrong place at 100 km2 with the frozen cap** (tune, frame 10191; figure
+  `fig/query_aerial-tune-B5km-tri-s0_10191.png`): 27 corners of a village image match corners on a bare slope with
+  dark spots 2.6 km away; the best group elsewhere counts 11 (ratio 2.5), log10 NFA -2.47. Map landmarks within 25 m
+  of that place: 29 (93rd percentile of the map). The bound counts the fits as its tests: 4 million under the cap,
+  against 34.5 million candidates of this query (NFA = tests times the binomial tail, so log10 NFA would be 0.94
+  higher with all of them). The same query elsewhere (top count against the best group elsewhere, all refused):
+  flight-area map 17 / 16 (true group second); 25 km2, cap 4M 27 / 16 (log10 NFA +1.9); 25 km2, cap 16M 20 / 17
+  (true group first); 100 km2, cap 16M 14 / 11 and cap 64M 18 / 17 (true group not among the 8 groups). On replay,
+  eps 0.001 refuses it; ratio 2 and the rule on the counts above 3 do not.
+- **Cost of the candidates:** GPU memory (PyTorch peak) is about 18 bytes per map triple plus 91 bytes per
+  candidate (fitted to the 100 km2 runs with cap 4M and 64M; it gives 0.86 GB for 25 km2, measured 0.84-0.88 GB); time
+  grows with the candidates (164 ms at 35 million). At 2,500 km2 a query makes about
+  900 million candidates (82 GB at 91 bytes): a cap stays necessary, and the candidates per km2 must come down by
+  about 10 times. A tolerance of 1.5 m gives 2 times (above); attributes in the lookup (the line direction, section
+  15) or fewer map landmarks per km2 would be the next steps (not done; no engine change in this part).
+- **Report part on the larger maps** (frozen cap): 22 / 22 at 25 km2, 9 / 4 at 100 km2, 0 wrong place. No report
+  run was made with another cap (the cap is a decision for the user).
+
+**State of the download and the front-end (2026-11-21 19:03):** 35,385 zoom-19 tiles; the +-5 km box is complete
+and processed; 8,061 chunks (116 km2) done in all. The download runs at about 6 tiles per s (about 75 km2 per hour):
++-12.5 km (185,757 tiles) is expected at about 02:00 on 2026-11-22, +-25 km (733,586 tiles) at about 03:00 on
+2026-11-23. One
+command continues the front-end (if it is not running) and runs the frozen reference (tune, report) and the cap check
+(tune) for each box as soon as it is complete:
+
+    bash scripts/aerial/p3_continue.sh 12.5 25
+
+Expected cost (scaled from 25 and 100 km2, not measured): 625 km2: about 3 million landmarks, 40 million map
+triples, 0.7 GB of map on the GPU, 230 million candidates per query (cap 64M binds), host memory of a run about 6
+GB, map file 1.6 GB on disk. 2,500 km2: about 12 million landmarks, 157 million map triples (2.8 GB on the GPU at 18
+bytes per triple) plus 5.8 GB for 64 million candidates, map file 6.4 GB; the runs need `MEM=28` and stay inside the
+10 GB GPU budget only with a cap of 64 million or less.
+
+## 18. Part 3: commands, what does not work, decisions
+
+- **Commands** (from the repository root; `M="scripts/tools/mem_run.sh 8 env -u PYTHONPATH uv run python"`):
+
+      $M scripts/aerial/img_cache.py                     # drone and satellite images at 0.25 m (measured height)
+      $M scripts/aerial/det_run.py                       # all detectors, drone and satellite (timing in det/timing.json)
+      $M scripts/aerial/diag.py --map sat --part tune --every 1 --radius 3 --half 650 [--bound] [--strip 3] --variants d_harris05_d5k ...
+      $M scripts/aerial/attr_study.py                    # attributes
+      $M scripts/aerial/fig_types.py --frame 5541        # landmark types, drone and satellite
+      bash scripts/aerial/p3_tune1.sh; bash scripts/aerial/p3_tune3.sh; bash scripts/aerial/p3_tune4.sh
+      bash scripts/aerial/p3_tune5.sh; bash scripts/aerial/p3_z19check.sh               # tune choices and controls
+      bash scripts/aerial/p3_final_flight.sh             # frozen reference, flight-area map: tune, then report
+      bash scripts/aerial/p3_final_big.sh 2.5 5          # frozen reference, real larger maps: tune and report
+      CAPS="16m 64m" bash scripts/aerial/p3_capcheck.sh 2.5 5                    # candidate cap (tune)
+      CAPS=64m_h15 bash scripts/aerial/p3_capcheck.sh 5                          # lookup tolerance 1.5 m (tune)
+      CAPS=64m SELECT=cap_random:0.5 TAG=_drop50 bash scripts/aerial/p3_capcheck.sh 5   # stop list 50% (tune)
+      bash scripts/aerial/p3_continue.sh 12.5 25         # front-end and runs for the remaining boxes
+      env -u PYTHONPATH uv run python scripts/aerial/summary.py 'aerial-tune-H-*' 'aerial-report-H-*' 'aerial-*-B*km-*'
+      env -u PYTHONPATH uv run python scripts/aerial/decision_proposal.py aerial-tune-H-tri-s0 ...
+
+- **What does not work:** SAM + CLIP classes (the class changes between the views); tree tops from one image (0.23
+  found again against 0.09-0.11 chance); LSD junctions in the engine (8 / 18 found on tune although they repeat at
+  0.42; the reason is not measured); corners denser than 5,000 per km2 (more chance, fewer found); the frozen
+  candidate cap of 4 million on maps of 25 km2 and more.
+- **Decisions for the user:**
+  - The candidate cap on large maps (a value): 64 million at 100 km2 gives 56 / 52 on tune instead of 20 / 15 and
+    removes the one tune wrong place; GPU memory and time grow with it. A report run with a raised cap was not made.
+  - Fewer candidates per km2 for 625-2,500 km2: lookup tolerance 1.5 m (2 times fewer, single images unchanged on
+    tune), the line direction as a lookup or count attribute (engine option), fewer map landmarks per km2.
+  - The decision rule: eps 0.001 refuses both wrong places seen in part 3 (report, flight-area map; tune, 100 km2
+    with the frozen cap) and costs about 8% of the found answers on tune; the rule on the counts above 3 at ratio 2
+    refuses the report one but not the 100 km2 one.
+  - The georeference shift is one constant measured in the flight area; it is not checked 5-25 km away.

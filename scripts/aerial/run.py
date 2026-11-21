@@ -289,6 +289,8 @@ def main():
              copies=mp.meta.get('copies', 0), in_copy=int(df['in_copy'].sum()) if 'in_copy' in df else 0)
     if 'torch' in sys.modules and sys.modules['torch'].cuda.is_initialized():   # PyTorch allocator peak (map + queries)
         s['gpu_peak_mb'] = sys.modules['torch'].cuda.max_memory_allocated() / 2 ** 20
+    import resource
+    s['host_peak_mb'] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024      # largest resident set (Linux: kB)
     json.dump(s, open(f'{OUT}/results/{a.run_id}.json', 'w'), indent=1)     # one file per run (parallel runs)
     import fcntl
     sp = f'{OUT}/results/summary.json'

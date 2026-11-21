@@ -81,12 +81,14 @@ def main():
     half = 110
     box = (c[0] - half, c[1] - half, c[0] + half, c[1] + half)
     sat = None
-    satmap_ = summ['map'].startswith(('sat_', 'mixsat_'))
+    satmap_ = summ['map'].startswith(('sat_', 'mixsat_', 'big_'))
     if satmap_:                                       # student tiles (this machine only), drawn with the calibration
         from ellipse_recog.aerial import satellite as S
         from ellipse_recog.aerial import satmap as SM
         sh = np.asarray(json.load(open(SM.SHIFT))['shift_en'])
-        sat, sv = S.raster(S.student_cache(20), box[0] + sh[0], box[1] + sh[1], box[2] + sh[0], box[3] + sh[1], 0.5)
+        cache = (S.TileCache('google_sat', 19, S.STUDENT_ROOT, size=256) if summ['map'].startswith('big_')
+                 else S.student_cache(20))           # the larger map: zoom-19 tiles of the download
+        sat, sv = S.raster(cache, box[0] + sh[0], box[1] + sh[1], box[2] + sh[0], box[3] + sh[1], 0.5)
         if sv.mean() < 0.3:
             sat = None
     if sat is not None:
@@ -125,7 +127,8 @@ def main():
     ax2.set_ylim(box[1], box[3])
     ax2.set_aspect('equal')
     err = math.hypot(*(te - tt))
-    src = 'satellite map (student tiles)' if satmap_ else 'building map (Microsoft footprints)'
+    src = ('satellite map (zoom-19 tiles of the download)' if summ['map'].startswith('big_') else
+           'satellite map (student tiles)' if satmap_ else 'building map (Microsoft footprints)')
     ax2.set_title(f'{src}; {len(mt)} matched pairs (magenta)\n'
                   + (f'answer {err:.1f} m from the truth, scale {se:.2f} (true {st:.2f})' if acc else
                      f'refused; best group {err:.0f} m from the truth'), fontsize=11)
