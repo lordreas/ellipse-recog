@@ -569,8 +569,10 @@ The GPU load peak is now the resident map plus 97-230 MB: the working memory of 
 (the same amount for the 8-byte and the 16-byte quads on one map). Per map tuple: 13-15 bytes (8-byte quads), 21-23
 (16-byte quads), 16-19 (triples) against 11, 18 and 13 resident; before 57-58 (quads) and 49 (triples). The first load
 takes 5-52 s longer (the keys and the host sort); its host peak lies 4.0 GB above the process base at 103.6 M quads
-(38 bytes per tuple: the keys, their order, the sorted keys, the rows being gathered), so 10 GB at about 260 M tuples
-(1,250 km of quads). Disk, cell table included: 8.5 bytes per quad in the 8-byte form, 16.2 in the 16-byte form, 12.1
+(38 bytes per tuple: the keys and their order, 16 bytes per tuple, the sort's scratch, the landmark map, and up to 1.7 GB
+of pages of the engine cache that the gather reads; those pages are file pages that the system can drop), so 10 GB at
+about 260 M tuples (1,250 km of quads) by this measure. Computing the cell table chunk by chunk (no sorted copy of the
+keys) did not change the measured peak (4.59 GB, run `layout-build2`). Disk, cell table included: 8.5 bytes per quad in the 8-byte form, 16.2 in the 16-byte form, 12.1
 per triple; 1.8-5.8 MB per km next to the engine cache (the engine cache of `e500` holds 6.9 GB).
 
 Identity (the layout load and the triples' hash table of section 10.6, from commit 666a7a1, against the reference runs
@@ -622,8 +624,9 @@ The triples on `e500` were not run: the union cache of the triples needs the tri
 - **The layout file must match its engine cache**: a cache rebuilt in place (same name) gets a new size or modification
   time, and the next load builds the file again; a cache copied with its old time and size would not be noticed.
 - The layout files of the stored Boreas maps were written next to their engine caches (`data/work/demos/boreas/engine/`,
-  `*.layout-*.npz`, 92 MB) and those of the joint maps next to theirs (`data/work/demos/cross/demos/boreas/engine/`,
-  5.0 GB with `e500`); they can be deleted, the next load builds them again.
+  `*.layout-*.npz`, 552 MB for Glen Shields and the freeway) and those of the joint maps next to theirs
+  (`data/work/demos/cross/demos/boreas/engine/`, 5.7 GB with `e100`, `e250`, `e500`, `all5bu`); they can be deleted,
+  the next load builds them again.
 - Not done: the triples on `e500`; an idle-machine timing (commands below, exclusive lock).
 
 Commands:

@@ -92,13 +92,22 @@ def build_layout(cache: Path, radius: float, objorder=None, device='cuda', chunk
     form = form_of(W, objorder)
     lo, bits, key = grid_keys(hashes, radius, device, chunk, host=True)
     order = np.argsort(key, kind='stable')               # the layout: the order of torch.argsort (stable radix sort)
-    skey = key[order]
+    # the cell table from the sorted keys, one chunk at a time (no whole sorted copy of the keys)
+    uparts, sparts, prev = [], [], None
+    for a in range(0, M, chunk):
+        sk = key[order[a:a + chunk]]
+        first = np.ones(len(sk), bool)
+        first[1:] = sk[1:] != sk[:-1]
+        if prev is not None:
+            first[0] = sk[0] != prev
+        at = np.flatnonzero(first)
+        uparts.append(sk[at])
+        sparts.append(at.astype(np.int64) + a)
+        prev = sk[-1]
     del key
-    first = np.ones(M, bool)
-    first[1:] = skey[1:] != skey[:-1]
-    starts = np.flatnonzero(first)
-    ukeys = skey[starts]
-    del skey, first
+    ukeys = np.concatenate(uparts)
+    starts = np.concatenate(sparts)
+    del uparts, sparts
     cstart = np.empty(len(starts) + 1, np.int32)
     cstart[:-1] = starts
     cstart[-1] = M
