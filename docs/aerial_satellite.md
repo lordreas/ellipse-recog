@@ -520,3 +520,65 @@ villages; the test would show recall against real rivals instead of mirrored cop
     (ground lines, tree crowns at the satellite scale), would be the next step; both are proposals, not done.
   - The scale-free triples cost 10-50 times the candidates of the metric ones and do not scale to large maps without a
     scale prior in the lookup (a coarse prior from a barometer or the planned altitude would cut it).
+
+# Part 3 (2026-11-21): landmarks that are found again, the CUDA triples as the aerial reference, a real larger map
+
+User's decisions of 2026-11-21: new landmark types are "the key"; try corner detectors, semantic SAM masks, line
+features and tree tops; the metric CUDA triples with the measured height are the aerial reference (the scale-free 2D
+triples stay a variant); more tiles of the same source (zoom 19) are downloaded by the lead for private use, ring by
+ring from the centre of the flight area (`maps/google_sat/19/`), to 50 x 50 km.
+
+## 15. Landmark study (tune part, flight-area satellite map)
+
+**Matched resolution.** New image caches (`scripts/aerial/img_cache.py`): every drone image levelled and resampled
+with the MEASURED height above ground to exactly 0.25 m per pixel, and the satellite chunks at 0.25 m from zoom 20 and
+from zoom 19. The same detector runs on both (`aerial/detectors.py`, `scripts/aerial/det_run.py`; one core per image).
+
+**Found again drone to satellite at the true pose, r = 3 m** (tune part, 204 images; `diag/sat_*_tune_r3_h650.csv`):
+
+| Landmark | Detector | Per image | Map per km2 | Found again | Chance | Drone ms / image | Map s / km2 |
+|---|---|---|---|---|---|---|---|
+| corners | Harris at 0.5 m, NMS 3 m, 3,000 per km2 | 43 | 2,856 | 0.40 | 0.10 | 3.5 | 0.46 |
+| corners | Harris at 0.5 m, 5,000 per km2 | 72 | 4,806 | 0.48 | 0.15 | 4.3 | 0.58 |
+| corners | Harris at 0.5 m, 8,000 per km2 (NMS 2 m) | 116 | 7,706 | 0.56 | 0.20 | 5.7 | 0.79 |
+| corners | Harris at 0.5 m, 12,000 per km2 (NMS 1.5 m) | 174 | 11,572 | 0.63 | 0.25 | 6.3 | 0.87 |
+| corners | Harris at 0.25 m / 1 m (3,000 per km2) | 43 | 2,900 | 0.40 / 0.39 | 0.10 | 7.1 / 2.2 | 0.97 / 0.31 |
+| corners | Shi-Tomasi 0.5 m / 1 m | 43 | 2,900 | 0.38 / 0.39 | 0.10 | 3.6 / 2.5 | 0.53 / 0.33 |
+| corners | FAST 0.5 m / 1 m | 43 | 3,000 | 0.38 / 0.38 | 0.10 | 3.5 / 2.3 | 0.54 / 0.31 |
+| corners | Harris 0.5 m, strongest third only | 14 | 947 | 0.25 | 0.05 | | |
+| lines | LSD junctions (two segment ends within 1.5 m, >= 30 deg) | 42 | 2,117 | 0.42 | 0.105 | 17 | 2.3 |
+| lines | LSD long-line mid points (>= 10 m) | 12 | 858 | 0.33 | 0.046 | 17 | 2.3 |
+| lines | LSD end points | 356 | 24,385 | 0.74 | 0.49 | 17 | 2.3 |
+| lines | LSD at 0.5 m: junctions / mid points | 38 / 20 | 1,707 / 1,286 | 0.22 / 0.27 | 0.07 / 0.05 | 7.6 | 1.0 |
+| semantic | SAM roof centroids by shape (part 2) | 15 | 669 | 0.37 | 0.035 | GPU | GPU |
+| semantic | SAM + CLIP class: roof / tree / field / road centroids | 25 / 64 / 7 / 3 | 361 / 158 / 104 / 32 | 0.18 / 0.007 / 0.06 / 0.0 | 0.03 / 0.01 / 0.01 / 0.16 | | |
+| semantic | SAM + CLIP class: field / road mask corners | 44 / 14 | 592 / 94 | 0.06 / 0.0 | 0.05 / 0.12 | | |
+| tree tops | canopy distance-transform maxima | 43 | 2,116 | 0.23 | 0.09 | 2.2 | 0.32 |
+| tree tops | brightness maxima inside the canopy | 43 | 2,722 | 0.23 | 0.11 | 2.8 | 0.40 |
+| combined | roof centroids + LSD mid points | 27 | 1,527 | 0.42 | 0.064 | | |
+| combined | roof centroids + LSD junctions | 57 | 2,786 | 0.47 | 0.13 | | |
+| combined | Harris + LSD mid points | 56 | 3,714 | 0.42 | 0.12 | | |
+
+- **Zoom 19 against zoom 20 on the map side:** the same shares (Harris 0.40 / 0.40, LSD junctions 0.425 / 0.424, LSD
+  mid points 0.35 / 0.33, Harris 5,000: 0.481 / 0.482); the larger map can use zoom 19.
+- **What does not work:** the CLIP class of a SAM segment differs between the views (a roof seen at 5.5 cm and at
+  0.23 m is not classed the same; the satellite has 41 road segments in 1.27 km2), so semantic classes from a
+  zero-shot classifier are not a usable attribute; tree tops from one image repeat at 0.23 against 0.09-0.11
+  (the crown positions differ by more than 3 m between views; a crown model with height would be needed).
+- **Corners and line junctions are the found-again types**: about 0.4-0.5 against 0.1-0.15 chance, dense enough for
+  40-70 landmarks per image, detected in milliseconds on one core (no GPU for the map).
+
+**Attributes that survive the change of view** (`scripts/aerial/attr_study.py`, `diag/attr_study.json`; found again
+with the attribute test / chance with the attribute test):
+
+| Landmark | Attribute | Found again | True matches lost | Chance | Chance matches removed |
+|---|---|---|---|---|---|
+| LSD long-line mid points | line direction within 15 deg (turned by the pose) | 0.335 -> 0.332 | 1% | 0.049 -> 0.007 | 85% |
+| LSD junctions | both line directions within 15 deg | 0.436 -> 0.265 | 39% | 0.100 -> 0.013 | 87% |
+| roof centroids | area ratio at most 2 | 0.372 -> 0.345 | 7% | 0.036 -> 0.018 | 50% |
+| roofs + LSD mid points | same type | 0.426 -> 0.355 | 17% | 0.063 -> 0.033 | 47% |
+
+The line direction is the strongest attribute: it keeps the true matches of the long lines and removes 85% of the
+chance matches. No engine option uses a direction (and the CUDA triples have no `kind_match`), so it stays a proposal:
+a direction per landmark, turned by the candidate's heading, checked in the count like `kind_match` (or a direction
+relative to the tuple frame as one more descriptor number).

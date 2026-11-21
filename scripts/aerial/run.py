@@ -149,6 +149,19 @@ def main():
     mpath = f'{OUT}/maps/{a.map}_h{int(a.half)}_{key}.npz'
     if a.distractors:
         pass
+    elif a.map.startswith('big_') and a.backend == 'cuda_tri':
+        # real larger map: tuples built block by block (aerial/blocktuples.py), cached per map, box and rule
+        bpath = f'{OUT}/maps/{a.map}_h{int(a.half)}_{key}_blocks.npz'
+        if os.path.exists(bpath):
+            z = np.load(bpath)
+            tu, hu = z['tuples'], z['hashes']
+        else:
+            from ellipse_recog.aerial.blocktuples import block_tuples
+            tu, hu = block_tuples(mp.x, cfg, log=lambda s: print(s, flush=True))
+            os.makedirs(os.path.dirname(bpath), exist_ok=True)
+            np.savez(bpath, tuples=tu, hashes=hu)
+        eng = make_engine(mp, tu, hu)
+        del tu, hu
     elif a.backend == 'core' and os.path.exists(mpath) and len(mp) > 20000:   # large maps: tuples built once
         eng = Engine.load(mpath, cfg)
     else:
