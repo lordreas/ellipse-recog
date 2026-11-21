@@ -479,7 +479,36 @@ defaults (run `ref2-cross-all5bu`, `scripts/cross/cross.py` with `configs/cross/
 `cross-joint-all5bu` (`v3_quat_nb_q` with 16-byte quads and the float32 count; `ours_gpu_tri_comb` with the float32
 count), query by query (`scripts/limits/report_ref2.sh all5bu`):
 
-ALL5BU_TABLE
+| Pack | Method: stored -> new | Queries | Found | Near | Wrong place (in another dataset) | Same status | Top count changed | Largest pose difference (answered by both) | Working MB median | Engine ms median |
+|---|---|---|---|---|---|---|---|---|---|---|
+| gs-val | `v3_quat_nb_q` -> `v3_quat_nb_q8` | 523 | 363 -> 363 | 0 -> 0 | 0 (0) -> 0 (0) | 523 | 15 | 1.1e-02 m | 31 -> 31 | 8.4 -> 14.9 |
+| gs-val | `ours_gpu_tri_comb` -> `ours_gpu_tri_comb` | 523 | 362 -> 362 | 0 -> 0 | 0 (0) -> 0 (0) | 523 | 10 | 1.3e-02 m | 96 -> 32 | 26.2 -> 17.1 |
+| gs-test | `v3_quat_nb_q` -> `v3_quat_nb_q8` | 4,442 | 3,625 -> 3,625 | 0 -> 0 | 0 (0) -> 0 (0) | 4,442 | 87 | 1.6e-01 m | 31 -> 31 | 6.0 -> 10.0 |
+| gs-test | `ours_gpu_tri_comb` -> `ours_gpu_tri_comb` | 4,442 | 3,769 -> 3,769 | 0 -> 0 | 0 (0) -> 0 (0) | 4,442 | 91 | 7.8e-02 m | 94 -> 18 | 23.0 -> 13.6 |
+| fw | `v3_quat_nb_q` -> `v3_quat_nb_q8` | 16,647 | 11,649 -> 11,649 | 10 -> 10 | 0 (0) -> 0 (0) | 16,647 | 209 | 1.3e-01 m | 31 -> 31 | 6.9 -> 10.2 |
+| fw | `ours_gpu_tri_comb` -> `ours_gpu_tri_comb` | 16,647 | 12,641 -> 12,642 | 1 -> 1 | 0 (0) -> 0 (0) | 16,646 | 215 | 5.7e-02 m | 96 -> 29 | 27.7 -> 11.5 |
+| cc | `v3_quat_nb_q` -> `v3_quat_nb_q8` | 252 | 22 -> 22 | 0 -> 0 | 1 (1) -> 1 (1) | 252 | 5 | 1.4e-02 m | 31 -> 31 | 14.3 -> 12.9 |
+| cc | `ours_gpu_tri_comb` -> `ours_gpu_tri_comb` | 252 | 0 -> 0 | 0 -> 0 | 0 (0) -> 0 (0) | 252 | 3 | 0.0e+00 m | 106 -> 89 | 40.6 -> 22.6 |
+| venman | `v3_quat_nb_q` -> `v3_quat_nb_q8` | 1,100 | 502 -> 502 | 3 -> 3 | 1 (0) -> 1 (0) | 1,100 | 35 | 1.9e-02 m | 95 -> 95 | 50.0 -> 52.1 |
+| venman | `ours_gpu_tri_comb` -> `ours_gpu_tri_comb` | 1,100 | 421 -> 421 | 0 -> 0 | 0 (0) -> 0 (0) | 1,100 | 51 | 1.5e-02 m | 106 -> 92 | 54.8 -> 30.5 |
+| d2 | `v3_quat_nb_q` -> `v3_quat_nb_q8` | 706 | 639 -> 639 | 14 -> 14 | 0 (0) -> 0 (0) | 706 | 73 | 9.1e-02 m | 31 -> 31 | 14.1 -> 15.6 |
+| d2 | `ours_gpu_tri_comb` -> `ours_gpu_tri_comb` | 706 | 649 -> 649 | 3 -> 3 | 0 (0) -> 0 (0) | 706 | 70 | 3.4e-02 m | 95 -> 28 | 34.7 -> 13.2 |
+
+[exited with code 0]
+
+- **Status**: the same in 23,670 of 23,670 queries for the quads and in 23,669 of 23,670 for the triples (one freeway
+  query found with the new count, refused before: 12,641 -> 12,642 found). Found, near, wrong place and the answers in
+  another dataset are those of the stored run in every pack: the Christ Church hall query answered in Venman stays
+  (1), the Venman query 47 m off inside Venman stays (1).
+- **Counts**: the top count changes in 1.2-10.3% of the queries per pack (most in D2 and Venman, 70-73 of 706 and 35-51
+  of 1,100; the parts lie 16-39 km from the centre of `all5bu`, float32 spacing 2-4 mm), by the place-independent count.
+  The 8-byte and the 16-byte quads give the same answers (sections 2, 10.2), so the change of the quad form does not
+  enter.
+- **Working memory** of the triples per query (median): 94-106 MB -> 18-92 MB (the hash table of section 10.6 in place
+  of 47 MB of dense array at 741,642 map objects). Engine times are under load at different hours; not compared.
+
+Run `ref2-cross-all5bu` (`v3_quat_nb_q8`, `ours_gpu_tri_comb`) is the new cross-dataset reference; table
+`scripts/limits/all5bu_table.py`.
 
 ### 10.4 The quad form chosen per map
 
@@ -547,7 +576,17 @@ per triple; 1.8-5.8 MB per km next to the engine cache (the engine cache of `e50
 Identity (the layout load and the triples' hash table of section 10.6, from commit 666a7a1, against the reference runs
 of section 10.2 with the load of before; `scripts/limits/report_ref2.sh ids`, `e500`):
 
-IDS_TABLE
+| Set | Method | Reference (the load of before) | Run (layout load, hash table) | Same status | Group counts changed | Largest pose difference |
+|---|---|---|---|---|---|---|
+| Glen Shields validation | `ours_gpu_tri_comb` | `ref2-gpu-gs-val` | `ref2-id-gs-val` | 523 of 523 | 0 | 0 |
+| | `v3_quat_nb_q8` | `ref2-gpu-gs-val` | `ref2-id-gs-val` | 523 of 523 | 0 | 8.6e-14 m |
+| | `v3_quat_nb_q` | `ref2-gpu-gs-val` | `ref2-id-gs-val` | 523 of 523 | 0 | 6.4e-14 m |
+| Freeway | `ours_gpu_tri_comb` | `ref2-gpu-fw` | `ref2-id-fw` | 16,647 of 16,647 | 0 | 0 |
+| | `v3_quat_nb_q8` | `ref2-gpu-fw` | `ref2-id-fw` | 16,647 of 16,647 | 0 | 2.2e-11 m |
+| `e500` sample (2,060) | `v3_quat_nb_q8` | `limits-e500` (`_cl`) | `ref2-e500` | 2,060 of 2,060 | 0 | 2.3e-11 m |
+| | `v3_quat_nb_q` | `limits-e500` (`_cl`) | `ref2-e500` | 2,060 of 2,060 | 0 | 2.3e-11 m |
+
+The triples' hash table is part of the triple rows (the dense array before).
 
 **When is a GPU full after the change** (resident map plus the working memory of one query, the largest measured: 230
 MB for the quads on `e500`, 270 MB for the triples on `e100`; the allocator limit of the process; at the densities of

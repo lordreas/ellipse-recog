@@ -2432,3 +2432,26 @@ Details, tables and commands: [scale_limits.md](scale_limits.md). Runs `limits-*
   killed at 10.9 GB); its union builds with 1.3 GB (was 8.3 GB).
 - Not changed: the method, every frozen value, the 8-byte quad layout (proposal for more than 2^25 objects in
   scale_limits.md section 3).
+
+## 2026-11-21: count_local the default, new reference runs, the quad form per map, the map load from a layout file (agent "limits")
+
+Details, tables and commands: [scale_limits.md](scale_limits.md) section 10. Runs `ref2-*`, `limits-old-gs-val`.
+
+- **Default changed (user's decision):** `count_local` is on in `ours_gpu` and `ours_cpu` unless a config sets
+  `count_local = false` (or the test value `count_center`); the value is always written to the method's parameters.
+  The library classes keep their default off. The old count with this code reproduces the stored Glen Shields
+  validation runs (523 of 523, 0 counts changed, pose difference 0 to 1.0e-13 m). New reference runs `ref2-gpu-*`,
+  `ref2-cpu-*` (Glen Shields validation, test, freeway; `ours_gpu_tri_comb`, `v3_quat_nb_q8`, `v3_quat_nb_q`,
+  `ours_cpu_v3_8`, `ours_cpu_v3`) and the joint map `ref2-cross-all5bu`; they equal the option-on runs `limits-cl-*`.
+- **Quad form per map:** a method that asks for the 8-byte quads keeps the 16-byte form when the map holds 2^25 objects
+  or more (`gpu/limits.quad8_fits`; `InplaceGrid.pack4`, `CpuMap`): the same kernels and answers as the 16-byte method.
+- **Map load from a layout file** (`gpu/layout_cache.py`, `InplaceGrid.from_layout`, `from_cache`; used by every method
+  with the in-place lookup without stored descriptors; `ours_gpu.LAYOUT_FILES`): the reference grid's cell table and the
+  tuples in layout order (packed for the 8-byte quads) are written next to the engine cache at the first load (cell keys
+  on the GPU in chunks, a stable sort on the host: the order of `torch.argsort`, checked on 7 engine caches); later
+  loads upload them in chunks. GPU load peak at 500.7 km: 1,292 MB for a map of 1,062 MB (was 5,661 MB). Identity:
+  Glen Shields validation and the freeway against the reference runs, the `e500` sample (2,060 of 2,060, 0 counts
+  changed).
+- **Triples' per-query table:** the best support per (group, map object) in a hash table instead of a dense (groups x
+  map objects) array (64 bytes per map object per query); the same pooled pairs.
+- Not changed: the method, every frozen value, the 8-byte quad layout below 2^25 objects.
