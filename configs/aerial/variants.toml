@@ -106,3 +106,342 @@ type = "corners"
 rule = { min_area = 10.0, max_area = 3000.0, max_exg = 10.0, max_border = 0.02 }
 seg_nms_m = 0.0
 nms_m = 2.0
+
+# ---- part 3: classical detectors (aerial/detectors.py, cache/det/); map side zoom 20 unless _z19 ----
+
+[d_harris025]
+type = "det"
+det = "harris025"
+zoom = 20
+
+[d_harris025_z19]
+type = "det"
+det = "harris025"
+zoom = 19
+
+[d_harris05]
+type = "det"
+det = "harris05"
+zoom = 20
+
+[d_harris05_z19]
+type = "det"
+det = "harris05"
+zoom = 19
+
+[d_harris1]
+type = "det"
+det = "harris1"
+zoom = 20
+
+[d_harris1_z19]
+type = "det"
+det = "harris1"
+zoom = 19
+
+[d_shi05]
+type = "det"
+det = "shi05"
+zoom = 20
+
+[d_shi05_z19]
+type = "det"
+det = "shi05"
+zoom = 19
+
+[d_shi1]
+type = "det"
+det = "shi1"
+zoom = 20
+
+[d_shi1_z19]
+type = "det"
+det = "shi1"
+zoom = 19
+
+[d_fast05]
+type = "det"
+det = "fast05"
+zoom = 20
+
+[d_fast05_z19]
+type = "det"
+det = "fast05"
+zoom = 19
+
+[d_fast1]
+type = "det"
+det = "fast1"
+zoom = 20
+
+[d_fast1_z19]
+type = "det"
+det = "fast1"
+zoom = 19
+
+[d_tree_dt]
+type = "det"
+det = "tree_dt"
+zoom = 20
+
+[d_tree_dt_z19]
+type = "det"
+det = "tree_dt"
+zoom = 19
+
+[d_tree_bright]
+type = "det"
+det = "tree_bright"
+zoom = 20
+
+[d_tree_bright_z19]
+type = "det"
+det = "tree_bright"
+zoom = 19
+
+[d_lsd025_j]
+type = "det"
+det = "lsd025"
+zoom = 20
+kinds = [0]
+
+[d_lsd025_j_z19]
+type = "det"
+det = "lsd025"
+zoom = 19
+kinds = [0]
+
+[d_lsd025_jx]
+type = "det"
+det = "lsd025"
+zoom = 20
+kinds = [0, 1]
+
+[d_lsd025_jx_z19]
+type = "det"
+det = "lsd025"
+zoom = 19
+kinds = [0, 1]
+
+[d_lsd025_e]
+type = "det"
+det = "lsd025"
+zoom = 20
+kinds = [2]
+
+[d_lsd025_e_z19]
+type = "det"
+det = "lsd025"
+zoom = 19
+kinds = [2]
+
+[d_lsd025_m]
+type = "det"
+det = "lsd025"
+zoom = 20
+kinds = [3]
+
+[d_lsd025_m_z19]
+type = "det"
+det = "lsd025"
+zoom = 19
+kinds = [3]
+
+[d_lsd025_all]
+type = "det"
+det = "lsd025"
+zoom = 20
+kinds = [0, 1, 2, 3]
+
+[d_lsd025_all_z19]
+type = "det"
+det = "lsd025"
+zoom = 19
+kinds = [0, 1, 2, 3]
+
+[d_lsd05_j]
+type = "det"
+det = "lsd05"
+zoom = 20
+kinds = [0]
+
+[d_lsd05_j_z19]
+type = "det"
+det = "lsd05"
+zoom = 19
+kinds = [0]
+
+[d_lsd05_jx]
+type = "det"
+det = "lsd05"
+zoom = 20
+kinds = [0, 1]
+
+[d_lsd05_jx_z19]
+type = "det"
+det = "lsd05"
+zoom = 19
+kinds = [0, 1]
+
+[d_lsd05_e]
+type = "det"
+det = "lsd05"
+zoom = 20
+kinds = [2]
+
+[d_lsd05_e_z19]
+type = "det"
+det = "lsd05"
+zoom = 19
+kinds = [2]
+
+[d_lsd05_m]
+type = "det"
+det = "lsd05"
+zoom = 20
+kinds = [3]
+
+[d_lsd05_m_z19]
+type = "det"
+det = "lsd05"
+zoom = 19
+kinds = [3]
+
+[d_lsd05_all]
+type = "det"
+det = "lsd05"
+zoom = 20
+kinds = [0, 1, 2, 3]
+
+[d_lsd05_all_z19]
+type = "det"
+det = "lsd05"
+zoom = 19
+kinds = [0, 1, 2, 3]
+
+[d_harris05_t33]
+type = "det"
+det = "harris05"
+zoom = 20
+top_frac = 0.33
+
+[d_shi1_t33]
+type = "det"
+det = "shi1"
+zoom = 20
+top_frac = 0.33
+
+[d_harris1_t33]
+type = "det"
+det = "harris1"
+zoom = 20
+top_frac = 0.33
+
+[d_lsd025_j_t50]
+type = "det"
+det = "lsd025"
+zoom = 20
+kinds = [0]
+top_frac = 0.5
+
+[u_roof_lsdm]
+type = "union"
+parts = ["seg_roof30", "d_lsd025_m"]
+
+[u_roof_lsdj]
+type = "union"
+parts = ["seg_roof30", "d_lsd025_j"]
+
+[u_lsdj_lsdm]
+type = "union"
+parts = ["d_lsd025_j", "d_lsd025_m"]
+
+# SAM segments by CLIP class (argmax of: 0 roof, 1 tree, 2 grass, 3 road, 4 soil, 5 car, 6 garden, 7 water, 8 shadow)
+[s_roof_c]
+type = "segments"
+rule = { min_area = 20.0, max_area = 2000.0, clip_argmax = [0], max_border = 0.02 }
+nms_m = 6.0
+nms_by = "area"
+
+[s_tree_c]
+type = "segments"
+rule = { min_area = 6.0, max_area = 400.0, clip_argmax = [1], max_border = 0.02 }
+nms_m = 3.0
+
+[s_field_c]
+type = "segments"
+rule = { min_area = 50.0, max_area = 20000.0, clip_argmax = [2, 4, 6], max_border = 0.02 }
+nms_m = 8.0
+nms_by = "area"
+
+[s_road_c]
+type = "segments"
+rule = { min_area = 20.0, max_area = 20000.0, clip_argmax = [3], max_border = 0.02 }
+nms_m = 6.0
+nms_by = "area"
+
+[c_field_c]
+type = "corners"
+rule = { min_area = 50.0, max_area = 20000.0, clip_argmax = [2, 4, 6], max_border = 0.02 }
+seg_nms_m = 0.0
+nms_m = 2.0
+
+[c_road_c]
+type = "corners"
+rule = { min_area = 20.0, max_area = 20000.0, clip_argmax = [3], max_border = 0.02 }
+seg_nms_m = 0.0
+nms_m = 2.0
+
+[d_harris05_d5k]
+type = "det"
+det = "harris05_d5k"
+zoom = 20
+
+[d_harris05_d2k]
+type = "det"
+det = "harris05_d2k"
+zoom = 20
+
+[d_harris05_n2]
+type = "det"
+det = "harris05_n2"
+zoom = 20
+
+[d_harris05_n5]
+type = "det"
+det = "harris05_n5"
+zoom = 20
+
+[u_harris_lsdm]
+type = "union"
+parts = ["d_harris05", "d_lsd025_m"]
+
+[d_harris05_z19c]
+type = "det"
+det = "harris05"
+zoom = 19
+
+[d_harris05_d8k]
+type = "det"
+det = "harris05_d8k"
+zoom = 20
+
+[d_harris05_d12k]
+type = "det"
+det = "harris05_d12k"
+zoom = 20
+
+[d_harris025_d8k]
+type = "det"
+det = "harris025_d8k"
+zoom = 20
+
+[d_harris05_d5k_z19]
+type = "det"
+det = "harris05_d5k"
+zoom = 19
+
+[d_harris05_d8k_z19]
+type = "det"
+det = "harris05_d8k"
+zoom = 19

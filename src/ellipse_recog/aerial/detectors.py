@@ -1,0 +1,242 @@
+"""Classical point detectors for the landmark study (part 3), the same on a drone image and on a satellite chunk,
+both at 0.25 m per pixel. Each returns pixel positions and per-point attributes:
+
+    xy (N, 2) pixels, score (N,), kind (N,) int, dir1 (N,), dir2 (N,) radians in [0, pi) or NaN, size (N,) metres
+
+Detectors:
+- ``corners``: Harris, Shi-Tomasi (minimum eigenvalue) or FAST on the grey image resampled to ``scale_m`` per pixel,
+  local maxima, radius NMS ``nms_m``, strongest ``density`` per km2;
+- ``lines``: LSD segments (``min_len_m``), landmarks from them: kind 0 junction (two segment ends within ``join_m``,
+  angle >= 30 deg: the intersection of the two lines), kind 1 crossing (two segment interiors cross), kind 2 end point,
+  kind 3 mid point of a long segment (>= ``long_m``); dir1 / dir2 = the line directions;
+- ``treetops``: vegetation (normalised excess green) and either the maxima of its distance transform (crown centres,
+  ``mode = 'dt'``) or the brightness maxima inside it (sunlit tops, ``mode = 'bright'``); size = crown radius.
+"""
+from __future__ import annotations
+
+import math
+
+import cv2
+import numpy as np
+
+from .landmarks import radius_nms
+
+
+def _gray(img):
+    return cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float32) if img.ndim == 3 else img.astype(np.float32)
+
+
+def _inner(valid, border_px):
+    b = max(1, int(round(border_px)))
+    return cv2.erode(valid.astype(np.uint8), np.ones((2 * b + 1, 2 * b + 1), np.uint8)) > 0
+
+
+def _resample(a, f):
+    if abs(f - 1) < 1e-9:
+        return a
+    if f < 1:
+        a = cv2.GaussianBlur(a, (0, 0), 0.5 / f)
+    return cv2.resize(a, None, fx=f, fy=f, interpolation=cv2.INTER_AREA if f < 1 else cv2.INTER_LINEAR)
+
+
+def _empty():
+    z = np.zeros(0)
+    return dict(xy=np.zeros((0, 2)), score=z, kind=np.zeros(0, int), dir1=z, dir2=z, size=z)
+
+
+def _local_max(R, inner, size=3):
+    dil = cv2.dilate(R, np.ones((size, size), np.uint8))
+    ys, xs = np.nonzero((R >= dil) & (R > 0) & inner)
+    return np.c_[xs, ys].astype(np.float64), R[ys, xs]
+
+
+def _cap(xy, sc, valid, gsd, nms_m, density):
+    if not len(xy):
+        return np.zeros(0, int)
+    keep = radius_nms(xy, sc, nms_m / gsd)
+    area = valid.sum() * gsd * gsd / 1e6
+    return keep[:max(1, int(round(density * area)))]
+
+
+def corners(img, valid, gsd=0.25, method='harris', scale_m=0.5, nms_m=3.0, density=3000.0, border_m=3.0):
+    f = gsd / scale_m
+    g = _resample(_gray(img), f)
+    v = _resample(valid.astype(np.uint8) * 255, f) > 200
+    inner = _inner(v, border_m / scale_m)
+    if method == 'harris':
+        R = cv2.cornerHarris(g, 3, 3, 0.04)
+        xy, sc = _local_max(R, inner)
+    elif method == 'shi':
+        R = cv2.cornerMinEigenVal(g, 3, 3)
+        xy, sc = _local_max(R, inner)
+    elif method == 'fast':
+        kp = cv2.FastFeatureDetector_create(threshold=10, nonmaxSuppression=True).detect(g.astype(np.uint8))
+        xy = np.array([k.pt for k in kp]).reshape(-1, 2)
+        sc = np.array([k.response for k in kp], float)
+        if len(xy):
+            ij = np.clip(np.round(xy).astype(int), 0, [inner.shape[1] - 1, inner.shape[0] - 1])
+            ok = inner[ij[:, 1], ij[:, 0]]
+            xy, sc = xy[ok], sc[ok]
+    else:
+        raise ValueError(method)
+    xy = xy / f
+    keep = _cap(xy, sc, valid, gsd, nms_m, density)
+    n = len(keep)
+    return dict(xy=xy[keep], score=sc[keep], kind=np.zeros(n, int), dir1=np.full(n, np.nan), dir2=np.full(n, np.nan),
+                size=np.zeros(n))
+
+
+def _seg_dir(s):
+    """Direction in the image's 'up' frame (x right, y up), modulo pi."""
+    return np.mod(np.arctan2(-(s[:, 3] - s[:, 1]), s[:, 2] - s[:, 0]), np.pi)
+
+
+def lines(img, valid, gsd=0.25, scale_m=0.25, min_len_m=3.0, join_m=1.5, long_m=10.0, min_angle_deg=30.0,
+          nms_m=2.0, border_m=3.0):
+    f = gsd / scale_m
+    g = _resample(_gray(img), f).astype(np.uint8)
+    lsd = cv2.createLineSegmentDetector(cv2.LSD_REFINE_STD)
+    segs = lsd.detect(g)[0]
+    if segs is None:
+        return _empty()
+    s = segs.reshape(-1, 4).astype(np.float64) / f
+    L = np.hypot(s[:, 2] - s[:, 0], s[:, 3] - s[:, 1]) * gsd
+    s, L = s[L >= min_len_m], L[L >= min_len_m]
+    if not len(s):
+        return _empty()
+    d = _seg_dir(s)
+    pts, kinds, d1, d2, sc = [], [], [], [], []
+    # junctions: two segment ends within join_m, angle >= min_angle: intersection of the two lines
+    from scipy.spatial import cKDTree
+    ends = np.r_[s[:, :2], s[:, 2:]]
+    owner = np.r_[np.arange(len(s)), np.arange(len(s))]
+    tree = cKDTree(ends)
+    minang = math.radians(min_angle_deg)
+    seen = set()
+    for a, b in tree.query_pairs(join_m / gsd):
+        i, j = owner[a], owner[b]
+        if i == j or (min(i, j), max(i, j)) in seen:
+            continue
+        da = abs(d[i] - d[j])
+        da = min(da, np.pi - da)
+        if da < minang:
+            continue
+        seen.add((min(i, j), max(i, j)))
+        p = _intersect(s[i], s[j])
+        if p is None or np.linalg.norm(p - ends[a]) * gsd > 2 * join_m or np.linalg.norm(p - ends[b]) * gsd > 2 * join_m:
+            continue
+        pts.append(p)
+        kinds.append(0)
+        d1.append(d[i])
+        d2.append(d[j])
+        sc.append(min(L[i], L[j]))
+    # crossings: interiors intersect
+    if len(s) < 3000:
+        mid = 0.5 * (s[:, :2] + s[:, 2:])
+        mt = cKDTree(mid)
+        for i, j in mt.query_pairs(0.5 * L.max() / gsd):
+            if (min(i, j), max(i, j)) in seen:
+                continue
+            da = abs(d[i] - d[j])
+            if min(da, np.pi - da) < minang:
+                continue
+            p = _intersect(s[i], s[j], inside=True, margin=join_m / gsd)
+            if p is None:
+                continue
+            pts.append(p)
+            kinds.append(1)
+            d1.append(d[i])
+            d2.append(d[j])
+            sc.append(min(L[i], L[j]))
+    for k in range(len(s)):                        # end points and mid points of long segments
+        for e in (s[k, :2], s[k, 2:]):
+            pts.append(e)
+            kinds.append(2)
+            d1.append(d[k])
+            d2.append(np.nan)
+            sc.append(L[k])
+        if L[k] >= long_m:
+            pts.append(0.5 * (s[k, :2] + s[k, 2:]))
+            kinds.append(3)
+            d1.append(d[k])
+            d2.append(np.nan)
+            sc.append(L[k])
+    xy = np.array(pts, float).reshape(-1, 2)
+    kinds, d1, d2, sc = np.array(kinds), np.array(d1), np.array(d2), np.array(sc, float)
+    inner = _inner(valid, border_m / gsd)
+    ij = np.clip(np.round(xy).astype(int), 0, [inner.shape[1] - 1, inner.shape[0] - 1])
+    ok = inner[ij[:, 1], ij[:, 0]]
+    xy, kinds, d1, d2, sc = xy[ok], kinds[ok], d1[ok], d2[ok], sc[ok]
+    # NMS within each kind (junctions first by length of the shorter line)
+    keep = []
+    for k in np.unique(kinds):
+        idx = np.flatnonzero(kinds == k)
+        keep.append(idx[radius_nms(xy[idx], sc[idx], nms_m / gsd)])
+    keep = np.concatenate(keep) if keep else np.zeros(0, int)
+    return dict(xy=xy[keep], score=sc[keep], kind=kinds[keep], dir1=d1[keep], dir2=d2[keep], size=sc[keep])
+
+
+def _intersect(a, b, inside=False, margin=0.0):
+    p, r = a[:2], a[2:] - a[:2]
+    q, t = b[:2], b[2:] - b[:2]
+    den = r[0] * t[1] - r[1] * t[0]
+    if abs(den) < 1e-9:
+        return None
+    u = ((q[0] - p[0]) * t[1] - (q[1] - p[1]) * t[0]) / den
+    w = ((q[0] - p[0]) * r[1] - (q[1] - p[1]) * r[0]) / den
+    if inside:
+        mu = margin / max(np.linalg.norm(r), 1e-9)
+        mw = margin / max(np.linalg.norm(t), 1e-9)
+        if not (mu < u < 1 - mu and mw < w < 1 - mw):
+            return None
+    return p + u * r
+
+
+def vegetation(img, thr=0.04):
+    f = img.astype(np.float32)
+    b, g, r = f[..., 0], f[..., 1], f[..., 2]
+    exg = (2 * g - r - b) / (r + g + b + 1.0)
+    return exg > thr
+
+
+def treetops(img, valid, gsd=0.25, mode='dt', thr=0.04, min_radius_m=1.0, nms_m=3.0, density=3000.0, border_m=3.0):
+    veg = vegetation(img, thr) & valid
+    veg = cv2.morphologyEx(veg.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    inner = _inner(valid, border_m / gsd)
+    if mode == 'dt':
+        dt = cv2.distanceTransform(veg, cv2.DIST_L2, 5) * gsd
+        dt = cv2.GaussianBlur(dt, (0, 0), 0.5 / gsd)
+        xy, sc = _local_max(dt.astype(np.float32), inner & (dt >= min_radius_m), size=int(2 * round(1.0 / gsd) + 1))
+        size = sc
+    else:
+        gr = cv2.GaussianBlur(_gray(img), (0, 0), 1.0 / gsd)
+        gr[veg == 0] = 0
+        xy, sc = _local_max(gr, inner & (veg > 0), size=int(2 * round(1.0 / gsd) + 1))
+        size = np.zeros(len(sc))
+    keep = _cap(xy, sc, valid, gsd, nms_m, density)
+    n = len(keep)
+    return dict(xy=xy[keep], score=sc[keep], kind=np.zeros(n, int), dir1=np.full(n, np.nan), dir2=np.full(n, np.nan),
+                size=np.asarray(size)[keep])
+
+
+DETECTORS = {
+    # name: (function, keyword arguments)
+    'harris025': (corners, dict(method='harris', scale_m=0.25)),
+    'harris05': (corners, dict(method='harris', scale_m=0.5)),
+    'harris1': (corners, dict(method='harris', scale_m=1.0)),
+    'harris05_d5k': (corners, dict(method='harris', scale_m=0.5, density=5000.0)),
+    'harris05_d2k': (corners, dict(method='harris', scale_m=0.5, density=2000.0)),
+    'harris05_n2': (corners, dict(method='harris', scale_m=0.5, nms_m=2.0, density=5000.0)),
+    'harris05_n5': (corners, dict(method='harris', scale_m=0.5, nms_m=5.0, density=3000.0)),
+    'harris05_d8k': (corners, dict(method='harris', scale_m=0.5, nms_m=2.0, density=8000.0)),
+    'harris05_d12k': (corners, dict(method='harris', scale_m=0.5, nms_m=1.5, density=12000.0)),
+    'harris025_d8k': (corners, dict(method='harris', scale_m=0.25, nms_m=2.0, density=8000.0)),
+    'shi05': (corners, dict(method='shi', scale_m=0.5)),
+    'shi1': (corners, dict(method='shi', scale_m=1.0)),
+    'fast05': (corners, dict(method='fast', scale_m=0.5)),
+    'fast1': (corners, dict(method='fast', scale_m=1.0)),
+    'lsd025': (lines, dict(scale_m=0.25)),
+    'lsd05': (lines, dict(scale_m=0.5, min_len_m=4.0)),
+    'tree_dt': (treetops, dict(mode='dt')),
+    'tree_bright': (treetops, dict(mode='bright')),
+}

@@ -18,6 +18,9 @@ RES = f'{WORK}/demos/aerial/results'
 
 def main():
     summ = json.load(open(f'{RES}/summary.json'))
+    import glob as _g                                     # per-run files win (written by every run since part 3)
+    for f in _g.glob(f'{RES}/aerial-*.json'):
+        summ[os.path.basename(f)[:-5]] = json.load(open(f))
     ids = []
     for pat in sys.argv[1:]:
         ids += sorted(k for k in summ if fnmatch.fnmatch(k, pat))

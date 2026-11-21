@@ -54,6 +54,9 @@ def build_map(name: str, half_m: float, variants: dict | None = None, centre=CEN
     if name.startswith('sat_'):
         from .satmap import sat_map
         return sat_map(name[4:], half_m, centre=centre)
+    if name.startswith('big_'):                       # real larger map from the downloaded zoom-19 tiles; half_m
+        from .satmap import big_map
+        return big_map(name[4:], half_m / 1000.0)
     if name.startswith('mixsat_'):                    # satellite landmarks inside the tiles, footprints outside
         from .satmap import sat_map
         s = sat_map(name[7:])

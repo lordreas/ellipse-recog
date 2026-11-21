@@ -22,9 +22,28 @@ CACHE = f'{WORK}/demos/aerial/cache/sat_z20'
 SHIFT = f'{WORK}/demos/aerial/sat/sat_shift.json'
 
 
-def sat_points(variant: dict, cache: str = CACHE, shift: bool = True):
+def sat_points(variant: dict, cache: str = CACHE, shift: bool = True, det_dir: str | None = None):
     """(ENU (N, 2), score (N,), kind (N,)) of the whole satellite map for one variant."""
-    from .queries import cached_frames, frame_points, _load
+    from .queries import DET, _variants, cached_frames, det_select, frame_points, _load
+    if variant['type'] == 'union':
+        V = _variants()
+        parts = [sat_points(V[n], cache, shift, det_dir) for n in variant['parts']]
+        return (np.concatenate([p[0] for p in parts]).reshape(-1, 2), np.concatenate([p[1] for p in parts]),
+                np.concatenate([np.full(len(p[0]), j) for j, p in enumerate(parts)]).astype(int))
+    if variant['type'] == 'det':                     # classical detectors: cache/det/sat_z<zoom>/<det>/<chunk>.npz
+        import glob
+        d0 = det_dir or f"{DET}/sat_z{int(variant.get('zoom', 20))}"
+        X, S, K = [], [], []
+        for f in sorted(glob.glob(f"{d0}/{variant['det']}/*.npz")):
+            z = np.load(f)
+            k = det_select(z, variant)
+            X.append(z['x'][k])
+            S.append(z['score'][k])
+            K.append(z['kind'][k])
+        x = np.concatenate(X).reshape(-1, 2) if X else np.zeros((0, 2))
+        if shift and os.path.exists(SHIFT):
+            x = x - np.asarray(json.load(open(SHIFT))['shift_en'])
+        return x, (np.concatenate(S) if S else np.zeros(0)), (np.concatenate(K) if K else np.zeros(0, int))
     X, S, K = [], [], []
     for c in cached_frames(cache):
         q, sc, kind = frame_points(int(c), variant, cache)
@@ -50,3 +69,58 @@ def sat_map(detector: str, half_m: float | None = None, centre=None, build: bool
     x, _, kind = sat_points(V[detector])
     box = json.load(open(f'{WORK}/demos/aerial/sat/extent.json'))['box']
     return LandmarkSet(x, kind=kind, meta=dict(kind=f'sat_{detector}', km2=box['km2'], box=box))
+
+
+BIG = f'{WORK}/demos/aerial/cache/bigmap'
+
+
+def big_points(variant: dict, half_km: float, centre=(285.4, 234.6), shift: bool = True):
+    """Points of the real larger map (``scripts/aerial/bigmap_frontend.py`` chunks, zoom 19) inside +-half_km of the
+    centre: (ENU (N, 2), score, kind). Every chunk of the box must be done (else ValueError)."""
+    import glob
+    from .queries import _variants, det_select, dict_points
+    if variant['type'] == 'union':
+        V = _variants()
+        parts = [big_points(V[n], half_km, centre, shift) for n in variant['parts']]
+        return (np.concatenate([p[0] for p in parts]).reshape(-1, 2), np.concatenate([p[1] for p in parts]),
+                np.concatenate([np.full(len(p[0]), j) for j, p in enumerate(parts)]).astype(int))
+    import sys
+    sys.path.insert(0, os.path.join(REPO, 'scripts', 'aerial'))
+    from bigmap_frontend import CORE, chunk_box, chunk_list
+    sub = variant['det'] if variant['type'] == 'det' else 'sam'
+    need = chunk_list(half_km)
+    X, S, K = [], [], []
+    missing = 0
+    h = half_km * 1000.0
+    for (i, j) in need:
+        f = f'{BIG}/{sub}/{i}_{j}.npz'
+        if not os.path.exists(f):
+            missing += 1
+            continue
+        z = np.load(f)
+        if variant['type'] == 'det':
+            k = det_select(z, variant)
+            x, sc, kd = z['x'][k], z['score'][k], z['kind'][k]
+        else:
+            d = {k: z[k] for k in z.files}
+            q, sc, kd = dict_points(d, variant, d['prob'])
+            x = q + d['centre_en']
+            e0, n0, e1, n1 = d['core']
+            ok = (x[:, 0] >= e0) & (x[:, 0] < e1) & (x[:, 1] >= n0) & (x[:, 1] < n1)
+            x, sc, kd = x[ok], sc[ok], kd[ok]
+        inb = (np.abs(x[:, 0] - centre[0]) <= h) & (np.abs(x[:, 1] - centre[1]) <= h)
+        X.append(x[inb])
+        S.append(sc[inb])
+        K.append(kd[inb])
+    if missing:
+        raise ValueError(f'{missing} of {len(need)} chunks of the +-{half_km} km box are not done yet')
+    x = np.concatenate(X).reshape(-1, 2) if X else np.zeros((0, 2))
+    if shift and os.path.exists(SHIFT):
+        x = x - np.asarray(json.load(open(SHIFT))['shift_en'])
+    return x, (np.concatenate(S) if S else np.zeros(0)), (np.concatenate(K) if K else np.zeros(0, int))
+
+
+def big_map(detector: str, half_km: float) -> LandmarkSet:
+    V = tomllib.load(open(f'{REPO}/configs/aerial/variants.toml', 'rb'))
+    x, _, kind = big_points(V[detector], half_km)
+    return LandmarkSet(x, kind=kind, meta=dict(kind=f'big_{detector}', km2=(2 * half_km) ** 2, half_km=half_km))

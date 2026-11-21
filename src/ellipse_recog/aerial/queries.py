@@ -49,6 +49,10 @@ def select_segments(seg: np.ndarray, gsd: float, rule: dict, prob: np.ndarray | 
     keep &= seg[:, FI['exg']] <= rule.get('max_exg', np.inf)
     keep &= seg[:, FI['exg']] >= rule.get('min_exg', -np.inf)
     keep &= seg[:, FI['border']] <= rule.get('max_border', 1.0)
+    if 'clip_argmax' in rule:                        # CLIP class (argmax over the prompts) in the given list
+        if prob is None:
+            raise FileNotFoundError('the rule needs the CLIP probabilities (scripts/aerial/clip_segments.py)')
+        keep &= np.isin(prob.argmax(1), rule['clip_argmax'])
     for k, c in (('min_p_roof', 0), ('min_p_tree', 1)):
         if k in rule:
             if prob is None:
@@ -57,15 +61,52 @@ def select_segments(seg: np.ndarray, gsd: float, rule: dict, prob: np.ndarray | 
     return keep
 
 
+DET = f'{WORK}/demos/aerial/cache/det'
+
+
+def _variants():
+    import tomllib
+    repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+    return tomllib.load(open(f'{repo}/configs/aerial/variants.toml', 'rb'))
+
+
+def det_select(z, variant: dict) -> np.ndarray:
+    """Rows of a detector file kept by the variant (``kinds``: list of kinds; ``min_size``: metres)."""
+    keep = np.ones(len(z['score']), bool)
+    if 'kinds' in variant:
+        keep &= np.isin(z['kind'], variant['kinds'])
+    if 'min_size' in variant:
+        keep &= z['size'] >= variant['min_size']
+    if 'top_frac' in variant:                        # the strongest share (files are sorted by score after NMS)
+        idx = np.flatnonzero(keep)
+        keep[:] = False
+        keep[idx[:int(round(len(idx) * float(variant['top_frac'])))]] = True
+    return keep
+
+
 def frame_points(frame: int, variant: dict, cache: str = CACHE):
     """(points (N, 2) in metres of the query frame, score (N,), kind (N,)) of one processed frame."""
+    if variant['type'] == 'det':                     # classical detectors (part 3): cache/det/drone/<det>/
+        z = np.load(f"{DET}/drone/{variant['det']}/{frame:06d}.npz")
+        k = det_select(z, variant)
+        return z['q'][k], z['score'][k], z['kind'][k]
+    if variant['type'] == 'union':                   # several landmark types joined
+        V = _variants()
+        parts = [frame_points(frame, V[n], cache) for n in variant['parts']]
+        return (np.concatenate([p[0] for p in parts]).reshape(-1, 2), np.concatenate([p[1] for p in parts]),
+                np.concatenate([np.full(len(p[0]), j) for j, p in enumerate(parts)]).astype(int))
     d = _load(frame, cache)
+    return dict_points(d, variant, clip_prob(frame, cache) if variant['type'] in ('segments', 'corners') else None)
+
+
+def dict_points(d: dict, variant: dict, prob=None):
+    """The points of one cached detection dictionary (segments, corners, keypoints), in its query frame."""
     kind_rule = variant.get('kinds')
     if variant['type'] == 'segments':
         seg, g = d['seg'], float(d['gsd'])
         if not len(seg):
             return np.zeros((0, 2)), np.zeros(0), np.zeros(0, int)
-        keep = select_segments(seg, g, variant.get('rule', {}), clip_prob(frame, cache))
+        keep = select_segments(seg, g, variant.get('rule', {}), prob)
         seg = seg[keep]
         q = pixels_to_query(seg[:, [FI['cx'], FI['cy']]], d['nadir'], g)
         sc = seg[:, FI['score']]
@@ -83,7 +124,7 @@ def frame_points(frame: int, variant: dict, cache: str = CACHE):
         cor = d['corners'] if 'corners' in d else np.zeros((0, 3))
         if not len(seg) or not len(cor):
             return np.zeros((0, 2)), np.zeros(0), np.zeros(0, int)
-        rows = np.flatnonzero(select_segments(seg, g, variant.get('rule', {}), clip_prob(frame, cache)))
+        rows = np.flatnonzero(select_segments(seg, g, variant.get('rule', {}), prob))
         if variant.get('seg_nms_m'):                 # one segment per object first (larger first)
             cq = pixels_to_query(seg[rows][:, [FI['cx'], FI['cy']]], d['nadir'], g)
             rows = rows[radius_nms(cq, seg[rows, FI['area_px']], variant['seg_nms_m'])]

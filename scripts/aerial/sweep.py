@@ -95,7 +95,7 @@ def main():
         if r.returncode:
             print(rid, 'FAILED', r.stderr[-2000:], flush=True)
             continue
-        s = json.load(open(f'{WORK}/demos/aerial/results/summary.json'))[rid]
+        s = json.load(open(f'{WORK}/demos/aerial/results/{rid}.json'))
         print(f"{rid}: queries {s['queries']} found {s['found']} (5 m {s['found_5']}, 25 m {s['found_25']}) near "
               f"{s['near']} wrong {s['wrong_place']} refused {s['refused']}; true group top {s['true_group_top']} "
               f"any {s['true_group_any']}; landmarks {s['landmarks_median']:.0f}; candidates {s['candidates_median']:.0f}; "

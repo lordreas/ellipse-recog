@@ -273,10 +273,15 @@ def main():
              te_median_found=float(df.te[df.found].median()) if df.found.any() else None, timing='under load',
              scale_sigma=scale_sigma, height=height,
              copies=mp.meta.get('copies', 0), in_copy=int(df['in_copy'].sum()) if 'in_copy' in df else 0)
+    json.dump(s, open(f'{OUT}/results/{a.run_id}.json', 'w'), indent=1)     # one file per run (parallel runs)
+    import fcntl
     sp = f'{OUT}/results/summary.json'
-    allsum = json.load(open(sp)) if os.path.exists(sp) else {}
-    allsum[a.run_id] = s
-    json.dump(allsum, open(sp, 'w'), indent=1)
+    with open(f'{OUT}/results/summary.lock', 'w') as lk:          # several runs write the summary at the same time
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        allsum = json.load(open(sp)) if os.path.exists(sp) else {}
+        allsum[a.run_id] = s
+        json.dump(allsum, open(sp + '.tmp', 'w'), indent=1)
+        os.replace(sp + '.tmp', sp)
     print(json.dumps(s, indent=1))
 
 
