@@ -440,8 +440,9 @@ same time; load average 6-10 on 16 threads).
 false). The value is now always written to the method's parameters, so every manifest names the count it used. The
 library classes (`Backend`, `TripleBackend`, `CpuMap`) keep their default off, so code that builds them directly does
 not change: `aerial/tri_gpu.py` (the aerial agent's glue) builds `TripleBackend` itself and keeps the float32 count; it
-follows the new default only if it passes `count_local=True` (its file, not changed here). Configs: `configs/limits/*.toml` have `<name>_old` variants
-(`count_local = false`); `configs/cross/cross.toml` now also holds `v3_quat_nb_q8` (source `configs/boreas/cpu3d_gs.toml`).
+follows the new default only if it passes `count_local=True` (its file, not changed here). Configs:
+`configs/limits/*.toml` have `<name>_old` variants (`count_local = false`); `configs/cross/cross.toml` now also holds
+`v3_quat_nb_q8` (source `configs/boreas/cpu3d_gs.toml`).
 
 Tests: `tests/test_limits.py::test_method_count_default` (default, false, implied false, the error for both set); the
 kernels' old count is still checked against the torch reference by the existing tests (`test_vote*`, `test_gpu_*`).
@@ -458,18 +459,30 @@ The old count with this code against the stored runs (run `limits-old-gs-val`, `
 ### 10.2 New reference runs (the defaults of 2026-11-21)
 
 One run each, every value frozen (the source configs copied unchanged into `configs/limits/limits_gs.toml`,
-`limits_fw.toml`), no refine, no value chosen. Found = within 2 m and 5 deg; wrong place = an answer beyond 15 m; the
-not-in-map sets (E on Glen Shields; FE, FN on the freeway) are counted with the others here, as in the stored runs
-(`scripts/limits/report_ref2.sh ref2`):
+`limits_fw.toml`), no refine, no value chosen. Found = within 2 m and 5 deg; wrong place = an answer beyond 15 m;
+counted among the queries in the map, the answers to the not-in-map queries (set E on Glen Shields; FE and FN on the
+freeway, whose places the freeway map does not hold) apart (`scripts/limits/ref2_table.py`, the counting of
+`scripts/study/cpu3d_report.py`):
 
 REF2_TABLE
 
-Against the runs of 2026-11-20 with the option on (`limits-cl-*`, the same count, the load of before): every run has
-the same status in every query and no changed group count; the pose differs by 0 (triples, CPU engine) or by at most
-9.1e-13 m (GPU quads: the order of the shared-memory atomics, section 2). `ours_cpu_v3_8` (8-byte quads on the CPU)
-gives the answers of `ours_cpu_v3` in every query (pose difference 0).
+Against the runs of 2026-11-20 with the option on (`limits-cl-*`, the same count, the load of before), query by query:
 
-REF2_CHECKS
+| Set | Method | Compared with | Same status | Group counts changed | Largest pose difference |
+|---|---|---|---|---|---|
+| Glen Shields validation | `ours_gpu_tri_comb` | `limits-cl-gs-val:ours_gpu_tri_comb_cl` | 523 of 523 | 0 | 0 |
+| | `v3_quat_nb_q8`, `v3_quat_nb_q` | `limits-cl-gs-val:v3_quat_nb_q8_cl`, `_q_cl` | 523 of 523 | 0 | 6.4e-14 m |
+| | `ours_cpu_v3`, `ours_cpu_v3_8` | `limits-cl-gs-val:ours_cpu_v3_cl` | 523 of 523 | 0 | 0 |
+| Glen Shields test | `ours_gpu_tri_comb` | `limits-cl-gs-test:ours_gpu_tri_comb_cl` | 4,442 of 4,442 | 0 | 0 |
+| | `v3_quat_nb_q8`, `v3_quat_nb_q` | `limits-cl-gs-test:v3_quat_nb_q8_cl` | 4,442 of 4,442 | 0 | 9.1e-13 m |
+| | `ours_cpu_v3`, `ours_cpu_v3_8` | `limits-cl-gs-test:ours_cpu_v3_cl` | 4,442 of 4,442 | 0 | 0 |
+| Freeway | `ours_gpu_tri_comb` | `limits-cl-fw:ours_gpu_tri_comb_cl` | 16,647 of 16,647 | 0 | 0 |
+| | `v3_quat_nb_q8`, `v3_quat_nb_q` | `limits-cl-fw:v3_quat_nb_q8_cl` | 16,647 of 16,647 | 0 | 2.2e-11 m, 1.5e-11 m |
+CPUFW_ROWS
+
+The pose differs by 0 for the triples and the CPU engine and in the last bits for the GPU quads (the order of the
+shared-memory atomics, section 2). `ours_cpu_v3_8` (8-byte quads on the CPU) gives the answers of `ours_cpu_v3` in every
+query (pose difference 0).
 
 ### 10.3 The new cross-dataset reference: the joint map `all5bu`
 
@@ -494,12 +507,10 @@ count), query by query (`scripts/limits/report_ref2.sh all5bu`):
 | d2 | `v3_quat_nb_q` -> `v3_quat_nb_q8` | 706 | 639 -> 639 | 14 -> 14 | 0 (0) -> 0 (0) | 706 | 73 | 9.1e-02 m | 31 -> 31 | 14.1 -> 15.6 |
 | d2 | `ours_gpu_tri_comb` -> `ours_gpu_tri_comb` | 706 | 649 -> 649 | 3 -> 3 | 0 (0) -> 0 (0) | 706 | 70 | 3.4e-02 m | 95 -> 28 | 34.7 -> 13.2 |
 
-[exited with code 0]
-
 - **Status**: the same in 23,670 of 23,670 queries for the quads and in 23,669 of 23,670 for the triples (one freeway
-  query found with the new count, refused before: 12,641 -> 12,642 found). Found, near, wrong place and the answers in
-  another dataset are those of the stored run in every pack: the Christ Church hall query answered in Venman stays
-  (1), the Venman query 47 m off inside Venman stays (1).
+  query found with the new count, refused before: 12,641 -> 12,642 found). Apart from it, found, near, wrong place
+  and the answers in another dataset are those of the stored run in every pack: the Christ Church hall query answered
+  in Venman stays (1), the Venman query 47 m off inside Venman stays (1).
 - **Counts**: the top count changes in 1.2-10.3% of the queries per pack (most in D2 and Venman, 70-73 of 706 and 35-51
   of 1,100; the parts lie 16-39 km from the centre of `all5bu`, float32 spacing 2-4 mm), by the place-independent count.
   The 8-byte and the 16-byte quads give the same answers (sections 2, 10.2), so the change of the quad form does not
