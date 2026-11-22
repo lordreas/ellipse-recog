@@ -821,3 +821,32 @@ bytes per triple) plus 5.8 GB for 64 million candidates, map file 6.4 GB; the ru
     with the frozen cap) and costs about 8% of the found answers on tune; the rule on the counts above 3 at ratio 2
     refuses the report one but not the 100 km2 one.
   - The georeference shift is one constant measured in the flight area; it is not checked 5-25 km away.
+
+## 19. The 625 km2 map (lead, 2026-11-22)
+
+The tiles of the +-12.5 km box were complete at 02:08 on 2026-11-22; `scripts/aerial/p3_continue.sh 12.5` ran the
+frozen reference (tune, report) and the cap check (tune). Map: 3,035,581 landmarks, 39.9 million triples, 552 MB on
+the GPU (0.88 MB per km2), map file 1.6 GB. Counts recomputed by the lead from the per-query files (found = within
+10 m and 5 deg; wrong place = beyond 50 m). Single images / strips of 7 images; times under load.
+
+| Run | Part | Found | Wrong place | True group first | Candidates per query (median) | Share fitted | Engine ms | GPU peak |
+|---|---|---|---|---|---|---|---|---|
+| frozen (cap 4 M, tolerance 2 m) | report (203) | 1 / 0 | 0 / 0 | 1 / 0 | 198 M / 227 M | 0.02 | 320 / 354 | 1.9 GB |
+| frozen (cap 4 M, tolerance 2 m) | tune (204) | 0 / 0 | 0 / 0 | 1 / 1 | 214 M / 211 M | 0.02 | 349 / 335 | 1.9 GB |
+| cap 16 M (tune check) | tune | 9 / 2 | 0 / 0 | 10 / 3 | 214 M / 211 M | 0.07 | 396 / 387 | 2.3 GB |
+| cap 64 M (tune check) | tune | 25 / 23 | 0 / 0 | 28 / 23 | 214 M / 211 M | 0.30 | 575 / 559 | 5.7 GB |
+| cap 64 M, tolerance 1.5 m (tune check) | tune | 43 / 32 | 0 / 0 | 47 / 33 | 93 M / 92 M | 0.69 | 373 / 368 | 5.7 GB |
+
+- The frozen cap of 4 million fits 2% of the candidates at this size: the method does not answer (0 wrong place).
+- The found count follows the share of the candidates that is fitted. At 100 km2 the cap of 64 M cuts no query and
+  the true group is first in 82 single-image queries (56 found); at 625 km2 it fits 30% and the true group is first
+  in 28 (25 found). With the tolerance 1.5 m it fits 69%: 47 first, 43 found. Every query is still cut by the cap
+  (203 of 204 with the tolerance 1.5 m), so the count with all candidates fitted is not measured at this size.
+- No answer in a wrong place in any of the ten runs on this map.
+- All candidates in one pass would need 26 GB at 91 bytes per candidate (maximum 283 million per query). A pass in
+  pieces (fit and vote one piece after the other, keep only the vote bins) would remove the memory limit and leave
+  the time (about 1.3 s per query at this size, scaled from 164 ms at 35 million). It is an engine change: not done,
+  proposal to the user.
+- Command of the last row: `MEM=10 CAPS=64m_h15 bash scripts/aerial/p3_capcheck.sh 12.5`.
+- 2,500 km2: the download reaches +-25 km at about 03:20 on 2026-11-23. The frozen run there will not answer
+  (0.5% of the candidates fitted) and its map build needs more than the 10 GB host limit: not started.

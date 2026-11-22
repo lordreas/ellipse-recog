@@ -18,4 +18,4 @@ fi
 RINGS=("$@")
 [ ${#RINGS[@]} -eq 0 ] && RINGS=(12.5 25)
 bash scripts/aerial/p3_big_when_ready.sh "${RINGS[@]}" >> $LOG/p3_big_rings.log 2>&1
-[ -n "$FE" ] && wait $FE
+if [ -n "$FE" ]; then wait $FE; fi      # no front-end of our own: exit code 0 (the test alone gave 1)
