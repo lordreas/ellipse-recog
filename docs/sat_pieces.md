@@ -78,4 +78,70 @@ the truth.) Every weight and the finer cells rank the true bin lower. Reading: a
 few candidates, and most query triples have no true partner in the map at all, so one chance candidate of a rare
 triple gives a chance bin a weight that outweighs many true votes of common triples. Not used further.
 
-(sections 4 to 9 follow below)
+## 4. Pieces against the single map at 100 km2 (M2)
+
+Tune, found (single images / strips); wrong place 0 in every row. At 100 km2 the 4 pieces meet at the centre of the
+flight area (the worst case for borders: 76 single images and 112 strips have the truth within 1.5 query extents of a
+border).
+
+| Map | Direction | Bins | Rule | Found | True group first | Run |
+|---|---|---|---|---|---|---|
+| single, engine order | no | 8 | today | 56 / 52 | 82 / 61 | `pc-tune-B5km-single-topk-g8` (= `aerial-tune-B5km-tri-cap64m`) |
+| single, stable order | no | 8 | today | 54 / 51 | 82 / 61 | `pc-tune-B5km-single-g8` |
+| 4 pieces | no | 8 per piece | today | 43 / 52 | 86 / 69 | `pc-tune-B5km-P5-g8` |
+| 4 pieces, single-map triples | no | 8 per piece | today | 42 / 52 | 86 / 69 | `pc-tune-B5km-P5split-g8` |
+| single, engine order | yes | 8 | today | 89 / 78 | 118 / 95 | `pc-tune-B5km-single-dir-topk-g8` (= `ft-tune-B5km-c64_f10n10`) |
+| single, stable order | yes | 8 / 32 / 128 / 512 | today | 86/81/71/66 and 77/83/86/92 | 116/128/135/137 and 95/111/121/131 | `pc-tune-B5km-single-dir-g*` |
+| 4 pieces | yes | B per piece | today | 75/70/66/56 and 72/79/89/83 | 124/127/133/133 and 96/113/125/130 | `pc-tune-B5km-P5-dir-g*` |
+| 4 pieces | yes | B global choose | today | 83/79/70/66 and 69/78/83/88 | 113/125/132/135 and 90/108/119/129 | `pc-tune-B5km-P5-dir-g*gc` |
+| 4 pieces, overlap 200 m | yes | B global choose | today | 87/79/67/64 and 76/84/88/92 | 116/127/135/136 and 96/112/123/131 | `pc-tune-B5km-P5o200-dir-g*gc` |
+
+Reading:
+- Without overlap, the queries that differ from the single map (direction, 8 bins, global choose: 11 / 8) lie at piece
+  borders (8 / 8; the votes of such a query are split between two pieces), the other 3 have the same top count and
+  another best count elsewhere (each piece has its own stop list).
+- **Overlap** (lead's decision): a piece owns the triples whose first landmark lies in its core widened by 200 m. A
+  true triple of a query has all its map landmarks within the query radius (at most 133 m for strips of 7, 167 m for
+  15) of the query origin, so every place lies fully inside the piece whose core holds the origin; the 400 m landmark
+  margin still covers the count. Duplicate bins of two pieces are removed in the global step. Cost: 8,595,736
+  against 7,947,750 triples at 100 km2 (+8%; +17% for an inner piece). With overlap the differences fall to 3 / 1 at
+  8 bins: the 3 single images are the stop-list cases above; the strip (frame 9991) has its true bin at 7 votes, at
+  the cut of the 8 chosen bins, and the stop lists of the pieces give other bins 8 or 9 votes.
+- More verified bins put the true group first more often, but today's rule refuses more (section 5).
+
+## 5. Decision study (lead's request; 100 km2, single map, direction)
+
+`scripts/aerial/pc_decide.py`. Not-in-map control: the same map without the landmarks within 150 m of the flight box
+(`pc_run.py --single --exclude-flight`; every answer there is false). Rules: (a) today's rule (ratio 1.5 and bound
+with the local term, eps 0.01); (b) the bound only, threshold on log10 NFA; (c) the null sample of the query: `gap1` =
+top count minus the best count of a verified group more than 50 m from the top group; `gap10` = minus the 10th best;
+`tail` = an exponential tail fitted to the 20 best of them. (b) and (c) take the threshold that gives 0 (and at most
+2) answers among the 204 control queries. Found (wrong place on the map run in brackets):
+
+| Count | Query | Bins | (a) today | control answers of (a) | (b) bound | (c) gap1 | (c) gap10 | (c) tail |
+|---|---|---|---|---|---|---|---|---|
+| 10 deg | images | 8 | 86 (0) | 1 | 86 (0) | 73 (0) | 83 (1) | - |
+| 10 deg | images | 32 | 81 (0) | 1 | 89 (0) | 78 (0) | 90 (1) | 68 (2) |
+| 10 deg | images | 128 | 71 (0) | 0 | 92 (0) | 88 (0) | 92 (0) | 74 (1) |
+| 10 deg | images | 512 | 66 (0) | 0 | 93 (0) | **97 (0)** | 91 (0) | 60 (0) |
+| 10 deg | strips | 8 | 77 (0) | 0 | 80 (1) | 82 (0) | 83 (0) | - |
+| 10 deg | strips | 32 | 83 (0) | 1 | 84 (0) | 91 (0) | 90 (0) | 79 (0) |
+| 10 deg | strips | 128 | 86 (0) | 0 | 90 (0) | 102 (0) | 100 (0) | 74 (0) |
+| 10 deg | strips | 512 | 92 (0) | 0 | 100 (0) | **114 (0)** | 112 (0) | 78 (0) |
+| 5 deg | images | 512 | 65 (0) | 0 | 78 (0) | 80 (0) | 95 (0) | 62 (0) |
+| 5 deg | strips | 512 | 85 (0) | 0 | 86 (0) | 116 (0) | 115 (0) | 88 (0) |
+
+(columns at 0 control answers; the table at 2 control answers is printed by the script.) Thresholds of gap1 at 0
+control answers, 10 deg count: more than 10 / 11 (images / strips) at 8 bins, 6 / 8 at 128, 4 / 6 at 512. The true
+tops on the map have gap1 4 / 8 / 14 (quartiles, images, 512 bins), 11 / 18 / 28 (strips).
+
+Reading:
+- With 512 verified bins and the gap rule the single 100 km2 map finds 97 / 114 of 204 (today's rule at 8 bins: 86
+  / 77; the same map at 8 bins with the engine's order: 89 / 78), 0 wrong place, 0 answers on the control.
+- The bound alone is better than today's rule at 128 and 512 bins (93 / 100), but below the gap rule.
+- The 5 deg count does not help single images (gap1 80 against 97) and helps strips a little (116 against 114).
+- The gap of a chance top over the next chance group does not grow with the number of groups (the spacing of the
+  largest values of a sample with an exponential tail is about one scale, whatever the sample size); this is the
+  reason to try it on the larger maps with the same threshold (sections 6 and 7).
+
+(sections 6 to 10 follow)
