@@ -7,6 +7,17 @@ Earlier state: `docs/aerial_satellite.md` sections 15-19. All choices on the tun
 Found = within 10 m and 5 deg of the truth; wrong place = answered more than 50 m away. "First" = the best group of
 the engine is the true pose (answered or not). Counts in the tables are counts of queries.
 
+**Result of the night (tune part only).** An edge direction per Harris corner (structure tensor with the quadrupled
+angle, modulo 90 deg, 4 m window) survives drone to satellite (86% of the true matches agree within 10 deg against
+23% of the chance matches). Used as a candidate test and in the count (10 deg) it raises found on tune from 77 / 65 /
+56 / 25 to 98 / 91 / 89 / 72 single images at 1.27 / 25 / 100 / 625 km2 (cap 64 M), with no wrong place, and the test
+keeps 3% of the candidates. A denser corner set used only in the count (12,000 per km2 with directions) adds 6-15
+single images (113 / 105 / 102 / 78), still with no wrong place and no not-in-map answer; a query cap of 4,096 triples
+lifts the strips of 7 above the single images (25 km2: 112 against 84). Learned detectors (DeDoDe, ALIKED, DISK, XFeat),
+a local corner selection, mixed line landmarks and second corner attributes do not beat the Harris corners with the
+direction. Sections: A direction, B other key points, C at scale, E failure analysis and front-end checks, F the
+direction in the lookup key (design note), D plots.
+
 ## A. Edge direction of the Harris corners
 
 ### A.1 Which direction survives the change of view (tune, truth side, r = 3 m)
