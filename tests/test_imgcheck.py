@@ -51,3 +51,35 @@ def test_sampler_matches_raster():
     assert float(np.abs(sat[m] - ref[m]).mean()) < 3.0
     if os.environ.get('IC_DEBUG'):
         print(float(np.abs(sat[m] - ref[m]).mean()))
+
+
+def _cuda():
+    try:
+        import torch
+        return torch.cuda.is_available()
+    except Exception:
+        return False
+
+
+@pytest.mark.skipif(not TILES.exists() or not _cuda() or not os.path.exists(f'{IC.IMG}/000616.png'),
+                    reason='needs the satellite tiles, the drone image cache and a CUDA GPU')
+def test_gpu_scorer_matches_cpu():
+    """The GPU batch scorer gives the same scores as the CPU path (true pose and two wrong poses of one image)."""
+    gray, valid, nad = IC.load_drone(616)
+    heads = np.array([0.5, 0.5, 2.0])
+    ts = np.array([[-57.5, -50.1], [400.0, 300.0], [-1200.0, 800.0]])
+    g = IC.GpuScorer(cache_slots=200, threads=1)
+    g.set_query(gray, valid, nad)
+    peak, z, _, _ = g.score(heads, ts)
+    S = IC.SatSampler()
+    dg, dv = IC.downsample(gray, valid, 2)
+    Fd, md = IC.fields(dg, dv, 1.0)
+    T = IC.Template(Fd, md, 32)
+    for b in range(len(heads)):
+        sat, sv = S.sample(heads[b], ts[b], nad, gray.shape, IC.G0, margin_px=64)
+        sg, svv = IC.downsample(sat, sv, 2)
+        Fs, ms = IC.fields(sg, svv, 1.0, erode=0)
+        r = IC.correlate(T, Fs, ms, 0.5, 3.0, 6.0)
+        for i, f in enumerate(IC.FIELD_NAMES):
+            assert abs(r[f][1] - z[b, i]) < 0.1
+            assert abs(r[f][0] - peak[b, i]) < 2e-3
