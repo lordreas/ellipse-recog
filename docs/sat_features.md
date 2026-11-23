@@ -296,7 +296,10 @@ the image motion that joins the strip, is NOT the cause: an ORACLE strip joined 
 finds less (strip of 3: 87, strip of 7: 76; true group first 112 / 84). The cause is the query cap of 1,024
 triples: with 4,096 (`configs/aerial/ft/c64_q4k_f10n10.toml`) the strip of 7 finds 112 (true group first 131,
 0 wrong), above the single image (105; with the cap of 4,096 the single image gives 103: the cap hardly binds for
-72 landmarks). Engine time of the strip 114 ms against 71 ms (25 km2, under load).
+72 landmarks). Engine time of the strip 114 ms against 71 ms (25 km2, under load). At 100 km2 the strip of 7 with
+the cap of 4,096 finds 105 (cap 1,024: 84; single image 102), 0 wrong, 0.33 s per query (97 million candidates before
+the direction test, 3.1 million after); not-in-map test (1.27 km2, strips, cap 4,096): 0 of 204 answered.
+Q4K_625
 
 At 625 km2 the direction test keeps 6.5 million of 214 million candidates per query (3%), so the 64 M cap cuts no
 query; 0.93 s per query under load, host peak 4.7 GB. At 2,460 km2 a query makes about 840 million candidates
