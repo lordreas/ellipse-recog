@@ -439,7 +439,7 @@ single-map run:
 | 100 km2 | E1: no stop list | 104 / 127 | 105 / 130 | 52.7M / 1.57M | 79,477 |
 | 100 km2 | E3: tolerance 2.5 m | **108 / 134** | 115 / 134 | 68.2M / 1.90M | 63,582 |
 | 100 km2 | E3: tolerance 3 m | 102 / 126 | **121 / 139** | 111.5M / 3.13M | 63,582 |
-E2_ROWS
+| 25 km2 | E2: map pool with take 12 (query take 8; `run.py --map-take 12`) | 93 / 111 | 99 / 106 | 14.9M / 0.50M | 150,757 |
 
 Funnel of the vote losers (100 km2, single images, ORACLE; median true triples per query, after the stop list /
 the lookup / the direction test): baseline 6 / 3 / 2 (winners 26 / 17 / 14); E1 7 / 4 / 2 (36 / 25 / 19); E3 2.5 m
@@ -448,7 +448,15 @@ true votes, limited by the corners found again (12-13 true triples of 1,024). No
 place removed from the map and the count set): 0 of 204 answered with the tolerance 2.5 m (single images and
 strips) and 3 m (strips).
 
-E_BEST
+- **The lookup tolerance is the gain** (E3): 2.5 m for single images (25 / 100 km2: 113 / 108 found against 105 /
+  102), 3 m for the strips of 7 with the cap of 4,096 (124 / 121 against 112 / 105), no wrong place, and no answer to
+  a not-in-map query. The direction test removes the chance candidates that a wider tolerance lets in; the cost is
+  1.9-3.1 times more candidates before the test.
+- Without the stop list (E1) a few more true groups are verified (+3 to +11) but hardly more queries are answered
+  (+0 to +2), at 1.5 times the candidates.
+- A larger map pool (E2, take 12 on the map side) is worse: 2.4 times the map triples dilute the vote (verified 111
+  against 129). Take 16 and 100 km2 were not run (the GPU went to the report part of the pieces agent).
+- The vote losers stay limited by the corners found again; E1-E3 help the queries close to the edge.
 
 ## F. The direction in the lookup key (design note, not built)
 
