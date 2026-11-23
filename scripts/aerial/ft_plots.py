@@ -65,7 +65,8 @@ def plot_a():
 
 def plot_b():
     sizes = [('F', 1.27), ('B2.5km', 25.0), ('B5km', 100.0), ('B12.5km', 625.0)]
-    series = {'without directions': 'c64', 'with directions (10 deg, filter and count)': 'c64_f10n10'}
+    series = {'without directions': 'c64', 'with directions (10 deg, filter and count)': 'c64_f10n10',
+              'with directions and the dense count set': 'c64_f10n10_cd12k'}
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 4.5))
     for lab, cfg in series.items():
         km, cand, found_s, found_t = [], [], [], []
