@@ -45,7 +45,7 @@ def truth_of(meta_hyp: str):
     st = int(js['strip'])
     tag = js['tag']
     qz = np.load(f'{OUT}/pieces_runs/{tag}/s{st}/queries.npz')
-    return qz['frame'], qz['R'], qz['t'], rid
+    return qz['frame'], qz['R'], qz['t'], rid, bool(js.get('in_map', True))
 
 
 def load(scores_path: str):
@@ -53,7 +53,7 @@ def load(scores_path: str):
     z = np.load(p)
     meta = json.loads(str(z['meta']))
     d = {k: z[k] for k in z.files if k != 'meta'}
-    fr, R, t, pc_rid = truth_of(meta['hyp'])
+    fr, R, t, pc_rid, in_map = truth_of(meta['hyp'])
     Qn = len(d['frame'])
     assert np.array_equal(fr[:Qn], d['frame'])
     h_true = np.arctan2(R[:Qn, 1, 0], R[:Qn, 0, 0])
@@ -61,7 +61,10 @@ def load(scores_path: str):
     ang = ang_diff_deg(d['head'], h_true[:, None])
     valid = d['count'] >= 0
     d.update(dist=dist, ang=ang, valid=valid, is_true=valid & (dist <= FOUND_M) & (ang <= FOUND_DEG),
-             is_wrong=valid & (dist > WRONG_M), pc_rid=pc_rid, meta=meta)
+             is_wrong=valid & (dist > WRONG_M), pc_rid=pc_rid, meta=meta, in_map=in_map)
+    if not in_map:                                     # the pieces agent's control: the place is not in the map
+        d['is_true'] = np.zeros_like(valid)
+        d['is_wrong'] = valid.copy()
     return d
 
 
@@ -161,7 +164,7 @@ def evaluate(d, field, stat, N, thr_ext=None, cal_nim=False, gap=False, p_tail=N
         wr = first[d['is_wrong'][k, first]]
         acc = bool(j[k] >= 0 and sc[k] > th)
         accn = bool(jn[k] >= 0 and scn[k] > th)
-        o = outcome(d, k, j[k], acc)
+        o = outcome(d, k, j[k], acc, d['in_map'])
         rows.append(dict(frame=int(d['frame'][k]), half=half, N=N, thr=th, chosen=int(j[k]), score=sc[k],
                          best_score=float(score[k, j[k]]) if j[k] >= 0 else np.nan,
                          accepted=acc, te=float(d['dist'][k, j[k]]) if j[k] >= 0 else np.nan,
@@ -202,6 +205,9 @@ def main():
     ap.add_argument('--stat', default='z', choices=['z', 'peak'])
     ap.add_argument('--N', type=int, nargs='+', default=[5, 20, 100])
     ap.add_argument('--thr-from', nargs='*', default=None, help='result json(s) of another run: its thresholds')
+    ap.add_argument('--thr-mode', default='half', choices=['half', 'all'],
+                    help="with --thr-from: 'half' = each half keeps its threshold of the other run; 'all' = the "
+                         "threshold fitted on all queries of the other run (the frozen rule; needs --tail there)")
     ap.add_argument('--suffix', default='')
     ap.add_argument('--cal-nim', action='store_true', help='calibrate on the in-map queries and the not-in-map '
                     'controls of the half (0 accepted wrong places in both)')
@@ -215,7 +221,7 @@ def main():
         d = load(sp)
         rid = d['meta']['run'] + a.suffix
         name = (f'{rid}-{a.field}_{a.stat}' + ('-gap' if a.gap else '') + ('-cn' if a.cal_nim else '')
-                + (f'-tail{a.tail:g}' if a.tail else ''))
+                + (f'-tail{a.tail:g}' if a.tail else '') + (f'-thr{a.thr_mode}' if a.thr_from else ''))
         geo = pd.read_csv(f"{RES}/{d['pc_rid']}.csv")
         summ = dict(run=name, scores=sp, field=a.field, stat=a.stat, pc_run=d['pc_rid'], cal_nim=a.cal_nim, gap=a.gap,
                     tail=a.tail,
@@ -234,10 +240,13 @@ def main():
             assert thr_src, 'no threshold file with this field and statistic'
         for N in a.N:
             ext = None
-            if thr_src is not None:      # thresholds of the other run, applied to the same half as there
+            if thr_src is not None and a.thr_mode == 'all':
+                v = float(thr_src['N'][str(N)]['thr_all'])
+                ext = {'even': v, 'odd': v}
+            elif thr_src is not None:    # thresholds of the other run, applied to the same half as there
                 c = thr_src['N'][str(N)]['counts']   # (the even queries keep the threshold calibrated on odd)
                 ext = {'even': c['even']['thr'], 'odd': c['odd']['thr']}
-            df, thr = evaluate(d, a.field, a.stat, N, ext, a.cal_nim, a.gap, a.tail)
+            df, thr = evaluate(d, a.field, a.stat, N, ext, a.cal_nim, a.gap, None if ext else a.tail)
             df.insert(0, 'run', f'{name}-n{N}')
             gf = geo.set_index('frame').loc[df.frame]
             df['geo_found'] = gf.found.values
@@ -248,6 +257,16 @@ def main():
             both = int((df.found | df.geo_found).sum())
             summ['N'][str(N)] = dict(counts=c, separation=sep, found_or_geometry=both,
                                      thr={'even_cal': thr['even'], 'odd_cal': thr['odd']})
+            # tail of the wrong scores of this run (all queries): how it moves with the map size
+            sco = score_of(d, a.field, a.stat)
+            p_fit = a.tail if a.tail else 1e-3
+            ta, fit = tail_threshold(sco, d, np.arange(len(df)), N, p_fit)
+            wv = sco[d['is_wrong'] & np.isfinite(sco)]
+            summ['N'][str(N)].update(thr_all=ta, tail_fit_all=dict(fit, p_query=p_fit),
+                                     wrong_scores=dict(n=int(wv.size), q99=float(np.quantile(wv, 0.99)),
+                                                       q999=float(np.quantile(wv, 0.999)), max=float(wv.max())))
+            if ext is not None:
+                summ['N'][str(N)]['thr_from'] = dict(files=a.thr_from, mode=a.thr_mode, even=ext['even'], odd=ext['odd'])
             if not a.quiet:
                 print(f"{name} N={N}: thr even {thr['even']:.3f} odd {thr['odd']:.3f} | found {c['even']['found']}+"
                       f"{c['odd']['found']}={c['sum']['found']} near {c['sum']['near']} wrong {c['sum']['wrong_place']} "

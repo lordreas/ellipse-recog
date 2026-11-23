@@ -45,6 +45,7 @@ def main():
     ap.add_argument('--r-ring', type=float, default=6.0)
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--threads', type=int, default=1)
+    ap.add_argument('--rot', type=float, nargs='+', default=[0.0], help='heading offsets (deg) tried per hypothesis')
     ap.add_argument('--mosaic', action='store_true', help='strip queries: all images of the strip (joint correlation '
                     'in the grid of the middle image, image-to-image motion of the front-end) instead of the middle one')
     a = ap.parse_args()
@@ -92,18 +93,21 @@ def main():
             if hz['count'][k, j] < 0:
                 continue
             th = time.perf_counter()
-            sat, sv = S.sample(float(hz['head'][k, j]), hz['t'][k, j, :2], nad, shape, IC.G0, margin_px=marg * a.factor)
-            sg, svv = IC.downsample(sat, sv, a.factor)
-            Fs, ms = IC.fields(sg, svv, a.sigma, erode=0)
-            r = IC.correlate(T, Fs, ms, g, a.r_peak, a.r_ring)
-            for i, f in enumerate(FIELDS):
-                peak[k, j, i], zval[k, j, i], dx[k, j, i], dy[k, j, i] = r[f]
+            for dr in a.rot:                           # heading offsets (deg): per field the one with the best z
+                sat, sv = S.sample(float(hz['head'][k, j]) + np.radians(dr), hz['t'][k, j, :2], nad, shape, IC.G0,
+                                   margin_px=marg * a.factor)
+                sg, svv = IC.downsample(sat, sv, a.factor)
+                Fs, ms = IC.fields(sg, svv, a.sigma, erode=0)
+                r = IC.correlate(T, Fs, ms, g, a.r_peak, a.r_ring)
+                for i, f in enumerate(FIELDS):
+                    if not np.isfinite(zval[k, j, i]) or r[f][1] > zval[k, j, i]:
+                        peak[k, j, i], zval[k, j, i], dx[k, j, i], dy[k, j, i] = r[f]
             ms_h[k, j] = (time.perf_counter() - th) * 1e3
         ms_q[k] = (time.perf_counter() - tq) * 1e3
         if k % 20 == 0:
             print(f'{rid}: {k + 1}/{Qn} queries, {ms_q[k]:.0f} ms this query, {time.time() - t_all:.0f} s', flush=True)
     meta = dict(run=rid, hyp=os.path.abspath(a.hyp), N=N, factor=a.factor, gsd=g, sigma=a.sigma, margin_m=a.margin,
-                r_peak=a.r_peak, r_ring=a.r_ring, fields=list(FIELDS),
+                r_peak=a.r_peak, r_ring=a.r_ring, fields=list(FIELDS), rot_deg=list(a.rot),
                 image=(f'all images of the strip (k={strip}), joint correlation' if strip else
                        'the query image (strips: the middle image), img025 cache'),
                 sat='google_sat zoom 19 tiles, georeference shift of sat_shift.json added', timing='under load',
