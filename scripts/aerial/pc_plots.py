@@ -3,9 +3,10 @@ data/work/demos/aerial/fig/night/.
 
     env -u PYTHONPATH uv run python scripts/aerial/pc_plots.py
 
-(a) found against map area: frozen cap (4 M), cap 64 M, all candidates in pieces (today's rule, 8 bins), with the
-    direction (today's rule, 8 bins), with the direction and the gap rule (128 bins, threshold of the 100 km2 control);
-    and the ORACLE ceiling of an image check (true group among the 100 merged hypotheses, 512 bins per piece);
+(a) found against map area (two panels: single images, strips): frozen cap (4 M), cap 64 M, all candidates in pieces
+    (today's rule, 8 bins), with the direction (today's rule, 8 bins), the bound with the scaled local term (128 bins,
+    threshold of the 100 km2 control) for the first pass (direction) and the second pass (dense count), and the ORACLE
+    ceiling of an image check (true group among the 100 merged hypotheses, 512 bins per piece);
 (b) ORACLE count of the true place and best count of a wrong group (median, quartile band) against map area;
 (c) engine time per query and candidates per query against map area.
 Single images solid, strips of 7 dashed. A run that does not exist is left out.
@@ -56,6 +57,30 @@ def gap_found(score_file, calib_file, st, B):
     return int(((d.gap1 > thr) & d.true).sum())
 
 
+def scaled_found(score_file, calib_file, st, B):
+    """found with the bound whose local term is scaled by H / H_ref, threshold of the 100 km2 control (0 answers)."""
+    for f in (score_file, calib_file):
+        if not os.path.exists(f'{R}/{f}.csv'):
+            return None
+
+    def sc(d, href):
+        lnfa, lbin = d.log10_nfa.to_numpy(), d.log10_nfa_nolocal.to_numpy()
+        with np.errstate(divide='ignore', invalid='ignore'):
+            loc = np.log10(np.maximum(10.0 ** lnfa - 10.0 ** lbin, 0.0))
+            return -np.log10(10.0 ** lbin + 10.0 ** (loc + np.log10(d.fits.to_numpy().astype(float)) - np.log10(href)))
+    c = pd.read_csv(f'{R}/{calib_file}.csv')
+    c = c[(c.strip == st) & (c.B == B) & (c.run == 'control')]
+    if not len(c):
+        return None
+    href = float(c.fits.median())
+    thr = np.sort(sc(c, href))[::-1][0]
+    d = pd.read_csv(f'{R}/{score_file}.csv')
+    d = d[(d.strip == st) & (d.B == B) & (d.run == 'map')]
+    if not len(d):
+        return None
+    return int(((sc(d, href) > thr) & d.true.to_numpy()).sum())
+
+
 def main():
     os.makedirs(FIG, exist_ok=True)
     rows = dict(
@@ -72,37 +97,44 @@ def main():
     )
     labels = dict(frozen='frozen cap 4 M', cap64m='cap 64 M', pieces='all candidates in pieces (1.5 m from 625 km2)',
                   pieces_dir='pieces, direction')
-    # (a)
-    fig, ax = plt.subplots(figsize=(10, 4.8))
-    for k, (name, f) in enumerate(rows.items()):
-        for s, ls in ((0, '-'), (3, '--')):
+    # (a) two panels: single images, strips
+    TAGS = {0: ('h5000_single_dir_b512', 'h12500_p5_dir_b512', 'h24800_p5o200_dir_b512',
+                'h5000_single_dircd12k_b512', 'h12500_p5_dircd12k_b512', 'h24800_p5o200_dircd12k_b512'),
+            3: ('h5000_single_dir_b512', 'h12500_p5_dir_b512', 'h24800_p5o200_dir_b512',
+                'h5000_single_dircd12kq4k_b512', 'h12500_p5_dircd12kq4k_b512', 'h24800_p5o200_dircd12kq4k_b512')}
+    LISTS = {0: ('pc-tune-B5km-single-dir-g512-s0', 'pc-tune-B12.5km-P5-dir-g512-s0', 'pc-tune-B24.8km-P5o200-dir-g512-s0',
+                 'pc-tune-B5km-single-dircd12k-g512-s0', 'pc-tune-B12.5km-P5-dircd12k-g512-s0',
+                 'pc-tune-B24.8km-P5o200-dircd12k-g512-s0'),
+             3: ('pc-tune-B5km-single-dir-g512-s3', 'pc-tune-B12.5km-P5-dir-g512-s3', 'pc-tune-B24.8km-P5o200-dir-g512-s3',
+                 'pc-tune-B5km-single-dircd12kq4k-g512-s3', 'pc-tune-B12.5km-P5-dircd12kq4k-g512-s3',
+                 'pc-tune-B24.8km-P5o200-dircd12kq4k-g512-s3')}
+    fig, axes = plt.subplots(1, 2, figsize=(13, 4.8), sharey=True)
+    for ax, s in zip(axes, (0, 3)):
+        for k, (name, f) in enumerate(rows.items()):
             x, y = series(f(s))
             if len(x):
-                ax.plot(x, y, ls, marker='o', color=f'C{k}', label=f'{labels[name]}, {"images" if not s else "strips"}')
-    for s, ls in ((0, '-'), (3, '--')):
-        pts = [(1.27, None), (100, gap_found('pc-decide-h5000_single_dir_b512', 'pc-decide-h5000_single_dir_b512', s, 128)),
-               (625, gap_found('pc-decide-h12500_p5_dir_b512', 'pc-decide-h5000_single_dir_b512', s, 128)),
-               (2460, gap_found('pc-decide-h24800_p5o200_dir_b512', 'pc-decide-h5000_single_dir_b512', s, 128))]
-        pts = [p for p in pts if p[1] is not None]
-        if pts:
-            ax.plot(*zip(*pts), ls, marker='s', color='C4',
-                    label=f'pieces, direction, gap rule (128 bins), {"images" if not s else "strips"}')
-        # ORACLE ceiling of an image check: the true group among the 100 merged hypotheses (512 bins per piece)
-        names = [None, None, f'pc-tune-B5km-single-dir-g512-s{s}', f'pc-tune-B12.5km-P5-dir-g512-s{s}',
-                 f'pc-tune-B24.8km-P5o200-dir-g512-s{s}']
-        pts = []
-        for a, n in zip(AREAS, names):
-            d = csv(n) if n else None
-            if d is not None:
-                pts.append((a, int(((d.true_rank_merged >= 0) & (d.true_rank_merged < 100)).sum())))
-        if pts:
-            ax.plot(*zip(*pts), ls.replace('-', ':') if ls == '-' else '-.', marker='^', color='C5',
-                    label=f'ORACLE: true group in 100 hypotheses, {"images" if not s else "strips"}')
-    ax.set_xscale('log')
-    ax.set_xlabel('map area (km2)')
-    ax.set_ylabel('found of 204 tune queries')
-    ax.set_title('Found against map area')
-    ax.legend(fontsize=7, loc='center left', bbox_to_anchor=(1.01, 0.5))
+                ax.plot(x, y, '-', marker='o', color=f'C{k}', label=labels[name])
+        for passno, (ls, mk) in enumerate((('-', 's'), ('--', 'D'))):
+            t = TAGS[s][3 * passno:3 * passno + 3]
+            pts = [(a, scaled_found(f'pc-decide-{tag}', f'pc-decide-{t[0]}', s, 128)) for a, tag in zip((100, 625, 2460), t)]
+            pts = [q for q in pts if q[1] is not None]
+            if pts:
+                ax.plot(*zip(*pts), ls, marker=mk, color='C4',
+                        label=f'{"direction" if passno == 0 else "dense count"}, scaled bound (128 bins)')
+            pts = []
+            for a, n in zip((100, 625, 2460), LISTS[s][3 * passno:3 * passno + 3]):
+                d = csv(n)
+                if d is not None:
+                    pts.append((a, int(((d.true_rank_merged >= 0) & (d.true_rank_merged < 100)).sum())))
+            if pts:
+                ax.plot(*zip(*pts), ':' if passno == 0 else '-.', marker='^', color='C5',
+                        label=f'ORACLE: true group in 100 hypotheses ({"direction" if passno == 0 else "dense count"})')
+        ax.set_xscale('log')
+        ax.set_xlabel('map area (km2)')
+        ax.set_title('single images' if s == 0 else 'strips of 7')
+    axes[0].set_ylabel('found of 204 tune queries')
+    axes[1].legend(fontsize=7, loc='center left', bbox_to_anchor=(1.01, 0.5))
+    fig.suptitle('Found against map area')
     fig.tight_layout()
     fig.savefig(f'{FIG}/pc_found_area.png', dpi=150)
     plt.close(fig)
