@@ -335,3 +335,43 @@ mapped back to global ids); `_decide` takes the chance and the local term from t
 tests) stays a property of the whole map. Nothing in `core`, `gpu` or `cpu` changes for the piece method itself
 (the code of this night is in `aerial/pieces.py` and calls the backend stages; the only kernels it adds are a choose
 for more than 64 groups and a per-candidate bin-key pass, both in `aerial/pieces.py`).
+
+## 10. The bound across map sizes, and the three geometry-only rules side by side
+
+**Finding.** The bound of `core/decision.decide_nfa` already counts the fits of all pieces of a query as its tests
+(log10 H 6.0 / 6.8 / 7.55 at 100 / 625 / 2,460 km2). The best answers of the not-in-map control are decided by the
+local term (32 shifted poses of the top group; binomial term -9 to -13, local term -2.4 to -3.9 in log10), and the
+local term has no factor for the number of places tested; so the largest -log10 NFA of a control answer rises with
+the map (single images, first pass: 2.43 / 3.3-3.8 / 3.7). Scaling the local term by H / H_ref (H_ref = median fits
+of the 100 km2 control; `scripts/aerial/pc_bound.py` on the stored scores, no new run) makes the 100 km2 threshold
+hold at 2,460 km2. It is now an option of the engine, `extra['nfa_local_ref_fits']` (off when absent; LiDAR
+identity on Glen Shields validation 523 of 523 for both reference methods; docs/boreas_log.md, 2026-11-24).
+
+**The three rules** (thresholds of the 100 km2 control, 0 answers, applied unchanged; `scripts/aerial/pc_rules.py`;
+found / wrong place / control answers; tune):
+
+(table at the end of the night, section 11)
+
+## 11. Commands
+
+From the worktree root; `M="scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python"`; every GPU run goes through
+`/home/leonard/git/ellipse-recog/scripts/tools/gpu_lock.sh shared`.
+
+    bash scripts/aerial/pc_runs.sh single5 | dir5 | decide5 | overlap5 | build24     # 100 km2 checks, 2,460 km2 build
+    $M scripts/aerial/pc_run.py --tag build24o --half 24800 --size 5000 --overlap 200 --build-only   # overlapping pieces
+    $M scripts/aerial/pc_check_union.py --half 5000                                    # union of the piece triples
+    bash scripts/aerial/pc_runs.sh dir12                                               # 625 km2, direction (2 m, 1.5 m)
+    bash scripts/aerial/pc_runs.sh dir24                                               # 2,460 km2, direction (first pass)
+    bash scripts/aerial/pc_chain_cd12k.sh                                              # second pass (dense count)
+    bash scripts/aerial/pc_chain_rest.sh                                               # 2,048 bins, runs without direction
+    bash scripts/aerial/pc_evaluate.sh <tag> <run-id prefix>                           # CSVs, lists, decision, table
+    CAL=pc-decide-h5000_single_dircd12k_b512 bash scripts/aerial/pc_decide_steps.sh <tag> <run-id prefix>
+    $M scripts/aerial/pc_decide.py --tag h5000_single_dir_b512 --control-tag h5000_single_dir_b512_nim
+    $M scripts/aerial/pc_bound.py --calib pc-decide-h5000_single_dir_b512 --apply pc-decide-h24800_p5o200_dir_b512
+    $M scripts/aerial/pc_rules.py; $M scripts/aerial/pc_lists.py <run ids>; $M scripts/aerial/pc_plots.py
+    $M scripts/aerial/pc_votes.py --half 5000 --out pc-votes-B5km-dir                 # weighted votes (dropped)
+    $M scripts/aerial/pc_prof.py --half 12500 --piece 12 --config configs/aerial/ft/c64_f10n10.toml \
+        --map-dir harris05_d5k_ow4 --qvariant d_harris05_d5k_ow4_z19                   # stage times
+    bash scripts/limits/runs.sh gs-validation:pc-id-gs-val:limits/limits_gs.toml:ours_gpu_tri_comb,v3_quat_nb_q8
+    $M scripts/limits/compare.py pc-id-gs-val:ours_gpu_tri_comb ref2-gpu-gs-val:ours_gpu_tri_comb
+    bash scripts/aerial/pc_report.sh second        # REPORT PART: only with the lead's go (not run)
