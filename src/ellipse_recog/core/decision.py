@@ -314,7 +314,9 @@ def decide_nfa(count, votes, t, n: int, H: int, p: float, extra: dict | None = N
     landmarks, ``H`` candidate poses that voted, ``p`` from :func:`chance_at` at the top group's position,
     ``min_tests`` the number of map views (0: H alone, the rule of the study). ``shift_counts`` (optional):
     counts of the top group's pose at the shifted poses ``NFA_SHIFTS``; their term (:func:`log10_local`) is
-    added to the bound.
+    added to the bound. Option ``extra['nfa_local_ref_fits']`` (off when absent; docs/sat_pieces.md): the local term
+    is multiplied by H / nfa_local_ref_fits, i.e. counted once per place tested in proportion to the fits, with the
+    reference number of fits of a stated map (for the aerial pieces: the median fits of the 100 km2 control).
     ``score`` = log10(eps) - log10(NFA) of the top group (positive: the bound holds). ``details``: 'top',
     'count_far', 'log10_nfa', 'ratio_ok', 'bound_ok'; with ``shift_counts`` also 'log10_local', 'shift_max'.
     """
@@ -330,6 +332,9 @@ def decide_nfa(count, votes, t, n: int, H: int, p: float, extra: dict | None = N
     det = {}
     if shift_counts is not None:
         loc = log10_local(k, int(n), shift_counts)
+        ref = (extra or {}).get('nfa_local_ref_fits')
+        if ref:                  # option (2026-11-24, off by default): the local term once per place tested, in
+            loc += math.log10(max(int(H), 1) / float(ref))   # proportion to the fits (H / H_ref of a stated map)
         lnfa = float(np.logaddexp(lnfa * math.log(10), loc * math.log(10)) / math.log(10))
         det = dict(log10_local=loc, shift_max=int(np.max(shift_counts)) if len(shift_counts) else 0)
     ratio_ok = k > 0 and k >= float(opt['nfa_ratio']) * max(k2, 1)

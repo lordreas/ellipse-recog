@@ -97,3 +97,19 @@ def test_lattice_choose_equals_the_kernel():
                 k1, w1 = choose_lattice(a[0], a[1], a[2], a[3], L, 36, order)
                 k2, w2 = choose(a[0], a[1], a[2], a[3], L, 5.0, 2 * np.pi / 36, order)
                 assert torch.equal(k1, k2) and torch.equal(w1, w2)
+
+
+def test_local_term_factor_option():
+    """core.decision.decide_nfa, option nfa_local_ref_fits (off when absent): the local term times H / ref."""
+    import math
+    from ellipse_recog.core.decision import decide_nfa, log10_local, log10_nfa
+    cnt, vts = np.array([30, 12, 11]), np.array([40, 20, 18])
+    t = np.array([[0.0, 0, 0], [100, 0, 0], [200, 0, 0]])
+    shc = np.full(32, 14)
+    base = decide_nfa(cnt, vts, t, 120, 10 ** 7, 0.05, {}, 0, shc)
+    same = decide_nfa(cnt, vts, t, 120, 10 ** 7, 0.05, {'nfa_local_ref_fits': None}, 0, shc)
+    assert base[2]['log10_nfa'] == same[2]['log10_nfa']
+    on = decide_nfa(cnt, vts, t, 120, 10 ** 7, 0.05, {'nfa_local_ref_fits': 10 ** 5}, 0, shc)
+    loc = log10_local(30, 120, shc) + 2.0
+    want = math.log10(10 ** log10_nfa(30, 120, 0.05, 10 ** 7) + 10 ** loc)
+    assert abs(on[2]['log10_nfa'] - want) < 1e-9
