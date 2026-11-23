@@ -65,25 +65,31 @@ def plot_a():
 
 def plot_b():
     sizes = [('F', 1.27), ('B2.5km', 25.0), ('B5km', 100.0), ('B12.5km', 625.0)]
-    series = {'without directions': 'c64', 'with directions (10 deg, filter and count)': 'c64_f10n10',
-              'with directions and the dense count set': 'c64_f10n10_cd12k'}
-    fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 4.5))
-    for lab, cfg in series.items():
-        km, cand, found_s, found_t = [], [], [], []
+    # label: (run-id infix of the single images, of the strips of 7)
+    series = {'without directions': ('c64', 'c64'),
+              'with directions (10 deg, filter and count)': ('c64_f10n10', 'c64_f10n10'),
+              'with directions and the dense count set': ('c64_f10n10_cd12k', 'c64_f10n10_cd12k'),
+              'same, strips with a query cap of 4,096': (None, 'c64_q4k_f10n10_cd12k')}
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(12, 4.8))
+    for lab, (c0, c3) in series.items():
+        km0, cand, found_s, km3, found_t = [], [], [], [], []
         for sz, k in sizes:
-            f0 = f'{A}/results/ft-tune-{sz}-{cfg}-s0.csv'
-            f3 = f'{A}/results/ft-tune-{sz}-{cfg}-s3.csv'
-            if not os.path.exists(f0):
-                continue
-            d0 = pd.read_csv(f0)
-            km.append(k)
-            cd = d0.candidates_dir if (d0.candidates_dir >= 0).any() else d0.candidates
-            cand.append(cd.median())
-            found_s.append(int(d0.found.sum()))
-            found_t.append(int(pd.read_csv(f3).found.sum()) if os.path.exists(f3) else np.nan)
-        a1.plot(km, cand, marker='o', label=lab)
-        a2.plot(km, found_s, marker='o', label=f'{lab}, single images')
-        a2.plot(km, found_t, marker='s', ls='--', label=f'{lab}, strips of 7')
+            f0 = f'{A}/results/ft-tune-{sz}-{c0}-s0.csv' if c0 else ''
+            f3 = f'{A}/results/ft-tune-{sz}-{c3}-s3.csv'
+            if c0 and os.path.exists(f0):
+                d0 = pd.read_csv(f0)
+                km0.append(k)
+                cd = d0.candidates_dir if (d0.candidates_dir >= 0).any() else d0.candidates
+                cand.append(cd.median())
+                found_s.append(int(d0.found.sum()))
+            if os.path.exists(f3):
+                km3.append(k)
+                found_t.append(int(pd.read_csv(f3).found.sum()))
+        if km0:
+            a1.plot(km0, cand, marker='o', label=lab)
+            a2.plot(km0, found_s, marker='o', label=f'{lab}, single images')
+        if km3:
+            a2.plot(km3, found_t, marker='s', ls='--', label=f'{lab}, strips of 7' if c0 else lab)
     a1.set_xscale('log')
     a1.set_yscale('log')
     a1.set_xlabel('map area (km2)')
@@ -94,7 +100,7 @@ def plot_b():
     a2.set_xlabel('map area (km2)')
     a2.set_ylabel('found of 204 tune queries')
     a2.set_title('Found on tune (cap 64 M, tolerance 2 m)')
-    a2.legend(fontsize=7)
+    a2.legend(fontsize=7, loc='lower left')
     fig.tight_layout()
     fig.savefig(f'{FIG}/candidates_found_vs_area.png', dpi=150)
     plt.close(fig)
