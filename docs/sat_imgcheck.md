@@ -310,3 +310,73 @@ hypothesis the gradient rule accepts (N = 100) and, as a test of the threshold, 
 - The second stage costs 3% of the found queries here and refused nothing wrong, because the gradient rule accepted
   nothing wrong at 2,460 km2. Its use is as a guard against structured look-alikes like frame 5866 at 625 km2.
   Time 122 ms per pair (one pair per accepted query), GPU peak 3.3 GB.
+
+## 9. Analysis: heading and shift search on the pose-error misses (not part of any rule)
+
+`scripts/aerial/ic_refine.py`, output `data/work/demos/aerial/imgcheck/refine.csv`. For the true (or near) hypothesis
+of every query that the frozen rule misses or answers "near" (all map sizes): the mean z with heading offsets of
+-6..6 deg (step 1.5 deg) and a peak radius of 3 m or 6 m. For the noise: the same search on the 2,079 wrong
+hypotheses of every 10th tune query at 100 km2 (single images). The pose of a result is never changed.
+
+| Query | Hypothesis error | Threshold | Score of the frozen rule | Heading search, 3 m (best offset) | Heading search, 6 m (best offset) |
+|---|---|---|---|---|---|
+| single 6066 (missed at 100 km2 and 625 km2 global choose) | 2.4 m, 3.9 deg | 4.96 | 4.87 | 16.45 (-4.5 deg) | 17.79 (-4.5 deg) |
+| strip 766 (missed at 100 km2) | 5.6 m, 1.1 deg | 4.96 | 4.08 | 7.27 (+3.0 deg) | 12.55 (+1.5 deg) |
+| strip 12741 (missed at 100 km2) | 5.8 m, 3.2 deg | 4.83 | 2.00 | 6.43 (-6.0 deg) | 11.98 (-3.0 deg) |
+| single 12891 (near at every size) | 1.6 m, 7.1 deg | 5.06 | 9.81 | 11.33 (+1.5 deg) | 11.99 (+1.5 deg) |
+| strip 12891 (near at every size) | 2.1 m, 8.9 deg | 4.81 | 7.33 | 11.13 (+3.0 deg) | 12.17 (+3.0 deg) |
+
+| Wrong hypotheses (2,079) | 99th percentile | 99.9th percentile | Largest | Tail threshold of this sample (1e-3, N = 100) |
+|---|---|---|---|---|
+| frozen score (no search) | 3.39 | 3.72 | 4.03 | 4.45 |
+| heading search, 3 m | 3.62 | 4.03 | 4.34 | 5.22 |
+| heading search, 6 m | 4.07 | 4.43 | 4.60 | 5.17 |
+
+- The three misses are pose errors of the vote hypothesis. A heading search with a 6 m peak radius raises their
+  scores to 12.0-17.8, far above the thresholds. The noise rises less: the 99th percentile of the wrong scores
+  moves up by 0.23 (heading search) and 0.68 (heading search and 6 m). The sample of 2,079 is small for a tail fit;
+  its threshold for the frozen score (4.45) is lower than the one fitted on all 20,143 (5.06).
+- At 625 km2 per piece and at 2,460 km2 there are no misses with the true hypothesis among the 100 (found = true in
+  N), so the search would gain only the 100 km2 cases and 6066 at 625 km2 global choose.
+- Frame 12891 is near, not found, at every size because the hypothesis heading is 7-9 deg from the truth. The image
+  agrees best with the hypothesis heading turned by only +1.5 to +3 deg, not by the 7-9 deg to the truth. This
+  points to an error of the truth heading of this frame (it is not checked further).
+- Cost: 9 headings and two peak radii make the score about 9 times slower (about 250 ms per hypothesis). It could be
+  run only on the few best hypotheses by plain score. Not done; it would need its own frozen threshold.
+
+## 10. Commands (from the worktree root; `R=/home/leonard/git/ellipse-recog/data/work/demos/aerial/results`)
+
+    # gradient scores of a hypothesis file (one thread, 4 GB, no GPU); then the frozen rule
+    bash scripts/aerial/ic_runs.sh grad05 tune-B5km-single-dir-g512-s0 tune-B5km-single-dir-g512-s3
+    env -u PYTHONPATH uv run python scripts/aerial/ic_eval.py --scores ic-scores-tune-B5km-single-dir-g512-s0-grad05.npz \
+        ic-scores-tune-B5km-single-dir-g512-s3-grad05.npz --field mean --stat z --tail 1e-3     # 100 km2, fits the thresholds
+    # variants of section 3: --field ngc|goc|gou|mean --stat z|peak [--cal-nim] [--gap] [--tail 1e-2|1e-3|1e-4]
+    bash scripts/aerial/ic_runs.sh grad05 tune-B12.5km-P5-dir-g512-s0 tune-B12.5km-P5-dir-g512-s0-nim ...   # 625 / 2,460 km2
+    bash scripts/aerial/ic_transfer.sh tune-B12.5km-P5-dir-g512-s0 tune-B24.8km-P5o200-dir-g512-s0 ...       # frozen thresholds
+    env -u PYTHONPATH uv run python scripts/aerial/ic_table.py <ic-run> ...          # tables; --tail <ic-run> ...: tails
+    env -u PYTHONPATH uv run python scripts/aerial/ic_plot.py --csv ic-tune-B5km-single-dir-g512-s0-grad05-mean_z-tail0.001-n100.csv \
+        ic-tune-B5km-single-dir-g512-s3-grad05-mean_z-tail0.001-n100.csv --labels "single images" "strips of 7 (middle image)" \
+        --out data/work/demos/aerial/fig/night/ic_sep_100km2.png
+    IC_ARGS=--mosaic bash scripts/aerial/ic_runs.sh grad05mos tune-B5km-single-dir-g512-s3         # strip mosaic check
+    # RoMa second stage
+    OMP_NUM_THREADS=1 nice -n 10 scripts/tools/mem_run.sh 4 env -u PYTHONPATH uv run python scripts/aerial/ic_roma_prep.py
+    /home/leonard/git/ellipse-recog/scripts/tools/gpu_lock.sh shared scripts/tools/mem_run.sh 8 \
+        /home/leonard/git/ellipse-recog/data/work/envs/romav2/.venv/bin/python -I scripts/aerial/ic_roma_pairs.py \
+        data/work/demos/aerial/imgcheck/roma/pairs.txt data/work/demos/aerial/imgcheck/roma/out 5000 6
+    env -u PYTHONPATH uv run python scripts/aerial/ic_roma_eval.py                    # tune separation and halves
+    # 2,460 km2: ic_roma_prep.py --tag _2460 --set a2460s0 <csv> <npz> accepted 1 ... (see the progress file), then
+    env -u PYTHONPATH uv run python scripts/aerial/ic_roma_eval.py --tag _2460 --apply n3 16
+    OMP_NUM_THREADS=1 nice -n 10 scripts/tools/mem_run.sh 4 env -u PYTHONPATH uv run python scripts/aerial/ic_refine.py   # section 9
+
+`ic_runs.sh` and `ic_transfer.sh` use the absolute data paths; the main repository's `gpu_lock.sh` holds the shared lock
+(the worktree copy would lock a file inside the worktree).
+
+## 11. Open decisions for the user
+
+- Whether the image check becomes part of the method (a separate variant next to the geometry-only result, as
+  approved), with the frozen rule of section 2 and N = 100 (N = 20 is 5 times cheaper and lost 21 single images
+  and 9 strips at 2,460 km2).
+- Whether the RoMa second stage is used: it guards against structured look-alikes (frame 5866) and costs about 3%
+  of the found queries (images where RoMa finds no matches) and a GPU model.
+- The report part: the frozen rule has not been run on it (lead's decision).
+- Storage: the image check needs the satellite imagery at query time (3.9 MB per km2 as zoom-19 tiles).
