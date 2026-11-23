@@ -69,6 +69,8 @@ def main():
     ap.add_argument('--config', required=True)
     ap.add_argument('--part', default='tune', choices=['tune', 'report', 'all'])
     ap.add_argument('--strip', type=int, default=0)
+    ap.add_argument('--strip-oracle', action='store_true', help='ORACLE diagnosis: join the strip with the true '
+                    'relative poses of its images (never a method)')
     ap.add_argument('--every', type=int, default=2)
     ap.add_argument('--exclude-flight', action='store_true')
     ap.add_argument('--notinmap-radius', type=float, default=0.0,
@@ -215,7 +217,11 @@ def main():
         if a.strip:
             j = allf.index(i)
             fs = allf[max(0, j - a.strip):j + a.strip + 1]
-            if use_dir:
+            if a.strip_oracle:                       # ORACLE: the true relative poses join the strip
+                r_ = Q.strip_points_oracle(fs, int(i), var, F, M, with_dir=use_dir)
+                q, sc, kind, nf = r_[:4]
+                qdir = r_[4] if use_dir else None
+            elif use_dir:
                 q, sc, kind, nf, qdir = Q.strip_points(fs, int(i), var, motion, with_dir=True)
             else:
                 q, sc, kind, nf = Q.strip_points(fs, int(i), var, motion)
@@ -227,7 +233,8 @@ def main():
         cq = cqd = None
         if cvar is not None:                          # the count set of the query (same frames, same scaling below)
             if a.strip:
-                r_ = Q.strip_points(fs, int(i), cvar, motion, with_dir=use_dir)
+                r_ = (Q.strip_points_oracle(fs, int(i), cvar, F, M, with_dir=use_dir) if a.strip_oracle else
+                      Q.strip_points(fs, int(i), cvar, motion, with_dir=use_dir))
                 cq, cqd = r_[0], (r_[4] if use_dir else None)
             else:
                 cq = Q.frame_points(int(i), cvar)[0]

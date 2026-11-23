@@ -260,3 +260,46 @@ def strip_points(frames: list[int], ref: int, variant: dict, motion: dict, merge
     if with_dir:
         return np.array(out_p), np.array(out_s), np.array(out_k), len(T), np.array(out_d)
     return np.array(out_p), np.array(out_s), np.array(out_k), len(T)
+
+
+def strip_points_oracle(frames: list[int], ref: int, variant: dict, F, M, merge_m: float | None = None,
+                        with_dir: bool = False):
+    """ORACLE diagnosis (night 2026-11-23; never a method): the strip of ``strip_points`` joined with the TRUE
+    relative poses of its images (truth similarities with the assumed 80 m) instead of the image motion; the same
+    merge of repeated detections (greedy by score, mean position, the direction of the strongest member)."""
+    merge_m = variant.get('merge_m', 3.0) if merge_m is None else merge_m
+    Rr, tr, sr = F.true_similarity(int(ref), M, 80.0)
+    hr = np.arctan2(Rr[1, 0], Rr[0, 0])
+    P, S, K, DIR = [], [], [], []
+    for f in frames:
+        q, sc, kind = frame_points(int(f), variant)
+        if not len(q):
+            continue
+        Rf, tf, sf = F.true_similarity(int(f), M, 80.0)
+        pm = sf * q @ Rf.T + tf                      # map frame
+        P.append(((pm - tr) @ Rr) / sr)               # into the query frame of ref
+        S.append(sc)
+        K.append(kind)
+        if with_dir:
+            DIR.append(np.mod(frame_dirs(int(f), variant) + np.arctan2(Rf[1, 0], Rf[0, 0]) - hr, np.pi))
+    if not P:
+        return (np.zeros((0, 2)), np.zeros(0), np.zeros(0, int), 0) + ((np.zeros(0),) if with_dir else ())
+    P, S, K = np.concatenate(P), np.concatenate(S), np.concatenate(K)
+    DIR = np.concatenate(DIR) if with_dir else None
+    from scipy.spatial import cKDTree
+    order = np.argsort(-S)
+    tree = cKDTree(P)
+    used = np.zeros(len(P), bool)
+    out_p, out_s, out_k, out_d = [], [], [], []
+    for i in order:
+        if used[i]:
+            continue
+        nb = [j for j in tree.query_ball_point(P[i], merge_m) if not used[j]]
+        used[nb] = True
+        out_p.append(P[nb].mean(0))
+        out_s.append(S[i] * np.sqrt(len(nb)))
+        out_k.append(K[i])
+        if with_dir:
+            out_d.append(DIR[i])
+    res = (np.array(out_p), np.array(out_s), np.array(out_k), len(frames))
+    return res + ((np.array(out_d),) if with_dir else ())
