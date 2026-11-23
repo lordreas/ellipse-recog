@@ -124,3 +124,28 @@ def test_triple_2d_engine_finds_similarity():
         assert res.accepted and np.hypot(*(res.t - c)) < 0.05
         assert abs(np.arctan2(res.R[1, 0], res.R[0, 0]) - th) < 1e-3
         assert abs(res.s - (s if scale == 'normalised' else 1.0)) < 1e-3
+
+
+def test_block_tuples_equal_map_tuples_without_ties():
+    """Map tuples built block by block (aerial/blocktuples.py) are the tuples of core.tuples.map_tuples."""
+    import tomllib
+    from pathlib import Path
+
+    from ellipse_recog.aerial.blocktuples import block_tuples
+    from ellipse_recog.core.engine import config_from_dict
+    from ellipse_recog.core.tuples import map_tuples
+    c = tomllib.load(open(Path(__file__).parents[1] / 'configs/aerial/p3_final/tri_harris5k.toml', 'rb'))['engine']
+    c = dict(c)
+    extra = c.pop('extra')
+    cfg = config_from_dict(c)
+    cfg.extra.update(extra)
+    rng = np.random.default_rng(3)
+    x = np.c_[rng.uniform(0, 1500, (700, 2)), np.zeros(700)]    # continuous: no ties of equal distances
+    t1, h1 = map_tuples(x, None, cfg)
+    t2, h2 = block_tuples(x, cfg, block_m=400.0)
+    k1 = np.asarray(t1, np.int64)
+    k2 = np.asarray(t2, np.int64)
+    o1, o2 = np.lexsort(k1.T[::-1]), np.lexsort(k2.T[::-1])
+    assert len(k1) == len(k2) > 1000
+    assert np.array_equal(k1[o1], k2[o2])
+    assert np.abs(np.asarray(h1, np.float32)[o1] - h2[o2]).max() < 1e-3
