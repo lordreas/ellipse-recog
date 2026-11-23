@@ -14,11 +14,14 @@ LOG=/home/leonard/git/ellipse-recog/data/work/demos/aerial/imgcheck/logs
 sets=()
 for id in "$@"; do
   st=${id##*-}
+  # pair names must be unique per hypothesis file (the matcher skips pairs whose output exists): a run key in front
+  # (PFX; the first run, tune-B24.8km-P5o200-dir-g512, was matched without it)
+  key=${PFX-$(echo "${id%-s?}" | tr -cd '[:alnum:]')}
   for n in $NS; do
-    sets+=(--set "a${n}${st}" "ic-h1000-$id-$TAG-mean_z-$MODE-n$n.csv" "ic-scores-h1000-$id-$TAG.npz" accepted 1)
-    sets+=(--set "c${n}${st}" "ic-h1000-$id-nim-$TAG-mean_z-$MODE-n$n.csv" "ic-scores-h1000-$id-nim-$TAG.npz" accepted 0)
+    sets+=(--set "${key}a${n}${st}" "ic-h1000-$id-$TAG-mean_z-$MODE-n$n.csv" "ic-scores-h1000-$id-$TAG.npz" accepted 1)
+    sets+=(--set "${key}c${n}${st}" "ic-h1000-$id-nim-$TAG-mean_z-$MODE-n$n.csv" "ic-scores-h1000-$id-nim-$TAG.npz" accepted 0)
   done
-  sets+=(--set "n${NMAX}${st}" "ic-h1000-$id-nim-$TAG-mean_z-$MODE-n$NMAX.csv" "ic-scores-h1000-$id-nim-$TAG.npz" chosen 0)
+  sets+=(--set "${key}n${NMAX}${st}" "ic-h1000-$id-nim-$TAG-mean_z-$MODE-n$NMAX.csv" "ic-scores-h1000-$id-nim-$TAG.npz" chosen 0)
 done
 tag="_h1000_${1%-s0}"
 OMP_NUM_THREADS=1 nice -n 10 scripts/tools/mem_run.sh 4 env -u PYTHONPATH uv run python scripts/aerial/ic_roma_prep.py \

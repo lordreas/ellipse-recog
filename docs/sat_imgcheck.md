@@ -204,6 +204,29 @@ hypothesis is wrong). Thresholds: the frozen ones (single 5.057, strips 4.813 at
 - **N = 20 against N = 100 at 625 km2** (per piece): N = 20 loses 5 single images (146 against 151) and 7 strips (136
   against 143) and has no false acceptance; N = 100 costs 5 times more time.
 
+### 5.1 625 km2, second pass of the pieces agent (dense count set; strips with query cap 4,096)
+
+Lists `pc-hyp1000-pc-tune-B12.5km-P5-dircd12k-g512-s0` (single images) and `...-dircd12kq4k-g512-s3` (strips) with
+their controls `-nim`, scored with the GPU scorer at N = 300 (the first 300 of the 1,000-lists); thresholds unchanged
+(the frozen N = 100 values at every N). Files `results/ic-h1000-tune-B12.5km-P5-dircd12k[q4k]-g512-s{0,3}[-nim]-gpu05-mean_z-thrall100-n{100,300}.csv`.
+
+| Query | N | Geometry found | True in N (oracle) | Found | Near | Wrong place | Own control accepted | Pieces agent's control accepted | With the RoMa stage: found / wrong / control accepted |
+|---|---|---|---|---|---|---|---|---|---|
+| single image | 100 | 21 | 154 | **154** | 1 | **0** | 0 | 0 | 148 / 0 / 0 |
+| single image | 300 | 21 | 162 | **162** | 1 | **0** | 0 | 0 | 156 / 0 / 0 |
+| strip of 7 | 100 | 19 | 162 | **162** | 0 | **0** | 0 | 0 | 162 / 0 / 0 |
+| strip of 7 | 300 | 19 | 168 | **168** | 1 | **0** | 0 | 0 | 168 / 0 / 0 |
+
+- Found = true in N in every row, 0 wrong places, 0 control acceptances (204 queries x 4 controls). The tail formula
+  thresholds for N = 300 (5.34 / 5.07) would lose 1 single image and 1 strip.
+- Tail of the wrong scores at N = 300 (about 61,000 wrong hypotheses per run): u 2.92-3.06, beta 0.24-0.27, largest
+  4.66 (single), 4.39 (strips); no wrong hypothesis above a frozen threshold.
+- RoMa stage: 6 single images refused at both N (frames where RoMa finds no matches), no strip refused (smallest n3
+  of a true strip acceptance 25); the 408 control look-alikes have n3 6 at most.
+- The first RoMa pass on these lists reused the outputs of the 2,460 km2 lists for 393 pairs with equal names (the
+  pair name had no run key); those results were discarded, the files of that pass removed, and the stage was run
+  again with a run key in every pair name (`ic_roma_h1000.sh`). The numbers above are from the second run.
+
 ## 6. 2,460 km2 with the frozen rule and the thresholds of 100 km2 unchanged (tune part)
 
 Hypothesis files of the pieces agent: 100 pieces of 5 km with 200 m overlap, direction on, 512 bins per piece, the
