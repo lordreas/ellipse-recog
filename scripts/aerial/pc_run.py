@@ -134,6 +134,9 @@ def main():
     ap.add_argument('--half', type=float, required=True)
     ap.add_argument('--size', type=float, default=5000.0)
     ap.add_argument('--margin', type=float, default=400.0, help='landmarks kept around a piece core (m)')
+    ap.add_argument('--piece-dirs', action='store_true',
+                    help='map directions per piece from the chunk files (pieces whose chunks are not all there yet are '
+                         'skipped; run again later); pieces nearest the centre first')
     ap.add_argument('--overlap', type=float, default=0.0,
                     help='pieces own the triples whose first landmark lies in the core widened by this (m)')
     ap.add_argument('--config', default='configs/aerial/p3_final/tri_harris5k_cap64m.toml')
@@ -204,7 +207,7 @@ def main():
     if use_dir:
         if not a.map_dir:
             raise SystemExit('the dir_* options of the config need --map-dir')
-        mdir_all = PC.box_dirs(a.map, a.half, a.map_dir)
+        mdir_all = None if a.piece_dirs else PC.box_dirs(a.map, a.half, a.map_dir)
     Qs = queries(a.part, a.strips, V[a.qvariant or a.variant], height, run.get('height_source', 'nominal'), limit=a.limit,
                  with_dir=use_dir)
     rdir = f'{OUT}/pieces_runs/{a.tag}'
@@ -215,6 +218,10 @@ def main():
                 lo=grid.lo.tolist(), hi=grid.hi.tolist(), map_dir_pieces=mdir, prefixes=PREFIXES)
     json.dump(meta, open(f'{rdir}/meta.json', 'w'), indent=1)
     first = True
+    if a.piece_dirs:                                   # nearest the centre first (the extraction runs outward)
+        cen = (grid.lo + grid.hi) / 2
+        pieces = sorted(pieces, key=lambda p: float(np.abs((grid.box(p)[0] + grid.box(p)[1]) / 2 - cen).max()))
+    skipped = []
     for p in pieces:
         if all(os.path.exists(f'{rdir}/s{st}/{p:04d}.npz') for st in a.strips):
             continue
@@ -230,7 +237,15 @@ def main():
             pe.c0, pe.c1, pe.p = lo, hi, 0
             del z
         else:
-            pe = PC.PieceEngine.from_file(f'{mdir}/{p:04d}.npz', cfg, sel, warmup=first, mdir_all=mdir_all)
+            md = None
+            if use_dir and a.piece_dirs:
+                md = PC.piece_dirs(np.load(f'{mdir}/{p:04d}.npz')['x'], a.map, a.half, a.map_dir)
+                if md is None:
+                    skipped.append(p)
+                    log(f'piece {p}: map directions not complete yet, skipped')
+                    continue
+            pe = PC.PieceEngine.from_file(f'{mdir}/{p:04d}.npz', cfg, sel, warmup=first, mdir_all=mdir_all,
+                                          mdir_piece=md)
         first = False
         info = dict(p=p, load_s=pe.load_s, n_tuples=pe.n_tuples, n_landmarks=len(pe.xm), map_bytes=pe.map_bytes,
                     select=pe.select, c0=np.asarray(pe.c0).tolist(), c1=np.asarray(pe.c1).tolist())
@@ -262,7 +277,8 @@ def main():
                  s=np.array([r['s'] for r in Qs[st]]), e=np.array([r['e'] for r in Qs[st]]),
                  n_=np.array([r['n_'] for r in Qs[st]]),
                  extent=np.array([np.abs(r['q']).max() if len(r['q']) else 0.0 for r in Qs[st]]))
-    log(f'done; host peak {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2 ** 20:.2f} GB')
+    log(f'done; {len(skipped)} pieces skipped (directions not complete): {skipped}; host peak '
+        f'{resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2 ** 20:.2f} GB')
 
 
 if __name__ == '__main__':

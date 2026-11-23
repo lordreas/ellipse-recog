@@ -118,7 +118,7 @@ def per_query(meta, qz, P, pids, B: int, cfg, drop=(), excl: float = 50.0, gc: b
         r.update(top=int(c[top]), votes=int(v[top]), ratio=c[top] / max(k2, 1), present=best is not None,
                  log10_nfa=det['log10_nfa'], log10_nfa_nolocal=log10_nfa(int(c[top]), n, p, fits),
                  gumbel=gumbel(int(c[top]), others, len(keep)),
-                 margin=int(c[top]) - (max(others) if others else 0), gap1=g1, gap10=g10, tail=tail,
+                 margin=int(c[top]) - (max(others) if others else 0), gap1=g1, gap10=g10, tailz=tail,
                  true=bool(dt <= 10 and da <= 5),
                  wrong=bool(dt > 50), P=len(keep), fits=fits)
         out.append(r)
@@ -126,7 +126,7 @@ def per_query(meta, qz, P, pids, B: int, cfg, drop=(), excl: float = 50.0, gc: b
 
 
 SCORES = dict(bound=lambda d: -d.log10_nfa, bound_nolocal=lambda d: -d.log10_nfa_nolocal,
-              gap1=lambda d: d.gap1.astype(float), gap10=lambda d: d.gap10.astype(float), tail=lambda d: d.tail,
+              gap1=lambda d: d.gap1.astype(float), gap10=lambda d: d.gap10.astype(float), tail=lambda d: d.tailz,
               gumbel=lambda d: d.gumbel, margin=lambda d: d.margin.astype(float))
 
 

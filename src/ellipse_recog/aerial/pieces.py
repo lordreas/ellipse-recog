@@ -179,6 +179,40 @@ def box_dirs(map_name: str, half_m: float, det: str) -> np.ndarray:
     return d
 
 
+def piece_dirs(xp: np.ndarray, map_name: str, half_m: float, det: str):
+    """Directions of the landmarks ``xp`` (N, 2) of one piece from the chunk files of detector ``det`` that cover
+    them (exact match by coordinates, NaN where there is none), or None if a chunk of the box that the piece needs is
+    not on disk yet (the extraction of the directions may still run)."""
+    import sys
+    import tomllib
+    import pandas as pd
+    from .queries import det_select
+    from .satmap import BIG, REPO, SHIFT
+    sys.path.insert(0, os.path.join(REPO, 'scripts', 'aerial'))
+    from bigmap_frontend import CORE, E0, N0, chunk_list
+    var = {**tomllib.load(open(f'{REPO}/configs/aerial/variants.toml', 'rb'))[map_name[4:]], 'det': det}
+    shift = np.asarray(json.load(open(SHIFT))['shift_en']) if os.path.exists(SHIFT) else np.zeros(2)
+    lo, hi = xp.min(0) + shift, xp.max(0) + shift
+    box = set(chunk_list(half_m / 1000.0))
+    X, D = [], []
+    for i in range(int(np.floor((lo[0] - E0) / CORE)) - 1, int(np.floor((hi[0] - E0) / CORE)) + 2):
+        for j in range(int(np.floor((lo[1] - N0) / CORE)) - 1, int(np.floor((hi[1] - N0) / CORE)) + 2):
+            if (i, j) not in box:
+                continue
+            f = f'{BIG}/{det}/{i}_{j}.npz'
+            if not os.path.exists(f):
+                return None
+            z = np.load(f)
+            k = det_select(z, var)
+            X.append(z['x'][k] - shift)
+            D.append(z['dir1'][k])
+    a = pd.DataFrame({'x': xp[:, 0], 'y': xp[:, 1], 'i': np.arange(len(xp))})
+    b = pd.DataFrame({'x': np.concatenate(X)[:, 0], 'y': np.concatenate(X)[:, 1], 'd': np.concatenate(D)}) \
+        .drop_duplicates(['x', 'y'])
+    m = a.merge(b, on=['x', 'y'], how='left').sort_values('i')
+    return m['d'].to_numpy(np.float64)
+
+
 def box_of(map_name: str, half_m: float):
     """The map box (lo, hi) of ``maps.build_map`` for the real larger maps (centre of ``satmap.big_points``)."""
     if not map_name.startswith('big_'):
@@ -597,10 +631,10 @@ class PieceEngine:
         return m
 
     @classmethod
-    def from_file(cls, path: str, cfg, map_select=None, mdir_all=None, **kw):
+    def from_file(cls, path: str, cfg, map_select=None, mdir_all=None, mdir_piece=None, **kw):
         z = np.load(path)
-        pe = cls(z['x'], z['tuples'], z['hashes'], cfg, map_select, gid=z['gid'],
-                 mdir=None if mdir_all is None else mdir_all[z['gid']], **kw)
+        md = mdir_piece if mdir_piece is not None else (None if mdir_all is None else mdir_all[z['gid']])
+        pe = cls(z['x'], z['tuples'], z['hashes'], cfg, map_select, gid=z['gid'], mdir=md, **kw)
         pe.c0, pe.c1, pe.p = z['c0'], z['c1'], int(z['p'])
         return pe
 
