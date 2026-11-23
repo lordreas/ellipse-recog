@@ -147,3 +147,73 @@ middle image is enough.
 - The highest wrong scores: 4.74 (single frame 1716, a village image against a bare slope with dark dots 2.1 km
   away) and 4.48 (strip frame 1116). They are the noise tail of the correlation (no similar structure by eye), below
   the threshold by 0.3.
+
+## 5. 625 km2 with the frozen rule and the thresholds of 100 km2 unchanged (tune part)
+
+Hypothesis files of the pieces agent (25 pieces of 5 km, direction on, 512 bins): the per-piece variant
+`pc-hyp-pc-tune-B12.5km-P5-dir-g512-s{0,3}` (main result) and the global-choose variant `...-g512gc-s{0,3}`
+(comparison); their not-in-map controls `...-s{0,3}-nim` (the map without the piece of the flight area: every
+hypothesis is wrong). Thresholds: the frozen ones (single 5.057, strips 4.813 at N = 100; 4.275 / 4.126 at N = 5,
+4.637 / 4.443 at N = 20). Files `results/ic-tune-B12.5km-P5-dir-g512[gc]-s{0,3}[-nim]-grad05-mean_z-thrall-n{5,20,100}.csv`
+(`-thrhalf`: the half thresholds of 100 km2; same counts in every row).
+
+| Hypotheses | Query | N | Geometry: found (true first) | True in N | Found | Near | Wrong place | Own not-in-map control accepted | Pieces agent's not-in-map control accepted |
+|---|---|---|---|---|---|---|---|---|---|
+| per piece | single image | 5 | 28 (109) | 129 | **129** | 0 | **0** | 0 / 204 | 0 / 204 |
+| per piece | single image | 20 | 28 (109) | 146 | **146** | 1 | **0** | 0 / 204 | 0 / 204 |
+| per piece | single image | 100 | 28 (109) | 151 | **151** | 1 | **0** | **0** / 204 | **0** / 204 |
+| per piece | strip of 7 | 5 | 64 (118) | 128 | **128** | 0 | **0** | 0 / 204 | 0 / 204 |
+| per piece | strip of 7 | 20 | 64 (118) | 136 | **136** | 1 | **0** | 0 / 204 | 0 / 204 |
+| per piece | strip of 7 | 100 | 64 (118) | 143 | **143** | 1 | **0** | **1** / 204 | **1** / 204 |
+| global choose | single image | 5 | 41 (108) | 128 | 128 | 1 | 0 | 0 / 204 | 0 / 204 |
+| global choose | single image | 20 | 41 (108) | 132 | 132 | 1 | 0 | 0 / 204 | 0 / 204 |
+| global choose | single image | 100 | 41 (108) | 142 | 141 | 1 | 0 | 0 / 204 | 0 / 204 |
+| global choose | strip of 7 | 5 | 74 (103) | 111 | 111 | 1 | 0 | 0 / 204 | 0 / 204 |
+| global choose | strip of 7 | 20 | 74 (103) | 116 | 116 | 1 | 0 | 0 / 204 | 0 / 204 |
+| global choose | strip of 7 | 100 | 74 (103) | 120 | 120 | 1 | 0 | 0 / 204 | 0 / 204 |
+
+- **The thresholds hold.** With the per-piece hypotheses the image check finds every query whose true hypothesis is
+  among the N (151 single images and 143 strips at N = 100, against 28 and 64 found by the geometry alone), with 0
+  wrong places.
+- **One false acceptance in the strip controls** (the same hypothesis in both controls): strip frame 5866, a
+  hypothesis 12.5 km away (rank 43 by count in the in-map list, 39 in the pieces agent's control), mean z 5.25
+  against the strip threshold 4.81 (the single-image threshold 5.06 is also below it). By eye: a village street in
+  the same direction with houses on both sides; the road edges and the roof rows give the correlation. In the in-map
+  run the true hypothesis of this query scores 18.3 and is chosen, so the in-map count is not affected. The strip
+  mosaic lowers the score of this hypothesis to 4.86 (true 17.9): not a clear separation either. At N = 5 and 20 it is
+  not in the list (largest control score 3.80 and 4.13).
+- **The tail of the wrong scores does not move with the map size** (mean z, all wrong hypotheses of a run, N = 100):
+
+| Run | Wrong hypotheses | 99th percentile u | Mean excess beta | 99.9th percentile | Largest | Threshold the run would fit itself | Wrong hypotheses above 5.057 / 4.813 |
+|---|---|---|---|---|---|---|---|
+| 100 km2 single | 20,143 | 3.25 | 0.261 | 3.83 | 4.74 | 5.06 | 0 / 0 |
+| 100 km2 strips | 20,191 | 3.23 | 0.229 | 3.77 | 4.48 | 4.81 | 0 / 0 |
+| 625 km2 per piece, single | 20,227 | 3.10 | 0.252 | 3.63 | 4.32 | 4.84 | 0 / 0 |
+| 625 km2 per piece, strips | 20,223 | 3.11 | 0.295 | 3.83 | 5.25 | 5.15 | 1 / 1 |
+| 625 km2 per piece, single, pieces control | 20,400 | 3.08 | 0.238 | 3.60 | 4.32 | 4.72 | 0 / 0 |
+| 625 km2 per piece, strips, pieces control | 20,400 | 3.06 | 0.289 | 3.78 | 5.25 | 5.05 | 1 / 1 |
+| 625 km2 global choose, single | 20,241 | 3.16 | 0.275 | 3.79 | 4.49 | 5.07 | 0 / 0 |
+| 625 km2 global choose, strips | 20,264 | 3.17 | 0.255 | 3.79 | 4.28 | 4.93 | 0 / 0 |
+| 625 km2 global choose, single, pieces control | 20,400 | 3.15 | 0.279 | 3.80 | 4.49 | 5.07 | 0 / 0 |
+| 625 km2 global choose, strips, pieces control | 20,400 | 3.15 | 0.261 | 3.80 | 4.28 | 4.95 | 0 / 0 |
+
+  The only wrong scores above a frozen threshold are the frame-5866 hypothesis (in both per-piece strip files). Without
+  it the largest wrong score of all 625 km2 runs is 4.50. The image score of one hypothesis depends on the drone image and on the satellite crop
+  only, not on the map size; what grows with the map is the chance that a structured look-alike (a street in the
+  same direction) is among the N hypotheses. One such case in about 180,000 wrong hypotheses at 625 km2.
+- **N = 20 against N = 100 at 625 km2** (per piece): N = 20 loses 5 single images (146 against 151) and 7 strips (136
+  against 143) and has no false acceptance; N = 100 costs 5 times more time.
+
+## 6. Cost
+
+- **Time per hypothesis** (one thread, `nice 10`, under load; three other agents on the machine): 27.4-27.6 ms at
+  100 km2, 20.0-23.2 ms at 625 km2 (median of the runs). Steps (median of 200 hypotheses at 625 km2): satellite
+  crop from the tiles 5.2 ms (JPEG decode and one affine warp), area resampling to 0.5 m 3.6 ms, gradient fields
+  1.6 ms, six FFTs for the correlation 10.5 ms; total 21.7 ms. Per query: N = 100 2.0-2.8 s, N = 20 0.4-0.6 s
+  (scales with N; the template FFT once per query is about 20 ms). The strip mosaic: 34.7 ms per hypothesis.
+- **GPU:** none. **Host memory:** below the 4 GB limit of the runs (one drone image, one crop and 512 decoded tiles
+  of 192 KB in the cache).
+- **Per km2 of map:** the image check reads the satellite tiles at query time, so the tiles are part of the map:
+  zoom 19 as stored, 9.7 GB for the 731,025 tiles of the +-25 km box (about 3.9 MB per km2, against 0.88 MB per km2
+  for the landmark map). Nothing is precomputed per km2. Grey at 0.5 m (what the score uses) would be 4 MB per km2
+  raw; a compressed copy at that resolution was not measured.
