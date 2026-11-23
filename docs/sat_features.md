@@ -265,7 +265,9 @@ points, detector `harris05_d5k_ow4`): chunk files `data/work/demos/aerial/cache/
 the same points in the same order as `cache/bigmap/harris05_d5k/<i>_<j>.npz` except one chunk at +-12.5 km
 (75 against 74 points; `satmap.map_dirs` aligns by position, one point gets no direction). Read with
 `satmap.map_dirs('big_d_harris05_d5k_z19', half_m, 'harris05_d5k_ow4')` or `run.py --map-dir harris05_d5k_ow4`.
-C_TIME
+Extraction: 171,810 chunks (the whole +-24.8 km box), complete on 2026-11-23 at 21:23; about 400 km2/h per core
+(tile decode, Harris, orientation; under load), 6 jobs of one core and less than 3 GB each, about 55 min for the box;
+1.7 GB on disk.
 
 ## D. Plots
 
@@ -300,4 +302,6 @@ points, detector `harris05_d5k_ow4`): chunk files `data/work/demos/aerial/cache/
 the same points in the same order as `cache/bigmap/harris05_d5k/<i>_<j>.npz` except one chunk at +-12.5 km
 (75 against 74 points; `satmap.map_dirs` aligns by position, one point gets no direction). Read with
 `satmap.map_dirs('big_d_harris05_d5k_z19', half_m, 'harris05_d5k_ow4')` or `run.py --map-dir harris05_d5k_ow4`.
-C_TIMEMD
+Extraction: 171,810 chunks (the whole +-24.8 km box), complete on 2026-11-23 at 21:23; about 400 km2/h per core
+(tile decode, Harris, orientation; under load), 6 jobs of one core and less than 3 GB each, about 55 min for the box;
+1.7 GB on disk.MD
