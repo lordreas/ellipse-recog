@@ -298,6 +298,11 @@ would give 5.34 / 5.66 (single, N = 300 / 1,000) and 5.07 (strips, N = 300). Fil
   are the frames of section 8), refuses the 5966 control acceptance, and lets no look-alike through (largest n3 of the
   408 control look-alikes at N = 300: 1 single, 6 strips). 214 ms per pair here (GPU shared).
 - Time with the GPU scorer: 3.6 ms per hypothesis (3.6 s per query at N = 1,000, 1.1 s at N = 300).
+- **Model against observation over all pieces-agent controls of the night** (every hypothesis wrong): the frozen
+  thresholds were set so that one wrong hypothesis exceeds them with a probability of 1e-5. Single images: 306,000
+  control hypotheses (625 km2 per piece and global choose at N = 100, 2,460 km2 at N = 1,000, 625 km2 second pass at
+  N = 300), 3.1 expected above 5.057, 0 observed. Strips: 163,200 (the same runs, 2,460 km2 and the second pass at
+  N = 300), 1.6 expected above 4.813, 2 observed (frames 5866 and 5966, both strips of village streets).
 
 ## 7. Cost
 
