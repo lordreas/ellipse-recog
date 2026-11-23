@@ -69,8 +69,10 @@ def plot_b():
     series = {'without directions': ('c64', 'c64'),
               'with directions (10 deg, filter and count)': ('c64_f10n10', 'c64_f10n10'),
               'with directions and the dense count set': ('c64_f10n10_cd12k', 'c64_f10n10_cd12k'),
-              'same, strips with a query cap of 4,096': (None, 'c64_q4k_f10n10_cd12k')}
-    fig, (a1, a2) = plt.subplots(1, 2, figsize=(12, 4.8))
+              'same, strips with a query cap of 4,096': (None, 'c64_q4k_f10n10_cd12k'),
+              'same, lookup tolerance 2.5 m (single) / 3 m (strips, cap 4,096)': ('c64_h25_f10n10_cd12k',
+                                                                                 'c64_q4k_h30_f10n10_cd12k')}
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(16, 5.2))
     for lab, (c0, c3) in series.items():
         km0, cand, found_s, km3, found_t = [], [], [], [], []
         for sz, k in sizes:
@@ -86,7 +88,8 @@ def plot_b():
                 km3.append(k)
                 found_t.append(int(pd.read_csv(f3).found.sum()))
         if km0:
-            a1.plot(km0, cand, marker='o', label=lab)
+            if 'count set' not in lab:                # the count set does not change the candidates
+                a1.plot(km0, cand, marker='o', label=lab)
             a2.plot(km0, found_s, marker='o', label=f'{lab}, single images')
         if km3:
             a2.plot(km3, found_t, marker='s', ls='--', label=f'{lab}, strips of 7' if c0 else lab)
@@ -99,8 +102,8 @@ def plot_b():
     a2.set_xscale('log')
     a2.set_xlabel('map area (km2)')
     a2.set_ylabel('found of 204 tune queries')
-    a2.set_title('Found on tune (cap 64 M, tolerance 2 m)')
-    a2.legend(fontsize=7, loc='lower left')
+    a2.set_title('Found on tune (single map, cap 64 M)')
+    a2.legend(fontsize=7, loc='upper left', bbox_to_anchor=(1.01, 1.0))
     fig.tight_layout()
     fig.savefig(f'{FIG}/candidates_found_vs_area.png', dpi=150)
     plt.close(fig)

@@ -13,7 +13,9 @@ angle, modulo 90 deg, 4 m window) survives drone to satellite (86% of the true m
 56 / 25 to 98 / 91 / 89 / 72 single images at 1.27 / 25 / 100 / 625 km2 (cap 64 M), with no wrong place, and the test
 keeps 3% of the candidates. A denser corner set used only in the count (12,000 per km2 with directions) adds 6-15
 single images (113 / 105 / 102 / 78), still with no wrong place and no not-in-map answer; a query cap of 4,096 triples
-lifts the strips of 7 above the single images (25 km2: 112 against 84). Learned detectors (DeDoDe, ALIKED, DISK, XFeat),
+lifts the strips of 7 above the single images (25 km2: 112 against 84; 625 km2: 85 against 61, single images 78).
+A lookup tolerance of 2.5 m (single images) / 3 m (strips) adds more at 25 / 100 km2 (113 / 108 single images, 124 /
+121 strips; not run at 625 km2), still with no wrong place and no not-in-map answer. Learned detectors (DeDoDe, ALIKED, DISK, XFeat),
 a local corner selection, mixed line landmarks and second corner attributes do not beat the Harris corners with the
 direction. Sections: A direction, B other key points, C at scale, E failure analysis and front-end checks, F the
 direction in the lookup key (design note), D plots.
@@ -315,7 +317,11 @@ triples: with 4,096 (`configs/aerial/ft/c64_q4k_f10n10.toml`) the strip of 7 fin
 72 landmarks). Engine time of the strip 114 ms against 71 ms (25 km2, under load). At 100 km2 the strip of 7 with
 the cap of 4,096 finds 105 (cap 1,024: 84; single image 102), 0 wrong, 0.33 s per query (97 million candidates before
 the direction test, 3.1 million after); not-in-map test (1.27 km2, strips, cap 4,096): 0 of 204 answered.
-Q4K_625
+At 625 km2 the strip of 7 with the cap of 4,096 finds 85 (cap 1,024: 61; single image 78), true group first 96,
+0 wrong place (`ft-tune-B12.5km-c64_q4k_f10n10_cd12k-s3`): 574 million candidates per query before the direction
+test, 19.3 million after it; the lookup runs in pieces of 128 query triples (option `dir_chunk`, the same kept
+list as one pass, test in `tests/test_aerial.py`) to stay under the 8 GB GPU limit; GPU peak 5.7 GB, host peak
+7.1 GB, 6.7 s per query under load (the single image: 0.81 s).
 
 At 625 km2 the direction test keeps 6.5 million of 214 million candidates per query (3%), so the 64 M cap cuts no
 query; 0.93 s per query under load, host peak 4.7 GB. At 2,460 km2 a query makes about 840 million candidates
@@ -491,8 +497,12 @@ test removes 97% afterwards (625 km2: 214 million enumerated, 6.5 million kept; 
 - `found_again_vs_chance.png`: found-again share against chance share per detector (tune, 3 m, truth side; one
   point per detector; the diagonal is chance level). Harris corners lie highest above the diagonal; every learned
   detector lies close to it.
-- `candidates_found_vs_area.png`: candidates per query (after the direction test) and found on tune against the map
-  area, with and without the edge directions (cap 64 M, lookup tolerance 2 m).
+- `candidates_found_vs_area.png`: left, candidates per query (median, after the direction test when it is on)
+  against the map area, without and with the edge directions and with the lookup tolerance of 2.5 m (single images);
+  right, found on tune (single map, cap 64 M) against the map area, single images and strips of 7: without the
+  directions, with the directions, with the dense count set, the strips with the query cap of 4,096, and the lookup
+  tolerance of 2.5 m (single images) / 3 m (strips; 25 and 100 km2 only). The dense count set does not change the
+  candidates, so it has no line on the left.
 
 ## Commands
 
