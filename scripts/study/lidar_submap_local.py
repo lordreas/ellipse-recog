@@ -1,4 +1,4 @@
-"""Local term of the bound (engine option ``nfa_local``, lead's commit 0795c2c) on the submap rows of Glen Shields
+"""Local term of the bound (engine option ``nfa_local``, lead's commit 9539876) on the submap rows of Glen Shields
 validation that gave wrong answers (docs/scale_submap.md, section "Local term of the bound (variant)").
 
 Without the term: the stored runs of section 2 (same queries, same engine path). With the term: runs

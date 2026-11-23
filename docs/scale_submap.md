@@ -360,7 +360,7 @@ D, other seasons).
 
 ## Local term of the bound (variant)
 
-Lead's request (engine option `nfa_local`, commit 0795c2c): the rows of section 2 with a wrong answer, rerun on Glen
+Lead's request (engine option `nfa_local`, commit 9539876): the rows of section 2 with a wrong answer, rerun on Glen
 Shields validation without ICP with `engine.extra.nfa_local = true` (driver option `--extra nfa_local=true`; the
 method passes `engine.extra` through unchanged), plus the chosen row and the one-scan row. Without the term: the
 stored runs of section 2 on the same 523 queries (same engine path; the term only adds to the bound). Runs

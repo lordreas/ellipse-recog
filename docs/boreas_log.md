@@ -390,7 +390,7 @@ hold-out: `boreas-2021-02-02-14-07` (winter), `boreas-2021-08-05-13-34`
 (summer), `boreas-2021-11-23-14-27` (one year after the map). Sets `H` (same
 view, 1,352 queries) and `HD` (opposite view, 1,018) in `configs/splits`; the
 existing rows of the split files are unchanged. All configurations were
-frozen at commit `58348e0` before the first hold-out frame was read
+frozen at commit `a0a5ac5` before the first hold-out frame was read
 (`scripts/boreas/run_holdout.sh`); runs `holdout-*`. No choice of any kind
 may be made on these sets.
 
@@ -401,7 +401,7 @@ may be made on these sets.
   was tuned on any set. Runs `megaloc-*` on all eight sets start after the
   hold-out `visual` group so they do not slow that budget-limited run.
 
-### Hold-out results (2026-11-11, frozen at 58348e0; all queries of the three sessions)
+### Hold-out results (2026-11-11, frozen at a0a5ac5; all queries of the three sessions)
 
 Place level / (0.25 m, 2 deg) before ICP, H (same view) and HD (opposite view):
 `ours_refit_p06_polish` 92 / 89 and 90 / 86; `ours_refit_polish` 86 / 86 and
@@ -415,7 +415,7 @@ and 52 / 29; `std` 54 / 15 and 37 / 6. Wrong answers: `ours` variants 0 of
 
 ### MegaLoc baseline, all eight sets (2026-11-11, runs `megaloc-abc`, `megaloc-de`, `megaloc-h`)
 
-Runs at commit `aac5cb7`, machine otherwise idle, 2 s budget. Test split,
+Runs at commit `7f7cdd9`, machine otherwise idle, 2 s budget. Test split,
 place level / (0.25 m, 2 deg) before ICP [after ICP]:
 A 100 / 97 [100], B 4 / 0 [3], B2 3 / 0 [1], C 92 / 73 [91], D 2 / 0 [1].
 Per session C: snow 100 / 89, rain 100 / 97, summer 100 / 93, night 67 / 13;
@@ -1913,7 +1913,7 @@ Counts below are recomputed by the lead from `results.parquet` of each run (foun
   5,423, FB 560, FC 2,045 found (frozen 5,380, 555, 1,963), FC after ICP 1,923, FE 10 answered, FN 0, no near or
   wrong answer; Glen Shields test 3,821 found (frozen 3,818), 3,816 after ICP, none on E. `min_obs` 3 with the
   stop list: freeway 5,361, 553, 1,821; test 3,807. (The agent's test table repeated the before-ICP numbers in
-  its after-ICP column; corrected in commit 5603fab.)
+  its after-ICP column; corrected in commit d9362a1.)
 - **Features** (evening): the chosen key finds 389 of 414 on validation (frozen 387), 3,814 on the test (3,818),
   862 against 873 on the freeway stretch queries, no wrong answer; the agent's verdict is not to build the key.
 
@@ -1945,7 +1945,7 @@ What happened ([wrong_cap4m.py](../scripts/study/wrong_cap4m.py), figure
 
 `core/decision.py`: `NFA_SHIFTS` (32 poses: the top group's pooled pose moved by 6, 10, 14 and 18 m in 8
 directions each, same heading), `log10_local`, `decide_nfa(..., shift_counts=)`; engine option `nfa_local`
-(`core/engine.py`), commit 0795c2c. The query is counted at the 32 shifted poses with the rule of the group
+(`core/engine.py`), commit 9539876. The query is counted at the 32 shifted poses with the rule of the group
 count. Each shifted pose is one more test with its own measured chance rate c_s / n:
 
     H P(Binomial(n, p) >= k) + sum over s of P(Binomial(n, c_s / n) >= k) < 0.01
@@ -2034,7 +2034,7 @@ Live runs on kernels, `--no-refine`; found = within 2 m and 5 deg before ICP; ti
   All FE and FN answers are at the right place.
 - Cap 4 million with the term: GPU peak 786 MB with the 436 MB map (working memory 350 MB), engine time 15.5 ms
   median, 34 ms p95, 113 ms largest (under load).
-- Stop list in the kernel method (`map_select`, commit 275ac23): `scale-k-gs-validation-tri_k_stop-nr` gives the
+- Stop list in the kernel method (`map_select`, commit 172c135): `scale-k-gs-validation-tri_k_stop-nr` gives the
   found queries of the map agent's PyTorch run `scale-m-stop-rand-val` (`tri_stop_rand20`): 386, none lost, none
   gained.
 - **Combined variant** `ours_gpu_tri_comb` (reference triples on kernels + stop list 20% + cap 4 million + decision
@@ -2235,7 +2235,7 @@ Details, tables and commands: [scale_vote3d.md](scale_vote3d.md). Run ids `scale
 
 ## 2026-11-19: the query path on the processor (agent "cpu")
 
-Details, commands and tables: [scale_cpu.md](scale_cpu.md). Commits 3f5f88b, 095f590, 50764ef and the documentation
+Details, commands and tables: [scale_cpu.md](scale_cpu.md). Commits f868345, cfc89e2, 638d456 and the documentation
 commit.
 
 - **Methods** `ours_cpu_tri_comb` and `ours_cpu_quad_comb` (and `_store`, `_cw`, `_ispc`) in freeway_gpu.toml and
@@ -2262,7 +2262,7 @@ commit.
 
 ## 2026-11-19: end-to-end on Oxford Spires; objects plus three-plane corners with a tag weight (agent "spires")
 
-Details, tables and commands: [spires_e2e.md](spires_e2e.md). Code commit 79d39ac. Runs `scale-x-*`. Nothing tuned;
+Details, tables and commands: [spires_e2e.md](spires_e2e.md). Code commit a2b5871. Runs `scale-x-*`. Nothing tuned;
 every method value is the frozen Boreas value.
 
 - **Christ Church 03 against 02 (252 queries), frozen methods.** Best: plane clusters on 1 s submaps with
@@ -2318,7 +2318,7 @@ checked copy of `v3_quat_nb_q` and `ours_gpu_tri_comb`).
 
 ## 2026-11-20: the upright-free quad reference on the CPU; 16-byte against 8-byte quads (agent "cpu3d")
 
-Details, tables and commands: [scale_cpu3d.md](scale_cpu3d.md). Code commits 5be0744, 50a1101, b904bd7 (and the
+Details, tables and commands: [scale_cpu3d.md](scale_cpu3d.md). Code commits ed08b9c, 06f056f, 990de6f (and the
 documentation commit). Runs `scale-c3-*`.
 
 - **8-byte map quads under the upright-free bins** (`v3_quat_nb_q8` = `v3_quat_nb_q` with `idx=16`, GPU): the same
@@ -2331,7 +2331,7 @@ documentation commit). Runs `scale-c3-*`.
   - the per-item maths of the upright-free bins moved unchanged from `gpu/cuda/vote3d.cu` into
     `gpu/cuda/item_math.cuh` (`v3_rf`, `v3_quat`, `v3_rotbin`, `v3_cellquat`, `v3_field`, `v3_key`, `v3_decode`,
     `v3_inrow`; new names for inline code: `v3_nbkey` = loop body of `v3_nbsum`, `v3_query_frame` = body of
-    `v3_frame`). PTX against 62f7405: every module byte-identical except `v3_frame` (same instructions, other order)
+    `v3_frame`). PTX against 185493e: every module byte-identical except `v3_frame` (same instructions, other order)
     and `v3_nbsum` (integer moves); `v3_nbsum` before and after gives the same rows on every rotation cell of the cube;
     run `scale-c3-gpu-gs-val`: 523 of 523 as `scale-v-gs-val-D2` (6.4e-14 m).
   - `V3Options`, `parse_options`, the key layout (`layout_array`), `query_rotation`, `cube_cell_volumes` moved from

@@ -26,7 +26,7 @@ case "${1:-}" in
     run scale-c3-cpu-gs-test "${CPU[@]}" $PY --config configs/boreas/cpu3d_gs.toml --split test \
         --methods ours_cpu_v3 ours_cpu_v3_8
     run scale-c3-cpu-fw "${CPU[@]}" $PY --config configs/boreas/cpu3d_fw.toml --methods ours_cpu_v3_store ;;
-  final)   # Glen Shields validation with the final engine (commit 50a1101: neighbour rows of interior bins in order)
+  final)   # Glen Shields validation with the final engine (commit 06f056f: neighbour rows of interior bins in order)
     run scale-c3-cpu-gs-val2 "${CPU[@]}" $PY --config configs/boreas/cpu3d_gs.toml --split validation \
         --methods ours_cpu_v3 ours_cpu_v3_store ;;
   old)

@@ -94,7 +94,7 @@ regroup keys only count distinct keys per group.
 differ from run to run in the last bits: `q2_group_solve` appends the pooled pairs and the matches in the order of
 shared-memory atomics, so the fit sums change their order. The first identity runs (keys widened, before the load
 change: `limits-k1-gs-val`, `limits-v1-gs-val`, `limits-c1-gs-val`) gave the same table (0, 8.0e-14 m, 5.7e-14 m, 0),
-and so did the runs after the merge of `boreas-eval` 9d0f8af (aerial part 2: `limits-k3-gs-val`, `limits-v3-gs-val`,
+and so did the runs after the merge of `boreas-eval` 841aaa2 (aerial part 2: `limits-k3-gs-val`, `limits-v3-gs-val`,
 `limits-c3-gs-val`: 523 of 523, 0 counts changed, 0, 6.4e-14 m, 6.4e-14 m, 0).
 
 **Check 2 (test with map objects above 2^23)** `tests/test_limits.py`: a small scene behind 2^23 + 11 padding objects
@@ -275,7 +275,7 @@ array (section 5.2).
 ### 5.2 Memory before and after
 
 `scripts/limits/load_mem.sh` (one process per load, `mem_run.sh 10`, `ru_maxrss` of the process; "before" is the code of
-`boreas-eval` at 853b8be run from a copy of its sources); `tables/load_mem.jsonl`. GPU map: allocated after the load
+`boreas-eval` at 365e026 run from a copy of its sources); `tables/load_mem.jsonl`. GPU map: allocated after the load
 (the map arrays; this work does not change them). Every row includes the warm-up query and a process base of 0.57 GB
 (imports, CUDA context).
 
@@ -395,7 +395,7 @@ the scripts take the GPU lock of the main checkout (`GPU_LOCK`) and `mem_run.sh 
     scripts/limits/count_checks.sh
     scripts/tools/gpu_lock.sh exclusive scripts/tools/mem_run.sh 8 env -u PYTHONPATH uv run python scripts/limits/count_bench.py --map own:gs
     # item 4: load and union memory, the 500.7 km map
-    mkdir -p <old> && git archive 853b8be src | tar -x -C <old>           # the code before this work
+    mkdir -p <old> && git archive 365e026 src | tar -x -C <old>           # the code before this work
     OLD_SRC=<old> scripts/limits/load_mem.sh before configs/cross/cross.toml v3_quat_nb_q joint:e100 joint:e250
     OLD_SRC=<old> scripts/limits/load_mem.sh before configs/limits/cross_limits.toml v3_quat_nb_q8 joint:e100 joint:e250
     OLD_SRC=<old> scripts/limits/load_mem.sh before configs/cross/cross.toml ours_gpu_tri_comb joint:e100 own:fw
@@ -428,8 +428,8 @@ the scripts take the GPU lock of the main checkout (`GPU_LOCK`) and `mem_run.sh 
 User decisions of 2026-11-21: `count_local` is the default; new reference runs; the 8-byte quads may fall back to the
 16-byte form on big maps; explain and remove the GPU peak during the map load. Run ids `ref2-*` (reference runs and
 their checks) and `limits-old-gs-val`. Long runs ran from a copy of the sources of one commit (`SRC`/`SNAP` of the run
-scripts), so that later edits did not reach them: the reference runs `ref2-gpu-*`, `ref2-cpu-*` from 2c85265 (count
-default, the load of 2026-11-20), the checks `ref2-id-*`, `ref2-e500`, `ref2-cross-all5bu` from 666a7a1 (with the layout
+scripts), so that later edits did not reach them: the reference runs `ref2-gpu-*`, `ref2-cpu-*` from b058981 (count
+default, the load of 2026-11-20), the checks `ref2-id-*`, `ref2-e500`, `ref2-cross-all5bu` from 398c37d (with the layout
 files and the triples' hash table). Every time is under load (the aerial agent and the lead's download ran at the
 same time; load average 6-10 on 16 threads).
 
@@ -608,7 +608,7 @@ about 260 M tuples (1,250 km of quads) by this measure. Computing the cell table
 keys) did not change the measured peak (4.59 GB, run `layout-build2`). Disk, cell table included: 8.5 bytes per quad in the 8-byte form, 16.2 in the 16-byte form, 12.1
 per triple; 1.8-5.8 MB per km next to the engine cache (the engine cache of `e500` holds 6.9 GB).
 
-Identity (the layout load and the triples' hash table of section 10.6, from commit 666a7a1, against the reference runs
+Identity (the layout load and the triples' hash table of section 10.6, from commit 398c37d, against the reference runs
 of section 10.2 with the load of before; `scripts/limits/report_ref2.sh ids`, `e500`):
 
 | Set | Method | Reference (the load of before) | Run (layout load, hash table) | Same status | Group counts changed | Largest pose difference |
@@ -621,7 +621,7 @@ of section 10.2 with the load of before; `scripts/limits/report_ref2.sh ids`, `e
 | `e500` sample (2,060) | `v3_quat_nb_q8` | `limits-e500` (`_cl`) | `ref2-e500` | 2,060 of 2,060 | 0 | 2.3e-11 m |
 | | `v3_quat_nb_q` | `limits-e500` (`_cl`) | `ref2-e500` | 2,060 of 2,060 | 0 | 2.3e-11 m |
 
-The triples' hash table is part of the triple rows (the dense array before). The final code (a602a08: the cell table
+The triples' hash table is part of the triple rows (the dense array before). The final code (0dd46d5: the cell table
 built chunk by chunk, the fallback without write access) rebuilt the layout file of `e500` and gives `ref2-e500` again
 (run `ref2-e500-head`, `v3_quat_nb_q8`: 2,060 of 2,060, 0 counts changed, 2.2e-11 m).
 
@@ -673,7 +673,7 @@ Commands:
         fw:ref2-gpu-fw:limits/limits_fw.toml:ours_gpu_tri_comb,v3_quat_nb_q8,v3_quat_nb_q
     SRC=<snap> scripts/limits/runs.sh gs-validation:ref2-cpu-gs-val:limits/limits_gs.toml:ours_cpu_v3_8,ours_cpu_v3,ours_cpu_v3_old \
         gs-test:ref2-cpu-gs-test:limits/limits_gs.toml:ours_cpu_v3_8,ours_cpu_v3 fw:ref2-cpu-fw:limits/limits_fw.toml:ours_cpu_v3_8,ours_cpu_v3
-    SNAP=<snap of 666a7a1> scripts/limits/ref2_runs.sh          # ref2-id-gs-val, ref2-e500, ref2-cross-all5bu, ref2-id-fw
+    SNAP=<snap of 398c37d> scripts/limits/ref2_runs.sh          # ref2-id-gs-val, ref2-e500, ref2-cross-all5bu, ref2-id-fw
     scripts/limits/report_ref2.sh old; scripts/limits/report_ref2.sh ref2; scripts/limits/report_ref2.sh ids
     scripts/limits/report_ref2.sh e500; scripts/limits/report_ref2.sh all5bu
     scripts/limits/load_mem.sh layout-build configs/cross/cross.toml v3_quat_nb_q8 joint:e100 joint:e250 joint:e500   # first load

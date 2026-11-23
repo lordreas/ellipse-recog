@@ -158,13 +158,13 @@ and after the move; unit test `test_neighbour_rows_match_kernel` for GPU against
 
 ### 2.3 Proof that the GPU path did not change
 
-- **PTX** ([cpu_ptx_check.py](../scripts/study/cpu_ptx_check.py), now with the vote3d module, against 62f7405): every
+- **PTX** ([cpu_ptx_check.py](../scripts/study/cpu_ptx_check.py), now with the vote3d module, against 185493e): every
   function of backend (both flags), triples (both flags), scale and lookup_inplace is byte-identical. In the vote3d
   module 39 of 41 functions are byte-identical, `v3_frame` has the same instructions in another order, and `v3_nbsum`
   differs by integer moves (one `selp.b64` against two `mov.b64` and one `shl.b64`); its floating-point instructions
   are the same.
 - **v3_nbsum on every input it can see** ([cpu3d_nbsum_check.py](../scripts/study/cpu3d_nbsum_check.py)): the kernel
-  compiled from the sources of 62f7405 and from this branch, on all 23,328 (6,912) rotation cells as top bins with
+  compiled from the sources of 185493e and from this branch, on all 23,328 (6,912) rotation cells as top bins with
   translation fields 0, maximum and inside, without and with z: 12 of 12 cases give the same rows, lengths and sums.
 - **Run** `scale-c3-gpu-gs-val` (`v3_quat_nb_q`, this code) against `scale-v-gs-val-D2`: 523 of 523 queries with the
   same status, 378 found, largest pose difference 6.4e-14 m.
@@ -267,7 +267,7 @@ once (3.4 GB with the packing of the 8-byte form).
 ### 2.7 Time per query (under load)
 
 [cpu_bench.py](../scripts/study/cpu_bench.py) through [cpu3d_bench_chain.sh](../scripts/cpu/cpu3d_bench_chain.sh) (tag
-`load-c`, final engine b904bd7): the bench queries of kernel_bench.py (freeway 1,000, Glen Shields validation 523), map
+`load-c`, final engine 990de6f): the bench queries of kernel_bench.py (freeway 1,000, Glen Shields validation 523), map
 loaded once per block, 5 warm-up queries, then every query through `run_backend` and `_decide`; threads bound to cores
 (1 and 8 threads on separate cores, 16 = both hardware threads of every core). Rows in
 `data/work/demos/scale/cpu3d/cpu/bench_<split>.csv` (per query `bench_<split>_queries.csv`). **Under load**: load
@@ -318,7 +318,7 @@ Reading:
   neighbour sums 0.3 to 0.4 ms, the 1,024 largest bins 0.26 to 0.33 ms (one thread for the small Glen Shields queries:
   their group-by has one partition). The lookup dominates without stored descriptors, the fit (4-point fit of every
   candidate, also every twin) with them.
-- **A faster exact form of the neighbour sums** (commits 50a1101 and b904bd7; same rows, shown above): the rotation
+- **A faster exact form of the neighbour sums** (commits 06f056f and 990de6f; same rows, shown above): the rotation
   part of a row comes from a table per cell size (built once with `v3_nbkey` itself), the translation offsets are added
   in ascending order, so a row needs no `tan`, `atan` or sort per query; the vote lookups are prefetched in blocks of
   64. Neighbour sums at 1 thread, Glen Shields (plain C++ block, under load): 5.87 ms (first form, tag `load-a`), 3.87
@@ -358,8 +358,8 @@ of them need the GPU).
   numbers. The lead repeats the bench on the idle machine with one command (How to run). The earlier blocks `load-a`,
   `load-b` (engines before the faster neighbour sums; stopped when the engine changed) stay in the raw files.
 - **Identity runs and engine versions.** The Glen Shields runs `scale-c3-cpu-gs-val`, `-gs-test` ran the plain C++
-  engine of commit 5be0744; the freeway run ran ISPC with stored descriptors (`ours_cpu_v3_store`, 3 to 4 times faster
-  under load) of commit 50a1101 (neighbour rows of interior bins in order); the final engine b904bd7 (rotation table)
+  engine of commit ed08b9c; the freeway run ran ISPC with stored descriptors (`ours_cpu_v3_store`, 3 to 4 times faster
+  under load) of commit 06f056f (neighbour rows of interior bins in order); the final engine 990de6f (rotation table)
   ran `scale-c3-cpu-gs-val2` (`ours_cpu_v3` and `ours_cpu_v3_store`: 523 of 523 as `scale-v-gs-val-D2`, 6.4e-14 m, and
   bit by bit as `scale-c3-cpu-gs-val`) and every bench row of section 2.7 (1,000 of 1,000 freeway and 523 of 523 Glen
   Shields bench queries with the GPU's answers, for every variant and thread count). The final engine was not run on
@@ -392,9 +392,9 @@ of them need the GPU).
     scripts/tools/gpu_lock.sh shared env -u PYTHONPATH uv run python scripts/study/cpu3d_check.py --split outbound
     scripts/tools/gpu_lock.sh shared env -u PYTHONPATH uv run python scripts/study/cpu3d_check.py --split outbound --fmad-false
     scripts/tools/gpu_lock.sh shared env -u PYTHONPATH uv run python scripts/study/cpu3d_check.py --split freeway --limit 200
-    # the GPU path: PTX against 62f7405, v3_nbsum before and after on every rotation cell
-    env -u PYTHONPATH uv run python scripts/study/cpu_ptx_check.py --rev 62f7405
-    scripts/tools/gpu_lock.sh shared env -u PYTHONPATH uv run python scripts/study/cpu3d_nbsum_check.py --rev 62f7405
+    # the GPU path: PTX against 185493e, v3_nbsum before and after on every rotation cell
+    env -u PYTHONPATH uv run python scripts/study/cpu_ptx_check.py --rev 185493e
+    scripts/tools/gpu_lock.sh shared env -u PYTHONPATH uv run python scripts/study/cpu3d_nbsum_check.py --rev 185493e
     # TIMING ON THE IDLE MACHINE (the lead; every block waits until other processes use less than half a core):
     scripts/cpu/cpu3d_bench_chain.sh idle
     env -u PYTHONPATH uv run python scripts/study/cpu3d_tables.py --prefix idle --max-other 0.6

@@ -7,7 +7,7 @@ with the lookup loop in ISPC. Run ids start with `scale-c-`. Outputs: `data/work
 
 ## Summary
 
-- **The answers are the same.** Final code (commit 50764ef), runner, `--no-refine`, against the stored GPU runs, query
+- **The answers are the same.** Final code (commit 638d456), runner, `--no-refine`, against the stored GPU runs, query
   by query: same status in every query of Glen Shields validation (523), Glen Shields test (4,442) and the freeway
   (16,647), for both variants; largest pose difference 3.6e-12 m (triples) and 2.2e-11 m (quads); equal scores
   (section 5). One fault of the CPU engine was found by the first freeway run and is fixed (section 5).
@@ -96,7 +96,7 @@ Proof that the GPU path did not change:
 
 - **PTX** ([scripts/study/cpu_ptx_check.py](../scripts/study/cpu_ptx_check.py)): every module (backend, triples with
   `--fmad=false` and `--fmad=true`, scale, lookup_inplace with all 60 template instances) compiled with NVRTC from
-  the sources before the move (commit 9c7d032) and after. 206 of the 217 function bodies are byte-identical; the
+  the sources before the move (commit 96bd1c1) and after. 206 of the 217 function bodies are byte-identical; the
   other 11 (`descriptors` in four modules, `tri_descriptors` in two, `tri_fit_c`, `s2_bins`, `s2_members`, the
   `ip_write` instances of the quads) have the same multiset of instructions: the stores moved behind the arithmetic,
   other register names. With `--fmad=false` an IEEE operation gives the same bits in any order.
@@ -192,7 +192,7 @@ quads).
 **A fault found and fixed.** The first freeway run (`scale-c-a-fw`) answered 58 of 16,647 quad queries differently
 from the GPU (57 not answered, 1 answered; all with 2,000 to 14,000 candidates). Cause: the members and regroup stages
 run on one thread below 16,384 candidates (option `par_min`), but the key lists of the other threads still held the
-keys of an earlier, larger query, and these were added. Fix (commit 50764ef): every per-thread list is emptied before
+keys of an earlier, larger query, and these were added. Fix (commit 638d456): every per-thread list is emptied before
 the stage; test `test_engine_keeps_no_state` (a query after a larger one on the same engine) fails without the fix.
 With the fix the 58 queries give the GPU's status (pose within 7.3e-12 m), and the final runs above are identical.
 The earlier runs `scale-c-a-gs-val`, `scale-c-a-gs-test` and the triples of `scale-c-a-fw` ran code without the fault
@@ -397,11 +397,11 @@ Freeway map (57.36 km), arrays the query reads (bytes of the numpy arrays):
         python scripts/study/cpu_bench.py --split freeway --threads 1 4 8 16 \
         --variants configs/boreas/freeway_gpu.toml:ours_cpu_tri_comb --cpu simd=ispc --ref ours_gpu_tri_comb:idle-fw-tri
     env -u PYTHONPATH uv run python scripts/study/cpu_tables.py --tags idle-a idle-b
-    # checks: tested map tuples (A.1, GPU), PTX of the kernels against commit 9c7d032, the lookup variants against each
+    # checks: tested map tuples (A.1, GPU), PTX of the kernels against commit 96bd1c1, the lookup variants against each
     # other (no GPU), the CPU stages against the kernels (GPU)
     scripts/tools/gpu_lock.sh exclusive env -u PYTHONPATH uv run python scripts/study/cpu_lookup_tests.py --split freeway \
         --variants configs/boreas/freeway_gpu.toml:ours_gpu_tri_comb configs/boreas/freeway_gpu.toml:ours_gpu_quad_comb
-    env -u PYTHONPATH uv run python scripts/study/cpu_ptx_check.py --rev 9c7d032
+    env -u PYTHONPATH uv run python scripts/study/cpu_ptx_check.py --rev 96bd1c1
     CUDA_VISIBLE_DEVICES="" env -u PYTHONPATH uv run python scripts/study/cpu_check.py variants --split freeway
     scripts/tools/gpu_lock.sh exclusive env -u PYTHONPATH uv run python scripts/study/cpu_check.py gpu --split freeway --limit 200
 

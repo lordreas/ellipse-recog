@@ -578,7 +578,7 @@ the order of the candidates changes which groups win in a few queries) and raise
 Glen Shields validation has no wrong answer to test it on, so it is a variant and not a frozen choice.
 
 Rule (lead, [src/ellipse_recog/core/decision.py](../src/ellipse_recog/core/decision.py), `log10_local`,
-`NFA_SHIFTS`; commit 0795c2c): the bound of the decision without a line gets one more test per shifted pose of the
+`NFA_SHIFTS`; commit 9539876): the bound of the decision without a line gets one more test per shifted pose of the
 top group: 32 horizontal shifts of 6-18 m at the same heading; for each, the unique-match count c_s of the query at
 the top group's pooled pose moved by the shift (count radius, the rule of the group count); the term
 sum_s P(Binomial(n, c_s / n) >= k) is added to the bound. Cause of the wrong answer (lead): a dense band of low map

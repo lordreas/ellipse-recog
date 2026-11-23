@@ -283,7 +283,7 @@ test variant): `v3_quat_nb_q`. Runs `scale-x-spires-objc1`, `scale-x-spires-objc
 
 ## 4. Changes to the code (all recorded in boreas_log.md)
 
-Commit `79d39ac`:
+Commit `a2b5871`:
 
 - `landmarks/base.py`: `Landmarks.tag` (optional, saved only when set). `landmarks/map.py`: `LandmarkMap.tag`,
   `merge_tagged`; `build_landmark_map` merges per tag when any keyframe has tags (untagged input: unchanged path).
@@ -314,7 +314,7 @@ Commit `79d39ac`:
   the freeway.
 - Engine time: measured with the exclusive GPU lock on an idle machine, one run each (no repeat); the GPU resident
   memory of the Glen Shields runs is that of all methods of the run together.
-- The run manifests record the commit `16e61b4+dirty`: the runs used the code of commit `79d39ac` before it was
+- The run manifests record the commit `e97f6b2+dirty`: the runs used the code of commit `a2b5871` before it was
   committed; the warm-up cap was added after the first Spires runs and all Spires runs were repeated with it (the
   numbers above are from the repeated runs; the found, near and wrong counts did not change). The Glen Shields runs
   load no camera image (`images = false`); the identity run shows that this changes nothing.

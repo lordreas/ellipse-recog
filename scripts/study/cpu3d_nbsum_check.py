@@ -6,7 +6,7 @@ runs both builds on every rotation cell of the cube (4 faces x n^3) with transla
 middle of their range (the fields wrap), with and without z, for the cell sizes 10 and 15 deg, and compares the rows,
 their lengths and the sums.
 
-    scripts/tools/gpu_lock.sh shared env -u PYTHONPATH uv run python scripts/study/cpu3d_nbsum_check.py --rev 62f7405
+    scripts/tools/gpu_lock.sh shared env -u PYTHONPATH uv run python scripts/study/cpu3d_nbsum_check.py --rev 185493e
 """
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ def source(rev: str | None) -> str:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--rev', default='62f7405')
+    ap.add_argument('--rev', default='185493e')
     a = ap.parse_args()
     import cupy as cp
     from ellipse_recog.cpu.engine import v3_all_rotation_keys
