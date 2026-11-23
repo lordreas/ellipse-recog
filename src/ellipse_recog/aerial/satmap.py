@@ -26,6 +26,10 @@ def sat_points(variant: dict, cache: str = CACHE, shift: bool = True, det_dir: s
                with_dir: bool = False):
     """(ENU (N, 2), score (N,), kind (N,)) of the whole satellite map for one variant."""
     from .queries import DET, _variants, cached_frames, det_select, frame_points, _load
+    if variant['type'] == 'union' and with_dir:
+        V = _variants()
+        parts = [sat_points(V[n], cache, shift, det_dir, with_dir=True) for n in variant['parts']]
+        return np.concatenate([p[0] for p in parts]).reshape(-1, 2), np.concatenate([p[1] for p in parts])
     if variant['type'] == 'union':
         V = _variants()
         parts = [sat_points(V[n], cache, shift, det_dir) for n in variant['parts']]
@@ -84,6 +88,10 @@ def big_points(variant: dict, half_km: float, centre=(285.4, 234.6), shift: bool
     centre: (ENU (N, 2), score, kind). Every chunk of the box must be done (else ValueError)."""
     import glob
     from .queries import _variants, det_select, dict_points
+    if variant['type'] == 'union' and with_dir:
+        V = _variants()
+        parts = [big_points(V[n], half_km, centre, shift, with_dir=True) for n in variant['parts']]
+        return np.concatenate([p[0] for p in parts]).reshape(-1, 2), np.concatenate([p[1] for p in parts])
     if variant['type'] == 'union':
         V = _variants()
         parts = [big_points(V[n], half_km, centre, shift) for n in variant['parts']]
@@ -135,6 +143,11 @@ def map_dirs(map_name: str, half_m: float, det: str) -> np.ndarray:
     of a 'det' variant whose detector gives the same points, e.g. harris05_d5k and harris05_d5k_ow4); the points are
     checked to be the same, in the same order (option of 2026-11-23)."""
     V = tomllib.load(open(f'{REPO}/configs/aerial/variants.toml', 'rb'))
+    if det == 'self':                                # the map variant's own directions (e.g. a union of det variants)
+        var = V[map_name[4:]]
+        if map_name.startswith('sat_'):
+            return sat_points(var, with_dir=True)[1]
+        return big_points(var, half_m / 1000.0, with_dir=True)[1]
     if map_name.startswith('sat_'):
         var = V[map_name[4:]]
         x0, _, _ = sat_points(var)

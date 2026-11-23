@@ -520,3 +520,13 @@ zoom = 19
 type = "det"
 det = "harris05_d12k_ow4"
 zoom = 19
+
+# night 2026-11-23 (agent features): Harris corners with o4 directions mixed with LSD junctions / long-line mid
+# points (their line direction, used modulo 90 deg); the map directions come from the variant itself (--map-dir self)
+[u_h5ko4_lsdj_z19]
+type = "union"
+parts = ["d_harris05_d5k_ow4_z19", "d_lsd025_j_z19"]
+
+[u_h5ko4_lsdm_z19]
+type = "union"
+parts = ["d_harris05_d5k_ow4_z19", "d_lsd025_m_z19"]

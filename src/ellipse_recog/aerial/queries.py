@@ -102,8 +102,11 @@ def frame_points(frame: int, variant: dict, cache: str = CACHE):
 def frame_dirs(frame: int, variant: dict) -> np.ndarray:
     """Directions (``dir1``, radians in the query frame, NaN = none) of the points of ``frame_points`` (det
     variants; option of 2026-11-23)."""
+    if variant['type'] == 'union':                   # the parts in order (as frame_points)
+        V = _variants()
+        return np.concatenate([frame_dirs(frame, V[n]) for n in variant['parts']])
     if variant['type'] != 'det':
-        raise ValueError('directions need a det variant')
+        raise ValueError('directions need a det or union variant')
     z = np.load(f"{DET}/drone/{variant['det']}/{frame:06d}.npz")
     return z['dir1'][det_select(z, variant)]
 

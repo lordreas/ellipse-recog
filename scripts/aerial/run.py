@@ -79,6 +79,7 @@ def main():
     ap.add_argument('--map-select', default=None, help='stop list of cuda_tri, e.g. cap_random:0.2')
     ap.add_argument('--count-variant', default=None, help='a det variant counted instead of the triple landmarks '
                     '(query and map; its own detector gives the map directions; option of 2026-11-23)')
+    ap.add_argument('--count-map-variant', default=None, help='map side of the count set (default: --count-variant)')
     ap.add_argument('--map-dir', default=None, help='detector whose dir1 gives the map directions (same points; options dir_filter_deg / dir_count_deg of cuda_tri)')
     ap.add_argument('--distractors', type=float, default=0.0,
                     help='km2 of map: the real satellite landmarks plus mirrored, turned copies (aerial/distractors.py; '
@@ -134,10 +135,11 @@ def main():
     if a.count_variant:                               # the count set: map points of the same box, their directions
         from ellipse_recog.aerial.satmap import map_dirs
         cvar = V[a.count_variant]
-        cname = ('sat_' if a.map.startswith('sat_') else 'big_') + a.count_variant
+        cmv = a.count_map_variant or a.count_variant  # the map side of the count set (default: the same variant)
+        cname = ('sat_' if a.map.startswith('sat_') else 'big_') + cmv
         cm = MP.build_map(cname, a.half, V)
         cmap = cm.x
-        cdir = map_dirs(cname, a.half, cvar['det']) if use_dir else None
+        cdir = map_dirs(cname, a.half, V[cmv]['det']) if use_dir else None
 
     def make_engine(m, tuples=None, hashes=None, md=None):
         if a.backend == 'cuda_tri':
