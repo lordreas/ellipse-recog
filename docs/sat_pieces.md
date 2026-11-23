@@ -263,7 +263,7 @@ before the direction filter, 19.4 M after it). Runs `pc-tune-<map>-dircd12k-*` (
 | 100 km2 (one piece) | images | 100 / 96 / 95 / 83 | 143 | |
 | 100 km2 (one piece) | strips | 105 / 111 / 110 / 105 | 155 | |
 | 625 km2 | images | 68 / 57 / 39 / 21 | 110 | 110 / 123 / 138 / 154 / 162 / 171 |
-| 625 km2 | strips | 58 / ... / 26 / 19 | 119 | 119 / 136 / 148 / 162 / 168 / 173 |
+| 625 km2 | strips | 58 / 38 / 26 / 19 | 119 | 119 / 136 / 148 / 162 / 168 / 173 |
 
 Wrong place 0 in every row of today's rule. At 625 km2 the lists lose (not in the list of 100): single images 50 =
 vote 29 + verification 4 + ordering 18; strips 42 = 29 + 1 + 12.
