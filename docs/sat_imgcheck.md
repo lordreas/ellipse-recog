@@ -250,6 +250,16 @@ flight area left out (2,360 km2 of map; no other piece holds a landmark within 3
   (scales with N; the template FFT once per query is about 20 ms). The strip mosaic: 34.7 ms per hypothesis.
 - **GPU:** none. **Host memory:** 156-158 MB peak per run (one drone image, one crop and at most 256 decoded tiles
   of 192 KB in the cache).
+- **GPU batch scorer** (`imgcheck.GpuScorer`, `ic_score.py --gpu`, `scripts/aerial/ic_runs_gpu.sh`; written for the
+  1,000-lists): the same score in batches of 50 hypotheses on the GPU. Tiles are decoded on the CPU as before (colour
+  JPEG, then grey; two threads) and kept in a GPU cache of 20,000 tiles; the crop is a bilinear gather from that
+  cache (position rounded to 1/32 pixel and the value to grey levels, as OpenCV does for 8-bit images; OpenCV's
+  fixed-point weights are not reproduced bit for bit); blur, Sobel, fields and the FFT correlation as on the CPU.
+  Check on the 2,460 km2 single-image file (20,400 hypotheses; `scripts/aerial/ic_compare.py`, run
+  `ic-scores-tune-B24.8km-P5o200-dir-g512-s0-gpu05`): mean z differs by at most 0.020 (99th percentile 0.007,
+  median 0.001); the accept decision and the chosen hypothesis of the frozen rule are identical in all 204 queries
+  at N = 5, 20 and 100 (104, 123, 144 accepted on both). Time 3.0 ms per hypothesis (0.3 s per query of 100,
+  3.3 s per query of 1,000; two threads, GPU shared with other agents), GPU peak 4.25 GB (limit 6 GB).
 - **Per km2 of map:** the image check reads the satellite tiles at query time, so the tiles are part of the map:
   zoom 19 as stored, 9.7 GB for the 731,025 tiles of the +-25 km box (about 3.9 MB per km2, against 0.88 MB per km2
   for the landmark map). Nothing is precomputed per km2. Grey at 0.5 m (what the score uses) would be 4 MB per km2

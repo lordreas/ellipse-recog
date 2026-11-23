@@ -205,9 +205,11 @@ def main():
     ap.add_argument('--stat', default='z', choices=['z', 'peak'])
     ap.add_argument('--N', type=int, nargs='+', default=[5, 20, 100])
     ap.add_argument('--thr-from', nargs='*', default=None, help='result json(s) of another run: its thresholds')
-    ap.add_argument('--thr-mode', default='half', choices=['half', 'all'],
+    ap.add_argument('--thr-mode', default='half', choices=['half', 'all', 'all100', 'formula'],
                     help="with --thr-from: 'half' = each half keeps its threshold of the other run; 'all' = the "
-                         "threshold fitted on all queries of the other run (the frozen rule; needs --tail there)")
+                         "threshold fitted on all queries of the other run (the frozen rule; needs --tail there); "
+                         "'all100' = its threshold for N = 100 at every N; 'formula' = u + beta ln(N 0.01 / p) with "
+                         "u, beta, p of its N = 100 fit (the tail formula at this N)")
     ap.add_argument('--suffix', default='')
     ap.add_argument('--cal-nim', action='store_true', help='calibrate on the in-map queries and the not-in-map '
                     'controls of the half (0 accepted wrong places in both)')
@@ -240,8 +242,14 @@ def main():
             assert thr_src, 'no threshold file with this field and statistic'
         for N in a.N:
             ext = None
-            if thr_src is not None and a.thr_mode == 'all':
-                v = float(thr_src['N'][str(N)]['thr_all'])
+            if thr_src is not None and a.thr_mode in ('all', 'all100', 'formula'):
+                if a.thr_mode == 'all':
+                    v = float(thr_src['N'][str(N)]['thr_all'])
+                elif a.thr_mode == 'all100':
+                    v = float(thr_src['N']['100']['thr_all'])
+                else:
+                    tf = thr_src['N']['100']['tail_fit_all']
+                    v = tf['u'] + tf['beta'] * math.log(N * 0.01 / tf['p_query'])
                 ext = {'even': v, 'odd': v}
             elif thr_src is not None:    # thresholds of the other run, applied to the same half as there
                 c = thr_src['N'][str(N)]['counts']   # (the even queries keep the threshold calibrated on odd)
