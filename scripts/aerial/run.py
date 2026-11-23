@@ -77,6 +77,8 @@ def main():
     ap.add_argument('--backend', default='core', choices=['core', 'cuda_tri'],
                     help="core: core/engine.py; cuda_tri: the CUDA triple reference (aerial/tri_gpu.py)")
     ap.add_argument('--map-select', default=None, help='stop list of cuda_tri, e.g. cap_random:0.2')
+    ap.add_argument('--count-variant', default=None, help='a det variant counted instead of the triple landmarks '
+                    '(query and map; its own detector gives the map directions; option of 2026-11-23)')
     ap.add_argument('--map-dir', default=None, help='detector whose dir1 gives the map directions (same points; options dir_filter_deg / dir_count_deg of cuda_tri)')
     ap.add_argument('--distractors', type=float, default=0.0,
                     help='km2 of map: the real satellite landmarks plus mirrored, turned copies (aerial/distractors.py; '
@@ -128,11 +130,20 @@ def main():
         mdir = map_dirs(a.map, a.half, a.map_dir)
         assert len(mdir) == len(mp), 'map directions must match the map points'
 
+    cmap = cdir = cvar = None
+    if a.count_variant:                               # the count set: map points of the same box, their directions
+        from ellipse_recog.aerial.satmap import map_dirs
+        cvar = V[a.count_variant]
+        cname = ('sat_' if a.map.startswith('sat_') else 'big_') + a.count_variant
+        cm = MP.build_map(cname, a.half, V)
+        cmap = cm.x
+        cdir = map_dirs(cname, a.half, cvar['det']) if use_dir else None
+
     def make_engine(m, tuples=None, hashes=None, md=None):
         if a.backend == 'cuda_tri':
             from ellipse_recog.aerial.tri_gpu import TriGpuEngine
             return TriGpuEngine(m.x, cfg, map_select=sel, tuples=tuples, hashes=hashes,
-                                map_dir=mdir if md is None else md)
+                                map_dir=mdir if md is None else md, count_x=cmap, count_dir=cdir)
         return Engine(m, cfg, tuples=tuples, hashes=hashes)
     part = centres = cell = None
     if a.distractors:                                 # the real part plus mirrored copies (chance answers only)
@@ -209,6 +220,14 @@ def main():
             qdir = Q.frame_dirs(int(i), var) if use_dir else None
             nf = 1
             fs = [int(i)]
+        cq = cqd = None
+        if cvar is not None:                          # the count set of the query (same frames, same scaling below)
+            if a.strip:
+                r_ = Q.strip_points(fs, int(i), cvar, motion, with_dir=use_dir)
+                cq, cqd = r_[0], (r_[4] if use_dir else None)
+            else:
+                cq = Q.frame_points(int(i), cvar)[0]
+                cqd = Q.frame_dirs(int(i), cvar) if use_dir else None
         t_front = time.perf_counter() - tq
         R_true, t_true, s_true = F.true_similarity(int(i), M, height)
         q_factor = 1.0                                # metres at the assumed height -> query units (figures only)
@@ -217,16 +236,23 @@ def main():
             q = q * f
             s_true = s_true / f
             q_factor *= f
+            if cq is not None:
+                cq = cq * f
         if jitter is not None:                       # unknown scale: the query in arbitrary units
             f = float(np.exp(np.random.default_rng(int(i)).uniform(np.log(jitter[0]), np.log(jitter[1]))))
             q = q * f
             s_true = s_true / f
             q_factor *= f
+            if cq is not None:
+                cq = cq * f
         if lift3:
             q = np.c_[q, np.zeros(len(q))] if len(q) else np.zeros((0, 3))
         qs = LandmarkSet(q if len(q) else np.zeros((0, cfg.dim)), scale_sigma=scale_sigma)
         if use_dir:
             qs.meta['dir'] = np.asarray(qdir, np.float64) if len(q) else np.zeros(0)
+        if cq is not None:
+            qs.meta['count_x'] = np.c_[cq, np.zeros(len(cq))] if lift3 else cq
+            qs.meta['count_dir'] = np.asarray(cqd, np.float64) if cqd is not None else np.full(len(cq), np.nan)
         e = eng
         if a.notinmap_radius:                        # the map without the place of this query
             near = set()

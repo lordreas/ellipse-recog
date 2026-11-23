@@ -126,7 +126,10 @@ def main():
                   '; '.join(f"tol {tl:g}: true kept {tk:.2f}, chance kept {ck:.2f}"
                             for tl, tk, ck in zip(a.tol, o['true_kept'], o['chance_kept'])), flush=True)
     os.makedirs(f'{Q.WORK}/demos/aerial/diag', exist_ok=True)
-    json.dump(out, open(f'{Q.WORK}/demos/aerial/diag/dir_study.json', 'w'), indent=1)
+    jp = f'{Q.WORK}/demos/aerial/diag/dir_study.json'
+    old = json.load(open(jp)) if os.path.exists(jp) else {}        # merged with the detectors of earlier runs
+    old.update(out)
+    json.dump(old, open(jp, 'w'), indent=1)
 
 
 if __name__ == '__main__':

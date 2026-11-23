@@ -509,3 +509,14 @@ type = "det"
 det = "xfeat_025"
 zoom = 19
 
+
+# night 2026-11-23 (agent features): denser Harris corners with o4 directions (count set and density checks)
+[d_harris05_d8k_ow4_z19]
+type = "det"
+det = "harris05_d8k_ow4"
+zoom = 19
+
+[d_harris05_d12k_ow4_z19]
+type = "det"
+det = "harris05_d12k_ow4"
+zoom = 19

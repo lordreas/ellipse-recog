@@ -76,11 +76,15 @@ class DirCount:
 class TriGpuEngine:
     def __init__(self, map_x: np.ndarray, cfg: EngineConfig, map_select: dict | None = None,
                  lookup: str = 'inplace:fmt=none', tuples: np.ndarray | None = None, hashes: np.ndarray | None = None,
-                 map_dir: np.ndarray | None = None):
+                 map_dir: np.ndarray | None = None, count_x: np.ndarray | None = None,
+                 count_dir: np.ndarray | None = None):
         """``map_dir`` (option of 2026-11-23): one direction per map landmark (radians, NaN = none) for the options
         ``extra['dir_filter_deg']`` (direction test of the candidates, in the backend) and ``extra['dir_count_deg']``
         (direction test in the count, here), both modulo ``extra['dir_period_deg']`` (default 180); the query
-        directions come in ``query.meta['dir']``. All off by default."""
+        directions come in ``query.meta['dir']``. All off by default.
+        ``count_x``, ``count_dir`` (option of 2026-11-23, needs the host count): a second landmark set of the map used
+        only in the count (and its chance table); the query's count set comes in ``query.meta['count_x']`` and
+        ``query.meta['count_dir']``; the triples, votes and groups use ``map_x`` as before."""
         from ..core.decision import chance_table
         from ..core.tuples import map_tuples, select_map_tuples
         from ..gpu.backend_tri import TripleBackend
@@ -110,7 +114,14 @@ class TriGpuEngine:
             raise ValueError('the direction options need map_dir')
         if self.dir_filter > 0:
             self.backend.set_directions(map_dir, self.dir_filter, math.degrees(self.dir_period))
-        self.counter = DirCount(self.xm, map_dir, float(cfg.count_radius), self.dir_period) if self.recount else None
+        self.count_set = count_x is not None
+        if self.count_set:                           # a second, denser set counts (and gives the chance table)
+            self.recount = True
+            cx = lift(count_x)
+            self.chance = chance_table(cx, float(cfg.count_radius))
+            self.counter = DirCount(cx, count_dir, float(cfg.count_radius), self.dir_period)
+        else:
+            self.counter = DirCount(self.xm, map_dir, float(cfg.count_radius), self.dir_period) if self.recount else None
 
     def localize(self, query: LandmarkSet) -> Result:
         import torch
@@ -138,12 +149,18 @@ class TriGpuEngine:
         cnt, vts = np.asarray(res['count']), np.asarray(res['votes'])
         cnt_geo = cnt.copy()
         tol = math.radians(self.dir_count) if self.dir_count > 0 else None
+        xc, qdc = x, qdir                            # the landmarks that count
+        if self.count_set:
+            xc = lift(np.asarray(query.meta['count_x'], np.float64))
+            qdc = np.asarray(query.meta.get('count_dir', np.full(len(xc), np.nan)), np.float64)
+        n_count = len(xc)
         if self.recount:                             # host count (with the direction test when dir_count_deg > 0)
             # the backend counts at the pooled pose (group_solve: pooled fit, passes, count, then the final fits)
-            mt = [self.counter.count(res['R_pool'][g], res['t_pool'][g], x, qdir, tol) for g in range(len(cnt))]
+            mt = [self.counter.count(res['R_pool'][g], res['t_pool'][g], xc, qdc, tol) for g in range(len(cnt))]
             cnt = np.array([m[0] for m in mt], np.int64)
-            out.stats['count_check'] = int(np.sum(np.array([self.counter.count(res['R_pool'][g], res['t_pool'][g], x)[0]
-                                                            for g in range(len(cnt))]) != cnt_geo))
+            if not self.count_set:
+                out.stats['count_check'] = int(np.sum(np.array(
+                    [self.counter.count(res['R_pool'][g], res['t_pool'][g], x)[0] for g in range(len(cnt))]) != cnt_geo))
         top = int(np.lexsort((-vts, -cnt))[0])
         p = chance_at(self.chance, res['t'][top])
         if tol is not None:                          # chance of a direction agreement at a random heading
@@ -152,11 +169,11 @@ class TriGpuEngine:
         if self.nfa_local and cnt[top] > 0:          # as ours_gpu: the pooled pose of the top group
             if self.recount:
                 Rp, tp = res['R_pool'][top], res['t_pool'][top]
-                shc = np.array([self.counter.count(Rp, tp + np.r_[s, 0.0], x, qdir, tol)[0] for s in NFA_SHIFTS])
+                shc = np.array([self.counter.count(Rp, tp + np.r_[s, 0.0], xc, qdc, tol)[0] for s in NFA_SHIFTS])
             else:
                 shc = shift_counts(res['R_pool'][top], res['t_pool'][top], NFA_SHIFTS, self.backend.upload(x),
                                    self.backend.objects)
-        best, score, det = decide_nfa(cnt, vts, res['t'], len(x), int(res['fits']), p, self.cfg.extra,
+        best, score, det = decide_nfa(cnt, vts, res['t'], n_count, int(res['fits']), p, self.cfg.extra,
                                       min_tests=0, shift_counts=shc)
         order = np.lexsort((-vts, -cnt))
         if best is not None:
