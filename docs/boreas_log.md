@@ -2473,3 +2473,8 @@ Details, tables and commands: [scale_limits.md](scale_limits.md) section 10. Run
   difference 0; `v3_quat_nb_q8` 523 of 523, no group count changed, largest pose difference 5.9e-14 m.
 - Use for LiDAR: a horizontal direction per landmark (wall edge, vertical plane normal, footprint axis), NaN for
   round objects; results of the aerial demo in `docs/sat_features.md`.
+- Later the same night: with the direction test on, the lookup runs in pieces of 128 query triples (6 orderings
+  each, so twins stay together; the slots get the offset of the piece): the same kept candidates in the same order as
+  one pass (unit test with pieces of 3 triples; the flight-area tune run gives the same 204 rows), with the working
+  memory of one piece (a strip of 7 with a query cap of 4,096 at 625 km2 enumerates more than 600 million
+  candidates). Only the option's branch changed; with the option off the code path is the one of the identity runs.

@@ -116,6 +116,7 @@ class TripleBackend:
         # modulo dir_period (NaN = none); set_directions gives the map's, the method sets qdir per query
         self.mdir = self.qdir = None
         self.dir_tol, self.dir_period = 0.0, math.pi
+        self.dir_chunk = 128                    # query triples per piece of the lookup with the direction test
 
     def set_directions(self, mdir: np.ndarray, tol_deg: float, period_deg: float = 180.0) -> None:
         """Switch on the direction test of the candidates (``run_compact`` only): after the lookup, before the
@@ -279,10 +280,25 @@ class TripleBackend:
         cap = opt['max_candidates']
         cap = None if cap is None or int(cap) <= 0 else int(cap)          # 0 or None: no cap
         directions = self.dir_tol > 0 and self.mdir is not None and self.qdir is not None
-        cand, n_all = self.grid.candidates(h, good, None if directions else cap, nper=6)
-        if directions:                                     # option: direction test before the cap (and the fit)
-            cand = KS.dir_filter(cand, pool, x, self.grid.tup, self.xm, self.qdir, self.mdir, self.dir_period,
-                                 self.dir_tol)
+        if not directions:
+            cand, n_all = self.grid.candidates(h, good, cap, nper=6)
+        else:                                              # option: direction test before the cap (and the fit)
+            # the probes in pieces of dir_chunk query triples (6 orderings each, so the twins stay together): all
+            # candidates of a piece, the test, then the next piece; the slots get the offset of the piece. The kept
+            # list is the one of a single pass, in the same order, with the working memory of one piece.
+            step = 6 * self.dir_chunk
+            parts, n_all = [], 0
+            for a0 in range(0, len(good), step):
+                c, nn = self.grid.candidates(h[a0:a0 + step], good[a0:a0 + step], None, nper=6)
+                n_all += nn
+                if len(c):
+                    if a0:
+                        c = c + (a0 << 32)
+                    parts.append(KS.dir_filter(c, pool, x, self.grid.tup, self.xm, self.qdir, self.mdir,
+                                               self.dir_period, self.dir_tol))
+                del c
+            cand = torch.cat(parts) if parts else torch.zeros(0, dtype=torch.int64, device=x.device)
+            del parts
             res['candidates_dir'] = len(cand)
             if cap is not None and len(cand) > cap:
                 cand = cand[:cap]

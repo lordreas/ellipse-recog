@@ -190,3 +190,10 @@ def test_direction_test_of_the_triple_candidates():
     bad = LandmarkSet(x, meta=dict(dir=rng.uniform(0, np.pi / 2, len(x))))
     r2 = on.localize(bad)
     assert r2.stats['candidates_dir'] < 0.2 * r1.stats['candidates_dir']
+    # the lookup in pieces of query triples gives the same kept candidates and the same answer as one piece
+    on.backend.dir_chunk = 10 ** 6
+    r3 = on.localize(good)
+    on.backend.dir_chunk = 3
+    r4 = on.localize(good)
+    assert r3.stats['candidates_dir'] == r4.stats['candidates_dir'] == r1.stats['candidates_dir']
+    assert r3.count == r4.count and np.allclose(r3.t, r4.t)
