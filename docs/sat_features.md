@@ -180,6 +180,19 @@ Measured reason (1.27 km2, single images): of the 54 queries whose true group is
 The local term of the bound counts the same query at poses shifted by 6-18 m with the same heading; those keep their
 direction agreement, while the tighter test lowers the true count, so the binomial tail of the local term weakens.
 
+**The bound stays as frozen** (tune, flight area, `scripts/aerial/ft_decision.sh`; not-in-map = the map per query
+without the landmarks within 150 m of the query's images; single images / strips):
+
+| Config | Found | Wrong place | Not-in-map answered (of 204) |
+|---|---|---|---|
+| frozen c64_f10n10 (eps 0.01, local term on) | 98 / 89 | 0 / 0 | 0 / 0 |
+| eps 0.1 | 111 / 100 | 0 / 1 | 2 / 0 |
+| without the local term | 114 / 109 | 0 / 1 | 5 / NIM_NL3 |
+| count test 5 deg, without the local term | 118 / 116 | 4 / 4 | NIM_N5 |
+
+A looser bound answers more right places but also wrong ones and not-in-map queries: the local term and eps 0.01
+stay. The refusals of A.4 are the price of the safety of the bound.
+
 ## B. Other key points
 
 ### B.1 Learned detectors (detectors only; no descriptor is used)
@@ -263,7 +276,9 @@ before the test (6.7 GB of 8-byte keys: more than one pass of the single map hol
 points, detector `harris05_d5k_ow4`): chunk files `data/work/demos/aerial/cache/bigmap/harris05_d5k_ow4/<i>_<j>.npz`
 (fields `x` ENU before the georeference shift, `dir1` = o4 in radians modulo pi/2, plus the other orientation fields),
 the same points in the same order as `cache/bigmap/harris05_d5k/<i>_<j>.npz` except one chunk at +-12.5 km
-(75 against 74 points; `satmap.map_dirs` aligns by position, one point gets no direction). Read with
+(75 against 74 points), and over the whole +-24.8 km box 70 of 171,810 chunks differ by 1-3 points
+(`scripts/aerial/ft_cmp_chunks.py`; probably tiles fetched again by the download after the frozen front-end ran):
+`satmap.map_dirs` aligns by position (1 mm); a point without a partner gets no direction (NaN: no test). Read with
 `satmap.map_dirs('big_d_harris05_d5k_z19', half_m, 'harris05_d5k_ow4')` or `run.py --map-dir harris05_d5k_ow4`.
 Extraction: 171,810 chunks (the whole +-24.8 km box), complete on 2026-11-23 at 21:23; about 400 km2/h per core
 (tile decode, Harris, orientation; under load), 6 jobs of one core and less than 3 GB each, about 55 min for the box;
@@ -300,7 +315,9 @@ before the test (6.7 GB of 8-byte keys: more than one pass of the single map hol
 points, detector `harris05_d5k_ow4`): chunk files `data/work/demos/aerial/cache/bigmap/harris05_d5k_ow4/<i>_<j>.npz`
 (fields `x` ENU before the georeference shift, `dir1` = o4 in radians modulo pi/2, plus the other orientation fields),
 the same points in the same order as `cache/bigmap/harris05_d5k/<i>_<j>.npz` except one chunk at +-12.5 km
-(75 against 74 points; `satmap.map_dirs` aligns by position, one point gets no direction). Read with
+(75 against 74 points), and over the whole +-24.8 km box 70 of 171,810 chunks differ by 1-3 points
+(`scripts/aerial/ft_cmp_chunks.py`; probably tiles fetched again by the download after the frozen front-end ran):
+`satmap.map_dirs` aligns by position (1 mm); a point without a partner gets no direction (NaN: no test). Read with
 `satmap.map_dirs('big_d_harris05_d5k_z19', half_m, 'harris05_d5k_ow4')` or `run.py --map-dir harris05_d5k_ow4`.
 Extraction: 171,810 chunks (the whole +-24.8 km box), complete on 2026-11-23 at 21:23; about 400 km2/h per core
 (tile decode, Harris, orientation; under load), 6 jobs of one core and less than 3 GB each, about 55 min for the box;
