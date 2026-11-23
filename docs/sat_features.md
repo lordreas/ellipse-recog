@@ -187,8 +187,8 @@ without the landmarks within 150 m of the query's images; single images / strips
 |---|---|---|---|
 | frozen c64_f10n10 (eps 0.01, local term on) | 98 / 89 | 0 / 0 | 0 / 0 |
 | eps 0.1 | 111 / 100 | 0 / 1 | 2 / 0 |
-| without the local term | 114 / 109 | 0 / 1 | 5 / NIM_NL3 |
-| count test 5 deg, without the local term | 118 / 116 | 4 / 4 | NIM_N5 |
+| without the local term | 114 / 109 | 0 / 1 | 5 / 5 |
+| count test 5 deg, without the local term | 118 / 116 | 4 / 4 | 19 / 17 |
 
 A looser bound answers more right places but also wrong ones and not-in-map queries: the local term and eps 0.01
 stay. The refusals of A.4 are the price of the safety of the bound.
@@ -283,6 +283,64 @@ the same points in the same order as `cache/bigmap/harris05_d5k/<i>_<j>.npz` exc
 Extraction: 171,810 chunks (the whole +-24.8 km box), complete on 2026-11-23 at 21:23; about 400 km2/h per core
 (tile decode, Harris, orientation; under load), 6 jobs of one core and less than 3 GB each, about 55 min for the box;
 1.7 GB on disk.
+
+## E. Why a quarter of the queries never reach the list (625 km2, ORACLE)
+
+The pieces agent's runs with the frozen direction variant at 625 km2 keep the best 100 verified hypotheses per query
+(`results/pc-hyp-pc-tune-B12.5km-P5-dir-g512-s{0,3}.npz`); "in the list" = one within 10 m and 5 deg of the truth.
+`scripts/aerial/ft_fail.py` (`diag/ft_fail_pc-tune-B12.5km-P5-dir-g512-s{0,3}.csv`): for each query the corners, the
+count at the true pose from the truth (2 m, without and with the 10 deg direction test), the share of vegetation
+(excess green) and the mean gradient of the drone image, and a cause.
+
+| | Single images | Strips of 7 |
+|---|---|---|
+| in the list | 151 | 143 |
+| not in the list | 53 | 61 |
+| A: fewer than 12 found again at the true pose | 18 (median 10 found again of 58 corners) | 0 |
+| B: found again, but the direction keeps less than 60% | 0 | 1 |
+| C: found again and in direction, the vote misses | 35 (median 14 found again, 12 with direction, of 69) | 60 (27 / 22.5 of 132) |
+| in the list, for comparison | 23 found again, 20 with direction, of 74 | 39 / 35 of 141 |
+
+- **The direction is not the problem** (1 query of 114): the misses have FEWER corners found again: the share found
+  again at the true pose is 0.20 against 0.33 in the list (single images; strips 0.20 against 0.28), and that share
+  predicts the list best (correlation 0.53; vegetation share -0.14, mean gradient none).
+- **The misses cluster along the flight**: frames 616-1241, 6066-6741 and from 10266 on (single images in the list
+  44-46% there, 85-100% elsewhere); their found-again share is 0.20-0.26 against 0.28-0.39.
+- The images (`fig/night/fail_*.png`: drone image and the satellite crop of the true place, corners drawn; frames
+  10466 and 12141, single images; 6116 and 12891, strips) show village parts with houses, trees and gardens like the
+  found ones. What differs: many drone corners lie next to, not on, a map corner, and the map has few corners on some
+  houses: both sides keep only their strongest 5,000 per km2, and in a dense village the strongest sets of the two
+  views overlap less.
+- Cause C is mostly A seen through the vote: with 14 of 69 found again, the true place collects about as many
+  agreeing triples as a chance place at 625 km2 (best wrong count 14-16).
+
+E_FRONT
+
+## F. The direction in the lookup key (design note, not built)
+
+Today the lookup enumerates every candidate within the tolerance of the 5-number triple descriptor and the direction
+test removes 97% afterwards (625 km2: 214 million enumerated, 6.5 million kept; at 2,460 km2 about 840 million and
+25 million).
+
+- **Key:** for a triple (A, B, C) in its canonical order, the three corner directions relative to the side AB:
+  d_k = (dir_k - angle(AB)) modulo 90 deg, k = A, B, C. They do not change with the heading, so query and map
+  triples compare them directly. Three more key dimensions, periodic, with cells of 10 deg (9 cells each over 90
+  deg); the candidate rule becomes |d_k(query) - d_k(map)| <= 10 deg for the three corners plus the present
+  5-number tolerance. The angle of AB itself has an error (a 10 m side with 1 m point error gives up to 6 deg),
+  which the test of today avoids by using the heading of the full triple fit; a key test should use a tolerance of
+  about 12-15 deg, or test the three direction DIFFERENCES between the corners (d_B - d_A, d_C - d_A), which do not
+  depend on the angle of AB at all (two dimensions instead of three).
+- **What it saves:** the chance candidates fall to about (2 x 10 / 90)^2-3 of today's, 1-5%, as measured (3%); the
+  lookup then enumerates about 25 million instead of 840 million candidates per query at 2,460 km2, which one pass
+  holds (8 bytes each: 0.2 GB), so the single map would need no pieces for the candidate memory (the map itself
+  still needs about 3.8 GB on the GPU and the stop list a lean host build, `docs/aerial_satellite.md` 17.1).
+- **What it costs:** per map triple 3 more numbers (12 bytes as float32, or 3 bytes as 8-bit angle codes) in the
+  layout; with the in-place lookup without stored descriptors (`fmt=none`) the directions are read from the objects
+  (one direction per map object: 4 bytes per object, no per-triple cost) and the cell of a triple gets 2-3 more key
+  dimensions (the grid has 9^2-9^3 times more cells, mostly empty: the occupied-cell table grows with the triples,
+  not with the cell count). The query side: 6 orderings x 3 directions per probe, negligible.
+- **For LiDAR** the same key works with the horizontal direction of each object (NaN objects: a separate key value
+  that matches everything, so round objects keep today's behaviour).
 
 ## D. Plots
 
