@@ -529,6 +529,8 @@ scores `results/ic-scores-h1000-<id>[-nim]-gpu05.npz`, RoMa `imgcheck/roma/score
 | 100 km2 | single image | 300 | 39 | 97 | 94 / 0 / 0 / 0 (0) | 89 / 0 / 0 / 0 |
 | 625 km2 | single image | 100 | 10 | 90 | 88 / 0 / 0 / 0 (0) | 83 / 0 / 0 / 0 |
 | 625 km2 | single image | 300 | 10 | 96 | 92 / 0 / 0 / 0 (0) | 87 / 0 / 0 / 0 |
+| 2,460 km2 | single image | 100 | 8 | 93 | 93 / 0 / 0 / 0 (0) | 88 / 0 / 0 / 0 |
+| 2,460 km2 | single image | 300 | 8 | 97 | 97 / 0 / 0 / 0 (0) | 92 / 0 / 0 / 0 |
 
 - 100 km2 single images (`report-B5km-single-dircd12k-g512-s0`, control `...-nimmap-g512-s0`: the map without the
   landmarks within 150 m of the flight box): the 3 queries with the true hypothesis among the N but not found are
