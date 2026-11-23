@@ -58,7 +58,7 @@ def _cap(xy, sc, valid, gsd, nms_m, density):
     return keep[:max(1, int(round(density * area)))]
 
 
-ORIENT_FIELDS = ('o2', 'o4', 'oh', 'coh2', 'coh4', 'pol')
+ORIENT_FIELDS = ('o2', 'o4', 'oh', 'coh2', 'coh4', 'pol', 'bis', 'qpol')
 
 
 def orientations(img, xy, gsd=0.25, sigma_m=0.5, win_m=2.0):
@@ -115,6 +115,22 @@ def orientations(img, xy, gsd=0.25, sigma_m=0.5, win_m=2.0):
         off = 0.5 * (lft - rgt) / den if den < 0 else 0.0
         phi = (b + 0.5 + off) * np.pi / 36
         out['oh'][k] = np.mod(-(phi + np.pi / 2), np.pi)
+        # the object quadrant of the corner: the axes of o4 split the window (radius win_m, without the central
+        # 0.5 m) into 4 quadrants; the one whose mean grey value differs most from the other three is the object.
+        # bis = its bisector (modulo 2 pi, 'up' frame), qpol = brighter (+1) or darker (-1) than the rest
+        dy, dx = np.mgrid[r0 - r[k]:r1 - r[k], c0 - c[k]:c1 - c[k]]
+        rr = np.hypot(dx, dy)
+        inside = (rr <= w) & (rr >= 0.5 / gsd)
+        if inside.sum() >= 8:
+            a_img = -out['o4'][k]                                    # one axis, image frame
+            q = (np.floor(np.mod(np.arctan2(dy, dx) - a_img, 2 * np.pi) / (np.pi / 2)).astype(int)) % 4
+            vals = g0[r0:r1, c0:c1]
+            mk = np.array([vals[inside & (q == i)].mean() if np.any(inside & (q == i)) else np.nan for i in range(4)])
+            if np.all(np.isfinite(mk)):
+                dev = np.array([mk[i] - np.mean(np.delete(mk, i)) for i in range(4)])
+                kq = int(np.argmax(np.abs(dev)))
+                out['bis'][k] = np.mod(-(a_img + (kq + 0.5) * np.pi / 2), 2 * np.pi)
+                out['qpol'][k] = np.sign(dev[kq])
     return out
 
 
@@ -298,6 +314,7 @@ DETECTORS = {
     'harris05_d5k_ow1': (corners, dict(method='harris', scale_m=0.5, density=5000.0, orient='o2', owin_m=1.0)),
     'harris05_d5k_ow3': (corners, dict(method='harris', scale_m=0.5, density=5000.0, orient='o2', owin_m=3.0)),
     'harris05_d5k_ow4': (corners, dict(method='harris', scale_m=0.5, density=5000.0, orient='o4', owin_m=4.0)),
+    'harris05_d5k_ow4a': (corners, dict(method='harris', scale_m=0.5, density=5000.0, orient='o4', owin_m=4.0)),
     'harris05_d5k_ow6': (corners, dict(method='harris', scale_m=0.5, density=5000.0, orient='o4', owin_m=6.0)),
     'harris05_d8k_ow4': (corners, dict(method='harris', scale_m=0.5, nms_m=2.0, density=8000.0, orient='o4',
                                        owin_m=4.0)),
