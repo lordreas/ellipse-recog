@@ -736,3 +736,26 @@ Agent "limits", second part; the lead recomputed the counts from the stored pose
 - **Open:** the first load of a map builds the layout file on the host (38 bytes per tuple of RAM: 10 GB at about
   1,250 km of quads); the triples were not run at 500 km; the aerial glue (`aerial/tri_gpu.py`) keeps the old count
   (map of 50 km at most: 2 mm steps; the frozen aerial runs are unchanged by this merge, 204 of 204 twice).
+
+### 10.17 Decisions of the user (2026-11-23): reliable recognition in the 2,460 km2 satellite map is the next main goal
+
+- **Goal:** "To localize reliably within these 2,500 square kilometers." Run time is not the goal here ("have the
+  GPU churn for maybe seconds"). The work is exploratory, on the branch `satellite-recog` (from `boreas-eval`).
+- **Candidates:** the cap goes; all candidates are fitted and voted in pieces, so that neither the candidates nor
+  the map are in memory as one block. Agent "pieces" (`data/work/demos/_status/brief_pieces.md`): map in square
+  pieces, the engine per piece, one global decision; oracle count, 625 and 2,460 km2 on tune.
+- **Key points:** better landmarks than Harris corners, object detection, the line direction as an attribute
+  ("Try it"). Agent "features" (`brief_features.md`): direction attribute as candidate filter and in the count,
+  learned detectors, object corners.
+- **Limits of change:** "The idea of counting votes with hash lookups should remain, but you can alter
+  significantly." One method for LiDAR and images: after a change in the engine, Glen Shields validation must give
+  the same answers with the option off.
+- **Image check:** an image comparison (edge overlap, a dense matcher) may check the best hypotheses of the
+  geometric vote; it is reported as a separate variant next to the geometry-only result (pop-up answer).
+- **Commits:** the user is the only author. No co-author line and no session link in any commit message. The
+  messages of all 317 local commits and of the 2 unpushed OKVIS submodule commits were rewritten on 2026-11-23 (all
+  hashes changed; hashes quoted in the documents were updated; backup bundles and the hash map are in
+  `data/work/backup/pre_rewrite_2026-11-23/`).
+- **Plots for the user:** plain (one title, axis labels, legend), no text in the figure.
+- State of the data: download complete (731,025 zoom-19 tiles, 9.7 GB); the largest complete landmark map is the
+  +-24.8 km box (2,460 km2, 11.8 million Harris landmarks). Rules of the night: `agent_rules_v4.md`.
