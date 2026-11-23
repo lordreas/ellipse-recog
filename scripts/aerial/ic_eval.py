@@ -39,8 +39,8 @@ def ang_diff_deg(a, b):
 
 def truth_of(meta_hyp: str):
     """(frame, R, t) of the queries of the pieces run that wrote the hypothesis file."""
-    b = os.path.basename(meta_hyp)                     # pc-hyp-<run id>.npz
-    rid = b[len('pc-hyp-'):-4]
+    b = os.path.basename(meta_hyp)                     # pc-hyp-<run id>.npz or pc-hyp1000-<run id>.npz
+    rid = b[len('pc-hyp1000-'):-4] if b.startswith('pc-hyp1000-') else b[len('pc-hyp-'):-4]
     js = json.load(open(f'{RES}/{rid}.json'))
     st = int(js['strip'])
     tag = js['tag']

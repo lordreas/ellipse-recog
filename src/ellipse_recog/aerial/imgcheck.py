@@ -68,10 +68,9 @@ class SatSampler:
         cy = np.linalg.solve(A, y)
         return np.array([cx, cy])                     # 2 x 3: [x; y] = M @ [de, dn, 1]
 
-    def sample(self, head: float, t, nadir, shape, gsd: float = G0, margin_px: int = 0, color: bool = False):
-        """Satellite gray image (float32; with ``color`` the BGR uint8 image) on the drone pixel grid extended by
-        ``margin_px`` on every side, for the hypothesis (heading ``head`` rad, position ``t`` east-north). Returns
-        (image, valid). Pixel (i, j) of the output is drone pixel (i - margin_px, j - margin_px)."""
+    def crop_affine(self, head: float, t, nadir, shape, gsd: float = G0, margin_px: int = 0):
+        """Output pixel (U, V) of the crop -> global tile pixel (x, y) = L @ (U, V) + off (pixel centres at +0.5), the
+        tile window (tx0, ty0, tx1, ty1) of the crop and its size (H, W)."""
         h, w = shape
         H, W = h + 2 * margin_px, w + 2 * margin_px
         c, s = math.cos(head), math.sin(head)
@@ -84,11 +83,17 @@ class SatSampler:
         B = gsd * np.array([[c, s], [s, -c]])
         L = M[:, :2] @ B                               # output pixel -> tile pixel (linear part)
         off = M[:, 2] - L @ np.array([cx, cy])
-        # tile window
         corners = np.array([[0, 0], [W - 1, 0], [0, H - 1], [W - 1, H - 1]], float)
         tp = corners @ L.T + off
         tx0, ty0 = int(tp[:, 0].min() // 256), int(tp[:, 1].min() // 256)
         tx1, ty1 = int(tp[:, 0].max() // 256), int(tp[:, 1].max() // 256)
+        return L, off, (tx0, ty0, tx1, ty1), (H, W)
+
+    def sample(self, head: float, t, nadir, shape, gsd: float = G0, margin_px: int = 0, color: bool = False):
+        """Satellite gray image (float32; with ``color`` the BGR uint8 image) on the drone pixel grid extended by
+        ``margin_px`` on every side, for the hypothesis (heading ``head`` rad, position ``t`` east-north). Returns
+        (image, valid). Pixel (i, j) of the output is drone pixel (i - margin_px, j - margin_px)."""
+        L, off, (tx0, ty0, tx1, ty1), (H, W) = self.crop_affine(head, t, nadir, shape, gsd, margin_px)
         big = np.zeros(((ty1 - ty0 + 1) * 256, (tx1 - tx0 + 1) * 256, 3), np.uint8)
         have = np.zeros(big.shape[:2], np.uint8)
         for tx in range(tx0, tx1 + 1):
@@ -262,3 +267,195 @@ def correlate(T: Template, F: dict, smask, gsd: float, r_peak: float, r_ring: fl
         iy, ix = divmod(i, n)
         res[k] = (peak, z, float(xx[iy, ix]), float(yy[iy, ix]))
     return res
+
+
+FIELD_NAMES = ('ngc', 'goc', 'gou')
+
+
+class GpuScorer:
+    """The same score as ``SatSampler.sample`` + ``downsample`` + ``fields`` + ``correlate``, for a batch of hypotheses
+    of one query on the GPU (PyTorch). Differences to the CPU path: tiles are decoded on the CPU exactly as there
+    (colour JPEG, then grey) and kept in a GPU tile cache; the bilinear warp is computed in float with the
+    fractional position rounded to 1/32 pixel and the result rounded to grey levels, as OpenCV does for 8-bit
+    images (OpenCV's fixed-point weights are not reproduced bit for bit); Gaussian blur and Sobel use OpenCV's
+    kernels and border (reflect 101); FFTs in complex64 as numpy 2 does.
+
+    Usage: ``set_query(gray, valid, nadir)`` once per query, then ``score(heads, ts)`` per batch; returns arrays
+    (B, 3) of peak, z, dx, dy for the fields ngc, goc, gou."""
+
+    def __init__(self, factor: int = 2, sigma: float = 1.0, margin_m: float = 16.0, r_peak: float = 3.0,
+                 r_ring: float = 6.0, cache_slots: int = 20000, device: str = 'cuda', threads: int = 2):
+        import torch
+        self.torch = torch
+        self.dev = torch.device(device)
+        self.f, self.sigma = factor, sigma
+        self.g = G0 * factor
+        self.marg = int(round(margin_m / self.g))
+        self.r_peak, self.r_ring = r_peak, r_ring
+        self.sampler = SatSampler(cache_tiles=1)
+        self.slots = cache_slots
+        self.atlas = torch.zeros((cache_slots, 256, 256), dtype=torch.uint8, device=self.dev)
+        self.slot_of: dict = {}                        # (tx, ty) -> slot, in LRU order (missing tile: -1)
+        self.free = list(range(cache_slots - 1, -1, -1))
+        k = cv2.getGaussianKernel(int(round(sigma * 4 * 2 + 1)) | 1, sigma, cv2.CV_32F).ravel()
+        self.gk = torch.tensor(k, device=self.dev)
+        n = 2 * self.marg + 1
+        yy, xx = np.mgrid[-self.marg:self.marg + 1, -self.marg:self.marg + 1] * self.g
+        rr = np.hypot(xx, yy)
+        self.near = torch.tensor((rr <= r_peak + 1e-9).ravel(), device=self.dev)
+        self.ring = torch.tensor((rr >= r_ring).ravel(), device=self.dev)
+        self.xx, self.yy, self.n = xx.ravel(), yy.ravel(), n
+        from concurrent.futures import ThreadPoolExecutor
+        self.pool = ThreadPoolExecutor(threads)
+        self.root = self.sampler.cache.root
+        self.source, self.z = self.sampler.cache.source, self.sampler.cache.z
+
+    # ---- tiles -----------------------------------------------------------------------------------------
+    def _decode(self, key):
+        p = S.tile_path(self.root, self.source, self.z, key[0], key[1])
+        im = cv2.imread(str(p), cv2.IMREAD_COLOR) if p.exists() else None
+        if im is None:
+            return key, None
+        if im.shape[:2] != (256, 256):
+            im = cv2.resize(im, (256, 256), interpolation=cv2.INTER_AREA)
+        return key, cv2.cvtColor(im, cv2.COLOR_BGR2GRAY)
+
+    def _ensure(self, keys):
+        """Slots of the tiles ``keys`` (decoded and uploaded when missing; -1 for a tile not on disk)."""
+        torch = self.torch
+        need = [k for k in keys if k not in self.slot_of]
+        for k in keys:                                 # refresh the LRU order of the tiles in use
+            if k in self.slot_of:
+                self.slot_of[k] = self.slot_of.pop(k)
+        if need:
+            got = list(self.pool.map(self._decode, need))
+            imgs, slots = [], []
+            for key, im in got:
+                if im is None:
+                    self.slot_of[key] = -1
+                    continue
+                if not self.free:                      # evict the least recently used tile not in this batch
+                    for old in self.slot_of:
+                        if old not in keys:
+                            s_old = self.slot_of.pop(old)
+                            if s_old >= 0:
+                                self.free.append(s_old)
+                                break
+                s = self.free.pop()
+                self.slot_of[key] = s
+                imgs.append(im)
+                slots.append(s)
+            if imgs:
+                self.atlas[torch.tensor(slots, device=self.dev)] = torch.from_numpy(np.stack(imgs)).to(self.dev)
+        return {k: self.slot_of[k] for k in keys}
+
+    # ---- the drone side --------------------------------------------------------------------------------
+    def set_query(self, gray, valid, nadir):
+        torch = self.torch
+        dg, dv = downsample(gray, valid, self.f)
+        Fd, md = fields(dg, dv, self.sigma)
+        T = Template(Fd, md, self.marg)
+        self.shape, self.nadir = gray.shape, np.asarray(nadir, float)
+        self.FT = torch.tensor(np.stack([T.FT[k] for k in FIELD_NAMES]), dtype=torch.complex64, device=self.dev)
+        self.FM = torch.tensor(T.FM, dtype=torch.complex64, device=self.dev)
+        self.energy = torch.tensor([T.energy[k] for k in FIELD_NAMES], dtype=torch.float32, device=self.dev)
+        self.HW = (T.H, T.W)
+
+    # ---- the satellite side, batched ------------------------------------------------------------------
+    def _crops(self, heads, ts):
+        """Grey crops (B, H, W) at 0.25 m (float, rounded to grey levels) and valid masks."""
+        torch = self.torch
+        mpx = self.marg * self.f
+        aff, wins = [], []
+        for h, t in zip(heads, ts):
+            L, off, win, (H, W) = self.sampler.crop_affine(float(h), t, self.nadir, self.shape, G0, mpx)
+            # local pixel coordinates: global - window origin - 0.5 (integer = pixel centre, as cv2 sees the mosaic)
+            aff.append(np.r_[L.ravel(), off - np.array([win[0] * 256 + 0.5, win[1] * 256 + 0.5])])
+            wins.append(win)
+        B = len(heads)
+        wx = max(w[2] - w[0] + 1 for w in wins) + 1
+        wy = max(w[3] - w[1] + 1 for w in wins) + 1
+        keys = sorted({(tx, ty) for w in wins for tx in range(w[0], w[2] + 1) for ty in range(w[1], w[3] + 1)})
+        slot = self._ensure(keys)
+        tab = np.full((B, wy, wx), -1, np.int64)       # per hypothesis: window tile -> atlas slot
+        for b, w in enumerate(wins):
+            for tx in range(w[0], w[2] + 1):
+                for ty in range(w[1], w[3] + 1):
+                    tab[b, ty - w[1], tx - w[0]] = slot[(tx, ty)]
+        tab = torch.tensor(tab, device=self.dev)
+        A = torch.tensor(np.array(aff), dtype=torch.float64, device=self.dev)       # (B, 6): l00 l01 l10 l11 o0 o1
+        V, U = torch.meshgrid(torch.arange(H, device=self.dev, dtype=torch.float64),
+                              torch.arange(W, device=self.dev, dtype=torch.float64), indexing='ij')
+        x = A[:, 0, None, None] * U + A[:, 1, None, None] * V + A[:, 4, None, None]
+        y = A[:, 2, None, None] * U + A[:, 3, None, None] * V + A[:, 5, None, None]
+        x0, y0 = torch.floor(x), torch.floor(y)
+        fx = torch.round((x - x0) * 32) / 32
+        fy = torch.round((y - y0) * 32) / 32
+        x0, y0 = x0.long(), y0.long()
+        flat = self.atlas.view(-1)
+        bidx = torch.arange(B, device=self.dev)[:, None, None]
+
+        def val(xi, yi):
+            tx, ty = torch.div(xi, 256, rounding_mode='floor'), torch.div(yi, 256, rounding_mode='floor')
+            inside = (tx >= 0) & (ty >= 0) & (tx < wx) & (ty < wy)
+            s = tab[bidx, ty.clamp(0, wy - 1), tx.clamp(0, wx - 1)]
+            ok = inside & (s >= 0)
+            idx = s.clamp(min=0) * 65536 + (yi - ty * 256).clamp(0, 255) * 256 + (xi - tx * 256).clamp(0, 255)
+            return torch.where(ok, flat[idx].float(), torch.zeros((), device=self.dev)), ok
+        v00, _ = val(x0, y0)
+        v10, _ = val(x0 + 1, y0)
+        v01, _ = val(x0, y0 + 1)
+        v11, _ = val(x0 + 1, y0 + 1)
+        fx, fy = fx.float(), fy.float()
+        img = (v00 * (1 - fx) * (1 - fy) + v10 * fx * (1 - fy) + v01 * (1 - fx) * fy + v11 * fx * fy)
+        img = torch.round(img).clamp(0, 255)
+        _, valid = val(torch.round(x).long(), torch.round(y).long())   # nearest pixel's tile on disk
+        return img, valid
+
+    def _fields(self, g, m):
+        """Batched ``fields`` with erode = 0 (the satellite side): (B, 3, h, w) complex64."""
+        torch = self.torch
+        F_ = torch.nn.functional
+        cnt = m.sum((1, 2)).clamp(min=1)
+        mean = (g * m).sum((1, 2)) / cnt
+        g = torch.where(m, g, mean[:, None, None])
+        k = self.gk
+        r = len(k) // 2
+        x = g[:, None]
+        x = F_.conv2d(F_.pad(x, (r, r, 0, 0), mode='reflect'), k.view(1, 1, 1, -1))
+        x = F_.conv2d(F_.pad(x, (0, 0, r, r), mode='reflect'), k.view(1, 1, -1, 1))
+        xp = F_.pad(x, (1, 1, 1, 1), mode='reflect')
+        sx = torch.tensor([[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]], dtype=torch.float32, device=self.dev).view(1, 1, 3, 3)
+        gx = F_.conv2d(xp, sx)[:, 0] / 8.0
+        gy = F_.conv2d(xp, sx.transpose(2, 3))[:, 0] / 8.0
+        z = torch.complex(gx, gy)
+        mag = z.abs()
+        u = torch.where(mag > 1e-6, z / mag.clamp(min=1e-6), torch.zeros((), dtype=z.dtype, device=self.dev))
+        goc = u * u * mag
+        g75 = torch.stack([torch.quantile(mag[b][m[b]], 0.75) if m[b].any() else torch.tensor(1.0, device=self.dev)
+                           for b in range(len(g))]) if not bool(m.all()) else torch.quantile(mag.flatten(1), 0.75, dim=1)
+        gou = u * u * torch.minimum(mag / g75.clamp(min=1e-6)[:, None, None], torch.ones((), device=self.dev))
+        out = torch.stack([z, goc, gou], 1)
+        return torch.where(m[:, None], out, torch.zeros((), dtype=out.dtype, device=self.dev))
+
+    def score(self, heads, ts):
+        torch = self.torch
+        img, valid = self._crops(heads, ts)
+        B = img.shape[0]
+        f = self.f
+        Hc, Wc = img.shape[1] // f * f, img.shape[2] // f * f
+        g = img[:, :Hc, :Wc].reshape(B, Hc // f, f, Wc // f, f).mean((2, 4))
+        m = valid[:, :Hc, :Wc].reshape(B, Hc // f, f, Wc // f, f).all(4).all(2)
+        assert (g.shape[1], g.shape[2]) == self.HW, (g.shape, self.HW)
+        Fs = self._fields(g, m)                                     # (B, 3, H, W)
+        n = self.n
+        num = torch.fft.ifft2(self.FT[None] * torch.fft.fft2(Fs))[..., :n, :n].real
+        e2 = torch.fft.ifft2(self.FM[None, None] * torch.fft.fft2((Fs.abs() ** 2).to(torch.complex64)))[..., :n, :n].real
+        den = torch.sqrt(torch.clamp(self.energy[None, :, None, None] * e2.clamp(min=0), min=1e-12))
+        c = (num / den).reshape(B, 3, -1)
+        cn = torch.where(self.near, c, torch.full((), -float('inf'), device=self.dev))
+        peak, i = cn.max(-1)
+        rv = c[..., self.ring]
+        z = (peak - rv.mean(-1)) / rv.std(-1, correction=0).clamp(min=1e-9)
+        i = i.cpu().numpy()
+        return (peak.cpu().numpy(), z.cpu().numpy(), self.xx[i], self.yy[i])

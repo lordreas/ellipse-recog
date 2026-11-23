@@ -28,9 +28,42 @@ FIELDS = ('ngc', 'goc', 'gou')
 
 
 def run_id_of(hyp_path: str, tag: str) -> str:
+    """pc-hyp-pc-<id>.npz -> ic-<id>-<tag>; pc-hyp1000-pc-<id>.npz (1,000-lists) -> ic-h1000-<id>-<tag>."""
     b = os.path.basename(hyp_path)
-    assert b.startswith('pc-hyp-pc-') and b.endswith('.npz'), b
-    return f"ic-{b[len('pc-hyp-pc-'):-4]}-{tag}"
+    for pre, out in (('pc-hyp-pc-', ''), ('pc-hyp1000-pc-', 'h1000-')):
+        if b.startswith(pre) and b.endswith('.npz'):
+            return f"ic-{out}{b[len(pre):-4]}-{tag}"
+    raise ValueError(b)
+
+
+def score_gpu(a, hz, Qn, N, rid):
+    """The same score on the GPU in batches (``imgcheck.GpuScorer``)."""
+    import torch
+    total = torch.cuda.get_device_properties(0).total_memory / 2 ** 30
+    torch.cuda.set_per_process_memory_fraction(min(1.0, a.gpu_gb / total))
+    torch.set_num_threads(a.threads)
+    sc = IC.GpuScorer(a.factor, a.sigma, a.margin, a.r_peak, a.r_ring, threads=a.threads)
+    K = len(FIELDS)
+    out = {k: np.full((Qn, N, K), np.nan, np.float32) for k in ('peak', 'z', 'dx', 'dy')}
+    ms_h = np.full((Qn, N), np.nan, np.float32)
+    ms_q = np.zeros(Qn, np.float32)
+    t_all = time.time()
+    for k in range(Qn):
+        tq = time.perf_counter()
+        gray, valid, nad = IC.load_drone(int(hz['frame'][k]))
+        sc.set_query(gray, valid, nad)
+        idx = np.flatnonzero(hz['count'][k, :N] >= 0)
+        for s in range(0, len(idx), a.batch):
+            j = idx[s:s + a.batch]
+            p, z, x, y = sc.score(hz['head'][k, j], hz['t'][k, j, :2])
+            out['peak'][k, j], out['z'][k, j], out['dx'][k, j], out['dy'][k, j] = p, z, x, y
+        torch.cuda.synchronize()
+        ms_q[k] = (time.perf_counter() - tq) * 1e3
+        ms_h[k, idx] = ms_q[k] / max(len(idx), 1)
+        if k % 20 == 0:
+            print(f'{rid}: {k + 1}/{Qn} queries, {ms_q[k]:.0f} ms this query ({len(idx)} hypotheses), '
+                  f'{time.time() - t_all:.0f} s, GPU peak {torch.cuda.max_memory_allocated() / 2 ** 20:.0f} MB', flush=True)
+    return out, ms_h, ms_q, torch.cuda.max_memory_allocated() / 2 ** 20
 
 
 def main():
@@ -48,12 +81,32 @@ def main():
     ap.add_argument('--rot', type=float, nargs='+', default=[0.0], help='heading offsets (deg) tried per hypothesis')
     ap.add_argument('--mosaic', action='store_true', help='strip queries: all images of the strip (joint correlation '
                     'in the grid of the middle image, image-to-image motion of the front-end) instead of the middle one')
+    ap.add_argument('--gpu', action='store_true', help='the same score in batches on the GPU (imgcheck.GpuScorer)')
+    ap.add_argument('--batch', type=int, default=50)
+    ap.add_argument('--gpu-gb', type=float, default=6.0)
     a = ap.parse_args()
     cv2.setNumThreads(a.threads)
     rid = run_id_of(a.hyp, a.tag)
     hz = np.load(a.hyp)
     Qn = len(hz['frame']) if not a.limit else min(a.limit, len(hz['frame']))
     N = min(a.N, hz['count'].shape[1])
+    if a.gpu:
+        assert not a.mosaic and a.rot == [0.0], 'the GPU scorer has the frozen score only'
+        out, ms_h, ms_q, gpu_mb = score_gpu(a, hz, Qn, N, rid)
+        import resource
+        meta = dict(run=rid, hyp=os.path.abspath(a.hyp), N=N, factor=a.factor, gsd=IC.G0 * a.factor, sigma=a.sigma,
+                    margin_m=a.margin, r_peak=a.r_peak, r_ring=a.r_ring, fields=list(FIELDS), rot_deg=[0.0],
+                    image='the query image (strips: the middle image), img025 cache', backend='gpu batches',
+                    batch=a.batch, sat='google_sat zoom 19 tiles, georeference shift of sat_shift.json added',
+                    timing='under load', threads=a.threads, gpu_mb=gpu_mb,
+                    host_peak_mb=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024)
+        dst = f'{IC.OUT}/results/ic-scores-{rid[3:]}.npz'
+        np.savez(dst, frame=hz['frame'][:Qn], count=hz['count'][:Qn, :N], votes=hz['votes'][:Qn, :N],
+                 head=hz['head'][:Qn, :N], t=hz['t'][:Qn, :N], **out, ms_hyp=ms_h, ms_query=ms_q,
+                 n_img=np.ones(Qn, np.int16), meta=json.dumps(meta))
+        print(f'{rid}: wrote {dst}; median ms per hypothesis {np.nanmedian(ms_h):.2f}, per query {np.median(ms_q):.0f}, '
+              f'GPU peak {gpu_mb:.0f} MB', flush=True)
+        return
     g = IC.G0 * a.factor
     marg = int(round(a.margin / g))
     S = IC.SatSampler()
