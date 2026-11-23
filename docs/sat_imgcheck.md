@@ -27,13 +27,15 @@ returns (the pieces agent's hypothesis files `pc-hyp-*.npz`: per query the 100 b
   are computed in its own valid area and summed; the correlation is the joint normalised correlation of all images
   with one common shift.
 - **Rule.** Among the N first hypotheses by count, take the one with the best image score; accept it if its score is
-  above a threshold. Threshold of a half: the largest score of a chosen wrong place (beyond 50 m) on that half
-  (queries whose true hypothesis is absent included), applied to the other half (even query index -> odd, and back).
+  above a threshold. Thresholds are fitted on one half of the tune queries (even query index) and applied to the
+  other half (odd), and the reverse. Two calibrations: the brief's maximum rule (the largest score of a chosen
+  wrong place on the half, queries whose true hypothesis is absent included) and the tail rule of section 2 (the
+  frozen one).
 - **Labels** (evaluation only): true within 10 m and 5 deg of the truth, wrong place beyond 50 m (truth: the
   `queries.npz` of the pieces run). Not-in-map control: the same queries with every hypothesis within 50 m of the truth
   removed, the first N of the rest; every acceptance is false.
 
-## 2. Frozen rule (named 2026-11-23 22:00, before any run at 625 or 2,460 km2; not changed after)
+## 2. Frozen rule (named 2026-11-23 21:15, before any run at 625 or 2,460 km2; not changed after)
 
 Many score and rule variants were tried on the tune part (three fields and their mean, peak against z, the maximum
 rule, the maximum rule with the not-in-map controls, a gap rule, the tail rule at three probabilities; section 3). The
@@ -51,3 +53,77 @@ come from the other half. The frozen rule:
   (N = 100; u = 3.255 / 3.228, beta = 0.261 / 0.229, 20,143 / 20,191 wrong hypotheses). These numbers stay fixed for
   625 km2, 2,460 km2 and the report part. Tune counts use the half thresholds (other half): single 4.965 (even rows)
   / 5.081 (odd rows), strips 4.959 / 4.834.
+
+## 3. Results at 100 km2 (tune part, 204 queries; hypotheses `pc-hyp-pc-tune-B5km-single-dir-g512-s{0,3}`)
+
+Frozen rule (per-query files `results/ic-tune-B5km-single-dir-g512-s{0,3}-grad05-mean_z-tail0.001-n{5,20,100}.csv`;
+each half counted with the threshold fitted on the other half). Geometry only = the decision of the same pieces run
+(`results/pc-tune-B5km-single-dir-g512-s{0,3}.csv`).
+
+| Query | N | Geometry: found (true group first) | True hypothesis in N | True scores above the best wrong of its query | Lowest true / highest wrong score | Found (even + odd) | Near | Wrong place | Not-in-map control accepted |
+|---|---|---|---|---|---|---|---|---|---|
+| single image | 5 | 66 (137) | 146 | 146 | 5.09 / 4.03 | 73 + 73 = **146** | 1 | **0** | **0** / 204 |
+| single image | 20 | 66 (137) | 158 | 158 | 5.09 / 4.12 | 80 + 78 = **158** | 1 | **0** | **0** / 204 |
+| single image | 100 | 66 (137) | 163 | 163 | 4.87 / 4.74 | 81 + 81 = **162** | 1 | **0** | **0** / 204 |
+| strip of 7 (middle image) | 5 | 92 (131) | 136 | 136 | 5.28 / 4.06 | 67 + 69 = **136** | 1 | **0** | **0** / 204 |
+| strip of 7 (middle image) | 20 | 92 (131) | 145 | 144 | 2.00 / 4.09 | 71 + 72 = **143** | 1 | **0** | **0** / 204 |
+| strip of 7 (middle image) | 100 | 92 (131) | 145 | 144 | 2.00 / 4.48 | 71 + 72 = **143** | 1 | **0** | **0** / 204 |
+
+- Every query that the geometry finds is also found by the image check (66 of 66, 92 of 92). The image check adds
+  96 single images and 51 strips at N = 100.
+- The image check finds almost every query whose true hypothesis is among the N. It misses 1 single image and
+  2 strips at N = 100. The remaining loss is before the image check: the true hypothesis is not among the first 100
+  in 41 single-image and 59 strip queries.
+- The near answer is frame 12891 (single and strip). The engine's first group is at 1.6 m and 7.1 deg (strip 2.1 m,
+  8.9 deg), image score 9.8 / 7.3. The heading is outside the 5 deg of "found"; the place is right.
+- Found answers keep the error of the vote hypothesis: 1.17 m median (single), 1.33 m (strips), at most 5.3 m and
+  4.8 deg. The shift at the peak of the correlation is not used to refine the pose.
+- Figure `data/work/demos/aerial/fig/night/ic_sep_100km2.png`: best true score against best wrong score per query
+  (N = 100, both query types).
+
+Variants tried on the same scores (N = 100; counts with the threshold of the other half; "maximum" = the brief's rule):
+
+| Score | Rule | Single: found / near / wrong / not-in-map accepted | Strips: found / near / wrong / not-in-map accepted |
+|---|---|---|---|
+| ngc_z | maximum of the chosen wrong (brief) | 163 / 1 / 1 / 15 | 143 / 1 / 1 / 2 |
+| ngc_z | maximum incl. not-in-map controls | 161 / 1 / 0 / 2 | 143 / 1 / 1 / 2 |
+| ngc_z | gap to another place, maximum | 163 / 1 / 1 / 21 | 143 / 1 / 2 / 5 |
+| ngc_z | tail 1e-2 | 161 / 1 / 0 / 3 | 143 / 1 / 0 / 1 |
+| ngc_z | tail 1e-3 | 161 / 1 / 0 / 0 | 142 / 1 / 0 / 0 |
+| ngc_z | tail 1e-4 | 159 / 1 / 0 / 0 | 140 / 1 / 0 / 0 |
+| ngc_peak | maximum of the chosen wrong (brief) | 162 / 2 / 1 / 6 | 144 / 1 / 2 / 7 |
+| ngc_peak | maximum incl. not-in-map controls | 161 / 1 / 0 / 1 | 143 / 1 / 0 / 1 |
+| goc_z | maximum of the chosen wrong (brief) | 162 / 1 / 1 / 8 | 141 / 1 / 3 / 13 |
+| goc_z | maximum incl. not-in-map controls | 159 / 1 / 0 / 1 | 140 / 1 / 0 / 3 |
+| goc_z | gap to another place, maximum | 159 / 1 / 1 / 9 | 141 / 1 / 2 / 13 |
+| goc_z | tail 1e-2 | 159 / 1 / 0 / 0 | 141 / 1 / 0 / 5 |
+| goc_z | tail 1e-3 | 159 / 1 / 0 / 0 | 139 / 1 / 0 / 0 |
+| goc_z | tail 1e-4 | 157 / 1 / 0 / 0 | 137 / 1 / 0 / 0 |
+| goc_peak | maximum of the chosen wrong (brief) | 160 / 2 / 1 / 3 | 138 / 1 / 1 / 3 |
+| goc_peak | maximum incl. not-in-map controls | 159 / 2 / 0 / 1 | 138 / 0 / 0 / 1 |
+| gou_z | maximum of the chosen wrong (brief) | 163 / 1 / 3 / 19 | 143 / 1 / 2 / 8 |
+| gou_z | maximum incl. not-in-map controls | 162 / 1 / 0 / 1 | 141 / 1 / 1 / 3 |
+| gou_z | gap to another place, maximum | 162 / 1 / 5 / 29 | 141 / 1 / 3 / 13 |
+| gou_z | tail 1e-2 | 162 / 1 / 0 / 0 | 143 / 1 / 1 / 2 |
+| gou_z | tail 1e-3 | 159 / 1 / 0 / 0 | 140 / 1 / 0 / 0 |
+| gou_z | tail 1e-4 | 156 / 1 / 0 / 0 | 138 / 1 / 0 / 0 |
+| gou_peak | maximum of the chosen wrong (brief) | 160 / 2 / 3 / 8 | 142 / 1 / 1 / 2 |
+| gou_peak | maximum incl. not-in-map controls | 160 / 1 / 3 / 7 | 142 / 1 / 0 / 1 |
+| mean_z | maximum of the chosen wrong (brief) | 163 / 1 / 1 / 7 | 144 / 2 / 1 / 5 |
+| mean_z | maximum incl. not-in-map controls | 163 / 1 / 0 / 2 | 143 / 1 / 1 / 2 |
+| mean_z | tail 1e-2 | 163 / 1 / 0 / 2 | 143 / 1 / 1 / 1 |
+| **mean_z** | **tail 1e-3 (frozen)** | **162 / 1 / 0 / 0** | **143 / 1 / 0 / 0** |
+| mean_z | tail 1e-4 | 161 / 1 / 0 / 0 | 141 / 1 / 0 / 0 |
+
+- The **maximum rule** of the brief leaves 1-3 wrong places and 2-29 not-in-map acceptances on the counted half.
+  The reason is statistical. The threshold is the largest of about 20 chosen wrong scores of one half (the queries
+  whose true hypothesis is absent). The not-in-map control has 102 such draws per half, so the largest of them is
+  likely to be above the threshold. Adding the controls of the calibration half (`-cn`) lowers the acceptances to
+  1-3; a margin above the maximum is needed.
+- The **tail rule** models the scores of single wrong hypotheses (about 10,000 per half; exponential above the 99th
+  percentile: u = 3.25, mean excess 0.26 for `mean_z`). It sets the threshold for a stated false-acceptance
+  probability per query. With 1e-3 it gives 0 wrong and 0 not-in-map acceptances for every field; 1e-4 loses 1-3
+  found queries more.
+- `mean_z` finds as many as or more than the best single field in the tail rows.
+- The **gap rule** (best score minus the best score at another place) is worse: a true place with a low score also
+  has a small gap.
