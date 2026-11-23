@@ -425,7 +425,30 @@ single-map run:
   the views), the stop list (built when the candidates had to be limited), the lookup tolerance and the direction
   test. With the direction test removing 97% of the chance candidates, the lead asked for E1-E3 below.
 
-E_RUNS
+**E1-E3: the steps after the corners** (tune, frozen variant + dense count set; single images with the query cap
+1,024, strips of 7 with 4,096; 0 wrong place in every row; "verified" = the true group among the 8 groups;
+`scripts/aerial/ft_e.sh`):
+
+| Map | Change | Single: found / verified | Strip: found / verified | Candidates per single query, before / after the direction test | Map triples per km2 |
+|---|---|---|---|---|---|
+| 25 km2 | baseline (stop list 20%, tolerance 2 m, map take 8) | 105 / 129 | 112 / 131 | 9.2M / 0.32M | 62,854 |
+| 25 km2 | E1: no stop list | 105 / 132 | 112 / 134 | 13.4M / 0.50M | 78,567 |
+| 25 km2 | E3: tolerance 2.5 m | **113 / 141** | 117 / 139 | 17.4M / 0.62M | 62,854 |
+| 25 km2 | E3: tolerance 3 m | 112 / 135 | **124 / 146** | 28.5M / 1.0M | 62,854 |
+| 100 km2 | baseline | 102 / 119 | 105 / 119 | 35.7M / 1.0M | 63,582 |
+| 100 km2 | E1: no stop list | 104 / 127 | 105 / 130 | 52.7M / 1.57M | 79,477 |
+| 100 km2 | E3: tolerance 2.5 m | **108 / 134** | 115 / 134 | 68.2M / 1.90M | 63,582 |
+| 100 km2 | E3: tolerance 3 m | 102 / 126 | **121 / 139** | 111.5M / 3.13M | 63,582 |
+E2_ROWS
+
+Funnel of the vote losers (100 km2, single images, ORACLE; median true triples per query, after the stop list /
+the lookup / the direction test): baseline 6 / 3 / 2 (winners 26 / 17 / 14); E1 7 / 4 / 2 (36 / 25 / 19); E3 2.5 m
+5 / 4 / 2 (25 / 22 / 16). Each change helps the queries close to the edge; the queries whose vote loses keep about 2
+true votes, limited by the corners found again (12-13 true triples of 1,024). Not-in-map test (flight area, the
+place removed from the map and the count set): 0 of 204 answered with the tolerance 2.5 m (single images and
+strips) and 3 m (strips).
+
+E_BEST
 
 ## F. The direction in the lookup key (design note, not built)
 

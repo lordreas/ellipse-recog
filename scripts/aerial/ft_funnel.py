@@ -65,8 +65,19 @@ def main():
     ap.add_argument('--strip', type=int, default=0)
     ap.add_argument('--found-m', type=float, default=2.0)
     ap.add_argument('--dir-deg', type=float, default=10.0)
+    ap.add_argument('--map-take', type=int, default=0, help='the map pool built with this take (run.py --map-take)')
+    ap.add_argument('--no-stop', action='store_true', help='no stop list (run.py without --map-select)')
     a = ap.parse_args()
     cfg, _ = load_config(f'{REPO}/{a.config}')
+    import copy
+    import hashlib
+    import json
+    from ellipse_recog.core.engine import map_key
+    cfg_map = copy.deepcopy(cfg)
+    if a.map_take:
+        cfg_map.take = a.map_take
+    key = hashlib.sha1(json.dumps([a.map, a.half, False, map_key(cfg_map)], sort_keys=True,
+                                  default=str).encode()).hexdigest()[:12]
     V = tomllib.load(open(f'{REPO}/configs/aerial/variants.toml', 'rb'))
     var = V[a.variant]
     runs = pd.read_csv(f'{OUT}/results/{a.run}.csv').set_index('frame')
@@ -97,13 +108,18 @@ def main():
         mq = np.where(np.isfinite(d), jn, -1)
         Qd[i] = dict(qm=qm, qd=qd, p=p, mq=mq)
     matched = np.unique(np.concatenate([v['mq'][v['mq'] >= 0] for v in Qd.values()]))
-    bp = glob.glob(f'{OUT}/maps/{a.map}_h{int(a.half)}_*_blocks.npz')[0]
+    bp = f'{OUT}/maps/{a.map}_h{int(a.half)}_{key}_blocks.npz'
+    if not os.path.exists(bp):
+        bp = glob.glob(f'{OUT}/maps/{a.map}_h{int(a.half)}_*_blocks.npz')[0] if not a.map_take else bp
     z = np.load(bp)
     tu, hu = z['tuples'], z['hashes']
-    rows_keep, _ = select_map_tuples(tu, hu, dict(rule='cap_random', drop=0.2), cfg.hash_radius)
-    kept = np.zeros(len(tu), bool)
-    kept[rows_keep] = True
-    del rows_keep
+    if a.no_stop:
+        kept = np.ones(len(tu), bool)
+    else:
+        rows_keep, _ = select_map_tuples(tu, hu, dict(rule='cap_random', drop=0.2), cfg.hash_radius)
+        kept = np.zeros(len(tu), bool)
+        kept[rows_keep] = True
+        del rows_keep
     sel = np.isin(tu[:, 0], matched) & np.isin(tu[:, 1], matched) & np.isin(tu[:, 2], matched)
     pool = {}
     for r in np.flatnonzero(sel):
