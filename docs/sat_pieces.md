@@ -187,7 +187,66 @@ at 512 bins, bound 99 (wrong 0); single images 62-68 (bound, gap1, margin of the
 hypotheses per query: frame, count, votes, t = (x, y, z) ENU, head in rad, piece). At 512 bins per piece the true
 group is among the 100 hypotheses of 151 / 143 queries (first 109 / 118, among the first 5: 129 / 128, 20: 146 / 136).
 
-(section 7 follows)
+## 7. 2,460 km2 (100 pieces, M4)
+
+Map `--half 24800`: the largest box whose tiles are complete (2,460 km2; 11,838,151 landmarks). 100 pieces of 5 km
+(the last row and column 4.6 km) with 200 m overlap: 220,053,894 map triples before the stop lists (+15% for the
+overlap), 7.0 GB on disk; build 220 s on one core, host peak 1.4 GB. The flight area lies at the corner of 4 pieces
+(44, 45, 54, 55); the not-in-map control leaves these 4 out (2,360 km2 of map). Map directions per piece from the
+direction chunks (exact match by position; 116 of 11.8 million landmarks have no direction because 70 chunks of the
+direction detector have 1 to 3 points more or fewer; they get no direction test). The whole 2,460 km2 map never was in
+memory as one block: the run holds one piece (host peak 2.2 GB).
+
+**First pass: direction (c64_f10n10, 2 m), 512 bins per piece** (`h24800_p5o200_dir_b512`, runs
+`pc-tune-B24.8km-P5o200-dir-g<B>[gc]-s<0|3>[-nim]`; wrong place 0 and 0 control answers in every row except the
+global choose at 8 bins, single images: 1 wrong place, 1 control answer):
+
+| Bins | today's rule, B per piece: found | true first | true group verified | global choose: found | true first |
+|---|---|---|---|---|---|
+| 8 | **41 / 64** | 101 / 90 | 127 / 99 | 59 / 43 | 73 / 47 |
+| 32 | 32 / 58 | 101 / 104 | 144 / 120 | 57 / 53 | 84 / 59 |
+| 128 | 26 / 51 | 97 / 113 | 159 / 139 | 45 / 62 | 92 / 79 |
+| 512 | 21 / 43 | 93 / 115 | 170 / 155 | 38 / 57 | 92 / 83 |
+
+Per query (median, under load): 976 M / 953 M candidates, 36 M / 29 M after the direction filter (= fits), engine
+time 8.0 / 7.4 s (sum of 100 pieces); GPU peak 0.37 GB; host peak 2.18 GB. The true group, when verified, is the top
+count of the median query (rank by count 0, upper quartile 0-30; by votes median 0-15). Best wrong count of a piece
+(median over pieces) 12 / 14 at 8 bins to 16 / 19 at 512; the largest of the 100 pieces 20 / 24 to 23 / 28; the true
+group's count 23-26 / 35-44.
+
+**Decision at 2,460 km2** (thresholds of the 100 km2 control, unchanged; control = the 4 flight pieces left out):
+
+| Rule | Bins | Threshold | Found | Wrong place | Control answers |
+|---|---|---|---|---|---|
+| today | 8 | ratio 1.5, eps 0.01 | 41 / 64 | 0 / 0 | 0 / 0 |
+| gap1 | 8 | > 10 / > 11 | 37 / 65 | 0 / 0 | 0 / 0 |
+| gap1 | 32 | > 8 / > 10 | 41 / 67 | 0 / 0 | 0 / 0 |
+| gap1 | 128 | > 6 / > 8 | 46 / 69 | 0 / 0 | 0 / **1** |
+| bound | 128 | log10 NFA < -2.43 / -2.31 | 83 / 95 | 7 / 4 | 15 / 6 |
+
+Threshold for 0 control answers at 100 / 625 / 2,460 km2: gap1, single images, 128 bins 6 / 6 / 6, 512 bins 4 / 4 / 7;
+strips, 128 bins 8 / 8 / 13 (one control query). The bound (largest -log10 NFA of a control answer, single images): 2.43
+/ 3.3-3.8 / 3.7: it rises by about log10 of the area ratio (1.39 from 100 to 2,460 km2), as if one factor of the map
+area were missing from the number of tests (the tests are the fits; the chance p comes from random rotations of the
+local map). So the gap rule is about stable for single images and the bound is not.
+
+**Hypothesis lists** (ORACLE): the true group among the first 1 / 5 / 20 / 100 / 300 / 1,000 merged hypotheses (512
+bins per piece): single images 93 / 104 / 122 / 143 / 148 / 153, strips 115 / 121 / 126 / 135 / 138 / 145 (625 km2: 109
+/ 129 / 146 / 151 / 162 / 170 and 118 / 128 / 136 / 143 / 152 / 157; 100 km2 single map: 137 / 146 / 158 / 163 / 163 /
+163 and 131 / 136 / 145 / 145 / 146 / 146). Where the others are lost (`scripts/aerial/pc_lists.py`):
+
+| Map | Not in the list of 100 | vote (true bin not among the 512 verified bins of any piece) | verification | ordering by count | Not in 1,000: vote / verification / ordering |
+|---|---|---|---|---|---|
+| 100 km2 | 41 / 59 | 39 / 55 | 2 / 3 | 0 / 1 | 39 / 2 / 0 and 55 / 3 / 0 |
+| 625 km2 | 53 / 61 | 29 / 43 | 4 / 3 | 21 / 17 | 29 / 4 / 2 and 41 / 3 / 3 |
+| 2,460 km2 | 61 / 69 | 31 / 48 | 4 / 3 | 27 / 20 | 31 / 4 / 17 and 46 / 3 / 10 |
+
+The vote loses the most; the ordering by count loses 20-27 at 2,460 km2 for a list of 100, 10-17 for 1,000. Files:
+`results/pc-hyp-<run>.npz` (100) and `results/pc-hyp1000-<run>.npz` (1,000; the first 100 are the same), normal and
+`-nim` (control). The image check of the imgcheck agent on these lists (lead's message): 143 / 135 found at N = 100, 0
+wrong place, 0 accepted on the controls.
+
+
 
 ## 8. Costs (per km2 of map and per query)
 
