@@ -149,3 +149,44 @@ def test_block_tuples_equal_map_tuples_without_ties():
     assert len(k1) == len(k2) > 1000
     assert np.array_equal(k1[o1], k2[o2])
     assert np.abs(np.asarray(h1, np.float32)[o1] - h2[o2]).max() < 1e-3
+
+
+def test_direction_test_of_the_triple_candidates():
+    """Option of 2026-11-23 (aerial/tri_gpu, s2_dir): with consistent directions the right pose keeps its
+    candidates and its count; with random query directions the candidate test removes most candidates; the host
+    count (DirCount) equals the backend count with the test off."""
+    import math
+    import pytest
+    torch = pytest.importorskip('torch')
+    pytest.importorskip('cupy')
+    if not torch.cuda.is_available():
+        pytest.skip('GPU engine')
+    from ellipse_recog.aerial.tri_gpu import TriGpuEngine
+    from ellipse_recog.core.types import EngineConfig, LandmarkSet
+    rng = np.random.default_rng(5)
+    m = rng.uniform(0, 600, (3000, 2))
+    md = rng.uniform(0, np.pi / 2, len(m))
+    c = np.array([300.0, 300.0])
+    sel = np.abs(m - c).max(1) < 50
+    th = 0.7
+    R = np.array([[np.cos(th), -np.sin(th)], [np.sin(th), np.cos(th)]])
+    q = (m[sel] - c) @ R                                   # map = R q + c
+    qd = np.mod(md[sel] - th, np.pi / 2)                   # the same edges seen from the query
+    base = dict(dim=3, take=6, neighborhood_radius=60.0, min_span=5.0, max_span=120.0, hash_radius=0.5,
+                fit_radius=0.5, vote_cell=3.0, vote_dof='gravity', count_radius=0.5, final_radius=0.3,
+                pool_radii=(2.0, 0.5, 0.5), decision='nfa')
+    ex = dict(tuple='triple_gravity', min_landmarks=5, regroup=1.0, nfa_local=True)
+    off = TriGpuEngine(m, EngineConfig(**base, extra=dict(ex, recount=True)))
+    on = TriGpuEngine(m, EngineConfig(**base, extra=dict(ex, dir_period_deg=90.0, dir_filter_deg=5.0,
+                                                          dir_count_deg=5.0)), map_dir=md)
+    x = np.c_[q, np.zeros(len(q))]
+    r0 = off.localize(LandmarkSet(x))
+    assert r0.stats['count_check'] == 0                    # host count == backend count
+    good = LandmarkSet(x, meta=dict(dir=qd))
+    r1 = on.localize(good)
+    assert r1.accepted and np.hypot(*(r1.t[:2] - c)) < 0.05
+    assert abs(math.atan2(r1.R[1, 0], r1.R[0, 0]) - th) < 1e-3
+    assert r1.count == r0.count                            # every pair of the right pose agrees in direction
+    bad = LandmarkSet(x, meta=dict(dir=rng.uniform(0, np.pi / 2, len(x))))
+    r2 = on.localize(bad)
+    assert r2.stats['candidates_dir'] < 0.2 * r1.stats['candidates_dir']

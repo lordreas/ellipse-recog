@@ -88,7 +88,7 @@ def main():
         if k % 50 == 0:
             print(k, row, flush=True)
     df = pd.DataFrame(rows)
-    out = f'{Q.WORK}/demos/aerial/diag/ft_hyp_{a.hyp}.csv'
+    out = f'{Q.WORK}/demos/aerial/diag/ft_hyp_{a.hyp}{"" if a.map_dir == "harris05_d5k_ow4" else "_" + a.map_dir}.csv'
     df.to_csv(out, index=False)
     print(out)
     for name in [r[0] for r in RULES] + [f'w_{n}' for n in WEIGHTED]:

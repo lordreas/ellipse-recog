@@ -58,7 +58,7 @@ def _cap(xy, sc, valid, gsd, nms_m, density):
     return keep[:max(1, int(round(density * area)))]
 
 
-ORIENT_FIELDS = ('o2', 'o4', 'oh', 'coh2', 'coh4')
+ORIENT_FIELDS = ('o2', 'o4', 'oh', 'coh2', 'coh4', 'pol')
 
 
 def orientations(img, xy, gsd=0.25, sigma_m=0.5, win_m=2.0):
@@ -94,6 +94,10 @@ def orientations(img, xy, gsd=0.25, sigma_m=0.5, win_m=2.0):
     phi4 = 0.25 * np.arctan2(S4[r, c], C4[r, c])
     out['o4'] = np.mod(-phi4, np.pi / 2)
     out['coh4'] = np.hypot(C4[r, c], S4[r, c]) / np.maximum(M2[r, c], 1e-6)
+    # polarity: centre brighter (+1) or darker (-1) than its surround (difference of Gaussians of 1 m and 3 m)
+    g0 = _gray(img)
+    dog = cv2.GaussianBlur(g0, (0, 0), 1.0 / gsd) - cv2.GaussianBlur(g0, (0, 0), 3.0 / gsd)
+    out['pol'] = np.sign(dog[r, c]).astype(np.float64)
     rad = int(np.ceil(2 * w))
     yy, xx = np.mgrid[-rad:rad + 1, -rad:rad + 1]
     gw = np.exp(-(xx * xx + yy * yy) / (2 * w * w))

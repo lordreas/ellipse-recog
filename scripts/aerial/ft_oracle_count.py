@@ -30,7 +30,8 @@ from ellipse_recog.aerial.tri_gpu import DirCount  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 RULES = [('r2', 2.0, None), ('r2_dir10', 2.0, 10.0), ('r2_dir5', 2.0, 5.0), ('r15', 1.5, None),
-         ('r15_dir10', 1.5, 10.0), ('r15_dir5', 1.5, 5.0), ('r1', 1.0, None), ('r1_dir10', 1.0, 10.0)]
+         ('r15_dir10', 1.5, 10.0), ('r15_dir5', 1.5, 5.0), ('r1', 1.0, None), ('r1_dir10', 1.0, 10.0),
+         ('r25_dir5', 2.5, 5.0), ('r3_dir5', 3.0, 5.0), ('r3_dir7', 3.0, 7.5)]
 WEIGHTED = ('r2', 'r2_dir10')                     # also the distance-weighted count of these rules
 
 
@@ -66,7 +67,7 @@ def main():
     motion = Q.motion_table() if a.strip else None
     mp = MP.build_map(a.map, a.half, V)
     md = map_dirs(a.map, a.half, a.map_dir)
-    counters = {r: DirCount(mp.x, md, r, math.pi / 2) for r in (2.0, 1.5, 1.0)}
+    counters = {r: DirCount(mp.x, md, r, math.pi / 2) for r in sorted({r[1] for r in RULES})}
     rng = np.random.default_rng(0)
     rows = []
     for k, i in enumerate(frames):
