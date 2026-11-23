@@ -99,7 +99,9 @@ medians over the queries that have such a group (with the test when it is on; "g
 | 100 km2 | c64_n10 | 73 (83) | 59 (62) | 0 | 35.7M | 29 / 7 (34 / 18) |
 | 100 km2 | **c64_f10n10** | **89** (118) | **78** (95) | 0 | 1.0M | 26 / 12 (29 / 16) |
 | 100 km2 | c64_h15 / c64_h15_f10n10 | 56 / 81 | 46 / 54 | 0 | 15.5M / 0.44M | |
-A3_625
+| 625 km2 | c64 (cap 64M, earlier runs `aerial-tune-B12.5km-tri-cap64m-s*`) | 25 (28) | 23 (23) | 0 | 214M (cap cuts all) | |
+| 625 km2 | c64_h15 (`aerial-tune-B12.5km-tri-cap64m_h15-s*`) | 43 (47) | 32 (33) | 0 | 93M (cap cuts all) | |
+| 625 km2 | **c64_f10n10** | **72** (91) | **59** (67) | 0 | 6.5M | 28 / 14 (31.5 / 16) |
 
 - **The direction raises found at every map size, with no wrong place**: single images 77 / 65 / 56 -> 98 / 91 / 89
   at 1.27 / 25 / 100 km2; strips 78 / 67 / 52 -> 89 / 81 / 78. The found count hardly falls with the map size any
@@ -207,11 +209,63 @@ strongest 5,000 per km2. Found again and chance as in `docs/aerial_satellite.md`
 - The map density of the learned detectors is 4,600-6,900 per km2 (the cap counts the valid area of a chunk
   window, as for Harris; the score order and NMS leave more points in the chunk cores).
 
-B_REST
+### B.2 A second attribute on the same Harris points
+
+`aerial/detectors.orientations` (detector `harris05_d5k_ow4a`), `scripts/aerial/attr2_study.py`,
+`diag/attr2_study.json`: tune, truth side, the nearest map corner within 3 m at the true pose (true) and at random
+poses (chance); 7,040 true and 10,176 chance pairs.
+
+| Attribute | True kept | Chance kept |
+|---|---|---|
+| direction o4, 10 deg (reference) | 0.86 | 0.23 |
+| polarity: centre brighter or darker than its surround (difference of Gaussians, 1 m and 3 m) | 0.68 | 0.49 |
+| polarity of the object quadrant (the o4 axes split a 4 m window; the quadrant that differs most) | 0.62 | 0.49 |
+| bisector of the object quadrant, modulo 360 deg, within 20 deg | 0.46 | 0.11 |
+| corner-strength rank among the corners within 30 m, within 0.25 | 0.49 | 0.41 |
+| direction 10 deg + polarity | 0.58 | 0.11 |
+| direction 10 deg + bisector | 0.42 | 0.06 |
+| direction alone at 5 deg | 0.67 | 0.11 |
+| direction alone at 2.5 deg | 0.43 | 0.06 |
+
+- Polarity is independent of the direction (with it the chance share halves, 0.23 -> 0.11) but loses a third of the
+  true matches; a direction test of 5 deg reaches the same chance share and keeps more (0.67 against 0.58).
+- The bisector of the object quadrant adds the same as tightening the direction to 2.5 deg; the strength rank does not
+  survive the change of view.
+- No second attribute is kept: none beats a tighter direction test, and the engine already prefers the 10 deg count
+  to the 5 deg one (A.4).
+
+### B.3 Not done
+
+- Object corners from roof polygons with the directions of their two edges: SAM on the map takes about 1 s per chunk
+  on the GPU (part 2: 93 s for 99 chunks), so about 45 h for the 171,810 chunks of the 2,460 km2 box; the roof corners of part 2 were found again at 0.27
+  against 0.10 (Harris 0.48 / 0.15), and with the o4 direction the Harris corners already carry the edge direction.
+- Road junctions, and a denser corner set used only in the count (`--count-variant`, built and queued as a tune
+  check; see the progress file for the result).
 
 ## C. The best combination at scale
 
-PLACEHOLDER_C
+**M3: found on tune by map size, the frozen variant against Harris without the direction** (single images /
+strips, 0 wrong place in every row):
+
+| Map | Harris, frozen cap 4M | Harris, cap 64M | Harris + o4 direction (frozen variant `c64_f10n10`) |
+|---|---|---|---|
+| 1.27 km2 | 77 / 78 | 77 / 78 | 98 / 89 |
+| 25 km2 | 61 / 46 | 65 / 67 | 91 / 81 |
+| 100 km2 | 20 / 15 | 56 / 52 | 89 / 78 |
+| 625 km2 | 0 / 0 | 25 / 23 | 72 / 59 |
+| 2,460 km2 | | | the pieces agent's runs |
+
+At 625 km2 the direction test keeps 6.5 million of 214 million candidates per query (3%), so the 64 M cap cuts no
+query; 0.93 s per query under load, host peak 4.7 GB. At 2,460 km2 a query makes about 840 million candidates
+before the test (6.7 GB of 8-byte keys: more than one pass of the single map holds) and about 25 million after it.
+
+**Map directions over the 2,460 km2 box** (`scripts/aerial/ft_dir_frontend.sh`, `ft_dir_shards.sh`; the frozen
+points, detector `harris05_d5k_ow4`): chunk files `data/work/demos/aerial/cache/bigmap/harris05_d5k_ow4/<i>_<j>.npz`
+(fields `x` ENU before the georeference shift, `dir1` = o4 in radians modulo pi/2, plus the other orientation fields),
+the same points in the same order as `cache/bigmap/harris05_d5k/<i>_<j>.npz` except one chunk at +-12.5 km
+(75 against 74 points; `satmap.map_dirs` aligns by position, one point gets no direction). Read with
+`satmap.map_dirs('big_d_harris05_d5k_z19', half_m, 'harris05_d5k_ow4')` or `run.py --map-dir harris05_d5k_ow4`.
+C_TIME
 
 ## D. Plots
 
@@ -225,4 +279,25 @@ PLACEHOLDER_C
 
 ## Commands
 
-PLACEHOLDER_CMD
+**M3: found on tune by map size, the frozen variant against Harris without the direction** (single images /
+strips, 0 wrong place in every row):
+
+| Map | Harris, frozen cap 4M | Harris, cap 64M | Harris + o4 direction (frozen variant `c64_f10n10`) |
+|---|---|---|---|
+| 1.27 km2 | 77 / 78 | 77 / 78 | 98 / 89 |
+| 25 km2 | 61 / 46 | 65 / 67 | 91 / 81 |
+| 100 km2 | 20 / 15 | 56 / 52 | 89 / 78 |
+| 625 km2 | 0 / 0 | 25 / 23 | 72 / 59 |
+| 2,460 km2 | | | the pieces agent's runs |
+
+At 625 km2 the direction test keeps 6.5 million of 214 million candidates per query (3%), so the 64 M cap cuts no
+query; 0.93 s per query under load, host peak 4.7 GB. At 2,460 km2 a query makes about 840 million candidates
+before the test (6.7 GB of 8-byte keys: more than one pass of the single map holds) and about 25 million after it.
+
+**Map directions over the 2,460 km2 box** (`scripts/aerial/ft_dir_frontend.sh`, `ft_dir_shards.sh`; the frozen
+points, detector `harris05_d5k_ow4`): chunk files `data/work/demos/aerial/cache/bigmap/harris05_d5k_ow4/<i>_<j>.npz`
+(fields `x` ENU before the georeference shift, `dir1` = o4 in radians modulo pi/2, plus the other orientation fields),
+the same points in the same order as `cache/bigmap/harris05_d5k/<i>_<j>.npz` except one chunk at +-12.5 km
+(75 against 74 points; `satmap.map_dirs` aligns by position, one point gets no direction). Read with
+`satmap.map_dirs('big_d_harris05_d5k_z19', half_m, 'harris05_d5k_ow4')` or `run.py --map-dir harris05_d5k_ow4`.
+C_TIMEMD
