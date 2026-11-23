@@ -375,3 +375,34 @@ From the worktree root; `M="scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run
     bash scripts/limits/runs.sh gs-validation:pc-id-gs-val:limits/limits_gs.toml:ours_gpu_tri_comb,v3_quat_nb_q8
     $M scripts/limits/compare.py pc-id-gs-val:ours_gpu_tri_comb ref2-gpu-gs-val:ours_gpu_tri_comb
     bash scripts/aerial/pc_report.sh second        # REPORT PART: only with the lead's go (not run)
+
+## 12. What does not work, what was not done, open decisions
+
+What does not work (measured):
+- **Weighted votes** (n(q)^-a, occupancy^-a) and **finer vote cells** (2.5 m, 5.6 deg): the true bin ranks lower in
+  every variant (section 3).
+- **Today's rule with more verified bins**: the true group is first more often, but the best wrong count rises with the
+  number of verified groups and the ratio rule (1.5) refuses more (section 5); at 2,460 km2, 512 bins per piece find
+  21 / 43 against 41 / 64 at 8 bins.
+- **The bound with an unchanged threshold** across map sizes: its control answers grow with the map (6-23 at 2,460 km2
+  with the 100 km2 threshold), because the local term has no factor for the number of places (section 10).
+- **Gumbel fit to the piece maxima** and the exponential tail of the other groups: below gap1 and the bound in every
+  row (sections 5 and 6).
+- The vote is the largest loss for the lists: 29-31 single images and 41-48 strips of 204 have no true bin among the 512
+  verified bins of any piece at 625 and 2,460 km2.
+
+Not done:
+- No report-part run (needs the lead's go; `scripts/aerial/pc_report.sh` is ready).
+- The direction in the lookup key (described in section 8, not built).
+- Longer strips (15 and 31 images): the run file exists (`scripts/aerial/pc_chain_strips.sh`), not run (GPU time went to
+  the second pass).
+- LiDAR joint map `ref2-cross-all5bu` in pieces (step 8 of the brief): not run; section 9 describes the change.
+- Timing without load: every time of this night was measured while other agents used the GPU.
+
+Open decisions for the user:
+- The geometry-only decision at scale: the scaled bound (option `nfa_local_ref_fits`, H_ref from a stated calibration
+  map) or gap1; both hold better across map sizes than today's rule with a fixed threshold, neither holds exactly at
+  every size (section 11).
+- Bins per piece: 8 for today's rule; 128 for the calibrated rules; 512 for the lists of the image check.
+- Piece size and overlap: 5 km pieces with 200 m overlap (+15% triples) were used; smaller pieces would make the chance
+  sample of the piece maxima larger, larger pieces would cost fewer loads.
