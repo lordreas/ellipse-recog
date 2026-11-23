@@ -123,7 +123,7 @@ def piece_tuples(x: np.ndarray, pid: np.ndarray, p: int, c0, c1, cfg, block_m: f
 
 def map_dir(map_name: str, half_m: float, size: float, margin: float, cfg) -> str:
     from ..core.engine import map_key
-    key = hashlib.sha1(json.dumps([map_name, half_m, size, margin, map_key(cfg)], sort_keys=True,
+    key = hashlib.sha1(json.dumps([map_name, float(half_m), float(size), float(margin), map_key(cfg)], sort_keys=True,
                                   default=str).encode()).hexdigest()[:12]
     return f'{PIECES}/{map_name}_h{int(half_m)}_s{int(size)}_m{int(margin)}_{key}'
 
@@ -152,10 +152,17 @@ def box_of(map_name: str, half_m: float):
     return c - half_m, c + half_m
 
 
-def build_piece(x3: np.ndarray, grid: PieceGrid, pid: np.ndarray, p: int, cfg, margin: float, path: str, log=print):
+def build_piece(x3: np.ndarray, grid: PieceGrid, pid: np.ndarray, p: int, cfg, margin: float, path: str, log=print,
+                single=None):
+    """Build and save piece ``p``. ``single`` = (tuples, hashes) of the single map: the piece takes those whose first
+    landmark lies in its core (a check of the method without the differences of the build)."""
     t0 = time.perf_counter()
     c0, c1 = grid.box(p)
-    tu, hs = piece_tuples(x3, pid, p, c0, c1, cfg)
+    if single is None:
+        tu, hs = piece_tuples(x3, pid, p, c0, c1, cfg)
+    else:
+        own = pid[single[0][:, 0]] == p
+        tu, hs = single[0][own], single[1][own]
     gid = np.flatnonzero((x3[:, 0] >= c0[0] - margin) & (x3[:, 0] < c1[0] + margin) &
                          (x3[:, 1] >= c0[1] - margin) & (x3[:, 1] < c1[1] + margin)).astype(np.int64)
     if len(tu) and not np.isin(tu, gid).all():

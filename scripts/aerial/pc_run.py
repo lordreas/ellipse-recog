@@ -32,6 +32,14 @@ from ellipse_recog.aerial.data import OUT, Frames, Mount  # noqa: E402
 PREFIXES = (8, 32, 128, 512)
 
 
+def single_key(a, cfg):
+    """Key of the cached block tuples of the single map (scripts/aerial/run.py)."""
+    import hashlib
+    from ellipse_recog.core.engine import map_key
+    return hashlib.sha1(json.dumps([a.map, a.half, False, map_key(cfg)], sort_keys=True,
+                                   default=str).encode()).hexdigest()[:12]
+
+
 def queries(part: str, strips, var, height: float, height_source: str, every: int = 1, limit: int = 0):
     """Query landmarks (metres, query frame) and truth of every frame and strip mode (as scripts/aerial/run.py)."""
     F, M = Frames(), Mount.load()
@@ -104,6 +112,9 @@ def main():
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--gpu-gb', type=float, default=16.0)
     ap.add_argument('--no-compact', action='store_true', help='verification on all candidates (check of the compaction)')
+    ap.add_argument('--split-single', action='store_true',
+                    help='pieces from the cached triples of the single map, split by the piece of the first landmark '
+                         '(check: the same triples as the single map; only the stop list and the borders differ)')
     a = ap.parse_args()
     cfg, run = load_config(a.config)
     sel = None
@@ -119,7 +130,7 @@ def main():
         mdir = None
     else:
         grid = PC.PieceGrid(lo, hi, a.size)
-        mdir = PC.map_dir(a.map, a.half, a.size, a.margin, cfg)
+        mdir = PC.map_dir(a.map, a.half, a.size, a.margin, cfg) + ('_split' if a.split_single else '')
         os.makedirs(mdir, exist_ok=True)
         pieces = [int(p) for p in a.pieces.split(',')] if a.pieces else list(range(len(grid)))
         todo = [p for p in pieces if not os.path.exists(f'{mdir}/{p:04d}.npz')]
@@ -127,9 +138,13 @@ def main():
             x3 = PC.lift(PC.box_landmarks(a.map, a.half))
             pid = grid.index(x3)
             log(f'building {len(todo)} pieces of {len(grid)} ({grid.n[0]} x {grid.n[1]}), {len(x3)} landmarks')
+            single = None
+            if a.split_single:
+                z = np.load(f'{OUT}/maps/{a.map}_h{int(a.half)}_{single_key(a, cfg)}_blocks.npz')
+                single = (z['tuples'], z['hashes'])
             for p in todo:
-                PC.build_piece(x3, grid, pid, p, cfg, a.margin, f'{mdir}/{p:04d}.npz', log=log)
-            del x3, pid
+                PC.build_piece(x3, grid, pid, p, cfg, a.margin, f'{mdir}/{p:04d}.npz', log=log, single=single)
+            del x3, pid, single
         json.dump(dict(map=a.map, half=a.half, size=a.size, margin=a.margin, n=grid.n.tolist(), lo=grid.lo.tolist(),
                        hi=grid.hi.tolist(), config=a.config), open(f'{mdir}/grid.json', 'w'))
     if a.build_only:
@@ -153,12 +168,7 @@ def main():
         if all(os.path.exists(f'{rdir}/s{st}/{p:04d}.npz') for st in a.strips):
             continue
         if a.single:
-            from ellipse_recog.aerial import maps as MP
-            import hashlib
-            from ellipse_recog.core.engine import map_key
-            key = hashlib.sha1(json.dumps([a.map, a.half, False, map_key(cfg)], sort_keys=True,
-                                          default=str).encode()).hexdigest()[:12]
-            z = np.load(f'{OUT}/maps/{a.map}_h{int(a.half)}_{key}_blocks.npz')
+            z = np.load(f'{OUT}/maps/{a.map}_h{int(a.half)}_{single_key(a, cfg)}_blocks.npz')
             x = PC.box_landmarks(a.map, a.half)
             pe = PC.PieceEngine(x, z['tuples'], z['hashes'], cfg, sel, warmup=first)
             pe.c0, pe.c1, pe.p = lo, hi, 0
