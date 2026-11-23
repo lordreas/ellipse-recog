@@ -848,5 +848,9 @@ the GPU (0.88 MB per km2), map file 1.6 GB. Counts recomputed by the lead from t
   the time (about 1.3 s per query at this size, scaled from 164 ms at 35 million). It is an engine change: not done,
   proposal to the user.
 - Command of the last row: `MEM=10 CAPS=64m_h15 bash scripts/aerial/p3_capcheck.sh 12.5`.
-- 2,500 km2: the download reaches +-25 km at about 03:20 on 2026-11-23. The frozen run there will not answer
+- Download complete (2026-11-23, 33.8 h): 731,025 zoom-19 tiles (9.7 GB), 0 missing, no refusals. Map front-end:
+  173,203 chunks done (2,494 km2). The +-24.5 km box (2,401 km2, 167,690 chunks) is complete; 1,103 chunks at the
+  edge of the +-25 km box need tiles outside the downloaded box and stay open. The lead stopped the front-end; the
+  largest complete map is `--half-km 24.5`.
+- 2,400 km2: The frozen run there will not answer
   (0.5% of the candidates fitted) and its map build needs more than the 10 GB host limit: not started.
