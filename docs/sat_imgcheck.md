@@ -323,6 +323,18 @@ would give 5.34 / 5.66 (single, N = 300 / 1,000) and 5.07 (strips, N = 300). Fil
   N = 300), 3.1 expected above 5.057, 0 observed. Strips: 163,200 (the same runs, 2,460 km2 and the second pass at
   N = 300), 1.6 expected above 4.813, 2 observed (frames 5866 and 5966, both strips of village streets).
 
+### 6.2 2,460 km2, second pass (dense count set), single images (tune; the protocol of section 12)
+
+`bash scripts/aerial/ic_protocol.sh tune-B24.8km-P5o200-dircd12k-g512-s0` (control `...-s0-nim`); table
+`imgcheck/protocol_tune-B24.8km-P5o200-dircd12k-g512-s0.md`. No second-pass strips at 2,460 km2 on tune.
+
+| Query | N | Geometry found | True in N (oracle) | Gradient: found / near / wrong / control accepted (own control) | With RoMa n3 > 16: found / near / wrong / control accepted |
+|---|---|---|---|---|---|
+| single image | 100 | 20 | 140 | 140 / 0 / 0 / 0 (0) | 135 / 0 / 0 / 0 |
+| single image | 300 | 20 | 151 | 151 / 1 / 0 / 0 (0) | 146 / 1 / 0 / 0 |
+
+Found = true in N again; 0 wrong, 0 of 204 control queries accepted; the 204 control look-alikes have n3 8 at most.
+
 ## 7. Cost
 
 - **Time per hypothesis** (one thread, `nice 10`, under load; three other agents on the machine): 27.4-27.6 ms at
