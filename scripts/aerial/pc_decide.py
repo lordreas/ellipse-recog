@@ -83,7 +83,7 @@ def per_query(meta, qz, P, pids, B: int, cfg, drop=(), excl: float = 50.0, gc: b
             u = o[np.r_[True, bk[o][1:] != bk[o][:-1]]]
             sel = np.sort(u[np.lexsort((bk[u] & ~(1 << 62), (bk[u] >> 62) & 1, -bv[u]))][:B])
             c, v, t, h, jj, ix = c[sel], v[sel], t[sel], h[sel], jj[sel], ix[sel]
-        n = int(qz['n'][k])
+        n = int(qz['n_count'][k]) if 'n_count' in qz.files else int(qz['n'][k])   # landmarks that count
         r = dict(frame=int(qz['frame'][k]), n=n, top=-1, true=False, wrong=False)
         if not len(c):
             out.append(r)

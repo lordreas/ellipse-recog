@@ -85,7 +85,7 @@ def evaluate(rdir: str, st: int, B: int, cfg, run: dict, run_id: str, drop: set,
     for k in range(Qn):
         R_true, t_true = qz['R'][k], qz['t'][k]
         h_true = heading(R_true)
-        n = int(qz['n'][k])
+        n = int(qz['n_count'][k]) if 'n_count' in qz.files else int(qz['n'][k])   # landmarks that count
         C, Vt, T, Hd, Pc, Ix, BV, BK = [], [], [], [], [], [], [], []
         fits = cand = cand_dir = 0
         ms = ms_vote = ms_choose = ms_verify = 0.0

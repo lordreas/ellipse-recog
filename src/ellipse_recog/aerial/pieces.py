@@ -213,6 +213,41 @@ def piece_dirs(xp: np.ndarray, map_name: str, half_m: float, det: str):
     return m['d'].to_numpy(np.float64)
 
 
+def piece_count_set(c0, c1, margin: float, half_m: float, variant: str):
+    """The count set of one piece (option of the features work, 2026-11-24: a denser landmark set used only in the
+    count): the points of the 'det' variant ``variant`` (with their directions ``dir1``) inside the map box and inside
+    the piece core plus ``margin``, read from the chunk files that cover it. None if a needed chunk is missing."""
+    import sys
+    import tomllib
+    from .queries import det_select
+    from .satmap import BIG, REPO, SHIFT
+    sys.path.insert(0, os.path.join(REPO, 'scripts', 'aerial'))
+    from bigmap_frontend import CENTRE, CORE, E0, N0, chunk_list
+    var = tomllib.load(open(f'{REPO}/configs/aerial/variants.toml', 'rb'))[variant]
+    shift = np.asarray(json.load(open(SHIFT))['shift_en']) if os.path.exists(SHIFT) else np.zeros(2)
+    w0, w1 = np.asarray(c0, np.float64) - margin, np.asarray(c1, np.float64) + margin
+    lo, hi = w0 + shift, w1 + shift
+    box = set(chunk_list(half_m / 1000.0))
+    X, D = [], []
+    for i in range(int(np.floor((lo[0] - E0) / CORE)) - 1, int(np.floor((hi[0] - E0) / CORE)) + 2):
+        for j in range(int(np.floor((lo[1] - N0) / CORE)) - 1, int(np.floor((hi[1] - N0) / CORE)) + 2):
+            if (i, j) not in box:
+                continue
+            f = f"{BIG}/{var['det']}/{i}_{j}.npz"
+            if not os.path.exists(f):
+                return None
+            z = np.load(f)
+            k = det_select(z, var)
+            x = z['x'][k]
+            inb = (np.abs(x[:, 0] - CENTRE[0]) <= half_m) & (np.abs(x[:, 1] - CENTRE[1]) <= half_m)  # big_points' box
+            X.append(x[inb] - shift)
+            D.append(z['dir1'][k][inb])
+    x = np.concatenate(X).reshape(-1, 2) if X else np.zeros((0, 2))
+    d = np.concatenate(D) if D else np.zeros(0)
+    keep = (x[:, 0] >= w0[0]) & (x[:, 0] < w1[0]) & (x[:, 1] >= w0[1]) & (x[:, 1] < w1[1])
+    return x[keep], np.asarray(d[keep], np.float64)
+
+
 def box_of(map_name: str, half_m: float):
     """The map box (lo, hi) of ``maps.build_map`` for the real larger maps (centre of ``satmap.big_points``)."""
     if not map_name.startswith('big_'):
@@ -572,7 +607,8 @@ class PieceEngine:
     """The engine of one piece: the stop list, the backend (in-place lookup, compact pipeline), the chance table."""
 
     def __init__(self, x: np.ndarray, tuples: np.ndarray, hashes: np.ndarray, cfg, map_select: dict | None = None,
-                 gid: np.ndarray | None = None, chance: bool = True, warmup: bool = False, mdir=None):
+                 gid: np.ndarray | None = None, chance: bool = True, warmup: bool = False, mdir=None,
+                 count_x: np.ndarray | None = None, count_dir: np.ndarray | None = None):
         from ..core.decision import chance_table
         from ..core.tuples import select_map_tuples
         from ..gpu.backend_tri import TripleBackend
@@ -590,7 +626,11 @@ class PieceEngine:
         self.xm = lift(x)
         self.backend = TripleBackend(self.xm, tuples, hashes, cfg, lookup=parse_spec('inplace:fmt=none'))
         self.map_bytes = int(self.xm.nbytes + 12 * len(tuples))
-        self.chance = chance_table(self.xm, float(cfg.count_radius)) if chance else None
+        # option count set (features work): a second, denser landmark set used only in the count, its chance table
+        # and its local term; the triples, votes and groups use the landmarks above
+        self.count_set = count_x is not None
+        cx = lift(count_x) if self.count_set else self.xm
+        self.chance = chance_table(cx, float(cfg.count_radius)) if chance else None
         # cells of the map objects for the regroup filter (cell id of every object on the GPU)
         import torch
         self.fcell = 20.0
@@ -608,7 +648,10 @@ class PieceEngine:
             raise ValueError('the direction options need the map directions')
         if self.dir_filter > 0:
             self.backend.set_directions(mdir, self.dir_filter, math.degrees(self.dir_period))
-        self.counter = GpuCount(self.xm, mdir, float(cfg.count_radius), self.dir_period) if self.dir_count > 0 else None
+        if self.count_set:
+            self.counter = GpuCount(cx, count_dir, float(cfg.count_radius), self.dir_period)
+        else:
+            self.counter = GpuCount(self.xm, mdir, float(cfg.count_radius), self.dir_period) if self.dir_count > 0 else None
         if warmup:
             self.backend.warmup(compact=True)
         self.load_s = time.perf_counter() - t0
@@ -631,10 +674,11 @@ class PieceEngine:
         return m
 
     @classmethod
-    def from_file(cls, path: str, cfg, map_select=None, mdir_all=None, mdir_piece=None, **kw):
+    def from_file(cls, path: str, cfg, map_select=None, mdir_all=None, mdir_piece=None, count=None, **kw):
         z = np.load(path)
         md = mdir_piece if mdir_piece is not None else (None if mdir_all is None else mdir_all[z['gid']])
-        pe = cls(z['x'], z['tuples'], z['hashes'], cfg, map_select, gid=z['gid'], mdir=md, **kw)
+        pe = cls(z['x'], z['tuples'], z['hashes'], cfg, map_select, gid=z['gid'], mdir=md,
+                 count_x=None if count is None else count[0], count_dir=None if count is None else count[1], **kw)
         pe.c0, pe.c1, pe.p = z['c0'], z['c1'], int(z['p'])
         return pe
 
@@ -694,7 +738,8 @@ def _verify(pe, x, pool, cand, ok, gk, N: int, mem=None, cid=None, D: float = 0.
     return gout.cpu().numpy(), gvotes.cpu().numpy(), matches, (len(cm), len(cr))
 
 
-def _oracle_count(pe, x, pool, cand, ok, R3, t3, N: int, cid=None, D: float = 0.0, counter=None, qdir=None, tol=None):
+def _oracle_count(pe, x, pool, cand, ok, R3, t3, N: int, cid=None, D: float = 0.0, counter=None, qdir=None, tol=None,
+                  xcount=None):
     """Count of the engine's pooled and final fit started from the TRUE pose (oracle, evaluation only): every
     candidate whose three pairs fit the true pose within the regroup radius is a member (``regroup`` with one group
     at the true pose), then ``group_solve`` (pooled fit, count, final fit). Returns (pairs, count, t, heading)."""
@@ -726,13 +771,14 @@ def _oracle_count(pe, x, pool, cand, ok, R3, t3, N: int, cid=None, D: float = 0.
     R = o[15:24].reshape(3, 3)
     cnt = int(o[1])
     if counter is not None:                            # count with the direction test at the pooled pose
-        cnt = int(counter.count(o[3:12].reshape(1, 3, 3), o[12:15].reshape(1, 3), x, qdir, tol)[0])
+        cnt = int(counter.count(o[3:12].reshape(1, 3, 3), o[12:15].reshape(1, 3), x if xcount is None else xcount,
+                                qdir, tol)[0])
     return int(o[0]), cnt, o[24:27].copy(), float(math.atan2(R[1, 0], R[0, 0]))
 
 
 def run_piece(pe: PieceEngine, x_np: np.ndarray, B: int, order: str = 'stable', prefixes=(8, 32, 128, 512),
               truth=None, oracle_count: bool = False, compact: bool = True, chooser: str = 'lattice',
-              qdir: np.ndarray | None = None, n_running: int = 32) -> dict:
+              qdir: np.ndarray | None = None, n_running: int = 32, count_q=None) -> dict:
     """One query on one piece: all candidates, both vote grids, ``B`` chosen bins verified in batches of 64.
     ``truth`` = (R_true (2, 2), t_true (2,)) for the oracle numbers (never used by the method's steps): the votes of
     the true bin (the best bin within one cell and one heading step of the truth), the number of bins with more votes,
@@ -769,6 +815,10 @@ def run_piece(pe: PieceEngine, x_np: np.ndarray, B: int, order: str = 'stable', 
     if pe.dir_filter > 0 or pe.dir_count > 0:
         qd = torch.as_tensor(np.asarray(qdir, np.float64), device=x.device)
         tol = math.radians(pe.dir_count) if pe.dir_count > 0 else None
+    xcnt, qcnt = x, qd                                  # the query landmarks that count (option: the count set)
+    if pe.count_set:
+        xcnt = torch.as_tensor(lift(count_q[0]), device=x.device)          # not be.upload: one pinned buffer
+        qcnt = torch.as_tensor(np.asarray(count_q[1], np.float64), device=x.device)
     if pe.dir_filter > 0:                              # option: direction test of the candidates (features work)
         be.qdir = qd.float().contiguous()
         cand = KS.dir_filter(cand, pool, x, be.grid.tup, be.xm, be.qdir, be.mdir, be.dir_period, be.dir_tol)
@@ -827,7 +877,7 @@ def run_piece(pe: PieceEngine, x_np: np.ndarray, B: int, order: str = 'stable', 
     cnt, vts = go[:, 1].astype(np.int64), np.concatenate(vts).astype(np.int64) if vts else np.zeros(0, np.int64)
     cnt_geo = cnt.copy()
     if pe.counter is not None and G:                   # option: the count with the direction test (pooled poses)
-        cnt = pe.counter.count(go[:, 3:12].reshape(-1, 3, 3), go[:, 12:15], x, qd, tol).astype(np.int64)
+        cnt = pe.counter.count(go[:, 3:12].reshape(-1, 3, 3), go[:, 12:15], xcnt, qcnt, tol).astype(np.int64)
     pfac = min(1.0, 2 * tol / pe.dir_period) if tol is not None else 1.0   # chance of a direction agreement
     R = go[:, 15:24].reshape(-1, 3, 3)
     out.update(chosen=G, g_count=cnt, g_votes=vts, g_pairs=go[:, 0].astype(np.int64), g_t=go[:, 24:27].copy(),
@@ -840,7 +890,7 @@ def run_piece(pe: PieceEngine, x_np: np.ndarray, B: int, order: str = 'stable', 
         if pe.counter is not None:
             Rp = np.repeat(go[top, 3:12].reshape(1, 3, 3), len(NFA_SHIFTS), 0)
             tp = go[top, 12:15][None] + np.c_[NFA_SHIFTS, np.zeros(len(NFA_SHIFTS))]
-            return pe.counter.count(Rp, tp, x, qd, tol)
+            return pe.counter.count(Rp, tp, xcnt, qcnt, tol)
         return shift_counts(go[top, 3:12].reshape(3, 3), go[top, 12:15], NFA_SHIFTS, x, be.objects)
 
     # top group of every prefix: chance and local term (what the decision needs if it is the global top)
@@ -884,12 +934,12 @@ def run_piece(pe: PieceEngine, x_np: np.ndarray, B: int, order: str = 'stable', 
         R3[:2, :2] = Rt
         t3v = np.r_[tt, 0.0]
         if pe.counter is not None:
-            out['count_at_true'] = int(pe.counter.count(R3[None], t3v[None], x, qd, tol)[0])
+            out['count_at_true'] = int(pe.counter.count(R3[None], t3v[None], xcnt, qcnt, tol)[0])
         else:
             out['count_at_true'] = int(shift_counts(R3, t3v, np.zeros((1, 2)), x, be.objects)[0])
         if oracle_count:
             out['oc_pairs'], out['oc_count'], out['oc_t'], out['oc_head'] = _oracle_count(pe, x, pool, cand, ok, R3,
                                                                                          t3v, N, cid, D, pe.counter,
-                                                                                         qd, tol)
+                                                                                         qcnt, tol, xcnt)
     del cand, ok, ub0, v0, ub1, v1, pool, x, cid, mem
     return out

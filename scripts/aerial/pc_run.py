@@ -65,7 +65,7 @@ def single_key(a, cfg):
 
 
 def queries(part: str, strips, var, height: float, height_source: str, every: int = 1, limit: int = 0,
-            with_dir: bool = False):
+            with_dir: bool = False, cvar: dict | None = None):
     """Query landmarks (metres, query frame) and truth of every frame and strip mode (as scripts/aerial/run.py)."""
     F, M = Frames(), Mount.load()
     cf = Q.cached_frames()
@@ -90,13 +90,25 @@ def queries(part: str, strips, var, height: float, height_source: str, every: in
                 q, _, _ = Q.frame_points(int(i), var)
                 qdir = Q.frame_dirs(int(i), var) if with_dir else None
                 nf = 1
+            cq = cqd = None
+            if cvar is not None:                        # the count set of the query (option of the features work)
+                if st:
+                    r_ = Q.strip_points(fs, int(i), cvar, motion, with_dir=True)
+                    cq, cqd = r_[0], r_[4]
+                else:
+                    cq, _, _ = Q.frame_points(int(i), cvar)
+                    cqd = Q.frame_dirs(int(i), cvar)
+                cq = np.asarray(cq, np.float64).reshape(-1, 2)
             R_true, t_true, s_true = F.true_similarity(int(i), M, height)
             if height_source == 'rangefinder':
                 f = float(F.agl[i]) / height
                 q = q * f
                 s_true = s_true / f
+                if cq is not None:
+                    cq = cq * f
             rows.append(dict(frame=int(i), q=np.asarray(q, np.float64).reshape(-1, 2), frames=nf, R=np.asarray(R_true),
-                             qdir=None if qdir is None else np.asarray(qdir, np.float64),
+                             qdir=None if qdir is None else np.asarray(qdir, np.float64), cq=cq,
+                             cqd=None if cqd is None else np.asarray(cqd, np.float64),
                              t=np.asarray(t_true, np.float64), s=float(s_true), e=float(F.enu[i, 0]),
                              n_=float(F.enu[i, 1])))
         out[st] = rows
@@ -129,6 +141,9 @@ def main():
     ap.add_argument('--tag', required=True)
     ap.add_argument('--map', default='big_d_harris05_d5k_z19')
     ap.add_argument('--variant', default='d_harris05_d5k_z19')
+    ap.add_argument('--count-variant', default=None,
+                    help='count set (features work): a denser det variant with directions used only in the count, e.g. '
+                         'd_harris05_d12k_ow4_z19; map and query points of that variant')
     ap.add_argument('--qvariant', default=None, help='variant of the query points (default --variant; with directions: '
                                                      'd_harris05_d5k_ow4_z19, the same points with dir1)')
     ap.add_argument('--half', type=float, required=True)
@@ -209,12 +224,12 @@ def main():
             raise SystemExit('the dir_* options of the config need --map-dir')
         mdir_all = None if a.piece_dirs else PC.box_dirs(a.map, a.half, a.map_dir)
     Qs = queries(a.part, a.strips, V[a.qvariant or a.variant], height, run.get('height_source', 'nominal'), limit=a.limit,
-                 with_dir=use_dir)
+                 with_dir=use_dir, cvar=V[a.count_variant] if a.count_variant else None)
     rdir = f'{OUT}/pieces_runs/{a.tag}'
     for st in a.strips:
         os.makedirs(f'{rdir}/s{st}', exist_ok=True)
     meta = dict(tag=a.tag, map=a.map, half=a.half, size=a.size, margin=a.margin, config=a.config, map_select=a.map_select,
-                qvariant=a.qvariant, B=a.B, order=a.order, overlap=a.overlap, single=a.single, part=a.part, strips=a.strips, n=grid.n.tolist(), map_dir=a.map_dir,
+                qvariant=a.qvariant, count_variant=a.count_variant, B=a.B, order=a.order, overlap=a.overlap, single=a.single, part=a.part, strips=a.strips, n=grid.n.tolist(), map_dir=a.map_dir,
                 lo=grid.lo.tolist(), hi=grid.hi.tolist(), map_dir_pieces=mdir, prefixes=PREFIXES)
     json.dump(meta, open(f'{rdir}/meta.json', 'w'), indent=1)
     first = True
@@ -225,15 +240,37 @@ def main():
     for p in pieces:
         if all(os.path.exists(f'{rdir}/s{st}/{p:04d}.npz') for st in a.strips):
             continue
+        count = None
+        if a.count_variant:                            # the count set of this piece (core plus margin)
+            if a.single:
+                count = PC.piece_count_set(lo, hi, 0.0, a.half, a.count_variant)
+                if a.exclude_flight:                   # the place is removed from the count set too
+                    F = Frames()
+                    fl = F.enu[Q.cached_frames(), :2]
+                    flo, fhi = fl.min(0) - 150, fl.max(0) + 150
+                    k = ~((count[0][:, 0] > flo[0]) & (count[0][:, 0] < fhi[0]) & (count[0][:, 1] > flo[1]) &
+                          (count[0][:, 1] < fhi[1]))
+                    count = (count[0][k], count[1][k])
+            else:
+                zc = np.load(f'{mdir}/{p:04d}.npz')
+                count = PC.piece_count_set(zc['c0'], zc['c1'], a.margin, a.half, a.count_variant)
+            if count is None:
+                skipped.append(p)
+                log(f'piece {p}: count set not complete yet, skipped')
+                continue
         if a.single and a.exclude_flight:
             x, tu, hs, keep = single_noflight(a, cfg, log)
-            pe = PC.PieceEngine(x, tu, hs, cfg, sel, warmup=first, mdir=None if mdir_all is None else mdir_all[keep])
+            pe = PC.PieceEngine(x, tu, hs, cfg, sel, warmup=first, mdir=None if mdir_all is None else mdir_all[keep],
+                                count_x=None if count is None else count[0],
+                                count_dir=None if count is None else count[1])
             pe.c0, pe.c1, pe.p = lo, hi, 0
             del tu, hs
         elif a.single:
             z = np.load(f'{OUT}/maps/{a.map}_h{int(a.half)}_{single_key(a, cfg)}_blocks.npz')
             x = PC.box_landmarks(a.map, a.half)
-            pe = PC.PieceEngine(x, z['tuples'], z['hashes'], cfg, sel, warmup=first, mdir=mdir_all)
+            pe = PC.PieceEngine(x, z['tuples'], z['hashes'], cfg, sel, warmup=first, mdir=mdir_all,
+                                count_x=None if count is None else count[0],
+                                count_dir=None if count is None else count[1])
             pe.c0, pe.c1, pe.p = lo, hi, 0
             del z
         else:
@@ -245,7 +282,7 @@ def main():
                     log(f'piece {p}: map directions not complete yet, skipped')
                     continue
             pe = PC.PieceEngine.from_file(f'{mdir}/{p:04d}.npz', cfg, sel, warmup=first, mdir_all=mdir_all,
-                                          mdir_piece=md)
+                                          mdir_piece=md, count=count)
         first = False
         info = dict(p=p, load_s=pe.load_s, n_tuples=pe.n_tuples, n_landmarks=len(pe.xm), map_bytes=pe.map_bytes,
                     select=pe.select, c0=np.asarray(pe.c0).tolist(), c1=np.asarray(pe.c1).tolist())
@@ -257,7 +294,7 @@ def main():
                 inside = bool(grid.index(r['t'][None])[0] == p)
                 res.append(PC.run_piece(pe, PC.lift(r['q']), a.B, a.order, PREFIXES, truth=(r['R'], r['t']),
                                         oracle_count=inside or a.single, compact=not a.no_compact, chooser=a.chooser,
-                                        qdir=r['qdir']))
+                                        qdir=r['qdir'], count_q=(r['cq'], r['cqd']) if a.count_variant else None))
             arr = pack(res, a.B)
             arr['frame'] = np.array([r['frame'] for r in Qs[st]])
             np.savez(f'{rdir}/s{st}/{p:04d}.tmp.npz', info=json.dumps(info, default=float), **arr)
@@ -273,6 +310,7 @@ def main():
     for st in a.strips:
         np.savez(f'{rdir}/s{st}/queries.npz', frame=np.array([r['frame'] for r in Qs[st]]),
                  n=np.array([len(r['q']) for r in Qs[st]]), frames=np.array([r['frames'] for r in Qs[st]]),
+                 n_count=np.array([len(r['cq']) if r['cq'] is not None else len(r['q']) for r in Qs[st]]),
                  R=np.stack([r['R'] for r in Qs[st]]), t=np.stack([r['t'] for r in Qs[st]]),
                  s=np.array([r['s'] for r in Qs[st]]), e=np.array([r['e'] for r in Qs[st]]),
                  n_=np.array([r['n_'] for r in Qs[st]]),
