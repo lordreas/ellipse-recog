@@ -1,0 +1,190 @@
+"""Image check of pose hypotheses (brief "imgcheck", docs/sat_imgcheck.md): the drone image against the satellite crop
+of the same footprint at a hypothesis pose. Only scores given hypotheses; it never searches the map.
+
+Frames. The drone image is the levelled image at 0.25 m per pixel with the measured height above ground
+(``scripts/aerial/img_cache.py``); a pixel (u, v) is the query point ``q = gsd (u - cx, -(v - cy))`` (metres, x right,
+y up, origin at the nadir pixel). A hypothesis (heading ``h``, position ``t``) maps it to the map point
+``p = R(h) q + t`` (scale 1: the height is measured). The map landmarks were moved by the georeference shift of the
+evaluation (``demos/aerial/sat/sat_shift.json``: satellite minus truth); the same constant is added here when the
+satellite tiles are read, so the crop is the one of the map the engine used. The shift search of the score absorbs
+the rest.
+
+Score: masked normalised correlation of two complex gradient fields over small shifts (FFT), at a working
+resolution (0.5 m by default):
+- ``ngc``  signed gradients ``gx + i gy``: Re(sum conj(T) S) / sqrt(sum |T|^2 sum |S|^2);
+- ``goc``  doubled angle ``(gx + i gy)^2 / |g|`` (contrast inversion does not change it);
+- ``gou``  doubled angle with a saturated magnitude ``min(|g| / g75, 1)`` (g75: 75th percentile of the image).
+Per field: ``peak`` = the largest correlation within ``r_peak`` metres of the hypothesis, ``z`` = (peak - mean) / std of
+the correlation at shifts between ``r_ring`` and the margin (a peak against the same crop at other shifts).
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+
+import cv2
+import numpy as np
+
+from . import geo
+from . import satellite as S
+
+WORK = os.environ.get('WORK_ROOT', '/home/leonard/git/ellipse-recog/data/work')
+OUT = f'{WORK}/demos/aerial'
+IMG = f'{OUT}/cache/img025/drone'
+G0 = 0.25                                             # gsd of the drone image cache
+
+
+def sat_shift():
+    p = f'{OUT}/sat/sat_shift.json'
+    return np.asarray(json.load(open(p))['shift_en'], float) if os.path.exists(p) else np.zeros(2)
+
+
+def load_drone(frame: int):
+    """(gray float32 image at 0.25 m, valid mask, nadir pixel)."""
+    img = cv2.imread(f'{IMG}/{frame:06d}.png', cv2.IMREAD_COLOR)
+    z = np.load(f'{IMG}/{frame:06d}.npz')
+    assert abs(float(z['gsd']) - G0) < 1e-9
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    return gray, z['valid'].astype(bool), np.asarray(z['nadir'], float)
+
+
+class SatSampler:
+    """Satellite tiles (zoom 19 of the larger map) sampled in the pixel grid of a drone image at a hypothesis pose."""
+
+    def __init__(self, source: str = 'google_sat', z: int = 19, root=S.STUDENT_ROOT, shift=None, cache_tiles: int = 256):
+        self.cache = S.TileCache(source, z, root, size=cache_tiles)
+        self.z = z
+        self.shift = sat_shift() if shift is None else np.asarray(shift, float)
+
+    def _affine(self, e, n):
+        """Affine map ENU -> global tile pixels at zoom z, fitted exactly at three points around (e, n) (the
+        Mercator map is affine to millimetres over a few hundred metres)."""
+        P = np.array([[e, n], [e + 100.0, n], [e, n + 100.0]])
+        lat, lon, _ = geo.enu_to_geodetic(P[:, 0], P[:, 1], np.zeros(3))
+        x, y = geo.latlon_to_pixel(lat, lon, self.z)
+        A = np.c_[P - [e, n], np.ones(3)]
+        cx = np.linalg.solve(A, x)
+        cy = np.linalg.solve(A, y)
+        return np.array([cx, cy])                     # 2 x 3: [x; y] = M @ [de, dn, 1]
+
+    def sample(self, head: float, t, nadir, shape, gsd: float = G0, margin_px: int = 0):
+        """Satellite gray image (float32) on the drone pixel grid extended by ``margin_px`` on every side, for the
+        hypothesis (heading ``head`` rad, position ``t`` east-north). Returns (image, valid). Pixel (i, j) of the
+        output is drone pixel (i - margin_px, j - margin_px)."""
+        h, w = shape
+        H, W = h + 2 * margin_px, w + 2 * margin_px
+        c, s = math.cos(head), math.sin(head)
+        # drone pixel (u, v) -> q = gsd (u - cx, -(v - cy)) -> p = R q + t + shift
+        # p_e = t_e + gsd (c (u - cx) + s (v - cy)), p_n = t_n + gsd (s (u - cx) - c (v - cy))
+        te, tn = float(t[0]) + self.shift[0], float(t[1]) + self.shift[1]
+        M = self._affine(te, tn)                       # ENU offset from (te, tn) -> global tile pixel
+        cx, cy = float(nadir[0]) + margin_px, float(nadir[1]) + margin_px   # nadir in output pixels
+        # output pixel (U, V) -> (de, dn) = gsd [[c, s], [s, -c]] @ (U - cx, V - cy)
+        B = gsd * np.array([[c, s], [s, -c]])
+        L = M[:, :2] @ B                               # output pixel -> tile pixel (linear part)
+        off = M[:, 2] - L @ np.array([cx, cy])
+        # tile window
+        corners = np.array([[0, 0], [W - 1, 0], [0, H - 1], [W - 1, H - 1]], float)
+        tp = corners @ L.T + off
+        tx0, ty0 = int(tp[:, 0].min() // 256), int(tp[:, 1].min() // 256)
+        tx1, ty1 = int(tp[:, 0].max() // 256), int(tp[:, 1].max() // 256)
+        big = np.zeros(((ty1 - ty0 + 1) * 256, (tx1 - tx0 + 1) * 256, 3), np.uint8)
+        have = np.zeros(big.shape[:2], np.uint8)
+        for tx in range(tx0, tx1 + 1):
+            for ty in range(ty0, ty1 + 1):
+                im = self.cache.get(tx, ty)
+                if im is None:
+                    continue
+                if im.shape[:2] != (256, 256):
+                    im = cv2.resize(im, (256, 256), interpolation=cv2.INTER_AREA)
+                big[(ty - ty0) * 256:(ty - ty0 + 1) * 256, (tx - tx0) * 256:(tx - tx0 + 1) * 256] = im
+                have[(ty - ty0) * 256:(ty - ty0 + 1) * 256, (tx - tx0) * 256:(tx - tx0 + 1) * 256] = 255
+        Aff = np.c_[L, off - np.array([tx0 * 256 + 0.5, ty0 * 256 + 0.5])].astype(np.float64)
+        gray = cv2.cvtColor(big, cv2.COLOR_BGR2GRAY)
+        out = cv2.warpAffine(gray, Aff, (W, H), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                             borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+        valid = cv2.warpAffine(have, Aff, (W, H), flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP,
+                               borderMode=cv2.BORDER_CONSTANT, borderValue=0) > 0
+        return out.astype(np.float32), valid
+
+
+def downsample(img, valid, f: int):
+    """Area resampling by an integer factor; a coarse pixel is valid when all its fine pixels are."""
+    if f == 1:
+        return img, valid
+    h, w = img.shape[0] // f * f, img.shape[1] // f * f
+    im = img[:h, :w].reshape(h // f, f, w // f, f).mean((1, 3))
+    va = valid[:h, :w].reshape(h // f, f, w // f, f).all((1, 3))
+    return im.astype(np.float32), va
+
+
+def fields(gray, valid, sigma: float, erode: int = 2):
+    """Complex gradient fields of one image: dict name -> field (zero outside the eroded valid mask), and the mask."""
+    g = gray.copy()
+    if (~valid).any():                                 # fill invalid pixels with the mean (no step at the border)
+        g[~valid] = float(gray[valid].mean()) if valid.any() else 0.0
+    if sigma > 0:
+        g = cv2.GaussianBlur(g, (0, 0), sigma)
+    gx = cv2.Sobel(g, cv2.CV_32F, 1, 0, ksize=3) / 8.0
+    gy = cv2.Sobel(g, cv2.CV_32F, 0, 1, ksize=3) / 8.0
+    m = valid
+    if erode:
+        m = cv2.erode(valid.astype(np.uint8), np.ones((2 * erode + 1, 2 * erode + 1), np.uint8)) > 0
+    z = (gx + 1j * gy).astype(np.complex64)
+    mag = np.abs(z)
+    out = {'ngc': z}
+    u = np.where(mag > 1e-6, z / np.maximum(mag, 1e-6), 0)
+    out['goc'] = (u * u * mag).astype(np.complex64)
+    g75 = float(np.percentile(mag[m], 75)) if m.any() else 1.0
+    out['gou'] = (u * u * np.minimum(mag / max(g75, 1e-6), 1.0)).astype(np.complex64)
+    for k in out:
+        out[k] = np.where(m, out[k], 0).astype(np.complex64)
+    return out, m
+
+
+class Template:
+    """FFT of the drone fields, padded to the satellite grid of a given margin (computed once per query)."""
+
+    def __init__(self, F: dict, mask, margin: int):
+        self.h, self.w = mask.shape
+        self.margin = margin
+        self.H, self.W = self.h + 2 * margin, self.w + 2 * margin
+        self.mask = mask
+        self.FT = {}
+        self.energy = {}
+        for k, f in F.items():
+            p = np.zeros((self.H, self.W), np.complex64)
+            p[:self.h, :self.w] = f
+            self.FT[k] = np.conj(np.fft.fft2(p))
+            self.energy[k] = float((np.abs(f) ** 2).sum())
+        pm = np.zeros((self.H, self.W), np.float32)
+        pm[:self.h, :self.w] = mask
+        self.FM = np.conj(np.fft.fft2(pm))
+        self.n_valid = int(mask.sum())
+
+
+def correlate(T: Template, F: dict, smask, gsd: float, r_peak: float, r_ring: float):
+    """Normalised correlation over all valid shifts (|shift| <= margin). Returns dict name -> (peak, z, shift_e at
+    the peak in metres of the drone frame (dx, dy) and the share of the template overlap that is valid)."""
+    m = T.margin
+    n = 2 * m + 1
+    yy, xx = np.mgrid[-m:m + 1, -m:m + 1] * gsd
+    rr = np.hypot(xx, yy)
+    near = rr <= r_peak + 1e-9
+    ring = rr >= r_ring
+    res = {}
+    for k, f in F.items():
+        fs = np.where(smask, f, 0).astype(np.complex64)
+        num = np.fft.ifft2(T.FT[k] * np.fft.fft2(fs))[:n, :n].real
+        e2 = np.fft.ifft2(T.FM * np.fft.fft2(np.abs(fs) ** 2))[:n, :n].real
+        den = np.sqrt(np.maximum(T.energy[k] * np.maximum(e2, 0), 1e-12))
+        c = num / den
+        cn = np.where(near, c, -np.inf)
+        i = int(np.argmax(cn))
+        peak = float(cn.flat[i])
+        rv = c[ring]
+        z = (peak - float(rv.mean())) / max(float(rv.std()), 1e-9)
+        iy, ix = divmod(i, n)
+        res[k] = (peak, z, float(xx[iy, ix]), float(yy[iy, ix]))
+    return res
