@@ -520,4 +520,14 @@ pieces run and the true hypothesis in N. Per-query files: `results/ic-h1000-<id>
 scores `results/ic-scores-h1000-<id>[-nim]-gpu05.npz`, RoMa `imgcheck/roma/scores_h1000_<id>.csv`. Checked on the
 625 km2 second-pass tune lists (the table reproduces section 5.1).
 
-Report results: not run yet (section 13 when they exist).
+## 13. Report part (203 queries; run once with the protocol of section 12, nothing changed after)
+
+| Map | Query | N | Geometry found | True in N | Gradient: found / near / wrong / control accepted (own control) | With RoMa n3 > 16: found / near / wrong / control accepted |
+|---|---|---|---|---|---|---|
+| 100 km2 | single image | 100 | 39 | 97 | 94 / 0 / 0 / 0 (0) | 89 / 0 / 0 / 0 |
+| 100 km2 | single image | 300 | 39 | 97 | 94 / 0 / 0 / 0 (0) | 89 / 0 / 0 / 0 |
+
+- 100 km2 single images (`report-B5km-single-dircd12k-g512-s0`, control `...-nimmap-g512-s0`: the map without the
+  landmarks within 150 m of the flight box): the 3 queries with the true hypothesis among the N but not found are
+  pose-error hypotheses as on tune (frame 8191: 2.4 m, 4.9 deg, score 3.76; 11041: 5.7 m, 0.8 deg, 3.12; 11091:
+  4.8 m, 3.5 deg, 3.78; threshold 5.057). Diagnosis only.
