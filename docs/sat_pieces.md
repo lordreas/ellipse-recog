@@ -135,6 +135,14 @@ top count minus the best count of a verified group more than 50 m from the top g
 | 10 deg | strips | 512 | 92 (0) | 0 | 100 (0) | **114 (0)** | 112 (0) | 78 (0) |
 | 5 deg | images | 512 | 65 (0) | 0 | 78 (0) | 80 (0) | 95 (0) | 62 (0) |
 | 5 deg | strips | 512 | 85 (0) | 0 | 86 (0) | 116 (0) | 115 (0) | 88 (0) |
+| dense count, 10 deg | images | 8 | 100 (0) | 0 | 106 (0) | 101 (0) | 96 (0) | - |
+| dense count, 10 deg | images | 32 | 96 (0) | 0 | 115 (0) | 103 (1) | 98 (0) | 91 (1) |
+| dense count, 10 deg | images | 128 | 95 (0) | 0 | **130 (0)** | 109 (1) | 107 (0) | 59 (0) |
+| dense count, 10 deg | images | 512 | 83 (0) | 0 | 126 (0) | 108 (0) | 104 (0) | 78 (0) |
+| dense count, cap 4,096 | strips | 8 | 105 (0) | 0 | 111 (0) | 105 (0) | 102 (0) | - |
+| dense count, cap 4,096 | strips | 32 | 111 (0) | 0 | 128 (0) | 117 (0) | 118 (0) | 87 (0) |
+| dense count, cap 4,096 | strips | 128 | 110 (0) | 0 | **137 (0)** | 126 (0) | 125 (0) | 120 (0) |
+| dense count, cap 4,096 | strips | 512 | 105 (0) | 0 | 144 (1) | 130 (0) | 128 (0) | 108 (0) |
 
 (columns at 0 control answers; the table at 2 control answers is printed by the script.) Thresholds of gap1 at 0
 control answers, 10 deg count: more than 10 / 11 (images / strips) at 8 bins, 6 / 8 at 128, 4 / 6 at 512. The true
@@ -145,6 +153,9 @@ Reading:
   / 77; the same map at 8 bins with the engine's order: 89 / 78), 0 wrong place, 0 answers on the control.
 - The bound alone is better than today's rule at 128 and 512 bins (93 / 100), but below the gap rule.
 - The 5 deg count does not help single images (gap1 80 against 97) and helps strips a little (116 against 114).
+- With the dense count set (second pass, section 7b) the bound calibrated on its own 100 km2 control is the best rule:
+  130 / 137 at 128 bins (control 0, wrong 0); its threshold does not carry unchanged to larger maps without the
+  scaled local term (section 10).
 - The gap of a chance top over the next chance group does not grow with the number of groups (the spacing of the
   largest values of a sample with an exponential tail is about one scale, whatever the sample size); this is the
   reason to try it on the larger maps with the same threshold (sections 6 and 7).
