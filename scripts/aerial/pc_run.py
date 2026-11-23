@@ -32,6 +32,30 @@ from ellipse_recog.aerial.data import OUT, Frames, Mount  # noqa: E402
 PREFIXES = (8, 32, 128, 512)
 
 
+def single_noflight(a, cfg, log=print):
+    """The single map without the landmarks within 150 m of the flight box (run.py --exclude-flight): landmarks,
+    triples (piece builder, one piece over the whole box, cached), the kept rows of the box landmarks."""
+    from ellipse_recog.core.engine import map_key
+    import hashlib
+    x = PC.box_landmarks(a.map, a.half)
+    F = Frames()
+    fl = F.enu[Q.cached_frames(), :2]
+    flo, fhi = fl.min(0) - 150, fl.max(0) + 150
+    keep = np.flatnonzero(~((x[:, 0] > flo[0]) & (x[:, 0] < fhi[0]) & (x[:, 1] > flo[1]) & (x[:, 1] < fhi[1])))
+    key = hashlib.sha1(json.dumps([a.map, float(a.half), map_key(cfg)], sort_keys=True,
+                                  default=str).encode()).hexdigest()[:12]
+    path = f'{PC.PIECES}/single_{a.map}_h{int(a.half)}_noflight_{key}.npz'
+    if not os.path.exists(path):
+        lo, hi = PC.box_of(a.map, a.half)
+        x3 = PC.lift(x[keep])
+        t0 = time.time()
+        tu, hs = PC.piece_tuples(x3, np.zeros(len(x3), np.int64), 0, lo, hi, cfg)
+        np.savez(path, tuples=tu, hashes=hs)
+        log(f'map without the flight area: {len(keep)} of {len(x)} landmarks, {len(tu)} triples, {time.time() - t0:.0f} s')
+    z = np.load(path)
+    return x[keep], z['tuples'], z['hashes'], keep
+
+
 def single_key(a, cfg):
     """Key of the cached block tuples of the single map (scripts/aerial/run.py)."""
     import hashlib
@@ -110,6 +134,8 @@ def main():
     ap.add_argument('--half', type=float, required=True)
     ap.add_argument('--size', type=float, default=5000.0)
     ap.add_argument('--margin', type=float, default=400.0, help='landmarks kept around a piece core (m)')
+    ap.add_argument('--overlap', type=float, default=0.0,
+                    help='pieces own the triples whose first landmark lies in the core widened by this (m)')
     ap.add_argument('--config', default='configs/aerial/p3_final/tri_harris5k_cap64m.toml')
     ap.add_argument('--map-select', default='cap_random:0.2')
     ap.add_argument('--part', default='tune', choices=['tune'])          # report part: only with the lead's go
@@ -123,6 +149,9 @@ def main():
     ap.add_argument('--gpu-gb', type=float, default=16.0)
     ap.add_argument('--no-compact', action='store_true', help='verification on all candidates (check of the compaction)')
     ap.add_argument('--chooser', default='lattice', choices=['lattice', 'kernel', 'check'])
+    ap.add_argument('--exclude-flight', action='store_true',
+                    help='with --single: the map without the landmarks within 150 m of the flight box (as run.py '
+                         '--exclude-flight; not-in-map control); the triples are rebuilt and cached')
     ap.add_argument('--map-dir', default=None, help='detector whose dir1 gives the map directions (features work), '
                                                     'e.g. harris05_d5k_ow4; needed by the dir_* options of the config')
     ap.add_argument('--split-single', action='store_true',
@@ -143,7 +172,8 @@ def main():
         mdir = None
     else:
         grid = PC.PieceGrid(lo, hi, a.size)
-        mdir = PC.map_dir(a.map, a.half, a.size, a.margin, cfg) + ('_split' if a.split_single else '')
+        mdir = PC.map_dir(a.map, a.half, a.size, a.margin, cfg) + ('_split' if a.split_single else '') \
+            + (f'_o{int(a.overlap)}' if a.overlap else '')
         os.makedirs(mdir, exist_ok=True)
         pieces = [int(p) for p in a.pieces.split(',')] if a.pieces else list(range(len(grid)))
         todo = [p for p in pieces if not os.path.exists(f'{mdir}/{p:04d}.npz')]
@@ -156,7 +186,8 @@ def main():
                 z = np.load(f'{OUT}/maps/{a.map}_h{int(a.half)}_{single_key(a, cfg)}_blocks.npz')
                 single = (z['tuples'], z['hashes'])
             for p in todo:
-                PC.build_piece(x3, grid, pid, p, cfg, a.margin, f'{mdir}/{p:04d}.npz', log=log, single=single)
+                PC.build_piece(x3, grid, pid, p, cfg, a.margin, f'{mdir}/{p:04d}.npz', log=log, single=single,
+                               overlap=a.overlap)
             del x3, pid, single
         json.dump(dict(map=a.map, half=a.half, size=a.size, margin=a.margin, n=grid.n.tolist(), lo=grid.lo.tolist(),
                        hi=grid.hi.tolist(), config=a.config), open(f'{mdir}/grid.json', 'w'))
@@ -180,14 +211,19 @@ def main():
     for st in a.strips:
         os.makedirs(f'{rdir}/s{st}', exist_ok=True)
     meta = dict(tag=a.tag, map=a.map, half=a.half, size=a.size, margin=a.margin, config=a.config, map_select=a.map_select,
-                qvariant=a.qvariant, B=a.B, order=a.order, single=a.single, part=a.part, strips=a.strips, n=grid.n.tolist(), map_dir=a.map_dir,
+                qvariant=a.qvariant, B=a.B, order=a.order, overlap=a.overlap, single=a.single, part=a.part, strips=a.strips, n=grid.n.tolist(), map_dir=a.map_dir,
                 lo=grid.lo.tolist(), hi=grid.hi.tolist(), map_dir_pieces=mdir, prefixes=PREFIXES)
     json.dump(meta, open(f'{rdir}/meta.json', 'w'), indent=1)
     first = True
     for p in pieces:
         if all(os.path.exists(f'{rdir}/s{st}/{p:04d}.npz') for st in a.strips):
             continue
-        if a.single:
+        if a.single and a.exclude_flight:
+            x, tu, hs, keep = single_noflight(a, cfg, log)
+            pe = PC.PieceEngine(x, tu, hs, cfg, sel, warmup=first, mdir=None if mdir_all is None else mdir_all[keep])
+            pe.c0, pe.c1, pe.p = lo, hi, 0
+            del tu, hs
+        elif a.single:
             z = np.load(f'{OUT}/maps/{a.map}_h{int(a.half)}_{single_key(a, cfg)}_blocks.npz')
             x = PC.box_landmarks(a.map, a.half)
             pe = PC.PieceEngine(x, z['tuples'], z['hashes'], cfg, sel, warmup=first, mdir=mdir_all)

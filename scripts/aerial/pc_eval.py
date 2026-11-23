@@ -130,8 +130,9 @@ def evaluate(rdir: str, st: int, B: int, cfg, run: dict, run_id: str, drop: set,
         hd, pc, ix = np.concatenate(Hd), np.concatenate(Pc), np.concatenate(Ix)
         if gc and len(cnt):                            # the B bins with the most votes over all pieces
             bv, bk = np.concatenate(BV), np.concatenate(BK)
-            sel = np.lexsort((bk & ~(1 << 62), (bk >> 62) & 1, -bv))[:B]
-            sel = np.sort(sel)
+            o = np.lexsort((np.arange(len(bk)), -bv, bk))  # a bin of two overlapping pieces: the copy with more votes
+            u = o[np.r_[True, bk[o][1:] != bk[o][:-1]]]
+            sel = np.sort(u[np.lexsort((bk[u] & ~(1 << 62), (bk[u] >> 62) & 1, -bv[u]))][:B])
             cnt, vts, tt, hd, pc, ix = cnt[sel], vts[sel], tt[sel], hd[sel], pc[sel], ix[sel]
         row = dict(run=run_id, frame=int(qz['frame'][k]), part='tune', in_map=in_map, n=n, frames=int(qz['frames'][k]),
                    answered=False, te=np.nan, re=np.nan, s_est=np.nan, s_true=float(qz['s'][k]), found=False,
@@ -149,7 +150,9 @@ def evaluate(rdir: str, st: int, B: int, cfg, run: dict, run_id: str, drop: set,
             z = P[j]
             if gc:                                     # the top of a prefix: one of the running tops of its piece
                 r = np.flatnonzero(z['rt_idx'][k] == int(ix[top]))
-                assert len(r), 'the top of a prefix is a running top'
+                if not len(r):                         # a duplicate bin left out of this piece (overlap): the last
+                    r = np.flatnonzero((z['rt_idx'][k] >= 0) & (z['rt_idx'][k] <= int(ix[top])))[-1:]   # earlier top
+                    row['approx_top'] = 1
                 p = float(z['rt_p'][k, r[0]])
                 shc = z['rt_shc'][k, r[0]] if bool(cfg.extra.get('nfa_local', False)) and cnt[top] > 0 else None
             else:

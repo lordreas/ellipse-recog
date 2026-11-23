@@ -70,18 +70,20 @@ class PieceGrid:
 
 
 # ---- build -------------------------------------------------------------------------------------------------------
-def piece_tuples(x: np.ndarray, pid: np.ndarray, p: int, c0, c1, cfg, block_m: float = 1000.0):
+def piece_tuples(x: np.ndarray, pid: np.ndarray, p: int, c0, c1, cfg, block_m: float = 1000.0, overlap: float = 0.0):
     """Map triples owned by piece ``p`` (first landmark in canonical order in its core), with the rule of
     ``blocktuples.block_tuples`` (each anchor with every pair of its ``take`` nearest within the neighbourhood
     radius, span limits). A triple whose first landmark lies in the core has its anchor within the neighbourhood
     radius of the core, so the anchors of the core plus 81 m are enough, on a window 81 m wider still.
     ``x`` (N, 3) all map landmarks (lifted), ``pid`` the piece of every landmark. Returns (tuples (T, 3) int32 global
-    ids in canonical order, hashes (T, 5) float32)."""
+    ids in canonical order, hashes (T, 5) float32). ``overlap`` > 0: the piece owns the triples whose first landmark
+    lies in the core widened by ``overlap`` metres (pieces overlap; a triple can belong to several pieces)."""
     from ..core.tuples import _take, descriptor, spatial_config
     from .blocktuples import _anchor_pool, canonical_fn
     desc, scfg, take = descriptor(cfg), spatial_config(cfg), _take(cfg)
     grow = float(scfg.neighborhood_radius) + 1.0
-    a0, a1 = np.asarray(c0) - grow, np.asarray(c1) + grow
+    e0, e1 = np.asarray(c0, np.float64) - overlap, np.asarray(c1, np.float64) + overlap     # the owning area
+    a0, a1 = e0 - grow, e1 + grow
     w = np.flatnonzero((x[:, 0] >= a0[0] - grow) & (x[:, 0] < a1[0] + grow) &
                        (x[:, 1] >= a0[1] - grow) & (x[:, 1] < a1[1] + grow))
     xw = x[w]
@@ -115,7 +117,11 @@ def piece_tuples(x: np.ndarray, pid: np.ndarray, p: int, c0, c1, cfg, block_m: f
         h, order, valid = canonical(x[tt])
         ts = np.take_along_axis(tt, order, axis=1)[valid]
         hs = np.asarray(h[valid], np.float32)
-        own = pid[ts[:, 0]] == p
+        if overlap > 0:
+            f = x[ts[:, 0]]
+            own = (f[:, 0] >= e0[0]) & (f[:, 0] < e1[0]) & (f[:, 1] >= e0[1]) & (f[:, 1] < e1[1])
+        else:
+            own = pid[ts[:, 0]] == p
         TS.append(ts[own].astype(np.int32))
         HS.append(hs[own])
     return np.concatenate(TS), np.concatenate(HS)
@@ -182,13 +188,13 @@ def box_of(map_name: str, half_m: float):
 
 
 def build_piece(x3: np.ndarray, grid: PieceGrid, pid: np.ndarray, p: int, cfg, margin: float, path: str, log=print,
-                single=None):
+                single=None, overlap: float = 0.0):
     """Build and save piece ``p``. ``single`` = (tuples, hashes) of the single map: the piece takes those whose first
     landmark lies in its core (a check of the method without the differences of the build)."""
     t0 = time.perf_counter()
     c0, c1 = grid.box(p)
     if single is None:
-        tu, hs = piece_tuples(x3, pid, p, c0, c1, cfg)
+        tu, hs = piece_tuples(x3, pid, p, c0, c1, cfg, overlap=overlap)
     else:
         own = pid[single[0][:, 0]] == p
         tu, hs = single[0][own], single[1][own]
@@ -196,7 +202,7 @@ def build_piece(x3: np.ndarray, grid: PieceGrid, pid: np.ndarray, p: int, cfg, m
                          (x3[:, 1] >= c0[1] - margin) & (x3[:, 1] < c1[1] + margin)).astype(np.int64)
     if len(tu) and not np.isin(tu, gid).all():
         raise ValueError(f'piece {p}: a triple member lies outside the margin of {margin} m')
-    np.savez(path + '.tmp.npz', gid=gid, x=x3[gid, :2], tuples=tu, hashes=hs, c0=c0, c1=c1, p=p,
+    np.savez(path + '.tmp.npz', gid=gid, x=x3[gid, :2], tuples=tu, hashes=hs, c0=c0, c1=c1, p=p, overlap=overlap,
              n_core=int((pid == p).sum()))
     os.replace(path + '.tmp.npz', path)
     log(f'piece {p} {grid.ij(p)}: {int((pid == p).sum())} core landmarks, {len(gid)} with margin, {len(tu)} triples, '

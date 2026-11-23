@@ -19,6 +19,7 @@ CFG=configs/aerial/p3_final/tri_harris5k_cap64m.toml
 CFG15=configs/aerial/p3_final/tri_harris5k_cap64m_h15.toml
 DIR=configs/aerial/ft/c64_f10n10.toml                    # direction filter and count, 10 deg (features work)
 DIR15=configs/aerial/ft/c64_h15_f10n10.toml
+DIRN5=configs/aerial/pc/c64_f10n5.toml                   # direction count 5 deg (decision study)
 DOPT="--map-dir harris05_d5k_ow4 --qvariant d_harris05_d5k_ow4_z19"
 run() {   # tag, args...
   local tag=$1; shift
@@ -36,6 +37,12 @@ case "$1" in
     run h5000_single_dir_topk8 --half 5000 --single --B 8 --order topk --strips 0 3 --config $DIR $DOPT
     run h5000_single_dir_b512 --half 5000 --single --B 512 --order stable --strips 0 3 --config $DIR $DOPT
     run h5000_p5_dir_b512 --half 5000 --size 5000 --B 512 --order stable --strips 0 3 --config $DIR $DOPT ;;
+  decide5)    # single 100 km2 map, direction count 10 and 5 deg, with the not-in-map control (flight area removed)
+    run h5000_single_dir_b512_nim --half 5000 --single --exclude-flight --B 512 --order stable --strips 0 3 --config $DIR $DOPT
+    run h5000_single_dirn5_b512 --half 5000 --single --B 512 --order stable --strips 0 3 --config $DIRN5 $DOPT
+    run h5000_single_dirn5_b512_nim --half 5000 --single --exclude-flight --B 512 --order stable --strips 0 3 --config $DIRN5 $DOPT ;;
+  overlap5)   # 100 km2 in 4 pieces with an overlap of 200 m (every place inside one piece), direction
+    run h5000_p5o200_dir_b512 --half 5000 --size 5000 --overlap 200 --B 512 --order stable --strips 0 3 --config $DIR $DOPT ;;
   dir12)
     run h12500_p5_dir_b512 --half 12500 --size 5000 --B 512 --order stable --strips 0 3 --config $DIR $DOPT
     run h12500_p5_dir_b512_h15 --half 12500 --size 5000 --B 512 --order stable --strips 0 3 --config $DIR15 $DOPT ;;
