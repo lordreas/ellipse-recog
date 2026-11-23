@@ -530,3 +530,20 @@ parts = ["d_harris05_d5k_ow4_z19", "d_lsd025_j_z19"]
 [u_h5ko4_lsdm_z19]
 type = "union"
 parts = ["d_harris05_d5k_ow4_z19", "d_lsd025_m_z19"]
+
+# night 2026-11-23 (agent features): corners selected by a local rule (the strongest within 6 / 8 / 10 m), o4
+[d_harris05_l6_z19]
+type = "det"
+det = "harris05_l6"
+zoom = 19
+
+[d_harris05_l8_z19]
+type = "det"
+det = "harris05_l8"
+zoom = 19
+
+[d_harris05_l10_z19]
+type = "det"
+det = "harris05_l10"
+zoom = 19
+

@@ -134,10 +134,28 @@ def orientations(img, xy, gsd=0.25, sigma_m=0.5, win_m=2.0):
     return out
 
 
+def local_select(xy, score, r_px):
+    """Rows of the points that are the strongest within ``r_px`` (ties: the lower row), by falling score. Depends on
+    the neighbours only (no count per area)."""
+    if not len(xy):
+        return np.zeros(0, int)
+    from scipy.spatial import cKDTree
+    keep = []
+    for i, nb in enumerate(cKDTree(xy).query_ball_point(xy, r_px)):
+        nb = np.asarray(nb)
+        nb = nb[nb != i]
+        if not len(nb) or np.all((score[nb] < score[i]) | ((score[nb] == score[i]) & (nb > i))):
+            keep.append(i)
+    keep = np.asarray(keep, int)
+    return keep[np.argsort(-score[keep], kind='stable')]
+
+
 def corners(img, valid, gsd=0.25, method='harris', scale_m=0.5, nms_m=3.0, density=3000.0, border_m=3.0,
-            orient=None, osigma_m=0.5, owin_m=2.0):
+            orient=None, osigma_m=0.5, owin_m=2.0, select='top', local_r_m=8.0):
     """``orient`` (off by default): 'o2', 'o4' or 'oh' (see ``orientations``) becomes ``dir1``; the other fields of
-    ``orientations`` are returned as extra keys."""
+    ``orientations`` are returned as extra keys. ``select``: 'top' (radius NMS ``nms_m``, the strongest ``density``
+    per km2) or 'local' (option of 2026-11-23: a corner is kept if it is the strongest within ``local_r_m``; no count
+    per area)."""
     f = gsd / scale_m
     g = _resample(_gray(img), f)
     v = _resample(valid.astype(np.uint8) * 255, f) > 200
@@ -159,7 +177,7 @@ def corners(img, valid, gsd=0.25, method='harris', scale_m=0.5, nms_m=3.0, densi
     else:
         raise ValueError(method)
     xy = xy / f
-    keep = _cap(xy, sc, valid, gsd, nms_m, density)
+    keep = _cap(xy, sc, valid, gsd, nms_m, density) if select == 'top' else local_select(xy, sc, local_r_m / gsd)
     n = len(keep)
     out = dict(xy=xy[keep], score=sc[keep], kind=np.zeros(n, int), dir1=np.full(n, np.nan), dir2=np.full(n, np.nan),
                size=np.zeros(n))
@@ -315,6 +333,11 @@ DETECTORS = {
     'harris05_d5k_ow3': (corners, dict(method='harris', scale_m=0.5, density=5000.0, orient='o2', owin_m=3.0)),
     'harris05_d5k_ow4': (corners, dict(method='harris', scale_m=0.5, density=5000.0, orient='o4', owin_m=4.0)),
     'harris05_d5k_ow4a': (corners, dict(method='harris', scale_m=0.5, density=5000.0, orient='o4', owin_m=4.0)),
+    # local selection (the strongest within r), o4 directions: look ahead of the night 2026-11-23
+    'harris05_l6': (corners, dict(method='harris', scale_m=0.5, orient='o4', owin_m=4.0, select='local', local_r_m=6.0)),
+    'harris05_l8': (corners, dict(method='harris', scale_m=0.5, orient='o4', owin_m=4.0, select='local', local_r_m=8.0)),
+    'harris05_l10': (corners, dict(method='harris', scale_m=0.5, orient='o4', owin_m=4.0, select='local',
+                                   local_r_m=10.0)),
     'harris05_d5k_ow6': (corners, dict(method='harris', scale_m=0.5, density=5000.0, orient='o4', owin_m=6.0)),
     'harris05_d8k_ow4': (corners, dict(method='harris', scale_m=0.5, nms_m=2.0, density=8000.0, orient='o4',
                                        owin_m=4.0)),
