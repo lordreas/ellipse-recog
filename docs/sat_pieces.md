@@ -248,6 +248,26 @@ wrong place, 0 accepted on the controls.
 
 
 
+## 7b. Second pass: the dense count set (lead's request; features work)
+
+The triples stay at 5,000 corners per km2; a denser corner set with direction (`d_harris05_d12k_ow4_z19`, 12,000 per
+km2) is used only in the count, its chance table and its local term. Per piece, the count set of the core plus 400 m
+(`pieces.piece_count_set`), counted on the GPU (`GpuCount`); identity: 25 km2 as one piece reproduces
+`ft-tune-B2.5km-c64_f10n10_cd12k` (105 / 84 found, same status, count, ranks, candidates and fits in all 408 queries;
+one query's log10 NFA differs by 0.024: the chance table subsamples a cell's points in point order). Single images
+with `c64_f10n10`, strips with `c64_q4k_f10n10` (query cap 4,096 triples; at 625 km2 576 M candidates per strip query
+before the direction filter, 19.4 M after it). Runs `pc-tune-<map>-dircd12k-*` (images) and `-dircd12kq4k-*` (strips).
+
+| Map | Query | today's rule, found at 8 / 32 / 128 / 512 bins | true first (512) | true group among the first 1 / 5 / 20 / 100 / 300 / 1,000 |
+|---|---|---|---|---|
+| 100 km2 (one piece) | images | 100 / 96 / 95 / 83 | 143 | |
+| 100 km2 (one piece) | strips | 105 / 111 / 110 / 105 | 155 | |
+| 625 km2 | images | 68 / 57 / 39 / 21 | 110 | 110 / 123 / 138 / 154 / 162 / 171 |
+| 625 km2 | strips | 58 / ... / 26 / 19 | 119 | 119 / 136 / 148 / 162 / 168 / 173 |
+
+Wrong place 0 in every row of today's rule. At 625 km2 the lists lose (not in the list of 100): single images 50 =
+vote 29 + verification 4 + ordering 18; strips 42 = 29 + 1 + 12.
+
 ## 8. Costs (per km2 of map and per query)
 
 **Map.** 4,810 landmarks and 77,700 map triples per km2 before the stop list (2,460 km2: 11,838,151 landmarks,
