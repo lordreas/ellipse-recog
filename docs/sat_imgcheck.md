@@ -7,6 +7,23 @@ The retrieval stays hash lookup and vote counting. The image check only scores t
 returns (the pieces agent's hypothesis files `pc-hyp-*.npz`: per query the 100 best groups by count, merged within
 5 m and 10 deg). It never searches the map. It is a separate variant, reported next to the geometry-only decision.
 
+**Summary (tune part).** A gradient correlation between the drone image and the satellite crop at the hypothesis pose
+(no learned model, no GPU needed) accepts the true hypothesis whenever the vote puts it among the first N, and
+accepts no wrong place, at 100, 625 and 2,460 km2 with thresholds frozen at 100 km2:
+
+| Map (tune) | Query | N | Geometry only: found | True in N | Image check: found | Wrong place | Control queries accepted |
+|---|---|---|---|---|---|---|---|
+| 100 km2 | single / strip | 100 | 66 / 92 | 163 / 145 | 162 / 143 | 0 / 0 | 0 / 0 (own control) |
+| 625 km2, first pass | single / strip | 100 | 28 / 64 | 151 / 143 | 151 / 143 | 0 / 0 | 0 / 1 |
+| 625 km2, second pass | single / strip | 300 | 21 / 19 | 162 / 168 | 162 / 168 | 0 / 0 | 0 / 0 |
+| 2,460 km2, first pass | single / strip | 100 | 21 / 43 | 143 / 135 | 143 / 135 | 0 / 0 | 0 / 0 |
+| 2,460 km2, first pass | single / strip | 300 | 21 / 43 | 148 / 138 | 148 / 138 | 0 / 0 | 0 / 1 |
+| 2,460 km2, first pass | single | 1,000 | 21 | 153 | 153 | 0 | 0 |
+
+The two control acceptances are village streets in the same direction as the query's street (strips 5866 and
+5966); a RoMa v2 second stage (frozen, section 8) refuses both and costs 0-7 true acceptances per row. Near answers
+(1 per row, frame 12891, heading 7-9 deg from the truth) are not counted as found or wrong.
+
 ## 1. Method
 
 - **Drone side.** The levelled drone image at 0.25 m per pixel with the measured height above ground (cache
@@ -248,6 +265,8 @@ flight area left out (2,360 km2 of map; no other piece holds a landmark within 3
   puts it among the first N, and accepts nothing else (0 wrong places, 0 acceptances in 4 x 204 control queries).
   Against the geometry-only rule: 143 against 21 single images, 135 against 43 strips (N = 100).
 - The near answer is frame 12891 again (heading 7-9 deg off, the place right).
+- Figure `data/work/demos/aerial/fig/night/ic_sep_2460km2.png`: best true score against best wrong score per query
+  (N = 100, single images and strips; threshold line 5.06).
 - **Tail of the wrong scores** (mean z, all wrong hypotheses, N = 100) against 100 and 625 km2:
 
 | Run | Wrong hypotheses | 99th percentile u | Mean excess beta | 99.9th percentile | Largest | Threshold the run would fit itself | Above the frozen thresholds |
@@ -468,5 +487,25 @@ hypotheses of every 10th tune query at 100 km2 (single images). The pose of a re
   it is a change of the frozen thresholds and was not done.
 - Whether the RoMa second stage is used: it guards against structured look-alikes (frame 5866) and costs about 3%
   of the found queries (images where RoMa finds no matches) and a GPU model.
-- The report part: the frozen rule has not been run on it (lead's decision).
 - Storage: the image check needs the satellite imagery at query time (3.9 MB per km2 as zoom-19 tiles).
+
+## 12. Fixed protocol for the report part (set by the lead on 2026-11-24 before any report list existed)
+
+One run per map size (100, 625, 2,460 km2) and query form (single images, strips of 7), second-pass variant of the
+pieces agent (direction, dense count set, strips with query cap 4,096), each with its control by omission. Nothing is
+chosen on the report part: the score (`mean_z`), the thresholds (5.057 single images, 4.813 strips), N (100 and 300)
+and the RoMa stage (n3 > 16) are those of the tune part. If something technical fails, it is fixed and the same thing
+is run again.
+
+    bash scripts/aerial/ic_protocol.sh <id>      # list results/pc-hyp1000-pc-<id>.npz and its control <id>-nim
+
+Steps: GPU scores of the first 300 hypotheses of the list and of the control (one file at a time, a pause between);
+the gradient rule at N = 100 and 300 (`ic_transfer.sh`, mode `all100`); the RoMa stage on every acceptance and on the
+look-alike of every control query (`ic_roma_h1000.sh`, run key in every pair name); the table
+`imgcheck/protocol_<id>.md` (`ic_protocol.py`): for (a) N = 100, (b) N = 300, (c) N = 100 with RoMa, (d) N = 300 with
+RoMa: found, near, wrong place, control accepted (own control in brackets), next to the geometry-only count of the
+pieces run and the true hypothesis in N. Per-query files: `results/ic-h1000-<id>[-nim]-gpu05-mean_z-thrall100-n{100,300}.csv`,
+scores `results/ic-scores-h1000-<id>[-nim]-gpu05.npz`, RoMa `imgcheck/roma/scores_h1000_<id>.csv`. Checked on the
+625 km2 second-pass tune lists (the table reproduces section 5.1).
+
+Report results: not run yet (section 13 when they exist).
