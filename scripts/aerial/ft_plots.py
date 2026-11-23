@@ -48,7 +48,7 @@ def plot_a():
         d = pd.read_csv(f)
         d = d[d.n > 0]
         pts.append((lab, d.chance.mean(), d.share.mean()))
-    fig, ax = plt.subplots(figsize=(7, 5.5))
+    fig, ax = plt.subplots(figsize=(10, 5.5))
     for lab, c, s in pts:
         mk = 'o' if lab.startswith(('Harris', 'Shi', 'FAST')) else 's' if lab.startswith(('LSD', 'tree', 'SAM')) else '^'
         ax.scatter(c, s, marker=mk, s=40, label=lab)
@@ -57,7 +57,7 @@ def plot_a():
     ax.set_xlabel('chance share (random pose)')
     ax.set_ylabel('found-again share (true pose)')
     ax.set_title('Landmarks found again, drone to satellite (tune, 3 m)')
-    ax.legend(fontsize=7, ncol=2, loc='upper left')
+    ax.legend(fontsize=8, loc='center left', bbox_to_anchor=(1.01, 0.5))
     fig.tight_layout()
     fig.savefig(f'{FIG}/found_again_vs_chance.png', dpi=150)
     plt.close(fig)

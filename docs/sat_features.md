@@ -168,10 +168,10 @@ strips, 0 wrong place in every run):
 | Config | 1.27 km2 | 25 km2 | 100 km2 |
 |---|---|---|---|
 | count test 10 deg, 2 m (frozen) | 98 / 89 | 91 / 81 | 89 / 78 |
-| count test 5 deg, 2 m | 83 / 86 | 83 / 76 | A4_5 |
-| count test 5 deg, 2.5 m | 80 / 81 | 81 / 73 | A4_25 |
-| count test 5 deg, 3 m | 67 / 74 | 67 / 72 | A4_3 |
-| count test 5 deg, 3 m, window 6 m | 83 / 83 | 76 / 79 | A4_6 |
+| count test 5 deg, 2 m | 83 / 86 | 83 / 76 | 80 / 76 |
+| count test 5 deg, 2.5 m | 80 / 81 | 81 / 73 | 81 / 72 |
+| count test 5 deg, 3 m | 67 / 74 | 67 / 72 | 66 / 71 |
+| count test 5 deg, 3 m, window 6 m | 83 / 83 | 76 / 79 | 75 / 75 |
 
 Measured reason (1.27 km2, single images): of the 54 queries whose true group is first but not answered with the
 5 deg test, 52 fail the bound (log10 NFA above -2) and 19 the ratio rule (frozen 10 deg: 41 such queries, 32 and 25).
@@ -215,7 +215,13 @@ PLACEHOLDER_C
 
 ## D. Plots
 
-PLACEHOLDER_D
+`scripts/aerial/ft_plots.py`, `data/work/demos/aerial/fig/night/` (plain, 150 dpi):
+
+- `found_again_vs_chance.png`: found-again share against chance share per detector (tune, 3 m, truth side; one
+  point per detector; the diagonal is chance level). Harris corners lie highest above the diagonal; every learned
+  detector lies close to it.
+- `candidates_found_vs_area.png`: candidates per query (after the direction test) and found on tune against the map
+  area, with and without the edge directions (cap 64 M, lookup tolerance 2 m).
 
 ## Commands
 
