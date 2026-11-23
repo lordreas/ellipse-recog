@@ -432,9 +432,22 @@ hypotheses of every 10th tune query at 100 km2 (single images). The pose of a re
         /home/leonard/git/ellipse-recog/data/work/envs/romav2/.venv/bin/python -I scripts/aerial/ic_roma_pairs.py \
         data/work/demos/aerial/imgcheck/roma/pairs.txt data/work/demos/aerial/imgcheck/roma/out 5000 6
     env -u PYTHONPATH uv run python scripts/aerial/ic_roma_eval.py                    # tune separation and halves
-    # 2,460 km2: ic_roma_prep.py --tag _2460 --set a2460s0 <csv> <npz> accepted 1 ... (see the progress file), then
+    # 2,460 km2 (100-lists): pairs of the acceptances and the control look-alikes, then the frozen threshold
+    OMP_NUM_THREADS=1 nice -n 10 scripts/tools/mem_run.sh 4 env -u PYTHONPATH uv run python scripts/aerial/ic_roma_prep.py --tag _2460 \
+        --set a2460s0 ic-tune-B24.8km-P5o200-dir-g512-s0-grad05-mean_z-thrall-n100.csv ic-scores-tune-B24.8km-P5o200-dir-g512-s0-grad05.npz accepted 1 \
+        --set a2460s3 ic-tune-B24.8km-P5o200-dir-g512-s3-grad05-mean_z-thrall-n100.csv ic-scores-tune-B24.8km-P5o200-dir-g512-s3-grad05.npz accepted 1 \
+        --set n2460s0 ic-tune-B24.8km-P5o200-dir-g512-s0-nim-grad05-mean_z-thrall-n100.csv ic-scores-tune-B24.8km-P5o200-dir-g512-s0-nim-grad05.npz chosen 0 \
+        --set n2460s3 ic-tune-B24.8km-P5o200-dir-g512-s3-nim-grad05-mean_z-thrall-n100.csv ic-scores-tune-B24.8km-P5o200-dir-g512-s3-nim-grad05.npz chosen 0
+    (ic_roma_pairs.py on data/work/demos/aerial/imgcheck/roma/pairs_2460.txt as above)
     env -u PYTHONPATH uv run python scripts/aerial/ic_roma_eval.py --tag _2460 --apply n3 16
     OMP_NUM_THREADS=1 nice -n 10 scripts/tools/mem_run.sh 4 env -u PYTHONPATH uv run python scripts/aerial/ic_refine.py   # section 9
+    # long lists (sections 5.1, 6.1): GPU scorer, the frozen N = 100 thresholds at N = 100 / 300 [/ 1,000], RoMa stage
+    bash scripts/aerial/ic_runs_gpu.sh gpu05 300 hyp1000-pc-tune-B24.8km-P5o200-dir-g512-s3     # one file at a time
+    TAG=gpu05 NS="100 300" MODES="all100 formula" bash scripts/aerial/ic_transfer.sh h1000-tune-B24.8km-P5o200-dir-g512-s3
+    TAG=gpu05 NS="100 300" bash scripts/aerial/ic_roma_h1000.sh tune-B24.8km-P5o200-dir-g512-s0 tune-B24.8km-P5o200-dir-g512-s3
+    env -u PYTHONPATH uv run python scripts/aerial/ic_compare.py ic-scores-tune-B24.8km-P5o200-dir-g512-s0-grad05.npz \
+        ic-scores-tune-B24.8km-P5o200-dir-g512-s0-gpu05.npz --thr-from ic-tune-B5km-single-dir-g512-s0-grad05-mean_z-tail0.001.json
+    # (the first RoMa run of the 2,460 km2 long lists was made with PFX= (no run key); repeat it with PFX= to get the same names)
 
 `ic_runs.sh` and `ic_transfer.sh` use the absolute data paths; the main repository's `gpu_lock.sh` holds the shared lock
 (the worktree copy would lock a file inside the worktree).
@@ -444,6 +457,10 @@ hypotheses of every 10th tune query at 100 km2 (single images). The pose of a re
 - Whether the image check becomes part of the method (a separate variant next to the geometry-only result, as
   approved), with the frozen rule of section 2 and N = 100 (N = 20 is 5 times cheaper and lost 21 single images
   and 9 strips at 2,460 km2).
+- Longer lists (N = 300, 1,000): they add 3-8 found queries; with the N = 100 threshold kept, the expected false
+  acceptances grow with N (0.6 per 204 queries at N = 300, 2.0 at N = 1,000); one occurred (strip 5966 at N = 300).
+  The tail formula gives the threshold for a fixed rate at any N (5.34 / 5.07 at N = 300) and would refuse it; using
+  it is a change of the frozen thresholds and was not done.
 - Whether the RoMa second stage is used: it guards against structured look-alikes (frame 5866) and costs about 3%
   of the found queries (images where RoMa finds no matches) and a GPU model.
 - The report part: the frozen rule has not been run on it (lead's decision).
