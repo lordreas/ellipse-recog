@@ -73,7 +73,7 @@ def main():
     labels = dict(frozen='frozen cap 4 M', cap64m='cap 64 M', pieces='all candidates in pieces (1.5 m from 625 km2)',
                   pieces_dir='pieces, direction')
     # (a)
-    fig, ax = plt.subplots(figsize=(7, 4.5))
+    fig, ax = plt.subplots(figsize=(10, 4.8))
     for k, (name, f) in enumerate(rows.items()):
         for s, ls in ((0, '-'), (3, '--')):
             x, y = series(f(s))
@@ -102,7 +102,7 @@ def main():
     ax.set_xlabel('map area (km2)')
     ax.set_ylabel('found of 204 tune queries')
     ax.set_title('Found against map area')
-    ax.legend(fontsize=7)
+    ax.legend(fontsize=7, loc='center left', bbox_to_anchor=(1.01, 0.5))
     fig.tight_layout()
     fig.savefig(f'{FIG}/pc_found_area.png', dpi=150)
     plt.close(fig)
