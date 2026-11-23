@@ -18,7 +18,7 @@ A lookup tolerance of 2.5 m (single images) / 3 m (strips) adds more at 25 / 100
 121 strips; not run at 625 km2), still with no wrong place and no not-in-map answer. Learned detectors (DeDoDe, ALIKED, DISK, XFeat),
 a local corner selection, mixed line landmarks and second corner attributes do not beat the Harris corners with the
 direction. Sections: A direction, B other key points, C at scale, E failure analysis and front-end checks, F the
-direction in the lookup key (design note), D plots.
+direction in the lookup key (design note), D plots, G the options with their defaults, use for LiDAR and cost.
 
 ## A. Edge direction of the Harris corners
 
@@ -517,6 +517,22 @@ test removes 97% afterwards (625 km2: 214 million enumerated, 6.5 million kept; 
   directions, with the directions, with the dense count set, the strips with the query cap of 4,096, and the lookup
   tolerance of 2.5 m (single images) / 3 m (strips; 25 and 100 km2 only). The dense count set does not change the
   candidates, so it has no line on the left.
+
+## G. The options of the night: default, use for LiDAR, cost
+
+All are off by default; with them off the code path is the one of the LiDAR identity runs (Glen Shields validation,
+523 of 523 same status for `ours_gpu_tri_comb` and `v3_quat_nb_q8`; `docs/boreas_log.md` 2026-11-23). Costs: map
+5,000 corners per km2 (4,857 measured), dense count set 11,623 per km2, 72 query landmarks (single image), 165 count
+landmarks. Engine times are medians under load from other jobs (they vary by 2x between runs); the host-count times
+are from a one-core CPU benchmark with uniform points at the measured densities (25 km2).
+
+| Option | Default | Use for LiDAR landmarks | Cost per km2 of map | Cost per query |
+|---|---|---|---|---|
+| Direction test of the candidates (`extra['dir_filter_deg']`, `TripleBackend.set_directions`, kernel `s2_dir`) | 0 = off | a horizontal direction per landmark (wall edge, normal of a vertical plane, footprint axis) modulo 180 deg, 90 deg for building corners; NaN for round objects (trunks, poles): no test. Needs the heading of the fit; with the upright-free voting (3D rotation) the test must compare axes turned by the full rotation (not built) | 4 bytes per landmark on the GPU (19 kB); extraction of o4 with the corners 2.8 s on one core (9 s with the tile decode) | all candidates are enumerated before the cap and tested once (25 / 100 / 625 km2: 9.2 / 36 / 214 M); 100 km2 0.20 -> 0.21 s; with the count test 0.23 s; 625 km2 0.75 -> 0.93 s; front end 22 ms per drone image (Harris alone 4 ms) |
+| Direction test in the count (`extra['dir_count_deg']`; host count `aerial/tri_gpu.DirCount`; `extra['recount']` = the host count without the test, a check) | 0 = off | the same directions in the count of each group and in the chance rate (x 2 tol / period) | host k-d tree over the map: about 50 bytes per landmark (0.25 MB), 5 ms to build | 8 groups + 32 shifted poses of the local term, 0.28 ms each on one core (0.16 ms without the test): about 11 ms |
+| Dense count set (`TriGpuEngine(count_x=, count_dir=)`, `run.py --count-variant`) | None = off | triples on the stable sparse landmarks, the count on a denser set with directions (weaker poles and trunks, wall segments with their normals); the map must hold the same set (query side only: no gain) | 11,623 points (0.6 MB host k-d tree, 1.4 MB chunk files with all fields); extraction about 12 s on one core (290 km2 per hour per core); chance table 0.11 s on one core | 165 count landmarks per image (7 ms more front end: 29 ms); 40 count calls of 0.92 ms: about 37 ms on one core |
+| Lookup in pieces (`TripleBackend.dir_chunk`, 128 query triples) | no switch of its own: runs only inside the direction test (off with it); `dir_chunk` >= the query cap gives one pass | the same, whenever the direction test is on and a query has many triples (submaps, large maps) | none | the same kept candidates; GPU working memory of one piece instead of all candidates (625 km2, strip of 7, cap 4,096: 574 M candidates = 4.6 GB of keys in one pass; 18 M per piece); 8 pieces per single image, 32 per strip; time not measured apart |
+| Map take (`run.py --map-take`, map pool with more neighbours than the query pool) | 0 = the query take | for objects missing in the scan (occlusion), so the map pool still holds the triple of the visible ones; measured worse here, so off; needs its own measurement on Boreas | take 12 instead of 8: 151 k instead of 63 k map triples (2.4x; GPU map 1.9 instead of 0.9 MB) | 1.6x the candidates (25 km2: 14.9 M against 9.2 M), 0.157 against 0.063 s; found 93 against 105 |
 
 ## Commands
 
