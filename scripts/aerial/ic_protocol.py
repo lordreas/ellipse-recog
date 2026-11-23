@@ -2,7 +2,8 @@
 section 12): (a) gradient rule N = 100, (b) N = 300, (c) N = 100 with the RoMa stage, (d) N = 300 with the RoMa stage;
 found, near, wrong place, control accepted; the geometry-only count of the pieces run and the true hypothesis in N.
 
-    env -u PYTHONPATH uv run python scripts/aerial/ic_protocol.py <id>     (id of pc-hyp1000-pc-<id>.npz, ends in -s0 or -s3)
+    env -u PYTHONPATH uv run python scripts/aerial/ic_protocol.py <id> [<control id>]
+    (id of pc-hyp1000-pc-<id>.npz, ends in -s0 or -s3; control default <id>-nim)
 
 Reads the per-query files of ic_eval.py (mode thrall100, tag gpu05) and the RoMa scores of ic_roma_h1000.sh; writes
 data/work/demos/aerial/imgcheck/protocol_<id>.md. Labels are from the evaluation only.
@@ -22,7 +23,8 @@ THR_N3 = 16
 
 def main():
     rid = sys.argv[1]
-    tag = sys.argv[2] if len(sys.argv) > 2 else 'gpu05'
+    ctl = sys.argv[2] if len(sys.argv) > 2 else f'{rid}-nim'     # id of the control list
+    tag = 'gpu05'
     st = rid[-2:]
     assert st in ('s0', 's3'), rid
     key = re.sub(r'[^0-9A-Za-z]', '', rid[:-3])
@@ -44,7 +46,9 @@ def main():
     for n in (100, 300):
         base = f'ic-h1000-{rid}-{tag}-mean_z-thrall100'
         df = pd.read_csv(f'{RES}/{base}-n{n}.csv')
-        cf = pd.read_csv(f'{RES}/ic-h1000-{rid}-nim-{tag}-mean_z-thrall100-n{n}.csv')
+        cf = pd.read_csv(f'{RES}/ic-h1000-{ctl}-{tag}-mean_z-thrall100-n{n}.csv')
+        assert not json.load(open(f'{RES}/ic-h1000-{ctl}-{tag}-mean_z-thrall100.json'))['geometry']['true_any'], \
+            'the control list holds true hypotheses'
         geo = json.load(open(f'{RES}/{base}.json'))['geometry']['found']
         a = rs[rs.set == f'{key}a{n}{st}']
         c = rs[rs.set == f'{key}c{n}{st}']
