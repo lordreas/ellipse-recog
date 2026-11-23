@@ -56,7 +56,8 @@ def flight_pieces(meta) -> set:
     return out
 
 
-def evaluate(rdir: str, st: int, B: int, cfg, run: dict, run_id: str, drop: set, nhyp: int = 100, gc: bool = False):
+def evaluate(rdir: str, st: int, B: int, cfg, run: dict, run_id: str, drop: set, nhyp: int = 100, gc: bool = False,
+             only_hyp: bool = False):
     """``gc`` (global choose): only the B bins with the most votes over all pieces are kept (votes descending, grid 0
     first, then the bin key: the order of each piece's list, so the kept bins are a prefix of every list); the top of
     a prefix is one of the stored running tops of its piece (chance and local term)."""
@@ -73,7 +74,7 @@ def evaluate(rdir: str, st: int, B: int, cfg, run: dict, run_id: str, drop: set,
         raise ValueError(f'B={B} must be one of {prefixes} and at most {meta["B"]}')
     kB = prefixes.index(B)
     found_m, found_deg, wrong_m = float(run.get('found_m', 10)), float(run.get('found_deg', 5)), float(run.get('wrong_m', 50))
-    in_map = len(drop) == 0
+    in_map = len(drop) == 0 and not meta.get('exclude_flight', False)   # control: every answer is false
     Qn = len(qz['frame'])
     for z in P:
         assert np.array_equal(z['frame'], qz['frame'])
@@ -135,7 +136,7 @@ def evaluate(rdir: str, st: int, B: int, cfg, run: dict, run_id: str, drop: set,
             u = o[np.r_[True, bk[o][1:] != bk[o][:-1]]]
             sel = np.sort(u[np.lexsort((bk[u] & ~(1 << 62), (bk[u] >> 62) & 1, -bv[u]))][:B])
             cnt, vts, tt, hd, pc, ix = cnt[sel], vts[sel], tt[sel], hd[sel], pc[sel], ix[sel]
-        row = dict(run=run_id, frame=int(qz['frame'][k]), part='tune', in_map=in_map, n=n, frames=int(qz['frames'][k]),
+        row = dict(run=run_id, frame=int(qz['frame'][k]), part=meta.get('part', 'tune'), in_map=in_map, n=n, frames=int(qz['frames'][k]),
                    answered=False, te=np.nan, re=np.nan, s_est=np.nan, s_true=float(qz['s'][k]), found=False,
                    found_5=False, found_25=False, wrong_place=False, count=0, score=-np.inf, count_other=np.nan,
                    candidates=cand, fits=fits, groups=len(cnt), true_rank=-1, best_count=0, log10_nfa=np.nan,
@@ -207,13 +208,19 @@ def evaluate(rdir: str, st: int, B: int, cfg, run: dict, run_id: str, drop: set,
         rows.append(row)
     df = pd.DataFrame(rows)
     os.makedirs(f'{OUT}/results', exist_ok=True)
+    hname = 'pc-hyp' if nhyp == 100 else f'pc-hyp{nhyp}'         # the lists of 100 keep their name and shape
+    np.savez(f'{OUT}/results/{hname}-{run_id}.npz', frame=qz['frame'], **hyp)
+    if only_hyp:
+        return df, dict(found=int(df.found.sum()), near=int(df.near.sum()), wrong_place=int(df.wrong_place.sum()),
+                        answered=int(df.answered.sum()), true_group_top=int((df.true_rank == 0).sum()),
+                        true_group_any=int((df.true_rank >= 0).sum()), candidates_median=float(df.candidates.median()),
+                        engine_ms_median=float(df.engine_ms.median()))
     df.to_csv(f'{OUT}/results/{run_id}.csv', index=False)
     np.savez(f'{OUT}/results/pc-pw-{run_id}.npz', frame=qz['frame'], pieces=np.array(pids), best_wrong=pw, best_true=pt)
-    np.savez(f'{OUT}/results/pc-hyp-{run_id}.npz', frame=qz['frame'], **hyp)
     s = dict(run=run_id, tag=meta['tag'], map=meta['map'], half_m=meta['half'], km2=(2 * meta['half'] / 1000) ** 2,
              pieces=len(P), dropped=sorted(drop), size_m=meta['size'], single=meta['single'], B=B, order=meta['order'],
              backend='cuda_tri pieces', config=os.path.basename(meta['config']), map_select=meta['map_select'],
-             part='tune', strip=st, in_map=in_map, queries=len(df), found=int(df.found.sum()), found_5=int(df.found_5.sum()),
+             part=meta.get('part', 'tune'), strip=st, in_map=in_map, queries=len(df), found=int(df.found.sum()), found_5=int(df.found_5.sum()),
              found_25=int(df.found_25.sum()), near=int(df.near.sum()), wrong_place=int(df.wrong_place.sum()),
              answered=int(df.answered.sum()), refused=int((~df.answered).sum()), landmarks_median=float(df.n.median()),
              candidates_median=float(df.candidates.median()), engine_ms_median=float(df.engine_ms.median()),
@@ -239,6 +246,9 @@ def main():
     ap.add_argument('--strips', type=int, nargs='+', default=None)
     ap.add_argument('--drop-flight', action='store_true')
     ap.add_argument('--global-choose', action='store_true', help='only the B bins with the most votes over all pieces')
+    ap.add_argument('--nhyp', type=int, default=100, help='length of the hypothesis list (file pc-hyp<n>-<run>.npz '
+                                                         'unless 100)')
+    ap.add_argument('--only-hyp', action='store_true', help='do not write the CSV, the summary and pc-pw')
     a = ap.parse_args()
     if not a.run.startswith('pc-'):
         raise SystemExit('run ids start with pc-')
@@ -251,7 +261,7 @@ def main():
             if B > meta['B']:
                 continue
             rid = f'{a.run}-g{B}' + ('gc' if a.global_choose else '') + f'-s{st}' + ('-nim' if a.drop_flight else '')
-            df, s = evaluate(rdir, st, B, cfg, run, rid, drop, gc=a.global_choose)
+            df, s = evaluate(rdir, st, B, cfg, run, rid, drop, gc=a.global_choose, nhyp=a.nhyp, only_hyp=a.only_hyp)
             print(f"{rid}: found {s['found']} near {s['near']} wrong {s['wrong_place']} answered {s['answered']} "
                   f"true top {s['true_group_top']} any {s['true_group_any']} cand med {s['candidates_median']:.3g} "
                   f"ms med {s['engine_ms_median']:.0f}", flush=True)

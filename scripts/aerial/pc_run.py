@@ -156,7 +156,7 @@ def main():
                     help='pieces own the triples whose first landmark lies in the core widened by this (m)')
     ap.add_argument('--config', default='configs/aerial/p3_final/tri_harris5k_cap64m.toml')
     ap.add_argument('--map-select', default='cap_random:0.2')
-    ap.add_argument('--part', default='tune', choices=['tune'])          # report part: only with the lead's go
+    ap.add_argument('--part', default='tune', choices=['tune', 'report'])   # report part: only with the lead's go
     ap.add_argument('--strips', type=int, nargs='+', default=[0, 3])
     ap.add_argument('--B', type=int, default=512)
     ap.add_argument('--order', default='stable', choices=['stable', 'topk'])
@@ -229,7 +229,8 @@ def main():
     for st in a.strips:
         os.makedirs(f'{rdir}/s{st}', exist_ok=True)
     meta = dict(tag=a.tag, map=a.map, half=a.half, size=a.size, margin=a.margin, config=a.config, map_select=a.map_select,
-                qvariant=a.qvariant, count_variant=a.count_variant, B=a.B, order=a.order, overlap=a.overlap, single=a.single, part=a.part, strips=a.strips, n=grid.n.tolist(), map_dir=a.map_dir,
+                qvariant=a.qvariant, count_variant=a.count_variant, B=a.B, order=a.order, overlap=a.overlap,
+                exclude_flight=a.exclude_flight, single=a.single, part=a.part, strips=a.strips, n=grid.n.tolist(), map_dir=a.map_dir,
                 lo=grid.lo.tolist(), hi=grid.hi.tolist(), map_dir_pieces=mdir, prefixes=PREFIXES)
     json.dump(meta, open(f'{rdir}/meta.json', 'w'), indent=1)
     first = True
