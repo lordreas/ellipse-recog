@@ -2455,3 +2455,21 @@ Details, tables and commands: [scale_limits.md](scale_limits.md) section 10. Run
 - **Triples' per-query table:** the best support per (group, map object) in a hash table instead of a dense (groups x
   map objects) array (64 bytes per map object per query); the same pooled pairs.
 - Not changed: the method, every frozen value, the 8-byte quad layout below 2^25 objects.
+
+## 2026-11-23 — direction test of the triple candidates (option, off by default; agent features, aerial demo)
+
+- **New kernel `s2_dir`** (`gpu/cuda/scale.cu`) with the wrapper `kernels_scale.dir_filter` and the backend method
+  `TripleBackend.set_directions(mdir, tol_deg, period_deg)` (compact pipeline `run_compact` only). Every object may
+  carry one direction (radians modulo a period, NaN = none). When the map directions are set and the method gives
+  the query directions (`backend.qdir`), the lookup returns all candidates, a candidate is kept only if its three
+  (query, map) direction pairs agree within the tolerance under the heading of its own triple fit (`fit4`), the twin
+  bits of failing orderings are cleared, and the cap applies to the kept list. Without `set_directions` nothing
+  changes (the new branch is not entered).
+- **Host count** (`aerial/tri_gpu.DirCount`, the aerial glue, not the engine): the backend's count at the pooled pose,
+  with an optional direction test in the count; equal to the backend count with the test off (1 group of about 320
+  differs on 40 aerial tune queries, a float32 boundary).
+- **Identity with the option off:** Glen Shields validation, `ft-id-gs-val` against `ref2-gpu-gs-val`
+  (`scripts/limits/compare.py`): `ours_gpu_tri_comb` 523 of 523 same status and class, no group count changed, pose
+  difference 0; `v3_quat_nb_q8` 523 of 523, no group count changed, largest pose difference 5.9e-14 m.
+- Use for LiDAR: a horizontal direction per landmark (wall edge, vertical plane normal, footprint axis), NaN for
+  round objects; results of the aerial demo in `docs/sat_features.md`.
