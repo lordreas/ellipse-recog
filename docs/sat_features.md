@@ -76,7 +76,107 @@ enumerated, which is what makes the 2,460 km2 map fit (see A.3: the test keeps 3
 
 ### A.3 Results on tune (M1)
 
-PLACEHOLDER_A3
+Runs `ft-tune-<map>-<config>-s<0|3>` (`scripts/aerial/ft_runs.sh`, `ft_m1.sh`; table `scripts/aerial/ft_table.py`).
+CUDA triples with the frozen values (count radius 2 m, ratio 1.5, eps 0.01), cap 64 million; configs in
+`configs/aerial/ft/`: `c64` (no direction), `c64_f10` (candidate test 10 deg), `c64_n10` (count test 10 deg),
+`c64_f10n10` (both), `_h15` (lookup tolerance 1.5 m instead of 2 m). The map is the frozen one
+(`big_d_harris05_d5k_z19`; flight area `sat_d_harris05_d5k_z19`), with the directions of `harris05_d5k_ow4`.
+"True" / "wrong" count: the count of the group at the true pose and the best count of a group more than 50 m away,
+medians over the queries that have such a group (with the test when it is on; "geo" = without).
+
+| Map | Config | Single images: found (first) | Strips: found (first) | Wrong place | Candidates per query (after the test) | True / wrong count (geo), single |
+|---|---|---|---|---|---|---|
+| 1.27 km2 | c64 | 77 (122) | 78 (110) | 0 | 0.47M | 29 / 17 |
+| 1.27 km2 | c64_f10 | 98 (137) | 91 (122) | 0 | 0.034M | 27 / 15 |
+| 1.27 km2 | c64_n10 | 95 (127) | 83 (112) | 0 | 0.47M | 25 / 8 (29 / 17) |
+| 1.27 km2 | **c64_f10n10** | **98** (139) | **89** (122) | 0 | 0.034M | 25 / 13 (27 / 15) |
+| 1.27 km2 | c64_h15 / c64_h15_f10n10 | 76 / 92 | 66 / 69 | 0 | 0.21M / 0.015M | |
+| 25 km2 | c64 | 65 (93) | 67 (78) | 0 | 9.2M | 32 / 18 |
+| 25 km2 | **c64_f10n10** | **91** (125) | **81** (102) | 0 | 0.32M | 26 / 13 (29 / 16) |
+| 25 km2 | c64_h15 / c64_h15_f10n10 | 66 / 88 | 50 / 63 | 0 | 4.0M / 0.14M | |
+| 100 km2 | c64 | 56 (82) | 52 (62) | 0 | 35.7M | 34 / 18 |
+| 100 km2 | c64_f10 | 74 (117) | 77 (95) | 0 | 1.0M | 29 / 16 |
+| 100 km2 | c64_n10 | 73 (83) | 59 (62) | 0 | 35.7M | 29 / 7 (34 / 18) |
+| 100 km2 | **c64_f10n10** | **89** (118) | **78** (95) | 0 | 1.0M | 26 / 12 (29 / 16) |
+| 100 km2 | c64_h15 / c64_h15_f10n10 | 56 / 81 | 46 / 54 | 0 | 15.5M / 0.44M | |
+A3_625
+
+- **The direction raises found at every map size, with no wrong place**: single images 77 / 65 / 56 -> 98 / 91 / 89
+  at 1.27 / 25 / 100 km2; strips 78 / 67 / 52 -> 89 / 81 / 78. The found count hardly falls with the map size any
+  more up to 100 km2.
+- **The candidate test removes 97% of the candidates** (100 km2: 35.7 million -> 1.0 million per query, under any
+  cap), and the true group comes first far more often (82 -> 118 at 100 km2).
+- **The count test lowers the best wrong count**: 18 -> 12 at 100 km2 (with the candidate test; 7 with the count
+  test alone, whose groups are chosen without the direction), while the true group keeps 26 of 29.
+- The lookup tolerance 1.5 m is worse than 2 m with the direction (it halves the candidates, but the direction
+  test removes far more).
+- Engine time (median, under load): 100 km2 0.20 s without, 0.23 s with the direction (the test enumerates and
+  fits every candidate once; in the lookup key it would cost nothing, A.2).
+
+**Margin of the count (oracle, tune, 100 km2, single images; `scripts/aerial/ft_oracle_count.py`,
+`ft_hyp_recount.py`, `diag/ft_oracle_*.csv`, `diag/ft_hyp_*.csv`).** "True" = the count at the true pose from the
+truth (no refit); "wrong" = the best count of the pieces agent's verified hypotheses more than 50 m away (512 vote
+bins verified, the best 100 kept per query: `results/pc-hyp-pc-tune-B5km-single-g512-s0.npz`), recounted with each
+rule; or the best of 512 random poses.
+
+| Count rule | True (median) | Best wrong of the verified hypotheses | true > wrong | true >= 1.5 x wrong | true >= 1.5 x best of 512 random poses |
+|---|---|---|---|---|---|
+| radius 2 m (now) | 21 | 24 | 63 | 14 | 92 |
+| 2 m, direction 10 deg | 18 | 12 | 143 | 96 | 166 |
+| 2 m, direction 5 deg | 14 | 8 | 155 | 120 | 171 |
+| 1.5 m | 14 | 19 | 43 | 10 | 86 |
+| 1.5 m, direction 10 deg | 13 | 10 | 120 | 74 | 158 |
+| 1.5 m, direction 5 deg | 10 | 7 | 134 | 100 | 161 |
+| 1 m, direction 10 deg | 6 | 7 | 86 | 44 | 133 |
+| distance weight 2 m | 12.3 | 15.8 | 59 | 13 | 93 |
+| distance weight 2 m, direction 10 deg | 10.9 | 8.4 | 132 | 69 | 160 |
+| 2.5 m, direction 5 deg | 17.5 | 9 | 172 | 128 | |
+| **3 m, direction 5 deg** | 20.5 | 10 | **186** | **142** | |
+| 3 m, direction 7.5 deg | 23.5 | 13 | 180 | 127 | |
+| 6 m window: 2 m, direction 5 deg | 16 | 10 | 153 | 125 | |
+| 6 m window: 3 m, direction 5 deg | 23 | 12 | 177 | 138 | |
+
+Likelihood-ratio score against the 5 deg count, the same hypotheses, the 102 odd-numbered queries (histograms fitted on
+the 102 even-numbered ones; `scripts/aerial/ft_lr_score.py`, `diag/ft_lr_pc-tune-B5km-single-g512-s0.csv`):
+
+| Score | True (median) | Best wrong (median) | true > wrong | true >= 1.5 x wrong |
+|---|---|---|---|---|
+| likelihood ratio (0.5 m x 2.5 deg bins, positive terms) | 80.5 | 46.3 | 90 of 102 | 64 of 102 |
+| count, 2 m, direction 5 deg | 14 | 8 | 79 of 102 | 58 of 102 |
+
+- The direction in the count is the lever: with the plain 2 m count the best verified wrong group counts more than
+  the true pose in two thirds of the queries; with 5 deg the true pose leads in 155 of 204.
+- A smaller radius and the distance weight do not help (the true count falls as much as the wrong one). With the
+  5 deg test a WIDER radius helps: 3 m separates 186 of 204 (true >= 1.5 x wrong in 142); the direction removes
+  the chance pairs that a wide radius would let in. Caveat: the true pose here is the truth without a refit (its error
+  of about 1 m favours a wide radius), and the hypotheses were chosen by the plain count; the engine runs decide.
+- The 6 m window raises the true count and the wrong count alike (3 m, 5 deg: 23 / 12 against 20.5 / 10): no gain.
+- A likelihood-ratio score (sum of the positive log ratios of p_true / p_chance in 2D histograms of distance and
+  direction difference, fitted on the even-numbered queries, measured on the odd ones, 102 queries): true > wrong in
+  90 against 79 for the 5 deg count, true >= 1.5 x wrong in 64 against 58 (`ft_lr_score.py`). It needs another
+  decision bound (the binomial NFA counts matches), so it stays a check.
+
+### A.4 The frozen variant (tune, 2026-11-23 20:40)
+
+**Frozen:** map points `big_d_harris05_d5k_z19` (unchanged), map directions `harris05_d5k_ow4` (o4, window 4 m),
+query variant `d_harris05_d5k_ow4_z19`, config `configs/aerial/ft/c64_f10n10.toml` (candidate test 10 deg, count
+test 10 deg, period 90 deg, count radius 2 m, the other values frozen in part 3; cap 64 M for the single map).
+
+The oracle margin favoured a 5 deg count test and a 3 m radius; the engine does not confirm it (tune, single images /
+strips, 0 wrong place in every run):
+
+| Config | 1.27 km2 | 25 km2 | 100 km2 |
+|---|---|---|---|
+| count test 10 deg, 2 m (frozen) | 98 / 89 | 91 / 81 | 89 / 78 |
+| count test 5 deg, 2 m | 83 / 86 | 83 / 76 | A4_5 |
+| count test 5 deg, 2.5 m | 80 / 81 | 81 / 73 | A4_25 |
+| count test 5 deg, 3 m | 67 / 74 | 67 / 72 | A4_3 |
+| count test 5 deg, 3 m, window 6 m | 83 / 83 | 76 / 79 | A4_6 |
+
+Measured reason (1.27 km2, single images): of the 54 queries whose true group is first but not answered with the
+5 deg test, 52 fail the bound (log10 NFA above -2) and 19 the ratio rule (frozen 10 deg: 41 such queries, 32 and 25).
+The local term of the bound counts the same query at poses shifted by 6-18 m with the same heading; those keep their
+direction agreement, while the tighter test lowers the true count, so the binomial tail of the local term weakens.
 
 ## B. Other key points
 
