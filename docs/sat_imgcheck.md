@@ -296,3 +296,17 @@ hardest wrong candidates.
 the frozen gradient rule only if `n3 > 16` (16 = the largest `n3` of the 816 tune look-alikes). On tune it keeps 583
 of 599 true acceptances (100 km2: 155 of 162 single, 141 of 143 strips; 625 km2: 146 of 151, 141 of 143) and would
 refuse the frame-5866 look-alike.
+
+**2,460 km2 with the frozen second stage** (pairs `imgcheck/roma/pairs_2460.csv`, scores `scores_2460.csv`): every
+hypothesis the gradient rule accepts (N = 100) and, as a test of the threshold, the look-alike of every control query.
+
+| Query | Gradient rule: found / near / wrong | After the second stage: found / near / wrong | Refused true acceptances (frames) | Control look-alikes above 16 (largest n3) |
+|---|---|---|---|---|
+| single image | 143 / 1 / 0 | **139** / 1 / **0** | 4 (2091, 9691, 10266, 10291) | 0 of 204 (14) |
+| strip of 7 | 135 / 1 / 0 | **132** / 1 / **0** | 3 (1916, 2116, 12116) | 0 of 204 (13) |
+
+- The refused true acceptances are the frames where RoMa finds no matches on tune too (mean certainty 0.02-0.19);
+  their gradient scores are 5.1-16.8.
+- The second stage costs 3% of the found queries here and refused nothing wrong, because the gradient rule accepted
+  nothing wrong at 2,460 km2. Its use is as a guard against structured look-alikes like frame 5866 at 625 km2.
+  Time 122 ms per pair (one pair per accepted query), GPU peak 3.3 GB.
