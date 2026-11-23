@@ -95,7 +95,7 @@ def main():
                               f'pc-tune-B5km-P5o200-dir-g8gc-s{s}', f'pc-tune-B12.5km-P5-dir-g8gc-s{s}',
                               f'pc-tune-B24.8km-P5o200-dir-g8gc-s{s}'],
     )
-    labels = dict(frozen='frozen cap 4 M', cap64m='cap 64 M', pieces='all candidates in pieces (1.5 m from 625 km2)',
+    labels = dict(frozen='frozen cap 4 M', cap64m='cap 64 M', pieces='all candidates, no direction (one-piece runs; larger maps not run)',
                   pieces_dir='pieces, direction')
     # (a) two panels: single images, strips
     TAGS = {0: ('h5000_single_dir_b512', 'h12500_p5_dir_b512', 'h24800_p5o200_dir_b512',
