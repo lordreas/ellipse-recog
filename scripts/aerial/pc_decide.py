@@ -144,7 +144,7 @@ def calibrated(d: pd.DataFrame, nim: pd.DataFrame, name: str):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--tag', required=True)
-    ap.add_argument('--strips', type=int, nargs='+', default=[0, 3])
+    ap.add_argument('--strips', type=int, nargs='+', default=None, help='default: the strip modes of the run')
     ap.add_argument('--B', type=int, nargs='+', default=[8, 32, 128, 512])
     ap.add_argument('--excl', type=float, default=50.0)
     ap.add_argument('--global-choose', action='store_true')
@@ -152,7 +152,8 @@ def main():
                                                         'the flight area); default: the flight pieces left out')
     a = ap.parse_args()
     rows = []
-    for st in a.strips:
+    strips = a.strips if a.strips is not None else json.load(open(f'{OUT}/pieces_runs/{a.tag}/meta.json'))['strips']
+    for st in strips:
         meta, qz, P, pids = load(a.tag, st)
         cfg, _ = load_config(meta['config'])
         drop = flight_pieces(meta) if not a.control_tag else set()
