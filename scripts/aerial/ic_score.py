@@ -45,6 +45,8 @@ def main():
     ap.add_argument('--r-ring', type=float, default=6.0)
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--threads', type=int, default=1)
+    ap.add_argument('--mosaic', action='store_true', help='strip queries: all images of the strip (joint correlation '
+                    'in the grid of the middle image, image-to-image motion of the front-end) instead of the middle one')
     a = ap.parse_args()
     cv2.setNumThreads(a.threads)
     rid = run_id_of(a.hyp, a.tag)
@@ -61,19 +63,36 @@ def main():
     dy = np.full((Qn, N, K), np.nan, np.float32)
     ms_h = np.full((Qn, N), np.nan, np.float32)
     ms_q = np.zeros(Qn, np.float32)
+    strip = 0
+    if a.mosaic:                                       # strip of 2 k + 1 images: k from the json of the pieces run
+        from ellipse_recog.aerial import queries as Qm
+        pc = os.path.basename(a.hyp)[len('pc-hyp-'):-4]
+        strip = int(json.load(open(f'{IC.OUT}/results/{pc}.json'))['strip'])
+        allf = list(Qm.cached_frames())
+        motion = Qm.motion_table()
+    n_img = np.ones(Qn, np.int16)
     t_all = time.time()
     for k in range(Qn):
         tq = time.perf_counter()
         fr = int(hz['frame'][k])
-        gray, valid, nad = IC.load_drone(fr)
-        dg, dv = IC.downsample(gray, valid, a.factor)
-        Fd, md = IC.fields(dg, dv, a.sigma)
-        T = IC.Template(Fd, md, marg)
+        if strip:
+            jf = allf.index(fr)
+            fs = allf[max(0, jf - strip):jf + strip + 1]
+            canvas, nad, used = IC.strip_canvas(fs, fr, motion)
+            T, _ = IC.strip_template(canvas, a.factor, a.sigma, marg)
+            shape = canvas[0][0].shape
+            n_img[k] = len(used)
+        else:
+            gray, valid, nad = IC.load_drone(fr)
+            dg, dv = IC.downsample(gray, valid, a.factor)
+            Fd, md = IC.fields(dg, dv, a.sigma)
+            T = IC.Template(Fd, md, marg)
+            shape = gray.shape
         for j in range(N):
             if hz['count'][k, j] < 0:
                 continue
             th = time.perf_counter()
-            sat, sv = S.sample(float(hz['head'][k, j]), hz['t'][k, j, :2], nad, gray.shape, IC.G0, margin_px=marg * a.factor)
+            sat, sv = S.sample(float(hz['head'][k, j]), hz['t'][k, j, :2], nad, shape, IC.G0, margin_px=marg * a.factor)
             sg, svv = IC.downsample(sat, sv, a.factor)
             Fs, ms = IC.fields(sg, svv, a.sigma, erode=0)
             r = IC.correlate(T, Fs, ms, g, a.r_peak, a.r_ring)
@@ -84,12 +103,15 @@ def main():
         if k % 20 == 0:
             print(f'{rid}: {k + 1}/{Qn} queries, {ms_q[k]:.0f} ms this query, {time.time() - t_all:.0f} s', flush=True)
     meta = dict(run=rid, hyp=os.path.abspath(a.hyp), N=N, factor=a.factor, gsd=g, sigma=a.sigma, margin_m=a.margin,
-                r_peak=a.r_peak, r_ring=a.r_ring, fields=list(FIELDS), image='middle image of the query (img025 cache)',
+                r_peak=a.r_peak, r_ring=a.r_ring, fields=list(FIELDS),
+                image=(f'all images of the strip (k={strip}), joint correlation' if strip else
+                       'the query image (strips: the middle image), img025 cache'),
                 sat='google_sat zoom 19 tiles, georeference shift of sat_shift.json added', timing='under load',
                 threads=a.threads, gpu_mb=0)
     out = f'{IC.OUT}/results/ic-scores-{rid[3:]}.npz'
     np.savez(out, frame=hz['frame'][:Qn], count=hz['count'][:Qn, :N], votes=hz['votes'][:Qn, :N],
              head=hz['head'][:Qn, :N], t=hz['t'][:Qn, :N], peak=peak, z=zval, dx=dx, dy=dy, ms_hyp=ms_h, ms_query=ms_q,
+             n_img=n_img,
              meta=json.dumps(meta))
     print(f'{rid}: wrote {out}; median ms per hypothesis {np.nanmedian(ms_h):.1f}, per query {np.median(ms_q):.0f}',
           flush=True)

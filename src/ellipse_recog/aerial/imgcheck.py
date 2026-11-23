@@ -144,9 +144,13 @@ def fields(gray, valid, sigma: float, erode: int = 2):
 
 
 class Template:
-    """FFT of the drone fields, padded to the satellite grid of a given margin (computed once per query)."""
+    """FFT of the drone fields, padded to the satellite grid of a given margin (computed once per query).
 
-    def __init__(self, F: dict, mask, margin: int):
+    ``mask`` may be a count map (a strip: the fields of several images summed in one grid; then ``energy`` gives the
+    sum of the squared field magnitudes of the single images, and the correlation is the joint normalised
+    correlation of all images with one common shift)."""
+
+    def __init__(self, F: dict, mask, margin: int, energy: dict | None = None):
         self.h, self.w = mask.shape
         self.margin = margin
         self.H, self.W = self.h + 2 * margin, self.w + 2 * margin
@@ -157,11 +161,81 @@ class Template:
             p = np.zeros((self.H, self.W), np.complex64)
             p[:self.h, :self.w] = f
             self.FT[k] = np.conj(np.fft.fft2(p))
-            self.energy[k] = float((np.abs(f) ** 2).sum())
+            self.energy[k] = float((np.abs(f) ** 2).sum()) if energy is None else float(energy[k])
         pm = np.zeros((self.H, self.W), np.float32)
         pm[:self.h, :self.w] = mask
         self.FM = np.conj(np.fft.fft2(pm))
-        self.n_valid = int(mask.sum())
+        self.n_valid = int((mask > 0).sum())
+
+
+def _drone_meta(frame: int):
+    z = np.load(f'{IMG}/{frame:06d}.npz')
+    return float(z['height']), np.asarray(z['nadir'], float), float(z['gsd'])
+
+
+def strip_canvas(frames: list[int], ref: int, motion: dict):
+    """The images of a strip warped into the pixel grid of its middle image ``ref`` (0.25 m, measured height), with
+    the image-to-image motion of the query front-end (``queries.chain_to``; no ground truth). Returns a list of
+    (gray, valid) on one canvas, the canvas nadir pixel and the frames used."""
+    from . import queries as Q
+    d_ref = Q._load(ref)
+    T = Q.chain_to(list(frames), ref, motion, float(d_ref['gsd']))
+
+    def to_cache(f):                                   # img025 pixel of f -> cache/drone pixel of f (3x3)
+        d = Q._load(f)
+        h_i, nad_i, g_i = _drone_meta(f)
+        s = (h_i / float(d['height'])) * (float(d['gsd']) / g_i)   # img025 pixels per cache pixel
+        nad_c = np.asarray(d['nadir'], float)
+        return np.array([[1 / s, 0, nad_c[0] - nad_i[0] / s], [0, 1 / s, nad_c[1] - nad_i[1] / s], [0, 0, 1.0]])
+
+    Minv_ref = np.linalg.inv(to_cache(ref))
+    used, mats, imgs = [], [], []
+    for f in frames:
+        if f not in T:
+            continue
+        A = np.vstack([T[f], [0, 0, 1.0]])
+        M = Minv_ref @ A @ to_cache(f)                 # img025 pixel of f -> img025 pixel of ref
+        g, v, _ = load_drone(f)
+        used.append(f)
+        mats.append(M)
+        imgs.append((g, v))
+    corners = []
+    for M, (g, v) in zip(mats, imgs):
+        h, w = g.shape
+        c = np.array([[0, 0, 1], [w, 0, 1], [0, h, 1], [w, h, 1]], float) @ M.T
+        corners.append(c[:, :2])
+    c = np.concatenate(corners)
+    x0, y0 = np.floor(c.min(0))
+    x1, y1 = np.ceil(c.max(0))
+    O = np.array([[1, 0, -x0], [0, 1, -y0], [0, 0, 1.0]])
+    W, H = int(x1 - x0), int(y1 - y0)
+    out = []
+    for M, (g, v) in zip(mats, imgs):
+        A = (O @ M)[:2]
+        gw = cv2.warpAffine(g, A, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+        vw = cv2.warpAffine(v.astype(np.uint8), A, (W, H), flags=cv2.INTER_NEAREST, borderMode=cv2.BORDER_CONSTANT,
+                            borderValue=0) > 0
+        out.append((gw, vw))
+    nad = _drone_meta(ref)[1] + np.array([-x0, -y0])
+    return out, nad, used
+
+
+def strip_template(canvas, factor: int, sigma: float, margin: int):
+    """Joint template of the images of a strip canvas: fields of each image in its own valid area, summed."""
+    Fsum, cnt, en = None, None, None
+    for gw, vw in canvas:
+        dg, dv = downsample(gw, vw, factor)
+        F, m = fields(dg, dv, sigma)
+        if Fsum is None:
+            Fsum = {k: f.copy() for k, f in F.items()}
+            cnt = m.astype(np.float32)
+            en = {k: float((np.abs(f) ** 2).sum()) for k, f in F.items()}
+        else:
+            for k, f in F.items():
+                Fsum[k] += f
+                en[k] += float((np.abs(f) ** 2).sum())
+            cnt += m
+    return Template(Fsum, cnt, margin, en), dg.shape
 
 
 def correlate(T: Template, F: dict, smask, gsd: float, r_peak: float, r_ring: float):

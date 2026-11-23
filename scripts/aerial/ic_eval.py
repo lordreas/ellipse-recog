@@ -66,13 +66,19 @@ def load(scores_path: str):
 
 
 def score_of(d, field: str, stat: str):
-    i = d['meta']['fields'].index(field)
-    s = (d['peak'] if stat == 'peak' else d['z'])[:, :, i].astype(np.float64)
+    """``field``: one of the stored fields, or ``mean`` (the mean of all stored fields)."""
+    a = (d['peak'] if stat == 'peak' else d['z']).astype(np.float64)
+    s = a.mean(2) if field == 'mean' else a[:, :, d['meta']['fields'].index(field)]
     return np.where(d['valid'], s, -np.inf)
 
 
-def choose(score, keep, N: int):
-    """Per query: index of the best score among the first N kept hypotheses (by count order), -1 if none."""
+GAP_M = 10.0          # another place for the gap rule: farther than this from the chosen hypothesis
+
+
+def choose(score, keep, N: int, gap_t=None):
+    """Per query: index of the best score among the first N kept hypotheses (by count order), -1 if none, and the
+    value tested against the threshold: the best score, or with ``gap_t`` (positions of the hypotheses, Q x N x 2)
+    the best score minus the best score of a hypothesis farther than GAP_M from it (no ground truth)."""
     Qn = score.shape[0]
     out = np.full(Qn, -1)
     sc = np.full(Qn, -np.inf)
@@ -81,6 +87,9 @@ def choose(score, keep, N: int):
         if len(idx):
             j = idx[int(np.argmax(score[k, idx]))]
             out[k], sc[k] = j, score[k, j]
+            if gap_t is not None:
+                far = idx[np.hypot(*(gap_t[k, idx] - gap_t[k, j]).T) > GAP_M]
+                sc[k] = score[k, j] - (float(score[k, far].max()) if len(far) else 0.0)
     return out, sc
 
 
@@ -102,16 +111,44 @@ def calibrate(sc, j, d, rows):
     return max(w) if w else -np.inf
 
 
-def evaluate(d, field, stat, N, thr_ext=None):
+def tail_threshold(score, d, rows, N: int, p_query: float, q_u: float = 0.99):
+    """Threshold with a stated false-acceptance probability per query: the scores of all wrong places (beyond 50 m)
+    among all stored hypotheses of the calibration rows (the score of one wrong hypothesis does not depend on N);
+    above their ``q_u`` quantile u an exponential tail P(s > x) = (1 - q_u) exp(-(x - u) / beta) (beta = mean
+    excess); a query with N wrong hypotheses then accepts one with probability about N P(s > thr) = ``p_query``."""
+    v = []
+    for k in rows:
+        idx = np.flatnonzero(d['valid'][k])
+        idx = idx[d['is_wrong'][k, idx]]
+        v.append(score[k, idx])
+    v = np.concatenate(v)
+    v = v[np.isfinite(v)]
+    u = float(np.quantile(v, q_u))
+    beta = float((v[v > u] - u).mean())
+    return u + beta * math.log(N * (1 - q_u) / p_query), dict(u=u, beta=beta, n=int(len(v)))
+
+
+def evaluate(d, field, stat, N, thr_ext=None, cal_nim=False, gap=False, p_tail=None):
+    """``cal_nim``: the calibration half also includes its not-in-map controls (0 acceptances there too).
+    ``gap``: the tested value is the best score minus the best score at another place (``choose``).
+    ``p_tail``: threshold from the tail of the wrong scores of the half (``tail_threshold``) instead of their maximum."""
     score = score_of(d, field, stat)
     Qn = score.shape[0]
     keep = d['valid']
-    j, sc = choose(score, keep, N)
+    gt = d['t'][:, :, :2] if gap else None
+    j, sc = choose(score, keep, N, gt)
     keep_nim = keep & (d['dist'] > WRONG_M)
-    jn, scn = choose(score, keep_nim, N)
+    jn, scn = choose(score, keep_nim, N, gt)
     even, odd = np.arange(0, Qn, 2), np.arange(1, Qn, 2)
-    if thr_ext is None:
+    if thr_ext is None and p_tail is not None:
+        assert not gap, 'the tail threshold is for the best score'
+        thr = {'even': tail_threshold(score, d, even, N, p_tail)[0], 'odd': tail_threshold(score, d, odd, N, p_tail)[0]}
+    elif thr_ext is None:
         thr = {'even': calibrate(sc, j, d, even), 'odd': calibrate(sc, j, d, odd)}
+        if cal_nim:
+            for h, rows in (('even', even), ('odd', odd)):
+                v = scn[rows][jn[rows] >= 0]
+                thr[h] = max(thr[h], float(v.max()) if len(v) else -np.inf)
     else:
         thr = dict(thr_ext)
     rows = []
@@ -126,6 +163,7 @@ def evaluate(d, field, stat, N, thr_ext=None):
         accn = bool(jn[k] >= 0 and scn[k] > th)
         o = outcome(d, k, j[k], acc)
         rows.append(dict(frame=int(d['frame'][k]), half=half, N=N, thr=th, chosen=int(j[k]), score=sc[k],
+                         best_score=float(score[k, j[k]]) if j[k] >= 0 else np.nan,
                          accepted=acc, te=float(d['dist'][k, j[k]]) if j[k] >= 0 else np.nan,
                          re=float(d['ang'][k, j[k]]) if j[k] >= 0 else np.nan,
                          found=o == 'found', near=o == 'near', wrong_place=o == 'wrong_place',
@@ -165,14 +203,22 @@ def main():
     ap.add_argument('--N', type=int, nargs='+', default=[5, 20, 100])
     ap.add_argument('--thr-from', nargs='*', default=None, help='result json(s) of another run: its thresholds')
     ap.add_argument('--suffix', default='')
+    ap.add_argument('--cal-nim', action='store_true', help='calibrate on the in-map queries and the not-in-map '
+                    'controls of the half (0 accepted wrong places in both)')
+    ap.add_argument('--gap', action='store_true', help='test the best score minus the best score at another place '
+                    f'(farther than {GAP_M:.0f} m from the chosen hypothesis)')
+    ap.add_argument('--tail', type=float, default=None, help='threshold from the exponential tail of the wrong scores '
+                    'of the calibration half, for this false-acceptance probability per query (e.g. 1e-3)')
     ap.add_argument('--quiet', action='store_true')
     a = ap.parse_args()
     for sp in a.scores:
         d = load(sp)
         rid = d['meta']['run'] + a.suffix
-        name = f'{rid}-{a.field}_{a.stat}'
+        name = (f'{rid}-{a.field}_{a.stat}' + ('-gap' if a.gap else '') + ('-cn' if a.cal_nim else '')
+                + (f'-tail{a.tail:g}' if a.tail else ''))
         geo = pd.read_csv(f"{RES}/{d['pc_rid']}.csv")
-        summ = dict(run=name, scores=sp, field=a.field, stat=a.stat, pc_run=d['pc_rid'],
+        summ = dict(run=name, scores=sp, field=a.field, stat=a.stat, pc_run=d['pc_rid'], cal_nim=a.cal_nim, gap=a.gap,
+                    tail=a.tail,
                     geometry=dict(found=int(geo.found.sum()), near=int(geo.near.sum()),
                                   wrong_place=int(geo.wrong_place.sum()), true_first=int((geo.true_rank == 0).sum()),
                                   true_any=int((geo.true_rank >= 0).sum())),
@@ -191,7 +237,7 @@ def main():
             if thr_src is not None:      # thresholds of the other run, applied to the same half as there
                 c = thr_src['N'][str(N)]['counts']   # (the even queries keep the threshold calibrated on odd)
                 ext = {'even': c['even']['thr'], 'odd': c['odd']['thr']}
-            df, thr = evaluate(d, a.field, a.stat, N, ext)
+            df, thr = evaluate(d, a.field, a.stat, N, ext, a.cal_nim, a.gap, a.tail)
             df.insert(0, 'run', f'{name}-n{N}')
             gf = geo.set_index('frame').loc[df.frame]
             df['geo_found'] = gf.found.values

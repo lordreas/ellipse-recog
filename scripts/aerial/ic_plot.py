@@ -44,7 +44,7 @@ def main():
     ax.set_xlabel(a.xlabel)
     ax.set_ylabel(a.ylabel)
     ax.set_title(a.title)
-    ax.legend(loc='upper left', fontsize=8)
+    ax.legend(loc='lower right', fontsize=8)
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
     fig.tight_layout()
     fig.savefig(a.out, dpi=150)
