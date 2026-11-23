@@ -485,7 +485,8 @@ hypotheses of every 10th tune query at 100 km2 (single images). The pose of a re
         ic-scores-tune-B24.8km-P5o200-dir-g512-s0-gpu05.npz --thr-from ic-tune-B5km-single-dir-g512-s0-grad05-mean_z-tail0.001.json
     # (the first RoMa run of the 2,460 km2 long lists was made with PFX= (no run key); repeat it with PFX= to get the same names)
 
-`ic_runs.sh` and `ic_transfer.sh` use the absolute data paths; the main repository's `gpu_lock.sh` holds the shared lock
+The satellite crops of the RoMa pairs (`imgcheck/roma/img`, 3.9 GB) were deleted after the matches were stored;
+`ic_roma_prep.py` writes them again. `ic_runs.sh` and `ic_transfer.sh` use the absolute data paths; the main repository's `gpu_lock.sh` holds the shared lock
 (the worktree copy would lock a file inside the worktree).
 
 ## 11. Open decisions for the user
