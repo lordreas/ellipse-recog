@@ -58,7 +58,66 @@ def _cap(xy, sc, valid, gsd, nms_m, density):
     return keep[:max(1, int(round(density * area)))]
 
 
-def corners(img, valid, gsd=0.25, method='harris', scale_m=0.5, nms_m=3.0, density=3000.0, border_m=3.0):
+ORIENT_FIELDS = ('o2', 'o4', 'oh', 'coh2', 'coh4')
+
+
+def orientations(img, xy, gsd=0.25, sigma_m=0.5, win_m=2.0):
+    """Edge directions at the points ``xy`` (pixels of ``img``) in the image's 'up' frame (x right, y up):
+    - ``o2``: structure tensor (doubled angle), the edge direction modulo pi; ``coh2`` its coherence (0-1);
+    - ``o4``: the same with the quadrupled angle, modulo pi/2 (the two edges of a right-angle corner agree);
+    - ``oh``: the peak of the gradient-orientation histogram (36 bins over pi, magnitude-weighted, Gaussian window),
+      the edge direction modulo pi.
+    Gradients after a Gaussian of ``sigma_m``; window: Gaussian of ``win_m`` (histogram: radius 2 ``win_m``)."""
+    n = len(xy)
+    out = {k: np.full(n, np.nan) for k in ORIENT_FIELDS}
+    if not n:
+        return out
+    g = _gray(img)
+    s = max(sigma_m / gsd, 0.3)
+    g = cv2.GaussianBlur(g, (0, 0), s)
+    gx = cv2.Sobel(g, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(g, cv2.CV_32F, 0, 1, ksize=3)
+    m2 = gx * gx + gy * gy
+    c2, s2 = gx * gx - gy * gy, 2 * gx * gy
+    w = win_m / gsd
+    blur = lambda a: cv2.GaussianBlur(a, (0, 0), w)                       # noqa: E731
+    C2, S2, M2 = blur(c2), blur(s2), blur(m2)
+    inv = 1.0 / np.maximum(m2, 1e-6)
+    C4, S4 = blur((c2 * c2 - s2 * s2) * inv), blur(2 * c2 * s2 * inv)
+    H, W = g.shape
+    ij = np.clip(np.round(xy).astype(int), 0, [W - 1, H - 1])
+    r, c = ij[:, 1], ij[:, 0]
+    # image angles (x right, y down): gradient direction phi; edge = phi + pi/2; 'up' frame = minus the image angle
+    phi2 = 0.5 * np.arctan2(S2[r, c], C2[r, c])
+    out['o2'] = np.mod(-(phi2 + np.pi / 2), np.pi)
+    out['coh2'] = np.hypot(C2[r, c], S2[r, c]) / np.maximum(M2[r, c], 1e-6)
+    phi4 = 0.25 * np.arctan2(S4[r, c], C4[r, c])
+    out['o4'] = np.mod(-phi4, np.pi / 2)
+    out['coh4'] = np.hypot(C4[r, c], S4[r, c]) / np.maximum(M2[r, c], 1e-6)
+    rad = int(np.ceil(2 * w))
+    yy, xx = np.mgrid[-rad:rad + 1, -rad:rad + 1]
+    gw = np.exp(-(xx * xx + yy * yy) / (2 * w * w))
+    ang = np.mod(np.arctan2(gy, gx), np.pi)
+    mag = np.sqrt(m2)
+    for k in range(n):
+        r0, r1, c0, c1 = max(r[k] - rad, 0), min(r[k] + rad + 1, H), max(c[k] - rad, 0), min(c[k] + rad + 1, W)
+        a = ang[r0:r1, c0:c1].ravel()
+        wt = (mag[r0:r1, c0:c1] * gw[r0 - r[k] + rad:r1 - r[k] + rad, c0 - c[k] + rad:c1 - c[k] + rad]).ravel()
+        hist = np.bincount(np.minimum((a / np.pi * 36).astype(int), 35), wt, 36)
+        hist = hist + 0.5 * (np.roll(hist, 1) + np.roll(hist, -1))
+        b = int(np.argmax(hist))
+        lft, mid, rgt = hist[b - 1], hist[b], hist[(b + 1) % 36]
+        den = lft - 2 * mid + rgt
+        off = 0.5 * (lft - rgt) / den if den < 0 else 0.0
+        phi = (b + 0.5 + off) * np.pi / 36
+        out['oh'][k] = np.mod(-(phi + np.pi / 2), np.pi)
+    return out
+
+
+def corners(img, valid, gsd=0.25, method='harris', scale_m=0.5, nms_m=3.0, density=3000.0, border_m=3.0,
+            orient=None, osigma_m=0.5, owin_m=2.0):
+    """``orient`` (off by default): 'o2', 'o4' or 'oh' (see ``orientations``) becomes ``dir1``; the other fields of
+    ``orientations`` are returned as extra keys."""
     f = gsd / scale_m
     g = _resample(_gray(img), f)
     v = _resample(valid.astype(np.uint8) * 255, f) > 200
@@ -82,8 +141,13 @@ def corners(img, valid, gsd=0.25, method='harris', scale_m=0.5, nms_m=3.0, densi
     xy = xy / f
     keep = _cap(xy, sc, valid, gsd, nms_m, density)
     n = len(keep)
-    return dict(xy=xy[keep], score=sc[keep], kind=np.zeros(n, int), dir1=np.full(n, np.nan), dir2=np.full(n, np.nan),
-                size=np.zeros(n))
+    out = dict(xy=xy[keep], score=sc[keep], kind=np.zeros(n, int), dir1=np.full(n, np.nan), dir2=np.full(n, np.nan),
+               size=np.zeros(n))
+    if orient:
+        o = orientations(img, out['xy'], gsd, osigma_m, owin_m)
+        out.update(o)
+        out['dir1'] = o[orient]
+    return out
 
 
 def _seg_dir(s):
@@ -225,6 +289,14 @@ DETECTORS = {
     'harris05': (corners, dict(method='harris', scale_m=0.5)),
     'harris1': (corners, dict(method='harris', scale_m=1.0)),
     'harris05_d5k': (corners, dict(method='harris', scale_m=0.5, density=5000.0)),
+    # the same points with edge directions (package A of the night 2026-11-23; dir1 = o2, all fields kept)
+    'harris05_d5k_o': (corners, dict(method='harris', scale_m=0.5, density=5000.0, orient='o2')),
+    'harris05_d5k_ow1': (corners, dict(method='harris', scale_m=0.5, density=5000.0, orient='o2', owin_m=1.0)),
+    'harris05_d5k_ow3': (corners, dict(method='harris', scale_m=0.5, density=5000.0, orient='o2', owin_m=3.0)),
+    'harris05_d5k_ow4': (corners, dict(method='harris', scale_m=0.5, density=5000.0, orient='o4', owin_m=4.0)),
+    'harris05_d5k_ow6': (corners, dict(method='harris', scale_m=0.5, density=5000.0, orient='o4', owin_m=6.0)),
+    'harris05_d5k_os1': (corners, dict(method='harris', scale_m=0.5, density=5000.0, orient='o2', osigma_m=1.0,
+                                       owin_m=3.0)),
     'harris05_d2k': (corners, dict(method='harris', scale_m=0.5, density=2000.0)),
     'harris05_n2': (corners, dict(method='harris', scale_m=0.5, nms_m=2.0, density=5000.0)),
     'harris05_n5': (corners, dict(method='harris', scale_m=0.5, nms_m=5.0, density=3000.0)),

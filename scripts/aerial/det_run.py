@@ -19,7 +19,7 @@ import cv2
 import numpy as np
 
 from ellipse_recog.aerial.data import OUT
-from ellipse_recog.aerial.detectors import DETECTORS
+from ellipse_recog.aerial.detectors import DETECTORS, ORIENT_FIELDS
 
 IMG = f'{OUT}/cache/img025'
 DET = f'{OUT}/cache/det'
@@ -40,8 +40,9 @@ def _drone(args):
     dt = time.perf_counter() - t0
     g, nad, h = float(m['gsd']), m['nadir'], float(m['height'])
     q = np.c_[r['xy'][:, 0] - nad[0], -(r['xy'][:, 1] - nad[1])] * g * (80.0 / h)   # metres at the assumed 80 m
+    extra = {k: r[k] for k in ORIENT_FIELDS if k in r}            # edge directions of the corners (if any)
     np.savez(dst, q=q, score=r['score'], kind=r['kind'], dir1=r['dir1'], dir2=r['dir2'], size=r['size'] * 80.0 / h,
-             height=80.0)
+             height=80.0, **extra)
     return dt, float(m['valid'].sum()) * g * g / 1e6
 
 
@@ -63,8 +64,9 @@ def _sat(args):
     en = np.c_[we0 + (r['xy'][:, 0] + 0.5) * g, wn1 - (r['xy'][:, 1] + 0.5) * g]
     e0, n0, e1, n1 = m['core']
     ok = (en[:, 0] >= e0) & (en[:, 0] < e1) & (en[:, 1] >= n0) & (en[:, 1] < n1)
+    extra = {k: r[k][ok] for k in ORIENT_FIELDS if k in r}
     np.savez(dst, x=en[ok], score=r['score'][ok], kind=r['kind'][ok], dir1=r['dir1'][ok], dir2=r['dir2'][ok],
-             size=r['size'][ok])
+             size=r['size'][ok], **extra)
     return dt, (e1 - e0) * (n1 - n0) / 1e6
 
 

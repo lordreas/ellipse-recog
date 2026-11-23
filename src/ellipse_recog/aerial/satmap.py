@@ -22,7 +22,8 @@ CACHE = f'{WORK}/demos/aerial/cache/sat_z20'
 SHIFT = f'{WORK}/demos/aerial/sat/sat_shift.json'
 
 
-def sat_points(variant: dict, cache: str = CACHE, shift: bool = True, det_dir: str | None = None):
+def sat_points(variant: dict, cache: str = CACHE, shift: bool = True, det_dir: str | None = None,
+               with_dir: bool = False):
     """(ENU (N, 2), score (N,), kind (N,)) of the whole satellite map for one variant."""
     from .queries import DET, _variants, cached_frames, det_select, frame_points, _load
     if variant['type'] == 'union':
@@ -33,16 +34,19 @@ def sat_points(variant: dict, cache: str = CACHE, shift: bool = True, det_dir: s
     if variant['type'] == 'det':                     # classical detectors: cache/det/sat_z<zoom>/<det>/<chunk>.npz
         import glob
         d0 = det_dir or f"{DET}/sat_z{int(variant.get('zoom', 20))}"
-        X, S, K = [], [], []
+        X, S, K, D = [], [], [], []
         for f in sorted(glob.glob(f"{d0}/{variant['det']}/*.npz")):
             z = np.load(f)
             k = det_select(z, variant)
             X.append(z['x'][k])
             S.append(z['score'][k])
             K.append(z['kind'][k])
+            D.append(z['dir1'][k])
         x = np.concatenate(X).reshape(-1, 2) if X else np.zeros((0, 2))
         if shift and os.path.exists(SHIFT):
             x = x - np.asarray(json.load(open(SHIFT))['shift_en'])
+        if with_dir:
+            return x, np.concatenate(D) if D else np.zeros(0)
         return x, (np.concatenate(S) if S else np.zeros(0)), (np.concatenate(K) if K else np.zeros(0, int))
     X, S, K = [], [], []
     for c in cached_frames(cache):
@@ -74,7 +78,8 @@ def sat_map(detector: str, half_m: float | None = None, centre=None, build: bool
 BIG = f'{WORK}/demos/aerial/cache/bigmap'
 
 
-def big_points(variant: dict, half_km: float, centre=(285.4, 234.6), shift: bool = True):
+def big_points(variant: dict, half_km: float, centre=(285.4, 234.6), shift: bool = True,
+               with_dir: bool = False):
     """Points of the real larger map (``scripts/aerial/bigmap_frontend.py`` chunks, zoom 19) inside +-half_km of the
     centre: (ENU (N, 2), score, kind). Every chunk of the box must be done (else ValueError)."""
     import glob
@@ -89,7 +94,7 @@ def big_points(variant: dict, half_km: float, centre=(285.4, 234.6), shift: bool
     from bigmap_frontend import CORE, chunk_box, chunk_list
     sub = variant['det'] if variant['type'] == 'det' else 'sam'
     need = chunk_list(half_km)
-    X, S, K = [], [], []
+    X, S, K, D = [], [], [], []
     missing = 0
     h = half_km * 1000.0
     for (i, j) in need:
@@ -101,6 +106,7 @@ def big_points(variant: dict, half_km: float, centre=(285.4, 234.6), shift: bool
         if variant['type'] == 'det':
             k = det_select(z, variant)
             x, sc, kd = z['x'][k], z['score'][k], z['kind'][k]
+            dd = z['dir1'][k]
         else:
             d = {k: z[k] for k in z.files}
             q, sc, kd = dict_points(d, variant, d['prob'])
@@ -108,16 +114,40 @@ def big_points(variant: dict, half_km: float, centre=(285.4, 234.6), shift: bool
             e0, n0, e1, n1 = d['core']
             ok = (x[:, 0] >= e0) & (x[:, 0] < e1) & (x[:, 1] >= n0) & (x[:, 1] < n1)
             x, sc, kd = x[ok], sc[ok], kd[ok]
+            dd = np.full(len(x), np.nan)
         inb = (np.abs(x[:, 0] - centre[0]) <= h) & (np.abs(x[:, 1] - centre[1]) <= h)
         X.append(x[inb])
         S.append(sc[inb])
         K.append(kd[inb])
+        D.append(dd[inb])
     if missing:
         raise ValueError(f'{missing} of {len(need)} chunks of the +-{half_km} km box are not done yet')
     x = np.concatenate(X).reshape(-1, 2) if X else np.zeros((0, 2))
     if shift and os.path.exists(SHIFT):
         x = x - np.asarray(json.load(open(SHIFT))['shift_en'])
+    if with_dir:
+        return x, np.concatenate(D) if D else np.zeros(0)
     return x, (np.concatenate(S) if S else np.zeros(0)), (np.concatenate(K) if K else np.zeros(0, int))
+
+
+def map_dirs(map_name: str, half_m: float, det: str) -> np.ndarray:
+    """Directions (``dir1``) of the detector ``det`` at the points of the map ``map_name`` (a 'sat_' or 'big_' map
+    of a 'det' variant whose detector gives the same points, e.g. harris05_d5k and harris05_d5k_ow4); the points are
+    checked to be the same, in the same order (option of 2026-11-23)."""
+    V = tomllib.load(open(f'{REPO}/configs/aerial/variants.toml', 'rb'))
+    if map_name.startswith('sat_'):
+        var = V[map_name[4:]]
+        x0, _, _ = sat_points(var)
+        x1, d = sat_points({**var, 'det': det}, with_dir=True)
+    elif map_name.startswith('big_'):
+        var = V[map_name[4:]]
+        x0, _, _ = big_points(var, half_m / 1000.0)
+        x1, d = big_points({**var, 'det': det}, half_m / 1000.0, with_dir=True)
+    else:
+        raise ValueError(f'map_dirs: no directions for map {map_name}')
+    if x0.shape != x1.shape or not np.array_equal(x0, x1):
+        raise ValueError(f'map_dirs: the points of {det} differ from those of {map_name}')
+    return d
 
 
 def big_map(detector: str, half_km: float) -> LandmarkSet:

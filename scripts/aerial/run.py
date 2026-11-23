@@ -77,6 +77,7 @@ def main():
     ap.add_argument('--backend', default='core', choices=['core', 'cuda_tri'],
                     help="core: core/engine.py; cuda_tri: the CUDA triple reference (aerial/tri_gpu.py)")
     ap.add_argument('--map-select', default=None, help='stop list of cuda_tri, e.g. cap_random:0.2')
+    ap.add_argument('--map-dir', default=None, help='detector whose dir1 gives the map directions (same points; options dir_filter_deg / dir_count_deg of cuda_tri)')
     ap.add_argument('--distractors', type=float, default=0.0,
                     help='km2 of map: the real satellite landmarks plus mirrored, turned copies (aerial/distractors.py; '
                          'cost and chance answers only)')
@@ -84,8 +85,8 @@ def main():
     ap.add_argument('--gpu-gb', type=float, default=8.0)
     ap.add_argument('--debug', type=int, default=40)
     a = ap.parse_args()
-    if not a.run_id.startswith('aerial-'):
-        raise SystemExit('run ids start with aerial-')
+    if not a.run_id.startswith(('aerial-', 'ft-')):        # ft-: runs of the night 2026-11-23 (agent features)
+        raise SystemExit('run ids start with aerial- or ft-')
     limit_gpu_memory(a.gpu_gb)
     cfg, run = load_config(a.config)
     height = float(run.get('height', 80.0))
@@ -120,10 +121,18 @@ def main():
         rule, drop = a.map_select.split(':')
         sel = dict(rule=rule, drop=float(drop))
 
-    def make_engine(m, tuples=None, hashes=None):
+    mdir = None
+    use_dir = float(cfg.extra.get('dir_filter_deg', 0) or 0) > 0 or float(cfg.extra.get('dir_count_deg', 0) or 0) > 0
+    if a.map_dir:                                     # directions of the map landmarks (option of 2026-11-23)
+        from ellipse_recog.aerial.satmap import map_dirs
+        mdir = map_dirs(a.map, a.half, a.map_dir)
+        assert len(mdir) == len(mp), 'map directions must match the map points'
+
+    def make_engine(m, tuples=None, hashes=None, md=None):
         if a.backend == 'cuda_tri':
             from ellipse_recog.aerial.tri_gpu import TriGpuEngine
-            return TriGpuEngine(m.x, cfg, map_select=sel, tuples=tuples, hashes=hashes)
+            return TriGpuEngine(m.x, cfg, map_select=sel, tuples=tuples, hashes=hashes,
+                                map_dir=mdir if md is None else md)
         return Engine(m, cfg, tuples=tuples, hashes=hashes)
     part = centres = cell = None
     if a.distractors:                                 # the real part plus mirrored copies (chance answers only)
@@ -191,9 +200,13 @@ def main():
         if a.strip:
             j = allf.index(i)
             fs = allf[max(0, j - a.strip):j + a.strip + 1]
-            q, sc, kind, nf = Q.strip_points(fs, int(i), var, motion)
+            if use_dir:
+                q, sc, kind, nf, qdir = Q.strip_points(fs, int(i), var, motion, with_dir=True)
+            else:
+                q, sc, kind, nf = Q.strip_points(fs, int(i), var, motion)
         else:
             q, sc, kind = Q.frame_points(int(i), var)
+            qdir = Q.frame_dirs(int(i), var) if use_dir else None
             nf = 1
             fs = [int(i)]
         t_front = time.perf_counter() - tq
@@ -212,13 +225,16 @@ def main():
         if lift3:
             q = np.c_[q, np.zeros(len(q))] if len(q) else np.zeros((0, 3))
         qs = LandmarkSet(q if len(q) else np.zeros((0, cfg.dim)), scale_sigma=scale_sigma)
+        if use_dir:
+            qs.meta['dir'] = np.asarray(qdir, np.float64) if len(q) else np.zeros(0)
         e = eng
         if a.notinmap_radius:                        # the map without the place of this query
             near = set()
             for f_ in fs:
                 near.update(mtree.query_ball_point(F.enu[f_, :2], a.notinmap_radius))
             keep = np.setdiff1d(np.arange(len(mp)), np.fromiter(near, int, len(near)))
-            e = make_engine(LandmarkSet(mp.x[keep], meta=mp.meta)) if len(keep) >= 4 else None
+            e = make_engine(LandmarkSet(mp.x[keep], meta=mp.meta), md=None if mdir is None else mdir[keep]) \
+                if len(keep) >= 4 else None
         t1 = time.perf_counter()
         if len(q) < 4 or e is None:
             res = Result(n=len(q))
@@ -231,13 +247,17 @@ def main():
             te, re = errors(res.R, res.t, R_true, t_true)
         g = res.groups or {}
         gc = np.asarray(g.get('count', []))
+        gcg = np.asarray(g.get('count_geo', gc))
         true_rank = -1
+        true_count = wrong_count = true_count_geo = wrong_count_geo = 0   # diagnosis (truth): per-group counts
         if len(gc):
             for jg in range(len(gc)):
                 tj, rj = errors(g['R'][jg], g['t'][jg], R_true, t_true)
-                if tj <= found_m and rj <= found_deg:
+                if tj <= found_m and rj <= found_deg and true_rank < 0:
                     true_rank = jg
-                    break
+                    true_count, true_count_geo = int(gc[jg]), int(gcg[jg])
+                if tj > wrong_m:
+                    wrong_count, wrong_count_geo = max(wrong_count, int(gc[jg])), max(wrong_count_geo, int(gcg[jg]))
         row = dict(run=a.run_id, frame=int(i), part=a.part, in_map=in_map, n=len(q), frames=nf, answered=answered,
                    te=te, re=re, s_est=float(res.s) if answered else np.nan, s_true=s_true,
                    found=bool(in_map and answered and te <= found_m and re <= found_deg),
@@ -248,6 +268,9 @@ def main():
                    candidates=res.stats.get('candidates', 0), fits=res.stats.get('fits', 0),
                    groups=res.stats.get('groups', 0), true_rank=true_rank,
                    best_count=int(gc[0]) if len(gc) else 0, log10_nfa=res.stats.get('log10_nfa', np.nan),
+                   true_count=true_count, wrong_count=wrong_count, true_count_geo=true_count_geo,
+                   wrong_count_geo=wrong_count_geo, candidates_dir=res.stats.get('candidates_dir', -1),
+                   count_check=res.stats.get('count_check', -1),
                    engine_ms=t_eng * 1e3, front_ms=t_front * 1e3, e=F.enu[i, 0], n_=F.enu[i, 1])
         row['near'] = bool(answered and in_map and not row['found'] and not row['wrong_place'])
         if centres is not None:                       # distractor map: in which part does the answer fall?

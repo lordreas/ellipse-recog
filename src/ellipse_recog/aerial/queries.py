@@ -99,6 +99,15 @@ def frame_points(frame: int, variant: dict, cache: str = CACHE):
     return dict_points(d, variant, clip_prob(frame, cache) if variant['type'] in ('segments', 'corners') else None)
 
 
+def frame_dirs(frame: int, variant: dict) -> np.ndarray:
+    """Directions (``dir1``, radians in the query frame, NaN = none) of the points of ``frame_points`` (det
+    variants; option of 2026-11-23)."""
+    if variant['type'] != 'det':
+        raise ValueError('directions need a det variant')
+    z = np.load(f"{DET}/drone/{variant['det']}/{frame:06d}.npz")
+    return z['dir1'][det_select(z, variant)]
+
+
 def dict_points(d: dict, variant: dict, prob=None):
     """The points of one cached detection dictionary (segments, corners, keypoints), in its query frame."""
     kind_rule = variant.get('kinds')
@@ -195,14 +204,15 @@ def chain_to(frames: list[int], ref: int, motion: dict, gsd: float):
 
 
 def strip_points(frames: list[int], ref: int, variant: dict, motion: dict, merge_m: float | None = None,
-                 cache: str = CACHE):
-    """Landmarks of several frames in the query frame of ``ref`` (duplicates within ``merge_m`` merged)."""
+                 cache: str = CACHE, with_dir: bool = False):
+    """Landmarks of several frames in the query frame of ``ref`` (duplicates within ``merge_m`` merged).
+    ``with_dir`` (det variants): also the directions, turned into the frame of ``ref`` (last element)."""
     merge_m = variant.get('merge_m', 3.0) if merge_m is None else merge_m
     d0 = _load(ref, cache)
     g = float(d0['gsd'])
     nad = d0['nadir']
     T = chain_to(frames, ref, motion, g)
-    P, S, K, src = [], [], [], []
+    P, S, K, src, DIR = [], [], [], [], []
     for f in frames:
         if f not in T:
             continue
@@ -222,15 +232,18 @@ def strip_points(frames: list[int], ref: int, variant: dict, motion: dict, merge
         S.append(sc)
         K.append(kind)
         src.append(np.full(len(q), f))
+        if with_dir:                                 # pixel rows point down: the turn in the query frame is -angle
+            DIR.append(np.mod(frame_dirs(f, variant) - np.arctan2(A[1, 0], A[0, 0]), np.pi))
     if not P:
-        return np.zeros((0, 2)), np.zeros(0), np.zeros(0, int), 0
+        return (np.zeros((0, 2)), np.zeros(0), np.zeros(0, int), 0) + ((np.zeros(0),) if with_dir else ())
     P, S, K, src = np.concatenate(P), np.concatenate(S), np.concatenate(K), np.concatenate(src)
+    DIR = np.concatenate(DIR) if with_dir else None
     # merge repeated detections: greedy clusters by score, mean position
     from scipy.spatial import cKDTree
     order = np.argsort(-S)
     tree = cKDTree(P)
     used = np.zeros(len(P), bool)
-    out_p, out_s, out_k = [], [], []
+    out_p, out_s, out_k, out_d = [], [], [], []
     for i in order:
         if used[i]:
             continue
@@ -239,4 +252,8 @@ def strip_points(frames: list[int], ref: int, variant: dict, motion: dict, merge
         out_p.append(P[nb].mean(0))
         out_s.append(S[i] * np.sqrt(len(nb)))
         out_k.append(K[i])
+        if with_dir:                                 # the direction of the strongest member
+            out_d.append(DIR[i])
+    if with_dir:
+        return np.array(out_p), np.array(out_s), np.array(out_k), len(T), np.array(out_d)
     return np.array(out_p), np.array(out_s), np.array(out_k), len(T)

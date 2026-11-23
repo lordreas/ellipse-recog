@@ -43,6 +43,56 @@ extern "C" __global__ void tri_fit_c(const i64* __restrict__ cand, int n, const 
     ok[i] = rms <= fit_radius ? 0 : -1;
 }
 
+// Direction test of one (slot, map tuple row) (option of 2026-11-23, off by default; used only by s2_dir): every
+// object may carry one direction (radians modulo ``period``; NaN = none). The query direction turned by the heading
+// of the triple fit must agree with the map direction within ``tol`` for each of the three pairs.
+__device__ __forceinline__ bool dir_agree(int slot, i64 row, const int* __restrict__ pool,
+                                          const double* __restrict__ xq, const Tup& tup,
+                                          const double* __restrict__ xm, const float* __restrict__ qdir,
+                                          const float* __restrict__ mdir, double period, double tol)
+{
+    double tq[4];
+    fit4(slot, row, pool, xq, tup, xm, tq);
+    const int t = slot / 6, o = slot % 6;
+    int mm[3];
+    tri_objs(tup, row, mm);
+#pragma unroll
+    for (int k = 0; k < 3; ++k) {
+        const float a = qdir[pool[3 * t + PERM3[o][k]]], b = mdir[mm[k]];
+        if (isnan(a) || isnan(b)) continue;
+        double d = fmod((double)a + tq[3] - (double)b, period);
+        if (d < 0.0) d += period;
+        if (d > 0.5 * period) d = period - d;
+        if (d > tol) return false;
+    }
+    return true;
+}
+
+// keep[i] = 1 if candidate i passes the direction test; the twin bits (earlier orderings of the same query triple
+// with the same map triple) of orderings that fail it are cleared, so the kept list is the one a lookup with the
+// test would give.
+extern "C" __global__ void s2_dir(i64* __restrict__ cand, int n, const int* __restrict__ pool,
+                                  const double* __restrict__ xq, TUP_ARGS, const double* __restrict__ xm,
+                                  const float* __restrict__ qdir, const float* __restrict__ mdir, double period,
+                                  double tol, unsigned char* __restrict__ keep)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    TUP_MAKE(tup);
+    const i64 c = cand[i];
+    const int slot = (int)((c >> 32) & 0xffff);
+    int mask = (int)((c >> 48) & 63);
+    const i64 row = c & 0xffffffffLL;
+    const bool ok = dir_agree(slot, row, pool, xq, tup, xm, qdir, mdir, period, tol);
+    keep[i] = ok ? 1 : 0;
+    if (ok && mask) {
+        for (int k = 0; k < 6; ++k)
+            if (((mask >> k) & 1) && !dir_agree(slot - slot % 6 + k, row, pool, xq, tup, xm, qdir, mdir, period, tol))
+                mask &= ~(1 << k);
+        cand[i] = (c & LOW48) | ((i64)mask << 48);
+    }
+}
+
 // =============================================================================================
 // item S2: compact candidates (8 bytes: slot << 32 | layout row, twin mask in bits 48-53) and a sparse vote table
 // (sorted bin keys with run lengths); everything else is recomputed from the candidate keys.

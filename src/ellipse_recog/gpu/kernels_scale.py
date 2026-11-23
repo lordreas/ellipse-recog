@@ -50,6 +50,18 @@ def tri_fit_c(cand, pool_, xq, tup, xm, fit_radius: float):
     return tq, ok
 
 
+def dir_filter(cand, pool_, xq, tup, xm, qdir, mdir, period: float, tol: float):
+    """Option of 2026-11-23 (off by default): the candidate keys whose three direction pairs agree under the heading
+    of the triple fit (``s2_dir``), in their order; twin bits of failing orderings cleared. qdir (Nq,), mdir (M,)
+    float32 radians modulo ``period``, NaN = no direction."""
+    n = len(cand)
+    if not n:
+        return cand
+    keep = torch.empty(n, dtype=torch.uint8, device=cand.device)
+    launch('s2_dir', _blocks(n, 128), 128, cand, i32(n), pool_, xq, *tup, xm, qdir, mdir, f64(period), f64(tol), keep)
+    return cand[keep.bool()]
+
+
 # ---- item S2: compact candidates, sparse vote table --------------------------------------------------------------
 def scal(ntup, cap: int, good):
     """[number of query triples (at most cap), number of good probes] (2,) int64 on the GPU."""

@@ -26,7 +26,7 @@ import numpy as np
 from ellipse_recog.aerial import geo
 from ellipse_recog.aerial import satellite as S
 from ellipse_recog.aerial.data import OUT
-from ellipse_recog.aerial.detectors import DETECTORS
+from ellipse_recog.aerial.detectors import DETECTORS, ORIENT_FIELDS
 
 TILES = S.STUDENT_ROOT                                    # .../AMtown01/maps; source folder 'google_sat'
 SRC, Z, G = 'google_sat', 19, 0.25
@@ -115,12 +115,13 @@ def one_pass(a, sam) -> int:
     for d in names:
         os.makedirs(f'{BIG}/{d}', exist_ok=True)
     cache = S.TileCache(SRC, Z, TILES, size=256)
-    pp = f'{BIG}/progress.json'
+    k_, n_ = (int(v) for v in a.shard.split('/'))
+    pp = f'{BIG}/progress.json' if n_ == 1 else f'{BIG}/progress_{k_}of{n_}.json'   # one file per parallel job
     prog = json.load(open(pp)) if os.path.exists(pp) else dict(done=0, seconds=0.0, km2=0.0)
     t_start = time.time()
     n_new = left = 0
     pass_s = 0.0
-    for (i, j) in chunk_list(a.half_km):
+    for (i, j) in chunk_list(a.half_km)[k_::n_]:
         if all(os.path.exists(f'{BIG}/{d}/{i}_{j}.npz') for d in names):
             continue
         ce0, cn0, ce1, cn1 = chunk_box(i, j)
@@ -139,8 +140,9 @@ def one_pass(a, sam) -> int:
             r = fn(img, valid, G, **kw)
             en = en_of(r['xy'])
             ok = (en[:, 0] >= ce0) & (en[:, 0] < ce1) & (en[:, 1] >= cn0) & (en[:, 1] < cn1)
+            extra = {k: r[k][ok] for k in ORIENT_FIELDS if k in r}      # edge directions (corners with orient)
             np.savez(dst + '.tmp.npz', x=en[ok], score=r['score'][ok], kind=r['kind'][ok], dir1=r['dir1'][ok],
-                     dir2=r['dir2'][ok], size=r['size'][ok])
+                     dir2=r['dir2'][ok], size=r['size'][ok], **extra)
             os.replace(dst + '.tmp.npz', dst)
         if a.sam and not os.path.exists(f'{BIG}/sam/{i}_{j}.npz'):
             seg, corners, prob = sam(img, valid)
@@ -179,6 +181,7 @@ def main():
     ap.add_argument('--sam', action='store_true', help='SAM segments with outline vertices and CLIP classes (GPU)')
     ap.add_argument('--max-hours', type=float, default=1e9)
     ap.add_argument('--watch', type=float, default=0.0, help='minutes between passes until the box is done (0: one pass)')
+    ap.add_argument('--shard', default='0/1', help='k/n: only every n-th chunk from the k-th (parallel jobs)')
     ap.add_argument('--left', action='store_true', help='only print the chunks of the box not done; exit 0 when none')
     a = ap.parse_args()
     if a.left:

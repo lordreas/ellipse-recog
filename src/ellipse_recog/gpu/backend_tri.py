@@ -112,6 +112,17 @@ class TripleBackend:
         self.repeats = 0                        # queries repeated because the member buffers were too small
         # tag weight of the query cap (docs/spires_e2e.md; off by default): set per query by the method
         self.query_tag, self.tag_weight = None, 1.0
+        # direction test of the candidates (option of 2026-11-23, off by default): one direction per object, radians
+        # modulo dir_period (NaN = none); set_directions gives the map's, the method sets qdir per query
+        self.mdir = self.qdir = None
+        self.dir_tol, self.dir_period = 0.0, math.pi
+
+    def set_directions(self, mdir: np.ndarray, tol_deg: float, period_deg: float = 180.0) -> None:
+        """Switch on the direction test of the candidates (``run_compact`` only): after the lookup, before the
+        cap and the fit, a candidate is kept only if its three (query, map) direction pairs agree within ``tol_deg``
+        under the heading of its triple fit. The query directions go to ``self.qdir`` before each query."""
+        self.mdir = torch.as_tensor(np.asarray(mdir, np.float32), device=self.device).contiguous()
+        self.dir_tol, self.dir_period = math.radians(float(tol_deg)), math.radians(float(period_deg))
 
     def upload(self, x_np: np.ndarray) -> torch.Tensor:
         n = len(x_np)
@@ -267,7 +278,14 @@ class TripleBackend:
         clock.mark('desc_s')
         cap = opt['max_candidates']
         cap = None if cap is None or int(cap) <= 0 else int(cap)          # 0 or None: no cap
-        cand, n_all = self.grid.candidates(h, good, cap, nper=6)
+        directions = self.dir_tol > 0 and self.mdir is not None and self.qdir is not None
+        cand, n_all = self.grid.candidates(h, good, None if directions else cap, nper=6)
+        if directions:                                     # option: direction test before the cap (and the fit)
+            cand = KS.dir_filter(cand, pool, x, self.grid.tup, self.xm, self.qdir, self.mdir, self.dir_period,
+                                 self.dir_tol)
+            res['candidates_dir'] = len(cand)
+            if cap is not None and len(cand) > cap:
+                cand = cand[:cap]
         n = len(cand)
         clock.mark('lookup_s')
         scal = KS.scal(ntup, self.cap, good)

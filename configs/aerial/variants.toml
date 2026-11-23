@@ -445,3 +445,67 @@ zoom = 19
 type = "det"
 det = "harris05_d8k"
 zoom = 19
+
+# night 2026-11-23 (agent features): the frozen Harris points with edge directions (dir1 = o4, modulo 90 deg; window
+# 4 m or 6 m); the same points as d_harris05_d5k_z19, so the maps stay those of the frozen variant (run.py --map-dir)
+[d_harris05_d5k_ow4_z19]
+type = "det"
+det = "harris05_d5k_ow4"
+zoom = 19
+
+[d_harris05_d5k_ow6_z19]
+type = "det"
+det = "harris05_d5k_ow6"
+zoom = 19
+
+# night 2026-11-23 (agent features, package B): learned detectors (scripts/aerial/kp_learned.py), 5,000 per km2
+[d_dedode2_050_z19]
+type = "det"
+det = "dedode2_050"
+zoom = 19
+
+[d_dedode2_025_z19]
+type = "det"
+det = "dedode2_025"
+zoom = 19
+
+[d_dedode_050_z19]
+type = "det"
+det = "dedode_050"
+zoom = 19
+
+[d_dedode_025_z19]
+type = "det"
+det = "dedode_025"
+zoom = 19
+
+[d_aliked_050_z19]
+type = "det"
+det = "aliked_050"
+zoom = 19
+
+[d_aliked_025_z19]
+type = "det"
+det = "aliked_025"
+zoom = 19
+
+[d_disk_050_z19]
+type = "det"
+det = "disk_050"
+zoom = 19
+
+[d_disk_025_z19]
+type = "det"
+det = "disk_025"
+zoom = 19
+
+[d_xfeat_050_z19]
+type = "det"
+det = "xfeat_050"
+zoom = 19
+
+[d_xfeat_025_z19]
+type = "det"
+det = "xfeat_025"
+zoom = 19
+
