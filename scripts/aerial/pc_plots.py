@@ -4,7 +4,8 @@ data/work/demos/aerial/fig/night/.
     env -u PYTHONPATH uv run python scripts/aerial/pc_plots.py
 
 (a) found against map area: frozen cap (4 M), cap 64 M, all candidates in pieces (today's rule, 8 bins), with the
-    direction (today's rule, 8 bins), with the direction and the gap rule (512 bins, threshold of the 100 km2 control);
+    direction (today's rule, 8 bins), with the direction and the gap rule (128 bins, threshold of the 100 km2 control);
+    and the ORACLE ceiling of an image check (true group among the 100 merged hypotheses, 512 bins per piece);
 (b) ORACLE count of the true place and best count of a wrong group (median, quartile band) against map area;
 (c) engine time per query and candidates per query against map area.
 Single images solid, strips of 7 dashed. A run that does not exist is left out.
@@ -79,12 +80,24 @@ def main():
             if len(x):
                 ax.plot(x, y, ls, marker='o', color=f'C{k}', label=f'{labels[name]}, {"images" if not s else "strips"}')
     for s, ls in ((0, '-'), (3, '--')):
-        pts = [(1.27, None), (100, gap_found('pc-decide-h5000_single_dir_b512', 'pc-decide-h5000_single_dir_b512', s, 512)),
-               (625, gap_found('pc-decide-h12500_p5_dir_b512', 'pc-decide-h5000_single_dir_b512', s, 512)),
-               (2460, gap_found('pc-decide-h24800_p5o200_dir_b512', 'pc-decide-h5000_single_dir_b512', s, 512))]
+        pts = [(1.27, None), (100, gap_found('pc-decide-h5000_single_dir_b512', 'pc-decide-h5000_single_dir_b512', s, 128)),
+               (625, gap_found('pc-decide-h12500_p5_dir_b512', 'pc-decide-h5000_single_dir_b512', s, 128)),
+               (2460, gap_found('pc-decide-h24800_p5o200_dir_b512', 'pc-decide-h5000_single_dir_b512', s, 128))]
         pts = [p for p in pts if p[1] is not None]
         if pts:
-            ax.plot(*zip(*pts), ls, marker='s', color='C4', label=f'pieces, direction, gap rule, {"images" if not s else "strips"}')
+            ax.plot(*zip(*pts), ls, marker='s', color='C4',
+                    label=f'pieces, direction, gap rule (128 bins), {"images" if not s else "strips"}')
+        # ORACLE ceiling of an image check: the true group among the 100 merged hypotheses (512 bins per piece)
+        names = [None, None, f'pc-tune-B5km-single-dir-g512-s{s}', f'pc-tune-B12.5km-P5-dir-g512-s{s}',
+                 f'pc-tune-B24.8km-P5o200-dir-g512-s{s}']
+        pts = []
+        for a, n in zip(AREAS, names):
+            d = csv(n) if n else None
+            if d is not None:
+                pts.append((a, int(((d.true_rank_merged >= 0) & (d.true_rank_merged < 100)).sum())))
+        if pts:
+            ax.plot(*zip(*pts), ls.replace('-', ':') if ls == '-' else '-.', marker='^', color='C5',
+                    label=f'ORACLE: true group in 100 hypotheses, {"images" if not s else "strips"}')
     ax.set_xscale('log')
     ax.set_xlabel('map area (km2)')
     ax.set_ylabel('found of 204 tune queries')
