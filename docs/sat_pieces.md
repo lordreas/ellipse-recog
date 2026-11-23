@@ -396,6 +396,15 @@ Reading:
   with the dense count its threshold does not hold (1-3 control answers).
 - The strips at 2,460 km2 of the second pass were not run on tune (dropped by the lead).
 
+## 10b. Figures (`data/work/demos/aerial/fig/night/`, `scripts/aerial/pc_plots.py`)
+
+- `pc_found_area.png`: found on tune against map area, single images and strips: frozen cap, cap 64 M, the one-piece
+  run without direction, pieces with direction (today's rule, 8 bins), the scaled bound at 128 bins (first and second
+  pass), and the ORACLE ceiling of an image check (true group among the 100 merged hypotheses).
+- `pc_counts_area.png`: ORACLE count of the fit started from the true pose and the best count of a wrong group (median,
+  quartile band), first pass, 512 bins.
+- `pc_time_area.png`: engine time per query (median, under load) and candidates per query against map area.
+
 ## 11. Commands
 
 From the worktree root; `M="scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python"`; every GPU run goes through
