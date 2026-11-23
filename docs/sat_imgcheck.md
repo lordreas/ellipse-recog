@@ -241,6 +241,41 @@ flight area left out (2,360 km2 of map; no other piece holds a landmark within 3
 - Time at 2,460 km2: 27.5-28.4 ms per hypothesis, 2.8 s per query at N = 100 (one thread, under load); host peak
   157 MB.
 
+### 6.1 Longer lists at 2,460 km2 (first pass, 1,000 hypotheses per query; GPU scorer)
+
+Lists `pc-hyp1000-pc-tune-B24.8km-P5o200-dir-g512-s{0,3}[-nim]` (the first 100 are the lists of section 6). Scores
+with the GPU scorer (section 7): single images and their control at N = 1,000, strips and their control at N = 300
+(the lead limited N to 300 to keep the GPU free for the pieces agent). Thresholds unchanged: the frozen N = 100
+values (single 5.057, strips 4.813) at every N. The tail rule was calibrated for 1e-3 false acceptances per query
+with 100 wrong hypotheses; with N wrong hypotheses the expected rate is N / 100 x 1e-3 per query, i.e. 0.2 / 0.6 / 2.0
+per 204 control queries at N = 100 / 300 / 1,000. For information: the tail formula at that N (same u and beta)
+would give 5.34 / 5.66 (single, N = 300 / 1,000) and 5.07 (strips, N = 300). Files
+`results/ic-h1000-tune-B24.8km-P5o200-dir-g512-s{0,3}[-nim]-gpu05-mean_z-thrall100-n{100,300,1000}.csv`
+(`-thrformula`: the formula thresholds).
+
+| Query | N | True in N (oracle) | Found | Near | Wrong place | Own control accepted | Pieces agent's control accepted | With the RoMa stage: found / wrong / control accepted |
+|---|---|---|---|---|---|---|---|---|
+| single image | 100 | 143 | **143** | 1 | **0** | 0 | 0 | 139 / 0 / 0 |
+| single image | 300 | 148 | **148** | 1 | **0** | 0 | 0 | 144 / 0 / 0 |
+| single image | 1,000 | 153 | **153** | 1 | **0** | 0 | 0 | not run |
+| strip of 7 | 100 | 135 | **135** | 1 | **0** | 0 | 0 | 132 / 0 / 0 |
+| strip of 7 | 300 | 138 | **138** | 1 | **0** | **1** | **1** | 135 / 0 / **0** |
+
+- **Found = true in N at every N**, with 0 wrong places. N = 300 adds 5 single images and 3 strips, N = 1,000 another
+  5 single images.
+- **One control acceptance at N = 300** (strips; the same hypothesis in both controls): strip frame 5966, a
+  hypothesis 17.5 km away at rank 269-276 by count, mean z 5.02 against 4.81. The tail formula threshold for N = 300
+  (5.07) would refuse it; the frozen N = 100 threshold does not. The RoMa stage refuses it (n3 = 0). In the in-map run
+  the true hypothesis of 5966 scores 15.2 and is chosen.
+- **Single images at N = 1,000:** 0 control acceptances among 204,000 wrong hypotheses (largest mean z 4.60, model
+  expectation 2.0 acceptances). Strips at N = 300: 61,200 wrong hypotheses, largest 5.02 (frame 5966), then below 4.8.
+- **Tail** (all wrong hypotheses of the run): single N = 1,000: u 3.09, beta 0.255, largest 4.60; strips N = 300:
+  u 3.11, beta 0.257, largest 5.02. The same as at N = 100 and at 100 km2.
+- **RoMa stage** (n3 > 16, frozen): keeps 139 / 144 single images and 132 / 135 strips at N = 100 / 300 (the losses
+  are the frames of section 8), refuses the 5966 control acceptance, and lets no look-alike through (largest n3 of the
+  408 control look-alikes at N = 300: 1 single, 6 strips). 214 ms per pair here (GPU shared).
+- Time with the GPU scorer: 3.6 ms per hypothesis (3.6 s per query at N = 1,000, 1.1 s at N = 300).
+
 ## 7. Cost
 
 - **Time per hypothesis** (one thread, `nice 10`, under load; three other agents on the machine): 27.4-27.6 ms at
