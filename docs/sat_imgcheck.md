@@ -292,7 +292,7 @@ hardest wrong candidates.
 - **Time:** 119 ms per pair median (163 ms at the 90th percentile; RTX 5090 shared with other agents, under load);
   only the accepted hypothesis of a query is matched, so at most one pair per query.
 
-**Frozen second stage (named 2026-11-23 22:50, before the pairs of 2,460 km2 were matched):** accept the hypothesis of
+**Frozen second stage (named 2026-11-23 22:28, commit 09aa14d, before the pairs of 2,460 km2 were matched):** accept the hypothesis of
 the frozen gradient rule only if `n3 > 16` (16 = the largest `n3` of the 816 tune look-alikes). On tune it keeps 583
 of 599 true acceptances (100 km2: 155 of 162 single, 141 of 143 strips; 625 km2: 146 of 151, 141 of 143) and would
 refuse the frame-5866 look-alike.
