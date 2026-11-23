@@ -53,6 +53,8 @@ def block_tuples(x: np.ndarray, cfg, block_m: float = 1000.0, log=None):
         raise NotImplementedError('block_tuples: the wide_pool rule (take != 5 or triples) only')
     margin = float(scfg.neighborhood_radius) + 1.0
     x = np.asarray(x, np.float64)
+    if len(x) >= 2 ** 31:
+        raise ValueError('block_tuples: landmark indices must fit in int32')
     lo, hi = x[:, :2].min(0), x[:, :2].max(0)
     nb = np.ceil((hi - lo) / block_m).astype(int) + 1
     T = []
@@ -68,15 +70,31 @@ def block_tuples(x: np.ndarray, cfg, block_m: float = 1000.0, log=None):
             core = np.flatnonzero((xw[:, 0] >= c0[0]) & (xw[:, 0] < c1[0]) & (xw[:, 1] >= c0[1]) & (xw[:, 1] < c1[1]))
             local = _anchor_pool(xw, core, desc, scfg, take)
             if len(local):
-                T.append(win[local].astype(np.int64))
+                T.append(win[local].astype(np.int32))
         if log:
-            log(f'block column {bi + 1}/{nb[0]}: {sum(len(t) for t in T):,} tuples')
-    pool = np.unique(np.concatenate(T), axis=0) if T else np.zeros((0, desc.points), np.int64)
+            log(f'block column {bi + 1}/{nb[0]}: {sum(len(t) for t in T):,} tuples (with duplicates)')
+    if not T:
+        raise ValueError('block_tuples: no map tuples')
+    # duplicates removed in the row order of np.unique(axis=0) (lexicographic), with int32 rows and one sort, so
+    # that 2,500 km2 maps fit in memory (same tuples in the same order as before)
+    pool = np.concatenate(T)
+    del T
+    pool = pool[np.lexsort(pool.T[::-1])]
+    keep = np.ones(len(pool), bool)
+    keep[1:] = (pool[1:] != pool[:-1]).any(1)
+    pool = pool[keep]
+    del keep
     canonical = canonical_fn(cfg)
-    ts, hs = [], []
+    ts = hs = None
+    k = 0
     for s in range(0, len(pool), 1 << 20):
         tt = pool[s:s + (1 << 20)]
         h, order, valid = canonical(x[tt])
-        hs.append(h[valid].astype(np.float32))
-        ts.append(np.take_along_axis(tt, order, axis=1)[valid].astype(np.int32))
-    return np.concatenate(ts), np.concatenate(hs)
+        if hs is None:                                 # filled in place: no copy of the whole map at the end
+            hs = np.empty((len(pool), h.shape[1]), np.float32)
+            ts = np.empty((len(pool), pool.shape[1]), np.int32)
+        nv = int(valid.sum())
+        hs[k:k + nv] = h[valid]
+        ts[k:k + nv] = np.take_along_axis(tt, order, axis=1)[valid]
+        k += nv
+    return ts[:k], hs[:k]

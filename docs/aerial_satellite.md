@@ -788,6 +788,41 @@ GB, map file 1.6 GB on disk. 2,500 km2: about 12 million landmarks, 157 million 
 bytes per triple) plus 5.8 GB for 64 million candidates, map file 6.4 GB; the runs need `MEM=28` and stay inside the
 10 GB GPU budget only with a cap of 64 million or less.
 
+### 17.1 The 625 km2 box and the largest complete box (runs of 2026-11-22 and 2026-11-23)
+
+**What ran.** `p3_continue.sh 12.5 25` was started on 2026-11-21 at about 19:05 (log `p3_big_rings.log`). The
++-12.5 km box was complete on 2026-11-22 at about 02:10; the frozen runs (tune, report) and the cap checks (tune: 16M,
+64M, 64M with the 1.5 m tolerance) ran at 02:10-02:43. The download ended on 2026-11-23 at about 03:15 with 731,025
+tiles. The chunk windows of the +-25 km box need 733,586: the 1,103 chunks of the outermost ring (24.9-25.0 km from
+the centre) lack 4,058 tiles, because the download box ends just inside their 160 m windows. The front-end processed
+173,203 chunks (2,494 km2; 822 km2/h of processing time, one core) and then waited for those tiles; it and the waiter
+were stopped on 2026-11-23 at about 14:52 (exit 143; not by this agent). The largest complete box is +-24.8 km
+(171,810 chunks, 2,460 km2); this agent ran it on 2026-11-23 from 14:56 with
+`MEM=28 bash scripts/aerial/p3_final_big.sh 24.8; MEM=28 CAPS="64m 64m_h15" bash scripts/aerial/p3_capcheck.sh 24.8`.
+
+| Map | Run | Single images: found (first) | Strips: found (first) | Wrong place | Candidates (median) | Engine ms | GPU peak | Host peak |
+|---|---|---|---|---|---|---|---|---|
+| 625 km2 | frozen (cap 4M), tune | 0 (1) | 0 (1) | 0 | 214M / 211M | 349 / 335 | 1.9 GB | 6.8-7.4 GB |
+| 625 km2 | frozen (cap 4M), **report** | **1** (1) | **0** (0) | **0** | 198M / 227M | 320 / 354 | 1.9 GB | 6.8 GB |
+| 625 km2 | cap 16M, tune | 9 (10) | 2 (3) | 0 | | 396 / 387 | 2.3 GB | 6.8 GB |
+| 625 km2 | cap 64M, tune | 25 (28) | 23 (23) | 0 | | 575 / 559 | 5.7 GB | 6.8 GB |
+| 625 km2 | cap 64M, tolerance 1.5 m, tune | 43 (47) | 32 (33) | 0 | 93M / 92M | 373 / 368 | 5.7 GB | 6.8 GB |
+BIG2460_ROWS
+
+625 km2 map: 3,035,581 landmarks, 39,914,567 map triples after the stop list, 552 MB (0.88 MB/km2); the map file
+on disk is 1.6 GB (estimate 1.6 GB), the host peak of a run 6.8 GB (estimate 6 GB). Found answers are 1.0-1.1 m
+from the truth (median), 4.1 m at most.
+
+Reading:
+
+- **The candidates per query grow with the area** (0.34 million per km2 at 625 km2), and every cap that fits on
+  the GPU then keeps a smaller share: single images found on tune at cap 64M fall from 77 (1.27 km2) to 65 (25 km2),
+  56 (100 km2) and 25 (625 km2). The frozen cap (4M) finds nothing on tune at 625 km2 and 1 of 203 on report.
+- **The 1.5 m tolerance is the best value check so far:** it halves the candidates and finds 43 / 32 at 625 km2
+  (cap 64M alone: 25 / 23), 0 wrong place.
+- **No wrong place** in any 625 km2 run (10 runs, 2,038 queries).
+BIG2460_READING
+
 ## 18. Part 3: commands, what does not work, decisions
 
 - **Commands** (from the repository root; `M="scripts/tools/mem_run.sh 8 env -u PYTHONPATH uv run python"`):
