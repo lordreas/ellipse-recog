@@ -29,7 +29,7 @@ from ellipse_recog.aerial import pieces as PC  # noqa: E402
 from ellipse_recog.aerial import queries as Q  # noqa: E402
 from ellipse_recog.aerial.data import OUT, Frames, Mount  # noqa: E402
 
-PREFIXES = (8, 32, 128, 512)
+PREFIXES = (8, 32, 128, 512, 2048)                 # bins of the evaluated prefixes (those up to B are used)
 
 
 def single_noflight(a, cfg, log=print):
@@ -167,6 +167,7 @@ def main():
     ap.add_argument('--gpu-gb', type=float, default=16.0)
     ap.add_argument('--no-compact', action='store_true', help='verification on all candidates (check of the compaction)')
     ap.add_argument('--chooser', default='lattice', choices=['lattice', 'kernel', 'check'])
+    ap.add_argument('--batch', type=int, default=64, help='groups per verification batch (at most 255)')
     ap.add_argument('--exclude-flight', action='store_true',
                     help='with --single: the map without the landmarks within 150 m of the flight box (as run.py '
                          '--exclude-flight; not-in-map control); the triples are rebuilt and cached')
@@ -231,7 +232,8 @@ def main():
     meta = dict(tag=a.tag, map=a.map, half=a.half, size=a.size, margin=a.margin, config=a.config, map_select=a.map_select,
                 qvariant=a.qvariant, count_variant=a.count_variant, B=a.B, order=a.order, overlap=a.overlap,
                 exclude_flight=a.exclude_flight, single=a.single, part=a.part, strips=a.strips, n=grid.n.tolist(), map_dir=a.map_dir,
-                lo=grid.lo.tolist(), hi=grid.hi.tolist(), map_dir_pieces=mdir, prefixes=PREFIXES)
+                lo=grid.lo.tolist(), hi=grid.hi.tolist(), map_dir_pieces=mdir,
+                prefixes=[p for p in PREFIXES if p <= a.B])
     json.dump(meta, open(f'{rdir}/meta.json', 'w'), indent=1)
     first = True
     if a.piece_dirs:                                   # nearest the centre first (the extraction runs outward)
@@ -293,9 +295,11 @@ def main():
             tq = time.perf_counter()
             for r in Qs[st]:
                 inside = bool(grid.index(r['t'][None])[0] == p)
-                res.append(PC.run_piece(pe, PC.lift(r['q']), a.B, a.order, PREFIXES, truth=(r['R'], r['t']),
+                res.append(PC.run_piece(pe, PC.lift(r["q"]), a.B, a.order, tuple(p for p in PREFIXES if p <= a.B),
+                                        truth=(r["R"], r["t"]),
                                         oracle_count=inside or a.single, compact=not a.no_compact, chooser=a.chooser,
-                                        qdir=r['qdir'], count_q=(r['cq'], r['cqd']) if a.count_variant else None))
+                                        qdir=r['qdir'], count_q=(r['cq'], r['cqd']) if a.count_variant else None,
+                                        batch=a.batch))
             arr = pack(res, a.B)
             arr['frame'] = np.array([r['frame'] for r in Qs[st]])
             np.savez(f'{rdir}/s{st}/{p:04d}.tmp.npz', info=json.dumps(info, default=float), **arr)

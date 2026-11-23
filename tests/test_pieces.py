@@ -93,7 +93,7 @@ def test_lattice_choose_equals_the_kernel():
         v0, v1 = rng.integers(1, 12, len(u0)), rng.integers(1, 12, len(u1))
         a = [torch.as_tensor(z, device=dev) for z in (u0, v0, u1, v1)]
         for order in ('stable', 'topk'):
-            for L in (8, 64, 300):
+            for L in (8, 64, 300, 1500):
                 k1, w1 = choose_lattice(a[0], a[1], a[2], a[3], L, 36, order)
                 k2, w2 = choose(a[0], a[1], a[2], a[3], L, 5.0, 2 * np.pi / 36, order)
                 assert torch.equal(k1, k2) and torch.equal(w1, w2)

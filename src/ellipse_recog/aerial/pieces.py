@@ -32,7 +32,7 @@ import numpy as np
 from .data import OUT
 
 PIECES = f'{OUT}/pieces'
-BATCH = 64                                   # groups per verification batch (limit of the kernels)
+BATCH = 64       # groups per verification batch: the choose kernels hold 64; the others take up to 255 (8 bits of the keys)
 
 
 def lift(x: np.ndarray) -> np.ndarray:
@@ -473,13 +473,19 @@ def choose_lattice(ub0, v0, ub1, v1, L: int, nang: int, order: str = 'stable'):
     vals, keys = vals[o], keys[o]
     n = len(keys)
     P = _lattice(keys).to(torch.int32)
-    near = torch.ones((n, n), dtype=torch.bool, device=keys.device)
-    for d in range(3):
-        near &= (P[:, None, d] - P[None, :, d]).abs() <= 1
-    da = (P[:, None, 3] - P[None, :, 3]).abs()
-    near &= torch.minimum(da, 2 * nang - da) <= 1
-    near = torch.triu(near, diagonal=1)
-    ij = torch.nonzero(near)                           # the near pairs (i < j): few
+    col = torch.arange(n, device=keys.device)
+    parts = []
+    for r0 in range(0, n, 1024):                       # the near pairs (i < j), in blocks of rows (memory)
+        Pr = P[r0:r0 + 1024]
+        near = col[None, :] > (col[r0:r0 + len(Pr)])[:, None]
+        for d in range(3):
+            near &= (Pr[:, None, d] - P[None, :, d]).abs() <= 1
+        da = (Pr[:, None, 3] - P[None, :, 3]).abs()
+        near &= torch.minimum(da, 2 * nang - da) <= 1
+        ij = torch.nonzero(near)
+        ij[:, 0] += r0
+        parts.append(ij)
+    ij = torch.cat(parts)                              # few
     keep = torch.ones(n, dtype=torch.bool, device=keys.device)
     if len(ij):
         i, j = ij[:, 0], ij[:, 1]
@@ -778,7 +784,7 @@ def _oracle_count(pe, x, pool, cand, ok, R3, t3, N: int, cid=None, D: float = 0.
 
 def run_piece(pe: PieceEngine, x_np: np.ndarray, B: int, order: str = 'stable', prefixes=(8, 32, 128, 512),
               truth=None, oracle_count: bool = False, compact: bool = True, chooser: str = 'lattice',
-              qdir: np.ndarray | None = None, n_running: int = 32, count_q=None) -> dict:
+              qdir: np.ndarray | None = None, n_running: int = 32, count_q=None, batch: int = BATCH) -> dict:
     """One query on one piece: all candidates, both vote grids, ``B`` chosen bins verified in batches of 64.
     ``truth`` = (R_true (2, 2), t_true (2,)) for the oracle numbers (never used by the method's steps): the votes of
     the true bin (the best bin within one cell and one heading step of the truth), the number of bins with more votes,
@@ -865,8 +871,10 @@ def run_piece(pe: PieceEngine, x_np: np.ndarray, B: int, order: str = 'stable', 
         cid = pe.objcell[m0.long()]
         del m0
     nm = nr = 0
-    for s in range(0, G, BATCH):
-        o, v, _, (a_, b_) = _verify(pe, x, pool, cand, ok, gkey[s:s + BATCH].contiguous(), N, mem, cid, D)
+    if not 1 <= batch <= 255:
+        raise ValueError("batch: 1 to 255 groups")
+    for s in range(0, G, batch):
+        o, v, _, (a_, b_) = _verify(pe, x, pool, cand, ok, gkey[s:s + batch].contiguous(), N, mem, cid, D)
         nm, nr = nm + a_, nr + b_
         outs.append(o)
         vts.append(v)
