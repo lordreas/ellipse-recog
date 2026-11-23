@@ -23,8 +23,8 @@ memory, one piece of triples at a time); 32 bytes per triple on disk before the 
   groups, so the bins are verified in batches of 64 in choose order; group g of a batch depends only on groups
   0..g-1 of the same batch, so the results for every B' < B are the first B' groups of one run with B. The choose
   step is the rule of `s2_choose` (both grids, a bin within one cell and one heading step of a chosen bin is
-  skipped), computed on the half-cell lattice on the GPU (`choose_lattice`; the same bins as the kernel in all 1,280
-  checked piece-queries). Order of equal votes: the engine takes `torch.topk` (order of ties not specified); `stable`
+  skipped), computed on the half-cell lattice on the GPU (`choose_lattice`; the same bins as the kernel in 480 checked
+  piece-queries and in the unit test up to 1,500 bins). Order of equal votes: the engine takes `torch.topk` (order of ties not specified); `stable`
   sorts equal votes by bin key so that the choice for a small B is the start of the choice for a large B.
 
 Verification runs on compacted candidate lists: the members of the chosen bins (exact bin keys of both grids, the
@@ -54,6 +54,11 @@ deg, period 90 deg). The count with the direction test runs on the GPU for all g
 | the same with direction, against `ft-tune-B5km-c64_f10n10-s0/-s3` | same in all 408 queries (89 / 78 found): GpuCount = DirCount, local term included |
 | compacted verification against verification on all candidates (B = 512) | all group arrays equal (10 queries) |
 | lattice choose against the choose kernel, both orders | same bins and votes in 160 piece-queries per order |
+| dense count set (second pass): 25 km2 as one piece, engine order, B = 8, against `ft-tune-B2.5km-c64_f10n10_cd12k` | same status, count, count elsewhere, true rank, candidates, fits in all 408 queries (105 / 84); one log10 NFA differs by 0.024 (chance table subsamples a cell in point order) |
+| every piece of the second pass read a complete count set (`pc_check_count.py`) | yes: newest count chunk at least 542 s older than the read (625 km2 and 2,460 km2) |
+| batches of 255 groups against batches of 64 (2,048 bins, 10 queries) | first 64 groups equal; counts of all 2,048 groups equal, positions 99.9% equal |
+| core option `nfa_local_ref_fits` off: Glen Shields validation against `ref2-gpu-gs-val` | 523 of 523 same status and class for `ours_gpu_tri_comb` and `v3_quat_nb_q8`, no group count changed |
+| tests | `tests/test_pieces.py` (ownership of the triples with and without overlap, GPU count = host count, lattice choose = kernel, the decision option); full suite: 0 failures, 5 skipped (environment) |
 | union of the triples of 4 pieces against the single 100 km2 map | 7,947,750 against 7,947,690; 10,633 / 10,573 differ, every one has a member whose 8th and 9th neighbours are at the same distance (a tie on the 0.5 m grid: another window picks another neighbour); no triple in two pieces |
 
 ## 3. Weighted votes and finer cells (lead's proposal; dropped)
