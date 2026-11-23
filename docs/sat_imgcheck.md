@@ -526,8 +526,13 @@ scores `results/ic-scores-h1000-<id>[-nim]-gpu05.npz`, RoMa `imgcheck/roma/score
 |---|---|---|---|---|---|---|
 | 100 km2 | single image | 100 | 39 | 97 | 94 / 0 / 0 / 0 (0) | 89 / 0 / 0 / 0 |
 | 100 km2 | single image | 300 | 39 | 97 | 94 / 0 / 0 / 0 (0) | 89 / 0 / 0 / 0 |
+| 625 km2 | single image | 100 | 10 | 90 | 88 / 0 / 0 / 0 (0) | 83 / 0 / 0 / 0 |
+| 625 km2 | single image | 300 | 10 | 96 | 92 / 0 / 0 / 0 (0) | 87 / 0 / 0 / 0 |
 
 - 100 km2 single images (`report-B5km-single-dircd12k-g512-s0`, control `...-nimmap-g512-s0`: the map without the
   landmarks within 150 m of the flight box): the 3 queries with the true hypothesis among the N but not found are
   pose-error hypotheses as on tune (frame 8191: 2.4 m, 4.9 deg, score 3.76; 11041: 5.7 m, 0.8 deg, 3.12; 11091:
   4.8 m, 3.5 deg, 3.78; threshold 5.057). Diagnosis only.
+- 625 km2 single images (`report-B12.5km-P5-dircd12k-g512-s0`, control `...-s0-nim`): the misses are the same kind
+  (N = 100: frames 8191, 2.4 m, 4.9 deg, 3.76, and 8841, 3.0 m, 1.5 deg, 4.29; N = 300 also 11041, 4.3 m, 3.32, and
+  11091, 4.8 m, 3.78). The 203 control look-alikes have n3 = 0.
