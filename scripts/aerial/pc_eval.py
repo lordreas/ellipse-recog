@@ -209,13 +209,15 @@ def evaluate(rdir: str, st: int, B: int, cfg, run: dict, run_id: str, drop: set,
     df = pd.DataFrame(rows)
     os.makedirs(f'{OUT}/results', exist_ok=True)
     hname = 'pc-hyp' if nhyp == 100 else f'pc-hyp{nhyp}'         # the lists of 100 keep their name and shape
-    np.savez(f'{OUT}/results/{hname}-{run_id}.npz', frame=qz['frame'], **hyp)
+    np.savez(f'{OUT}/results/{hname}-{run_id}.tmp.npz', frame=qz['frame'], **hyp)   # written, then renamed
+    os.replace(f'{OUT}/results/{hname}-{run_id}.tmp.npz', f'{OUT}/results/{hname}-{run_id}.npz')
     if only_hyp:
         return df, dict(found=int(df.found.sum()), near=int(df.near.sum()), wrong_place=int(df.wrong_place.sum()),
                         answered=int(df.answered.sum()), true_group_top=int((df.true_rank == 0).sum()),
                         true_group_any=int((df.true_rank >= 0).sum()), candidates_median=float(df.candidates.median()),
                         engine_ms_median=float(df.engine_ms.median()))
-    df.to_csv(f'{OUT}/results/{run_id}.csv', index=False)
+    df.to_csv(f'{OUT}/results/{run_id}.csv.tmp', index=False)
+    os.replace(f'{OUT}/results/{run_id}.csv.tmp', f'{OUT}/results/{run_id}.csv')
     np.savez(f'{OUT}/results/pc-pw-{run_id}.npz', frame=qz['frame'], pieces=np.array(pids), best_wrong=pw, best_true=pt)
     s = dict(run=run_id, tag=meta['tag'], map=meta['map'], half_m=meta['half'], km2=(2 * meta['half'] / 1000) ** 2,
              pieces=len(P), dropped=sorted(drop), size_m=meta['size'], single=meta['single'], B=B, order=meta['order'],
