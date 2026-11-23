@@ -29,7 +29,9 @@ from ellipse_recog.aerial.satmap import map_dirs  # noqa: E402
 from ellipse_recog.aerial.tri_gpu import DirCount  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-RULES = [('r2', 2.0, None), ('r2_dir10', 2.0, 10.0), ('r15', 1.5, None), ('r15_dir10', 1.5, 10.0)]
+RULES = [('r2', 2.0, None), ('r2_dir10', 2.0, 10.0), ('r2_dir5', 2.0, 5.0), ('r15', 1.5, None),
+         ('r15_dir10', 1.5, 10.0), ('r15_dir5', 1.5, 5.0), ('r1', 1.0, None), ('r1_dir10', 1.0, 10.0)]
+WEIGHTED = ('r2', 'r2_dir10')                     # also the distance-weighted count of these rules
 
 
 def pose3(ang, t2):
@@ -64,7 +66,7 @@ def main():
     motion = Q.motion_table() if a.strip else None
     mp = MP.build_map(a.map, a.half, V)
     md = map_dirs(a.map, a.half, a.map_dir)
-    counters = {r: DirCount(mp.x, md, r, math.pi / 2) for r in (2.0, 1.5)}
+    counters = {r: DirCount(mp.x, md, r, math.pi / 2) for r in (2.0, 1.5, 1.0)}
     rng = np.random.default_rng(0)
     rows = []
     for k, i in enumerate(frames):
@@ -93,17 +95,18 @@ def main():
             tl = None if tol is None else math.radians(tol)
             n_t, pr = cnt.count(Rt, tt, x, qd, tl)
             row[f'true_{name}'] = n_t
-            if tol is None and r == 2.0:
-                row['true_w2'] = weighted(cnt, Rt, tt, x, pr)
+            wt = name in WEIGHTED
+            if wt:
+                row[f'true_w_{name}'] = weighted(cnt, Rt, tt, x, pr)
             best = bestw = 0
             for Rr, tr in poses:
                 n_c, pc = cnt.count(Rr, tr, x, qd, tl)
                 best = max(best, n_c)
-                if tol is None and r == 2.0:
+                if wt:
                     bestw = max(bestw, weighted(cnt, Rr, tr, x, pc))
             row[f'rand_{name}'] = best
-            if tol is None and r == 2.0:
-                row['rand_w2'] = bestw
+            if wt:
+                row[f'rand_w_{name}'] = bestw
         rows.append(row)
         if k % 25 == 0:
             print(k, row, flush=True)
@@ -112,7 +115,7 @@ def main():
     out = f'{Q.WORK}/demos/aerial/diag/ft_oracle_{a.map}_h{int(a.half)}_s{a.strip}.csv'
     df.to_csv(out, index=False)
     print(out)
-    for name in [r[0] for r in RULES] + ['w2']:
+    for name in [r[0] for r in RULES] + [f'w_{n}' for n in WEIGHTED]:
         tv, rv = df[f'true_{name}'], df[f'rand_{name}']
         print(f'{name}: count at the true pose median {tv.median():.1f} (quartiles {tv.quantile(.25):.1f}-'
               f'{tv.quantile(.75):.1f}); best of {a.poses} random poses median {rv.median():.1f}; '

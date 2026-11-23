@@ -145,9 +145,19 @@ def map_dirs(map_name: str, half_m: float, det: str) -> np.ndarray:
         x1, d = big_points({**var, 'det': det}, half_m / 1000.0, with_dir=True)
     else:
         raise ValueError(f'map_dirs: no directions for map {map_name}')
-    if x0.shape != x1.shape or not np.array_equal(x0, x1):
-        raise ValueError(f'map_dirs: the points of {det} differ from those of {map_name}')
-    return d
+    if x0.shape == x1.shape and np.array_equal(x0, x1):
+        return d
+    # a chunk whose tiles changed between the two front-end runs (1 of 43,890 chunks at +-12.5 km): the points of the
+    # map get the direction of the same point of det (within 1 mm), NaN (no direction) where there is none
+    from scipy.spatial import cKDTree
+    dist, idx = cKDTree(x1).query(x0, distance_upper_bound=1e-3)
+    out = np.full(len(x0), np.nan)
+    ok = np.isfinite(dist)
+    out[ok] = d[idx[ok]]
+    if (~ok).sum() > 1e-3 * len(x0):
+        raise ValueError(f'map_dirs: {int((~ok).sum())} of {len(x0)} points of {map_name} have no point in {det}')
+    print(f'map_dirs: {int((~ok).sum())} of {len(x0)} map points without a direction (chunks that differ)', flush=True)
+    return out
 
 
 def big_map(detector: str, half_km: float) -> LandmarkSet:
