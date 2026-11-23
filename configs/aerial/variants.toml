@@ -547,3 +547,8 @@ type = "det"
 det = "harris05_l10"
 zoom = 19
 
+
+[d_harris05_d16k_ow4_z19]
+type = "det"
+det = "harris05_d16k_ow4"
+zoom = 19

@@ -343,6 +343,8 @@ DETECTORS = {
                                        owin_m=4.0)),
     'harris05_d12k_ow4': (corners, dict(method='harris', scale_m=0.5, nms_m=1.5, density=12000.0, orient='o4',
                                         owin_m=4.0)),
+    'harris05_d16k_ow4': (corners, dict(method='harris', scale_m=0.5, nms_m=1.25, density=16000.0, orient='o4',
+                                        owin_m=4.0)),
     'harris05_d5k_os1': (corners, dict(method='harris', scale_m=0.5, density=5000.0, orient='o2', osigma_m=1.0,
                                        owin_m=3.0)),
     'harris05_d2k': (corners, dict(method='harris', scale_m=0.5, density=2000.0)),

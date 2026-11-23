@@ -141,11 +141,12 @@ def main():
         cmap = cm.x
         cdir = map_dirs(cname, a.half, V[cmv]['det']) if use_dir else None
 
-    def make_engine(m, tuples=None, hashes=None, md=None):
+    def make_engine(m, tuples=None, hashes=None, md=None, cx=None, cd=None):
         if a.backend == 'cuda_tri':
             from ellipse_recog.aerial.tri_gpu import TriGpuEngine
             return TriGpuEngine(m.x, cfg, map_select=sel, tuples=tuples, hashes=hashes,
-                                map_dir=mdir if md is None else md, count_x=cmap, count_dir=cdir)
+                                map_dir=mdir if md is None else md, count_x=cmap if cx is None else cx,
+                                count_dir=cdir if cd is None else cd)
         return Engine(m, cfg, tuples=tuples, hashes=hashes)
     part = centres = cell = None
     if a.distractors:                                 # the real part plus mirrored copies (chance answers only)
@@ -208,6 +209,7 @@ def main():
     in_map = not a.exclude_flight and not a.notinmap_radius
     from scipy.spatial import cKDTree
     mtree = cKDTree(mp.x[:, :2]) if a.notinmap_radius else None
+    ctree = cKDTree(cmap[:, :2]) if (a.notinmap_radius and cmap is not None) else None
     for k, i in enumerate(frames):
         tq = time.perf_counter()
         if a.strip:
@@ -261,8 +263,15 @@ def main():
             for f_ in fs:
                 near.update(mtree.query_ball_point(F.enu[f_, :2], a.notinmap_radius))
             keep = np.setdiff1d(np.arange(len(mp)), np.fromiter(near, int, len(near)))
-            e = make_engine(LandmarkSet(mp.x[keep], meta=mp.meta), md=None if mdir is None else mdir[keep]) \
-                if len(keep) >= 4 else None
+            cx = cd = None
+            if cmap is not None:                     # the count set without the place as well
+                cnear = set()
+                for f_ in fs:
+                    cnear.update(ctree.query_ball_point(F.enu[f_, :2], a.notinmap_radius))
+                ck = np.setdiff1d(np.arange(len(cmap)), np.fromiter(cnear, int, len(cnear)))
+                cx, cd = cmap[ck], (None if cdir is None else cdir[ck])
+            e = make_engine(LandmarkSet(mp.x[keep], meta=mp.meta), md=None if mdir is None else mdir[keep], cx=cx,
+                            cd=cd) if len(keep) >= 4 else None
         t1 = time.perf_counter()
         if len(q) < 4 or e is None:
             res = Result(n=len(q))

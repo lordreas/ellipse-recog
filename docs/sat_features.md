@@ -314,7 +314,40 @@ count at the true pose from the truth (2 m, without and with the 10 deg directio
 - Cause C is mostly A seen through the vote: with 14 of 69 found again, the true place collects about as many
   agreeing triples as a chance place at 625 km2 (best wrong count 14-16).
 
-E_FRONT
+**Front-end changes for these queries** (look ahead; tune; the frozen map files are not touched; found single
+images / strips, 0 wrong place in every run; `scripts/aerial/ft_front.sh`, `ft_front2.sh`, `ft_local.sh`):
+
+| Change | 1.27 km2 | 25 km2 |
+|---|---|---|
+| frozen variant (c64_f10n10) | 98 / 89 | 91 / 81 |
+| more corners on the query side, in the triples: 8,000 per km2 | 78 / 77 | 70 / 64 |
+| more corners on the query side, in the triples: 12,000 per km2 | 44 / 44 | |
+| second landmark type mixed in (map and query): LSD junctions | 72 / 37 | 50 / 28 |
+| second landmark type mixed in: LSD long-line mid points | 70 / 69 | 69 / 66 |
+| denser corners in the COUNT only, query side only (12,000 per km2 against the 5,000 map) | 93 / - | |
+| **denser corners in the COUNT only, query and map (12,000 per km2 with o4; triples stay 5,000)** | **113 / 93** | E_CD12K_25 |
+| denser corners in the count only, 8,000 per km2 | 104 / 87 | |
+
+Corner selection by a local rule (the strongest within r, no count per area; `harris05_l6`, `_l8`, `_l10`), found
+again / chance at 3 m (`ft_local_split.py`; miss clusters = frames 616-1241, 6066-6741, from 10266):
+
+| Selection | Map per km2 | Per image | All | Miss clusters | Other frames |
+|---|---|---|---|---|---|
+| top 5,000 per km2 (frozen) | 4,807 | 72 | 0.481 / 0.147 | 0.436 / 0.151 | 0.521 / 0.142 |
+| strongest within 6 m | 7,494 | 114 | 0.340 / 0.200 | 0.330 / 0.200 | 0.349 / 0.200 |
+| strongest within 8 m | 4,107 | 64 | 0.262 / 0.109 | 0.257 / 0.109 | 0.266 / 0.109 |
+| strongest within 10 m | 2,621 | 41 | 0.212 / 0.069 | 0.216 / 0.068 | 0.208 / 0.070 |
+
+- More query corners in the triples hurt: the true group comes first less often (139 -> 103 -> 64 on 1.27 km2).
+  Probable reason (not measured): the query triples are then built from points the map does not have.
+- A second landmark type mixed into the triples hurts as well (as in part 3 without directions). Probable reason
+  (not measured): the LSD points are found again less often than the corners and dilute the triples.
+- The local selection is found again half as often at the same density, in the miss clusters as elsewhere.
+  Probable reason (not measured): it keeps the weak corners of empty areas (fields, canopy), which do not repeat.
+- **The denser set in the count only helps**: the triples and votes stay those of the frozen variant, and the count
+  of each group (and its chance table) uses 12,000 corners per km2 with o4 directions on both sides (option
+  `count_x` of `aerial/tri_gpu.TriGpuEngine`, `run.py --count-variant d_harris05_d12k_ow4_z19`). On the query side
+  only, it does not help (93): the map must hold the same denser corners. Not-in-map test: E_CD12K_NIM.
 
 ## F. The direction in the lookup key (design note, not built)
 
