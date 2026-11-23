@@ -1,0 +1,201 @@
+"""Vote with ALL candidates on a map cut into square pieces (brief "pieces", docs/sat_pieces.md).
+
+    M="scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python"
+    /home/leonard/git/ellipse-recog/scripts/tools/gpu_lock.sh shared $M scripts/aerial/pc_run.py --tag t5km_p5 \
+        --half 5000 --size 5000 --B 512 --strips 0 3 [--single] [--order topk] [--build-only --pieces 0,1]
+
+Order of work: piece by piece (load one piece, run every query of every strip mode on it, save, free). The time of a
+query is the sum of its times on all pieces; the load of a piece is reported apart (with all pieces resident on the
+GPU it is paid once). ``--single``: one piece = the whole map from the cached block tuples of ``scripts/aerial/run.py``
+(identity control). Ground truth enters only the oracle numbers (votes and rank of the true bin, count of the fit
+started from the true pose), never a step of the method. Output per piece and strip mode:
+data/work/demos/aerial/pieces_runs/<tag>/s<strip>/<piece>.npz; ``scripts/aerial/pc_eval.py`` makes the per-query CSV.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import resource
+import sys
+import time
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from run import REPO, load_config, part_frames  # noqa: E402
+
+from ellipse_recog.aerial import pieces as PC  # noqa: E402
+from ellipse_recog.aerial import queries as Q  # noqa: E402
+from ellipse_recog.aerial.data import OUT, Frames, Mount  # noqa: E402
+
+PREFIXES = (8, 32, 128, 512)
+
+
+def queries(part: str, strips, var, height: float, height_source: str, every: int = 1, limit: int = 0):
+    """Query landmarks (metres, query frame) and truth of every frame and strip mode (as scripts/aerial/run.py)."""
+    F, M = Frames(), Mount.load()
+    cf = Q.cached_frames()
+    frames = part_frames(F, part, cf)[::every]
+    if limit:
+        frames = frames[:limit]
+    allf = list(cf)
+    motion = Q.motion_table() if any(strips) else None
+    out = {}
+    for st in strips:
+        rows = []
+        for i in frames:
+            if st:
+                j = allf.index(i)
+                fs = allf[max(0, j - st):j + st + 1]
+                q, _, _, nf = Q.strip_points(fs, int(i), var, motion)
+            else:
+                q, _, _ = Q.frame_points(int(i), var)
+                nf = 1
+            R_true, t_true, s_true = F.true_similarity(int(i), M, height)
+            if height_source == 'rangefinder':
+                f = float(F.agl[i]) / height
+                q = q * f
+                s_true = s_true / f
+            rows.append(dict(frame=int(i), q=np.asarray(q, np.float64).reshape(-1, 2), frames=nf, R=np.asarray(R_true),
+                             t=np.asarray(t_true, np.float64), s=float(s_true), e=float(F.enu[i, 0]),
+                             n_=float(F.enu[i, 1])))
+        out[st] = rows
+    return out
+
+
+def pack(results: list[dict], B: int) -> dict:
+    """Per-query results of one piece as arrays (groups padded to B; count -1 = no group)."""
+    Qn = len(results)
+    a = dict(g_count=np.full((Qn, B), -1, np.int16), g_votes=np.zeros((Qn, B), np.int32),
+             g_pairs=np.zeros((Qn, B), np.int16), g_t=np.full((Qn, B, 3), np.nan), g_head=np.full((Qn, B), np.nan,
+                                                                                                    np.float32),
+             g_bvotes=np.zeros((Qn, B), np.int32), g_key=np.full((Qn, B), -1, np.int64))
+    for k, r in enumerate(results):
+        m = len(r['g_count'])
+        for key in a:
+            a[key][k, :m] = r[key][:B]
+    for key in ('n', 'candidates', 'fits', 'bins', 'chosen', 'ms', 'ms_vote', 'ms_choose', 'ms_verify', 'gpu_peak',
+                'votes_true', 'n_more', 'rank_chosen', 'oc_pairs', 'oc_count', 'oc_head', 'count_at_true',
+                'n_members_list', 'n_regroup_list'):
+        a[key] = np.array([r[key] for r in results])
+    for key in ('top', 'top_p', 'top_shc', 'oc_t'):
+        a[key] = np.stack([r[key] for r in results])
+    return a
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--tag', required=True)
+    ap.add_argument('--map', default='big_d_harris05_d5k_z19')
+    ap.add_argument('--variant', default='d_harris05_d5k_z19')
+    ap.add_argument('--half', type=float, required=True)
+    ap.add_argument('--size', type=float, default=5000.0)
+    ap.add_argument('--margin', type=float, default=400.0, help='landmarks kept around a piece core (m)')
+    ap.add_argument('--config', default='configs/aerial/p3_final/tri_harris5k_cap64m.toml')
+    ap.add_argument('--map-select', default='cap_random:0.2')
+    ap.add_argument('--part', default='tune', choices=['tune'])          # report part: only with the lead's go
+    ap.add_argument('--strips', type=int, nargs='+', default=[0, 3])
+    ap.add_argument('--B', type=int, default=512)
+    ap.add_argument('--order', default='stable', choices=['stable', 'topk'])
+    ap.add_argument('--single', action='store_true', help='one piece = the whole map (cached block tuples)')
+    ap.add_argument('--pieces', default='', help='comma list of piece ids (default: all)')
+    ap.add_argument('--build-only', action='store_true')
+    ap.add_argument('--limit', type=int, default=0)
+    ap.add_argument('--gpu-gb', type=float, default=16.0)
+    ap.add_argument('--no-compact', action='store_true', help='verification on all candidates (check of the compaction)')
+    a = ap.parse_args()
+    cfg, run = load_config(a.config)
+    sel = None
+    if a.map_select:
+        rule, drop = a.map_select.split(':')
+        sel = dict(rule=rule, drop=float(drop))
+    lo, hi = PC.box_of(a.map, a.half)
+    t_start = time.time()
+    log = lambda s: print(f'[{time.time() - t_start:7.1f} s] {s}', flush=True)  # noqa: E731
+    if a.single:
+        grid = PC.PieceGrid(lo, hi, 2 * a.half + 1.0)
+        pieces = [0]
+        mdir = None
+    else:
+        grid = PC.PieceGrid(lo, hi, a.size)
+        mdir = PC.map_dir(a.map, a.half, a.size, a.margin, cfg)
+        os.makedirs(mdir, exist_ok=True)
+        pieces = [int(p) for p in a.pieces.split(',')] if a.pieces else list(range(len(grid)))
+        todo = [p for p in pieces if not os.path.exists(f'{mdir}/{p:04d}.npz')]
+        if todo:
+            x3 = PC.lift(PC.box_landmarks(a.map, a.half))
+            pid = grid.index(x3)
+            log(f'building {len(todo)} pieces of {len(grid)} ({grid.n[0]} x {grid.n[1]}), {len(x3)} landmarks')
+            for p in todo:
+                PC.build_piece(x3, grid, pid, p, cfg, a.margin, f'{mdir}/{p:04d}.npz', log=log)
+            del x3, pid
+        json.dump(dict(map=a.map, half=a.half, size=a.size, margin=a.margin, n=grid.n.tolist(), lo=grid.lo.tolist(),
+                       hi=grid.hi.tolist(), config=a.config), open(f'{mdir}/grid.json', 'w'))
+    if a.build_only:
+        log(f'host peak {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2 ** 20:.2f} GB')
+        return
+    import tomllib
+    from ellipse_recog.core.engine import limit_gpu_memory
+    limit_gpu_memory(a.gpu_gb)
+    V = tomllib.load(open(f'{REPO}/configs/aerial/variants.toml', 'rb'))
+    height = float(run.get('height', 80.0))
+    Qs = queries(a.part, a.strips, V[a.variant], height, run.get('height_source', 'nominal'), limit=a.limit)
+    rdir = f'{OUT}/pieces_runs/{a.tag}'
+    for st in a.strips:
+        os.makedirs(f'{rdir}/s{st}', exist_ok=True)
+    meta = dict(tag=a.tag, map=a.map, half=a.half, size=a.size, margin=a.margin, config=a.config, map_select=a.map_select,
+                B=a.B, order=a.order, single=a.single, part=a.part, strips=a.strips, n=grid.n.tolist(),
+                lo=grid.lo.tolist(), hi=grid.hi.tolist(), map_dir=mdir, prefixes=PREFIXES)
+    json.dump(meta, open(f'{rdir}/meta.json', 'w'), indent=1)
+    first = True
+    for p in pieces:
+        if all(os.path.exists(f'{rdir}/s{st}/{p:04d}.npz') for st in a.strips):
+            continue
+        if a.single:
+            from ellipse_recog.aerial import maps as MP
+            import hashlib
+            from ellipse_recog.core.engine import map_key
+            key = hashlib.sha1(json.dumps([a.map, a.half, False, map_key(cfg)], sort_keys=True,
+                                          default=str).encode()).hexdigest()[:12]
+            z = np.load(f'{OUT}/maps/{a.map}_h{int(a.half)}_{key}_blocks.npz')
+            x = PC.box_landmarks(a.map, a.half)
+            pe = PC.PieceEngine(x, z['tuples'], z['hashes'], cfg, sel, warmup=first)
+            pe.c0, pe.c1, pe.p = lo, hi, 0
+            del z
+        else:
+            pe = PC.PieceEngine.from_file(f'{mdir}/{p:04d}.npz', cfg, sel, warmup=first)
+        first = False
+        info = dict(p=p, load_s=pe.load_s, n_tuples=pe.n_tuples, n_landmarks=len(pe.xm), map_bytes=pe.map_bytes,
+                    select=pe.select, c0=np.asarray(pe.c0).tolist(), c1=np.asarray(pe.c1).tolist())
+        log(f'piece {p}: {len(pe.xm)} landmarks, {pe.n_tuples} triples, load {pe.load_s:.1f} s')
+        for st in a.strips:
+            res = []
+            tq = time.perf_counter()
+            for r in Qs[st]:
+                inside = bool(grid.index(r['t'][None])[0] == p)
+                res.append(PC.run_piece(pe, PC.lift(r['q']), a.B, a.order, PREFIXES, truth=(r['R'], r['t']),
+                                        oracle_count=inside or a.single, compact=not a.no_compact))
+            arr = pack(res, a.B)
+            arr['frame'] = np.array([r['frame'] for r in Qs[st]])
+            np.savez(f'{rdir}/s{st}/{p:04d}.tmp.npz', info=json.dumps(info, default=float), **arr)
+            os.replace(f'{rdir}/s{st}/{p:04d}.tmp.npz', f'{rdir}/s{st}/{p:04d}.npz')
+            log(f'piece {p} s{st}: {len(res)} queries {time.perf_counter() - tq:.1f} s, candidates median '
+                f'{np.median(arr["candidates"]):.0f}, ms median {np.median(arr["ms"]):.1f}, '
+                f'gpu peak {arr["gpu_peak"].max():.0f} MB, host peak '
+                f'{resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2 ** 20:.2f} GB')
+        pe.free()
+        del pe
+    # query table (truth for the evaluation)
+    for st in a.strips:
+        np.savez(f'{rdir}/s{st}/queries.npz', frame=np.array([r['frame'] for r in Qs[st]]),
+                 n=np.array([len(r['q']) for r in Qs[st]]), frames=np.array([r['frames'] for r in Qs[st]]),
+                 R=np.stack([r['R'] for r in Qs[st]]), t=np.stack([r['t'] for r in Qs[st]]),
+                 s=np.array([r['s'] for r in Qs[st]]), e=np.array([r['e'] for r in Qs[st]]),
+                 n_=np.array([r['n_'] for r in Qs[st]]),
+                 extent=np.array([np.abs(r['q']).max() if len(r['q']) else 0.0 for r in Qs[st]]))
+    log(f'done; host peak {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2 ** 20:.2f} GB')
+
+
+if __name__ == '__main__':
+    main()
