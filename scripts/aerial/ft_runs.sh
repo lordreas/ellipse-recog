@@ -24,7 +24,7 @@ for C in "$@"; do
     RID=ft-tune-$SZ-$C${TAG:-}-s$ST
     $LOCK shared scripts/tools/mem_run.sh 10 $PY scripts/aerial/run.py --part tune --every 1 --debug 20 --variant $V \
       --run-id $RID --map $MAP --half $HALF --config configs/aerial/ft/$C.toml --strip $ST \
-      --backend cuda_tri --map-select cap_random:0.2 --map-dir $MD ${CVAR:+--count-variant $CVAR} ${CMV:+--count-map-variant $CMV} ${NIM:+--notinmap-radius $NIM} ${SORACLE:+--strip-oracle} > /dev/null 2>&1 \
+      --backend cuda_tri ${SEL:---map-select cap_random:0.2} ${MAPTAKE:+--map-take $MAPTAKE} --map-dir $MD ${CVAR:+--count-variant $CVAR} ${CMV:+--count-map-variant $CMV} ${NIM:+--notinmap-radius $NIM} ${SORACLE:+--strip-oracle} > /dev/null 2>&1 \
       || echo "FAILED $RID"
   done
 done

@@ -1,4 +1,4 @@
-# Night 2026-11-23, agent features (tune only): cap 64M, lookup tolerance 2.5 m, edge directions 10 / 10 deg.
+# Night 2026-11-23, agent features (tune only): c64_f10n10 with the lookup tolerance 2.5 m.
 [run]
 height = 80.0
 height_source = "rangefinder"

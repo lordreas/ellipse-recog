@@ -82,6 +82,7 @@ def main():
     ap.add_argument('--count-variant', default=None, help='a det variant counted instead of the triple landmarks '
                     '(query and map; its own detector gives the map directions; option of 2026-11-23)')
     ap.add_argument('--count-map-variant', default=None, help='map side of the count set (default: --count-variant)')
+    ap.add_argument('--map-take', type=int, default=0, help='neighbours of the map pool (default: the query take)')
     ap.add_argument('--map-dir', default=None, help='detector whose dir1 gives the map directions (same points; options dir_filter_deg / dir_count_deg of cuda_tri)')
     ap.add_argument('--distractors', type=float, default=0.0,
                     help='km2 of map: the real satellite landmarks plus mirrored, turned copies (aerial/distractors.py; '
@@ -170,7 +171,12 @@ def main():
                                    'km2_real': km2_real})
         eng = make_engine(mp, tu, hu)
         del tu, hu
-    key = hashlib.sha1(json.dumps([a.map, a.half, a.exclude_flight, map_key(cfg)], sort_keys=True,
+    cfg_map = cfg                                     # map tuples: --map-take builds them with more neighbours than
+    if a.map_take:                                    # the query pool uses (option of 2026-11-23; cuda_tri)
+        import copy
+        cfg_map = copy.deepcopy(cfg)
+        cfg_map.take = int(a.map_take)
+    key = hashlib.sha1(json.dumps([a.map, a.half, a.exclude_flight, map_key(cfg_map)], sort_keys=True,
                                   default=str).encode()).hexdigest()[:12]
     mpath = f'{OUT}/maps/{a.map}_h{int(a.half)}_{key}.npz'
     if a.distractors:
@@ -183,13 +189,18 @@ def main():
             tu, hu = z['tuples'], z['hashes']
         else:
             from ellipse_recog.aerial.blocktuples import block_tuples
-            tu, hu = block_tuples(mp.x, cfg, log=lambda s: print(s, flush=True))
+            tu, hu = block_tuples(mp.x, cfg_map, log=lambda s: print(s, flush=True))
             os.makedirs(os.path.dirname(bpath), exist_ok=True)
             np.savez(bpath, tuples=tu, hashes=hu)
         eng = make_engine(mp, tu, hu)
         del tu, hu
     elif a.backend == 'core' and os.path.exists(mpath) and len(mp) > 20000:   # large maps: tuples built once
         eng = Engine.load(mpath, cfg)
+    elif a.map_take and a.backend == 'cuda_tri':
+        from ellipse_recog.core.tuples import map_tuples
+        tu, hu = map_tuples(np.asarray(mp.x, np.float64), None, cfg_map)
+        eng = make_engine(mp, tu, hu)
+        del tu, hu
     else:
         eng = make_engine(mp)
         if a.backend == 'core' and len(mp) > 20000 and not a.distractors:

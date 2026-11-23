@@ -403,6 +403,30 @@ again / chance at 3 m (`ft_local_split.py`; miss clusters = frames 616-1241, 606
   150-175 count landmarks per image; map 11,800 per km2 (about 29 million points at 2,460 km2, about 4 GB of
   chunk files), detector 3.7 s per km2 plus the tile decode on one core.
 
+**Funnel of the true votes (ORACLE, 625 km2, single images, frozen variant + dense count;
+`scripts/aerial/ft_funnel.py`, `diag/ft_funnel_ft-tune-B12.5km-c64_f10n10_cd12k-s0.csv`).** Median query triples per
+query at each step on the way to a true vote at the true pose; "verified" = the true group among the 8 groups of the
+single-map run:
+
+| Step | Verified (92 queries) | Vote loses (112) |
+|---|---|---|
+| formed (the pool rule on the query, duplicates removed) | 1,206 | 1,054 |
+| all 3 corners found again (2 m), among all formed | 75 | 19.5 |
+| kept by the query cap (1,024, largest span first) | 1,024 | 1,024 |
+| all 3 corners found again, among the kept | 64.5 | 18 |
+| the map triple of those corners is in the map pool (8 nearest on the map side) | 43 | 11 |
+| it survives the stop list (cap_random 20%) | 31 | 7 |
+| it passes the lookup tolerance (2 m, Euclidean over the 5 numbers) | 20.5 | 5 |
+| it passes the direction test (10 deg) | 16 | 2 |
+
+- The largest loss is the corners: only 6% of the query triples have all three corners found again (2% for the
+  queries whose vote loses).
+- After that, each step loses a fifth to a third: the map pool (the 8 nearest neighbours of a corner differ between
+  the views), the stop list (built when the candidates had to be limited), the lookup tolerance and the direction
+  test. With the direction test removing 97% of the chance candidates, the lead asked for E1-E3 below.
+
+E_RUNS
+
 ## F. The direction in the lookup key (design note, not built)
 
 Today the lookup enumerates every candidate within the tolerance of the 5-number triple descriptor and the direction

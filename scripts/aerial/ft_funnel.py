@@ -39,7 +39,7 @@ from ellipse_recog.core.triples import _descriptor  # noqa: E402
 from ellipse_recog.core.tuples import select_map_tuples  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-STEPS = ['formed', 'capped', 'found', 'in_pool', 'stop_list', 'lookup', 'direction']
+STEPS = ['formed', 'found_all', 'capped', 'found', 'in_pool', 'stop_list', 'lookup', 'direction']
 
 
 def wrap(d, period):
@@ -119,9 +119,12 @@ def main():
             span = np.max(np.linalg.norm(P[:, :, None] - P[:, None, :], axis=-1), axis=(1, 2))
             qt = qt[np.argsort(-span, kind='stable')]
         n = dict(formed=len(qt))
+        mall = v['mq'][qt] if len(qt) else np.zeros((0, 3), int)          # found again among all formed (no cap)
+        n['found_all'] = int(np.sum(np.all(mall >= 0, 1) & (mall[:, 0] != mall[:, 1]) & (mall[:, 0] != mall[:, 2])
+                                    & (mall[:, 1] != mall[:, 2]))) if len(qt) else 0
         qc = qt[:int(cfg.query_cap)]
         n['capped'] = len(qc)
-        c = dict.fromkeys(STEPS[2:], 0)
+        c = dict.fromkeys(STEPS[3:], 0)
         for tri in qc:
             m3 = v['mq'][tri]
             if np.any(m3 < 0) or len(set(m3.tolist())) < 3:
