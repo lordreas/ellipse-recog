@@ -87,7 +87,7 @@ def evaluate(rdir: str, st: int, B: int, cfg, run: dict, run_id: str, drop: set,
         h_true = heading(R_true)
         n = int(qz['n'][k])
         C, Vt, T, Hd, Pc, Ix, BV, BK = [], [], [], [], [], [], [], []
-        fits = cand = 0
+        fits = cand = cand_dir = 0
         ms = ms_vote = ms_choose = ms_verify = 0.0
         gpu = 0.0
         votes_true, rank_chosen, n_more, oc_count, oc_pairs, cat = 0, -1, -1, -1, -1, -1
@@ -104,6 +104,7 @@ def evaluate(rdir: str, st: int, B: int, cfg, run: dict, run_id: str, drop: set,
             BK.append(z['g_key'][k, :B][m].astype(np.int64))
             fits += int(z['fits'][k])
             cand += int(z['candidates'][k])
+            cand_dir += int(z['candidates_dir'][k]) if 'candidates_dir' in z.files else -1
             ms += float(z['ms'][k])
             ms_vote += float(z['ms_vote'][k])
             ms_choose += float(z['ms_choose'][k])
@@ -139,7 +140,7 @@ def evaluate(rdir: str, st: int, B: int, cfg, run: dict, run_id: str, drop: set,
                    found_5=False, found_25=False, wrong_place=False, count=0, score=-np.inf, count_other=np.nan,
                    candidates=cand, fits=fits, groups=len(cnt), true_rank=-1, best_count=0, log10_nfa=np.nan,
                    engine_ms=ms, front_ms=np.nan, e=float(qz['e'][k]), n_=float(qz['n_'][k]), near=False,
-                   pieces=len(P), ms_vote=ms_vote, ms_choose=ms_choose, ms_verify=ms_verify, gpu_peak_mb=gpu,
+                   pieces=len(P), candidates_dir=cand_dir, ms_vote=ms_vote, ms_choose=ms_choose, ms_verify=ms_verify, gpu_peak_mb=gpu,
                    true_count=-1, true_votes=-1, true_rank_votes=-1, true_rank_merged=-1, best_wrong=0,
                    votes_true_bin=votes_true, bins_more=n_more, rank_chosen=rank_chosen, oc_count=oc_count,
                    oc_pairs=oc_pairs, count_at_true=cat, top_piece=-1)

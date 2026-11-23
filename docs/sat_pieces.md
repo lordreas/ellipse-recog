@@ -144,4 +144,32 @@ Reading:
   largest values of a sample with an exponential tail is about one scale, whatever the sample size); this is the
   reason to try it on the larger maps with the same threshold (sections 6 and 7).
 
-(sections 6 to 10 follow)
+(sections 6 to 8 follow)
+
+## 9. The same method for LiDAR (step 8; not run)
+
+The piece method changes nothing in the matching: a piece is an ordinary map of the engine (map objects, map triples
+after the stop list, lookup layout, count grid, chance table), and the query runs the stages of
+`TripleBackend.run_compact` on it. What is new is the order of work and the global step:
+
+- **Pieces along the route.** A LiDAR map is a drive, not a square. Cut it into pieces by distance along the route
+  (or by squares of the ground plane, which is the same code: `PieceGrid` on x, y): a piece owns the map triples
+  whose first object lies in its part, widened by an overlap of one query radius (the LiDAR query reaches about 50-80
+  m; the triple span is at most `max_span`), and holds the objects of its part plus that overlap plus the count
+  radius. The stop list (`cap_random`) is then computed per piece on the global object ids, as here.
+- **Memory.** A piece needs the GPU memory of a small map (about 18 bytes per map triple plus about 91 bytes per
+  candidate of the piece). All pieces can stay on the GPU when their sum fits (2,460 km2 of satellite map: about 3 GB);
+  otherwise they are loaded in turn. Host memory of the build is one piece.
+- **Global step.** The groups of all pieces are pooled, duplicates of the overlap are removed, the decision sees the
+  fits of all pieces as its tests (`decide_nfa`, unchanged), or a calibrated rule (section 5).
+
+What must change in `methods/ours_gpu.py` (an option, off by default, so that the LiDAR reference stays the same):
+`_load_map_tri` builds one `TripleBackend` per piece (from the engine cache of the whole map, split by the first
+object of each triple, as `pc_run.py --split-single` does, or from per-piece caches), with its own count grid and
+chance table; `run_backend` loops over the pieces (or over the pieces near a position prior, if one is given) and
+concatenates the group arrays (`count`, `votes`, `t`, `R`, `R_pool`, `t_pool`, matches with piece-local object ids
+mapped back to global ids); `_decide` takes the chance and the local term from the top group's piece
+(`_shift_counts` with that piece's count grid) and the fits summed over pieces. `n_views` (the minimum number of
+tests) stays a property of the whole map. Nothing in `core`, `gpu` or `cpu` changes for the piece method itself
+(the code of this night is in `aerial/pieces.py` and calls the backend stages; the only kernels it adds are a choose
+for more than 64 groups and a per-candidate bin-key pass, both in `aerial/pieces.py`).
