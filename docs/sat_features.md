@@ -290,10 +290,9 @@ With the dense count set (section E: 12,000 corners per km2 with o4 directions, 
 | 625 km2 | 72 / 59 | 78 / 61 | 91 / 67 |
 
 The count set changes only the decision (the true group comes first as often as before); it answers 13-15 more
-single images. Strip length (25 km2, with the count set): single image 105, strip of 3 images 100, of 5 91, of 7 84
-(true group first 126 / 125 / 119 / 102): with the direction, longer strips lose. Probable reason (not measured): the
-image motion that joins the strip adds error to the triples and to the directions. This was checked and is NOT the
-cause: an ORACLE strip joined with the true relative poses of its images (`run.py --strip-oracle`, diagnosis only)
+single images (6 at 625 km2). Strip length (25 km2, with the count set): single image 105, strip of 3 images 100,
+of 5 91, of 7 84 (true group first 126 / 125 / 119 / 102): with the direction, longer strips lost. A first guess,
+the image motion that joins the strip, is NOT the cause: an ORACLE strip joined with the true relative poses of its images (`run.py --strip-oracle`, diagnosis only)
 finds less (strip of 3: 87, strip of 7: 76; true group first 112 / 84). The cause is the query cap of 1,024
 triples: with 4,096 (`configs/aerial/ft/c64_q4k_f10n10.toml`) the strip of 7 finds 112 (true group first 131,
 0 wrong), above the single image (105; with the cap of 4,096 the single image gives 103: the cap hardly binds for
