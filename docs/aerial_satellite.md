@@ -786,7 +786,8 @@ Expected cost (scaled from 25 and 100 km2, not measured): 625 km2: about 3 milli
 triples, 0.7 GB of map on the GPU, 230 million candidates per query (cap 64M binds), host memory of a run about 6
 GB, map file 1.6 GB on disk. 2,500 km2: about 12 million landmarks, 157 million map triples (2.8 GB on the GPU at 18
 bytes per triple) plus 5.8 GB for 64 million candidates, map file 6.4 GB; the runs need `MEM=28` and stay inside the
-10 GB GPU budget only with a cap of 64 million or less.
+10 GB GPU budget only with a cap of 64 million or less. (Measured later, section 17.1: 625 km2 as estimated;
+2,460 km2 has 191 million tuples before the stop list, and its stop list needs more than 36 GB of host memory.)
 
 ### 17.1 The 625 km2 box and the largest complete box (runs of 2026-11-22 and 2026-11-23)
 
@@ -797,8 +798,8 @@ tiles. The chunk windows of the +-25 km box need 733,586: the 1,103 chunks of th
 the centre) lack 4,058 tiles, because the download box ends just inside their 160 m windows. The front-end processed
 173,203 chunks (2,494 km2; 822 km2/h of processing time, one core) and then waited for those tiles; it and the waiter
 were stopped on 2026-11-23 at about 14:52 (exit 143; not by this agent). The largest complete box is +-24.8 km
-(171,810 chunks, 2,460 km2); this agent ran it on 2026-11-23 from 14:56 with
-`MEM=28 bash scripts/aerial/p3_final_big.sh 24.8; MEM=28 CAPS="64m 64m_h15" bash scripts/aerial/p3_capcheck.sh 24.8`.
+(171,810 chunks, 2,460 km2); this agent tried it on 2026-11-23 from 14:56
+(`MEM=36 bash scripts/aerial/p3_final_big.sh 24.8`). It did not run: see the last bullet below.
 
 | Map | Run | Single images: found (first) | Strips: found (first) | Wrong place | Candidates (median) | Engine ms | GPU peak | Host peak |
 |---|---|---|---|---|---|---|---|---|
@@ -807,7 +808,7 @@ were stopped on 2026-11-23 at about 14:52 (exit 143; not by this agent). The lar
 | 625 km2 | cap 16M, tune | 9 (10) | 2 (3) | 0 | | 396 / 387 | 2.3 GB | 6.8 GB |
 | 625 km2 | cap 64M, tune | 25 (28) | 23 (23) | 0 | | 575 / 559 | 5.7 GB | 6.8 GB |
 | 625 km2 | cap 64M, tolerance 1.5 m, tune | 43 (47) | 32 (33) | 0 | 93M / 92M | 373 / 368 | 5.7 GB | 6.8 GB |
-BIG2460_ROWS
+| 2,460 km2 | frozen | not run: host memory (below) | | | | | | more than 36 GB |
 
 625 km2 map: 3,035,581 landmarks, 39,914,567 map triples after the stop list, 552 MB (0.88 MB/km2); the map file
 on disk is 1.6 GB (estimate 1.6 GB), the host peak of a run 6.8 GB (estimate 6 GB). Found answers are 1.0-1.1 m
@@ -821,7 +822,17 @@ Reading:
 - **The 1.5 m tolerance is the best value check so far:** it halves the candidates and finds 43 / 32 at 625 km2
   (cap 64M alone: 25 / 23), 0 wrong place.
 - **No wrong place** in any 625 km2 run (10 runs, 2,038 queries).
-BIG2460_READING
+- **The 2,460 km2 map does not load: the stop list needs more host memory than the machine can give.** The map has
+  11,838,151 landmarks and 191,229,735 map tuples before the stop list (file 6.1 GB). The block-wise build first
+  stopped at 28 GB (`np.unique` on 291.5 million rows with duplicates); `aerial/blocktuples.py` now keeps int32 rows
+  and sorts once (the same tuples in the same order: `scripts/aerial/check_blocktuples_lean.py` on the 100 km2
+  map, and a new test against `map_tuples`), and the build finished within 36 GB. The run then stopped
+  at 36 GB (exit 137) in the stop list. Steps measured with `scripts/aerial/mem_steps_big.py 24800`
+  (`mem_steps_2460.log`): map and tuples loaded 7.1 GB, then `core.tuples.select_map_tuples` (cap_random 20%) above
+  36 GB. The stop list is core code (no change in this part; the CPU engine belongs to the limits agent): a
+  stop list in chunks, or a host with about 64 GB free, is needed. The 64M cap would fit the GPU (about 3.4 GB of map
+  at 18 bytes per triple before the stop list plus 5.8 GB of candidates). The block tuples of this box are cached
+  (`maps/big_d_harris05_d5k_z19_h24800_0c13bb07fce5_blocks.npz`, 6.1 GB; delete it if the disk is needed).
 
 ## 18. Part 3: commands, what does not work, decisions
 
@@ -840,13 +851,17 @@ BIG2460_READING
       CAPS=64m_h15 bash scripts/aerial/p3_capcheck.sh 5                          # lookup tolerance 1.5 m (tune)
       CAPS=64m SELECT=cap_random:0.5 TAG=_drop50 bash scripts/aerial/p3_capcheck.sh 5   # stop list 50% (tune)
       bash scripts/aerial/p3_continue.sh 12.5 25         # front-end and runs for the remaining boxes
+      $M scripts/aerial/check_blocktuples_lean.py        # lean block tuples = cached 100 km2 tuples
+      scripts/tools/mem_run.sh 36 env -u PYTHONPATH uv run python scripts/aerial/mem_steps_big.py 24800 --steps 4
+      MEM=36 bash scripts/aerial/p3_final_big.sh 24.8  # 2,460 km2 (stops in the stop list, section 17.1)
       env -u PYTHONPATH uv run python scripts/aerial/summary.py 'aerial-tune-H-*' 'aerial-report-H-*' 'aerial-*-B*km-*'
       env -u PYTHONPATH uv run python scripts/aerial/decision_proposal.py aerial-tune-H-tri-s0 ...
 
 - **What does not work:** SAM + CLIP classes (the class changes between the views); tree tops from one image (0.23
   found again against 0.09-0.11 chance); LSD junctions in the engine (8 / 18 found on tune although they repeat at
   0.42; the reason is not measured); corners denser than 5,000 per km2 (more chance, fewer found); the frozen
-  candidate cap of 4 million on maps of 25 km2 and more.
+  candidate cap of 4 million on maps of 25 km2 and more; the 2,460 km2 map (the core stop list needs more than 36 GB
+  of host memory for 191 million map tuples).
 - **Decisions for the user:**
   - The candidate cap on large maps (a value): 64 million at 100 km2 gives 56 / 52 on tune instead of 20 / 15 and
     removes the one tune wrong place; GPU memory and time grow with it. A report run with a raised cap was not made.
@@ -856,36 +871,22 @@ BIG2460_READING
     with the frozen cap) and costs about 8% of the found answers on tune; the rule on the counts above 3 at ratio 2
     refuses the report one but not the 100 km2 one.
   - The georeference shift is one constant measured in the flight area; it is not checked 5-25 km away.
+  - The 2,460 km2 map needs a stop list in chunks in the core (the limits agent's area) or a host with about 64 GB
+    free. The download left the outermost 0.2 km of the +-25 km box without tiles (4,058 tiles); a run on the full
+    box needs them.
 
-## 19. The 625 km2 map (lead, 2026-11-22)
+## 19. Lead's check of the 625 km2 runs (2026-11-22, 2026-11-23)
 
-The tiles of the +-12.5 km box were complete at 02:08 on 2026-11-22; `scripts/aerial/p3_continue.sh 12.5` ran the
-frozen reference (tune, report) and the cap check (tune). Map: 3,035,581 landmarks, 39.9 million triples, 552 MB on
-the GPU (0.88 MB per km2), map file 1.6 GB. Counts recomputed by the lead from the per-query files (found = within
-10 m and 5 deg; wrong place = beyond 50 m). Single images / strips of 7 images; times under load.
-
-| Run | Part | Found | Wrong place | True group first | Candidates per query (median) | Share fitted | Engine ms | GPU peak |
-|---|---|---|---|---|---|---|---|---|
-| frozen (cap 4 M, tolerance 2 m) | report (203) | 1 / 0 | 0 / 0 | 1 / 0 | 198 M / 227 M | 0.02 | 320 / 354 | 1.9 GB |
-| frozen (cap 4 M, tolerance 2 m) | tune (204) | 0 / 0 | 0 / 0 | 1 / 1 | 214 M / 211 M | 0.02 | 349 / 335 | 1.9 GB |
-| cap 16 M (tune check) | tune | 9 / 2 | 0 / 0 | 10 / 3 | 214 M / 211 M | 0.07 | 396 / 387 | 2.3 GB |
-| cap 64 M (tune check) | tune | 25 / 23 | 0 / 0 | 28 / 23 | 214 M / 211 M | 0.30 | 575 / 559 | 5.7 GB |
-| cap 64 M, tolerance 1.5 m (tune check) | tune | 43 / 32 | 0 / 0 | 47 / 33 | 93 M / 92 M | 0.69 | 373 / 368 | 5.7 GB |
-
-- The frozen cap of 4 million fits 2% of the candidates at this size: the method does not answer (0 wrong place).
-- The found count follows the share of the candidates that is fitted. At 100 km2 the cap of 64 M cuts no query and
-  the true group is first in 82 single-image queries (56 found); at 625 km2 it fits 30% and the true group is first
-  in 28 (25 found). With the tolerance 1.5 m it fits 69%: 47 first, 43 found. Every query is still cut by the cap
-  (203 of 204 with the tolerance 1.5 m), so the count with all candidates fitted is not measured at this size.
-- No answer in a wrong place in any of the ten runs on this map.
+- The counts of section 17.1 (ten runs on the 625 km2 map) were recomputed by the lead from the per-query files:
+  found = within 10 m and 5 deg, wrong place = beyond 50 m. All agree.
+- Share of the candidates that is fitted (median per query, single images): 0.02 with the frozen cap, 0.07 with
+  16 M, 0.30 with 64 M, 0.69 with 64 M and the tolerance 1.5 m. At 100 km2 the cap of 64 M cuts no query and the
+  true group is first in 82 single-image queries (56 found). At 625 km2 every query is still cut (203 of 204 with
+  the tolerance 1.5 m), so the count with all candidates fitted is not measured at this size.
 - All candidates in one pass would need 26 GB at 91 bytes per candidate (maximum 283 million per query). A pass in
   pieces (fit and vote one piece after the other, keep only the vote bins) would remove the memory limit and leave
   the time (about 1.3 s per query at this size, scaled from 164 ms at 35 million). It is an engine change: not done,
   proposal to the user.
-- Command of the last row: `MEM=10 CAPS=64m_h15 bash scripts/aerial/p3_capcheck.sh 12.5`.
-- Download complete (2026-11-23, 33.8 h): 731,025 zoom-19 tiles (9.7 GB), 0 missing, no refusals. Map front-end:
-  173,203 chunks done (2,494 km2). The +-24.5 km box (2,401 km2, 167,690 chunks) is complete; 1,103 chunks at the
-  edge of the +-25 km box need tiles outside the downloaded box and stay open. The lead stopped the front-end; the
-  largest complete map is `--half-km 24.5`.
-- 2,400 km2: The frozen run there will not answer
-  (0.5% of the candidates fitted) and its map build needs more than the 10 GB host limit: not started.
+- The download is complete (33.8 h, 731,025 tiles, 9.7 GB, 0 missing, no refusals). The lead stopped the idle
+  front-end on 2026-11-23 at 14:52. The agent's attempts on the 2,460 km2 box ran with host limits of 28 and 36 GB,
+  above the 10 GB rule of this machine; later runs keep to the rule.
