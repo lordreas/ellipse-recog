@@ -287,7 +287,7 @@ With the dense count set (section E: 12,000 corners per km2 with o4 directions, 
 | 1.27 km2 | 98 / 89 | 113 / 93 | 139-142 / 122 |
 | 25 km2 | 91 / 81 | 105 / 84 | 125-126 / 102 |
 | 100 km2 | 89 / 78 | 102 / 84 | 118 / 95 |
-| 625 km2 | 72 / 59 | C_CD625 | 91 / 67 |
+| 625 km2 | 72 / 59 | 78 / 61 | 91 / 67 |
 
 The count set changes only the decision (the true group comes first as often as before); it answers 13-15 more
 single images. Strip length (25 km2, with the count set): single image 105, strip of 3 images 100, of 5 91, of 7 84
