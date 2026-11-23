@@ -50,22 +50,33 @@ SETS = [  # (set name, per-query csv of the frozen rule, scores npz, which hypot
 
 
 def main():
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--tag', default='', help='suffix of the list files (pairs<tag>.txt / .csv)')
+    ap.add_argument('--set', nargs=5, action='append', metavar=('NAME', 'CSV', 'NPZ', 'WHICH', 'LABEL'),
+                    help="other sets instead of the tune sets; WHICH: found | nim | chosen | accepted (every hypothesis "
+                         "the gradient rule accepts; label 1 if found, 0 if wrong place, -1 if near; LABEL is then "
+                         "ignored unless the run is a control)")
+    a = ap.parse_args()
     os.makedirs(f'{DIR}/img', exist_ok=True)
     S = IC.SatSampler()
     marg = int(round(MARGIN_M / IC.G0))
     rows, lines = [], []
-    for name, csv, npz, which, label in SETS:
+    sets = [(n, c, z, w, int(lb)) for n, c, z, w, lb in a.set] if a.set else SETS
+    for name, csv, npz, which, label in sets:
         df = pd.read_csv(f'{RES}/{csv}')
         z = np.load(f'{RES}/{npz}')
+        col = 'chosen'
         if which == 'found':
             sel = df[df.found & df.accepted]
-            col = 'chosen'
         elif which == 'nim':
             sel = df[df.nim_chosen >= 0]
             col = 'nim_chosen'
+        elif which == 'accepted':
+            sel = df[df.accepted].copy()
+            sel['lab'] = np.where(sel.found, 1, np.where(sel.wrong_place, 0, -1))
         else:
             sel = df[df.chosen >= 0]
-            col = 'chosen'
         for _, r in sel.iterrows():
             fr, j = int(r.frame), int(r[col])
             k = int(np.flatnonzero(z['frame'] == fr)[0])
@@ -78,11 +89,12 @@ def main():
                                   color=True)
                 cv2.imwrite(b, sat)
             sc = float(z['z'][k, j].astype(float).mean())
-            rows.append(dict(name=pn, set=name, frame=fr, hyp=j, half=r.half, label=label, grad_score=sc, margin_px=marg))
+            lab = int(r.lab) if which == 'accepted' else label
+            rows.append(dict(name=pn, set=name, frame=fr, hyp=j, half=r.half, label=lab, grad_score=sc, margin_px=marg))
             lines.append(f'{pn} {IC.IMG}/{fr:06d}.png {b}')
         print(name, len(sel), flush=True)
-    pd.DataFrame(rows).to_csv(f'{DIR}/pairs.csv', index=False)
-    open(f'{DIR}/pairs.txt', 'w').write('\n'.join(lines) + '\n')
+    pd.DataFrame(rows).to_csv(f'{DIR}/pairs{a.tag}.csv', index=False)
+    open(f'{DIR}/pairs{a.tag}.txt', 'w').write('\n'.join(lines) + '\n')
     print(len(rows), 'pairs')
 
 

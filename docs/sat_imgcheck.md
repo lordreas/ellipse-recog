@@ -204,14 +204,51 @@ hypothesis is wrong). Thresholds: the frozen ones (single 5.057, strips 4.813 at
 - **N = 20 against N = 100 at 625 km2** (per piece): N = 20 loses 5 single images (146 against 151) and 7 strips (136
   against 143) and has no false acceptance; N = 100 costs 5 times more time.
 
-## 6. Cost
+## 6. 2,460 km2 with the frozen rule and the thresholds of 100 km2 unchanged (tune part)
+
+Hypothesis files of the pieces agent: 100 pieces of 5 km with 200 m overlap, direction on, 512 bins per piece, the
+100 best merged hypotheses by count (`pc-hyp-pc-tune-B24.8km-P5o200-dir-g512-s{0,3}`). Control: the 4 pieces of the
+flight area left out (2,360 km2 of map; no other piece holds a landmark within 3.8 km of the flight box;
+`...-s{0,3}-nim`). Files `results/ic-tune-B24.8km-P5o200-dir-g512-s{0,3}[-nim]-grad05-mean_z-thrall-n{5,20,100}.csv`
+(`-thrhalf`: the half thresholds; same counts in every row).
+
+| Query | N | Geometry: found (true first) | True in N (pieces agent's oracle) | Found | Near | Wrong place | Own control accepted | Pieces agent's control accepted |
+|---|---|---|---|---|---|---|---|---|
+| single image | 5 | 21 (93) | 104 | **104** | 0 | **0** | 0 / 204 | **0** / 204 |
+| single image | 20 | 21 (93) | 122 | **122** | 1 | **0** | 0 / 204 | **0** / 204 |
+| single image | 100 | 21 (93) | 143 | **143** | 1 | **0** | 0 / 204 | **0** / 204 |
+| strip of 7 | 5 | 43 (115) | 121 | **121** | 0 | **0** | 0 / 204 | **0** / 204 |
+| strip of 7 | 20 | 43 (115) | 126 | **126** | 0 | **0** | 0 / 204 | **0** / 204 |
+| strip of 7 | 100 | 43 (115) | 135 | **135** | 1 | **0** | 0 / 204 | **0** / 204 |
+
+- **Found = true in N in every row:** the image check accepts the true hypothesis of every query in which the vote
+  puts it among the first N, and accepts nothing else (0 wrong places, 0 acceptances in 4 x 204 control queries).
+  Against the geometry-only rule: 143 against 21 single images, 135 against 43 strips (N = 100).
+- The near answer is frame 12891 again (heading 7-9 deg off, the place right).
+- **Tail of the wrong scores** (mean z, all wrong hypotheses, N = 100) against 100 and 625 km2:
+
+| Run | Wrong hypotheses | 99th percentile u | Mean excess beta | 99.9th percentile | Largest | Threshold the run would fit itself | Above the frozen thresholds |
+|---|---|---|---|---|---|---|---|
+| 100 km2 single / strips | 20,143 / 20,191 | 3.25 / 3.23 | 0.261 / 0.229 | 3.83 / 3.77 | 4.74 / 4.48 | 5.06 / 4.81 | 0 / 0 |
+| 625 km2 per piece single / strips | 20,227 / 20,223 | 3.10 / 3.11 | 0.252 / 0.295 | 3.63 / 3.83 | 4.32 / 5.25 | 4.84 / 5.15 | 0 / 1 |
+| 2,460 km2 single / strips | 20,252 / 20,250 | 3.11 / 3.09 | 0.248 / 0.254 | 3.68 / 3.64 | 4.39 / 4.43 | 4.82 / 4.85 | 0 / 0 |
+| 2,460 km2 control single / strips | 20,400 / 20,400 | 3.11 / 3.08 | 0.247 / 0.255 | 3.68 / 3.64 | 4.39 / 4.43 | 4.81 / 4.84 | 0 / 0 |
+
+  The tail does not grow with the map: the largest wrong score at 2,460 km2 is 4.39 / 4.43, 0.67 / 0.38 below the
+  frozen thresholds. The frame-5866 look-alike of 625 km2 is not among the 100 hypotheses of that strip at 2,460 km2.
+- **N:** N = 20 loses 21 single images and 9 strips against N = 100 (122 / 126 against 143 / 135), with no false
+  acceptance in either.
+- Time at 2,460 km2: 27.5-28.4 ms per hypothesis, 2.8 s per query at N = 100 (one thread, under load); host peak
+  157 MB.
+
+## 7. Cost
 
 - **Time per hypothesis** (one thread, `nice 10`, under load; three other agents on the machine): 27.4-27.6 ms at
-  100 km2, 20.0-23.2 ms at 625 km2 (median of the runs). Steps (median of 200 hypotheses at 625 km2): satellite
+  100 km2, 20.0-23.2 ms at 625 km2, 27.5-28.4 ms at 2,460 km2 (median of the runs). Steps (median of 200 hypotheses at 625 km2): satellite
   crop from the tiles 5.2 ms (JPEG decode and one affine warp), area resampling to 0.5 m 3.6 ms, gradient fields
   1.6 ms, six FFTs for the correlation 10.5 ms; total 21.7 ms. Per query: N = 100 2.0-2.8 s, N = 20 0.4-0.6 s
   (scales with N; the template FFT once per query is about 20 ms). The strip mosaic: 34.7 ms per hypothesis.
-- **GPU:** none. **Host memory:** below the 4 GB limit of the runs (one drone image, one crop and 512 decoded tiles
+- **GPU:** none. **Host memory:** 156-158 MB peak per run (one drone image, one crop and at most 256 decoded tiles
   of 192 KB in the cache).
 - **Per km2 of map:** the image check reads the satellite tiles at query time, so the tiles are part of the map:
   zoom 19 as stored, 9.7 GB for the 731,025 tiles of the +-25 km box (about 3.9 MB per km2, against 0.88 MB per km2

@@ -45,8 +45,11 @@ def pair_scores(z, margin_px: float, c0: float = 0.5, r_m: float = 3.0):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--out-dir', default=f'{DIR}/out')
+    ap.add_argument('--tag', default='', help='pair list pairs<tag>.csv (ic_roma_prep.py --tag)')
+    ap.add_argument('--apply', nargs=2, metavar=('SCORE', 'THR'), default=None,
+                    help='a frozen threshold: per set, how many pairs of each label are above it')
     a = ap.parse_args()
-    P = pd.read_csv(f'{DIR}/pairs.csv')
+    P = pd.read_csv(f'{DIR}/pairs{a.tag}.csv')
     rows = []
     for _, p in P.iterrows():
         f = f'{a.out_dir}/{p["name"]}.npz'
@@ -54,9 +57,18 @@ def main():
             continue
         rows.append({**p.to_dict(), **pair_scores(np.load(f), p.margin_px)})
     df = pd.DataFrame(rows)
-    df.to_csv(f'{DIR}/scores.csv', index=False)
-    print(f'{len(df)} pairs scored of {len(P)}; time per pair median {df.ms.median():.0f} ms (after the first), '
+    df.to_csv(f'{DIR}/scores{a.tag}.csv', index=False)
+    print(f'{len(df)} pairs scored of {len(P)}; time per pair median {df.ms.median():.0f} ms, '
           f'GPU peak {df.gpu_peak_mb.max():.0f} MB')
+    if a.apply:
+        s, thr = a.apply[0], float(a.apply[1])
+        df['kept'] = df[s] > thr
+        print(f'frozen second stage: {s} > {thr}; label 1 = found, 0 = wrong place, -1 = near')
+        print(df.groupby(['set', 'label']).agg(pairs=('kept', 'size'), kept=('kept', 'sum'), min_score=(s, 'min'),
+                                                max_score=(s, 'max')).to_string())
+        for _, r in df[(df.label == 0) & df.kept].iterrows():
+            print('  wrong kept:', r['name'], r[s])
+        return
     pos, neg = df[df.label == 1], df[df.label == 0]
     print('\nseparation (all tune pairs): score | positives min / 1st pct / median | negatives median / max | '
           'positives at or below the largest negative')
