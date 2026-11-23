@@ -325,8 +325,9 @@ images / strips, 0 wrong place in every run; `scripts/aerial/ft_front.sh`, `ft_f
 | second landmark type mixed in (map and query): LSD junctions | 72 / 37 | 50 / 28 |
 | second landmark type mixed in: LSD long-line mid points | 70 / 69 | 69 / 66 |
 | denser corners in the COUNT only, query side only (12,000 per km2 against the 5,000 map) | 93 / - | |
-| **denser corners in the COUNT only, query and map (12,000 per km2 with o4; triples stay 5,000)** | **113 / 93** | E_CD12K_25 |
+| **denser corners in the COUNT only, query and map (12,000 per km2 with o4; triples stay 5,000)** | **113 / 93** | **105 / 84** |
 | denser corners in the count only, 8,000 per km2 | 104 / 87 | |
+| denser corners in the count only, 16,000 per km2 | 113 / 95 | |
 
 Corner selection by a local rule (the strongest within r, no count per area; `harris05_l6`, `_l8`, `_l10`), found
 again / chance at 3 m (`ft_local_split.py`; miss clusters = frames 616-1241, 6066-6741, from 10266):
@@ -347,7 +348,11 @@ again / chance at 3 m (`ft_local_split.py`; miss clusters = frames 616-1241, 606
 - **The denser set in the count only helps**: the triples and votes stay those of the frozen variant, and the count
   of each group (and its chance table) uses 12,000 corners per km2 with o4 directions on both sides (option
   `count_x` of `aerial/tri_gpu.TriGpuEngine`, `run.py --count-variant d_harris05_d12k_ow4_z19`). On the query side
-  only, it does not help (93): the map must hold the same denser corners. Not-in-map test: E_CD12K_NIM.
+  only, it does not help (93 / 77; 25 km2: 85 / 74): the map must hold the same denser corners. Not-in-map
+  test (the place removed from the triple map and from the count set): 0 of 204 answered, single images and
+  strips. The gain ends at 12,000 per km2 (16,000: 113 / 95). Cost: 29 ms per drone image (22 ms with 5,000),
+  150-175 count landmarks per image; map 11,800 per km2 (about 29 million points at 2,460 km2, about 4 GB of
+  chunk files), detector 3.7 s per km2 plus the tile decode on one core.
 
 ## F. The direction in the lookup key (design note, not built)
 
