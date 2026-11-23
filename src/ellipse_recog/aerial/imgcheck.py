@@ -68,10 +68,10 @@ class SatSampler:
         cy = np.linalg.solve(A, y)
         return np.array([cx, cy])                     # 2 x 3: [x; y] = M @ [de, dn, 1]
 
-    def sample(self, head: float, t, nadir, shape, gsd: float = G0, margin_px: int = 0):
-        """Satellite gray image (float32) on the drone pixel grid extended by ``margin_px`` on every side, for the
-        hypothesis (heading ``head`` rad, position ``t`` east-north). Returns (image, valid). Pixel (i, j) of the
-        output is drone pixel (i - margin_px, j - margin_px)."""
+    def sample(self, head: float, t, nadir, shape, gsd: float = G0, margin_px: int = 0, color: bool = False):
+        """Satellite gray image (float32; with ``color`` the BGR uint8 image) on the drone pixel grid extended by
+        ``margin_px`` on every side, for the hypothesis (heading ``head`` rad, position ``t`` east-north). Returns
+        (image, valid). Pixel (i, j) of the output is drone pixel (i - margin_px, j - margin_px)."""
         h, w = shape
         H, W = h + 2 * margin_px, w + 2 * margin_px
         c, s = math.cos(head), math.sin(head)
@@ -101,12 +101,12 @@ class SatSampler:
                 big[(ty - ty0) * 256:(ty - ty0 + 1) * 256, (tx - tx0) * 256:(tx - tx0 + 1) * 256] = im
                 have[(ty - ty0) * 256:(ty - ty0 + 1) * 256, (tx - tx0) * 256:(tx - tx0 + 1) * 256] = 255
         Aff = np.c_[L, off - np.array([tx0 * 256 + 0.5, ty0 * 256 + 0.5])].astype(np.float64)
-        gray = cv2.cvtColor(big, cv2.COLOR_BGR2GRAY)
-        out = cv2.warpAffine(gray, Aff, (W, H), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+        src = big if color else cv2.cvtColor(big, cv2.COLOR_BGR2GRAY)
+        out = cv2.warpAffine(src, Aff, (W, H), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
                              borderMode=cv2.BORDER_CONSTANT, borderValue=0)
         valid = cv2.warpAffine(have, Aff, (W, H), flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP,
                                borderMode=cv2.BORDER_CONSTANT, borderValue=0) > 0
-        return out.astype(np.float32), valid
+        return (out if color else out.astype(np.float32)), valid
 
 
 def downsample(img, valid, f: int):
