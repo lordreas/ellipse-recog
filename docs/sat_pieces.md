@@ -289,6 +289,19 @@ list of 1,000: 49 = 31 + 4 + 15): the dense count puts more true groups first (1
 the ordering loss at this size. Every piece of the second pass read a complete count set (section 2). Engine time per
 query at 2,460 km2: 21 s (sum of 100 pieces, median), with up to four other processes on the GPU (first pass: 8 s).
 
+## 7c. Report part (the one run with the lead's go)
+
+Variant fixed on tune by the lead: the second pass (direction filter and count 10 deg, dense count set d12k, lookup
+tolerance 2 m, 512 bins per piece, 200 m overlap at 2,460 km2; single images `c64_f10n10`, strips `c64_q4k_f10n10`).
+Run from commit 468d4d4 (later commits change only the evaluation's file writing and documents):
+`bash scripts/aerial/pc_report.sh second 0` (single images, 100 / 625 / 2,460 km2) and
+`bash scripts/aerial/pc_report_sizes.sh second 3 "100 625"` and `... second 3 2460` (strips). Controls: 100 km2 a
+separate map without the flight area (`-nimmap`), 625 and 2,460 km2 the flight pieces left out (`-nim`). Lists:
+`results/pc-hyp[1000]-pc-report-<map>-<variant>-g512-s<0|3>[-nim|-nimmap].npz`; per-query CSVs
+`results/pc-report-*.csv`. No choice was made on report results. Every piece read a complete count set.
+
+(counts in section 7d at the end of the night)
+
 ## 8. Costs (per km2 of map and per query)
 
 **Map.** 4,810 landmarks and 77,700 map triples per km2 before the stop list (2,460 km2: 11,838,151 landmarks,
