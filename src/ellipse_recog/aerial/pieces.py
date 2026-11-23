@@ -144,6 +144,35 @@ def box_landmarks(map_name: str, half_m: float) -> np.ndarray:
     return x
 
 
+def box_dirs(map_name: str, half_m: float, det: str) -> np.ndarray:
+    """Directions of the map landmarks of the box (``satmap.map_dirs``: detector ``det`` at the same points, same
+    order as :func:`box_landmarks`), cached as one file."""
+    path = f'{PIECES}/dirs_{map_name}_h{int(half_m)}_{det}.npy'
+    if os.path.exists(path):
+        return np.load(path)
+    import tomllib
+    from .satmap import REPO, big_points
+    V = tomllib.load(open(f'{REPO}/configs/aerial/variants.toml', 'rb'))
+    x0 = box_landmarks(map_name, half_m)
+    x1, d1 = big_points({**V[map_name[4:]], 'det': det}, half_m / 1000.0, with_dir=True)
+    # the same points in the same order except where a chunk of the detector differs (2026-11-24: one chunk of the
+    # +-12.5 km box, 75 against 74 points): exact match by coordinates, NaN (no direction) where there is none
+    if x0.shape == x1.shape and np.array_equal(x0, x1):
+        d = np.asarray(d1, np.float64)
+    else:
+        import pandas as pd
+        a = pd.DataFrame({'x': x0[:, 0], 'y': x0[:, 1], 'i': np.arange(len(x0))})
+        b = pd.DataFrame({'x': x1[:, 0], 'y': x1[:, 1], 'd': np.asarray(d1, np.float64)}).drop_duplicates(['x', 'y'])
+        m = a.merge(b, on=['x', 'y'], how='left').sort_values('i')
+        d = m['d'].to_numpy()
+        hit = a.merge(b.assign(h=1), on=['x', 'y'], how='left').sort_values('i')['h'].notna().to_numpy()
+        print(f'box_dirs: {int((~hit).sum())} of {len(x0)} map points without a direction point (NaN)', flush=True)
+    os.makedirs(PIECES, exist_ok=True)
+    np.save(path + '.tmp.npy', d)
+    os.replace(path + '.tmp.npy', path)
+    return d
+
+
 def box_of(map_name: str, half_m: float):
     """The map box (lo, hi) of ``maps.build_map`` for the real larger maps (centre of ``satmap.big_points``)."""
     if not map_name.startswith('big_'):
@@ -420,12 +449,90 @@ def near_truth(c, t_true, head_true: float, cell: float, ang: float):
     return ((c[:, 0] - t_true[0]).abs() <= cell) & ((c[:, 1] - t_true[1]).abs() <= cell) & (d <= ang)
 
 
+# ---- the count with the direction test, on the GPU ------------------------------------------------------------------
+class GpuCount:
+    """``aerial/tri_gpu.DirCount`` (the features work, option of 2026-11-23) for many poses at once on the GPU: per
+    pose, each query object takes its nearest map object within the count radius among those whose direction agrees
+    (query direction turned by the pose heading against the map direction, modulo the period, within ``tol``; NaN =
+    no direction, always agrees), ties by map index; each map object keeps one query object; the count is the number
+    of matched map objects. ``tol = None``: the geometric count. float64 (as DirCount)."""
+
+    def __init__(self, xm: np.ndarray, mdir, radius: float, period: float):
+        import torch
+        self.r, self.period = float(radius), float(period)
+        self.cs = 2 * self.r
+        xy = np.asarray(xm, np.float64)[:, :2]
+        self.lo = xy.min(0) - self.cs
+        ij = np.floor((xy - self.lo) / self.cs).astype(np.int64)
+        self.n = ij.max(0) + 2
+        cid = ij[:, 0] * self.n[1] + ij[:, 1]
+        order = np.argsort(cid, kind='stable')
+        cnt = np.bincount(cid, minlength=int(self.n[0] * self.n[1]))
+        self.K = int(cnt.max())
+        dev = 'cuda'
+        self.obj = torch.as_tensor(order, device=dev)
+        self.start = torch.as_tensor(np.cumsum(cnt) - cnt, device=dev)
+        self.cnt = torch.as_tensor(cnt.astype(np.int64), device=dev)
+        self.xy = torch.as_tensor(xy, device=dev)
+        self.mdir = None if mdir is None else torch.as_tensor(np.asarray(mdir, np.float64), device=dev)
+        self.M = len(xy)
+
+    def count(self, R, t, xq, qdir=None, tol=None, chunk: int = 128):
+        """R (G, 3, 3), t (G, 3) numpy or torch; xq (N, 3) torch; qdir (N,) torch or None. Returns (G,) numpy."""
+        import torch
+        dev = self.xy.device
+        R = torch.as_tensor(np.asarray(R, np.float64) if not torch.is_tensor(R) else R, device=dev).reshape(-1, 3, 3)
+        t = torch.as_tensor(np.asarray(t, np.float64) if not torch.is_tensor(t) else t, device=dev).reshape(-1, 3)
+        out = []
+        for s in range(0, len(R), chunk):
+            out.append(self._count(R[s:s + chunk], t[s:s + chunk], xq, qdir, tol))
+        return torch.cat(out).cpu().numpy() if out else np.zeros(0, np.int64)
+
+    def _count(self, R, t, xq, qdir, tol):
+        import torch
+        G, N = len(R), len(xq)
+        p = torch.einsum('gij,nj->gni', R, xq)[..., :2] + t[:, None, :2]           # (G, N, 2)
+        lo = torch.as_tensor(self.lo, device=p.device)
+        b = torch.floor((p - self.r - lo) / self.cs).long()
+        nx, ny = int(self.n[0]), int(self.n[1])
+        k = torch.arange(max(self.K, 1), device=p.device)
+        objs, oks = [], []
+        for a in (0, 1):
+            for c in (0, 1):
+                cx, cy = b[..., 0] + a, b[..., 1] + c
+                inside = (cx >= 0) & (cx < nx) & (cy >= 0) & (cy < ny)
+                cid = torch.where(inside, cx * ny + cy, torch.zeros_like(cx))
+                st, ct = self.start[cid], torch.where(inside, self.cnt[cid], torch.zeros_like(cid))
+                idx = (st[..., None] + k).clamp_(max=self.M - 1)
+                objs.append(self.obj[idx])
+                oks.append(k < ct[..., None])
+        o = torch.cat(objs, -1)                                                     # (G, N, 4K)
+        ok = torch.cat(oks, -1)
+        d2 = ((self.xy[o] - p[:, :, None, :]) ** 2).sum(-1)
+        ok &= d2 <= self.r * self.r
+        if tol is not None and qdir is not None and self.mdir is not None:
+            head = torch.atan2(R[:, 1, 0], R[:, 0, 0])
+            md = self.mdir[o]
+            d = torch.remainder(qdir[None, :, None] + head[:, None, None] - md, self.period)
+            d = torch.minimum(d, self.period - d)
+            ok &= torch.isnan(md) | torch.isnan(qdir)[None, :, None] | (d <= tol)
+        d2 = torch.where(ok, d2, torch.full_like(d2, float('inf')))
+        dmin = d2.min(-1).values
+        has = torch.isfinite(dmin)
+        big = torch.full_like(o, self.M)
+        m = torch.where(ok & (d2 == dmin[..., None]), o, big).min(-1).values          # nearest, ties by index
+        g = torch.arange(G, device=p.device)[:, None].expand(G, N)
+        key = (g * (self.M + 1) + m)[has]
+        u = torch.unique(key)
+        return torch.bincount(u // (self.M + 1), minlength=G)
+
+
 # ---- one piece on the GPU ----------------------------------------------------------------------------------------
 class PieceEngine:
     """The engine of one piece: the stop list, the backend (in-place lookup, compact pipeline), the chance table."""
 
     def __init__(self, x: np.ndarray, tuples: np.ndarray, hashes: np.ndarray, cfg, map_select: dict | None = None,
-                 gid: np.ndarray | None = None, chance: bool = True, warmup: bool = False):
+                 gid: np.ndarray | None = None, chance: bool = True, warmup: bool = False, mdir=None):
         from ..core.decision import chance_table
         from ..core.tuples import select_map_tuples
         from ..gpu.backend_tri import TripleBackend
@@ -451,6 +558,17 @@ class PieceEngine:
         ij = np.floor((self.xm[:, :2] - self.flo) / self.fcell).astype(np.int64)
         self.fn = ij.max(0) + 1
         self.objcell = torch.as_tensor((ij[:, 0] * self.fn[1] + ij[:, 1]).astype(np.int32), device='cuda')
+        # direction options of the features work (2026-11-23; off by default): filter of the candidates (backend),
+        # count with the direction test (GpuCount); map directions per piece landmark (radians, NaN = none)
+        ex = cfg.extra
+        self.dir_period = math.radians(float(ex.get('dir_period_deg', 180.0)))
+        self.dir_filter = float(ex.get('dir_filter_deg', 0.0) or 0.0)
+        self.dir_count = float(ex.get('dir_count_deg', 0.0) or 0.0)
+        if (self.dir_filter > 0 or self.dir_count > 0) and mdir is None:
+            raise ValueError('the direction options need the map directions')
+        if self.dir_filter > 0:
+            self.backend.set_directions(mdir, self.dir_filter, math.degrees(self.dir_period))
+        self.counter = GpuCount(self.xm, mdir, float(cfg.count_radius), self.dir_period) if self.dir_count > 0 else None
         if warmup:
             self.backend.warmup(compact=True)
         self.load_s = time.perf_counter() - t0
@@ -473,9 +591,10 @@ class PieceEngine:
         return m
 
     @classmethod
-    def from_file(cls, path: str, cfg, map_select=None, **kw):
+    def from_file(cls, path: str, cfg, map_select=None, mdir_all=None, **kw):
         z = np.load(path)
-        pe = cls(z['x'], z['tuples'], z['hashes'], cfg, map_select, gid=z['gid'], **kw)
+        pe = cls(z['x'], z['tuples'], z['hashes'], cfg, map_select, gid=z['gid'],
+                 mdir=None if mdir_all is None else mdir_all[z['gid']], **kw)
         pe.c0, pe.c1, pe.p = z['c0'], z['c1'], int(z['p'])
         return pe
 
@@ -535,7 +654,7 @@ def _verify(pe, x, pool, cand, ok, gk, N: int, mem=None, cid=None, D: float = 0.
     return gout.cpu().numpy(), gvotes.cpu().numpy(), matches, (len(cm), len(cr))
 
 
-def _oracle_count(pe, x, pool, cand, ok, R3, t3, N: int, cid=None, D: float = 0.0):
+def _oracle_count(pe, x, pool, cand, ok, R3, t3, N: int, cid=None, D: float = 0.0, counter=None, qdir=None, tol=None):
     """Count of the engine's pooled and final fit started from the TRUE pose (oracle, evaluation only): every
     candidate whose three pairs fit the true pose within the regroup radius is a member (``regroup`` with one group
     at the true pose), then ``group_solve`` (pooled fit, count, final fit). Returns (pairs, count, t, heading)."""
@@ -565,11 +684,15 @@ def _oracle_count(pe, x, pool, cand, ok, R3, t3, N: int, cid=None, D: float = 0.
     gout, _ = KT.group_solve(pairs, bestq, bestm, ng, 1, x, be.xm, be.objects, be.radii, float(cfg.final_radius or 0.0))
     o = gout.cpu().numpy()[0]
     R = o[15:24].reshape(3, 3)
-    return int(o[0]), int(o[1]), o[24:27].copy(), float(math.atan2(R[1, 0], R[0, 0]))
+    cnt = int(o[1])
+    if counter is not None:                            # count with the direction test at the pooled pose
+        cnt = int(counter.count(o[3:12].reshape(1, 3, 3), o[12:15].reshape(1, 3), x, qdir, tol)[0])
+    return int(o[0]), cnt, o[24:27].copy(), float(math.atan2(R[1, 0], R[0, 0]))
 
 
 def run_piece(pe: PieceEngine, x_np: np.ndarray, B: int, order: str = 'stable', prefixes=(8, 32, 128, 512),
-              truth=None, oracle_count: bool = False, compact: bool = True, chooser: str = 'lattice') -> dict:
+              truth=None, oracle_count: bool = False, compact: bool = True, chooser: str = 'lattice',
+              qdir: np.ndarray | None = None, n_running: int = 32) -> dict:
     """One query on one piece: all candidates, both vote grids, ``B`` chosen bins verified in batches of 64.
     ``truth`` = (R_true (2, 2), t_true (2,)) for the oracle numbers (never used by the method's steps): the votes of
     the true bin (the best bin within one cell and one heading step of the truth), the number of bins with more votes,
@@ -588,7 +711,9 @@ def run_piece(pe: PieceEngine, x_np: np.ndarray, B: int, order: str = 'stable', 
                top=np.full(len(prefixes), -1), top_p=np.full(len(prefixes), np.nan),
                top_shc=np.zeros((len(prefixes), len(NFA_SHIFTS)), np.int64),
                votes_true=0, n_more=-1, rank_chosen=-1, oc_pairs=-1, oc_count=-1, oc_t=np.full(3, np.nan),
-               oc_head=np.nan, count_at_true=-1, n_members_list=0, n_regroup_list=0)
+               oc_head=np.nan, count_at_true=-1, n_members_list=0, n_regroup_list=0, candidates_dir=-1,
+               g_count_geo=np.zeros(0, np.int64), rt_idx=np.full(n_running, -1), rt_p=np.full(n_running, np.nan),
+               rt_shc=np.zeros((n_running, len(NFA_SHIFTS)), np.int64))
     if N < max(int(opt['min_landmarks']), 4) or be.T == 0:
         return out
     torch.cuda.synchronize()
@@ -599,8 +724,16 @@ def run_piece(pe: PieceEngine, x_np: np.ndarray, B: int, order: str = 'stable', 
     h, good = be.descriptors(x, pool, ntup)
     cand, n_all = be.grid.candidates(h, good, None, nper=6)
     del h, good
-    n = len(cand)
     out['candidates'] = int(n_all)
+    qd = tol = None
+    if pe.dir_filter > 0 or pe.dir_count > 0:
+        qd = torch.as_tensor(np.asarray(qdir, np.float64), device=x.device)
+        tol = math.radians(pe.dir_count) if pe.dir_count > 0 else None
+    if pe.dir_filter > 0:                              # option: direction test of the candidates (features work)
+        be.qdir = qd.float().contiguous()
+        cand = KS.dir_filter(cand, pool, x, be.grid.tup, be.xm, be.qdir, be.mdir, be.dir_period, be.dir_tol)
+        out['candidates_dir'] = len(cand)
+    n = len(cand)
     if not n:
         out['ms'] = (time.perf_counter() - t0) * 1e3
         return out
@@ -652,9 +785,24 @@ def run_piece(pe: PieceEngine, x_np: np.ndarray, B: int, order: str = 'stable', 
     out['ms_verify'] = (t3 - t2) * 1e3
     out['n_members_list'], out['n_regroup_list'] = nm, nr
     cnt, vts = go[:, 1].astype(np.int64), np.concatenate(vts).astype(np.int64) if vts else np.zeros(0, np.int64)
+    cnt_geo = cnt.copy()
+    if pe.counter is not None and G:                   # option: the count with the direction test (pooled poses)
+        cnt = pe.counter.count(go[:, 3:12].reshape(-1, 3, 3), go[:, 12:15], x, qd, tol).astype(np.int64)
+    pfac = min(1.0, 2 * tol / pe.dir_period) if tol is not None else 1.0   # chance of a direction agreement
     R = go[:, 15:24].reshape(-1, 3, 3)
     out.update(chosen=G, g_count=cnt, g_votes=vts, g_pairs=go[:, 0].astype(np.int64), g_t=go[:, 24:27].copy(),
-               g_head=np.arctan2(R[:, 1, 0], R[:, 0, 0]), g_bvotes=gv.cpu().numpy(), g_key=gkey.cpu().numpy())
+               g_head=np.arctan2(R[:, 1, 0], R[:, 0, 0]), g_bvotes=gv.cpu().numpy(), g_key=gkey.cpu().numpy(),
+               g_count_geo=cnt_geo)
+
+    def local_term(top):
+        if not (bool(opt.get('nfa_local', False)) and cnt[top] > 0):
+            return np.zeros(len(NFA_SHIFTS), np.int64)
+        if pe.counter is not None:
+            Rp = np.repeat(go[top, 3:12].reshape(1, 3, 3), len(NFA_SHIFTS), 0)
+            tp = go[top, 12:15][None] + np.c_[NFA_SHIFTS, np.zeros(len(NFA_SHIFTS))]
+            return pe.counter.count(Rp, tp, x, qd, tol)
+        return shift_counts(go[top, 3:12].reshape(3, 3), go[top, 12:15], NFA_SHIFTS, x, be.objects)
+
     # top group of every prefix: chance and local term (what the decision needs if it is the global top)
     for k, b in enumerate(prefixes):
         m = min(b, G)
@@ -662,9 +810,20 @@ def run_piece(pe: PieceEngine, x_np: np.ndarray, B: int, order: str = 'stable', 
             continue
         top = int(np.lexsort((-vts[:m], -cnt[:m]))[0])
         out['top'][k] = top
-        out['top_p'][k] = chance_at(pe.chance, go[top, 24:27]) if pe.chance is not None else np.nan
-        if bool(opt.get('nfa_local', False)) and cnt[top] > 0:
-            out['top_shc'][k] = shift_counts(go[top, 3:12].reshape(3, 3), go[top, 12:15], NFA_SHIFTS, x, be.objects)
+        out['top_p'][k] = chance_at(pe.chance, go[top, 24:27]) * pfac if pe.chance is not None else np.nan
+        out['top_shc'][k] = local_term(top)
+    # running tops (the top of every prefix is one of them): for a choice of the bins across pieces
+    r = 0
+    best = None
+    for gi in range(G):
+        if best is None or cnt[gi] > cnt[best] or (cnt[gi] == cnt[best] and vts[gi] > vts[best]):
+            best = gi
+            if r < n_running:
+                out['rt_idx'][r] = gi
+                out['rt_p'][r] = chance_at(pe.chance, go[gi, 24:27]) * pfac if pe.chance is not None else np.nan
+                k = [j for j, b in enumerate(prefixes) if out['top'][j] == gi]
+                out['rt_shc'][r] = out['top_shc'][k[0]] if k else local_term(gi)
+            r += 1
     out['ms'] = (time.perf_counter() - t0) * 1e3          # the method's time (the oracle below is not included)
     out['gpu_peak'] = torch.cuda.max_memory_allocated() / 2 ** 20
     if truth is not None:                                  # ---- oracle numbers (evaluation only)
@@ -684,9 +843,13 @@ def run_piece(pe: PieceEngine, x_np: np.ndarray, B: int, order: str = 'stable', 
         R3 = np.eye(3)
         R3[:2, :2] = Rt
         t3v = np.r_[tt, 0.0]
-        out['count_at_true'] = int(shift_counts(R3, t3v, np.zeros((1, 2)), x, be.objects)[0])
+        if pe.counter is not None:
+            out['count_at_true'] = int(pe.counter.count(R3[None], t3v[None], x, qd, tol)[0])
+        else:
+            out['count_at_true'] = int(shift_counts(R3, t3v, np.zeros((1, 2)), x, be.objects)[0])
         if oracle_count:
             out['oc_pairs'], out['oc_count'], out['oc_t'], out['oc_head'] = _oracle_count(pe, x, pool, cand, ok, R3,
-                                                                                         t3v, N, cid, D)
+                                                                                         t3v, N, cid, D, pe.counter,
+                                                                                         qd, tol)
     del cand, ok, ub0, v0, ub1, v1, pool, x, cid, mem
     return out

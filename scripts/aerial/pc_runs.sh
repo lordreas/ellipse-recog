@@ -5,6 +5,7 @@
 #   bash scripts/aerial/pc_runs.sh pieces12     # 625 km2 in 25 pieces: B=512, tolerance 2 m and 1.5 m
 #   bash scripts/aerial/pc_runs.sh build24      # 2,460 km2: build the 100 pieces (CPU)
 #   bash scripts/aerial/pc_runs.sh pieces24     # 2,460 km2: B=512, tolerance 2 m and 1.5 m
+#   bash scripts/aerial/pc_runs.sh dir5|dir12|dir24   # the same with the direction filter and count (10 deg)
 # then scripts/aerial/pc_eval.py per tag (see docs/sat_pieces.md).
 set -uo pipefail
 cd "$(dirname "$0")/../.."
@@ -16,6 +17,9 @@ mkdir -p "$L"
 PY="env -u PYTHONPATH OMP_NUM_THREADS=8 nice -n 10 uv run python"
 CFG=configs/aerial/p3_final/tri_harris5k_cap64m.toml
 CFG15=configs/aerial/p3_final/tri_harris5k_cap64m_h15.toml
+DIR=configs/aerial/ft/c64_f10n10.toml                    # direction filter and count, 10 deg (features work)
+DIR15=configs/aerial/ft/c64_h15_f10n10.toml
+DOPT="--map-dir harris05_d5k_ow4 --qvariant d_harris05_d5k_ow4_z19"
 run() {   # tag, args...
   local tag=$1; shift
   $LOCK shared scripts/tools/mem_run.sh 10 $PY scripts/aerial/pc_run.py --tag "$tag" "$@" > "$L/$tag.log" 2>&1 \
@@ -28,6 +32,16 @@ case "$1" in
   pieces5)
     run h5000_p5_b512 --half 5000 --size 5000 --B 512 --order stable --strips 0 3 --config $CFG
     run h5000_p5split_b512 --half 5000 --size 5000 --B 512 --order stable --strips 0 3 --config $CFG --split-single ;;
+  dir5)
+    run h5000_single_dir_topk8 --half 5000 --single --B 8 --order topk --strips 0 3 --config $DIR $DOPT
+    run h5000_single_dir_b512 --half 5000 --single --B 512 --order stable --strips 0 3 --config $DIR $DOPT
+    run h5000_p5_dir_b512 --half 5000 --size 5000 --B 512 --order stable --strips 0 3 --config $DIR $DOPT ;;
+  dir12)
+    run h12500_p5_dir_b512 --half 12500 --size 5000 --B 512 --order stable --strips 0 3 --config $DIR $DOPT
+    run h12500_p5_dir_b512_h15 --half 12500 --size 5000 --B 512 --order stable --strips 0 3 --config $DIR15 $DOPT ;;
+  dir24)
+    run h24800_p5_dir_b512 --half 24800 --size 5000 --B 512 --order stable --strips 0 3 --config $DIR $DOPT
+    run h24800_p5_dir_b512_h15 --half 24800 --size 5000 --B 512 --order stable --strips 0 3 --config $DIR15 $DOPT ;;
   pieces12)
     run h12500_p5_b512 --half 12500 --size 5000 --B 512 --order stable --strips 0 3 --config $CFG
     run h12500_p5_b512_h15 --half 12500 --size 5000 --B 512 --order stable --strips 0 3 --config $CFG15 ;;

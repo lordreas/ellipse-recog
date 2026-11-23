@@ -56,7 +56,10 @@ def flight_pieces(meta) -> set:
     return out
 
 
-def evaluate(rdir: str, st: int, B: int, cfg, run: dict, run_id: str, drop: set, nhyp: int = 100):
+def evaluate(rdir: str, st: int, B: int, cfg, run: dict, run_id: str, drop: set, nhyp: int = 100, gc: bool = False):
+    """``gc`` (global choose): only the B bins with the most votes over all pieces are kept (votes descending, grid 0
+    first, then the bin key: the order of each piece's list, so the kept bins are a prefix of every list); the top of
+    a prefix is one of the stored running tops of its piece (chance and local term)."""
     meta = json.load(open(f'{rdir}/meta.json'))
     qz = np.load(f'{rdir}/s{st}/queries.npz')
     files = sorted(f for f in glob.glob(f'{rdir}/s{st}/[0-9]*.npz') if '.tmp' not in f)
@@ -83,7 +86,7 @@ def evaluate(rdir: str, st: int, B: int, cfg, run: dict, run_id: str, drop: set,
         R_true, t_true = qz['R'][k], qz['t'][k]
         h_true = heading(R_true)
         n = int(qz['n'][k])
-        C, Vt, T, Hd, Pc, Ix = [], [], [], [], [], []
+        C, Vt, T, Hd, Pc, Ix, BV, BK = [], [], [], [], [], [], [], []
         fits = cand = 0
         ms = ms_vote = ms_choose = ms_verify = 0.0
         gpu = 0.0
@@ -97,6 +100,8 @@ def evaluate(rdir: str, st: int, B: int, cfg, run: dict, run_id: str, drop: set,
             Hd.append(z['g_head'][k, :B][m].astype(np.float64))
             Pc.append(np.full(m.sum(), j))
             Ix.append(np.flatnonzero(m))
+            BV.append(z['g_bvotes'][k, :B][m].astype(np.int64))
+            BK.append(z['g_key'][k, :B][m].astype(np.int64))
             fits += int(z['fits'][k])
             cand += int(z['candidates'][k])
             ms += float(z['ms'][k])
@@ -123,6 +128,11 @@ def evaluate(rdir: str, st: int, B: int, cfg, run: dict, run_id: str, drop: set,
         cnt, vts = np.concatenate(C), np.concatenate(Vt)
         tt = np.concatenate(T).reshape(-1, 3)
         hd, pc, ix = np.concatenate(Hd), np.concatenate(Pc), np.concatenate(Ix)
+        if gc and len(cnt):                            # the B bins with the most votes over all pieces
+            bv, bk = np.concatenate(BV), np.concatenate(BK)
+            sel = np.lexsort((bk & ~(1 << 62), (bk >> 62) & 1, -bv))[:B]
+            sel = np.sort(sel)
+            cnt, vts, tt, hd, pc, ix = cnt[sel], vts[sel], tt[sel], hd[sel], pc[sel], ix[sel]
         row = dict(run=run_id, frame=int(qz['frame'][k]), part='tune', in_map=in_map, n=n, frames=int(qz['frames'][k]),
                    answered=False, te=np.nan, re=np.nan, s_est=np.nan, s_true=float(qz['s'][k]), found=False,
                    found_5=False, found_25=False, wrong_place=False, count=0, score=-np.inf, count_other=np.nan,
@@ -137,9 +147,15 @@ def evaluate(rdir: str, st: int, B: int, cfg, run: dict, run_id: str, drop: set,
             top = int(order[0])
             j = int(pc[top])
             z = P[j]
-            assert int(z['top'][k, kB]) == int(ix[top]), 'the global top is the top of its piece'
-            p = float(z['top_p'][k, kB])
-            shc = z['top_shc'][k, kB] if bool(cfg.extra.get('nfa_local', False)) and cnt[top] > 0 else None
+            if gc:                                     # the top of a prefix: one of the running tops of its piece
+                r = np.flatnonzero(z['rt_idx'][k] == int(ix[top]))
+                assert len(r), 'the top of a prefix is a running top'
+                p = float(z['rt_p'][k, r[0]])
+                shc = z['rt_shc'][k, r[0]] if bool(cfg.extra.get('nfa_local', False)) and cnt[top] > 0 else None
+            else:
+                assert int(z['top'][k, kB]) == int(ix[top]), 'the global top is the top of its piece'
+                p = float(z['top_p'][k, kB])
+                shc = z['top_shc'][k, kB] if bool(cfg.extra.get('nfa_local', False)) and cnt[top] > 0 else None
             best, score, det = decide_nfa(cnt, vts, tt, n, fits, p, cfg.extra, min_tests=0, shift_counts=shc)
             far = np.hypot(*(tt[:, :2] - tt[top, :2]).T) > 5.0
             d = np.hypot(*(tt[:, :2] - t_true).T)
@@ -218,6 +234,7 @@ def main():
     ap.add_argument('--B', type=int, nargs='+', default=[8, 32, 128, 512])
     ap.add_argument('--strips', type=int, nargs='+', default=None)
     ap.add_argument('--drop-flight', action='store_true')
+    ap.add_argument('--global-choose', action='store_true', help='only the B bins with the most votes over all pieces')
     a = ap.parse_args()
     if not a.run.startswith('pc-'):
         raise SystemExit('run ids start with pc-')
@@ -229,8 +246,8 @@ def main():
         for B in a.B:
             if B > meta['B']:
                 continue
-            rid = f'{a.run}-g{B}-s{st}' + ('-nim' if a.drop_flight else '')
-            df, s = evaluate(rdir, st, B, cfg, run, rid, drop)
+            rid = f'{a.run}-g{B}' + ('gc' if a.global_choose else '') + f'-s{st}' + ('-nim' if a.drop_flight else '')
+            df, s = evaluate(rdir, st, B, cfg, run, rid, drop, gc=a.global_choose)
             print(f"{rid}: found {s['found']} near {s['near']} wrong {s['wrong_place']} answered {s['answered']} "
                   f"true top {s['true_group_top']} any {s['true_group_any']} cand med {s['candidates_median']:.3g} "
                   f"ms med {s['engine_ms_median']:.0f}", flush=True)

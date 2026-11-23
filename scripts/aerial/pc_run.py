@@ -40,7 +40,8 @@ def single_key(a, cfg):
                                    default=str).encode()).hexdigest()[:12]
 
 
-def queries(part: str, strips, var, height: float, height_source: str, every: int = 1, limit: int = 0):
+def queries(part: str, strips, var, height: float, height_source: str, every: int = 1, limit: int = 0,
+            with_dir: bool = False):
     """Query landmarks (metres, query frame) and truth of every frame and strip mode (as scripts/aerial/run.py)."""
     F, M = Frames(), Mount.load()
     cf = Q.cached_frames()
@@ -53,12 +54,17 @@ def queries(part: str, strips, var, height: float, height_source: str, every: in
     for st in strips:
         rows = []
         for i in frames:
+            qdir = None
             if st:
                 j = allf.index(i)
                 fs = allf[max(0, j - st):j + st + 1]
-                q, _, _, nf = Q.strip_points(fs, int(i), var, motion)
+                if with_dir:
+                    q, _, _, nf, qdir = Q.strip_points(fs, int(i), var, motion, with_dir=True)
+                else:
+                    q, _, _, nf = Q.strip_points(fs, int(i), var, motion)
             else:
                 q, _, _ = Q.frame_points(int(i), var)
+                qdir = Q.frame_dirs(int(i), var) if with_dir else None
                 nf = 1
             R_true, t_true, s_true = F.true_similarity(int(i), M, height)
             if height_source == 'rangefinder':
@@ -66,6 +72,7 @@ def queries(part: str, strips, var, height: float, height_source: str, every: in
                 q = q * f
                 s_true = s_true / f
             rows.append(dict(frame=int(i), q=np.asarray(q, np.float64).reshape(-1, 2), frames=nf, R=np.asarray(R_true),
+                             qdir=None if qdir is None else np.asarray(qdir, np.float64),
                              t=np.asarray(t_true, np.float64), s=float(s_true), e=float(F.enu[i, 0]),
                              n_=float(F.enu[i, 1])))
         out[st] = rows
@@ -78,16 +85,17 @@ def pack(results: list[dict], B: int) -> dict:
     a = dict(g_count=np.full((Qn, B), -1, np.int16), g_votes=np.zeros((Qn, B), np.int32),
              g_pairs=np.zeros((Qn, B), np.int16), g_t=np.full((Qn, B, 3), np.nan), g_head=np.full((Qn, B), np.nan,
                                                                                                     np.float32),
-             g_bvotes=np.zeros((Qn, B), np.int32), g_key=np.full((Qn, B), -1, np.int64))
+             g_bvotes=np.zeros((Qn, B), np.int32), g_key=np.full((Qn, B), -1, np.int64),
+             g_count_geo=np.full((Qn, B), -1, np.int16))
     for k, r in enumerate(results):
         m = len(r['g_count'])
         for key in a:
             a[key][k, :m] = r[key][:B]
     for key in ('n', 'candidates', 'fits', 'bins', 'chosen', 'ms', 'ms_vote', 'ms_choose', 'ms_verify', 'gpu_peak',
                 'votes_true', 'n_more', 'rank_chosen', 'oc_pairs', 'oc_count', 'oc_head', 'count_at_true',
-                'n_members_list', 'n_regroup_list'):
+                'n_members_list', 'n_regroup_list', 'candidates_dir'):
         a[key] = np.array([r[key] for r in results])
-    for key in ('top', 'top_p', 'top_shc', 'oc_t'):
+    for key in ('top', 'top_p', 'top_shc', 'oc_t', 'rt_idx', 'rt_p', 'rt_shc'):
         a[key] = np.stack([r[key] for r in results])
     return a
 
@@ -97,6 +105,8 @@ def main():
     ap.add_argument('--tag', required=True)
     ap.add_argument('--map', default='big_d_harris05_d5k_z19')
     ap.add_argument('--variant', default='d_harris05_d5k_z19')
+    ap.add_argument('--qvariant', default=None, help='variant of the query points (default --variant; with directions: '
+                                                     'd_harris05_d5k_ow4_z19, the same points with dir1)')
     ap.add_argument('--half', type=float, required=True)
     ap.add_argument('--size', type=float, default=5000.0)
     ap.add_argument('--margin', type=float, default=400.0, help='landmarks kept around a piece core (m)')
@@ -113,6 +123,8 @@ def main():
     ap.add_argument('--gpu-gb', type=float, default=16.0)
     ap.add_argument('--no-compact', action='store_true', help='verification on all candidates (check of the compaction)')
     ap.add_argument('--chooser', default='lattice', choices=['lattice', 'kernel', 'check'])
+    ap.add_argument('--map-dir', default=None, help='detector whose dir1 gives the map directions (features work), '
+                                                    'e.g. harris05_d5k_ow4; needed by the dir_* options of the config')
     ap.add_argument('--split-single', action='store_true',
                     help='pieces from the cached triples of the single map, split by the piece of the first landmark '
                          '(check: the same triples as the single map; only the stop list and the borders differ)')
@@ -156,13 +168,20 @@ def main():
     limit_gpu_memory(a.gpu_gb)
     V = tomllib.load(open(f'{REPO}/configs/aerial/variants.toml', 'rb'))
     height = float(run.get('height', 80.0))
-    Qs = queries(a.part, a.strips, V[a.variant], height, run.get('height_source', 'nominal'), limit=a.limit)
+    use_dir = float(cfg.extra.get('dir_filter_deg', 0) or 0) > 0 or float(cfg.extra.get('dir_count_deg', 0) or 0) > 0
+    mdir_all = None
+    if use_dir:
+        if not a.map_dir:
+            raise SystemExit('the dir_* options of the config need --map-dir')
+        mdir_all = PC.box_dirs(a.map, a.half, a.map_dir)
+    Qs = queries(a.part, a.strips, V[a.qvariant or a.variant], height, run.get('height_source', 'nominal'), limit=a.limit,
+                 with_dir=use_dir)
     rdir = f'{OUT}/pieces_runs/{a.tag}'
     for st in a.strips:
         os.makedirs(f'{rdir}/s{st}', exist_ok=True)
     meta = dict(tag=a.tag, map=a.map, half=a.half, size=a.size, margin=a.margin, config=a.config, map_select=a.map_select,
-                B=a.B, order=a.order, single=a.single, part=a.part, strips=a.strips, n=grid.n.tolist(),
-                lo=grid.lo.tolist(), hi=grid.hi.tolist(), map_dir=mdir, prefixes=PREFIXES)
+                qvariant=a.qvariant, B=a.B, order=a.order, single=a.single, part=a.part, strips=a.strips, n=grid.n.tolist(), map_dir=a.map_dir,
+                lo=grid.lo.tolist(), hi=grid.hi.tolist(), map_dir_pieces=mdir, prefixes=PREFIXES)
     json.dump(meta, open(f'{rdir}/meta.json', 'w'), indent=1)
     first = True
     for p in pieces:
@@ -171,11 +190,11 @@ def main():
         if a.single:
             z = np.load(f'{OUT}/maps/{a.map}_h{int(a.half)}_{single_key(a, cfg)}_blocks.npz')
             x = PC.box_landmarks(a.map, a.half)
-            pe = PC.PieceEngine(x, z['tuples'], z['hashes'], cfg, sel, warmup=first)
+            pe = PC.PieceEngine(x, z['tuples'], z['hashes'], cfg, sel, warmup=first, mdir=mdir_all)
             pe.c0, pe.c1, pe.p = lo, hi, 0
             del z
         else:
-            pe = PC.PieceEngine.from_file(f'{mdir}/{p:04d}.npz', cfg, sel, warmup=first)
+            pe = PC.PieceEngine.from_file(f'{mdir}/{p:04d}.npz', cfg, sel, warmup=first, mdir_all=mdir_all)
         first = False
         info = dict(p=p, load_s=pe.load_s, n_tuples=pe.n_tuples, n_landmarks=len(pe.xm), map_bytes=pe.map_bytes,
                     select=pe.select, c0=np.asarray(pe.c0).tolist(), c1=np.asarray(pe.c1).tolist())
@@ -186,13 +205,15 @@ def main():
             for r in Qs[st]:
                 inside = bool(grid.index(r['t'][None])[0] == p)
                 res.append(PC.run_piece(pe, PC.lift(r['q']), a.B, a.order, PREFIXES, truth=(r['R'], r['t']),
-                                        oracle_count=inside or a.single, compact=not a.no_compact, chooser=a.chooser))
+                                        oracle_count=inside or a.single, compact=not a.no_compact, chooser=a.chooser,
+                                        qdir=r['qdir']))
             arr = pack(res, a.B)
             arr['frame'] = np.array([r['frame'] for r in Qs[st]])
             np.savez(f'{rdir}/s{st}/{p:04d}.tmp.npz', info=json.dumps(info, default=float), **arr)
             os.replace(f'{rdir}/s{st}/{p:04d}.tmp.npz', f'{rdir}/s{st}/{p:04d}.npz')
             log(f'piece {p} s{st}: {len(res)} queries {time.perf_counter() - tq:.1f} s, candidates median '
-                f'{np.median(arr["candidates"]):.0f}, ms median {np.median(arr["ms"]):.1f}, '
+                f'{np.median(arr["candidates"]):.0f} (after the direction filter {np.median(arr["candidates_dir"]):.0f}), '
+                f'ms median {np.median(arr["ms"]):.1f}, '
                 f'gpu peak {arr["gpu_peak"].max():.0f} MB, host peak '
                 f'{resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2 ** 20:.2f} GB')
         pe.free()
