@@ -297,6 +297,20 @@ strips, 0 wrong place in every row):
 | 625 km2 | 0 / 0 | 25 / 23 | 72 / 59 |
 | 2,460 km2 | | | the pieces agent's runs |
 
+**Final table of the night: found on tune by map size, each step added to the one before** (single images /
+strips of 7; tune, 204 queries; single map, cap 64 M; 0 wrong place in every cell; not-in-map test 0 of 204
+answered for the direction variant, the dense count set, the strips with the cap of 4,096 and both tolerances):
+
+| Map | Harris, cap 64 M | + o4 direction (test and count, 10 deg) | + dense count set (12,000 per km2) | + query cap 4,096 for the strips | + lookup tolerance 2.5 m single / 3 m strips |
+|---|---|---|---|---|---|
+| 1.27 km2 | 77 / 78 | 98 / 89 | 113 / 93 | not run | not run |
+| 25 km2 | 65 / 67 | 91 / 81 | 105 / 84 | 105 / 112 | 113 / 124 |
+| 100 km2 | 56 / 52 | 89 / 78 | 102 / 84 | 102 / 105 | 108 / 121 |
+| 625 km2 | 25 / 23 | 72 / 59 | 78 / 61 | 78 / 85 | not run |
+
+Candidates per single query after the direction test (before it): 25 km2 0.32 M (9.2 M), 100 km2 1.0 M (36 M),
+625 km2 6.5 M (214 M); with the tolerance 2.5 m 0.62 M (17 M) and 1.9 M (68 M).
+
 With the dense count set (section E: 12,000 corners per km2 with o4 directions, used only in the count; option
 `count_x`, `run.py --count-variant d_harris05_d12k_ow4_z19`), tune, 0 wrong place in every row:
 
