@@ -392,29 +392,24 @@ test removes 97% afterwards (625 km2: 214 million enumerated, 6.5 million kept; 
 
 ## Commands
 
-**M3: found on tune by map size, the frozen variant against Harris without the direction** (single images /
-strips, 0 wrong place in every row):
+From the repository root (`M="scripts/tools/mem_run.sh 8 env -u PYTHONPATH uv run python"`; GPU jobs through
+`scripts/tools/gpu_lock.sh shared`):
 
-| Map | Harris, frozen cap 4M | Harris, cap 64M | Harris + o4 direction (frozen variant `c64_f10n10`) |
-|---|---|---|---|
-| 1.27 km2 | 77 / 78 | 77 / 78 | 98 / 89 |
-| 25 km2 | 61 / 46 | 65 / 67 | 91 / 81 |
-| 100 km2 | 20 / 15 | 56 / 52 | 89 / 78 |
-| 625 km2 | 0 / 0 | 25 / 23 | 72 / 59 |
-| 2,460 km2 | | | the pieces agent's runs |
-
-At 625 km2 the direction test keeps 6.5 million of 214 million candidates per query (3%), so the 64 M cap cuts no
-query; 0.93 s per query under load, host peak 4.7 GB. At 2,460 km2 a query makes about 840 million candidates
-before the test (6.7 GB of 8-byte keys: more than one pass of the single map holds) and about 25 million after it.
-
-**Map directions over the 2,460 km2 box** (`scripts/aerial/ft_dir_frontend.sh`, `ft_dir_shards.sh`; the frozen
-points, detector `harris05_d5k_ow4`): chunk files `data/work/demos/aerial/cache/bigmap/harris05_d5k_ow4/<i>_<j>.npz`
-(fields `x` ENU before the georeference shift, `dir1` = o4 in radians modulo pi/2, plus the other orientation fields),
-the same points in the same order as `cache/bigmap/harris05_d5k/<i>_<j>.npz` except one chunk at +-12.5 km
-(75 against 74 points), and over the whole +-24.8 km box 70 of 171,810 chunks differ by 1-3 points
-(`scripts/aerial/ft_cmp_chunks.py`; probably tiles fetched again by the download after the frozen front-end ran):
-`satmap.map_dirs` aligns by position (1 mm); a point without a partner gets no direction (NaN: no test). Read with
-`satmap.map_dirs('big_d_harris05_d5k_z19', half_m, 'harris05_d5k_ow4')` or `run.py --map-dir harris05_d5k_ow4`.
-Extraction: 171,810 chunks (the whole +-24.8 km box), complete on 2026-11-23 at 21:23; about 400 km2/h per core
-(tile decode, Harris, orientation; under load), 6 jobs of one core and less than 3 GB each, about 55 min for the box;
-1.7 GB on disk.MD
+    $M scripts/aerial/det_run.py --detectors harris05_d5k_ow4 harris05_d5k_ow6 harris05_d12k_ow4 --zooms 19   # corners with directions
+    $M scripts/aerial/dir_study.py --dets harris05_d5k_ow4 harris05_d5k_ow6 --tol 5 10 15                     # A.1
+    N=6 DETS=harris05_d5k_ow4 bash scripts/aerial/ft_dir_frontend.sh 24.8      # map directions, +-24.8 km (frozen)
+    N=6 DETS=harris05_d12k_ow4 bash scripts/aerial/ft_dir_frontend.sh 24.8     # dense count set, +-24.8 km
+    bash scripts/aerial/ft_m1.sh small; bash scripts/aerial/ft_m1.sh big       # A.3 (M1)
+    bash scripts/aerial/ft_freeze.sh; bash scripts/aerial/ft_decision.sh       # A.4
+    bash scripts/aerial/ft_front.sh; bash scripts/aerial/ft_front2.sh; bash scripts/aerial/ft_local.sh   # E
+    bash scripts/aerial/ft_cd12k_big.sh                                        # dense count set at 100 and 625 km2
+    env -u PYTHONPATH uv run python scripts/aerial/ft_table.py 'ft-tune-*'     # every table of the runs
+    $M scripts/aerial/ft_oracle_count.py --map big_d_harris05_d5k_z19 --half 5000 --poses 512   # oracle margin
+    $M scripts/aerial/ft_hyp_recount.py --hyp pc-tune-B5km-single-g512-s0      # recount of the pieces hypotheses
+    $M scripts/aerial/ft_lr_score.py --hyp pc-tune-B5km-single-g512-s0         # likelihood-ratio check
+    $M scripts/aerial/ft_fail.py --hyp pc-tune-B12.5km-P5-dir-g512-s0 --figs 3  # failure analysis (E)
+    $M scripts/aerial/attr2_study.py                                           # B.2
+    data/work/envs/kpts/.venv/bin/python -I scripts/aerial/kp_learned.py --det dedode2 --res 0.5   # B.1 (GPU)
+    env -u PYTHONPATH uv run python scripts/aerial/ft_plots.py                 # D
+    bash scripts/limits/runs.sh gs-validation:ft-id-gs-val:limits/limits_gs.toml:ours_gpu_tri_comb,v3_quat_nb_q8
+    env -u PYTHONPATH uv run python scripts/limits/compare.py ft-id-gs-val:ours_gpu_tri_comb ref2-gpu-gs-val:ours_gpu_tri_comb
