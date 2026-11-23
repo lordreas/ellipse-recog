@@ -371,7 +371,30 @@ identity on Glen Shields validation 523 of 523 for both reference methods; docs/
 **The three rules** (thresholds of the 100 km2 control, 0 answers, applied unchanged; `scripts/aerial/pc_rules.py`;
 found / wrong place / control answers; tune):
 
-(table at the end of the night, section 11)
+| Pass | Query | Map | today (8 bins): found / wrong / control | gap1 (128 bins) | scaled bound (128 bins) |
+|---|---|---|---|---|---|
+| first pass (direction) | images | 100 km2 | 86 / 0 / 1 | 88 / 0 / 0 | 94 / 0 / 0 |
+| first pass (direction) | images | 625 km2 | 60 / 0 / 0 | 59 / 0 / 0 | 69 / 2 / 3 |
+| first pass (direction) | images | 2,460 km2 | 41 / 0 / 0 | 46 / 0 / 0 | 58 / 0 / 0 |
+| first pass (direction) | strips | 100 km2 | 77 / 0 / 0 | 102 / 0 / 0 | 90 / 0 / 0 |
+| first pass (direction) | strips | 625 km2 | 77 / 0 / 0 | 86 / 0 / 0 | 83 / 0 / 0 |
+| first pass (direction) | strips | 2,460 km2 | 64 / 0 / 0 | 69 / 0 / 1 | 72 / 0 / 0 |
+| second pass (dense count) | images | 100 km2 | 100 / 0 / 0 | 109 / 1 / 0 | 131 / 0 / 0 |
+| second pass (dense count) | images | 625 km2 | 68 / 0 / 0 | 73 / 0 / 3 | 107 / 0 / 1 |
+| second pass (dense count) | images | 2,460 km2 | 55 / 0 / 0 | 67 / 1 / 1 | 93 / 0 / 0 |
+| second pass (dense count, query cap 4,096) | strips | 100 km2 | 105 / 0 / 0 | 126 / 0 / 0 | 137 / 0 / 0 |
+| second pass (dense count, query cap 4,096) | strips | 625 km2 | 58 / 0 / 0 | 83 / 1 / 3 | 120 / 1 / 1 |
+
+Thresholds: thresholds of h5000_single_dir_b512, strip 0: gap1 > 6, scaled bound -log10 NFA > 2.36, H_ref = 976342 fits; thresholds of h5000_single_dir_b512, strip 3: gap1 > 8, scaled bound -log10 NFA > 2.36, H_ref = 786657 fits; thresholds of h5000_single_dircd12k_b512, strip 0: gap1 > 12, scaled bound -log10 NFA > 1.58, H_ref = 976342 fits; thresholds of h5000_single_dircd12kq4k_b512, strip 3: gap1 > 13, scaled bound -log10 NFA > 1.03, H_ref = 2996216 fits.
+
+Reading:
+- The scaled bound finds the most in every row with the dense count: single images 131 / 107 / 93 at 100 / 625 /
+  2,460 km2 (today's rule at 8 bins: 100 / 68 / 55), 0 wrong place, control answers 0 / 1 / 0. Strips at 625 km2: 120
+  (1 wrong place, 1 control answer).
+- First pass: the scaled bound holds at 2,460 km2 (0 / 0) but gives 3 control answers at 625 km2 for single images.
+- gap1 is close to today's rule for the first pass and holds there (except 1 control answer for strips at 2,460 km2);
+  with the dense count its threshold does not hold (1-3 control answers).
+- The strips at 2,460 km2 of the second pass were not run on tune (dropped by the lead).
 
 ## 11. Commands
 
