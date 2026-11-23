@@ -187,7 +187,47 @@ at 512 bins, bound 99 (wrong 0); single images 62-68 (bound, gap1, margin of the
 hypotheses per query: frame, count, votes, t = (x, y, z) ENU, head in rad, piece). At 512 bins per piece the true
 group is among the 100 hypotheses of 151 / 143 queries (first 109 / 118, among the first 5: 129 / 128, 20: 146 / 136).
 
-(sections 7 and 8 follow)
+(section 7 follows)
+
+## 8. Costs (per km2 of map and per query)
+
+**Map.** 4,810 landmarks and 77,700 map triples per km2 before the stop list (2,460 km2: 11,838,151 landmarks,
+191,229,617 triples in 100 pieces; the single block build had 191,229,735, the difference is ties); with 200 m
+overlap 89,400 per km2 (220,053,894, +15%). After the stop list (20%) about 64,000 per km2. Disk: 32 bytes per triple
+before the stop list (6.1 GB for 2,460 km2, 7.0 GB with overlap). GPU: about 18 bytes per map triple after the stop
+list, about 30 MB per piece of 25 km2; all 100 pieces of 2,460 km2 resident would take about 3 GB; in this night the
+pieces were loaded in turn (one piece of all queries at a time), 9 s per piece load (stop list, layout, chance table;
+under load). Host memory: build 1.4 GB (all 11.8 million landmarks plus one piece), run 2.1 GB.
+
+**Query.** 0.35 million candidates per km2 before the direction filter, about 0.01 million after it. Time per piece of
+25 km2 and query (625 km2, central piece, single images, under load: the 2,460 km2 run on the same GPU; synchronised
+stage timers, `scripts/aerial/pc_prof.py`): lookup 40 ms (about 9 million candidates), direction filter 5 ms, fit and
+votes 2 ms, choose of 512 bins 9 ms, verification of 512 bins in 8 batches about 40 ms (mostly fixed costs per batch:
+small kernels, two host waits, the cell mask), direction count of 512 groups 28 ms, local term 3 ms per top group.
+Per query at 625 km2 (sum of 25 pieces, median, under load): 3.5 s (images) / 3.9 s (strips) = vote stage (lookup,
+filter, votes) 1.05 / 1.10 s + choose 0.22 / 0.24 s + verification 1.06 / 1.16 s + direction counts, local terms and
+the running tops 1.15 / 1.37 s (the running tops serve only the global-choose evaluation). With 8 bins the time per
+piece would be about 60 ms, two thirds of it the lookup. GPU peak per piece job 0.34 GB with direction, about 1 GB
+without (9 million candidates fitted and voted).
+
+**Direction in the lookup key (not built).** The lookup examines all candidates of the 5-number descriptor and the
+direction filter then keeps 3% of them (215 M to 6.5 M at 625 km2), so most lookup work is thrown away. The direction
+of each corner relative to a side of its own triple (for example the angle between the corner's edge direction and
+the direction from the first to the second point, modulo 90 deg) does not depend on the unknown heading, so three such
+numbers can join the descriptor: 5 + 3 numbers, the direction tolerance (10 deg, circular modulo 90 deg) as the lookup
+radius of those three. In the in-place lookup (`InplaceGrid`, kernels templated on the dimension D) this means D = 8
+with stored descriptors (`fmt = 'f32'` or `'fx16'`, 3 more numbers per map triple; `fmt = 'none'` recomputes the
+descriptor from the points and has no directions), and the circular wrap handled by testing the probe also shifted by
++-90 deg in the direction numbers near the wrap. The candidates and the lookup time should then fall by about the
+filter's share (3%). It is close to, not the same as, the present filter (which compares the directions under the
+heading of the candidate's own fit).
+
+**Not-in-map control by omission.** The pieces are independent: the control is the same run with the pieces that
+touch the flight box (+-150 m) left out. No other piece holds a landmark of that box (the nearest landmark of another
+piece is 1,517 m away at 625 km2 and 3,816 m at 2,460 km2 with overlap), so the other pieces give exactly the results
+of a map without the flight area (600 km2 and 2,360 km2 of map). The control hypothesis files are
+`results/pc-hyp-<run>-nim.npz`.
+
 
 ## 9. The same method for LiDAR (step 8; not run)
 

@@ -27,12 +27,18 @@ ap.add_argument('--limit', type=int, default=6)
 ap.add_argument('--strip', type=int, default=0)
 ap.add_argument('--B', type=int, default=512)
 ap.add_argument('--config', default='configs/aerial/p3_final/tri_harris5k_cap64m.toml')
+ap.add_argument('--map-dir', default=None, help='harris05_d5k_ow4 with a direction config (c64_f10n10)')
+ap.add_argument('--qvariant', default='d_harris05_d5k_z19')
 a = ap.parse_args()
 cfg, run = load_config(a.config)
 V = tomllib.load(open('configs/aerial/variants.toml', 'rb'))
-Qs = queries('tune', [a.strip], V['d_harris05_d5k_z19'], 80.0, 'rangefinder', limit=a.limit)
+use_dir = a.map_dir is not None
+Qs = queries('tune', [a.strip], V[a.qvariant], 80.0, 'rangefinder', limit=a.limit, with_dir=use_dir)
 d = sorted(glob.glob(f'{PC.PIECES}/big_d_harris05_d5k_z19_h{a.half}_s5000_m400_*[0-9a-f]'))[0]
-pe = PC.PieceEngine.from_file(f'{d}/{a.piece:04d}.npz', cfg, dict(rule='cap_random', drop=0.2), warmup=True)
+md = PC.piece_dirs(np.load(f'{d}/{a.piece:04d}.npz')['x'], 'big_d_harris05_d5k_z19', float(a.half), a.map_dir) \
+    if use_dir else None
+pe = PC.PieceEngine.from_file(f'{d}/{a.piece:04d}.npz', cfg, dict(rule='cap_random', drop=0.2), warmup=True,
+                              mdir_piece=md)
 print(f'piece load {pe.load_s:.1f} s, {pe.n_tuples} triples')
 T = {}
 
@@ -56,6 +62,11 @@ for r in Qs[a.strip]:
     h, good = be.descriptors(x, pool, ntup)
     cand, n_all = be.grid.candidates(h, good, None, nper=6)
     t = tick('lookup', t)
+    if use_dir:
+        qd = torch.as_tensor(r['qdir'], device='cuda')
+        be.qdir = qd.float().contiguous()
+        cand = KS.dir_filter(cand, pool, x, be.grid.tup, be.xm, be.qdir, be.mdir, be.dir_period, be.dir_tol)
+        t = tick('direction_filter', t)
     n = len(cand)
     ncand.append(n)
     ok = torch.empty(n, dtype=torch.int32, device='cuda')
@@ -104,6 +115,15 @@ for r in Qs[a.strip]:
         t = tick('b_solve', t)
         _ = gout.cpu()
         t = tick('b_out', t)
+        if use_dir:
+            go = gout.cpu().numpy()
+            pe.counter.count(go[:, 3:12].reshape(-1, 3, 3), go[:, 12:15], x, qd, np.radians(pe.dir_count))
+            t = tick('b_direction_count', t)
+    if use_dir:
+        Rp = np.repeat(np.eye(3)[None], 32, 0)
+        tp = np.c_[np.random.default_rng(0).uniform(-50, 50, (32, 2)), np.zeros(32)] + pe.xm[0]
+        pe.counter.count(Rp, tp, x, qd, np.radians(pe.dir_count))
+        t = tick('local_term_one_top', t)
 print(f'candidates median {np.median(ncand):.3g}')
 for k, v in T.items():
     print(f'{k:16s} {v / len(Qs[a.strip]):7.2f} ms per query')
