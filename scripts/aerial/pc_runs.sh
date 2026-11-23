@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Runs of the piece method (brief "pieces", docs/sat_pieces.md), TUNE part only. One step per call:
 #   bash scripts/aerial/pc_runs.sh single5      # 100 km2 as one piece: engine order B=8 (identity), stable B=512
-#   bash scripts/aerial/pc_runs.sh pieces5      # 100 km2 in 4 pieces of 5 km: stable B=512, engine order B=8
+#   bash scripts/aerial/pc_runs.sh pieces5      # 100 km2 in 4 pieces of 5 km: built, and split from the single map
 #   bash scripts/aerial/pc_runs.sh pieces12     # 625 km2 in 25 pieces: B=512, tolerance 2 m and 1.5 m
-#   bash scripts/aerial/pc_runs.sh build24      # 2,460 km2: build the 100 pieces (CPU, 4 processes)
+#   bash scripts/aerial/pc_runs.sh build24      # 2,460 km2: build the 100 pieces (CPU)
 #   bash scripts/aerial/pc_runs.sh pieces24     # 2,460 km2: B=512, tolerance 2 m and 1.5 m
 # then scripts/aerial/pc_eval.py per tag (see docs/sat_pieces.md).
 set -uo pipefail
@@ -27,17 +27,13 @@ case "$1" in
     run h5000_single_b512 --half 5000 --single --B 512 --order stable --strips 0 3 --config $CFG ;;
   pieces5)
     run h5000_p5_b512 --half 5000 --size 5000 --B 512 --order stable --strips 0 3 --config $CFG
-    run h5000_p5_topk8 --half 5000 --size 5000 --B 8 --order topk --strips 0 3 --config $CFG ;;
+    run h5000_p5split_b512 --half 5000 --size 5000 --B 512 --order stable --strips 0 3 --config $CFG --split-single ;;
   pieces12)
     run h12500_p5_b512 --half 12500 --size 5000 --B 512 --order stable --strips 0 3 --config $CFG
     run h12500_p5_b512_h15 --half 12500 --size 5000 --B 512 --order stable --strips 0 3 --config $CFG15 ;;
   build24)
-    for k in 0 1 2 3; do
-      P=$(python3 -c "print(','.join(str(p) for p in range($k, 100, 4)))")
-      scripts/tools/mem_run.sh 10 env -u PYTHONPATH OMP_NUM_THREADS=2 nice -n 10 uv run python scripts/aerial/pc_run.py \
-        --tag build24 --half 24800 --size 5000 --build-only --pieces "$P" --config $CFG > "$L/build24_$k.log" 2>&1 &
-    done
-    wait ;;
+    scripts/tools/mem_run.sh 10 env -u PYTHONPATH OMP_NUM_THREADS=4 nice -n 10 uv run python scripts/aerial/pc_run.py \
+      --tag build24 --half 24800 --size 5000 --build-only --config $CFG > "$L/build24.log" 2>&1 || echo "FAILED build24" ;;
   pieces24)
     run h24800_p5_b512 --half 24800 --size 5000 --B 512 --order stable --strips 0 3 --config $CFG
     run h24800_p5_b512_h15 --half 24800 --size 5000 --B 512 --order stable --strips 0 3 --config $CFG15 ;;

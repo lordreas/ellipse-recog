@@ -112,6 +112,7 @@ def main():
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--gpu-gb', type=float, default=16.0)
     ap.add_argument('--no-compact', action='store_true', help='verification on all candidates (check of the compaction)')
+    ap.add_argument('--chooser', default='lattice', choices=['lattice', 'kernel', 'check'])
     ap.add_argument('--split-single', action='store_true',
                     help='pieces from the cached triples of the single map, split by the piece of the first landmark '
                          '(check: the same triples as the single map; only the stop list and the borders differ)')
@@ -185,7 +186,7 @@ def main():
             for r in Qs[st]:
                 inside = bool(grid.index(r['t'][None])[0] == p)
                 res.append(PC.run_piece(pe, PC.lift(r['q']), a.B, a.order, PREFIXES, truth=(r['R'], r['t']),
-                                        oracle_count=inside or a.single, compact=not a.no_compact))
+                                        oracle_count=inside or a.single, compact=not a.no_compact, chooser=a.chooser))
             arr = pack(res, a.B)
             arr['frame'] = np.array([r['frame'] for r in Qs[st]])
             np.savez(f'{rdir}/s{st}/{p:04d}.tmp.npz', info=json.dumps(info, default=float), **arr)

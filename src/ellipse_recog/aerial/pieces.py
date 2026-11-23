@@ -331,6 +331,72 @@ def choose(ub0, v0, ub1, v1, L: int, cell: float, ang: float, order: str = 'stab
     return gkey[:n], gvotes[:n]
 
 
+def _lattice(keys):
+    """Bin centres in half cells (x, y, z, heading; int64): grid 0 at odd, grid 1 at even values."""
+    import torch
+    g = (keys >> 62) & 1
+    key = keys & ~(1 << 62)
+    m22 = (1 << 22) - 1
+    par = 1 - g
+    return torch.stack([2 * (((key >> 40) & m22) - (1 << 21)) + par, 2 * (((key >> 18) & m22) - (1 << 21)) + par,
+                        2 * (((key >> 6) & 4095) - (1 << 11)) + par, 2 * (key & 63) + par], 1)
+
+
+def choose_lattice(ub0, v0, ub1, v1, L: int, nang: int, order: str = 'stable'):
+    """``choose`` without the sequential walk: the same bins in the same order. Two bin centres are closer than one
+    cell (heading: one step, circular) in every number iff they differ by at most one half cell, so the test of
+    s2_choose is an integer test on the half-cell lattice; the greedy rule (a bin is skipped if a KEPT earlier bin is
+    near) is the fixed point of keep[j] = not any(keep[i] and near(i, j), i < j), reached by iteration (each round
+    fixes at least the next bin of the order)."""
+    import torch
+    vals, keys, grid, pos = [], [], [], []
+    for g, (ub, v) in enumerate(((ub0, v0), (ub1, v1))):
+        k = min(4 * L, len(v))
+        if order == 'topk':
+            t = torch.topk(v, k)
+            vs, ix = t.values, t.indices
+        else:                                          # votes descending, equal votes by bin index (= key order)
+            comp = (v << 32) | ((1 << 32) - 1 - torch.arange(len(v), device=v.device))
+            ix = (((1 << 32) - 1) - (torch.topk(comp, k).values & ((1 << 32) - 1)))
+            vs = v[ix]
+        vals.append(vs)
+        keys.append(ub[ix])
+        grid.append(torch.full((k,), g, dtype=torch.int64, device=v.device))
+        pos.append(torch.arange(k, device=v.device))
+    vals, keys, grid, pos = (torch.cat(a) for a in (vals, keys, grid, pos))
+    # merge order of s2_choose: votes descending, grid 0 first at equal votes, then the position in its list
+    o = torch.argsort((-vals) * (2 * (8 * L + 1)) + grid * (8 * L + 1) + pos)
+    vals, keys = vals[o], keys[o]
+    n = len(keys)
+    P = _lattice(keys).to(torch.int32)
+    near = torch.ones((n, n), dtype=torch.bool, device=keys.device)
+    for d in range(3):
+        near &= (P[:, None, d] - P[None, :, d]).abs() <= 1
+    da = (P[:, None, 3] - P[None, :, 3]).abs()
+    near &= torch.minimum(da, 2 * nang - da) <= 1
+    near = torch.triu(near, diagonal=1)
+    ij = torch.nonzero(near)                           # the near pairs (i < j): few
+    keep = torch.ones(n, dtype=torch.bool, device=keys.device)
+    if len(ij):
+        i, j = ij[:, 0], ij[:, 1]
+        for _ in range(n + 1):
+            sup = torch.zeros(n, dtype=torch.bool, device=keys.device)
+            sup[j[keep[i]]] = True
+            new = ~sup
+            if torch.equal(new, keep):
+                break
+            keep = new
+    idx = torch.nonzero(keep)[:L, 0]
+    return keys[idx].contiguous(), vals[idx].contiguous()
+
+
+def _member(k, sorted_keys):
+    """k (n,) in sorted_keys (m,) (torch.isin by a binary search)."""
+    import torch
+    at = torch.searchsorted(sorted_keys, k).clamp_(max=len(sorted_keys) - 1)
+    return sorted_keys[at] == k
+
+
 def bin_centres(keys, cell: float, ang: float):
     """(n, 4) centres (x, y, z, heading) of bin keys with the grid bit (torch, float64)."""
     import torch
@@ -394,18 +460,17 @@ class PieceEngine:
         centre within D plus half the cell diagonal)."""
         import torch
         nx, ny = int(self.fn[0]), int(self.fn[1])
-        m = np.zeros((nx, ny), bool)
         r = D + self.fcell * 0.7072
-        for c in np.asarray(centres, np.float64).reshape(-1, 2):
-            i0, j0 = np.floor((c - r - self.flo) / self.fcell).astype(int)
-            i1, j1 = np.floor((c + r - self.flo) / self.fcell).astype(int) + 1
-            i0, j0, i1, j1 = max(i0, 0), max(j0, 0), min(i1, nx), min(j1, ny)
-            if i0 >= i1 or j0 >= j1:
-                continue
-            ci = self.flo[0] + (np.arange(i0, i1) + 0.5) * self.fcell
-            cj = self.flo[1] + (np.arange(j0, j1) + 0.5) * self.fcell
-            m[i0:i1, j0:j1] |= (ci[:, None] - c[0]) ** 2 + (cj[None, :] - c[1]) ** 2 <= r * r
-        return torch.as_tensor(m.ravel(), device='cuda')
+        if not hasattr(self, '_cc'):
+            ci = self.flo[0] + (np.arange(nx) + 0.5) * self.fcell
+            cj = self.flo[1] + (np.arange(ny) + 0.5) * self.fcell
+            self._cc = (torch.as_tensor(np.repeat(ci, ny), device='cuda'), torch.as_tensor(np.tile(cj, nx), device='cuda'))
+        c = torch.as_tensor(np.asarray(centres, np.float64).reshape(-1, 2), device='cuda')
+        m = torch.zeros(nx * ny, dtype=torch.bool, device='cuda')
+        for k in range(0, len(c), 16):
+            cc = c[k:k + 16]
+            m |= (((self._cc[0][None] - cc[:, :1]) ** 2 + (self._cc[1][None] - cc[:, 1:]) ** 2) <= r * r).any(0)
+        return m
 
     @classmethod
     def from_file(cls, path: str, cfg, map_select=None, **kw):
@@ -504,7 +569,7 @@ def _oracle_count(pe, x, pool, cand, ok, R3, t3, N: int, cid=None, D: float = 0.
 
 
 def run_piece(pe: PieceEngine, x_np: np.ndarray, B: int, order: str = 'stable', prefixes=(8, 32, 128, 512),
-              truth=None, oracle_count: bool = False, compact: bool = True) -> dict:
+              truth=None, oracle_count: bool = False, compact: bool = True, chooser: str = 'lattice') -> dict:
     """One query on one piece: all candidates, both vote grids, ``B`` chosen bins verified in batches of 64.
     ``truth`` = (R_true (2, 2), t_true (2,)) for the oracle numbers (never used by the method's steps): the votes of
     the true bin (the best bin within one cell and one heading step of the truth), the number of bins with more votes,
@@ -553,7 +618,15 @@ def run_piece(pe: PieceEngine, x_np: np.ndarray, B: int, order: str = 'stable', 
         out['ms'] = (t1 - t0) * 1e3
         return out
     cell, ang = float(cfg.vote_cell), be.ang_step
-    gkey, gv = choose(ub0, v0, ub1, v1, B, cell, ang, order)
+    if chooser == 'lattice':
+        gkey, gv = choose_lattice(ub0, v0, ub1, v1, B, be.n_ang, order)
+    elif chooser == 'check':                           # both, must agree
+        gkey, gv = choose_lattice(ub0, v0, ub1, v1, B, be.n_ang, order)
+        k2, v2 = choose(ub0, v0, ub1, v1, B, cell, ang, order)
+        if not (torch.equal(gkey, k2) and torch.equal(gv, v2)):
+            raise AssertionError('choose_lattice differs from the choose kernel')
+    else:
+        gkey, gv = choose(ub0, v0, ub1, v1, B, cell, ang, order)
     torch.cuda.synchronize()
     t2 = time.perf_counter()
     out['ms_choose'] = (t2 - t1) * 1e3
@@ -563,7 +636,8 @@ def run_piece(pe: PieceEngine, x_np: np.ndarray, B: int, order: str = 'stable', 
     D = float(np.sqrt((np.asarray(x_np, np.float64) ** 2).sum(1)).max()) + float(opt['regroup']) + 1e-6
     if compact:
         k0, k1, m0 = cand_keys(be, cand, pool, x)
-        mem = torch.nonzero(torch.isin(k0, gkey) | torch.isin(k1, gkey))[:, 0]
+        gs = torch.sort(gkey).values
+        mem = torch.nonzero(_member(k0, gs) | _member(k1, gs))[:, 0]
         del k0, k1
         cid = pe.objcell[m0.long()]
         del m0
