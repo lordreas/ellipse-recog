@@ -144,7 +144,50 @@ Reading:
   largest values of a sample with an exponential tail is about one scale, whatever the sample size); this is the
   reason to try it on the larger maps with the same threshold (sections 6 and 7).
 
-(sections 6 to 8 follow)
+## 6. 625 km2 (25 pieces, M3)
+
+Map `--half 12500`, 25 pieces of 5 km (the flight area lies inside the central piece; no overlap needed here),
+3,035,581 landmarks, 39,914,943 map triples after the stop lists of the pieces (the single 625 km2 map: 39,914,567).
+Not-in-map control: the central piece left out (600 km2 of map; every answer is false).
+
+**With direction (c64_f10n10, 2 m), today's rule** (runs `pc-tune-B12.5km-P5-dir-g<B>[gc]-s<0|3>`):
+
+| Bins | B per piece: found | true first | true kept | global choose: found | true first | control answers |
+|---|---|---|---|---|---|---|
+| 8 | 60 / 77 | 113 / 94 | 129 / 100 | 68 / 62 | 96 / 69 | 0 / 0 |
+| 32 | 48 / 80 | 113 / 107 | 142 / 123 | 62 / 72 | 105 / 84 | 0 / 0 |
+| 128 | 37 / 74 | 111 / 116 | 162 / 141 | 52 / 75 | 110 / 92 | 0 / 0 |
+| 512 | 28 / 64 | 109 / 118 | 172 / 160 | 41 / 74 | 108 / 103 | 0 / 0 |
+
+Wrong place 0 in every row (near: 1 single image at 8 bins, global choose). Per query (medians; under load):
+candidates 215 M / 211 M before the direction filter, 6.5 M / 5.3 M after it (= fits); engine time 3.5 / 3.9 s (sum
+of 25 pieces); GPU peak 0.34 GB; host peak 2.1 GB; a piece loads in 9 s (stop list, layout, chance table). The true
+group, when kept, is the top count in the median query (rank by count 0; by votes 0 up to 2). Best wrong count of a
+piece (median over pieces, median over queries): 11 / 12 at 8 bins, 15 / 18 at 512; the largest of the 25 pieces
+17 / 20 at 8 bins, 21 / 26 at 512. ORACLE count of the fit from the true pose: median 20 / 30.5.
+
+The single 625 km2 map without direction found 25 / 23 (cap 64 M) and 43 / 32 (cap 64 M, 1.5 m), section 17.1 of
+docs/aerial_satellite.md.
+
+**Decision at 625 km2.** Thresholds of the 100 km2 control (section 5), applied unchanged (B per piece):
+
+| Rule | Bins | Threshold (images / strips) | Found | Wrong place | Control answers |
+|---|---|---|---|---|---|
+| today | 8 | ratio 1.5, eps 0.01 | 60 / 77 | 0 / 0 | 0 / 0 |
+| gap1 | 128 | > 6 / > 8 | **59 / 86** | **0 / 0** | **0 / 0** |
+| gap1 | 512 | > 4 / > 6 | 66 / 90 | 0 / 3 | 0 / 4 |
+| gap10 | 512 | > 8 / > 10 | 63 / 95 | 0 / 1 | 0 / 2 |
+| bound | 512 | log10 NFA < -2.43 / -2.31 | 88 / 100 | 5 / 2 | 7 / 2 |
+
+The gap1 threshold holds at 128 bins per piece (and for single images at 512); the bound threshold does not hold:
+its false answers grow with the map. Calibrated on the 625 km2 control itself (0 answers), the best rows are: strips
+at 512 bins, bound 99 (wrong 0); single images 62-68 (bound, gap1, margin of the piece maxima; Gumbel lower).
+
+**Hypotheses for the image check** (lead's request): `results/pc-hyp-<run>.npz` for every run id (100 best merged
+hypotheses per query: frame, count, votes, t = (x, y, z) ENU, head in rad, piece). At 512 bins per piece the true
+group is among the 100 hypotheses of 151 / 143 queries (first 109 / 118, among the first 5: 129 / 128, 20: 146 / 136).
+
+(sections 7 and 8 follow)
 
 ## 9. The same method for LiDAR (step 8; not run)
 
