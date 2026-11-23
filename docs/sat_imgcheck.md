@@ -127,3 +127,23 @@ Variants tried on the same scores (N = 100; counts with the threshold of the oth
 - `mean_z` finds as many as or more than the best single field in the tail rows.
 - The **gap rule** (best score minus the best score at another place) is worse: a true place with a low score also
   has a small gap.
+
+## 4. Checks at 100 km2: strip mosaic and hard cases (tune)
+
+**Strip mosaic** (`--mosaic`, run `ic-tune-B5km-single-dir-g512-s3-grad05mos`; not part of the frozen rule). All 7
+images of the strip in the grid of the middle image, joint correlation. With its own tail thresholds (1e-3, other
+half): found 136 / 143 / 143 at N = 5 / 20 / 100, 0 wrong place, 0 not-in-map acceptances: the same queries as with the
+middle image alone. The true score rises a little (median 14.4 -> 15.0; higher in 103 of 145 queries), the best wrong
+score does not (median 3.30 -> 3.24). Cost 34.7 ms against 27.4 ms per hypothesis. Result: no gain in counts; the
+middle image is enough.
+
+**Hard cases** (frozen rule, N = 100; pictures checked by eye on this machine only):
+
+- The misses with the true hypothesis among the 100 are pose errors of the hypothesis, not image failures: single
+  frame 6066 (true hypothesis at 2.4 m and 3.9 deg, rank 34; score 4.87 against the threshold 4.97; garden and trees
+  changed since the satellite image, and the crop is visibly turned), strips 766 (5.6 m, 1.1 deg; score 4.08) and
+  12741 (5.8 m, 3.2 deg; score 2.00: the road in the crop is about 6 m off). The peak search covers 3 m and no
+  rotation. A search over heading and a larger shift could recover them (at most 1 + 2 queries here); not done.
+- The highest wrong scores: 4.74 (single frame 1716, a village image against a bare slope with dark dots 2.1 km
+  away) and 4.48 (strip frame 1116). They are the noise tail of the correlation (no similar structure by eye), below
+  the threshold by 0.3.

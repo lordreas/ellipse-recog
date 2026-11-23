@@ -112,6 +112,8 @@ def main():
                        'the query image (strips: the middle image), img025 cache'),
                 sat='google_sat zoom 19 tiles, georeference shift of sat_shift.json added', timing='under load',
                 threads=a.threads, gpu_mb=0)
+    import resource
+    meta['host_peak_mb'] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
     out = f'{IC.OUT}/results/ic-scores-{rid[3:]}.npz'
     np.savez(out, frame=hz['frame'][:Qn], count=hz['count'][:Qn, :N], votes=hz['votes'][:Qn, :N],
              head=hz['head'][:Qn, :N], t=hz['t'][:Qn, :N], peak=peak, z=zval, dx=dx, dy=dy, ms_hyp=ms_h, ms_query=ms_q,
