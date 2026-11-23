@@ -254,3 +254,45 @@ flight area left out (2,360 km2 of map; no other piece holds a landmark within 3
   zoom 19 as stored, 9.7 GB for the 731,025 tiles of the +-25 km box (about 3.9 MB per km2, against 0.88 MB per km2
   for the landmark map). Nothing is precomputed per km2. Grey at 0.5 m (what the score uses) would be 4 MB per km2
   raw; a compressed copy at that resolution was not measured.
+
+## 8. Second stage with a dense learned matcher (RoMa v2; a separate option, the gradient rule stays as frozen)
+
+Approved by the lead on 2026-11-23 after the look-alike of 625 km2 (section 5). **Matcher:** RoMa v2 (code MIT;
+DINOv3 backbone under the DINOv3 licence, weights in the RoMa v2 checkpoint `romav2.0.1.pt`), the existing
+environment `data/work/envs/romav2` used read-only, no download, setting `base` (640 x 640), bidirectional, 5,000
+sampled matches; GPU through `gpu_lock.sh shared`, limit 6 GB (peak 3.3 GB). No image left the machine.
+**Pair:** image A = the drone image of the query (strips: the middle image, as in the gradient rule), image B = the
+colour satellite crop on the drone grid at the hypothesis pose, 16 m margin. **Score** `n3`: the number of sampled
+matches with certainty >= 0.5 whose position in B is within 3 m of the position the hypothesis predicts
+(`scripts/aerial/ic_roma_{prep,pairs,eval}.py`; per pair `imgcheck/roma/out/<pair>.npz`, scores
+`imgcheck/roma/scores.csv`).
+
+**Tune pairs** (1,415): positives = the accepted true hypotheses of the frozen gradient rule (N = 100) at 100 km2
+and 625 km2 per piece (162 + 143 + 151 + 143 = 599); negatives = the look-alikes: per control query the wrong
+hypothesis with the best gradient score among the first 100 (own control at 100 km2, the pieces agent's control at
+625 km2; 4 x 204 = 816). The negatives are not accepted by the gradient rule except frame 5866; they are its
+hardest wrong candidates.
+
+| Score | Positives: 1st pct / 5th pct / median | Look-alikes: median / 99th pct / largest | Positives at or below the largest look-alike |
+|---|---|---|---|
+| n3 (matches within 3 m of the hypothesis) | 0 / 111 / 3,156 | 0 / 6.7 / 16 | 16 of 599 |
+| share3 (n3 / confident matches) | 0 / - / 0.853 | 0 / - / 0.094 | 12 of 599 |
+| mean certainty (no geometry) | 0.050 / - / 0.664 | 0.030 / - / 0.800 | 589 of 599 |
+| matches within 3 m of their median shift | 1.96 / - / 3,357 | 0 / - / 1,312 | 65 of 599 |
+
+- The certainty alone does not separate: RoMa matches fields and orchards of a wrong place with certainty up to 0.8,
+  but the matches do not agree with the hypothesis. Agreement with the hypothesis (`n3`) separates: look-alikes 0
+  median, 16 at most; true places 3,156 median.
+- **Threshold on one half, counted on the other** (largest look-alike `n3` of the half: even 16, odd 10): positives
+  kept 584 of 599, look-alikes accepted 1 of 816 (`n625s0_010091_021`, n3 16, above the odd-half threshold 10).
+- **Frame 5866** (the 625 km2 strip look-alike, gradient score 5.25): `n3` = 0, mean certainty 0.07: refused.
+- **Losses:** RoMa finds (almost) no matches in 10 true queries (frames 1966, 2091, 2116, 9691, 10266, 10291, 10441,
+  12066, 12116, 12291; 16 of the 599 positive pairs; mean certainty 0.02-0.25) although the gradient score of the
+  same pairs is 5.1-16.6. The gradient check and the matcher fail on different images.
+- **Time:** 119 ms per pair median (163 ms at the 90th percentile; RTX 5090 shared with other agents, under load);
+  only the accepted hypothesis of a query is matched, so at most one pair per query.
+
+**Frozen second stage (named 2026-11-23 22:50, before the pairs of 2,460 km2 were matched):** accept the hypothesis of
+the frozen gradient rule only if `n3 > 16` (16 = the largest `n3` of the 816 tune look-alikes). On tune it keeps 583
+of 599 true acceptances (100 km2: 155 of 162 single, 141 of 143 strips; 625 km2: 146 of 151, 141 of 143) and would
+refuse the frame-5866 look-alike.
