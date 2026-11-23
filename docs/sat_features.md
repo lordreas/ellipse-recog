@@ -258,13 +258,29 @@ poses (chance); 7,040 true and 10,176 chance pairs.
 - No second attribute is kept: none beats a tighter direction test, and the engine already prefers the 10 deg count
   to the 5 deg one (A.4).
 
-### B.3 Not done
+### B.3 Object corners with two edge directions (roof polygons)
 
-- Object corners from roof polygons with the directions of their two edges: SAM on the map takes about 1 s per chunk
-  on the GPU (part 2: 93 s for 99 chunks), so about 45 h for the 171,810 chunks of the 2,460 km2 box; the roof corners of part 2 were found again at 0.27
-  against 0.10 (Harris 0.48 / 0.15), and with the o4 direction the Harris corners already carry the edge direction.
-- Road junctions, and a denser corner set used only in the count (`--count-variant`, built and queued as a tune
-  check; see the progress file for the result).
+`scripts/aerial/roofcorner_study.py` (tune, truth side, flight area): the roof-polygon vertices of part 2 (SAM
+segments with a CLIP roof class, variant `cor_roofc`: 112 per drone image, 2,104 in the map) with the directions of
+their two polygon edges (modulo 180 deg each); kept = a map corner within 3 m whose two edges agree with the drone
+corner's two edges (either pairing) after the true heading.
+
+| | Found again | Both edges within 10 deg | Both within 15 deg | One edge within 10 deg |
+|---|---|---|---|---|
+| true pose | 0.273 | 0.25 of them | 0.35 | 0.77 |
+| random poses | 0.091 | 0.05 | 0.10 | 0.44 |
+| Harris + o4 (reference) | 0.486 / chance 0.140 | o4 within 10 deg: 0.86 / chance 0.23 | | |
+
+- The polygon edges of the same roof differ between the views (the simplified outline of a SAM mask): both edges
+  agree for only a quarter of the true matches. The roof corners stay below the Harris corners with o4, and SAM on
+  the map would take about 1 s per chunk on the GPU (part 2: 93 s for 99 chunks), about 45 h for the 171,810 chunks
+  of the 2,460 km2 box. Not kept.
+
+### B.4 Not done
+
+- Road junctions from a road mask (no road mask that survives the change of view: the CLIP road class repeats at 0,
+  `docs/aerial_satellite.md` section 15); LSD junctions were measured as a mixed landmark type (section E).
+
 
 ## C. The best combination at scale
 
