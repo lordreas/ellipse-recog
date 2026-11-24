@@ -1,0 +1,92 @@
+# Directions and other attributes in the lookup key (agent "key", night 2026-11-24 to 2026-11-25)
+
+Brief: `data/work/demos/_status/brief_key.md`; rules: `data/work/demos/_status/agent_rules_v5.md`. Progress:
+`data/work/demos/_status/key.md`. Run ids `ky-*` (per-query files in `data/work/demos/aerial/results/`, piece runs in
+`data/work/demos/aerial/pieces_runs/ky_*`). Tune part only (204 queries); no report run. All times were measured
+while other agents used the GPU ("under load").
+
+## 1. The key
+
+Today the lookup returns every map triple whose 5-number descriptor lies within the lookup tolerance, and the
+direction test (`kernels_scale.dir_filter`, kernel `s2_dir`) then keeps 3-4% of them: a candidate passes if the three
+direction pairs agree within 10 deg after the query directions are turned by the heading of the candidate's own triple
+fit. The key moves a test of the directions into the lookup, so that the lookup does not return the candidates that
+the test would remove.
+
+**Tuple numbers.** For a triple (A, B, C) in its canonical order (the probe of an ordering: its own A, B, C), the
+direction of member k relative to the side AB: n_k = (dir_k - angle(AB)) modulo 90 deg. They do not change with the
+heading, so query and map numbers compare directly. Three key modes (option `extra['dir_key']`, off by default):
+
+| Mode | Numbers | Tolerance per probe | Relation to the test after the lookup |
+|---|---|---|---|
+| `bound` | n_A, n_B, n_C | 10 deg + asin((r + 1 mm) / sqrt(S_q)) | lossless: the same voting candidates (proof below) |
+| `diff` | dir_B - dir_A, dir_C - dir_A | 2 x 10 deg | lossless (triangle inequality) |
+| `fixed` | n_A, n_B, n_C | `extra['dir_key_deg']` (12 or 15 deg) | lossy: candidates with a large AB angle error are lost |
+
+r is the lookup tolerance (2.5 m), S_q the sum of the squared horizontal distances of the query triple's points to
+their centroid. The exact direction test still runs after the lookup in every mode.
+
+**Why `bound` is lossless.** Write the horizontal points of a triple as complex numbers in the frame of its side AB
+(A at 0, B on the positive real axis) and centre them: z_q for the query, z_m for the map. The lookup passed, so the
+uncentred differences (0, dL, d_along + i d_across) have a norm of at most r, and centring does not lengthen them:
+z_m = z_q + w with |w| <= r. The heading of the triple fit (`tri_fit_pts`: atan2 of the sums of the cross and dot
+products of the centred points) is theta = angle(AB_m) - angle(AB_q) + delta with delta = arg(<z_q, z_m>) =
+arg(|z_q|^2 + <z_q, w>), and |<z_q, w>| <= |z_q| |w|, so |delta| <= asin(|w| / |z_q|) <= asin(r / sqrt(S_q)) when
+r < sqrt(S_q). The test compares (qdir + theta - mdir) modulo 90 deg with 10 deg; the key compares
+n_q - n_m = qdir - mdir + angle(AB_m) - angle(AB_q) = (qdir + theta - mdir) - delta. So every candidate that passes
+the test passes the key with 10 deg + asin(r / sqrt(S_q)). For small triples (sqrt(S_q) <= r) the key does not test
+the directions. The 1 mm covers the float32 radius test.
+
+**Codes and test.** Each tuple number is stored as an 8-bit code (255 levels per period: 0.35 deg for 90 deg; code
+255 = no direction: never rejects). Per probe and number the kernel gets the range of codes whose interval overlaps
+[v - tol, v + tol] (circular). A map triple is a candidate iff it passes the radius test AND every code lies in its
+probe's range. The test is conservative: it accepts every pair within the tolerance and some within tolerance + one
+step. The codes are read before the map objects, so a triple that fails the key costs 3 coalesced byte loads instead
+of the 3 object loads of the radius test.
+
+**Kernels and order.** `gpu/cuda/lookup_key.cu` (new): the buckets of `lookup_inplace.cu` (cells of 2 x radius, one
+warp per (probe, cell offset), entries in layout order, no sub-cells) with the key test before the radius test. The
+pairs come in the reference order restricted to the pairs that pass the key, so a cap keeps the first such pairs;
+the twin mask of a pair counts an earlier ordering only if that ordering passes the key too (an ordering that fails
+the key is not a candidate). So in the lossless modes the candidate list after the direction test is the same list
+in the same order with the same twin masks as without the key, and every later stage gives the same result.
+
+## 2. The general attribute key (interface; `gpu/attr_key.py`)
+
+For other attributes and other tuple forms (the "levels" agent: triangle objects with an orientation over the full
+circle and three shape numbers):
+
+```python
+from ellipse_recog.gpu.attr_key import AttrKey, AttrSpec
+key = AttrKey([AttrSpec(kind='ab', period=2 * math.pi, tol=math.radians(10), col=0),           # orientation
+               AttrSpec(kind='raw', period=None, tol=1.5, lo=0.0, hi=150.0, col=1),             # shape number 1 (m)
+               AttrSpec(kind='raw', period=None, tol=1.5, lo=-150.0, hi=150.0, col=2, members=(0, 2))],
+              radius=cfg.hash_radius)
+backend.set_attr_key(key, map_attrs)     # map_attrs (M objects, J) float32, NaN = no value
+...
+backend.qattr = torch.as_tensor(query_attrs, dtype=torch.float32, device='cuda')   # (N objects, J), per query
+res = backend.run_compact(x)             # or: cand, n = backend.lookup(h, good, pool, x, cap)
+```
+
+- One attribute array per map and per query: (objects, J) float32, column `col` per attribute, NaN = no value.
+- `AttrSpec.kind`: `'ab'` an angle in the map frame (tuple number = attribute - angle(AB), modulo `period`; does not
+  change with the heading); `'diff'` an angle (numbers B - A and C - A, `members=(1, 2)`); `'raw'` a number that
+  does not change with the pose (shape, size, polarity): periodic (`period`) or linear (`period=None`, codes over
+  [lo, hi], values outside go to the end codes).
+- `members`: which members' numbers join the key (default A, B, C). At most 12 numbers per tuple (K bytes per map
+  triple on the GPU).
+- `tol`: tolerance of one tuple number (unit of the attribute); `bound=True` (kind `'ab'` only) adds the bound
+  term of section 1 per probe, so that the key keeps every candidate whose attributes agree under the heading of the
+  candidate's own fit.
+- Needs the in-place lookup with plain map triples (`lookup=parse_spec('inplace:fmt=none')` or `fmt=f32`), no
+  sub-cells, triples (width 3). `TripleBackend.run_compact` and `aerial/pieces.run_piece` use it when it is set;
+  `TripleBackend.run` does not.
+- With the key off (`backend.akey = None`, the default) every path is unchanged.
+
+**For LiDAR.** A LiDAR landmark with a horizontal direction (a wall edge, the normal of a vertical plane, the main
+axis of a footprint; modulo 180 deg, or 90 deg for building corners) is an `'ab'` attribute; round objects (trunks,
+poles) get NaN and never reject. Shape numbers of a landmark (the radius of a trunk, the height of a pole) are `'raw'`
+linear attributes. The bound term uses only horizontal geometry, so it holds for the 3D triples with a known vertical
+(the heading of the 4-DoF fit uses the horizontal parts only). With the upright-free voting (3D rotation) a direction
+is not invariant to the unknown rotation; the key then needs numbers relative to the triple's own 3D frame (not
+built).

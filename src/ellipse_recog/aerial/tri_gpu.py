@@ -114,6 +114,8 @@ class TriGpuEngine:
             raise ValueError('the direction options need map_dir')
         if self.dir_filter > 0:
             self.backend.set_directions(map_dir, self.dir_filter, math.degrees(self.dir_period))
+            if ex.get('dir_key'):                    # option (agent key, 2026-11-24): the directions in the key
+                self.backend.set_dir_key(str(ex['dir_key']), float(ex.get('dir_key_deg', 0.0) or 0.0))
         self.count_set = count_x is not None
         if self.count_set:                           # a second, denser set counts (and gives the chance table)
             self.recount = True

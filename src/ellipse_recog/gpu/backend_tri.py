@@ -117,6 +117,10 @@ class TripleBackend:
         self.mdir = self.qdir = None
         self.dir_tol, self.dir_period = 0.0, math.pi
         self.dir_chunk = 128                    # query triples per piece of the lookup with the direction test
+        # attribute key of the lookup (option of 2026-11-24, off by default; gpu/attr_key.py, docs/sat_key.md):
+        # set_attr_key / set_dir_key; the query attributes go to self.qattr (or self.qdir for the direction key)
+        self.akey = self.qattr = None
+        self.akey_dir = False
 
     def set_directions(self, mdir: np.ndarray, tol_deg: float, period_deg: float = 180.0) -> None:
         """Switch on the direction test of the candidates (``run_compact`` only): after the lookup, before the
@@ -124,6 +128,51 @@ class TripleBackend:
         under the heading of its triple fit. The query directions go to ``self.qdir`` before each query."""
         self.mdir = torch.as_tensor(np.asarray(mdir, np.float32), device=self.device).contiguous()
         self.dir_tol, self.dir_period = math.radians(float(tol_deg)), math.radians(float(period_deg))
+
+    def set_attr_key(self, key, map_attrs) -> None:
+        """Option (off by default): the attribute key of the lookup (``attr_key.AttrKey``; in-place lookup without
+        sub-cells, plain map triples). ``map_attrs`` (M objects, J) attributes of the map objects (NaN = none); the
+        query's go to ``self.qattr`` (N, J) before each query."""
+        from .attr_key import KeyLookup
+        if not self.inplace or self.mtup is None:
+            raise ValueError('the attribute key needs the in-place lookup with plain map triples')
+        a = torch.as_tensor(np.asarray(map_attrs, np.float32), device=self.device).reshape(len(self.xm), -1)
+        self.akey = KeyLookup(self.grid, key, key.map_codes(self.xm, self.mtup, a))
+        self.akey_dir = False
+
+    def set_dir_key(self, mode: str, tol_deg: float = 0.0) -> None:
+        """Option (off by default): the directions of ``set_directions`` in the lookup key, numbers relative to the
+        side AB (``mode`` 'bound': the test's tolerance plus the bound of the AB angle against the fitted heading, the
+        same candidates as the test after the lookup; 'fixed': tolerance ``tol_deg``) or the differences to member A
+        ('diff': twice the test's tolerance, also lossless). The exact direction test still runs after the lookup."""
+        from .attr_key import AttrKey, AttrSpec
+        if self.mdir is None or self.dir_tol <= 0:
+            raise ValueError('the direction key needs set_directions first')
+        P = self.dir_period
+        if mode == 'bound':
+            spec = AttrSpec('ab', P, self.dir_tol, bound=True)
+        elif mode == 'fixed':
+            spec = AttrSpec('ab', P, math.radians(float(tol_deg)))
+        elif mode == 'diff':
+            spec = AttrSpec('diff', P, 2 * self.dir_tol + 1e-6, members=(1, 2))
+        else:
+            raise ValueError(f'unknown direction key {mode!r}')
+        self.set_attr_key(AttrKey([spec], float(self.cfg.hash_radius)), self.mdir.cpu().numpy()[:, None])
+        self.akey_dir = True
+
+    def lookup(self, h, good, pool, x, cap, nper: int = 6, a0: int = 0):
+        """The lookup of probes ``h``, ``good`` (rows ``a0`` onward of the query's probes): with the attribute key
+        when it is set (option), else ``InplaceGrid.candidates``. Returns (candidate keys, number of all pairs)."""
+        if self.akey is None:
+            return self.grid.candidates(h, good, cap, nper=nper)
+        qa = self.qdir.reshape(-1, 1) if self.akey_dir else self.qattr
+        if qa is None:
+            raise ValueError('the attribute key needs the query attributes (qattr, or qdir for the direction key)')
+        if a0 % 6:
+            raise ValueError('probe pieces start at a triple')
+        p0 = a0 // 6
+        r = self.akey.key.probe_ranges(x, pool[p0:p0 + (len(good) + 5) // 6], qa)[:len(good)]
+        return self.akey.candidates(h, good, r, cap, nper=nper)
 
     def upload(self, x_np: np.ndarray) -> torch.Tensor:
         n = len(x_np)
@@ -281,7 +330,10 @@ class TripleBackend:
         cap = None if cap is None or int(cap) <= 0 else int(cap)          # 0 or None: no cap
         directions = self.dir_tol > 0 and self.mdir is not None and self.qdir is not None
         if not directions:
-            cand, n_all = self.grid.candidates(h, good, cap, nper=6)
+            if self.akey is None or (self.qdir if self.akey_dir else self.qattr) is None:    # (warm-up: no query
+                cand, n_all = self.grid.candidates(h, good, cap, nper=6)                      # attributes, no key)
+            else:                                          # option: the attribute key (agent key, 2026-11-24)
+                cand, n_all = self.lookup(h, good, pool, x, cap)
         else:                                              # option: direction test before the cap (and the fit)
             # the probes in pieces of dir_chunk query triples (6 orderings each, so the twins stay together): all
             # candidates of a piece, the test, then the next piece; the slots get the offset of the piece. The kept
@@ -289,7 +341,10 @@ class TripleBackend:
             step = 6 * self.dir_chunk
             parts, n_all = [], 0
             for a0 in range(0, len(good), step):
-                c, nn = self.grid.candidates(h[a0:a0 + step], good[a0:a0 + step], None, nper=6)
+                if self.akey is None:
+                    c, nn = self.grid.candidates(h[a0:a0 + step], good[a0:a0 + step], None, nper=6)
+                else:                                      # option: the attribute key (agent key, 2026-11-24)
+                    c, nn = self.lookup(h[a0:a0 + step], good[a0:a0 + step], pool, x, None, a0=a0)
                 n_all += nn
                 if len(c):
                     if a0:

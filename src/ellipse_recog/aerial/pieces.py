@@ -654,6 +654,8 @@ class PieceEngine:
             raise ValueError('the direction options need the map directions')
         if self.dir_filter > 0:
             self.backend.set_directions(mdir, self.dir_filter, math.degrees(self.dir_period))
+            if ex.get('dir_key'):                      # option (agent key, 2026-11-24): the directions in the key
+                self.backend.set_dir_key(str(ex['dir_key']), float(ex.get('dir_key_deg', 0.0) or 0.0))
         if self.count_set:
             self.counter = GpuCount(cx, count_dir, float(cfg.count_radius), self.dir_period)
         else:
@@ -814,13 +816,17 @@ def run_piece(pe: PieceEngine, x_np: np.ndarray, B: int, order: str = 'stable', 
     x = be.upload(np.asarray(x_np, np.float64))
     pool, ntup = be.pool(x)
     h, good = be.descriptors(x, pool, ntup)
-    cand, n_all = be.grid.candidates(h, good, None, nper=6)
-    del h, good
-    out['candidates'] = int(n_all)
     qd = tol = None
     if pe.dir_filter > 0 or pe.dir_count > 0:
         qd = torch.as_tensor(np.asarray(qdir, np.float64), device=x.device)
         tol = math.radians(pe.dir_count) if pe.dir_count > 0 else None
+    if be.akey is None:
+        cand, n_all = be.grid.candidates(h, good, None, nper=6)
+    else:                                              # option: the attribute key of the lookup (agent key)
+        be.qdir = qd.float().contiguous()
+        cand, n_all = be.lookup(h, good, pool, x, None)
+    del h, good
+    out['candidates'] = int(n_all)
     xcnt, qcnt = x, qd                                  # the query landmarks that count (option: the count set)
     if pe.count_set:
         xcnt = torch.as_tensor(lift(count_q[0]), device=x.device)          # not be.upload: one pinned buffer
