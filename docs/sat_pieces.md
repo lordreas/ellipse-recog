@@ -329,6 +329,12 @@ per query before the direction filter (2 m: 0.98 G), 7.1 s per query (under load
 m: 102 / 117 / 121 / 140 / 151 / 155); not in the list of 100: 61 = vote 23 + verification 3 + ordering 35 (2 m: 64 =
 31 + 4 + 30). The wider tolerance moves losses from the vote to the ordering by count.
 
+**2,048 bins per piece** (625 km2, single images, 2.5 m; runs `pc-tune-B12.5km-P5-dircd12k-h25-b2048-*`): true group
+among the verified groups 185 (the first 512 bins of the same run: 179); true group among the first 1 / 5 / 20 / 100 /
+300 / 1,000 merged hypotheses 101 / 118 / 132 / 152 / 166 / 175 (512 bins: 106 / 125 / 143 / 162 / 167 / 175); not in the
+list of 100: 52 = vote 18 + verification 1 + ordering 33 (512 bins: vote 22). The extra bins move about 4 queries out of
+the vote loss but push true groups out of the first 100 (more verified wrong groups); 2.84 s against 2.30 s per query.
+
 **Third pass, strips at 3 m** (`c64_q4k_h30_f10n10`, tune, 625 km2, runs `pc-tune-B12.5km-P5-dircd12kq4k-h30-*`):
 1.82 G candidates per query before the direction filter (2 m: 576 M), 5.2 s per query. True group among the first 1 /
 5 / 20 / 100 / 300 / 1,000: 115 / 132 / 150 / 160 / 168 / 173 (2 m: 119 / 136 / 148 / 162 / 168 / 173); not in the list
@@ -479,8 +485,13 @@ found / wrong place / control answers; tune):
 | second pass (dense count) | images | 2,460 km2 | 55 / 0 / 0 | 67 / 1 / 1 | 93 / 0 / 0 |
 | second pass (dense count, query cap 4,096) | strips | 100 km2 | 105 / 0 / 0 | 126 / 0 / 0 | 137 / 0 / 0 |
 | second pass (dense count, query cap 4,096) | strips | 625 km2 | 58 / 0 / 0 | 83 / 1 / 3 | 120 / 1 / 1 |
+| third pass (dense count, tolerance 2.5 m) | images | 100 km2 | 106 / 0 / 0 | 101 / 0 / 0 | 136 / 0 / 0 |
+| third pass (dense count, tolerance 2.5 m) | images | 625 km2 | 73 / 0 / 0 | 54 / 0 / 1 | 108 / 1 / 1 |
+| third pass (dense count, tolerance 2.5 m) | images | 2,460 km2 | 54 / 0 / 0 | 42 / 0 / 1 | 94 / 0 / 0 |
+| third pass (dense count, cap 4,096, tolerance 3 m) | strips | 100 km2 | 119 / 0 / 0 | 132 / 0 / 0 | 138 / 0 / 0 |
+| third pass (dense count, cap 4,096, tolerance 3 m) | strips | 625 km2 | 44 / 0 / 0 | 73 / 2 / 6 | 113 / 0 / 0 |
 
-Thresholds: thresholds of h5000_single_dir_b512, strip 0: gap1 > 6, scaled bound -log10 NFA > 2.36, H_ref = 976342 fits; thresholds of h5000_single_dir_b512, strip 3: gap1 > 8, scaled bound -log10 NFA > 2.36, H_ref = 786657 fits; thresholds of h5000_single_dircd12k_b512, strip 0: gap1 > 12, scaled bound -log10 NFA > 1.58, H_ref = 976342 fits; thresholds of h5000_single_dircd12kq4k_b512, strip 3: gap1 > 13, scaled bound -log10 NFA > 1.03, H_ref = 2996216 fits.
+Thresholds: thresholds of h5000_single_dir_b512, strip 0: gap1 > 6, scaled bound -log10 NFA > 2.36, H_ref = 976342 fits; thresholds of h5000_single_dir_b512, strip 3: gap1 > 8, scaled bound -log10 NFA > 2.36, H_ref = 786657 fits; thresholds of h5000_single_dircd12k_b512, strip 0: gap1 > 12, scaled bound -log10 NFA > 1.58, H_ref = 976342 fits; thresholds of h5000_single_dircd12kq4k_b512, strip 3: gap1 > 13, scaled bound -log10 NFA > 1.03, H_ref = 2996216 fits; thresholds of h5000_single_dircd12k_h25_b512, strip 0: gap1 > 16, scaled bound -log10 NFA > 1.67, H_ref = 1844096 fits; thresholds of h5000_single_dircd12kq4k_h30_b512, strip 3: gap1 > 13, scaled bound -log10 NFA > 1.78, H_ref = 9132690 fits.
 
 Reading:
 - The scaled bound finds the most in every row with the dense count: single images 131 / 107 / 93 at 100 / 625 /
@@ -490,6 +501,10 @@ Reading:
 - gap1 is close to today's rule for the first pass and holds there (except 1 control answer for strips at 2,460 km2);
   with the dense count its threshold does not hold (1-3 control answers).
 - The strips at 2,460 km2 of the second pass were not run on tune (dropped by the lead).
+- Third pass (wider tolerance; thresholds of its own 100 km2 control at the same tolerance): the scaled bound finds 136
+  / 108 / 94 single images (control answers 0 / 1 / 0) and 138 / 113 strips at 100 / 625 km2.
+- **These are tune numbers. On the report part the scaled bound's tune threshold failed** (section 7c): the table shows
+  how the rules scale with the map, not a safe geometry-only decision.
 
 ## 10b. Figures (`data/work/demos/aerial/fig/night/`, `scripts/aerial/pc_plots.py`)
 
@@ -555,7 +570,7 @@ Not done:
   the second pass and the report part).
 - The runs without direction at 625 and 2,460 km2 (`scripts/aerial/pc_chain_nodir.sh`): not run (lowest priority).
 - The tune strips of the second pass at 2,460 km2 (D3) and the strips at 3 m at 2,460 km2 (D5d): dropped by the lead.
-- 2,048 bins per piece at 2,460 km2: dropped; a check at 625 km2 with 2.5 m (D5e) is in section 7b if it ended.
+- 2,048 bins per piece at 2,460 km2: dropped; the check at 625 km2 with 2.5 m is in section 7b.
 - LiDAR joint map `ref2-cross-all5bu` in pieces (step 8 of the brief): not run; section 9 describes the change.
 - Timing without load: every time of this night was measured while other agents used the GPU.
 
