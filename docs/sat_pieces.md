@@ -340,6 +340,20 @@ the vote loss but push true groups out of the first 100 (more verified wrong gro
 5 / 20 / 100 / 300 / 1,000: 115 / 132 / 150 / 160 / 168 / 173 (2 m: 119 / 136 / 148 / 162 / 168 / 173); not in the list
 of 100: 44 = vote 29 + verification 1 + ordering 14. The wider tolerance does not help the strips at this size.
 
+**Order of the lists by a chance-normalised score** (lead's last check; offline from the stored groups,
+`scripts/aerial/pc_order.py`; no ground truth in the score). Per group the chance rate at its place, p = (1 - exp(-rho
+pi r^2)) f, from the density rho of the piece's count points within 40 m of the group position (r = 2 m count radius, f
+= 2 x 10 / 90 for the direction test), and the query's n count landmarks: `tail` = -log10 P(Binomial(n, p) >= count)
+(the first term of the bound per group, without the number of tests and the local term), `z` = (count - n p) /
+sqrt(n p). True group among the first 1 / 5 / 20 / 100 / 300 / 1,000 merged hypotheses (tune, single images, dense count):
+
+| Map, run | count (today) | votes | tail | z |
+|---|---|---|---|---|
+| 625 km2, 2.5 m, 512 bins | 106 / 125 / 143 / 162 / 167 / 175 | 102 / 118 / 133 / 151 / 162 / 170 | **108 / 141 / 162 / 174 / 176 / 177** | 25 / 66 / 129 / 163 / 176 / 177 |
+| 625 km2, 2.5 m, 2,048 bins | 101 / 118 / 132 / 152 / 166 / 175 | 102 / 118 / 132 / 150 / 161 / 171 | **85 / 124 / 150 / 172 / 180 / 182** | 10 / 28 / 65 / 141 / 167 / 182 |
+
+(2,460 km2 rows: see below when the run ends.)
+
 ## 7c. Report part (the one run with the lead's go)
 
 Variant fixed on tune by the lead: the second pass (direction filter and count 10 deg, dense count set d12k, lookup
