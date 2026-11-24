@@ -5,6 +5,31 @@ Agent "levels" (brief `data/work/demos/_status/brief_levels.md`, rules `agent_ru
 images); no run on the report part. ORACLE = a number that uses the ground truth (diagnosis only; it never enters a
 step of the method). All times were measured while other agents used the GPU ("under load").
 
+## 0. Summary
+
+- **Level 2 = tuples of triangle objects** (an object is a level-1 triple: centroid, shape, orientation), built on
+  the object centroids with the engine's own tuple rule; key on the centroid geometry, the object attributes tested
+  after the lookup; the engine's fit, vote and count unchanged (`core/levels.py`, `aerial/levels.py`, option
+  `engine.extra.levels` of `ours_gpu`, off by default; LiDAR identity 523 of 523 for both reference methods).
+- **Satellite map (tune, 204 single images): level 2 does not help.** ORACLE ceiling of level-2 triples 14-74 queries
+  (level-1 vote: 175 true groups at 100 km2); level-2 alone finds 1 at 100 km2, 2 at 625 km2 (0 wrong place, 0
+  control answers); with the level-1 fallback the found count is level 1's (106 / 73) and every query pays the
+  level-2 time on top. Pairs of objects have the higher ceiling (119-135 with all level-1 triples as objects) and
+  reach the level-1 count on 21 queries at 25 km2 (7 against 8), but with 8 times the lookup candidates, 9 times the
+  voting candidates and a map 5 times the level-1 map.
+- **LiDAR (Glen Shields validation, 523): level 2 finds most of the reference alone and adds 3 with the fallback.**
+  Level-2 triples alone 274-325 of the reference's 391 (0 wrong place) with 14-5,900 voting candidates against
+  30,000; level-2 pairs alone 333-339; pairs first with the level-1 fallback **394 found (+3, 0 lost, 0 wrong)**. The
+  lookup of the centroid key scans 19-370 times the level-1 map entries (crowded keys); key 0.5 m cuts it 7 times.
+  The prototype takes 140-220 ms per query against 2.8 ms.
+- **Cross-dataset joint map (65 km, 1,343 sampled queries):** level-2 triples first with the level-1 fallback find
+  793 against 779 (21 gained, 7 lost to near answers, 0 wrong place, 0 false), at 0.4-1.6 s per query against
+  11-31 ms (section 5b).
+- **Levels 3 and 4:** ORACLE ceiling of level 3 12-18 of 105 LiDAR queries (level 2: 70); not built.
+- The lead's expectation (no more found, far fewer candidates, faster where a true level-2 tuple exists) holds for
+  the candidates on LiDAR, not for the time (the lookup scan, not the vote, is the cost), and the found count grows
+  slightly with pairs plus fallback on LiDAR.
+
 ## 1. Method
 
 **Objects (level 1 -> object).** An object is a level-1 triple of the engine's rule (an anchor with a pair of its
@@ -118,6 +143,28 @@ Reading:
   fits) and take 13 times the time. Their map holds 9.8 M pairs at 25 km2 (393,000 per km2, 5 times the level-1
   map), 0.6 GB of keys on the GPU; scaled to 2,460 km2: 970 M pairs (about 60 GB at 48 bytes per pair).
 
+## 4. The satellite map in pieces (625 and 2,460 km2, tune, single images, M2)
+
+Level-2 triples (compact3 objects, 8 neighbours, key_z 1) in the pieces of the pieces work (5 km, 400 m margin; at
+2,460 km2 200 m overlap; a piece owns the level-2 triples whose first object lies in its core), 512 bins per piece,
+all 204 tune queries (`scripts/aerial/lv_m2.sh`). Level 2 first with the level-1 fallback is combined offline from the
+level-2 run and the level-1 run of the pieces work on the same queries and pieces (`lv_fallback.py`: a query that the
+decision answers at level 2 stops there; every other query adds the level-1 time). Control = the flight pieces left
+out (`-nim`). Times are sums over the pieces, medians, under load (level 1 was timed last night under other load).
+
+| Map | run | lookup candidates | voting candidates | true group verified | found (8 / 512 bins) | wrong place | control answers | time per query (s) |
+|---|---|---|---|---|---|---|---|---|
+| 100 km2 | level 1 `pc-tune-B5km-single-dircd12k_h25` | 68.2 M | 1.90 M | 175 | 106 / 76 | 0 | - | 0.33 |
+| 100 km2 | level 2 `lv-tune-B5km-single-c3t8z` | 9.46 M | 50,241 | 8 | 0 / 1 | 0 | 0 | 0.56 |
+| 100 km2 | level 2 first, fallback to level 1 (8 bins) `lv-tune-B5km-single-c3t8z-fb8` | | | | 106 (1 stops at level 2) | 0 | | 0.91 |
+| 625 km2 | level 1 `pc-tune-B12.5km-P5-dircd12k-h25` | 409 M | 12.6 M | 179 | 73 / 24 | 0 | 0 | 2.30 |
+| 625 km2 | level 2 `lv-tune-B12.5km-P5-c3t8z` | 57.7 M | 293,755 | 12 | 0 / 2 | 0 | 0 | 11.07 |
+| 625 km2 | level 2 first, fallback (8 bins) `lv-tune-B12.5km-P5-c3t8z-fb8` | | | | 73 (2 stop at level 2) | 0 | | 13.29 |
+
+(The level-2 time per query is above level 1 although it enumerates 7 times fewer lookup candidates: 25 piece loads
+are shared by all queries, but per piece and query the prototype spends 0.2-0.5 s in host work and in 8 verification
+batches of 64 bins. The structural numbers are the candidates.)
+
 ## 5. LiDAR, Glen Shields validation (523 queries; reference `ref2-gpu-gs-val`, `ours_gpu_tri_comb`)
 
 **Identity with the option off** (rule 4): `lv-id-gs-val` (this branch, `configs/limits/limits_gs.toml`) against
@@ -220,6 +267,30 @@ Reading:
   unchanged level-1 vote; `mode = "alone"` replaces it. The map is built at map load from the map objects and keyframe
   views of the method (20 s for Glen Shields, 0.4-2 GB on the GPU); queries need nothing new.
 
+## 5b. Cross-dataset joint map (all5bu: Glen Shields, freeway, Christ Church, Venman, D2; 65 km, 741,642 objects)
+
+A sample of every pack (`gs-val@2 gs-test@20 fw@80 cc venman@5 d2@4`, 1,343 queries; `scripts/limits/lv_m4.sh`),
+run `lv-cross-all5bu`, method `ours_gpu_tri_comb_lv2f3c4k` (level-2 triples of compact3 objects, cap 4,096, key 0.5
+m, first; the level-1 vote as the fallback); reference = `ref2-cross-all5bu`, `ours_gpu_tri_comb`, on the same
+queries (`scripts/limits/lv_cross_table.py`). False = an answer for a query whose dataset is not in the map (none
+here: every sampled dataset is in the joint map).
+
+| Pack | queries | reference found / near / wrong / false | level 2 first + fallback found / near / wrong / false | found gained / lost | answered at level 2 | level-2 lookup cand. | after tests | back-end ms (ref / level 2) |
+|---|---|---|---|---|---|---|---|---|
+| gs-val | 262 | 178 / 0 / 0 / 0 | 186 / 0 / 0 / 0 | 8 / 0 | 159 | 33.6 M | 21,412 | 16 / 1,158 |
+| gs-test | 223 | 186 / 0 / 0 / 0 | 186 / 0 / 0 / 0 | 0 / 0 | 122 | 26.5 M | 8,865 | 13 / 1,048 |
+| fw | 209 | 167 / 0 / 0 / 0 | 167 / 1 / 0 / 0 | 1 / 1 | 93 | 34.4 M | 12,843 | 11 / 1,224 |
+| cc | 252 | 0 / 0 / 0 / 0 | 10 / 0 / 0 / 0 | 10 / 0 | 10 | 5.6 M | 4,387 | 23 / 441 |
+| venman | 220 | 84 / 0 / 0 / 0 | 85 / 2 / 0 / 0 | 2 / 1 | 28 | 19.0 M | 37,855 | 31 / 917 |
+| d2 | 177 | 164 / 1 / 0 / 0 | 159 / 7 / 0 / 0 | 0 / 5 | 110 | 34.8 M | 27,335 | 13 / 1,562 |
+| all | 1,343 | 779 / 1 / 0 / 0 | 793 / 10 / 0 / 0 | 21 / 7 | 522 | | | |
+
+Reading: on the joint map level 2 first with the fallback finds 14 more of 1,343 (21 gained, 7 lost), 0 wrong place,
+0 false answers; the losses are level-2 answers 2-15 m off ("near"; 5 on D2), the gains are mostly Glen Shields
+validation and Christ Church (where the reference finds none of the 252 sampled). The level-2 map of the joint map
+holds about 85 M level-2 triples (5.1 GB on the GPU, 7 minutes to build per keyframe view on one core); the lookup
+enumerates 6-35 M candidates per query, and the back-end takes 0.4-1.6 s per query against 11-31 ms.
+
 ## 6. Levels 3 and 4 (brief step 5: not built in the engine)
 
 Level 2 gains nowhere in found queries (sections 3-5); it gains in voting candidates on LiDAR only. So level 3 was not
@@ -237,6 +308,44 @@ or attribute test: an upper bound).
 A level-3 triple holds 9 level-1 objects (up to 27 points); its ceiling falls from 70 to 12-18 of 105 queries. Level 4
 was not counted: it needs 27 level-1 objects found again in one scan. This agrees with the user's expectation (no
 gain above level 2). Files: `data/work/demos/limits/tables/lv-oracle-l3-*.csv`.
+
+## 7. What does not work, what was not done, open decisions
+
+What does not work (measured):
+- **Level-2 triples on the satellite map**: 1 of 204 found at 100 km2 (level 1: 106); the oracle ceiling is 14-74 of
+  204 depending on the object rule, and the dense rules cost 23-27 times the level-1 map. A Harris corner is found
+  again with 0.2-0.4 within 2 m; a triple of objects needs 7-9 of them.
+- **Sparse objects by the neighbour rule** (`compact<n>`): an object is reproduced only if the anchor's nearest corners
+  are the same in query and map; 1-3 of 60-160 query objects are true on the satellite map, 23 of 349 on LiDAR.
+- **Objects built on the whole LiDAR map** (not per keyframe view): 2 of 105 queries with a true level-2 triple
+  (per view: 70).
+- **The centroid key**: it is crowded (small triangles of the centroids of overlapping objects); the lookup scans
+  19-370 times the level-1 entries on LiDAR and enumerates 8 times the level-1 candidates on the satellite map.
+- **More query level-2 tuples by order** (smallest span first, random): the small-span tuples are the crowded ones;
+  smallest-first finds fewer (267 against 274) and scans 12 times more; random finds more (304) and scans 6.5 times
+  more; a larger cap (4,096) finds most (325) and scans 19 times more (3 times with key 0.5 m).
+- **Minimum span 10 m or neighbours at 3 m or more for level-2 triples** (remedy (a) of the lead): they scan less (33 M,
+  29 M against 54 M) but find fewer true groups (61, 56 against 63 of 105).
+- **Sub-cells of the in-place lookup**: no gain on the level-2 key (70 against 62 ms).
+- **Level 3**: its ceiling falls to 12-18 of 105 LiDAR queries (level 2: 70), section 6.
+
+Not done:
+- The key agent's attribute key (the level-1 shapes and orientations in the level-2 key, remedy (b)): not merged;
+  the agent reported the same candidates as a test after the lookup and no lower lookup time yet, and my own key
+  remedies (key 0.5 m, key_z, f32) were measured instead. Its structural effect would be the fall from "enumerated" to
+  "after tests" in the tables above; the scan stays until its sorted layout exists.
+- Strips of 7 images at any map size; level-2 pairs at 625 and 2,460 km2 (map of 970 M pairs at 2,460 km2, 60 GB, about
+  4 hours of GPU at the measured 0.76 s per 25 km2 piece and query).
+- A corner-direction test for the aerial pairs (it would cut their 3 M voting candidates; written as an idea only).
+- Level-2 pairs on LiDAR with a stop list of the map pairs (their voting candidates exceed level 1).
+- Times without load: every time of this night was measured while other agents used the GPU.
+
+Open decisions for the user:
+- Whether level 2 (pairs, `mode = "fallback"`) is wanted on LiDAR for its 3 extra found queries on Glen Shields
+  validation at the price of a second lookup per query (structurally 27-56 times the level-1 scan; 140-150 ms per
+  query in this prototype against 2.8 ms).
+- Whether a kernel version of the pair lookup with the attributes in the key (the key agent's work) should be built
+  before any further level-2 test; without it level 2 is slower than level 1 on both data sets.
 
 ## 8. Commands
 

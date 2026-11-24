@@ -241,7 +241,7 @@ def view_levels(xm: np.ndarray, views, rule: str, rule1: tuple, lv: dict):
     objs = np.stack([ko >> 42, (ko >> 21) & m, ko & m], 1)
     at = attributes(xm, objs)
     c = at['centroid']
-    k2 = []
+    k2, block = [], []
     pairs = lv.get('form', 'triples') == 'pairs'
 
     def uniq(parts):                                   # unique rows of int32 arrays (sorted rows), one array
@@ -259,10 +259,13 @@ def view_levels(xm: np.ndarray, views, rule: str, rule1: tuple, lv: dict):
             t = anchor_triples(c[rows], int(lv['take']), float(lv['radius']), float(lv['min_span']),
                                float(lv['max_span']), min_dist=float(lv.get('min_dist', 0.0)))
         if len(t):
-            k2.append(np.sort(rows[t], axis=1).astype(np.int32))
+            block.append(np.sort(rows[t], axis=1).astype(np.int32))
             n_parts += 1
-            if n_parts % 256 == 0:                     # views overlap: drop the repeats now and then (host memory)
-                k2 = [uniq(k2)]
+            if n_parts % 256 == 0:                     # neighbouring views overlap: drop the repeats of a block of views
+                k2.append(uniq(block))
+                block = []
+    if block:
+        k2.append(uniq(block))
     if pairs:
         T = uniq(k2) if k2 else np.zeros((0, 2), np.int32)
         return objs, at, T[np.lexsort(T.T[::-1])], None
