@@ -25,6 +25,9 @@ only; it never enters a step of the method).
   bound's local term has no factor for the number of places tested (found on tune; option `nfa_local_ref_fits`, off by
   default, LiDAR identity checked). A bound with that factor scales on tune, but its tune threshold fails on the report
   part (8 wrong places at 100 km2): not safe as a geometry-only decision.
+- **Order of the lists:** ranking the merged hypotheses by the binomial tail of their count at the chance rate of
+  their place (instead of the raw count) puts 158 instead of 143 true groups into the first 100 at 2,460 km2 (2.5 m,
+  tune, single images; section 7b).
 - **Losses of the lists of 100** (tune, 625 and 2,460 km2): the vote (the true bin not among the 512 verified bins of
   any piece) loses 29-31 single images and 29-48 strips of 204; the ordering by count 12-30; the verification 1-4. A
   lookup tolerance of 2.5 m lowers the vote loss for single images (29 to 22 at 625 km2); 3 m does not help strips.
@@ -352,7 +355,13 @@ sqrt(n p). True group among the first 1 / 5 / 20 / 100 / 300 / 1,000 merged hypo
 | 625 km2, 2.5 m, 512 bins | 106 / 125 / 143 / 162 / 167 / 175 | 102 / 118 / 133 / 151 / 162 / 170 | **108 / 141 / 162 / 174 / 176 / 177** | 25 / 66 / 129 / 163 / 176 / 177 |
 | 625 km2, 2.5 m, 2,048 bins | 101 / 118 / 132 / 152 / 166 / 175 | 102 / 118 / 132 / 150 / 161 / 171 | **85 / 124 / 150 / 172 / 180 / 182** | 10 / 28 / 65 / 141 / 167 / 182 |
 
-(2,460 km2 rows: see below when the run ends.)
+| 2,460 km2, 2 m, 512 bins | 102 / 117 / 121 / 140 / 151 / 155 | 81 / 96 / 109 / 123 / 131 / 147 | **69 / 103 / 126 / 152 / 162 / 168** | 9 / 22 / 54 / 111 / 147 / 169 |
+| 2,460 km2, 2.5 m, 512 bins | 97 / 117 / 128 / 143 / 154 / 162 | 83 / 101 / 116 / 128 / 136 / 150 | **78 / 106 / 132 / 158 / 166 / 174** | 13 / 34 / 61 / 123 / 149 / 172 |
+
+Reading: the tail order puts 12-20 more true groups into the first 100 (2,460 km2, 2.5 m: 158 against 143) and 11-12
+more into the first 300; it loses at the first place (78 against 97), so a decision on the first hypothesis should keep
+the count. The z score and the votes are worse. Lists of 1,000 in the tail order for the 2,460 km2 tune runs and their
+controls: `results/pc-hyp1000-pc-tune-B24.8km-P5o200-dircd12k[-h25]-g512-s0[-nim]-ordnfa.npz` (field `score` = tail).
 
 ## 7c. Report part (the one run with the lead's go)
 
