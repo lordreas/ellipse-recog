@@ -531,6 +531,8 @@ scores `results/ic-scores-h1000-<id>[-nim]-gpu05.npz`, RoMa `imgcheck/roma/score
 | 625 km2 | single image | 300 | 10 | 96 | 92 / 0 / 0 / 0 (0) | 87 / 0 / 0 / 0 |
 | 2,460 km2 | single image | 100 | 8 | 93 | 93 / 0 / 0 / 0 (0) | 88 / 0 / 0 / 0 |
 | 2,460 km2 | single image | 300 | 8 | 97 | 97 / 0 / 0 / 0 (0) | 92 / 0 / 0 / 0 |
+| 100 km2 | strip of 7 | 100 | 60 | 128 | 113 / 0 / 0 / 0 (0) | 107 / 0 / 0 / 0 |
+| 100 km2 | strip of 7 | 300 | 60 | 129 | 113 / 0 / 0 / 0 (0) | 107 / 0 / 0 / 0 |
 
 - 100 km2 single images (`report-B5km-single-dircd12k-g512-s0`, control `...-nimmap-g512-s0`: the map without the
   landmarks within 150 m of the flight box): the 3 queries with the true hypothesis among the N but not found are
@@ -539,3 +541,11 @@ scores `results/ic-scores-h1000-<id>[-nim]-gpu05.npz`, RoMa `imgcheck/roma/score
 - 625 km2 single images (`report-B12.5km-P5-dircd12k-g512-s0`, control `...-s0-nim`): the misses are the same kind
   (N = 100: frames 8191, 2.4 m, 4.9 deg, 3.76, and 8841, 3.0 m, 1.5 deg, 4.29; N = 300 also 11041, 4.3 m, 3.32, and
   11091, 4.8 m, 3.78). The 203 control look-alikes have n3 = 0.
+- 2,460 km2 single images (`report-B24.8km-P5o200-dircd12k-g512-s0`, control `...-s0-nim`): found = true in N
+  (93 / 97); control look-alikes n3 12 at most.
+- 100 km2 strips (`report-B5km-single-dircd12kq4k-g512-s3`, control `...-nimmap-g512-s3`): 15 (N = 100) and 16
+  (N = 300) queries with the true hypothesis among the N are not found. They are pose errors of the strip
+  hypotheses: 13 of the 15 lie 4.2-9.2 m from the truth, beyond the 3 m peak radius (scores 2.3-4.8 against 4.813).
+  The best-scoring true hypothesis is more than 4 m off in 12% of the report strip queries (more than 6 m: 6%),
+  against 1% (0%) in the tune strips of the 625 km2 second pass; report single images 5% (0%). The heading and 6 m
+  shift search of section 9 addresses this kind of miss; it is not part of the frozen rule.
