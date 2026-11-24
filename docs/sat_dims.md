@@ -176,3 +176,23 @@ queries x 4 blocks, `dm_vote.py --true a_k4nocap --chance v_k4c0`):
 
 The strong queries gain, the weak (lost) ones do not: their true bin stays near the chance level, which is higher for
 4-tuples because overlapping 4-tuples of one chance alignment vote together (section 5).
+
+## 6. Constructions at equal chance (the lead's question of 23:00)
+
+### 6.1 Tolerance of 3 points + 3 directions (take 8, cap 1,024)
+
+True 204 queries (ORACLE columns), chance 102 queries x 4 blocks (`scripts/aerial/dm_tol.sh`, tag `tl_k3`).
+
+| Tolerance | Bits | Candidates per query at 2,460 km2 | True tuples found / lost (median) | True-bin votes found / lost | 512th chance bin | Predicted verified, 512 / 2,048 bins |
+|---|---|---|---|---|---|---|
+| 1.5 m, 15 deg | 11.7 | 54 M | 18.5 / 2 | 15 / 4 | 6 | 163 / 173 |
+| 2.0 m, 10 deg | 11.8 | 50 M | 23 / 4 | 19 / 5 | 7 | 167 / 181 |
+| 2.0 m, 15 deg | 10.5 | 125 M | 30 / 6 | 22 / 7.5 | 8 | 169 / 179 |
+| **2.5 m, 10 deg (today)** | 10.9 | 91 M | 31 / 6.5 | 27 / 8 | 9 | **175** / 182 |
+| 2.5 m, 15 deg | 9.6 | 229 M | 40.5 / 10 | 33 / 10 | 12 | 174 / 181 |
+| 3.0 m, 10 deg | 10.2 | 150 M | 37 / 8 | 35 / 11.5 | 12 | 174 / 182 |
+| 3.0 m, 15 deg | 8.9 | 367 M | 49 / 12 | 42.5 / 15 | 16 | 173 / 183 |
+| 3.5 m, 10 deg | 9.6 | 228 M | 41.5 / 9 | 43 / 13.5 | 16 | 169 / 187 |
+
+The optimum is broad (2.5-3 m, 10-15 deg) and today's value is on it. At equal candidates (about 229 M) 2.5 m / 15 deg
+gives 174 and 3.5 m / 10 deg 169: a wider angle adds less chance clumping than a wider metric tolerance.
