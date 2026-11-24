@@ -209,7 +209,7 @@ def objects_of(x: np.ndarray, rule: str, take: int, radius: float, min_span: flo
     return objs, at
 
 
-def view_levels(xm: np.ndarray, views, rule: str, rule1: tuple, lv: dict):
+def view_levels(xm: np.ndarray, views, rule: str, rule1: tuple, lv: dict, objects_only: bool = False):
     """Objects and level-2 triples of a map seen in views (LiDAR keyframes; the rule of the level-1 map tuples,
     ``core/tuples.map_tuples``): the object rule inside each view, the union of the objects (global point ids); the
     level-2 rule on the centroids of the objects of each view, the union. ``views is None``: one view with all points.
@@ -240,6 +240,8 @@ def view_levels(xm: np.ndarray, views, rule: str, rule1: tuple, lv: dict):
     m = (1 << 21) - 1
     objs = np.stack([ko >> 42, (ko >> 21) & m, ko & m], 1)
     at = attributes(xm, objs)
+    if objects_only:
+        return objs, at, np.zeros((0, 3), np.int32), np.zeros((0, 5), np.float32)
     c = at['centroid']
     k2, block = [], []
     pairs = lv.get('form', 'triples') == 'pairs'
@@ -574,6 +576,27 @@ class _PairGrid:
         return cand, n_all
 
 
+def merge_groups(r2: dict, r1: dict) -> dict:
+    """The groups of level 2 (``r2``) and level 1 (``r1``) as one result (mode 'merged'): the per-group arrays
+    concatenated (level 2 first), the fits added (the tests of both lookups), the matches of level 1 kept."""
+    g2, g1 = int(r2.get('groups', 0) or 0), int(r1.get('groups', 0) or 0)
+    out = dict(r1)
+    out['fits'] = int(r1.get('fits', 0)) + int(r2.get('fits', 0))
+    if not g2:
+        return out
+    if not g1:
+        out.update({k: r2[k] for k in ('count', 'votes', 't', 'R', 'R_pool', 't_pool', 'pairs')})
+        out['groups'] = g2
+        e = np.zeros(0, np.int64)
+        out.update(match_pose=e, match_q=e, match_m=e)
+        return out
+    for k in ('count', 'votes', 't', 'R', 'R_pool', 't_pool', 'pairs'):
+        out[k] = np.concatenate([np.asarray(r2[k])[:g2], np.asarray(r1[k])[:g1]])
+    out['groups'] = g2 + g1
+    out['match_pose'] = np.asarray(r1['match_pose']) + g2
+    return out
+
+
 class LevelBackend:
     """Level 2 over the map objects of a triple map (3D, known vertical): objects by the rule ``lv['rule']`` on the
     map objects (the level-1 rule of ``cfg``: take, neighbourhood radius, spans), level-2 triples over their
@@ -589,15 +612,23 @@ class LevelBackend:
         unknown = set(self.lv) - set(LIDAR_DEFAULTS)
         if unknown:
             raise ValueError(f'unknown levels options {sorted(unknown)}')
-        if self.lv['mode'] not in ('alone', 'fallback'):
-            raise ValueError("levels.mode must be 'alone' or 'fallback'")
+        if self.lv['mode'] not in ('alone', 'fallback', 'merged', 'objcheck'):
+            raise ValueError("levels.mode must be 'alone', 'fallback', 'merged' or 'objcheck'")
         self.cfg1 = cfg
         xm = np.asarray(xm, np.float64)
         self.rule1 = (int(cfg.take), float(cfg.neighborhood_radius), float(cfg.min_span), float(cfg.max_span))
         # objects and level-2 triples inside each map view (the rule of the level-1 map tuples), their union
         self.pairs = self.lv['form'] == 'pairs'
-        objs, at, t2, h2 = view_levels(xm, views, self.lv['rule'], self.rule1, self.lv)
+        objs, at, t2, h2 = view_levels(xm, views, self.lv['rule'], self.rule1, self.lv,
+                                       objects_only=self.lv['mode'] == 'objcheck')
         self.n_objects, self.n_level2 = len(objs), len(t2)
+        # the map objects for the object count (mode 'objcheck'; ``object_counts``)
+        self.otree = cKDTree(at['centroid'])
+        self.oshape, self.oorient = at['shape'], at['orient']
+        self.xm1, self.tree1 = xm, cKDTree(xm)            # the level-1 map objects (final fit of an answer)
+        if self.lv['mode'] == 'objcheck':                 # no level-2 lookup: only the object count of level-1 groups
+            self.device = device
+            return
         c2 = copy.deepcopy(cfg)
         c2.take = min(int(self.lv['take']), 8)
         c2.neighborhood_radius = float(self.lv['radius'])
@@ -618,7 +649,6 @@ class LevelBackend:
                                       float(self.lv['shape_tol']), int(self.lv['chunk']))
             self.grid.xm = self.be.xm
             self.be.grid = self.grid
-        self.xm1, self.tree1 = xm, cKDTree(xm)            # the level-1 map objects (final fit of an answer)
 
     # ---- level-2 pairs on LiDAR (form 'pairs'): one entry per pair, the query probes the variants ----------------------
     def _init_pairs(self, at, P, c2):
@@ -665,10 +695,23 @@ class LevelBackend:
 
     def _refit(self, x, R, t):
         """Final fit of a level-2 group on the level-1 objects: the query objects at the pose (R, t) matched to their
-        nearest map object within the count radius, then within the final radius (every map object once), and the
-        rigid fit (Kabsch) of the matches; twice. (None, None) with fewer than 3 matches."""
-        for radius in (float(self.cfg1.count_radius), float(self.cfg1.final_radius or self.cfg1.count_radius)):
-            p = x @ np.asarray(R).T + np.asarray(t)
+        nearest map object within a radius (every map object once), then a fit of the matches. ``refit``:
+        'kabsch3d' (the first form of this night; ``True`` in the runs before 01:00 on 2026-11-25): rigid 3D fits at
+        the count radius and the final radius; 'yaw' (default from then): the pose made upright, fits of the heading
+        and the translation at 2 m and the count radius, then rigid 3D fits at the count and final radius (the pose of
+        a level-2 group comes from centroids, whose tilt can be off by degrees). (None, None) below 3 matches."""
+        mode = self.lv.get('refit', 'yaw')
+        if mode is True:
+            mode = 'yaw'
+        cr = float(self.cfg1.count_radius)
+        fr = float(self.cfg1.final_radius or cr)
+        steps = [('3d', cr), ('3d', fr)] if mode == 'kabsch3d' else [('yaw', 2.0), ('yaw', cr), ('3d', cr), ('3d', fr)]
+        R, t = np.asarray(R, np.float64), np.asarray(t, np.float64)
+        if mode != 'kabsch3d':
+            yaw = math.atan2(R[1, 0], R[0, 0])
+            R = np.array([[math.cos(yaw), -math.sin(yaw), 0.0], [math.sin(yaw), math.cos(yaw), 0.0], [0, 0, 1.0]])
+        for kind, radius in steps:
+            p = x @ R.T + t
             d, j = self.tree1.query(p, distance_upper_bound=radius)
             ok = np.flatnonzero(np.isfinite(d))
             if len(ok):
@@ -679,12 +722,46 @@ class LevelBackend:
                 return None, None
             A, Bm = x[ok], self.xm1[j[ok]]
             ca, cb = A.mean(0), Bm.mean(0)
-            U, _, Vt = np.linalg.svd((A - ca).T @ (Bm - cb))
-            S = np.eye(3)
-            S[2, 2] = np.sign(np.linalg.det(Vt.T @ U.T))
-            R = Vt.T @ S @ U.T
+            if kind == 'yaw':
+                Hm = (A - ca)[:, :2].T @ (Bm - cb)[:, :2]
+                yaw = math.atan2(Hm[0, 1] - Hm[1, 0], Hm[0, 0] + Hm[1, 1])
+                R = np.array([[math.cos(yaw), -math.sin(yaw), 0.0], [math.sin(yaw), math.cos(yaw), 0.0], [0, 0, 1.0]])
+            else:
+                U, _, Vt = np.linalg.svd((A - ca).T @ (Bm - cb))
+                S = np.eye(3)
+                S[2, 2] = np.sign(np.linalg.det(Vt.T @ U.T))
+                R = Vt.T @ S @ U.T
             t = cb - R @ ca
         return R, t
+
+    def object_counts(self, x, poses) -> np.ndarray:
+        """Per pose (R, t): the number of query objects (the object rule on the query objects ``x``) whose centroid
+        lies within ``key_tol`` of a map object's centroid with the same shape (``shape_tol``) and orientation
+        (``orient_deg``, under the pose's heading); every map object once. A count of objects, not of points."""
+        objs, at = objects_of(np.asarray(x, np.float64), self.lv['rule'], *self.rule1)
+        out = np.zeros(len(poses), np.int64)
+        if not len(objs):
+            return out
+        tol, stol = float(self.lv['key_tol']), float(self.lv['shape_tol'])
+        otol = math.radians(float(self.lv['orient_deg']))
+        for k, (R, t) in enumerate(poses):
+            R = np.asarray(R, np.float64)
+            p = at['centroid'] @ R.T + np.asarray(t, np.float64)
+            yaw = math.atan2(R[1, 0], R[0, 0])
+            cand = self.otree.query_ball_point(p, tol)
+            used = set()
+            for i, js in enumerate(cand):
+                for j in js:
+                    if j in used:
+                        continue
+                    if np.linalg.norm(at['shape'][i] - self.oshape[j]) > stol:
+                        continue
+                    if float(wrap(at['orient'][i] + yaw - self.oorient[j], math.pi)) > otol:
+                        continue
+                    used.add(j)
+                    break
+            out[k] = len(used)
+        return out
 
     def _pool(self, x):
         import torch
