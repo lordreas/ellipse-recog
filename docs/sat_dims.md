@@ -1,0 +1,46 @@
+# Hash dimensionality and hash levels (agent "dims", night 2026-11-24 to 2026-11-25)
+
+Brief: `data/work/demos/_status/brief_dims.md`; rules: `agent_rules_v5.md`. Progress: `data/work/demos/_status/dims.md`.
+Branch `dims` (worktree `agent-a5e2db8331bb91c80`, from `satellite-recog` at `255b4c9`). No file under `src/` is
+changed: this is a statistics study, not a method. All numbers are on the tune part (204 single images); no report
+run. "Oracle" = the number uses the truth (diagnosis only).
+
+## 1. Method of the study
+
+Scripts: `scripts/aerial/dm_lib.py` (tuples, orderings, numbers, GPU lookup, 2D fit, engine bins, the engine's choice
+with suppression), `dm_study.py` (the two passes), `dm_levels.py` (hash levels), `dm_vote.py` (tables and the vote
+test), `dm_plots.py` (plots). Data: query corners and directions of `d_harris05_d5k_ow4_z19`, the map corners of
+`big_d_harris05_d5k_z19` (+-24.8 km, 11.8 million) with the directions of `harris05_d5k_ow4`, the truth of
+`Frames().true_similarity(frame, Mount.load(), 80.0)`; query coordinates in metres with the measured height (as the
+engine sees them).
+
+- **Tuples.** The pool rule of the engine for any k: each corner with every k-1 of its 8 nearest, all within 80 m,
+  span 10-150 m, duplicates removed; the query keeps the 1,024 with the largest span (the engine's cap).
+- **Order.** Map: A, B the farthest pair, A the end with the smaller sum of distances, the other points by their
+  distance from A (for k = 3 the rule of `core/triples.canonical`). Query: every ordering that the slack rule allows
+  (slack 0.6 m = the engine's `order_slack`; for k > 3 the sum rule within 3 x slack x (k - 2) and the other points
+  within 2 x slack).
+- **Numbers.** Metric: L = |AB|, then x, y of every further point in the frame of AB (2k - 3 numbers). Without scale:
+  x / L, y / L (2k - 4), with the tolerance r / L of the map tuple. Directions (edge direction modulo 90 deg): relative
+  to AB (one per corner) or differences to corner A (k - 1). "fit" = today's test after the lookup (the three
+  directions under the heading of the triple fit). Tolerance: Euclidean over the metric numbers <= r, every angle
+  number <= a.
+- **Candidate** = one (query tuple, map tuple) pair with at least one ordering within the tolerance; it is fitted
+  (2D rigid fit, gate: rms <= 3 m) and votes in the two engine grids (5 m cells, 36 heading steps, grid 1 shifted by
+  half a step), as `aerial/pieces.run_piece`.
+- **True pass (per query).** ORACLE funnel: query tuples with all corners found again (the nearest map corner within
+  3 m of the true position); of these, the map built the same tuple; of these, the numbers within the tolerance (query
+  corners in the map tuple's order). Votes of the true bin (not an oracle on the method side): every query tuple
+  against every map tuple near the true place (footprint plus 30 m), the best bin within one cell and one heading
+  step of the truth, the definition of the engine's `votes_true`.
+- **Chance pass.** Sample blocks of 1 km2 at the centres of 5 x 5 pieces spread over the 10 x 10 pieces of the
+  2,460 km2 box (the flight piece replaced by one 10 km away). Every query against the map tuples whose first point
+  lies in the block plus 150 m; candidates per km2 count map tuples with the first point in the block; the votes
+  count bins whose translation lies in the block (so each such bin has all its votes).
+- **Bits** = -log2 (candidates / (query tuples x map tuples)), pooled over queries and blocks.
+- **Vote test.** The engine verifies the best 512 chosen bins of each 5 km piece (`P5o200`; a piece holds 5.4 x 5.4
+  km of map tuples with the overlap). Predicted: the true bin is verified if fewer than 512 chosen chance bins of a
+  piece have at least as many votes as the true bin; the chosen chance bins per km2 come from the sample blocks with
+  the engine's choice and suppression (`pc_choose`: a bin within one cell and one heading step of a chosen bin is
+  skipped). The threshold per piece does not depend on the map size (each piece verifies its own 512 bins), so the
+  prediction is the same at 100, 625 and 2,460 km2 when the map is cut into 5 km pieces.
