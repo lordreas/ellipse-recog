@@ -92,22 +92,27 @@ def tune_plot(strip, name, title):
     finish(fig, ax, title, 'map area (km2)', 'queries found (of 204)', name)
 
 
-def report_plot():
+def report_plot(strip):
+    """Report part: geometry only and the image check of the best 300 hypotheses, both declared variants."""
     fig, ax = plt.subplots(figsize=(7.5, 5))
-    old = [(AREA[k], found(f'aerial-report-{k}-tri-s0')) for k in ('H', 'B2.5km', 'B5km', 'B12.5km')]
     runs = {100.0: 'B5km-single', 625.0: 'B12.5km-P5', 2460.0: 'B24.8km-P5o200'}
-    geo = [(a, found(f'pc-report-{r}-dircd12k-g8-s0')) for a, r in runs.items()]
-    img = [(a, found(f'ic-h1000-report-{r}-dircd12k-g512-s0-{IC}-n300', 'accepted')) for a, r in runs.items()]
-    geo3 = [(a, found(f'pc-report-{r}-dircd12kq4k-g8-s3')) for a, r in runs.items()]
-    img3 = [(a, found(f'ic-h1000-report-{r}-dircd12kq4k-g512-s3-{IC}-n300', 'accepted')) for a, r in runs.items()]
-    line(ax, old, 'method of 21 Nov, single images', marker='o', color='0.5')
-    line(ax, geo, 'new, geometry only, single images', marker='s', color='tab:orange')
-    line(ax, img, 'new, with image check, single images', marker='D', color='tab:red')
-    line(ax, geo3, 'new, geometry only, strips of 7', marker='s', color='tab:orange', linestyle='--')
-    line(ax, img3, 'new, with image check, strips of 7', marker='D', color='tab:red', linestyle='--')
+    if strip:
+        c1, c2, s, what, name = 'dircd12kq4k', 'dircd12kq4k', 's3', 'strips of 7 images', 'night_found_report_strips.png'
+        v2 = 'list ordered by the count tail'
+    else:
+        c1, c2, s, what, name = 'dircd12k', 'dircd12k-h25', 's0', 'single images', 'night_found_report_single.png'
+        v2 = 'list ordered by the count tail, tolerance 2.5 m'
+        old = [(AREA[k], found(f'aerial-report-{k}-tri-s0')) for k in ('H', 'B2.5km', 'B5km', 'B12.5km')]
+        line(ax, old, 'method of 21 Nov', marker='o', color='0.5')
+    geo = [(a, found(f'pc-report-{r}-{c1}-g8-{s}')) for a, r in runs.items()]
+    img1 = [(a, found(f'ic-h1000-report-{r}-{c1}-g512-{s}-{IC}-n300', 'accepted')) for a, r in runs.items()]
+    img2 = [(a, found(f'ic-h1000-report-{r}-{c2}-g512-{s}-ordnfa-{IC}-n300', 'accepted')) for a, r in runs.items()]
+    line(ax, geo, 'geometry only', marker='s', color='tab:orange')
+    line(ax, img1, 'image check, list ordered by the count', marker='D', color='tab:red')
+    line(ax, img2, 'image check, ' + v2, marker='^', color='tab:blue')
     ax.set_ylim(0, 203)
-    finish(fig, ax, 'Found on the report part against map area', 'map area (km2)', 'queries found (of 203)',
-           'night_found_report.png')
+    finish(fig, ax, f'Found on the report part against map area, {what}', 'map area (km2)',
+           'queries found (of 203)', name)
 
 
 def candidates_plot():
@@ -186,7 +191,8 @@ def method_plot():
 if __name__ == '__main__':
     tune_plot(0, 'night_found_tune_single.png', 'Found on the tune part against map area (single images)')
     tune_plot(3, 'night_found_tune_strips.png', 'Found on the tune part against map area (strips of 7 images)')
-    report_plot()
+    report_plot(False)
+    report_plot(True)
     candidates_plot()
     funnel_plot()
     time_plot()

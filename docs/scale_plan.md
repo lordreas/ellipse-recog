@@ -784,7 +784,7 @@ fewer buildings).
    the wrong scores at 100 km2 on tune (single 5.057, strips 4.813), frozen before the larger maps. Option: a RoMa
    v2 stage on the accepted hypothesis (more than 16 matches that agree with the pose).
 
-**Report part, one run of the final variant** (found; wrong place 0 and control acceptances 0 in every cell; control
+**Report part, first variant, one run** (lists ordered by the count, tolerance 2 m; found; wrong place 0 and control acceptances 0 in every cell; control
 = the map without the flight area):
 
 | Query, decision | 100 km2 | 625 km2 | 2,460 km2 |
@@ -796,6 +796,36 @@ fewer buildings).
 | strips of 7, image check, best 100 / 300 | 113 / 113 | 112 / 116 | 107 / 113 |
 
 With the RoMa stage (agent's count, best 300): single images 89 / 87 / 92, strips 107 / 110 / 107 at 100 / 625 / 2,460 km2.
+
+**Report part, second variant, one run** (declared at 03:40 on 2026-11-24 before any of its report numbers, chosen on
+tune: the hypothesis list is ordered by the binomial tail of the count at the place of each group
+(`scripts/aerial/pc_order.py`); single images use a lookup tolerance of 2.5 m; strips are unchanged except for the
+order. Thresholds of the image check unchanged. Headline list length 300. Found; wrong place / control acceptances):
+
+| Query, decision | 100 km2 | 625 km2 | 2,460 km2 |
+|---|---|---|---|
+| single images, geometry only (8 bins per piece) | 47; 0 / 0 | 28; 0 / 0 | 21; 0 / 0 |
+| single images, image check, best 100 | 102; 0 / 0 | 101; 0 / 0 | 94; 0 / 0 |
+| single images, image check, best 300 | 102; 0 / 0 | 105; 0 / 0 | 99; 0 / 0 |
+| single images, image check, best 1,000 | 102; 1 / 0 | 111; 0 / 0 | 107; 0 / 0 |
+| strips of 7, image check, best 100 | 113; 0 / 0 | 107; 0 / 0 | 93; 0 / 0 |
+| strips of 7, image check, best 300 | 113; 0 / 0 | 113; 0 / 1 | 104; 0 / 0 |
+| strips of 7, image check, best 1,000 | 114; 0 / 0 | 120; 0 / 1 | 113; 1 / 1 |
+
+- Single images gain at every size against the first variant at 300 (102 / 105 / 99 against 94 / 92 / 97). Strips do
+  not (113 / 113 / 104 against 113 / 116 / 113): at 2,460 km2 fewer true hypotheses are in the first 300 of the
+  tail-ordered list (108 against 117).
+- The acceptances at a wrong place (all recomputed by the lead; each is 0.01 to 0.20 above the threshold, each has
+  0 RoMa matches that agree with the pose, so the RoMa stage refuses it): single images at 100 km2, best 1,000:
+  frame 8891, a place 5.0 km away, score 5.234 against 5.057; strips at 625 km2, best 300 and 1,000, control only:
+  frame 8216, 12.9 km away, 5.014 against 4.813; strips at 2,460 km2, best 1,000, in the map and in the control:
+  frame 3491, 16.6 km away, 4.824 against 4.813. The thresholds were set for lists of 100 (one false acceptance in
+  1,000 queries expected); longer lists need the threshold of their length (tail formula: single 5.344 / 5.658,
+  strips 5.065 / 5.34 for 300 / 1,000), which refuses all three. That rule was not declared, so it is not a result.
+- With the RoMa stage (more than 16 agreeing matches; found at 100 / 300 / 1,000; 0 wrong place and 0 control
+  acceptances in every cell): single images 95 / 95 / 95, 96 / 100 / 104 and 89 / 94 / 102 at 100, 625 and
+  2,460 km2; strips 107 / 107 / 107, 103 / 107 / 114 and 90 / 99 / 107. RoMa alone is not a safe rule: two control
+  look-alikes that the gradient rule refuses reach 17 and 18 agreeing matches.
 
 **Tune part** (204 queries; found, 0 wrong place in every row):
 
@@ -810,6 +840,12 @@ With the RoMa stage (agent's count, best 300): single images 89 / 87 / 92, strip
 Strips of 7 with the image check: 143 at 100 km2 (first pass), 162 / 168 at 625 km2, 135 / 138 at 2,460 km2 (first
 pass; the second pass on tune was dropped for time).
 
+Tune look-ahead at 2,460 km2, single images, image check with the frozen threshold (found at best 100 / 300 / 1,000;
+this chose the second variant): tolerance 2.5 m, count order 142 / 152 / 160 (1 control acceptance at 1,000);
+tolerance 2.5 m, tail order 156 / 164 / 172 (0 wrong place, 0 control); tolerance 2 m, tail order 152 / 162 / 168 with
+the first wrong place of the gradient rule on tune (frame 12141, a place 23.3 km away, score 5.138 against 5.057;
+the RoMa stage refuses it) and 1 control acceptance.
+
 **What limits it now.**
 - The hypothesis list: the image check accepts the queries whose true place is in the list and nothing else. At
   2,460 km2 on tune the vote loses 31 of 204 single images (the true vote bin is not among the 512 verified bins of
@@ -817,9 +853,11 @@ pass; the second pass on tune was dropped for time).
 - The landmarks: the lost queries have a third of the corners found again (funnel of the features agent: of 1,024
   query triples a median of 64.5 have all corners found again for the winners, 18 for the losers; the map pool,
   the stop list, the lookup tolerance and the direction test then leave 16 and 2).
-- A lookup tolerance of 2.5 m (single images) and 3 m (strips) gains on tune (25 and 100 km2: 113 / 124 and
-  108 / 121 found without image check; 625 km2 with image check 160 / 165 against 154 / 162). Not in the reported
-  variant.
+- A lookup tolerance of 2.5 m for single images gains on tune and on the report part (second variant). 3 m for
+  strips gained at 25 and 100 km2 on tune but not at 625 km2; closed.
+- The image check with one threshold is safe for lists of 100 on the report part (0 wrong place, 0 control
+  acceptances in all 12 cells of both variants). For lists of 300 and 1,000 it gave 1 control acceptance and 2
+  wrong places in the second variant; the threshold must grow with the list length, or the RoMa stage must follow.
 - Geometry-only decision: today's rule is safe on the report part (0 wrong place, 0 control answers) but accepts
   few. The bound's local term has no factor for the number of places; with that factor (option
   `nfa_local_ref_fits`, off by default) and a threshold from the 100 km2 tune control it held on tune but NOT on
@@ -835,4 +873,4 @@ of tiles for the image check.
 
 **Closed ideas of the lead:** weighted votes (worse on all 408 queries), the local selection rule (found again
 0.26 against 0.48), "the number of tests is per piece" (wrong: it is the local term).
-Plots: `data/work/demos/aerial/fig/night/night_*.png` (`scripts/aerial/night_plots.py`).
+Plots: `data/work/demos/aerial/fig/night/night_*.png` (`scripts/aerial/night_plots.py`, `night_example.py`).
