@@ -14,9 +14,10 @@ step of the method). All times were measured while other agents used the GPU ("u
 - **Satellite map (tune, 204 single images): level 2 does not help.** ORACLE ceiling of level-2 triples 14-74 queries
   (level-1 vote: 175 true groups at 100 km2); level-2 alone finds 1 at 100 km2, 2 at 625 km2 (0 wrong place, 0
   control answers); with the level-1 fallback the found count is level 1's (106 / 73) and every query pays the
-  level-2 time on top. Pairs of objects have the higher ceiling (119-135 with all level-1 triples as objects) and
-  reach the level-1 count on 21 queries at 25 km2 (7 against 8), but with 8 times the lookup candidates, 9 times the
-  voting candidates and a map 5 times the level-1 map.
+  level-2 time on top. Pairs of objects have the higher ceiling (119-135 with all level-1 triples as objects); alone
+  at 100 km2 (4 pieces, all 204) they find 85 (512 bins; 88 at 128) against level 1's 106 (8 bins) / 76 (512 bins),
+  0 wrong place, with 4.4 times the lookup candidates, 6 times the voting candidates, a map 5 times the level-1 map
+  and 11 times the time.
 - **LiDAR (Glen Shields validation, 523): level 2 finds most of the reference alone and adds 3 with the fallback.**
   Level-2 triples alone 274-325 of the reference's 391 (0 wrong place) with 14-5,900 voting candidates against
   30,000; level-2 pairs alone 333-339; pairs first with the level-1 fallback **394 found (+3, 0 lost, 0 wrong)**. The
@@ -161,6 +162,13 @@ out (`-nim`). Times are sums over the pieces, medians, under load (level 1 was t
 | 625 km2 | level 2 `lv-tune-B12.5km-P5-c3t8z` | 57.7 M | 293,755 | 12 | 0 / 2 | 0 | 0 | 11.07 |
 | 625 km2 | level 2 first, fallback (8 bins) `lv-tune-B12.5km-P5-c3t8z-fb8` | | | | 73 (2 stop at level 2) | 0 | | 13.29 |
 
+| 100 km2 (4 pieces of 5 km) | level-2 PAIRS of all level-1 triples, 8 nb. at >= 10 m `lv-tune-B5km-P5-pall8` | 299 M | 11.6 M | 113 | 64 / 85 (128 bins: 88) | 0 | not run | 3.77 |
+| 100 km2 (4 pieces of 5 km) | level 1, the same pieces, 2 m, without the dense count `pc-tune-B5km-P5-dir` | 35.7 M | 1.01 M | 126 (8 bins) | 75 / - | 0 | - | 0.41 |
+
+(The pair map of the 100 km2 box: 39.6 M pairs in 4 pieces, about 9.9 M per piece, built in 2.3 minutes per piece on
+one core with a host peak of 3.4 GB; 1.6 GB of GPU per piece. The not-in-map control of the pairs was not run: every
+piece of the 100 km2 box touches the flight area.)
+
 (The level-2 time per query is above level 1 although it enumerates 7 times fewer lookup candidates: 25 piece loads
 are shared by all queries, but per piece and query the prototype spends 0.2-0.5 s in host work and in 8 verification
 batches of 64 bins. The structural numbers are the candidates.)
@@ -290,6 +298,23 @@ Reading: on the joint map level 2 first with the fallback finds 14 more of 1,343
 validation and Christ Church (where the reference finds none of the 252 sampled). The level-2 map of the joint map
 holds about 85 M level-2 triples (5.1 GB on the GPU, 7 minutes to build per keyframe view on one core); the lookup
 enumerates 6-35 M candidates per query, and the back-end takes 0.4-1.6 s per query against 11-31 ms.
+
+**Why level 2 gains** (`scripts/limits/lv_cross_why.py`; per-query records; ORACLE = a group within 2 m of the
+truth). In 20 of the 21 gained queries the reference's top group IS the true place (count 17-100) and its bound
+holds (log10 NFA -3.6 to -58 against -2); the reference refuses it by the ratio rule (top count at least 3 times the
+best count of a group more than 5 m away; LiDAR default `nfa_ratio` 3.0): for example top 70 against 25, 50 against
+28, 36 against 19. At level 2 the same place has about the same count (the count is of level-1 objects at its pose:
+62, 50, 35), but its best rival is 2-3 times lower (12, 12, 9), because level 2 makes few chance groups. The number of
+tests (26,183 map views at level 2 against 0.17-2.7 M fits) changes log10 NFA little. In the 21st query the
+reference's top group was 60 m off (count 31) and level 2 verified the true place (47). **The gain is the decision's
+rival set, not new geometry.**
+
+**The near answers and the losses**: all 7 lost and 9 of the 10 near answers are level-2 answers accepted before the
+fallback could run (the 10th: the reference answers it 2.1 m off as well). The final fit on the level-1 objects ran
+(3D fits at 0.8 m and 0.4 m), but their errors stayed 0.35-4.3 m and 1.6-14.6 deg, mostly the heading and tilt (5-8
+deg on D2 and Venman): the pose of a level-2 group comes from centroids, and a local fit does not recover a tilt of
+degrees. The fit was then made upright first (heading and translation at 2 m and 0.8 m, then 3D; option refit
+'yaw', the default from 01:00).
 
 ## 6. Levels 3 and 4 (brief step 5: not built in the engine)
 

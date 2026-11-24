@@ -1030,3 +1030,103 @@ min_extra = 4
 [methods.ours_gpu_tri_comb_lv2fp3ky.map_select]
 rule = "cap_random"
 drop = 0.2
+
+[methods.ours_gpu_tri_comb_lv2fp3t8y]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_tri_comb_lv2fp3t8y.gpu]
+decision = "vote"
+tuple = "triple_gravity"
+live_extraction = false
+gpu_memory_gb = 4.0
+lookup = "inplace:fmt=none"
+compact = true
+[methods.ours_gpu_tri_comb_lv2fp3t8y.engine]
+take = 8
+vote_dof = "gravity"
+decision = "nfa"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.ours_gpu_tri_comb_lv2fp3t8y.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+max_candidates = 4000000
+nfa_local = true
+[methods.ours_gpu_tri_comb_lv2fp3t8y.engine.extra.levels]
+mode = "fallback"
+rule = "compact3"
+form = "pairs"
+take = 8
+min_dist = 3.0
+refit = "yaw"
+[methods.ours_gpu_tri_comb_lv2fp3t8y.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_tri_comb_lv2fp3t8y.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_gpu_tri_comb_lv2fp3t8y.map_select]
+rule = "cap_random"
+drop = 0.2
+
+[methods.ours_gpu_tri_comb_lv2mp3t8y]
+method = "ours_gpu"
+landmarks = "objects"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+[methods.ours_gpu_tri_comb_lv2mp3t8y.gpu]
+decision = "vote"
+tuple = "triple_gravity"
+live_extraction = false
+gpu_memory_gb = 4.0
+lookup = "inplace:fmt=none"
+compact = true
+[methods.ours_gpu_tri_comb_lv2mp3t8y.engine]
+take = 8
+vote_dof = "gravity"
+decision = "nfa"
+accept_count = 24.0
+accept_slope = 0.13
+[methods.ours_gpu_tri_comb_lv2mp3t8y.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+max_candidates = 4000000
+nfa_local = true
+[methods.ours_gpu_tri_comb_lv2mp3t8y.engine.extra.levels]
+mode = "merged"
+rule = "compact3"
+form = "pairs"
+take = 8
+min_dist = 3.0
+refit = "yaw"
+[methods.ours_gpu_tri_comb_lv2mp3t8y.landmark_params]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 6
+max_range = 100.0
+[methods.ours_gpu_tri_comb_lv2mp3t8y.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+[methods.ours_gpu_tri_comb_lv2mp3t8y.map_select]
+rule = "cap_random"
+drop = 0.2

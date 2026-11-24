@@ -32,6 +32,8 @@ VARIANTS = {
     'lv2m3c4k': dict(mode='merged', rule='compact3', take=8, cap=4096, key_tol=0.5, refit='yaw'),
     'lv2o3': dict(mode='objcheck', rule='compact3', key_tol=0.8),
     'lv2fp3ky': dict(mode='fallback', rule='compact3', form='pairs', take=16, min_dist=3.0, refit='yaw'),
+    'lv2fp3t8y': dict(mode='fallback', rule='compact3', form='pairs', take=8, min_dist=3.0, refit='yaw'),
+    'lv2mp3t8y': dict(mode='merged', rule='compact3', form='pairs', take=8, min_dist=3.0, refit='yaw'),
 }
 
 
