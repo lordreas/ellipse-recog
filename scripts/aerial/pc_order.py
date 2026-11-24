@@ -79,11 +79,24 @@ def main():
     G = {(tag, B): [dict(c=[], v=[], t=[], h=[], p=[], j=[]) for _ in range(len(runs[tag]['qz']['frame']))]
          for tag in a.tags for B in a.B}
     for jj, p in enumerate(pids):
-        z0 = np.load(f'{m0["map_dir_pieces"]}/{p:04d}.npz')
-        if m0.get('count_variant'):
-            cx, _ = PC.piece_count_set(z0['c0'], z0['c1'], m0['margin'], m0['half'], m0['count_variant'])
+        if m0.get('single'):                           # one piece = the whole map box (and the control map)
+            lo, hi = PC.box_of(m0['map'], m0['half'])
+            if m0.get('count_variant'):
+                cx, _ = PC.piece_count_set(lo, hi, 0.0, m0['half'], m0['count_variant'])
+            else:
+                cx = PC.box_landmarks(m0['map'], m0['half'])
+            if m0.get('exclude_flight'):               # the control map: no points within 150 m of the flight box
+                from ellipse_recog.aerial import queries as Q
+                from ellipse_recog.aerial.data import Frames
+                fl = Frames().enu[Q.cached_frames(), :2]
+                flo, fhi = fl.min(0) - 150, fl.max(0) + 150
+                cx = cx[~((cx[:, 0] > flo[0]) & (cx[:, 0] < fhi[0]) & (cx[:, 1] > flo[1]) & (cx[:, 1] < fhi[1]))]
         else:
-            cx = z0['x']
+            z0 = np.load(f'{m0["map_dir_pieces"]}/{p:04d}.npz')
+            if m0.get('count_variant'):
+                cx, _ = PC.piece_count_set(z0['c0'], z0['c1'], m0['margin'], m0['half'], m0['count_variant'])
+            else:
+                cx = z0['x']
         tree = cKDTree(cx[:, :2])
         for tag in a.tags:
             z = np.load(runs[tag]['files'][jj])
