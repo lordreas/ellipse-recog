@@ -132,6 +132,7 @@ def attributes(x: np.ndarray, objs: np.ndarray) -> dict:
     vab = (P[r, B] - P[r, A])[:, :2]
     out['orient2'] = np.mod(np.arctan2(vab[:, 1], vab[:, 0]), 2 * np.pi)
     out['flip'] = np.abs(dca - dcb) <= 1.8
+    out['flipd'] = np.abs(dca - dcb)
     if x.shape[1] == 3:
         z = P[..., 2]
         out['dz'] = np.sort(z - z.min(1, keepdims=True), axis=1)
@@ -148,11 +149,16 @@ def anchor_pairs(c: np.ndarray, take: int, radius: float, min_span: float, max_s
         return np.zeros((0, 2), np.int64)
     tree = cKDTree(c[:, :2])
     nn = min(n - 1, int(take))
-    near, d = _near(tree, c[:, :2], np.arange(n), nn, min_dist)
-    ok = (d <= radius) & (d >= min_span) & (d <= max_span) & (near < n)
-    r, k = np.nonzero(ok)
-    T = np.sort(np.stack([r, near[r, k]], 1), axis=1)
-    return np.unique(T, axis=0) if len(T) else np.zeros((0, 2), np.int64)
+    keys = []
+    for s in range(0, n, 1 << 15):                     # pieces of anchors (host memory)
+        a = np.arange(s, min(n, s + (1 << 15)))
+        near, d = _near(tree, c[:, :2], a, nn, min_dist)
+        ok = (d <= radius) & (d >= min_span) & (d <= max_span) & (near < n)
+        r, k = np.nonzero(ok)
+        T = np.sort(np.stack([a[r], near[r, k]], 1), axis=1)
+        keys.append((T[:, 0] << 31) | T[:, 1])
+    k = np.unique(np.concatenate(keys)) if keys else np.zeros(0, np.int64)
+    return np.stack([k >> 31, k & ((1 << 31) - 1)], 1)
 
 
 def pair_numbers(c: np.ndarray, orient2: np.ndarray, T: np.ndarray):
@@ -267,16 +273,67 @@ def view_levels(xm: np.ndarray, views, rule: str, rule1: tuple, lv: dict):
 
 
 def level_pool(c3: np.ndarray, lv: dict) -> np.ndarray:
-    """Level-2 triples of the query objects (centroids (K, 3)): the map rule, largest span first, ties by the
-    indices, at most ``lv['cap']`` (int32)."""
+    """Level-2 triples of the query objects (centroids (K, 3)): the map rule, at most ``lv['cap']`` (int32) in the
+    order ``lv['order']``: 'span_desc' (largest span first, the engine's rule; default), 'span_asc' (smallest span
+    first) or 'random' (a fixed pseudo-random order); ties by the indices."""
     T = anchor_triples(c3, int(lv['take']), float(lv['radius']), float(lv['min_span']), float(lv['max_span']),
                        min_dist=float(lv.get('min_dist', 0.0)))
     if not len(T):
         return np.zeros((0, 3), np.int32)
     P = np.asarray(c3, np.float64)[T]
     span = np.linalg.norm(P[:, :, None] - P[:, None, :], axis=-1).max((1, 2))
-    o = np.lexsort((T[:, 2], T[:, 1], T[:, 0], -span))
+    order = lv.get('order', 'span_desc')
+    if order == 'span_desc':
+        key = -span
+    elif order == 'span_asc':
+        key = span
+    elif order == 'random':
+        from .tuples import stable_random
+        key = stable_random(T.astype(np.int64)).astype(np.float64)
+    else:
+        raise ValueError(f'unknown level-2 query order {order!r}')
+    o = np.lexsort((T[:, 2], T[:, 1], T[:, 0], key))
     return T[o][:int(lv['cap'])].astype(np.int32)
+
+
+def scanned(grid, h, good=None) -> int:
+    """Map entries that the in-place lookup (``gpu/lookup_inplace.InplaceGrid``, cells of 2 x radius, no sub-cells)
+    examines for the probes ``h`` (P, D): the entries of every occupied bucket cell (2^D per probe) whose box lies within
+    the radius plus the margin (the kernel's pruning). A structural number of the lookup's work (torch, diagnosis)."""
+    import torch
+    if grid.sub:
+        raise ValueError('scanned: the grid without sub-cells')
+    if good is not None:
+        h = h[good.bool()]
+    if not len(h):
+        return 0
+    D = h.shape[1]
+    r, cinv, cell, reach2 = float(grid.scal[0]), float(grid.scal[1]), float(grid.scal[3]), float(grid.scal[5])
+    bits = int(grid.bits)
+    side = 1 << bits
+    q = h.float()
+    if getattr(grid, 'proj', None) is not None:
+        q = q @ grid.proj.T
+    lo = grid.lo.float()
+    base = torch.floor((q - np.float32(r) - lo) * np.float32(cinv)).long()
+    cnt = (grid.cstart[1:] - grid.cstart[:-1]).long()
+    total = 0
+    qd = q.double()
+    for o in range(1 << D):
+        off = torch.tensor([(o >> (D - 1 - d)) & 1 for d in range(D)], device=h.device)
+        c = base + off
+        inside = ((c >= 0) & (c < side)).all(1)
+        cc = c.clamp(0, side - 1)
+        key = torch.zeros(len(c), dtype=torch.int64, device=h.device)
+        for d in range(D):
+            key = (key << bits) | cc[:, d]
+        b0 = lo.double() + c.double() * cell
+        t = torch.clamp(torch.maximum(b0 - qd, qd - (b0 + cell)), min=0.0)
+        ok = inside & ((t * t).sum(1) <= reach2)
+        pos = torch.searchsorted(grid.ukeys, key).clamp_(max=len(grid.ukeys) - 1)
+        ok &= grid.ukeys[pos] == key
+        total += int(cnt[pos][ok].sum().item())
+    return total
 
 
 def shape_filter(mtup, cand, pool, qshape, mshape, tol: float):
@@ -316,8 +373,8 @@ def shape_filter(mtup, cand, pool, qshape, mshape, tol: float):
 
 # ---- level 2 of the LiDAR triples (``ours_gpu`` with ``engine.extra['levels']``; off when absent) -------------------
 LIDAR_DEFAULTS = dict(rule='compact2', take=8, radius=40.0, min_span=4.0, max_span=60.0, min_dist=0.0, key_tol=0.8,
-                      shape_tol=1.2, orient_deg=15.0, fit_radius=0.5, cap=1024, chunk=128, mode='fallback',
-                      lookup='inplace:fmt=none')
+                      shape_tol=1.2, orient_deg=15.0, fit_radius=0.5, cap=1024, chunk=1024, mode='fallback',
+                      lookup='inplace:fmt=none', refit=True, order='span_desc')
 
 
 class _FilteredGrid:
@@ -339,10 +396,18 @@ class _FilteredGrid:
         import torch
         from ..gpu import kernels_scale as KS
         pool, x, qor, qsh = self.q
+        self.last = (h, good)                          # the probes of the last query (diagnosis: scanned())
+        import time
         step = 6 * self.chunk
         parts, n_all = [], 0
+        t_lookup = t_tests = 0.0                       # synchronised stage times (the prototype's split)
         for a0 in range(0, len(good), step):
+            torch.cuda.synchronize()
+            t0 = time.perf_counter()
             c, nn = self._g.candidates(h[a0:a0 + step], good[a0:a0 + step], None, nper=nper)
+            torch.cuda.synchronize()
+            t1 = time.perf_counter()
+            t_lookup += t1 - t0
             n_all += nn
             if len(c):
                 if a0:
@@ -350,8 +415,11 @@ class _FilteredGrid:
                 c = KS.dir_filter(c, pool, x, self._g.tup, self.xm, qor, self.morient, math.pi, self.orient_tol)
                 parts.append(shape_filter(self._g.mtup, c, pool, qsh, self.mshape, self.shape_tol))
             del c
+            torch.cuda.synchronize()
+            t_tests += time.perf_counter() - t1
         cand = torch.cat(parts) if parts else torch.zeros(0, dtype=torch.int64, device=h.device)
         self.n_filtered = len(cand)
+        self.t_lookup_kernel, self.t_tests = t_lookup, t_tests
         if cap is not None and len(cand) > cap:
             cand = cand[:cap]
         return cand, n_all
@@ -396,6 +464,30 @@ class LevelBackend:
         self.grid.xm = self.be.xm
         self.be.grid = self.grid
         self.device = device
+        self.xm1, self.tree1 = xm, cKDTree(xm)            # the level-1 map objects (final fit of an answer)
+
+    def _refit(self, x, R, t):
+        """Final fit of a level-2 group on the level-1 objects: the query objects at the pose (R, t) matched to their
+        nearest map object within the count radius, then within the final radius (every map object once), and the
+        rigid fit (Kabsch) of the matches; twice. (None, None) with fewer than 3 matches."""
+        for radius in (float(self.cfg1.count_radius), float(self.cfg1.final_radius or self.cfg1.count_radius)):
+            p = x @ np.asarray(R).T + np.asarray(t)
+            d, j = self.tree1.query(p, distance_upper_bound=radius)
+            ok = np.flatnonzero(np.isfinite(d))
+            if len(ok):
+                o = ok[np.argsort(d[ok], kind='stable')]
+                _, first = np.unique(j[o], return_index=True)
+                ok = o[first]
+            if len(ok) < 3:
+                return None, None
+            A, Bm = x[ok], self.xm1[j[ok]]
+            ca, cb = A.mean(0), Bm.mean(0)
+            U, _, Vt = np.linalg.svd((A - ca).T @ (Bm - cb))
+            S = np.eye(3)
+            S[2, 2] = np.sign(np.linalg.det(Vt.T @ U.T))
+            R = Vt.T @ S @ U.T
+            t = cb - R @ ca
+        return R, t
 
     def _pool(self, x):
         import torch
@@ -435,7 +527,14 @@ class LevelBackend:
                                                     count_grid)[0]) for g in range(r['groups'])], np.int64)
             e = np.zeros(0, np.int64)
             r.update(match_pose=e, match_q=e, match_m=e)      # the matches of the centroids are not query objects
+            if self.lv.get('refit', True):                     # final fit on the matched level-1 objects
+                for g in range(r['groups']):
+                    R, t = self._refit(x, r['R_pool'][g], r['t_pool'][g])
+                    if R is not None:
+                        r['R'][g], r['t'][g] = R, t
         r.setdefault('timing', {})
         r['timing'] = {f'level2_{k}': v for k, v in r['timing'].items()}
+        r['timing']['level2_lookup_kernel_s'] = float(getattr(self.grid, 't_lookup_kernel', 0.0))
+        r['timing']['level2_tests_s'] = float(getattr(self.grid, 't_tests', 0.0))
         r['timing']['level2_s'] = time.perf_counter() - t0
         return r

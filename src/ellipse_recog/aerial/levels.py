@@ -319,8 +319,8 @@ def _back(pe, out, t0, cand, pool, x, c3, cq, cqd, B, prefixes, truth, n_running
 # A pair = two objects that are neighbours (each object with each of its ``take`` nearest at ``min_dist`` or more, within
 # ``radius``, centroid distance within [min_span, max_span]). Numbers: the centroid distance d, the full orientations
 # of both objects (A to B, ``core/levels.attributes`` orient2) relative to the line from the first to the second
-# centroid (period 360 deg), both shapes. The map holds both orderings of every pair and, for an object whose A and B
-# may swap (``flip``), the orientation turned by 180 deg too; the query takes one ordering and its flip variants.
+# centroid (period 360 deg), both shapes. The map holds one entry per pair (the object with the longer longest side
+# first); the query probes the other order and the orientation turned by 180 deg where noise can change them.
 # Lookup key (5 numbers, float32, the in-place lookup): d, both relative orientations scaled so that ``orient_deg`` is
 # ``key_tol`` metres, the longest sides of both; then the exact tests (d within key_tol, each orientation within
 # orient_deg, each shape within shape_tol). A candidate enters the engine as the triple (a, b, b) of the centroids.
@@ -349,9 +349,32 @@ def _pair_variants(c, o2, flip, P):
     return rows, P[rows, 0], P[rows, 1], dist[rows], np.concatenate(RA), np.concatenate(RB)
 
 
+def canonical_pairs(P, L):
+    """Pairs (T, 2) in the canonical order: the object with the longer longest side ``L`` first (ties: lower index)."""
+    P = np.asarray(P, np.int64)
+    sw = (L[P[:, 1]] > L[P[:, 0]]) | ((L[P[:, 1]] == L[P[:, 0]]) & (P[:, 1] < P[:, 0]))
+    return np.where(sw[:, None], P[:, ::-1], P)
+
+
+def query_pairs(P, at, lv):
+    """The ordered query pairs to probe: the canonical order, and the other order where the longest sides differ by
+    at most ``shape_tol`` (noise can swap them in the map); flip variants where A and B of an object lie within 3.6 m
+    of a swap (twice the map's flag). Returns (pair row, a, b, d, rel_a, rel_b) as ``_pair_variants``."""
+    L = at['shape'][:, 2]
+    P = canonical_pairs(P, L)
+    amb = np.abs(L[P[:, 0]] - L[P[:, 1]]) <= float(lv['shape_tol'])
+    O = np.concatenate([P, P[amb][:, ::-1]])
+    pid = np.concatenate([np.arange(len(P)), np.flatnonzero(amb)])
+    rows, a, b, d, ra, rb = _pair_variants(at['centroid'], at['orient2'], at['flipd'] <= 3.6, O)
+    return pid[rows], a, b, d, ra, rb
+
+
 def _pair_key(d, ra, rb, La, Lb, lv):
-    s = float(lv['key_tol']) / math.radians(float(lv['orient_deg']))
-    return np.stack([d, ra * s, rb * s, La, Lb], 1)
+    """Lookup key of ordered pairs: every number scaled so that its tolerance is ``key_tol``."""
+    tol = float(lv['key_tol'])
+    s = tol / math.radians(float(lv['orient_deg']))
+    k = tol / float(lv['shape_tol'])
+    return np.stack([d, ra * s, rb * s, La * k, Lb * k], 1)
 
 
 def build_pairs(x2: np.ndarray, cfg, lv: dict, owner=None) -> dict:
@@ -365,10 +388,11 @@ def build_pairs(x2: np.ndarray, cfg, lv: dict, owner=None) -> dict:
         mid = (c[P[:, 0], :2] + c[P[:, 1], :2]) / 2
         c0, c1 = owner
         P = P[(mid[:, 0] >= c0[0]) & (mid[:, 0] < c1[0]) & (mid[:, 1] >= c0[1]) & (mid[:, 1] < c1[1])]
-    pid = np.arange(len(P))
-    O = np.concatenate([P, P[:, ::-1]])                 # both orderings
-    oid = np.concatenate([pid, pid])
-    rows, a, b, d, ra, rb = _pair_variants(c, at['orient2'], at['flip'], O)
+    # one entry per pair: the canonical order (the object with the longer longest side first) and the stored
+    # orientations; the query probes the other order and the turned orientations where noise can change them
+    P = canonical_pairs(P, at['shape'][:, 2])
+    oid = np.arange(len(P))
+    rows, a, b, d, ra, rb = _pair_variants(c, at['orient2'], np.zeros(len(objs), bool), P)
     key = _pair_key(d, ra, rb, at['shape'][a, 2], at['shape'][b, 2], lv)
     return dict(objs=objs.astype(np.int32), centroid=key_points(at, {**lv, 'key_z': 0.0}), shape=at['shape'],
                 orient=at['orient'], orient2=at['orient2'], flip=at['flip'], pairs=P.astype(np.int32),
@@ -394,14 +418,19 @@ class PairEngine(LevelEngine):
         be = self.backend
         tol = float(lv['key_tol'])
         self.kscale = tol / math.radians(float(lv['orient_deg']))
-        # covers every entry that passes the exact tests (distance, two orientation boxes, two longest sides)
-        self.r_lookup = math.sqrt(3 * tol ** 2 + 2 * float(lv['shape_tol']) ** 2)
-        self.grid = InplaceGrid(np.asarray(lmap['key'], np.float64), self.r_lookup, tuples=lmap['rep'], fmt='f32',
-                                keep_layout=True)
+        # the key with every tolerance scaled to key_tol (recomputed here from the stored numbers); the lookup ball of
+        # radius key_tol x sqrt(2) holds every entry whose deviations reach the full tolerance in two of the five
+        # numbers (the box corners of three or more full deviations are not looked up; the exact tests follow)
+        rel, rep = np.asarray(lmap['rel'], np.float64), np.asarray(lmap['rep'], np.int64)
+        sh = np.asarray(lmap['shape'], np.float64)[:, 2]
+        key = _pair_key(rel[:, 0], rel[:, 1], rel[:, 2], sh[rep[:, 0]], sh[rep[:, 1]], lv)
+        self.r_lookup = tol * math.sqrt(2.0)
+        self.grid = InplaceGrid(key, self.r_lookup, tuples=lmap['rep'], fmt='f32', keep_layout=True)
+        del key
         lay = self.grid.layout
         be.grid, be.mtup, be.T = self.grid, self.grid.mtup, len(lmap['rep'])
-        self.mrel = torch.as_tensor(np.asarray(lmap['rel'], np.float64)[lay], device='cuda').contiguous()
-        self.mpid = torch.as_tensor(np.asarray(lmap['pid'], np.int64)[lay], device='cuda').contiguous()
+        self.mrel = torch.as_tensor(np.asarray(lmap['rel'], np.float32)[lay], device='cuda').contiguous()
+        self.mpid = torch.as_tensor(np.asarray(lmap['pid'], np.int32)[lay], device='cuda').contiguous()
         self.n_pairs = int(len(lmap['pairs']))
         self.n_tuples = self.n_entries = len(lmap['rep'])
         torch.cuda.empty_cache()
@@ -410,7 +439,7 @@ class PairEngine(LevelEngine):
 
 def run_pairs(pe: PairEngine, q2: np.ndarray, qdir_c: np.ndarray, cq: np.ndarray, cqd: np.ndarray, B: int,
               prefixes=(8, 32, 128, 512), truth=None, n_running: int = 32, order: str = 'stable', cfg1=None,
-              batch: int = PC.BATCH, chunk: int = 1 << 14) -> dict:
+              batch: int = PC.BATCH, chunk: int = 512) -> dict:
     """One query with level-2 pairs on one piece (the outputs of ``run_level``)."""
     import torch
     from ..core.decision import NFA_SHIFTS
@@ -440,7 +469,7 @@ def run_pairs(pe: PairEngine, q2: np.ndarray, qdir_c: np.ndarray, cq: np.ndarray
     if not len(P):
         out['ms'] = (time.perf_counter() - t0) * 1e3
         return out
-    rows, a, b, d, ra, rb = _pair_variants(c3, at['orient2'], at['flip'], P)
+    rows, a, b, d, ra, rb = query_pairs(P, at, lv)
     if len(rows) > PC_MAX_V:                            # the 16-bit slot of a candidate key
         rows, a, b, d, ra, rb = (v[:PC_MAX_V] for v in (rows, a, b, d, ra, rb))
     key = _pair_key(d, ra, rb, at['shape'][a, 2], at['shape'][b, 2], lv)

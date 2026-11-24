@@ -36,6 +36,7 @@ def main():
     ap.add_argument('--max-span2', type=float, default=60.0)
     ap.add_argument('--min-dist2', type=float, default=0.0)
     ap.add_argument('--pairs', action='store_true', help='level-2 pairs of objects instead of triples')
+    ap.add_argument('--cap', type=int, default=0, help='query level-2 triples: largest span first, at most cap')
     ap.add_argument('--found-m', type=float, default=0.8)
     ap.add_argument('--every', type=int, default=1)
     ap.add_argument('--no-views', action='store_true', help='map objects on the whole map (not per keyframe view)')
@@ -89,8 +90,11 @@ def main():
             qo, qa = LV.objects_of(x, rule, *rule1)
             mo, ma, mt, mh, oi, ki = maps[rule]
             base2 = len(mo) + 1
-            qt, _ = LV.level_triples(qa['centroid'], a.take2, a.radius2, a.min_span2, a.max_span2,
-                                     min_dist=a.min_dist2)
+            if a.cap:                                  # the engine's query pool: largest span first, at most cap
+                qt = LV.level_pool(qa['centroid'], dict(lv, cap=a.cap)).astype(np.int64)
+            else:
+                qt, _ = LV.level_triples(qa['centroid'], a.take2, a.radius2, a.min_span2, a.max_span2,
+                                         min_dist=a.min_dist2)
             om = np.full(len(qo), -1)
             for j, o in enumerate(qo):
                 g = mq[o]
@@ -153,7 +157,7 @@ def main():
         rows.append(row)
     df = pd.DataFrame(rows)
     out = work_root() / 'demos' / 'limits' / 'tables' / \
-        f'{a.out}-t{a.take2}-s{a.min_span2:g}-{a.max_span2:g}-d{a.min_dist2:g}{"-pairs" if a.pairs else ""}.csv'
+        f'{a.out}-t{a.take2}-s{a.min_span2:g}-{a.max_span2:g}-d{a.min_dist2:g}{"-pairs" if a.pairs else ""}{f"-c{a.cap}" if a.cap else ""}.csv'
     out.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(out, index=False)
     print(out)
