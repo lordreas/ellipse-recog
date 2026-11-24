@@ -13,7 +13,9 @@ helps the engine on the flight-area map: in the count set 120 -> 112 found singl
 120 -> 69 / 109, alone 1 / 15 found with 3 / 2 wrong places. Road junctions, land-cover junctions, SAM segment
 junctions and vegetation patches are far below the bar (found again 0.00-0.15). The road mask itself agrees well
 between the views (IoU 0.57 at the true pose, 0.04 at a random pose); as a verification score of the 2,460 km2
-hypothesis list it ... (section 6).
+hypothesis list it separates the true hypothesis from the best wrong one in 81-114 of 158 queries, against 158 for
+the gradient score, and in none where the gradient score does not (section 6). Plot:
+`data/work/demos/aerial/fig/night2/objects_found_again.png`.
 
 ## 1. Method
 
@@ -191,7 +193,8 @@ above the best wrong one (beyond 50 m) among the first 100:
   the road points.
 - Decision with the road score alone (tail threshold, p = 1e-3, from the other half): `iou` z finds 28 and answers 3
   wrong places; the gradient rule finds 156 with 0 wrong places (frozen threshold 5.057: the same 156). The rule
-  "gradient, else road" finds the same 156 (no road acceptance passes).
+  "gradient, else road" finds the same 156 with 0 wrong places: no query that the gradient rule refuses passes the
+  road threshold.
 - Not run: the not-in-map control list (the score does not separate on the in-map list) and lists of 300 / 1,000.
 - Cost: 43 ms per hypothesis under load (tile decode, the network on the drone footprint plus 16 m, about 134 x 154 m,
   and the FFT scores on one core), against 3.0-3.6 ms of the gradient score on the GPU.
@@ -224,4 +227,92 @@ four road counts from the per-query files.
 - Not run on 25 km2: the brief asks for it when a type beats the bar; I skipped it because every variant loses on
   the flight-area map, and the road network over 25 km2 needs a new tile rendering (reported to the lead with M1).
 
-<!-- SECTIONS FOLLOW -->
+## 8. Plot
+
+`data/work/demos/aerial/fig/night2/objects_found_again.png` (`scripts/aerial/ob_plot.py`): found again against the
+chance share at 3 m (log axis), one point per object type; the black star is the Harris bar (5,000 per km2) and the
+grey line the same corners thinned to their strongest 1-100% (the corner curve at each density). Points above the
+line are found again more often than corners of the same chance share: road centre-line points (both networks) and
+building patches; the junction types, SAM junctions and vegetation patches lie near or below it.
+
+## 9. What does not work, and why (measured)
+
+| Idea | Measured result | Measured beside it |
+|---|---|---|
+| road junctions of a road network | found again 0.02-0.15, 0.4-0.7 per image | the junctions do not repeat although the mask does (IoU 0.57) |
+| land-cover junctions (LoveDA) | 0.03-0.05; no better than corners at the same density | each class agrees at IoU about 0.5; the class set survives (1.00) but the point does not |
+| SAM segment junctions, large segments | 0.03 (all), 0.004 (>= 100 m2) | the views are cut differently (52 junctions per drone image, 4 per drone footprint on the map); boundaries of large segments agree less (0.05 against 0.14) |
+| road centre-line points in the engine | count set 112, triples 69, alone 1 found + 3 wrong (ref 120) | a point slides along its road: the count elsewhere rises as much as the true count (28 -> 34 against 63 -> 71) |
+| building / vegetation patches in the engine | 112 / 109 / 15 + 2 wrong (building) | 8 patches per image make few triples; in the count no gain |
+| road-mask verification score | 81-114 of 158 separated (gradient 158) | the best wrong of 100 hypotheses has road IoU 0.62 (true 0.79) |
+| LoveDA SegFormer-B2 (`wu-pr-gw`) | junctions found again 0.000; road IoU 0.18 | its road class is nearly absent in the drone images (0.008 of the pixels against 0.037 on the map) |
+
+## 10. Use for LiDAR, engine changes
+
+No file under `src/ellipse_recog/core`, `gpu` or `cpu` was changed; the LiDAR path is untouched (no identity run
+needed). Changes outside the engine: `scripts/aerial/run.py` accepts run ids `ob-` and a union variant as count set
+(`map_dirs(..., 'self')`); new variants in `configs/aerial/variants.toml`; new scripts `scripts/aerial/ob_*`.
+For LiDAR the measured lesson carries over: line-like objects (curbs, wall lines, road edges) sampled as points slide
+along the line and add to the chance side of the count as much as to the true side; they would need a line
+landmark with only the perpendicular offset counted, which the engine does not have.
+
+## 11. Cost (under load: four other agents shared the GPU and the processor)
+
+| Step | Drone image | Map |
+|---|---|---|
+| road network (U-Net, 0.3 m, GPU) | 7.4 ms, 0.42 GB GPU | 0.48 s per km2 |
+| LoveDA SegFormer-B5 (0.3 m, GPU) | 25 ms, 3.2 GB GPU | 3.5 s per km2 |
+| SAM ViT-B automatic masks (GPU) | 6.7 s, about 4 GB GPU | 181 s per km2 |
+| road centre-line points from the mask (CPU, one core) | 7.6 ms | 1.3 s per km2; 1,193 points per km2 (about 30 kB per km2 with direction) |
+| land-cover junctions (CPU) | 17 ms | 5.3 s per km2 |
+| patches (CPU) | 6 ms | 0.36 s per km2 |
+| road-mask verification (tiles, network, FFT scores) | 43 ms per hypothesis | |
+
+## 12. Commands
+
+From the worktree root; `R=/home/leonard/git/ellipse-recog`, `M="scripts/tools/mem_run.sh 8 env -u PYTHONPATH uv run
+python"`, `P="$R/data/work/envs/objects/.venv/bin/python -I"`, GPU jobs through `$R/scripts/tools/gpu_lock.sh shared`.
+
+    # separate environment and weights (once)
+    uv venv --python 3.11 $R/data/work/envs/objects/.venv
+    uv pip install --python $R/data/work/envs/objects/.venv/bin/python torch==2.15.0 torchvision==0.29.2 \
+        transformers safetensors opencv-python-headless scikit-image scipy numpy huggingface_hub segmentation_models_pytorch
+    # huggingface_hub.snapshot_download into $R/data/work/envs/objects/weights/: IgorNer/segformer-b5-loveda
+    #   (*.json, *.safetensors), wu-pr-gw/segformer-b2-finetuned-with-LoveDA (*.json, *.bin), Rafael990/unet-roads
+    # tune frame list: data/work/demos/aerial/cache/obj/tune_frames.txt (the 204 tune frames of run.part_frames)
+    bash scripts/aerial/ob_seg_all.sh                    # networks on the tune drone images and the flight-area mosaic
+    bash scripts/aerial/ob_extract.sh                    # all object sets of sections 3-5
+    $R/scripts/tools/gpu_lock.sh shared scripts/tools/mem_run.sh 8 $P scripts/aerial/ob_sam.py      # SAM partitions
+    $M scripts/aerial/ob_agree.py --seg seg_roads_030 --road 0     # section 2 (also --seg seg_loveda_030 / seg_loveda2_030)
+    $M scripts/aerial/ob_study.py --dets ob_rc_roads ob_rc_lv5 ob_rj_roads ob_rj_roads_s3 ob_rj_lv5 ob_lj_lv5 \
+        ob_lj_lv5_m100 ob_lj_lv2 ob_vb_lv5 ob_vb_lv5_big ob_bb_lv5 ob_sj_a0 ob_sj_a100 ob_sj_a500 harris05_d5k_ow4 \
+        harris05_d5k_ow4:0.25 harris05_d5k_ow4:0.1 harris05_d5k_ow4:0.05 harris05_d5k_ow4:0.02 harris05_d5k_ow4:0.01 \
+        --radius 3 5                                     # sections 3-5 (diag/ob_study.json)
+    $M scripts/aerial/ob_sam_bd.py                       # SAM boundary stability (diag/ob_sam_bd.json)
+    # engine (section 7); config = path under configs/aerial without .toml
+    CVAR=d_harris05_d12k_ow4_z19 bash scripts/aerial/ob_runs.sh F ref_h25_cd12k ft/c64_h25_f10n10
+    CVAR=u_cd12k_rc bash scripts/aerial/ob_runs.sh F cnt_cd12k_rc ft/c64_h25_f10n10
+    VARIANT=d_ob_rc_roads MAPV=d_ob_rc_roads MAPDIR=ob_rc_roads bash scripts/aerial/ob_runs.sh F rc_alone ft/c64_h25_f10n10
+    VARIANT=d_ob_rc_roads MAPV=d_ob_rc_roads MAPDIR=ob_rc_roads bash scripts/aerial/ob_runs.sh F rc_alone_p180 ob/c64_h25_f10n10_p180
+    VARIANT=u_h5ko4_rc MAPV=u_h5ko4_rc MAPDIR=self CVAR=d_harris05_d12k_ow4_z19 bash scripts/aerial/ob_runs.sh F tri_h5k_rc_cd12k ft/c64_h25_f10n10
+    CVAR=u_cd12k_bb bash scripts/aerial/ob_runs.sh F cnt_cd12k_bb ft/c64_h25_f10n10
+    VARIANT=d_ob_bb_lv5 MAPV=d_ob_bb_lv5 MAPDIR=ob_bb_lv5 bash scripts/aerial/ob_runs.sh F bb_alone ft/c64_h25_f10n10
+    VARIANT=u_h5ko4_bb MAPV=u_h5ko4_bb MAPDIR=self CVAR=d_harris05_d12k_ow4_z19 bash scripts/aerial/ob_runs.sh F tri_h5k_bb_cd12k ft/c64_h25_f10n10
+    # road-mask verification (section 6)
+    $R/scripts/tools/gpu_lock.sh shared scripts/tools/mem_run.sh 8 $P scripts/aerial/ob_roadcheck.py \
+        --hyp $R/data/work/demos/aerial/results/pc-hyp1000-pc-tune-B24.8km-P5o200-dircd12k-h25-g512-s0-ordnfa.npz --N 100
+    $M scripts/aerial/ob_roadcheck_eval.py --road ob-roadcheck-pc-tune-B24.8km-P5o200-dircd12k-h25-g512-s0-ordnfa-n100.npz \
+        --grad ic-scores-h1000-tune-B24.8km-P5o200-dircd12k-h25-g512-s0-ordnfa-gpu05.npz
+    env -u PYTHONPATH uv run python scripts/aerial/ob_plot.py      # section 8
+
+## 13. Not done, open decisions
+
+- Not done: the engine on 25 km2 (no gain on the flight area; it needs the road network over the tiles of 25 km2);
+  strips of 7 in the engine runs; the not-in-map control of the road-mask score and lists of 300 / 1,000; a
+  dedicated road-graph network (SAM-Road, 1 m training resolution) and other road networks; SAM with other
+  settings (more points, lower thresholds).
+- Open: the LoveDA weights have no licence in their repository (data CC BY-NC-SA): they were used for this test only
+  and must not enter a released method. The road network (CC-BY-SA-4.0) can be used with attribution.
+- Open: building patches are found again almost as often as corners at a sixteenth of the chance (0.41 at 0.007).
+  They did not help the engine here (8 per image; few in the report half); a use as a separate sparse layer (for
+  example a building-centroid triple layer for strips) was not tried.

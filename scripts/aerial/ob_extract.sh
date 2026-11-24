@@ -15,6 +15,12 @@ if [ ${#JOBS[@]} -eq 0 ]; then
     "ob_rj_roads_s3|--seg seg_roads_030 --type rj --road p0 --spur 3 --r1 2 --r2 5"
     "ob_rj_lv5|--seg seg_loveda_030 --type rj --road c3"
     "ob_rc_lv5|--seg seg_loveda_030 --type rc --road c3"
+    "ob_lj_lv5|--seg seg_loveda_030 --type lj --min-region 25"
+    "ob_lj_lv5_m100|--seg seg_loveda_030 --type lj --min-region 100"
+    "ob_lj_lv2|--seg seg_loveda2_030 --type lj --min-region 25"
+    "ob_vb_lv5|--seg seg_loveda_030 --type blob --blob-class 6 --amin 10 --amax 400"
+    "ob_vb_lv5_big|--seg seg_loveda_030 --type blob --blob-class 6 --amin 100 --amax 2000"
+    "ob_bb_lv5|--seg seg_loveda_030 --type blob --blob-class 2 --amin 20 --amax 600"
   )
 fi
 for j in "${JOBS[@]}"; do
