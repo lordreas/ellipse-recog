@@ -54,7 +54,7 @@ RMAX = 3.0
 
 FAMS = {'k2': (2, 'm'), 'k3': (3, 'm'), 'k3s': (3, 's'), 'k4': (4, 'm'), 'k4s': (4, 's'), 'k4drop': (4, 'drop'),
         'k5': (5, 'm')}
-GROUP = {'k2': 4, 'k3': 2, 'k3s': 1, 'k4': 1, 'k4s': 2, 'k4drop': 2, 'k5': 2}
+GROUP = {'k2': 4, 'k3': 1, 'k3s': 1, 'k4': 1, 'k4s': 2, 'k4drop': 2, 'k5': 2}
 # name: (family, angle rule, numbers in the key)
 VARIANTS = {
     'k2_d2': ('k2', 'rel', 3), 'k3': ('k3', None, 3), 'k3_dd1': ('k3', 'dd1', 4), 'k3_dd2': ('k3', 'dd', 5),
@@ -311,15 +311,15 @@ def candidates(qs_list, ms_: MapSet, rmax=RMAX, max_pairs=None):
     P_all = torch.cat([qs['P_t'] for _, qs in parts]) if len(parts) > 1 else parts[0][1]['P_t']
     d_all = torch.cat([qs['d_t'] for _, qs in parts]) if len(parts) > 1 else parts[0][1]['d_t']
     r_all = torch.cat([qs['rel_t'] for _, qs in parts]) if len(parts) > 1 else parts[0][1]['rel_t']
-    out = dict(qid=torch.as_tensor(qid, device=dev)[I], dist=Dd)
+    out = dict(qid=torch.as_tensor(qid, device=dev, dtype=torch.int32)[I], dist=Dd.half())
     th, t, rms = D.fit2d(P_all[I], ms_.Pm[J])
     out['gate'] = rms <= FIT_R
     del rms
     relq, relm = r_all[I], ms_.relm[J]
     for rule in ('rel', 'dd1', 'dd'):
-        out['dev_' + rule] = angle_dev(rule, relq, relm).float()
+        out['dev_' + rule] = angle_dev(rule, relq, relm).half()
     del relq, relm
-    out['dev_fit'] = angle_dev('fit', None, None, d_all[I].double(), ms_.Dm[J].double(), th).float()
+    out['dev_fit'] = angle_dev('fit', None, None, d_all[I].double(), ms_.Dm[J].double(), th).half()
     out['k0'] = D.bin_keys(th, t, 0)
     out['k1'] = D.bin_keys(th, t, 1)
     out['fc'] = ms_.fcore[J] if ms_.fcore is not None else torch.ones(len(J), dtype=torch.bool, device=dev)
@@ -525,7 +525,7 @@ def pass_chance(a, qs_all, ms):
                             continue
                         us, cs = [], []
                         for g in (0, 1):                   # the grids have disjoint keys (grid bit)
-                            kk = torch.cat([(cc['qid'][mv] << 36) | cc[f'k{g}'][mv] for cc in cl
+                            kk = torch.cat([(cc['qid'][mv].long() << 36) | cc[f'k{g}'][mv] for cc in cl
                                             for mv in [variant_mask(cc, v, r, an) & cc['tin']]])
                             u, cnt = torch.unique(kk, return_counts=True)
                             del kk
