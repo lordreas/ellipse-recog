@@ -32,9 +32,13 @@ def load_chance(tag):
     return [np.load(f, allow_pickle=True)['res'][0] for f in files], files
 
 
+CH = ['chosen']                                     # result key of the vote rule (option --rule)
+VT = ['votes_true']
+
+
 def tail_counts(R, v, r, a, q, B_list=(128, 512, 2048)):
     """(n_blocks, vmin, counts) : chosen chance bins with votes >= x summed over the blocks, for x > vmin."""
-    ch = [res.get(('chosen', v, r, a, q)) for res in R]
+    ch = [res.get((CH[0], v, r, a, q)) for res in R]
     ch = [c for c in ch if c is not None]
     if not ch:
         return 0, 0, None
@@ -88,7 +92,10 @@ def main():
     ap.add_argument('--chance', required=True)
     ap.add_argument('--validate', action='store_true')
     ap.add_argument('--out', default='')
+    ap.add_argument('--rule', default='', help='a, b or c: the corner vote rules (default: tuple votes)')
     a = ap.parse_args()
+    if a.rule:
+        CH[0], VT[0] = 'chosen_' + a.rule, 'votes_' + a.rule
     T = pd.read_csv(f'{OUT}/diag/dm_true_{a.true}.csv')
     R, files = load_chance(a.chance)
     print(f'{len(R)} sample blocks: {[os.path.basename(f) for f in files]}')
@@ -116,12 +123,12 @@ def main():
                     x = tt[sel]
                     row[f'true_{lab}_q25'], row[f'true_{lab}_med'], row[f'true_{lab}_q75'] = \
                         np.percentile(x.in_tol, [25, 50, 75])
-                    row[f'votes_{lab}_med'] = float(np.median(x.votes_true))
+                    row[f'votes_{lab}_med'] = float(np.median(x[VT[0]]))
                 row['true_all_found'] = float(tt.found.sum())
                 row['true_all_pool'] = float(tt.in_pool.sum())
                 row['true_all_tol'] = float(tt.in_tol.sum())
                 row['kept_share'] = row['true_all_tol'] / max(row['true_all_found'], 1)
-            if any(('chosen', v, r, an, qids[0]) in res for res in R) and len(tt):
+            if any((CH[0], v, r, an, qids[0]) in res for res in R) and len(tt) and VT[0] in tt:
                 ver = {B: [] for B in (128, 512, 2048)}
                 thr = []
                 for qi, fr in enumerate(frames):
@@ -129,7 +136,7 @@ def main():
                         continue
                     qs = qids[int(np.argmin(np.abs(np.array(qids) - qi)))]   # nearest sampled query
                     nb, vmin, allv = tail_counts(R, v, r, an, qs)
-                    tv = int(tt.loc[fr, 'votes_true'])
+                    tv = int(tt.loc[fr, VT[0]])
                     for B in ver:
                         ver[B].append(verified(tv, nb, vmin, allv, B)[0])
                     thr.append(threshold(nb, vmin, allv))
@@ -138,7 +145,7 @@ def main():
                 row['t512_med'] = float(np.nanmedian(thr))
             rows.append(row)
     df = pd.DataFrame(rows)
-    out = a.out or f'{OUT}/diag/dm_table_{a.true}_{a.chance}.csv'
+    out = a.out or f'{OUT}/diag/dm_table_{a.true}_{a.chance}{"_" + a.rule if a.rule else ""}.csv'
     df.to_csv(out, index=False)
     pd.set_option('display.width', 250)
     cols = ['variant', 'numbers', 'r', 'a', 'bits', 'cand_km2', 'cand_2460', 'map_tuples_km2', 'query_tuples',
