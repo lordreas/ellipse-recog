@@ -45,7 +45,7 @@ ap.add_argument('--json', default=None)
 a = ap.parse_args()
 cfg, run = load_config(a.config)
 from ellipse_recog.core.engine import limit_gpu_memory  # noqa: E402
-limit_gpu_memory(6.0)
+limit_gpu_memory(5.0)
 V = tomllib.load(open('configs/aerial/variants.toml', 'rb'))
 Qs = queries('tune', [a.strip], V[a.qvariant], 80.0, 'rangefinder', limit=a.limit, with_dir=True)[a.strip]
 sel = dict(rule='cap_random', drop=0.2)
@@ -104,24 +104,41 @@ def one(r, mode):
     return out
 
 
-keys = {}
-for mode in a.modes.split(','):
+def set_mode(mode):
+    """The key of a mode on the backend (with sub-cells the key sorts the grid: set again when the mode changes)."""
     if mode == 'none':
         be.akey = None
-    elif mode == 'bound':
-        be.set_dir_key('bound')
-    elif mode == 'diff':
-        be.set_dir_key('diff')
-    elif mode.startswith('fixed'):
-        be.set_dir_key('fixed', float(mode[5:]))
-    keys[mode] = be.akey
-res = {m: [] for m in keys}
+    elif getattr(be, '_mode', None) != mode or be.akey is None:
+        if mode in ('bound', 'diff'):
+            be.set_dir_key(mode)
+        else:
+            be.set_dir_key('fixed', float(mode[5:]))
+    if mode != 'none':
+        be._mode = mode
+
+
+modes = a.modes.split(',')
+keyed_sub = be.grid.sub
+keys = {}
+if not keyed_sub:                      # without sub-cells the keys do not change the grid: build each once
+    for mode in modes:
+        set_mode(mode)
+        keys[mode] = be.akey
+res = {m: [] for m in modes}
 for r in Qs:
-    for mode, k in keys.items():
-        be.akey = k
+    for mode in modes:
+        if keyed_sub:
+            set_mode(mode)
+        else:
+            be.akey = keys[mode]
         for _ in range(a.reps):
             o = one(r, mode)
         res[mode].append(o)
+gb = be.grid.nbytes()
+mem = dict(map_objects=int(be.xm.numel() * 8), **{k: int(v) for k, v in gb.items()},
+           key=int(be.akey.nbytes()) if be.akey is not None else 0, n_tuples=int(pe.n_tuples), n_landmarks=len(pe.xm),
+           lookup=str(cfg.extra.get('lookup', 'inplace:fmt=none')))
+print('GPU bytes of the map structures: ' + ', '.join(f'{k} {v}' for k, v in mem.items()), flush=True)
 summary = {}
 for mode, rows in res.items():
     s = {k: float(np.median([o[k] for o in rows])) for k in rows[0]}
@@ -131,6 +148,5 @@ kept = {m: [o['kept'] for o in rows] for m, rows in res.items()}
 for m in kept:
     if m != 'none' and 'none' in kept:
         print(f'{m}: kept equal to none in {sum(int(u == v) for u, v in zip(kept[m], kept["none"]))} of {len(Qs)} queries')
-print(f'key bytes on the GPU (codes): ' + ', '.join(f'{m} {k.nbytes() if k is not None else 0}' for m, k in keys.items()))
 if a.json:
-    json.dump(dict(where=where, summary=summary, per_query=res), open(a.json, 'w'))
+    json.dump(dict(where=where, summary=summary, per_query=res, memory=mem), open(a.json, 'w'))

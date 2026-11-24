@@ -186,7 +186,23 @@ class TripleBackend:
 
     # ---- stages (exposed for the stage-by-stage comparison) --------------------------------------
     def pool(self, x):
+        qt = int(self.cfg.extra.get('query_take', 0) or 0)
+        if qt and qt != int(self.cfg.take):
+            return self._host_pool(x, qt)
         return KT.pool(x, self.cfg, self.cap, int(self.cfg.take), self.query_tag, self.tag_weight)
+
+    def _host_pool(self, x, take: int):
+        """Option (off by default; agent key, 2026-11-24): ``extra['query_take']``, the query triples with another
+        number of neighbours than the map's ``take`` (the kernel holds at most 8): ``core.tuples.query_pool`` (the
+        reference rule of ``kernels_tri.pool``, largest span first, at most ``query_cap``) on the host."""
+        import dataclasses
+        from ..core.tuples import query_pool
+        P = np.asarray(query_pool(x.cpu().numpy(), dataclasses.replace(self.cfg, take=int(take))), np.int64)
+        P = P[:self.cap]
+        out = torch.zeros((self.cap, 3), dtype=torch.int32, device=x.device)
+        if len(P):
+            out[:len(P)] = torch.as_tensor(P.astype(np.int32), device=x.device)
+        return out, torch.tensor([len(P)], dtype=torch.int32, device=x.device)
 
     def descriptors(self, x, pool, ntup):
         return KT.descriptors(x, pool, ntup, float(self.cfg.order_slack))

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs of the agent "key" (directions in the lookup key; docs/sat_key.md), TUNE part only. One step per call:
 #   bash scripts/aerial/ky_runs.sh same100     # 100 km2 single map, single images, 2.5 m: no key (repeat) and 4 keys
+#   ... same100L | ctl100 | eval100 | m2_625 | m2_2460 | m3_625     (GPUGB=2.5 for two piece chains at once)
 # then scripts/aerial/ky_compare.py and scripts/aerial/pc_eval.py per tag.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
@@ -12,10 +13,18 @@ mkdir -p "$L"
 PY="env -u PYTHONPATH OMP_NUM_THREADS=3 MKL_NUM_THREADS=3 nice -n 10 uv run python"
 M="scripts/tools/mem_run.sh 10 env -u PYTHONPATH OMP_NUM_THREADS=3 uv run python"
 DOPT="--map-dir harris05_d5k_ow4 --qvariant d_harris05_d5k_ow4_z19 --count-variant d_harris05_d12k_ow4_z19"
-run() {   # tag, args...
+GPUGB=${GPUGB:-5}   # allocator cap of one job (GB); the agent's total is 6 GB: two piece chains at GPUGB=2.5
+run() {   # tag, args... (a run that stops for want of GPU memory is started again, at most 6 times, 2 min apart;
+          # pc_run.py skips the pieces it has saved)
   local tag=$1; shift
-  $LOCK shared scripts/tools/mem_run.sh 10 $PY scripts/aerial/pc_run.py --tag "$tag" --gpu-gb 6 "$@" > "$L/$tag.log" \
-    2>&1 || echo "FAILED $tag"
+  for try in 1 2 3 4 5 6; do
+    if $LOCK shared scripts/tools/mem_run.sh 10 $PY scripts/aerial/pc_run.py --tag "$tag" --gpu-gb $GPUGB "$@" \
+        > "$L/$tag.try.log" 2>&1; then cat "$L/$tag.try.log" >> "$L/$tag.log"; return 0; fi
+    cat "$L/$tag.try.log" >> "$L/$tag.log"
+    grep -q "out of memory\|OUT_OF_MEMORY\|ALLOC_FAILED" "$L/$tag.try.log" || break
+    echo "$tag: GPU memory, try $try failed $(date +%T)"; sleep 120
+  done
+  echo "FAILED $tag"
 }
 case "$1" in
   same100)    # sameness at 100 km2 (reference h5000_single_dircd12k_h25_b512 = pc-tune-B5km-single-dircd12k-h25)
@@ -44,5 +53,24 @@ case "$1" in
       $M scripts/aerial/pc_lists.py $R-g512-s0
       $M scripts/aerial/pc_order.py --tags $T --B 512
     done ;;
+  m2_625)     # 625 km2, layout + bound key: single images 2.5 m (ref h12500_p5_dircd12k_h25_b512), strips cap 4,096 2 m
+    run ky_h12500_p5_dircd12k_h25_kbL_b512 --half 12500 --size 5000 --B 512 --order stable --strips 0 \
+      --config configs/aerial/ky/c64_h25_f10n10_kbL.toml $DOPT --piece-dirs
+    run ky_h12500_p5_dircd12kq4k_kbL_b512 --half 12500 --size 5000 --B 512 --order stable --strips 3 \
+      --config configs/aerial/ky/c64_q4k_f10n10_kbL.toml $DOPT --piece-dirs ;;
+  m2_2460)    # 2,460 km2 (100 pieces, 200 m overlap), the same (ref single images h24800_p5o200_dircd12k_h25_b512)
+    run ky_h24800_p5o200_dircd12k_h25_kbL_b512 --half 24800 --size 5000 --overlap 200 --B 512 --order stable \
+      --strips 0 --config configs/aerial/ky/c64_h25_f10n10_kbL.toml $DOPT --piece-dirs
+    run ky_h24800_p5o200_dircd12kq4k_kbL_b512 --half 24800 --size 5000 --overlap 200 --B 512 --order stable \
+      --strips 3 --config configs/aerial/ky/c64_q4k_f10n10_kbL.toml $DOPT --piece-dirs ;;
+  m3_625)     # M3 at 625 km2: the budget spent on recall (single images, layout + bound key; base = m2_625 single)
+    for V in kbL_q2k kbL_q4k kbL_t10 kbL_t12 kbL_t10q2k kbL_t12q4k; do
+      run ky_h12500_p5_dircd12k_h25_${V}_b512 --half 12500 --size 5000 --B 512 --order stable --strips 0 \
+        --config configs/aerial/ky/c64_h25_f10n10_${V}.toml $DOPT --piece-dirs
+    done
+    run ky_h12500_p5_dircd12k_h30_kbL_b512 --half 12500 --size 5000 --B 512 --order stable --strips 0 \
+      --config configs/aerial/ky/c64_h30_f10n10_kbL.toml $DOPT --piece-dirs
+    run ky_h12500_p5_dircd12k_h25_f15_kbL_b512 --half 12500 --size 5000 --B 512 --order stable --strips 0 \
+      --config configs/aerial/ky/c64_h25_f15n10_kbL.toml $DOPT --piece-dirs ;;
   *) echo "unknown step $1"; exit 2 ;;
 esac

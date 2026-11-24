@@ -252,8 +252,8 @@ def main():
                                                          'unless 100)')
     ap.add_argument('--only-hyp', action='store_true', help='do not write the CSV, the summary and pc-pw')
     a = ap.parse_args()
-    if not a.run.startswith('pc-'):
-        raise SystemExit('run ids start with pc-')
+    if not a.run.startswith(('pc-', 'ky-')):           # ky-: agent key (2026-11-24)
+        raise SystemExit('run ids start with pc- or ky-')
     rdir = f'{OUT}/pieces_runs/{a.tag}'
     meta = json.load(open(f'{rdir}/meta.json'))
     cfg, run = load_config(meta['config'])

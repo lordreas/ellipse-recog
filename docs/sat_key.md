@@ -90,3 +90,34 @@ linear attributes. The bound term uses only horizontal geometry, so it holds for
 (the heading of the 4-DoF fit uses the horizontal parts only). With the upright-free voting (3D rotation) a direction
 is not invariant to the unknown rotation; the key then needs numbers relative to the triple's own 3D frame (not
 built).
+
+## 3. Sameness at 100 km2 (tune, single images, M1)
+
+Single 100 km2 map, lookup tolerance 2.5 m, direction test and count 10 deg, dense count set, 512 bins, stable order
+(config `configs/aerial/ft/c64_h25_f10n10.toml` plus the key; `scripts/aerial/ky_runs.sh same100`). Reference
+`h5000_single_dircd12k_h25_b512` = `pc-tune-B5km-single-dircd12k-h25`. "Arrays" = every per-query array of the piece
+file except the times and the enumerated count (`scripts/aerial/ky_compare.py`): groups (count, votes, pairs, poses,
+bin keys), candidates after the direction test, fits, bins, the oracle numbers, the decision inputs.
+
+| Run | Key | Queries with any array different | Enumerated per query (median) | Voting candidates lost (share of all) |
+|---|---|---|---|---|
+| `ky_h5000_single_dircd12k_h25_b512_ref` | none (today's code, rerun) | 0 of 204 | 68.2 M | 0 |
+| `ky_h5000_single_dircd12k_h25_kb_b512` | bound | 0 of 204 | 10.6 M | 0 |
+| `ky_h5000_single_dircd12k_h25_kd_b512` | diff | 0 of 204 | 24.5 M | 0 |
+| `ky_h5000_single_dircd12k_h25_kf15_b512` | fixed 15 deg | 194 of 204 | 5.1 M | 0.03% (max 0.12% of a query) |
+| `ky_h5000_single_dircd12k_h25_kf12_b512` | fixed 12 deg | 204 of 204 | 3.1 M | 1.7% (max 2.9% of a query) |
+
+Reason of the losses of the fixed keys: a candidate that passes the direction test under the heading of its own fit
+can have an AB angle that differs from that heading by more than 2 deg (12 deg key) or 5 deg (15 deg key); this
+happens for small triples (the bound term asin(r / sqrt(S_q)) is 10 deg at sqrt(S_q) = 14 m).
+
+Evaluation (`ky_runs.sh ctl100`, `eval100`; found by today's rule at 8 bins; ORACLE: true group among the first 100 /
+300 merged hypotheses; control = the map without the flight area, `--exclude-flight`):
+
+| Key | Found | Wrong place | Control answers | True in 100 / 300, count order | True in 100 / 300, tail order |
+|---|---|---|---|---|---|
+| none (reference) and bound (identical arrays) | 106 | 0 | 0 | 173 / 174 | 174 / 175 |
+| fixed 15 deg | 106 | 0 | 0 | 173 / 174 | 174 / 175 |
+| fixed 12 deg | 107 | 0 | 0 | 173 / 174 | 174 / 175 |
+
+The keys that are lossless give the same results; the fixed keys give the same counts within one query.

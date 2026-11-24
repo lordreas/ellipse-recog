@@ -33,6 +33,15 @@ CONFIGS = {
     'c64_f10n10_L': (H20, {}, {'lookup': LAY}),
     'c64_q4k_f10n10_kbL': (Q4K, {}, {**KB, 'lookup': LAY}),
     'c64_q4k_f10n10_L': (Q4K, {}, {'lookup': LAY}),
+    # M3: spend the cheaper lookup on recall (single images, 2.5 m base, layout and bound key)
+    'c64_h25_f10n10_kbL_q2k': (H25, {'query_cap': '2048'}, {**KB, 'lookup': LAY}),
+    'c64_h25_f10n10_kbL_q4k': (H25, {'query_cap': '4096'}, {**KB, 'lookup': LAY}),
+    'c64_h30_f10n10_kbL': (H25, {'hash_radius': '3.0'}, {**KB, 'lookup': LAY}),
+    'c64_h25_f15n10_kbL': (H25, {}, {**KB, 'lookup': LAY, 'dir_filter_deg': '15.0'}),
+    'c64_h25_f10n10_kbL_t10': (H25, {}, {**KB, 'lookup': LAY, 'query_take': '10'}),
+    'c64_h25_f10n10_kbL_t12': (H25, {}, {**KB, 'lookup': LAY, 'query_take': '12'}),
+    'c64_h25_f10n10_kbL_t10q2k': (H25, {'query_cap': '2048'}, {**KB, 'lookup': LAY, 'query_take': '10'}),
+    'c64_h25_f10n10_kbL_t12q4k': (H25, {'query_cap': '4096'}, {**KB, 'lookup': LAY, 'query_take': '12'}),
 }
 
 

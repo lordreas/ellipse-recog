@@ -191,3 +191,22 @@ def test_range_kernel_equals_torch():
         a, b = key.probe_ranges(xq, pool, qa), key.probe_ranges_torch(xq, pool, qa)
         n = int(be.pool(xq)[1].item())
         assert torch.equal(a[:6 * n], b[:6 * n])
+
+
+def test_host_query_pool_equals_the_kernel():
+    """extra['query_take'] (agent key): the host pool with the map's take gives the kernel's triples in its order."""
+    from ellipse_recog.aerial.pieces import lift
+    from ellipse_recog.gpu import kernels_tri as KT
+    cfg = _cfg()
+    x, d, q, qd = _scene(seed=5)
+    be = _backend(cfg, x, d, 'inplace:fmt=none')
+    xq = be.upload(lift(q))
+    p0, n0 = KT.pool(xq, cfg, be.cap, int(cfg.take))
+    p1, n1 = be._host_pool(xq, int(cfg.take))
+    n = min(int(n0.item()), be.cap)                  # the kernel counts every valid triple, the rows stop at the cap
+    assert n == int(n1.item()) and n > 100
+    a = np.sort(p0[:n].cpu().numpy(), 1)
+    b = np.sort(p1[:n].cpu().numpy(), 1)
+    assert np.array_equal(a, b)
+    p2, n2 = be._host_pool(xq, 12)
+    assert int(n2.item()) >= n

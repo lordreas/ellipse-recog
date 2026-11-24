@@ -664,6 +664,7 @@ class PieceEngine:
             self.counter = GpuCount(self.xm, mdir, float(cfg.count_radius), self.dir_period) if self.dir_count > 0 else None
         if warmup:
             self.backend.warmup(compact=True)
+        torch.cuda.empty_cache()                       # the build's temporaries back to the shared GPU (agent key)
         self.load_s = time.perf_counter() - t0
 
     def cell_mask(self, centres: np.ndarray, D: float):
