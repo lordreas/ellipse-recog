@@ -44,3 +44,27 @@ engine sees them).
   the engine's choice and suppression (`pc_choose`: a bin within one cell and one heading step of a chosen bin is
   skipped). The threshold per piece does not depend on the map size (each piece verifies its own 512 bins), so the
   prediction is the same at 100, 625 and 2,460 km2 when the map is cut into 5 km pieces.
+
+## 2. Validation of the vote test on today's variant
+
+Today's variant (3 points + 3 directions under the fit heading, 2.5 m, 10 deg) with the engine's own map triples
+(the piece files of `pc-tune-B24.8km-P5o200-dircd12k-h25`, stop list `cap_random` 20% recomputed per piece), against
+the measured columns of the reference run `pc-tune-B24.8km-P5o200-dircd12k-h25-g512-s0` (per-piece files
+`pieces_runs/h24800_p5o200_dircd12k_h25_b512/s0/`). 204 queries, chance from 8 sample blocks (8 km2) x 204 queries.
+`dm_vote.py --true val_engine --chance val_engine --validate`, per query in `diag/dm_validation_val_engine_val_engine.csv`.
+
+| Quantity | Model | Measured |
+|---|---|---|
+| rule check: true votes > votes of the 512th chosen bin of the true piece | | 181 (= `rank_chosen >= 0`: 181, the same queries) |
+| votes of the true bin, median (q25, q75) | 17 (10, 25) | 17 (11, 26) |
+| per query: model - measured | median 0; within 2 votes in 203 of 204; r = 0.999 | |
+| votes of the 512th chosen chance bin of the piece, median | 7 | 6 |
+| chance candidates per query and km2 after the direction test | 24,600 (sample blocks) | 19,900 (all pieces) / 22,200 (true piece) |
+| queries with the true bin verified | **175** | **181** (all 175 also measured; the 6 others: modelled 512th bin 9-10, measured 7-8) |
+| the same at 2.0 m (measured run `pc-tune-B24.8km-P5o200-dircd12k-g512-s0`) | 165 | 173 |
+
+- The true side is exact: the votes of the true bin come out as the engine counts them.
+- The chance side is about one vote too high (the sample blocks have 10-20% more chance candidates per km2 than the
+  pieces on average), so the model gives 6-8 queries fewer than measured (3-4%). One block alone gave 183, four blocks
+  176: the spread between blocks is of the same size. **The model ranks variants; differences of fewer than about 8
+  queries are not resolved.**
