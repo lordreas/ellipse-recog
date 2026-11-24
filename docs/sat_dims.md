@@ -246,3 +246,24 @@ queries have no true tuple at all: no keyframe near them).
   true tuples above 0.8 m. Level 2 keeps 2-8 true tuples per query: no gain here either.
 - The vote test was not run for LiDAR (no chance-bin model of the LiDAR pieces); the clumping of overlapping 4-tuples
   found on the aerial data (section 5) applies to the 4-object tuples as well and is not measured here.
+
+### 6.2 Neighbours per anchor and the query cap at equal chance
+
+`scripts/aerial/dm_takes.sh`, `dm_takes2.sh` (tags `tk_q<query take>m<map take>[c0]`, c0 = no query cap);
+`dm_equal.py` interpolates the median true tuples (ORACLE, 204 queries) and the true-bin votes along the metric
+tolerance (10 deg) to the chance candidates of the reference (take 8 / 8, cap 1,024, 2.5 m, 10 deg: 33,900 per km2
+and query = 83 M at 2,460 km2; chance 51 queries x 3 blocks). `diag/dm_equal_all.csv`, `dm_equal_at_ref.csv`.
+
+| Construction (3 pts + 3 dirs) | Query tuples (median) | Map tuples per km2 | Metric tolerance at the reference chance | True tuples (median) | True-bin votes (median) |
+|---|---|---|---|---|---|
+| take 8 / 8, cap 1,024 (reference) | 1,024 | 81k | 2.50 m | 26.0 | 22.5 |
+| take 8 / 8, no cap | 1,116 | 81k | 2.27 m | 26.4 | 21.8 |
+| take 8 / map 12, cap 1,024 | 1,024 | 195k | 2.12 m | 24.5 | 22.4 |
+| take 8 / map 12, no cap | 1,116 | 195k | 1.96 m | 25.2 | 21.3 |
+| take 8 / map 16, cap 1,024 | 1,024 | 340k | 1.97 m | 23.4 | 20.6 |
+| **take 12 / 12, no cap** | 2,641 | 195k | 1.67 m | **38.9** | **32.9** |
+| take 12 / 12, no cap, 7.5 deg | 2,641 | 195k | 2.12 m | 42.2 | 41.1 |
+
+At fixed tolerance (2.5 m, 10 deg) the map rebuilds 68.5 of 106 found triples with take 8 / 8, 90 with map take 12, 96
+with map take 16, and 216 of 296.5 with take 12 on both sides. A larger map take alone raises the chance as much as
+the true tuples; the same larger take on both sides gives more true triples per chance candidate.
