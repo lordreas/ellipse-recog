@@ -289,6 +289,15 @@ list of 1,000: 49 = 31 + 4 + 15): the dense count puts more true groups first (1
 the ordering loss at this size. Every piece of the second pass read a complete count set (section 2). Engine time per
 query at 2,460 km2: 21 s (sum of 100 pieces, median), with up to four other processes on the GPU (first pass: 8 s).
 
+**Third pass (look ahead, tune only): lookup tolerance 2.5 m** (`c64_h25_f10n10`, single images, dense count, 625
+km2; the features agent's funnel showed that the 2 m tolerance loses about a third of the true triples). No rebuild:
+the tolerance only changes the stop-list cell and the lookup layout, which are made when a piece is loaded. Runs
+`pc-tune-B12.5km-P5-dircd12k-h25-*`. Candidates per query 409 M before the direction filter (2 m: 215 M), 12.6 M
+after it (2 m: 6.5 M); engine 2.3 s per query (2 m: 1.9 s). Today's rule at 8 bins: 73 found (2 m: 68), 0 wrong place.
+True group among the first 1 / 5 / 20 / 100 / 300 / 1,000 merged hypotheses: 106 / 125 / 143 / 162 / 167 / 175 (2 m:
+110 / 123 / 138 / 154 / 162 / 171). Not in the list of 100: 42 = vote 22 + verification 3 + ordering 17 (2 m: 50 = 29 +
+4 + 18): the wider tolerance mostly reduces the loss in the vote.
+
 ## 7c. Report part (the one run with the lead's go)
 
 Variant fixed on tune by the lead: the second pass (direction filter and count 10 deg, dense count set d12k, lookup
