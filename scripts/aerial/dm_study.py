@@ -49,7 +49,7 @@ FOUND_M = 3.0
 SLACK = 0.6                                       # cfg.order_slack of the engine
 FIT_R = 3.0
 CAP = 1024
-OPT = dict(cap=CAP, take=8)                     # query cap and neighbours per anchor (options --cap, --take)
+OPT = dict(cap=CAP, take=8, map_take=0, votes=True)                     # query cap and neighbours per anchor (options --cap, --take)
 RMAX = 3.0
 
 FAMS = {'k2': (2, 'm'), 'k3': (3, 'm'), 'k3s': (3, 's'), 'k4': (4, 'm'), 'k4s': (4, 's'), 'k4drop': (4, 'drop'),
@@ -78,7 +78,10 @@ VOTE_WIDE = [(4.0, 10.0)]
 
 
 def tols_of(fam, wide):
-    return TOLS + (TOLS_WIDE if wide else [])
+    if not wide:
+        return TOLS
+    k = FAMS[fam][0]
+    return TOLS + ([(3.5, 10.0), (3.5, 15.0)] if k <= 3 else TOLS_WIDE)
 
 
 def vote_tols_of(fam, wide):
@@ -207,7 +210,7 @@ def map_tuples(ms: MapSource, k: int, lo, hi, margin: float, source: str, fam: s
     rows = ms.window(a0 - 100.0, a1 + 100.0)
     xw = ms.x[rows]
     anc = np.flatnonzero((xw[:, 0] >= a0[0]) & (xw[:, 0] < a1[0]) & (xw[:, 1] >= a0[1]) & (xw[:, 1] < a1[1]))
-    T = D.tuples_k(xw, k, anchors=anc, take=OPT['take'])
+    T = D.tuples_k(xw, k, anchors=anc, take=OPT['map_take'] or OPT['take'])
     if not len(T):
         return np.zeros((0, k), np.int64)
     o = D.canonical_order(xw[T])
@@ -332,11 +335,17 @@ def candidates(qs_list, ms_: MapSet, rmax=RMAX, max_pairs=None):
 def candidates_split(qs_list, ms_: MapSet, rmax=RMAX):
     """``candidates`` with the query sets (then the query tuples of one set) split until the pairs fit."""
     import torch
-    try:
-        c = candidates(qs_list, ms_, rmax)
-        return [] if c is None else [c]
-    except (MemoryError, torch.cuda.OutOfMemoryError):
+    for attempt in range(40):
+        try:
+            c = candidates(qs_list, ms_, rmax)
+            return [] if c is None else [c]
+        except (MemoryError, torch.cuda.OutOfMemoryError) as e:
+            oom = isinstance(e, torch.cuda.OutOfMemoryError)
         torch.cuda.empty_cache()
+        if oom and torch.cuda.mem_get_info()[0] < 2 ** 30:       # the card is full (other jobs): wait, same call
+            time.sleep(30)
+            continue
+        break
     if len(qs_list) > 1:
         h = len(qs_list) // 2
         a = candidates_split(qs_list[:h], ms_, rmax)
@@ -512,7 +521,7 @@ def pass_chance(a, qs_all, ms):
                             cq += torch.bincount(cc['qid'][mm], minlength=len(grp)).cpu().numpy()
                         for n, qi in enumerate(grp):
                             res[('cand', v, r, an, qi)] = int(cq[n])
-                        if (r, an) not in vtols:
+                        if (r, an) not in vtols or not OPT['votes']:
                             continue
                         us, cs = [], []
                         for g in (0, 1):                   # the grids have disjoint keys (grid bit)
@@ -559,8 +568,10 @@ def main():
     ap.add_argument('--wide', action='store_true', help='also the wider tolerances 3.5-5 m')
     ap.add_argument('--cap', type=int, default=CAP, help='query cap (0 = every formed tuple)')
     ap.add_argument('--take', type=int, default=8, help='neighbours per anchor (query and map)')
+    ap.add_argument('--map-take', type=int, default=0, help='neighbours per anchor on the map side (0 = --take)')
+    ap.add_argument('--no-votes', action='store_true', help='chance pass: candidates only')
     a = ap.parse_args()
-    OPT.update(cap=a.cap, take=a.take)
+    OPT.update(cap=a.cap, take=a.take, map_take=a.map_take, votes=not a.no_votes)
     import torch
     torch.cuda.set_per_process_memory_fraction(a.gpu_gb / (torch.cuda.get_device_properties(0).total_memory / 2 ** 30))
     MAX_PAIRS[0] = int(a.gpu_gb * 2_000_000)
