@@ -165,14 +165,16 @@ def time_plot():
 def method_plot():
     steps = ['Harris corners\nwith edge direction', 'triples\n(8 neighbours)', 'lookup in map pieces\n+ direction test',
              'fit and vote\nper piece', 'count with direction\n(dense corner set)', 'image check of the\nbest hypotheses']
-    fig, ax = plt.subplots(figsize=(13, 2.2))
+    fig, ax = plt.subplots(figsize=(14, 2.0))
+    w, gap = 1.9, 0.45
     for i, s in enumerate(steps):
-        ax.text(i * 2.2, 0, s, ha='center', va='center', fontsize=10,
-                bbox=dict(boxstyle='round,pad=0.5', fc='white', ec='black'))
+        x0 = i * (w + gap)
+        ax.add_patch(plt.Rectangle((x0, -0.45), w, 0.9, fc='white', ec='black'))
+        ax.text(x0 + w / 2, 0, s, ha='center', va='center', fontsize=10)
         if i:
-            ax.annotate('', xy=(i * 2.2 - 0.85, 0), xytext=(i * 2.2 - 1.35, 0), arrowprops=dict(arrowstyle='->'))
-    ax.set_xlim(-1.1, (len(steps) - 1) * 2.2 + 1.1)
-    ax.set_ylim(-1, 1)
+            ax.annotate('', xy=(x0, 0), xytext=(x0 - gap, 0), arrowprops=dict(arrowstyle='->'))
+    ax.set_xlim(-0.1, len(steps) * (w + gap) - gap + 0.1)
+    ax.set_ylim(-0.8, 0.8)
     ax.axis('off')
     ax.set_title('Method for the 2,460 km2 satellite map')
     fig.tight_layout()
