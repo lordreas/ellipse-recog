@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Night 2026-11-24, agent objects: tune runs of the CUDA triples with object landmarks (road centre-line points),
 # alone, mixed into the triples, or in the count set only (scripts/aerial/run.py, as ft_runs.sh of 2026-11-23).
-#   bash scripts/aerial/ob_runs.sh <size> <name> <config>   size: F (flight area, 1.27 km2) or a half width in km
+#   bash scripts/aerial/ob_runs.sh <size> <name> <config>   size: F (flight area, 1.27 km2) or a half width in km;
+#   config: path under configs/aerial without .toml, e.g. ft/c64_h25_f10n10 or ob/c64_h25_f10n10_p180
 # Env: VARIANT (query points of the triples, default d_harris05_d5k_ow4_z19), MAPV (map points, default
 # d_harris05_d5k_z19), MAPDIR (map directions, default harris05_d5k_ow4; 'self' for unions), CVAR (count set),
 # STRIPS (default "0"), NIM (not-in-map radius). Run ids: ob-tune-<F|B<km>km>-<name>-s<strip>.

@@ -24,7 +24,7 @@ TYPES = [   # key in ob_study.json, label, marker
     ('ob_lj_lv5', 'land-cover junctions (LoveDA, regions >= 25 m2)', '^'),
     ('ob_lj_lv5_m100', 'land-cover junctions (LoveDA, regions >= 100 m2)', '^'),
     ('ob_sj_a0', 'SAM segment junctions (all segments)', 'v'),
-    ('ob_sj_a500', 'SAM segment junctions (segments >= 500 m2)', 'v'),
+    ('ob_sj_a100', 'SAM segment junctions (segments >= 100 m2)', 'v'),
     ('ob_vb_lv5', 'vegetation patches 10-400 m2 (LoveDA forest)', 'D'),
     ('ob_bb_lv5', 'building patches 20-600 m2 (LoveDA building)', 'P'),
 ]

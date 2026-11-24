@@ -176,6 +176,12 @@ def main():
             rows.append(row)
         df = pd.DataFrame(rows)
         okn = df['n'] > 0
+        if not okn.any():
+            print(f'{spec}: map {len(mx)}, no drone image has an object')
+            res[spec + ('' if a.chance == 'uniform' else '|landmark')] = dict(det=det, frac=f, map_n=len(mx),
+                                                                              map_per_km2=len(mx) / MAP_KM2, images_ge1=0)
+            json.dump(res, open(jp, 'w'), indent=1)
+            continue
         out = dict(det=det, frac=f, map_n=len(mx), map_per_km2=len(mx) / MAP_KM2,
                    per_image_median=float(df['n'].median()), per_image_mean=float(df['n'].mean()),
                    images_ge1=int(okn.sum()), images_ge3=int((df['n'] >= 3).sum()), images=len(df),

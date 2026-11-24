@@ -43,13 +43,14 @@ def main():
     ap.add_argument('--p', type=float, default=1e-3)
     ap.add_argument('--grad-frozen', type=float, default=5.057)
     ap.add_argument('--or-field', default='road_iou_z')
+    ap.add_argument('--thr-from', default='', help='use the thresholds of this in-map evaluation (control lists)')
     a = ap.parse_args()
     rz = np.load(f'{RES}/{a.road}')
     meta = json.loads(str(rz['meta']))
     hz = np.load(meta['hyp'])
     gz = np.load(f'{RES}/{a.grad}')
     N = min(a.N, rz['z'].shape[1])
-    fr, R, t, _, _ = truth_of(meta['hyp'])
+    fr, R, t, _, in_map = truth_of(meta['hyp'])
     Qn = len(rz['frame'])
     assert np.array_equal(fr[:Qn], rz['frame']) and np.array_equal(gz['frame'][:Qn], rz['frame'])
     h_true = np.arctan2(R[:Qn, 1, 0], R[:Qn, 0, 0])
@@ -59,6 +60,8 @@ def main():
     valid = hz['count'][:Qn, :N] >= 0
     is_true = valid & (dist <= FOUND_M) & (ang <= FOUND_DEG)
     is_wrong = valid & (dist > WRONG_M)
+    if not in_map:                                    # control list: the place is not in the map, every one is wrong
+        is_true, is_wrong = np.zeros_like(valid), valid.copy()
     fields = meta.get('fields', ['zncc', 'iou'])
     scores = {}
     for i_, f in enumerate(fields):
@@ -84,11 +87,19 @@ def main():
     halves = [idx[idx % 2 == 0], idx[idx % 2 == 1]]
     dd = {'valid': valid, 'is_wrong': is_wrong}
     thr = {}
-    for s, v in scores.items():
-        thr[s] = np.zeros(Qn)
-        for h in (0, 1):
-            th, _ = tail_threshold(v, dd, halves[h], N, a.p)
-            thr[s][halves[1 - h]] = th
+    rid = a.road[:-4]
+    if a.thr_from:                                    # thresholds of the in-map list (control lists)
+        tj = json.load(open(f'{RES}/{a.thr_from}-thr.json'))
+        for s in scores:
+            thr[s] = np.where(idx % 2 == 0, tj[s][0], tj[s][1])
+    else:
+        for s, v in scores.items():
+            thr[s] = np.zeros(Qn)
+            for h in (0, 1):
+                th, _ = tail_threshold(v, dd, halves[h], N, a.p)
+                thr[s][halves[1 - h]] = th
+        json.dump({s: [float(thr[s][0]), float(thr[s][1])] for s in scores}, open(f'{RES}/{rid}-thr.json', 'w'),
+                  indent=1)
     for s, v in scores.items():
         j = np.argmax(v, 1)
         acc = v[idx, j] > thr[s]
@@ -104,7 +115,6 @@ def main():
     ao = ag | ar
     df['or_dec'] = np.where(~ao, 'refused', np.where(is_true[idx, jo], 'found',
                                                      np.where(dist[idx, jo] > WRONG_M, 'wrong_place', 'near')))
-    rid = a.road[:-4]
     df.to_csv(f'{RES}/{rid}-eval.csv', index=False)
     print(f'{rid}: {Qn} queries, true hypothesis among the first {N}: {int(df.has_true.sum())}')
     for name, sel in (('all', np.ones(Qn, bool)), (f'buildings <= {a.few}', df.few.values),
