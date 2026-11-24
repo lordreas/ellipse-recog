@@ -156,3 +156,23 @@ queries with the true bin verified at 512 / 2,048 bins per piece.
   gain only from 8 to 11.
 - For the 4-tuples rule a removes the clumping (4 m: 512th chance bin 28 -> 19.5 while the lost queries keep 14) and
   gains 7-16 queries (139-147 -> 153-155), but stays 20 below the triples with today's rule (175).
+
+### 3.1 The query cap and the 4-point tuples
+
+The engine keeps the 1,024 query tuples with the largest span. For triples this drops 92 of 1,116 (median) and costs
+little; for 4-tuples it keeps 1,024 of 2,444 and removes the ones the map reproduces (ORACLE, 4 pts, 2.5 m, found
+queries): with the cap 38.5 have all corners found again, the map builds 13, the tolerance keeps 4, true-bin votes 7;
+without the cap 131 / 84 / 29.5 / 26. The map builds the same 4-tuple for 64% of the found ones (triples 72%), so the
+"map builds another set" loss of the 4-point engine runs is mostly the cap. Without the cap (`--cap 0`; chance 102
+queries x 4 blocks, `dm_vote.py --true a_k4nocap --chance v_k4c0`):
+
+| Variant, no cap | Tolerance | Bits | Candidates per query at 2,460 km2 | True tuples found / lost (median, ORACLE) | True-bin votes found / lost | 512th chance bin | Predicted verified |
+|---|---|---|---|---|---|---|---|
+| k4 (5 numbers) | 2.5 m | 10.8 | 539 M | 43.5 / 4 | 34.5 / 6.5 | 20 | 119 |
+| k4_d4 (9 numbers) | 2.5 m, 10 deg | 15.6 | 21 M | 23 / 2 | 23.5 / 5 | 8 | 147 |
+| k4_d4 | 3 m, 15 deg | 13.1 | 115 M | 48 / 5 | 43.5 / 8.5 | 17 | 145 |
+| k4_d4 | 4 m, 10 deg | 12.6 | 158 M | 49.5 / 6 | 64.5 / 12.5 | 28 | 139 |
+| k3_d3 with cap (reference) | 2.5 m, 10 deg | 10.9 | 91 M | 31 / 6.5 | 27 / 8 | 9 | 173 |
+
+The strong queries gain, the weak (lost) ones do not: their true bin stays near the chance level, which is higher for
+4-tuples because overlapping 4-tuples of one chance alignment vote together (section 5).
