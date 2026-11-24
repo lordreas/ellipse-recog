@@ -350,13 +350,16 @@ def candidates(qs_list, ms_: MapSet, rmax=RMAX, max_pairs=None):
     return out
 
 
-def candidates_split(qs_list, ms_: MapSet, rmax=RMAX):
-    """``candidates`` with the query sets (then the query tuples of one set) split until the pairs fit."""
+def candidates_iter(qs_list, ms_: MapSet, rmax=RMAX, off: int = 0):
+    """``candidates`` in parts: the query sets (then the query tuples of one set) are split until the pairs fit; each
+    part is yielded (query index + ``off``) and can be reduced and freed before the next one is computed."""
     import torch
+    ok = False
     for attempt in range(40):
         try:
             c = candidates(qs_list, ms_, rmax)
-            return [] if c is None else [c]
+            ok = True
+            break
         except (MemoryError, torch.cuda.OutOfMemoryError) as e:
             oom = isinstance(e, torch.cuda.OutOfMemoryError)
         torch.cuda.empty_cache()
@@ -364,22 +367,33 @@ def candidates_split(qs_list, ms_: MapSet, rmax=RMAX):
             time.sleep(30)
             continue
         break
+    if ok:
+        if c is not None:
+            c['qid'] = c['qid'] + off
+            yield c
+        return
     if len(qs_list) > 1:
         h = len(qs_list) // 2
-        a = candidates_split(qs_list[:h], ms_, rmax)
-        b = candidates_split(qs_list[h:], ms_, rmax)
-        for c in b:
-            c['qid'] = c['qid'] + h
-        return a + b
+        yield from candidates_iter(qs_list[:h], ms_, rmax, off)
+        yield from candidates_iter(qs_list[h:], ms_, rmax, off + h)
+        return
     qs = qs_list[0]
     n = len(qs['key'])
     if n < 2:
         raise MemoryError('one query tuple gives too many pairs')
-    out = []
-    for s in (slice(0, n // 2), slice(n // 2, n)):
+    ti = qs['ti']                                      # split between query tuples (all orderings stay together)
+    h = int(np.searchsorted(ti, ti[n // 2]))
+    if h == 0:
+        h = int(np.searchsorted(ti, ti[n // 2], side='right'))
+    if h >= n:
+        raise MemoryError('one query tuple gives too many pairs')
+    for s in (slice(0, h), slice(h, n)):
         sub = dict(T=qs['T'], ti=qs['ti'][s], P=qs['P'][s], d=qs['d'][s], key=qs['key'][s], rel=qs['rel'][s])
-        out += candidates_split([sub], ms_, rmax)
-    return out
+        yield from candidates_iter([sub], ms_, rmax, off)
+
+
+def candidates_split(qs_list, ms_: MapSet, rmax=RMAX):
+    return list(candidates_iter(qs_list, ms_, rmax))
 
 
 def variant_mask(c, vname, r, a, gate=True):
@@ -528,40 +542,45 @@ def pass_chance(a, qs_all, ms):
             rmax = max(r for r, _ in tols)
             for g0 in range(0, len(qsel), G):
                 grp = qsel[g0:g0 + G]
-                cl = candidates_split([qsets[i] for i in grp], mset, rmax)
-                if not cl:
-                    continue
-                for v in vnames:
-                    for (r, an) in tols:
-                        cq = np.zeros(len(grp), np.int64)
-                        for cc in cl:
+                cq = {}                                    # candidates per (variant, tolerance): per query
+                vk = {}                                    # vote bins per (variant, tolerance): (keys, counts) parts
+                for cc in candidates_iter([qsets[i] for i in grp], mset, rmax):
+                    for v in vnames:
+                        for (r, an) in tols:
                             mm = variant_mask(cc, v, r, an, gate=False) & cc['fc']
-                            cq += torch.bincount(cc['qid'][mm], minlength=len(grp)).cpu().numpy()
-                        for n, qi in enumerate(grp):
-                            res[('cand', v, r, an, qi)] = int(cq[n])
-                        if (r, an) not in vtols or not OPT['votes']:
-                            continue
-                        us, cs = [], []
-                        for g in (0, 1):                   # the grids have disjoint keys (grid bit)
-                            kk = torch.cat([(cc['qid'][mv].long() << 42) | cc[f'k{g}'][mv] for cc in cl
-                                            for mv in [variant_mask(cc, v, r, an) & cc['tin']]])
-                            u, cnt = torch.unique(kk, return_counts=True)
-                            del kk
-                            us.append(u.cpu().numpy())
-                            cs.append(cnt.cpu().numpy())
-                        u, cnt = np.concatenate(us), np.concatenate(cs)
-                        qq = u >> 42
-                        for n, qi in enumerate(grp):
-                            s = qq == n
-                            ks, vs = u[s] & ((1 << 42) - 1), cnt[s]
-                            res[('hist', v, r, an, qi)] = np.bincount(vs) if len(vs) else np.zeros(1, np.int64)
-                            if len(vs) > 300:
-                                vcut = int(np.partition(vs, len(vs) - 300)[len(vs) - 300])
-                            else:
-                                vcut = 0
-                            ch = D.choose_greedy(ks, vs, vcut + 1 if vcut > 0 else 1)
-                            res[('chosen', v, r, an, qi)] = (ch, vcut)
-                del cl
+                            cq[(v, r, an)] = cq.get((v, r, an), 0) + \
+                                torch.bincount(cc['qid'][mm], minlength=len(grp)).cpu().numpy()
+                            if (r, an) not in vtols or not OPT['votes']:
+                                continue
+                            mv = variant_mask(cc, v, r, an) & cc['tin']
+                            for g in (0, 1):               # the grids have disjoint keys (grid bit)
+                                u, cnt = torch.unique((cc['qid'][mv].long() << 42) | cc[f'k{g}'][mv],
+                                                      return_counts=True)
+                                vk.setdefault((v, r, an), []).append((u.cpu().numpy(), cnt.cpu().numpy()))
+                    del cc
+                    torch.cuda.empty_cache()
+                for (v, r, an), c_ in cq.items():
+                    for n, qi in enumerate(grp):
+                        res[('cand', v, r, an, qi)] = int(c_[n])
+                for (v, r, an), parts in vk.items():
+                    u = np.concatenate([p_[0] for p_ in parts])
+                    cnt = np.concatenate([p_[1] for p_ in parts])
+                    u, inv = np.unique(u, return_inverse=True)  # a bin cut in several parts: add its counts
+                    cnt = np.bincount(inv, weights=cnt).astype(np.int64)
+                    qq = u >> 42
+                    for n, qi in enumerate(grp):
+                        s_ = qq == n
+                        ks, vs = u[s_] & ((1 << 42) - 1), cnt[s_]
+                        res[('hist', v, r, an, qi)] = np.bincount(vs) if len(vs) else np.zeros(1, np.int64)
+                        vcut = int(np.partition(vs, len(vs) - 300)[len(vs) - 300]) if len(vs) > 300 else 0
+                        res[('chosen', v, r, an, qi)] = (D.choose_greedy(ks, vs, vcut + 1 if vcut > 0 else 1), vcut)
+                for qi in grp:                             # queries without any candidate
+                    for v in vnames:
+                        for (r, an) in tols:
+                            res.setdefault(('cand', v, r, an, qi), 0)
+                            if (r, an) in vtols and OPT['votes'] and ('chosen', v, r, an, qi) not in res:
+                                res[('hist', v, r, an, qi)] = np.zeros(1, np.int64)
+                                res[('chosen', v, r, an, qi)] = (np.zeros(0, np.int64), 0)
                 torch.cuda.empty_cache()
             print(f'block {bi} {fam}: {len(mt)} map tuples ({int(fcore.sum())} in the core), '
                   f'{time.time() - t0:.0f} s', flush=True)
