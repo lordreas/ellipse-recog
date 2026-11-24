@@ -25,9 +25,9 @@ only; it never enters a step of the method).
   bound's local term has no factor for the number of places tested (found on tune; option `nfa_local_ref_fits`, off by
   default, LiDAR identity checked). A bound with that factor scales on tune, but its tune threshold fails on the report
   part (8 wrong places at 100 km2): not safe as a geometry-only decision.
-- **Losses of the lists:** the vote (the true bin not among the 512 verified bins of any piece) loses about 30 single
-  images and 30-48 strips of 204; the ordering by count 17-30; a lookup tolerance of 2.5 m lowers the vote loss for
-  single images (29 to 22 at 625 km2); 3 m does not help strips.
+- **Losses of the lists of 100** (tune, 625 and 2,460 km2): the vote (the true bin not among the 512 verified bins of
+  any piece) loses 29-31 single images and 29-48 strips of 204; the ordering by count 12-30; the verification 1-4. A
+  lookup tolerance of 2.5 m lowers the vote loss for single images (29 to 22 at 625 km2); 3 m does not help strips.
 - **Dropped:** weighted votes and finer vote cells (worse in every variant).
 
 ## 1. Method
