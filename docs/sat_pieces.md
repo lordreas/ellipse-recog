@@ -309,8 +309,7 @@ separate map without the flight area (`-nimmap`), 625 and 2,460 km2 the flight p
 `results/pc-hyp[1000]-pc-report-<map>-<variant>-g512-s<0|3>[-nim|-nimmap].npz`; per-query CSVs
 `results/pc-report-*.csv`. No choice was made on report results. Every piece read a complete count set.
 
-**Counts of the report part** (`scripts/aerial/pc_report_table.py`; 203 queries; thresholds frozen on tune; strips at
-2,460 km2 are added when that run ends):
+**Counts of the report part** (`scripts/aerial/pc_report_table.py`; 203 queries; thresholds frozen on tune):
 
 | Query | Map | today's rule (8 bins): found / near / wrong / control answers | scaled bound (128 bins, tune threshold): found / wrong / control | ORACLE: true group in the first 1 / 5 / 20 / 100 / 300 / 1,000 |
 |---|---|---|---|---|
@@ -319,6 +318,7 @@ separate map without the flight area (`-nimmap`), 625 and 2,460 km2 the flight p
 | images | 2,460 km2 | 20 / 0 / 0 / 0 | 54 / 0 / 0 | 59 / 76 / 87 / 93 / 97 / 102 |
 | strips | 100 km2 | 61 / 0 / 0 / 0 | 94 / **4** / **5** | 111 / 114 / 119 / 128 / 129 / 130 |
 | strips | 625 km2 | 29 / 0 / 0 / 0 | 82 / 0 / 0 | 85 / 100 / 105 / 115 / 122 / 130 |
+| strips | 2,460 km2 | 20 / 0 / 0 / 0 | 72 / 0 / 0 | 73 / 99 / 104 / 109 / 117 / 120 |
 
 Reading:
 - Today's rule keeps 0 wrong place and 0 control answers on the report part at every size.
