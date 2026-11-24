@@ -480,6 +480,9 @@ What does not work (measured):
   21 / 43 against 41 / 64 at 8 bins.
 - **The bound with an unchanged threshold** across map sizes: its control answers grow with the map (6-23 at 2,460 km2
   with the 100 km2 threshold), because the local term has no factor for the number of places (section 10).
+- **The scaled bound as a geometry-only decision**: it scales across map sizes on tune, but its tune threshold gives
+  8 wrong places and 6 control answers on the report part (single images, 100 km2; section 7c). A threshold from 204
+  tune control queries does not carry to other places.
 - **Gumbel fit to the piece maxima** and the exponential tail of the other groups: below gap1 and the bound in every
   row (sections 5 and 6).
 - The vote is the largest loss for the lists: 29-31 single images and 41-48 strips of 204 have no true bin among the 512
@@ -494,9 +497,10 @@ Not done:
 - Timing without load: every time of this night was measured while other agents used the GPU.
 
 Open decisions for the user:
-- The geometry-only decision at scale: the scaled bound (option `nfa_local_ref_fits`, H_ref from a stated calibration
-  map) or gap1; both hold better across map sizes than today's rule with a fixed threshold, neither holds exactly at
-  every size (section 11).
+- The decision: on the report part only today's rule (geometry only) and the image check (other agent, on the lists
+  of this night) kept 0 wrong place; the scaled bound did not. The option `nfa_local_ref_fits` stays off by default;
+  whether the local term should count the places tested is a question of the engine's bound that the report part does
+  not settle (its failure there is the threshold, not the scaling, which held on tune at 2,460 km2).
 - Bins per piece: 8 for today's rule; 128 for the calibrated rules; 512 for the lists of the image check.
 - Piece size and overlap: 5 km pieces with 200 m overlap (+15% triples) were used; smaller pieces would make the chance
   sample of the piece maxima larger, larger pieces would cost fewer loads.
