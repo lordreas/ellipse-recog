@@ -58,6 +58,7 @@ def main():
     ap.add_argument('--B', type=int, nargs='+', default=[512])
     ap.add_argument('--strip', type=int, default=0)
     ap.add_argument('--reach', type=float, default=40.0)
+    ap.add_argument('--no-eval', action='store_true', help='report part: write the lists only (no truth, no coverage)')
     ap.add_argument('--write', default=None, help='tag:name[:run id][,...] to write lists of 1,000 in the tail order')
     a = ap.parse_args()
     runs = {}
@@ -135,18 +136,22 @@ def main():
             c, v, t, h, pr = (np.concatenate(d[k]) for k in ('c', 'v', 't', 'h', 'p'))
             jp = np.concatenate(d['j'])
             n = int(ncnt[q])
-            dt = np.hypot(*(t[:, :2] - qz['t'][q]).T)
-            istrue = (dt <= 10) & (ang_diff(h, heading(qz['R'][q])) <= 5)
+            if a.no_eval:
+                istrue = np.zeros(len(c), bool)
+            else:
+                dt = np.hypot(*(t[:, :2] - qz['t'][q]).T)
+                istrue = (dt <= 10) & (ang_diff(h, heading(qz['R'][q])) <= 5)
             tail = -np.log10(np.maximum(bdtrc(np.maximum(c - 1, 0), n, pr), 1e-300))
             tail[c <= 0] = 0.0
             zs = (c - n * pr) / np.sqrt(n * pr)
-            for name, sc in (('count', c.astype(float)), ('votes', v.astype(float)), ('tail', tail), ('z', zs)):
+            for name, sc in ((('tail', tail),) if a.no_eval else
+                             (('count', c.astype(float)), ('votes', v.astype(float)), ('tail', tail), ('z', zs))):
                 rk, kept = merged_rank(sc, c, v, t, h, istrue)
                 ranks[name].append(rk)
                 if name == 'tail':
                     lists.append((kept, c, v, t, h, jp, sc))
         line = f'{tag} B={B}:'
-        for name, rk in ranks.items():
+        for name, rk in ([] if a.no_eval else ranks.items()):
             rk = np.array(rk)
             line += f' {name} ' + '/'.join(str(int(((rk >= 0) & (rk < k)).sum())) for k in KS) + ' |'
         print(line, flush=True)
