@@ -516,7 +516,14 @@ From the worktree root; `M="scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run
         --map-dir harris05_d5k_ow4 --qvariant d_harris05_d5k_ow4_z19                   # stage times
     bash scripts/limits/runs.sh gs-validation:pc-id-gs-val:limits/limits_gs.toml:ours_gpu_tri_comb,v3_quat_nb_q8
     $M scripts/limits/compare.py pc-id-gs-val:ours_gpu_tri_comb ref2-gpu-gs-val:ours_gpu_tri_comb
-    bash scripts/aerial/pc_report.sh second        # REPORT PART: only with the lead's go (not run)
+    bash scripts/aerial/pc_calib_tol.sh                                                # 100 km2 controls at 2.5 m / 3 m
+    bash scripts/aerial/pc_chain_ahead.sh; bash scripts/aerial/pc_chain_last.sh        # third pass (2.5 m, 3 m, 2,048 bins)
+    $M scripts/aerial/pc_check_count.py --tag <tag> --strip <0|3>                       # complete count sets
+    # REPORT PART (run once with the lead's go, from commit 468d4d4):
+    bash scripts/aerial/pc_report.sh second 0                                          # single images, 3 map sizes
+    bash scripts/aerial/pc_report_sizes.sh second 3 "100 625"; bash scripts/aerial/pc_report_sizes.sh second 3 2460
+    bash scripts/aerial/pc_report_scores.sh 0; bash scripts/aerial/pc_report_scores.sh 3   # decision scores
+    $M scripts/aerial/pc_report_table.py                                               # report-part counts
 
 ## 12. What does not work, what was not done, open decisions
 
@@ -537,10 +544,12 @@ What does not work (measured):
   verified bins of any piece at 625 and 2,460 km2.
 
 Not done:
-- No report-part run (needs the lead's go; `scripts/aerial/pc_report.sh` is ready).
 - The direction in the lookup key (described in section 8, not built).
 - Longer strips (15 and 31 images): the run file exists (`scripts/aerial/pc_chain_strips.sh`), not run (GPU time went to
-  the second pass).
+  the second pass and the report part).
+- The runs without direction at 625 and 2,460 km2 (`scripts/aerial/pc_chain_nodir.sh`): not run (lowest priority).
+- The tune strips of the second pass at 2,460 km2 (D3) and the strips at 3 m at 2,460 km2 (D5d): dropped by the lead.
+- 2,048 bins per piece at 2,460 km2: dropped; a check at 625 km2 with 2.5 m (D5e) is in section 7b if it ended.
 - LiDAR joint map `ref2-cross-all5bu` in pieces (step 8 of the brief): not run; section 9 describes the change.
 - Timing without load: every time of this night was measured while other agents used the GPU.
 
