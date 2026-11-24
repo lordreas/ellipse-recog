@@ -27,7 +27,8 @@ from ..core import levels as LV
 from . import pieces as PC
 
 LEVEL_DEFAULTS = dict(rule='compact2', take=8, radius=100.0, min_span=10.0, max_span=150.0, min_dist=0.0,
-                      key_tol=2.0, shape_tol=2.5, orient_deg=15.0, fit_radius=3.0, cap=1024, key_z=0.0)
+                      key_tol=2.0, shape_tol=2.5, orient_deg=15.0, fit_radius=3.0, cap=1024, key_z=0.0, chunk=1024,
+                      form='triples')
 # key_z > 0: the height of an object's point in the lookup is key_z times its longest side, so the 5-number key of
 # the three centroids holds two differences of that attribute (z_B - z_A, z_C - z_A); the neighbours, spans and the
 # canonical order stay horizontal. 0: the centroids at height 0 (a 3-number key)
@@ -124,6 +125,7 @@ class LevelEngine(PC.PieceEngine):
         self.n_objects = len(lmap['centroid'])
         if warmup:
             self.backend.warmup(compact=True)
+        torch.cuda.empty_cache()                       # the load scratch back to the shared GPU
         self.load_s = time.perf_counter() - t0
 
 
@@ -136,7 +138,7 @@ def shape_filter(be, cand, pool, qshape, mshape, tol: float):
 
 def run_level(pe: LevelEngine, q2: np.ndarray, qdir_c: np.ndarray, cq: np.ndarray, cqd: np.ndarray, B: int,
               prefixes=(8, 32, 128, 512), truth=None, n_running: int = 32, order: str = 'stable', cfg1=None,
-              batch: int = PC.BATCH, chunk: int = 128) -> dict:
+              batch: int = PC.BATCH, chunk: int | None = None) -> dict:
     """One query at level 2 on one piece. ``q2`` (N, 2) the query corners (metres), ``qdir_c`` their directions (not
     used by level 2 itself), ``cq``/``cqd`` the count set of the query (corners and directions). Returns the dict
     of ``pieces.run_piece`` (per-group arrays in choose order, numbers) plus the level-2 numbers."""
@@ -180,7 +182,7 @@ def run_level(pe: LevelEngine, q2: np.ndarray, qdir_c: np.ndarray, cq: np.ndarra
     qshape = torch.as_tensor(np.asarray(at['shape'], np.float64), device='cuda')
     # the lookup in pieces of ``chunk`` query triples (6 orderings each, so the twins stay together), each followed by
     # the attribute tests: the working memory of one piece (the order of run_compact with the direction test)
-    step = 6 * int(chunk)
+    step = 6 * int(chunk or lv.get("chunk", 1024))
     parts, n_all, n_dir = [], 0, 0
     for a0 in range(0, 6 * len(T), step):
         c, nn = be.grid.candidates(h[a0:a0 + step], good[a0:a0 + step], None, nper=6)
@@ -198,6 +200,17 @@ def run_level(pe: LevelEngine, q2: np.ndarray, qdir_c: np.ndarray, cq: np.ndarra
     out['candidates'] = int(n_all)
     out['candidates_dir'] = int(n_dir)
     out['candidates_shape'] = len(cand)
+    return _back(pe, out, t0, cand, pool, x, c3, cq, cqd, B, prefixes, truth, n_running, order, batch)
+
+
+def _back(pe, out, t0, cand, pool, x, c3, cq, cqd, B, prefixes, truth, n_running, order, batch):
+    """Votes, choose, verification, count of the corners and the decision terms of the level-2 candidates ``cand``
+    (keys slot << 32 | layout row over the query rows ``pool`` and the points ``x``), as ``pieces.run_piece``."""
+    import torch
+    from ..core.decision import NFA_SHIFTS, chance_at
+    from ..gpu import kernels_scale as KS
+    be = pe.backend
+    cfg, opt = be.cfg, be.opt
     xcnt = torch.as_tensor(PC.lift(cq), device='cuda')
     qcnt = torch.as_tensor(np.asarray(cqd, np.float64), device='cuda')
     tol = math.radians(pe.dir_count)
@@ -300,3 +313,186 @@ def run_level(pe: LevelEngine, q2: np.ndarray, qdir_c: np.ndarray, cq: np.ndarra
         out['count_at_true'] = int(pe.counter.count(R3[None], np.r_[tt, 0.0][None], xcnt, qcnt, tol)[0])
     del cand, ok, ub0, v0, ub1, v1, pool, x, cid, mem
     return out
+
+
+# ---- level 2 as PAIRS of triangle objects (lead's request, 2026-11-24; lv_run.py --form pairs) -----------------------
+# A pair = two objects that are neighbours (each object with each of its ``take`` nearest at ``min_dist`` or more, within
+# ``radius``, centroid distance within [min_span, max_span]). Numbers: the centroid distance d, the full orientations
+# of both objects (A to B, ``core/levels.attributes`` orient2) relative to the line from the first to the second
+# centroid (period 360 deg), both shapes. The map holds both orderings of every pair and, for an object whose A and B
+# may swap (``flip``), the orientation turned by 180 deg too; the query takes one ordering and its flip variants.
+# Lookup key (5 numbers, float32, the in-place lookup): d, both relative orientations scaled so that ``orient_deg`` is
+# ``key_tol`` metres, the longest sides of both; then the exact tests (d within key_tol, each orientation within
+# orient_deg, each shape within shape_tol). A candidate enters the engine as the triple (a, b, b) of the centroids.
+PAIR_DEFAULTS = dict(LEVEL_DEFAULTS, form='pairs', take=32, min_dist=0.0)
+PC_MAX_V = 65535 // 6                                  # query rows of a candidate key (16-bit slot = 6 x row)
+
+
+def _pair_variants(c, o2, flip, P):
+    """Ordered pairs P (V, 2) with their flip variants: (pair row, a, b, d, rel_a, rel_b)."""
+    rows, RA, RB = [], [], []
+    d = c[P[:, 1], :2] - c[P[:, 0], :2]
+    phi = np.arctan2(d[:, 1], d[:, 0])
+    dist = np.hypot(d[:, 0], d[:, 1])
+    for fa in (0, 1):
+        for fb in (0, 1):
+            k = np.ones(len(P), bool)
+            if fa:
+                k &= flip[P[:, 0]]
+            if fb:
+                k &= flip[P[:, 1]]
+            idx = np.flatnonzero(k)
+            rows.append(idx)
+            RA.append(np.mod(o2[P[idx, 0]] + fa * np.pi - phi[idx], 2 * np.pi))
+            RB.append(np.mod(o2[P[idx, 1]] + fb * np.pi - phi[idx], 2 * np.pi))
+    rows = np.concatenate(rows)
+    return rows, P[rows, 0], P[rows, 1], dist[rows], np.concatenate(RA), np.concatenate(RB)
+
+
+def _pair_key(d, ra, rb, La, Lb, lv):
+    s = float(lv['key_tol']) / math.radians(float(lv['orient_deg']))
+    return np.stack([d, ra * s, rb * s, La, Lb], 1)
+
+
+def build_pairs(x2: np.ndarray, cfg, lv: dict, owner=None) -> dict:
+    """Level-2 pair map of a corner set: objects, attributes, ordered pairs with flip variants, their keys. ``owner``:
+    (c0, c1) a box; only the pairs whose midpoint lies in it are kept."""
+    objs, at = objects(x2, cfg, lv['rule'])
+    c = at['centroid']
+    P = LV.anchor_pairs(c, int(lv['take']), float(lv['radius']), float(lv['min_span']), float(lv['max_span']),
+                        min_dist=float(lv['min_dist']))
+    if owner is not None and len(P):
+        mid = (c[P[:, 0], :2] + c[P[:, 1], :2]) / 2
+        c0, c1 = owner
+        P = P[(mid[:, 0] >= c0[0]) & (mid[:, 0] < c1[0]) & (mid[:, 1] >= c0[1]) & (mid[:, 1] < c1[1])]
+    pid = np.arange(len(P))
+    O = np.concatenate([P, P[:, ::-1]])                 # both orderings
+    oid = np.concatenate([pid, pid])
+    rows, a, b, d, ra, rb = _pair_variants(c, at['orient2'], at['flip'], O)
+    key = _pair_key(d, ra, rb, at['shape'][a, 2], at['shape'][b, 2], lv)
+    return dict(objs=objs.astype(np.int32), centroid=key_points(at, {**lv, 'key_z': 0.0}), shape=at['shape'],
+                orient=at['orient'], orient2=at['orient2'], flip=at['flip'], pairs=P.astype(np.int32),
+                rep=np.stack([a, b, b], 1).astype(np.int32), pid=oid[rows].astype(np.int32),
+                key=key.astype(np.float32), rel=np.stack([d, ra, rb], 1).astype(np.float32))
+
+
+class PairEngine(LevelEngine):
+    """The engine of one piece with level-2 pairs: a triple back-end on the centroids whose lookup is replaced by the
+    in-place lookup of the pair keys (float32, 5 numbers) over the pair entries (a, b, b)."""
+
+    def __init__(self, lmap: dict, cfg1, lv: dict, count_x, count_dir, **kw):
+        import torch
+        from ..core.triples import _descriptor
+        from ..gpu.lookup_inplace import InplaceGrid
+        t0 = time.perf_counter()
+        lv = {**PAIR_DEFAULTS, **lv}
+        c3 = np.asarray(lmap['centroid'], np.float64)
+        r0 = lmap['rep'][:1].astype(np.int64)
+        h0, _ = _descriptor(c3[r0], np)                 # one placeholder triple; the lookup is replaced below
+        super().__init__(dict(centroid=lmap['centroid'], t2=lmap['rep'][:1], h2=h0.astype(np.float32),
+                              orient=lmap['orient'], shape=lmap['shape']), cfg1, lv, count_x, count_dir, **kw)
+        be = self.backend
+        tol = float(lv['key_tol'])
+        self.kscale = tol / math.radians(float(lv['orient_deg']))
+        # covers every entry that passes the exact tests (distance, two orientation boxes, two longest sides)
+        self.r_lookup = math.sqrt(3 * tol ** 2 + 2 * float(lv['shape_tol']) ** 2)
+        self.grid = InplaceGrid(np.asarray(lmap['key'], np.float64), self.r_lookup, tuples=lmap['rep'], fmt='f32',
+                                keep_layout=True)
+        lay = self.grid.layout
+        be.grid, be.mtup, be.T = self.grid, self.grid.mtup, len(lmap['rep'])
+        self.mrel = torch.as_tensor(np.asarray(lmap['rel'], np.float64)[lay], device='cuda').contiguous()
+        self.mpid = torch.as_tensor(np.asarray(lmap['pid'], np.int64)[lay], device='cuda').contiguous()
+        self.n_pairs = int(len(lmap['pairs']))
+        self.n_tuples = self.n_entries = len(lmap['rep'])
+        torch.cuda.empty_cache()
+        self.load_s = time.perf_counter() - t0
+
+
+def run_pairs(pe: PairEngine, q2: np.ndarray, qdir_c: np.ndarray, cq: np.ndarray, cqd: np.ndarray, B: int,
+              prefixes=(8, 32, 128, 512), truth=None, n_running: int = 32, order: str = 'stable', cfg1=None,
+              batch: int = PC.BATCH, chunk: int = 1 << 14) -> dict:
+    """One query with level-2 pairs on one piece (the outputs of ``run_level``)."""
+    import torch
+    from ..core.decision import NFA_SHIFTS
+    lv = pe.lv
+    out = dict(n=len(cq), candidates=0, fits=0, bins=0, chosen=0, ms=0.0, ms_vote=0.0, ms_choose=0.0, ms_verify=0.0,
+               gpu_peak=0.0, g_count=np.zeros(0, np.int64), g_votes=np.zeros(0, np.int64),
+               g_pairs=np.zeros(0, np.int64), g_t=np.zeros((0, 3)), g_head=np.zeros(0), g_bvotes=np.zeros(0, np.int64),
+               g_key=np.zeros(0, np.int64), top=np.full(len(prefixes), -1), top_p=np.full(len(prefixes), np.nan),
+               top_shc=np.zeros((len(prefixes), len(NFA_SHIFTS)), np.int64), votes_true=0, n_more=-1,
+               rank_chosen=-1, oc_pairs=-1, oc_count=-1, oc_t=np.full(3, np.nan), oc_head=np.nan, count_at_true=-1,
+               n_members_list=0, n_regroup_list=0, candidates_dir=-1, g_count_geo=np.zeros(0, np.int64),
+               rt_idx=np.full(n_running, -1), rt_p=np.full(n_running, np.nan),
+               rt_shc=np.zeros((n_running, len(NFA_SHIFTS)), np.int64),
+               n_obj=0, n_l2=0, candidates_shape=-1, ms_front=0.0)
+    torch.cuda.synchronize()
+    torch.cuda.reset_peak_memory_stats()
+    t0 = time.perf_counter()
+    objs, at = objects(q2, cfg1, lv['rule'])
+    out['n_obj'] = len(objs)
+    if len(objs) < 2:
+        out['ms'] = (time.perf_counter() - t0) * 1e3
+        return out
+    c3 = key_points(at, {**lv, 'key_z': 0.0})
+    P = LV.anchor_pairs(c3, int(lv['take']), float(lv['radius']), float(lv['min_span']), float(lv['max_span']),
+                        min_dist=float(lv['min_dist']))
+    out['n_l2'] = len(P)
+    if not len(P):
+        out['ms'] = (time.perf_counter() - t0) * 1e3
+        return out
+    rows, a, b, d, ra, rb = _pair_variants(c3, at['orient2'], at['flip'], P)
+    if len(rows) > PC_MAX_V:                            # the 16-bit slot of a candidate key
+        rows, a, b, d, ra, rb = (v[:PC_MAX_V] for v in (rows, a, b, d, ra, rb))
+    key = _pair_key(d, ra, rb, at['shape'][a, 2], at['shape'][b, 2], lv)
+    # probes: every variant, repeated across the wrap of each relative orientation
+    s, ang = pe.kscale, math.radians(float(lv['orient_deg']))
+    pv_list, pk_list = [np.arange(len(key))], [key]
+    for j, rel in ((1, ra), (2, rb)):
+        pv, pk = np.concatenate(pv_list), np.concatenate(pk_list)
+        r_ = rel[pv]
+        for sgn, m in ((+1, r_ <= ang), (-1, r_ >= 2 * np.pi - ang)):
+            if m.any():
+                kk = pk[m].copy()
+                kk[:, j] += sgn * 2 * np.pi * s
+                pv_list.append(pv[m])
+                pk_list.append(kk)
+    probe_v, probes = np.concatenate(pv_list), np.concatenate(pk_list)
+    out['ms_front'] = (time.perf_counter() - t0) * 1e3
+    dev = 'cuda'
+    x = torch.as_tensor(c3, device=dev).contiguous()
+    pool = torch.as_tensor(np.stack([a, b, b], 1).astype(np.int32), device=dev).contiguous()
+    pv_t = torch.as_tensor(probe_v, device=dev)
+    qrel = torch.as_tensor(np.stack([d, ra, rb], 1), device=dev)
+    qpair = torch.as_tensor(rows, device=dev)
+    qshape = torch.as_tensor(np.asarray(at['shape'], np.float64), device=dev)
+    h = torch.as_tensor(probes, device=dev)
+    good = torch.ones(len(h), dtype=torch.uint8, device=dev)
+    tol_d, tol_s = float(lv['key_tol']), float(lv['shape_tol'])
+    parts, n_all = [], 0
+    mt = pe.grid.mtup.view(-1, 3)
+    for s0 in range(0, len(h), chunk):
+        c, nn = pe.grid.candidates(h[s0:s0 + chunk], good[s0:s0 + chunk], None, nper=0)
+        n_all += int(nn)
+        if not len(c):
+            continue
+        v = pv_t[(c >> 32) + s0]
+        row = c & 0xffffffff
+        del c
+        mr, qr = pe.mrel[row], qrel[v]
+        okk = (qr[:, 0] - mr[:, 0]).abs() <= tol_d
+        for j in (1, 2):
+            e = torch.remainder(qr[:, j] - mr[:, j], 2 * np.pi)
+            okk &= torch.minimum(e, 2 * np.pi - e) <= ang
+        mo = mt[row].long()
+        okk &= (qshape[pool[v, 0].long()] - pe.mshape[mo[:, 0]]).norm(dim=1) <= tol_s
+        okk &= (qshape[pool[v, 1].long()] - pe.mshape[mo[:, 1]]).norm(dim=1) <= tol_s
+        parts.append(((6 * v[okk]) << 32) | row[okk])
+    cand = torch.cat(parts) if parts else torch.zeros(0, dtype=torch.int64, device=dev)
+    out['candidates_dir'] = len(cand)
+    if len(cand):        # one candidate per (query pair, map pair): flip variants and wrap probes of a pair dropped
+        k = qpair[(cand >> 32) // 6] * (pe.n_pairs + 1) + pe.mpid[cand & 0xffffffff]
+        _, first = np.unique(k.cpu().numpy(), return_index=True)
+        cand = cand[torch.as_tensor(np.sort(first), device=dev)].contiguous()
+    out['candidates'] = int(n_all)
+    out['candidates_shape'] = len(cand)
+    return _back(pe, out, t0, cand, pool, x, c3, cq, cqd, B, prefixes, truth, n_running, order, batch)

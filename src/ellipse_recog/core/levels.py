@@ -120,10 +120,48 @@ def attributes(x: np.ndarray, objs: np.ndarray) -> dict:
     vl = hor[np.arange(len(objs)), longest]
     out = dict(centroid=P.mean(1), shape=np.take_along_axis(side, order, axis=1),
                orient=np.mod(np.arctan2(vl[:, 1], vl[:, 0]), np.pi))
+    # full orientation (period 2 pi): from A to B, AB the longest side, A the end nearer to the third point C (the
+    # canonical order of core/triples); ``flip`` = A and B within ``3 x 0.6 m`` of a swap (two orientations possible)
+    r = np.arange(len(objs))
+    c = longest                                                         # C: the point opposite the longest side
+    a_, b_ = pairs[c, 0], pairs[c, 1]
+    dca = np.linalg.norm((P[r, a_] - P[r, c])[:, :2], axis=1)
+    dcb = np.linalg.norm((P[r, b_] - P[r, c])[:, :2], axis=1)
+    A = np.where(dca <= dcb, a_, b_)
+    B = np.where(dca <= dcb, b_, a_)
+    vab = (P[r, B] - P[r, A])[:, :2]
+    out['orient2'] = np.mod(np.arctan2(vab[:, 1], vab[:, 0]), 2 * np.pi)
+    out['flip'] = np.abs(dca - dcb) <= 1.8
     if x.shape[1] == 3:
         z = P[..., 2]
         out['dz'] = np.sort(z - z.min(1, keepdims=True), axis=1)
     return out
+
+
+def anchor_pairs(c: np.ndarray, take: int, radius: float, min_span: float, max_span: float,
+                 min_dist: float = 0.0) -> np.ndarray:
+    """Level-2 pairs of objects: each object with each of its ``take`` nearest (at ``min_dist`` or more) within
+    ``radius``, distance within [min_span, max_span] (horizontal). Sorted unique rows (T, 2) int64."""
+    c = np.asarray(c, np.float64)
+    n = len(c)
+    if n < 2:
+        return np.zeros((0, 2), np.int64)
+    tree = cKDTree(c[:, :2])
+    nn = min(n - 1, int(take))
+    near, d = _near(tree, c[:, :2], np.arange(n), nn, min_dist)
+    ok = (d <= radius) & (d >= min_span) & (d <= max_span) & (near < n)
+    r, k = np.nonzero(ok)
+    T = np.sort(np.stack([r, near[r, k]], 1), axis=1)
+    return np.unique(T, axis=0) if len(T) else np.zeros((0, 2), np.int64)
+
+
+def pair_numbers(c: np.ndarray, orient2: np.ndarray, T: np.ndarray):
+    """Numbers of ordered object pairs T (V, 2): distance of the centroids (horizontal) and the two full orientations
+    relative to the direction from the first to the second centroid (radians in [0, 2 pi))."""
+    d = c[T[:, 1], :2] - c[T[:, 0], :2]
+    phi = np.arctan2(d[:, 1], d[:, 0])
+    return np.hypot(d[:, 0], d[:, 1]), np.mod(orient2[T[:, 0]] - phi, 2 * np.pi), np.mod(orient2[T[:, 1]] - phi,
+                                                                                            2 * np.pi)
 
 
 def level_triples(c: np.ndarray, take: int, radius: float, min_span: float, max_span: float,
@@ -161,6 +199,71 @@ def objects_of(x: np.ndarray, rule: str, take: int, radius: float, min_span: flo
         k = (at['shape'][:, 2] >= lo) & (at['shape'][:, 2] <= hi)
         objs, at = objs[k], {n: v[k] for n, v in at.items()}
     return objs, at
+
+
+def view_levels(xm: np.ndarray, views, rule: str, rule1: tuple, lv: dict):
+    """Objects and level-2 triples of a map seen in views (LiDAR keyframes; the rule of the level-1 map tuples,
+    ``core/tuples.map_tuples``): the object rule inside each view, the union of the objects (global point ids); the
+    level-2 rule on the centroids of the objects of each view, the union. ``views is None``: one view with all points.
+    Returns (objects (K, 3) int64 sorted global ids, attributes, level-2 triples (T, 3) int32 canonical, descriptors
+    (T, 5) float32)."""
+    from .triples import canonical
+    xm = np.asarray(xm, np.float64)
+    n = len(xm)
+    if n >= 1 << 21:
+        raise ValueError('view_levels: at most 2^21 map points')
+    views = [np.arange(n)] if views is None else views
+
+    def enc(T):
+        return (T[:, 0] << 42) | (T[:, 1] << 21) | T[:, 2]
+
+    per = []
+    for ids in views:
+        ids = np.unique(np.asarray(ids, np.int64))
+        if len(ids) < 3:
+            continue
+        o, _ = objects_of(xm[ids], rule, *rule1)
+        if len(o):
+            per.append(np.sort(ids[o], axis=1))
+    if not per:
+        return np.zeros((0, 3), np.int64), attributes(xm, np.zeros((0, 3), np.int64)), np.zeros((0, 3), np.int32), \
+            np.zeros((0, 5), np.float32)
+    ko = np.unique(np.concatenate([enc(g) for g in per]))
+    m = (1 << 21) - 1
+    objs = np.stack([ko >> 42, (ko >> 21) & m, ko & m], 1)
+    at = attributes(xm, objs)
+    c = at['centroid']
+    if len(objs) >= 1 << 21 and lv.get("form", "triples") != "pairs":
+        raise ValueError('view_levels: at most 2^21 objects')
+    k2 = []
+    pairs = lv.get('form', 'triples') == 'pairs'
+    for g in per:
+        rows = np.searchsorted(ko, enc(g))
+        if pairs:                                      # level-2 pairs (key = row_a << 21 | row_b)
+            t = anchor_pairs(c[rows], int(lv['take']), float(lv['radius']), float(lv['min_span']),
+                             float(lv['max_span']), min_dist=float(lv.get('min_dist', 0.0)))
+            if len(t):
+                t = np.sort(rows[t], axis=1)
+                k2.append((t[:, 0] << 31) | t[:, 1])
+            continue
+        t = anchor_triples(c[rows], int(lv['take']), float(lv['radius']), float(lv['min_span']), float(lv['max_span']),
+                           min_dist=float(lv.get('min_dist', 0.0)))
+        if len(t):
+            k2.append(enc(np.sort(rows[t], axis=1)))
+    if pairs:
+        kk = np.unique(np.concatenate(k2)) if k2 else np.zeros(0, np.int64)
+        return objs, at, np.stack([kk >> 31, kk & ((1 << 31) - 1)], 1).astype(np.int32), None
+    if not k2:
+        return objs, at, np.zeros((0, 3), np.int32), np.zeros((0, 5), np.float32)
+    kk = np.unique(np.concatenate(k2))
+    T = np.stack([kk >> 42, (kk >> 21) & m, kk & m], 1)
+    TS, HS = [], []
+    for s in range(0, len(T), 1 << 21):
+        t = T[s:s + (1 << 21)]
+        h, order, valid = canonical(c[t])
+        TS.append(np.take_along_axis(t, order, axis=1)[valid].astype(np.int32))
+        HS.append(h[valid].astype(np.float32))
+    return objs, at, np.concatenate(TS), np.concatenate(HS)
 
 
 def level_pool(c3: np.ndarray, lv: dict) -> np.ndarray:
@@ -213,7 +316,8 @@ def shape_filter(mtup, cand, pool, qshape, mshape, tol: float):
 
 # ---- level 2 of the LiDAR triples (``ours_gpu`` with ``engine.extra['levels']``; off when absent) -------------------
 LIDAR_DEFAULTS = dict(rule='compact2', take=8, radius=40.0, min_span=4.0, max_span=60.0, min_dist=0.0, key_tol=0.8,
-                      shape_tol=1.2, orient_deg=15.0, fit_radius=0.5, cap=1024, chunk=128, mode='fallback')
+                      shape_tol=1.2, orient_deg=15.0, fit_radius=0.5, cap=1024, chunk=128, mode='fallback',
+                      lookup='inplace:fmt=none')
 
 
 class _FilteredGrid:
@@ -243,7 +347,7 @@ class _FilteredGrid:
             if len(c):
                 if a0:
                     c = c + (a0 << 32)
-                c = KS.dir_filter(c, pool, x, self._g.tup, self._g.xm, qor, self.morient, math.pi, self.orient_tol)
+                c = KS.dir_filter(c, pool, x, self._g.tup, self.xm, qor, self.morient, math.pi, self.orient_tol)
                 parts.append(shape_filter(self._g.mtup, c, pool, qsh, self.mshape, self.shape_tol))
             del c
         cand = torch.cat(parts) if parts else torch.zeros(0, dtype=torch.int64, device=h.device)
@@ -259,7 +363,7 @@ class LevelBackend:
     centroids, a ``gpu/backend_tri.TripleBackend`` on the centroids whose lookup applies the attribute tests. The
     groups of a query are recounted with the level-1 objects (the count of the reference) at their pooled pose."""
 
-    def __init__(self, xm: np.ndarray, cfg, lv: dict, device: str = 'cuda'):
+    def __init__(self, xm: np.ndarray, cfg, lv: dict, device: str = 'cuda', views=None):
         import copy
         import math
         import torch
@@ -273,10 +377,8 @@ class LevelBackend:
         self.cfg1 = cfg
         xm = np.asarray(xm, np.float64)
         self.rule1 = (int(cfg.take), float(cfg.neighborhood_radius), float(cfg.min_span), float(cfg.max_span))
-        objs, at = objects_of(xm, self.lv['rule'], *self.rule1)
-        t2, h2 = level_triples(at['centroid'], int(self.lv['take']), float(self.lv['radius']),
-                               float(self.lv['min_span']), float(self.lv['max_span']),
-                               min_dist=float(self.lv['min_dist']))
+        # objects and level-2 triples inside each map view (the rule of the level-1 map tuples), their union
+        objs, at, t2, h2 = view_levels(xm, views, self.lv['rule'], self.rule1, self.lv)
         self.n_objects, self.n_level2 = len(objs), len(t2)
         c2 = copy.deepcopy(cfg)
         c2.take = min(int(self.lv['take']), 8)
@@ -285,11 +387,13 @@ class LevelBackend:
         c2.hash_radius, c2.fit_radius = float(self.lv['key_tol']), float(self.lv['fit_radius'])
         c2.query_cap = int(self.lv['cap'])
         c2.extra = {k: v for k, v in cfg.extra.items() if k != 'levels'}
-        self.be = TripleBackend(at['centroid'], t2, h2, c2, device=device, lookup=dict(kind='inplace', fmt='none'))
+        from ..gpu.lookup_inplace import parse_spec
+        self.be = TripleBackend(at['centroid'], t2, h2, c2, device=device, lookup=parse_spec(self.lv['lookup']))
         self.be.pool = self._pool
         self.grid = _FilteredGrid(self.be.grid, torch.as_tensor(np.asarray(at['orient'], np.float32), device=device),
                                   torch.as_tensor(at['shape'], device=device), math.radians(self.lv['orient_deg']),
                                   float(self.lv['shape_tol']), int(self.lv['chunk']))
+        self.grid.xm = self.be.xm
         self.be.grid = self.grid
         self.device = device
 

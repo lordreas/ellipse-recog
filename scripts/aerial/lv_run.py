@@ -44,7 +44,11 @@ def flight_box():
 
 def level_key(a, lv, cfg) -> str:
     from ellipse_recog.core.engine import map_key
-    return hashlib.sha1(json.dumps([a.map, float(a.half), map_key(cfg), {k: lv[k] for k in sorted(lv)},
+    # only the values the level-2 map depends on
+    keys = ('rule', 'take', 'radius', 'min_span', 'max_span', 'min_dist', 'key_z')
+    if lv['form'] != 'triples':                        # pairs: the stored key depends on the tolerances too
+        keys += ('form', 'key_tol', 'orient_deg')
+    return hashlib.sha1(json.dumps([a.map, float(a.half), map_key(cfg), {k: lv[k] for k in keys},
                                     bool(a.exclude_flight)], sort_keys=True, default=str).encode()).hexdigest()[:12]
 
 
@@ -66,7 +70,7 @@ def main():
     ap.add_argument('--B', type=int, default=512)
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--every', type=int, default=1, help='every n-th tune frame (quick tests)')
-    ap.add_argument('--gpu-gb', type=float, default=5.0)
+    ap.add_argument('--gpu-gb', type=float, default=4.0)
     ap.add_argument('--build-only', action='store_true')
     for k, v in AL.LEVEL_DEFAULTS.items():
         ap.add_argument('--' + k.replace('_', '-') + ('2' if k in ('take', 'radius', 'min_span', 'max_span', 'min_dist',
@@ -74,6 +78,8 @@ def main():
                         dest=k, type=type(v), default=v)
     a = ap.parse_args()
     lv = {k: getattr(a, k) for k in AL.LEVEL_DEFAULTS}
+    pairs = lv['form'] == 'pairs'
+    run_fn = AL.run_pairs if pairs else AL.run_level
     cfg, run = load_config(a.config)
     t_start = time.time()
     log = lambda s: print(f'[{time.time() - t_start:7.1f} s] {s}', flush=True)  # noqa: E731
@@ -108,10 +114,10 @@ def main():
             x = z['x']
             c0, c1 = z['c0'], z['c1']
             owner = (np.asarray(c0) - a.overlap, np.asarray(c1) + a.overlap)
-        lm = AL.build_level(x, cfg, lv, owner=owner)
+        lm = (AL.build_pairs if pairs else AL.build_level)(x, cfg, lv, owner=owner)
         np.savez(path + '.tmp.npz', **lm)
         os.replace(path + '.tmp.npz', path)
-        log(f'level-2 map {p}: {len(x)} corners, {len(lm["objs"])} objects, {len(lm["t2"])} level-2 triples, '
+        log(f'level-2 map {p}: {len(x)} corners, {len(lm["objs"])} objects, {len(lm["rep" if pairs else "t2"])} level-2 entries, '
             f'{time.time() - t0:.0f} s, host peak {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2 ** 20:.2f} GB')
     if a.build_only:
         return
@@ -148,13 +154,13 @@ def main():
         if count is None:
             log(f'piece {p}: count set missing, skipped')
             continue
-        if not len(lm['t2']):
+        if not len(lm['rep' if pairs else 't2']):
             log(f'piece {p}: no level-2 triples, skipped')
             continue
-        pe = AL.LevelEngine(lm, cfg, lv, count[0], count[1], warmup=False)
+        pe = (AL.PairEngine if pairs else AL.LevelEngine)(lm, cfg, lv, count[0], count[1], warmup=False)
         if first and len(Qs):                          # warm-up (kernel compilation): the first query, not kept
             r = Qs[0]
-            AL.run_level(pe, r['q'], r['qdir'], r['cq'], r['cqd'], B, tuple(x for x in PREFIXES if x <= B), cfg1=cfg)
+            run_fn(pe, r['q'], r['qdir'], r['cq'], r['cqd'], B, tuple(x for x in PREFIXES if x <= B), cfg1=cfg)
         first = False
         info = dict(p=p, load_s=pe.load_s, n_tuples=pe.n_tuples, n_landmarks=len(pe.xm), n_objects=pe.n_objects,
                     n_count=len(count[0]))
@@ -163,7 +169,7 @@ def main():
         res = []
         tq = time.perf_counter()
         for r in Qs:
-            res.append(AL.run_level(pe, r['q'], r['qdir'], r['cq'], r['cqd'], B,
+            res.append(run_fn(pe, r['q'], r['qdir'], r['cq'], r['cqd'], B,
                                     tuple(x for x in PREFIXES if x <= B), truth=(r['R'], r['t']), cfg1=cfg))
         arr = pack(res, B)
         for k in EXTRA:

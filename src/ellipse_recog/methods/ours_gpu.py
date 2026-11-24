@@ -396,6 +396,19 @@ class OursGpu(Ours):
         det['chance_p'] = p
         return best, score, det
 
+    def _levels_first(self, x):
+        """Hash levels (``engine.extra['levels']``, core/levels.py): the level-2 groups of the query, decided by the
+        configured rule. Returns ((res, best, score, details) if level 2 answers or the mode is 'alone', else None;
+        the level-2 result with its numbers under 'levels')."""
+        r2 = self.levels.run(x, self.backend.objects)
+        best, score, det = self._decide(r2, x)
+        r2['levels'] = dict(level2_candidates=int(r2.get('candidates', 0)), level2_filtered=int(r2.get('level2_filtered', 0)),
+                            level2_fits=int(r2.get('fits', 0)), level2_groups=int(r2.get('groups', 0)),
+                            level2_objects=int(r2.get('level2_objects', 0)), level2_answered=int(best is not None))
+        if best is not None or self.levels.lv['mode'] == 'alone':
+            return (r2, best, score, det), r2
+        return None, r2
+
     def _shift_counts(self, R, t, shifts, x) -> np.ndarray:
         """Counts of the local term: the query at the pose (R, t + shift) for every shift (kernels_tri.shift_counts)."""
         from ..gpu.kernels_tri import shift_counts
@@ -443,10 +456,17 @@ class OursGpu(Ours):
                                      count_center=self.count_center)
         self.backend.tag_weight = self.tag_weight
         del tuples, hashes
+        self.levels = None
+        if self.ecfg.extra.get('levels'):              # hash levels (core/levels.py, 2026-11-24; off when absent)
+            from ..core.levels import LevelBackend
+            from .ours_engine import boreas_views
+            self.levels = LevelBackend(xm, self.ecfg, self.ecfg.extra['levels'], views=boreas_views(self.lmap))
         if g['live_extraction']:
             from ..landmarks.base import make_extractor
             self.live = make_extractor('objects_gpu', **self.params['landmark_params'])
         self.backend.warmup(compact=bool(g['compact']))
+        if self.levels is not None:
+            self.levels.run(warmup_objects(np.asarray(xm), 500), self.backend.objects)
         self._warm_live()
         self._prepare_accept(workdir)
         torch.cuda.empty_cache()        # the load-time scratch back to the shared GPU (no effect on any answer)
@@ -512,9 +532,21 @@ class OursGpu(Ours):
             x = np.ascontiguousarray(x @ Q.T)
         self._set_query_tag(lm)
         t1 = time.perf_counter()
-        res = self.run_backend(x)
+        first = r2 = None
+        if getattr(self, 'levels', None) is not None:  # hash levels (off when absent): level 2 first
+            first, r2 = self._levels_first(x)
+        if first is not None:
+            res, best, score, det = first
+        else:
+            res = self.run_backend(x)
+            if r2 is not None:                         # level 1 after level 2: the level-2 fits are tests too
+                res['fits'] = int(res.get('fits', 0)) + int(r2.get('fits', 0))
+            self.backend.query_tag = None
+            best, score, det = self._decide(res, x)
         self.backend.query_tag = None
-        best, score, det = self._decide(res, x)
+        if r2 is not None:
+            timing.update(r2.get('timing', {}))
+            timing.update({k: float(v) for k, v in r2['levels'].items()})
         if Q is not None and res.get('groups'):
             res['R'], res['R_pool'] = res['R'] @ Q, res['R_pool'] @ Q
         timing.update(res.get('timing', {}))
