@@ -24,6 +24,19 @@ The two control acceptances are village streets in the same direction as the que
 5966); a RoMa v2 second stage (frozen, section 8) refuses both and costs 0-7 true acceptances per row. Near answers
 (1 per row, frame 12891, heading 7-9 deg from the truth) are not counted as found or wrong.
 
+**Report part** (203 queries, run once with the fixed protocol of section 12; section 13), gradient rule, N = 100 / 300:
+
+| Map | Query | Geometry only: found | True in N | Image check: found | Wrong place | Control queries accepted |
+|---|---|---|---|---|---|---|
+| 100 km2 | single image | 39 | 97 / 97 | 94 / 94 | 0 / 0 | 0 / 0 |
+| 625 km2 | single image | 10 | 90 / 96 | 88 / 92 | 0 / 0 | 0 / 0 |
+| 2,460 km2 | single image | 8 | 93 / 97 | 93 / 97 | 0 / 0 | 0 / 0 |
+| 100 km2 | strip of 7 | 60 | 128 / 129 | 113 / 113 | 0 / 0 | 0 / 0 |
+| 625 km2 | strip of 7 | 12 | 115 / 122 | 112 / 116 | 0 / 0 | 0 / 0 |
+
+The misses with the true hypothesis among the N are pose errors of the vote hypothesis (2.4-9.2 m), more frequent
+in the report strips than on tune.
+
 ## 1. Method
 
 - **Drone side.** The levelled drone image at 0.25 m per pixel with the measured height above ground (cache
