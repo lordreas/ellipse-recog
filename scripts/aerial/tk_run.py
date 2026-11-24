@@ -73,6 +73,8 @@ def main():
                          'log-uniform in --srange, fixed per frame (seed = frame); the truth scale is s')
     ap.add_argument('--srange', type=float, nargs=2, default=[0.5, 2.0], help='prior range of the scale (free forms)')
     ap.add_argument('--swidth', type=float, default=0.1, help='width of a scale slice of the vote (log scale)')
+    ap.add_argument('--claim', action='store_true', help='share the pieces with other processes of the same run '
+                                                         '(a claim file per piece)')
     a = ap.parse_args()
     cfg, run = load_config(a.config)
     form = KT.parse_form(a.form)
@@ -161,13 +163,26 @@ def main():
 
     from concurrent.futures import ThreadPoolExecutor
     todo = [p for p in pieces if not all(os.path.exists(f'{rdir}/s{st}/{p:04d}.npz') for st in a.strips)]
+    if a.claim:                                        # several processes share the pieces: one claim file per piece
+        def claimed(p):
+            try:
+                os.close(os.open(f'{rdir}/s{a.strips[0]}/{p:04d}.claim', os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+                return False
+            except FileExistsError:
+                return True
+        todo = (p for p in todo if not claimed(p)
+                and not all(os.path.exists(f'{rdir}/s{st}/{p:04d}.npz') for st in a.strips))
+    todo = iter(todo)
     ex = ThreadPoolExecutor(max_workers=1)
-    fut = ex.submit(load, todo[0]) if todo else None
-    for ip, p in enumerate(todo):
+    nxt = next(todo, None)
+    fut = ex.submit(load, nxt) if nxt is not None else None
+    while fut is not None:
+        p = nxt
         tw = time.perf_counter()
         L = fut.result()
         wait_s = time.perf_counter() - tw
-        fut = ex.submit(load, todo[ip + 1]) if ip + 1 < len(todo) else None
+        nxt = next(todo, None)
+        fut = ex.submit(load, nxt) if nxt is not None else None
         x, md, cnt, read_s = L['x'], L['md'], L['cnt'], L['read_s']
         pe = KT.KPiece(x, md, form, cfg, select=sel, own=L['own'], ids=L['ids'], count_x=cnt[0], count_dir=cnt[1],
                        ms=L['ms'])
@@ -232,13 +247,14 @@ def main():
         pe.free()
         del pe, be
     for st in a.strips:
-        np.savez(f'{rdir}/s{st}/queries.npz', frame=np.array([r['frame'] for r in Qs[st]]),
+        np.savez(f'{rdir}/s{st}/queries.{os.getpid()}.tmp.npz', frame=np.array([r['frame'] for r in Qs[st]]),
                  n=np.array([len(r['q']) for r in Qs[st]]), frames=np.array([r['frames'] for r in Qs[st]]),
                  n_count=np.array([len(r['cq']) if r['cq'] is not None else len(r['q']) for r in Qs[st]]),
                  R=np.stack([r['R'] for r in Qs[st]]), t=np.stack([r['t'] for r in Qs[st]]),
                  s=np.array([r['s'] for r in Qs[st]]), e=np.array([r['e'] for r in Qs[st]]),
                  n_=np.array([r['n_'] for r in Qs[st]]),
                  extent=np.array([np.abs(r['q']).max() if len(r['q']) else 0.0 for r in Qs[st]]))
+        os.replace(f'{rdir}/s{st}/queries.{os.getpid()}.tmp.npz', f'{rdir}/s{st}/queries.npz')
     log(f'done; host peak {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2 ** 20:.2f} GB')
 
 

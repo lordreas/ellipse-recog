@@ -26,13 +26,15 @@ def heading(R):
     return math.atan2(R[1, 0], R[0, 0])
 
 
-def coverage(path: str, qz, ns=(1, 100, 300, 1000)) -> dict:
+def coverage(path: str, qz, ns=(1, 100, 300, 1000), frames=None) -> dict:
     if not os.path.exists(path):
         return {n: None for n in ns}
     z = np.load(path)
     fr = list(qz['frame'])
     out = {n: 0 for n in ns}
     for k, f in enumerate(z['frame']):
+        if frames is not None and int(f) not in frames:
+            continue
         j = fr.index(f)
         t, h = z['t'][k, :, :2], z['head'][k]
         ok = np.isfinite(h)
@@ -45,27 +47,28 @@ def coverage(path: str, qz, ns=(1, 100, 300, 1000)) -> dict:
     return out
 
 
-def row(tag: str, rid: str, strip: int = 0) -> dict:
+def row(tag: str, rid: str, strip: int = 0, frames=None) -> dict:
     meta = json.load(open(f'{OUT}/pieces_runs/{tag}/meta.json'))
     qz = np.load(f'{OUT}/pieces_runs/{tag}/s{strip}/queries.npz')
+    sub = (lambda d: d[d.frame.isin(frames)]) if frames is not None else (lambda d: d)
     km2 = (2 * meta['half'] / 1000) ** 2
     r = dict(run=rid, map_km2=round(km2), form=meta.get('form', 'k3-fit (pc_run)'), numbers=meta.get('form_numbers', 6),
-             queries=len(qz['frame']))
+             queries=len(qz['frame']) if frames is None else int(np.isin(qz['frame'], list(frames)).sum()))
     g8 = f'{RES}/{rid}-g8-s{strip}.csv'
     g512 = f'{RES}/{rid}-g512-s{strip}.csv'
     if os.path.exists(g8):
-        d = pd.read_csv(g8)
+        d = sub(pd.read_csv(g8))
         r.update(found=int(d.found.sum()), near=int(d.near.sum()), wrong=int(d.wrong_place.sum()),
                  enumerated=float(d.candidates.median()), voting=float(d.candidates_dir.median()),
                  fits=float(d.fits.median()), ms=float(d.engine_ms.median()), gpu_mb=float(d.gpu_peak_mb.max()))
     for c in (f'{RES}/{rid}-g8-s{strip}-nim.csv', f'{RES}/{rid}-nimmap-g8-s{strip}.csv'):
         if os.path.exists(c):
-            r['control_answers'] = int(pd.read_csv(c).answered.sum())
+            r['control_answers'] = int(sub(pd.read_csv(c)).answered.sum())
     if os.path.exists(g512):
-        d = pd.read_csv(g512)
+        d = sub(pd.read_csv(g512))
         r['true_verified'] = int((d.true_rank >= 0).sum())
-    cnt = coverage(f'{RES}/pc-hyp1000-{rid}-g512-s{strip}.npz', qz)
-    tail = coverage(f'{RES}/pc-hyp1000-{rid}-g512-s{strip}-ordnfa.npz', qz)
+    cnt = coverage(f'{RES}/pc-hyp1000-{rid}-g512-s{strip}.npz', qz, frames=frames)
+    tail = coverage(f'{RES}/pc-hyp1000-{rid}-g512-s{strip}-ordnfa.npz', qz, frames=frames)
     for n in (1, 100, 300, 1000):
         r[f'count_{n}'] = cnt[n]
         r[f'tail_{n}'] = tail[n]
@@ -78,12 +81,20 @@ def main():
     ap.add_argument('--strip', type=int, default=0)
     ap.add_argument('--csv', default=None)
     ap.add_argument('--md', default=None)
+    ap.add_argument('--subset-of', default=None, help='tag whose queries (frames) restrict every row')
     a = ap.parse_args()
+    frames = None
+    if a.subset_of:
+        q = f'{OUT}/pieces_runs/{a.subset_of}/s{a.strip}/queries.npz'
+        if not os.path.exists(q):                      # a run still going: the frames of its first piece file
+            import glob
+            q = sorted(glob.glob(f'{OUT}/pieces_runs/{a.subset_of}/s{a.strip}/0*.npz'))[0]
+        frames = set(int(f) for f in np.load(q)['frame'])
     rows = []
     for s in a.runs:
         tag, rid = s.split(':')
         try:
-            rows.append(row(tag, rid, a.strip))
+            rows.append(row(tag, rid, a.strip, frames))
         except FileNotFoundError as e:
             print(f'{s}: {e}')
     df = pd.DataFrame(rows)

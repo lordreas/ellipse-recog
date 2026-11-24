@@ -118,3 +118,40 @@ Reading:
   formed triples are cut (median 1,113 formed).
 - 5 points: 0 true tuples with the cap (1 at 3.5 m).
 - Pairs: the direction test relative to AB loses 40% (29 -> 17): the direction of a short AB is uncertain.
+
+## 5. Equal candidates: the 4-point form with 4 directions (lead's request, 100 km2, tune, single map)
+
+The lead's question in its fair form: which tuple order gives the most covered queries at a fixed number of chance
+(voting) candidates? The 4-point form with 4 directions has 100 times fewer voting candidates than the triples at the
+same construction, so its budget went into recall, step by step (`scripts/aerial/tk_chain_a.sh`, `tk_path.sh`). Count /
+tail order = true place among the first 100 hypotheses of the merged list ordered by count or by the binomial tail;
+ORACLE true tuples from section 4 (median of 51 queries).
+
+| Form | Query cap | Tolerance | Voting candidates per query | True in best 100 / 300 (count; tail) | Found (8 bins) | ORACLE true tuples |
+|---|---|---|---|---|---|---|
+| triples + 3 directions (`k3-fit`, = reference) | 1,024 | 2.5 m, 10 deg | 1.90 M | 173 / 174; 174 / 175 | 107 | 27 |
+| triples, no cap (`k3-fit-q99999`) | none | 2.5 m, 10 deg | 2.58 M | 174 / 174; 174 / 175 | 104 | 35 |
+| pairs + 2 directions (`k2-rel01-key`) | (all pairs) | 2.5 m, 10 deg | 8.36 M | 170 / 170; 170 / 170 | 89 | 17 |
+| 4 points (`k4`) | 1,024 | 2.5 m | 1.94 M | 79 / 79; 79 / 79 | 32 | 4 |
+| 4 points + 4 dir (`k4-rel0123`) | 1,024 | 2.5 m, 10 deg | 0.022 M | 123 / 124; 124 / 124 | 38 | 2 |
+| same | 1,024 | 3.5 m, 10 deg | 0.10 M | 131 / 131; 131 / 131 | 49 | 4 |
+| same | none | 2.5 m, 10 deg | 0.23 M | 150 / 150; 150 / 150 | 92 | 21 |
+| same | none | 3.5 m, 10 deg | 1.12 M | 146 / 146; 146 / 146 | 91 | 33 |
+| same | none | 3.5 m, 15 deg | 3.19 M | 149 / 149; 149 / 149 | 91 | 43 |
+
+0 wrong place in every row; 0 control answers where the control map was run.
+
+Reading:
+- **At equal voting candidates the triples cover more queries.** The 4-point form with 4 directions saturates at
+  146-150 of 204 from 0.23 M to 3.2 M voting candidates; the triples reach 174 with 1.9 M. More tolerance (3.5 m, 15
+  deg) raises its true tuples (21 -> 43, ORACLE) and its chance votes alike, and covers no more queries.
+- The 4-point form has more true votes per chance candidate (true bin 11 votes against 5 for the 512th chosen bin, see
+  the vote record) but loses the weak queries: in the 27 queries that it loses and the triples keep, its true bin has
+  4 votes (triples 10) and 1,871 bins have more (triples 44). A 4-point tuple needs four corners found again; the weak
+  queries have few (section 4: lower quartile 3 true 4-point tuples).
+- The query cap costs the 4-point form most (124 -> 150) and the triples nothing measurable at 100 km2 (the coverage
+  saturates at 174-175).
+- The vote record (`results/tk-votes-<tag>.csv`, `scripts/aerial/tk_votes.py`; ORACLE; quartiles of the true bin's votes
+  and of the 512th chosen bin of the piece that holds the truth): 4 points no cap 2.5 m 5 / 11 / 24 against 4 / 5 / 6;
+  3.5 m 11 / 23 / 44 against 10 / 12 / 14; triples 10.75 / 17 / 26 against 6 / 7 / 8; pairs 7 / 9 / 14 against 6 / 6 / 6;
+  the triple reference at 625 and 2,460 km2 (pieces of 25 km2) 11 / 17 / 26 against 6 / 6 / 7.
