@@ -759,3 +759,80 @@ Agent "limits", second part; the lead recomputed the counts from the stored pose
 - **Plots for the user:** plain (one title, axis labels, legend), no text in the figure.
 - State of the data: download complete (731,025 zoom-19 tiles, 9.7 GB); the largest complete landmark map is the
   +-24.8 km box (2,460 km2, 11.8 million Harris landmarks). Rules of the night: `agent_rules_v4.md`.
+
+### 10.18 Night of 2026-11-23 to 2026-11-24: recognition in the 2,460 km2 satellite map (branch `satellite-recog`)
+
+Three agents (documents [sat_pieces.md](sat_pieces.md), [sat_features.md](sat_features.md),
+[sat_imgcheck.md](sat_imgcheck.md)); the lead recomputed the found, near, wrong-place and control counts below from the
+per-query files (`data/work/demos/aerial/results/{ft,pc,ic}-*.csv`). Found = within 10 m and 5 deg; wrong place =
+beyond 50 m. Tune part 204 queries, report part 203 queries (no common frame; the report half of the flight has far
+fewer buildings).
+
+**Method at the end of the night.**
+1. Landmarks: Harris corners at 0.5 m, 5,000 per km2 (11.8 million in the map), each with an edge direction modulo
+   90 deg (structure tensor, 4 m window). Learned detectors, mixed landmark types, a local selection rule and a
+   second attribute (polarity, strength, second direction) were measured and are worse.
+2. Triples of 8 neighbours, lookup with a tolerance of 2 m, in 100 map pieces of 5 km x 5 km with 200 m overlap:
+   every candidate of every piece is looked up (976 million per query at 2,460 km2).
+3. Direction test of the candidates (the three direction differences must agree with one rotation within 10 deg):
+   3-4% pass (36 million), these are fitted and voted. Options, off by default; LiDAR identity on Glen Shields
+   validation: 523 of 523 same status for both reference methods (recomputed by the lead).
+4. 512 vote bins per piece are verified by the count with direction on a denser corner set (12,000 per km2, count
+   only); the best 100 or 300 groups over all pieces go on. Strips of 7 images use 4,096 query triples.
+5. Decision: geometry only (today's rule: ratio 1.5 and bound), or an image check of the best hypotheses: gradient
+   correlation of the drone image against the satellite crop at the hypothesis pose, one threshold from the tail of
+   the wrong scores at 100 km2 on tune (single 5.057, strips 4.813), frozen before the larger maps. Option: a RoMa
+   v2 stage on the accepted hypothesis (more than 16 matches that agree with the pose).
+
+**Report part, one run of the final variant** (found; wrong place 0 and control acceptances 0 in every cell; control
+= the map without the flight area):
+
+| Query, decision | 100 km2 | 625 km2 | 2,460 km2 |
+|---|---|---|---|
+| single images, method of 2026-11-21 | 9 | 1 | not run |
+| single images, geometry only (8 bins per piece) | 51 | 32 | 20 |
+| single images, image check, best 100 / 300 | 94 / 94 | 88 / 92 | 93 / 97 |
+| strips of 7, geometry only | 61 | 29 | STRIPS2460GEO |
+| strips of 7, image check, best 100 / 300 | 113 / 113 | 112 / 116 | STRIPS2460IMG |
+
+With the RoMa stage (agent's count): single images 89 / 87 / 92, strips 107 / 110 at 100 / 625 km2 (best 300).
+
+**Tune part** (204 queries; found, 0 wrong place in every row):
+
+| Single images | 1.27 km2 | 25 km2 | 100 km2 | 625 km2 | 2,460 km2 |
+|---|---|---|---|---|---|
+| Harris, cap 4 M (2026-11-21) | 77 | 61 | 20 | 0 | not run |
+| cap 64 M | 77 | 65 | 56 | 25 | not run |
+| + direction | 98 | 91 | 89 | 72 | 41 (pieces) |
+| + dense count | 113 | 105 | 102 | 78 | 55 (pieces) |
+| + image check, best 100 / 300 | | | 162 (first pass) | 154 / 162 | 140 / 151 (first pass 143 / 148) |
+
+Strips of 7 with the image check: 143 at 100 km2 (first pass), 162 / 168 at 625 km2, 135 / 138 at 2,460 km2 (first
+pass; the second pass on tune was dropped for time).
+
+**What limits it now.**
+- The hypothesis list: the image check accepts the queries whose true place is in the list and nothing else. At
+  2,460 km2 on tune the vote loses 31 of 204 single images (the true vote bin is not among the 512 verified bins of
+  any piece) and the count ordering 27-30.
+- The landmarks: the lost queries have a third of the corners found again (funnel of the features agent: of 1,024
+  query triples a median of 64.5 have all corners found again for the winners, 18 for the losers; the map pool,
+  the stop list, the lookup tolerance and the direction test then leave 16 and 2).
+- A lookup tolerance of 2.5 m (single images) and 3 m (strips) gains on tune (25 and 100 km2: 113 / 124 and
+  108 / 121 found without image check; 625 km2 with image check 160 / 165 against 154 / 162). Not in the reported
+  variant.
+- Geometry-only decision: today's rule is safe on the report part (0 wrong place, 0 control answers) but accepts
+  few. The bound's local term has no factor for the number of places; with that factor (option
+  `nfa_local_ref_fits`, off by default) and a threshold from the 100 km2 tune control it held on tune but NOT on
+  the report part (single images at 100 km2: 70 found, 8 wrong places, 6 control answers; agent's count). Open.
+- On the report part the strip hypotheses are less exact (12% more than 4 m off against 1% on tune); the image
+  check searches 3 m, so 15 true hypotheses at 100 km2 are not accepted. A wider second look is a candidate; tune
+  cannot show its gain.
+
+**Cost** (under load): lookup, vote and count 5.6 s per query at 2,460 km2 (1.35 s at 625 km2), 0.37 GB of GPU
+memory per piece job, 2.2 GB of host memory; image check on the GPU 3.0-3.6 ms per hypothesis (1 s for 300),
+4.25 GB; map 0.88 MB per km2 for the landmarks, plus 1.4 MB per km2 for the dense count set and 3.9 MB per km2
+of tiles for the image check.
+
+**Closed ideas of the lead:** weighted votes (worse on all 408 queries), the local selection rule (found again
+0.26 against 0.48), "the number of tests is per piece" (wrong: it is the local term).
+Plots: `data/work/demos/aerial/fig/night/night_*.png` (`scripts/aerial/night_plots.py`).
