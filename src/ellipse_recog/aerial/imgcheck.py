@@ -335,7 +335,7 @@ class GpuScorer:
                     self.slot_of[key] = -1
                     continue
                 if not self.free:                      # evict the least recently used tile not in this batch
-                    for old in self.slot_of:
+                    for old in list(self.slot_of):     # (entries of missing tiles hold no slot: drop them and go on)
                         if old not in keys:
                             s_old = self.slot_of.pop(old)
                             if s_old >= 0:
