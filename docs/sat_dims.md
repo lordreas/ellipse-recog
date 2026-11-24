@@ -93,3 +93,42 @@ s = without scale. Run `dm_study.py --pass true/chance --tag a_own`, table `dm_v
 | k4_d4: 4 points + 4 directions | 9 | 18.6 | 173k | 1,024 | 0 / 2 / 7 | 0 | 4 / 1 | 0.04 / 0.2 / 0.9 | 2 | 123 |
 | k5: 5 points | 7 | 19.2 | 235k | 1,024 of 3,234 | 0 / 0 / 3 | 0 | 1 / 0 | 0.03 / 0.2 / 0.7 | 2 | 61 |
 | k5_dd4 | 11 | 23.2 | 235k | 1,024 | 0 / 0 / 1 | 0 | 0 / 0 | 0.002 / 0.01 / 0.04 | 0 | 55 |
+
+## 4. Part B: hash levels (hash of hashes)
+
+`scripts/aerial/dm_levels.py`; families `l2s5 l2s6 l2s3` (sparse) and `l2d5 l2d6` (dense) of `dm_study.py`. A level-1
+object is a triple in its canonical order (centroid, shape L / along / across, orientation of AB). Rules:
+
+- sparse: one triple per corner (the corner and its 2 nearest corners, span 10-150 m); an object's neighbours are its 3
+  nearest objects (centroids) within 60 m;
+- dense: every triple of a corner with 2 of its 4 nearest (6 per corner); neighbours: the 6 nearest objects.
+
+Forms: two objects sharing one corner (5 corners, 7 independent numbers, `*5`), two separate objects (6 corners, 9
+numbers, `*6`), an object with two of its neighbours (up to 9 corners and 15 numbers, `l2s3`). Numbers: all member
+points in the frame of the first member (the member with the larger |AB|; a query also tries the other order when
+the two |AB| are within 2 x slack, and the member orderings of the slack rule). `_dd` = plus the direction difference
+of every further corner to the first corner. True: 204 queries; chance: 102 queries x 4 blocks.
+
+| Form | Queries with >= 1 true level-2 tuple (ORACLE; 2.5 / 4 / 5 m) | Map builds the same tuple in >= 1 (queries) | Bits (2.5 / 4 m) | Candidates per query at 2,460 km2 (2.5 / 4 m) | Predicted verified (2.5 / 4 m) |
+|---|---|---|---|---|---|
+| sparse, 5 corners | 2 / 3 / 3 | 3 | | | |
+| sparse, 6 corners | 0 / 0 / 1 | 5 | | | |
+| sparse, 3 objects | 0 / 0 / 0 | 0 | | | |
+| dense, 5 corners | 80 / 127 / 133 | 140 | 17.1 / 13.2 | 0.7 M / 10 M | 60 / 65 |
+| dense, 5 corners + directions | | 140 | 19.8 / 16.0 | 0.10 M / 1.3 M | 58 / 75 |
+| dense, 6 corners | 49 / 98 / 112 | 118 | 21.2 / 16.1 | 0.05 M / 1.6 M | 47 / 65 |
+| dense, 6 corners + directions | | 118 | 24.5 / 19.4 | 0.005 M / 0.15 M | 48 / 79 |
+| triples k3_d3 (for comparison) | 202 (2.5 m) | | 10.9 | 91 M | 173 |
+
+Levels 3 and 4 (counted, upper bounds): a true level-3 tuple made of two level-2 tuples needs at least two true
+level-2 tuples in the query; dense 5 corners: 62 queries (2.5 m) / 108 (4 m); level 4 (four level-2 tuples): 43 / 81;
+sparse: 0. The pairing must also be built in both views, so the true numbers are lower.
+
+- **No gain from levels on the aerial corners**, as the user expected above level 2, and level 2 itself loses: both
+  members must be reproduced as objects in both views. The sparse objects (2 nearest corners) are almost never
+  reproduced (the map builds the same level-2 tuple in 0-5 queries); the dense objects are, but then the pairing of
+  neighbours is as unstable as the 4-point tuples of part A.
+- The extra bits are not needed: with the triples the chance bins of a piece already stop at 7-9 votes (512th bin)
+  while the true bin has 27 votes (median, found queries). A level-2 candidate is two triple candidates that agree on
+  one pose, which is what the vote counts.
+- Cost: dense map 54,000 (5 corners) / 59,000 (6 corners) level-2 tuples per km2, plus the objects.
