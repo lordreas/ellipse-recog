@@ -91,7 +91,7 @@ def main():
     ap.add_argument('--gpu-gb', type=float, default=8.0)
     ap.add_argument('--debug', type=int, default=40)
     a = ap.parse_args()
-    if not a.run_id.startswith(('aerial-', 'ft-')):        # ft-: runs of the night 2026-11-23 (agent features)
+    if not a.run_id.startswith(('aerial-', 'ft-', 'ob-')):  # ft-: night 2026-11-23 (features); ob-: 2026-11-24 (objects)
         raise SystemExit('run ids start with aerial- or ft-')
     limit_gpu_memory(a.gpu_gb)
     cfg, run = load_config(a.config)
@@ -142,7 +142,7 @@ def main():
         cname = ('sat_' if a.map.startswith('sat_') else 'big_') + cmv
         cm = MP.build_map(cname, a.half, V)
         cmap = cm.x
-        cdir = map_dirs(cname, a.half, V[cmv]['det']) if use_dir else None
+        cdir = map_dirs(cname, a.half, V[cmv].get('det', 'self')) if use_dir else None   # union: its own
 
     def make_engine(m, tuples=None, hashes=None, md=None, cx=None, cd=None):
         if a.backend == 'cuda_tri':

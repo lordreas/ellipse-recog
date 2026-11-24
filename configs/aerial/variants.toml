@@ -552,3 +552,19 @@ zoom = 19
 type = "det"
 det = "harris05_d16k_ow4"
 zoom = 19
+
+# night 2026-11-24 (agent objects): road centre-line points of the road network (Rafael990/unet-roads; one point every
+# 5 m of the pruned skeleton, dir1 = road direction modulo 180 deg; scripts/aerial/ob_objects.py), alone, mixed into
+# the triples, and joined with the dense count set (count only); map directions from the variant itself (--map-dir self)
+[d_ob_rc_roads]
+type = "det"
+det = "ob_rc_roads"
+zoom = 19
+
+[u_h5ko4_rc]
+type = "union"
+parts = ["d_harris05_d5k_ow4_z19", "d_ob_rc_roads"]
+
+[u_cd12k_rc]
+type = "union"
+parts = ["d_harris05_d12k_ow4_z19", "d_ob_rc_roads"]
