@@ -622,3 +622,12 @@ next to it."
 Tune numbers behind it (true group among the first 1 / 5 / 20 / 100 / 300 / 1,000, strips): 625 km2, second pass,
 count 119 / 136 / 148 / 162 / 168 / 173, tail 76 / 122 / 154 / 170 / 172 / 174; 2,460 km2, first pass (direction only,
 cap 1,024), count 115 / 121 / 126 / 135 / 138 / 145, tail 55 / 84 / 111 / 132 / 147 / 150.
+
+Files of variant 2 (`data/work/demos/aerial/results/`; lists of 1,000; tail order = headline, count order = comparison;
+written without evaluation; technical checks: same frames and number of hypotheses as the count-order lists, sorted by
+the field `score`, every piece read a complete count set):
+- single images, 2.5 m: `pc-hyp1000-pc-report-<B5km-single|B12.5km-P5|B24.8km-P5o200>-dircd12k-h25-g512-s0[-nim|-nimmap... ]-ordnfa.npz`
+  (count order: the same names without `-ordnfa`; the 100 km2 control map has `-nimmap` after the variant name);
+- strips (2 m, cap 4,096) and the single images of the reported variant (2 m), rewritten offline in the tail order
+  (`scripts/aerial/pc_order_report.sh`): `pc-hyp1000-pc-report-<map>-dircd12kq4k-g512-s3[-nim]-ordnfa.npz` and
+  `pc-hyp1000-pc-report-<map>-dircd12k-g512-s0[-nim]-ordnfa.npz`.
