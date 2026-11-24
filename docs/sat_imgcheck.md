@@ -257,6 +257,19 @@ their controls `-nim`, scored with the GPU scorer at N = 300 (the first 300 of t
   pair name had no run key); those results were discarded, the files of that pass removed, and the stage was run
   again with a run key in every pair name (`ic_roma_h1000.sh`). The numbers above are from the second run.
 
+### 5.2 Look-ahead (tune): 625 km2, single images, lookup tolerance 2.5 m, dense count set
+
+A look ahead at a candidate list of the pieces agent, not part of the report variant:
+`bash scripts/aerial/ic_protocol.sh tune-B12.5km-P5-dircd12k-h25-g512-s0` (control `...-s0-nim`), table
+`imgcheck/protocol_tune-B12.5km-P5-dircd12k-h25-g512-s0.md`.
+
+| Query | N | Geometry found | True in N (oracle) | Gradient: found / near / wrong / control accepted (own control) | With RoMa n3 > 16: found / near / wrong / control accepted |
+|---|---|---|---|---|---|
+| single image | 100 | 24 | 162 | 160 / 0 / 0 / 0 (0) | 154 / 0 / 0 / 0 |
+| single image | 300 | 24 | 167 | 165 / 1 / 0 / 0 (0) | 160 / 1 / 0 / 0 |
+
+Against the 2 m tolerance list of section 5.1 (154 / 162 found): 6 / 3 more found, 0 wrong, 0 control acceptances.
+
 ## 6. 2,460 km2 with the frozen rule and the thresholds of 100 km2 unchanged (tune part)
 
 Hypothesis files of the pieces agent: 100 pieces of 5 km with 200 m overlap, direction on, 512 bins per piece, the
