@@ -80,3 +80,41 @@ fit, vote, regroup and count kernels stay as they are. LiDAR landmarks are fewer
 per km2 here (Boreas: poles, trunks, building corners), so pairs with two directions would give many candidates of
 similar length; 4-point tuples need all four objects found again, which the LiDAR re-detection rate makes likely only
 for strong objects.
+
+## 4. ORACLE funnel of the true tuples (100 km2 map, 51 tune queries: every fourth)
+
+`scripts/aerial/tk_funnel.py` (results `tk-funnel-100km2.csv`, `tk-funnel-nocap.csv`). Per query and form: query tuples,
+of these the tuples whose corners all have a map corner within 3 m at the true pose, of these the tuples whose set the
+map also builds (map rule on the corners within 400 m of the truth, no stop list), of these the tuples with a query
+ordering within the lookup tolerance of the map tuple, of these the tuples that pass the direction test of the form.
+Median (quartiles). `q99999` = no query cap (all tuples formed; the reference keeps the 1,024 of largest span).
+
+| Form | Tolerance (m) | Query tuples | All corners found | Map builds the set | Descriptor within | + direction test |
+|---|---|---|---|---|---|---|
+| `k2-rel01-key` | 2.5 | 246 (213-269) | 46 (35.5-82) | 33 (22.5-54.5) | 29 (20-49.5) | 17 (11-29) |
+| `k2-rel01-key` | 3.5 | 246 (213-269) | 46 (35.5-82) | 33 (22.5-54.5) | 33 (22-53.5) | 20 (12.5-32.5) |
+| `k3-fit` | 2.5 | 1024 (989-1024) | 107 (66-189.5) | 67 (37-113) | 36 (18-72.5) | 27 (14.5-48) |
+| `k3-fit` | 3.5 | 1024 (989-1024) | 107 (66-189.5) | 67 (37-113) | 54 (26-97) | 42 (19.5-69.5) |
+| `k4` | 2.5 | 1024 (1024-1024) | 44 (26-90.5) | 12 (4.5-33.5) | 4 (0-9.5) | 4 (0-9.5) |
+| `k4` | 3.5 | 1024 (1024-1024) | 44 (26-90.5) | 12 (4.5-33.5) | 9 (1-20) | 9 (1-20) |
+| `k4-rel0123` | 2.5 | 1024 (1024-1024) | 44 (26-90.5) | 12 (4.5-33.5) | 4 (0-9.5) | 2 (0-6) |
+| `k4-rel0123` | 3.5 | 1024 (1024-1024) | 44 (26-90.5) | 12 (4.5-33.5) | 9 (1-20) | 4 (0-8) |
+| `k5` | 2.5 | 1024 (1024-1024) | 18 (5-54.5) | 3 (0-8.5) | 0 (0-2) | 0 (0-2) |
+| `k5` | 3.5 | 1024 (1024-1024) | 18 (5-54.5) | 3 (0-8.5) | 1 (0-4) | 1 (0-4) |
+| `k4-rel0123-q99999` | 2.5 | 2421 (2134-2669.5) | 160 (66.5-297.5) | 110 (26-175) | 29 (5.5-67) | 21 (3-36) |
+| `k4-rel0123-q99999` | 3.5 | 2421 (2134-2669.5) | 160 (66.5-297.5) | 110 (26-175) | 55 (14.5-113) | 33 (9.5-63) |
+| `k4-rel0123-q99999-t15` | 2.5 | 2421 (2134-2669.5) | 160 (66.5-297.5) | 110 (26-175) | 29 (5.5-67) | 26 (5.5-52) |
+| `k4-rel0123-q99999-t15` | 3.5 | 2421 (2134-2669.5) | 160 (66.5-297.5) | 110 (26-175) | 55 (14.5-113) | 43 (11-84) |
+| `k3-fit-q99999` | 2.5 | 1113 (989-1238.5) | 125 (74.5-232) | 95 (41.5-157.5) | 48 (21-98) | 35 (16.5-67) |
+| `k3-fit-q99999` | 3.5 | 1113 (989-1238.5) | 125 (74.5-232) | 95 (41.5-157.5) | 65 (31.5-125.5) | 50 (23-87.5) |
+| `k4-rel0123-q99999-mt12` | 2.5 | 2421 (2134-2669.5) | 160 (66.5-297.5) | 130 (42.5-223) | 46 (5.5-85) | 26 (3.5-42.5) |
+| `k4-rel0123-q99999-mt12` | 3.5 | 2421 (2134-2669.5) | 160 (66.5-297.5) | 130 (42.5-223) | 75 (20-156.5) | 39 (11.5-75.5) |
+
+Reading:
+- **The query cap is the largest loss for 4 points** (lead's message, from the "dims" statistics; confirmed here): with
+  the cap of 1,024 largest-span tuples 44 tuples have all corners found and 12 are built by the map; without the cap
+  160 and 110. The large-span tuples that the cap keeps are the ones the map builds least often.
+- The cap also costs the triples: 27 against 35 true triples (with directions, 2.5 m), although only about 8% of the
+  formed triples are cut (median 1,113 formed).
+- 5 points: 0 true tuples with the cap (1 at 3.5 m).
+- Pairs: the direction test relative to AB loses 40% (29 -> 17): the direction of a short AB is uncertain.
