@@ -57,6 +57,8 @@ class Form:
     key_dirs: bool = False             # the direction numbers also in the lookup key
     radius: float | None = None        # lookup tolerance of the geometric numbers (None: cfg.hash_radius)
     qcap: int | None = None            # query tuples (None: cfg.query_cap)
+    mtake: int | None = None           # neighbours of a map anchor (None: cfg.take)
+    qtake: int | None = None           # neighbours of a query anchor (None: cfg.take)
 
     @property
     def n_geo(self) -> int:
@@ -73,7 +75,8 @@ class Form:
 
 def parse_form(spec: str) -> Form:
     """'k4', 'k2-rel01-key', 'k3-fit', 'k3-diff12', 'k4-rel0123', 'k4-drop4', 'k3f-rel012-r0.06', with optional
-    't<deg>' (direction tolerance), 'r<value>' (lookup tolerance), 'q<n>' (query tuples)."""
+    't<deg>' (direction tolerance), 'r<value>' (lookup tolerance), 'q<n>' (query tuples), 'mt<n>' / 'qt<n>' (neighbours
+    of a map / query anchor)."""
     tok = spec.split('-')
     m = re.fullmatch(r'k([2-5])(f?)', tok[0])
     if not m:
@@ -94,6 +97,10 @@ def parse_form(spec: str) -> Form:
             kw['dtol'] = float(t[1:])
         elif t[0] == 'r':
             kw['radius'] = float(t[1:])
+        elif t.startswith('mt'):
+            kw['mtake'] = int(t[2:])
+        elif t.startswith('qt'):
+            kw['qtake'] = int(t[2:])
         elif t[0] == 'q':
             kw['qcap'] = int(t[1:])
         else:
@@ -247,7 +254,7 @@ def query_side(xy: np.ndarray, qdir: np.ndarray | None, form: Form, cfg) -> dict
     smin = float(cfg.min_span) if cfg.min_span else 1e-9
     smax = float(cfg.max_span) if cfg.max_span else 1e12
     radius = float(form.radius or cfg.hash_radius)
-    sets = tuple_sets(xy, np.arange(n), k, int(cfg.take), rnb, smin, smax)
+    sets = tuple_sets(xy, np.arange(n), k, int(form.qtake or cfg.take), rnb, smin, smax)
     if len(sets):
         P = xy[sets]
         ij = _pairs(k)
@@ -311,7 +318,7 @@ def map_side(x: np.ndarray, mdir: np.ndarray | None, form: Form, cfg, own=None, 
         grow = rnb + 1.0
         lo, hi = np.asarray(own[0], np.float64) - grow, np.asarray(own[1], np.float64) + grow
         anchors = np.flatnonzero((x[:, 0] >= lo[0]) & (x[:, 0] < hi[0]) & (x[:, 1] >= lo[1]) & (x[:, 1] < hi[1]))
-    sets = tuple_sets(x, anchors, k, int(cfg.take), rnb, smin, smax)
+    sets = tuple_sets(x, anchors, k, int(form.mtake or cfg.take), rnb, smin, smax)
     t1 = time.perf_counter()
     T, G, DN, LL = [], [], [], []
     for s in range(0, len(sets), 1 << 20):
@@ -367,7 +374,7 @@ class KGrid:
     distinct pairs)."""
 
     def __init__(self, be, key: np.ndarray, rep: np.ndarray, mgeo: np.ndarray, mdn: np.ndarray, form: Form,
-                 radius: float, chunk: int = 512, mL: np.ndarray | None = None):
+                 radius: float, chunk: int = 128, mL: np.ndarray | None = None):
         import torch
         from ..gpu.lookup_inplace import InplaceGrid
         self.be, self.form, self.radius = be, form, float(radius)
@@ -569,6 +576,7 @@ class KPiece(_piece_base()):
         else:
             self.counter = GpuCount(self.xm, mdir, float(cfg.count_radius), self.dir_period) \
                 if self.dir_count > 0 else None
+        torch.cuda.empty_cache()                       # the temporaries of the layout build back to the card
         self.gpu_s = time.perf_counter() - t1
         self.load_s = time.perf_counter() - t0
 
