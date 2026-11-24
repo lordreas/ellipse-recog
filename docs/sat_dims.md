@@ -147,7 +147,12 @@ queries with the true bin verified at 512 / 2,048 bins per piece.
 |---|---|---|---|---|
 | 3 pts + 3 dirs, cap 1,024, 2.5 m / 10 deg | 9 \| 27 / 8 \| **175 / 182** | 12.5 \| 23 / 11 \| 167 / **185** | 15 \| 26 / 12.5 \| 151 / 175 | 6 \| 14 / 6 \| 168 / 181 |
 | 3 pts + 3 dirs, cap 1,024, 3 m / 15 deg | 16 \| 42.5 / 15 \| 173 / 183 | 18 \| 30 / 17 \| 168 / 185 | 22.5 \| 35 / 18 \| 148 / 165 | 10 \| 19 / 10 \| 169 / 183 |
+| 4 pts + 4 dirs, no cap, 2.5 m / 10 deg | 8 \| 23.5 / 5 \| 147 / 166 | 11 \| 18.5 / 7.5 \| 154 / 171 | 13 \| 19 / 8 \| 134 / 157 | 5 \| 9 / 3 \| 144 / 165 |
+| 4 pts + 4 dirs, no cap, 3 m / 15 deg | 17 \| 44 / 8.5 \| 145 / 165 | 16 \| 26 / 13 \| 153 / 166 | 22 \| 28.5 / 13.5 \| 127 / 145 | 8 \| 14 / 5 \| 150 / 160 |
+| 4 pts + 4 dirs, no cap, 4 m / 10 deg | 28 \| 64.5 / 12.5 \| 139 / 154 | 19.5 \| 30.5 / 14 \| 155 / 172 | 29 \| 39 / 17 \| 133 / 148 | 10 \| 17.5 / 6.5 \| 145 / 162 |
 
 - For the triples no rule gains at 512 bins (a: -8, c: -7, b: -24); with 2,048 bins rule a gains 3. A chance
   alignment of triples also spreads over many corners (chance bins of 12-15 distinct corners), and the lost queries
   gain only from 8 to 11.
+- For the 4-tuples rule a removes the clumping (4 m: 512th chance bin 28 -> 19.5 while the lost queries keep 14) and
+  gains 7-16 queries (139-147 -> 153-155), but stays 20 below the triples with today's rule (175).
