@@ -362,6 +362,30 @@ would give 5.34 / 5.66 (single, N = 300 / 1,000) and 5.07 (strips, N = 300). Fil
 
 Found = true in N again; 0 wrong, 0 of 204 control queries accepted; the 204 control look-alikes have n3 8 at most.
 
+### 6.3 Look-ahead (tune): 2,460 km2, single images, lookup tolerance 2.5 m, count order and binomial-tail order
+
+Tune look-ahead lists of the pieces agent, not part of the report variant. Gradient rule with the frozen N = 100
+threshold (5.057) at N = 100, 300 and 1,000 (for information: the tail formula threshold would be 5.344 at N = 300
+and 5.658 at N = 1,000); RoMa stage on the acceptances. Scores of the first 1,000 hypotheses of the list and of its
+control (`ic_runs_gpu.sh gpu05 1000`, `ic_transfer.sh` with `NS="100 300 1000"`, `ic_roma_h1000.sh`,
+`IC_NS="100 300 1000" ic_protocol.py`).
+
+Count order, 2.5 m (`tune-B24.8km-P5o200-dircd12k-h25-g512-s0`, control `-s0-nim`):
+
+| Query | N | Geometry found | True in N (oracle) | Gradient: found / near / wrong / control accepted (own control) | With RoMa n3 > 16: found / near / wrong / control accepted |
+|---|---|---|---|---|---|
+| single image | 100 | 18 | 143 | 142 / 0 / 0 / 0 (0) | 138 / 0 / 0 / 0 |
+| single image | 300 | 18 | 154 | 152 / 0 / 0 / 0 (0) | 148 / 0 / 0 / 0 |
+| single image | 1,000 | 18 | 162 | 160 / 1 / 0 / 1 (1) | 154 / 1 / 0 / 0 |
+
+- The control acceptance at N = 1,000: frame 6091, a hypothesis 23.9 km away at rank 809-813, mean z 5.12 (above
+  5.057, below the N = 1,000 formula threshold 5.658; the tail model expects 2.0 such acceptances per 204 queries
+  at N = 1,000 with the N = 100 threshold). RoMa refuses it (n3 = 0). In the in-map run the true hypothesis of 6091
+  scores 15.7 and is chosen.
+- With the formula thresholds: 142 / 151 / 159 found, 0 control acceptances.
+
+BINOMIAL_TAIL_ORDER
+
 ## 7. Cost
 
 - **Time per hypothesis** (one thread, `nice 10`, under load; three other agents on the machine): 27.4-27.6 ms at
