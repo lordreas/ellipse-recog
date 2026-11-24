@@ -191,3 +191,41 @@ if __name__ == '__main__':
     funnel_plot()
     time_plot()
     method_plot()
+
+
+def coverage_plot():
+    """True place among the first N hypotheses (truth used for this evaluation only), 2,460 km2, tune."""
+    import math
+    from ellipse_recog.aerial.data import Frames, Mount
+    F, M = Frames(), Mount.load()
+    ns = [1, 5, 20, 100, 300, 1000]
+    runs = [('pc-hyp1000-pc-tune-B24.8km-P5o200-dircd12k-g512-s0', 'order by count, tolerance 2 m', 'tab:blue', '-'),
+            ('pc-hyp1000-pc-tune-B24.8km-P5o200-dircd12k-h25-g512-s0', 'order by count, tolerance 2.5 m', 'tab:blue', '--'),
+            ('pc-hyp1000-pc-tune-B24.8km-P5o200-dircd12k-g512-s0-ordnfa', 'order by chance probability, 2 m', 'tab:red', '-'),
+            ('pc-hyp1000-pc-tune-B24.8km-P5o200-dircd12k-h25-g512-s0-ordnfa', 'order by chance probability, 2.5 m', 'tab:red', '--')]
+    fig, ax = plt.subplots(figsize=(7.5, 5))
+    for name, label, color, ls in runs:
+        f = RES / f'{name}.npz'
+        if not f.exists():
+            continue
+        z = np.load(f)
+        first = []
+        for k, fr in enumerate(z['frame']):
+            R2, t2, _ = F.true_similarity(int(fr), M, 80.0)
+            ang = math.atan2(R2[1, 0], R2[0, 0])
+            ok = z['count'][k] > 0
+            dt = np.linalg.norm(z['t'][k][:, :2] - t2, axis=1)
+            dh = np.abs((z['head'][k] - ang + np.pi) % (2 * np.pi) - np.pi)
+            hit = np.flatnonzero(ok & (dt <= 10.0) & (dh <= math.radians(5.0)))
+            first.append(int(hit[0]) if len(hit) else 10 ** 9)
+        first = np.array(first)
+        cov = [int((first < n).sum()) for n in ns]
+        print(label, cov)
+        ax.plot(ns, cov, marker='o', color=color, linestyle=ls, label=label)
+    ax.set_ylim(0, 204)
+    finish(fig, ax, 'True place among the first N hypotheses (2,460 km2, tune, single images)',
+           'N (hypotheses passed to the image check)', 'queries (of 204)', 'night_list_order.png')
+
+
+if __name__ == '__main__':
+    coverage_plot()
