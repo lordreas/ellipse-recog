@@ -792,10 +792,10 @@ fewer buildings).
 | single images, method of 2026-11-21 | 9 | 1 | not run |
 | single images, geometry only (8 bins per piece) | 51 | 32 | 20 |
 | single images, image check, best 100 / 300 | 94 / 94 | 88 / 92 | 93 / 97 |
-| strips of 7, geometry only | 61 | 29 | STRIPS2460GEO |
-| strips of 7, image check, best 100 / 300 | 113 / 113 | 112 / 116 | STRIPS2460IMG |
+| strips of 7, geometry only | 61 | 29 | 20 |
+| strips of 7, image check, best 100 / 300 | 113 / 113 | 112 / 116 | 107 / 113 |
 
-With the RoMa stage (agent's count): single images 89 / 87 / 92, strips 107 / 110 at 100 / 625 km2 (best 300).
+With the RoMa stage (agent's count, best 300): single images 89 / 87 / 92, strips 107 / 110 / 107 at 100 / 625 / 2,460 km2.
 
 **Tune part** (204 queries; found, 0 wrong place in every row):
 
