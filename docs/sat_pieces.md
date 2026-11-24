@@ -5,6 +5,31 @@ strips of 7). Run ids `pc-...`; per-query files in `data/work/demos/aerial/resul
 other agents used the GPU ("under load"). ORACLE = a number that uses the ground truth (evaluation and diagnosis
 only; it never enters a step of the method).
 
+## 0. Summary
+
+- **The vote over all candidates of the 2,460 km2 map works in pieces** within the memory limits: 100 pieces of 5 km
+  with 200 m overlap, no candidate cap, host peak 2.2 GB, GPU peak 0.3-0.6 GB per piece; 909 M candidates per single
+  image (2,550 M per strip of 7 with a query cap of 4,096) are all fitted and voted; 5.6 s / 11.2 s per query (report
+  run, under load). The single map did not load (section 17.1 of docs/aerial_satellite.md).
+- **Checks:** one piece = the single 100 km2 map reproduces the engine exactly (with and without direction, with the
+  dense count set); 4 pieces with overlap differ from the single map only by the stop list of each piece.
+- **Tune, geometry only (today's rule, 8 bins per piece), single images / strips, found of 204, 0 wrong place:**
+  first pass (direction) 41 / 64 at 2,460 km2; second pass (dense count) 55 single images at 2,460 km2.
+- **Lists for the image check** (512 bins per piece, 100 best merged hypotheses): the true group is in the list for
+  140-143 single images and 135 strips of 204 at 2,460 km2 (tune); on the report part 93 / 109 of 203. The image check
+  of the imgcheck agent found 93 / 107 of 203 at 2,460 km2 on the report part (best 100), 0 wrong place, 0 control
+  acceptances (lead's message).
+- **Report part (203 queries, second pass, today's rule):** single images 51 / 32 / 20 and strips 61 / 29 / 20 found at
+  100 / 625 / 2,460 km2, 0 wrong place, 0 control answers.
+- **Decision:** more verified bins put the true group first more often, but today's ratio rule then refuses more. The
+  bound's local term has no factor for the number of places tested (found on tune; option `nfa_local_ref_fits`, off by
+  default, LiDAR identity checked). A bound with that factor scales on tune, but its tune threshold fails on the report
+  part (8 wrong places at 100 km2): not safe as a geometry-only decision.
+- **Losses of the lists:** the vote (the true bin not among the 512 verified bins of any piece) loses about 30 single
+  images and 30-48 strips of 204; the ordering by count 17-30; a lookup tolerance of 2.5 m lowers the vote loss for
+  single images (29 to 22 at 625 km2); 3 m does not help strips.
+- **Dropped:** weighted votes and finer vote cells (worse in every variant).
+
 ## 1. Method
 
 **Map in square pieces** (`src/ellipse_recog/aerial/pieces.py`). The map box is cut into squares of 5 km (the last
