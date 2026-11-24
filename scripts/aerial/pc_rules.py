@@ -17,6 +17,10 @@ PASSES = [
      'h24800_p5o200_dircd12k_b512'),
     ('second pass (dense count, query cap 4,096)', 3, 'h5000_single_dircd12kq4k_b512', 'h12500_p5_dircd12kq4k_b512',
      'h24800_p5o200_dircd12kq4k_b512'),
+    ('third pass (dense count, tolerance 2.5 m)', 0, 'h5000_single_dircd12k_h25_b512', 'h12500_p5_dircd12k_h25_b512',
+     'h24800_p5o200_dircd12k_h25_b512'),
+    ('third pass (dense count, cap 4,096, tolerance 3 m)', 3, 'h5000_single_dircd12kq4k_h30_b512',
+     'h12500_p5_dircd12kq4k_h30_b512', 'h24800_p5o200_dircd12kq4k_h30_b512'),
 ]
 
 
