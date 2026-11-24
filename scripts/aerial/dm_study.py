@@ -54,7 +54,7 @@ RMAX = 3.0
 
 FAMS = {'k2': (2, 'm'), 'k3': (3, 'm'), 'k3s': (3, 's'), 'k4': (4, 'm'), 'k4s': (4, 's'), 'k4drop': (4, 'drop'),
         'k5': (5, 'm')}
-GROUP = {'k2': 4, 'k3': 2, 'k3s': 1, 'k4': 4, 'k4s': 2, 'k4drop': 2, 'k5': 4}
+GROUP = {'k2': 4, 'k3': 2, 'k3s': 1, 'k4': 1, 'k4s': 2, 'k4drop': 2, 'k5': 2}
 # name: (family, angle rule, numbers in the key)
 VARIANTS = {
     'k2_d2': ('k2', 'rel', 3), 'k3': ('k3', None, 3), 'k3_dd1': ('k3', 'dd1', 4), 'k3_dd2': ('k3', 'dd', 5),
@@ -73,7 +73,7 @@ for _f, (_r, _form) in LEVELS.items():
     VARIANTS[_f] = (_f, None, {5: 7, 6: 9, 3: 15}[_form])
     VARIANTS[_f + '_dd'] = (_f, 'dd', {5: 7, 6: 9, 3: 15}[_form] + (5 if _form == 5 else 5 if _form == 6 else 8))
 # wider tolerances for keys with more numbers (the Euclidean distance of a true tuple grows with the numbers)
-TOLS_WIDE = [(3.5, 10.0), (4.0, 10.0), (5.0, 10.0), (4.0, 15.0)]
+TOLS_WIDE = [(3.5, 10.0), (4.0, 10.0), (4.0, 15.0)]
 VOTE_WIDE = [(4.0, 10.0)]
 
 

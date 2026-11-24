@@ -139,7 +139,7 @@ def main():
     ap.add_argument('--windows', type=int, default=20)
     ap.add_argument('--qstep', type=int, default=4, help='queries of the chance part (every n-th)')
     a = ap.parse_args()
-    torch.cuda.set_per_process_memory_fraction(1.0 / (torch.cuda.get_device_properties(0).total_memory / 2 ** 30))
+    torch.cuda.set_per_process_memory_fraction(0.3 / (torch.cuda.get_device_properties(0).total_memory / 2 ** 30))
     mz = np.load(MAP)
     xm = mz['xyz'].astype(np.float64)
     pk = np.load(PACK)
@@ -154,6 +154,8 @@ def main():
     kf_obj = [np.unique(v[v >= 0]) for v in kf_obj]
     rng = np.random.default_rng(0)
     rows, chance = [], []
+    centres = xm[rng.choice(len(xm), a.windows, replace=False)]
+    wcache = {}
     fams = sorted({v[0] for v in VARS.values()}, key=str)
     for qi in range(nq):
         xq = xq_all[off[qi]:off[qi + 1]]
@@ -191,15 +193,16 @@ def main():
             # chance: map tuples of windows far from the truth
             if qi % a.qstep == 0 and len(T):
                 kq = numbers(xq[T])                       # canonical order only (no near-tie orderings)
-                for w in range(a.windows):
-                    for _ in range(50):
-                        c = xm[rng.integers(len(xm))]
-                        if np.linalg.norm(c[:2] - p.mean(0)[:2]) > 500.0:
-                            break
-                    mw = build_kf(xm, kf_obj, kft.query_ball_point(c[:2], 140.0), fam, c, 100.0)
-                    if not len(mw):
+                for w, c in enumerate(centres):
+                    if np.linalg.norm(c[:2] - p.mean(0)[:2]) <= 500.0:
                         continue
-                    km = numbers(xm[mw])
+                    if (w, fam) not in wcache:                 # map tuples of the window (fixed windows, cached)
+                        mw_ = build_kf(xm, kf_obj, kft.query_ball_point(c[:2], 140.0), fam, c, 100.0)
+                        wcache[(w, fam)] = (len(mw_), numbers(xm[mw_]) if len(mw_) else None)
+                    nmw, km = wcache[(w, fam)]
+                    if not nmw:
+                        continue
+                    mw = np.zeros(nmw)
                     for v, (k, cols, _) in VARS.items():
                         if k != fam:
                             continue
