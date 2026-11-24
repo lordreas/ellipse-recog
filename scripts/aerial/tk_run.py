@@ -68,6 +68,11 @@ def main():
     ap.add_argument('--gpu-gb', type=float, default=7.0)
     ap.add_argument('--batch', type=int, default=64)
     ap.add_argument('--part', default='tune', choices=['tune'])        # no report-part run this night
+    ap.add_argument('--scale-test', action='store_true',
+                    help='unknown flight height: the query (and count set) coordinates are divided by a factor s, '
+                         'log-uniform in --srange, fixed per frame (seed = frame); the truth scale is s')
+    ap.add_argument('--srange', type=float, nargs=2, default=[0.5, 2.0], help='prior range of the scale (free forms)')
+    ap.add_argument('--swidth', type=float, default=0.1, help='width of a scale slice of the vote (log scale)')
     a = ap.parse_args()
     cfg, run = load_config(a.config)
     form = KT.parse_form(a.form)
@@ -97,6 +102,17 @@ def main():
     height = float(run.get('height', 80.0))
     Qs = queries(a.part, a.strips, V[a.qvariant], height, run.get('height_source', 'nominal'), every=a.every,
                  limit=a.limit, with_dir=True, cvar=V[a.count_variant] if a.count_variant else None)
+    if a.scale_test:                                   # the method gets the query in units of an unknown height
+        lo_s, hi_s = np.log(a.srange[0]), np.log(a.srange[1])
+        for st in a.strips:
+            for r in Qs[st]:
+                f = float(np.exp(np.random.default_rng(int(r['frame'])).uniform(lo_s, hi_s)))
+                r['q'] = r['q'] / f
+                if r['cq'] is not None:
+                    r['cq'] = r['cq'] / f
+                r['s'] = r['s'] * f
+    if a.scale_test and not form.free:
+        raise SystemExit('--scale-test needs a scale-free form (k3f-..., k4f-...)')
     qside = {st: [KT.query_side(r['q'], r['qdir'], form, cfg) for r in Qs[st]] for st in a.strips}
     for st in a.strips:
         ns = np.array([len(q['idx']) for q in qside[st]])
@@ -110,12 +126,13 @@ def main():
                 exclude_flight=a.exclude_flight, single=a.single, part=a.part, strips=a.strips, n=grid.n.tolist(),
                 map_dir=a.map_dir, lo=grid.lo.tolist(), hi=grid.hi.tolist(), map_dir_pieces=mdir_pieces,
                 prefixes=[p for p in PREFIXES if p <= a.B], form=a.form, form_numbers=form.numbers,
-                ktuples=dict(form.__dict__), every=a.every, limit=a.limit)
+                ktuples=dict(form.__dict__), every=a.every, limit=a.limit, scale_test=a.scale_test,
+                srange=a.srange if form.free else None, swidth=a.swidth if form.free else None)
     json.dump(meta, open(f'{rdir}/meta.json', 'w'), indent=1, default=str)
     first = True
-    for p in pieces:
-        if all(os.path.exists(f'{rdir}/s{st}/{p:04d}.npz') for st in a.strips):
-            continue
+
+    def load(p):
+        """Host part of a piece (read, directions, count set, map tuples); runs one piece ahead in a thread."""
         tl = time.perf_counter()
         if a.single:
             x = PC.box_landmarks(a.map, a.half)
@@ -126,7 +143,7 @@ def main():
                 x, md = x[k], md[k]
                 kc = flight_keep(cnt[0])
                 cnt = (cnt[0][kc], cnt[1][kc])
-            own, ids = None, None
+            own, ids, c01 = None, None, (lo, hi, 0)
         else:
             z = np.load(f'{mdir_pieces}/{p:04d}.npz')
             x, ids = z['x'], z['gid']
@@ -136,21 +153,43 @@ def main():
             cnt = PC.piece_count_set(z['c0'], z['c1'], a.margin, a.half, a.count_variant)
             if md is None or cnt is None:
                 raise SystemExit(f'piece {p}: directions or count set not complete')
+            c01 = (z['c0'], z['c1'], p)
         read_s = time.perf_counter() - tl
-        pe = KT.KPiece(x, md, form, cfg, select=sel, own=own, ids=ids, count_x=cnt[0], count_dir=cnt[1])
-        pe.c0, pe.c1, pe.p = (lo, hi, 0) if a.single else (z['c0'], z['c1'], p)
+        ms = KT.map_side(x, md, form, cfg, own=own, ids=ids, select=sel)
+        return dict(x=x, md=md, cnt=cnt, own=own, ids=ids, c01=c01, read_s=read_s, ms=ms,
+                    host_s=time.perf_counter() - tl)
+
+    from concurrent.futures import ThreadPoolExecutor
+    todo = [p for p in pieces if not all(os.path.exists(f'{rdir}/s{st}/{p:04d}.npz') for st in a.strips)]
+    ex = ThreadPoolExecutor(max_workers=1)
+    fut = ex.submit(load, todo[0]) if todo else None
+    for ip, p in enumerate(todo):
+        tw = time.perf_counter()
+        L = fut.result()
+        wait_s = time.perf_counter() - tw
+        fut = ex.submit(load, todo[ip + 1]) if ip + 1 < len(todo) else None
+        x, md, cnt, read_s = L['x'], L['md'], L['cnt'], L['read_s']
+        pe = KT.KPiece(x, md, form, cfg, select=sel, own=L['own'], ids=L['ids'], count_x=cnt[0], count_dir=cnt[1],
+                       ms=L['ms'])
+        del L['ms']
+        pe.c0, pe.c1, pe.p = L['c01']
         be = pe.backend
         info = dict(p=p, read_s=read_s, load_s=pe.load_s, gpu_s=pe.gpu_s, n_tuples=pe.n_tuples, n_landmarks=len(x),
                     map_bytes=pe.map_bytes, select=pe.select, build=pe.info, c0=np.asarray(pe.c0).tolist(),
-                    c1=np.asarray(pe.c1).tolist())
+                    c1=np.asarray(pe.c1).tolist(), host_s=L['host_s'], wait_s=wait_s)
         log(f'piece {p}: {len(x)} landmarks, {pe.n_tuples} map tuples ({form.k} points), read {read_s:.1f} s, '
-            f'build {pe.info["build_s"]:.1f} s, load {pe.load_s:.1f} s, map on GPU {pe.map_bytes / 2 ** 20:.0f} MB')
+            f'build {pe.info["build_s"]:.1f} s (host part {L["host_s"]:.1f} s, waited {wait_s:.1f} s), '
+            f'GPU load {pe.load_s:.1f} s, map on GPU {pe.map_bytes / 2 ** 20:.0f} MB')
         if first:                                        # warm-up (kernel compilation), not recorded
             st0 = a.strips[0]
             be.q = qside[st0][0]
             r = Qs[st0][0]
-            PC.run_piece(pe, PC.lift(r['q']), min(a.B, 64), a.order, (8,), truth=None, qdir=r['qdir'],
-                         count_q=(r['cq'], r['cqd']))
+            if form.free:
+                KT.run_piece_scale(pe, PC.lift(r['q']), min(a.B, 64), a.order, (8,), truth=None, qdir=r['qdir'],
+                                   count_q=(r['cq'], r['cqd']), srange=a.srange, width=a.swidth)
+            else:
+                PC.run_piece(pe, PC.lift(r['q']), min(a.B, 64), a.order, (8,), truth=None, qdir=r['qdir'],
+                             count_q=(r['cq'], r['cqd']))
             first = False
         for st in a.strips:
             res = []
@@ -159,13 +198,25 @@ def main():
                 be.q = q
                 be.last = dict(n_all=0, n_test=0, n_voting=0, probes=0)
                 inside = bool(grid.index(r['t'][None])[0] == p)
-                o = PC.run_piece(pe, PC.lift(r['q']), a.B, a.order, tuple(b for b in PREFIXES if b <= a.B),
-                                 truth=(r['R'], r['t']), oracle_count=inside or a.single, compact=True,
-                                 chooser='lattice', qdir=r['qdir'], count_q=(r['cq'], r['cqd']), batch=a.batch)
+                prefixes = tuple(b for b in PREFIXES if b <= a.B)
+                if form.free:
+                    o = KT.run_piece_scale(pe, PC.lift(r['q']), a.B, a.order, prefixes, truth=(r['R'], r['t'], r['s']),
+                                           qdir=r['qdir'], count_q=(r['cq'], r['cqd']), batch=a.batch,
+                                           srange=a.srange, width=a.swidth)
+                else:
+                    o = PC.run_piece(pe, PC.lift(r['q']), a.B, a.order, prefixes, truth=(r['R'], r['t']),
+                                     oracle_count=inside or a.single, compact=True, chooser='lattice', qdir=r['qdir'],
+                                     count_q=(r['cq'], r['cqd']), batch=a.batch)
                 o['candidates_dir'] = int(be.last['n_voting'])
                 o['k_test'] = int(be.last['n_test'])
                 res.append(o)
             arr = pack(res, a.B)
+            if form.free:
+                gsc = np.full((len(res), a.B), np.nan)
+                for i, o in enumerate(res):
+                    gsc[i, :len(o['g_scale'])] = o['g_scale'][:a.B]
+                arr['g_scale'] = gsc
+                arr['slices'] = np.array([o['slices'] for o in res])
             arr['frame'] = np.array([r['frame'] for r in Qs[st]])
             arr['k_sets'] = np.array([q['sets'] for q in qside[st]])
             arr['k_orderings'] = np.array([len(q['idx']) for q in qside[st]])

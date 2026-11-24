@@ -268,7 +268,7 @@ def query_side(xy: np.ndarray, qdir: np.ndarray | None, form: Form, cfg) -> dict
     th = (np.asarray(qdir, np.float64)[idx] if qdir is not None else np.full(idx.shape, np.nan))
     dn = dir_numbers(th, P, form)
     valid = (L > 1e-6) & np.isfinite(geo).all(1)
-    ti, idx, geo, dn = ti[valid], idx[valid], geo[valid], dn[valid]
+    ti, idx, geo, dn, L = ti[valid], idx[valid], geo[valid], dn[valid], L[valid]
     key = key_numbers(geo, dn, form, radius)
     po = np.arange(len(idx))
     if form.key_dirs and len(idx):                     # probes across the wrap of each direction number
@@ -288,7 +288,7 @@ def query_side(xy: np.ndarray, qdir: np.ndarray | None, form: Form, cfg) -> dict
     rep = idx[:, [0, 1, 1]] if k == 2 else idx[:, :3]
     multi = bool(len(ti)) and bool((np.bincount(ti) > 1).any())
     return dict(sets=len(sets), ti=ti, idx=idx, rep=rep.astype(np.int32), geo=geo, dn=dn, key=key, probe_ord=po,
-                multi=multi, ms=(time.perf_counter() - t0) * 1e3, n=n, qdir=qdir)
+                multi=multi, ms=(time.perf_counter() - t0) * 1e3, n=n, qdir=qdir, L=L)
 
 
 # ---- map side -----------------------------------------------------------------------------------------------------
@@ -313,7 +313,7 @@ def map_side(x: np.ndarray, mdir: np.ndarray | None, form: Form, cfg, own=None, 
         anchors = np.flatnonzero((x[:, 0] >= lo[0]) & (x[:, 0] < hi[0]) & (x[:, 1] >= lo[1]) & (x[:, 1] < hi[1]))
     sets = tuple_sets(x, anchors, k, int(cfg.take), rnb, smin, smax)
     t1 = time.perf_counter()
-    T, G, DN = [], [], []
+    T, G, DN, LL = [], [], [], []
     for s in range(0, len(sets), 1 << 20):
         ss = sets[s:s + (1 << 20)].astype(np.int64)
         if k == 2:
@@ -332,15 +332,17 @@ def map_side(x: np.ndarray, mdir: np.ndarray | None, form: Form, cfg, own=None, 
         T.append(tt[ok].astype(np.int32))
         G.append(geo[ok].astype(np.float32))
         DN.append(dn[ok].astype(np.float32))
+        LL.append(L[ok].astype(np.float32))
     T = np.concatenate(T) if T else np.zeros((0, k), np.int32)
     G = np.concatenate(G) if G else np.zeros((0, 2 * k - 3), np.float32)
     DN = np.concatenate(DN) if DN else np.zeros((0, form.n_dir if form.dmode != 'fit' else 0), np.float32)
+    LL = np.concatenate(LL) if LL else np.zeros(0, np.float32)
     key = key_numbers(G.astype(np.float64), DN.astype(np.float64), form, radius)
     info = dict(sets=int(len(sets)), owned=int(len(T)), build_sets_s=t1 - t0)
     if select and len(T):
         gt = T if ids is None else np.asarray(ids)[T]
         rows, sel = select_map_tuples(gt, key, select, radius)
-        T, G, DN, key = T[rows], G[rows], DN[rows], key[rows]
+        T, G, DN, key, LL = T[rows], G[rows], DN[rows], key[rows], LL[rows]
         info['select'] = dict(limit=sel.get('limit'), removed_share=sel.get('removed_share'))
     if k == 2 and len(T):                              # pairs: both orderings, numbers of the reversed one recomputed
         T = np.concatenate([T, T[:, ::-1]])
@@ -348,13 +350,14 @@ def map_side(x: np.ndarray, mdir: np.ndarray | None, form: Form, cfg, own=None, 
         geo, _ = geo_numbers(P, form.free)
         th = np.asarray(mdir, np.float64)[T] if mdir is not None else np.full(T.shape, np.nan)
         G = geo.astype(np.float32)
+        LL = np.hypot(*(P[:, 1] - P[:, 0]).T).astype(np.float32)
         DN = dir_numbers(th, P, form).astype(np.float32)
         key = key_numbers(G.astype(np.float64), DN.astype(np.float64), form, radius)
     rep = T[:, [0, 1, 1]] if k == 2 else T[:, :3]
     info.update(rows=int(len(T)), build_s=time.perf_counter() - t0)
     if log:
         log(f'k-tuples {form}: {info}')
-    return dict(T=T, geo=G, dn=DN, key=key, rep=np.ascontiguousarray(rep, np.int32), info=info)
+    return dict(T=T, geo=G, dn=DN, key=key, rep=np.ascontiguousarray(rep, np.int32), info=info, L=LL)
 
 
 # ---- GPU: the front of pieces.run_piece ---------------------------------------------------------------------------
@@ -364,7 +367,7 @@ class KGrid:
     distinct pairs)."""
 
     def __init__(self, be, key: np.ndarray, rep: np.ndarray, mgeo: np.ndarray, mdn: np.ndarray, form: Form,
-                 radius: float, chunk: int = 512):
+                 radius: float, chunk: int = 512, mL: np.ndarray | None = None):
         import torch
         from ..gpu.lookup_inplace import InplaceGrid
         self.be, self.form, self.radius = be, form, float(radius)
@@ -385,6 +388,9 @@ class KGrid:
             if form.dmode in ('rel', 'diff') and mdn.shape[1] else None
         self.chunk = int(chunk)
         self.M = len(key)
+        # scale-free forms: |AB| of every map tuple (the scale of a candidate and the test of the scale range)
+        self.mL = torch.as_tensor(mL[lay], dtype=torch.float32, device=dev).contiguous() \
+            if form.free and mL is not None else None
 
     def lookup_cols(self, key):
         """The numbers of the lookup: the first ``lk`` of the key, zero columns up to 4 (numpy or torch)."""
@@ -427,6 +433,10 @@ class KGrid:
                 d = be.qgeo[o] - self.mgeo[row]
                 ok &= (d * d).sum(1) <= np.float32(self.radius * self.radius)
                 del d
+            if self.mL is not None and be.srange is not None:   # scale-free: the scale of the candidate in the range
+                ls = torch.log(self.mL[row] / be.qL[o])
+                ok &= (ls >= be.srange[0]) & (ls <= be.srange[1])
+                del ls
             if self.mdn is not None:                   # the direction numbers, circular, NaN passes
                 d = torch.remainder(be.qdn[o] - self.mdn[row], PERIOD)
                 d = torch.minimum(d, PERIOD - d)
@@ -473,7 +483,9 @@ class KBackend:
         self.xm = torch.as_tensor(xm, device='cuda').contiguous()
         self.T = len(ms['T'])
         radius = float(form.radius or cfg.hash_radius)
-        self.grid = KGrid(self, ms['key'], ms['rep'], ms['key'][:, :form.n_geo], ms['dn'], form, radius)
+        self.grid = KGrid(self, ms['key'], ms['rep'], ms['key'][:, :form.n_geo], ms['dn'], form, radius,
+                          mL=ms.get('L'))
+        self.srange = None                     # scale-free forms: (lo, hi) of log(scale) of a candidate (the prior)
         self.objects = K.count_grid(xm, cfg.count_radius, self.xm)
         self.radii = torch.as_tensor(np.asarray(cfg.pool_radii, np.float64), device='cuda')
         self.n_ang = int(round(2 * math.pi / math.radians(cfg.vote_angle_deg)))
@@ -497,6 +509,7 @@ class KBackend:
         self.qdn = torch.as_tensor(q['dn'], dtype=torch.float32, device=x.device)
         self.po = torch.as_tensor(q['probe_ord'], dtype=torch.int64, device=x.device)
         self.qti = torch.as_tensor(q['ti'], dtype=torch.int64, device=x.device)
+        self.qL = torch.as_tensor(q['L'], dtype=torch.float32, device=x.device)
         if q.get('qdir') is not None:
             self.qdir = torch.as_tensor(np.asarray(q['qdir'], np.float32), device=x.device).contiguous()
         self.last = dict(n_all=0, n_test=0, n_voting=0, probes=0)
@@ -520,13 +533,14 @@ class KPiece(_piece_base()):
 
     def __init__(self, x: np.ndarray, mdir: np.ndarray | None, form: Form, cfg, select: dict | None = None,
                  own=None, ids=None, count_x: np.ndarray | None = None, count_dir: np.ndarray | None = None,
-                 chance: bool = True, log=None):
+                 chance: bool = True, log=None, ms: dict | None = None):
         import torch
         from ..core.decision import chance_table
         from .pieces import GpuCount, lift
         t0 = time.perf_counter()
         self.cfg, self.form = cfg, form
-        ms = map_side(x, mdir, form, cfg, own=own, ids=ids, select=select, log=log)
+        if ms is None:                                 # ``ms``: the map side built beforehand (prefetch)
+            ms = map_side(x, mdir, form, cfg, own=own, ids=ids, select=select, log=log)
         self.info = ms['info']
         self.select = ms['info'].get('select')
         self.n_tuples = len(ms['T'])
@@ -557,3 +571,227 @@ class KPiece(_piece_base()):
                 if self.dir_count > 0 else None
         self.gpu_s = time.perf_counter() - t1
         self.load_s = time.perf_counter() - t0
+
+
+# ---- unknown scale: the vote with a scale axis ----------------------------------------------------------------------
+def similarity_2d(q: np.ndarray, m: np.ndarray, w: np.ndarray):
+    """Weighted 2D similarity fits m ~ s R q + t of many groups at once: q, m (G, n, 2), w (G, n) 0/1. Returns
+    (s, theta, t (G, 2), ok) with ok = at least 3 pairs and a spread."""
+    n = w.sum(1)
+    nn = np.maximum(n, 1)[:, None]
+    mq = (w[..., None] * q).sum(1) / nn
+    mm = (w[..., None] * m).sum(1) / nn
+    qc, mc = q - mq[:, None], m - mm[:, None]
+    a = (w * (qc[..., 0] * mc[..., 0] + qc[..., 1] * mc[..., 1])).sum(1)
+    b = (w * (qc[..., 0] * mc[..., 1] - qc[..., 1] * mc[..., 0])).sum(1)
+    vq = (w * (qc ** 2).sum(-1)).sum(1)
+    th = np.arctan2(b, a)
+    s = np.hypot(a, b) / np.maximum(vq, 1e-30)
+    c, sn = np.cos(th), np.sin(th)
+    t = mm - s[:, None] * np.stack([c * mq[:, 0] - sn * mq[:, 1], sn * mq[:, 0] + c * mq[:, 1]], -1)
+    ok = (n >= 3) & (vq > 1e-6) & np.isfinite(s)
+    return s, th, t, ok
+
+
+def run_piece_scale(pe, x_np: np.ndarray, B: int, order: str = 'stable', prefixes=(8, 32, 128, 512), truth=None,
+                    qdir=None, n_running: int = 32, count_q=None, batch: int = 64, srange=(0.5, 2.0),
+                    width: float = 0.1) -> dict:
+    """``pieces.run_piece`` for a scale-free form (the query scale is not given; the prior range ``srange`` of the
+    scale is). The scale of a candidate is |AB| map / |AB| query; the vote has a scale axis of slices of ``width`` in
+    log scale with a stride of width / 2 (each candidate in the two nearest slices, as the two vote grids): in slice j
+    the query is scaled by its centre s_j and the candidates of the slice are fitted, voted, chosen and verified by the
+    unchanged stages; the B bins with the most votes over all slices are chosen (the lattice rule inside a slice;
+    no suppression across slices). Each verified group gets a 2D similarity fitted on its matches (scale, heading,
+    translation) and is counted there (direction test, count set). ``truth`` = (R (2, 2), t (2,), s): oracle numbers
+    only. Extra output: g_scale (fitted scale of every group)."""
+    import torch
+    from ..core.decision import NFA_SHIFTS, chance_at
+    from ..gpu import kernels_scale as KS
+    from . import pieces as PC
+    be = pe.backend
+    cfg, opt = be.cfg, be.opt
+    N = len(x_np)
+    out = dict(n=N, candidates=0, fits=0, bins=0, chosen=0, ms=0.0, ms_vote=0.0, ms_choose=0.0, ms_verify=0.0,
+               gpu_peak=0.0, g_count=np.zeros(0, np.int64), g_votes=np.zeros(0, np.int64), g_pairs=np.zeros(0, np.int64),
+               g_t=np.zeros((0, 3)), g_head=np.zeros(0), g_bvotes=np.zeros(0, np.int64), g_key=np.zeros(0, np.int64),
+               top=np.full(len(prefixes), -1), top_p=np.full(len(prefixes), np.nan),
+               top_shc=np.zeros((len(prefixes), len(NFA_SHIFTS)), np.int64),
+               votes_true=0, n_more=-1, rank_chosen=-1, oc_pairs=-1, oc_count=-1, oc_t=np.full(3, np.nan),
+               oc_head=np.nan, count_at_true=-1, n_members_list=0, n_regroup_list=0, candidates_dir=-1,
+               g_count_geo=np.zeros(0, np.int64), rt_idx=np.full(n_running, -1), rt_p=np.full(n_running, np.nan),
+               rt_shc=np.zeros((n_running, len(NFA_SHIFTS)), np.int64), g_scale=np.zeros(0), slices=0)
+    if N < max(int(opt['min_landmarks']), 4) or be.T == 0:
+        return out
+    lo_s, hi_s = math.log(srange[0]), math.log(srange[1])
+    half = width / 2
+    be.srange = (lo_s - half, hi_s + half)
+    torch.cuda.synchronize()
+    torch.cuda.reset_peak_memory_stats()
+    t0 = time.perf_counter()
+    x = be.upload(np.asarray(x_np, np.float64))
+    pool, ntup = be.pool(x)
+    h, good = be.descriptors(x, pool, ntup)
+    cand, n_all = be.grid.candidates(h, good, None)
+    del h, good
+    out['candidates'], out['candidates_dir'] = int(n_all), int(len(cand))
+    qd = torch.as_tensor(np.asarray(qdir, np.float64), device=x.device) if qdir is not None else None
+    tol = math.radians(pe.dir_count) if pe.dir_count > 0 else None
+    xcnt, qcnt = x, qd
+    if pe.count_set:
+        xcnt = torch.as_tensor(PC.lift(count_q[0]), device=x.device)
+        qcnt = torch.as_tensor(np.asarray(count_q[1], np.float64), device=x.device)
+    if not len(cand):
+        out['ms'] = (time.perf_counter() - t0) * 1e3
+        return out
+    slot = (cand >> 32) & 0xffff
+    u = torch.log(be.grid.mL[cand & 0xffffffff].double() / be.qL[slot // 6].double()) / half
+    j0 = torch.floor(u).long()
+    del u, slot
+    jlo, jhi = math.floor(lo_s / half) - 1, math.ceil(hi_s / half) + 1
+    nfits = torch.zeros(1, dtype=torch.int64, device=x.device)
+    inv_cell, inv_ang = 1.0 / float(cfg.vote_cell), 1.0 / be.ang_step
+    S, U0, V0, U1, V1 = [], [], [], [], []
+    for j in range(jlo, jhi + 1):
+        sel = (j0 == j) | (j0 + 1 == j)
+        if not bool(sel.any()):
+            continue
+        C = cand[sel].contiguous()
+        sj = math.exp(j * half)
+        xj = (x * sj).contiguous()
+        ok = torch.empty(len(C), dtype=torch.int32, device=x.device)
+        (ub0, v0), (ub1, v1) = [KS.grid_votes(C, ok, nfits, g, g == 1, pool, xj, be.grid.tup, be.xm,
+                                              float(cfg.fit_radius), inv_cell, inv_ang, be.n_ang) for g in (0, 1)]
+        jj = len(S)
+        tag = (3 * jj) << 6
+        S.append(dict(C=C, ok=ok, x=xj, s=sj, j=j))
+        U0.append(ub0 + tag)
+        V0.append(v0)
+        U1.append(ub1 + tag)
+        V1.append(v1)
+    del j0
+    out['fits'] = int(nfits.item())
+    out['slices'] = len(S)
+    ub0, v0, ub1, v1 = (torch.cat(a) for a in (U0, V0, U1, V1))
+    del U0, V0, U1, V1
+    out['bins'] = len(ub0) + len(ub1)
+    torch.cuda.synchronize()
+    t1 = time.perf_counter()
+    out['ms_vote'] = (t1 - t0) * 1e3
+    if not len(ub0):
+        out['ms'] = (t1 - t0) * 1e3
+        return out
+    cell, ang = float(cfg.vote_cell), be.ang_step
+    gkey, gv = PC.choose_lattice(ub0, v0, ub1, v1, B, be.n_ang, order)
+    torch.cuda.synchronize()
+    t2 = time.perf_counter()
+    out['ms_choose'] = (t2 - t1) * 1e3
+    G = len(gkey)
+    kzf = (((gkey & ~(1 << 62)) >> 6) & 4095) - 2048
+    gjj = torch.round(kzf.double() / 3).long()
+    gk = gkey - ((3 * gjj) << 6)
+    gjj_np = gjj.cpu().numpy()
+    go = np.zeros((G, 27))
+    vts = np.zeros(G, np.int64)
+    mts = np.zeros((G, N, 2), np.int64)
+    gs_slice = np.zeros(G)
+    nm = nr = 0
+    for jj in np.unique(gjj_np):
+        Sj = S[int(jj)]
+        idx = np.flatnonzero(gjj_np == jj)
+        k0, k1, m0 = PC.cand_keys(be, Sj['C'], pool, Sj['x'])
+        gsrt = torch.sort(gk[torch.as_tensor(idx, device=x.device)]).values
+        mem = torch.nonzero(PC._member(k0, gsrt) | PC._member(k1, gsrt))[:, 0]
+        cid = pe.objcell[m0.long()]
+        del k0, k1, m0
+        D = float(np.sqrt((np.asarray(x_np, np.float64) ** 2).sum(1)).max()) * Sj['s'] + float(opt['regroup']) + 1e-6
+        for b0 in range(0, len(idx), batch):
+            ib = idx[b0:b0 + batch]
+            o, v, mt, (a_, b_) = PC._verify(pe, Sj['x'], pool, Sj['C'], Sj['ok'],
+                                           gk[torch.as_tensor(ib, device=x.device)].contiguous(), N, mem, cid, D)
+            go[ib], vts[ib] = o, v
+            mts[ib] = mt.cpu().numpy()
+            gs_slice[ib] = Sj['s']
+            nm, nr = nm + a_, nr + b_
+        del mem, cid
+    t3 = time.perf_counter()
+    out['ms_verify'] = (t3 - t2) * 1e3
+    out['n_members_list'], out['n_regroup_list'] = nm, nr
+    # the similarity of every group on its matches (unscaled query, map), then the count there
+    nmatch = go[:, 2].astype(np.int64)
+    w = (np.arange(N)[None, :] < nmatch[:, None]).astype(np.float64)
+    qi = np.where(w > 0, mts[..., 0], 0)
+    mi = np.where(w > 0, mts[..., 1], 0)
+    xq2 = np.asarray(x_np, np.float64)[:, :2]
+    xm2 = pe.xm[:, :2]
+    s, th, tt, okf = similarity_2d(xq2[qi], xm2[mi], w)
+    Rf = go[:, 15:24].reshape(-1, 3, 3)
+    th = np.where(okf, th, np.arctan2(Rf[:, 1, 0], Rf[:, 0, 0]))
+    s = np.where(okf, s, gs_slice)
+    tt = np.where(okf[:, None], tt, go[:, 24:26])
+    R3 = np.zeros((G, 3, 3))
+    R3[:, 0, 0], R3[:, 0, 1], R3[:, 1, 0], R3[:, 1, 1] = s * np.cos(th), -s * np.sin(th), s * np.sin(th), s * np.cos(th)
+    R3[:, 2, 2] = 1.0
+    t3v = np.c_[tt, np.zeros(G)]
+    cnt_geo = go[:, 1].astype(np.int64)
+    cnt = pe.counter.count(R3, t3v, xcnt, qcnt, tol).astype(np.int64) if G else np.zeros(0, np.int64)
+    pfac = min(1.0, 2 * tol / pe.dir_period) if tol is not None else 1.0
+    out.update(chosen=G, g_count=cnt, g_votes=vts, g_pairs=go[:, 0].astype(np.int64), g_t=t3v,
+               g_head=th, g_bvotes=gv.cpu().numpy(), g_key=gkey.cpu().numpy(), g_count_geo=cnt_geo, g_scale=s)
+
+    def local_term(top):
+        if not (bool(opt.get('nfa_local', False)) and cnt[top] > 0):
+            return np.zeros(len(NFA_SHIFTS), np.int64)
+        Rp = np.repeat(R3[top][None], len(NFA_SHIFTS), 0)
+        tp = t3v[top][None] + np.c_[NFA_SHIFTS, np.zeros(len(NFA_SHIFTS))]
+        return pe.counter.count(Rp, tp, xcnt, qcnt, tol)
+
+    for k, b in enumerate(prefixes):
+        m = min(b, G)
+        if not m:
+            continue
+        top = int(np.lexsort((-vts[:m], -cnt[:m]))[0])
+        out['top'][k] = top
+        out['top_p'][k] = chance_at(pe.chance, t3v[top]) * pfac if pe.chance is not None else np.nan
+        out['top_shc'][k] = local_term(top)
+    r = 0
+    best = None
+    for gi in range(G):
+        if best is None or cnt[gi] > cnt[best] or (cnt[gi] == cnt[best] and vts[gi] > vts[best]):
+            best = gi
+            if r < n_running:
+                out['rt_idx'][r] = gi
+                out['rt_p'][r] = chance_at(pe.chance, t3v[gi]) * pfac if pe.chance is not None else np.nan
+                kk = [j for j, b in enumerate(prefixes) if out['top'][j] == gi]
+                out['rt_shc'][r] = out['top_shc'][kk[0]] if kk else local_term(gi)
+            r += 1
+    out['ms'] = (time.perf_counter() - t0) * 1e3
+    out['gpu_peak'] = torch.cuda.max_memory_allocated() / 2 ** 20
+    if truth is not None:                              # ---- oracle numbers (evaluation only)
+        Rt, tt_, st = truth
+        ht = float(math.atan2(Rt[1, 0], Rt[0, 0]))
+        lst = math.log(st)
+        near_s = [jj for jj, Sj in enumerate(S) if abs(Sj['j'] * half - lst) <= half + 1e-12]
+        bestv = 0
+        for ub, v in ((ub0, v0), (ub1, v1)):
+            kz = (((ub & ~(1 << 62)) >> 6) & 4095) - 2048
+            ujj = torch.round(kz.double() / 3).long()
+            sel = torch.zeros(len(ub), dtype=torch.bool, device=ub.device)
+            for jj in near_s:
+                sel |= ujj == jj
+            if bool(sel.any()):
+                c = PC.bin_centres(ub[sel] - ((3 * ujj[sel]) << 6), cell, ang)
+                nrr = PC.near_truth(c, tt_, ht, cell, ang)
+                if bool(nrr.any()):
+                    bestv = max(bestv, int(v[sel][nrr].max().item()))
+        out['votes_true'] = bestv
+        if bestv > 0:
+            out['n_more'] = int((v0 > bestv).sum().item() + (v1 > bestv).sum().item())
+            c = PC.bin_centres(gk, cell, ang)
+            nrr = PC.near_truth(c, tt_, ht, cell, ang) & torch.as_tensor(np.isin(gjj_np, near_s), device=c.device)
+            if bool(nrr.any()):
+                out['rank_chosen'] = int(torch.nonzero(nrr)[0, 0].item())
+        R3t = np.eye(3)
+        R3t[:2, :2] = st * np.asarray(Rt)
+        out['count_at_true'] = int(pe.counter.count(R3t[None], np.r_[tt_, 0.0][None], xcnt, qcnt, tol)[0])
+    del cand, ub0, v0, ub1, v1, pool, x, S
+    return out

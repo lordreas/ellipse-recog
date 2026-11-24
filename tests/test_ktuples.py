@@ -111,3 +111,19 @@ def test_query_side_orderings_cover_the_map_tuple():
     # every query set that the map also holds appears in the map's canonical order among the query orderings
     hit = [t for t in mk if tuple(sorted(t)) in sets_q]
     assert hit and all(t in qk for t in hit)
+
+
+def test_similarity_2d():
+    rng = np.random.default_rng(0)
+    q = rng.normal(0, 20, (5, 30, 2))
+    s = np.array([0.5, 1, 1.3, 2, 0.8])
+    th = np.array([0.1, -2, 3, 1, 0.5])
+    R = np.stack([np.stack([np.cos(th), -np.sin(th)], -1), np.stack([np.sin(th), np.cos(th)], -1)], -2)
+    t = rng.normal(0, 100, (5, 2))
+    m = s[:, None, None] * np.einsum('gij,gnj->gni', R, q) + t[:, None]
+    w = np.ones((5, 30))
+    w[0, 10:] = 0
+    m[0, 10:] = 1e6                                   # outside the weights: no effect
+    s2, th2, t2, ok = KT.similarity_2d(q, m, w)
+    assert ok.all() and np.allclose(s2, s) and np.allclose(t2, t)
+    assert np.allclose(np.remainder(th2 - th + np.pi, 2 * np.pi) - np.pi, 0)
