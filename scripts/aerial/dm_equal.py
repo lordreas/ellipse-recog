@@ -42,6 +42,8 @@ def main():
     for tdir in sorted(glob.glob(f'{D}/dm_chance_tk_q*m*')):
         tag = os.path.basename(tdir)[len('dm_chance_'):]
         tf = f'{D}/dm_true_{tag}.csv'
+        if not os.path.exists(tf) and tag.endswith('k4'):    # a chance run of one family (tag suffix)
+            tf = f'{D}/dm_true_{tag[:-2]}.csv'
         c = chance_table(tag)
         if c is None or not os.path.exists(tf):
             continue

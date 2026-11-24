@@ -17,7 +17,7 @@ run() { scripts/tools/mem_run.sh 4 "$lock" shared env -u PYTHONPATH OMP_NUM_THRE
           .venv/bin/python scripts/aerial/dm_study.py "$@"; }
 for qm in $QMS; do
   q=${qm%:*}; m=${qm#*:}
-  tag="tk_q${q}m${m}${suf}"
+  tag="tk_q${q}m${m}${suf}${TAGSUF:-}"
   if [ "$1" = true ]; then
     run --pass true --fams $FAMS --take "$q" --map-take "$m" --cap "$CAP" --wide --gpu-gb 0.8 --tag "$tag" \
       > "$D/dm_true_$tag.log" 2>&1
