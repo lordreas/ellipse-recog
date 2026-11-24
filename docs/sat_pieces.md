@@ -337,6 +337,24 @@ Reading:
 
 ## 8. Costs (per km2 of map and per query)
 
+**Cost table** (second pass, report-part runs, medians per query; times measured with other agents on the GPU, the
+lowest load of the night):
+
+| Map | Pieces | Landmarks | Map triples after the stop lists | Query | Candidates (before / after the direction filter) | Engine time per query | GPU peak | Host peak |
+|---|---|---|---|---|---|---|---|---|
+| 100 km2 | 1 | 487,614 | 6,358,169 | images | 33 M / 0.90 M | 0.18 s | 0.83 GB | 1.9 GB |
+| 100 km2 | 1 | | | strips (cap 4,096) | 92 M / 2.78 M | 0.26 s | 1.65 GB | 1.9 GB |
+| 625 km2 | 25 | 3,035,581 | 39,914,943 | images | 199 M / 5.78 M | 1.35 s | 0.24 GB | 2.1 GB |
+| 625 km2 | 25 | | | strips (cap 4,096) | 540 M / 17.5 M | 2.30 s | 0.46 GB | 2.1 GB |
+| 2,460 km2 | 100 (200 m overlap) | 11,838,151 | 176,044,704 | images | 909 M / 31.6 M | 5.61 s | 0.29 GB | 2.2 GB |
+| 2,460 km2 | 100 (200 m overlap) | | | strips (cap 4,096) | 2,550 M / 98.6 M | 11.2 s | 0.60 GB | 2.2 GB |
+
+Per km2 of map: 4,810 landmarks, 71,600 map triples after the stop lists with overlap (89,400 before), about 1.3 MB of
+map on the GPU if all pieces stay resident (18 bytes per triple; 3.2 GB for 2,460 km2), 2.9 MB on disk (32 bytes per
+triple before the stop list). Per query and km2: 0.37 M candidates (images; strips with cap 4,096: 1.0 M) before the
+direction filter, 2.3 ms (images) and 4.6 ms (strips) of engine time. Piece load (stop list, layout, chance table):
+8-9 s per piece of 25 km2; build 2.2 s per piece on one core.
+
 **Map.** 4,810 landmarks and 77,700 map triples per km2 before the stop list (2,460 km2: 11,838,151 landmarks,
 191,229,617 triples in 100 pieces; the single block build had 191,229,735, the difference is ties); with 200 m
 overlap 89,400 per km2 (220,053,894, +15%). After the stop list (20%) about 64,000 per km2. Disk: 32 bytes per triple
