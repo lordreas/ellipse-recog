@@ -49,7 +49,8 @@ FOUND_M = 3.0
 SLACK = 0.6                                       # cfg.order_slack of the engine
 FIT_R = 3.0
 CAP = 1024
-OPT = dict(cap=CAP, take=8, map_take=0, votes=True)                     # query cap and neighbours per anchor (options --cap, --take)
+OPT = dict(cap=CAP, take=8, map_take=0, votes=True, sim=False, qscale=1.0)
+SCALE_RANGE = (0.45, 2.2)                         # scale gate of the unknown-height option (prior 0.5-2)                     # query cap and neighbours per anchor (options --cap, --take)
 RMAX = 3.0
 
 FAMS = {'k2': (2, 'm'), 'k3': (3, 'm'), 'k3s': (3, 's'), 'k4': (4, 'm'), 'k4s': (4, 's'), 'k4drop': (4, 'drop'),
@@ -109,16 +110,26 @@ def angle_dev(rule, relq, relm, dq=None, dm=None, th=None):
 
 
 # ---- data ----------------------------------------------------------------------------------------------------------
-def load_queries():
+def load_queries(strip: int = 0):
+    """strip > 0: strips of 2 strip + 1 images in the frame of the middle one (``queries.strip_points``, the image
+    motion; directions turned by it); the found / lost split stays that of the single images."""
     ref = pd.read_csv(f'{OUT}/results/{REF}.csv')
     V = tomllib.load(open(f'{REPO}/configs/aerial/variants.toml', 'rb'))
     var = V['d_harris05_d5k_ow4_z19']
     F, M = Frames(), Mount.load()
     z = np.load(f'{OUT}/results/pc-hyp1000-{REF}-ordnfa.npz')
     out = []
+    allf = list(Q.cached_frames())
+    motion = Q.motion_table() if strip else None
     for fr in ref.frame.astype(int):
-        q, _, _ = Q.frame_points(fr, var)
-        qd = np.asarray(Q.frame_dirs(fr, var), np.float64)
+        if strip:
+            j = allf.index(fr)
+            fs = allf[max(0, j - strip):j + strip + 1]
+            q, _, _, _, qd = Q.strip_points(fs, fr, var, motion, with_dir=True)
+            qd = np.asarray(qd, np.float64)
+        else:
+            q, _, _ = Q.frame_points(fr, var)
+            qd = np.asarray(Q.frame_dirs(fr, var), np.float64)
         R, t, s = F.true_similarity(fr, M, 80.0)
         qm = q * float(F.agl[fr]) / 80.0                  # metres as the engine sees the query (measured height)
         p = s * q @ R.T + t                               # true map positions
@@ -312,8 +323,12 @@ def candidates(qs_list, ms_: MapSet, rmax=RMAX, max_pairs=None):
     d_all = torch.cat([qs['d_t'] for _, qs in parts]) if len(parts) > 1 else parts[0][1]['d_t']
     r_all = torch.cat([qs['rel_t'] for _, qs in parts]) if len(parts) > 1 else parts[0][1]['rel_t']
     out = dict(qid=torch.as_tensor(qid, device=dev, dtype=torch.int32)[I], dist=Dd.half())
-    th, t, rms = D.fit2d(P_all[I], ms_.Pm[J])
-    out['gate'] = rms <= FIT_R
+    if OPT['sim']:                                     # unknown height: similarity fit, scale gate, scale bins
+        th, t, rms, sc = D.fit2d(P_all[I], ms_.Pm[J], similarity=True)
+        out['gate'] = (rms <= FIT_R) & (sc >= SCALE_RANGE[0]) & (sc <= SCALE_RANGE[1])
+    else:
+        th, t, rms = D.fit2d(P_all[I], ms_.Pm[J])
+        out['gate'] = rms <= FIT_R
     del rms
     relq, relm = r_all[I], ms_.relm[J]
     for rule in ('rel', 'dd1', 'dd'):
@@ -322,6 +337,9 @@ def candidates(qs_list, ms_: MapSet, rmax=RMAX, max_pairs=None):
     out['dev_fit'] = angle_dev('fit', None, None, d_all[I].double(), ms_.Dm[J].double(), th).half()
     out['k0'] = D.bin_keys(th, t, 0)
     out['k1'] = D.bin_keys(th, t, 1)
+    if OPT['sim']:                                     # the scale bin above the grid bit (bits 35-40)
+        out['k0'] = out['k0'] | (D.scale_bin(sc, 0) << 35)
+        out['k1'] = out['k1'] | (D.scale_bin(sc, 1) << 35)
     out['fc'] = ms_.fcore[J] if ms_.fcore is not None else torch.ones(len(J), dtype=torch.bool, device=dev)
     if ms_.box is not None:
         lo, hi = ms_.box
@@ -525,17 +543,17 @@ def pass_chance(a, qs_all, ms):
                             continue
                         us, cs = [], []
                         for g in (0, 1):                   # the grids have disjoint keys (grid bit)
-                            kk = torch.cat([(cc['qid'][mv].long() << 36) | cc[f'k{g}'][mv] for cc in cl
+                            kk = torch.cat([(cc['qid'][mv].long() << 42) | cc[f'k{g}'][mv] for cc in cl
                                             for mv in [variant_mask(cc, v, r, an) & cc['tin']]])
                             u, cnt = torch.unique(kk, return_counts=True)
                             del kk
                             us.append(u.cpu().numpy())
                             cs.append(cnt.cpu().numpy())
                         u, cnt = np.concatenate(us), np.concatenate(cs)
-                        qq = u >> 36
+                        qq = u >> 42
                         for n, qi in enumerate(grp):
                             s = qq == n
-                            ks, vs = u[s] & ((1 << 36) - 1), cnt[s]
+                            ks, vs = u[s] & ((1 << 42) - 1), cnt[s]
                             res[('hist', v, r, an, qi)] = np.bincount(vs) if len(vs) else np.zeros(1, np.int64)
                             if len(vs) > 300:
                                 vcut = int(np.partition(vs, len(vs) - 300)[len(vs) - 300])
@@ -570,13 +588,18 @@ def main():
     ap.add_argument('--take', type=int, default=8, help='neighbours per anchor (query and map)')
     ap.add_argument('--map-take', type=int, default=0, help='neighbours per anchor on the map side (0 = --take)')
     ap.add_argument('--no-votes', action='store_true', help='chance pass: candidates only')
+    ap.add_argument('--qscale', type=float, default=1.0, help='query coordinates times this factor (wrong height)')
+    ap.add_argument('--sim', action='store_true', help='similarity fit, scale gate 0.45-2.2 and scale bins (10%%)')
+    ap.add_argument('--strip', type=int, default=0, help='strips of 2 n + 1 images (query cap: pass --cap 4096)')
     a = ap.parse_args()
-    OPT.update(cap=a.cap, take=a.take, map_take=a.map_take, votes=not a.no_votes)
+    OPT.update(cap=a.cap, take=a.take, map_take=a.map_take, votes=not a.no_votes, sim=a.sim, qscale=a.qscale)
     import torch
     torch.cuda.set_per_process_memory_fraction(a.gpu_gb / (torch.cuda.get_device_properties(0).total_memory / 2 ** 30))
     MAX_PAIRS[0] = int(a.gpu_gb * 2_000_000)
     torch.set_num_threads(3)
-    qs_all = load_queries()
+    qs_all = load_queries(a.strip)
+    for q in qs_all:                                  # option: the height is wrong by this factor
+        q['qm'] = q['qm'] * a.qscale
     if a.queries:
         qs_all = qs_all[:a.queries]
     print(f'{len(qs_all)} queries, {sum(q["in300"] for q in qs_all)} in the best 300 of {REF} (ordnfa)', flush=True)

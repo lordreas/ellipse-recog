@@ -154,8 +154,9 @@ def wrap90(a):
 
 
 # ---- fit and bins (torch) ------------------------------------------------------------------------------------------
-def fit2d(Pq, Pm):
-    """Rigid 2D fit (torch, (n, k, 2) each, float64): heading, t (n, 2), rms residual."""
+def fit2d(Pq, Pm, similarity: bool = False):
+    """Rigid 2D fit (torch, (n, k, 2) each, float64): heading, t (n, 2), rms residual. ``similarity``: also the
+    scale (least squares), returned as a fourth value (the rigid fit returns only three)."""
     import torch
     cq, cm = Pq.mean(1), Pm.mean(1)
     a, b = Pq - cq[:, None], Pm - cm[:, None]
@@ -165,11 +166,25 @@ def fit2d(Pq, Pm):
     h10 = (a[..., 1] * b[..., 0]).sum(1)
     th = torch.atan2(h01 - h10, h00 + h11)
     c, s = torch.cos(th), torch.sin(th)
+    if similarity:
+        sc = torch.sqrt((h00 + h11) ** 2 + (h01 - h10) ** 2) / (a ** 2).sum((1, 2)).clamp_min(1e-12)
+        c, s = c * sc, s * sc
     t = torch.stack([cm[:, 0] - (c * cq[:, 0] - s * cq[:, 1]), cm[:, 1] - (s * cq[:, 0] + c * cq[:, 1])], 1)
     px = c[:, None] * Pq[..., 0] - s[:, None] * Pq[..., 1] + t[:, :1]
     py = s[:, None] * Pq[..., 0] + c[:, None] * Pq[..., 1] + t[:, 1:]
     rms = torch.sqrt((((px - Pm[..., 0]) ** 2 + (py - Pm[..., 1]) ** 2)).mean(1))
+    if similarity:
+        return th, t, rms, sc
     return th, t, rms
+
+
+SCALE_STEP = math.log(1.1)                          # scale bins of the unknown-height option (10%)
+
+
+def scale_bin(sc, g: int):
+    """Scale bin (6 bits, offset 32) of grid g, half a step shifted in grid 1, as the other numbers."""
+    import torch
+    return (torch.floor(torch.log(sc) / SCALE_STEP + (0.5 if g else 0.0)).long() + 32).clamp(0, 63)
 
 
 def bin_keys(th, t, g: int):
@@ -214,24 +229,19 @@ def choose_greedy(keys: np.ndarray, votes: np.ndarray, vmin: int):
     lx = np.rint(c[:, 0] / (CELL / 2)).astype(np.int64)
     ly = np.rint(c[:, 1] / (CELL / 2)).astype(np.int64)
     la = np.rint(c[:, 2] / (ASTEP / 2)).astype(np.int64) % (2 * NANG)
+    ko = keys[o]
+    sb = (ko >> 35) & 63                                # scale bin (option of the unknown height; 0 otherwise)
+    ls = np.where(sb > 0, 2 * sb + 1 - ((ko >> 34) & 1), 0)
+    ds_list = (-1, 0, 1) if np.any(sb > 0) else (0,)
     chosen = set()
     out = []
     vv = votes[o]
     for i in range(len(o)):
-        x, y, a = int(lx[i]), int(ly[i]), int(la[i])
-        hit = False
-        for dx in (-1, 0, 1):
-            for dy in (-1, 0, 1):
-                for da in (-1, 0, 1):
-                    if (x + dx, y + dy, (a + da) % (2 * NANG)) in chosen:
-                        hit = True
-                        break
-                if hit:
-                    break
-            if hit:
-                break
+        x, y, a, sc = int(lx[i]), int(ly[i]), int(la[i]), int(ls[i])
+        hit = any((x + dx, y + dy, (a + da) % (2 * NANG), sc + ds) in chosen
+                  for dx in (-1, 0, 1) for dy in (-1, 0, 1) for da in (-1, 0, 1) for ds in ds_list)
         if not hit:
-            chosen.add((x, y, a))
+            chosen.add((x, y, a, sc))
             out.append(int(vv[i]))
     return np.asarray(out, np.int64)
 
