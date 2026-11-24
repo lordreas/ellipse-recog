@@ -631,3 +631,7 @@ the field `score`, every piece read a complete count set):
 - strips (2 m, cap 4,096) and the single images of the reported variant (2 m), rewritten offline in the tail order
   (`scripts/aerial/pc_order_report.sh`): `pc-hyp1000-pc-report-<map>-dircd12kq4k-g512-s3[-nim]-ordnfa.npz` and
   `pc-hyp1000-pc-report-<map>-dircd12k-g512-s0[-nim]-ordnfa.npz`.
+
+Geometry only, variant 2 report run (single images, 2.5 m, today's rule at 8 bins per piece; 203 queries): found 47 /
+28 / 21 at 100 / 625 / 2,460 km2, 0 wrong place, 0 control answers (2 m: 51 / 32 / 20). The lists are scored by the
+imgcheck agent with its frozen thresholds; this document does not evaluate them.
