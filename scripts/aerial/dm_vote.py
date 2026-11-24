@@ -121,7 +121,7 @@ def main():
                 row['true_all_pool'] = float(tt.in_pool.sum())
                 row['true_all_tol'] = float(tt.in_tol.sum())
                 row['kept_share'] = row['true_all_tol'] / max(row['true_all_found'], 1)
-            if (r, an) in VOTE_TOLS and len(tt):
+            if any(('chosen', v, r, an, qids[0]) in res for res in R) and len(tt):
                 ver = {B: [] for B in (128, 512, 2048)}
                 thr = []
                 for qi, fr in enumerate(frames):
