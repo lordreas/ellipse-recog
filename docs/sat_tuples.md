@@ -155,3 +155,80 @@ Reading:
   and of the 512th chosen bin of the piece that holds the truth): 4 points no cap 2.5 m 5 / 11 / 24 against 4 / 5 / 6;
   3.5 m 11 / 23 / 44 against 10 / 12 / 14; triples 10.75 / 17 / 26 against 6 / 7 / 8; pairs 7 / 9 / 14 against 6 / 6 / 6;
   the triple reference at 625 and 2,460 km2 (pieces of 25 km2) 11 / 17 / 26 against 6 / 6 / 7.
+
+## 6. Unknown flight height (scale-free forms)
+
+**Protocol.** The query corners (and the dense count set of the query) are divided by a factor f, log-uniform in
+[0.5, 2], fixed per frame (seed = frame number), after the rangefinder scaling of the reference; the truth scale is f.
+The method knows only the prior range [0.5, 2] (flight height 40 to 160 m for 80 m nominal). The detected corners stay
+the same points: a real higher flight would also change the corners themselves (not simulated).
+
+**Method** (`ktuples.run_piece_scale`, option of the front; the stages are the engine's). Lookup on the shape numbers
+(coordinates divided by |AB|, tolerance 0.06), direction test (relative to AB, 10 deg), and the scale of the candidate
+(|AB| map / |AB| query) inside the prior range (widened by half a slice). The vote has a scale axis: slices of 10% in
+log scale with a stride of 5% (each candidate in the two nearest slices, as the two vote grids in position); in slice j
+the query is scaled by the slice centre and the candidates of the slice are fitted, voted and verified by the unchanged
+stages (fits: twice the voting candidates). The 512 bins with the most votes over all slices are chosen (the lattice
+rule inside a slice). Each verified group gets a 2D similarity fitted on its matches (scale, heading, translation)
+and is counted there (direction test, dense count set): the count uses the fitted scale.
+
+**Results at 100 km2** (tune, single map, 512 bins; control = the map without the flight area; scale error = fitted /
+true scale of the top group when it is the true place):
+
+| Form | Scale | Numbers | Voting candidates (fits) | Found (8 bins) | True in best 100 / 300 (count; tail) | Control answers | Fitted / true scale, median (quartiles) | Engine ms per query (median, under load) |
+|---|---|---|---|---|---|---|---|---|
+| `k3-fit` | known | 3 + 3 | 1.90 M | 107 | 173 / 174; 174 / 175 | 0 | - | 684 |
+| `k3f-rel012-r0.06` | unknown, 0.5 to 2 | 2 + 3 | 2.42 M (4.84 M) | 85 | 142 / 143; 143 / 143 | 0 | 0.976 (0.955 - 0.996) | 1,873 |
+| `k4-rel0123` (cap 1,024) | known | 5 + 4 | 0.022 M | 38 | 123 / 124; 124 / 124 | 0 | - | 597 |
+| `k4f-rel0123-r0.06` (cap 1,024) | unknown, 0.5 to 2 | 4 + 4 | 0.035 M (0.070 M) | 33 | 81 / 81; 81 / 81 | 0 | 0.976 (0.957 - 1.005) | 791 |
+
+**The scale offset.** Both scale-free forms fit 0.976 times the scale that the rangefinder gives (the scale of every
+known-scale run). ORACLE check (`scripts/aerial/tk_scalecheck.py`, 204 tune queries, count with directions on the dense
+count set at the true pose): the median count over the queries is largest at 0.97 times the rangefinder scale (55
+against 51 at 1.00); the best factor per query has a median of 0.99 (quartiles 0.96 - 1.01). So the rangefinder
+scale is about 1 to 3% too large on average; a scale refit per group could help the known-scale method too (not
+tested).
+
+## 11. Commands (from the worktree root; tune part only)
+
+    export BOREAS_ROOT=/home/leonard/git/ellipse-recog/data/boreas WORK_ROOT=/home/leonard/git/ellipse-recog/data/work
+    # one run (GPU lock, memory limit, slot a = single map, b = pieces; cap GPU_GB, default 4.5 GB):
+    bash scripts/aerial/tk_job.sh <tag> --form <form> --half 5000 --single [--exclude-flight] [--scale-test]
+    bash scripts/aerial/tk_job.sh <tag> --form <form> --half 12500                      # 25 pieces
+    bash scripts/aerial/tk_job.sh <tag> --form <form> --half 24800 --overlap 200 --every 2   # 100 pieces, 102 queries
+    # a batch with controls and evaluation (100 = single map + control map; 625 / 2460 = pieces, control by omission):
+    [EXTRA="--scale-test"] bash scripts/aerial/tk_batch.sh <100|625|2460> <form> [<form> ...]
+    bash scripts/aerial/tk_path.sh <form> ...                                           # 100 km2 without control
+    bash scripts/aerial/tk_eval.sh <tag> <run id> [<control tag> | none]                # CSVs, lists (count, tail)
+    env -u PYTHONPATH uv run python scripts/aerial/tk_table.py <tag>:<run id>[:<tail run id>] ... [--subset-of <tag>]
+    env -u PYTHONPATH uv run python scripts/aerial/tk_votes.py <tag> ...                  # ORACLE vote record
+    env -u PYTHONPATH uv run python scripts/aerial/tk_funnel.py --forms <form> ... --radius 2.5 3.5   # ORACLE funnel
+    env -u PYTHONPATH uv run python scripts/aerial/tk_scalecheck.py                      # ORACLE scale check
+    env -u PYTHONPATH uv run python scripts/aerial/tk_plot.py <table.csv>                 # the plot
+    NMAX=1000 NS="100 300" bash scripts/aerial/tk_ic.sh <run id prefix> ordnfa           # image check (frozen protocol)
+    env -u PYTHONPATH uv run pytest -q -p no:warnings tests/test_ktuples.py
+
+## 3. All forms at 100 km2 (tune, single map, 512 bins per piece; numbers = geometric + direction numbers)
+
+Recomputed from the per-query files by `scripts/aerial/tk_table.py` (results/tk-table-100km2.csv). Found = today's
+rule at 8 bins; count / tail = true place among the first 100 / 300 hypotheses of the merged list in count or tail
+order; true_verified = a true group among the verified groups. Engine ms per query median, under load (the GPU ran 4
+to 5 other jobs). k3f / k4f: scale unknown (section 6). 'nan' control: no control run.
+
+| map_km2 | form | numbers | enumerated | voting | ms | gpu_mb | found | near | wrong | control_answers | count_100 | count_300 | tail_100 | tail_300 | true_verified |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 100 | k2-rel01-key | 3 | 21.19 M | 8.36 M | 518 | 1705 | 89 | 0 | 0 | 0 | 170 | 170 | 170 | 170 | 170 |
+| 100 | k3-diff1 | 4 | 68.20 M | 18.09 M | 660 | 2782 | 110 | 0 | 0 | 0 | 153 | 153 | 153 | 153 | 153 |
+| 100 | k3-diff12 | 5 | 68.20 M | 9.26 M | 636 | 1810 | 106 | 0 | 0 | 0 | 155 | 155 | 155 | 155 | 155 |
+| 100 | k3-fit | 6 | 68.20 M | 1.90 M | 684 | 2685 | 107 | 0 | 0 | 0 | 173 | 174 | 174 | 175 | 175 |
+| 100 | k3-fit-q99999 | 6 | 84.68 M | 2.58 M | 631 | 2443 | 104 | 0 | 0 | nan | 174 | 174 | 174 | 175 | 175 |
+| 100 | k4 | 5 | 1.94 M | 1.94 M | 382 | 1053 | 32 | 0 | 0 | 0 | 79 | 79 | 79 | 79 | 79 |
+| 100 | k4-rel0123 | 9 | 1.94 M | 21680 | 597 | 1051 | 38 | 0 | 0 | 0 | 123 | 124 | 124 | 124 | 124 |
+| 100 | k4-rel0123-q99999 | 9 | 11.78 M | 0.23 M | 341 | 1027 | 92 | 0 | 0 | 0 | 150 | 150 | 150 | 150 | 150 |
+| 100 | k5-q99999 | 7 | 6.28 M | 0.64 M | 863 | 1594 | 52 | 0 | 0 | nan | 96 | 96 | 96 | 96 | 96 |
+| 100 | k3f-rel012-r0.06 | 5 | 139.60 M | 2.42 M | 1873 | 4766 | 85 | 0 | 0 | 0 | 142 | 143 | 143 | 143 | 144 |
+| 100 | k4f-rel0123-r0.06 | 8 | 4.21 M | 35134 | 791 | 1010 | 33 | 0 | 0 | 0 | 81 | 81 | 81 | 81 | 81 |
+
+Not run: `k3` (3 numbers, the triple without direction): 68 M voting candidates per query at 100 km2 need more than
+the 4.5 GB GPU cap of a job tonight (last night's run without direction, `aerial-tune-B5km-tri-cap64m`: 56 found at
+2 m without the dense count).

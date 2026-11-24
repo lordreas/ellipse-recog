@@ -1,6 +1,7 @@
 """Table of k-tuple runs (brief "tuples"; tune part only), recomputed from the per-query files and the lists.
 
-    env -u PYTHONPATH uv run python scripts/aerial/tk_table.py <tag>:<run id> [...] [--md out.md] [--csv out.csv]
+    env -u PYTHONPATH uv run python scripts/aerial/tk_table.py <tag>:<run id>[:<run id of the tail list>] [...]
+        [--md out.md] [--csv out.csv] [--subset-of <tag>]
 
 Per run: numbers of the form, candidates per query (median; enumerated = lookup output, voting = after the test),
 fits, engine time per query (median, sum over the pieces, under load), GPU peak; today's rule at 8 bins per piece:
@@ -47,12 +48,12 @@ def coverage(path: str, qz, ns=(1, 100, 300, 1000), frames=None) -> dict:
     return out
 
 
-def row(tag: str, rid: str, strip: int = 0, frames=None) -> dict:
+def row(tag: str, rid: str, strip: int = 0, frames=None, tail_rid: str | None = None) -> dict:
     meta = json.load(open(f'{OUT}/pieces_runs/{tag}/meta.json'))
     qz = np.load(f'{OUT}/pieces_runs/{tag}/s{strip}/queries.npz')
     sub = (lambda d: d[d.frame.isin(frames)]) if frames is not None else (lambda d: d)
     km2 = (2 * meta['half'] / 1000) ** 2
-    r = dict(run=rid, map_km2=round(km2), form=meta.get('form', 'k3-fit (pc_run)'), numbers=meta.get('form_numbers', 6),
+    r = dict(run=rid, map_km2=round(km2), form=meta.get('form', 'k3-fit'), numbers=meta.get('form_numbers', 6),
              queries=len(qz['frame']) if frames is None else int(np.isin(qz['frame'], list(frames)).sum()))
     g8 = f'{RES}/{rid}-g8-s{strip}.csv'
     g512 = f'{RES}/{rid}-g512-s{strip}.csv'
@@ -68,7 +69,7 @@ def row(tag: str, rid: str, strip: int = 0, frames=None) -> dict:
         d = sub(pd.read_csv(g512))
         r['true_verified'] = int((d.true_rank >= 0).sum())
     cnt = coverage(f'{RES}/pc-hyp1000-{rid}-g512-s{strip}.npz', qz, frames=frames)
-    tail = coverage(f'{RES}/pc-hyp1000-{rid}-g512-s{strip}-ordnfa.npz', qz, frames=frames)
+    tail = coverage(f'{RES}/pc-hyp1000-{tail_rid or rid}-g512-s{strip}-ordnfa.npz', qz, frames=frames)
     for n in (1, 100, 300, 1000):
         r[f'count_{n}'] = cnt[n]
         r[f'tail_{n}'] = tail[n]
@@ -92,9 +93,9 @@ def main():
         frames = set(int(f) for f in np.load(q)['frame'])
     rows = []
     for s in a.runs:
-        tag, rid = s.split(':')
+        tag, rid, *tl = s.split(':')
         try:
-            rows.append(row(tag, rid, a.strip, frames))
+            rows.append(row(tag, rid, a.strip, frames, tl[0] if tl else None))
         except FileNotFoundError as e:
             print(f'{s}: {e}')
     df = pd.DataFrame(rows)

@@ -26,27 +26,28 @@ def main():
     a = ap.parse_args()
     df = pd.read_csv(a.table)
     col = f'{a.order}_300'
-    df = df[df[col].notna() & df.voting.notna()]
+    df = df[df[col].notna() & df.voting.notna()].copy()
+    df['share'] = 100.0 * df[col] / df.queries                 # the 2,460 km2 runs use every second query
     os.makedirs(OUT, exist_ok=True)
-    fig, ax = plt.subplots(figsize=(7.5, 5))
+    fig, ax = plt.subplots(figsize=(9.5, 5))
     markers = {100: 'o', 625: 's', 2460: '^'}
     forms = list(dict.fromkeys(df.form))
     cmap = plt.get_cmap('tab10')
     for i, f in enumerate(forms):
         d = df[df.form == f].sort_values('map_km2')
         n = int(d.numbers.iloc[0])
-        ax.plot(d.voting, d[col], '-', color=cmap(i % 10), lw=1, alpha=0.6)
+        ax.plot(d.voting, d.share, '-', color=cmap(i % 10), lw=1, alpha=0.6)
         for _, r in d.iterrows():
-            ax.plot(r.voting, r[col], markers.get(int(r.map_km2), 'x'), color=cmap(i % 10), ms=7,
+            ax.plot(r.voting, r.share, markers.get(int(r.map_km2), 'x'), color=cmap(i % 10), ms=7,
                     label=f'{f} ({n} numbers)' if _ == d.index[0] else None)
     for km2, m in markers.items():
         if (df.map_km2 == km2).any():
             ax.plot([], [], m, color='grey', label=f'{km2:,} km2')
     ax.set_xscale('log')
     ax.set_xlabel('voting candidates per query (median)')
-    ax.set_ylabel(f'true place among the best 300 ({a.order} order), of 204')
+    ax.set_ylabel(f'true place among the best 300 ({a.order} order), % of queries')
     ax.set_title('Tuple forms: list coverage against candidates (tune, single images)')
-    ax.legend(fontsize=7, loc='lower left')
+    ax.legend(fontsize=7, loc='upper left', bbox_to_anchor=(1.01, 1.0))
     ax.grid(alpha=0.3)
     out = a.out or f'{OUT}/tuples_{a.order}300_vs_candidates.png'
     fig.tight_layout()

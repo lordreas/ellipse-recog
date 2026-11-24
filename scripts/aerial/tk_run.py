@@ -73,6 +73,8 @@ def main():
                          'log-uniform in --srange, fixed per frame (seed = frame); the truth scale is s')
     ap.add_argument('--srange', type=float, nargs=2, default=[0.5, 2.0], help='prior range of the scale (free forms)')
     ap.add_argument('--swidth', type=float, default=0.1, help='width of a scale slice of the vote (log scale)')
+    ap.add_argument('--no-oracle', action='store_true', help='no oracle numbers in run_piece (their bin centres of all '
+                                                             'bins need much GPU memory for forms with many candidates)')
     ap.add_argument('--claim', action='store_true', help='share the pieces with other processes of the same run '
                                                          '(a claim file per piece)')
     a = ap.parse_args()
@@ -219,7 +221,8 @@ def main():
                                            qdir=r['qdir'], count_q=(r['cq'], r['cqd']), batch=a.batch,
                                            srange=a.srange, width=a.swidth)
                 else:
-                    o = PC.run_piece(pe, PC.lift(r['q']), a.B, a.order, prefixes, truth=(r['R'], r['t']),
+                    o = PC.run_piece(pe, PC.lift(r['q']), a.B, a.order, prefixes,
+                                     truth=None if a.no_oracle else (r['R'], r['t']),
                                      oracle_count=inside or a.single, compact=True, chooser='lattice', qdir=r['qdir'],
                                      count_q=(r['cq'], r['cqd']), batch=a.batch)
                 o['candidates_dir'] = int(be.last['n_voting'])
