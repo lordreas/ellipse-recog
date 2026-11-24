@@ -309,7 +309,26 @@ separate map without the flight area (`-nimmap`), 625 and 2,460 km2 the flight p
 `results/pc-hyp[1000]-pc-report-<map>-<variant>-g512-s<0|3>[-nim|-nimmap].npz`; per-query CSVs
 `results/pc-report-*.csv`. No choice was made on report results. Every piece read a complete count set.
 
-(counts in section 7d at the end of the night)
+**Counts of the report part** (`scripts/aerial/pc_report_table.py`; 203 queries; thresholds frozen on tune; strips at
+2,460 km2 are added when that run ends):
+
+| Query | Map | today's rule (8 bins): found / near / wrong / control answers | scaled bound (128 bins, tune threshold): found / wrong / control | ORACLE: true group in the first 1 / 5 / 20 / 100 / 300 / 1,000 |
+|---|---|---|---|---|
+| images | 100 km2 | 51 / 0 / 0 / 0 | 70 / **8** / **6** | 87 / 90 / 95 / 97 / 97 / 97 |
+| images | 625 km2 | 32 / 0 / 0 / 0 | 63 / **3** / **3** | 66 / 79 / 83 / 90 / 96 / 101 |
+| images | 2,460 km2 | 20 / 0 / 0 / 0 | 54 / 0 / 0 | 59 / 76 / 87 / 93 / 97 / 102 |
+| strips | 100 km2 | 61 / 0 / 0 / 0 | 94 / **4** / **5** | 111 / 114 / 119 / 128 / 129 / 130 |
+| strips | 625 km2 | 29 / 0 / 0 / 0 | 82 / 0 / 0 | 85 / 100 / 105 / 115 / 122 / 130 |
+
+Reading:
+- Today's rule keeps 0 wrong place and 0 control answers on the report part at every size.
+- **The scaled bound with its tune threshold does not hold on the report part**: 8 wrong places and 6 control answers
+  for single images at 100 km2, 3 / 3 at 625 km2, 4 / 5 for strips at 100 km2. The threshold was set on the tune
+  control (0 answers of 204); the report part has other places (section 16 of docs/aerial_satellite.md: the report
+  part is harder, with another share of chance matches). As a geometry-only decision it is not safe.
+- The lists: the image check of the imgcheck agent (frozen thresholds, lead's message) found 94 / 92 / 97 single
+  images and 113 / 116 strips of 203 at 100 / 625 / 2,460 km2 and 100 / 625 km2, with 0 wrong place and 0 control
+  acceptances; the ORACLE ceiling of a list of 100 is 97 / 90 / 93 and 128 / 115.
 
 ## 8. Costs (per km2 of map and per query)
 
