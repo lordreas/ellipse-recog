@@ -298,6 +298,11 @@ True group among the first 1 / 5 / 20 / 100 / 300 / 1,000 merged hypotheses: 106
 110 / 123 / 138 / 154 / 162 / 171). Not in the list of 100: 42 = vote 22 + verification 3 + ordering 17 (2 m: 50 = 29 +
 4 + 18): the wider tolerance mostly reduces the loss in the vote.
 
+**Third pass, strips at 3 m** (`c64_q4k_h30_f10n10`, tune, 625 km2, runs `pc-tune-B12.5km-P5-dircd12kq4k-h30-*`):
+1.82 G candidates per query before the direction filter (2 m: 576 M), 5.2 s per query. True group among the first 1 /
+5 / 20 / 100 / 300 / 1,000: 115 / 132 / 150 / 160 / 168 / 173 (2 m: 119 / 136 / 148 / 162 / 168 / 173); not in the list
+of 100: 44 = vote 29 + verification 1 + ordering 14. The wider tolerance does not help the strips at this size.
+
 ## 7c. Report part (the one run with the lead's go)
 
 Variant fixed on tune by the lead: the second pass (direction filter and count 10 deg, dense count set d12k, lookup
