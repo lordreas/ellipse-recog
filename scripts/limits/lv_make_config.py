@@ -20,6 +20,11 @@ VARIANTS = {
     'lv2a3asc': dict(mode='alone', rule='compact3', take=8, order='span_asc'),
     'lv2a3rnd': dict(mode='alone', rule='compact3', take=8, order='random'),
     'lv2a3c4d3': dict(mode='alone', rule='compact3', take=8, cap=4096, min_dist=3.0),
+    'lv2a3c4k': dict(mode='alone', rule='compact3', take=8, cap=4096, key_tol=0.5),
+    'lv2f3c4k': dict(mode='fallback', rule='compact3', take=8, cap=4096, key_tol=0.5),
+    'lv2ap3': dict(mode='alone', rule='compact3', form='pairs', take=16, min_dist=3.0),
+    'lv2fp3': dict(mode='fallback', rule='compact3', form='pairs', take=16, min_dist=3.0),
+    'lv2ap3k': dict(mode='alone', rule='compact3', form='pairs', take=16, min_dist=3.0, key_tol=0.5),
 }
 
 

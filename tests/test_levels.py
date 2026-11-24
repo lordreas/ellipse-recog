@@ -52,6 +52,44 @@ def test_attributes_invariant():
     assert np.allclose(a['centroid'] @ R.T + np.array([5.0, -3.0, 0.0]), b['centroid'])
 
 
+def _cuda():
+    try:
+        import torch
+        return torch.cuda.is_available()
+    except Exception:
+        return False
+
+
+def test_level_backend_finds_the_pose():
+    """Level-2 triples and level-2 pairs on a synthetic 3D map: a query cut from the map, turned and shifted, gives
+    a group at the true pose with the level-1 count."""
+    import pytest
+    if not _cuda():
+        pytest.skip('needs CUDA')
+    from ellipse_recog.core.tuples import map_tuples
+    from ellipse_recog.core.types import EngineConfig
+    from ellipse_recog.gpu.backend_tri import TripleBackend
+    rng = np.random.default_rng(0)
+    xm = np.c_[rng.uniform(0, 300, (3000, 2)), rng.uniform(0, 5, 3000)]
+    cfg = EngineConfig(take=8, vote_dof='gravity', decision='nfa',
+                       extra=dict(tuple='triple_gravity', regroup=1.5, max_candidates=4000000, nfa_local=True))
+    tu, hs = map_tuples(xm, None, cfg)
+    be1 = TripleBackend(xm, tu, hs, cfg, lookup=dict(kind='inplace', fmt='none'))
+    c = np.array([150.0, 150.0])
+    sel = np.linalg.norm(xm[:, :2] - c, axis=1) < 50
+    th = 0.5
+    R = np.array([[np.cos(th), -np.sin(th), 0], [np.sin(th), np.cos(th), 0], [0, 0, 1]])
+    q = (xm[sel] - np.r_[c, 0]) @ R + rng.normal(0, 0.03, (int(sel.sum()), 3))
+    for lv in (dict(rule='compact2'), dict(rule='compact2', form='pairs', take=16, min_dist=3.0)):
+        lb = LV.LevelBackend(xm, cfg, lv)
+        r = lb.run(q, be1.objects)
+        assert r['groups'] > 0
+        top = int(np.argmax(r['count']))
+        assert np.linalg.norm(r['t'][top][:2] - c) < 0.5
+        assert abs(np.arctan2(r['R'][top][1, 0], r['R'][top][0, 0]) - th) < 0.02
+        assert r['count'][top] >= 0.9 * len(q)
+
+
 def test_level_triples_descriptor():
     rng = np.random.default_rng(5)
     c = np.c_[rng.uniform(0, 300, (300, 2)), np.zeros(300)]

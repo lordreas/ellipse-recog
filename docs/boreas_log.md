@@ -2496,3 +2496,19 @@ Details, tables and commands: [scale_limits.md](scale_limits.md) section 10. Run
   example the validation map); a larger map (500 km of drive) then gets a local term that grows with its fits.
 - Also in this night, outside the engine: `aerial/pieces.py` (the map in pieces; it calls the backend stages unchanged
   and adds a choose for more than 64 groups and a per-candidate bin-key pass in its own kernels).
+
+## 2026-11-24 — hash levels: level 2 (triples or pairs of triangle objects) before the level-1 vote (option, off by default; agent levels)
+
+- **New option `engine.extra['levels']`** (a table; off when absent) of `ours_gpu` with the triples: a level-1 triple
+  of the object rule (`compact<n>`: per anchor the n most compact valid pairs of its neighbours) is an OBJECT
+  (centroid, sorted side lengths, orientation); objects and level-2 tuples are built inside each map keyframe view and
+  joined; level-2 triples (or pairs) of objects are looked up on their centroid key, tested on the object attributes
+  (shape, orientation), fitted and voted on the centroids; a group is counted with the level-1 objects at its pooled
+  pose and refitted on the matched level-1 objects. `mode = "alone"` answers from level 2 only; `mode = "fallback"`
+  runs the level-1 vote when the decision refuses level 2 (the level-2 fits are added to the tests). Code:
+  `core/levels.py` (new), `methods/ours_gpu.py` (+35 lines: build at map load, `_levels_first`, the branch in
+  `_localize_vote`). Nothing in `gpu/`, `cpu/` or the other files of `core/` changed.
+- **Identity with the option off:** Glen Shields validation, `lv-id-gs-val` against `ref2-gpu-gs-val`
+  (`scripts/limits/compare.py`): `ours_gpu_tri_comb` 523 of 523 same status and class, no group count changed, pose
+  difference 0; `v3_quat_nb_q8` 523 of 523, no group count changed, largest pose difference 8.5e-14 m.
+- Results and use for LiDAR: `docs/sat_levels.md` section 5.

@@ -241,30 +241,35 @@ def view_levels(xm: np.ndarray, views, rule: str, rule1: tuple, lv: dict):
     objs = np.stack([ko >> 42, (ko >> 21) & m, ko & m], 1)
     at = attributes(xm, objs)
     c = at['centroid']
-    if len(objs) >= 1 << 21 and lv.get("form", "triples") != "pairs":
-        raise ValueError('view_levels: at most 2^21 objects')
     k2 = []
     pairs = lv.get('form', 'triples') == 'pairs'
+
+    def uniq(parts):                                   # unique rows of int32 arrays (sorted rows), one array
+        a = np.ascontiguousarray(np.concatenate(parts).astype(np.int32))
+        v = a.view(np.dtype((np.void, a.dtype.itemsize * a.shape[1])))
+        _, first = np.unique(v, return_index=True)
+        return a[np.sort(first)]
+    n_parts = 0
     for g in per:
         rows = np.searchsorted(ko, enc(g))
-        if pairs:                                      # level-2 pairs (key = row_a << 21 | row_b)
+        if pairs:                                      # level-2 pairs
             t = anchor_pairs(c[rows], int(lv['take']), float(lv['radius']), float(lv['min_span']),
                              float(lv['max_span']), min_dist=float(lv.get('min_dist', 0.0)))
-            if len(t):
-                t = np.sort(rows[t], axis=1)
-                k2.append((t[:, 0] << 31) | t[:, 1])
-            continue
-        t = anchor_triples(c[rows], int(lv['take']), float(lv['radius']), float(lv['min_span']), float(lv['max_span']),
-                           min_dist=float(lv.get('min_dist', 0.0)))
+        else:
+            t = anchor_triples(c[rows], int(lv['take']), float(lv['radius']), float(lv['min_span']),
+                               float(lv['max_span']), min_dist=float(lv.get('min_dist', 0.0)))
         if len(t):
-            k2.append(enc(np.sort(rows[t], axis=1)))
+            k2.append(np.sort(rows[t], axis=1).astype(np.int32))
+            n_parts += 1
+            if n_parts % 256 == 0:                     # views overlap: drop the repeats now and then (host memory)
+                k2 = [uniq(k2)]
     if pairs:
-        kk = np.unique(np.concatenate(k2)) if k2 else np.zeros(0, np.int64)
-        return objs, at, np.stack([kk >> 31, kk & ((1 << 31) - 1)], 1).astype(np.int32), None
+        T = uniq(k2) if k2 else np.zeros((0, 2), np.int32)
+        return objs, at, T[np.lexsort(T.T[::-1])], None
     if not k2:
         return objs, at, np.zeros((0, 3), np.int32), np.zeros((0, 5), np.float32)
-    kk = np.unique(np.concatenate(k2))
-    T = np.stack([kk >> 42, (kk >> 21) & m, kk & m], 1)
+    T = uniq(k2).astype(np.int64)
+    T = T[np.lexsort(T.T[::-1])]
     TS, HS = [], []
     for s in range(0, len(T), 1 << 21):
         t = T[s:s + (1 << 21)]

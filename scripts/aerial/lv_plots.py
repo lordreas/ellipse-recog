@@ -17,11 +17,11 @@ W = os.environ.get('WORK_ROOT', '/home/leonard/git/ellipse-recog/data/work')
 R = f'{W}/demos/aerial/results'
 FIG = f'{W}/demos/aerial/fig/night2'
 AREAS = {100: ('pc-tune-B5km-single-dircd12k_h25-g8-s0', 'lv-tune-B5km-single-c3t8z-g512-s0',
-               'lv-tune-B5km-single-c3t8z-fb-s0'),
+               'lv-tune-B5km-single-c3t8z-fb8-s0'),
          625: ('pc-tune-B12.5km-P5-dircd12k-h25-g8-s0', 'lv-tune-B12.5km-P5-c3t8z-g512-s0',
-               'lv-tune-B12.5km-P5-c3t8z-fb-s0'),
+               'lv-tune-B12.5km-P5-c3t8z-fb8-s0'),
          2460: ('pc-tune-B24.8km-P5o200-dircd12k-h25-g8-s0', 'lv-tune-B24.8km-P5o200-c3t8z-g512-s0',
-                'lv-tune-B24.8km-P5o200-c3t8z-fb-s0')}
+                'lv-tune-B24.8km-P5o200-c3t8z-fb8-s0')}
 
 
 def med(run, col):

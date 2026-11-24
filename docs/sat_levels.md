@@ -117,3 +117,50 @@ Reading:
   enumerate 75 M candidates per query at 25 km2 (8 times level 1), keep 3.0 M after the tests (9 times the level-1
   fits) and take 13 times the time. Their map holds 9.8 M pairs at 25 km2 (393,000 per km2, 5 times the level-1
   map), 0.6 GB of keys on the GPU; scaled to 2,460 km2: 970 M pairs (about 60 GB at 48 bytes per pair).
+
+## 5. LiDAR, Glen Shields validation (523 queries; reference `ref2-gpu-gs-val`, `ours_gpu_tri_comb`)
+
+**Identity with the option off** (rule 4): `lv-id-gs-val` (this branch, `configs/limits/limits_gs.toml`) against
+`ref2-gpu-gs-val` with `scripts/limits/compare.py`: `ours_gpu_tri_comb` 523 of 523 same status and class, no group
+count changed, pose difference 0; `v3_quat_nb_q8` 523 of 523, no group count changed, largest pose difference
+8.5e-14 m. (Recomputed by the lead from the result files.)
+
+**Map objects per keyframe view.** The LiDAR map tuples are built inside each keyframe view; objects built on the
+whole map are not those a scan sees (the 8 nearest map objects of an anchor include objects the scan does not see):
+on the whole map 2 of 105 sampled queries have a true level-2 triple (compact3), per view 70 of 105. So objects and
+level-2 tuples are built per view and joined (`core/levels.view_levels`).
+
+**ORACLE (LiDAR):** true level-2 tuples per query (found again within 0.8 m at the true pose; the map built the same
+objects and the same tuple; then the key 0.8 m, shape 1.2 m, orientation 15 deg). Every 5th query (105) unless said:
+
+| Level-2 form, object rule, neighbours | map objects | map level-2 tuples | queries with >= 1 true | after key, shape, orientation |
+|---|---|---|---|---|
+| triples, compact1, 8 | 202,297 | 3,623,080 | 48 | 48 |
+| triples, compact2, 8 | 381,190 | 6,081,054 | 62 | 62 |
+| triples, compact3, 8 | 556,749 | 7,931,429 | 70 | 70 |
+| triples, compact3, 8, min span 10 m | 556,749 | 3,345,346 | 43 | 41 |
+| triples, compact3, 8, neighbours at >= 3 m | 556,749 | 13,398,225 | 69 | 69 |
+| triples, compact3, 8, all 523 queries, uncapped / first 1,024 by span / first 4,096 | 556,749 | 7,931,429 | 337 / 217 / 337 | 335 / 215 / 335 |
+| pairs, compact1, 16 at >= 3 m | 202,297 | 2,050,524 | 66 | 66 |
+| pairs, compact3, 16 at >= 3 m | 556,749 | 5,926,230 | 76 | 76 |
+| pairs, all level-1 triples, 16 at >= 3 m | 4,181,876 | 21,774,064 | 81 | 81 |
+
+(The level-1 map: 68,699 objects, 3,346,806 triples after the stop list; the reference finds 391 of 523.)
+
+## 6. Levels 3 and 4 (brief step 5: not built in the engine)
+
+Level 2 gains nowhere in found queries (sections 3-5); it gains in voting candidates on LiDAR only. So level 3 was not
+built in the engine; one small ORACLE run shows what it would get (`scripts/limits/lv_oracle_l3.py`, Glen Shields
+validation, every 5th query, 105 queries, per keyframe view as section 5). Level-2 objects = the level-2 triples of the
+rule `compact<n>` on the level-1 object centroids; level 3 = the triple rule (8 neighbours, 4-60 m) on their
+centroids; a level-3 triple is true if its three level-2 objects are true and the map built the same triple (no key
+or attribute test: an upper bound).
+
+| Level-1 objects | level-2 objects | map level-2 objects | map level-3 triples | queries with >= 1 true: level 2 | level-2 object | level 3 |
+|---|---|---|---|---|---|---|
+| compact3 | compact1 | 473,850 | 5,712,651 | 70 | 51 | 12 |
+| compact3 | compact3 | 1,284,223 | 6,847,168 | 70 | 62 | 18 |
+
+A level-3 triple holds 9 level-1 objects (up to 27 points); its ceiling falls from 70 to 12-18 of 105 queries. Level 4
+was not counted: it needs 27 level-1 objects found again in one scan. This agrees with the user's expectation (no
+gain above level 2). Files: `data/work/demos/limits/tables/lv-oracle-l3-*.csv`.
