@@ -7,7 +7,7 @@ with the wider search of section 9 at the hypotheses whose first score is betwee
     # 2. the rule: stage 1 = the frozen rule; if it accepts nothing, the best second-look score among the gated
     #    hypotheses, accepted above a threshold from the same tail rule (1e-3 per query) fitted to the second-look scores
     #    of the wrong gated hypotheses (halves, and all tune lists of the query form)
-    env -u PYTHONPATH uv run python scripts/aerial/ic_second.py eval --s0 <second npz> ... --s3 <second npz> ...
+    env -u PYTHONPATH uv run python scripts/aerial/ic_second.py rule --s0 <second npz> ... --s3 <second npz> ...
 
 Second-look score: mean z of the three fields, best over heading offsets -6..6 deg (step 1.5 deg) with peak radius 6 m
 and ring 9-16 m (the same crop, correlation and fields as the frozen score). Output of step 1:
@@ -191,7 +191,7 @@ def cmd_eval(a):
                                      second_looks_per_query=float(np.mean([np.isfinite(s2[k, np.flatnonzero(d['valid'][k])[:N]]).sum() for k in range(Qn)])),
                                      ms_per_look=m2['ms_per_look']))
             # the pieces agent's controls (every hypothesis wrong), with the all-tune threshold
-            for (d, s1, s2, m2, thr1), name in zip(ctrl, (a.c0 if st == 's0' else a.c3)):
+            for (d, s1, s2, m2, thr1), name in zip(ctrl, (a.c0 if st == 's0' else a.c3) or []):
                 dec = decide(d, s1, s2, N, thr1, fit_all, d['valid'])
                 rows.append(dict(form=st, list=name, N=N, thr_mode='all tune (control)', thr2=fit_all,
                                  control_accepted=sum(1 for x in dec if x[2]),
@@ -210,7 +210,7 @@ def main():
     p = sub.add_parser('score')
     p.add_argument('--scores', required=True)
     p.add_argument('--nmax', type=int, default=300)
-    p = sub.add_parser('eval')
+    p = sub.add_parser('rule')
     p.add_argument('--s0', nargs='*')
     p.add_argument('--s3', nargs='*')
     p.add_argument('--c0', nargs='*', help='second-look files of the pieces agent controls, single images')

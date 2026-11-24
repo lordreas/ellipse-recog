@@ -474,6 +474,38 @@ hypotheses of every 10th tune query at 100 km2 (single images). The pose of a re
 - Cost: 9 headings and two peak radii make the score about 9 times slower (about 250 ms per hypothesis). It could be
   run only on the few best hypotheses by plain score. Not done; it would need its own frozen threshold.
 
+### 9.1 Candidate rule for a later run: a second look (tune lists only; not applied to any report list)
+
+Asked by the lead after the report strips (section 13) showed misses from pose errors. Rule: stage 1 = the frozen
+rule; if it accepts nothing, every hypothesis among the first N with a first score between 2.5 and the frozen
+threshold gets a second look (mean z, best over heading offsets -6..6 deg in steps of 1.5 deg, peak radius 6 m, ring
+9-16 m; GPU scorer); the best second-look score is accepted above a threshold from the same tail rule (1e-3 per query)
+fitted to the second-look scores of the wrong gated hypotheses, with M = the mean number of gated wrong hypotheses
+per query in place of N. Thresholds (all four tune lists of the form; halves give 5.05-6.08): single images 5.335
+(N = 100) / 5.509 (N = 300), strips 5.644 / 5.655. Lists: the second-pass tune lists at 100 km2 (`pc-hyp-pc-tune-B5km-single-dircd12k[q4k]-g512-s{0,3}`, N = 100 only)
+and 625 km2 (section 5.1, N = 100 and 300), with the pieces agent's 625 km2 controls. Script `scripts/aerial/ic_second.py`
+(`score`, `rule`), `scripts/aerial/ic_second_runs.sh` (refuses report files); output `imgcheck/second_look.csv`.
+
+| List (tune) | N | True in N | Found by the frozen rule | Found with the second look | Near (frozen / second look) | Wrong | Own control accepted | Pieces control accepted | Second looks per query | ms per second look |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 100 km2 single | 100 | 163 | 162 | 163 | 1 / 3 | 0 | 0 | - | 10.2 | 20.6 |
+| 625 km2 single | 100 | 154 | 154 | 154 | 1 / 3 | 0 | 0 | 0 | 5.9 | 19.0 |
+| 625 km2 single | 300 | 162 | 162 | 162 | 1 / 4 | 0 | 0 | 0 | 19.9 | 19.0 |
+| 100 km2 strips | 100 | 164 | 164 | 164 | 0 / 1 | 0 | **1** | - | 9.0 | 24.3 |
+| 625 km2 strips | 100 | 162 | 162 | 162 | 0 / 0 | 0 | **1** | 0 | 4.7 | 10.1 |
+| 625 km2 strips | 300 | 168 | 168 | 168 | 1 / 1 | 0 | **1** | 0 | 15.3 | 10.1 |
+
+- The tune lists of the second pass have almost no pose-error misses (the frozen rule already finds 162 of 163 and
+  all others), so the second look gains 1 query (frame 6066, 100 km2). The report strips, where the misses are, may
+  not be used to judge it.
+- The extra near answers are right places with the hypothesis heading 5-6.4 deg off the truth (frames 1841, 10416,
+  12141; the best heading offset -4.5 to -6 deg). The second look keeps the hypothesis pose; with the heading of the
+  best offset as the answer they would be found (not done: the answer is the vote pose).
+- One own-control acceptance in both strip lists: strip frame 5591, a hypothesis 1,041 m away, first score 4.30,
+  second look 5.82 (offset -1.5 deg). The wider search lifts a look-alike above its threshold; the pieces controls
+  have none.
+- Extra time: 5-20 second looks per query at 10-24 ms each (GPU, shared): 0.05-0.5 s per query.
+
 ## 10. Commands (from the worktree root; `R=/home/leonard/git/ellipse-recog/data/work/demos/aerial/results`)
 
     # gradient scores of a hypothesis file (one thread, 4 GB, no GPU); then the frozen rule
