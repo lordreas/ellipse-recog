@@ -147,6 +147,79 @@ objects and the same tuple; then the key 0.8 m, shape 1.2 m, orientation 15 deg)
 
 (The level-1 map: 68,699 objects, 3,346,806 triples after the stop list; the reference finds 391 of 523.)
 
+**Glen Shields validation, all 523 queries** (`scripts/limits/lv_table.py`; runs `lv-gs-val`, `lv2-gs-val`,
+`lv3-gs-val`; configs `configs/limits/lv_gs.toml` written by `scripts/limits/lv_make_config.py`; level-2 triples of
+compact3 objects, 8 neighbours within 40 m, span 4-60 m, key 0.8 m unless said; found = 2 m and 5 deg, near within 15
+m, wrong place beyond; back-end times are medians under load, the prototype's host work included):
+
+| Method | found | near | wrong | none | found gained / lost | answered at level 2 | lookup candidates | voting candidates | lookup ms | rest ms | back-end ms |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| level 1, reference `ref2-gpu-gs-val` | 391 | 0 | 0 | 132 | - | - | 30,332 | 30,332 | 0.8 | 1.9 | 2.8 |
+| level 2 alone, cap 1,024 largest span first (`lv-gs-val` lv2a3, no final fit) | 272 | 4 | 0 | 247 | 3 / 122 | 276 | 818,007 | 54 | 197 | 126 | 333 |
+| level 2 alone, cap 1,024 largest span first (`lv2-gs-val` lv2a3) | 274 | 2 | 0 | 247 | 3 / 120 | 276 | 818,007 | 54 | 46.5 | 88.3 | 141.7 |
+| level 2 alone, cap 1,024 smallest span first (lv2a3asc) | 267 | 6 | 0 | 250 | 0 / 124 | 273 | 15.9 M | 5,289 | 306 | 90 | 395 |
+| level 2 alone, cap 1,024 random (lv2a3rnd) | 304 | 3 | 0 | 216 | 1 / 88 | 307 | 7.7 M | 2,203 | 200 | 90 | 287 |
+| level 2 alone, cap 4,096 largest span first, f32 keys (lv2a3c4f) | 325 | 1 | 0 | 197 | 0 / 66 | 326 | 21.4 M | 5,851 | 103 | 91 | 196 |
+| level 2 first, level-1 fallback, cap 1,024 (`lv-gs-val` lv2f3, no final fit) | 390 | 4 | 0 | 129 | 3 / 4 | 276 | 818,007 | 410 | 197 | 137 | 339 |
+| level 2 first, level-1 fallback, cap 4,096, f32 (lv2f3c4f) | 390 | 1 | 0 | 132 | 0 / 1 | 326 | 21.4 M | 12,681 | 103 | 100 | 207 |
+| level 2 alone, cap 4,096, key 0.5 m (`lv3-gs-val` lv2a3c4k) | 325 | 3 | 0 | 195 | 1 / 67 | 328 | 2.40 M | 1,371 | 126 | 88 | 217 |
+| level 2 first, level-1 fallback, cap 4,096, key 0.5 m (lv2f3c4k) | 389 | 3 | 0 | 131 | 1 / 3 | 328 | 2.40 M | 3,232 | 122 | 89 | 216 |
+| level-2 PAIRS alone, compact3, 16 nb. at >= 3 m (lv2ap3) | 333 | 0 | 0 | 190 | 3 / 61 | 333 | 1.50 M | 155,520 | 47 | 93 | 143 |
+| level-2 pairs alone, key 0.5 m (lv2ap3k) | 339 | 1 | 0 | 183 | 2 / 54 | 340 | 626,302 | 68,952 | 44 | 94 | 139 |
+| level-2 pairs first, level-1 fallback (lv2fp3) | **394** | 0 | 0 | 129 | **3 / 0** | 333 | 1.50 M | 166,728 | 52 | 100 | 154 |
+
+(The first two runs differ in load and in the final fit: `lv-gs-val` ran with the lookup in 8 pieces of 128 query
+triples and without the final fit on the level-1 objects; its 4 near answers were 2.1-5.9 m off.)
+
+Reference-found queries that level 2 alone loses, with the ORACLE reason (`lv-oracle-lidar-all-*.csv`, the same cap):
+cap 1,024: 120 lost = 106 without a true level-2 triple that passes key and tests + 14 with one that the vote or the
+decision loses; cap 4,096: 66 lost = 43 + 23. The per-query list is printed by `lv_table.py --oracle`.
+
+**Structure of the lookup** (`scripts/limits/lv_lookup_bench.py`, every 5th query, 105 queries; scanned = map entries in
+the cells the in-place lookup visits, enumerated = pairs within the key radius, after tests = voting candidates; the
+kernel time is the synchronised lookup call, the tests are the torch tests of the prototype; ORACLE true group = a
+level-2 group within 2 m and 5 deg of the truth, true top = the group with the highest count):
+
+| Variant | map level-2 tuples | query probes | scanned | enumerated | after tests | lookup kernel ms | tests ms | total ms | true group / true top (of 105) |
+|---|---|---|---|---|---|---|---|---|---|
+| level 1 (the reference map, 3,346,806 triples) | - | 1,330 | 2.84 M | 30,482 | 30,482 | 9.5 | - | 45.6 | - |
+| triples, cap 1,024 | 7,931,429 | 1,406 | 53.8 M | 821,584 | 49 | 39.8 | 14.7 | 182 | 63 / 61 |
+| triples, cap 1,024, f32 keys | 7,931,429 | 1,406 | 53.8 M | 821,584 | 49 | (61 ms lookup in all) | | 101 | 63 / 61 |
+| triples, cap 1,024, key 0.5 m | 7,931,429 | 1,406 | 7.56 M | 89,669 | 14 | 11.8 | 12.2 | 108 | 61 / 60 |
+| triples, cap 1,024, min span 10 m | 3,345,346 | 1,337 | 33.1 M | 580,330 | 22 | 22.0 | 10.7 | 120 | 61 / 58 |
+| triples, cap 1,024, neighbours at >= 3 m | 13,398,225 | 1,337 | 29.0 M | 402,964 | 8 | (75 ms lookup in all) | | 107 | 56 / 54 |
+| triples of compact1 objects, cap 1,024 | 3,623,080 | 1,305 | 6.41 M | 82,198 | 17 | 8.4 | 9.1 | 84 | 57 / 57 |
+| triples, cap 1,024 smallest span first | 7,931,429 | 1,967 | 653 M | 16.3 M | 5,637 | 303 | 19.7 | 423 | 59 / 59 |
+| triples, cap 1,024 random order | 7,931,429 | 1,662 | 352 M | 7.34 M | 2,164 | 193 | 13.7 | 303 | 66 / 65 |
+| triples, cap 4,096 | 7,931,429 | 5,168 | 1,047 M | 21.3 M | 5,941 | 469 | 41.3 | 614 | 69 / 69 |
+| triples, cap 4,096, f32 keys | 7,931,429 | 5,168 | 1,047 M | 21.3 M | 5,941 | 59.1 | 41.9 | 198 | 69 / 69 |
+| triples, cap 4,096, key 0.5 m, f32 keys | 7,931,429 | 5,168 | 167 M | 2.46 M | 1,423 | 40.0 | 42.5 | 197 | 72 / 72 |
+| pairs, compact3, 16 nb. at >= 3 m (6-number f32 key) | 5,926,230 | 21,844 | 158 M | 1.56 M | 171,230 | 18.4 | 15.1 | 129 | 71 / 71 |
+| pairs, the same, key 0.5 m | 5,926,230 | 21,844 | 76.9 M | 657,086 | 75,686 | 19.3 | 15.7 | 123 | 74 / 74 |
+
+Reading:
+- **Level 2 needs far fewer voting candidates** (14-5,900 against 30,000) and finds 274-325 of the reference's 391 alone,
+  0 wrong place. The vote of level 1 is not the bottleneck on LiDAR, so fewer candidates do not make it faster.
+- **The lookup on the centroid key scans more than level 1**: 19 times the entries at cap 1,024 (54 M against 2.8 M),
+  370 times at cap 4,096. The level-1 objects of one anchor lie within metres, so the three centroids of a level-2
+  triple form small, similar triangles: the key cells are crowded. A key tolerance of 0.5 m (the centroid key's
+  deviation has a median of 0.19-0.23 m on true tuples) cuts the scan 7 times without a loss.
+- **The cap of the query decides the found count** (largest span first keeps the triples the map does not repeat as
+  often; the dims agent saw the same for 4-point tuples): 274 found at 1,024, 304 at 1,024 in random order, 325 at 4,096.
+  The small-span triples are the crowded ones, so every larger or other cap scans much more.
+- **Level 2 first with the level-1 fallback keeps the reference's found count** (390 of 391, 0 wrong) but pays the
+  level-2 time on every query: 196-207 ms against 2.8 ms in this prototype. The structural cost of a kernel version is
+  the scan (167 M entries at cap 4,096 with key 0.5 m, 59 times level 1) plus level 1 for the queries that fall back.
+- **Pairs of objects are the better level 2 on LiDAR**: alone 333-339 found (triples: 274-325), 0 wrong place; first
+  with the level-1 fallback **394 found, 3 more than the reference, 0 lost, 0 wrong place**. They need 5-6 objects
+  found again instead of 7-9. But they are not selective: 69,000-156,000 voting candidates (level 1: 30,000), because
+  a pair's numbers (distance, height difference, two orientations, two shapes) are less distinctive than a level-1
+  triple of points with the stop list; the scan is 77-158 M entries (27-56 times level 1).
+- **How the option is used for LiDAR** (`engine.extra.levels` in a method's config, off when absent): `{mode =
+  "fallback", rule = "compact3", form = "pairs", take = 16, min_dist = 3.0}` adds the pair level in front of the
+  unchanged level-1 vote; `mode = "alone"` replaces it. The map is built at map load from the map objects and keyframe
+  views of the method (20 s for Glen Shields, 0.4-2 GB on the GPU); queries need nothing new.
+
 ## 6. Levels 3 and 4 (brief step 5: not built in the engine)
 
 Level 2 gains nowhere in found queries (sections 3-5); it gains in voting candidates on LiDAR only. So level 3 was not
@@ -164,3 +237,29 @@ or attribute test: an upper bound).
 A level-3 triple holds 9 level-1 objects (up to 27 points); its ceiling falls from 70 to 12-18 of 105 queries. Level 4
 was not counted: it needs 27 level-1 objects found again in one scan. This agrees with the user's expectation (no
 gain above level 2). Files: `data/work/demos/limits/tables/lv-oracle-l3-*.csv`.
+
+## 8. Commands
+
+From the worktree root; `M="scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python"`; every GPU job through
+`/home/leonard/git/ellipse-recog/scripts/tools/gpu_lock.sh shared`; `WORK_ROOT=/home/leonard/git/ellipse-recog/data/work`.
+
+    bash scripts/aerial/lv_oracle.sh; bash scripts/aerial/lv_oracle_pairs.sh          # ORACLE tables (section 2)
+    $M scripts/aerial/lv_tables.py                                                    # the oracle tables printed
+    bash scripts/aerial/lv_m1_quick.sh                                                # 25 km2, 21 queries
+    bash scripts/aerial/lv_m1.sh                                                      # 100 km2 (c3t8z, control)
+    $M scripts/aerial/lv_run.py --tag lvq_h2500_pall8 --half 2500 --single --form pairs --rule all --take2 8 \
+        --min-dist2 10 --every 10                                                     # pairs at 25 km2
+    $M scripts/aerial/lv_eval.py --tag <tag> --run <lv-run id> [--drop-flight] [--nhyp 100 1000]
+    $M scripts/aerial/lv_fallback.py --l2 <level-2 run> --l1 <level-1 run> --out <lv-... id>
+    bash scripts/aerial/lv_m2.sh 625; bash scripts/aerial/lv_m2.sh 2460               # pieces (section 4)
+    $M scripts/aerial/lv_plots.py                                                     # fig/night2/levels_*.png
+    scripts/limits/runs.sh gs-validation:lv-id-gs-val:limits/limits_gs.toml:ours_gpu_tri_comb,v3_quat_nb_q8
+    $M scripts/limits/compare.py lv-id-gs-val:ours_gpu_tri_comb ref2-gpu-gs-val:ours_gpu_tri_comb   # identity
+    $M scripts/limits/lv_make_config.py                                               # configs/limits/lv_gs.toml
+    scripts/limits/runs.sh gs-validation:lv-gs-val:limits/lv_gs.toml:ours_gpu_tri_comb_lv2a3,ours_gpu_tri_comb_lv2f3
+    $M scripts/limits/lv_oracle_lidar.py --every 1 --rules compact3 --out lv-oracle-lidar-all [--cap 1024]
+    $M scripts/limits/lv_table.py lv-gs-val:ours_gpu_tri_comb_lv2a3 lv-gs-val:ours_gpu_tri_comb_lv2f3 \
+        --ref ref2-gpu-gs-val:ours_gpu_tri_comb --oracle <oracle csv> --rule compact3       # section 5 tables
+    $M scripts/limits/lv_lookup_bench.py --every 5 --level1 --variants ...           # structural numbers
+    $M scripts/limits/lv_oracle_l3.py --every 5 [--rule2 compact3]                    # level 3 (section 6)
+    bash scripts/limits/lv_m4.sh; $M scripts/limits/lv_cross_table.py lv-cross-all5bu <methods>   # section 5b

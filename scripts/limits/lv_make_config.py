@@ -25,6 +25,7 @@ VARIANTS = {
     'lv2ap3': dict(mode='alone', rule='compact3', form='pairs', take=16, min_dist=3.0),
     'lv2fp3': dict(mode='fallback', rule='compact3', form='pairs', take=16, min_dist=3.0),
     'lv2ap3k': dict(mode='alone', rule='compact3', form='pairs', take=16, min_dist=3.0, key_tol=0.5),
+    'lv2fp3k': dict(mode='fallback', rule='compact3', form='pairs', take=16, min_dist=3.0, key_tol=0.5),
 }
 
 
