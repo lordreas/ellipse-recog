@@ -132,3 +132,22 @@ sparse: 0. The pairing must also be built in both views, so the true numbers are
   while the true bin has 27 votes (median, found queries). A level-2 candidate is two triple candidates that agree on
   one pose, which is what the vote counts.
 - Cost: dense map 54,000 (5 corners) / 59,000 (6 corners) level-2 tuples per km2, plus the objects.
+
+## 5. Vote rules: tuples or distinct corners (the lead's question of 23:40)
+
+Overlapping tuples vote together: a 4-tuple chance alignment of 5-7 corners gives many tuple votes. Rules for the
+value of a bin (ranking and the 512 chosen bins per piece), measured in the model (`--rules`, `dm_rules_table.py`):
+tuples = today (candidates per bin); a = distinct query corners among the voting candidates; b = distinct (query
+corner, map corner) pairs; c = distinct first corners A of the ordered query tuples (a proxy for "distinct anchors":
+the study keeps tuples sorted, not the anchor of the pool rule). ORACLE true side (204 queries), chance 102 queries x 4
+blocks. Columns: 512th chosen chance bin of a piece (median) | true bin found / lost queries (median) | predicted
+queries with the true bin verified at 512 / 2,048 bins per piece.
+
+| Construction | tuples | a | b | c |
+|---|---|---|---|---|
+| 3 pts + 3 dirs, cap 1,024, 2.5 m / 10 deg | 9 \| 27 / 8 \| **175 / 182** | 12.5 \| 23 / 11 \| 167 / **185** | 15 \| 26 / 12.5 \| 151 / 175 | 6 \| 14 / 6 \| 168 / 181 |
+| 3 pts + 3 dirs, cap 1,024, 3 m / 15 deg | 16 \| 42.5 / 15 \| 173 / 183 | 18 \| 30 / 17 \| 168 / 185 | 22.5 \| 35 / 18 \| 148 / 165 | 10 \| 19 / 10 \| 169 / 183 |
+
+- For the triples no rule gains at 512 bins (a: -8, c: -7, b: -24); with 2,048 bins rule a gains 3. A chance
+  alignment of triples also spreads over many corners (chance bins of 12-15 distinct corners), and the lost queries
+  gain only from 8 to 11.
