@@ -43,11 +43,18 @@ def truth_of(meta_hyp: str):
     rid = b[len('pc-hyp1000-'):-4] if b.startswith('pc-hyp1000-') else b[len('pc-hyp-'):-4]
     if not os.path.exists(f'{RES}/{rid}.json') and rid.endswith('-ordnfa'):
         rid = rid[:-len('-ordnfa')]                    # the same queries in another order: truth and geometry of the base run
-    js = json.load(open(f'{RES}/{rid}.json'))
+    in_map = None
+    if not os.path.exists(f'{RES}/{rid}.json') and rid.endswith('-nim'):
+        # a control list without its own run file: the queries (truth) of the in-map run, every hypothesis wrong
+        rid, in_map = rid[:-len('-nim')], False
+        js = json.load(open(f'{RES}/{rid}.json'))
+        rid = None                                     # no geometry file of the control
+    else:
+        js = json.load(open(f'{RES}/{rid}.json'))
     st = int(js['strip'])
     tag = js['tag']
     qz = np.load(f'{OUT}/pieces_runs/{tag}/s{st}/queries.npz')
-    return qz['frame'], qz['R'], qz['t'], rid, bool(js.get('in_map', True))
+    return qz['frame'], qz['R'], qz['t'], rid, bool(js.get('in_map', True)) if in_map is None else in_map
 
 
 def load(scores_path: str):
@@ -226,7 +233,10 @@ def main():
         rid = d['meta']['run'] + a.suffix
         name = (f'{rid}-{a.field}_{a.stat}' + ('-gap' if a.gap else '') + ('-cn' if a.cal_nim else '')
                 + (f'-tail{a.tail:g}' if a.tail else '') + (f'-thr{a.thr_mode}' if a.thr_from else ''))
-        geo = pd.read_csv(f"{RES}/{d['pc_rid']}.csv")
+        if d['pc_rid'] is not None:
+            geo = pd.read_csv(f"{RES}/{d['pc_rid']}.csv")
+        else:                                          # a control list without a geometry file: nothing answered
+            geo = pd.DataFrame(dict(frame=d['frame'], found=False, near=False, wrong_place=False, true_rank=-1))
         summ = dict(run=name, scores=sp, field=a.field, stat=a.stat, pc_run=d['pc_rid'], cal_nim=a.cal_nim, gap=a.gap,
                     tail=a.tail,
                     geometry=dict(found=int(geo.found.sum()), near=int(geo.near.sum()),
