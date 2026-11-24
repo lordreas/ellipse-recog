@@ -216,3 +216,33 @@ True 204 queries (ORACLE columns), chance 102 queries x 4 blocks (`scripts/aeria
 
 The optimum is broad (2.5-3 m, 10-15 deg) and today's value is on it. At equal candidates (about 229 M) 2.5 m / 15 deg
 gives 174 and 3.5 m / 10 deg 169: a wider angle adds less chance clumping than a wider metric tolerance.
+
+## 7. Part C
+
+### 7.1 LiDAR row: Boreas Glen Shields validation (523 queries)
+
+`scripts/aerial/dm_lidar.py` (`diag/dm_lidar_table.csv`). Query objects as `ours_gpu_tri_comb` gets them (query pack
+`demos/cross/queries/gs-val.npz`), map objects `maps/outbound/ours-681279b46ff1` (68,699), map tuples by the
+keyframe rule of `ours_gpu_tri_comb` (the pool rule on the objects each keyframe observed: 8 nearest, 25 m, span
+4-40 m), triples with gravity (L, along, across, dz_B, dz_C = today's 5 numbers). ORACLE: an object is found again
+if a map object lies within 1 m of its true position; the map "builds" a tuple if a keyframe within 40 m formed it.
+Chance: 33 queries (every 16th) against 10 fixed map windows of 100 m radius more than 500 m from the query (sample
+size in the column `pairs_tested`); query tuples in canonical order only. Medians over the 523 queries (about 110
+queries have no true tuple at all: no keyframe near them).
+
+| Variant | Numbers | Bits at 0.8 m | True tuples at 0.5 / 0.8 / 1.2 m (median) | Queries with >= 1 true (0.8 m) |
+|---|---|---|---|---|
+| triple without z (L, along, across) | 3 | 9.7 | 120 / 152 / 161 | 414 |
+| triple, z of C dropped | 4 | 12.5 | 78 / 127 / 157 | 414 |
+| **triple, all 5 numbers (today)** | 5 | 14.8 | 60 / 121 / 155 | 414 |
+| triple with L, dz_B, dz_C only | 3 | 8.9 | 86 / 139 / 158 | 414 |
+| 4 objects without z | 5 | 16.1 | 71 / 100 / 112 | 413 |
+| 4 objects, all 8 numbers | 8 | 24.0 | 21 / 65 / 100 | 401 |
+| level 2: two triples sharing an object (11 numbers, 4 nearest objects) | 11 | 28.0 | 0 / 2 / 6 | 288 |
+| level 2 without z | 7 | 23.5 | 2 / 6 / 8 | 318 |
+
+- LiDAR objects repeat better than the aerial corners: 4-object tuples keep 65-100 true tuples per query at 0.8-1.2 m
+  with 20-24 bits, against 121-155 for the triples at 12-15 bits. Dropping the z numbers costs 5 bits and adds few
+  true tuples above 0.8 m. Level 2 keeps 2-8 true tuples per query: no gain here either.
+- The vote test was not run for LiDAR (no chance-bin model of the LiDAR pieces); the clumping of overlapping 4-tuples
+  found on the aerial data (section 5) applies to the 4-object tuples as well and is not measured here.
