@@ -533,6 +533,8 @@ scores `results/ic-scores-h1000-<id>[-nim]-gpu05.npz`, RoMa `imgcheck/roma/score
 | 2,460 km2 | single image | 300 | 8 | 97 | 97 / 0 / 0 / 0 (0) | 92 / 0 / 0 / 0 |
 | 100 km2 | strip of 7 | 100 | 60 | 128 | 113 / 0 / 0 / 0 (0) | 107 / 0 / 0 / 0 |
 | 100 km2 | strip of 7 | 300 | 60 | 129 | 113 / 0 / 0 / 0 (0) | 107 / 0 / 0 / 0 |
+| 625 km2 | strip of 7 | 100 | 12 | 115 | 112 / 0 / 0 / 0 (0) | 107 / 0 / 0 / 0 |
+| 625 km2 | strip of 7 | 300 | 12 | 122 | 116 / 0 / 0 / 0 (0) | 110 / 0 / 0 / 0 |
 
 - 100 km2 single images (`report-B5km-single-dircd12k-g512-s0`, control `...-nimmap-g512-s0`: the map without the
   landmarks within 150 m of the flight box): the 3 queries with the true hypothesis among the N but not found are
@@ -549,3 +551,8 @@ scores `results/ic-scores-h1000-<id>[-nim]-gpu05.npz`, RoMa `imgcheck/roma/score
   The best-scoring true hypothesis is more than 4 m off in 12% of the report strip queries (more than 6 m: 6%),
   against 1% (0%) in the tune strips of the 625 km2 second pass; report single images 5% (0%). The heading and 6 m
   shift search of section 9 addresses this kind of miss; it is not part of the frozen rule.
+- 625 km2 strips (`report-B12.5km-P5-dircd12kq4k-g512-s3`, control `...-s3-nim`): the misses are pose-error true
+  hypotheses too (N = 100: frames 8116, 8491, 10966; N = 300 also 8091, 10991, 11016; 4.1-6.5 m off, scores
+  2.3-4.7); control look-alikes n3 2 at most.
+- **Over the report part so far:** 0 wrong places and 0 of 5 x 203 control queries accepted with the gradient rule at
+  N = 100 and 300; the RoMa stage refuses no wrong answer (there is none) and costs 5-6 true acceptances per row.
