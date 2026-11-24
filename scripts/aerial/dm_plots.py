@@ -31,7 +31,14 @@ def main():
     ap.add_argument('--a', type=float, default=10.0)
     ap.add_argument('--tag', default='')
     a = ap.parse_args()
-    df = pd.concat([pd.read_csv(f'{OUT}/diag/{t}.csv') for t in a.table]).drop_duplicates(['variant', 'r', 'a'])
+    parts = []
+    for t in a.table:                                    # name[:suffix]: the suffix marks the variants of a table
+        name, _, suf = t.partition(':')
+        x = pd.read_csv(f'{OUT}/diag/{name}.csv')
+        x['base'] = x.variant
+        x['variant'] = x.variant + suf
+        parts.append(x)
+    df = pd.concat(parts).drop_duplicates(['variant', 'r', 'a'])
     df = df[(df.r == a.r) & (df.a == a.a)]
     os.makedirs(FIG, exist_ok=True)
     panels = [('kept_share', 'share of true tuples kept (oracle)', False, 'kept'),
@@ -46,12 +53,13 @@ def main():
         n = 0
         for lab, vs in GROUPS.items():
             for v in vs:
-                x = df[df.variant == v].dropna(subset=[col])
+                x = df[df.base == v].dropna(subset=[col])
                 if not len(x):
                     continue
-                ax.scatter(x.bits, x[col], label=f'{v} ({int(x.numbers.iloc[0])} numbers)', s=40,
-                           marker=markers[lab], color=cmap(n % 20))
-                n += 1
+                for vv, xx in x.groupby('variant'):
+                    ax.scatter(xx.bits, xx[col], label=f'{vv} ({int(xx.numbers.iloc[0])} numbers)', s=40,
+                               marker=markers[lab], color=cmap(n % 20))
+                    n += 1
         if logy:
             ax.set_yscale('log')
         ax.set_xlabel('bits of the key (chance match of two unrelated tuples)')
