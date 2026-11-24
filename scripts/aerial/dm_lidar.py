@@ -100,26 +100,29 @@ def build_kf(xm, kf_obj, kfs, fam, centre=None, radius=None):
     return T
 
 
-def count_pairs(kq, km, radii, chunk=256):
-    """Pairs within each radius (Euclidean), counted on the GPU without storing them; kq, km numpy, km sorted by col 0
-    inside."""
+def count_pairs(kq, km, radii, chunk=1024):
+    """Pairs within each radius (Euclidean), counted on the GPU without storing them (one host sync per call); kq, km
+    numpy, km sorted by col 0 inside."""
     import torch
     o = np.argsort(km[:, 0], kind='stable')
     kt = torch.as_tensor(km[o], dtype=torch.float32, device='cuda')
     oq = np.argsort(kq[:, 0], kind='stable')
-    qt = torch.as_tensor(kq[oq], dtype=torch.float32, device='cuda')
-    c0 = kt[:, 0].contiguous()
+    kqs = kq[oq]
+    qt = torch.as_tensor(kqs, dtype=torch.float32, device='cuda')
     rmax = max(radii)
-    n = np.zeros(len(radii), np.int64)
-    for s in range(0, len(qt), chunk):
-        q = qt[s:s + chunk]
-        lo = int(torch.searchsorted(c0, q[:1, 0] - rmax).item())
-        hi = int(torch.searchsorted(c0, q[-1:, 0] + rmax, right=True).item())
-        for w0 in range(lo, hi, 8192):
-            d = torch.cdist(q, kt[w0:min(hi, w0 + 8192)], compute_mode='donot_use_mm_for_euclid_dist')
+    starts = np.arange(0, len(kqs), chunk)
+    ends = np.minimum(starts + chunk, len(kqs))
+    lo = np.searchsorted(km[o][:, 0], kqs[starts, 0] - rmax)
+    hi = np.searchsorted(km[o][:, 0], kqs[ends - 1, 0] + rmax, side='right')
+    rr = torch.as_tensor(radii, dtype=torch.float32, device='cuda')
+    n = torch.zeros(len(radii), dtype=torch.int64, device='cuda')
+    for s, e, l_, h_ in zip(starts, ends, lo, hi):
+        q = qt[s:e]
+        for w0 in range(int(l_), int(h_), 8192):
+            d = torch.cdist(q, kt[w0:min(int(h_), w0 + 8192)], compute_mode='donot_use_mm_for_euclid_dist')
             for i, r in enumerate(radii):
-                n[i] += int((d <= r).sum().item())
-    return n
+                n[i] += (d <= r).sum()
+    return n.cpu().numpy()
 
 
 def query_desc(x, T, k):
