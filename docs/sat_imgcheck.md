@@ -33,6 +33,7 @@ The two control acceptances are village streets in the same direction as the que
 | 2,460 km2 | single image | 8 | 93 / 97 | 93 / 97 | 0 / 0 | 0 / 0 |
 | 100 km2 | strip of 7 | 60 | 128 / 129 | 113 / 113 | 0 / 0 | 0 / 0 |
 | 625 km2 | strip of 7 | 12 | 115 / 122 | 112 / 116 | 0 / 0 | 0 / 0 |
+| 2,460 km2 | strip of 7 | 5 | 109 / 117 | 107 / 113 | 0 / 0 | 0 / 0 |
 
 The misses with the true hypothesis among the N are pose errors of the vote hypothesis (2.4-9.2 m), more frequent
 in the report strips than on tune.
@@ -593,6 +594,8 @@ scores `results/ic-scores-h1000-<id>[-nim]-gpu05.npz`, RoMa `imgcheck/roma/score
 | 100 km2 | strip of 7 | 300 | 60 | 129 | 113 / 0 / 0 / 0 (0) | 107 / 0 / 0 / 0 |
 | 625 km2 | strip of 7 | 100 | 12 | 115 | 112 / 0 / 0 / 0 (0) | 107 / 0 / 0 / 0 |
 | 625 km2 | strip of 7 | 300 | 12 | 122 | 116 / 0 / 0 / 0 (0) | 110 / 0 / 0 / 0 |
+| 2,460 km2 | strip of 7 | 100 | 5 | 109 | 107 / 0 / 0 / 0 (0) | 102 / 0 / 0 / 0 |
+| 2,460 km2 | strip of 7 | 300 | 5 | 117 | 113 / 0 / 0 / 0 (0) | 107 / 0 / 0 / 0 |
 
 - 100 km2 single images (`report-B5km-single-dircd12k-g512-s0`, control `...-nimmap-g512-s0`: the map without the
   landmarks within 150 m of the flight box): the 3 queries with the true hypothesis among the N but not found are
@@ -612,5 +615,10 @@ scores `results/ic-scores-h1000-<id>[-nim]-gpu05.npz`, RoMa `imgcheck/roma/score
 - 625 km2 strips (`report-B12.5km-P5-dircd12kq4k-g512-s3`, control `...-s3-nim`): the misses are pose-error true
   hypotheses too (N = 100: frames 8116, 8491, 10966; N = 300 also 8091, 10991, 11016; 4.1-6.5 m off, scores
   2.3-4.7); control look-alikes n3 2 at most.
-- **Over the report part so far:** 0 wrong places and 0 of 5 x 203 control queries accepted with the gradient rule at
+- 2,460 km2 strips (`report-B24.8km-P5o200-dircd12kq4k-g512-s3`, control `...-s3-nim`): misses from pose errors
+  (N = 100: frames 8491, 5.4 m, 4.72, and 10966, 8.4 m, 2.62; N = 300 also 2866, 7.4 m, 3.84, and 8116, 4.7 m, 3.60).
+  The look-alike of control query 11391 (gradient score 3.72, not accepted by the gradient rule) has n3 = 18, the
+  first look-alike above the frozen RoMa threshold 16 in about 3,700 scored; it changes no count, because the RoMa
+  stage runs only on gradient acceptances.
+- **Over the report part:** 0 wrong places and 0 of 6 x 203 control queries accepted with the gradient rule at
   N = 100 and 300; the RoMa stage refuses no wrong answer (there is none) and costs 5-6 true acceptances per row.
