@@ -323,6 +323,12 @@ True group among the first 1 / 5 / 20 / 100 / 300 / 1,000 merged hypotheses: 106
 110 / 123 / 138 / 154 / 162 / 171). Not in the list of 100: 42 = vote 22 + verification 3 + ordering 17 (2 m: 50 = 29 +
 4 + 18): the wider tolerance mostly reduces the loss in the vote.
 
+**Third pass at 2,460 km2, single images at 2.5 m** (runs `pc-tune-B24.8km-P5o200-dircd12k-h25-*`): 1.86 G candidates
+per query before the direction filter (2 m: 0.98 G), 7.1 s per query (under load). Today's rule at 8 bins: 54 found
+(2 m: 55), 0 wrong place. True group among the first 1 / 5 / 20 / 100 / 300 / 1,000: 97 / 117 / 128 / 143 / 154 / 162 (2
+m: 102 / 117 / 121 / 140 / 151 / 155); not in the list of 100: 61 = vote 23 + verification 3 + ordering 35 (2 m: 64 =
+31 + 4 + 30). The wider tolerance moves losses from the vote to the ordering by count.
+
 **Third pass, strips at 3 m** (`c64_q4k_h30_f10n10`, tune, 625 km2, runs `pc-tune-B12.5km-P5-dircd12kq4k-h30-*`):
 1.82 G candidates per query before the direction filter (2 m: 576 M), 5.2 s per query. True group among the first 1 /
 5 / 20 / 100 / 300 / 1,000: 115 / 132 / 150 / 160 / 168 / 173 (2 m: 119 / 136 / 148 / 162 / 168 / 173); not in the list
