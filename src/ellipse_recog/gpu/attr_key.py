@@ -85,11 +85,20 @@ class AttrSpec:
 
 
 @functools.lru_cache(None)
-def _module(D: int, fmt: int):
+def _module(D: int, fmt: int, sub: int, K: int):
     import cupy as cp
-    names = [f'ak_count<{D}, {fmt}>', f'ak_write<{D}, {fmt}>']
+    names = [f'ak_count<{D}, {fmt}, {sub}, {K}>', f'ak_write<{D}, {fmt}, {sub}, {K}>']
     m = cp.RawModule(code=_CODE, options=('--std=c++17', '--fmad=false'), name_expressions=names)
     return m, names
+
+
+@functools.lru_cache(None)
+def _ranges_fn():
+    import cupy as cp
+    from .kernels import _table
+    from .kernels_tri import PERM3
+    code = _table('PERM3', PERM3) + SRC.with_name('attr_ranges.cu').read_text()
+    return cp.RawModule(code=code, options=('--std=c++17', '--fmad=false')).get_function('ak_ranges')
 
 
 def _launch(fn, grid: int, block: int, *args):
@@ -190,7 +199,7 @@ class AttrKey:
         return torch.stack(cols, 1)
 
     # ---- map and probes ---------------------------------------------------------------------------------------
-    def map_codes(self, xm: torch.Tensor, mtup: torch.Tensor, attrs: torch.Tensor, chunk: int = 1 << 22):
+    def map_codes(self, xm: torch.Tensor, mtup: torch.Tensor, attrs: torch.Tensor, chunk: int = 1 << 20):
         """Codes (K, M) uint8 of the map tuples ``mtup`` (M, 3) int32 (rows in canonical order) on the GPU."""
         M = len(mtup)
         out = torch.empty((self.K, M), dtype=torch.uint8, device=mtup.device)
@@ -202,7 +211,27 @@ class AttrKey:
 
     def probe_ranges(self, x: torch.Tensor, pool: torch.Tensor, attrs: torch.Tensor) -> torch.Tensor:
         """Code ranges (6 cap, K) int32 of every probe (slot = 6 * triple + ordering, as ``kernels_tri.descriptors``);
-        rows of the pool beyond the number of triples are undefined (clamped indices; those probes are not good)."""
+        rows of the pool beyond the number of triples are undefined (clamped indices; those probes are not good).
+        One kernel (``cuda/attr_ranges.cu``), the arithmetic of ``probe_ranges_torch``."""
+        dev = x.device
+        if getattr(self, '_tables', None) is None or self._tables[0].device != dev:
+            ik, dk = [], []
+            kinds = {'ab': 0, 'diff': 1, 'raw': 2}
+            for s in self.specs:
+                for m in s.members:
+                    ik += [kinds[s.kind], int(m), int(s.col) | (int(s.bound) << 16)]
+                    dk += [float(s.period or 0.0), 0.0 if s.period else float(s.lo), float(s.step), float(s.tol)]
+            self._tables = (torch.as_tensor(ik, dtype=torch.int32, device=dev),
+                            torch.as_tensor(dk, dtype=torch.float64, device=dev))
+        cap = len(pool)
+        out = torch.empty((6 * cap, self.K), dtype=torch.int32, device=dev)
+        a = attrs.float().contiguous()
+        _launch(_ranges_fn(), _blocks(6 * cap, 128), 128, x.contiguous(), pool.contiguous(), i32(cap), i32(len(x)), a,
+                i32(a.shape[1]), i32(self.K), *self._tables, np.float64(self.radius), out)
+        return out
+
+    def probe_ranges_torch(self, x: torch.Tensor, pool: torch.Tensor, attrs: torch.Tensor) -> torch.Tensor:
+        """``probe_ranges`` in torch operations (the reference of the kernel; slower: about 50 small operations)."""
         from .kernels_tri import PERM3
         perm = torch.as_tensor(PERM3, device=x.device).long()
         idx = pool.long().clamp(0, len(x) - 1)[:, perm].reshape(-1, 3)          # (6 cap, 3) in ordering order
@@ -212,30 +241,86 @@ class AttrKey:
 
 
 class KeyLookup:
-    """The in-place lookup of an ``InplaceGrid`` (SUB = 0) with the attribute key: the same buckets and reference
-    order, the pairs restricted to those that pass the key. ``codes`` (K, M) in the layout order of the grid."""
+    """The in-place lookup of an ``InplaceGrid`` with the attribute key. ``codes`` (K, M) in the layout order of the
+    grid. Without sub-cells: the same buckets and reference order, the pairs restricted to those that pass the key.
+    With sub-cells (``sub=1``): the keyed sub-cells (``cuda/lookup_key.cu``): the entries of every sub-cell are sorted
+    by a coarse cell of key number 0 (``nkc`` cells, one more for no value) and a probe reads only the coarse cells of
+    its range; this PERMUTES the grid's map triples, descriptors and reference rows inside each sub-cell (the grid
+    serves one key at a time). Same pairs as without sub-cells, in another order (a cap keeps the first cap pairs of
+    this order)."""
 
-    def __init__(self, grid, key: AttrKey, codes: torch.Tensor):
+    def __init__(self, grid, key: AttrKey, codes: torch.Tensor, nkc: int = 16):
         from .lookup_inplace import FMTS
-        if grid.sub or grid.fmt == 'rel8':
-            raise ValueError('the attribute key supports the in-place grid without sub-cells, not rel8')
-        if grid.width != 3:
-            raise ValueError('the attribute key is for triples')
+        if grid.fmt == 'rel8' or grid.proj is not None:
+            raise ValueError('the attribute key supports the in-place grid without rel8 and proj')
+        if grid.width != 3 or grid.mtup is None:
+            raise ValueError('the attribute key is for triples in the plain form')
         self.grid, self.key = grid, key
         self.codes = codes
         self.fmt = FMTS[grid.fmt]
+        self.sub = bool(grid.sub)
+        self.nkc = int(nkc)
+        self.sub2 = None
         self.fn = None
+        if self.sub:
+            self._relayout()
+        self._pack()
+
+    def _relayout(self, chunk: int = 1 << 22):
+        """Sort the entries of every sub-cell by the coarse cell of key number 0; the start table of every
+        (sub-cell, coarse cell)."""
+        g = self.grid
+        dev = g.mtup.device
+        nsub = len(g.substart) - 1
+        nk1 = self.nkc + 1
+        sizes = (g.substart[1:] - g.substart[:-1]).long()
+        key = torch.empty(g.M, dtype=torch.int64, device=dev)
+        sid = torch.repeat_interleave(torch.arange(nsub, device=dev), sizes)
+        for a0 in range(0, g.M, chunk):
+            c0 = self.codes[0, a0:a0 + chunk].long()
+            coarse = torch.where(c0 == 255, torch.full_like(c0, self.nkc), (c0 * self.nkc) // 255)
+            key[a0:a0 + chunk] = sid[a0:a0 + chunk] * nk1 + coarse
+        del sid
+        perm = torch.sort(key, stable=True).indices
+        cnt = torch.bincount(key, minlength=nsub * nk1)
+        del key
+        self.sub2 = torch.zeros(nsub * nk1 + 1, dtype=torch.int32, device=dev)
+        self.sub2[1:] = torch.cumsum(cnt, 0).int()
+        del cnt
+        g.mtup = g.mtup[perm].contiguous()
+        g.tup = (g.mtup,) + tuple(g.tup[1:])
+        if g.fmt != 'none':
+            g.store = g.store[:, perm].contiguous()
+        if g.orig is not None:
+            g.orig = g.orig[perm].contiguous()
+        self.codes = self.codes[:, perm].contiguous()
+        g.keyed_by = id(self)
+
+    def _pack(self, chunk: int = 1 << 22):
+        """The codes as the kernels read them: 4 per 32-bit word ((ceil(K / 4), M) int32, missing numbers 255)."""
+        K, M = self.codes.shape
+        NW = (K + 3) // 4
+        self.words = torch.empty((NW, M), dtype=torch.int32, device=self.codes.device)
+        for a0 in range(0, M, chunk):
+            c = torch.full((4 * NW, min(chunk, M - a0)), 255, dtype=torch.int64, device=self.codes.device)
+            c[:K] = self.codes[:, a0:a0 + chunk].long()
+            c = c.reshape(NW, 4, -1)
+            w = c[:, 0] | (c[:, 1] << 8) | (c[:, 2] << 16) | (c[:, 3] << 24)
+            self.words[:, a0:a0 + chunk] = torch.where(w >= 1 << 31, w - (1 << 32), w).int()
+        self.codes = None                                # the words hold them
 
     def nbytes(self) -> int:
-        return int(self.codes.numel())
+        return int(self.words.numel()) * 4 + (int(self.sub2.numel()) * 4 if self.sub2 is not None else 0)
 
     def candidates(self, h: torch.Tensor, good: torch.Tensor, ranges: torch.Tensor, cap: int | None = None,
                    nper: int = 6):
         """``InplaceGrid.candidates`` with the key (``ranges`` (P, K) of ``AttrKey.probe_ranges``). Returns
         (candidate keys (n,) int64 with the twin masks in bits 48 and up, number of all pairs that pass the key)."""
         g = self.grid
+        if self.sub and getattr(g, 'keyed_by', None) != id(self):
+            raise ValueError('the grid was sorted for another key')
         if self.fn is None:
-            m, names = _module(g.D, self.fmt)
+            m, names = _module(g.D, self.fmt, int(self.sub), self.key.K)
             self.fn = (m.get_function(names[0]), m.get_function(names[1]), m.get_function('ip_cut'))
         count_fn, write_fn, cut_fn = self.fn
         P = len(good)
@@ -245,8 +330,8 @@ class KeyLookup:
         counts = torch.empty(nb, dtype=torch.int32, device=dev)
         from .lookup_inplace import MAX_WARPS
         warps = min(max(nb, 1), MAX_WARPS)
-        common = (h, i32(g.W if g.proj is not None else g.D), good, i32(P), g.proj, g.store, np.int64(g.M), g.dpar,
-                  g.ukeys, g.cstart, g.lo, *g.scal, g.xm, *g.tup, self.codes, i32(self.key.K), ranges)
+        common = (h, i32(g.D), good, i32(P), None, g.store, np.int64(g.M), g.dpar, g.ukeys, g.cstart, self.sub2,
+                  i32(self.nkc), g.lo, *g.scal, g.xm, *g.tup, self.words, i32(self.key.K), ranges)
         _launch(count_fn, _blocks(32 * warps, 256), 256, *common, counts)
         cum = torch.cumsum(counts, 0, dtype=torch.int64)
         info = torch.tensor([0, -1, -1], dtype=torch.int64, device=dev)

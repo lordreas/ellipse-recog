@@ -130,14 +130,16 @@ class TripleBackend:
         self.dir_tol, self.dir_period = math.radians(float(tol_deg)), math.radians(float(period_deg))
 
     def set_attr_key(self, key, map_attrs) -> None:
-        """Option (off by default): the attribute key of the lookup (``attr_key.AttrKey``; in-place lookup without
-        sub-cells, plain map triples). ``map_attrs`` (M objects, J) attributes of the map objects (NaN = none); the
-        query's go to ``self.qattr`` (N, J) before each query."""
+        """Option (off by default): the attribute key of the lookup (``attr_key.AttrKey``; in-place lookup, plain map
+        triples; with sub-cells the keyed sub-cells, which sort the map triples inside each sub-cell). ``map_attrs``
+        (M objects, J) attributes of the map objects (NaN = none); the query's go to ``self.qattr`` (N, J) before each
+        query."""
         from .attr_key import KeyLookup
         if not self.inplace or self.mtup is None:
             raise ValueError('the attribute key needs the in-place lookup with plain map triples')
         a = torch.as_tensor(np.asarray(map_attrs, np.float32), device=self.device).reshape(len(self.xm), -1)
         self.akey = KeyLookup(self.grid, key, key.map_codes(self.xm, self.mtup, a))
+        self.mtup = self.grid.mtup                      # with sub-cells the key sorts the map triples of each sub-cell
         self.akey_dir = False
 
     def set_dir_key(self, mode: str, tol_deg: float = 0.0) -> None:

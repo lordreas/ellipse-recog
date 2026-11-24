@@ -15,6 +15,7 @@ H25 = 'configs/aerial/ft/c64_h25_f10n10.toml'
 H20 = 'configs/aerial/ft/c64_f10n10.toml'
 Q4K = 'configs/aerial/ft/c64_q4k_f10n10.toml'
 KB = {'dir_key': '"bound"'}
+LAY = '"inplace:sub=1,fmt=f32"'
 # name: (base, {engine key: value}, {extra key: value})
 CONFIGS = {
     'c64_h25_f10n10_kb': (H25, {}, KB),
@@ -23,6 +24,15 @@ CONFIGS = {
     'c64_h25_f10n10_kf15': (H25, {}, {'dir_key': '"fixed"', 'dir_key_deg': '15.0'}),
     'c64_f10n10_kb': (H20, {}, KB),
     'c64_q4k_f10n10_kb': (Q4K, {}, KB),
+    # the lookup layout: stored descriptors and sub-cells (L), with the keys (keyed sub-cells)
+    'c64_h25_f10n10_L': (H25, {}, {'lookup': LAY}),
+    'c64_h25_f10n10_kbL': (H25, {}, {**KB, 'lookup': LAY}),
+    'c64_h25_f10n10_kf15L': (H25, {}, {'dir_key': '"fixed"', 'dir_key_deg': '15.0', 'lookup': LAY}),
+    'c64_h25_f10n10_kf12L': (H25, {}, {'dir_key': '"fixed"', 'dir_key_deg': '12.0', 'lookup': LAY}),
+    'c64_f10n10_kbL': (H20, {}, {**KB, 'lookup': LAY}),
+    'c64_f10n10_L': (H20, {}, {'lookup': LAY}),
+    'c64_q4k_f10n10_kbL': (Q4K, {}, {**KB, 'lookup': LAY}),
+    'c64_q4k_f10n10_L': (Q4K, {}, {'lookup': LAY}),
 }
 
 

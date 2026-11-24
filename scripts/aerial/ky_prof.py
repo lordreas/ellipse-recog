@@ -29,7 +29,7 @@ from ellipse_recog.aerial.data import OUT  # noqa: E402
 from ellipse_recog.gpu import kernels_scale as KS  # noqa: E402
 
 ap = argparse.ArgumentParser()
-ap.add_argument('--half', type=float, default=5000)
+ap.add_argument('--half', type=float, default=5000.0)
 ap.add_argument('--single', action='store_true')
 ap.add_argument('--piece', type=int, default=0)
 ap.add_argument('--overlap', type=float, default=0.0)
@@ -44,6 +44,8 @@ ap.add_argument('--reps', type=int, default=2, help='repeats per query and mode 
 ap.add_argument('--json', default=None)
 a = ap.parse_args()
 cfg, run = load_config(a.config)
+from ellipse_recog.core.engine import limit_gpu_memory  # noqa: E402
+limit_gpu_memory(6.0)
 V = tomllib.load(open('configs/aerial/variants.toml', 'rb'))
 Qs = queries('tune', [a.strip], V[a.qvariant], 80.0, 'rangefinder', limit=a.limit, with_dir=True)[a.strip]
 sel = dict(rule='cap_random', drop=0.2)

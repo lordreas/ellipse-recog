@@ -630,7 +630,9 @@ class PieceEngine:
         self.gid = gid
         self.n_tuples = len(tuples)
         self.xm = lift(x)
-        self.backend = TripleBackend(self.xm, tuples, hashes, cfg, lookup=parse_spec('inplace:fmt=none'))
+        # option (agent key, 2026-11-24): extra['lookup'], e.g. 'inplace:sub=1,fmt=f32' (stored descriptors, sub-cells)
+        self.backend = TripleBackend(self.xm, tuples, hashes, cfg,
+                                     lookup=parse_spec(str(cfg.extra.get('lookup', 'inplace:fmt=none'))))
         self.map_bytes = int(self.xm.nbytes + 12 * len(tuples))
         # option count set (features work): a second, denser landmark set used only in the count, its chance table
         # and its local term; the triples, votes and groups use the landmarks above

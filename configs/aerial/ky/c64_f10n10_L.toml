@@ -1,0 +1,41 @@
+# Agent key, 2026-11-24 (tune only): c64_f10n10.toml with {} {'lookup': '"inplace:sub=1,fmt=f32"'}.
+[run]
+height = 80.0
+height_source = "rangefinder"
+scale_sigma = 0.0
+found_m = 10.0
+found_deg = 5.0
+wrong_m = 50.0
+
+[engine]
+dim = 3
+take = 8
+neighborhood_radius = 80.0
+min_span = 10.0
+max_span = 150.0
+query_cap = 1024
+hash_radius = 2.0
+fit_radius = 3.0
+vote_cell = 5.0
+vote_angle_deg = 10.0
+vote_dof = "gravity"
+scale = "none"
+vote_scale = false
+groups = 8
+pool_radii = [8.0, 3.0, 3.0]
+count_radius = 2.0
+final_radius = 2.0
+decision = "nfa"
+
+[engine.extra]
+tuple = "triple_gravity"
+regroup = 3.0
+max_candidates = 64000000
+nfa_local = true
+nfa_ratio = 1.5
+nfa_eps = 0.01
+min_landmarks = 5
+dir_period_deg = 90.0
+dir_filter_deg = 10.0
+dir_count_deg = 10.0
+lookup = "inplace:sub=1,fmt=f32"

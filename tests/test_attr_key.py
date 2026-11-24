@@ -1,7 +1,9 @@
 """Attribute key of the lookup (gpu/attr_key.py, option of 2026-11-24): with the bound of the AB angle (and with the
-direction differences) the key keeps exactly the candidates that the direction test after the lookup keeps, in the
-same order with the same twin masks; with a fixed tolerance and with a generic attribute the candidates are those of
-the plain lookup that pass the key's code test (brute force on the host)."""
+direction differences) the key keeps exactly the candidates that the direction test after the lookup keeps (without
+sub-cells in the same order with the same twin masks; with the keyed sub-cells the same pairs in another order); with
+a fixed tolerance and with a generic attribute the candidates are those of the plain lookup that pass the key's code
+test (brute force on the host). Every layout: descriptors recomputed (fmt none) or stored (f32), with and without
+sub-cells."""
 import math
 import tomllib
 from pathlib import Path
@@ -13,6 +15,8 @@ torch = pytest.importorskip('torch')
 pytest.importorskip('cupy')
 if not torch.cuda.is_available():
     pytest.skip('no GPU', allow_module_level=True)
+
+SPECS = ['inplace:fmt=none', 'inplace:fmt=f32', 'inplace:sub=1,fmt=none', 'inplace:sub=1,fmt=f32']
 
 
 def _cfg():
@@ -44,14 +48,14 @@ def _scene(seed=3, n=4000, box=900.0):
     return x, d, q, qd
 
 
-def _backend(cfg, x, d):
+def _backend(cfg, x, d, spec):
     from ellipse_recog.aerial.blocktuples import block_tuples
     from ellipse_recog.aerial.pieces import lift
     from ellipse_recog.gpu.backend_tri import TripleBackend
     from ellipse_recog.gpu.lookup_inplace import parse_spec
     xm = lift(x)
     tu, hs = block_tuples(xm, cfg, block_m=500.0)
-    be = TripleBackend(xm, tu, hs, cfg, lookup=parse_spec('inplace:fmt=none'))
+    be = TripleBackend(xm, tu, hs, cfg, lookup=parse_spec(spec))
     be.set_directions(d, 10.0, 90.0)
     return be
 
@@ -70,19 +74,31 @@ def _filter(be, cand, pool, xq):
     return KS.dir_filter(cand.clone(), pool, xq, be.grid.tup, be.xm, be.qdir, be.mdir, be.dir_period, be.dir_tol)
 
 
+def _pairs(be, cand, mask=True):
+    """Candidates as layout-independent rows (slot, sorted map objects, twin mask), sorted."""
+    c = cand.cpu().numpy()
+    obj = np.sort(be.mtup.cpu().numpy()[c & 0xffffffff], 1)
+    rows = np.c_[(c >> 32) & 0xffff, obj, (c >> 48) if mask else np.zeros(len(c), np.int64)]
+    return rows[np.lexsort(rows.T[::-1])]
+
+
+@pytest.mark.parametrize('spec', SPECS)
 @pytest.mark.parametrize('mode', ['bound', 'diff'])
-def test_lossless_key_keeps_the_candidates_of_the_test(mode):
+def test_lossless_key_keeps_the_candidates_of_the_test(mode, spec):
     cfg = _cfg()
     x, d, q, qd = _scene()
-    be = _backend(cfg, x, d)
+    be = _backend(cfg, x, d, spec)
     xq, pool, h, good = _query(be, q, qd)
     c0, n0 = be.grid.candidates(h, good, None, nper=6)
     k0 = _filter(be, c0, pool, xq)
+    p0 = _pairs(be, k0)
     be.set_dir_key(mode)
     c1, n1 = be.lookup(h, good, pool, xq, None)
     k1 = _filter(be, c1, pool, xq)
     assert n1 < n0 and len(k0) > 100
-    assert torch.equal(k0, k1)                                     # same keys, same order, same twin masks
+    assert np.array_equal(_pairs(be, k1), p0)                     # same pairs, same twin masks
+    if 'sub=1' not in spec:
+        assert torch.equal(k0, k1)                                 # and the same order
     # in pieces of probes (run_compact's direction path) the same
     step = 6 * 16
     parts = []
@@ -90,7 +106,7 @@ def test_lossless_key_keeps_the_candidates_of_the_test(mode):
         c, _ = be.lookup(h[a0:a0 + step], good[a0:a0 + step], pool, xq, None, a0=a0)
         if len(c):
             parts.append(_filter(be, c + (a0 << 32), pool, xq))
-    assert torch.equal(torch.cat(parts), k0)
+    assert np.array_equal(_pairs(be, torch.cat(parts)), p0)
 
 
 def _host_pass(key, be, cand, pool, xq, qattr, mattr):
@@ -123,32 +139,55 @@ def _host_pass(key, be, cand, pool, xq, qattr, mattr):
     return ok
 
 
-def test_fixed_key_and_generic_attribute_equal_brute_force():
+@pytest.mark.parametrize('spec', SPECS)
+@pytest.mark.parametrize('name', ['fixed', 'generic'])
+def test_fixed_key_and_generic_attribute_equal_brute_force(name, spec):
     from ellipse_recog.gpu.attr_key import AttrKey, AttrSpec
     cfg = _cfg()
     x, d, q, qd = _scene(seed=7)
-    be = _backend(cfg, x, d)
+    be = _backend(cfg, x, d, spec)
     xq, pool, h, good = _query(be, q, qd)
     c0, n0 = be.grid.candidates(h, good, None, nper=6)
-    low = c0 & ((1 << 48) - 1)
     rng = np.random.default_rng(1)
     size_m = rng.uniform(0, 10, len(x))
     size_q = np.r_[np.full(len(q) - 40, 5.0), rng.uniform(0, 10, 40)]
-    cases = [('fixed', None), ('generic', AttrKey([AttrSpec('ab', math.pi / 2, math.radians(12)),
-                                                    AttrSpec('raw', None, 1.5, lo=0.0, hi=10.0, members=(0, 2), col=1)],
-                                                   float(cfg.hash_radius)))]
-    for name, key in cases:
-        if name == 'fixed':
-            be.set_dir_key('fixed', 12.0)
-            mattr, qattr = d[:, None], qd[:, None]
-        else:
-            mattr, qattr = np.c_[d, size_m], np.c_[qd, size_q]
-            be.set_attr_key(key, mattr)
-            be.qattr = torch.as_tensor(qattr.astype(np.float32), device='cuda')
-        c1, n1 = be.lookup(h, good, pool, xq, None)
-        ok = _host_pass(be.akey.key, be, c0, pool, xq, qattr.astype(np.float32).astype(np.float64),
-                        mattr.astype(np.float32).astype(np.float64))
-        assert 0 < ok.sum() < len(ok)
-        exp = low[torch.as_tensor(ok, device='cuda')]
-        assert torch.equal(c1 & ((1 << 48) - 1), exp)              # the plain candidates that pass, same order
-        assert n1 == len(exp)
+    if name == 'fixed':
+        key = AttrKey([AttrSpec('ab', math.pi / 2, math.radians(12))], float(cfg.hash_radius))
+        mattr, qattr = d[:, None], qd[:, None]
+    else:
+        key = AttrKey([AttrSpec('ab', math.pi / 2, math.radians(12)),
+                       AttrSpec('raw', None, 1.5, lo=0.0, hi=10.0, members=(0, 2), col=1)], float(cfg.hash_radius))
+        mattr, qattr = np.c_[d, size_m], np.c_[qd, size_q]
+    ok = _host_pass(key, be, c0, pool, xq, qattr.astype(np.float32).astype(np.float64),
+                    mattr.astype(np.float32).astype(np.float64))
+    assert 0 < ok.sum() < len(ok)
+    exp = _pairs(be, c0[torch.as_tensor(ok, device='cuda')], mask=False)
+    exp_order = (c0 & ((1 << 48) - 1))[torch.as_tensor(ok, device='cuda')]
+    if name == 'fixed':
+        be.set_dir_key('fixed', 12.0)
+    else:
+        be.set_attr_key(key, mattr)
+        be.qattr = torch.as_tensor(qattr.astype(np.float32), device='cuda')
+    c1, n1 = be.lookup(h, good, pool, xq, None)
+    assert n1 == len(exp)
+    assert np.array_equal(_pairs(be, c1, mask=False), exp)         # the plain candidates that pass
+    if 'sub=1' not in spec:
+        assert torch.equal(c1 & ((1 << 48) - 1), exp_order)        # in the same order
+
+
+def test_range_kernel_equals_torch():
+    from ellipse_recog.gpu.attr_key import AttrKey, AttrSpec
+    cfg = _cfg()
+    x, d, q, qd = _scene(seed=11)
+    be = _backend(cfg, x, d, 'inplace:fmt=none')
+    xq, pool, h, good = _query(be, q, qd)
+    rng = np.random.default_rng(2)
+    qa = torch.as_tensor(np.c_[qd, rng.uniform(-1, 11, len(q))].astype(np.float32), device='cuda')
+    qa[::17, 0] = float('nan')
+    for key in (AttrKey([AttrSpec('ab', math.pi / 2, math.radians(10), bound=True)], 2.5),
+                AttrKey([AttrSpec('diff', math.pi / 2, math.radians(20), members=(1, 2))], 2.5),
+                AttrKey([AttrSpec('ab', 2 * math.pi, math.radians(12)),
+                         AttrSpec('raw', None, 1.5, lo=0.0, hi=10.0, members=(0, 2), col=1)], 2.5)):
+        a, b = key.probe_ranges(xq, pool, qa), key.probe_ranges_torch(xq, pool, qa)
+        n = int(be.pool(xq)[1].item())
+        assert torch.equal(a[:6 * n], b[:6 * n])
