@@ -6,8 +6,6 @@ outputs in `data/work/demos/aerial/pieces_runs/tk_*`, logs in `data/work/demos/a
 that uses the ground truth (evaluation and diagnosis only). All times were measured while other agents used the GPU
 ("under load").
 
-(Sections are filled in as the runs end.)
-
 ## 1. Method
 
 **One front, the engine stages unchanged.** `src/ellipse_recog/aerial/ktuples.py` replaces only the query tuples,
@@ -58,28 +56,30 @@ reference); the agent "key" moves them into the key, which lowers the enumerated
 | `k3-fit` through the new front against `pc-tune-B5km-single-dircd12k-h25` (100 km2, 10 queries) | same votes of the true bin, count at the truth and ORACLE count in 10 of 10; enumerated and voting candidates within 0.002% (the map has 28 more triples: ties of the 8th neighbour) |
 | unit tests `tests/test_ktuples.py` | the canonical order is one of the query orderings (k = 3, 4, 5); triples equal `core/triples.canonical_2d`; numbers do not depend on the pose; pairs hold both orderings; the wrap probes; the similarity fit |
 
-## 9. The tuple forms for LiDAR (not run; no engine file changed)
+## 3. All forms at 100 km2 (tune, single map, 512 bins per piece; numbers = geometric + direction numbers)
 
-No file under `core`, `gpu` or `cpu` changed this night, so the LiDAR reference is unchanged by construction (rule 4
-needs no identity run). The front is 2D. In 3D, k points give 3k - 6 numbers under a rigid motion and 3k - 4 with a
-known vertical (gravity); each landmark direction (a horizontal edge direction or the normal of a vertical plane,
-modulo 180 or 90 deg) adds one number with a known vertical. The descriptor of `ktuples.geo_numbers` extends by the
-height differences:
+Recomputed from the per-query files by `scripts/aerial/tk_table.py` (results/tk-table-100km2.csv). Found = today's
+rule at 8 bins; count / tail = true place among the first 100 / 300 hypotheses of the merged list in count or tail
+order; true_verified = a true group among the verified groups. Engine ms per query median, under load (the GPU ran 4
+to 5 other jobs). k3f / k4f: scale unknown (section 6). 'nan' control: no control run.
 
-| Form | 2D (this night) | 3D, known vertical (LiDAR engine) | 3D, no vertical |
-|---|---|---|---|
-| pair | 1 + 2 directions | 2 (horizontal distance, height difference) + 2 directions; one pair fixes the 4-DoF pose | 0: no pose |
-| triple | 3 | 5 = today's `triple_gravity` (`core/triples.py`) | 3 (STD-like sides) |
-| 4 points | 5 | 8 | 6 |
-| 5 points | 7 | 11 | 9 |
+| map_km2 | form | numbers | enumerated | voting | ms | gpu_mb | found | near | wrong | control_answers | count_100 | count_300 | tail_100 | tail_300 | true_verified |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 100 | k2-rel01-key | 3 | 21.19 M | 8.36 M | 518 | 1705 | 89 | 0 | 0 | 0 | 170 | 170 | 170 | 170 | 170 |
+| 100 | k3-diff1 | 4 | 68.20 M | 18.09 M | 660 | 2782 | 110 | 0 | 0 | 0 | 153 | 153 | 153 | 153 | 153 |
+| 100 | k3-diff12 | 5 | 68.20 M | 9.26 M | 636 | 1810 | 106 | 0 | 0 | 0 | 155 | 155 | 155 | 155 | 155 |
+| 100 | k3-fit | 6 | 68.20 M | 1.90 M | 684 | 2685 | 107 | 0 | 0 | 0 | 173 | 174 | 174 | 175 | 175 |
+| 100 | k3-fit-q99999 | 6 | 84.68 M | 2.58 M | 631 | 2443 | 104 | 0 | 0 | nan | 174 | 174 | 174 | 175 | 175 |
+| 100 | k4 | 5 | 1.94 M | 1.94 M | 382 | 1053 | 32 | 0 | 0 | 0 | 79 | 79 | 79 | 79 | 79 |
+| 100 | k4-rel0123 | 9 | 1.94 M | 21680 | 597 | 1051 | 38 | 0 | 0 | 0 | 123 | 124 | 124 | 124 | 124 |
+| 100 | k4-rel0123-q99999 | 9 | 11.78 M | 0.23 M | 341 | 1027 | 92 | 0 | 0 | 0 | 150 | 150 | 150 | 150 | 150 |
+| 100 | k5-q99999 | 7 | 6.28 M | 0.64 M | 863 | 1594 | 52 | 0 | 0 | nan | 96 | 96 | 96 | 96 | 96 |
+| 100 | k3f-rel012-r0.06 | 5 | 139.60 M | 2.42 M | 1873 | 4766 | 85 | 0 | 0 | 0 | 142 | 143 | 143 | 143 | 144 |
+| 100 | k4f-rel0123-r0.06 | 8 | 4.21 M | 35134 | 791 | 1010 | 33 | 0 | 0 | 0 | 81 | 81 | 81 | 81 | 81 |
 
-For the LiDAR engine (`methods/ours_gpu.py`, the triple path) the k-tuple front would be an option of the tuple
-(`extra['tuple'] = 'ktuple'` with k and the direction numbers), off by default: the map tuples built by the same rule in
-3D, the candidates handed on as triple candidates of their first three objects (pairs: A, B, B) exactly as here, so the
-fit, vote, regroup and count kernels stay as they are. LiDAR landmarks are fewer and sparser than the 5,000 corners
-per km2 here (Boreas: poles, trunks, building corners), so pairs with two directions would give many candidates of
-similar length; 4-point tuples need all four objects found again, which the LiDAR re-detection rate makes likely only
-for strong objects.
+Not run: `k3` (3 numbers, the triple without direction): 68 M voting candidates per query at 100 km2 need more than
+the 4.5 GB GPU cap of a job tonight (last night's run without direction, `aerial-tune-B5km-tri-cap64m`: 56 found at
+2 m without the dense count).
 
 ## 4. ORACLE funnel of the true tuples (100 km2 map, 51 tune queries: every fourth)
 
@@ -189,6 +189,27 @@ against 51 at 1.00); the best factor per query has a median of 0.99 (quartiles 0
 scale is about 1 to 3% too large on average; a scale refit per group could help the known-scale method too (not
 tested).
 
+## 9. The tuple forms for LiDAR (not run; no engine file changed)
+
+No file under `core`, `gpu` or `cpu` changed this night, so the LiDAR reference is unchanged by construction (rule 4
+needs no identity run). The front is 2D. In 3D, k points give 3k - 6 numbers under a rigid motion and 3k - 4 with a
+known vertical (gravity); each landmark direction (a horizontal edge direction or the normal of a vertical plane,
+modulo 180 or 90 deg) adds one number with a known vertical. The descriptor of `ktuples.geo_numbers` extends by the
+height differences:
+
+| Form | 2D (this night) | 3D, known vertical (LiDAR engine) | 3D, no vertical |
+|---|---|---|---|
+| pair | 1 + 2 directions | 2 (horizontal distance, height difference) + 2 directions; one pair fixes the 4-DoF pose | 0: no pose |
+| triple | 3 | 5 = today's `triple_gravity` (`core/triples.py`) | 3 (STD-like sides) |
+| 4 points | 5 | 8 | 6 |
+| 5 points | 7 | 11 | 9 |
+
+For the LiDAR engine (`methods/ours_gpu.py`, the triple path) the k-tuple front would be an option of the tuple
+(`extra['tuple'] = 'ktuple'` with k and the direction numbers), off by default: the map tuples built by the same rule in
+3D, the candidates handed on as triple candidates of their first three objects (pairs: A, B, B) exactly as here, so the
+fit, vote, regroup and count kernels stay as they are. Not measured on LiDAR: the satellite result (sections 3 to 5:
+4-point tuples lose the queries with few landmarks found again) would apply wherever the re-detection rate is low.
+
 ## 11. Commands (from the worktree root; tune part only)
 
     export BOREAS_ROOT=/home/leonard/git/ellipse-recog/data/boreas WORK_ROOT=/home/leonard/git/ellipse-recog/data/work
@@ -207,28 +228,3 @@ tested).
     env -u PYTHONPATH uv run python scripts/aerial/tk_plot.py <table.csv>                 # the plot
     NMAX=1000 NS="100 300" bash scripts/aerial/tk_ic.sh <run id prefix> ordnfa           # image check (frozen protocol)
     env -u PYTHONPATH uv run pytest -q -p no:warnings tests/test_ktuples.py
-
-## 3. All forms at 100 km2 (tune, single map, 512 bins per piece; numbers = geometric + direction numbers)
-
-Recomputed from the per-query files by `scripts/aerial/tk_table.py` (results/tk-table-100km2.csv). Found = today's
-rule at 8 bins; count / tail = true place among the first 100 / 300 hypotheses of the merged list in count or tail
-order; true_verified = a true group among the verified groups. Engine ms per query median, under load (the GPU ran 4
-to 5 other jobs). k3f / k4f: scale unknown (section 6). 'nan' control: no control run.
-
-| map_km2 | form | numbers | enumerated | voting | ms | gpu_mb | found | near | wrong | control_answers | count_100 | count_300 | tail_100 | tail_300 | true_verified |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 100 | k2-rel01-key | 3 | 21.19 M | 8.36 M | 518 | 1705 | 89 | 0 | 0 | 0 | 170 | 170 | 170 | 170 | 170 |
-| 100 | k3-diff1 | 4 | 68.20 M | 18.09 M | 660 | 2782 | 110 | 0 | 0 | 0 | 153 | 153 | 153 | 153 | 153 |
-| 100 | k3-diff12 | 5 | 68.20 M | 9.26 M | 636 | 1810 | 106 | 0 | 0 | 0 | 155 | 155 | 155 | 155 | 155 |
-| 100 | k3-fit | 6 | 68.20 M | 1.90 M | 684 | 2685 | 107 | 0 | 0 | 0 | 173 | 174 | 174 | 175 | 175 |
-| 100 | k3-fit-q99999 | 6 | 84.68 M | 2.58 M | 631 | 2443 | 104 | 0 | 0 | nan | 174 | 174 | 174 | 175 | 175 |
-| 100 | k4 | 5 | 1.94 M | 1.94 M | 382 | 1053 | 32 | 0 | 0 | 0 | 79 | 79 | 79 | 79 | 79 |
-| 100 | k4-rel0123 | 9 | 1.94 M | 21680 | 597 | 1051 | 38 | 0 | 0 | 0 | 123 | 124 | 124 | 124 | 124 |
-| 100 | k4-rel0123-q99999 | 9 | 11.78 M | 0.23 M | 341 | 1027 | 92 | 0 | 0 | 0 | 150 | 150 | 150 | 150 | 150 |
-| 100 | k5-q99999 | 7 | 6.28 M | 0.64 M | 863 | 1594 | 52 | 0 | 0 | nan | 96 | 96 | 96 | 96 | 96 |
-| 100 | k3f-rel012-r0.06 | 5 | 139.60 M | 2.42 M | 1873 | 4766 | 85 | 0 | 0 | 0 | 142 | 143 | 143 | 143 | 144 |
-| 100 | k4f-rel0123-r0.06 | 8 | 4.21 M | 35134 | 791 | 1010 | 33 | 0 | 0 | 0 | 81 | 81 | 81 | 81 | 81 |
-
-Not run: `k3` (3 numbers, the triple without direction): 68 M voting candidates per query at 100 km2 need more than
-the 4.5 GB GPU cap of a job tonight (last night's run without direction, `aerial-tune-B5km-tri-cap64m`: 56 found at
-2 m without the dense count).
