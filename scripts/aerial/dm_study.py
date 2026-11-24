@@ -49,7 +49,8 @@ FOUND_M = 3.0
 SLACK = 0.6                                       # cfg.order_slack of the engine
 FIT_R = 3.0
 CAP = 1024
-OPT = dict(cap=CAP, take=8, map_take=0, votes=True, sim=False, qscale=1.0)
+OPT = dict(cap=CAP, take=8, map_take=0, votes=True, sim=False, qscale=1.0, rules=[])
+RULES = ('a', 'b', 'c')       # bin value: distinct query corners / distinct (query corner, map corner) / distinct A corners
 SCALE_RANGE = (0.45, 2.2)                         # scale gate of the unknown-height option (prior 0.5-2)                     # query cap and neighbours per anchor (options --cap, --take)
 RMAX = 3.0
 
@@ -241,7 +242,7 @@ def query_set(qm, qd, k, kind, cap=None, fam: str = ''):
         out = dict(T=T, nform=len(T))
         if len(T):
             key, L, rel = describe(qm[Tord], qd[Tord], kind)
-            out.update(ti=ti, P=qm[Tord], d=qd[Tord], key=key, rel=rel)
+            out.update(ti=ti, P=qm[Tord], d=qd[Tord], key=key, rel=rel, C=Tord)
         return out
     T = D.tuples_k(qm, k, take=OPT['take'])
     nform = len(T)
@@ -251,7 +252,7 @@ def query_set(qm, qd, k, kind, cap=None, fam: str = ''):
         ti, perm = D.query_orderings(qm[T], SLACK)
         Tord = np.take_along_axis(T[ti], perm, 1)
         key, L, rel = describe(qm[Tord], qd[Tord], kind)
-        out.update(ti=ti, P=qm[Tord], d=qd[Tord], key=key, rel=rel)
+        out.update(ti=ti, P=qm[Tord], d=qd[Tord], key=key, rel=rel, C=Tord)
     return out
 
 
@@ -275,6 +276,7 @@ class MapSet:
         self.fcore = None if fcore is None else torch.as_tensor(fcore, device=dev)
         self.box = box
         self.M = len(map_rows_local)
+        self.Mr = torch.as_tensor(np.asarray(map_rows_local), dtype=torch.int32, device=dev)
 
 
 MAX_PAIRS = [6_000_000]                           # per lookup call (about 200 bytes of GPU memory per pair)
@@ -286,6 +288,7 @@ def gpu_query(qs):
         qs['P_t'] = torch.as_tensor(qs['P'], dtype=torch.float64, device='cuda')
         qs['d_t'] = torch.as_tensor(qs['d'], dtype=torch.float32, device='cuda')
         qs['rel_t'] = torch.as_tensor(qs['rel'], dtype=torch.float32, device='cuda')
+        qs['C_t'] = torch.as_tensor(qs['C'], dtype=torch.int32, device='cuda')
     return qs
 
 
@@ -323,6 +326,10 @@ def candidates(qs_list, ms_: MapSet, rmax=RMAX, max_pairs=None):
     d_all = torch.cat([qs['d_t'] for _, qs in parts]) if len(parts) > 1 else parts[0][1]['d_t']
     r_all = torch.cat([qs['rel_t'] for _, qs in parts]) if len(parts) > 1 else parts[0][1]['rel_t']
     out = dict(qid=torch.as_tensor(qid, device=dev, dtype=torch.int32)[I], dist=Dd.half())
+    if OPT['rules']:                                   # corners of every candidate (vote rules of the corners)
+        C_all = torch.cat([qs['C_t'] for _, qs in parts]) if len(parts) > 1 else parts[0][1]['C_t']
+        out['qc'] = C_all[I]
+        out['mc'] = ms_.Mr[J]
     if OPT['sim']:                                     # unknown height: similarity fit, scale gate, scale bins
         th, t, rms, sc = D.fit2d(P_all[I], ms_.Pm[J], similarity=True)
         out['gate'] = (rms <= FIT_R) & (sc >= SCALE_RANGE[0]) & (sc <= SCALE_RANGE[1])
@@ -388,12 +395,51 @@ def candidates_iter(qs_list, ms_: MapSet, rmax=RMAX, off: int = 0):
     if h >= n:
         raise MemoryError('one query tuple gives too many pairs')
     for s in (slice(0, h), slice(h, n)):
-        sub = dict(T=qs['T'], ti=qs['ti'][s], P=qs['P'][s], d=qs['d'][s], key=qs['key'][s], rel=qs['rel'][s])
+        sub = dict(T=qs['T'], ti=qs['ti'][s], P=qs['P'][s], d=qs['d'][s], key=qs['key'][s], rel=qs['rel'][s],
+                   C=qs['C'][s])
         yield from candidates_iter([sub], ms_, rmax, off)
 
 
 def candidates_split(qs_list, ms_: MapSet, rmax=RMAX):
     return list(candidates_iter(qs_list, ms_, rmax))
+
+
+def rule_items(c, m, rule):
+    """(n_entries,) int64 items of the candidates m of part c for a corner vote rule, and the candidate of each."""
+    import torch
+    idx = torch.nonzero(m)[:, 0]
+    qc, mc = c['qc'][idx].long(), c['mc'][idx].long()
+    if rule == 'a':
+        return qc.reshape(-1), idx.repeat_interleave(qc.shape[1])
+    if rule == 'b':
+        return ((qc << 20) | mc).reshape(-1), idx.repeat_interleave(qc.shape[1])
+    if rule == 'c':
+        return qc[:, 0], idx
+    raise ValueError(rule)
+
+
+def distinct_pairs(bins, items):
+    """Unique (bin, item) pairs (torch, int64)."""
+    import torch
+    o = torch.argsort(items, stable=True)
+    o = o[torch.argsort(bins[o], stable=True)]
+    b, it = bins[o], items[o]
+    keep = torch.ones(len(b), dtype=torch.bool, device=b.device)
+    keep[1:] = (b[1:] != b[:-1]) | (it[1:] != it[:-1])
+    return b[keep], it[keep]
+
+
+def rule_votes(pairs_list):
+    """Distinct items per bin from (bin, item) parts (numpy): (bins, counts)."""
+    if not pairs_list:
+        return np.zeros(0, np.int64), np.zeros(0, np.int64)
+    b = np.concatenate([p_[0] for p_ in pairs_list])
+    it = np.concatenate([p_[1] for p_ in pairs_list])
+    o = np.lexsort((it, b))
+    b, it = b[o], it[o]
+    keep = np.ones(len(b), bool)
+    keep[1:] = (b[1:] != b[:-1]) | (it[1:] != it[:-1])
+    return np.unique(b[keep], return_counts=True)
 
 
 def variant_mask(c, vname, r, a, gate=True):
@@ -476,11 +522,24 @@ def pass_true(a, qs_all, ms):
                             nt = D.near_truth(D.key_centres(u.cpu().numpy()), qd['t'], qd['h'])
                             if nt.any():
                                 tv = max(tv, int(cnt.cpu().numpy()[nt].max()))
+                    rv = {}
+                    if (v, r, an) in OPT['rules']:              # corner vote rules: value of the best bin near the truth
+                        for rule in RULES:
+                            prs = []
+                            for c in cl:
+                                m = variant_mask(c, v, r, an)
+                                items, ci = rule_items(c, m, rule)
+                                for g in (0, 1):
+                                    pb, pi = distinct_pairs(c[f'k{g}'][ci], items)
+                                    prs.append((pb.cpu().numpy(), pi.cpu().numpy()))
+                            u, cnt = rule_votes(prs)
+                            nt = D.near_truth(D.key_centres(u), qd['t'], qd['h']) if len(u) else np.zeros(0, bool)
+                            rv['votes_' + rule] = int(cnt[nt].max()) if nt.any() else 0
                     rows.append(dict(frame=qd['frame'], in300=qd['in300'], variant=v, fam=fam, k=k,
                                      numbers=VARIANTS[v][2], r=r, a=an, n=len(qd['qm']),
                                      found_again=float(np.mean(mq >= 0)), formed=qs['nform'], capped=len(T),
                                      found=int(found.sum()), in_pool=int(inpool.sum()),
-                                     in_tol=res.get((v, r, an), 0), votes_true=tv, cand_window=ncand))
+                                     in_tol=res.get((v, r, an), 0), votes_true=tv, cand_window=ncand, **rv))
             if qi % 50 == 0:
                 print(f'{fam} query {qi}/{len(qs_all)} {time.time() - t0:.0f} s', flush=True)
         df = pd.DataFrame(rows)
@@ -553,6 +612,13 @@ def pass_chance(a, qs_all, ms):
                             if (r, an) not in vtols or not OPT['votes']:
                                 continue
                             mv = variant_mask(cc, v, r, an) & cc['tin']
+                            if (v, r, an) in OPT['rules']:
+                                for rule in RULES:
+                                    items, ci = rule_items(cc, mv, rule)
+                                    for g in (0, 1):
+                                        bb = (cc['qid'][ci].long() << 42) | cc[f'k{g}'][ci]
+                                        pb, pi = distinct_pairs(bb, items)
+                                        vk.setdefault((v, r, an, rule), []).append((pb.cpu().numpy(), pi.cpu().numpy()))
                             for g in (0, 1):               # the grids have disjoint keys (grid bit)
                                 u, cnt = torch.unique((cc['qid'][mv].long() << 42) | cc[f'k{g}'][mv],
                                                       return_counts=True)
@@ -562,18 +628,26 @@ def pass_chance(a, qs_all, ms):
                 for (v, r, an), c_ in cq.items():
                     for n, qi in enumerate(grp):
                         res[('cand', v, r, an, qi)] = int(c_[n])
-                for (v, r, an), parts in vk.items():
-                    u = np.concatenate([p_[0] for p_ in parts])
-                    cnt = np.concatenate([p_[1] for p_ in parts])
-                    u, inv = np.unique(u, return_inverse=True)  # a bin cut in several parts: add its counts
-                    cnt = np.bincount(inv, weights=cnt).astype(np.int64)
+                for kk_, parts in vk.items():
+                    if len(kk_) == 4:                      # a corner vote rule: distinct items per bin
+                        v, r, an, rule = kk_
+                        u, cnt = rule_votes(parts)
+                        cname = 'chosen_' + rule
+                    else:
+                        v, r, an = kk_
+                        cname = 'chosen'
+                        u = np.concatenate([p_[0] for p_ in parts])
+                        cnt = np.concatenate([p_[1] for p_ in parts])
+                        u, inv = np.unique(u, return_inverse=True)  # a bin cut in several parts: add its counts
+                        cnt = np.bincount(inv, weights=cnt).astype(np.int64)
                     qq = u >> 42
                     for n, qi in enumerate(grp):
                         s_ = qq == n
                         ks, vs = u[s_] & ((1 << 42) - 1), cnt[s_]
-                        res[('hist', v, r, an, qi)] = np.bincount(vs) if len(vs) else np.zeros(1, np.int64)
+                        if cname == 'chosen':
+                            res[('hist', v, r, an, qi)] = np.bincount(vs) if len(vs) else np.zeros(1, np.int64)
                         vcut = int(np.partition(vs, len(vs) - 300)[len(vs) - 300]) if len(vs) > 300 else 0
-                        res[('chosen', v, r, an, qi)] = (D.choose_greedy(ks, vs, vcut + 1 if vcut > 0 else 1), vcut)
+                        res[(cname, v, r, an, qi)] = (D.choose_greedy(ks, vs, vcut + 1 if vcut > 0 else 1), vcut)
                 for qi in grp:                             # queries without any candidate
                     for v in vnames:
                         for (r, an) in tols:
@@ -581,6 +655,9 @@ def pass_chance(a, qs_all, ms):
                             if (r, an) in vtols and OPT['votes'] and ('chosen', v, r, an, qi) not in res:
                                 res[('hist', v, r, an, qi)] = np.zeros(1, np.int64)
                                 res[('chosen', v, r, an, qi)] = (np.zeros(0, np.int64), 0)
+                                if (v, r, an) in OPT['rules']:
+                                    for rule in RULES:
+                                        res[('chosen_' + rule, v, r, an, qi)] = (np.zeros(0, np.int64), 0)
                 torch.cuda.empty_cache()
             print(f'block {bi} {fam}: {len(mt)} map tuples ({int(fcore.sum())} in the core), '
                   f'{time.time() - t0:.0f} s', flush=True)
@@ -609,9 +686,11 @@ def main():
     ap.add_argument('--no-votes', action='store_true', help='chance pass: candidates only')
     ap.add_argument('--qscale', type=float, default=1.0, help='query coordinates times this factor (wrong height)')
     ap.add_argument('--sim', action='store_true', help='similarity fit, scale gate 0.45-2.2 and scale bins (10%%)')
+    ap.add_argument('--rules', nargs='*', default=[], help='variant:r:a with the corner vote rules a, b, c')
     ap.add_argument('--strip', type=int, default=0, help='strips of 2 n + 1 images (query cap: pass --cap 4096)')
     a = ap.parse_args()
-    OPT.update(cap=a.cap, take=a.take, map_take=a.map_take, votes=not a.no_votes, sim=a.sim, qscale=a.qscale)
+    OPT.update(cap=a.cap, take=a.take, map_take=a.map_take, votes=not a.no_votes, sim=a.sim, qscale=a.qscale,
+               rules=[(x.split(':')[0], float(x.split(':')[1]), float(x.split(':')[2])) for x in a.rules])
     import torch
     torch.cuda.set_per_process_memory_fraction(a.gpu_gb / (torch.cuda.get_device_properties(0).total_memory / 2 ** 30))
     MAX_PAIRS[0] = int(a.gpu_gb * 2_000_000)
