@@ -874,3 +874,27 @@ of tiles for the image check.
 **Closed ideas of the lead:** weighted votes (worse on all 408 queries), the local selection rule (found again
 0.26 against 0.48), "the number of tests is per piece" (wrong: it is the local term).
 Plots: `data/work/demos/aerial/fig/night/night_*.png` (`scripts/aerial/night_plots.py`, `night_example.py`).
+
+### 10.19 Decisions of the user (2026-11-24): hash dimensionality and hash levels on the satellite map
+
+The user: "I feel like at this point we are suffering hash collisions ... I suggest using this large-scale demo also
+as an ablation on the hash dimensionality." Signed-off plan (2026-11-24, evening):
+
+- **Part A, one hash:** tuples of 2 to 5 points with 0 to k corner directions in the key, so that the number of
+  descriptor numbers changes without the number of points (2D, known scale: 2k - 3 numbers plus one per direction;
+  4 numbers in three ways: 3 points + 1 direction difference, 4 points without scale, 4 points with one number
+  dropped). Common axis: the measured bits of a hash (-log2 of the chance match probability). The trade-off: share of
+  true tuples kept against candidates.
+- **Direction in the lookup key** (the user: "Maybe we can put this into the hash too"): built in any case.
+- **Part B, hash of hashes** (the user's idea): a level-1 triple becomes an object (centroid, shape, orientation),
+  level 2 is the tuple builder run on these objects; levels up to 4 are counted, level 2 is built in the engine in
+  any case, and it is tested on the LiDAR references and the cross-dataset map for candidates and run time.
+- **Unknown flight height:** scale-free variants are run in the engine, not only counted.
+- **Objects:** found-again tests of road junctions with arm directions and of land-cover boundary junctions.
+- No run on the report part this night; the user decides in the morning whether the winner gets one.
+- Five Opus agents: "dims" (statistics, `docs/sat_dims.md`), "key" (`docs/sat_key.md`), "tuples"
+  (`docs/sat_tuples.md`), "levels" (`docs/sat_levels.md`), "objects" (`docs/sat_objects.md`). Rules and briefs:
+  `data/work/demos/_status/agent_rules_v5.md`, `brief_{dims,key,tuples,levels,objects}.md`.
+- The lead's expectation, written before any number: the sweet spot is at 3 points with directions or at pairs with
+  directions, not at 4 or 5 points and not at level 2 (the lost queries have 2 true triples; they lack true tuples
+  more than selectivity); level 2 may be the faster path for the queries it covers.
