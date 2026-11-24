@@ -384,7 +384,29 @@ Count order, 2.5 m (`tune-B24.8km-P5o200-dircd12k-h25-g512-s0`, control `-s0-nim
   scores 15.7 and is chosen.
 - With the formula thresholds: 142 / 151 / 159 found, 0 control acceptances.
 
-BINOMIAL_TAIL_ORDER
+Binomial-tail order (the same hypotheses ordered by the binomial tail of the count at each group's place;
+`...-s0-ordnfa`, controls `...-s0-nim-ordnfa`; truth and geometry count of the base runs):
+
+| List | N | Geometry found | True in N (oracle) | Gradient: found / near / wrong / control accepted (own control) | With RoMa n3 > 16: found / near / wrong / control accepted |
+|---|---|---|---|---|---|
+| 2.5 m, tail order | 100 | 18 | 158 | 156 / 0 / 0 / 0 (0) | 150 / 0 / 0 / 0 |
+| 2.5 m, tail order | 300 | 18 | 166 | 164 / 1 / 0 / 0 (0) | 158 / 1 / 0 / 0 |
+| 2.5 m, tail order | 1,000 | 18 | 174 | 172 / 1 / 0 / 0 (0) | 167 / 1 / 0 / 0 |
+| 2 m, tail order | 100 | 20 | 152 | 152 / 1 / **1** / 1 (1) | 146 / 1 / 0 / 0 |
+| 2 m, tail order | 300 | 20 | 162 | 162 / 1 / **1** / 1 (1) | 156 / 1 / 0 / 0 |
+| 2 m, tail order | 1,000 | 20 | 168 | 168 / 1 / **1** / 1 (1) | 162 / 1 / 0 / 0 |
+
+- The tail order puts more true hypotheses into the first N (2.5 m: 158 / 166 / 174 against 143 / 154 / 162), and
+  the image check finds them (156 / 164 / 172).
+- **The first in-map wrong place of the gradient rule on tune** (2 m, tail order, all N): frame 12141 (single image)
+  has no true hypothesis in the list; a hypothesis 23.3 km away at rank 22 scores 5.138 against 5.057 and is
+  accepted (the same hypothesis in the control). The tail formula thresholds for N = 300 and 1,000 (5.344 / 5.658)
+  refuse it; the RoMa stage refuses it. The 2.5 m tail-order list does not accept it.
+- With the formula thresholds: 2.5 m tail order 156 / 163 / 171 found, 2 m tail order 152 / 161 / 166, 0 wrong and
+  0 control acceptances at N = 300 and 1,000.
+- A bug of the GPU tile cache appeared on the first tail-order list: the eviction changed the dictionary while
+  iterating when the least recently used entry was a missing tile (exception, no wrong value). Fixed (commit after
+  aa92dd1) and the list was scored again; the runs before had not raised it, so their values are unaffected.
 
 ## 7. Cost
 
