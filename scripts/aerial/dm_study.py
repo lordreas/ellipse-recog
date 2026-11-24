@@ -80,13 +80,16 @@ VOTE_WIDE = [(4.0, 10.0)]
 
 
 def tols_of(fam, wide):
+    extra = [t for t in OPT.get('vote_tols', []) if t not in TOLS]
     if not wide:
-        return TOLS
+        return TOLS + extra
     k = FAMS[fam][0]
-    return TOLS + ([(3.5, 10.0), (3.5, 15.0)] if k <= 3 else TOLS_WIDE)
+    return TOLS + extra + [t for t in ([(3.5, 10.0), (3.5, 15.0)] if k <= 3 else TOLS_WIDE) if t not in extra]
 
 
 def vote_tols_of(fam, wide):
+    if OPT.get('vote_tols'):
+        return OPT['vote_tols']
     return VOTE_TOLS + (VOTE_WIDE if wide else [])
 
 
@@ -686,11 +689,13 @@ def main():
     ap.add_argument('--no-votes', action='store_true', help='chance pass: candidates only')
     ap.add_argument('--qscale', type=float, default=1.0, help='query coordinates times this factor (wrong height)')
     ap.add_argument('--sim', action='store_true', help='similarity fit, scale gate 0.45-2.2 and scale bins (10%%)')
+    ap.add_argument('--vote-tols', nargs='*', default=[], help='r:a pairs with votes (replaces the default list)')
     ap.add_argument('--rules', nargs='*', default=[], help='variant:r:a with the corner vote rules a, b, c')
     ap.add_argument('--strip', type=int, default=0, help='strips of 2 n + 1 images (query cap: pass --cap 4096)')
     a = ap.parse_args()
     OPT.update(cap=a.cap, take=a.take, map_take=a.map_take, votes=not a.no_votes, sim=a.sim, qscale=a.qscale,
-               rules=[(x.split(':')[0], float(x.split(':')[1]), float(x.split(':')[2])) for x in a.rules])
+               rules=[(x.split(':')[0], float(x.split(':')[1]), float(x.split(':')[2])) for x in a.rules],
+               vote_tols=[(float(x.split(':')[0]), float(x.split(':')[1])) for x in a.vote_tols])
     import torch
     torch.cuda.set_per_process_memory_fraction(a.gpu_gb / (torch.cuda.get_device_properties(0).total_memory / 2 ** 30))
     MAX_PAIRS[0] = int(a.gpu_gb * 2_000_000)
