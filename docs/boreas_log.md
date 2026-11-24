@@ -2478,3 +2478,21 @@ Details, tables and commands: [scale_limits.md](scale_limits.md) section 10. Run
   one pass (unit test with pieces of 3 triples; the flight-area tune run gives the same 204 rows), with the working
   memory of one piece (a strip of 7 with a query cap of 4,096 at 625 km2 enumerates more than 600 million
   candidates). Only the option's branch changed; with the option off the code path is the one of the identity runs.
+
+## 2026-11-24 — local term of the decision once per place tested (option, off by default; agent pieces, aerial demo)
+
+- **New option `extra['nfa_local_ref_fits']`** of `core/decision.decide_nfa` (off when absent): the local term
+  (`log10_local`, the 32 shifted poses of the top group) is multiplied by H / nfa_local_ref_fits, H = the fits of the
+  query (the number of tests of the bound). Reason (aerial map in pieces, `docs/sat_pieces.md` sections 5 and 7): the
+  best answers of the not-in-map control are decided by the local term (binomial term -9 to -13, local term -2.4 to
+  -3.9 in log10), which has no factor for the number of places tested; the largest -log10 NFA of a control answer
+  rose from 2.43 (100 km2) to 3.7 (2,460 km2) although H already counts the fits of the whole map. With the local term
+  times H / H_ref (H_ref = median fits of the 100 km2 control), the threshold of the 100 km2 control gives 0 control
+  answers at 2,460 km2 (checked offline on the stored scores, `scripts/aerial/pc_bound.py`).
+- **Identity with the option off:** Glen Shields validation, `pc-id-gs-val` against `ref2-gpu-gs-val`
+  (`scripts/limits/compare.py`): `ours_gpu_tri_comb` 523 of 523 same status and class, no group count changed, pose
+  difference 0; `v3_quat_nb_q8` 523 of 523, no group count changed, largest pose difference 6.4e-14 m.
+- Use for LiDAR: set `nfa_local_ref_fits` to the median fits of the map on which the threshold was calibrated (for
+  example the validation map); a larger map (500 km of drive) then gets a local term that grows with its fits.
+- Also in this night, outside the engine: `aerial/pieces.py` (the map in pieces; it calls the backend stages unchanged
+  and adds a choose for more than 64 groups and a per-candidate bin-key pass in its own kernels).
