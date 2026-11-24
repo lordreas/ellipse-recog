@@ -140,3 +140,36 @@ sub-cells of 1 x radius (`sub = 1`; a probe reads only the sub-cells within the 
 (`cuda/lookup_key.cu`, SUB = 1): inside each sub-cell the map triples are sorted by a coarse cell of key number 0 (16
 cells of 5.6 deg, one more for no direction), and a probe reads only the coarse cells of its range (at most two runs).
 The piece engine takes the layout from `extra['lookup']` (default `'inplace:fmt=none'`, today's).
+
+**Stage times of the vote stage per query and piece** (`scripts/aerial/ky_prof.py`, 30 tune single images, 2.5 m,
+medians, each layout in one process with the modes interleaved per query; under load; `diag/ky_prof_*.json`):
+
+| Map, piece | Layout, key | Lookup | Direction test | Fits and votes | Vote stage | Enumerated | Kept (voting) |
+|---|---|---|---|---|---|---|---|
+| 625 km2, piece 12 (1.57 M triples) | today (`fmt=none`) | 90.7 ms | 10.8 ms | 4.4 ms | 106.3 ms | 21.6 M | 0.79 M |
+| | stored descriptors + sub-cells | 8.4 ms | 9.3 ms | 5.1 ms | 25.7 ms | 21.6 M | 0.79 M |
+| | + bound key | 8.6 ms | 3.6 ms | 5.0 ms | 18.3 ms | 4.3 M | 0.79 M (same, 30 of 30) |
+| | + fixed 15 deg | 7.8 ms | 4.0 ms | 5.9 ms | 21.6 ms | 2.0 M | 0.79 M (28 of 30 differ) |
+| | + fixed 12 deg | 7.2 ms | 3.5 ms | 4.9 ms | 20.5 ms | 1.2 M | 0.77 M |
+| 2,460 km2, piece 44 (1.85 M triples, 200 m overlap) | today | 104.7 ms | 12.1 ms | 5.3 ms | 124.8 ms | 24.3 M | 0.82 M |
+| | stored descriptors + sub-cells | 8.2 ms | 9.5 ms | 3.6 ms | 22.3 ms | 24.3 M | 0.82 M |
+| | + bound key | 6.6 ms | 2.7 ms | 3.8 ms | 14.4 ms | 4.6 M | 0.82 M (same, 30 of 30) |
+| | + fixed 15 deg | 7.5 ms | 2.4 ms | 3.7 ms | 14.4 ms | 2.1 M | 0.82 M (29 of 30 differ) |
+
+("Vote stage" includes the query triples and descriptors, about 1 ms.) The lookup is 11-16 times faster with the
+layout; the key then cuts the enumerated candidates 5 times and the direction test 3-4 times. The vote stage of a
+piece falls from 106-125 ms to 14-18 ms.
+
+**GPU memory of the map structures** (same pieces; bytes from `InplaceGrid.nbytes`, the key words and tables, the map
+objects):
+
+| Layout | Per map triple | Piece 12 (625 km2) | Piece 44 (2,460 km2) | Per km2 of piece core |
+|---|---|---|---|---|
+| today (`fmt=none`) | 12 B (+ objects) | 22.8 MB | 26.2 MB | 0.91-1.05 MB |
+| stored descriptors + sub-cells | 32 B | 54.4 MB | 63.3 MB | 2.18-2.53 MB |
+| + key (codes 4 B, coarse-cell table) | 36-38 B | 63.4 MB | 73.6 MB | 2.54-2.94 MB |
+
+**Load of a piece** (`scripts/aerial/ky_load.py`, piece 12, two repeats; `diag/ky_load_h12500_p12.json`): stop list
+1.1-1.7 s, grid build 0.04-0.26 s (both layouts), directions and key 0.06 s, chance table 7.4-7.8 s (host), warm-up
+0.03-0.2 s: 9 s for both layouts. The chance table is most of the load; it depends only on the piece and could be
+stored with it.
