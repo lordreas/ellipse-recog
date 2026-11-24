@@ -32,6 +32,9 @@ VARIANTS = {
     'c3-rand': dict(rule='compact3', order='random'),
     'c3-c4096-f32': dict(rule='compact3', cap=4096, lookup='inplace:fmt=f32'),
     'c3-c4096-k05-f32': dict(rule='compact3', cap=4096, key_tol=0.5, lookup='inplace:fmt=f32'),
+    'p3-t16': dict(rule='compact3', form='pairs', take=16, min_dist=3.0),
+    'p3-t16-k05': dict(rule='compact3', form='pairs', take=16, min_dist=3.0, key_tol=0.5),
+    'pall-t16': dict(rule='all', form='pairs', take=16, min_dist=3.0),
 }
 
 

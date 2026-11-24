@@ -23,6 +23,8 @@ with a known vertical).
 """
 from __future__ import annotations
 
+import math
+
 import numpy as np
 from scipy.spatial import cKDTree
 
@@ -374,7 +376,7 @@ def shape_filter(mtup, cand, pool, qshape, mshape, tol: float):
 # ---- level 2 of the LiDAR triples (``ours_gpu`` with ``engine.extra['levels']``; off when absent) -------------------
 LIDAR_DEFAULTS = dict(rule='compact2', take=8, radius=40.0, min_span=4.0, max_span=60.0, min_dist=0.0, key_tol=0.8,
                       shape_tol=1.2, orient_deg=15.0, fit_radius=0.5, cap=1024, chunk=1024, mode='fallback',
-                      lookup='inplace:fmt=none', refit=True, order='span_desc')
+                      lookup='inplace:fmt=none', refit=True, order='span_desc', form='triples')
 
 
 class _FilteredGrid:
@@ -425,6 +427,145 @@ class _FilteredGrid:
         return cand, n_all
 
 
+PAIR_MAX_V = 65535 // 6                               # ordered query pairs (the 16-bit slot of a candidate = 6 x row)
+
+
+def canonical_pairs(P, L):
+    """Pairs (T, 2) in the canonical order: the object with the longer longest side ``L`` first (ties: lower index)."""
+    P = np.asarray(P, np.int64).reshape(-1, 2)
+    sw = (L[P[:, 1]] > L[P[:, 0]]) | ((L[P[:, 1]] == L[P[:, 0]]) & (P[:, 1] < P[:, 0]))
+    return np.where(sw[:, None], P[:, ::-1], P)
+
+
+def pair_numbers3(c, o2, P, fa, fb):
+    """Numbers of ordered object pairs P (V, 2) in 3D with a known vertical: horizontal distance, height difference of
+    the centroids, the two full orientations (+ pi where fa / fb) relative to the horizontal line from the first to
+    the second centroid (radians in [0, 2 pi))."""
+    d = c[P[:, 1]] - c[P[:, 0]]
+    phi = np.arctan2(d[:, 1], d[:, 0])
+    return (np.hypot(d[:, 0], d[:, 1]), d[:, 2], np.mod(o2[P[:, 0]] + fa * np.pi - phi, 2 * np.pi),
+            np.mod(o2[P[:, 1]] + fb * np.pi - phi, 2 * np.pi))
+
+
+def pair_key3(dh, dz, ra, rb, La, Lb, lv):
+    """The 6-number lookup key of ordered pairs, every number scaled so that its tolerance is ``key_tol``."""
+    tol = float(lv['key_tol'])
+    s = tol / np.radians(float(lv['orient_deg']))
+    k = tol / float(lv['shape_tol'])
+    return np.stack([dh, dz, ra * s, rb * s, La * k, Lb * k], 1)
+
+
+def query_pair_variants(c, at, P, lv):
+    """The ordered query pairs to probe: the canonical order; the other order where the longest sides differ by at most
+    ``shape_tol``; the orientation turned by 180 deg where A and B of an object lie within 3.6 m of a swap. Returns
+    (pair row, a, b, numbers (dh, dz, rel_a, rel_b))."""
+    L = at['shape'][:, 2]
+    P = canonical_pairs(P, L)
+    amb = np.abs(L[P[:, 0]] - L[P[:, 1]]) <= float(lv['shape_tol'])
+    O = np.concatenate([P, P[amb][:, ::-1]])
+    pid = np.concatenate([np.arange(len(P)), np.flatnonzero(amb)])
+    flip = at['flipd'] <= 3.6
+    rows, A, B, N = [], [], [], []
+    for fa in (0, 1):
+        for fb in (0, 1):
+            k = np.ones(len(O), bool)
+            if fa:
+                k &= flip[O[:, 0]]
+            if fb:
+                k &= flip[O[:, 1]]
+            idx = np.flatnonzero(k)
+            rows.append(pid[idx])
+            A.append(O[idx, 0])
+            B.append(O[idx, 1])
+            N.append(np.stack(pair_numbers3(c, at['orient2'], O[idx], np.full(len(idx), fa), np.full(len(idx), fb)), 1))
+    N = np.concatenate(N) if N else np.zeros((0, 4))
+    return np.concatenate(rows), np.concatenate(A), np.concatenate(B), [N[:, j] for j in range(4)]
+
+
+class _PairGrid:
+    """The lookup of the level-2 pairs as ``run_compact`` calls it: the probes of the query pairs (set by the pool),
+    the in-place lookup over the 6-number keys, the exact tests (horizontal distance and height difference within
+    key_tol, both orientations within orient_deg, both shapes within shape_tol), one candidate per (query pair, map
+    pair). Every other attribute is the lookup's."""
+
+    def __init__(self, ig, mnum, mpid, mshape, lv):
+        self._g, self.mnum, self.mpid, self.mshape, self.lv = ig, mnum, mpid, mshape, lv
+        self.qat = None
+
+    def __getattr__(self, k):
+        return getattr(self._g, k)
+
+    def set_query(self, c, at, rows, a, b, nums, pool, lv):
+        import torch
+        dev = pool.device
+        tol, ang = float(lv['key_tol']), np.radians(float(lv['orient_deg']))
+        key = pair_key3(*nums, at['shape'][a, 2], at['shape'][b, 2], lv)
+        s = tol / ang
+        pv, pk = [np.arange(len(key))], [key]
+        for j, rel in ((2, nums[2]), (3, nums[3])):            # probes across the wrap of each orientation
+            v0, k0 = np.concatenate(pv), np.concatenate(pk)
+            r_ = rel[v0]
+            for sgn, m in ((+1, r_ <= ang), (-1, r_ >= 2 * np.pi - ang)):
+                if m.any():
+                    kk = k0[m].copy()
+                    kk[:, j] += sgn * 2 * np.pi * s
+                    pv.append(v0[m])
+                    pk.append(kk)
+        self.probe_v = torch.as_tensor(np.concatenate(pv), device=dev)
+        self.probes = torch.as_tensor(np.concatenate(pk), device=dev)
+        self.qnum = torch.as_tensor(np.stack(nums, 1), dtype=torch.float32, device=dev) if len(rows) else \
+            torch.zeros((0, 4), dtype=torch.float32, device=dev)
+        self.qpair = torch.as_tensor(rows, device=dev)
+        self.qshape = torch.as_tensor(at['shape'], device=dev)
+        self.pool = pool
+
+    def candidates(self, h, good, cap, nper: int = 0):
+        import time
+        import torch
+        dev = self.probes.device
+        tol, stol = float(self.lv['key_tol']), float(self.lv['shape_tol'])
+        ang = float(np.radians(float(self.lv['orient_deg'])))
+        mt = self._g.mtup.view(-1, 3)
+        parts, n_all = [], 0
+        t_lookup = t_tests = 0.0
+        chunk = 6 * int(self.lv['chunk'])
+        good1 = torch.ones(len(self.probes), dtype=torch.uint8, device=dev)
+        for s0 in range(0, len(self.probes), chunk):
+            torch.cuda.synchronize()
+            t0 = time.perf_counter()
+            c, nn = self._g.candidates(self.probes[s0:s0 + chunk], good1[s0:s0 + chunk], None, nper=0)
+            torch.cuda.synchronize()
+            t1 = time.perf_counter()
+            t_lookup += t1 - t0
+            n_all += int(nn)
+            if len(c):
+                v = self.probe_v[(c >> 32) + s0]
+                row = c & 0xffffffff
+                qn, mn = self.qnum[v], self.mnum[row]
+                ok = ((qn[:, 0] - mn[:, 0]).abs() <= tol) & ((qn[:, 1] - mn[:, 1]).abs() <= tol)
+                for j in (2, 3):
+                    e = torch.remainder(qn[:, j] - mn[:, j], 2 * np.pi)
+                    ok &= torch.minimum(e, 2 * np.pi - e) <= ang
+                mo = mt[row].long()
+                pq = self.pool[v].long()
+                ok &= (self.qshape[pq[:, 0]] - self.mshape[mo[:, 0]]).norm(dim=1) <= stol
+                ok &= (self.qshape[pq[:, 1]] - self.mshape[mo[:, 1]]).norm(dim=1) <= stol
+                parts.append(((6 * v[ok]) << 32) | row[ok])
+            torch.cuda.synchronize()
+            t_tests += time.perf_counter() - t1
+        cand = torch.cat(parts) if parts else torch.zeros(0, dtype=torch.int64, device=dev)
+        if len(cand):                                  # one candidate per (query pair, map pair)
+            k = self.qpair[(cand >> 32) // 6] * (int(self.mpid.max()) + 2) + self.mpid[cand & 0xffffffff]
+            _, first = np.unique(k.cpu().numpy(), return_index=True)
+            cand = cand[torch.as_tensor(np.sort(first), device=dev)].contiguous()
+        self.n_filtered = len(cand)
+        self.t_lookup_kernel, self.t_tests = t_lookup, t_tests
+        self.last = (self.probes, good1)
+        if cap is not None and len(cand) > cap:
+            cand = cand[:cap]
+        return cand, n_all
+
+
 class LevelBackend:
     """Level 2 over the map objects of a triple map (3D, known vertical): objects by the rule ``lv['rule']`` on the
     map objects (the level-1 rule of ``cfg``: take, neighbourhood radius, spans), level-2 triples over their
@@ -446,6 +587,7 @@ class LevelBackend:
         xm = np.asarray(xm, np.float64)
         self.rule1 = (int(cfg.take), float(cfg.neighborhood_radius), float(cfg.min_span), float(cfg.max_span))
         # objects and level-2 triples inside each map view (the rule of the level-1 map tuples), their union
+        self.pairs = self.lv['form'] == 'pairs'
         objs, at, t2, h2 = view_levels(xm, views, self.lv['rule'], self.rule1, self.lv)
         self.n_objects, self.n_level2 = len(objs), len(t2)
         c2 = copy.deepcopy(cfg)
@@ -453,18 +595,65 @@ class LevelBackend:
         c2.neighborhood_radius = float(self.lv['radius'])
         c2.min_span, c2.max_span = float(self.lv['min_span']), float(self.lv['max_span'])
         c2.hash_radius, c2.fit_radius = float(self.lv['key_tol']), float(self.lv['fit_radius'])
-        c2.query_cap = int(self.lv['cap'])
+        c2.query_cap = PAIR_MAX_V if self.pairs else int(self.lv['cap'])
         c2.extra = {k: v for k, v in cfg.extra.items() if k != 'levels'}
         from ..gpu.lookup_inplace import parse_spec
-        self.be = TripleBackend(at['centroid'], t2, h2, c2, device=device, lookup=parse_spec(self.lv['lookup']))
-        self.be.pool = self._pool
-        self.grid = _FilteredGrid(self.be.grid, torch.as_tensor(np.asarray(at['orient'], np.float32), device=device),
-                                  torch.as_tensor(at['shape'], device=device), math.radians(self.lv['orient_deg']),
-                                  float(self.lv['shape_tol']), int(self.lv['chunk']))
-        self.grid.xm = self.be.xm
-        self.be.grid = self.grid
         self.device = device
+        if self.pairs:                                 # level-2 pairs (t2 = the pairs (T, 2) of object rows)
+            self._init_pairs(at, t2, c2)
+        else:
+            self.be = TripleBackend(at['centroid'], t2, h2, c2, device=device, lookup=parse_spec(self.lv['lookup']))
+            self.be.pool = self._pool
+            self.grid = _FilteredGrid(self.be.grid, torch.as_tensor(np.asarray(at['orient'], np.float32),
+                                                                    device=device),
+                                      torch.as_tensor(at['shape'], device=device), math.radians(self.lv['orient_deg']),
+                                      float(self.lv['shape_tol']), int(self.lv['chunk']))
+            self.grid.xm = self.be.xm
+            self.be.grid = self.grid
         self.xm1, self.tree1 = xm, cKDTree(xm)            # the level-1 map objects (final fit of an answer)
+
+    # ---- level-2 pairs on LiDAR (form 'pairs'): one entry per pair, the query probes the variants ----------------------
+    def _init_pairs(self, at, P, c2):
+        import torch
+        from ..gpu.backend_tri import TripleBackend
+        from ..gpu.lookup_inplace import InplaceGrid
+        from .triples import _descriptor
+        c = np.asarray(at['centroid'], np.float64)
+        L = at['shape'][:, 2]
+        P = canonical_pairs(P, L)
+        nums = pair_numbers3(c, at['orient2'], P, np.zeros(len(P)), np.zeros(len(P)))
+        key = pair_key3(*nums, L[P[:, 0]], L[P[:, 1]], self.lv)
+        rep = np.stack([P[:, 0], P[:, 1], P[:, 1]], 1).astype(np.int32)
+        h0, _ = _descriptor(c[rep[:1].astype(np.int64)], np)      # a placeholder triple; the lookup is replaced
+        self.be = TripleBackend(c, rep[:1], h0.astype(np.float32), c2, device=self.device,
+                                lookup=dict(kind='inplace', fmt='none'))
+        tol = float(self.lv['key_tol'])
+        ig = InplaceGrid(key, tol * math.sqrt(2.0), tuples=rep, fmt='f32', keep_layout=True, device=self.device)
+        lay = ig.layout
+        self.be.grid, self.be.mtup, self.be.T = ig, ig.mtup, len(rep)
+        self.n_level2 = len(P)
+        self.pgrid = _PairGrid(ig, torch.as_tensor(np.stack(nums, 1)[lay], dtype=torch.float32, device=self.device),
+                               torch.as_tensor(np.arange(len(P))[lay], device=self.device),
+                               torch.as_tensor(at['shape'], device=self.device), self.lv)
+        self.grid = self.pgrid
+        self.be.grid = self.pgrid
+        self.be.pool = self._pool_pairs
+        torch.cuda.empty_cache()
+
+    def _pool_pairs(self, x):
+        """The query pairs and their probes (set on the pair grid); the pool rows are the ordered variants (a, b, b)."""
+        import torch
+        at = self.pgrid.qat
+        c = x.cpu().numpy()
+        P = anchor_pairs(c, int(self.lv['take']), float(self.lv['radius']), float(self.lv['min_span']),
+                         float(self.lv['max_span']), min_dist=float(self.lv['min_dist']))
+        rows, a, b, nums = query_pair_variants(c, at, P, self.lv)
+        rows, a, b, nums = rows[:PAIR_MAX_V], a[:PAIR_MAX_V], b[:PAIR_MAX_V], [v[:PAIR_MAX_V] for v in nums]
+        pool = torch.zeros((PAIR_MAX_V, 3), dtype=torch.int32, device=x.device)
+        if len(rows):
+            pool[:len(rows)] = torch.as_tensor(np.stack([a, b, b], 1).astype(np.int32), device=x.device)
+        self.pgrid.set_query(c, at, rows, a, b, nums, pool, self.lv)
+        return pool, torch.tensor([len(rows)], dtype=torch.int32, device=x.device)
 
     def _refit(self, x, R, t):
         """Final fit of a level-2 group on the level-1 objects: the query objects at the pose (R, t) matched to their
@@ -514,8 +703,11 @@ class LevelBackend:
         if len(objs) < 3:
             res['timing'] = dict(level2_s=time.perf_counter() - t0)
             return res
-        self.grid.q = (None, None, torch.as_tensor(np.asarray(at['orient'], np.float32), device=self.device),
-                       torch.as_tensor(at['shape'], device=self.device))
+        if self.pairs:
+            self.pgrid.qat = at
+        else:
+            self.grid.q = (None, None, torch.as_tensor(np.asarray(at['orient'], np.float32), device=self.device),
+                           torch.as_tensor(at['shape'], device=self.device))
         r = self.be.run_compact(at['centroid'])
         r['n'] = len(x)
         r['level2_objects'] = len(objs)

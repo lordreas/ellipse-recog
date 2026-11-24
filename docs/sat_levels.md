@@ -42,3 +42,78 @@ added to the tests of the level-1 decision).
 Code: `src/ellipse_recog/core/levels.py` (rules, attributes, view-wise map build, LiDAR back-end, shape test),
 `src/ellipse_recog/aerial/levels.py` (aerial engine of one piece, triples and pairs), `methods/ours_gpu.py` (the
 option: 20 added lines), scripts `scripts/aerial/lv_*`, `scripts/limits/lv_*`.
+
+## 2. ORACLE: how many queries have a true level-2 tuple (satellite map, 100 km2, tune, single images)
+
+`scripts/aerial/lv_oracle.py` (triples) and `lv_oracle_pairs.py` (pairs); the map around the flight area (3.1 km2 of
+inner map, counts per km2 from it), all 204 tune queries, a query corner is found again if a map corner lies within 2 m
+at the true pose (the nearest, every map corner once). A level-2 tuple is TRUE if all its query objects are true (all
+three corners found again and the map built the same object) and the map built the same level-2 tuple; then the tests
+of the method in turn: the key within its tolerance, the attributes (orientation 15 deg, shape 2.5 m), the corner
+directions (10 deg modulo 90, under the true heading). Level-1 reference: 76,000 map triples per km2; with the same
+2 m rule a winning query has a median of 46 query triples with all corners found and 35 that the map also built
+(`ft_funnel` of the features agent: 16 after the stop list, the tolerance and the direction test).
+
+| Level-2 form | object rule | neighbours | map objects / km2 | map level-2 / km2 | level-2 per query | queries with >= 1 true | after key | after attributes | after directions |
+|---|---|---|---|---|---|---|---|---|---|
+| triples | compact1 | 8 | 4,084 | 57,089 | 852 | 9 | 9 | 9 | 4 |
+| triples | compact2 | 8 | 7,678 | 68,194 | 1,002 | 24 | 24 | 18 | 13 |
+| triples | compact3 | 8 | 11,051 | 65,294 | 930 | 19 | 19 | 18 | 14 |
+| triples | compact2 | 16 | 7,678 | 423,827 | 6,274 | 43 | 43 | 36 | 26 |
+| triples | compact3 | 16 | 11,051 | 492,203 | 7,251 | 53 | 53 | 46 | 36 |
+| triples | all | 8 at >= 10 m | 75,899 | 2,069,643 | 30,880 | 91 | 91 | 77 | 69 |
+| triples | span10-30 | 8 at >= 10 m | 63,186 | 1,726,353 | 25,648 | 95 | 95 | 83 | 74 |
+| pairs | compact3 | 32 | 11,051 | 138,416 | 2,173 | 83 | 83 | 70 | 56 |
+| pairs | compact3 | 64 | 11,051 | 342,063 | 5,259 | 95 | 95 | 87 | 77 |
+| pairs | all | 8 at >= 10 m | 75,899 | 377,677 | 5,660 | 138 | 138 | 126 | 119 |
+| pairs | all | 16 at >= 10 m | 75,899 | (not printed) | 11,090 | 159 | 159 | 142 | 132 |
+| pairs | all | 32 at >= 10 m | 75,899 | 1,449,143 | 21,821 | 167 | 167 | 151 | 135 |
+
+(204 queries in every row; level-2 neighbourhood radius 100 m, span 10-150 m. Without a minimum distance the 8 nearest
+centroids of the dense rule `all` lie within 10 m and almost no level-2 tuple meets the span limit.) The reference
+(level 1) at 100 km2 has its true group among the verified groups for 175 of 204 and found 106 (8 bins).
+
+Reading:
+- **Triples of objects need 7-9 corners found again**: with sparse objects (compact rules, 4,000-11,000 per km2) at most
+  36 of 204 queries have a true level-2 triple after all tests, at 6.5 times the level-1 map size; with all level-1
+  triples as objects 69-74, at 23-27 times the level-1 map size.
+- **Pairs of objects need 5-6 corners**: 119 of 204 with all level-1 triples as objects and 8 neighbours at 10 m or
+  more (5 times the level-1 map size), 135 with 32 neighbours (19 times). The pair form has the higher ceiling; it is
+  still below the level-1 vote's 175 true groups.
+- The repeatability of an object is the limit: the compact rules depend on the anchor's nearest corners, and a corner is
+  found again within 2 m with 0.2-0.4 (frame dependent; 0.35-0.65 within 3 m), so a compact object is true for 1-3 of
+  60-160 query objects. A level-1 triple selected by its own shape (span rule) is as repeatable as the triple itself.
+- At a found radius of 3 m (the dims agent's choice) the all-triples rule gives 141 / 108 / 92 (true / attributes /
+  directions) instead of 91 / 77 / 69.
+
+## 3. The level-2 engine on the satellite map (100 km2 and 25 km2, tune)
+
+Runs with `scripts/aerial/lv_run.py`, evaluated with `pc_eval.evaluate` (`lv_eval.py`); per-query files
+`data/work/demos/aerial/results/lv-*.csv`, lists `pc-hyp[1000]-lv-*.npz`. Count: the dense corner set with the
+direction test (as the reference); decision: today's rule (ratio 1.5 and the bound) with the level-2 fits as tests.
+Found = 10 m and 5 deg; wrong place beyond 50 m.
+
+| Run | map | queries | lookup candidates (median) | after the tests (= fits) | time per query (median, ms) | true group verified | found (8 / 512 bins) | wrong place | control answers |
+|---|---|---|---|---|---|---|---|---|---|
+| level 1 reference `pc-tune-B5km-single-dircd12k_h25` | 100 km2 | 204 | 68.2 M | 1.90 M | 325 | 175 (512 bins) | 106 / 76 | 0 | - |
+| level 2 triples compact3, 8 nb., key_z 1 `lv-tune-B5km-single-c3t8z` | 100 km2 | 204 | 9.46 M | 50,241 | 561 | 8 | 0 / 1 | 0 | 0 (`-nim-c3t8z`) |
+| level 1, the same 21 queries (`ft-tune-B2.5km-c64_f10n10_cd12k`, 2 m) | 25 km2 | 21 | 9.06 M | 332,542 | 58 | 9 | 8 | 0 | - |
+| level 2 triples compact3, 8 nb. `lv-q-B2.5km-single-c3t8` | 25 km2 | 21 | 64.2 M | 27,150 | 1,758 | 1 | 0 | 0 | - |
+| the same, key_z 1 `lv-q-B2.5km-single-c3t8z` | 25 km2 | 21 | 2.30 M | 11,269 | 848 | 2 | 0 / 2 | 0 | - |
+| level 2 triples compact3, 16 nb., key_z 1 `lv-q-B2.5km-single-c3t16z` | 25 km2 | 21 | 71.6 M | 139,474 | 5,803 | 4 | 1 / 2 | 0 | - |
+| level 2 pairs, all triples, 8 nb. >= 10 m `lv-q-B2.5km-single-pall8` | 25 km2 | 21 | 75.0 M | 3.00 M | 758 | 9 | 5 / 7 | 0 | - |
+
+(key_z 1: the longest side of an object is the height of its point in the lookup, so the 5-number key of three
+centroids holds two differences of that attribute; it cuts the lookup candidates 28 times at the same voting
+candidates' order. The 21 queries are every 10th tune image. All times under load.)
+
+Reading:
+- **Level 2 alone with triples finds almost nothing on the satellite map**: 1 of 204 at 100 km2 (0 wrong place, 0
+  control answers), as the oracle predicts (14 of 204 with a true level-2 triple after all tests).
+- **The centroid key is crowded**: the centroids of compact objects of one anchor lie within metres, so the
+  5-number key of three centroids is not selective. The lookup enumerates as many candidates as level 1 or more; the
+  shape and orientation tests after it keep 0.5-2%. Time per query is above level 1 in every row.
+- **Pairs of all level-1 triples reach the level-1 count on the 21 queries** (true group 9 / 9, found 7 / 8), but
+  enumerate 75 M candidates per query at 25 km2 (8 times level 1), keep 3.0 M after the tests (9 times the level-1
+  fits) and take 13 times the time. Their map holds 9.8 M pairs at 25 km2 (393,000 per km2, 5 times the level-1
+  map), 0.6 GB of keys on the GPU; scaled to 2,460 km2: 970 M pairs (about 60 GB at 48 bytes per pair).
