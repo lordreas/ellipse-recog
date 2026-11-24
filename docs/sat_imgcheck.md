@@ -668,3 +668,62 @@ scores `results/ic-scores-h1000-<id>[-nim]-gpu05.npz`, RoMa `imgcheck/roma/score
   stage runs only on gradient acceptances.
 - **Over the report part:** 0 wrong places and 0 of 6 x 203 control queries accepted with the gradient rule at
   N = 100 and 300; the RoMa stage refuses no wrong answer (there is none) and costs 5-6 true acceptances per row.
+
+## 14. Report part, variant 2 (declared by the lead at 03:25-03:40, before any of its report numbers existed)
+
+Variant 2: the hypothesis lists ordered by the binomial tail at each group's place (`-ordnfa`); single images with
+lookup tolerance 2.5 m, strips unchanged (2 m, cap 4,096). Headline N = 300, with N = 100 and 1,000 next to it;
+gradient thresholds unchanged (5.057 / 4.813); RoMa stage n3 > 16 as the separate option. Run with
+`NMAX=1000 NS="100 300 1000" bash scripts/aerial/ic_protocol.sh <id> <control id>`; tables
+`imgcheck/protocol_<id>.md`; acceptances listed with `scripts/aerial/ic_accepts.py`. Geometry count: the pieces
+run of the same lists in count order (the tail-order lists have no run file of their own). Variant 1 (count order,
+section 13) at N = 100 / 300 in the last column.
+
+| Map | Query | N | Geometry found | True in N | Gradient: found / near / wrong / control accepted (own control) | With RoMa n3 > 16: found / near / wrong / control accepted | Variant 1 (N = 100 / 300): found of true in N |
+|---|---|---|---|---|---|---|---|
+| 100 km2 | single image | 100 | 35 | 107 | 102 / 0 / 0 / 0 (0) | 95 / 0 / 0 / 0 | 94 of 97 / 94 of 97 |
+| 100 km2 | single image | **300** | 35 | 109 | **102 / 0 / 0 / 0 (0)** | 95 / 0 / 0 / 0 | |
+| 100 km2 | single image | 1,000 | 35 | 109 | 102 / 0 / **1** / 0 (1) | 95 / 0 / 0 / 0 | |
+| 625 km2 | single image | 100 | 8 | 104 | 101 / 0 / 0 / 0 (0) | 96 / 0 / 0 / 0 | 88 of 90 / 92 of 96 |
+| 625 km2 | single image | **300** | 8 | 108 | **105 / 0 / 0 / 0 (0)** | 100 / 0 / 0 / 0 | |
+| 625 km2 | single image | 1,000 | 8 | 118 | 111 / 0 / 0 / 0 (0) | 104 / 0 / 0 / 0 | |
+| 2,460 km2 | single image | 100 | 5 | 94 | 94 / 0 / 0 / 0 (0) | 89 / 0 / 0 / 0 | 93 of 93 / 97 of 97 |
+| 2,460 km2 | single image | **300** | 5 | 100 | **99 / 0 / 0 / 0 (0)** | 94 / 0 / 0 / 0 | |
+| 2,460 km2 | single image | 1,000 | 5 | 109 | 107 / 0 / 0 / 0 (0) | 102 / 0 / 0 / 0 | |
+| 100 km2 | strip of 7 | 100 | 60 | 128 | 113 / 0 / 0 / 0 (0) | 107 / 0 / 0 / 0 | 113 of 128 / 113 of 129 |
+| 100 km2 | strip of 7 | **300** | 60 | 129 | **113 / 0 / 0 / 0 (0)** | 107 / 0 / 0 / 0 | |
+| 100 km2 | strip of 7 | 1,000 | 60 | 130 | 114 / 0 / 0 / 0 (0) | 107 / 0 / 0 / 0 | |
+| 625 km2 | strip of 7 | 100 | 12 | 110 | 107 / 0 / 0 / 0 (0) | 103 / 0 / 0 / 0 | 112 of 115 / 116 of 122 |
+| 625 km2 | strip of 7 | **300** | 12 | 118 | **113 / 0 / 0 / 1 (0)** | 107 / 0 / 0 / 0 | |
+| 625 km2 | strip of 7 | 1,000 | 12 | 133 | 120 / 0 / 0 / 1 (1) | 114 / 0 / 0 / 0 | |
+| 2,460 km2 | strip of 7 | 100 | 5 | 94 | 93 / 0 / 0 / 0 (0) | 90 / 0 / 0 / 0 | 107 of 109 / 113 of 117 |
+| 2,460 km2 | strip of 7 | **300** | 5 | 108 | **104 / 0 / 0 / 0 (0)** | 99 / 0 / 0 / 0 | |
+| 2,460 km2 | strip of 7 | 1,000 | 5 | 118 | 113 / 0 / **1** / 1 (1) | 107 / 0 / 0 / 0 | |
+
+Every wrong place and control acceptance of variant 2 (all refused by the RoMa stage, n3 <= 16):
+
+- 100 km2 single images, N = 1,000, in-map wrong place: frame 8891, hypothesis rank 462, mean z 5.234 (threshold
+  5.057), 5.0 km from the truth (E 799, N 5,171 m); the true hypothesis of 8891 is not among the 1,000. RoMa n3 = 0.
+  (The same hypothesis is the own-control acceptance at N = 1,000; the pieces control accepts nothing.)
+- 625 km2 strips, N = 300 and 1,000, control: frame 8216, hypothesis rank 294 of the control list, mean z 5.014
+  (threshold 4.813), 12.9 km from the truth (E -10,561, N -6,045 m). RoMa n3 = 0. In the in-map list the same
+  hypothesis is at rank 307 (own control at N = 1,000); the true hypothesis of 8216 is chosen there.
+- 2,460 km2 strips, N = 1,000, in-map wrong place and control: frame 3491, hypothesis rank 646 (in-map) / 634
+  (control), mean z 4.824 (threshold 4.813), 16.6 km from the truth (E -16,080, N 422 m). RoMa n3 = 0.
+- Not accepted by the gradient rule, but above the RoMa threshold: the look-alike of control query 11416 (2,460 km2
+  single images, rank 998, mean z 4.11) has n3 = 17 (and in variant 1 the look-alike of 11391, n3 = 18); RoMa
+  alone would not be a safe rule.
+
+Reading (no change made after these numbers):
+
+- At the headline N = 300, variant 2 has 0 wrong places and 0 control acceptances for single images at all three
+  map sizes, and 1 control acceptance for the strips at 625 km2 (frame 8216).
+- Single images gain from the tail order and the 2.5 m tolerance: 102 / 105 / 99 found at N = 300 against 94 / 92 /
+  97 in variant 1 (100 / 625 / 2,460 km2). Strips lose at 2,460 km2 (104 against 113): fewer true hypotheses in the
+  first 300 (108 against 117).
+- Single images lose nothing at N = 300 against N = 100 at 100 km2 and gain 4-5 at 625 and 2,460 km2; strips at
+  625 km2 lose 3 against variant 1 (113 against 116).
+- The wrong places and control acceptances of variant 2 lie 0.01-0.20 above the threshold, all at N = 300 or
+  1,000, where the N = 100 threshold allows about 0.6 and 2 false acceptances per 203 queries and list (section
+  6.1). The tail-formula thresholds for N = 300 / 1,000 (single 5.344 / 5.658, strips 5.065 / 5.34) would refuse
+  all of them. The RoMa stage refuses all of them.
