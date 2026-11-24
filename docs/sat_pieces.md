@@ -605,3 +605,20 @@ Open decisions for the user:
 - Bins per piece: 8 for today's rule; 128 for the calibrated rules; 512 for the lists of the image check.
 - Piece size and overlap: 5 km pieces with 200 m overlap (+15% triples) were used; smaller pieces would make the chance
   sample of the piece maxima larger, larger pieces would cost fewer loads.
+
+## 13. Variant 2 of the report part (declared by the lead before any run, 2026-11-24)
+
+Variant 2 = the reported variant (section 7c) with (i) the hypothesis lists ordered by the binomial tail at each group's
+place (`scripts/aerial/pc_order.py`, section 7b) and (ii) for single images the lookup tolerance 2.5 m
+(`c64_h25_f10n10`). Run from commit 9134db5 (`bash scripts/aerial/pc_report_sizes.sh v2 0 "100 625 2460"`; the method
+code is the one of 468d4d4).
+
+Lead's decision, 03:40, made before any report number of variant 2 existed: "the strips use the tail order in variant
+2. Reason: on the variant's own setup (625 km2, dense count, cap 4,096) it wins at N = 100 and 300; the 2,460 km2 row
+comes from the first pass without the dense count set and is not the variant. The headline list length of variant 2 is
+N = 300 for single images and strips (where the tail order wins in every tune row); N = 100 and 1,000 are reported
+next to it."
+
+Tune numbers behind it (true group among the first 1 / 5 / 20 / 100 / 300 / 1,000, strips): 625 km2, second pass,
+count 119 / 136 / 148 / 162 / 168 / 173, tail 76 / 122 / 154 / 170 / 172 / 174; 2,460 km2, first pass (direction only,
+cap 1,024), count 115 / 121 / 126 / 135 / 138 / 145, tail 55 / 84 / 111 / 132 / 147 / 150.
