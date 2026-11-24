@@ -61,7 +61,8 @@ def row(tag: str, rid: str, strip: int = 0, frames=None, tail_rid: str | None = 
         d = sub(pd.read_csv(g8))
         r.update(found=int(d.found.sum()), near=int(d.near.sum()), wrong=int(d.wrong_place.sum()),
                  enumerated=float(d.candidates.median()), voting=float(d.candidates_dir.median()),
-                 fits=float(d.fits.median()), ms=float(d.engine_ms.median()), gpu_mb=float(d.gpu_peak_mb.max()))
+                 fits=float(d.fits.median()), ms=float(d.engine_ms.median()), gpu_mb=float(d.gpu_peak_mb.max()),
+                 pieces=int(d.pieces.max()))
     for c in (f'{RES}/{rid}-g8-s{strip}-nim.csv', f'{RES}/{rid}-nimmap-g8-s{strip}.csv'):
         if os.path.exists(c):
             r['control_answers'] = int(sub(pd.read_csv(c)).answered.sum())
