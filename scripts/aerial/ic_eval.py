@@ -41,6 +41,8 @@ def truth_of(meta_hyp: str):
     """(frame, R, t) of the queries of the pieces run that wrote the hypothesis file."""
     b = os.path.basename(meta_hyp)                     # pc-hyp-<run id>.npz or pc-hyp1000-<run id>.npz
     rid = b[len('pc-hyp1000-'):-4] if b.startswith('pc-hyp1000-') else b[len('pc-hyp-'):-4]
+    if not os.path.exists(f'{RES}/{rid}.json') and rid.endswith('-ordnfa'):
+        rid = rid[:-len('-ordnfa')]                    # the same queries in another order: truth and geometry of the base run
     js = json.load(open(f'{RES}/{rid}.json'))
     st = int(js['strip'])
     tag = js['tag']

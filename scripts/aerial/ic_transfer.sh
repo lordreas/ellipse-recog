@@ -11,8 +11,8 @@ cd "$(dirname "$0")/../.."
 TAG=${TAG:-grad05}
 for id in "$@"; do
   case "$id" in
-    *-s0|*-s0-nim) src=ic-tune-B5km-single-dir-g512-s0-grad05-mean_z-tail0.001.json ;;
-    *-s3|*-s3-nim) src=ic-tune-B5km-single-dir-g512-s3-grad05-mean_z-tail0.001.json ;;
+    *-s0|*-s0-*) src=ic-tune-B5km-single-dir-g512-s0-grad05-mean_z-tail0.001.json ;;
+    *-s3|*-s3-*) src=ic-tune-B5km-single-dir-g512-s3-grad05-mean_z-tail0.001.json ;;
     *) echo "unknown strip in $id" >&2; exit 2 ;;
   esac
   for mode in ${MODES:-half all}; do
