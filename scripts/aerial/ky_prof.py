@@ -45,7 +45,7 @@ ap.add_argument('--json', default=None)
 a = ap.parse_args()
 cfg, run = load_config(a.config)
 from ellipse_recog.core.engine import limit_gpu_memory  # noqa: E402
-limit_gpu_memory(5.0)
+limit_gpu_memory(float(os.environ.get('KY_GPU_GB', '3.5')))
 V = tomllib.load(open('configs/aerial/variants.toml', 'rb'))
 Qs = queries('tune', [a.strip], V[a.qvariant], 80.0, 'rangefinder', limit=a.limit, with_dir=True)[a.strip]
 sel = dict(rule='cap_random', drop=0.2)

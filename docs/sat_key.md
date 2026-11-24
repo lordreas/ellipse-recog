@@ -121,3 +121,22 @@ Evaluation (`ky_runs.sh ctl100`, `eval100`; found by today's rule at 8 bins; ORA
 | fixed 12 deg | 107 | 0 | 0 | 173 / 174 | 174 / 175 |
 
 The keys that are lossless give the same results; the fixed keys give the same counts within one query.
+
+## 4. Where the lookup time goes, and the layout
+
+The key alone hardly changed the lookup time (100 km2, single images, 2.5 m: 210 ms without, 209 ms with the bound
+key; `diag/ky_prof_h5000_single_h25.json`). Measured reason: the lookup time is the scan of the grid cells, not the
+candidates it writes. The reference cells are 2 x radius wide in the 3 non-zero descriptor numbers (the two height
+numbers are 0 in 2D), so a probe reads 8 cells, 64 r^3 of descriptor space for a ball of 4.2 r^3: about 1.3 G map
+triples are read per query for 85 M within the radius, and for every one the descriptor is recomputed from its three
+map objects (`fmt = 'none'`, 3 random object loads). The key test before the radius test saves the object loads of
+the triples it rejects, but in a warp of 32 entries some entry nearly always passes, so the warp waits for the loads
+anyway; and the code bytes are one more dependent load per step.
+
+Two existing options of the in-place grid (item S1 of the scale work) remove most of the scan cost: stored float32
+descriptors (`fmt = 'f32'`, 20 bytes per map triple; the descriptor is read coalesced instead of recomputed) and
+sub-cells of 1 x radius (`sub = 1`; a probe reads only the sub-cells within the radius). Both give the same pairs
+(fingerprint of (slot, map objects, twin mask) equal in every query checked). The key then adds the keyed sub-cells
+(`cuda/lookup_key.cu`, SUB = 1): inside each sub-cell the map triples are sorted by a coarse cell of key number 0 (16
+cells of 5.6 deg, one more for no direction), and a probe reads only the coarse cells of its range (at most two runs).
+The piece engine takes the layout from `extra['lookup']` (default `'inplace:fmt=none'`, today's).

@@ -14,10 +14,10 @@ PY="env -u PYTHONPATH OMP_NUM_THREADS=3 MKL_NUM_THREADS=3 nice -n 10 uv run pyth
 M="scripts/tools/mem_run.sh 10 env -u PYTHONPATH OMP_NUM_THREADS=3 uv run python"
 DOPT="--map-dir harris05_d5k_ow4 --qvariant d_harris05_d5k_ow4_z19 --count-variant d_harris05_d12k_ow4_z19"
 GPUGB=${GPUGB:-5}   # allocator cap of one job (GB); the agent's total is 6 GB: two piece chains at GPUGB=2.5
-run() {   # tag, args... (a run that stops for want of GPU memory is started again, at most 6 times, 2 min apart;
+run() {   # tag, args... (a run that stops for want of GPU memory is started again, at most 30 times, 2 min apart;
           # pc_run.py skips the pieces it has saved)
   local tag=$1; shift
-  for try in 1 2 3 4 5 6; do
+  for try in $(seq 1 30); do
     if $LOCK shared scripts/tools/mem_run.sh 10 $PY scripts/aerial/pc_run.py --tag "$tag" --gpu-gb $GPUGB "$@" \
         > "$L/$tag.try.log" 2>&1; then cat "$L/$tag.try.log" >> "$L/$tag.log"; return 0; fi
     cat "$L/$tag.try.log" >> "$L/$tag.log"
@@ -63,14 +63,20 @@ case "$1" in
       --strips 0 --config configs/aerial/ky/c64_h25_f10n10_kbL.toml $DOPT --piece-dirs
     run ky_h24800_p5o200_dircd12kq4k_kbL_b512 --half 24800 --size 5000 --overlap 200 --B 512 --order stable \
       --strips 3 --config configs/aerial/ky/c64_q4k_f10n10_kbL.toml $DOPT --piece-dirs ;;
-  m3_625)     # M3 at 625 km2: the budget spent on recall (single images, layout + bound key; base = m2_625 single)
-    for V in kbL_q2k kbL_q4k kbL_t10 kbL_t12 kbL_t10q2k kbL_t12q4k; do
+  m3_625)     # M3 at 625 km2: the budget spent on recall (single images, layout + bound key; base = m2_625 single),
+              # in order of promise (a single image forms about 1,200 triples with 8 neighbours: 4,096 = 2,048 there)
+    for V in kbL_q2k f15 kbL_t12q4k kbL_t10q2k; do
+      C=configs/aerial/ky/c64_h25_f10n10_${V}.toml
+      [ $V = f15 ] && C=configs/aerial/ky/c64_h25_f15n10_kbL.toml
       run ky_h12500_p5_dircd12k_h25_${V}_b512 --half 12500 --size 5000 --B 512 --order stable --strips 0 \
-        --config configs/aerial/ky/c64_h25_f10n10_${V}.toml $DOPT --piece-dirs
+        --config $C $DOPT --piece-dirs
     done
+    run ky_h12500_p5_dircd12k_h25_kbL_nostop_b512 --half 12500 --size 5000 --B 512 --order stable --strips 0 \
+      --config configs/aerial/ky/c64_h25_f10n10_kbL.toml $DOPT --piece-dirs --map-select ''
     run ky_h12500_p5_dircd12k_h30_kbL_b512 --half 12500 --size 5000 --B 512 --order stable --strips 0 \
-      --config configs/aerial/ky/c64_h30_f10n10_kbL.toml $DOPT --piece-dirs
-    run ky_h12500_p5_dircd12k_h25_f15_kbL_b512 --half 12500 --size 5000 --B 512 --order stable --strips 0 \
-      --config configs/aerial/ky/c64_h25_f15n10_kbL.toml $DOPT --piece-dirs ;;
+      --config configs/aerial/ky/c64_h30_f10n10_kbL.toml $DOPT --piece-dirs ;;
+  m3b_625)    # closed without the key, repeated because the cheaper lookup removes its cost reason: no stop list
+    run ky_h12500_p5_dircd12k_h25_kbL_nostop_b512 --half 12500 --size 5000 --B 512 --order stable --strips 0 \
+      --config configs/aerial/ky/c64_h25_f10n10_kbL.toml $DOPT --piece-dirs --map-select '' ;;
   *) echo "unknown step $1"; exit 2 ;;
 esac

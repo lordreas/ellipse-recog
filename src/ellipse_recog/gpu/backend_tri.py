@@ -450,6 +450,13 @@ class TripleBackend:
         # at most 2,043 objects within 50 m of the first one, so their warm-up does not change)
         local = warmup_objects(self.xm.cpu().numpy(), min(KT.GROUP_SOLVE3_MAX, 2300))
         if compact or self.mtup is None:
-            self.run_compact(local)
+            # the compact warm-up at most 4 M candidates (agent key, 2026-11-24: on a dense 100 km2 map it otherwise
+            # sorts about 1 GB of keys; the result is not used)
+            mc = self.opt['max_candidates']
+            self.opt['max_candidates'] = 4_000_000 if mc is None or int(mc) <= 0 else min(int(mc), 4_000_000)
+            try:
+                self.run_compact(local)
+            finally:
+                self.opt['max_candidates'] = mc
         else:
             self.run(local)

@@ -60,7 +60,7 @@ def lookup_of(be, mode, key):
 
 # one layout in GPU memory at a time (limit 6 GB); the modes of one layout interleaved per query
 from ellipse_recog.core.engine import limit_gpu_memory  # noqa: E402
-limit_gpu_memory(5.0)
+limit_gpu_memory(float(os.environ.get('KY_GPU_GB', '3.5')))
 first = {}                      # (query, mode) -> fingerprint of the first layout
 groups = []                     # (spec, modes of one backend): with sub-cells the key sorts the grid, one key each
 for spec in a.specs:

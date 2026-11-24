@@ -38,7 +38,7 @@ def same(a, b):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--ref', required=True)
+    ap.add_argument('--ref', default=None, help='reference tag (none: the costs of --tag only)')
     ap.add_argument('--tag', required=True)
     ap.add_argument('--strips', type=int, nargs='+', default=None)
     ap.add_argument('--json', default=None)
@@ -46,10 +46,12 @@ def main():
     strips = a.strips or sorted(int(d[1:]) for d in os.listdir(f'{OUT}/{a.tag}') if d.startswith('s'))
     res = {}
     for st in strips:
-        R, T = load(a.ref, st), load(a.tag, st)
+        T = load(a.tag, st)
+        R = load(a.ref, st) if a.ref else T
         common = sorted(set(R) & set(T))
         diff, nq = {}, 0
-        cost = {k: [[], []] for k in ('candidates', 'candidates_dir', 'fits', 'ms', 'ms_vote', 'gpu_peak')}
+        cost = {k: [[], []] for k in ('candidates', 'candidates_dir', 'fits', 'ms', 'ms_vote', 'ms_choose', 'ms_verify', 'gpu_peak')}
+        loads = [[], []]
         anyd = None
         for f in common:
             r, t = R[f], T[f]
@@ -67,18 +69,22 @@ def main():
             for k in cost:
                 cost[k][0].append(np.asarray(r[k], np.float64))
                 cost[k][1].append(np.asarray(t[k], np.float64))
+            for j, z in enumerate((r, t)):
+                info = json.loads(str(z['info'])) if 'info' in z else {}
+                loads[j].append(float(info.get('load_s', np.nan)))
         # per query: sum over pieces (candidates, ms), max (gpu peak)
         c = {}
         for k, (x, y) in cost.items():
             x, y = np.stack(x), np.stack(y)
             agg = (lambda z: z.max(0)) if k == 'gpu_peak' else (lambda z: z.sum(0))
             c[k] = dict(ref=float(np.median(agg(x))), tag=float(np.median(agg(y))))
+        c['piece_load_s_sum'] = dict(ref=float(np.nansum(loads[0])), tag=float(np.nansum(loads[1])))
         res[st] = dict(pieces=len(common), queries=nq, differ=diff, queries_any=int(anyd.sum()) if anyd is not None else 0,
                        cost_median=c)
         print(f'strip {st}: {len(common)} pieces, {nq} queries; queries with any difference {res[st]["queries_any"]}; '
               f'per array {diff if diff else "none"}')
         for k, v in c.items():
-            print(f'   {k:15s} median per query: ref {v["ref"]:.4g}  tag {v["tag"]:.4g}')
+            print(f'   {k:16s} median per query (loads: sum over pieces): ref {v["ref"]:.4g}  tag {v["tag"]:.4g}')
     if a.json:
         json.dump(res, open(a.json, 'w'), indent=1)
 
