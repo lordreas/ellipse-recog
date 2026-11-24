@@ -5,6 +5,26 @@ Branch `dims` (worktree `agent-a5e2db8331bb91c80`, from `satellite-recog` at `25
 changed: this is a statistics study, not a method. All numbers are on the tune part (204 single images); no report
 run. "Oracle" = the number uses the truth (diagnosis only).
 
+**Result (tune part; predicted counts come from the validated vote model, true counts are ORACLE).**
+
+- The sweet spot is the triple with its three edge directions in the key (3 points + 3 directions relative to AB, 6
+  numbers, 10.9 bits): predicted 173-175 of 204 tune queries have their true bin verified (measured today: 181; the
+  model is 6 low on today's variant). Pairs + 2 directions: 163; 3 points without directions: 145; 4 points with
+  the cap: 102-123, without the cap 119-147; 5 points: 55-61; hash level 2: 47-79.
+- Directions in the key give the same candidates and the same true votes as today's test after the lookup (91 M
+  candidates per query at 2,460 km2 instead of 1.9 G enumerated): the key can replace the test.
+- More numbers from more points do not pay: the corners are found again with 0.48, the map rebuilds 72% of the true
+  triples but only 64% of the 4-tuples (9% of the 5-tuples with the cap), and overlapping 4-tuples of one chance
+  alignment vote together (the 512th chance bin of a piece has 17-28 votes for 4-tuples against 9 for triples).
+- The query cap "largest span first" removes the 4-tuples that the map reproduces (true-bin votes 7 with the cap, 26
+  without).
+- Counting distinct query corners per bin instead of tuples removes most of the 4-tuple clumping (+7 to +16) but does
+  not help the triples at 512 bins per piece (-8; +3 at 2,048).
+- Hash levels: no gain. Sparse objects are almost never rebuilt by the map (true level-2 tuple in 0-3 of 204
+  queries), dense objects in 49-133 of 204; as the voting tuple they give 47-79 verified queries.
+- Neighbours and tolerance: at equal chance candidates, map take 12 or 16 and no query cap do not add true triples;
+  the tolerance optimum is broad (2.5-3 m, 10-15 deg) and today's 2.5 m / 10 deg is on it.
+
 ## 1. Method of the study
 
 Scripts: `scripts/aerial/dm_lib.py` (tuples, orderings, numbers, GPU lookup, 2D fit, engine bins, the engine's choice
