@@ -173,3 +173,44 @@ objects):
 1.1-1.7 s, grid build 0.04-0.26 s (both layouts), directions and key 0.06 s, chance table 7.4-7.8 s (host), warm-up
 0.03-0.2 s: 9 s for both layouts. The chance table is most of the load; it depends only on the piece and could be
 stored with it.
+
+## 5. Cost at scale (M2; tune, single images 2.5 m and strips of 7 with 4,096 query triples, 512 bins per piece)
+
+Runs with the layout (stored descriptors, sub-cells) and the bound key (`kbL`) against the reference runs of the
+pieces agent (today's layout, no key), compared array by array (`scripts/aerial/ky_compare.py`, JSON in
+`diag/ky_compare_*.json`). Times are medians per query, summed over the pieces; GPU peak is the largest of a piece job.
+The reference runs ran on 2026-11-24 under a lighter load; the `kbL` runs ran while 10-13 processes of the other
+agents time-shared the GPU at 100% use, which slows the stages with many small kernels and host waits (choose,
+verification) 6-25 times; the vote stage is compared by the interleaved profiles of section 4 and the run columns
+below show the same direction.
+
+| Map | Query | Run | Same arrays | Enumerated | Voting candidates | Vote stage | Choose | Verification | Whole query | GPU peak | Piece loads (sum) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 100 km2 (1 piece) | images | reference `h5000_single_dircd12k_h25_b512` | | 68.2 M | 1.90 M | 261 ms | 4 ms | 21 ms | 325 ms | 1.01 GB | 20 s |
+| 100 km2 | images | layout only `ky_h5000_single_dircd12k_h25_L_b512` | 204 of 204 | 68.2 M | 1.90 M | 56 ms | 18 ms | 86 ms | 233 ms | 1.13 GB | 35 s |
+| 100 km2 | images | layout + bound key `ky_h5000_single_dircd12k_h25_kbL_b512` | 204 of 204 | 10.6 M | 1.90 M | 32 ms | 19 ms | 81 ms | 209 ms | 0.65 GB | 32 s |
+| 625 km2 (25 pieces) | images | reference `h12500_p5_dircd12k_h25_b512` | | 409 M | 12.6 M | 1,451 ms | 113 ms | 286 ms | 2,303 ms | 0.35 GB | 137 s |
+| 625 km2 | images | layout + bound key `ky_h12500_p5_dircd12k_h25_kbL_b512` | 204 of 204 | 64.9 M | 12.6 M | 518 ms | 682 ms | 2,869 ms | 7,335 ms (load) | 0.23 GB | 266 s |
+
+**One map without pieces at 2,460 km2 (design note F).** From the measured sizes (sections 4 and 5; the 2,460 km2
+map has 176 M map triples after the stop lists with the 200 m overlap, about 153 M without it):
+- Candidates: with the bound key the lookup enumerates about 5 times fewer pairs (625 km2: 64.9 M per query for
+  409 M); at 2,460 km2 about 0.3 G per query, in the run_compact pieces of 128 query triples about 40 M at a time
+  (0.3 GB of 8-byte keys). The voting candidates (71 M per query at 2.5 m, unchanged by the key) need about 2 GB in the
+  vote stage (keys, sorted keys, run flags, prefix sums). So the candidates of one map fit.
+- Map: with the fast layout (stored descriptors, sub-cells, key) 2.5-2.9 MB per km2, 6.2-7.2 GB for 2,460 km2: above
+  the 6-7 GB of a job on the shared GPU. With today's layout plus the key 1.3-1.4 MB per km2 (3.3 GB) it fits, but the
+  lookup is then 11-16 times slower (the scan), which is what the layout removes.
+- Build: one map needs the stop list over 191 M triples on the host (above 36 GB measured, `docs/aerial_satellite.md`
+  17.1) and the grid build in one piece; neither is in pieces today.
+- So the pieces stay. What the faster lookup changes: the vote stage is no longer the main cost of a piece (section
+  4: 14-18 ms of a piece-query at 625 and 2,460 km2); the verification of 512 bins in every piece and the piece loads
+  (9 s each, 7.5 s of it the chance table on the host) are. Keeping all 100 pieces of 2,460 km2 resident would need
+  the 7.2 GB of the map above; the loads could instead be cut by storing the chance table with each piece.
+
+**Whole query on one piece, fair** (`scripts/aerial/ky_query.py`: the central 625 km2 piece loaded with both
+configs, the piece method of `pc_run.py` with 512 bins, the 30 queries alternating between the two; under load;
+`diag/ky_query_h12500_p12.{txt,json}`): today 384.7 ms per query (vote stage 115.3, choose 29.7, verification 108.5,
+counts and the rest 131) against 267.6 ms with the layout and the bound key (vote stage 20.0, choose 24.2,
+verification 106.3, the rest 117); the same groups (counts, votes, bin keys, poses) in 30 of 30 queries. A whole query
+is 30% faster; the verification of the 512 bins and the counts are now 85% of it.
