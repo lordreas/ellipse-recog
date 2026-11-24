@@ -21,7 +21,7 @@ fi
 for ST in ${STRIPS:-0}; do
   RID=ob-tune-$SZ-$NAME-s$ST
   $LOCK shared scripts/tools/mem_run.sh 10 $PY scripts/aerial/run.py --part tune --every 1 --debug 20 --variant $V \
-    --run-id $RID --map $MAP --half $HALF --config configs/aerial/ft/$C.toml --strip $ST --gpu-gb 5 \
+    --run-id $RID --map $MAP --half $HALF --config configs/aerial/$C.toml --strip $ST --gpu-gb 5 \
     --backend cuda_tri ${SEL:---map-select cap_random:0.2} --map-dir $MD ${CVAR:+--count-variant $CVAR} \
     ${NIM:+--notinmap-radius $NIM} > /home/leonard/git/ellipse-recog/data/work/demos/aerial/logs/$RID.log 2>&1 \
     || echo "FAILED $RID"

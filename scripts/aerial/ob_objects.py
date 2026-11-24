@@ -9,6 +9,8 @@ image and on the flight-area satellite mosaic (both 0.25 m per pixel). Standalon
   the arm's pixels in the annulus) and the number of arms.
 - ``rc`` road centre-line points: the pruned skeleton, one point every ``--spacing`` m (greedy, by road probability),
   direction = main axis of the skeleton pixels within 3 m (modulo 180 deg).
+- ``blob`` isolated patches of one class (``--blob-class``, arg-max map; opened by 0.5 m): connected components of
+  ``--amin`` to ``--amax`` m2 that do not touch the border of the valid area; the centroid, size = sqrt(area).
 - ``lj`` land-cover junctions: arg-max class map, regions below ``--min-region`` m2 merged into their nearest
   neighbour; a junction is a cluster (2 m) of 2 x 2 pixel blocks with 3 or more classes. Attributes: the classes
   present within 2 m (bit mask), the boundary directions (modulo 360 deg) of each class pair in the annulus.
@@ -280,7 +282,7 @@ def road_mask(prob, valid, road):
 def extract(prob, valid, a):
     """Objects of one image: dict(xy pixels, score, kind, dir1, dir2, size, arms, narms, cls)."""
     n0 = dict(xy=np.zeros((0, 2)), score=np.zeros(0), arms=np.zeros((0, 4)), narms=np.zeros(0, int),
-              cls=np.zeros(0, int), dir1=np.zeros(0))
+              cls=np.zeros(0, int), dir1=np.zeros(0), size=np.zeros(0))
     if a.type in ('rj', 'rc'):
         m, p = road_mask(prob, valid, a.road)
         if a.type == 'rj':
@@ -292,6 +294,27 @@ def extract(prob, valid, a):
             xy, sc, d = centre_points(sk, valid, p, a.spacing)
             o = dict(xy=xy, score=sc, arms=np.full((len(xy), 4), np.nan), narms=np.zeros(len(xy), int),
                      cls=np.zeros(len(xy), int), dir1=d)
+    elif a.type == 'blob':
+        lab = prob.argmax(0)
+        m = cv2.morphologyEx(((lab == a.blob_class) & valid).astype(np.uint8), cv2.MORPH_OPEN, disk(0.5 / G))
+        n, cc, st, cen = cv2.connectedComponentsWithStats(m, connectivity=8)
+        inner = inner_valid(valid, 1.0)
+        H, W = lab.shape
+        keep = []
+        for i in range(1, n):
+            ar = st[i, cv2.CC_STAT_AREA] * G * G
+            if not (a.amin <= ar <= a.amax):
+                continue
+            x0, y0, w, h = st[i, 0], st[i, 1], st[i, 2], st[i, 3]
+            sub = cc[y0:y0 + h, x0:x0 + w] == i
+            if not inner[y0:y0 + h, x0:x0 + w][sub].all():
+                continue
+            keep.append(i)
+        keep = np.array(keep, int)
+        xy = cen[keep] if len(keep) else np.zeros((0, 2))
+        area = st[keep, cv2.CC_STAT_AREA] * G * G if len(keep) else np.zeros(0)
+        o = dict(xy=xy, score=area.astype(float), arms=np.full((len(xy), 4), np.nan), narms=np.zeros(len(xy), int),
+                 cls=np.zeros(len(xy), int), dir1=np.full(len(xy), np.nan), size=np.sqrt(area))
     elif a.type == 'lj':
         p = prob.astype(np.float32)
         if a.classes:
@@ -316,13 +339,16 @@ def save_drone(name, fr, o):
     q = np.c_[xy[:, 0] - nad[0], -(xy[:, 1] - nad[1])] * g * (80.0 / h)
     n = len(q)
     np.savez(f'{DET}/drone/{name}/{fr:06d}.npz', q=q, score=o['score'], kind=np.zeros(n, int), dir1=o['dir1'],
-             dir2=np.full(n, np.nan), size=np.zeros(n), height=80.0, arms=o['arms'], narms=o['narms'], cls=o['cls'])
+             dir2=np.full(n, np.nan), size=o.get('size', np.zeros(n)) * (80.0 / h), height=80.0, arms=o['arms'], narms=o['narms'], cls=o['cls'])
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--seg', required=True, help='segmentation folder under cache/obj (ob_seg.py)')
-    ap.add_argument('--type', required=True, choices=['rj', 'rc', 'lj'])
+    ap.add_argument('--type', required=True, choices=['rj', 'rc', 'lj', 'blob'])
+    ap.add_argument('--blob-class', type=int, default=6)
+    ap.add_argument('--amin', type=float, default=10.0)
+    ap.add_argument('--amax', type=float, default=400.0)
     ap.add_argument('--name', required=True, help='detector name of the output (cache/det/.../<name>)')
     ap.add_argument('--road', default='p0', help="'p<ch>[@thr]' probability channel or 'c<k>' arg-max class")
     ap.add_argument('--classes', default='', help="lj: class groups, e.g. '1,2,3,4+5,6+7'")
@@ -354,7 +380,7 @@ def main():
         x = np.c_[e0 + (xy[:, 0] + 0.5) * G, n1 - (xy[:, 1] + 0.5) * G]
         n = len(x)
         np.savez(f'{DET}/sat_z19/{a.name}/000000.npz', x=x, score=o['score'], kind=np.zeros(n, int), dir1=o['dir1'],
-                 dir2=np.full(n, np.nan), size=np.zeros(n), arms=o['arms'], narms=o['narms'], cls=o['cls'])
+                 dir2=np.full(n, np.nan), size=o.get('size', np.zeros(n)), arms=o['arms'], narms=o['narms'], cls=o['cls'])
         km2 = z['valid'].sum() * G * G / 1e6
         timing.update(sat_s_per_km2=dt / km2, sat_per_km2=n / km2, sat_n=n)
     tp = f'{DET}/ob_timing.json'

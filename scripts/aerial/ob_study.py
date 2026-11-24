@@ -11,7 +11,8 @@ log2(true kept / chance kept):
 - ``narms``: the same number of arms (junctions);
 - ``arms``: every drone arm (turned by the heading) has a map arm within --arm-deg and the counts are equal;
 - ``arms2``: at least two drone arms have a map arm within --arm-deg;
-- ``cls``: the same class set (land-cover junctions).
+- ``cls``: the same class set (land-cover junctions);
+- ``size``: the area ratio of two patches at most 2 (blobs).
 Splits: images with at most --few buildings (buildings_per_frame.csv: Microsoft footprints) and the others.
 
     scripts/tools/mem_run.sh 6 env -u PYTHONPATH uv run python scripts/aerial/ob_study.py \
@@ -54,7 +55,7 @@ def top(z, f, n):
 
 
 def load_map(det, f):
-    X, A = [], {k: [] for k in ('dir', 'arms', 'narms', 'cls')}
+    X, A = [], {k: [] for k in ('dir', 'arms', 'narms', 'cls', 'size')}
     for fn in sorted(glob.glob(f'{Q.DET}/sat_z19/{det}/*.npz')):
         z = np.load(fn)
         n = len(z['x'])
@@ -64,6 +65,7 @@ def load_map(det, f):
         A['arms'].append(z['arms'][k] if 'arms' in z else np.full((len(k), 4), np.nan))
         A['narms'].append(z['narms'][k] if 'narms' in z else np.zeros(len(k), int))
         A['cls'].append(z['cls'][k] if 'cls' in z else np.zeros(len(k), int))
+        A['size'].append(z['size'][k] if 'size' in z else np.zeros(len(k)))
     x = np.concatenate(X)
     if os.path.exists(satmap.SHIFT):
         x = x - np.asarray(json.load(open(satmap.SHIFT))['shift_en'])
@@ -116,7 +118,7 @@ def main():
         per = np.pi / 2 if (a.period == 'auto' and is_o4) else (np.pi if a.period == 'auto' else np.radians(
             float(a.period)))
         rng = np.random.default_rng(0)
-        tests = ('dir', 'narms', 'arms', 'arms2', 'cls')
+        tests = ('dir', 'narms', 'arms', 'arms2', 'cls', 'size')
         rows = []
         acc = {(r, kind, grp): dict(n=0, found=0, **{t: 0 for t in tests})
                for r in a.radius for kind in ('true', 'chance') for grp in ('all', 'few', 'many')}
@@ -133,6 +135,7 @@ def main():
             qarms = z['arms'][k] if 'arms' in z else np.full((len(k), 4), np.nan)
             qn = z['narms'][k] if 'narms' in z else np.zeros(len(k), int)
             qc = z['cls'][k] if 'cls' in z else np.zeros(len(k), int)
+            qs = (z['size'][k] if 'size' in z else np.zeros(len(k))) * float(F.agl[i]) / 80.0
             R, t, s = F.true_similarity(int(i), M, 80.0)
             s = s * 80.0 / float(F.agl[i])
             rot = np.arctan2(R[1, 0], R[0, 0])
@@ -162,7 +165,9 @@ def main():
                         tr = dict(dir=bool(np.isfinite(qd[qi]) and np.isfinite(ma['dir'][mj]) and
                                            angdiff(qd[qi] + h, ma['dir'][mj], per) <= np.radians(a.dir_deg)),
                                   narms=bool(qn[qi] == ma['narms'][mj]),
-                                  cls=bool(qc[qi] == ma['cls'][mj]))
+                                  cls=bool(qc[qi] == ma['cls'][mj]),
+                                  size=bool(qs[qi] > 0 and ma['size'][mj] > 0 and
+                                            max(qs[qi], ma['size'][mj]) <= np.sqrt(2) * min(qs[qi], ma['size'][mj])))
                         tr['arms'], tr['arms2'] = arm_tests(qarms[qi], ma['arms'][mj], h, np.radians(a.arm_deg))
                         for g in ('all', grp):
                             for t2 in tests:

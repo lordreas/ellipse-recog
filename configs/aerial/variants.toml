@@ -568,3 +568,18 @@ parts = ["d_harris05_d5k_ow4_z19", "d_ob_rc_roads"]
 [u_cd12k_rc]
 type = "union"
 parts = ["d_harris05_d12k_ow4_z19", "d_ob_rc_roads"]
+
+# night 2026-11-24 (agent objects): centroids of building patches of the LoveDA SegFormer-B5 class map (20-600 m2,
+# not touching the image border; size = sqrt(area)); no direction (NaN: no direction test)
+[d_ob_bb_lv5]
+type = "det"
+det = "ob_bb_lv5"
+zoom = 19
+
+[u_h5ko4_bb]
+type = "union"
+parts = ["d_harris05_d5k_ow4_z19", "d_ob_bb_lv5"]
+
+[u_cd12k_bb]
+type = "union"
+parts = ["d_harris05_d12k_ow4_z19", "d_ob_bb_lv5"]
