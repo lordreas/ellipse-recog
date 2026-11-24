@@ -58,7 +58,7 @@ def main():
     ap.add_argument('--B', type=int, nargs='+', default=[512])
     ap.add_argument('--strip', type=int, default=0)
     ap.add_argument('--reach', type=float, default=40.0)
-    ap.add_argument('--write', default=None, help='tag:name[,tag:name] to write lists of 1,000 in the tail order')
+    ap.add_argument('--write', default=None, help='tag:name[:run id][,...] to write lists of 1,000 in the tail order')
     a = ap.parse_args()
     runs = {}
     for tag in a.tags:
@@ -139,13 +139,14 @@ def main():
         print(line, flush=True)
         G[(tag, B)] = lists
     for item in (a.write.split(',') if a.write else []):
-        tag, name = item.split(':')
+        parts = item.split(':')                        # tag:name or tag:name:run id of pc_eval
+        tag, name = parts[0], parts[1]
         meta = runs[tag]['meta']
         drop = flight_pieces(meta)
-        rid = {'h24800_p5o200_dircd12k_h25_b512': 'pc-tune-B24.8km-P5o200-dircd12k-h25',
-               'h24800_p5o200_dircd12k_b512': 'pc-tune-B24.8km-P5o200-dircd12k'}.get(tag, tag)
+        rid = parts[2] if len(parts) > 2 else {'h24800_p5o200_dircd12k_h25_b512': 'pc-tune-B24.8km-P5o200-dircd12k-h25',
+                                                 'h24800_p5o200_dircd12k_b512': 'pc-tune-B24.8km-P5o200-dircd12k'}.get(tag, tag)
         for B in a.B:
-            for nim in (False, True):
+            for nim in ((False,) if meta.get('single') else (False, True)):   # one piece: no control by omission
                 out = dict(count=np.full((len(G[(tag, B)]), 1000), -1, np.int32),
                            votes=np.zeros((len(G[(tag, B)]), 1000), np.int32),
                            t=np.full((len(G[(tag, B)]), 1000, 3), np.nan), head=np.full((len(G[(tag, B)]), 1000), np.nan),

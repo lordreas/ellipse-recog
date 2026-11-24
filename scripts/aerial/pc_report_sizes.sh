@@ -3,6 +3,7 @@
 # RUN ONLY WITH THE LEAD'S GO.
 #   bash scripts/aerial/pc_report_sizes.sh second 3 "100 625"     # strips of 7, 100 and 625 km2
 #   bash scripts/aerial/pc_report_sizes.sh second 3 2460          # strips of 7, 2,460 km2
+#   bash scripts/aerial/pc_report_sizes.sh v2 0 "100 625 2460"    # variant 2: single images at 2.5 m
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 export BOREAS_ROOT=${BOREAS_ROOT:-/home/leonard/git/ellipse-recog/data/boreas}
@@ -18,6 +19,9 @@ DOPT="--map-dir harris05_d5k_ow4 --qvariant d_harris05_d5k_ow4_z19"
 if [ "$V" = second ]; then
   DOPT="$DOPT --count-variant d_harris05_d12k_ow4_z19"
   if [ "$S" = 0 ]; then C=configs/aerial/ft/c64_f10n10.toml; N=dircd12k; else C=configs/aerial/ft/c64_q4k_f10n10.toml; N=dircd12kq4k; fi
+elif [ "$V" = v2 ]; then          # variant 2 (lead, 2026-11-24): single images at lookup tolerance 2.5 m
+  DOPT="$DOPT --count-variant d_harris05_d12k_ow4_z19"
+  if [ "$S" = 0 ]; then C=configs/aerial/ft/c64_h25_f10n10.toml; N=dircd12k-h25; else C=configs/aerial/ft/c64_q4k_f10n10.toml; N=dircd12kq4k; fi
 elif [ "$V" = first ]; then
   C=configs/aerial/ft/c64_f10n10.toml; N=dir
 else
