@@ -352,6 +352,26 @@ Reading:
 among the best 300 (tail order, % of the queries of each run) against the voting candidates per query (median), one
 point per form and map size (100 / 625 / 2,460 km2); the data are `results/tk-table-plot.csv`.
 
+## 8b. Strips of 7 images at 2,460 km2 (lead's follow-up of 2026-11-25 03:20; tune, all 204 queries)
+
+The strip query: the 7 images around the frame, their corners merged in the frame of the middle image (as last night),
+138.5 corners per strip (median, 166 at most); the dense count set of the strip; 512 bins per piece; control by
+omission of the flight pieces. The image check takes the middle image with the frozen strip threshold 4.813 (the
+protocol of last night). Last night's tune strips at 2,460 km2 (first pass, direction only, without the dense count):
+135 / 138 found at N = 100 / 300.
+
+- (a) triples, last night's strip setting (4,096 query triples, 2 m) with the layout and the bound key of the agent
+  "key" (`configs/aerial/ky/c64_q4k_f10n10_kbL.toml`; the same candidates as the test after the lookup, faster),
+  `pc_run.py` in two processes on disjoint pieces: run `tk-tune-B24.8km-P5o200-dircd12kq4k-kbL`.
+- (b) pairs with 2 directions in the key: 408 query pairs per strip (median; 502 at most), so no cap is needed; run
+  `tk-tune-B24.8km-P5o200-k2-rel01-key-s7`.
+- (c) triples with 12 query neighbours and a cap of 8,192 query triples: a strip forms 4,952 such triples (median;
+  6,146 at most), so the cap cuts nothing (`configs/aerial/tk/c64_q8k_t12_f10n10_kbL.toml`); run
+  `tk-tune-B24.8km-P5o200-dircd12kq8k-t12-kbL`.
+- Lists in tail order, rank merges (b) + (a) and (b) + (c) (`tk_merge_lists.py --mode rank`).
+
+STRIPS_TABLE
+
 ## 9. The tuple forms for LiDAR (not run; no engine file changed)
 
 No file under `core`, `gpu` or `cpu` changed this night, so the LiDAR reference is unchanged by construction (rule 4
