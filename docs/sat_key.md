@@ -267,3 +267,29 @@ piece (medians), and the queries whose true bin has more votes than the 512th.
 | reference at 2,048 bins (`ky_h5000_single_dircd12k_h25_kbL_b2048`) | take 8, cap 1,024, 2.5 m, 10 deg | 106 / 0 / 0 | 2,048 | 145/163/170/177/180/181 | 146/169/179/181/182/183 | 19 / 2 | | 1.90 M |
 
 Reading: take 12 on both sides without a cap gains a little in the engine (best 100 / 300 in tail order +2 / +1 at 512 bins, +5 / +5 at 2,048 bins), at 2.4 times the map triples and 1.8 times the voting candidates; the true bin gets twice the votes, but so do the chance bins (the 512th chosen bin 12 against 7), so as many true bins are chosen (175 of 204); at 1.7 m it is worse. Not run at 2,460 km2.
+
+## 7. Commands
+
+From the worktree root (`export BOREAS_ROOT=/home/leonard/git/ellipse-recog/data/boreas
+WORK_ROOT=/home/leonard/git/ellipse-recog/data/work`; GPU jobs through the main checkout's
+`scripts/tools/gpu_lock.sh shared`, every Python process through `scripts/tools/mem_run.sh`; `GPUGB` = the allocator
+cap of one job, `KY_OMP` = its numpy threads):
+
+    env -u PYTHONPATH uv run pytest -p no:warnings -q tests/test_attr_key.py          # key, layouts, ranges, host pool
+    env -u PYTHONPATH uv run python scripts/aerial/ky_configs.py                      # configs/aerial/ky/*.toml
+    bash scripts/aerial/ky_runs.sh same100 | ctl100 | eval100 | same100L              # section 3 (100 km2)
+    python scripts/aerial/ky_compare.py --ref <reference tag> --tag <tag>             # array sameness and costs
+    KY_GPU_GB=1 ... scripts/aerial/ky_prof.py --half 12500 --piece 12 --config <cfg> --modes none,bound,fixed15
+    KY_GPU_GB=1 ... scripts/aerial/ky_prof.py --half 24800 --overlap 200 --piece 44 --config <cfg> --modes ...
+    KY_GPU_GB=1 ... scripts/aerial/ky_load.py --half 12500 --piece 12                 # parts of a piece load
+    KY_GPU_GB=1 ... scripts/aerial/ky_query.py --half 12500 --piece 12 --limit 30     # whole query, both configs
+    KY_GPU_GB=3.5 ... scripts/aerial/ky_scan.py --specs inplace:fmt=none inplace:fmt=f32 inplace:sub=1,fmt=f32 \
+        --keys bound diff fixed12 fixed15                                             # lookup alone, 100 km2
+    GPUGB=2.5 bash scripts/aerial/ky_runs.sh m2_625 | m2_2460 | m2s_2460              # section 5
+    GPUGB=2.5 bash scripts/aerial/ky_runs.sh m3_625 | m3d_625; V=kbL_t12q4k bash scripts/aerial/ky_resplit.sh
+    GPUGB=3.5 bash scripts/aerial/ky_runs.sh t12_100c | ref100b2048 | t12q4k_b2048_625 # section 6
+    ORDNFA=1 bash scripts/aerial/ky_eval.sh <tag> <run id>                            # CSVs, control, lists
+    python scripts/aerial/ky_table.py <tag>:<run id> ...; python scripts/aerial/ky_binvotes.py <tag> ...
+    SRC=<snapshot of src with links> bash scripts/limits/runs.sh \
+        gs-validation:ky-id-gs-val:limits/limits_gs.toml:ours_gpu_tri_comb,v3_quat_nb_q8
+    python scripts/limits/compare.py ky-id-gs-val:ours_gpu_tri_comb ref2-gpu-gs-val:ours_gpu_tri_comb
