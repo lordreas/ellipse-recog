@@ -405,8 +405,8 @@ query), so it was not run.
 
 ## 6. Levels 3 and 4 (brief step 5: not built in the engine)
 
-Level 2 gains nowhere in found queries (sections 3-5); it gains in voting candidates on LiDAR only. So level 3 was not
-built in the engine; one small ORACLE run shows what it would get (`scripts/limits/lv_oracle_l3.py`, Glen Shields
+Level 2 gains no found query on the satellite map and few on LiDAR (+3 on Glen Shields validation, through the
+decision's rival set, section 5b); it gains in voting candidates on LiDAR only. So level 3 was not built in the engine; one small ORACLE run shows what it would get (`scripts/limits/lv_oracle_l3.py`, Glen Shields
 validation, every 5th query, 105 queries, per keyframe view as section 5). Level-2 objects = the level-2 triples of the
 rule `compact<n>` on the level-1 object centroids; level 3 = the triple rule (8 neighbours, 4-60 m) on their
 centroids; a level-3 triple is true if its three level-2 objects are true and the map built the same triple (no key
