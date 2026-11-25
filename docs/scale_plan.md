@@ -1207,3 +1207,29 @@ by the new checks; nothing is chosen on the report part.
 **Lead's expectation, written before the run:** the true place is among the best 300 hypotheses for 109 of the 203
 single-image queries, and the image check finds 106 (single) and 115 (strips). Expected for the union with a later
 view allowed: about 90 single images and about 100 strips; 0 wrong place and 0 control acceptances.
+
+**Result of the run (2026-11-25; one run, no re-run; [sat_noimg_report.md](sat_noimg_report.md); every count recomputed
+by the lead from `results/ni-report-*.csv`).** The pipeline reproduced all tune numbers of 10.23 query by query before
+the run. Frozen thresholds from all 204 tune queries: 88.574 (single images), 72.247 (strips), written at 15:03; the
+report part was processed from 15:04. Found of 203; 0 near, 0 wrong place and 0 control acceptances in every row:
+
+| | single images | strips of 7 |
+|---|---|---|
+| true place in the best 300 / first after the check | 107 / 104 | 117 / 117 |
+| rule of one view | 83 | 101 |
+| rule of two views, earlier only / later allowed | 56 / 66 | 55 / 68 |
+| union, earlier views only | 85 | 109 |
+| union, later view allowed | 99 | 109 |
+| image check (10.22) | 106 | 115 |
+| geometry rule of the engine (10.22) | 25 | 34 |
+
+The lead's expectation (about 90 and about 100) was low by 9 on both. The decision without images reaches 93% (single
+images, later view allowed) and 95% (strips) of the image check on held-out data, with a map that stores corners only.
+The second check costs 0.8 s (single) to 1.0 s (strips) per query on one processor thread for 300 hypotheses (agent's
+timing, machine under load). Not examined: a RuntimeWarning in the statistic `spread_m2` on the report run (it does
+not enter the score).
+
+The figure of found and missed queries on the map (`scripts/aerial/fig_found_map.py`, user request of 2026-11-25)
+shows the report part per query: the misses are whole stretches of flight lines, and the south-east loop (1 of 30
+found) was flown at 41-54 m above ground against 70-90 m elsewhere (lead's check of the rangefinder heights). This is
+a look into the report part; no setting was changed from it.
