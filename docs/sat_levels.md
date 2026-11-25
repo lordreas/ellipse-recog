@@ -222,6 +222,12 @@ m, wrong place beyond; back-end times are medians under load, the prototype's ho
 | level-2 PAIRS alone, compact3, 16 nb. at >= 3 m (lv2ap3) | 333 | 0 | 0 | 190 | 3 / 61 | 333 | 1.50 M | 155,520 | 47 | 93 | 143 |
 | level-2 pairs alone, key 0.5 m (lv2ap3k) | 339 | 1 | 0 | 183 | 2 / 54 | 340 | 626,302 | 68,952 | 44 | 94 | 139 |
 | level-2 pairs first, level-1 fallback (lv2fp3) | **394** | 0 | 0 | 129 | **3 / 0** | 333 | 1.50 M | 166,728 | 52 | 100 | 154 |
+| *from here the final fit made upright first (refit 'yaw'); run `lv4-gs-val`* | | | | | | | | | | | |
+| level-2 triples first, fallback, cap 4,096, key 0.5 m (lv2f3c4ky) | 390 | 2 | 0 | 131 | 1 / 2 | 328 | 2.40 M | 3,232 | 187 | 144 | 335 |
+| MERGED: level 2 and level 1, one decision over all groups, triples (lv2m3c4k) | 388 | 0 | 0 | 135 | 1 / 4 | 66 | 2.40 M | 32,130 | 188 | 149 | 336 |
+| level-2 pairs, 8 nb. at >= 3 m, first, fallback (lv2fp3t8y) | **394** | 0 | 0 | 129 | **3 / 0** | 330 | 797,097 | 91,963 | 54 | 152 | 207 |
+| MERGED pairs, 8 nb. (lv2mp3t8y) | 389 | 0 | 0 | 134 | 1 / 3 | 112 | 797,097 | 111,985 | 58 | 157 | 219 |
+| OBJECT CHECK: level 1; a group refused only by the ratio test is accepted if its count of OBJECTS passes the ratio (lv2o3; no level-2 lookup) | **394** | 0 | 0 | 129 | **3 / 0** | 3 | - | 30,332 | 8.0 | 22.0 | 30.4 |
 
 (The first two runs differ in load and in the final fit: `lv-gs-val` ran with the lookup in 8 pieces of 128 query
 triples and without the final fit on the level-1 objects; its 4 near answers were 2.1-5.9 m off.)
@@ -366,11 +372,17 @@ Not done:
 - Times without load: every time of this night was measured while other agents used the GPU.
 
 Open decisions for the user:
-- Whether level 2 (pairs, `mode = "fallback"`) is wanted on LiDAR for its 3 extra found queries on Glen Shields
-  validation at the price of a second lookup per query (structurally 27-56 times the level-1 scan; 140-150 ms per
-  query in this prototype against 2.8 ms).
-- Whether a kernel version of the pair lookup with the attributes in the key (the key agent's work) should be built
-  before any further level-2 test; without it level 2 is slower than level 1 on both data sets.
+- **The LiDAR gain is a decision effect.** The level-1 vote already verifies the true place in 20 of the 21 gained
+  cross-dataset queries; its ratio rule refuses it because a chance group elsewhere reaches a third of its count.
+  The object check (`mode = "objcheck"`: the ratio of such a group taken on counts of objects at the group poses, no
+  level-2 lookup) recovers 3 of 3 on Glen Shields validation and 12 of the 21 on the cross-dataset sample without a
+  loss, at level-1 cost plus a count of objects (prototype on the processor: +20-70 ms; a kernel would cost about a
+  count). Whether to adopt it (as an option of the decision, after a check on more data) is the user's decision.
+- Whether level-2 pairs with the fallback (Glen Shields validation +3, 0 lost) are worth a second lookup per query
+  (structurally 27-56 times the level-1 scan; 150-210 ms per query in this prototype against 2.8 ms). The object check
+  gives the same +3 there.
+- Whether the attribute key (the key agent's work, with a sorted layout) should be built for level 2 before any further
+  level-2 test; without it level 2 is slower than level 1 on both data sets.
 
 ## 8. Commands
 
