@@ -370,7 +370,30 @@ protocol of last night). Last night's tune strips at 2,460 km2 (first pass, dire
   `tk-tune-B24.8km-P5o200-dircd12kq8k-t12-kbL`.
 - Lists in tail order, rank merges (b) + (a) and (b) + (c) (`tk_merge_lists.py --mode rank`).
 
-STRIPS_TABLE
+Results (`scripts/aerial/tk_compare.py --map 2460s3`, `results/tk-compare-2460-strips.md`; image check ids
+`tk2460s-<ref|k2|mrrk2k3|t12|mrrk2t12>-g512-s3-ordnfa`; with RoMa n3 > 16, found at N = 100 / 300: (a) 149 / 158, (b)
+163 / 167, (b) + (a) 166 / 172, (c) 171 / 177, (b) + (c) 178 / 185; 0 wrong place, 0 control acceptances in all):
+
+| List | True in best 100 / 300 (ORACLE) | Image check N = 100: found / near / wrong / control acc. | N = 300: found / near / wrong / control acc. | Voting candidates per query | Engine time per query |
+|---|---|---|---|---|---|
+| (a) triples, 4,096 query triples, 2 m (bound key) | 149 / 158 (of 204) | 149 / 1 / 0 / 0 | 158 / 1 / 0 / 0 | 108.5 M | 9.2 s |
+| (b) pairs | 167 / 174 (of 204) | 166 / 1 / 0 / 0 | 172 / 1 / 0 / 0 | 278.5 M | 10.6 s |
+| (b) + (a), rank merge | 171 / 179 (of 204) | 170 / 1 / 0 / 0 | 177 / 1 / 0 / 0 | 393.4 M | 19.9 s |
+| (c) triples, 12 query neighbours, cap 8,192 (bound key) | 178 / 184 (of 204) | 178 / 1 / 0 / 0 | 184 / 1 / 0 / 0 | 180.9 M | 8.3 s |
+| (b) + (c), rank merge | 186 / 192 (of 204) | 186 / 1 / 0 / 0 | 191 / 1 / 0 / 0 | 469.0 M | 18.8 s |
+
+Found by today's rule (8 bins): (a) 42, (b) 53, (c) 60; 0 wrong place, 0 control answers. The near answer of every
+row: frame 12891 (te 1.54-1.73 m, re 7.24-7.57 deg). Engine times measured with the GPU free of other agents' jobs.
+
+Reading:
+- **On strips the pairs (b) beat last night's triple setting (a)** by 17 / 14 at N = 100 / 300 with the image check
+  (166 / 172 against 149 / 158); the triples with 12 query neighbours (c) beat both (178 / 184).
+- **The rank merge of pairs and 12-neighbour triples (b) + (c) finds 186 / 191 of 204 strips** at N = 100 / 300 (last
+  night's tune strips at 2,460 km2: 135 / 138), with 0 wrong place and 0 control acceptances; it costs the voting
+  candidates of both runs (469 M per strip).
+- (a) with the layout and bound key of the agent "key": its image check accepts every true place in the list (149 of
+  149, 158 of 158).
+
 
 ## 9. The tuple forms for LiDAR (not run; no engine file changed)
 
