@@ -1068,6 +1068,28 @@ accepted; 16 examined groups are not at the true place, their largest object rat
 expectation (0-2 gained per split) was wrong for the freeway. A minimum number of matched objects (5, 8, 10) would
 refuse 0, 2 and 7 found answers and no other: not needed on these splits.
 
+**Satellite, held-out run of variant 3** (report part, 203 queries, 2,460 km2, one run per list and query type, pair
+key fixed; agent "report3", [sat_report3.md](sat_report3.md); counts recomputed by the lead from the per-query files;
+all files hold the 203 report frames and no tune frame; every one of the 100 pieces has candidates in all four runs).
+Image check with the frozen thresholds, found at the best 100 / 300; 0 wrong place, 0 near and 0 control acceptances
+in every cell:
+
+| List | Single images: true in list | Single images: found | Strips of 7: true in list | Strips of 7: found |
+|---|---|---|---|---|
+| triples, 12 query neighbours | 102 / 107 | 101 / 106 | 101 / 117 | 100 / 115 |
+| pairs + 2 directions | 95 / 98 | 95 / 97 | 107 / 114 | 105 / 110 |
+| **rank merge (declared variant 3)** | 104 / 109 | **103 / 108** | 106 / 117 | **104 / 113** |
+| variant 2 of 2026-11-23 | 94 / 100 | 94 / 99 | 94 / 108 | 93 / 104 |
+
+Geometry-only rule of the engine (8 bins) on the report part: 25 single images and 34 strips with the triples, 21 and
+40 with the pairs; 0 wrong, 0 control answers. Agent's numbers: with the RoMa stage 98 / 103 single and 101 / 110
+strips for the merged list; voting candidates per query 89 M (triples), 197 M (pairs), 298 M (merged), strips 177 M,
+377 M, 538 M. Reading: variant 3 gains 9 queries over variant 2 for both query types (tune: 21 and 29). The pairs
+add 2 single images and lose 2 strips against the triples alone, for more than 3 times the candidates: on held-out
+data the second list is not worth its cost. The lead's expectation (about 120 single images, range 110-135; about 135
+strips, range 120-150) was too high for both. The report part stays much harder than the tune part: the true place
+is among the best 300 for 109 of 203 single images (tune: 186 of 204); the list is the limit there, not the decision.
+
 **Geometry only at 2,460 km2** (user question of 2026-11-25: a map of hashes without images; tune part, 204 queries,
 stored runs of the triples with 12 query neighbours, 0 wrong place and 0 control answers in every row):
 
