@@ -2516,3 +2516,31 @@ Details, tables and commands: [scale_limits.md](scale_limits.md) section 10. Run
   523 of 523 same status and class, no group count changed, pose difference 0; `v3_quat_nb_q8` 523 of 523, no group
   count changed, largest pose difference 5.9e-14 m (earlier runs `lv-id-gs-val`, `lv-id2-gs-val`: the same).
 - Results and use for LiDAR: `docs/sat_levels.md` section 5.
+
+## 2026-11-24 — attribute key of the lookup and two lookup options of the backend (options, off by default; agent key, aerial demo)
+
+- **New files:** `gpu/attr_key.py` (`AttrSpec`, `AttrKey`, `KeyLookup`), `gpu/cuda/lookup_key.cu` (the buckets of
+  `lookup_inplace.cu` with a key test; keyed sub-cells), `gpu/cuda/attr_ranges.cu` (code ranges of the probes).
+  Document `docs/sat_key.md`.
+- **Attribute key** (`TripleBackend.set_attr_key(key, map_attrs)`, per query `backend.qattr`; for the Harris
+  directions `TripleBackend.set_dir_key(mode, tol_deg)`, config `extra['dir_key']` = 'bound' | 'diff' | 'fixed' and
+  `extra['dir_key_deg']`, read by `aerial/pieces.PieceEngine` and `aerial/tri_gpu.TriGpuEngine`): every map triple
+  carries up to 12 attribute numbers as 8-bit codes; the lookup returns only the pairs within the radius whose codes
+  lie in the probe's ranges. Mode 'bound' (the direction test's tolerance plus asin(r / sqrt(S_q)) per probe) and
+  'diff' give the same voting candidates as the direction test after the lookup (proof in `docs/sat_key.md` 1;
+  100 km2 aerial tune: every per-query array equal in 204 of 204 queries); 'fixed' is lossy (12 deg: 1.7% of the
+  voting candidates). With sub-cells the key sorts the map triples inside each sub-cell by a coarse cell of key
+  number 0 (the grid then serves one key).
+- **`TripleBackend.lookup`**, **`extra['query_take']`** (query triples with more neighbours than the map's `take`,
+  from `core.tuples.query_pool` on the host; the kernel holds at most 8; equal to the kernel's pool with the map's take
+  in a unit test), and the warm-up of the compact pipeline capped at 4 M candidates (its result is not used).
+- **Lookup layout for the aerial pieces:** `extra['lookup']` of `aerial/pieces.PieceEngine` (default
+  'inplace:fmt=none', today's). The existing options `fmt=f32` (stored descriptors) and `sub=1` (sub-cells) give the
+  same pairs and cut the lookup of a 100 km2 query from 333 ms to 40 ms (`docs/sat_key.md` 4).
+- Nothing changed in `core/`, `cpu/`, or the existing kernels; with the options off the code path is the one of the
+  identity runs.
+- **Identity with the options off:** Glen Shields validation, `ky-id-gs-val` (sources of commit 58e3eb6) against `ref2-gpu-gs-val` (`scripts/limits/compare.py`): `ours_gpu_tri_comb` 523 of 523 same status and class, no group count changed, pose difference 0; `v3_quat_nb_q8` 523 of 523, no group count changed, largest pose difference 9.0e-14 m. Again with the final sources (commit 6ef2e4f, run `ky-id2-gs-val`): `ours_gpu_tri_comb` 523 of 523, no group count changed, pose difference 0; `v3_quat_nb_q8` 523 of 523, no group count changed, largest pose difference 6.4e-14 m.
+- Use for LiDAR: a horizontal direction per landmark (wall edge, plane normal, footprint axis) as an 'ab' attribute
+  (period 180 deg, 90 deg for building corners), NaN for round objects (never rejects); shape numbers (trunk radius,
+  pole height) as 'raw' linear attributes. The bound term uses the horizontal geometry only, so it holds for the 3D
+  triples with a known vertical. With the upright-free voting (3D rotation) a direction is not invariant: not built.
