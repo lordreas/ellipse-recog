@@ -46,8 +46,8 @@ def main():
     dc, ds = (f'{OUT}/pieces_runs/{t}/s{a.strip}' for t in (a.check, a.stored))
     mc = json.load(open(f'{OUT}/pieces_runs/{a.check}/meta.json'))
     qc = np.load(f'{dc}/queries.npz')['frame']
-    print(f'check run {a.check}: meta part {mc.get("part")}, {len(qc)} queries {qc.tolist()}, frames of part '
-          f'{part_of(qc)}')
+    print(f'check run {a.check}: meta part {mc.get("part")}, {len(qc)} queries (frames {qc[:3].tolist()} ... '
+          f'{qc[-1]}), frames of part {part_of(qc)}')
     files = sorted(f for f in glob.glob(f'{dc}/[0-9]*.npz') if '.tmp' not in f)
     bad = 0
     for f in files:
@@ -61,12 +61,17 @@ def main():
             if k in miss:
                 continue
             x, y = zc[k], zs[k][rs]
-            if x.shape != y.shape or not np.array_equal(x, y, equal_nan=x.dtype.kind == 'f'):
-                diff.append(k)
+            if x.shape != y.shape:
+                diff.append(f'{k} (shape)')
+            elif not np.array_equal(x, y, equal_nan=x.dtype.kind == 'f'):
+                eq = (x == y) | ((x != x) & (y != y)) if x.dtype.kind == 'f' else x == y
+                rows = np.flatnonzero(~eq.reshape(len(x), -1).all(1))
+                diff.append(f'{k} ({len(rows)} queries: frames {zc["frame"][rows][:6].tolist()})')
         bad += len(diff)
-        print(f'piece {p[:4]}: {len(zc["frame"])} queries {zc["frame"].tolist()}, {len(keys) - len(miss)} arrays '
-              f'compared, different: {diff or "none"}, not in the stored run: {miss or "none"}; voting candidates '
-              f'{zc["candidates_dir"].tolist()}, best count {zc["g_count"].max(1).tolist()}')
+        print(f'piece {p[:4]}: {len(zc["frame"])} queries (frames {zc["frame"][:3].tolist()} ... '
+              f'{zc["frame"][-1]}), {len(keys) - len(miss)} arrays compared, different: {diff or "none"}, not in the '
+              f'stored run: {miss or "none"}; voting candidates median {np.median(zc["candidates_dir"]):.0f}, best '
+              f'count median {np.median(zc["g_count"].max(1)):.0f}')
     print(f'RESULT {a.check} against {a.stored}: {len(files)} pieces, {bad} different arrays')
 
 

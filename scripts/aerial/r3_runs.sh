@@ -104,6 +104,60 @@ case "${1:-}" in
       set -- $x
       $M scripts/aerial/r3_check.py "$1" "$2" --strip "$3"
     done 2>&1 | tee "$L/check.log" ;;
+  fixcheck)  # the NaN fix of the pair key (2026-11-25): TUNE, all 204 queries, pieces without NaN directions (44, 45,
+             # 10, 66), single images and strips, against the stored tune runs (same arrays expected)
+    C="--part tune --pieces 44,45,10,66"
+    job tk_run.py r3chk_fix_k2_s0 $A_ARGS $C &
+    sleep 20
+    job tk_run.py r3chk_fix_k2_s3 $A_ARGS --strips 3 $C &
+    wait
+    { $M scripts/aerial/r3_check.py r3chk_fix_k2_s0 tk_h24800_p5o200_k2-rel01-key-all --strip 0
+      $M scripts/aerial/r3_check.py r3chk_fix_k2_s3 tk_h24800_p5o200_k2-rel01-key-s3 --strip 3; } 2>&1 \
+      | tee "$L/fixcheck.log" ;;
+  fixtune)   # <0|3>: TUNE rerun of list A on the 33 pieces with NaN map directions (all 204 queries), joined with the
+             # stored 67 other pieces; evaluation, rank merge with the stored list B, image checks (as on tune)
+    S=${2:?strip 0 or 3}
+    NANP=0,1,2,3,4,5,6,7,8,9,11,12,13,14,15,16,17,22,23,25,27,60,62,67,71,78,79,80,81,88,89,90,99
+    if [ "$S" = 0 ]; then
+      OLD=tk_h24800_p5o200_k2-rel01-key-all; NEW=tk_h24800_p5o200_k2-rel01-key-all-fix
+      RA=tk-tune-B24.8km-P5o200-k2-rel01-key-all-fix; LB=tk-ky2460-t12q4k-g512-s0
+      RM=tk-tune-B24.8km-P5o200-mergedrrk2t12-fix; IA=tk2460-k2fix-g512-s0-ordnfa; IM=tk2460-mrrk2t12fix-g512-s0-ordnfa
+    else
+      OLD=tk_h24800_p5o200_k2-rel01-key-s3; NEW=tk_h24800_p5o200_k2-rel01-key-s3-fix
+      RA=tk-tune-B24.8km-P5o200-k2-rel01-key-s7-fix; LB=tk-tune-B24.8km-P5o200-dircd12kq8k-t12-kbL-g512-s3
+      RM=tk-tune-B24.8km-P5o200-s7-mergedrrk2t12-fix; IA=tk2460s-k2fix-g512-s3-ordnfa; IM=tk2460s-mrrk2t12fix-g512-s3-ordnfa
+    fi
+    N1=$(echo $NANP | cut -d, -f1-17); N2=$(echo $NANP | cut -d, -f18-)
+    job tk_run.py ${NEW}33 --part tune $A_ARGS --strips $S --pieces $N1 &
+    sleep 20
+    job tk_run.py ${NEW}33 --part tune $A_ARGS --strips $S --pieces $N2 &
+    wait
+    job tk_run.py ${NEW}33 --part tune $A_ARGS --strips $S --pieces $NANP     # pieces of a stopped process
+    $M scripts/aerial/r3_join.py $OLD ${NEW}33 $NEW --strip $S >> "$L/fixtune_s$S.log" 2>&1 || exit 1
+    STRIP=$S bash scripts/aerial/tk_eval.sh $NEW $RA > "$L/eval_$NEW.log" 2>&1
+    for s in "" "-nim"; do
+      $M scripts/aerial/tk_merge_lists.py ${P}$RA-g512-s$S$s-ordnfa.npz ${P}$LB$s-ordnfa.npz ${P}$RM-g512-s$S$s-ordnfa.npz \
+        --mode rank >> "$L/fixtune_s$S.log" 2>&1
+    done
+    echo "$(date '+%F %T') fixtune s$S: joined, evaluated, merged" >> "$L/batch.log"
+    ic $IA ${P}$RA-g512-s$S-ordnfa.npz ${P}$RA-g512-s$S-nim-ordnfa.npz $RA-g512-s$S.json $RA-g512-s$S-nim.json &
+    sleep 30
+    ic $IM ${P}$RM-g512-s$S-ordnfa.npz ${P}$RM-g512-s$S-nim-ordnfa.npz $RA-g512-s$S.json $RA-g512-s$S-nim.json &
+    wait ;;
+  fix625)    # TUNE, 625 km2, single images: piece 15 (NaN map directions) of the pair run again, joined, evaluated,
+             # rank merge with the stored list B (tk-ky625-t12q4k), image checks of list A and of the merged list
+    O=tk_h12500_p5_k2-rel01-key; N=tk_h12500_p5_k2-rel01-key-fix; RA=tk-tune-B12.5km-P5-k2-rel01-key-fix
+    RM=tk-tune-B12.5km-P5-mergedrrk2t12-fix
+    job tk_run.py ${N}15 --part tune --form k2-rel01-key --half 12500 --pieces 15
+    $M scripts/aerial/r3_join.py $O ${N}15 $N --strip 0 >> "$L/fix625.log" 2>&1 || exit 1
+    bash scripts/aerial/tk_eval.sh $N $RA > "$L/eval_$N.log" 2>&1
+    for s in "" "-nim"; do
+      $M scripts/aerial/tk_merge_lists.py ${P}$RA-g512-s0$s-ordnfa.npz ${P}tk-ky625-t12q4k-g512-s0$s-ordnfa.npz \
+        ${P}$RM-g512-s0$s-ordnfa.npz --mode rank >> "$L/fix625.log" 2>&1
+    done
+    ic tk625-k2fix-g512-s0-ordnfa ${P}$RA-g512-s0-ordnfa.npz ${P}$RA-g512-s0-nim-ordnfa.npz $RA-g512-s0.json $RA-g512-s0-nim.json
+    ic tk625-mrrk2t12fix-g512-s0-ordnfa ${P}$RM-g512-s0-ordnfa.npz ${P}$RM-g512-s0-nim-ordnfa.npz $RA-g512-s0.json \
+      $RA-g512-s0-nim.json ;;
   runA|runB|lists)   # <0|3>: the engine run of list A or B, or the evaluation, merge and image checks of both
     S=${2:?strip 0 or 3}
     R=r3-report-B24.8km-P5o200
@@ -119,5 +173,32 @@ case "${1:-}" in
             echo "$(date '+%F %T') engine run done $TB" >> "$L/batch.log" ;;
       lists) lists $S $TA $R-k2-$SFX $TB $R-t12-$SFX $R-mrr-$SFX ;;
     esac ;;
-  *) echo "step: check | runA <0|3> | runB <0|3> | lists <0|3>"; exit 2 ;;
+  listB|listA)   # <0|3>: the same steps as 'lists', one list at a time (list A waited for the NaN fix): evaluation
+                 # and image check of B; evaluation of A, rank merge A + B, image checks of A and of the merged list
+    S=${2:?strip 0 or 3}
+    R=r3-report-B24.8km-P5o200
+    if [ "$S" = 0 ]; then TA=r3_h24800_p5o200_k2-s0; TB=r3_h24800_p5o200_t12q4k-s0; SFX=s0
+    else TA=r3_h24800_p5o200_k2-s7; TB=r3_h24800_p5o200_t12q8k-s7; SFX=s7; fi
+    RA=$R-k2-$SFX; RB=$R-t12-$SFX; RM=$R-mrr-$SFX
+    if [ "$1" = listB ]; then
+      STRIP=$S bash scripts/aerial/tk_eval.sh "$TB" "$RB" > "$L/eval_$TB.log" 2>&1
+      echo "$(date '+%F %T') evaluated $RB" >> "$L/batch.log"
+      ic "$RB-g512-s$S-ordnfa" ${P}$RB-g512-s$S-ordnfa.npz ${P}$RB-g512-s$S-nim-ordnfa.npz $RB-g512-s$S.json \
+        $RB-g512-s$S-nim.json
+    else
+      STRIP=$S bash scripts/aerial/tk_eval.sh "$TA" "$RA" > "$L/eval_$TA.log" 2>&1
+      echo "$(date '+%F %T') evaluated $RA" >> "$L/batch.log"
+      for s in "" "-nim"; do
+        $M scripts/aerial/tk_merge_lists.py ${P}$RA-g512-s$S$s-ordnfa.npz ${P}$RB-g512-s$S$s-ordnfa.npz \
+          ${P}$RM-g512-s$S$s-ordnfa.npz --mode rank >> "$L/merge_s$S.log" 2>&1
+      done
+      echo "$(date '+%F %T') merged $RM" >> "$L/batch.log"
+      ic "$RA-g512-s$S-ordnfa" ${P}$RA-g512-s$S-ordnfa.npz ${P}$RA-g512-s$S-nim-ordnfa.npz $RA-g512-s$S.json \
+        $RA-g512-s$S-nim.json &
+      sleep 30
+      ic "$RM-g512-s$S-ordnfa" ${P}$RM-g512-s$S-ordnfa.npz ${P}$RM-g512-s$S-nim-ordnfa.npz $RA-g512-s$S.json \
+        $RA-g512-s$S-nim.json &
+      wait
+    fi ;;
+  *) echo "step: check | fixcheck | fixtune <0|3> | fix625 | runA|runB|lists|listA|listB <0|3>"; exit 2 ;;
 esac

@@ -18,6 +18,9 @@ scale or scale-free, optional direction numbers of the corners (edge direction m
 - ``key``: the direction numbers also in the lookup key (scaled so that ``dtol`` is one lookup radius; the probe is
   repeated across the wrap at 0 / 90 deg), then the exact test. Without it the lookup takes the geometric numbers
   (the float32 test of the engine) and the direction numbers are tested after it. Same voting candidates either way.
+  With ``key`` a tuple that holds a corner without direction is left out (map and query side; fix of 2026-11-25,
+  docs/sat_report3.md: before, the NaN key of such a tuple broke the stop list and the lookup grid of its whole piece,
+  so 33 of the 100 pieces of the 2,460 km2 map gave no candidate).
 
 **Pairs** (k = 2): the map holds both orderings of each pair (so the order of the two points needs no rule and no
 slack); the query takes one. The pose of a pair comes from its two points (the 90 deg period of the directions is
@@ -275,6 +278,8 @@ def query_side(xy: np.ndarray, qdir: np.ndarray | None, form: Form, cfg) -> dict
     th = (np.asarray(qdir, np.float64)[idx] if qdir is not None else np.full(idx.shape, np.nan))
     dn = dir_numbers(th, P, form)
     valid = (L > 1e-6) & np.isfinite(geo).all(1)
+    if form.key_dirs:                                  # a corner without direction has no key: the tuple is left out
+        valid &= np.isfinite(dn).all(1)                # (after the cap: the other tuples are unchanged)
     ti, idx, geo, dn, L = ti[valid], idx[valid], geo[valid], dn[valid], L[valid]
     key = key_numbers(geo, dn, form, radius)
     po = np.arange(len(idx))
@@ -336,6 +341,8 @@ def map_side(x: np.ndarray, mdir: np.ndarray | None, form: Form, cfg, own=None, 
         th = np.asarray(mdir, np.float64)[tt] if mdir is not None else np.full(tt.shape, np.nan)
         dn = dir_numbers(th, P, form)
         ok = (L > 1e-6) & np.isfinite(geo).all(1)
+        if form.key_dirs:                              # a corner without direction has no key: the tuple is left out
+            ok &= np.isfinite(dn).all(1)               # (a NaN key broke the stop list and the grid of the piece)
         T.append(tt[ok].astype(np.int32))
         G.append(geo[ok].astype(np.float32))
         DN.append(dn[ok].astype(np.float32))
