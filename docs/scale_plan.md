@@ -1051,3 +1051,44 @@ Standard configs: `configs/aerial/standard/single.toml` and `strips.toml` (the t
   `sat_7_answer.png`: map and pieces, corners with edge directions, the triple with 3 directions and the pair with 2
   directions in the drone image and in the map, the verified vote bins of all 100 pieces, their votes and counts, the
   answer on the dense count set). The figures 2, 3, 4 and 7 show tiles and drone images and stay on the machine.
+
+### 10.22 Results of 2026-11-25: held-out runs, the pair defect, geometry only
+
+**LiDAR, held-out run of the frozen object check** ([sat_levels.md](sat_levels.md) section 5c; runs `lv-ho-gs-test`,
+`lv-ho-fw`; counts recomputed by the lead from the per-query files; found = 2 m and 5 deg, wrong place = beyond 15 m):
+
+| Split, own map, all queries | Reference found / near / wrong | Object check found / near / wrong | Gained | Lost |
+|---|---|---|---|---|
+| Glen Shields test (4,442) | 3,817 / 0 / 0 | 3,822 / 0 / 0 | 5 | 0 |
+| Freeway (16,647) | 8,354 / 2 / 0 | 8,500 / 6 / 0 | 146 | 0 |
+
+The reference rows equal `ref2-gpu-gs-test` and `ref2-gpu-fw` in all queries. The 4 new near answers of the freeway are
+within 0.06-0.28 m in the plane and 2.1-4.0 m off in height. Agent's counts: 445 groups examined on the freeway, 150
+accepted; 16 examined groups are not at the true place, their largest object ratio is 2.0 (threshold 3). The lead's
+expectation (0-2 gained per split) was wrong for the freeway. A minimum number of matched objects (5, 8, 10) would
+refuse 0, 2 and 7 found answers and no other: not needed on these splits.
+
+**Geometry only at 2,460 km2** (user question of 2026-11-25: a map of hashes without images; tune part, 204 queries,
+stored runs of the triples with 12 query neighbours, 0 wrong place and 0 control answers in every row):
+
+| | Single images | Strips of 7 |
+|---|---|---|
+| true place among the best 300 hypotheses | 179 | 184 |
+| true place is the first hypothesis (tail order) | 97 | 75 |
+| found by the engine's rule, 8 bins per piece | 54 | 60 |
+| found by the engine's rule, 512 bins per piece | 16 | 18 |
+| found with the image check of the best 300 | 178 | 184 |
+
+Two simple rules on the list score (the score of the first hypothesis; its margin to the best other place; threshold
+from one half for 0 wrong, counted on the other half) find 0-7 and are not safe. Storage for 2,460 km2: tiles of zoom
+19 9.7 GB; stored triples of the 100 pieces 7.0 GB; the corners with directions 0.3 GB (the triples can be rebuilt
+from them); dense count set about 0.5 GB in compact form (estimate). Proposed, not started: agreement of consecutive
+queries with the known motion; a second geometric check of the best 300 (dense corners, line segments); a compact
+edge layer in place of the tiles.
+
+**Defect of the pair list** (found by the agent "report3" before the report-part run): a corner without a direction
+gives a NaN key number, and the key grid of the whole piece then returns no candidate. 33 of the 100 pieces at
+2,460 km2 (1 of 25 at 625 km2) gave 0 pair candidates in all tune runs of the night of 2026-11-24; the flight pieces
+are not among them. All tune numbers of 10.20 that use the pair list at 2,460 km2 were measured with pairs that
+searched 67 of 100 pieces. The fix (tuples with such a corner are left out) and the tune rerun come before any pair
+run on the report part.
