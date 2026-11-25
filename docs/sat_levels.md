@@ -34,6 +34,10 @@ step of the method). All times were measured while other agents used the GPU ("u
   validation and +12 / 0 lost on the cross sample, 0 wrong place, 25 negatives examined and none accepted in 7,116
   queries (incl. the leave-one-out maps), at level-1 cost plus a count of objects. Its values were frozen at 01:30;
   the mode was designed after reading cross-sample records, so its numbers are **not held out**.
+- **Held-out run of the object check** (frozen values, one run per split, section 5c): Glen Shields test 3,817 ->
+  **3,822 found (+5 / -0)**, freeway 8,354 -> **8,500 found (+146 / -0)**; 0 wrong place on both; 4 new near answers
+  on the freeway (at the true place horizontally, 2-4 m off in height); 18 examined groups not at the true place, none
+  accepted (largest object ratio 2.0 against 3). Level 1 and the reference unchanged query by query.
 - **Levels 3 and 4:** ORACLE ceiling of level 3 12-18 of 105 LiDAR queries (level 2: 70); not built.
 - The lead's expectation (no more found, far fewer candidates, faster where a true level-2 tuple exists): the found
   count does grow a little on LiDAR (through the decision, see above); the candidates fall with level-2 triples on
@@ -403,6 +407,125 @@ query), so it was not run.
   records were read (8 of the 21 gained queries were gs-val queries), so it is not held out either; a held-out check is the Glen
   Shields test split on its own map or a new sample of the other packs.
 
+## 5c. Held-out run of the object check (2026-11-25, user's approval; lead's task)
+
+Declared before the run (docs/scale_plan.md section 10.21): the object check exactly as frozen at 01:30
+(`engine.extra.levels = {mode = "objcheck", rule = "compact3", key_tol = 0.8}`; shape 1.2 m and orientation 15 deg
+from `LIDAR_DEFAULTS`; ratio = the decision's `nfa_ratio` 3; no minimum number of matched objects) next to the
+reference `ours_gpu_tri_comb` in the same process, on Glen Shields test (map `outbound`) and on the freeway (its own
+map), all queries, one run per split. Nothing was chosen or changed on these splits. Lead's expectation, written
+before the run: 0-2 gained per split, none lost.
+
+Set-up: branch `levels` at 5b92af8 (satellite-recog 6aadf30 merged, a fast-forward); `scripts/limits/runs.sh`;
+configs `configs/limits/lv_ho_gs.toml`, `lv_ho_fw.toml` written by `scripts/limits/lv_ho_config.py`, which checks
+that the reference block equals the block of `limits_gs.toml` / `limits_fw.toml` and that the object-check block is
+the reference block plus `engine.extra.levels` (the GS block also equals the frozen `lv2o3` of `lv_gs.toml`). One
+change: on the freeway the GPU allocator cap is 6 GB instead of 8 for both methods (the lead's GPU limit; the cap is
+read only by `set_per_process_memory_fraction`; the process used 2.1 GB). Runs `lv-ho-gs-test` (7 min) and `lv-ho-fw`
+(13 min), 0 errors; tables by `scripts/limits/lv_ho_table.py`. Found = 2 m and 5 deg; near = other answers within 15
+m; wrong place = beyond 15 m; no in-map label (an answer counts by its error at every distance to the map).
+
+Checks:
+- The new references equal the stored references of the current code, `ref2-gpu-gs-test` and `ref2-gpu-fw`
+  (`scripts/limits/compare.py`): 4,442 of 4,442 and 16,647 of 16,647 queries with the same status and class, no group
+  count changed, pose difference 0. (Against the older runs of 2026-11-18/20, `scale-k-*` and `corner-*`: Glen
+  Shields test the same status in all queries, 2 queries with other group counts; freeway 1 status of 16,647 differs,
+  8,355 against 8,354 found; the change of 2026-11-21 between them, as `ref2` shows.)
+- Level 1 inside the object check equals the reference: the same top count and the same best count of a group more
+  than 5 m away in every query (4,442 and 16,647); every query that the object check did not accept has the reference's
+  class and pose.
+
+| Split | Method | queries | found | near | wrong place | none | found gained / lost |
+|---|---|---|---|---|---|---|---|
+| Glen Shields test | reference `ours_gpu_tri_comb` | 4,442 | 3,817 | 0 | 0 | 625 | - |
+| Glen Shields test | object check `ours_gpu_tri_comb_lv2o3` | 4,442 | **3,822** | 0 | 0 | 620 | **+5 / -0** |
+| Freeway | reference | 16,647 | 8,354 | 2 | 0 | 8,291 | - |
+| Freeway | object check | 16,647 | **8,500** | 6 | 0 | 8,141 | **+146 / -0** |
+
+Per set (found / near / wrong / none, reference -> object check): Glen Shields test A 382 -> 382, B 318 -> 318, B2
+318 -> 318, C 1,522/0/0/7 -> 1,526/0/0/3, D 1,277/0/0/3 -> 1,278/0/0/2, E (615, not in map) 0 answers in both.
+Freeway FA 5,497/0/0/182 -> 5,520/1/0/158, FB 557/1/0/30 -> 559/1/0/28, FC 2,251/1/0/2,703 -> 2,349/4/0/2,602, FE
+26/0/0/221 -> 30/0/0/217, FN 23/0/0/5,155 -> 42/0/0/5,136.
+
+**The groups the object check examined** (refused by the ratio test only, the bound held) **and accepted** (ORACLE: the
+class of the answer; for a refused group the distance of its position to the truth):
+
+| Split | examined | accepted | accepted: found / near / wrong place | examined, not at the true place (> 15 m) | of them accepted | their largest object ratio |
+|---|---|---|---|---|---|---|
+| Glen Shields test | 8 | 5 | 5 / 0 / 0 | 2 (E, not in map) | 0 | 0.82 |
+| Freeway | 445 | 150 | 146 / 4 / 0 | 16 | 0 | 2.00 (FC 9a248f65, 8 / 4 objects) |
+
+The 4 new near answers (freeway FA a7cae537, FC 05dff897, 585fd04c, a51be114) are at the true place horizontally
+(0.06-0.28 m) but 2.1-4.0 m off in height (rotation 1.7-3.1 deg); their level-1 ratios are 1.10-2.50. Of the
+examined groups at the true place the object ratio refuses 279 of 429 on the freeway (median object ratio of the
+refused 1.57) and 1 of 6 on Glen Shields test.
+
+Gained queries (every one with frame, both counts and both ratios: `lv_ho_table.py` output and
+`data/work/demos/limits/tables/lv-ho-*-perquery.csv`):
+- Glen Shields test, 5 (C 4, D 1; 0.1-4.8 m from the map drive): level-1 top / far 48-106 / 18-37, ratio 2.54-2.86;
+  objects 29-81 against 2-13, ratio 3.62-40.5; errors 0.06-0.31 m, 0.02-1.09 deg.
+
+  | Set | frame | level-1 top / far (ratio) | objects top / far (ratio) |
+  |---|---|---|---|
+  | C | boreas-2021-01-26-11-22 1611678366716858 | 106 / 37 (2.86) | 81 / 2 (40.5) |
+  | C | boreas-2021-01-26-11-22 1611678897374024 | 94 / 37 (2.54) | 75 / 7 (10.7) |
+  | C | boreas-2021-07-20-17-33 1626817401281165 | 85 / 33 (2.58) | 64 / 13 (4.92) |
+  | C | boreas-2021-09-14-20-00 1631664459876251 | 95 / 36 (2.64) | 55 / 4 (13.8) |
+  | D | boreas-2021-01-26-11-22 1611679152488037 | 48 / 18 (2.67) | 29 / 8 (3.62) |
+
+- Freeway, 146 (FC 98, FA 23, FN 19, FE 4, FB 2): level-1 ratio 1.29-2.97 (median 2.54); objects at the top group
+  6-83 (median 20), object ratio 3.00-16.0 (median 4.25); errors median 0.23 m / 0.29 deg, largest 1.87 m / 3.21 deg.
+- Lost: 0 on both splits.
+
+**Fall-off with the distance to the map drive** (nearest map keyframe; found, reference -> object check; no answer at a
+wrong place in any band):
+
+| Distance, m | Glen Shields test queries | found | Freeway queries | found | gained / lost |
+|---|---|---|---|---|---|
+| 0-5 | 2,929 | 2,920 -> 2,925 | 5,902 | 5,695 (96.5%) -> 5,720 (96.9%) | 25 / 0 |
+| 5-15 | 898 | 897 -> 897 | 365 | 359 -> 359 | 0 / 0 |
+| 15-20 | | | 466 | 365 (78.3%) -> 366 (78.5%) | 1 / 0 |
+| 20-25 | | | 427 | 331 (77.5%) -> 335 (78.5%) | 4 / 0 |
+| 25-30 | | | 61 | 60 -> 61 | 1 / 0 |
+| 30-35 | | | 710 | 452 (63.7%) -> 478 (67.3%) | 26 / 0 |
+| 35-40 | | | 1,023 | 385 (37.6%) -> 408 (39.9%) | 23 / 0 |
+| 40-45 | | | 1,693 | 564 (33.3%) -> 591 (34.9%) | 27 / 0 |
+| 45-50 | | | 575 | 94 (16.3%) -> 110 (19.1%) | 16 / 0 |
+| 50-60 | | | 88 | 21 -> 23 | 2 / 0 |
+| 60-70 | | | 120 | 8 -> 8 | 0 / 0 |
+| 70-80 | | | 72 | 9 -> 10 | 1 / 0 |
+| 80-100 | | | 134 | 9 (6.7%) -> 20 (14.9%) | 11 / 0 |
+| 100-150 | | | 332 | 2 (0.6%) -> 11 (3.3%) | 9 / 0 |
+| > 150 | 615 | 0 -> 0 | 4,679 | 0 -> 0 | 0 / 0 |
+
+(Glen Shields test: the 5 gains are in the band 0-5 m. The freeway reference column equals the "Combined" column of
+docs/scale_plan.md section 10.4 within 1 query per band.)
+
+**Time per query** (median / 95th percentile, back-end, both methods in one process, machine load 1-10 from other
+agents): Glen Shields test reference 2.4 / 5.2 ms, object check 2.0 / 4.4 ms; freeway 13.5 / 23.2 ms and 13.0 /
+22.9 ms (the object check runs second on each query, on warm caches). The object count adds work only to the
+examined queries: their back-end median 9.0 ms (largest 12.4) on Glen Shields test and 23.5 ms (largest 39.7) on
+the freeway, prototype count on the processor.
+
+**ANALYSIS FROM THE SAME RUN OUTPUT (no new run): a minimum number of matched objects at the top group.** An accepted
+group with fewer objects would have been refused:
+
+| Minimum | Glen Shields test: accepted refused | Freeway: accepted refused | examined negatives below the minimum (GS / freeway) |
+|---|---|---|---|
+| 5 | 0 of 5 | 0 of 150 | 1 of 2 / 2 of 16 |
+| 8 | 0 of 5 | 2 of 150 (both found) | 1 of 2 / 4 of 16 |
+| 10 | 0 of 5 | 7 of 150 (all found) | 2 of 2 / 8 of 16 |
+
+No examined negative passed the object ratio on these splits (largest 2.0), so a minimum would have removed only
+found answers here; the thin case of the cross sample (8 against 3) was the reason to look at it.
+
+Reading: on held-out data the object check found 5 more of 3,827 in-map Glen Shields test queries and 146 more of
+16,647 freeway queries, lost none and answered no query at a wrong place; it added 4 near answers on the freeway (at
+the true place horizontally, 2-4 m off in height). The freeway gain is far above the lead's expectation (0-2): on
+the freeway the ratio test refuses many true top groups because a group of the same road more than 5 m away reaches a
+third of the count (level-1 ratio of the gains 1.3-3.0); the objects at that rival are few (object ratio 3-16). The
+gains are spread over all distances to the map drive, most at 30-50 m and beyond 80 m.
+
 ## 6. Levels 3 and 4 (brief step 5: not built in the engine)
 
 Level 2 gains no found query on the satellite map and few on LiDAR (+3 on Glen Shields validation, through the
@@ -458,8 +581,9 @@ Not done:
 - Level-2 pairs on LiDAR with a stop list of the map pairs (their voting candidates exceed level 1).
 - The not-in-map control of the aerial pairs at 100 km2 (every piece touches the flight area; a separate map without
   the flight area would be needed).
-- A held-out run of the object check (gs-test and the freeway on their own maps): the lead's decision, the user decides.
-- A minimum number of matched objects in the object check (would remove the thin 8 / 3 negative): not tested.
+- A held-out run of the object check: done on 2026-11-25 after the user's approval (section 5c).
+- A minimum number of matched objects in the object check (would remove the thin 8 / 3 negative): not run; only
+  analysed from the held-out run output (section 5c).
 - A kernel version of the object count (the prototype counts on the processor in Python loops).
 - Times without load: every time of this night was measured while other agents used the GPU.
 
@@ -470,6 +594,9 @@ Open decisions for the user:
   level-2 lookup) recovers 3 of 3 on Glen Shields validation and 12 of the 21 on the cross-dataset sample without a
   loss, at level-1 cost plus a count of objects (prototype on the processor: +20-70 ms; a kernel would cost about a
   count). Whether to adopt it (as an option of the decision, after a check on more data) is the user's decision.
+  The held-out run (section 5c) gives +5 / -0 on Glen Shields test and +146 / -0 on the freeway, 0 wrong place, 4
+  new near answers (height); a decision on a minimum of matched objects is open (on these splits it would only remove
+  found answers: 0 / 2 / 7 at a minimum of 5 / 8 / 10).
 - Whether level-2 pairs with the fallback (Glen Shields validation +3, 0 lost) are worth a second lookup per query
   (structurally 27-56 times the level-1 scan; 150-210 ms per query in this prototype against 2.8 ms). The object check
   gives the same +3 there.
@@ -501,3 +628,8 @@ From the worktree root; `M="scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run
     $M scripts/limits/lv_lookup_bench.py --every 5 --level1 --variants ...           # structural numbers
     $M scripts/limits/lv_oracle_l3.py --every 5 [--rule2 compact3]                    # level 3 (section 6)
     bash scripts/limits/lv_m4.sh; $M scripts/limits/lv_cross_table.py lv-cross-all5bu <methods>   # section 5b
+    $M scripts/limits/lv_ho_config.py                                                 # section 5c configs
+    scripts/limits/runs.sh gs-test:lv-ho-gs-test:limits/lv_ho_gs.toml:ours_gpu_tri_comb,ours_gpu_tri_comb_lv2o3 \
+        fw:lv-ho-fw:limits/lv_ho_fw.toml:ours_gpu_tri_comb,ours_gpu_tri_comb_lv2o3   # held-out run
+    $M scripts/limits/lv_ho_table.py lv-ho-gs-test outbound; $M scripts/limits/lv_ho_table.py lv-ho-fw freeway
+    $M scripts/limits/compare.py lv-ho-fw:ours_gpu_tri_comb ref2-gpu-fw:ours_gpu_tri_comb   # reference = ref2
