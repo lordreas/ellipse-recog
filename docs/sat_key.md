@@ -8,19 +8,24 @@ while other agents used the GPU ("under load").
 **Summary (tune part only).**
 - The directions are in the lookup key (option `extra['dir_key']`, off by default). Mode `bound` (10 deg plus
   asin(r / sqrt(S_q)) per probe; proven lossless) gives the same voting candidates and the same results as the
-  direction test after the lookup: every per-query array equal in 204 of 204 queries at 100 km2 and 625 km2. It
-  enumerates 5-6 times fewer pairs (100 km2: 68.2 M -> 10.6 M; 625 km2: 409 M -> 65 M per query).
+  direction test after the lookup: every per-query array equal in 204 of 204 queries at 100, 625 and 2,460 km2 (single
+  images; and strips at 625 km2). It enumerates 5-6 times fewer pairs (100 km2: 68.2 M -> 10.6 M; 625 km2: 409 M ->
+  65 M; 2,460 km2: 1,856 M -> 334 M per query).
 - The key alone did NOT make the lookup cheaper (209 against 210 ms at 100 km2): the lookup time is the scan of the grid
   cells with the descriptors recomputed from the map objects. Two existing options of the in-place grid remove it:
   stored float32 descriptors and sub-cells (same pairs; lookup 333 -> 40 ms at 100 km2, 91 -> 8 ms per 625 km2 piece,
   105 -> 7 ms per 2,460 km2 piece). With the keyed sub-cells and the bound key the vote stage of a piece falls 6-9
   times (106-125 -> 14-18 ms), a whole query on a piece 30% (385 -> 268 ms; the verification of 512 bins and the
   counts are now 85%). Cost: map 2.5-2.9 MB per km2 on the GPU instead of 0.9-1.05 MB.
-- A general attribute key (`gpu/attr_key.py`, section 2) for other tuple forms (the "levels" agent).
-- The budget spent on recall (section 6): 10 query neighbours with 2,048 query triples put the true place into the
-  best 100 / 300 of 167 / 178 (count order) and 183 / 185 (tail order) single images at 625 km2 (base 162 / 167 and
-  174 / 176); today's geometry rule answers fewer (67 against 73), 0 wrong place, 0 control answers.
-- LiDAR identity with the options off: 523 of 523 for both reference methods.
+- A general attribute key (`gpu/attr_key.py`, section 2) for other tuple forms.
+- The budget spent on recall (section 6): 12 query neighbours (host pool; the map keeps take 8) with 4,096 query
+  triples put the true place into the best 100 / 300 (tail order) of 186 / 187 single images at 625 km2 (base 174 /
+  176) and 172 / 179 at 2,460 km2 (base 158 / 166), with today's geometry rule 81 / 54 found (base 73 / 54), 0 wrong
+  place and 0 control answers; it costs 2.1 times the voting candidates. Lists:
+  `results/pc-hyp1000-ky-tune-B24.8km-P5o200-dircd12k-h25-kbL-t12q4k-g512-s0[-nim][-ordnfa].npz`.
+- Closed: take 12 on both sides without a query cap (+1 to +2 in the lists at 512 bins, 2.4 times the map), 2,048
+  verified bins per piece (the list of 100 gets worse), the fixed keys (lossy, no gain).
+- LiDAR identity with the options off: 523 of 523 for both reference methods (final sources, commit 6ef2e4f).
 
 ## 1. The key
 
@@ -58,12 +63,13 @@ the directions. The 1 mm covers the float32 radius test.
 255 = no direction: never rejects). Per probe and number the kernel gets the range of codes whose interval overlaps
 [v - tol, v + tol] (circular). A map triple is a candidate iff it passes the radius test AND every code lies in its
 probe's range. The test is conservative: it accepts every pair within the tolerance and some within tolerance + one
-step. The codes are read before the map objects, so a triple that fails the key costs 3 coalesced byte loads instead
-of the 3 object loads of the radius test.
+step. The codes of up to 4 numbers are packed in one 32-bit word per map triple (one coalesced load); the code ranges
+of the probes come from one small kernel (`cuda/attr_ranges.cu`).
 
 **Kernels and order.** `gpu/cuda/lookup_key.cu` (new): the buckets of `lookup_inplace.cu` (cells of 2 x radius, one
-warp per (probe, cell offset), entries in layout order, no sub-cells) with the key test before the radius test. The
-pairs come in the reference order restricted to the pairs that pass the key, so a cap keeps the first such pairs;
+warp per (probe, cell offset), entries in layout order) with the key test next to the radius test; with sub-cells the
+keyed sub-cells of section 4. Without sub-cells the pairs come in the reference order restricted to the pairs that
+pass the key, so a cap keeps the first such pairs (with keyed sub-cells: the same pairs in another order);
 the twin mask of a pair counts an earlier ordering only if that ordering passes the key too (an ordering that fails
 the key is not a candidate). So in the lossless modes the candidate list after the direction test is the same list
 in the same order with the same twin masks as without the key, and every later stage gives the same result.
@@ -95,9 +101,10 @@ res = backend.run_compact(x)             # or: cand, n = backend.lookup(h, good,
 - `tol`: tolerance of one tuple number (unit of the attribute); `bound=True` (kind `'ab'` only) adds the bound
   term of section 1 per probe, so that the key keeps every candidate whose attributes agree under the heading of the
   candidate's own fit.
-- Needs the in-place lookup with plain map triples (`lookup=parse_spec('inplace:fmt=none')` or `fmt=f32`), no
-  sub-cells, triples (width 3). `TripleBackend.run_compact` and `aerial/pieces.run_piece` use it when it is set;
-  `TripleBackend.run` does not.
+- Needs the in-place lookup with plain map triples (`fmt=none` or `f32`, tested; with or without sub-cells;
+  not `rel8`, not `proj`), triples (width 3). With sub-cells the key sorts the map triples inside each sub-cell (the grid
+  then serves one key at a time). `TripleBackend.run_compact` and `aerial/pieces.run_piece` use it when it is set;
+  `TripleBackend.run` does not. The fastest form: `extra['lookup'] = 'inplace:sub=1,fmt=f32'` (section 4).
 - With the key off (`backend.akey = None`, the default) every path is unchanged.
 
 **For LiDAR.** A LiDAR landmark with a horizontal direction (a wall edge, the normal of a vertical plane, the main
@@ -312,3 +319,38 @@ cap of one job, `KY_OMP` = its numpy threads):
     SRC=<snapshot of src with links> bash scripts/limits/runs.sh \
         gs-validation:ky-id-gs-val:limits/limits_gs.toml:ours_gpu_tri_comb,v3_quat_nb_q8
     python scripts/limits/compare.py ky-id-gs-val:ours_gpu_tri_comb ref2-gpu-gs-val:ours_gpu_tri_comb
+
+## 8. What does not work, what was not done, open decisions
+
+What does not work (measured):
+- The key alone does not make the lookup cheaper (section 4): the scan of the reference cells with recomputed
+  descriptors is the cost, and a per-entry key test cannot skip whole entries; on the reference layout with stored
+  descriptors the key kernel is even slower than the plain one (100 km2: about 100-110 against 72 ms; one more load per
+  entry). Only the keyed sub-cells pay.
+- The fixed keys (12 / 15 deg, relative to AB) are lossy (1.7% / 0.03% of the voting candidates) and give no gain.
+- The `diff` key (direction differences) is lossless but weak: 2.3 times the enumerated pairs of `bound` (100 km2:
+  24.5 M against 10.6 M), because the corner directions of a street grid agree with each other.
+- Take 12 on both sides without a query cap (lead's request): small gain (section 6), 2.4 times the map; setting
+  1.7 m / 10 deg is worse than the reference.
+- 2,048 verified bins per piece: the list of 100 gets worse (625 km2, section 6).
+- Whole-query times of runs at different hours are not comparable tonight: GPU time-sharing slowed choose and
+  verification 6-30 times; only the interleaved measurements (sections 4, 5) compare layouts.
+
+Not done:
+- Strips at 2,460 km2 with the key (M2): the slot went to the lists of section 6.
+- M3 variants at 625 km2: 2,048 query triples alone (with 8 neighbours an image forms about 1,200 triples, so 4,096
+  equals 2,048), direction tolerance 15 deg, lookup tolerance 3 m, no stop list: stopped or not started when the
+  lead's take-12 request and the t12q4k lists took the GPU (`ky_h12500_p5_dircd12k_h25_kbL_nostop_b512`: 0 pieces
+  saved). The 10-neighbour variant at 2,460 km2 (`ky_h24800_p5o200_dircd12k_h25_kbL_t10q2k_b512`) was stopped after 29
+  of 100 pieces (replaced by t12q4k; not evaluated).
+- One map without pieces at 2,460 km2: not built (section 5).
+- The keyed sub-cells with two key numbers in the coarse cells, a per-pair bound (tighter, lossless), one pass instead
+  of count + write: not built (the lookup is no longer the main cost).
+- The chance table stored with each piece (7.5 s of the 9 s piece load): not built.
+
+Open decisions:
+- Whether the aerial pieces switch to `extra['lookup'] = 'inplace:sub=1,fmt=f32'` with `dir_key = 'bound'` (same
+  results, vote stage 6-9 times faster, 2.5-2.9 MB per km2 instead of 0.9-1.05 MB on the GPU).
+- Whether t12q4k (12 query neighbours, 4,096 query triples) becomes the single-image setting for the lists of the image
+  check (tune: +12 / +13 true places in the best 100 / 300 at 2,460 km2, 2.1 times the voting candidates); a report
+  run is the user's decision.
