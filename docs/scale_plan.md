@@ -1116,3 +1116,41 @@ score 4.857 against the threshold 4.813; the RoMa stage refuses it). The gain of
 alone is now 7 single images and 3 strips at 300 and 0 at 100, for 2.3 times the voting candidates (agent: 390 M
 against 146 M per single image). The numbers 188 and 191 of section 10.20 are withdrawn. At 625 km2 the fixed merged
 list finds 189 / 190 (before: 189 / 190).
+
+### 10.23 A decision without images (2026-11-25; tune part only; [sat_geo2.md](sat_geo2.md), [sat_seq.md](sat_seq.md))
+
+User question: can the map store only the corners (hashes), no images? Two tests on the stored triple lists (12 query
+neighbours) at 2,460 km2, 204 tune queries; every count recomputed by the lead from the per-query files; no image,
+tile or truth is read by the checks. All choices were made on the tune part; only thresholds come from the other half.
+
+**Second geometric check** (agent "geo2"; `aerial/check2.py`): each of the best 300 hypotheses is refitted (heading,
+translation, scale within 0.93-1.03) on the dense corner set and scored by a soft count in both directions (query to
+map and map to query; position 0.75 m, direction 3.5 deg; chance from the local corner density and the local
+direction density). True place first: 178 single images and 184 strips (list order 97 and 75; in the list 179 and
+184). Decision of one view (found / near / wrong / control acceptances):
+
+| | tail rule 1e-3 | tail rule 1e-2 | geometry rule of the engine | image check |
+|---|---|---|---|---|
+| single images | 139 / 0 / 0 / 0 | 159 / 0 / 0 / 0 | 54 / 0 / 0 / 0 | 178 / 1 / 0 / 0 |
+| strips of 7 | 155 / 0 / 0 / 0 | 167 / 1 / 0 / 1 | 60 / 0 / 0 / 0 | 184 / 1 / 0 / 0 |
+
+625 km2, single images: first 186, tail rule 146 / 165. ORACLE (agent): from the true pose the check passes the
+1e-3 threshold in 137 / 163 of 204 queries: the limit is the evidence in the corners (refused true answers have
+29-30% of their corners found again against 37-39%). 0.4 s per query on one processor thread (agent); the map side is
+the dense corner set only (28.6 million corners, 686 MB as cached; about 70 KB per km2 in a compact form, estimate).
+
+**Agreement of views** (agent "seq"; `aerial/seqcheck.py`; motion from the chained image motion, tolerance 10 m + 10%
+of the distance and 5 deg):
+- Neighbouring queries (10 m apart) share their chance places: on the vote lists a false pair agrees in 199 of 200
+  query pairs; on the re-scored lists with only the first hypotheses the control still accepts 7 of 200 neighbour
+  pairs (agent's counts). Views must not overlap.
+- Vote lists of 300: three views without overlap: 46 of 61 (earlier views only), 99 of 153 (later views allowed), 0
+  wrong, 0 control; two views are not safe; lists of 1,000 are not safe at 625 km2.
+- Re-scored lists, first hypothesis only, two views with overlap of at most 0.1: 107 of 143 found (earlier view,
+  about 35 s wait), 151 of 204 (later view allowed); strips 85 of 101 and 145 of 180; 2 and 1 near; 0 wrong, 0
+  control. Lists of 300 are not safe for two views.
+
+**Union** (one view passes the tail rule 1e-3, or two views agree; lead's count): single images 177 found of 204 with
+a later view allowed (163 with earlier views only), strips 180 (171); 2 and 1 near; 0 wrong place, 0 control
+acceptances. The image check finds 178 and 184. Limit of the test: the tune part is 4 blocks of 100-170 s, so a
+query at the start of a block has no earlier view without overlap. Not held out.
