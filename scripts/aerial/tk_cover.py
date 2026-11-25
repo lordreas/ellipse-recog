@@ -37,8 +37,9 @@ def main():
     ap.add_argument('tag')
     ap.add_argument('lists', nargs='+')
     ap.add_argument('--n', type=int, nargs='+', default=[1, 100, 300, 1000])
+    ap.add_argument('--strip', type=int, default=0)
     a = ap.parse_args()
-    qz = np.load(f'{OUT}/pieces_runs/{a.tag}/s0/queries.npz')
+    qz = np.load(f'{OUT}/pieces_runs/{a.tag}/s{a.strip}/queries.npz')
     paths = [p if os.path.dirname(p) else f'{OUT}/results/{p}' for p in a.lists]
     R = [first_true(p, qz) for p in paths]
     frames = sorted(set.intersection(*[set(r) for r in R]))

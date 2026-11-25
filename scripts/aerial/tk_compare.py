@@ -56,12 +56,23 @@ ROWS = {
         ('(f) triples t12q4k, query scale x 0.97 (every 2nd query)', 'tk-tune-B24.8km-P5o200-k3-fit-qt12-q4096-qs0.97',
          'tk-tune-B24.8km-P5o200-k3-fit-qt12-q4096-qs0.97', ['tk-tune-B24.8km-P5o200-k3-fit-qt12-q4096-qs0.97']),
     ]),
+    '2460s3': dict(truth='tk_h24800_p5o200_k2-rel01-key-s3', strip=3, rows=[
+        ('(a) triples, 4,096 query triples, 2 m (bound key)', 'tk-tune-B24.8km-P5o200-dircd12kq4k-kbL', 'tk2460s-ref',
+         ['tk-tune-B24.8km-P5o200-dircd12kq4k-kbL']),
+        ('(b) pairs', 'tk-tune-B24.8km-P5o200-k2-rel01-key-s7', 'tk2460s-k2', ['tk-tune-B24.8km-P5o200-k2-rel01-key-s7']),
+        ('(b) + (a), rank merge', 'tk-tune-B24.8km-P5o200-s7-mergedrrk2k3', 'tk2460s-mrrk2k3',
+         ['tk-tune-B24.8km-P5o200-k2-rel01-key-s7', 'tk-tune-B24.8km-P5o200-dircd12kq4k-kbL']),
+        ('(c) triples, 12 query neighbours, cap 8,192 (bound key)', 'tk-tune-B24.8km-P5o200-dircd12kq8k-t12-kbL',
+         'tk2460s-t12', ['tk-tune-B24.8km-P5o200-dircd12kq8k-t12-kbL']),
+        ('(b) + (c), rank merge', 'tk-tune-B24.8km-P5o200-s7-mergedrrk2t12', 'tk2460s-mrrk2t12',
+         ['tk-tune-B24.8km-P5o200-k2-rel01-key-s7', 'tk-tune-B24.8km-P5o200-dircd12kq8k-t12-kbL']),
+    ]),
 }
 
 
-def protocol(icid: str) -> dict:
-    """{N: (found, near, wrong, control accepted, own control)} from imgcheck/protocol_<id>-g512-s0-ordnfa.md."""
-    p = f'{OUT}/imgcheck/protocol_{icid}-g512-s0-ordnfa.md'
+def protocol(icid: str, strip: int = 0) -> dict:
+    """{N: (found, near, wrong, control accepted, own control)} from imgcheck/protocol_<id>-g512-s<strip>-ordnfa.md."""
+    p = f'{OUT}/imgcheck/protocol_{icid}-g512-s{strip}-ordnfa.md'
     out = {}
     if not os.path.exists(p):
         return out
@@ -79,21 +90,22 @@ def main():
     ap.add_argument('--md', default=None)
     a = ap.parse_args()
     spec = ROWS[a.map]
-    qz = np.load(f'{OUT}/pieces_runs/{spec["truth"]}/s0/queries.npz')
+    st = int(spec.get('strip', 0))
+    qz = np.load(f'{OUT}/pieces_runs/{spec["truth"]}/s{st}/queries.npz')
     lines = ['| List | True in best 100 / 300 (ORACLE) | Image check N = 100: found / near / wrong / control acc. | '
              'N = 300: found / near / wrong / control acc. | Voting candidates per query | Engine time per query |',
              '|---|---|---|---|---|---|']
     for name, lst, icid, runs in spec['rows']:
-        path = f'{R}/pc-hyp1000-{lst}-g512-s0-ordnfa.npz'
+        path = f'{R}/pc-hyp1000-{lst}-g512-s{st}-ordnfa.npz'
         if os.path.exists(path):
             ft = first_true(path, qz)
             cov = f'{sum(v < 100 for v in ft.values())} / {sum(v < 300 for v in ft.values())} (of {len(ft)})'
         else:
             cov = 'list missing'
-        pr = protocol(icid)
+        pr = protocol(icid, st)
         ic = [(' / '.join(str(v) for v in pr[n][:4]) if n in pr else '-') for n in (100, 300)]
         vot = ms = None
-        dfs = [pd.read_csv(f'{R}/{r}-g8-s0.csv') for r in runs if os.path.exists(f'{R}/{r}-g8-s0.csv')]
+        dfs = [pd.read_csv(f'{R}/{r}-g8-s{st}.csv') for r in runs if os.path.exists(f'{R}/{r}-g8-s{st}.csv')]
         if len(dfs) == len(runs):
             base = dfs[0][['frame']].copy()
             base['v'], base['t'] = 0.0, 0.0
