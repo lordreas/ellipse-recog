@@ -26,7 +26,7 @@ that uses the ground truth (evaluation and diagnosis only). All times were measu
   164 for last night's list, 0 wrong place, 0 control acceptances; pairs alone 170 / 173, t12q4k alone 171 / 178. At
   625 km2 the merged lists find 189 / 190.
 - **Unknown flight height** (factor 0.5-2 unknown): the scale-free triple finds 85 / 66 (today's rule) and covers 143 /
-  146 at 100 / 625 km2 against 107 / 73 and 174 / 174 with the known scale; SCALE2460. The fitted scale is 0.976 of the
+  146 at 100 / 625 km2 against 107 / 73 and 174 / 174 with the known scale; at 2,460 km2 (every 4th query, 51) 11 found and 36 / 37 in the best 100 / 300 against 12 and 38 / 42 for the known-scale reference on the same queries. The fitted scale is 0.976 of the
   rangefinder scale (median): the rangefinder scale is about 1-3% too large; a constant 0.97 lifts the lists at 625
   km2 (179 / 184 against 174 / 176) but today's rule answers fewer (68 against 73) because the best scale varies along
   the flight (section 6).
@@ -256,8 +256,10 @@ All 204 tune queries unless marked (102 = every second query):
 | 2,460 km2 (102) | pairs, first half (`tk-tune-B24.8km-P5o200-k2-rel01-key`) | 1 + 2 | 160.3 M | 26 | 87 / 89 (84 / 88) | 0 | 36.0 s |
 | 2,460 km2 (102) | triples + 2 direction differences (`...-k3-diff12`) | 3 + 2 | 353.2 M | 29 | 84 / 85 (77 / 80) | 0 | 61.4 s |
 | 2,460 km2 (102) | 4 points + 4 directions, no cap (`...-k4-rel0123-q99999`) | 5 + 4 | 10.5 M | 26 | 70 / 75 (66 / 69) | 0 | 56.0 s |
-K3F2460_ROW
-T12CAL_ROW
+| 2,460 km2 (51) | scale-free triple, scale unknown 0.5-2, every 4th query (`tk-tune-B24.8km-P5o200-k3f-rel012-r0.06-e4`) | 2 + 3 | 86.2 M (fits 172 M) | 11 | 36 / 37 (34 / 35) | 0 | 32.6 s |
+| 2,460 km2 (51) | triples, reference, the same 51 queries | 3 + 3 | 71.1 M | 12 | 38 / 42 (36 / 39) | 0 | 7.1 s |
+| 2,460 km2 (102) | triples t12q4k (my front, the test after the lookup), query scale x 0.97 (`tk-tune-B24.8km-P5o200-k3-fit-qt12-q4096-qs0.97`) | 3 + 3 | 150.0 M | 26 | 87 / 92 (82 / 87) | 0 | 24.6 s |
+| 2,460 km2 (102) | triples t12q4k of the agent "key" (scale 1.00), the same 102 queries | 3 + 3 | 142.2 M | 32 | 87 / 91 (81 / 87) | 0 | 28.6 s |
 
 0 wrong place in every row. The t12q4k rows: the run files of the agent "key"; the tail-order lists made by me with
 `pc_order.py` under the run ids `tk-ky625-t12q4k` and `tk-ky2460-t12q4k` (the same rule as its own lists).
