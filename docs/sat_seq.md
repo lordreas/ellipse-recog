@@ -122,8 +122,9 @@ rectangles; N = 300 and 1,000, 10 m, 5 deg; all gaps 1-32 pooled). The uniform m
 - Chance places come in pairs when the images overlap: the same corners vote for the same false place.
 - Without overlap the rate is still 14-34 times the uniform model. The false agreements of non-overlapping queries
   sit in a few map areas that attract hypotheses (most at about (-14, -17.5) km and (5, -17.5) km in the map frame,
-  6-32 km from the true place; N = 1,000, 20 m). The local density of a query's own hypotheses around the agreement does not separate them from the true
-  places (the flight area holds as many hypotheses; checked, not used).
+  6-32 km from the true place; N = 1,000, 20 m). The local density of a query's own hypotheses around the
+  agreement does not separate them from the true places (the flight area holds as many hypotheses; checked, not
+  used).
 
 ## 4. Windows and independent views
 
@@ -140,8 +141,8 @@ motion, and the image motion with 10 m + 10%):
 | 9 : 2 | 40 s, 160 m | 140 | 68-89 / 0 / 0-2 | 67-88 / 0 / 0 / 0-2 |
 | 3 : 16 | 80 s, 320 m | 76 | 42-52 / 0 / 0 | 41-52 / 1 / 0 / 0 |
 
-Longer windows of overlapping images do not help: 9 consecutive queries that all agree still give 6 wrong places and
-7-11 control acceptances. What counts is the number of views that do not overlap.
+Longer windows of overlapping images do not help: 9 consecutive queries that all agree still give 6-7 wrong places
+and 7-11 control acceptances. What counts is the number of views that do not overlap.
 
 **Independent views** (`--mode indep`): going back from q at most 40 steps, an earlier query is taken if its
 footprint overlap with q and with every query already taken is at most `ov_max` (overlap from the motion in use, so
@@ -191,9 +192,10 @@ deg per 100 m) gives the drift that the tolerance absorbs. Three views, overlap 
 | image chain (measured, no truth) | 61 | 5 | 12 | 46 | 35 |
 
 0 wrong place and 0 control acceptances in every cell above. The only failures of the three-view rule in the drift
-runs (also 10%, 3 deg / 100 m) are at 20 m + 5% or 10% with overlap 0.1 (1-2 wrong, 1-5 control). A visual-inertial odometry (the bag has an IMU;
-OKVIS2-X is in the repository) with at most 2% of the distance and 1 deg per 100 m over 300 m would keep the oracle
-counts with a fixed 10 m tolerance. The drift of OKVIS2-X on this bag was not measured.
+runs (also 10%, 3 deg / 100 m) are at 20 m + 5% or 10% with overlap 0.1 (1-2 wrong, 1-5 control). A
+visual-inertial odometry (the bag has an IMU; OKVIS2-X is in the repository) with at most 2% of the distance and
+1 deg per 100 m over 300 m would keep the oracle counts with a fixed 10 m tolerance. The drift of OKVIS2-X on this
+bag was not measured.
 
 ## 6. Strips of 7 and 625 km2
 
@@ -243,7 +245,24 @@ independent view lies about 20 steps back):
 - Memory on board: the lists of the last 40 queries (1,000 x 4 numbers each): 1.3 MB. The map stays hashes only.
 - Flight time until the first answer: 2 views 35 s (140 m), 3 views 65-80 s (260-320 m) at 4 m/s.
 
-## 8. Files and commands
+## 8. Not done, open
+
+- The re-scored lists of the agent "geo2" (`score2`) were not available during this work; `sq_eval.py --list <file>
+  --score-key score2` runs steps 1-3 on them.
+- No visual-inertial odometry was run on the bag; the drift budget of section 5 comes from a drift model on the
+  oracle motion.
+- The rule answers only after the second independent view (65-80 s of flight). Once a query is found, later
+  queries could follow the track with the motion alone (a prior); that is tracking, not the single-query task, and
+  was not tested.
+- Comparison on the same tune queries: the image check of the best 300 finds 178 of 204 single images at 2,460 km2,
+  the engine's geometry rule 54. The three-view rule finds 46 of the 61 queries it can answer (75%) at N = 300; on a
+  long flight the share of answerable queries approaches 1 after the first 65-80 s (not measured: the tune blocks
+  are 100-170 s long).
+- Open decision for the user: whether a delay of 65-80 s of flight (causal) or a delayed answer (median 33 s) is
+  acceptable, and whether N should be set per km2 of map: no failure up to 0.41-0.48 hypotheses per km2 (1,000 at
+  2,460 km2, 300 at 625 km2, tolerance at most 10 m + 10%), failures at 1.6 per km2 (1,000 at 625 km2).
+
+## 9. Files and commands
 
 - Code: `src/ellipse_recog/aerial/seqcheck.py` (agreement, motion chain, footprint overlap; no truth),
   `scripts/aerial/sq_eval.py` (evaluation; any list of the form, `--score-key` for re-scored lists),
