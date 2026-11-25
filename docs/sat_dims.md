@@ -267,3 +267,19 @@ and query = 83 M at 2,460 km2; chance 51 queries x 3 blocks). `diag/dm_equal_all
 At fixed tolerance (2.5 m, 10 deg) the map rebuilds 68.5 of 106 found triples with take 8 / 8, 90 with map take 12, 96
 with map take 16, and 216 of 296.5 with take 12 on both sides. A larger map take alone raises the chance as much as
 the true tuples; the same larger take on both sides gives more true triples per chance candidate.
+
+**Vote test of take 12 / 12 without cap** (same 4 sample blocks as the take-8 study; take 12 with 51 queries, take 8
+with 102; `dm_compare.py --runs tl_k3:tl_k3 tk_q12m12c0:v_q12c0`; ORACLE true side). Predicted verified at 512 /
+2,048 bins per piece, candidates per query at 2,460 km2, 512th chance bin:
+
+| Construction, tolerance | Candidates | 512th chance bin | True-bin votes found / lost | Verified 512 / 2,048 |
+|---|---|---|---|---|
+| take 8 / 8, cap 1,024, 2.0 m, 10 deg | 53 M | 7 | 19 / 5 | 167 / 181 |
+| take 8 / 8, cap 1,024, 2.5 m, 10 deg | 97 M | 9 | 27 / 8 | **175** / 182 |
+| take 12 / 12, no cap, 1.5 m, 10 deg | 80 M | 11 | 33.5 / 8.5 | 171 / 182 |
+| take 12 / 12, no cap, 2.0 m, 10 deg | 181 M | 18 | 54 / 16.5 | 174 / 184 |
+| take 12 / 12, no cap, 2.5 m, 10 deg | 336 M | 27 | 80.5 / 24.5 | 174 / 186 |
+
+The extra true triples of take 12 come with the clumping of section 5: each corner lies in 66 query triples instead of
+28, and the 512th chance bin of a piece rises with the true-bin votes. No gain at 512 bins; +2 to +4 at 2,048 bins at
+2-4 times the candidates.
