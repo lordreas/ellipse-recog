@@ -1251,3 +1251,11 @@ the run, both splits are held-out data). Motion from wheel pulses and the gyro y
 - Caveat: the 2025 freeway drives ship only a processed `imu.csv`; its yaw rate may come from the post-processing
   that also gives the truth. A stress test with a 2% scale error and a gyro bias of 0.1 deg/s (4.6 m median error at
   200 m) still gives +169 and 0 wrong at the declared setting. Not adopted; the user decides.
+
+**Freeway split by direction (user rule of 2026-11-25: freeway numbers and plots are always given per direction).**
+Map drive `boreas-2025-07-18-16-24` (southbound); query drives of 2025-08-13, 26 days later: southbound (set FA, 5,679
+scans, 0-5 m from the map drive) and northbound (sets FB, FC, FE, 5,790 scans); set FN = 5,178 scans of Glen Shields
+drives of 2020-2022. Direction per scan from the heading against the nearest map pose (`scripts/boreas/
+freeway_direction.py`, table `tables/fw-direction.md`); it agrees with the set names for every scan within 50 m.
+Found with the object check: same direction 5,520 (97.2%), opposite 2,938 (50.7%; 95.1% at 0-15 m, 79.9% at 15-30 m,
+39.7% at 30-50 m, 12.1% beyond 50 m); with the two-scan rule 5,550 and 3,095; 0 wrong place in every row.
