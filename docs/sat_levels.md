@@ -183,10 +183,11 @@ batches of 64 bins. The structural numbers are the candidates.)
 
 ## 5. LiDAR, Glen Shields validation (523 queries; reference `ref2-gpu-gs-val`, `ours_gpu_tri_comb`)
 
-**Identity with the option off** (rule 4): `lv-id-gs-val` (this branch, `configs/limits/limits_gs.toml`) against
-`ref2-gpu-gs-val` with `scripts/limits/compare.py`: `ours_gpu_tri_comb` 523 of 523 same status and class, no group
-count changed, pose difference 0; `v3_quat_nb_q8` 523 of 523, no group count changed, largest pose difference
-8.5e-14 m. (Recomputed by the lead from the result files.)
+**Identity with the option off** (rule 4): `lv-id-gs-val`, `lv-id2-gs-val` and, with the final code (commit bb85a85),
+`lv-id3-gs-val` (this branch, `configs/limits/limits_gs.toml`) against `ref2-gpu-gs-val` with
+`scripts/limits/compare.py`: `ours_gpu_tri_comb` 523 of 523 same status and class, no group count changed, pose
+difference 0; `v3_quat_nb_q8` 523 of 523, no group count changed, largest pose difference 5.9e-14 to 8.5e-14 m.
+(The first recomputed by the lead from the result files.)
 
 **Map objects per keyframe view.** The LiDAR map tuples are built inside each keyframe view; objects built on the
 whole map are not those a scan sees (the 8 nearest map objects of an anchor include objects the scan does not see):

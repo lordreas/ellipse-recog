@@ -2505,10 +2505,14 @@ Details, tables and commands: [scale_limits.md](scale_limits.md) section 10. Run
   joined; level-2 triples (or pairs) of objects are looked up on their centroid key, tested on the object attributes
   (shape, orientation), fitted and voted on the centroids; a group is counted with the level-1 objects at its pooled
   pose and refitted on the matched level-1 objects. `mode = "alone"` answers from level 2 only; `mode = "fallback"`
-  runs the level-1 vote when the decision refuses level 2 (the level-2 fits are added to the tests). Code:
-  `core/levels.py` (new), `methods/ours_gpu.py` (+35 lines: build at map load, `_levels_first`, the branch in
-  `_localize_vote`). Nothing in `gpu/`, `cpu/` or the other files of `core/` changed.
-- **Identity with the option off:** Glen Shields validation, `lv-id-gs-val` against `ref2-gpu-gs-val`
-  (`scripts/limits/compare.py`): `ours_gpu_tri_comb` 523 of 523 same status and class, no group count changed, pose
-  difference 0; `v3_quat_nb_q8` 523 of 523, no group count changed, largest pose difference 8.5e-14 m.
+  runs the level-1 vote when the decision refuses level 2 (the level-2 fits are added to the tests); `mode =
+  "merged"` runs both and decides once over all their groups; `mode = "objcheck"` runs only level 1 and accepts a
+  group that the decision refuses only by the ratio test if its count of objects passes the ratio (no level-2
+  lookup; values frozen 2026-11-25 01:30). Code: `core/levels.py` (new), `methods/ours_gpu.py` (+65 lines: build at
+  map load, `_levels_first`, the branch in `_localize_vote`). Nothing in `gpu/`, `cpu/` or the other files of `core/`
+  changed.
+- **Identity with the option off:** Glen Shields validation against `ref2-gpu-gs-val` (`scripts/limits/compare.py`),
+  three times during the night, the last with the final code (`lv-id3-gs-val`, commit bb85a85): `ours_gpu_tri_comb`
+  523 of 523 same status and class, no group count changed, pose difference 0; `v3_quat_nb_q8` 523 of 523, no group
+  count changed, largest pose difference 5.9e-14 m (earlier runs `lv-id-gs-val`, `lv-id2-gs-val`: the same).
 - Results and use for LiDAR: `docs/sat_levels.md` section 5.
