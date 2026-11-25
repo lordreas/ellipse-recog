@@ -354,3 +354,25 @@ Open decisions:
 - Whether t12q4k (12 query neighbours, 4,096 query triples) becomes the single-image setting for the lists of the image
   check (tune: +12 / +13 true places in the best 100 / 300 at 2,460 km2, 2.1 times the voting candidates); a report
   run is the user's decision.
+
+## 9. One query through all 100 pieces at 2,460 km2 (lead's request, end of the night)
+
+`scripts/aerial/ky_onequery.py` (`diag/ky_onequery_h24800.{txt,json}`): per piece one stop list and one chance table,
+four engines on the same piece (reference setting and t12q4k, each with today's layout and with the layout + bound
+key), every query run on every engine, twice, the faster run kept; the time of a query is the sum over the 100 pieces
+(piece loads apart). Three tune queries (frames 616, 5216, 9841). Mine was the only job of this agent; on the GPU at
+the same time (`diag/ky_onequery_gpu_{start,end}.txt`): the "tuples" agent (2 piece runs, image-check and RoMa
+scoring, 97-100% GPU use), a rerun viewer and blender.
+
+| Setting, layout | Whole query (s), frames 616 / 5216 / 9841 | Vote stage (s) | Choose (s) | Verification (s) |
+|---|---|---|---|---|
+| reference (take 8, cap 1,024, 2.5 m), today's layout | 21.6 / 19.5 / 20.5 | 9.9 / 7.5 / 8.1 | 1.2-1.4 | 3.7-4.0 |
+| reference, layout + bound key | 12.0 / 11.8 / 12.6 | 1.1 / 0.84 / 0.89 | 0.93 | 4.0-4.3 |
+| t12q4k (12 query neighbours, 4,096 triples), today's layout | 29.6 / 28.4 / 24.7 | 17.7 / 16.8 / 13.1 | 0.9-1.2 | 3.8-4.2 |
+| t12q4k, layout + bound key | 13.7 / 14.3 / 13.2 | 1.8 / 1.7 / 1.5 | 0.95-1.0 | 4.0-4.6 |
+
+The new layout makes a whole query 1.7 times faster for the reference setting (20.5 -> 12.1 s, mean of the three) and
+2.0 times for t12q4k (27.6 -> 13.7 s); the vote stage 9-10 times. With the new layout t12q4k costs 13% more time than
+the reference setting (with today's layout 34%). The rest of a query (6-7 s: the direction counts of 512 groups per
+piece, the local terms, the running tops) and the verification (4 s) are now the cost. Piece loads (sum over 100):
+stop list and chance table 685 s (shared), engine builds 23-29 s per config.
