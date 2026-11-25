@@ -97,7 +97,9 @@ def sat_crop(box):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--frame', type=int, default=0, help='0 = the accepted tune query with the median image score')
+    ap.add_argument('--frame', type=int, default=5841, help='tune query (0 = the accepted one with the median image score)')
+    ap.add_argument('--hash-rank', type=int, nargs=2, default=[0, 0], help='which of the well-fitting triples and pairs to show (0 = the largest)')
+    ap.add_argument('--hash-tol', type=float, nargs=2, default=[0.5, 3.5], help='largest shape residual (m) and direction difference (deg) of the shown tuples')
     ap.add_argument('--plain', action='store_true', help='corners only: no satellite tile and no drone image is drawn')
     a = ap.parse_args()
     global IMAGERY, FIG, YELLOW
@@ -210,21 +212,45 @@ def main():
     _, qnb = cKDTree(q).query(q, 13)
     _, mnb = cKDTree(mx).query(mx[list(qm.values())], 9)
     mnb = dict(zip(qm.values(), mnb.tolist()))
-    best = {2: (0, None), 3: (0, None)}
+    # candidates: tuples that the query and the map share and that agree closely (shape within 0.6 m after a rigid
+    # fit, each direction within 4 deg), so that the example shows the same building corners in both views
+    cand = {2: [], 3: []}
     for qa in qm:
         nb = [b for b in qnb[qa, 1:] if b in qm and qm[b] in mnb[qm[qa]] and np.isfinite(qd[b])]
         if not np.isfinite(qd[qa]):
             continue
         for kk in (2, 3):
             for rest in combinations(nb, kk - 1):
-                pts = s * q[[qa, *rest]]
+                iq_ = [qa, *rest]
+                pts, mpt = s * q[iq_], mx[[qm[j] for j in iq_]]
                 d = [np.linalg.norm(pts[u] - pts[v]) for u, v in combinations(range(kk), 2)]
                 if min(d) < 15 or max(d) > 60:
                     continue
+                edge = 24.0 / (s * mpp)                              # the window of the figure must lie inside the image
+                cpx = px[iq_].mean(0)
+                if cpx.min() < edge or cpx[0] > img.shape[1] - edge or cpx[1] > img.shape[0] - edge:
+                    continue
+                a0, b0 = pts - pts.mean(0), mpt - mpt.mean(0)
+                ang = math.atan2((a0[:, 0] * b0[:, 1] - a0[:, 1] * b0[:, 0]).sum(), (a0 * b0).sum())
+                Rf = np.array([[math.cos(ang), -math.sin(ang)], [math.sin(ang), math.cos(ang)]])
+                resid = np.linalg.norm(a0 @ Rf.T - b0, axis=1).max()
+                dd = np.abs((np.degrees(qd[iq_] + ang - md[[qm[j] for j in iq_]]) + 45.0) % 90.0 - 45.0).max()
+                if resid > a.hash_tol[0] or dd > a.hash_tol[1] or not np.isfinite(dd):
+                    continue
                 e1, e2 = pts[1] - pts[0], pts[-1] - pts[0]
-                score = min(d) if kk == 2 else abs(e1[0] * e2[1] - e1[1] * e2[0])
-                if score > best[kk][0]:
-                    best[kk] = (score, [qa, *rest])
+                cand[kk].append((min(d) if kk == 2 else abs(e1[0] * e2[1] - e1[1] * e2[0]), resid, dd, iq_))
+    best = {}
+    for kk, rank in ((3, a.hash_rank[0]), (2, a.hash_rank[1])):
+        cand[kk].sort(key=lambda c: -c[0])
+        seen, uniq = set(), []
+        for c in cand[kk]:
+            key = tuple(sorted(c[3]))
+            if key not in seen:
+                seen.add(key)
+                uniq.append(c)
+        c = uniq[min(rank, len(uniq) - 1)]
+        print(f'{kk} points: {len(uniq)} close tuples; shown: rank {rank}, shape residual {c[1]:.2f} m, direction difference {c[2]:.1f} deg')
+        best[kk] = (c[0], c[3])
     for kk, name, title in ((3, 'sat_3_hash_triple.png', 'Hash of a triple: three corners and their three edge directions'),
                             (2, 'sat_4_hash_pair.png', 'Hash of a pair: two corners and their two edge directions')):
         iq = np.array(best[kk][1])
@@ -243,16 +269,24 @@ def main():
             return 'hash = (' + ', '.join(f'{v:.1f}' for v in h) + ' m; ' + ', '.join(f'{v:+.0f}' for v in rel) + ' deg)'
         cq, cm = px[iq].mean(0), mx[im_].mean(0)
         w = 0.5 * max(np.ptp(mx[im_], 0).max(), 30.0) + 14.0       # half window (m), the same ground size in both
-        a1.imshow(img)
-        a1.plot(px[iq][loop, 0], px[iq][loop, 1], c=ORANGE, lw=2.0, label='hash: ' + ('triple' if kk == 3 else 'pair'), zorder=6)
-        a1.scatter(px[:, 0], px[:, 1], s=30, facecolors='none', edgecolors=YELLOW, lw=1.2, label='corners', zorder=7)
-        crosses(a1, px[iq], qd[iq], 4.0 / mpp, RED, lw=2.4, flip_y=True, label='edge directions of the hash', z=8)
-        a1.plot([], [], ' ', label=numbers(s * q[iq], qd[iq]))
-        a1.set_xlim(cq[0] - w / (s * mpp), cq[0] + w / (s * mpp))
-        a1.set_ylim(cq[1] + w / (s * mpp), cq[1] - w / (s * mpp))
-        image_axes(a1, 'drone image' if IMAGERY else 'corners of the drone image')
-        below(a1, ncol=2, y=-0.06)
+        # the drone image turned north up by the answered pose: both panels then show the same ground window
         bx = (cm[0] - w, cm[1] - w, cm[0] + w, cm[1] + w)
+        g2 = 0.125
+        nn = int(2 * w / g2)
+        E, N = np.meshgrid(bx[0] + (np.arange(nn) + 0.5) * g2, bx[3] - (np.arange(nn) + 0.5) * g2)
+        qq = (np.c_[E.ravel(), N.ravel()] - t_ans) @ Ra / s          # R^T (p - t) / s
+        src = qq / mpp * np.array([1, -1]) + nad
+        north = cv2.remap(img, src[:, 0].reshape(nn, nn).astype(np.float32), src[:, 1].reshape(nn, nn).astype(np.float32),
+                          cv2.INTER_LINEAR, borderValue=(255, 255, 255))
+        a1.imshow(north, extent=(bx[0], bx[2], bx[1], bx[3]))
+        a1.plot(p[iq][loop, 0], p[iq][loop, 1], c=ORANGE, lw=2.0, label='hash: ' + ('triple' if kk == 3 else 'pair'), zorder=6)
+        a1.scatter(p[:, 0], p[:, 1], s=30, facecolors='none', edgecolors=YELLOW, lw=1.2, label='corners', zorder=7)
+        crosses(a1, p[iq], qd[iq] + head_ans, 4.0, RED, lw=2.4, label='edge directions of the hash', z=8)
+        a1.plot([], [], ' ', label=numbers(s * q[iq], qd[iq]))
+        a1.set_xlim(bx[0], bx[2])
+        a1.set_ylim(bx[1], bx[3])
+        image_axes(a1, ('drone image' if IMAGERY else 'corners of the drone image') + ', turned north up')
+        below(a1, ncol=2, y=-0.06)
         a2.imshow(sat_crop(bx), extent=(bx[0], bx[2], bx[1], bx[3]))
         a2.plot(mx[im_][loop, 0], mx[im_][loop, 1], c=ORANGE, lw=2.0, label='the same hash in the map', zorder=6)
         nb_ = (np.abs(mx[:, 0] - cm[0]) < w) & (np.abs(mx[:, 1] - cm[1]) < w)

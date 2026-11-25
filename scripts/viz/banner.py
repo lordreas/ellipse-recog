@@ -4,8 +4,9 @@ the map with the answered pose, the votes over the map), with the share of found
     scripts/tools/mem_run.sh 8 env -u PYTHONPATH uv run python scripts/viz/banner.py
 
 The numbers under each column are the checked results of docs/demo_status.md (state 2026-11-25). The column of the
-nadir satellite demo shows corners only: no satellite tile and no drone image is drawn. The DigiForests demo has no
-stored example files and has no column.
+nadir satellite demo shows a satellite tile and a drone image (private use). The DigiForests demo has no stored
+example files and has no column. The cross-dataset column reads data/work/demos/cross/fig/example/banner_example.npz
+(scripts/cross/example_figs.py).
 Output: data/work/demos/_viz/banner.png
 """
 from __future__ import annotations
@@ -65,7 +66,7 @@ def demo_column(axs, name):
     FG.panel_votes(axs[2], q, m)
 
 
-def aerial_column(axs, frame=12566):
+def aerial_column(axs, frame=5841):
     """One tune query of the satellite demo, from the stored results (as scripts/aerial/example_figs.py); corners
     only."""
     import csv
@@ -96,12 +97,23 @@ def aerial_column(axs, frame=12566):
     _, pairs = DirCount(xc, dc, 2.0, math.pi / 2).count(R3, t3, np.c_[s * qc, np.zeros(len(qc))], qd, math.radians(10.0))
     hit = np.zeros(len(qc), bool)
     hit[pairs[:, 0]] = True
-    ax = axs[0]                                                    # the corners in the frame of the drone image
-    ax.plot(qc[hit, 0], qc[hit, 1], 'o', ms=6, mfc=MPL['matched'], mec='white', mew=0.8, ls='none')
-    ax.plot(qc[~hit, 0], qc[~hit, 1], 'X', ms=7, mfc=MPL['unmatched'], mec='white', mew=0.8, ls='none')
-    ax.plot(0, 0, '^', ms=12, color='#333333')
-    ax.set_aspect('equal')
-    ax = axs[1]                                                    # the map corners and the placed query
+    import cv2
+    from ellipse_recog.aerial import satellite as S
+    from ellipse_recog.aerial.satmap import SHIFT
+    img = cv2.cvtColor(cv2.imread(f'{OUT}/cache/img025/drone/{frame:06d}.png'), cv2.COLOR_BGR2RGB)
+    mz = np.load(f'{OUT}/cache/img025/drone/{frame:06d}.npz')
+    pxq = qc / (float(mz['gsd']) * 80.0 / float(mz['height'])) * np.array([1, -1]) + mz['nadir']
+    ax = axs[0]                                                    # the drone image with its corners
+    ax.imshow(img)
+    ax.plot(pxq[~hit, 0], pxq[~hit, 1], 'X', ms=5, mfc=MPL['unmatched'], mec='white', mew=0.5, ls='none')
+    ax.plot(pxq[hit, 0], pxq[hit, 1], 'o', ms=5.5, mfc=MPL['matched'], mec='white', mew=0.7, ls='none')
+    ax.set_xlim(0, img.shape[1])
+    ax.set_ylim(img.shape[0], 0)
+    ax = axs[1]                                                    # the satellite map, its corners and the placed query
+    sh = np.asarray(json.load(open(SHIFT))['shift_en'])
+    sat, _ = S.raster(S.TileCache('google_sat', 19, S.STUDENT_ROOT, size=256), c[0] - half + sh[0], c[1] - half + sh[1],
+                      c[0] + half + sh[0], c[1] + half + sh[1], 0.25)
+    ax.imshow(cv2.cvtColor(sat, cv2.COLOR_BGR2RGB), extent=(c[0] - half, c[0] + half, c[1] - half, c[1] + half), zorder=0)
     ax.plot(xc[:, 0], xc[:, 1], 'o', ms=4, mfc=MPL['map'], mec='white', mew=0.5, ls='none')
     pt = s * qc @ Rt.T + t_true
     ax.plot(pt[:, 0], pt[:, 1], 'o', ms=8, mfc='none', mec=MPL['truth'], mew=1.4, ls='none')
