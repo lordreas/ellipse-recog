@@ -79,6 +79,8 @@ reference); the agent "key" moves them into the key, which lowers the enumerated
 | Check | Result |
 |---|---|
 | `k3-fit` through the new front against `pc-tune-B5km-single-dircd12k-h25` (100 km2, 10 queries) | same votes of the true bin, count at the truth and ORACLE count in 10 of 10; enumerated and voting candidates within 0.002% (the map has 28 more triples: ties of the 8th neighbour) |
+| full test suite (`scripts/aerial/tk_tests.sh`) | 431 passed, 6 skipped (external models, native builds, Boreas data: not in the worktree), 0 failed |
+| `k3-fit` through the new front, all 204 queries at 100 km2 | found 107 (reference 106), true in best 100 / 300: 173 / 174 count, 174 / 175 tail (the same as the reference) |
 | unit tests `tests/test_ktuples.py` | the canonical order is one of the query orderings (k = 3, 4, 5); triples equal `core/triples.canonical_2d`; numbers do not depend on the pose; pairs hold both orderings; the wrap probes; the similarity fit |
 
 ## 3. All forms at 100 km2 (tune, single map, 512 bins per piece; numbers = geometric + direction numbers)
@@ -319,9 +321,25 @@ image-checked (the same coverage as (d), (e); no further 625 km2 variants by the
 **2,460 km2** (ids: (a) last night's `tune-B24.8km-P5o200-dircd12k-h25` (NMAX = 1,000), (b) `tk2460-t12`, (c)
 `tk-tune-B24.8km-P5o200-k2-rel01-key-all`, (d) `tk-tune-B24.8km-P5o200-mergedk2k3`, (e) `tk2460-mk2t12`, (d')
 `tk2460-mrrk2k3`, (e') `tk2460-mrrk2t12`; with RoMa: found at N = 100 / 300: (a) 150 / 158, (b) 166 / 173, (c) 167 /
-169, (d') 172 / 179, (e') 176 / 183; 0 wrong place, 0 control in all):
+169, (d) 161 / 170, (e) 169 / 175, (d') 172 / 179, (e') 176 / 183, (f) 83 / 88 of 102; 0 wrong place, 0 control in all):
 
-TABLE2460
+| List | True in best 100 / 300 (ORACLE) | Image check N = 100: found / near / wrong / control acc. | N = 300: found / near / wrong / control acc. | Voting candidates per query | Engine time per query |
+|---|---|---|---|---|---|
+| (a) triples, reference | 158 / 166 (of 204) | 156 / 0 / 0 / 0 | 164 / 1 / 0 / 0 | 70.7 M | 7.1 s |
+| (b) triples t12q4k (key) | 172 / 179 (of 204) | 171 / 1 / 0 / 0 | 178 / 1 / 0 / 0 | 145.5 M | 28.5 s |
+| (c) pairs | 173 / 177 (of 204) | 170 / 1 / 0 / 0 | 173 / 1 / 0 / 0 | 159.9 M | 31.5 s |
+| (d) merged (c) + (a) | 168 / 178 (of 204) | 166 / 0 / 0 / 0 | 176 / 1 / 0 / 0 | 238.1 M | 38.4 s |
+| (e) merged (c) + (b) | 176 / 182 (of 204) | 175 / 1 / 0 / 0 | 181 / 1 / 0 / 0 | 303.6 M | 60.0 s |
+| (d') rank merge (c) + (a) | 179 / 185 (of 204) | 177 / 0 / 0 / 0 | 183 / 1 / 0 / 0 | 238.1 M | 38.4 s |
+| (e') rank merge (c) + (b) | 183 / 189 (of 204) | 182 / 1 / 0 / 0 | 188 / 1 / 0 / 0 | 303.6 M | 60.0 s |
+| (f) triples t12q4k, query scale x 0.97 (every 2nd query) | 87 / 92 (of 102) | 87 / 0 / 0 / 0 | 92 / 0 / 0 / 0 | 150.0 M | 24.6 s |
+
+Row (f) covers every second query (102); on the same 102 queries the image check finds 87 / 92 (f), 86 / 90 for the
+t12q4k list at scale 1.00 (b) and 78 / 83 for the reference (a): the calibration adds 1 to 2 there. Its image check
+ran unchanged: the image check has no scale parameter (it warps the drone image with the measured height).
+The near answers at 2,460 km2: frame 12891 (te 1.40-1.69 m, re 7.41-7.97 deg) in the triple-based lists, frame 1941
+(te 2.92 m, re 5.01 deg) in the pair list, the same frames as at 625 km2.
+
 
 Reading:
 - **The best list, the rank merge of pairs and t12q4k triples (e'), finds 182 / 188 of 204 at N = 100 / 300 with the
@@ -329,6 +347,10 @@ Reading:
   176 / 183 against 150 / 158. It costs the voting candidates of both runs (304 M per query against 71 M).
 - The pairs alone (c) find 170 / 173, the t12q4k triples alone (b) 171 / 178; their union is the gain.
 - The lead's score merge (e) finds 175 / 181: below the rank merge (e') at 2,460 km2, equal at 625 km2.
+
+**Plot** (`scripts/aerial/tk_plot.py`, `data/work/demos/aerial/fig/night2/tuples_tail300_vs_candidates.png`): true place
+among the best 300 (tail order, % of the queries of each run) against the voting candidates per query (median), one
+point per form and map size (100 / 625 / 2,460 km2); the data are `results/tk-table-plot.csv`.
 
 ## 9. The tuple forms for LiDAR (not run; no engine file changed)
 
