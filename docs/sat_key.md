@@ -256,6 +256,7 @@ Candidates and time per query: medians, sums over the pieces, under load (`scrip
 | `h25_kbL_t12q4k_b2048` at 2,048 bins | the same, 2,048 verified bins per piece | 81 / 0 / 0 (8 bins) | 103/126/138/161/175/188 | 109/134/157/182/189/190 | 8 (verification 5, ordering 30) | 129 M / 26 M |
 
 With 2,048 bins per piece (lead's point 2; the first 512 bins of the same run equal the 512-bin run) the vote loses 8 instead of 13 queries, but the list of 100 gets worse (tail 182 against 186, count 161 against 170): the extra verified chance groups push true groups back; the list of 300 gains 2 in tail order and loses 8 in count order, the list of 1,000 gains 1-3. Time per query of that run 6.9 s (under load): verification 3.6 s (53%), choose 0.8 s, vote stage 0.4 s, counts and the rest 2.0 s.
+The same at 2,460 km2 (`ky_h24800_p5o200_dircd12k_h25_kbL_t12q4k_b2048`) was stopped on the lead's decision after 9 of 100 pieces (33-36, 44-46, 54, 55; not evaluated): the idea is closed with the 625 km2 numbers.
 
 **2,460 km2 (100 pieces, 200 m overlap; all 204 queries)**
 
