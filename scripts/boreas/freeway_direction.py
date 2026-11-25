@@ -5,7 +5,7 @@
 Direction per scan (evaluation side only: truth poses): the heading (`yaw`) of the query in
 `runs/lv-ho-fw/queries.csv` against the heading of the nearest map keyframe in the xy plane (map split `freeway`,
 map drive boreas-2025-07-18-16-24, southbound). Difference under 90 deg = `same`, 90 deg or more = `opposite`. The set
-name is not used for this label. Set FN (Glen Shields drives of 2020-2022, not on the freeway) = `other drives`,
+name is not used for this label. A scan more than 50 m from the map drive takes the direction of its drive. Set FN (Glen Shields drives of 2020-2022, not on the freeway) = `other drives`,
 in neither direction group.
 
 Classes per scan (found = within 2 m and 5 deg of the truth, near = not found and within 15 m, wrong place = beyond
@@ -80,6 +80,15 @@ def direction(q: pd.DataFrame, m: pd.DataFrame) -> pd.DataFrame:
     _, i = cKDTree(m[['x', 'y']].to_numpy(float)).query(q[['x', 'y']].to_numpy(float))
     hd = np.degrees(np.abs((q['yaw'].to_numpy(float) - m['yaw'].to_numpy(float)[i] + np.pi) % (2 * np.pi) - np.pi))
     lab = np.where(q['set'].to_numpy() == 'FN', OTHER, np.where(hd < 90.0, 'same', 'opposite'))
+    # A scan more than 50 m from the map drive (a ramp or a side road) is not on the mapped road: its heading against
+    # the nearest map keyframe says nothing, so it takes the direction of its drive (the majority of the drive's scans
+    # within 50 m). 22 scans of the northbound drive on a loop ramp are concerned.
+    far = q['near_map_m'].to_numpy(float) > 50.0
+    for seq in pd.unique(q['sequence'][lab != OTHER]):
+        s = (q['sequence'].to_numpy() == seq) & (lab != OTHER)
+        near = lab[s & ~far]
+        if len(near):
+            lab[s & far] = 'same' if (near == 'same').mean() > 0.5 else 'opposite'
     return pd.DataFrame({'heading_diff_deg': hd, 'route_km': m['s'].to_numpy(float)[i] / 1000.0, 'direction': lab},
                         index=q.index)
 
@@ -150,7 +159,7 @@ def markdown(tab: pd.DataFrame) -> str:
            ['near (tri / obj / quad / two)', 'wrong place (tri / obj / quad / two)']
     lines = ['# Boreas RT freeway split by direction of travel', '',
              'Direction = heading of the query against the heading of the nearest map keyframe (same: under 90 deg; '
-             'opposite: 90 deg or more). Found = within 2 m and 5 deg; near = not found, within 15 m; wrong place = '
+             'opposite: 90 deg or more; a scan more than 50 m from the map drive takes the direction of its drive). Found = within 2 m and 5 deg; near = not found, within 15 m; wrong place = '
              'beyond 15 m. Found share in brackets. Source: `scripts/boreas/freeway_direction.py`.', '',
              '| ' + ' | '.join(head) + ' |', '|' + '|'.join(['---'] * 2 + ['---:'] * (len(head) - 2)) + '|']
     for r in tab.itertuples(index=False):
