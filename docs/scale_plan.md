@@ -926,6 +926,21 @@ acceptance for the pairs alone at 300). The merge by rank (alternate the two lis
 5 deg of an earlier one) was chosen on the tune part with the oracle coverage. Geometry only (today's rule, 8 bins)
 at 2,460 km2: 54 found for the reference and for t12q4k.
 
+**Strips of 7 images at 2,460 km2** (tune, 204 queries, strip threshold 4.813 frozen on 2026-11-23, tail order; found
+at the best 100 / 300; 0 wrong place, 0 control acceptances, 1 near answer (frame 12891) in every row; the first
+pass of 2026-11-23 without the dense count gave 135 / 138):
+
+| List | True place in the best 100 / 300 | Found, image check | Voting candidates per strip |
+|---|---|---|---|
+| triples, 4,096 query triples, 2 m (setting of 2026-11-24, new layout) | 149 / 158 | 149 / 158 | 109 M |
+| pairs with 2 directions (408 pairs per strip, no cap) | 167 / 174 | 166 / 172 | 279 M |
+| pairs + those triples, merged by rank | 171 / 179 | 170 / 177 | 393 M |
+| triples, 12 query neighbours (4,952 per strip, no cap needed) | 178 / 184 | 178 / 184 | 181 M |
+| pairs + 12-neighbour triples, merged by rank | 186 / 192 | 186 / 191 | 469 M |
+
+Today's geometry rule alone: 42, 53 and 60 found for the three single forms. Engine time per strip 8.3-10.6 s for a
+single form (agent's value, GPU free of other agents, not the idle-machine protocol).
+
 **The ablation over one hash** (the user's question: where is the sweet spot).
 - Engine, same 102 tune queries at 2,460 km2, true place in the best 100 / 300 (tail order), voting candidates per
   query: 2 points + 2 directions 87 / 89, 160 M; 3 points + 3 directions 80 / 85, 71 M; 4 points + 4 directions
