@@ -1092,3 +1092,9 @@ gives a NaN key number, and the key grid of the whole piece then returns no cand
 are not among them. All tune numbers of 10.20 that use the pair list at 2,460 km2 were measured with pairs that
 searched 67 of 100 pieces. The fix (tuples with such a corner are left out) and the tune rerun come before any pair
 run on the report part.
+
+**Decision of the user (2026-11-25, later):** test the agreement of consecutive queries ("a bit longer scale" than the
+strips) and a second geometric check of the best 300; the compact edge layer is a backup only if both fail; report
+on the two first, then the user decides. Started: agents "seq" (`docs/sat_seq.md`, brief
+`data/work/demos/_status/brief_seq.md`) and "geo2" (`docs/sat_geo2.md`, `brief_geo2.md`), tune part only, triple
+lists only, no image and no tile in the check.
