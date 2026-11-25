@@ -506,6 +506,7 @@ class KBackend:
         self.mdir = torch.as_tensor(np.asarray(mdir, np.float32), device='cuda').contiguous() \
             if mdir is not None else None
         self.q, self.last, self.qdir = None, {}, None
+        self.akey = None                       # the attribute key of the agent "key" (pieces.run_piece): not used here
 
     def set_query(self, q: dict) -> None:
         self.q = q
@@ -888,6 +889,7 @@ class KBackendMulti(KBackend):
         self.mdir = torch.as_tensor(np.asarray(mdir, np.float32), device='cuda').contiguous() \
             if mdir is not None else None
         self.srange, self.last, self.qdir, self.qs = None, {}, None, None
+        self.akey = None
         self.subs = [SimpleNamespace(srange=None, last={}) for _ in forms]
 
     def set_query(self, qs: list) -> None:
