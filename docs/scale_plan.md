@@ -1180,3 +1180,30 @@ of the distance and 5 deg):
 a later view allowed (163 with earlier views only), strips 180 (171); 2 and 1 near; 0 wrong place, 0 control
 acceptances. The image check finds 178 and 184. Limit of the test: the tune part is 4 blocks of 100-170 s, so a
 query at the start of a block has no earlier view without overlap. Not held out.
+
+### 10.24 Held-out run of the decision without images (declared 2026-11-25, before the run)
+
+User decision of 2026-11-25: "go" for one run of the image-free decision of 10.23 on the report part (203 queries,
+2,460 km2). It is the third use of the report part. The variant is declared here before any report-part file is read
+by the new checks; nothing is chosen on the report part.
+
+**Declared variant** (every parameter as on the tune part, 10.23):
+- Lists: triples with 12 query neighbours, single images (`pc-hyp1000-r3-report-B24.8km-P5o200-t12-s0-g512-s0-ordnfa`)
+  and strips of 7 (`...-t12-s7-g512-s3-ordnfa`), each with its not-in-map control (`-nim`).
+- Second geometric check: `check2.DEFAULTS` (refit with scale 0.93-1.03), the best 300 hypotheses, order by the score
+  of the re-scored tune lists (`score2_expr` of `pc-hyp1000-g2-tk2460-t12-s0-rts.npz`).
+- Rule of one view: the first hypothesis after the check is accepted if its score passes the tail threshold 1e-3.
+  The threshold is frozen from ALL 204 tune queries and their control (the larger of the two), one value for single
+  images and one for strips, computed and written down before the report part is processed. (On the tune part the
+  threshold of each half came from the other half.)
+- Rule of two views: the first hypotheses of two report queries of the same flight block agree (image motion chain,
+  10 m + 10% of the distance between the views, 5 deg) and their footprints overlap by at most 0.1; at most 40 query
+  steps apart. Reported with earlier views only and with a later view allowed.
+- Answer: the rule of one view, otherwise the rule of two views (the union). Found = 10 m and 5 deg, wrong place =
+  beyond 50 m. Control: the same decision on the control lists; every acceptance there is false.
+- The pipeline is first validated on the tune part: it must reproduce 177 / 163 (single images, later view allowed /
+  earlier only) and 180 / 171 (strips) with the half-split thresholds before the report part is processed.
+
+**Lead's expectation, written before the run:** the true place is among the best 300 hypotheses for 109 of the 203
+single-image queries, and the image check finds 106 (single) and 115 (strips). Expected for the union with a later
+view allowed: about 90 single images and about 100 strips; 0 wrong place and 0 control acceptances.
