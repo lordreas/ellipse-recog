@@ -124,6 +124,15 @@ Near answer in every row: frame 12891 (te 1.54 m, re 7.24 deg). The control acce
 N = 300 (A and merged): frame 5716, a hypothesis 27.4 km from the truth in one of the 33 rerun pieces, image score
 4.857 against the threshold 4.813, 0 RoMa matches that agree with the pose (the RoMa stage refuses it).
 
+**Single images, 625 km2** (`r3_runs.sh fix625`: piece 15 of 25 again; run ids `tk-tune-B12.5km-P5-k2-rel01-key[-fix]`,
+merged `tk-tune-B12.5km-P5-mergedrrk2t12-fix`; image-check ids `tk625-k2-g512-s0-ordnfa`, `tk625-k2fix-g512-s0-ordnfa`,
+`tk625-mrrk2t12fix-g512-s0-ordnfa`; `r3_table.py fix625`): list A old and fixed give the same counts (true in the
+best 100 / 300 179 / 179; image check 173 / 1 / 0 / 0 and 173 / 1 / 0 / 1; RoMa 169 / 170; geometry only 59), voting
+candidates 51.8 M -> 53.9 M. The rank merge with the fixed A (the old rank merge was not image-checked; its list,
+remade from the stored files, has 190 / 193 true places): 190 / 193 true, image check 189 / 1 / 0 / 0 and
+190 / 1 / 0 / 0, RoMa 184 / 184, 78.7 M candidates. The control acceptance of A at N = 300 (frame 13041, 13.7 km away,
+score 5.063) is the same before and after the fix; RoMa refuses it (0 matches).
+
 Reading:
 - The defect made list A easier: a third of the map had no chance hypotheses. With the fix the pairs keep
   167 / 174 (single) and 166 / 172 (strips) true places in the best 100 / 300 (-6 / -3 and -1 / -2), and the merged
