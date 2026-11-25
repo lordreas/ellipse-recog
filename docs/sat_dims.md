@@ -316,6 +316,27 @@ chance 51 queries x 4 blocks. Measured on the engine for comparison (triples wit
 For strips the pairs are at least as good as the triples in the model (174 vs 170), as the engine found for single
 images (section 8). The model is about 5-8 low for the triples on strips as on single images (170 vs 174-175).
 
+### 7.3 Flight height unknown (scale-free rows)
+
+`dm_study.py --sim` (tag `sf_q10`; `sf_q16` = the query coordinates also multiplied by 1.6, a wrong height): keys
+without scale (the further points divided by |AB|, tolerance r / |AB| of the map tuple), similarity fit, scale gate
+0.45-2.2 (prior 0.5-2) and scale bins of 10% in the vote (two grids, half a bin shifted, suppression in 4 numbers).
+True: 204 queries; chance: 26 queries x 2 blocks (b00, b12) only. Same two blocks for the known-scale triple: 181 /
+189 verified (2.5 m, 10 deg, 69 M candidates).
+
+| Variant, height unknown | Tolerance (metric equivalent) | Bits | Candidates per query at 2,460 km2 | True-bin votes found / lost | 512th chance bin | Predicted verified 512 / 2,048 |
+|---|---|---|---|---|---|---|
+| 3 pts without scale (2 numbers) | 2.5 m, - | 3.4 | 18,700 M | 25.5 / 10.5 | 20 | 111 / 125 |
+| **3 pts without scale + 3 dirs (5)** | 2.5 m, 10 deg | 8.6 | 520 M | 18 / 6 | 8 | **168 / 180** |
+| 3 pts without scale + 3 dirs | 2.0 m, 10 deg | 9.1 | 350 M | 14.5 / 5 | 7 | 159 / 173 |
+| 4 pts without scale (4) | 2.5 m | 7.8 | 2,100 M | 8 / 4 | 16 | 32 / 45 |
+| 4 pts without scale + 4 dirs (8) | 2.5 m, 10 deg | 13.5 | 39 M | 5 / 2 | 5 | 72 / 103 |
+
+- With the height unknown the triple without scale plus its three directions keeps 168 of the 181 (same blocks) at
+  7.5 times the candidates; the scale bins spread the true votes (18 instead of 27 for the found queries). The true
+  side hardly depends on the wrong height: with the query scaled by 1.6 the true-bin votes are 17 / 6 (`sf_q16`).
+- 4 points without scale lose (32-72).
+
 ## 8. Check against the engine's pairs (agent "tuples", form k2-rel01-key)
 
 The engine found pairs + 2 directions as good as triples + 3 directions (true bin verified at 625 km2, 204 tune
@@ -351,8 +372,7 @@ with the true bin verified). x = bits of the key.
 
 ## 10. Not done
 
-- The unknown-height rows have the true side (`dm_true_sf_q10.csv`, `dm_true_sf_q16.csv`: query scaled by 1.0 and
-  1.6, similarity fit, scale bins of 10%); the chance side ran on 51 queries x 2 blocks only (section 7.3 if finished).
+- The unknown-height rows have a small chance sample (26 queries x 2 blocks) and no chance run with the wrong height.
 - The vote model has no count stage (best 300 after the verification count) and no stop list on the own tuples.
 - No LiDAR vote model (true tuples and bits only).
 - Level 3 and 4 are upper bounds from level-2 counts, not built.
