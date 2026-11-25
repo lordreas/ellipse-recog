@@ -10,7 +10,24 @@ files: `ls-`. Progress file: `data/work/demos/_status/lseq.md`. No engine file w
 
 ## Summary
 
-(Filled in after M1.)
+- **Glen Shields test: not applicable.** Of the 620 queries the object check does not find, 1 has a first
+  hypothesis at the true place (ORACLE; reference: 6 of 625). No decision on first hypotheses can gain more.
+- **Freeway: applicable, a gain of about 1% with 0 wrong place.** Upper bound (ORACLE) 344 of 16,647 queries (2.07%)
+  with the object check, 490 (2.94%) with the reference. With the wheel odometry of the vehicle (no truth) and the
+  declared setting (partner 200 m back, agreement within 2 m + 2% of the distance and 5 deg): object check 8,500 ->
+  **8,687 found** (+187, 1.12%), near 6 -> 17, **wrong place 0**, lost 0; reference 8,354 -> 8,620 (+266, 1.60%),
+  near 2 -> 17, wrong place 0. With the ORACLE motion and odometry-like noise (M1): +179 and +255. Most gains are in
+  FC (northbound scans on the other carriageway, 15-50 m from the southbound map drive): 2,349 -> 2,492.
+- **Neighbouring scans are unsafe, as on the satellite map.** Scans 10 m apart share about 30% of their landmarks
+  (median); their first hypotheses agree on a wrong place in 11-12 of 16,600 pairs, at 20 m in 2-3, at 50 m in 1. From
+  100 m on (median 3.5% shared; none from 200 m) no pair agrees on a wrong place: 0 in every setting of M1 and M2 (16,000-16,500
+  pairs per setting, among them about 4,800 queries of not-in-map drives).
+- **Motion source without the truth:** the wheel pulse counter (`dmi.csv`) and the gyro yaw rate that every Boreas
+  drive ships, calibrated on the map drive. Its error at 200 m: median 0.36 m, 99% 1.5 m, heading 0.01 deg median.
+  The gyro of the 2025 freeway drives may be corrected by the post-processing; a worse vehicle (2% scale error,
+  0.1 deg/s gyro bias) still gives 0 wrong place at the declared gap (+169 found with the object check).
+- **Cost:** about 3 us of odometry and one agreement test (24 us in the Python prototype) per query; the first
+  hypotheses of the last 300 m of scans in memory. Causal: no delay once the vehicle has driven 200 m.
 
 ## 1. Setting
 
@@ -64,7 +81,7 @@ test) and 7,770 of 8,147 (freeway, object check): these are the risk.
 - **Glen Shields test: not applicable.** The bound is 1 query of 4,442 with the object check (6 with the reference):
   the present rule already answers every query whose first hypothesis is right. M1 skips this split.
 - **Freeway: applicable.** The bound is 344 of 16,647 (2.07%) with the object check, 490 (2.94%) with the reference,
-  most in FC (the other carriageway, 30-50 m from the map drive).
+  most in FC (northbound scans on the other carriageway, 15-50 m from the map drive; 262 of the 344 at 30-50 m).
 - The group list adds little: the true place is among the 8 groups but not first in 12 more freeway queries. The
   decision uses the first hypothesis only (as the satellite result of [sat_seq.md](sat_seq.md) section 10).
 
@@ -180,3 +197,171 @@ so it is also a new wrong answer for both present rules):
   (186 with the noise-free ORACLE motion).
 - Delayed answers do not help on the freeway: nearly every query has an earlier partner (16,160 of 16,647), and the
   rule takes one partner, the nearer in time.
+- The false agreements at 10-50 m lie in FN (8 of 11 at 10 m) and FC; the partner's first hypothesis is a wrong place
+  too in every case (the same chance place seen from two neighbouring scans).
+
+## 4. M2: wheel odometry in place of the ORACLE motion, freeway
+
+M1 gains more than 1% of the split with 0 wrong place (object check 1.08%, reference 1.53%), so M2 replaces the
+ORACLE motion with the motion a road vehicle has.
+
+**Motion source** (`src/ellipse_recog/limits/odometry.py`, `scripts/limits/ls_odo.py`; output
+`data/work/demos/limits/ls/ls-odo.md`, poses `ls-odo-fw.csv`, calibration `ls-odo-calib.json`):
+- Distance: the wheel pulse counter `dmi.csv` (24 bits, it wraps at 2^24; unwrapped). 1,909.7 pulses per metre,
+  calibrated on the freeway map drive `boreas-2025-07-18-16-24` (median of odometry step / truth step over 1,360 steps
+  of 200 m; the map drive's truth is map-building data). One value for all drives; no query drive was used.
+- Heading: the integrated yaw rate of the gyro: `imu_raw.csv` (raw, z axis down) on the 2020-2022 drives (FN);
+  `imu.csv` on the 2025 drives (FA, FB, FC, FE), the only gyro file there. Sign checked on the map drive.
+- Mounting from `calib/`: the lidar is turned by 42.7 deg in the Applanix frame and 0.13 m above its origin; the pulse
+  wheel (`T_applanix_wheel.txt` of the 2025 calibration, used for all drives) is 0.81 m left of and 0.46 m behind it,
+  and its rolling direction is turned by 1.7 deg. (A first version without the 1.7 deg had a constant position error
+  of 3% of the distance on the map drive and on the query drives; the value comes from the calibration file.)
+- The pose is taken at the frame time (the paired camera stamp: the scan is de-skewed to it, the truth is given at it).
+- The partner is chosen on the odometry positions; the motion of the pair is the odometry's; no noise is added. The
+  decision reads no truth.
+
+**ORACLE diagnosis of the odometry** (error of the odometry motion against the truth motion; freeway query pairs,
+partner chosen on the odometry, causal; map drive at 200 m: median 0.33 m, 99% 0.63 m):
+
+| Gap D m | pairs | median gap m | position error m: median / 90% / 99% / largest | share of the distance: median / 99% | heading error deg: median / 99% / largest |
+|---|---|---|---|---|---|
+| 20 | 16,592 | 26 | 0.05 / 0.13 / 0.21 / 0.45 | 0.0019 / 0.0081 | 0.003 / 0.069 / 0.35 |
+| 50 | 16,525 | 53 | 0.10 / 0.28 / 0.42 / 0.70 | 0.0018 / 0.0077 | 0.005 / 0.094 / 0.39 |
+| 100 | 16,331 | 103 | 0.19 / 0.53 / 0.77 / 1.25 | 0.0018 / 0.0074 | 0.007 / 0.118 / 0.65 |
+| 200 | 16,161 | 205 | 0.36 / 0.99 / 1.47 / 2.55 | 0.0017 / 0.0073 | 0.011 / 0.207 / 0.96 |
+| 300 | 16,029 | 305 | 0.52 / 1.45 / 2.21 / 3.98 | 0.0017 / 0.0073 | 0.014 / 0.326 / 0.96 |
+| 200, `imu.csv` drives (2025) | 11,400 | 207 | 0.31 / 0.48 / 0.70 / 2.55 | 0.0015 / 0.0035 | 0.006 / 0.096 / 0.96 |
+| 200, `imu_raw.csv` drives (2020-2022) | 4,761 | 204 | 0.82 / 1.26 / 1.67 / 2.10 | 0.0040 / 0.0082 | 0.057 / 0.297 / 0.71 |
+
+The odometry is 3-10 times better than the tolerance model of M1 (2 m + 2% = 6 m at 200 m; 5 deg). The heading of
+the 2025 drives is 10 times better than that of the raw gyro (median 0.006 against 0.057 deg at 200 m). `imu.csv`
+holds gravity-free accelerations, which need the attitude of the Applanix solution; so its yaw rate may come from
+the post-processing (the truth system). Section 5 tests a worse vehicle.
+
+**M2 results, declared setting** (D = 200 m, tol 2 m + 2%, 5 deg; found / near / wrong place):
+
+| Present rule | Set | refused, with a partner | present | causal: after | causal: new | delayed: after | delayed: new |
+|---|---|---|---|---|---|---|---|
+| object check | FA | 157 | 5,520 / 1 / 0 | 5,550 / 2 / 0 | 30 / 1 / 0 | 5,551 / 2 / 0 | 31 / 1 / 0 |
+| object check | FB | 28 | 559 / 1 / 0 | 568 / 2 / 0 | 9 / 1 / 0 | 568 / 2 / 0 | 9 / 1 / 0 |
+| object check | FC | 2,597 | 2,349 / 4 / 0 | 2,492 / 13 / 0 | 143 / 9 / 0 | 2,491 / 10 / 0 | 142 / 6 / 0 |
+| object check | FE | 217 | 30 / 0 / 0 | 35 / 0 / 0 | 5 / 0 / 0 | 31 / 0 / 0 | 1 / 0 / 0 |
+| object check | FN | 4,746 | 42 / 0 / 0 | 42 / 0 / 0 | 0 / 0 / 0 | 42 / 0 / 0 | 0 / 0 / 0 |
+| **object check** | **all (16,647)** | 7,745 | 8,500 / 6 / 0 | **8,687 / 17 / 0** | **187 / 11 / 0** | 8,683 / 14 / 0 | 183 / 8 / 0 |
+| reference | FA | 181 | 5,497 / 0 / 0 | 5,547 / 2 / 0 | 50 / 2 / 0 | 5,549 / 2 / 0 | 52 / 2 / 0 |
+| reference | FB | 30 | 557 / 1 / 0 | 568 / 2 / 0 | 11 / 1 / 0 | 568 / 2 / 0 | 11 / 1 / 0 |
+| reference | FC | 2,698 | 2,251 / 1 / 0 | 2,450 / 13 / 0 | 199 / 12 / 0 | 2,448 / 9 / 0 | 197 / 8 / 0 |
+| reference | FE | 221 | 26 / 0 / 0 | 32 / 0 / 0 | 6 / 0 / 0 | 28 / 0 / 0 | 2 / 0 / 0 |
+| reference | FN | 4,754 | 23 / 0 / 0 | 23 / 0 / 0 | 0 / 0 / 0 | 23 / 0 / 0 | 0 / 0 / 0 |
+| **reference** | **all (16,647)** | 7,884 | 8,354 / 2 / 0 | **8,620 / 17 / 0** | **266 / 15 / 0** | 8,616 / 13 / 0 | 262 / 11 / 0 |
+
+Lost: 0 in every row. Queries with a partner: 16,161 (causal), 16,439 (delayed, median wait 7.2 s).
+
+**False agreements per gap with the odometry** (tol 1 / 2 / 4 m; all queries with a partner; each is a new wrong
+answer for both present rules): D = 5 m (neighbour) 11 / 11 / 12 causal, 12 / 12 / 12 delayed; 20 m 2 / 3 / 3 and
+1 / 2 / 2; 50 m 1 / 1 / 1 and 1 / 1 / 1; 100, 150, 200 and 300 m: 0 in every cell (16,000-16,500 queries per row;
+among them 4,659-5,025 FN queries, refused in all but 23-42, as a not-in-map control). New found with the object
+check at 200 m: 186 / 187 / 187 (causal), 182 / 183 / 183 (delayed); at 100 m 190 (causal).
+
+**Fall-off with the distance to the map drive** (object check, causal, odometry, declared setting; found before ->
+after; no new answer at a wrong place in any band):
+
+| Distance m | queries | found before | found after | new found / near |
+|---|---|---|---|---|
+| 0-5 | 5,902 | 5,720 (96.9%) | 5,757 (97.5%) | 37 / 2 |
+| 5-15 | 365 | 359 (98.4%) | 361 (98.9%) | 2 / 0 |
+| 15-20 | 466 | 366 (78.5%) | 377 (80.9%) | 11 / 2 |
+| 20-25 | 427 | 335 (78.5%) | 339 (79.4%) | 4 / 2 |
+| 25-30 | 61 | 61 | 61 | 0 / 0 |
+| 30-35 | 710 | 478 (67.3%) | 518 (73.0%) | 40 / 2 |
+| 35-40 | 1,023 | 408 (39.9%) | 450 (44.0%) | 42 / 1 |
+| 40-45 | 1,693 | 591 (34.9%) | 615 (36.3%) | 24 / 1 |
+| 45-50 | 575 | 110 (19.1%) | 132 (23.0%) | 22 / 1 |
+| 50-60 | 88 | 23 | 23 | 0 / 0 |
+| 60-100 | 326 | 38 | 41 | 3 / 0 |
+| 100-150 | 332 | 11 (3.3%) | 13 (3.9%) | 2 / 0 |
+| > 150 | 4,679 | 0 | 0 | 0 / 0 |
+
+**The new near answers** (11, object check, causal, odometry): every partner's first hypothesis is found; the query's
+first hypothesis is 0.04-2.4 m off in the plane and 2.0-6.0 m in 3D (mostly height; the agreement is planar), yaw
+error 0.08-2.5 deg. The list with uid and errors is in `ls-tables-D200.md` (`scripts/limits/ls_table.py`).
+
+**Two rules together.** On the freeway the object check alone gains 146 found over the reference, the two-view rule
+alone 266, both 333 (8,687 against 8,354): the two rules overlap in 79 queries and add the rest.
+
+## 5. Stress test: a worse vehicle
+
+Because the yaw rate of the 2025 drives may come from the post-processing (section 4), the odometry was degraded on
+purpose (declared before the run as a stress test, not as a choice): pulses per metre off by 2% and a constant gyro
+bias of 0.1 deg/s (360 deg/h, an automotive gyro without bias calibration), on every drive
+(`ls_odo.py fw --scale-err 0.02 --gyro-bias-dps 0.1`; files with the tag `-s0.02-b0.1`).
+
+ORACLE diagnosis of the degraded odometry at 200 m: position error median 4.6 m (2.2% of the distance), 99% 16.9 m,
+largest 53 m; heading error median 0.9 deg, 99% 9.6 deg, largest 26 deg (the bias adds up while the vehicle is slow or
+stopped). This is worse than the tolerance (6 m and 5 deg at 200 m) in about 5% of the pairs.
+
+| Present rule | direction | after: found / near / wrong place | new: found / near / wrong place | lost |
+|---|---|---|---|---|
+| object check | causal | 8,669 / 14 / 0 | 169 / 8 / 0 | 0 |
+| object check | delayed | 8,678 / 15 / 0 | 178 / 9 / 0 | 0 |
+| reference | causal | 8,590 / 13 / 0 | 236 / 11 / 0 | 0 |
+| reference | delayed | 8,606 / 13 / 0 | 252 / 11 / 0 | 0 |
+
+False agreements with the degraded odometry (tol 1 / 2 / 4 m): 10 m 11 / 11 / 12 (causal); 20 m 2 / 3 / 3 and 2 / 4 /
+4; 50 m 1 / 1 / 1; **100 m 0 / 0 / 1** (causal); 150, 200 and 300 m: 0 in every cell. A bad odometry costs found
+queries (169 against 187 at 200 m), not wrong places, at the declared gap.
+
+## 6. Cost
+
+- Odometry: one pass over the 200 Hz pulse and gyro samples, 32 ns per sample (vectorised, one thread, under load):
+  2.6 us per 0.4 s between query scans on the freeway.
+- Agreement test: 24 us per pair in the Python prototype (`aerial/seqcheck.agreeing` builds a k-d tree of one point;
+  the test itself is a rotation, a distance and an angle). One test per refused query.
+- Memory: the first hypothesis (x, y, yaw) and the odometry pose of the scans of the last 300 m (at 10 Hz on the
+  freeway about 110 scans, under 5 KB).
+- Time to an answer: causal, none beyond the query scan once the vehicle has driven 200 m since the start (7 s at
+  28 m/s); delayed, a median wait of 7.2 s for a later partner.
+- The engine itself (back-end median 13 ms per freeway query, [sat_levels.md](sat_levels.md) section 5c) is unchanged.
+
+## 7. Not done, open
+
+- Glen Shields test was not evaluated in M1 and M2 (the ORACLE bound is 1 query of 4,442). The risk side (false
+  agreements on its 615 not-in-map queries of set E) was not measured there.
+- The yaw rate of the 2025 drives comes from `imu.csv`, the only gyro file of these drives; whether the post-processing
+  corrected it is not documented in the folder. Section 5 bounds the effect: with a 0.1 deg/s bias and a 2% scale
+  error the rule keeps 0 wrong place at 150 m and more.
+- The pulse wheel's mounting of the 2025 calibration was used for the 2020-2022 drives (their `calib/` has no wheel
+  file); the pulses per metre of the map drive were used for all drives (the 2020-2022 drives would need 0.5-0.8%
+  more, an ORACLE fit that was not used).
+- The partner is a query scan (one every 10 m); a vehicle would have every scan (10 Hz). Not tested: the first
+  hypotheses of the scans between the queries are not stored.
+- Only one partner per query; two or more partners (the satellite's three-view rule) were not tested: the two-view
+  rule already gave 0 wrong place from 100 m.
+- The tolerance and the gap were declared, not tuned. The numbers at other gaps and tolerances are reported for the
+  safety question, not to choose; 100 m with the odometry gives 190 found (0 wrong) but 1 false agreement in the
+  stress test at 4 m.
+- New answers carry the first group's pose; its tilt is not stored. The class of a new answer uses the yaw error
+  (section 2: the same class as with the full rotation error in every accepted query: Glen Shields test 3,817 and
+  3,822, freeway 8,356 and 8,506).
+
+## 8. Files and commands
+
+- Code (no engine file changed): `src/ellipse_recog/limits/scanpair.py` (partner choice, agreement, motion noise; uses
+  `aerial/seqcheck.agreeing`), `src/ellipse_recog/limits/odometry.py` (wheel odometry); tests
+  `tests/test_scanpair.py`, `tests/test_odometry.py`. Scripts `scripts/limits/ls_lib.py` (loader of the stored runs),
+  `ls_m0.py`, `ls_m1.py` (M1, and M2 with `--motion odo`), `ls_odo.py`, `ls_table.py` (recount from a per-query file).
+- Outputs in `data/work/demos/limits/ls/`: `ls-m0.md`, `ls-m0-shared-{gs,fw}.csv`, `ls-m0-summary.json`, `ls-m1.md`,
+  `ls-m1-summary.csv`, `ls-odo.md`, `ls-odo-calib.json`, `ls-odo-fw.csv`, `ls-m2.md`, `ls-m2-summary.csv`,
+  `ls-tables-D200.md`, and the stress test `ls-odo-s0.02-b0.1.md`, `ls-odo-fw-s0.02-b0.1.csv`, `ls-m2-s0.02-b0.1.md`,
+  `ls-m2-s0.02-b0.1-summary.csv`.
+- Per-query files in `data/work/demos/limits/tables/`: `ls-fw-<ref|obj>-<causal|delayed>-D<D>.csv` (M1),
+  `...-odo.csv` (M2), `...-odo-s0.02-b0.1.csv` (stress test); 84 files.
+- Reproduce (from the repository root, data under `data/`):
+
+      env -u PYTHONPATH uv run python scripts/limits/ls_m0.py gs fw
+      env -u PYTHONPATH uv run python scripts/limits/ls_m1.py
+      env -u PYTHONPATH uv run python scripts/limits/ls_odo.py fw
+      env -u PYTHONPATH uv run python scripts/limits/ls_m1.py --motion odo
+      env -u PYTHONPATH uv run python scripts/limits/ls_odo.py fw --scale-err 0.02 --gyro-bias-dps 0.1
+      env -u PYTHONPATH uv run python scripts/limits/ls_m1.py --motion odo --odo-tag=-s0.02-b0.1
+      env -u PYTHONPATH uv run python scripts/limits/ls_table.py ls-fw-obj-causal-D200-odo
