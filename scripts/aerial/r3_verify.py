@@ -5,6 +5,7 @@ tk_ic2.sh makes; the thresholds of the image check (5.057 single images, 4.813 s
 
     env -u PYTHONPATH uv run python scripts/aerial/r3_verify.py 0     # single images
     env -u PYTHONPATH uv run python scripts/aerial/r3_verify.py 3     # strips of 7
+    env -u PYTHONPATH uv run python scripts/aerial/r3_verify.py pieces <tag> <strip>   # every piece has candidates
 
 Prints one line per file and a last line 'RESULT ... files, ... problems'. No file is changed.
 """
@@ -33,7 +34,27 @@ RUNS = {0: dict(tags=['r3_h24800_p5o200_k2-s0', 'r3_h24800_p5o200_t12q4k-s0'], r
                 thr=4.813)}
 
 
+def pieces_with_candidates(tag: str, st: int) -> list:
+    """Pieces of a run in which no query has an enumerated candidate (the NaN defect of the pair key gave 33); prints
+    the smallest number of queries with candidates over the pieces and the median voting candidates per query."""
+    files = sorted(f for f in glob.glob(f'{OUT}/pieces_runs/{tag}/s{st}/[0-9]*.npz') if '.tmp' not in f)
+    nq, vote, empty = [], 0, []
+    for f in files:
+        z = np.load(f)
+        n = int((z['candidates'] > 0).sum())
+        nq.append(n)
+        vote = vote + z['candidates_dir'].astype(np.int64)
+        if n == 0:
+            empty.append(int(os.path.basename(f)[:4]))
+    print(f'{"ok " if not empty else "BAD"} {tag}/s{st}: {len(files)} pieces, pieces without any candidate {empty}; '
+          f'queries with candidates per piece: min {min(nq)}, median {int(np.median(nq))} of {len(z["frame"])}; '
+          f'voting candidates per query (sum over the pieces) median {np.median(vote) / 1e6:.1f} M')
+    return empty
+
+
 def main():
+    if sys.argv[1] == 'pieces':                       # r3_verify.py pieces <tag> <strip>: before the evaluation
+        sys.exit(1 if pieces_with_candidates(sys.argv[2], int(sys.argv[3])) else 0)
     st = int(sys.argv[1])
     cfg = RUNS[st]
     F, cf = Frames(), Q.cached_frames()
@@ -69,6 +90,9 @@ def main():
               f'{len(bad)} with other frames')
         if len(files) != 100 or bad:
             problems.append(f'{tag}/s{st} pieces')
+        empty = pieces_with_candidates(tag, st)
+        if empty:
+            problems.append(f'{tag}/s{st} pieces without candidates {empty}')
     for run in cfg['runs']:                            # per-query CSVs, summaries, lists
         rid = f'{R}-{run}'
         for B in (8, 512):
