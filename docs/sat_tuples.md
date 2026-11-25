@@ -25,6 +25,9 @@ that uses the ground truth (evaluation and diagnosis only). All times were measu
   merge of the pair list and the t12q4k triple list (the agent "key") finds 182 / 188 at N = 100 / 300 against 156 /
   164 for last night's list, 0 wrong place, 0 control acceptances; pairs alone 170 / 173, t12q4k alone 171 / 178. At
   625 km2 the merged lists find 189 / 190.
+- **Strips of 7 at 2,460 km2** (section 8b; 204 queries, image check at N = 100 / 300): triples of last night's setting
+  149 / 158, pairs 166 / 172, triples with 12 query neighbours 178 / 184, the rank merge of pairs and 12-neighbour
+  triples 186 / 191 (last night's tune strips: 135 / 138), 0 wrong place, 0 control acceptances.
 - **Unknown flight height** (factor 0.5-2 unknown): the scale-free triple finds 85 / 66 (today's rule) and covers 143 /
   146 at 100 / 625 km2 against 107 / 73 and 174 / 174 with the known scale; at 2,460 km2 (every 4th query, 51) 11 found and 36 / 37 in the best 100 / 300 against 12 and 38 / 42 for the known-scale reference on the same queries. The fitted scale is 0.976 of the
   rangefinder scale (median): the rangefinder scale is about 1-3% too large; a constant 0.97 lifts the lists at 625
@@ -481,7 +484,8 @@ What does not work (measured):
   `tk_table.py`).
 
 Not done:
-- Strips of 7 (4,096 query tuples): not run (time went to the lead's comparison table).
+- Strips of 7 at 100 and 625 km2; the scale-free forms and the 4- and 5-point forms on strips (section 8b ran the
+  strips at 2,460 km2 only).
 - `k3` (3 numbers, no direction) at 100 km2: needs more than the 4.5 GB cap of a job; `k4-drop4`, `k4-fit` without the
   cap, 5 points at 625 / 2,460 km2, `k3-diff1` at 2,460 km2: dropped by the lead's priorities.
 - The scale-free 4-point form without the cap; the known-scale vote with a per-group similarity refit only in the count
