@@ -7,10 +7,12 @@ run. "Oracle" = the number uses the truth (diagnosis only).
 
 **Result (tune part; predicted counts come from the validated vote model, true counts are ORACLE).**
 
-- The sweet spot is the triple with its three edge directions in the key (3 points + 3 directions relative to AB, 6
-  numbers, 10.9 bits): predicted 173-175 of 204 tune queries have their true bin verified (measured today: 181; the
-  model is 6 low on today's variant). Pairs + 2 directions: 163; 3 points without directions: 145; 4 points with
-  the cap: 102-123, without the cap 119-147; 5 points: 55-61; hash level 2: 47-79.
+- Two keys share the sweet spot: the triple with its three edge directions in the key (3 points + 3 directions
+  relative to AB, 6 numbers, 10.9 bits; predicted 173-175 of 204 tune queries with the true bin verified, measured
+  181-182) and the pair with its two directions (3 numbers, 5.8 bits; the model says 163, but the engine measured 178
+  and the model's miss is on the pair's true votes, section 8; on strips the model gives pairs 174, triples 170).
+  3 points without directions: 145; 4 points with the cap: 102-123, without the cap 119-147; 5 points: 55-61; hash
+  level 2: 47-79.
 - Directions in the key give the same candidates and the same true votes as today's test after the lookup (91 M
   candidates per query at 2,460 km2 instead of 1.9 G enumerated): the key can replace the test.
 - More numbers from more points do not pay: the corners are found again with 0.48, the map rebuilds 72% of the true
@@ -22,8 +24,12 @@ run. "Oracle" = the number uses the truth (diagnosis only).
   not help the triples at 512 bins per piece (-8; +3 at 2,048).
 - Hash levels: no gain. Sparse objects are almost never rebuilt by the map (true level-2 tuple in 0-3 of 204
   queries), dense objects in 49-133 of 204; as the voting tuple they give 47-79 verified queries.
-- Neighbours and tolerance: at equal chance candidates, map take 12 or 16 and no query cap do not add true triples;
-  the tolerance optimum is broad (2.5-3 m, 10-15 deg) and today's 2.5 m / 10 deg is on it.
+- Neighbours and tolerance: at equal chance candidates a larger map take and no query cap add no true triples;
+  take 12 on both sides adds true triples (39 vs 26) but they clump like the 4-tuples, so the vote test shows no gain
+  at 512 bins per piece (171-174 vs 175), also with the corner vote rule; the tolerance optimum is broad (2.5-3 m,
+  10-15 deg) and today's 2.5 m / 10 deg is on it.
+- The model (validated on today's variant: 175 vs 181 measured) ranks constructions; a single 1 km2 sample block is
+  not enough (block 0 alone was 6-12 too optimistic).
 
 ## 1. Method of the study
 
