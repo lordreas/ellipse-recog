@@ -210,6 +210,9 @@ below show the same direction.
 | 625 km2 | images | layout + bound key `ky_h12500_p5_dircd12k_h25_kbL_b512` | 204 of 204 | 64.9 M | 12.6 M | 518 ms | 682 ms | 2,869 ms | 7,335 ms (load) | 0.23 GB | 266 s |
 | 625 km2 | strips | reference `h12500_p5_dircd12kq4k_b512` (2 m, 4,096 query triples) | | 576 M | 19.4 M | 2,029 ms | 178 ms | 781 ms | 3,782 ms | 0.38 GB | 287 s |
 | 625 km2 | strips | layout + bound key `ky_h12500_p5_dircd12kq4k_kbL_b512` | 204 of 204 | 92.0 M | 19.4 M | 625 ms | 860 ms | 3,404 ms | 8,802 ms (load) | 0.26 GB | 332 s |
+| 2,460 km2 (100 pieces, 200 m overlap) | images | reference `h24800_p5o200_dircd12k_h25_b512` | | 1,856 M | 70.7 M | 5,255 ms | 130 ms | 768 ms | 7,072 ms | 0.34 GB | 561 s |
+| 2,460 km2 | images | layout + bound key `ky_h24800_p5o200_dircd12k_h25_kbL_b512` | 204 of 204 | 334 M | 70.7 M | 2,819 ms | 3,775 ms | 15,560 ms | 40,180 ms (load) | 0.28 GB | 1,182 s |
+| 2,460 km2 | strips | not run (dropped for the lead's lists of section 6) | | | | | | | | | |
 
 **One map without pieces at 2,460 km2 (design note F).** From the measured sizes (sections 4 and 5; the 2,460 km2
 map has 176 M map triples after the stop lists with the 200 m overlap, about 153 M without it):
