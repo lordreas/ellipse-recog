@@ -416,16 +416,19 @@ class KGrid:
                 b += t.numel() * t.element_size()
         return int(b)
 
-    def candidates(self, h, good, cap=None, nper: int = 0):
+    def candidates(self, h, good, cap=None, nper: int = 0, sub=None, q_off: int = 0, r_off: int = 0, ti_off: int = 0):
         """Candidate keys (slot << 32 | layout row) of the current query (``be.q``) and the number of enumerated
-        pairs (lookup output). ``cap`` and ``nper`` (twin masks of the triples) are not used."""
+        pairs (lookup output). ``cap`` and ``nper`` (twin masks of the triples) are not used. One vote of several forms
+        (``KBackendMulti``): ``sub`` holds the query arrays of this form, ``q_off`` / ``r_off`` / ``ti_off`` are the
+        offsets of its orderings, map rows and query tuples in the joined tables."""
         import torch
         from ..gpu import kernels_scale as KS
-        be, form = self.be, self.form
+        main, form = self.be, self.form
+        be = sub if sub is not None else main
         dev = h.device
         tol = math.radians(form.dtol)
         P = len(h)
-        parts, n_all = [], 0
+        parts, n_all, n_lookup = [], 0, 0
         for s in range(0, P, self.chunk):
             c, nn = self.ig.candidates(h[s:s + self.chunk], good[s:s + self.chunk], None, nper=0)
             n_all += int(nn)
@@ -449,18 +452,20 @@ class KGrid:
                 d = torch.minimum(d, PERIOD - d)
                 ok &= (torch.isnan(d) | (d <= tol)).all(1)
                 del d
-            parts.append((6 * o[ok]) << 32 | row[ok])
+            c = (6 * (o[ok] + q_off)) << 32 | (row[ok] + r_off)
             del probe, row, o, ok
+            n_lookup += len(c)
+            if form.dmode == 'fit' and len(c):         # the engine's test of the triples (first three points), per chunk
+                c = KS.dir_filter(c, main.pool_t, main.x_t, main.grid.tup, main.xm, main.qdir, main.mdir, PERIOD, tol)
+            parts.append(c)
+            del c
         cand = torch.cat(parts) if parts else torch.zeros(0, dtype=torch.int64, device=dev)
         del parts
-        n_lookup = len(cand)
-        if form.dmode == 'fit' and len(cand):          # the engine's test of the triples (first three points)
-            cand = KS.dir_filter(cand, be.pool_t, be.x_t, self.tup, be.xm, be.qdir, be.mdir, PERIOD, tol)
         if be.q['multi'] and len(cand):                # one candidate per (query tuple, map tuple, bin of grid 0)
             from . import pieces as PC
-            k0, _, _ = PC.cand_keys(be, cand, be.pool_t, be.x_t)
-            qt = be.qti[(cand >> 32) // 6]
-            key1 = qt * self.M + (cand & 0xffffffff)
+            k0, _, _ = PC.cand_keys(main, cand, main.pool_t, main.x_t)
+            qt = be.qti[(cand >> 32) // 6 - q_off] + ti_off
+            key1 = qt * main.T + (cand & 0xffffffff)
             o = torch.sort(k0, stable=True).indices
             o = o[torch.sort(key1[o], stable=True).indices]
             a, b = key1[o], k0[o]
@@ -501,6 +506,9 @@ class KBackend:
         self.mdir = torch.as_tensor(np.asarray(mdir, np.float32), device='cuda').contiguous() \
             if mdir is not None else None
         self.q, self.last, self.qdir = None, {}, None
+
+    def set_query(self, q: dict) -> None:
+        self.q = q
 
     def upload(self, x_np: np.ndarray):
         import torch
@@ -546,15 +554,22 @@ class KPiece(_piece_base()):
         from .pieces import GpuCount, lift
         t0 = time.perf_counter()
         self.cfg, self.form = cfg, form
+        multi = isinstance(form, (list, tuple))        # one vote of several forms
         if ms is None:                                 # ``ms``: the map side built beforehand (prefetch)
-            ms = map_side(x, mdir, form, cfg, own=own, ids=ids, select=select, log=log)
-        self.info = ms['info']
-        self.select = ms['info'].get('select')
-        self.n_tuples = len(ms['T'])
+            ms = [map_side(x, mdir, f, cfg, own=own, ids=ids, select=select, log=log) for f in form] if multi else \
+                map_side(x, mdir, form, cfg, own=own, ids=ids, select=select, log=log)
+        if multi:
+            self.info = dict(build_s=sum(m['info']['build_s'] for m in ms), forms=[m['info'] for m in ms])
+            self.select = [m['info'].get('select') for m in ms]
+            self.n_tuples = int(sum(len(m['T']) for m in ms))
+        else:
+            self.info = ms['info']
+            self.select = ms['info'].get('select')
+            self.n_tuples = len(ms['T'])
         self.gid = ids
         self.xm = lift(x)
         t1 = time.perf_counter()
-        self.backend = KBackend(x, ms, form, cfg, mdir)
+        self.backend = KBackendMulti(x, ms, list(form), cfg, mdir) if multi else KBackend(x, ms, form, cfg, mdir)
         self.map_bytes = int(self.backend.grid.nbytes() + self.xm.nbytes)
         del ms
         self.count_set = count_x is not None
@@ -803,3 +818,108 @@ def run_piece_scale(pe, x_np: np.ndarray, B: int, order: str = 'stable', prefixe
         out['count_at_true'] = int(pe.counter.count(R3t[None], np.r_[tt_, 0.0][None], xcnt, qcnt, tol)[0])
     del cand, ub0, v0, ub1, v1, pool, x, S
     return out
+
+
+# ---- one vote of several forms (lead's request of 2026-11-25 01:15) ---------------------------------------------
+class KMultiGrid:
+    """The joined ``grid`` of several forms: ``tup`` = the first three points of the map tuples of every form, one
+    after the other (each form in its layout order), and ``candidates`` = the candidates of every form with the
+    offsets of its orderings and rows. All candidates then vote into the same bins of the piece."""
+
+    def __init__(self, be, grids):
+        import torch
+        from ..gpu.kernels import i32
+        self.be, self.grids = be, grids
+        self.r_off = [0]
+        for g in grids[:-1]:
+            self.r_off.append(self.r_off[-1] + g.M)
+        self.mtup = torch.cat([g.ig.mtup for g in grids]).contiguous()
+        self.tup = (self.mtup, None, None, None, None, i32(0))
+        self.M = int(sum(g.M for g in grids))
+
+    def nbytes(self) -> int:
+        return int(sum(g.nbytes() for g in self.grids) + self.mtup.numel() * 4)
+
+    def candidates(self, h, good, cap=None, nper: int = 0):
+        import torch
+        be = self.be
+        parts, n_all, last = [], 0, dict(n_all=0, n_test=0, n_voting=0, probes=0, per_form=[])
+        for i, (g, sub) in enumerate(zip(self.grids, be.subs)):
+            hi = g.lookup_cols(torch.as_tensor(sub.q['key'], dtype=torch.float64, device=h.device)).contiguous()
+            c, nn = g.candidates(hi, torch.ones(len(hi), dtype=torch.uint8, device=h.device), None, sub=sub,
+                                 q_off=be.q_off[i], r_off=self.r_off[i], ti_off=be.ti_off[i])
+            n_all += int(nn)
+            parts.append(c)
+            for k in ('n_all', 'n_test', 'n_voting', 'probes'):
+                last[k] += sub.last[k]
+            last['per_form'].append(int(sub.last['n_voting']))
+        be.last = last
+        return torch.cat(parts).contiguous(), n_all
+
+
+class KBackendMulti(KBackend):
+    """``KBackend`` of several forms with one vote (``KMultiGrid``). ``set_query`` takes the list of the forms'
+    ``query_side`` results; the joined query pool holds the first three points of every ordering of every form."""
+
+    def __init__(self, x: np.ndarray, mss: list, forms: list, cfg, mdir: np.ndarray | None):
+        import torch
+        from types import SimpleNamespace
+        from ..gpu import kernels as K
+        from ..gpu.tri_config import check_config
+        from .pieces import lift
+        self.cfg, self.opt, self.forms, self.form = cfg, check_config(cfg), forms, forms[0]
+        xm = lift(x)
+        K.check_key_limits(n_map=len(xm))
+        self.xm = torch.as_tensor(xm, device='cuda').contiguous()
+        grids = []
+        for ms, f in zip(mss, forms):
+            if f.free:
+                raise ValueError('one vote of several forms: known scale only')
+            grids.append(KGrid(self, ms['key'], ms['rep'], ms['key'][:, :f.n_geo], ms['dn'], f,
+                               float(f.radius or cfg.hash_radius), mL=ms.get('L')))
+            grids[-1].be = self                        # dir_filter and the distinct-pair rule read the joined tables
+        self.grid = KMultiGrid(self, grids)
+        self.T = self.grid.M
+        self.objects = K.count_grid(xm, cfg.count_radius, self.xm)
+        self.radii = torch.as_tensor(np.asarray(cfg.pool_radii, np.float64), device='cuda')
+        self.n_ang = int(round(2 * math.pi / math.radians(cfg.vote_angle_deg)))
+        self.ang_step = 2 * math.pi / self.n_ang
+        self.member_cap = 2048
+        self.mdir = torch.as_tensor(np.asarray(mdir, np.float32), device='cuda').contiguous() \
+            if mdir is not None else None
+        self.srange, self.last, self.qdir, self.qs = None, {}, None, None
+        self.subs = [SimpleNamespace(srange=None, last={}) for _ in forms]
+
+    def set_query(self, qs: list) -> None:
+        self.qs = qs
+        self.q = qs[0]
+
+    def pool(self, x):
+        import torch
+        self.x_t = x
+        self.q_off, self.ti_off = [0], [0]
+        for q in self.qs[:-1]:
+            self.q_off.append(self.q_off[-1] + len(q['rep']))
+            self.ti_off.append(self.ti_off[-1] + (int(q['ti'].max()) + 1 if len(q['ti']) else 0))
+        if self.q_off[-1] + len(self.qs[-1]['rep']) > MAX_ORDERINGS:
+            raise ValueError('one vote: more query orderings than the 16-bit slot holds')
+        rep = np.concatenate([q['rep'] for q in self.qs])
+        self.pool_t = torch.as_tensor(rep.reshape(-1), dtype=torch.int32, device=x.device).contiguous()
+        if self.qs[0].get('qdir') is not None:
+            self.qdir = torch.as_tensor(np.asarray(self.qs[0]['qdir'], np.float32), device=x.device).contiguous()
+        for q, f, sub in zip(self.qs, self.forms, self.subs):
+            g = np.delete(q['geo'], list(f.drop), axis=1) if f.drop else q['geo']
+            sub.q = q
+            sub.qgeo = torch.as_tensor(g, dtype=torch.float32, device=x.device)
+            sub.qdn = torch.as_tensor(q['dn'], dtype=torch.float32, device=x.device)
+            sub.po = torch.as_tensor(q['probe_ord'], dtype=torch.int64, device=x.device)
+            sub.qti = torch.as_tensor(q['ti'], dtype=torch.int64, device=x.device)
+            sub.qL = torch.as_tensor(q['L'], dtype=torch.float32, device=x.device)
+            sub.last = dict(n_all=0, n_test=0, n_voting=0, probes=0)
+        self.last = dict(n_all=0, n_test=0, n_voting=0, probes=0)
+        return self.pool_t, torch.tensor([len(rep)], dtype=torch.int32, device=x.device)
+
+    def descriptors(self, x, pool, ntup):
+        import torch
+        return (torch.zeros((1, 4), dtype=torch.float64, device=x.device),
+                torch.ones(1, dtype=torch.uint8, device=x.device))

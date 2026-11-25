@@ -65,6 +65,7 @@ def main():
     ap.add_argument('--pieces', default='')
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--every', type=int, default=1)
+    ap.add_argument('--offset', type=int, default=0, help='with --every: the queries offset::every of the tune part')
     ap.add_argument('--gpu-gb', type=float, default=7.0)
     ap.add_argument('--batch', type=int, default=64)
     ap.add_argument('--part', default='tune', choices=['tune'])        # no report-part run this night
@@ -79,7 +80,15 @@ def main():
                                                          '(a claim file per piece)')
     a = ap.parse_args()
     cfg, run = load_config(a.config)
-    form = KT.parse_form(a.form)
+    forms = [KT.parse_form(f) for f in a.form.split('+')]   # 'A+B': one vote of several forms (KBackendMulti)
+    form = forms[0]
+    fspec = forms if len(forms) > 1 else form
+    if len(forms) > 1 and any(f.free for f in forms):
+        raise SystemExit('one vote of several forms: known scale only')
+
+    def qsum(q, key):                                  # a query side, or the list of the forms' query sides
+        qq = q if isinstance(q, list) else [q]
+        return sum((len(x[key]) if key in ('idx', 'key') else x[key]) for x in qq)
     sel = None
     if a.map_select:
         rule, drop = a.map_select.split(':')
@@ -104,8 +113,11 @@ def main():
     limit_gpu_memory(a.gpu_gb)
     V = tomllib.load(open(f'{REPO}/configs/aerial/variants.toml', 'rb'))
     height = float(run.get('height', 80.0))
-    Qs = queries(a.part, a.strips, V[a.qvariant], height, run.get('height_source', 'nominal'), every=a.every,
-                 limit=a.limit, with_dir=True, cvar=V[a.count_variant] if a.count_variant else None)
+    Qs = queries(a.part, a.strips, V[a.qvariant], height, run.get('height_source', 'nominal'),
+                 every=a.every if not a.offset else 1, limit=a.limit, with_dir=True,
+                 cvar=V[a.count_variant] if a.count_variant else None)
+    if a.offset:                                       # the other half (or part) of the queries
+        Qs = {st: v[a.offset::a.every] for st, v in Qs.items()}
     if a.scale_test:                                   # the method gets the query in units of an unknown height
         lo_s, hi_s = np.log(a.srange[0]), np.log(a.srange[1])
         for st in a.strips:
@@ -117,11 +129,12 @@ def main():
                 r['s'] = r['s'] * f
     if a.scale_test and not form.free:
         raise SystemExit('--scale-test needs a scale-free form (k3f-..., k4f-...)')
-    qside = {st: [KT.query_side(r['q'], r['qdir'], form, cfg) for r in Qs[st]] for st in a.strips}
+    qside = {st: [KT.query_side(r['q'], r['qdir'], form, cfg) if len(forms) == 1 else
+                  [KT.query_side(r['q'], r['qdir'], f, cfg) for f in forms] for r in Qs[st]] for st in a.strips}
     for st in a.strips:
-        ns = np.array([len(q['idx']) for q in qside[st]])
+        ns = np.array([qsum(q, 'idx') for q in qside[st]])
         log(f'strip {st}: {len(ns)} queries, query orderings median {np.median(ns):.0f} (max {ns.max()}), '
-            f'query side {np.median([q["ms"] for q in qside[st]]):.1f} ms median')
+            f'query side {np.median([qsum(q, "ms") for q in qside[st]]):.1f} ms median')
     rdir = f'{OUT}/pieces_runs/{a.tag}'
     for st in a.strips:
         os.makedirs(f'{rdir}/s{st}', exist_ok=True)
@@ -129,8 +142,8 @@ def main():
                 qvariant=a.qvariant, count_variant=a.count_variant, B=a.B, order=a.order, overlap=a.overlap,
                 exclude_flight=a.exclude_flight, single=a.single, part=a.part, strips=a.strips, n=grid.n.tolist(),
                 map_dir=a.map_dir, lo=grid.lo.tolist(), hi=grid.hi.tolist(), map_dir_pieces=mdir_pieces,
-                prefixes=[p for p in PREFIXES if p <= a.B], form=a.form, form_numbers=form.numbers,
-                ktuples=dict(form.__dict__), every=a.every, limit=a.limit, scale_test=a.scale_test,
+                prefixes=[p for p in PREFIXES if p <= a.B], form=a.form, form_numbers=[f.numbers for f in forms] if len(forms) > 1 else form.numbers,
+                ktuples=dict(form.__dict__), every=a.every, offset=a.offset, limit=a.limit, scale_test=a.scale_test,
                 srange=a.srange if form.free else None, swidth=a.swidth if form.free else None)
     json.dump(meta, open(f'{rdir}/meta.json', 'w'), indent=1, default=str)
     first = True
@@ -159,7 +172,8 @@ def main():
                 raise SystemExit(f'piece {p}: directions or count set not complete')
             c01 = (z['c0'], z['c1'], p)
         read_s = time.perf_counter() - tl
-        ms = KT.map_side(x, md, form, cfg, own=own, ids=ids, select=sel)
+        ms = [KT.map_side(x, md, f, cfg, own=own, ids=ids, select=sel) for f in forms] if len(forms) > 1 else \
+            KT.map_side(x, md, form, cfg, own=own, ids=ids, select=sel)
         return dict(x=x, md=md, cnt=cnt, own=own, ids=ids, c01=c01, read_s=read_s, ms=ms,
                     host_s=time.perf_counter() - tl)
 
@@ -186,7 +200,7 @@ def main():
         nxt = next(todo, None)
         fut = ex.submit(load, nxt) if nxt is not None else None
         x, md, cnt, read_s = L['x'], L['md'], L['cnt'], L['read_s']
-        pe = KT.KPiece(x, md, form, cfg, select=sel, own=L['own'], ids=L['ids'], count_x=cnt[0], count_dir=cnt[1],
+        pe = KT.KPiece(x, md, fspec, cfg, select=sel, own=L['own'], ids=L['ids'], count_x=cnt[0], count_dir=cnt[1],
                        ms=L['ms'])
         del L['ms']
         pe.c0, pe.c1, pe.p = L['c01']
@@ -199,7 +213,7 @@ def main():
             f'GPU load {pe.load_s:.1f} s, map on GPU {pe.map_bytes / 2 ** 20:.0f} MB')
         if first:                                        # warm-up (kernel compilation), not recorded
             st0 = a.strips[0]
-            be.q = qside[st0][0]
+            be.set_query(qside[st0][0])
             r = Qs[st0][0]
             if form.free:
                 KT.run_piece_scale(pe, PC.lift(r['q']), min(a.B, 64), a.order, (8,), truth=None, qdir=r['qdir'],
@@ -212,7 +226,7 @@ def main():
             res = []
             tq = time.perf_counter()
             for r, q in zip(Qs[st], qside[st]):
-                be.q = q
+                be.set_query(q)
                 be.last = dict(n_all=0, n_test=0, n_voting=0, probes=0)
                 inside = bool(grid.index(r['t'][None])[0] == p)
                 prefixes = tuple(b for b in PREFIXES if b <= a.B)
@@ -227,6 +241,7 @@ def main():
                                      count_q=(r['cq'], r['cqd']), batch=a.batch)
                 o['candidates_dir'] = int(be.last['n_voting'])
                 o['k_test'] = int(be.last['n_test'])
+                o['per_form'] = list(be.last.get('per_form', []))
                 res.append(o)
             arr = pack(res, a.B)
             if form.free:
@@ -236,11 +251,13 @@ def main():
                 arr['g_scale'] = gsc
                 arr['slices'] = np.array([o['slices'] for o in res])
             arr['frame'] = np.array([r['frame'] for r in Qs[st]])
-            arr['k_sets'] = np.array([q['sets'] for q in qside[st]])
-            arr['k_orderings'] = np.array([len(q['idx']) for q in qside[st]])
-            arr['k_probes'] = np.array([len(q['key']) for q in qside[st]])
+            arr['k_sets'] = np.array([qsum(q, 'sets') for q in qside[st]])
+            arr['k_orderings'] = np.array([qsum(q, 'idx') for q in qside[st]])
+            arr['k_probes'] = np.array([qsum(q, 'key') for q in qside[st]])
+            if len(forms) > 1:                         # voting candidates of each form
+                arr['k_voting_forms'] = np.array([o.get('per_form', [0] * len(forms)) for o in res])
             arr['k_test'] = np.array([o['k_test'] for o in res])
-            arr['q_ms'] = np.array([q['ms'] for q in qside[st]])
+            arr['q_ms'] = np.array([qsum(q, 'ms') for q in qside[st]])
             np.savez(f'{rdir}/s{st}/{p:04d}.tmp.npz', info=json.dumps(info, default=float), **arr)
             os.replace(f'{rdir}/s{st}/{p:04d}.tmp.npz', f'{rdir}/s{st}/{p:04d}.npz')
             log(f'piece {p} s{st}: {len(res)} queries {time.perf_counter() - tq:.1f} s, enumerated median '
