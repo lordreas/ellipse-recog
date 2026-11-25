@@ -214,7 +214,29 @@ run `tk-tune-B24.8km-P5o200-k2-rel01-key-all`). Rows on 102 queries are compared
 queries (`tk_table.py --subset-of`). Found = today's rule at 8 bins; true in best 100 / 300 = ORACLE, tail order
 (count order in brackets).
 
-AT_SCALE_TABLE
+All 204 tune queries unless marked (102 = every second query):
+
+| Map | Form (run) | Numbers | Voting candidates per query | Found (8 bins) | True in best 100 / 300, tail order (count order) | Control answers | Engine time per query (own load) |
+|---|---|---|---|---|---|---|---|
+| 625 km2 | triples, reference (`pc-tune-B12.5km-P5-dircd12k-h25`) | 3 + 3 | 12.6 M | 73 | 174 / 176 (162 / 167) | 0 | 2.3 s |
+| 625 km2 | triples t12q4k of the agent "key" (`ky-tune-B12.5km-P5-dircd12k-h25-kbL-t12q4k`) | 3 + 3 | 26.1 M | 81 | 186 / 187 (170 / 183) | 0 | 12.7 s |
+| 625 km2 | pairs (`tk-tune-B12.5km-P5-k2-rel01-key`) | 1 + 2 | 51.8 M | 59 | 179 / 179 (175 / 178) | 0 | 8.1 s |
+| 625 km2 | triples, query scale x 0.97 (`tk-tune-B12.5km-P5-k3-fit-qs0.97`) | 3 + 3 | 13.0 M | 68 | 179 / 184 (166 / 179) | 0 | 3.4 s |
+| 625 km2 | scale-free triple, scale unknown 0.5-2 (`...-k3f-rel012-r0.06`) | 2 + 3 | 16.6 M | 66 | 146 / 146 (141 / 145) | 0 | 37.7 s |
+| 625 km2 | scale-free triple, prior 0.92-1.04, 3% slices (`...-k3f-rel012-r0.06-narrow`) | 2 + 3 | 2.8 M | 80 | 149 / 149 (149 / 149) | 0 | 5.3 s |
+| 2,460 km2 | triples, reference (`pc-tune-B24.8km-P5o200-dircd12k-h25`) | 3 + 3 | 70.7 M | 54 | 158 / 166 (143 / 154) | 0 | 7.1 s |
+| 2,460 km2 | triples t12q4k (`ky-tune-B24.8km-P5o200-dircd12k-h25-kbL-t12q4k`) | 3 + 3 | 145.5 M | 54 | 172 / 179 (155 / 165) | 0 | 28.5 s |
+| 2,460 km2 | pairs, joined halves (`tk-tune-B24.8km-P5o200-k2-rel01-key-all`) | 1 + 2 | 159.9 M | 58 | 173 / 177 (161 / 173) | 0 | 31.5 s |
+| 2,460 km2 (102) | triples, reference, the same 102 queries | 3 + 3 | 71.5 M | 27 | 80 / 85 (75 / 80) | 0 | 7.1 s |
+| 2,460 km2 (102) | pairs, first half (`tk-tune-B24.8km-P5o200-k2-rel01-key`) | 1 + 2 | 160.3 M | 26 | 87 / 89 (84 / 88) | 0 | 36.0 s |
+| 2,460 km2 (102) | triples + 2 direction differences (`...-k3-diff12`) | 3 + 2 | 353.2 M | 29 | 84 / 85 (77 / 80) | 0 | 61.4 s |
+| 2,460 km2 (102) | 4 points + 4 directions, no cap (`...-k4-rel0123-q99999`) | 5 + 4 | 10.5 M | 26 | 70 / 75 (66 / 69) | 0 | 56.0 s |
+K3F2460_ROW
+T12CAL_ROW
+
+0 wrong place in every row. The t12q4k rows: the run files of the agent "key"; the tail-order lists made by me with
+`pc_order.py` under the run ids `tk-ky625-t12q4k` and `tk-ky2460-t12q4k` (the same rule as its own lists).
+
 
 Reading:
 - **The pairs gain with the map size.** 100 km2: 170 against 174 for the triples (tail, best 100); 625 km2: 179 against
@@ -228,6 +250,58 @@ Reading:
 - The triples with 2 direction differences (5 numbers) at 2,460 km2 (102 queries): 84 / 85 (tail), found 29, against
   80 / 85 and 27 for the reference: no clear difference on 102 queries; at 100 km2 they were below (155 against 174).
 - The scale-free triple (section 6) at 625 km2: 146 / 146 (tail), found 66, against 174 / 176 and 73 with the known scale.
+
+## 8. The comparison table of the night (lead's request; tune, single images, all 204 queries, tail order)
+
+Lists of 1,000 hypotheses per query in the binomial-tail order of `scripts/aerial/pc_order.py`, the first 100 and 300
+used. Image check: the frozen protocol (`scripts/aerial/ic_protocol.sh` steps through `scripts/aerial/tk_ic2.sh`;
+gradient rule, threshold 5.057 for single images, the RoMa stage n3 > 16 on the acceptances) with the control by
+omission of the flight pieces; scored with NMAX = 300 (the counts at N = 100 and 300 equal those of NMAX = 1,000).
+Protocol files `data/work/demos/aerial/imgcheck/protocol_<id>-g512-s0-ordnfa.md`. Voting candidates and engine time:
+medians per query, a merged row = the per-query sum of its two runs; each run measured under its own load (mine 4 to
+5 times the per-piece time of last night's reference runs). Tables: `scripts/aerial/tk_compare.py --map 625|2460`
+(`results/tk-compare-625.md`, `tk-compare-2460.md`).
+
+**Merge rules** (`scripts/aerial/tk_merge_lists.py`; no ground truth): (d) and (e), the lead's rule: the hypotheses of
+both lists ordered by the tail score; a hypothesis within 5 m and 5 deg of a better one is dropped (the tail score is
+comparable: same dense count with the direction test, same count set for the chance rate). (d') and (e'), the rank
+merge: the two lists alternate by rank (A1, B1, A2, B2, ...), the same dropping. The rank merge was added after the
+ORACLE coverage on the tune part showed that at 2,460 km2 the score merge puts fewer true places into the first 100
+than the pair list alone (168 against 173): the triples' wrong groups have higher tail scores than the pairs' true
+groups. It is a choice made on the tune part with the ORACLE coverage; at 625 km2 both rules give the same coverage.
+
+**625 km2** (ids `tk625-ref`, `tk625-t12`, `tk625-k2`, `tk625-mk2ref`, `tk625-mk2t12`; with RoMa: found at N = 100 /
+300: (a) 167 / 169, (b) 178 / 180, (c) 169 / 170, (d) 177 / 180, (e) 182 / 183; 0 wrong place, 0 control in all):
+
+| List | True in best 100 / 300 (ORACLE) | Image check N = 100: found / near / wrong / control acc. | N = 300: found / near / wrong / control acc. | Voting candidates per query | Engine time per query |
+|---|---|---|---|---|---|
+| (a) triples, reference | 174 / 176 (of 204) | 172 / 1 / 0 / 0 | 174 / 1 / 0 / 0 | 12.6 M | 2.3 s |
+| (b) triples t12q4k (key) | 186 / 187 (of 204) | 185 / 1 / 0 / 0 | 185 / 1 / 0 / 0 | 26.1 M | 12.7 s |
+| (c) pairs | 179 / 179 (of 204) | 173 / 1 / 0 / 0 | 173 / 1 / 0 / 1 | 51.8 M | 8.1 s |
+| (d) merged (c) + (a) | 184 / 188 (of 204) | 183 / 1 / 0 / 0 | 186 / 1 / 0 / 0 | 65.7 M | 10.4 s |
+| (e) merged (c) + (b) | 190 / 193 (of 204) | 189 / 1 / 0 / 0 | 190 / 1 / 0 / 0 | 76.8 M | 20.9 s |
+| (d') rank merge (c) + (a) | 185 / 188 (of 204) | - | - | 65.7 M | 10.4 s |
+| (e') rank merge (c) + (b) | 190 / 193 (of 204) | - | - | 76.8 M | 20.9 s |
+| (f) triples, query scale x 0.97 | 179 / 184 (of 204) | - | - | 13.0 M | 3.4 s |
+
+The near answer of rows (a), (b), (d), (e): frame 12891 (te 1.69 m, re 7.97 deg in (a), (d); 1.40 m, 7.41 deg in (b),
+(e)): the right place with a heading error over the 5 deg rule; row (c): frame 1941 (te 2.92 m, re 5.01 deg). The one
+control acceptance of row (c) at N = 300 is refused by the RoMa stage. Rows (d'), (e') and (f) at 625 km2 were not
+image-checked (the same coverage as (d), (e); no further 625 km2 variants by the lead's order).
+
+**2,460 km2** (ids: (a) last night's `tune-B24.8km-P5o200-dircd12k-h25` (NMAX = 1,000), (b) `tk2460-t12`, (c)
+`tk-tune-B24.8km-P5o200-k2-rel01-key-all`, (d) `tk-tune-B24.8km-P5o200-mergedk2k3`, (e) `tk2460-mk2t12`, (d')
+`tk2460-mrrk2k3`, (e') `tk2460-mrrk2t12`; with RoMa: found at N = 100 / 300: (a) 150 / 158, (b) 166 / 173, (c) 167 /
+169, (d') 172 / 179, (e') 176 / 183; 0 wrong place, 0 control in all):
+
+TABLE2460
+
+Reading:
+- **The best list, the rank merge of pairs and t12q4k triples (e'), finds 182 / 188 of 204 at N = 100 / 300 with the
+  image check, against 156 / 164 for last night's list (a)**, with 0 wrong place and 0 control acceptances; with RoMa
+  176 / 183 against 150 / 158. It costs the voting candidates of both runs (304 M per query against 71 M).
+- The pairs alone (c) find 170 / 173, the t12q4k triples alone (b) 171 / 178; their union is the gain.
+- The lead's score merge (e) finds 175 / 181: below the rank merge (e') at 2,460 km2, equal at 625 km2.
 
 ## 9. The tuple forms for LiDAR (not run; no engine file changed)
 
@@ -250,6 +324,29 @@ For the LiDAR engine (`methods/ours_gpu.py`, the triple path) the k-tuple front 
 fit, vote, regroup and count kernels stay as they are. Not measured on LiDAR: the satellite result (sections 3 to 5:
 4-point tuples lose the queries with few landmarks found again) would apply wherever the re-detection rate is low.
 
+## 10. Cost (per km2 of map and per query)
+
+Map tuples of the 100 km2 single map (`results` piece files of the `tk_h5000_single_*` runs; sets = formed before the
+canonical order and the stop list; rows = after the 20% stop list, pairs in both orderings; GPU = the k-tuple layout
+with stored float32 numbers, which the reference does not store (it recomputes the triple's numbers: 18 bytes per
+triple); build = one core, host):
+
+| Form | Sets formed | Map rows | Rows per km2 | GPU MB | Bytes per row | Build s | Query orderings (median) | Query side ms |
+|---|---|---|---|---|---|---|---|---|
+| `k2-rel01-key` | 1,625,362 | 2,600,580 | 26,006 | 150 | 61 | 2 | 241 | 0.2 |
+| `k3-fit` | 7,947,724 | 6,358,197 | 63,582 | 278 | 46 | 31 | 1,278 | 2.4 |
+| `k3-fit-q99999` | 7,947,724 | 6,358,197 | 63,582 | 278 | 46 | 20 | 1,430 | 2.4 |
+| `k4` | 17,868,407 | 14,294,826 | 142,948 | 721 | 53 | 67 | 1,219 | 7.9 |
+| `k4-rel0123-q99999` | 17,868,407 | 14,294,826 | 142,948 | 939 | 69 | 66 | 3,222 | 18.3 |
+| `k5-q99999` | 24,093,591 | 19,275,956 | 192,760 | 1,632 | 89 | 207 | 4,785 | 212.4 |
+| `k3f-rel012-r0.06` | 7,947,724 | 6,358,186 | 63,582 | 351 | 58 | 21 | 1,201 | 2.4 |
+
+Per query (2,460 km2, medians, sums over 100 pieces, under load): pairs 401 M enumerated / 160 M voting, 31 s; triples
+t12q4k 146 M voting (the agent "key"'s run with the directions in its key), 28.5 s; the reference 71 M voting, 7.1 s
+(last night's load); the merged list adds both. GPU per piece job: 0.5 to 2.5 GB for pairs and triples, up to 5.5 GB
+for the dense pieces of the 4-point form without the query cap (layout build); host peak 2 to 6.3 GB (5 points). The
+pieces of a 4- or 5-point map are built at load (20 to 70 s per 25 km2 piece on one core, in a thread one piece ahead).
+
 ## 11. Commands (from the worktree root; tune part only)
 
     export BOREAS_ROOT=/home/leonard/git/ellipse-recog/data/boreas WORK_ROOT=/home/leonard/git/ellipse-recog/data/work
@@ -268,3 +365,44 @@ fit, vote, regroup and count kernels stay as they are. Not measured on LiDAR: th
     env -u PYTHONPATH uv run python scripts/aerial/tk_plot.py <table.csv>                 # the plot
     NMAX=1000 NS="100 300" bash scripts/aerial/tk_ic.sh <run id prefix> ordnfa           # image check (frozen protocol)
     env -u PYTHONPATH uv run pytest -q -p no:warnings tests/test_ktuples.py
+
+## 12. What does not work, what was not done, open decisions
+
+What does not work (measured):
+- **4 and 5 points.** At equal voting candidates the triples cover more queries (section 5): 4 points + 4 directions
+  saturate at 146-150 of 204 at 100 km2 (triples 174) and give 70 / 75 of 102 at 2,460 km2 (reference 80 / 85); 5
+  points 96 at 100 km2. Measured reason: the weak queries have few corners found again; a 4-point tuple needs four of
+  them (ORACLE: the true bin of the lost queries has 4 votes, the triples' 10). The 512th chance bin of a 25 km2 piece
+  has 4 votes with 4-tuples, not the 17-28 of the "dims" model.
+- **The query cap of 1,024 largest-span tuples** removes most 4-tuples that the map builds (44 -> 12 against 160 -> 110
+  without the cap, ORACLE). For triples it costs about a quarter of the true triples but no coverage at 100 km2.
+- **More tolerance for 4 points** (3.5 m, 15 deg): more true tuples (21 -> 43, ORACLE), no more covered queries.
+- **One vote of pairs and triples** (same bins): 183 / 184 at 100 km2 against 187 / 188 for the merged list of the two
+  separate runs; the true bin does not gain against the 512th bin. Not run at 2,460 km2.
+- **The score merge at 2,460 km2**: 168 / 178 against 179 / 185 for the rank merge (pairs + reference).
+- **The scale-free triple** (unknown flight height): 143 at 100 km2 and 146 at 625 km2 against 174 with the known scale;
+  the scale-free key (no length number) lets in more chance candidates. Found by today's rule 85 / 66 against 107 / 73.
+- **A constant scale factor 0.97** lifts the lists (179 / 184 against 174 / 176 at 625 km2) but today's rule answers 68
+  against 73: the queries whose own best scale is above 1 lose their ratio (section 6).
+- Nine run attempts stopped with CUDA out-of-memory when the card was full (all agents) or at my per-job cap (dense pieces of
+  the 4-point form): all were resumed or rerun; every evaluated run read all its pieces (column `pieces` of
+  `tk_table.py`).
+
+Not done:
+- Strips of 7 (4,096 query tuples): not run (time went to the lead's comparison table).
+- `k3` (3 numbers, no direction) at 100 km2: needs more than the 4.5 GB cap of a job; `k4-drop4`, `k4-fit` without the
+  cap, 5 points at 625 / 2,460 km2, `k3-diff1` at 2,460 km2: dropped by the lead's priorities.
+- The scale-free 4-point form without the cap; the known-scale vote with a per-group similarity refit only in the count
+  (would combine the coverage of the known-scale key with the found count of the narrow scale search; not run: no
+  further 625 km2 variants by the lead's order).
+- The image check with the fitted or calibrated scale: the image check has no scale parameter (it warps the drone image
+  with the measured height); calibrated lists were checked unchanged.
+- LiDAR: no run (no engine file changed); section 9 says how the forms map to 3D.
+- Report part: not run (rule 2).
+
+Open decisions:
+- The list for the image check: the rank merge of pairs and t12q4k triples (182 / 188 at 2,460 km2 on tune) costs both
+  runs (304 M voting candidates per query); the pairs alone (170 / 173) or the t12q4k triples alone (171 / 178) cost
+  half. The merge rule (rank, chosen on tune with the ORACLE coverage) would need the report part to confirm.
+- The query scale: a constant 0.97 or a per-query scale; a per-query similarity refit inside the known-scale method is
+  the next test.
