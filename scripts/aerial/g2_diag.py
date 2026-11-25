@@ -30,6 +30,7 @@ def main():
     ap.add_argument('--name', required=True)
     ap.add_argument('--score', required=True)
     ap.add_argument('--N', type=int, default=300)
+    ap.add_argument('--rule', default='tail', help='decision rule of g2_eval for the decision misses')
     a = ap.parse_args()
     d = E.load(a.name)
     base = a.name.rsplit('-', 1)[0]                    # tk2460-t12-s0 of tk2460-t12-s0-rts
@@ -75,6 +76,29 @@ def main():
                   'true_c2', 'true_scale', 'true_list_te', 'true_list_re', 'true_ref_te', 'true_ref_re',
                   'oracle_score', 'oracle_c2', 'oracle_scale', 'n']].round(2).to_string(index=False))
     print('wrote', path)
+    # decision misses: the true place is the answer but the rule refuses it; and queries without the true place in
+    # the list: would the check from the true pose (ORACLE) pass the same threshold?
+    c = E.load(a.name.replace('-s0-', '-s0-nim-').replace('-s3-', '-s3-nim-'))
+    df2, _, thr = E.evaluate(d, c, a.score, a.N, a.rule)
+    th = np.where(np.arange(len(j)) % 2 == 0, thr['odd'], thr['even'])
+    tf = df2.true_first.to_numpy()
+    acc = df2.accepted.to_numpy()
+    inn = df2.true_in_N.to_numpy()
+    k = np.where(j >= 0, j, 0)
+    pick = lambda key: d[key][np.arange(len(j)), k]  # noqa: E731
+    lines = []
+    for lab, m in (('true answer, accepted', tf & acc), ('true answer, refused', tf & ~acc)):
+        lines.append(f'  {lab}: {int(m.sum())}; median score {np.median(s1[m]):.1f}, count at 2 m '
+                     f'{np.median(pick("c2")[m]):.0f} of {np.median(pick("n")[m]):.0f} corners, found-again share '
+                     f'{np.median((pick("c2") / pick("n"))[m]):.2f}, strong corners hit '
+                     f'{np.median(pick("hit_strong")[m]):.2f}, map density {np.median(pick("rho")[m]):.0f} per km2, '
+                     f'direction share {np.median(pick("fdir")[m]):.2f}')
+    m = ~inn
+    lines.append(f'  true place not in the first {a.N}: {int(m.sum())}; ORACLE check from the true pose above the '
+                 f'threshold: {int((so[m] > th[m]).sum())}; median ORACLE score {np.median(so[m]):.1f}, count '
+                 f'{np.median(od["c2"][m]):.0f} of {np.median(od["n"][m]):.0f}')
+    print(f'decision rule {a.rule} (thresholds even-cal {thr["even"]:.1f}, odd-cal {thr["odd"]:.1f}):')
+    print('\n'.join(lines))
 
 
 if __name__ == '__main__':

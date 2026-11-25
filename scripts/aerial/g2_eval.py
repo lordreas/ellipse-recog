@@ -29,7 +29,8 @@ from ellipse_recog.aerial.data import OUT
 RES = f'{OUT}/results'
 RUNS = f'{OUT}/pieces_runs'
 TRUTH = {0: f'{RUNS}/ky_h24800_p5o200_dircd12k_h25_kbL_t12q4k_b512/s0/queries.npz',
-         3: f'{RUNS}/tk_h24800_p5o200_s3q8k_t12_kbL_b512/s3/queries.npz'}
+         3: f'{RUNS}/tk_h24800_p5o200_s3q8k_t12_kbL_b512/s3/queries.npz',
+         'tk625': f'{RUNS}/ky_h12500_p5_dircd12k_h25_kbL_t12q4k_b512/s0/queries.npz'}
 FOUND_M, FOUND_DEG, WRONG_M, GAP_M = 10.0, 5.0, 50.0, 10.0
 
 # named scores: expressions of the statistics (arrays queries x N)
@@ -64,7 +65,7 @@ def load(name: str, truth_t=None, truth_h=None):
     if os.path.exists(rp):                            # ring uniqueness of the best hypotheses (g2_ring.py)
         r = np.load(rp)
         d['ring'] = {k: r[k] for k in r.files}
-    qz = np.load(TRUTH[int(d['strip'])])
+    qz = np.load(TRUTH['tk625' if name.startswith('tk625') else int(d['strip'])])
     assert np.array_equal(qz['frame'][:len(d['frame'])], d['frame'])
     tt, th = qz['t'][:len(d['frame'])], np.arctan2(qz['R'][:, 1, 0], qz['R'][:, 0, 0])[:len(d['frame'])]
     # refined pose (no refit: the list pose)
@@ -172,7 +173,7 @@ def tail_threshold(score, d, rows, N, p_query=1e-3, q_u=0.99):
 
 def dvalue(x, sc, j, s1, g1, rule: str, N: int):
     """The value of the answer that a rule tests against its threshold."""
-    if rule in ('abs', 'tail'):
+    if rule == 'abs' or rule.startswith('tail'):
         return s1
     if rule == 'gap':
         return g1
@@ -206,8 +207,9 @@ def evaluate(d, c, expr: str, N: int, rule: str):
     halves = {'even': np.arange(0, Qn, 2), 'odd': np.arange(1, Qn, 2)}
     thr = {}
     for h, rows in halves.items():
-        if rule == 'tail':
-            thr[h] = max(tail_threshold(sc, d, rows, N), tail_threshold(scc, c, rows, N))
+        if rule.startswith('tail'):                    # tail[<p>]: false acceptances per query (default 1e-3)
+            pq = float(rule[4:]) if len(rule) > 4 else 1e-3
+            thr[h] = max(tail_threshold(sc, d, rows, N, pq), tail_threshold(scc, c, rows, N, pq))
         else:
             w = [v[q] for q in rows if j[q] >= 0 and d['rdist'][q, j[q]] > WRONG_M]
             w += [vc[q] for q in rows if jc[q] >= 0]

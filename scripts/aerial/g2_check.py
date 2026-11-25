@@ -76,7 +76,8 @@ def main():
     ap.add_argument('--name', required=True)
     ap.add_argument('--workers', type=int, default=5)
     ap.add_argument('--limit', type=int, default=0, help='first queries only (timing)')
-    ap.add_argument('--half', type=float, default=24800.0)
+    ap.add_argument('--half', type=float, default=24800.0, help='half size of the map box (m): 24800 = 2,460 km2, '
+                    '12500 = 625 km2 (the corners of the 24800 cache inside the smaller box)')
     ap.add_argument('--prm', default='', help='key=value,... overrides of check2.DEFAULTS')
     a = ap.parse_args()
     prm = {}
@@ -86,7 +87,7 @@ def main():
     t0 = time.time()
     z = dict(np.load(f'{RES}/{a.list}.npz'))
     nq = len(z['frame']) if not a.limit else a.limit
-    cmap = C2.CornerMap.load(path_for('harris05_d12k_ow4', a.half))
+    cmap = C2.CornerMap.load(path_for('harris05_d12k_ow4', 24800.0), keep_half=None if a.half >= 24800 else a.half)
     print(f'map corners {len(cmap.x)} ({cmap.nbytes / 1e6:.0f} MB), loaded in {time.time() - t0:.0f} s', flush=True)
     t1 = time.time()
     Qs = load_queries(z['frame'][:nq], a.strip)

@@ -64,9 +64,19 @@ class CornerMap:
         self.end = np.r_[self.start[1:], len(self.key)]
 
     @classmethod
-    def load(cls, path: str, drop_boxes=None):
+    def load(cls, path: str, drop_boxes=None, keep_half: float | None = None):
+        """``keep_half``: only the corners of the smaller map box of +-keep_half metres around the centre of the
+        flight area (the box of ``piece_count_set`` for that half size)."""
         z = np.load(path)
         x, d, s = z['x'], z['d'], z['s']
+        if keep_half is not None:
+            from .satmap import REPO
+            import sys
+            sys.path.insert(0, os.path.join(REPO, 'scripts', 'aerial'))
+            from bigmap_frontend import CENTRE, E0, N0
+            shift = np.array([E0, N0]) - z['origin']      # the georeference shift subtracted from the corners
+            keep = np.all(np.abs(x + shift - np.asarray(CENTRE)) <= keep_half, axis=1)
+            x, d, s = x[keep], d[keep], s[keep]
         if drop_boxes:                                  # control: corners inside these boxes are not in the map
             keep = np.ones(len(x), bool)
             for lo, hi in drop_boxes:

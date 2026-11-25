@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Second geometric check (agent geo2) of the stored tune lists, N = 300, single images and strips of 7, each with its
 # not-in-map control. Variants (VARS): nore = no refit (the counts at the list pose), rt = refit without scale,
-# rts = refit with scale 0.93-1.03 (the default of check2.DEFAULTS).
+# rts = refit with scale 0.93-1.03 (the default of check2.DEFAULTS); label=prm for other parameters.
 #   bash scripts/aerial/g2_runs.sh [tk2460] [N]
 set -euo pipefail
 SIZE=${1:-tk2460}
@@ -15,7 +15,7 @@ for v in $VARS; do
     nore) P="iters=0" ;;
     rt) P="s_range=1:1" ;;
     rts) P="" ;;
-    *) P="${v#*=}" ;;
+    *) P="${v#*=}"; v="${v%%=*}" ;;          # label=key=value,key=value
   esac
   for q in "-t12-g512-s0:0:" "s-t12-g512-s3:3:s"; do
     IFS=: read -r body strip sfx <<< "$q"
