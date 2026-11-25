@@ -15,11 +15,20 @@ drive, one per 2 m, scan points 2.5-80 m from the sensor, motion-compensated, pl
 tiles of 200 x 200 counts in data/work/demos/limits/fig/density_<map split>_c0.5.npz. The thin dark line is the map
 drive (map keyframes).
 
-Whole route: `boreas_found_map.png`, `freeway_found_map.png`: every query within the map window (map drive + margin;
-cell 1 m and 20 m). Zooms (`*_found_map_zoom1.png`, `*_zoom2.png`; 400 m squares cut down to the content, 0.5 m
-cells): Glen Shields: the squares with the most misses (the second at least 300 m from the first); freeway: zoom 1 =
-the square with the most misses of the same-direction set FA, zoom 2 = the square where the other carriageway (FC) is
-found and missed in equal parts (largest min(found, missed)), at least 2 km from zoom 1.
+Freeway: direction of travel per scan from `scripts/boreas/freeway_direction.py` (heading of the query against the
+heading of the nearest map keyframe: under 90 deg = same direction as the map drive, 90 deg or more = opposite); the
+scans of other drives (set FN, Glen Shields) are in neither direction and are not drawn in the freeway figures.
+
+Whole route: `boreas_found_map.png` (every query within the map window: map drive + margin, cell 1 m);
+`freeway_found_map_same.png`, `freeway_found_map_opposite.png` (the freeway scans of one direction each; 10 m cells,
+about 10 m per pixel and markers of about 5 pixels, so that a run of misses of 100 m or more shows at full size; the
+map drive under the markers). The single freeway figure of both directions (`freeway_found_map.png`) is no longer
+written.
+Zooms (`*_found_map_zoom1.png`, `*_zoom2.png`; 400 m squares cut down to the content, 0.5 m cells): Glen Shields: the
+squares with the most misses (the second at least 300 m from the first); freeway: zoom 1 = the square with the most
+misses of the same-direction set FA, zoom 2 = the square where the other carriageway (FC) is found and missed in equal
+parts (largest min(found, missed)), at least 2 km from zoom 1; both directions drawn (circle = same direction,
+triangle = opposite direction).
 """
 from __future__ import annotations
 
@@ -34,12 +43,15 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 from matplotlib.colors import LogNorm  # noqa: E402
+from matplotlib.ticker import MultipleLocator  # noqa: E402
 from scipy.spatial import cKDTree  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / 'src'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ellipse_recog.boreas import splits as splits_mod  # noqa: E402
 from ellipse_recog.boreas.paths import work_root  # noqa: E402
+from freeway_direction import direction  # noqa: E402
 
 W = work_root()
 FIG = W / 'demos' / 'limits' / 'fig'
@@ -52,6 +64,10 @@ N = int(TILE / CELL)
 ZOOM = 400.0
 MISS_SCALE = {'gs': 1.6, 'fw': 1.0}                               # missed marker size against found
 GREEN, RED, LINE = '#1fb84f', '#ff2020', '#0a2d9c'
+# freeway direction -> (marker in the zooms, size factor, name in the zoom legend, name in the whole-route heading)
+DIRS = {'same': ('o', 1.0, 'same direction', 'same direction as the map drive'),
+        'opposite': ('^', 1.4, 'opposite direction', 'opposite direction to the map drive')}
+FW_AXES_W = 6.6                                                    # whole-route freeway axes width (in): ~10 m per pixel
 
 
 # ---- backdrop -------------------------------------------------------------------------------------------------
@@ -152,6 +168,19 @@ def markers(ax, q: pd.DataFrame, size: float, lw: float, miss_scale: float = 1.0
         ax.scatter(s.x, s.y, s=size * 2, marker='x', c='black', linewidths=1.2, zorder=5, label=f'wrong place ({len(s)})')
 
 
+def markers_dir(ax, q: pd.DataFrame, size: float, lw: float):
+    """Freeway zooms: both directions, circle = same direction, triangle = opposite direction; green = found, red =
+    missed; four legend entries with the counts drawn (wrong place on top, if any)."""
+    for dn, (mk, f, lab, _) in DIRS.items():
+        for cls, colour, z in (('found', GREEN, 3), ('missed', RED, 4)):
+            s = q[(q.direction == dn) & (q.cls == cls)]
+            ax.scatter(s.x, s.y, s=size * f, marker=mk, c=colour, edgecolors='black', linewidths=lw, zorder=z,
+                       label=f'{lab}, {cls} ({len(s)})')
+    s = q[q.cls == 'wrong']
+    if len(s):
+        ax.scatter(s.x, s.y, s=size * 2, marker='x', c='black', linewidths=1.2, zorder=5, label=f'wrong place ({len(s)})')
+
+
 def drive(m: pd.DataFrame) -> np.ndarray:
     """(2, n) line of the map keyframes, broken where two keyframes in a row are more than 10 m apart (the outbound
     map leaves out the return leg)."""
@@ -164,38 +193,66 @@ def inside(q, box):
     return q[(q.x >= box[0]) & (q.x <= box[2]) & (q.y >= box[1]) & (q.y <= box[3])]
 
 
-def save(fig, ax, title, path):
+def save(fig, ax, title, path, ncol=4, markerscale=1.5, order=None):
+    """``order``: legend entries in this order of drawing (the rest after them); columns are filled top down."""
     fig.tight_layout()
     ah = ax.get_position().height * fig.get_figheight()           # axes height (in): legend 0.45 in below the axes
-    ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.45 / ah), ncol=4, fontsize=9, frameon=False,
-              markerscale=1.5)
+    h, lab = ax.get_legend_handles_labels()
+    idx = list(order or []) + [i for i in range(len(h)) if i not in (order or [])]
+    ax.legend([h[i] for i in idx], [lab[i] for i in idx], loc='upper center', bbox_to_anchor=(0.5, -0.45 / ah),
+              ncol=ncol, fontsize=9, frameon=False, markerscale=markerscale)
     fig.suptitle(title, y=ax.get_position().y1 + 0.1 / fig.get_figheight(), va='bottom')   # 0.1 in above the axes
     fig.savefig(path, dpi=150, bbox_inches='tight')
     plt.close(fig)
     print('wrote', path)
 
 
-def whole(key, q, m, tiles):
-    _, _, stem, name, _, margin = SPLITS[key]
+def window(key, m):
+    margin = SPLITS[key][5]
     lo, hi = m[['x', 'y']].min().to_numpy() - margin, m[['x', 'y']].max().to_numpy() + margin
+    return lo, hi
+
+
+def whole(key, q, m, tiles, part=None):
+    """Whole route; ``part`` (freeway) = 'same' / 'opposite': only the scans of that direction, written to
+    `<stem>_found_map_<part>.png`."""
+    _, _, stem, name, _, _ = SPLITS[key]
+    lo, hi = window(key, m)
     box = (lo[0], lo[1], hi[0], hi[1])
     big = (hi - lo).max() > 20_000
-    k = 40 if big else 2                                          # cell 20 m (freeway) or 1 m (Glen Shields)
     s = 1000.0                                                    # axes in km
     qi = inside(q, box)
-    aw = 5.2 if big else 9.0                                      # axes width (in)
+    if part is None:
+        k = 40 if big else 2                                      # cell 20 m (freeway) or 1 m (Glen Shields)
+        aw = 5.2 if big else 9.0                                  # axes width (in)
+        qd, z_line, path = qi, 6, FIG / f'{stem}_found_map.png'
+        # freeway: small markers without an edge (an edge darkens markers of 2 pixels)
+        size, lw, ms = (7.0 if big else 9.0), (0.0 if big else 0.3), 1.5
+        title = f'{name}: LiDAR scans found on the map'
+    else:
+        # one direction: cell 10 m, about 10 m per pixel at 150 dpi, markers of about 5 pixels (50 m) without an
+        # edge, the map drive under the markers; missed on top of found; a lighter backdrop
+        k, aw = 20, FW_AXES_W
+        qd, z_line, path = qi[qi.direction == part], 2, FIG / f'{stem}_found_map_{part}.png'
+        size, lw, ms = 5.8, 0.0, 2.5
+        title = f'{name}, {DIRS[part][3]}: LiDAR scans found on the map'
     fig, ax = plt.subplots(figsize=(aw + 1.2, aw * (hi - lo)[1] / (hi - lo)[0] + 1.6))
     img, ext = render(tiles, box, k)
-    ax_img(ax, img, [e / s for e in ext], 6.0 if big else 1.6)
-    ax.plot(*drive(m) / s, c=LINE, lw=0.6, zorder=6, label='map drive')
-    # freeway: small markers without an edge (an edge darkens markers of 2 pixels)
-    markers(ax, qi.assign(x=qi.x / s, y=qi.y / s), 7.0 if big else 9.0, 0.0 if big else 0.3, MISS_SCALE[key])
+    ax_img(ax, img, [e / s for e in ext], (6.0 if part is None else 12.0) if big else 1.6)
+    if part is not None:
+        ax.yaxis.set_major_locator(MultipleLocator(5))
+    ax.plot(*drive(m) / s, c=LINE, lw=0.6, zorder=z_line, label='map drive')
+    markers(ax, qd.assign(x=qd.x / s, y=qd.y / s), size, lw, MISS_SCALE[key])
     ax.set_xlim(lo[0] / s, hi[0] / s)
     ax.set_ylim(lo[1] / s, hi[1] / s)
     ax.set_aspect('equal')
     ax.set_xlabel('east (km)')
     ax.set_ylabel('north (km)')
-    save(fig, ax, f'{name}: LiDAR scans found on the map', FIG / f'{stem}_found_map.png')
+    save(fig, ax, title, path, markerscale=ms)
+    if part is not None:
+        print(f'  {part}: {len(qd)} scans drawn, found {int((qd.cls == "found").sum())}, missed '
+              f'{int((qd.cls == "missed").sum())}, wrong place {int((qd.cls == "wrong").sum())}; outside the window '
+              f'{int((q.direction == part).sum()) - len(qd)}')
     return qi
 
 
@@ -217,16 +274,24 @@ def zoom(key, q, m, tiles, c, idx):
     fig, ax = plt.subplots(figsize=(aw + 1.2, aw * (box[3] - box[1]) / (box[2] - box[0]) + 1.4))
     img, ext = render(tiles, box, 1)
     ax_img(ax, img, ext)
-    ax.plot(*drive(m), c=LINE, lw=1.1, zorder=6, label='map drive')
-    markers(ax, qi, 34.0, 0.6, MISS_SCALE[key])
+    # freeway: the map drive under the markers (the same-direction scans lie on it)
+    ax.plot(*drive(m), c=LINE, lw=1.1, zorder=2 if key == 'fw' else 6, label='map drive')
+    if key == 'fw':                                               # both directions, other drives not drawn
+        markers_dir(ax, qi, 34.0, 0.6)
+    else:
+        markers(ax, qi, 34.0, 0.6, MISS_SCALE[key])
     ax.set_xlim(box[0], box[2])
     ax.set_ylim(box[1], box[3])
     ax.set_aspect('equal')
     ax.set_xlabel('east (m)')
     ax.set_ylabel('north (m)')
-    save(fig, ax, f'{name}: LiDAR scans found on the map, zoom {idx}', FIG / f'{stem}_found_map_zoom{idx}.png')
+    # freeway legend: column 1 found, column 2 missed (rows: same, opposite direction), column 3 map drive
+    save(fig, ax, f'{name}: LiDAR scans found on the map, zoom {idx}', FIG / f'{stem}_found_map_zoom{idx}.png',
+         ncol=3 if key == 'fw' else 4, order=[1, 3, 2, 4, 0] if key == 'fw' else None)
     print(f'  zoom {idx} box ({box[0]:.0f}, {box[1]:.0f}) - ({box[2]:.0f}, {box[3]:.0f}): by set and class',
           qi.groupby(['set', 'cls']).size().to_dict())
+    if key == 'fw':
+        print('    by direction and class', qi.groupby(['direction', 'cls']).size().to_dict())
 
 
 def in_square(pts: np.ndarray, c) -> np.ndarray:
@@ -270,7 +335,14 @@ def main():
         q = queries(key)
         m = splits_mod.load_map(split)
         tiles = density(split)
-        qi = whole(key, q, m, tiles)
+        if key == 'fw':                                           # direction per scan, from the heading (`yaw`)
+            yaw = pd.read_csv(W / 'runs' / run / 'queries.csv', usecols=['uid', 'yaw'])
+            q = q.merge(yaw, on='uid', how='left', validate='one_to_one')
+            q = q.join(direction(q, m)[['direction']])
+            print('  scans by direction and class', q.groupby(['direction', 'cls']).size().to_dict())
+            qi = [whole(key, q, m, tiles, part) for part in DIRS][0]
+        else:
+            qi = whole(key, q, m, tiles)
         print(f'  whole route: {len(qi)} of {len(q)} queries in the window; outside by set and class',
               q[~q.uid.isin(qi.uid)].groupby(['set', 'cls']).size().to_dict())
         for idx, c in enumerate(zoom_centres(key, qi), 1):        # misses within the map window only
