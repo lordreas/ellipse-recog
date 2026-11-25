@@ -48,7 +48,9 @@ def ang_diff(a, b):
     return np.degrees(np.abs((np.asarray(a) - b + np.pi) % (2 * np.pi) - np.pi))
 
 
-def load(name: str, truth_t=None, truth_h=None):
+def load(name: str, truth_t=None, truth_h=None, truth: bool = True):
+    """Statistics of ``g2_check.py`` with the list poses; ``truth=False`` (a held-out part): no truth is read and no
+    label is made (enough for ``write_list``)."""
     z = np.load(f'{RES}/g2-stats-{name}.npz')
     d = {k: z[k] for k in z.files}
     lst = np.load(f'{RES}/{str(d["list"])}.npz')
@@ -65,12 +67,14 @@ def load(name: str, truth_t=None, truth_h=None):
     if os.path.exists(rp):                            # ring uniqueness of the best hypotheses (g2_ring.py)
         r = np.load(rp)
         d['ring'] = {k: r[k] for k in r.files}
-    qz = np.load(TRUTH['tk625' if name.startswith('tk625') else int(d['strip'])])
-    assert np.array_equal(qz['frame'][:len(d['frame'])], d['frame'])
-    tt, th = qz['t'][:len(d['frame'])], np.arctan2(qz['R'][:, 1, 0], qz['R'][:, 0, 0])[:len(d['frame'])]
     # refined pose (no refit: the list pose)
     d['rt'] = np.stack([d['tx'], d['ty']], -1)
     d['rh'] = d['head']
+    if not truth:
+        return d
+    qz = np.load(TRUTH['tk625' if name.startswith('tk625') else int(d['strip'])])
+    assert np.array_equal(qz['frame'][:len(d['frame'])], d['frame'])
+    tt, th = qz['t'][:len(d['frame'])], np.arctan2(qz['R'][:, 1, 0], qz['R'][:, 0, 0])[:len(d['frame'])]
     for pre, t, h in (('l', d['lt'], d['lh']), ('r', d['rt'], d['rh'])):
         d[f'{pre}dist'] = np.hypot(*(t - tt[:, None, :]).transpose(2, 0, 1))
         d[f'{pre}dang'] = ang_diff(h, th[:, None])
@@ -279,8 +283,14 @@ def main():
     ap.add_argument('--csv', default=None, help='score whose per-query files are written')
     ap.add_argument('--write-list', default=None, help='score of the re-scored lists')
     ap.add_argument('--json', default=None, help='write all summaries to results/g2-<json>.json')
+    ap.add_argument('--no-truth', action='store_true', help='a held-out part: read no truth, evaluate nothing, '
+                    'only write the re-scored lists (--write-list, N = the largest --N)')
     a = ap.parse_args()
     cname = a.name.replace('-s0-', '-s0-nim-').replace('-s3-', '-s3-nim-')
+    if a.no_truth:
+        assert a.write_list, '--no-truth only writes the re-scored lists'
+        write_list(load(a.name, truth=False), load(cname, truth=False), a.write_list, a.name, max(a.N))
+        return
     d, c = load(a.name), load(cname)
     allsum = {}
     print(f'{a.name}: queries {len(d["frame"])}; list first true {int(d["ltrue"][:, 0].sum())}')

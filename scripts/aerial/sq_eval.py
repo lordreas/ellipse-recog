@@ -262,6 +262,42 @@ def support_rows(L, frames, blocks, motion, truth, member_sets, N_list, tols, to
     return rows
 
 
+def indep_members(blocks, units, motion, m: int, ovm: float, max_gap: int = 40, direction: str = 'past',
+                  ov_true=None) -> dict:
+    """Independent views of every query (no truth): going back from q (``direction='both'``: also forward, nearest
+    in time first, the earlier one first) at most ``max_gap`` query steps of its block, a query is taken if its
+    footprint overlap (from ``motion``) with q and with every query already taken is at most ``ovm``, until ``m``
+    are taken. Returns {q: (sorted member frames, columns)}; a query with fewer than ``m`` members is absent.
+    ``ov_true`` (ORACLE overlap): optional diagnosis column ``overlap_oracle``."""
+    ms = {}
+    for blk in blocks:
+        blk = [int(x) for x in blk]
+        for k, fq in enumerate(blk):
+            taken, ovs = [], []
+            offs = [s * g for g in range(1, max_gap + 1) for s in ((-1,) if direction == 'past' else (-1, 1))]
+            for off in offs:
+                if not 0 <= k + off < len(blk):
+                    continue
+                fw = blk[k + off]
+                o = units.overlap(fq, fw, motion)
+                if not (o <= ovm):
+                    continue
+                if all(units.overlap(t_, fw, motion) <= ovm for t_ in taken):
+                    taken.append(fw)
+                    ovs.append(o)
+                    if len(taken) == m:
+                        break
+            if len(taken) == m:
+                taken.sort()
+                gaps = [blk.index(fq) - blk.index(t_) for t_ in taken]   # > 0: earlier member
+                cols = dict(members=m, ov_max=ovm, first_gap=max(abs(g_) for g_ in gaps), delay=max(0, -min(gaps)),
+                            gaps=';'.join(map(str, gaps)))
+                if ov_true is not None:
+                    cols['overlap_oracle'] = max(ov_true(fq, t_) for t_ in taken)
+                ms[fq] = (taken, cols)
+    return ms
+
+
 def finish(df: pd.DataFrame, control: bool) -> pd.DataFrame:
     df['found'] = (~control) & df.accepted & (df.te <= FOUND_M) & (df.re <= FOUND_DEG)
     df['wrong_place'] = df.accepted & ((df.te > WRONG_M) | control)
@@ -350,32 +386,8 @@ def main():
     elif a.mode == 'indep':
         for m in a.members:
             for ovm in a.ov_max:
-                ms = {}
-                for blk in blocks:
-                    blk = [int(x) for x in blk]
-                    for k, fq in enumerate(blk):
-                        taken, ovs = [], []
-                        offs = [s * g for g in range(1, a.max_gap + 1) for s in ((-1,) if a.direction == 'past'
-                                                                                 else (-1, 1))]
-                        for off in offs:
-                            if not 0 <= k + off < len(blk):
-                                continue
-                            fw = blk[k + off]
-                            o = units.overlap(fq, fw, motion)
-                            if not (o <= ovm):
-                                continue
-                            if all(units.overlap(t_, fw, motion) <= ovm for t_ in taken):
-                                taken.append(fw)
-                                ovs.append(o)
-                                if len(taken) == m:
-                                    break
-                        if len(taken) == m:
-                            taken.sort()
-                            gaps = [blk.index(fq) - blk.index(t_) for t_ in taken]   # > 0: earlier member
-                            ms[fq] = (taken, dict(members=m, ov_max=ovm, first_gap=max(abs(g_) for g_ in gaps),
-                                                  delay=max(0, -min(gaps)), gaps=';'.join(map(str, gaps)),
-                                                  overlap_oracle=max(ov_true(fq, t_) for t_ in taken)))
-                member_sets[('m', m, ovm)] = ms
+                member_sets[('m', m, ovm)] = indep_members(blocks, units, motion, m, ovm, a.max_gap, a.direction,
+                                                           ov_true)
     dfs = {}
     for control, L in ((False, Ld), (True, Lc)):
         rows = []
