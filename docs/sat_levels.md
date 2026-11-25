@@ -12,9 +12,10 @@ step of the method). All times were measured while other agents used the GPU ("u
   after the lookup; the engine's fit, vote and count unchanged (`core/levels.py`, `aerial/levels.py`, option
   `engine.extra.levels` of `ours_gpu`, off by default; LiDAR identity 523 of 523 for both reference methods).
 - **Satellite map (tune, 204 single images): level 2 does not help.** ORACLE ceiling of level-2 triples 14-74 queries
-  (level-1 vote: 175 true groups at 100 km2); level-2 alone finds 1 at 100 km2, 2 at 625 km2 (0 wrong place, 0
-  control answers); with the level-1 fallback the found count is level 1's (106 / 73) and every query pays the
-  level-2 time on top. Pairs of objects have the higher ceiling (119-135 with all level-1 triples as objects); alone
+  (level-1 vote: 175 true groups at 100 km2); level-2 alone finds 1 / 2 / 1 at 100 / 625 / 2,460 km2 (0 wrong place,
+  0 control answers) with 7 times fewer lookup and 38-52 times fewer voting candidates than level 1; with the level-1
+  fallback the found count is level 1's (106 / 73 / 54) and every query pays the level-2 time on top (0.9 / 13 / 47 s
+  against 0.3 / 2.3 / 7.1 s per query, prototype under load). Pairs of objects have the higher ceiling (119-135 with all level-1 triples as objects); alone
   at 100 km2 (4 pieces, all 204) they find 85 (512 bins; 88 at 128) against level 1's 106 (8 bins) / 76 (512 bins),
   0 wrong place, with 4.4 times the lookup candidates, 6 times the voting candidates, a map 5 times the level-1 map
   and 11 times the time.
@@ -169,6 +170,9 @@ out (`-nim`). Times are sums over the pieces, medians, under load (level 1 was t
 | 625 km2 | level 1 `pc-tune-B12.5km-P5-dircd12k-h25` | 409 M | 12.6 M | 179 | 73 / 24 | 0 | 0 | 2.30 |
 | 625 km2 | level 2 `lv-tune-B12.5km-P5-c3t8z` | 57.7 M | 293,755 | 12 | 0 / 2 | 0 | 0 | 11.07 |
 | 625 km2 | level 2 first, fallback (8 bins) `lv-tune-B12.5km-P5-c3t8z-fb8` | | | | 73 (2 stop at level 2) | 0 | | 13.29 |
+| 2,460 km2 | level 1 `pc-tune-B24.8km-P5o200-dircd12k-h25` | 1.86 G | 70.7 M | 178 | 54 / 18 | 0 | 0 | 7.07 |
+| 2,460 km2 | level 2 `lv-tune-B24.8km-P5o200-c3t8z` | 252 M | 1.36 M | 11 | 0 / 1 | 0 | 0 | 39.8 |
+| 2,460 km2 | level 2 first, fallback (8 bins) `lv-tune-B24.8km-P5o200-c3t8z-fb8` | | | | 54 (1 stops at level 2) | 0 | | 46.9 |
 
 | 100 km2 (4 pieces of 5 km) | level-2 PAIRS of all level-1 triples, 8 nb. at >= 10 m `lv-tune-B5km-P5-pall8` | 299 M | 11.6 M | 113 | 64 / 85 (128 bins: 88) | 0 | not run | 3.77 |
 | 100 km2 (4 pieces of 5 km) | level 1, the same pieces, 2 m, without the dense count `pc-tune-B5km-P5-dir` | 35.7 M | 1.01 M | 126 (8 bins) | 75 / - | 0 | - | 0.41 |
@@ -176,6 +180,11 @@ out (`-nim`). Times are sums over the pieces, medians, under load (level 1 was t
 (The pair map of the 100 km2 box: 39.6 M pairs in 4 pieces, about 9.9 M per piece, built in 2.3 minutes per piece on
 one core with a host peak of 3.4 GB; 1.6 GB of GPU per piece. The not-in-map control of the pairs was not run: every
 piece of the 100 km2 box touches the flight area.)
+
+The level-2 map at 2,460 km2: 100 pieces, about 2.2 M level-2 triples per piece (built in 7-11 s per piece on one
+core, host peak 1.4 GB), 0.2-1 GB of GPU per piece job. Plots: `data/work/demos/aerial/fig/night2/levels_candidates.png`
+(lookup and voting candidates per query against the map area, level 1 and level 2) and `levels_time.png` (time per
+query: level 1, level 2 alone, level 2 first with the fallback); `scripts/aerial/lv_plots.py`.
 
 (The level-2 time per query is above level 1 although it enumerates 7 times fewer lookup candidates: 25 piece loads
 are shared by all queries, but per piece and query the prototype spends 0.2-0.5 s in host work and in 8 verification
