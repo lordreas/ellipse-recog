@@ -31,6 +31,12 @@ ROWS = {
          ['tk-tune-B12.5km-P5-k2-rel01-key', 'pc-tune-B12.5km-P5-dircd12k-h25']),
         ('(e) merged (c) + (b)', 'tk-tune-B12.5km-P5-mergedk2t12', 'tk625-mk2t12',
          ['tk-tune-B12.5km-P5-k2-rel01-key', 'ky-tune-B12.5km-P5-dircd12k-h25-kbL-t12q4k']),
+        ("(d') rank merge (c) + (a)", 'tk-tune-B12.5km-P5-mergedrrk2k3', 'tk625-mrrk2k3',
+         ['tk-tune-B12.5km-P5-k2-rel01-key', 'pc-tune-B12.5km-P5-dircd12k-h25']),
+        ("(e') rank merge (c) + (b)", 'tk-tune-B12.5km-P5-mergedrrk2t12', 'tk625-mrrk2t12',
+         ['tk-tune-B12.5km-P5-k2-rel01-key', 'ky-tune-B12.5km-P5-dircd12k-h25-kbL-t12q4k']),
+        ('(f) triples, query scale x 0.97', 'tk-tune-B12.5km-P5-k3-fit-qs0.97', 'tk625-qs097',
+         ['tk-tune-B12.5km-P5-k3-fit-qs0.97']),
     ]),
     '2460': dict(truth='tk_h24800_p5o200_k2-rel01-key-all', rows=[
         ('(a) triples, reference', 'pc-tune-B24.8km-P5o200-dircd12k-h25', 'tune-B24.8km-P5o200-dircd12k-h25',
@@ -43,6 +49,12 @@ ROWS = {
          ['tk-tune-B24.8km-P5o200-k2-rel01-key-all', 'pc-tune-B24.8km-P5o200-dircd12k-h25']),
         ('(e) merged (c) + (b)', 'tk-tune-B24.8km-P5o200-mergedk2t12', 'tk2460-mk2t12',
          ['tk-tune-B24.8km-P5o200-k2-rel01-key-all', 'ky-tune-B24.8km-P5o200-dircd12k-h25-kbL-t12q4k']),
+        ("(d') rank merge (c) + (a)", 'tk-tune-B24.8km-P5o200-mergedrrk2k3', 'tk2460-mrrk2k3',
+         ['tk-tune-B24.8km-P5o200-k2-rel01-key-all', 'pc-tune-B24.8km-P5o200-dircd12k-h25']),
+        ("(e') rank merge (c) + (b)", 'tk-tune-B24.8km-P5o200-mergedrrk2t12', 'tk2460-mrrk2t12',
+         ['tk-tune-B24.8km-P5o200-k2-rel01-key-all', 'ky-tune-B24.8km-P5o200-dircd12k-h25-kbL-t12q4k']),
+        ('(f) triples t12q4k, query scale x 0.97 (every 2nd query)', 'tk-tune-B24.8km-P5o200-k3-fit-qt12-q4096-qs0.97',
+         'tk-tune-B24.8km-P5o200-k3-fit-qt12-q4096-qs0.97', ['tk-tune-B24.8km-P5o200-k3-fit-qt12-q4096-qs0.97']),
     ]),
 }
 
