@@ -6,6 +6,31 @@ outputs in `data/work/demos/aerial/pieces_runs/tk_*`, logs in `data/work/demos/a
 that uses the ground truth (evaluation and diagnosis only). All times were measured while other agents used the GPU
 ("under load").
 
+## 0. Summary (tune part only; all counts recomputed from the per-query files)
+
+- **New front, engine unchanged.** `aerial/ktuples.py` gives the piece engine tuples of 2 to 5 points (pairs with two
+  edge directions in the key; triples with 0 to 3 direction numbers; 4 and 5 points; scale-free triples and 4-point
+  tuples) and hands each candidate on as the triple candidate of its first three points, so the vote, verification,
+  dense count, decision and lists are the reference code. Check: the triple through the new front reproduces the
+  reference (found 107 against 106, lists 173 / 174 and 174 / 175 at 100 km2; candidates within 0.002%). No file under
+  `core`, `gpu`, `cpu` changed.
+- **Dimensionality ablation at 100 km2** (true place in the best 100, tail order; voting candidates per query): pairs +
+  2 directions (3 numbers) 170, 8.4 M; triples + 1 / 2 direction differences (4 / 5) 153 / 155, 18 / 9.3 M; triples +
+  3 directions (6, the reference) 174, 1.9 M; 4 points (5) 79; 4 points + 4 directions (9) 124 with the query cap, 150
+  without it, 0.23 M; 5 points (7) 96. At equal voting candidates the triples cover the most queries; 4 and 5 points lose
+  the queries with few corners found again (section 5).
+- **The low end gains with the map size.** Pairs: 170 / 179 / 173 against the triples' 174 / 174 / 158 at 100 / 625 /
+  2,460 km2 (best 100, tail order); pairs and triples are complementary.
+- **Comparison table (lead's request; section 8).** At 2,460 km2 (204 queries) with the frozen image check: the rank
+  merge of the pair list and the t12q4k triple list (the agent "key") finds 182 / 188 at N = 100 / 300 against 156 /
+  164 for last night's list, 0 wrong place, 0 control acceptances; pairs alone 170 / 173, t12q4k alone 171 / 178. At
+  625 km2 the merged lists find 189 / 190.
+- **Unknown flight height** (factor 0.5-2 unknown): the scale-free triple finds 85 / 66 (today's rule) and covers 143 /
+  146 at 100 / 625 km2 against 107 / 73 and 174 / 174 with the known scale; SCALE2460. The fitted scale is 0.976 of the
+  rangefinder scale (median): the rangefinder scale is about 1-3% too large; a constant 0.97 lifts the lists at 625
+  km2 (179 / 184 against 174 / 176) but today's rule answers fewer (68 against 73) because the best scale varies along
+  the flight (section 6).
+
 ## 1. Method
 
 **One front, the engine stages unchanged.** `src/ellipse_recog/aerial/ktuples.py` replaces only the query tuples,
