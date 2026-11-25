@@ -189,6 +189,30 @@ against 51 at 1.00); the best factor per query has a median of 0.99 (quartiles 0
 scale is about 1 to 3% too large on average; a scale refit per group could help the known-scale method too (not
 tested).
 
+## 7. At 625 and 2,460 km2 (tune, single images, 512 bins per piece)
+
+625 km2: 25 pieces of 5 km, all 204 tune queries. 2,460 km2: 100 pieces with 200 m overlap; under tonight's GPU load a
+piece-query took 0.5 to 1 s (the reference runs of last night 0.05 to 0.08 s), so the runs at 2,460 km2 took every
+second tune query (102); the pairs were then run on the other 102 as well and joined (`scripts/aerial/tk_merge_halves.py`;
+run `tk-tune-B24.8km-P5o200-k2-rel01-key-all`). Rows on 102 queries are compared with the reference on the same 102
+queries (`tk_table.py --subset-of`). Found = today's rule at 8 bins; true in best 100 / 300 = ORACLE, tail order
+(count order in brackets).
+
+AT_SCALE_TABLE
+
+Reading:
+- **The pairs gain with the map size.** 100 km2: 170 against 174 for the triples (tail, best 100); 625 km2: 179 against
+  174; 2,460 km2 (102 queries): 87 against 80. Today's rule finds about the same (59 / 73 at 625 km2, 26 / 27 at 2,460
+  km2 on 102). Their voting candidates are 2 to 4 times those of the triples.
+- **Pairs and triples are complementary** (lead's recount): at 2,460 km2 on the 102 queries 10 are covered (best 300,
+  tail) by the pairs only, 6 by the triples only. ORACLE vote record (`scripts/aerial/tk_why_pairs.py`): for the queries
+  that only the pairs cover, the triples verify the true bin in 1 of 13 (100 km2), 4 of 12 (625 km2) and 6 of 10 (2,460
+  km2); at 2,460 km2 5 of these 10 are in the triple list at ranks 337 to 976 (ordering loss) and 5 not at all (vote
+  loss). The pairs' 512th chosen bin keeps 5 to 6 votes at every map size, their true bin 7 to 10.
+- The triples with 2 direction differences (5 numbers) at 2,460 km2 (102 queries): 84 / 85 (tail), found 29, against
+  80 / 85 and 27 for the reference: no clear difference on 102 queries; at 100 km2 they were below (155 against 174).
+- The scale-free triple (section 6) at 625 km2: 146 / 146 (tail), found 66, against 174 / 176 and 73 with the known scale.
+
 ## 9. The tuple forms for LiDAR (not run; no engine file changed)
 
 No file under `core`, `gpu` or `cpu` changed this night, so the LiDAR reference is unchanged by construction (rule 4
