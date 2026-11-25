@@ -51,9 +51,9 @@ def main():
                 lo = sum(1 for u, r in d.items() if r['cls'] != 'found' and ref.get(u, {}).get('cls') == 'found')
                 gl = f'{g} / {lo}'
             a2 = sum(int(r.get('t_level2_answered', 0) or 0) for r in R.values())
-            lc = np.median([r.get('t_level2_candidates', np.nan) for r in R.values()])
-            lf = np.median([r.get('t_level2_filtered', np.nan) for r in R.values()])
-            ms = 1e3 * np.median([r.get('t_backend_s', np.nan) for r in R.values()])
+            lc = np.nanmedian([r.get('t_level2_candidates', np.nan) for r in R.values()])
+            lf = np.nanmedian([r.get('t_level2_filtered', np.nan) for r in R.values()])
+            ms = 1e3 * np.nanmedian([r.get('t_backend_s', np.nan) for r in R.values()])
             print(f'| {pack} | {m} | {len(R)} | {c["found"]} | {c["near"]} | {c["wrong"]} | {c["false"]} | {c["none"]} | '
                   f'{gl} | {a2 if m != ref_m else "-"} | {lc:.0f} | {lf:.0f} | {ms:.1f} |')
             t = tot.setdefault(m, dict(q=0, found=0, near=0, wrong=0, false=0))

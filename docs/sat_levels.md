@@ -329,11 +329,16 @@ degrees. The fit was then made upright first (heading and translation at 2 m and
 | reference (level 1) | 779 | 1 | 0 | 0 | - | - | 11-31 |
 | level-2 triples first, level-1 fallback (`lv-cross-all5bu`, 3D final fit) | 793 | 10 | 0 | 0 | 21 / 7 | 522 at level 2 | 441-1,562 |
 | level-2 triples first, level-1 fallback, final fit upright first (lv2f3c4ky) | 796 | 7 | 0 | 0 | 22 / 5 | 522 at level 2 | 406-1,459 |
+| level-2 PAIRS (compact3, 8 nb. at >= 3 m) first, level-1 fallback (`lv-cross5-all5bu` lv2fp3t8y) | 796 | 4 | 0 | 0 | 21 / 4 | 545 at level 2 | 138-252 |
 | MERGED: level 2 and level 1, one decision over all groups (lv2m3c4k) | 774 | 1 | 0 | 0 | 2 / 7 | 110 groups of level 2 | 408-1,707 |
 | OBJECT CHECK: level 1; a group refused only by the ratio test is accepted if its count of objects passes the ratio (lv2o3) | **791** | 2 | 0 | 0 | **12 / 0** | 13 | 46-102 |
 
 Per pack, object check against the reference: gs-val 180 / 178, gs-test 186 / 186, fw 168 / 167, cc 4 / 0, venman 88 /
-84, d2 165 / 164. Reading:
+84, d2 165 / 164. Pairs on the joint map: 33.3 M level-1 triples and the pair map loaded in 90 s (2.5 GB on the GPU,
+host peak 7.8 GB); the lookup enumerates 2.5-20 M candidates per query and keeps 0.35-2.6 M voting candidates (the
+level-1 reference 0.17-2.7 M fits in the records read); a first run with a 5 GB allocator limit (`lv-cross4-all5bu`) ran out of GPU
+memory in 63 of 1,343 queries (counted there as unanswered), the run with 6.5 GB had none; of its 21 gains, 20 are
+again true top groups that the reference refused by the ratio test. Reading:
 - The lead's rule (a level-2 answer must pass the level-1 decision) removes the near answers and also the gains: in one
   decision over all groups the level-1 rivals return, the tests add up, and 7 reference-found queries are lost.
 - The object check keeps 12 of the 21 gains with no loss and no level-2 lookup. Its extra near answer (gs-val
