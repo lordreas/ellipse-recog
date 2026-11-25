@@ -30,12 +30,14 @@ def main():
     ap.add_argument('--nhyp', type=int, default=100)
     ap.add_argument('--only-hyp', action='store_true')
     a = ap.parse_args()
-    if not a.run.startswith('tk-'):
-        raise SystemExit('run ids of this brief start with tk-')
+    if not a.run.startswith(('tk-', 'r3-')):          # r3-: the held-out runs of 2026-11-25 (brief report3)
+        raise SystemExit('run ids start with tk- or r3-')
     rdir = f'{OUT}/pieces_runs/{a.tag}'
     meta = json.load(open(f'{rdir}/meta.json'))
-    if meta.get('part', 'tune') != 'tune':
-        raise SystemExit('tune part only')
+    part = meta.get('part', 'tune')
+    if part not in ('tune', 'report') or (part == 'report') != ('-report-' in a.run) or \
+            (part == 'report') != a.run.startswith('r3-'):
+        raise SystemExit(f'part {part} of the run against the run id {a.run}: report-part runs only as r3-report-...')
     cfg, run = load_config(meta['config'])
     drop = flight_pieces(meta) if a.drop_flight else set()
     for st in a.strips if a.strips is not None else meta['strips']:

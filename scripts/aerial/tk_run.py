@@ -68,7 +68,8 @@ def main():
     ap.add_argument('--offset', type=int, default=0, help='with --every: the queries offset::every of the tune part')
     ap.add_argument('--gpu-gb', type=float, default=7.0)
     ap.add_argument('--batch', type=int, default=64)
-    ap.add_argument('--part', default='tune', choices=['tune'])        # no report-part run this night
+    ap.add_argument('--part', default='tune', choices=['tune', 'report'])   # report: only the declared held-out runs
+                                                                            # (user's go of 2026-11-25, run ids r3-)
     ap.add_argument('--scale-test', action='store_true',
                     help='unknown flight height: the query (and count set) coordinates are divided by a factor s, '
                          'log-uniform in --srange, fixed per frame (seed = frame); the truth scale is s')
