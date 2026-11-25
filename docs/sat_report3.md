@@ -138,11 +138,69 @@ Reading:
   167 / 174 (single) and 166 / 172 (strips) true places in the best 100 / 300 (-6 / -3 and -1 / -2), and the merged
   list loses more at N = 100 (-11 single, -8 strips) than at N = 300 (-3, -5): the pairs' new chance hypotheses push the
   true places of the triples down the alternating list.
-- The image check of the merged list finds 171 / 185 single images and 178 / 187 strips (old 182 / 188 and 186 / 191);
-  still above each list alone (single: A 164 / 171, B 171 / 178; strips: A 165 / 170, B 178 / 184).
+- The image check of the merged list finds 171 / 185 single images and 178 / 187 strips (old 182 / 188 and 186 / 191):
+  at N = 300 above each list alone, at N = 100 equal to list B (single: A 164 / 171, B 171 / 178; strips: A 165 / 170,
+  B 178 / 184).
 - The control is no longer clean for the strips at N = 300 (1 acceptance), as for the long lists of variant 2.
 - Voting candidates per query +56% (single) and +57% (strips) for the pairs.
 
 ## 5. Report part
+
+The lead's go for list A with the fix: 2026-11-25 about 09:45 (amendment in `docs/scale_plan.md` 10.21, before any pair
+run on the report part). List B ran from 08:39 (not affected by the defect). One run per list and query type; no
+setting was chosen on these runs.
+
+**Runs** (piece runs `data/work/demos/aerial/pieces_runs/<tag>`, logs `r3_logs/<tag>.log`; each with 2 or 3 processes on
+disjoint pieces and one pass over all pieces; 0 repeats of an engine run):
+
+| Query | List A (pairs, fixed key) | List B (triples, 12 query neighbours) | Merged (rank, A first) |
+|---|---|---|---|
+| single images | tag `r3_h24800_p5o200_k2-s0`, run `r3-report-B24.8km-P5o200-k2-s0` | `r3_h24800_p5o200_t12q4k-s0`, `r3-report-B24.8km-P5o200-t12-s0` | `r3-report-B24.8km-P5o200-mrr-s0` |
+| strips of 7 | `r3_h24800_p5o200_k2-s7`, `r3-report-B24.8km-P5o200-k2-s7` | `r3_h24800_p5o200_t12q8k-s7`, `r3-report-B24.8km-P5o200-t12-s7` | `r3-report-B24.8km-P5o200-mrr-s7` |
+
+Files of a run id R and strip mode s (0 or 3): `results/R-g8-ss[-nim].csv` (geometry only), `R-g512-ss[-nim].csv`,
+`pc-hyp1000-R-g512-ss[-nim][-ordnfa].npz` (lists), image check `ic-h1000-R-g512-ss[-nim]-ordnfa-gpu05-mean_z-thrall100-n{100,300}.csv`,
+RoMa `imgcheck/roma/scores_h1000_R-g512-ss-ordnfa.csv`, protocol `imgcheck/protocol_R-g512-ss-ordnfa.md`. The merged
+list takes the queries (truth, geometry file) of run A, as on tune. Counts: `scripts/aerial/r3_table.py report 0|3`
+(`r3_logs/table_report_s0.md`, `_s3.md`).
+
+**Every piece has candidates** (`r3_verify.py pieces <tag> <strip>`, `r3_logs/pieces_check.log`): in all four report
+runs all 100 pieces have candidates for all 203 queries (B single images checked after its evaluation, the other three
+before).
+
+**Part of every result file** (`r3_verify.py 0`, `r3_logs/verify_s0.log`): 259 files of the single images, 0 problems:
+every piece file, query table, CSV, list, merged list, link of `tk_ic2.sh`, score file and per-query image-check file
+holds the 203 report frames in the order of the run, none of the tune part; the meta files say part report, every 1,
+limit 0; the CSVs have part = report; the controls drop the pieces 44, 45, 54, 55; the image-check threshold is
+5.0569 in every file.
+
+### 5.1 Single images (203 queries; milestone M1)
+
+Each cell: report part, then the fixed tune number of the same list (section 4, 204 queries), then variant 2 of
+2026-11-23 on the report part (one triple list, tail order, 2.5 m; `protocol_report-B24.8km-P5o200-dircd12k-h25-g512-s0-ordnfa.md`).
+Found = within 10 m and 5 deg. Every report cell has 0 near answers, 0 wrong places and 0 control acceptances, by the
+image check, with RoMa and by the geometry rule.
+
+| List | True in best 100 / 300 (ORACLE) | Image check found, N = 100 / 300 | With RoMa, N = 100 / 300 | Geometry only (8 bins) found | Voting candidates per query (median) | Engine time per query (median) |
+|---|---|---|---|---|---|---|
+| A pairs (fixed key) | **95 / 98**; tune 167 / 174 | **95 / 97**; tune 164 / 171 | **91 / 93**; tune 161 / 168 | **21**; tune 42 | 197.4 M; tune 249.2 M | 11.8 s |
+| B triples, 12 query neighbours | **102 / 107**; tune 172 / 179 | **101 / 106**; tune 171 / 178 | **96 / 101**; tune 166 / 173 | **25**; tune 54 | 89.1 M; tune 145.5 M | 11.8 s |
+| A + B rank merge | **104 / 109**; tune 172 / 186 | **103 / 108**; tune 171 / 185 | **98 / 103**; tune 166 / 178 | - | 298.0 M; tune 389.6 M | 23.6 s |
+| variant 2 (23 Nov), report | 94 / 100 | 94 / 99 | 89 / 94 | 21 | 57.8 M | 9.6 s (other load) |
+
+Near answers, wrong places, control acceptances: none in any list, at N = 100 and 300, with and without RoMa, and none
+by the geometry rule (control answers 0). Times: medians of the per-query sums over the 100 pieces, under load (my
+other engine and image-check processes and one LiDAR agent beside it); the tune times were measured under other
+loads and do not compare.
+
+Reading (report part, single images):
+- The merged list finds 103 / 108 at N = 100 / 300 with the image check (variant 2: 94 / 99), 0 wrong place, 0 control
+  acceptances. The lead's expectation before the runs was about 120 (110-135).
+- The triples alone (B) find 101 / 106; the pairs add 2 queries at each N. The image check accepts every true place in
+  the list except one at each N (merged: 104 / 109 true places in the list).
+- On the report part the lists hold far fewer true places than on tune (109 of 203 against 186 of 204 in the best 300
+  of the merged list).
+
+### 5.2 Strips of 7 (203 queries; milestone M2)
 
 (to follow)
