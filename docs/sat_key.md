@@ -262,5 +262,8 @@ piece (medians), and the queries whose true bin has more votes than the 512th.
 |---|---|---|---|---|---|---|---|---|
 | reference (`h5000_single_dircd12k_h25_b512` = `kbL`) | take 8, cap 1,024, 2.5 m, 10 deg | 106 / 0 / 0 | 512 | 149/160/169/173/174/175 | 153/170/172/174/175/175 | 26 / 3 | 17 / 7; 175 | 1.90 M |
 | `ky_h5000_p10_dircd12k_t12nc_h17_f10n10_kbL_b512` | (a) take 12/12, no cap, 1.7 m, 10 deg | 102 / 0 / 0 | 512 | 149/162/165/167/170/170 | 146/164/167/170/170/170 | 30 / 5 | 24 / 9; 172 | 2.13 M |
-| `ky_h5000_p10_dircd12k_t12nc_h20_f10n10_kbL_b2048` | take 12/12, no cap, 2.0 m, 10 deg | 105 / 0 / CTL20 | 512 | 149/164/172/175/176/176 | 151/170/175/176/176/176 | 16 / 12 | 33 / 12; 175 | 3.46 M |
+| `ky_h5000_p10_dircd12k_t12nc_h20_f10n10_kbL_b2048` | take 12/12, no cap, 2.0 m, 10 deg | 105 / 0 / 0 | 512 | 149/164/172/175/176/176 | 151/170/175/176/176/176 | 16 / 12 | 33 / 12; 175 | 3.46 M |
 | the same run | | | 2,048 | 139/161/176/184/185/187 | 143/170/184/186/187/187 | 16 / 1 | | |
+| reference at 2,048 bins (`ky_h5000_single_dircd12k_h25_kbL_b2048`) | take 8, cap 1,024, 2.5 m, 10 deg | 106 / 0 / 0 | 2,048 | 145/163/170/177/180/181 | 146/169/179/181/182/183 | 19 / 2 | | 1.90 M |
+
+Reading: take 12 on both sides without a cap gains a little in the engine (best 100 / 300 in tail order +2 / +1 at 512 bins, +5 / +5 at 2,048 bins), at 2.4 times the map triples and 1.8 times the voting candidates; the true bin gets twice the votes, but so do the chance bins (the 512th chosen bin 12 against 7), so as many true bins are chosen (175 of 204); at 1.7 m it is worse. Not run at 2,460 km2.

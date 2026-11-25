@@ -18,6 +18,8 @@ L=$WORK_ROOT/demos/aerial/pieces_logs/eval_$TAG.log
   for f in $WORK_ROOT/demos/aerial/results/$RUN-g512-s[03].csv; do
     $M scripts/aerial/pc_lists.py "$(basename "$f" .csv)"
   done
-  $M scripts/aerial/pc_order.py --tags "$TAG" --B 512 --strip "$(ls $WORK_ROOT/demos/aerial/pieces_runs/$TAG | grep -o '[03]' | head -1)"
+  # ORDNFA=1: also the lists of 1,000 in the tail order, map and control (results/pc-hyp1000-<run>-g512-s<st>[-nim]-ordnfa.npz)
+  $M scripts/aerial/pc_order.py --tags "$TAG" --B 512 --strip "$(ls $WORK_ROOT/demos/aerial/pieces_runs/$TAG | grep -o '[03]' | head -1)" \
+    ${ORDNFA:+--write $TAG:ordnfa:$RUN}
 } >> "$L" 2>&1
 grep -E "found|true group among|B=512: count" "$L" | grep -v Warn | tail -8

@@ -103,5 +103,11 @@ case "$1" in
   ref100b2048)  # the reference setting (take 8, cap 1,024, 2.5 m) with 2,048 bins: the comparison of the take-12 run
     run ky_h5000_single_dircd12k_h25_kbL_b2048 --half 5000 --single --B 2048 --order stable --strips 0 \
       --config configs/aerial/ky/c64_h25_f10n10_kbL.toml $DOPT ;;
+  t12q4k_b2048_625)  # lead's point 2: 12 query neighbours, 4,096 query triples, 2,048 verified bins per piece, 625 km2
+    run ky_h12500_p5_dircd12k_h25_kbL_t12q4k_b2048 --half 12500 --size 5000 --B 2048 --order stable --strips 0 \
+      --config configs/aerial/ky/c64_h25_f10n10_kbL_t12q4k.toml $DOPT --piece-dirs ${PIECES:+--pieces $PIECES} ;;
+  m2s_2460)   # the strips of M2 at 2,460 km2 alone (51 queries)
+    run ky_h24800_p5o200_dircd12kq4k_kbL_b512_l51 --half 24800 --size 5000 --overlap 200 --B 512 --order stable \
+      --strips 3 --config configs/aerial/ky/c64_q4k_f10n10_kbL.toml $DOPT --piece-dirs --limit 51 ;;
   *) echo "unknown step $1"; exit 2 ;;
 esac
