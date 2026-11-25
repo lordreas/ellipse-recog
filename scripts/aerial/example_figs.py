@@ -53,6 +53,7 @@ FIG = f'{OUT}/fig/example'
 ID = 'tk2460-t12-g512-s0-ordnfa'                                   # hypothesis list and image check of the run
 RUN = f'{OUT}/pieces_runs/ky_h24800_p5o200_dircd12k_h25_kbL_t12q4k_b512'
 MAP = 'big_d_harris05_d5k_z19'
+IMAGERY = True                                                     # False (--plain): corners only, no tile, no drone image
 GREY, BLUE, ORANGE, GREEN, RED, YELLOW, PINK = '#8c8c8c', '#0072B2', '#E69F00', '#009E73', '#D55E00', '#F0E442', '#CC79A7'
 
 
@@ -86,6 +87,8 @@ def image_axes(ax, xlabel):
 
 
 def sat_crop(box):
+    if not IMAGERY:
+        return np.full((2, 2, 3), 255, np.uint8)
     sh = np.asarray(json.load(open(SHIFT))['shift_en'])
     sat, _ = S.raster(S.TileCache('google_sat', 19, S.STUDENT_ROOT, size=256), box[0] + sh[0], box[1] + sh[1],
                       box[2] + sh[0], box[3] + sh[1], 0.25)
@@ -95,7 +98,11 @@ def sat_crop(box):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--frame', type=int, default=0, help='0 = the accepted tune query with the median image score')
+    ap.add_argument('--plain', action='store_true', help='corners only: no satellite tile and no drone image is drawn')
     a = ap.parse_args()
+    global IMAGERY, FIG, YELLOW
+    if a.plain:
+        IMAGERY, FIG, YELLOW = False, FIG + '_plain', '#555555'
     res = f'{OUT}/results'
     rows = [r for r in csv.DictReader(open(f'{res}/ic-h1000-{ID}-gpu05-mean_z-thrall100-n300.csv'))
             if r['found'] == 'True']
@@ -126,6 +133,8 @@ def main():
     n_dir, pairs = counter.count(R3, t3, np.c_[s * q, np.zeros(len(q))], qd, math.radians(10.0))
 
     img = cv2.cvtColor(cv2.imread(f'{IMG}/{frame:06d}.png'), cv2.COLOR_BGR2RGB)
+    if not IMAGERY:
+        img = np.full_like(img, 255)
     m = np.load(f'{IMG}/{frame:06d}.npz')
     g, nad, h = float(m['gsd']), m['nadir'], float(m['height'])
     mpp = g * 80.0 / h                                             # metres of the query frame per pixel
@@ -184,14 +193,14 @@ def main():
     a1.imshow(img)
     a1.scatter(px[:, 0], px[:, 1], s=14, c=YELLOW, label=f'corners ({len(px)})', zorder=7)
     crosses(a1, px, qd, 2.5 / mpp, YELLOW, flip_y=True, label='edge direction (modulo 90 deg)')
-    image_axes(a1, 'drone image')
+    image_axes(a1, 'drone image' if IMAGERY else 'corners of the drone image')
     below(a1, y=-0.06)
     a2.imshow(sat, extent=(box[0], box[2], box[1], box[3]))
     a2.scatter(mx[inb, 0], mx[inb, 1], s=14, c=YELLOW, label=f'map corners ({int(inb.sum())})', zorder=7)
     crosses(a2, mx[inb], md[inb], 2.5, YELLOW, label='edge direction (modulo 90 deg)')
     a2.set_xlim(box[0], box[2])
     a2.set_ylim(box[1], box[3])
-    image_axes(a2, 'satellite map at the place of the query (160 m x 160 m, north up)')
+    image_axes(a2, ('satellite map' if IMAGERY else 'map corners') + ' at the place of the query (160 m x 160 m, north up)')
     below(a2, y=-0.06)
     fig.suptitle('Landmarks: Harris corners with an edge direction')
     save(fig, 'sat_2_corners.png')
@@ -241,7 +250,7 @@ def main():
         a1.plot([], [], ' ', label=numbers(s * q[iq], qd[iq]))
         a1.set_xlim(cq[0] - w / (s * mpp), cq[0] + w / (s * mpp))
         a1.set_ylim(cq[1] + w / (s * mpp), cq[1] - w / (s * mpp))
-        image_axes(a1, 'drone image')
+        image_axes(a1, 'drone image' if IMAGERY else 'corners of the drone image')
         below(a1, ncol=2, y=-0.06)
         bx = (cm[0] - w, cm[1] - w, cm[0] + w, cm[1] + w)
         a2.imshow(sat_crop(bx), extent=(bx[0], bx[2], bx[1], bx[3]))
@@ -252,7 +261,7 @@ def main():
         a2.plot([], [], ' ', label=numbers(mx[im_], md[im_]))
         a2.set_xlim(bx[0], bx[2])
         a2.set_ylim(bx[1], bx[3])
-        image_axes(a2, f'satellite map ({2 * w:.0f} m x {2 * w:.0f} m, north up)')
+        image_axes(a2, ('satellite map' if IMAGERY else 'map corners') + f' ({2 * w:.0f} m x {2 * w:.0f} m, north up)')
         below(a2, ncol=2, y=-0.06)
         fig.suptitle(title)
         save(fig, name)
@@ -303,7 +312,7 @@ def main():
     a1.imshow(img)
     a1.scatter(pxc[:, 0], pxc[:, 1], s=24, facecolors='none', edgecolors=YELLOW, lw=1.1, label=f'drone corners, count set ({len(pxc)})')
     a1.scatter(pxc[pairs_c[:, 0], 0], pxc[pairs_c[:, 0], 1], s=24, c=PINK, label=f'on a map corner with the same direction ({n_c})')
-    image_axes(a1, 'drone image')
+    image_axes(a1, 'drone image' if IMAGERY else 'corners of the drone image')
     below(a1, y=-0.06)
     a2.imshow(sat, extent=(box[0], box[2], box[1], box[3]))
     a2.scatter(xc[:, 0], xc[:, 1], s=8, c=BLUE, label='map corners, count set')
@@ -311,7 +320,7 @@ def main():
     a2.scatter(pc[pairs_c[:, 0], 0], pc[pairs_c[:, 0], 1], s=24, c=PINK, label='on a map corner with the same direction')
     a2.set_xlim(box[0], box[2])
     a2.set_ylim(box[1], box[3])
-    image_axes(a2, 'satellite map at the answered pose (160 m x 160 m, north up)')
+    image_axes(a2, ('satellite map' if IMAGERY else 'map corners') + ' at the answered pose (160 m x 160 m, north up)')
     below(a2, ncol=3, y=-0.06)
     fig.suptitle('The answer: the drone corners placed on the map')
     save(fig, 'sat_7_answer.png')
