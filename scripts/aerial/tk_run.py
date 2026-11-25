@@ -72,6 +72,9 @@ def main():
     ap.add_argument('--scale-test', action='store_true',
                     help='unknown flight height: the query (and count set) coordinates are divided by a factor s, '
                          'log-uniform in --srange, fixed per frame (seed = frame); the truth scale is s')
+    ap.add_argument('--qscale', type=float, default=1.0,
+                    help='constant factor on the query (and count set) coordinates after the rangefinder scaling (a '
+                         'calibration of the scale, lead 2026-11-25 01:40); the truth is not changed')
     ap.add_argument('--srange', type=float, nargs=2, default=[0.5, 2.0], help='prior range of the scale (free forms)')
     ap.add_argument('--swidth', type=float, default=0.1, help='width of a scale slice of the vote (log scale)')
     ap.add_argument('--no-oracle', action='store_true', help='no oracle numbers in run_piece (their bin centres of all '
@@ -127,6 +130,12 @@ def main():
                 if r['cq'] is not None:
                     r['cq'] = r['cq'] / f
                 r['s'] = r['s'] * f
+    if a.qscale != 1.0:
+        for st in a.strips:
+            for r in Qs[st]:
+                r['q'] = r['q'] * a.qscale
+                if r['cq'] is not None:
+                    r['cq'] = r['cq'] * a.qscale
     if a.scale_test and not form.free:
         raise SystemExit('--scale-test needs a scale-free form (k3f-..., k4f-...)')
     qside = {st: [KT.query_side(r['q'], r['qdir'], form, cfg) if len(forms) == 1 else
@@ -144,7 +153,7 @@ def main():
                 map_dir=a.map_dir, lo=grid.lo.tolist(), hi=grid.hi.tolist(), map_dir_pieces=mdir_pieces,
                 prefixes=[p for p in PREFIXES if p <= a.B], form=a.form, form_numbers=[f.numbers for f in forms] if len(forms) > 1 else form.numbers,
                 ktuples=dict(form.__dict__), every=a.every, offset=a.offset, limit=a.limit, scale_test=a.scale_test,
-                srange=a.srange if form.free else None, swidth=a.swidth if form.free else None)
+                srange=a.srange if form.free else None, swidth=a.swidth if form.free else None, qscale=a.qscale)
     json.dump(meta, open(f'{rdir}/meta.json', 'w'), indent=1, default=str)
     first = True
 
