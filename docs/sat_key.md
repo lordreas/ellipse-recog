@@ -340,8 +340,8 @@ Not done:
 - Strips at 2,460 km2 with the key (M2): the slot went to the lists of section 6.
 - M3 variants at 625 km2: 2,048 query triples alone (with 8 neighbours an image forms about 1,200 triples, so 4,096
   equals 2,048), direction tolerance 15 deg, lookup tolerance 3 m, no stop list: stopped or not started when the
-  lead's take-12 request and the t12q4k lists took the GPU (`ky_h12500_p5_dircd12k_h25_kbL_nostop_b512`: 0 pieces
-  saved). The 10-neighbour variant at 2,460 km2 (`ky_h24800_p5o200_dircd12k_h25_kbL_t10q2k_b512`) was stopped after 29
+  lead's take-12 request and the t12q4k lists took the GPU (`ky_h12500_p5_dircd12k_h25_kbL_nostop_b512`: 1 of 25 pieces
+  saved). The 10-neighbour variant at 2,460 km2 (`ky_h24800_p5o200_dircd12k_h25_kbL_t10q2k_b512`) was stopped after 30
   of 100 pieces (replaced by t12q4k; not evaluated).
 - One map without pieces at 2,460 km2: not built (section 5).
 - The keyed sub-cells with two key numbers in the coarse cells, a per-pair bound (tighter, lossless), one pass instead
