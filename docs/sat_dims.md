@@ -330,3 +330,8 @@ against 173-175. `scripts/aerial/dm_pairs_check.py` compares the model with the 
   model's own pairs have no stop list.
 - Corrected pair row of part A: 178 verified (measured), equal to the triples (182 measured) within the noise. The
   count after verification (best 300) is outside the model.
+
+**Take 16 / 16 without cap** (4,750 query triples per image; 2 sample blocks b00 + b06 with 51 queries, compared on
+the same blocks; `dm_compare.py --runs tl_k3:tl_k3 tk_q12m12c0:v_q12c0 tk_q16m16c0:v_q16c0`): verified at 512 / 2,048
+bins 168 / 179 (1.5 m, 187 M candidates), 173 / 183 (2.0 m, 427 M), 168 / 181 (2.5 m, 801 M); on the same two blocks
+take 8 / 8 gives 171 / 178 (2.5 m, 124 M) and take 12 / 12 165-171. No gain at 2-6 times the candidates.
