@@ -109,5 +109,8 @@ case "$1" in
   m2s_2460)   # the strips of M2 at 2,460 km2 alone (51 queries)
     run ky_h24800_p5o200_dircd12kq4k_kbL_b512_l51 --half 24800 --size 5000 --overlap 200 --B 512 --order stable \
       --strips 3 --config configs/aerial/ky/c64_q4k_f10n10_kbL.toml $DOPT --piece-dirs --limit 51 ;;
+  t12q4k_b2048_2460)  # lead's point 2 at 2,460 km2: the same with 2,048 verified bins per piece
+    run ky_h24800_p5o200_dircd12k_h25_kbL_t12q4k_b2048 --half 24800 --size 5000 --overlap 200 --B 2048 --order stable \
+      --strips 0 --config configs/aerial/ky/c64_h25_f10n10_kbL_t12q4k.toml $DOPT --piece-dirs ${PIECES:+--pieces $PIECES} ;;
   *) echo "unknown step $1"; exit 2 ;;
 esac

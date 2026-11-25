@@ -253,6 +253,9 @@ Candidates and time per query: medians, sums over the pieces, under load (`scrip
 | `h25_kbL_b512` (= reference, same arrays) | none | 73 / 0 / 0 | 106/125/143/162/167/175 | 108/141/162/174/176/177 | 22 | 65 M / 12.6 M |
 | `h25_kbL_t10q2k_b512` | 10 query neighbours (host pool), 2,048 query triples | 67 / 0 / 0 | 112/128/149/167/178/185 | 119/149/169/183/185/185 | 16 | 111 M / 22 M |
 | `h25_kbL_t12q4k_b512` | 12 query neighbours (host pool), 4,096 query triples | 81 / 0 / 0 | 117/135/153/170/183/187 | 125/152/173/186/187/187 | 13 | 129 M / 26 M |
+| `h25_kbL_t12q4k_b2048` at 2,048 bins | the same, 2,048 verified bins per piece | 81 / 0 / 0 (8 bins) | 103/126/138/161/175/188 | 109/134/157/182/189/190 | 8 (verification 5, ordering 30) | 129 M / 26 M |
+
+With 2,048 bins per piece (lead's point 2; the first 512 bins of the same run equal the 512-bin run) the vote loses 8 instead of 13 queries, but the list of 100 gets worse (tail 182 against 186, count 161 against 170): the extra verified chance groups push true groups back; the list of 300 gains 2 in tail order and loses 8 in count order, the list of 1,000 gains 1-3. Time per query of that run 6.9 s (under load): verification 3.6 s (53%), choose 0.8 s, vote stage 0.4 s, counts and the rest 2.0 s.
 
 **2,460 km2 (100 pieces, 200 m overlap; all 204 queries)**
 

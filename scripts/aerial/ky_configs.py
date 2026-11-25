@@ -48,6 +48,8 @@ CONFIGS = {
     'c64_t12nc_h21_f75n10_kbL': (H25, {'take': '12', 'query_cap': '16384', 'hash_radius': '2.1'},
                                  {**KB, 'lookup': LAY, 'dir_filter_deg': '7.5'}),
     'c64_t12nc_h20_f10n10_kbL': (H25, {'take': '12', 'query_cap': '16384', 'hash_radius': '2.0'}, {**KB, 'lookup': LAY}),
+    # t12q4k with today's layout and no key (the old-layout side of the whole-query timing)
+    'c64_h25_f10n10_t12q4k_old': (H25, {'query_cap': '4096'}, {'query_take': '12'}),
 }
 
 
