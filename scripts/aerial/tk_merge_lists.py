@@ -25,6 +25,8 @@ def main():
     ap.add_argument('--dist', type=float, default=5.0)
     ap.add_argument('--deg', type=float, default=5.0)
     a = ap.parse_args()
+    res = os.environ.get('WORK_ROOT', '/home/leonard/git/ellipse-recog/data/work') + '/demos/aerial/results'
+    a.a, a.b, a.out = (p if os.path.dirname(p) else f'{res}/{p}' for p in (a.a, a.b, a.out))
     A, B = np.load(a.a), np.load(a.b)
     fa, fb = list(A['frame']), list(B['frame'])
     frames = [f for f in fa if f in set(fb)]

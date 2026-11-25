@@ -23,6 +23,7 @@ $M scripts/aerial/tk_merge_lists.py "$RES/pc-hyp1000-$R-g512-s0-nim-ordnfa.npz" 
 ln -sf "$RES/$R-g512-s0.json" "$RES/$MR-g512-s0.json"            # the merged lists use the queries of the pair run
 ln -sf "$RES/$R-g512-s0-nim.json" "$RES/$MR-g512-s0-nim.json"
 echo "$(date +%T) joined and merged 2460" >> "$L/batch.log"
+tail --pid="$2" -f /dev/null                          # the image checks after those of 625 km2 (GPU memory)
 NMAX=1000 NS="100 300" bash scripts/aerial/tk_ic.sh "$R" ordnfa > "$L/ic_k2_2460_all.log" 2>&1
 echo "$(date +%T) image check done pairs 2460" >> "$L/batch.log"
 NMAX=1000 NS="100 300" bash scripts/aerial/tk_ic.sh "$MR" ordnfa > "$L/ic_merged_2460.log" 2>&1
