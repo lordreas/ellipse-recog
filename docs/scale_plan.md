@@ -1012,3 +1012,31 @@ score of the hypotheses separates no query that the gradient score does not. No 
 **Closed ideas of the lead:** pairs lose on large maps (wrong: they gain), the vote by distinct corners, the merge by
 tail score at 2,460 km2, take 12 on both sides. **Plots:** `data/work/demos/aerial/fig/night2/`
 (`scripts/aerial/night2_plots.py`, and the agents' `dims_*`, `tuples_*`, `levels_*`, `objects_*`).
+
+### 10.21 Decisions of the user (2026-11-25) and the declared held-out runs
+
+The user (2026-11-25, morning): "For 1 and 2, yes, do these held out runs. Yes, to the new layout and direction key."
+Also: example figures in the plain style (the hash idea; the satellite version with the vote, the map and the best
+hash with the edge directions).
+
+**Declared before any number of the report part exists (one run per variant, no choice on these runs):**
+
+- **Satellite, variant 3** (report part, 203 queries, 2,460 km2, 100 pieces of 5 km with 200 m overlap, 512 bins per
+  piece, dense count set, new layout and direction key). Two lists per query, each in tail order: pairs with 2
+  directions in the key (`k2-rel01-key`), and triples with 12 query neighbours (single images:
+  `configs/aerial/ky/c64_h25_f10n10_kbL_t12q4k.toml`; strips of 7: `configs/aerial/tk/c64_q8k_t12_f10n10_kbL.toml`).
+  The lists are merged by rank (`tk_merge_lists.py --mode rank`). Decision: the image check with the frozen thresholds
+  (5.057 single images, 4.813 strips) on the best 300 hypotheses; the best 100 are reported from the same lists. The
+  not-in-map control is the same run without the flight pieces. By-products of the same runs, reported next to it:
+  each list alone, the geometry-only rule, the RoMa variant.
+- **LiDAR, object check** (`engine.extra.levels`, `mode = "objcheck"`, values as frozen on 2026-11-25 01:30): Glen
+  Shields test and the freeway, each on its own map, next to the reference `ours_gpu_tri_comb` of the same setup.
+
+**Expectation of the lead (written before the runs).** The report part is harder than the tune part: variant 2 found
+164 of 204 on tune and 99 of 203 on the report part (strips 158 and 104). If the gain of the night carries over in
+proportion, the merged list finds about 120 single images (range 110-135) and about 135 strips (range 120-150), with
+0 wrong place and 0 control acceptances. The object check gains 0-2 queries per LiDAR split and loses none (its
+design followed queries of the cross sample; Glen Shields test had no gained query there).
+
+**New layout and direction key** are from now on the standard of the satellite map pieces (configs with the suffix
+`kbL`; same answers as the old layout in all 204 tune queries at 100, 625 and 2,460 km2, query 3 times faster).
