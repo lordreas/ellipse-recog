@@ -213,11 +213,20 @@ DEFAULTS = dict(
     min_pairs=4,                  # refit only with at least this many matches
     count_radii=(2.0, 1.5, 1.0, 0.7),
     dens_r=20.0,                  # radius of the local map density at each query corner (chance rate)
-    sigma=0.6,                    # soft count: residual (m) and direction (deg) scale of a true match
-    sigma_deg=4.0,
-    prior=0.4,                    # soft count: share of query corners with a map partner at the true place
+    sigma=0.75,                   # soft count: residual (m) and direction (deg) scale of a true match
+    sigma_deg=3.5,
+    prior_strong=0.45,            # soft count: chance that a corner has its partner at the true place, for the
+    prior_weak=0.25,              # strongest third of the corners and for the others
     margin=24.0,                  # map crop: the placed query box plus this margin
 )
+
+
+def _prior(strength, P):
+    """Per corner: the chance of a partner at the true place (strongest third of the set against the others)."""
+    strength = np.asarray(strength, np.float64)
+    if not len(strength):
+        return np.zeros(0)
+    return np.where(strength >= np.quantile(strength, 2 / 3), P['prior_strong'], P['prior_weak'])
 
 
 def _soft(p, qd, mx, md, rho, sigma, sig_a, prior, period=PERIOD, tree=None):
@@ -303,7 +312,7 @@ def check2(q, qd, qs, cmap: CornerMap, head: float, t, s0: float = 1.0, prm: dic
         out.update(res_med=2.0, res_rms=2.0, ang_med=45.0, dir_cos=0.0)
     # soft count (likelihood ratio with continuous position and direction terms), query side and map side
     rho_m = np.maximum(rho, 1.0 / 1e6 * 500)            # floor 500 per km2
-    sq = _soft(p, qdm, mx, md, rho_m, P['sigma'], math.radians(P['sigma_deg']), P['prior'], tree=tree)
+    sq = _soft(p, qdm, mx, md, rho_m, P['sigma'], math.radians(P['sigma_deg']), _prior(qs, P), tree=tree)
     out['llr'] = float(sq.sum())
     out['llr_pos'] = float(np.maximum(sq, 0).sum())     # matched corners only (no penalty for the others)
     # reverse: map corners inside the query box (query frame, shrunk by 3 m) against the query corners
@@ -314,8 +323,8 @@ def check2(q, qd, qs, cmap: CornerMap, head: float, t, s0: float = 1.0, prm: dic
         qt = cKDTree(p)
         rq = qt.query_ball_point(mx[inside], P['dens_r'], return_length=True) / (math.pi * P['dens_r'] ** 2)
         rq = np.maximum(rq, 1.0 / 1e6 * 500)
-        sm = _soft(mx[inside], md[inside], p, qdm, rq, P['sigma'], math.radians(P['sigma_deg']), P['prior'],
-                   tree=qt)
+        sm = _soft(mx[inside], md[inside], p, qdm, rq, P['sigma'], math.radians(P['sigma_deg']),
+                   _prior(ms[inside], P), tree=qt)
         out['llr_rev'] = float(sm.sum())
         pr_r, _ = match(mx[inside], md[inside], p, qdm, 2.0, tol, tree=qt)
         out['n_inside'] = len(inside)
@@ -358,6 +367,45 @@ def check2(q, qd, qs, cmap: CornerMap, head: float, t, s0: float = 1.0, prm: dic
         out.update(spread=0.0, n_cells=0, spread_m2=0.0)
     # local coherence ("objects"): pairs and triples of matches (2 m) close in the query whose residuals agree
     out.update(_coherence(q, res, pairs2))
+    # uniqueness of the place: the count against the counts at shifted poses (ring of 6-16 m), as the image check
+    # compares its correlation peak with the ring of other shifts
+    out.update(shift_profile(p, qdm, mx, md, tol, tree=tree))
+    return out
+
+
+def shift_profile(p, qdm, mx, md, tol, r: float = 2.0, ring=(6.0, 16.0), step: float = 0.5, tree=None):
+    """Pairs (query corner, map corner) with agreeing direction counted at every shift of the placed query on a grid
+    of ``step`` (pairs within ``r`` of the shifted query corner; not unique). Returns the count at shift 0 and its
+    z value and ratio against the shifts of the ring."""
+    out = dict(sh0=0.0, shz=0.0, shr=0.0, shmax=0.0, shmean=0.0)
+    if tree is None or not len(p):
+        return out
+    R = ring[1] + r
+    nb = tree.query_ball_point(p, R)
+    lens = np.fromiter((len(x) for x in nb), np.int64, len(nb))
+    if not lens.sum():
+        return out
+    qi = np.repeat(np.arange(len(p)), lens)
+    mj = np.fromiter((j for x in nb for j in x), np.int64, int(lens.sum()))
+    ang = np.abs(wrap(qdm[qi] - md[mj]))
+    ok = (ang <= tol) | ~np.isfinite(ang)
+    off = mx[mj[ok]] - p[qi[ok]]
+    nbin = int(round(2 * R / step))
+    H, _, _ = np.histogram2d(off[:, 0], off[:, 1], bins=nbin, range=[[-R, R], [-R, R]])
+    k = int(math.ceil(r / step))
+    yy, xx = np.mgrid[-k:k + 1, -k:k + 1] * step
+    disc = ((xx ** 2 + yy ** 2) <= r * r).astype(np.float64)
+    from scipy.signal import fftconvolve
+    C = fftconvolve(H, disc, mode='same')
+    c = (np.arange(nbin) + 0.5) * step - R
+    gx, gy = np.meshgrid(c, c, indexing='ij')
+    rad = np.hypot(gx, gy)
+    centre = rad <= step
+    ringm = (rad >= ring[0]) & (rad <= ring[1])
+    c0 = float(C[centre].max())
+    v = C[ringm]
+    out.update(sh0=c0, shmax=float(v.max()), shmean=float(v.mean()),
+               shz=float((c0 - v.mean()) / max(v.std(), 0.5)), shr=float(c0 / max(v.max(), 1.0)))
     return out
 
 

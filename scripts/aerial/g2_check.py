@@ -107,8 +107,10 @@ def main():
                 if n_done % 20 == 0:
                     print(f'query {n_done + 1}/{nq}, {time.time() - t2:.0f} s', flush=True)
     else:
-        for qi, N in jobs:
-            out[qi] = work((qi, N))[1]
+        for job in jobs:
+            qi, rows, ms = work(job)
+            out[qi] = rows
+            times += ms
     keys = sorted({k for rows in out.values() for r in rows if r for k in r})
     S = {k: np.full((nq, a.N), np.nan) for k in keys}
     for qi, rows in out.items():
