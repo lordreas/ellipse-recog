@@ -187,8 +187,8 @@ class TripleBackend:
     # ---- stages (exposed for the stage-by-stage comparison) --------------------------------------
     def pool(self, x):
         qt = int(self.cfg.extra.get('query_take', 0) or 0)
-        if qt and qt != int(self.cfg.take):
-            return self._host_pool(x, qt)
+        if (qt and qt != int(self.cfg.take)) or int(self.cfg.take) > 8:      # the kernel holds at most 8 neighbours
+            return self._host_pool(x, qt or int(self.cfg.take))
         return KT.pool(x, self.cfg, self.cap, int(self.cfg.take), self.query_tag, self.tag_weight)
 
     def _host_pool(self, x, take: int):

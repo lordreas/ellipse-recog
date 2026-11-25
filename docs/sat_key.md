@@ -5,6 +5,23 @@ Brief: `data/work/demos/_status/brief_key.md`; rules: `data/work/demos/_status/a
 `data/work/demos/aerial/pieces_runs/ky_*`). Tune part only (204 queries); no report run. All times were measured
 while other agents used the GPU ("under load").
 
+**Summary (tune part only).**
+- The directions are in the lookup key (option `extra['dir_key']`, off by default). Mode `bound` (10 deg plus
+  asin(r / sqrt(S_q)) per probe; proven lossless) gives the same voting candidates and the same results as the
+  direction test after the lookup: every per-query array equal in 204 of 204 queries at 100 km2 and 625 km2. It
+  enumerates 5-6 times fewer pairs (100 km2: 68.2 M -> 10.6 M; 625 km2: 409 M -> 65 M per query).
+- The key alone did NOT make the lookup cheaper (209 against 210 ms at 100 km2): the lookup time is the scan of the grid
+  cells with the descriptors recomputed from the map objects. Two existing options of the in-place grid remove it:
+  stored float32 descriptors and sub-cells (same pairs; lookup 333 -> 40 ms at 100 km2, 91 -> 8 ms per 625 km2 piece,
+  105 -> 7 ms per 2,460 km2 piece). With the keyed sub-cells and the bound key the vote stage of a piece falls 6-9
+  times (106-125 -> 14-18 ms), a whole query on a piece 30% (385 -> 268 ms; the verification of 512 bins and the
+  counts are now 85%). Cost: map 2.5-2.9 MB per km2 on the GPU instead of 0.9-1.05 MB.
+- A general attribute key (`gpu/attr_key.py`, section 2) for other tuple forms (the "levels" agent).
+- The budget spent on recall (section 6): 10 query neighbours with 2,048 query triples put the true place into the
+  best 100 / 300 of 167 / 178 (count order) and 183 / 185 (tail order) single images at 625 km2 (base 162 / 167 and
+  174 / 176); today's geometry rule answers fewer (67 against 73), 0 wrong place, 0 control answers.
+- LiDAR identity with the options off: 523 of 523 for both reference methods.
+
 ## 1. The key
 
 Today the lookup returns every map triple whose 5-number descriptor lies within the lookup tolerance, and the
@@ -191,6 +208,8 @@ below show the same direction.
 | 100 km2 | images | layout + bound key `ky_h5000_single_dircd12k_h25_kbL_b512` | 204 of 204 | 10.6 M | 1.90 M | 32 ms | 19 ms | 81 ms | 209 ms | 0.65 GB | 32 s |
 | 625 km2 (25 pieces) | images | reference `h12500_p5_dircd12k_h25_b512` | | 409 M | 12.6 M | 1,451 ms | 113 ms | 286 ms | 2,303 ms | 0.35 GB | 137 s |
 | 625 km2 | images | layout + bound key `ky_h12500_p5_dircd12k_h25_kbL_b512` | 204 of 204 | 64.9 M | 12.6 M | 518 ms | 682 ms | 2,869 ms | 7,335 ms (load) | 0.23 GB | 266 s |
+| 625 km2 | strips | reference `h12500_p5_dircd12kq4k_b512` (2 m, 4,096 query triples) | | 576 M | 19.4 M | 2,029 ms | 178 ms | 781 ms | 3,782 ms | 0.38 GB | 287 s |
+| 625 km2 | strips | layout + bound key `ky_h12500_p5_dircd12kq4k_kbL_b512` | 204 of 204 | 92.0 M | 19.4 M | 625 ms | 860 ms | 3,404 ms | 8,802 ms (load) | 0.26 GB | 332 s |
 
 **One map without pieces at 2,460 km2 (design note F).** From the measured sizes (sections 4 and 5; the 2,460 km2
 map has 176 M map triples after the stop lists with the 200 m overlap, about 153 M without it):
@@ -214,3 +233,34 @@ configs, the piece method of `pc_run.py` with 512 bins, the 30 queries alternati
 counts and the rest 131) against 267.6 ms with the layout and the bound key (vote stage 20.0, choose 24.2,
 verification 106.3, the rest 117); the same groups (counts, votes, bin keys, poses) in 30 of 30 queries. A whole query
 is 30% faster; the verification of the 512 bins and the counts are now 85% of it.
+
+## 6. The budget spent on recall (M3; tune only)
+
+Single images, the variant of the reference (2.5 m, direction test and count 10 deg, dense count set, 512 bins per
+piece) with the layout and the bound key, and one change each. Found / wrong place = today's rule at 8 bins per piece;
+control = the same run with the flight pieces left out (`pc_eval.py --drop-flight`); ORACLE: the true group among the
+first 1 / 5 / 20 / 100 / 300 / 1,000 merged hypotheses, by count (`pc_lists.py`, `pc_order.py`) and by the binomial
+tail at the group's place (`pc_order.py`); vote loss = the true bin not among the 512 verified bins of any piece.
+Candidates and time per query: medians, sums over the pieces, under load (`scripts/aerial/ky_table.py`).
+
+**625 km2 (25 pieces)**
+
+| Run (`ky_h12500_p5_dircd12k_*`) | Change | Found / wrong / control | Count order 1/5/20/100/300/1000 | Tail order 1/5/20/100/300/1000 | Vote loss (list of 100) | Enumerated / voting candidates |
+|---|---|---|---|---|---|---|
+| `h25_kbL_b512` (= reference, same arrays) | none | 73 / 0 / 0 | 106/125/143/162/167/175 | 108/141/162/174/176/177 | 22 | 65 M / 12.6 M |
+| `h25_kbL_t10q2k_b512` | 10 query neighbours (host pool), 2,048 query triples | 67 / 0 / 0 | 112/128/149/167/178/185 | 119/149/169/183/185/185 | 16 | 111 M / 22 M |
+| `h25_kbL_t12q4k_b512` | 12 query neighbours (host pool), 4,096 query triples | 81 / 0 / 0 | 117/135/153/170/183/187 | 125/152/173/186/187/187 | 13 | 129 M / 26 M |
+
+**100 km2 (one piece), the lead's request: take 12 on BOTH sides (map and query), no query cap** (16,384 holds all
+triples of an image), with the layout and the bound key (statistics of the agent "dims": more true triples at a
+tighter tolerance). Map with take 12: 15.18 M triples after the stop list (take 8: 6.36 M, 2.39 times); about 37.7 bytes
+per triple with the layout and the key, 5.8 MB per km2 (take 8: 2.5 MB); with today's layout about 1.9 MB per km2
+(0.85). ORACLE bin votes (`scripts/aerial/ky_binvotes.py`): votes of the true bin and of the 512th chosen bin of its
+piece (medians), and the queries whose true bin has more votes than the 512th.
+
+| Run | Setting | Found / wrong / control | Bins | Count order 1/5/20/100/300/1000 | Tail order 1/5/20/100/300/1000 | Vote / verification loss (list of 100) | True bin / 512th bin votes; true above | Voting candidates |
+|---|---|---|---|---|---|---|---|---|
+| reference (`h5000_single_dircd12k_h25_b512` = `kbL`) | take 8, cap 1,024, 2.5 m, 10 deg | 106 / 0 / 0 | 512 | 149/160/169/173/174/175 | 153/170/172/174/175/175 | 26 / 3 | 17 / 7; 175 | 1.90 M |
+| `ky_h5000_p10_dircd12k_t12nc_h17_f10n10_kbL_b512` | (a) take 12/12, no cap, 1.7 m, 10 deg | 102 / 0 / 0 | 512 | 149/162/165/167/170/170 | 146/164/167/170/170/170 | 30 / 5 | 24 / 9; 172 | 2.13 M |
+| `ky_h5000_p10_dircd12k_t12nc_h20_f10n10_kbL_b2048` | take 12/12, no cap, 2.0 m, 10 deg | 105 / 0 / CTL20 | 512 | 149/164/172/175/176/176 | 151/170/175/176/176/176 | 16 / 12 | 33 / 12; 175 | 3.46 M |
+| the same run | | | 2,048 | 139/161/176/184/185/187 | 143/170/184/186/187/187 | 16 / 1 | | |

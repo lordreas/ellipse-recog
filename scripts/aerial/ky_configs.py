@@ -42,6 +42,12 @@ CONFIGS = {
     'c64_h25_f10n10_kbL_t12': (H25, {}, {**KB, 'lookup': LAY, 'query_take': '12'}),
     'c64_h25_f10n10_kbL_t10q2k': (H25, {'query_cap': '2048'}, {**KB, 'lookup': LAY, 'query_take': '10'}),
     'c64_h25_f10n10_kbL_t12q4k': (H25, {'query_cap': '4096'}, {**KB, 'lookup': LAY, 'query_take': '12'}),
+    # lead's request (statistics of the agent "dims"): take 12 on BOTH sides (map and query), no query cap
+    # (16,384 holds every query triple of an image), tighter tolerances
+    'c64_t12nc_h17_f10n10_kbL': (H25, {'take': '12', 'query_cap': '16384', 'hash_radius': '1.7'}, {**KB, 'lookup': LAY}),
+    'c64_t12nc_h21_f75n10_kbL': (H25, {'take': '12', 'query_cap': '16384', 'hash_radius': '2.1'},
+                                 {**KB, 'lookup': LAY, 'dir_filter_deg': '7.5'}),
+    'c64_t12nc_h20_f10n10_kbL': (H25, {'take': '12', 'query_cap': '16384', 'hash_radius': '2.0'}, {**KB, 'lookup': LAY}),
 }
 
 

@@ -87,5 +87,21 @@ case "$1" in
     V=${V:-kbL_t10q2k}
     run ky_h24800_p5o200_dircd12k_h25_${V}_b512 --half 24800 --size 5000 --overlap 200 --B 512 --order stable \
       --strips 0 --config configs/aerial/ky/c64_h25_f10n10_${V}.toml $DOPT --piece-dirs ${PIECES:+--pieces $PIECES} ;;
+  t12_100)    # lead's request: take 12 on both sides, no query cap, (a) 1.7 m / 10 deg, (b) 2.1 m / 7.5 deg; 100 km2 as
+              # one piece (the map triples with take 12 are built by the piece builder), and the not-in-map control
+    for K in t12nc_h17_f10n10 t12nc_h21_f75n10; do
+      run ky_h5000_p10_dircd12k_${K}_kbL_b512 --half 5000 --size 10001 --B 512 --order stable --strips 0 \
+        --config configs/aerial/ky/c64_${K}_kbL.toml $DOPT
+      run ky_h5000_single_nim_dircd12k_${K}_kbL_b512 --half 5000 --single --exclude-flight --B 512 --order stable \
+        --strips 0 --config configs/aerial/ky/c64_${K}_kbL.toml $DOPT
+    done ;;
+  t12_100c)   # lead's correction: the take-12 setting once at 2.0 m / 10 deg, 2,048 bins (512 as a prefix), and its control
+    run ky_h5000_p10_dircd12k_t12nc_h20_f10n10_kbL_b2048 --half 5000 --size 10001 --B 2048 --order stable --strips 0 \
+      --config configs/aerial/ky/c64_t12nc_h20_f10n10_kbL.toml $DOPT
+    run ky_h5000_single_nim_dircd12k_t12nc_h20_f10n10_kbL_b2048 --half 5000 --single --exclude-flight --B 2048 \
+      --order stable --strips 0 --config configs/aerial/ky/c64_t12nc_h20_f10n10_kbL.toml $DOPT ;;
+  ref100b2048)  # the reference setting (take 8, cap 1,024, 2.5 m) with 2,048 bins: the comparison of the take-12 run
+    run ky_h5000_single_dircd12k_h25_kbL_b2048 --half 5000 --single --B 2048 --order stable --strips 0 \
+      --config configs/aerial/ky/c64_h25_f10n10_kbL.toml $DOPT ;;
   *) echo "unknown step $1"; exit 2 ;;
 esac
