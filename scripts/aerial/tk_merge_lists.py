@@ -24,6 +24,9 @@ def main():
     ap.add_argument('--n', type=int, default=1000)
     ap.add_argument('--dist', type=float, default=5.0)
     ap.add_argument('--deg', type=float, default=5.0)
+    ap.add_argument('--mode', default='score', choices=['score', 'rank'],
+                    help="'score': by the tail score (the lead's rule); 'rank': the two lists alternate by rank (A1, B1, "
+                         "A2, B2, ...; a check)")
     a = ap.parse_args()
     res = os.environ.get('WORK_ROOT', '/home/leonard/git/ellipse-recog/data/work') + '/demos/aerial/results'
     a.a, a.b, a.out = (p if os.path.dirname(p) else f'{res}/{p}' for p in (a.a, a.b, a.out))
@@ -44,7 +47,11 @@ def main():
             parts.append(dict(count=Z['count'][i][ok], votes=Z['votes'][i][ok], t=Z['t'][i][ok], head=Z['head'][i][ok],
                               piece=Z['piece'][i][ok], score=Z['score'][i][ok], src=np.full(ok.sum(), s, np.int8)))
         c = {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
-        order = np.lexsort((-c['votes'], -c['count'], -c['score']))
+        if a.mode == 'rank':                           # position in its own list, A before B at equal position
+            rk = np.concatenate([2 * np.arange(len(parts[0]['src'])), 2 * np.arange(len(parts[1]['src'])) + 1])
+            order = np.argsort(rk, kind='stable')
+        else:
+            order = np.lexsort((-c['votes'], -c['count'], -c['score']))
         kept = []
         for g in order:
             if kept:
