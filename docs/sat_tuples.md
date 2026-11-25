@@ -189,6 +189,22 @@ against 51 at 1.00); the best factor per query has a median of 0.99 (quartiles 0
 scale is about 1 to 3% too large on average; a scale refit per group could help the known-scale method too (not
 tested).
 
+**Calibration of the query scale (lead's request; tune, 625 km2, the reference triple setting through the k-tuple
+front).** (a) Query and count-set coordinates x 0.97 after the rangefinder scaling (`tk-tune-B12.5km-P5-k3-fit-qs0.97`):
+true place among the first 1 / 100 / 300 (tail) 129 / 179 / 184 against 108 / 174 / 176 for the reference; count order
+99 / 166 / 179 against 106 / 162 / 167; true group verified 185 against 179; found by today's rule 68 against 73; 0
+wrong place, 0 control answers. The 0.97 was measured on the tune part and is evaluated on it.
+
+Why today's rule answers 5 fewer (per-query records, `results/tk-scalecheck.csv` and the two g8 CSVs): 14 queries are
+lost and 9 gained. In all 14 lost queries the true group is still the first group, but it fails the ratio rule (count at
+least 1.5 x the best count of another place): their own best scale is above the rangefinder scale (per-frame best
+factor median 1.018), so x 0.97 moves them about 5% away and their true count falls (frame 5316: 79 -> 62, the other
+place 34 -> 45). The 9 gained queries have a best factor of 0.96 (median). Of the queries whose true group is first, the
+ratio rule passes 73 of 121 (reference) and 68 of 123 (x 0.97), the bound 117 and 110. The best factor varies along the
+flight: median 0.950 for frames 2000-4000 (height above ground 87.5 m), 0.97-0.99 for most segments, 1.011 for frames
+10000-12000 (70.6 m); per frame it does not correlate with the height (Spearman -0.09). So a constant factor helps
+some segments and hurts others; a per-query scale (the narrow scale-free search) is the consistent form.
+
 ## 7. At 625 and 2,460 km2 (tune, single images, 512 bins per piece)
 
 625 km2: 25 pieces of 5 km, all 204 tune queries. 2,460 km2: 100 pieces with 200 m overlap; under tonight's GPU load a
