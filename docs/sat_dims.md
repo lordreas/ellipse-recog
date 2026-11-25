@@ -107,7 +107,7 @@ s = without scale. Run `dm_study.py --pass true/chance --tag a_own`, table `dm_v
 
 | Variant | Numbers | Bits | Map tuples per km2 | Query tuples (kept) | True tuples, found queries q25 / median / q75 (ORACLE) | True, lost queries, median | True-bin votes, found / lost (median) | Candidates per query at 100 / 625 / 2,460 km2 (millions) | 512th chance bin per piece (median) | Predicted queries with the true bin verified (of 204) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| k2_d2: 2 points + 2 directions | 3 | 5.8 | 15k | 241 | 14 / 21 / 34 | 8 | 10 / 5 | 6.4 / 40 / 156 | 5 | 163 |
+| k2_d2: 2 points + 2 directions | 3 | 5.8 | 15k | 241 | 14 / 21 / 34 | 8 | 10 / 5 | 6.4 / 40 / 156 | 5 | 163 (engine measured 178; section 8) |
 | k3: 3 points (today's key) | 3 | 6.3 | 76k | 1,024 | 29 / 54 / 76 | 14.5 | 39.5 / 12.5 | 93 / 579 / 2,278 | 20 | 145 |
 | k3_dd1: + 1 direction difference | 4 | 7.9 | 76k | 1,024 | 24 / 38 / 59 | 10 | 30.5 / 9.5 | 30 / 186 / 733 | 13 | 152 |
 | k3_dd2: + 2 direction differences | 5 | 8.6 | 76k | 1,024 | 21 / 36 / 56 | 8 | 27.5 / 8 | 19 / 117 / 462 | 12 | 148 |
@@ -335,3 +335,48 @@ against 173-175. `scripts/aerial/dm_pairs_check.py` compares the model with the 
 the same blocks; `dm_compare.py --runs tl_k3:tl_k3 tk_q12m12c0:v_q12c0 tk_q16m16c0:v_q16c0`): verified at 512 / 2,048
 bins 168 / 179 (1.5 m, 187 M candidates), 173 / 183 (2.0 m, 427 M), 168 / 181 (2.5 m, 801 M); on the same two blocks
 take 8 / 8 gives 171 / 178 (2.5 m, 124 M) and take 12 / 12 165-171. No gain at 2-6 times the candidates.
+
+## 9. Plots
+
+`scripts/aerial/dm_plots.py --table dm_table_a_own_a_own "dm_table_a_k4nocap_v_k4c0: no cap" dm_table_b_levels_b_levels`
+(2.5 m, 10 deg; one point per variant): `data/work/demos/aerial/fig/night2/dims_kept.png` (share of the true tuples
+kept, ORACLE), `dims_candidates.png` (candidates per query at 2,460 km2), `dims_verified.png` (predicted tune queries
+with the true bin verified). x = bits of the key.
+
+## 10. Not done
+
+- The unknown-height rows have the true side (`dm_true_sf_q10.csv`, `dm_true_sf_q16.csv`: query scaled by 1.0 and
+  1.6, similarity fit, scale bins of 10%); the chance side ran on 51 queries x 2 blocks only (section 7.3 if finished).
+- The vote model has no count stage (best 300 after the verification count) and no stop list on the own tuples.
+- No LiDAR vote model (true tuples and bits only).
+- Level 3 and 4 are upper bounds from level-2 counts, not built.
+
+## 11. Commands
+
+From the worktree root, `export WORK_ROOT=/home/leonard/git/ellipse-recog/data/work`;
+`L="scripts/tools/mem_run.sh 4 /home/leonard/git/ellipse-recog/scripts/tools/gpu_lock.sh shared env -u PYTHONPATH OMP_NUM_THREADS=1 .venv/bin/python"`:
+
+    # validation on the engine's triples (section 2)
+    $L scripts/aerial/dm_study.py --pass true --source engine --fams k3 --tag val_engine
+    $L scripts/aerial/dm_study.py --pass chance --source engine --fams k3 --tag val_engine --gpu-gb 1 --blocks 0 6 12 18 24 2 10 14
+    env -u PYTHONPATH uv run python scripts/aerial/dm_vote.py --true val_engine --chance val_engine --validate
+    # part A (section 3)
+    $L scripts/aerial/dm_study.py --pass true --source own --fams k3 k2 k4 k5 k4drop k4s k3s --tag a_own
+    $L scripts/aerial/dm_study.py --pass chance --source own --fams k3 k4 k5 k2 --qstep 2 --tag a_own --gpu-gb 1 --blocks 0 6 12 18
+    $L scripts/aerial/dm_study.py --pass true --fams k4 --tag a_k4nocap --cap 0 --wide
+    $L scripts/aerial/dm_study.py --pass chance --fams k4 --cap 0 --wide --qstep 2 --tag v_k4c0 --blocks 0 6 12 18
+    env -u PYTHONPATH uv run python scripts/aerial/dm_vote.py --true a_own --chance a_own
+    # part B (section 4)
+    $L scripts/aerial/dm_study.py --pass true --fams l2s5 l2s6 l2d5 l2d6 l2s3 --tag b_levels --wide
+    $L scripts/aerial/dm_study.py --pass chance --fams l2d5 l2d6 --wide --qstep 2 --tag b_levels --blocks 0 6 12 18
+    # vote rules (section 5), tolerance and neighbours (section 6)
+    bash scripts/aerial/dm_rules.sh k3; bash scripts/aerial/dm_rules.sh k4
+    env -u PYTHONPATH uv run python scripts/aerial/dm_rules_table.py --tags rl_k3 rl_k4c0 rl_q12c0
+    bash scripts/aerial/dm_tol.sh
+    bash scripts/aerial/dm_takes.sh true; bash scripts/aerial/dm_takes2.sh true; bash scripts/aerial/dm_takes2.sh chance
+    env -u PYTHONPATH uv run python scripts/aerial/dm_equal.py
+    env -u PYTHONPATH uv run python scripts/aerial/dm_compare.py --runs tl_k3:tl_k3 tk_q12m12c0:v_q12c0 tk_q16m16c0:v_q16c0
+    # part C (section 7), engine check (section 8)
+    $L scripts/aerial/dm_lidar.py --windows 10 --qstep 16
+    bash scripts/aerial/dm_partc.sh true; bash scripts/aerial/dm_partc.sh chance
+    env -u PYTHONPATH uv run python scripts/aerial/dm_pairs_check.py --true tk_q8m8 --chance a_own --variant k2_d2 --engine tk-votes-tk_h12500_p5_k2-rel01-key
