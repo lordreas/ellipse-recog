@@ -203,6 +203,12 @@ queries x 4 blocks, `dm_vote.py --true a_k4nocap --chance v_k4c0`):
 The strong queries gain, the weak (lost) ones do not: their true bin stays near the chance level, which is higher for
 4-tuples because overlapping 4-tuples of one chance alignment vote together (section 5).
 
+**Rule a with take 12 / 12 without cap** (the lead's question of 01:15; `rl_q12c0`, 51 queries x the same 4 blocks;
+ORACLE true side). Verified at 512 / 2,048 bins: tuples 171 / 182 (1.5 m), 174 / 184 (2.0 m), 174 / 186 (2.5 m);
+rule a 172 / 187, 176 / 187, **179 / 190** (2.5 m, 336 M candidates per query at 2,460 km2). Against today (take 8,
+tuples, 175 / 182) rule a with take 12 gains 4 at 512 bins (inside the model's resolution) and 8 at 2,048 bins, at 3.5
+times the candidates. On block 0 alone it gave 187-193; the other blocks hold more chance clusters.
+
 ## 6. Constructions at equal chance (the lead's question of 23:00)
 
 ### 6.1 Tolerance of 3 points + 3 directions (take 8, cap 1,024)
