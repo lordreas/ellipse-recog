@@ -54,25 +54,30 @@ FOUND_M, FOUND_DEG, WRONG_M = 10.0, 5.0, 50.0
 
 
 def nim_name(path: str) -> str:
-    for suf in ('-ordnfa.npz', '.npz'):
+    for suf in ('-ordnfa.npz', '-rts.npz', '.npz'):
         if path.endswith(suf):
             return path[:-len(suf)] + '-nim' + suf
     raise ValueError(path)
 
 
 def load_list(path: str, score_key: str, nmax: int):
+    """The first ``nmax`` hypotheses ordered by ``score_key``; ``scale``: the fitted scale of each pose (refined lists
+    of the agent "geo2", ``p_map = s R q + t``), 1 if the list has none."""
     z = np.load(path if os.path.isabs(path) else f'{RES}/{path}')
     sc = z[score_key].astype(np.float64)
     head, t = z['head'].astype(np.float64), z['t'][..., :2].astype(np.float64)
+    scale = z['scale'].astype(np.float64) if 'scale' in z.files else np.ones_like(sc)
     if score_key != 'score':                           # re-order by the given score (descending; NaN last)
         o = np.argsort(-np.where(np.isfinite(sc), sc, -np.inf), axis=1, kind='stable')
         sc = np.take_along_axis(sc, o, 1)
         head = np.take_along_axis(head, o, 1)
         t = np.take_along_axis(t, o[..., None], 1)
+        scale = np.take_along_axis(scale, o, 1)
     valid = np.isfinite(sc) & np.isfinite(head) & np.isfinite(t).all(-1)
     head = np.where(valid, head, np.nan)
+    scale = np.where(np.isfinite(scale), scale, 1.0)
     return dict(frame=z['frame'].astype(int), head=head[:, :nmax], t=t[:, :nmax],
-                score=np.where(valid, sc, -np.inf)[:, :nmax])
+                score=np.where(valid, sc, -np.inf)[:, :nmax], scale=scale[:, :nmax])
 
 
 class Motions:
@@ -84,6 +89,7 @@ class Motions:
         self.truth_of, self.nad, self.scl, self.gsd = truth_of, nad, scl, gsd
         self.tab = Q.motion_table() if kind == 'image' else None
         self.noise = noise
+        self.query_units = kind == 'image'             # d in metres of the query frame: times the pose scale
         self.memo = {}
 
     def __call__(self, fa: int, fb: int):
@@ -180,7 +186,8 @@ def pair_rows(L, frames, blocks, motion, truth, ov_true, N_list, tols, tol_rel, 
                                    te_partner=np.nan, re_partner=np.nan)
                         if mo is not None:
                             phi, d = mo
-                            ia, ib = SC.agreeing(ha, ta, hb, tb, phi, d, tol + tol_rel * float(np.hypot(*d)), tol_deg)
+                            ia, ib = SC.agreeing(ha, ta, hb, tb, phi, d, tol + tol_rel * float(np.hypot(*d)), tol_deg,
+                                                 L['scale'][ia_, :N] if motion.query_units else None)
                             if len(ia):
                                 if control:
                                     ta_ok = tb_ok = np.zeros(len(ia), bool)
@@ -232,7 +239,8 @@ def support_rows(L, frames, blocks, motion, truth, member_sets, N_list, tols, to
                     part = np.full((N, len(fw)), -1, np.int64)
                     for j, o in enumerate(others):
                         s1, j1, p1 = SC.window_support(L['head'][iq, :N], L['t'][iq, :N], np.zeros(N), [o],
-                                                       tol + tol_rel * float(np.hypot(*o[4])), tol_deg)
+                                                       tol + tol_rel * float(np.hypot(*o[4])), tol_deg,
+                                                       L['scale'][iq, :N] if motion.query_units else None)
                         sup += s1 - 1
                         joint += j1
                         part[:, j] = p1[:, 0]

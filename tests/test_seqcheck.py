@@ -19,6 +19,19 @@ def test_oracle_motion_and_predict_round_trip():
     assert np.allclose(tp[0], tb)
 
 
+def test_predict_with_the_scale_of_a_refined_pose():
+    # a pose p = s R q + t: the nadir point of b at d (query metres) lies at t + s R d
+    ha, ta, s = 0.4, np.array([10.0, 20.0]), 0.97
+    d = np.array([140.0, -6.0])
+    hp, tp = SC.predict(np.array([ha]), ta[None], 0.1, d, np.array([s]))
+    assert np.allclose(tp[0], ta + s * _rot(ha) @ d) and abs(hp[0] - 0.5) < 1e-12
+    hb, tb = hp.copy(), tp.copy()
+    ia, _ = SC.agreeing(np.array([ha]), ta[None], hb, tb, 0.1, d, 1.0, 1.0)          # without the scale: 4 m off
+    assert len(ia) == 0
+    ia, _ = SC.agreeing(np.array([ha]), ta[None], hb, tb, 0.1, d, 1.0, 1.0, np.array([s]))
+    assert len(ia) == 1
+
+
 def test_agreeing_finds_the_moved_pose_only():
     rng = np.random.default_rng(0)
     phi, d = 0.3, np.array([140.0, 5.0])

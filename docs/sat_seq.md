@@ -6,6 +6,11 @@ read or run. No engine file was changed; no image and no tile enters the check.
 
 ## Summary
 
+- **With the second check of "geo2" (section 10), two views suffice.** On the re-scored lists the first hypotheses
+  of two queries without footprint overlap agree safely: single images 90 of 125 (causal, first answer after 38 s)
+  and 146 of 195 (delayed), 0 wrong place, 0 control acceptances at N = 1, 3 and 10 in all 32 settings each.
+  Neighbouring images (2.5-5 s) still share their false first place (control: 7 and 2 acceptances at N = 1).
+- Sections 1-9 below use the tail-ordered lists of the vote (before the second check).
 - **Consecutive queries do not give a safe decision.** One query step is 25 frames (2.5 s, 10 m); the footprints
   (about 105 m x 126 m) overlap by 0.92 (median). Two overlapping images see the same corners, so they vote for the
   same false places in the same relative pose: a false pair agrees in 193-200 of 200 consecutive query pairs, in
@@ -247,8 +252,7 @@ independent view lies about 20 steps back):
 
 ## 8. Not done, open
 
-- The re-scored lists of the agent "geo2" (`score2`) were not available during this work; `sq_eval.py --list <file>
-  --score-key score2` runs steps 1-3 on them.
+- The re-scored lists of the agent "geo2" were run later (section 10).
 - No visual-inertial odometry was run on the bag; the drift budget of section 5 comes from a drift model on the
   oracle motion.
 - The rule answers only after the second independent view (65-80 s of flight). Once a query is found, later
@@ -271,5 +275,55 @@ independent view lies about 20 steps back):
 - Per-query files: `results/sq-<list>-<motion>-<mode>[-both][-long].csv` and `-nim.csv` (columns: frame, partners,
   gaps, settings, accepted, hyp, hyp_partner, joint, te, re, found, near, wrong_place, true_rank, agreeing pairs);
   summaries `.json`.
-- Reproduce: `scripts/aerial/sq_runs.sh motion s0 s3 s625 noisy`; tables
+- Reproduce: `scripts/aerial/sq_runs.sh motion s0 s3 s625 noisy g2`; tables
   `env -u PYTHONPATH uv run python scripts/aerial/sq_table.py <run> --where "..." --recount`.
+
+## 10. Re-scored lists of the agent "geo2" (follow-up of the lead, 2026-11-25)
+
+Lists: `results/pc-hyp1000-g2-tk2460-t12-s0-rts.npz` (single images) and `pc-hyp1000-g2-tk2460s-t12-s3-rts.npz`
+(strips of 7), controls `-nim-rts`; 300 hypotheses per tune query, ordered by `score2` (the second geometric check),
+refined poses in `t` and `head`, a fitted scale per pose (`scale`, 0.93-1.03, median 0.999). The true place is first
+in 178 of 204 single images and 184 of 204 strips (recounted here with the same truth as above). Runs
+`sq-g2-{s0,s3}-2460-{oracle,image}-{pair,pair-long,indep,indep-both}` (`.csv`, `-nim.csv`, `.json`); `score2` is
+the joint score.
+
+**Scale.** A refined pose maps a query point to `s R(head) q + t`. The image motion is in metres of the query frame
+(scale of the measured height), so the predicted pose of the next query is `t + s R(head) d`
+(`seqcheck.predict(..., scale)`, unit test `test_predict_with_the_scale_of_a_refined_pose`). The oracle motion is in
+map metres and takes no scale.
+
+Single images, 2,460 km2, image motion (no truth), 10 m + 10% of the distance, 5 deg; oracle motion (10 m) in
+brackets; found / near / wrong place / control acceptances; "answerable" = queries with the needed views in their block:
+
+| Rule | First answer after | Answerable | N = 1 | N = 3 | N = 10 | N = 30 | N = 300 |
+|---|---|---|---|---|---|---|---|
+| 2 views, neighbour (gap 1) | 2.5 s, 10 m | 200 | 165 / 1 / 0 / **7** (164 / 0 / 0 / 7) | 166 / 1 / 0 / 21 | 166 / 2 / 9 / 70 | 167 / 2 / 14 / 145 | |
+| 2 views, gap 2 | 5 s, 20 m | 196 | 160 / 1 / 0 / **2** (159 / 0 / 0 / 2) | 161 / 1 / 0 / 7 | 161 / 2 / 3 / 34 | 162 / 2 / 11 / 84 | |
+| 2 views, gap 4 | 10 s, 40 m | 188 | 152 / 1 / 0 / 0 (151 / 1 / 0 / 0) | 153 / 1 / 0 / 2 | 153 / 1 / 0 / 16 | 153 / 1 / 1 / 32 | |
+| 2 views, gap 8 | 20 s, 80 m | 172 | 140 / 2 / 0 / 0 (140 / 0 / 0 / 0) | 141 / 2 / 0 / 2 | 142 / 2 / 0 / 7 | 143 / 2 / 0 / 16 | |
+| 2 views, no overlap, causal | 15 steps (38 s, 150 m) | 125 | **90 / 2 / 0 / 0** (100 / 0 / 0 / 0 of 135) | 91 / 2 / 0 / 0 | 92 / 2 / 0 / 0 | 93 / 2 / 0 / 0 | 93 / 2 / 2 / 13 |
+| 2 views, overlap <= 0.1, causal | 13 steps (33 s, 130 m) | 143 | 107 / 2 / 0 / 0 (111 of 142) | 108 / 2 / 0 / 0 | 110 / 2 / 0 / 0 | 112 / 2 / 0 / 0 | 112 / 2 / 4 / 17 |
+| 2 views, no overlap, delayed | delay 13 steps | 195 | **146 / 2 / 0 / 0** (155 of 197) | 149 / 2 / 0 / 0 | 150 / 3 / 0 / 0 | 151 / 4 / 0 / 0 | 151 / 4 / 0 / 16 |
+| 2 views, overlap <= 0.1, delayed | delay 9.5 steps | 204 | 151 / 2 / 0 / 0 (151 of 204) | 153 / 2 / 0 / 0 | 154 / 3 / 0 / 0 | 156 / 4 / 0 / 0 | 156 / 4 / 7 / 25 |
+| 3 views, no overlap, causal | 32 steps (80 s) | 32 | 19 / 1 / 0 / 0 (26 of 34) | 19 / 1 / 0 / 0 | 25 / 1 / 0 / 0 | 26 / 1 / 0 / 0 | 26 / 1 / 0 / 0 |
+| 3 views, overlap <= 0.1, causal | 27 steps (68 s) | 61 | 43 / 0 / 0 / 0 (49 of 75) | 43 / 0 / 0 / 0 | 44 / 0 / 0 / 0 | 46 / 0 / 0 / 0 | 46 / 0 / 0 / 0 |
+| 3 views, overlap <= 0.1, delayed | delay 13 steps | 153 | 95 / 0 / 0 / 0 (103 of 160) | 96 / 0 / 0 / 0 | 98 / 1 / 0 / 0 | 102 / 2 / 0 / 0 | 102 / 2 / 0 / 0 |
+
+Strips of 7 (image motion, same tolerance): neighbours at N = 1 give 173 / 1 / 0 / 9 of 200; gap 4: 156 / 1 / 0 / 1;
+gap 8: 146 / 1 / 0 / 2; gap 12: 129 / 1 / 0 / 1; gap 16: 117 / 1 / 0 / 0. Two views without overlap, N = 1: causal
+76 / 1 / 0 / 0 of 79 (21 steps, 53 s), delayed 126 / 1 / 0 / 0 of 136; overlap <= 0.1: 85 of 101 and 145 of 180,
+0 / 0.
+
+- **Two views without overlap need only their first hypotheses.** At N = 1, 3 and 10, none of 32 settings each
+  (single images and strips, oracle and image motion, causal and delayed, overlap 0 and 0.1, tolerance 10 m and
+  10 m + 10%) gives a wrong place or a control acceptance. N = 30 gives 1 control acceptance in 2 strip settings;
+  N = 300 fails in 29 of 32 (up to 7 wrong, 25 control). Three views: no failure at any N (150 settings).
+- **Neighbouring images still share their false first place.** At N = 1 the control accepts 7 of 200 neighbour pairs
+  (strips 9), 2 at gap 2 (strips 9), and for strips 1-2 up to gap 12 (120 m). Single images give 0 at gaps 4 and 8,
+  but with 2 at gap 2 and the strip results this is no margin: the overlap still links the false places after the
+  second check. From gap 16 (no overlap) on: 0 in every case.
+- **Delay.** The safe two-view rule answers after the first earlier query without overlap: median 15 steps (38 s,
+  150 m) for single images, 21 steps (53 s) for strips; with overlap <= 0.1, 13 steps (33 s). Neighbours (2.5-10 s)
+  are not safe. Against section 4 (tail-ordered lists of 1,000): two views were not safe at any N; with the second
+  check they are, and they answer 90 of 125 (causal) and 146 of 195 (delayed) single images.
+- A single-view rule of the agent "geo2" was not reported to this agent; no union is given.

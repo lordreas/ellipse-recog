@@ -53,6 +53,21 @@ stage_noisy() {
   done
 }
 
+# re-scored lists of the agent "geo2" (300 per query, order score2, refined poses with a fitted scale)
+stage_g2() {
+  local G=pc-hyp1000-g2-tk2460
+  for U in "$G-t12-s0-rts.npz $G-t12-s0-nim-rts.npz g2-s0-2460 0" "${G}s-t12-s3-rts.npz ${G}s-t12-s3-nim-rts.npz g2-s3-2460 3"; do
+    set -- $U
+    for MO in oracle image; do
+      local A=(--list "$1" --nim "$2" --name "$3" --strip "$4" --score-key score2 --motion $MO --tol 10 --tol-rel 0 0.1 --tol-deg 5)
+      PY $E "${A[@]}" --mode pair --gaps 1 2 4 8 --N 1 3 10 30
+      PY $E "${A[@]}" --mode pair --gaps 12 16 24 32 --N 1 3 10 30 --tag long
+      PY $E "${A[@]}" --mode indep --members 1 2 --ov-max 0 0.1 --N 1 3 10 30 300
+      PY $E "${A[@]}" --mode indep --members 1 2 --ov-max 0 0.1 --N 1 3 10 30 300 --direction both
+    done
+  done
+}
+
 for st in "${@:-motion s0 s3 s625 noisy}"; do
   for s in $st; do "stage_$s"; done
 done

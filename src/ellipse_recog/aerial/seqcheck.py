@@ -9,6 +9,10 @@ query frame (levelled image, x right, y up, origin at the nadir point, scale fro
 map position of the nadir point. A motion ``(phi, d)`` of query b in the frame of query a: the nadir point of b is at
 ``d`` (metres) in the frame of a, and the axes of b are turned by ``phi`` against those of a, so that
 ``head_b = head_a + phi`` and ``t_b = t_a + R(head_a) d``.
+
+Refined lists (agent "geo2") carry a fitted scale per hypothesis: ``p_map = s R(head) q + t``. A motion in metres of
+the query frame (the image motion, scaled by the measured height) then moves the pose by ``s R(head_a) d``; pass
+``scale_a``. A motion in map metres (the ORACLE motion from the truth) needs no scale.
 """
 from __future__ import annotations
 
@@ -23,19 +27,22 @@ def wrap(a):
     return (np.asarray(a) + np.pi) % (2 * np.pi) - np.pi
 
 
-def predict(head, t, phi: float, d) -> tuple[np.ndarray, np.ndarray]:
-    """Poses of query b from poses (head (n,), t (n, >=2)) of query a and the motion (phi, d) of b in a's frame."""
+def predict(head, t, phi: float, d, scale=None) -> tuple[np.ndarray, np.ndarray]:
+    """Poses of query b from poses (head (n,), t (n, >=2)) of query a and the motion (phi, d) of b in a's frame;
+    ``scale`` (n,): the scale of each pose of a when ``d`` is in metres of the query frame (None: 1)."""
     head = np.asarray(head, np.float64)
     t = np.asarray(t, np.float64)[..., :2]
     c, s = np.cos(head), np.sin(head)
-    tb = t + np.stack([c * d[0] - s * d[1], s * d[0] + c * d[1]], -1)
-    return wrap(head + phi), tb
+    step = np.stack([c * d[0] - s * d[1], s * d[0] + c * d[1]], -1)
+    if scale is not None:
+        step = step * np.asarray(scale, np.float64)[..., None]
+    return wrap(head + phi), t + step
 
 
-def agreeing(head_a, t_a, head_b, t_b, phi: float, d, tol_m: float, tol_deg: float):
+def agreeing(head_a, t_a, head_b, t_b, phi: float, d, tol_m: float, tol_deg: float, scale_a=None):
     """Index pairs (i, j) such that hypothesis i of a, moved by the motion, is within ``tol_m`` metres and
     ``tol_deg`` degrees of hypothesis j of b. Invalid hypotheses (NaN) never agree."""
-    hp, tp = predict(head_a, t_a, phi, d)
+    hp, tp = predict(head_a, t_a, phi, d, scale_a)
     tb = np.asarray(t_b, np.float64)[:, :2]
     okb = np.isfinite(tb).all(1) & np.isfinite(np.asarray(head_b, np.float64))
     oka = np.isfinite(tp).all(1) & np.isfinite(hp)
@@ -164,16 +171,17 @@ def best_pair(ia, ib, score_a, score_b):
     return int(ia[o]), int(ib[o]), float(js[o])
 
 
-def window_support(head_q, t_q, score_q, others, tol_m: float, tol_deg: float):
+def window_support(head_q, t_q, score_q, others, tol_m: float, tol_deg: float, scale_q=None):
     """Support of every hypothesis of the current query q in a window: ``others`` is a list of
-    (head_w, t_w, score_w, phi, d) with the motion of w in the frame of q. Returns (support (n,), joint score (n,),
-    partner index (n, len(others)), -1 = no agreeing hypothesis). Support counts q itself."""
+    (head_w, t_w, score_w, phi, d) with the motion of w in the frame of q (``scale_q``: see ``predict``). Returns
+    (support (n,), joint score (n,), partner index (n, len(others)), -1 = no agreeing hypothesis). Support counts q
+    itself."""
     n = len(head_q)
     sup = np.ones(n, np.int64)
     joint = np.asarray(score_q, np.float64).copy()
     part = np.full((n, len(others)), -1, np.int64)
     for k, (hw, tw, sw, phi, d) in enumerate(others):
-        ia, ib = agreeing(head_q, t_q, hw, tw, phi, d, tol_m, tol_deg)
+        ia, ib = agreeing(head_q, t_q, hw, tw, phi, d, tol_m, tol_deg, scale_q)
         if not len(ia):
             continue
         sw = np.asarray(sw, np.float64)
