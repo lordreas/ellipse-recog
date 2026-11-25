@@ -901,6 +901,10 @@ as an ablation on the hash dimensionality." Signed-off plan (2026-11-24, evening
 
 ### 10.20 Night of 2026-11-24 to 2026-11-25: hash dimensionality, hash levels, objects (branch `satellite-recog`)
 
+**Correction of 2026-11-25:** every number of this section that uses the pair list at 2,460 km2 (pairs alone, the merged
+lists, the pair row of the tuple-order ablation, their controls) was measured with a defect that left 33 of the 100
+pieces without pair candidates. The corrected numbers are in section 10.21 (amendment); the triple numbers stand.
+
 Five agents (documents [sat_dims.md](sat_dims.md), [sat_key.md](sat_key.md), [sat_tuples.md](sat_tuples.md),
 [sat_levels.md](sat_levels.md), [sat_objects.md](sat_objects.md)). Tune part only (204 queries, single images unless
 named); no run on the report part. The lead recomputed the found, wrong-place, control and list counts below from the
