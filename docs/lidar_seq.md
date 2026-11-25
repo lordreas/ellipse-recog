@@ -119,4 +119,64 @@ Declared before the first run (no setting is chosen afterwards; the table report
 - Counted: found, near, wrong place, none, new found / near / wrong, lost, per set; false agreements (pairs that
   agree while the query's first hypothesis is a wrong place) at each D.
 
-Script `scripts/limits/ls_m1.py`; per-query files `data/work/demos/limits/tables/ls-fw-<ref|obj>-<causal|delayed>-D<D>.csv`.
+Script `scripts/limits/ls_m1.py`; per-query files `data/work/demos/limits/tables/ls-fw-<ref|obj>-<causal|delayed>-D<D>.csv`
+(columns: uid, set, sequence, lidar_stamp, near_map_m, partner_uid, gap_m, gap_s (> 0: partner earlier), cls_first and
+cls_partner_first (ORACLE class of the two first hypotheses), te, re, te_xy (of the answer: the stored one if the
+present rule accepts, else the first group; re = yaw error then), class_before, and per tolerance 1 / 2 / 4 m:
+agree_t*, accepted_t* (new answer), class_after_t*; agree_exact_t2 = noise-free ORACLE motion). Summary
+`data/work/demos/limits/ls/ls-m1-summary.csv`, tables `ls-m1.md`; recount from a per-query file:
+`scripts/limits/ls_table.py <file name>`.
+
+### M1 results (ORACLE motion, declared setting: D = 200 m, tol 2 m + 2%, 5 deg)
+
+Freeway, found / near / wrong place; "new" = answers of the two-view rule (found / near / wrong place); lost = found
+before, not after (0 by construction):
+
+| Present rule | Set | queries | refused, with a partner | present | causal: after | causal: new | delayed: after | delayed: new |
+|---|---|---|---|---|---|---|---|---|
+| object check | FA | 5,679 | 157 | 5,520 / 1 / 0 | 5,550 / 2 / 0 | 30 / 1 / 0 | 5,550 / 2 / 0 | 30 / 1 / 0 |
+| object check | FB | 588 | 28 | 559 / 1 / 0 | 568 / 2 / 0 | 9 / 1 / 0 | 568 / 2 / 0 | 9 / 1 / 0 |
+| object check | FC | 4,955 | 2,597 | 2,349 / 4 / 0 | 2,485 / 12 / 0 | 136 / 8 / 0 | 2,483 / 9 / 0 | 134 / 5 / 0 |
+| object check | FE | 247 | 217 | 30 / 0 / 0 | 34 / 0 / 0 | 4 / 0 / 0 | 31 / 0 / 0 | 1 / 0 / 0 |
+| object check | FN | 5,178 | 4,745 | 42 / 0 / 0 | 42 / 0 / 0 | 0 / 0 / 0 | 42 / 0 / 0 | 0 / 0 / 0 |
+| **object check** | **all** | 16,647 | 7,744 | 8,500 / 6 / 0 | **8,679 / 16 / 0** | **179 / 10 / 0** | 8,674 / 13 / 0 | 174 / 7 / 0 |
+| reference | FA | 5,679 | 181 | 5,497 / 0 / 0 | 5,547 / 2 / 0 | 50 / 2 / 0 | 5,548 / 2 / 0 | 51 / 2 / 0 |
+| reference | FB | 588 | 30 | 557 / 1 / 0 | 567 / 2 / 0 | 10 / 1 / 0 | 567 / 2 / 0 | 10 / 1 / 0 |
+| reference | FC | 4,955 | 2,698 | 2,251 / 1 / 0 | 2,441 / 12 / 0 | 190 / 11 / 0 | 2,434 / 8 / 0 | 183 / 7 / 0 |
+| reference | FE | 247 | 221 | 26 / 0 / 0 | 31 / 0 / 0 | 5 / 0 / 0 | 28 / 0 / 0 | 2 / 0 / 0 |
+| reference | FN | 5,178 | 4,753 | 23 / 0 / 0 | 23 / 0 / 0 | 0 / 0 / 0 | 23 / 0 / 0 | 0 / 0 / 0 |
+| **reference** | **all** | 16,647 | 7,883 | 8,354 / 2 / 0 | **8,609 / 16 / 0** | **255 / 14 / 0** | 8,600 / 12 / 0 | 246 / 10 / 0 |
+
+Queries with a partner at 200-300 m: 16,160 of 16,647 (causal), 16,439 (delayed; median wait for a later partner
+7.2 s). The gain is 1.08% of the split with the object check (52% of the ORACLE bound of 344) and 1.53% with the
+reference (52% of 490).
+
+**False agreements per gap** (all queries with a partner; a false agreement = the two first hypotheses agree and the
+query's is a wrong place, beyond 15 m; every false agreement of these runs fell on a query the present rule refused,
+so it is also a new wrong answer for both present rules):
+
+| D m | direction | queries with a partner | median gap m | agreements, tol 1 / 2 / 4 m | false agreements, tol 1 / 2 / 4 m | new found, object check, tol 1 / 2 / 4 m | noise-free ORACLE, tol 2 m: false / new found (object check) |
+|---|---|---|---|---|---|---|---|
+| 5 (neighbour) | causal | 16,625 | 10 | 8,242 / 8,249 / 8,252 | **11 / 11 / 12** | 217 / 219 / 219 | 11 / 219 |
+| 5 (neighbour) | delayed | 16,647 | 9 | 8,262 / 8,267 / 8,269 | **12 / 12 / 12** | 222 / 222 / 222 | 12 / 222 |
+| 20 | causal | 16,592 | 28 | 8,146 / 8,149 / 8,151 | 2 / 2 / 3 | 194 / 194 / 194 | 3 / 194 |
+| 20 | delayed | 16,646 | 21 | 8,164 / 8,168 / 8,169 | 1 / 2 / 2 | 209 / 209 / 209 | 2 / 209 |
+| 50 | causal | 16,523 | 57 | 7,991 / 8,001 / 8,003 | 1 / 1 / 1 | 195 / 195 / 195 | 1 / 195 |
+| 50 | delayed | 16,644 | 51 | 7,980 / 7,989 / 7,991 | 1 / 1 / 1 | 185 / 185 / 185 | 1 / 185 |
+| 100 | causal | 16,328 | 107 | 7,717 / 7,823 / 7,829 | 0 / 0 / 0 | 184 / 189 / 189 | 0 / 189 |
+| 100 | delayed | 16,493 | 101 | 7,708 / 7,822 / 7,834 | 0 / 0 / 0 | 172 / 176 / 176 | 0 / 176 |
+| 150 | causal | 16,227 | 157 | 7,468 / 7,670 / 7,717 | 0 / 0 / 0 | 171 / 176 / 179 | 0 / 179 |
+| 150 | delayed | 16,439 | 152 | 7,501 / 7,709 / 7,744 | 0 / 0 / 0 | 174 / 180 / 183 | 0 / 183 |
+| **200** | **causal** | 16,160 | 207 | 7,227 / 7,492 / 7,575 | **0 / 0 / 0** | 173 / **179** / 184 | 0 / 186 |
+| 200 | delayed | 16,439 | 202 | 7,269 / 7,531 / 7,622 | 0 / 0 / 0 | 169 / 174 / 178 | 0 / 182 |
+| 300 | causal | 16,028 | 307 | 6,369 / 6,645 / 6,851 | 0 / 0 / 0 | 152 / 158 / 162 | 0 / 178 |
+| 300 | delayed | 16,439 | 303 | 6,464 / 6,729 / 6,923 | 0 / 0 / 0 | 166 / 171 / 171 | 0 / 185 |
+
+- **Neighbouring scans share their chance places, as on the satellite map.** At 10 m (neighbouring queries, 25-35%
+  of the landmarks shared) 11-12 pairs agree on a wrong place; at 20-60 m 1-3; from 100 m (median share 3.5%) none in
+  16,000-16,500 pairs per row. The not-in-map drives FN (4,745 refused queries with a partner, first hypotheses all
+  false but 8) give 0 false agreements from 100 m.
+- The tolerance changes little at 200 m (179 new found at 2 m; 173 at 1 m; 184 at 4 m). The motion noise costs 7
+  (186 with the noise-free ORACLE motion).
+- Delayed answers do not help on the freeway: nearly every query has an earlier partner (16,160 of 16,647), and the
+  rule takes one partner, the nearer in time.

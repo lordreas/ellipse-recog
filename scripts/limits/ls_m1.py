@@ -16,14 +16,18 @@ Declared before the run (docs/lidar_seq.md section 3):
   answer the angle is the yaw error (the tilt of a group is not stored; M0: same class as the full error in all
   accepted queries).
 
-Per-query files: data/work/demos/limits/tables/ls-fw-<method>-<causal|delayed>-D<D>.csv.
+M2 (`--motion odo`): the same decision with the wheel odometry of `scripts/limits/ls_odo.py` (no truth) in place of the
+ORACLE motion: the partner is chosen on the odometry positions and the motion is the odometry's; no noise is added.
 
-    env -u PYTHONPATH uv run python scripts/limits/ls_m1.py
+Per-query files: data/work/demos/limits/tables/ls-fw-<method>-<causal|delayed>-D<D>[-odo].csv.
+
+    env -u PYTHONPATH uv run python scripts/limits/ls_m1.py [--motion odo]
 """
 from __future__ import annotations
 
-import json
+import argparse
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -55,24 +59,25 @@ def truth_pose(d) -> np.ndarray:
     return np.c_[d['gt_T'][:, :2, 3], L.yaw_of(d['gt_T'])]
 
 
-def all_partners(d, D, direction):
-    """Partner index per query (-1: none); chosen on the truth positions (ORACLE motion source)."""
+def all_partners(d, D, direction, P):
+    """Partner index per query (-1: none), chosen on the positions P of the motion source (truth: ORACLE)."""
     q = d['q']
-    tp = truth_pose(d)
     out = np.full(len(q), -1, np.int64)
     for _, g in q.groupby('sequence'):
         idx = g.index.to_numpy()
-        p = SP.partners(g['lidar_stamp'].to_numpy(), tp[idx, :2], float(D), MAX_EXTRA, direction)
+        p = SP.partners(g['lidar_stamp'].to_numpy(), P[idx, :2], float(D), MAX_EXTRA, direction)
         out[idx[p >= 0]] = idx[p[p >= 0]]
     return out
 
 
-def evaluate(d, D, direction, te0, ye0, cls0):
-    """Per-query frame for one partner rule: agreement per tolerance (noisy ORACLE motion) and the noise-free one."""
+def evaluate(d, D, direction, odo=None):
+    """Per-query arrays for one partner rule: agreement per tolerance and the agreement with the noise-free ORACLE
+    motion (same partner, tol 2 m). ``odo`` None: the noisy ORACLE motion (M1); else (n, 3) odometry poses of the
+    queries (M2): partner and motion from the odometry, no noise added."""
     q = d['q']
     hyp = first_hyp(d)
     tp = truth_pose(d)
-    part = all_partners(d, D, direction)
+    part = all_partners(d, D, direction, tp if odo is None else odo)
     n = len(q)
     agree = {t: np.zeros(n, bool) for t in TOLS}
     agree_exact = np.zeros(n, bool)
@@ -80,41 +85,62 @@ def evaluate(d, D, direction, te0, ye0, cls0):
     gap_s = np.full(n, np.nan)
     uids = q['uid'].to_numpy()
     stamps = q['lidar_stamp'].to_numpy()
+    t_agree, n_agree = 0.0, 0
     for i in np.flatnonzero(part >= 0):
         j = part[i]
         phi, dd = SP.motion(tp[j], tp[i])                 # ORACLE: motion of query i in the frame of partner j
-        gap_m[i] = float(np.hypot(*dd))
         gap_s[i] = (stamps[i] - stamps[j]) / 1e6          # > 0: partner earlier; < 0: the answer waits
         agree_exact[i] = SP.agree(hyp[j], hyp[i], phi, dd, TOL_DECL, TOL_REL, TOL_DEG)
-        phn, dn = SP.corrupt(phi, dd, NOISE_REL, NOISE_DEG_PER_M, np.random.default_rng(pair_seed(uids[i], uids[j])))
+        if odo is None:
+            phn, dn = SP.corrupt(phi, dd, NOISE_REL, NOISE_DEG_PER_M,
+                                 np.random.default_rng(pair_seed(uids[i], uids[j])))
+        else:
+            phn, dn = SP.motion(odo[j], odo[i])           # odometry: no truth
+        gap_m[i] = float(np.hypot(*(dd if odo is None else dn)))
+        t0 = time.perf_counter()
         for t in TOLS:
             agree[t][i] = SP.agree(hyp[j], hyp[i], phn, dn, t, TOL_REL, TOL_DEG)
-    return part, gap_m, gap_s, agree, agree_exact
+        t_agree += (time.perf_counter() - t0) / len(TOLS)
+        n_agree += 1
+    return part, gap_m, gap_s, agree, agree_exact, t_agree / max(n_agree, 1)
 
 
-def main():
+def summary_name(motion: str, tag: str = '') -> str:
+    return f'ls-{"m1" if motion == "oracle" else "m2" + tag}-summary.csv'
+
+
+def main(motion: str, tag: str = ''):
     d = L.load('fw')
     q = d['q']
     te, ye = L.group_errors(d)
     te0, ye0 = te[:, 0], ye[:, 0]
     cls0 = L.classify(te0, ye0)
+    odo = None
+    if motion == 'odo':                                   # written by scripts/limits/ls_odo.py (no truth)
+        o = pd.read_csv(L.out_dir() / f'ls-odo-fw{tag}.csv').set_index('uid').loc[q['uid']]
+        odo = o[['x', 'y', 'yaw']].to_numpy(np.float64)
+    suffix = '' if motion == 'oracle' else f'-{motion}{tag}'
     tabdir = L.tables_dir()
     summary = []
     for D in GAPS:
         for dname, direction in DIRS.items():
-            part, gap_m, gap_s, agree, agree_exact = evaluate(d, D, direction, te0, ye0, cls0)
+            part, gap_m, gap_s, agree, agree_exact, t_pair = evaluate(d, D, direction, odo)
             cls_p = np.where(part >= 0, cls0[np.maximum(part, 0)], 'none')
             for k in L.METHODS:
                 before = q[f'cls_{k}'].to_numpy()
                 acc_before = before != 'none'
                 te_out = np.where(acc_before, q[f'te_{k}'].to_numpy(np.float64), te0)
                 re_out = np.where(acc_before, q[f're_{k}'].to_numpy(np.float64), ye0)
+                est_xy = d[f'est_{k}'][:, :2, 3]
+                gt_xy = d['gt_T'][:, :2, 3]
+                te_xy = np.where(acc_before, np.linalg.norm(est_xy - gt_xy, axis=1),
+                                 np.linalg.norm(d['g_t'][:, 0, :2] - gt_xy, axis=1))
                 f = pd.DataFrame(dict(uid=q['uid'], set=q['set'], sequence=q['sequence'], lidar_stamp=q['lidar_stamp'],
                                       near_map_m=q['near_map_m'],
                                       partner_uid=np.where(part >= 0, q['uid'].to_numpy()[np.maximum(part, 0)], ''),
                                       gap_m=np.round(gap_m, 2), gap_s=np.round(gap_s, 3), cls_first=cls0,
                                       cls_partner_first=cls_p, te=np.round(te_out, 3), re=np.round(re_out, 3),
-                                      class_before=before))
+                                      te_xy=np.round(te_xy, 3), class_before=before))
                 for t in TOLS:
                     acc_new = (~acc_before) & agree[t]
                     f[f'agree_t{t:g}'] = agree[t]
@@ -150,15 +176,18 @@ def main():
                             gap_med_m=float(np.nanmedian(gap_m[sel & (part >= 0)])) if (sel & (part >= 0)).any()
                             else float('nan')))
                 f['agree_exact_t2'] = agree_exact
-                f.to_csv(tabdir / f'ls-fw-{k}-{dname}-D{D}.csv', index=False)
-            print(f'D {D} {dname}: partners {int((part >= 0).sum())}', flush=True)
+                f.to_csv(tabdir / f'ls-fw-{k}-{dname}-D{D}{suffix}.csv', index=False)
+            print(f'D {D} {dname}: partners {int((part >= 0).sum())}; agreement test {1e6 * t_pair:.1f} us per pair '
+                  '(one tolerance, one thread, under load)', flush=True)
     s = pd.DataFrame(summary)
-    s.to_csv(L.out_dir() / 'ls-m1-summary.csv', index=False)
-    print_tables(s)
+    s.to_csv(L.out_dir() / summary_name(motion, tag), index=False)
+    print_tables(s, motion)
 
 
-def print_tables(s: pd.DataFrame):
-    print('\n## M1, freeway: ORACLE motion (noisy: 1% per axis, 1 deg / 100 m), declared D = 200 m, tol 2 m + 2%, 5 deg\n')
+def print_tables(s: pd.DataFrame, motion: str):
+    src = ('ORACLE motion (noisy: 1% per axis, 1 deg / 100 m)' if motion == 'oracle'
+           else 'wheel odometry (no truth; partner chosen on the odometry)')
+    print(f'\n## {"M1" if motion == "oracle" else "M2"}, freeway: {src}, declared D = 200 m, tol 2 m + 2%, 5 deg\n')
     for k in L.METHODS:
         for dname in DIRS:
             g = s[(s.D == D_DECL) & (s.tol == TOL_DECL) & (s.method == k) & (s.direction == dname)]
@@ -192,7 +221,12 @@ def print_tables(s: pd.DataFrame):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) > 1 and sys.argv[1] == '--tables':
-        print_tables(pd.read_csv(L.out_dir() / 'ls-m1-summary.csv'))
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--motion', choices=['oracle', 'odo'], default='oracle')
+    ap.add_argument('--odo-tag', default='', help='odometry file ls-odo-fw<tag>.csv of a stress test, e.g. -s0.02-b0.1')
+    ap.add_argument('--tables', action='store_true', help='print the tables of the stored summary only')
+    a = ap.parse_args()
+    if a.tables:
+        print_tables(pd.read_csv(L.out_dir() / summary_name(a.motion, a.odo_tag)), a.motion)
     else:
-        main()
+        main(a.motion, a.odo_tag)
