@@ -1040,3 +1040,14 @@ design followed queries of the cross sample; Glen Shields test had no gained que
 
 **New layout and direction key** are from now on the standard of the satellite map pieces (configs with the suffix
 `kbL`; same answers as the old layout in all 204 tune queries at 100, 625 and 2,460 km2, query 3 times faster).
+Standard configs: `configs/aerial/standard/single.toml` and `strips.toml` (the triple list of variant 3).
+
+**Example figures in the plain style** (one heading, axis labels, a legend; 2026-11-25):
+- the hash idea on a small generated 2D example, with the descriptor of `core/triples.py`
+  (`scripts/viz/hash_idea.py`; `data/work/demos/_viz/hash_idea/hash_1_scene.png` to `hash_7_count.png`: scene, triples
+  of an anchor, hash of a triple, lookup, candidates, vote, count);
+- the satellite version for one tune query that is found at 2,460 km2 (`scripts/aerial/example_figs.py`, frame 12566,
+  stored results of the tune run with 12 query neighbours; `data/work/demos/aerial/fig/example/sat_1_map.png` to
+  `sat_7_answer.png`: map and pieces, corners with edge directions, the triple with 3 directions and the pair with 2
+  directions in the drone image and in the map, the verified vote bins of all 100 pieces, their votes and counts, the
+  answer on the dense count set). The figures 2, 3, 4 and 7 show tiles and drone images and stay on the machine.
