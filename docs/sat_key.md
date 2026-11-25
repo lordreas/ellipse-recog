@@ -254,6 +254,18 @@ Candidates and time per query: medians, sums over the pieces, under load (`scrip
 | `h25_kbL_t10q2k_b512` | 10 query neighbours (host pool), 2,048 query triples | 67 / 0 / 0 | 112/128/149/167/178/185 | 119/149/169/183/185/185 | 16 | 111 M / 22 M |
 | `h25_kbL_t12q4k_b512` | 12 query neighbours (host pool), 4,096 query triples | 81 / 0 / 0 | 117/135/153/170/183/187 | 125/152/173/186/187/187 | 13 | 129 M / 26 M |
 
+**2,460 km2 (100 pieces, 200 m overlap; all 204 queries)**
+
+| Run | Change | Found / wrong / control | Count order 1/5/20/100/300/1000 | Tail order 1/5/20/100/300/1000 | Vote / verification / ordering loss (list of 100, count order) | Enumerated / voting candidates | Time per query (load) |
+|---|---|---|---|---|---|---|---|
+| reference `pc-tune-B24.8km-P5o200-dircd12k-h25` (`h24800_p5o200_dircd12k_h25_b512`) | none | 54 / 0 / 0 | 97/117/128/143/154/162 | 78/106/132/158/166/174 | 23 / 3 / 35 | 1,856 M / 70.7 M | 7.1 s |
+| `ky_h24800_p5o200_dircd12k_h25_kbL_t12q4k_b512` | 12 query neighbours, 4,096 query triples | 54 / 0 / 0 | 104/124/138/155/165/178 | 97/123/145/172/179/187 | 13 / 4 / 32 | 660 M / 145.5 M | 28.5 s (heavy load) |
+
+Lists: `results/pc-hyp1000-ky-tune-B24.8km-P5o200-dircd12k-h25-kbL-t12q4k-g512-s0[-nim][-ordnfa].npz` (count order,
+and tail order by `pc_order.py --write`; `-nim` = the control, flight pieces 44, 45, 54, 55 left out). The variant
+puts 13-14 more true places into the best 100 and 300 (tail order 172 / 179 against 158 / 166) with 0 wrong place and
+0 control answers of today's rule; it costs 2.1 times the voting candidates (the map is unchanged).
+
 **100 km2 (one piece), the lead's request: take 12 on BOTH sides (map and query), no query cap** (16,384 holds all
 triples of an image), with the layout and the bound key (statistics of the agent "dims": more true triples at a
 tighter tolerance). Map with take 12: 15.18 M triples after the stop list (take 8: 6.36 M, 2.39 times); about 37.7 bytes
