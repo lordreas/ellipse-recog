@@ -303,3 +303,24 @@ chance 51 queries x 4 blocks. Measured on the engine for comparison (triples wit
 
 For strips the pairs are at least as good as the triples in the model (174 vs 170), as the engine found for single
 images (section 8). The model is about 5-8 low for the triples on strips as on single images (170 vs 174-175).
+
+## 8. Check against the engine's pairs (agent "tuples", form k2-rel01-key)
+
+The engine found pairs + 2 directions as good as triples + 3 directions (true bin verified at 625 km2, 204 tune
+queries: pairs 178, triples 182; true place in the best 300: pairs 178, triples 167), while the model predicted 163
+against 173-175. `scripts/aerial/dm_pairs_check.py` compares the model with the engine's vote records
+(`results/tk-votes-tk_h12500_p5_k2-rel01-key.csv`, `tk-votes-pc-tune-B12.5km-P5-dircd12k-h25.csv`):
+
+- The construction is the same (each corner with its 8 nearest, span >= 10 m, 241 pairs per image; |dL| <= 2.5 m and
+  both directions relative to AB within 10 deg; the engine stores both orders on the map, the model tries both on the
+  query).
+- The chance side agrees: 512th chance bin of the true piece, median 5 in the model and in the engine; the engine's
+  measured true-bin votes judged with the model's thresholds give 179 verified (measured 178).
+- The true side disagrees per query: the medians agree (9 and 9), but the per-query votes scatter by -3 to +5
+  (r = 0.84; own triples against the engine's triples r = 0.97, with 0.77 of the votes because of the stop list).
+  With the pair votes only 4 above the threshold, the scatter decides: the model gives 163-164 (also with the pair
+  fitted on A, B, B as in `ktuples.py`). Probable reason, not measured: the engine's stop list acts on the pair key
+  (lengths and directions), so it removes the crowded common pairs, which are chance more often than truth; the
+  model's own pairs have no stop list.
+- Corrected pair row of part A: 178 verified (measured), equal to the triples (182 measured) within the noise. The
+  count after verification (best 300) is outside the model.
