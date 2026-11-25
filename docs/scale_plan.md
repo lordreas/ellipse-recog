@@ -898,3 +898,91 @@ as an ablation on the hash dimensionality." Signed-off plan (2026-11-24, evening
 - The lead's expectation, written before any number: the sweet spot is at 3 points with directions or at pairs with
   directions, not at 4 or 5 points and not at level 2 (the lost queries have 2 true triples; they lack true tuples
   more than selectivity); level 2 may be the faster path for the queries it covers.
+
+### 10.20 Night of 2026-11-24 to 2026-11-25: hash dimensionality, hash levels, objects (branch `satellite-recog`)
+
+Five agents (documents [sat_dims.md](sat_dims.md), [sat_key.md](sat_key.md), [sat_tuples.md](sat_tuples.md),
+[sat_levels.md](sat_levels.md), [sat_objects.md](sat_objects.md)). Tune part only (204 queries, single images unless
+named); no run on the report part. The lead recomputed the found, wrong-place, control and list counts below from the
+per-query files; statistics ("model", "oracle") are the agents' and are named so. Found = within 10 m and 5 deg;
+wrong place = beyond 50 m. No run of the night gave a wrong place by the geometry rule or by the image check.
+
+**Result at 2,460 km2** (image check with the threshold frozen on 2026-11-23, lists in tail order; found at the best
+100 / 300 hypotheses; 0 wrong place and 0 control acceptances in every row; at most 1 near answer per row: frame
+12891, right place, heading error 7-8 deg):
+
+| List | True place in the best 100 / 300 | Found, image check | Voting candidates per query |
+|---|---|---|---|
+| triples, setting of 2026-11-24 (reference) | 158 / 166 | 156 / 164 | 71 M |
+| triples, 12 query neighbours, 4,096 query triples, map unchanged ("t12q4k") | 172 / 179 | 171 / 178 | 146 M |
+| pairs with 2 directions in the key | 173 / 177 | 170 / 173 | 160 M |
+| pairs + reference triples, lists merged by rank | 179 / 185 | 177 / 183 | 238 M |
+| pairs + t12q4k triples, lists merged by rank | 183 / 189 | 182 / 188 | 304 M |
+| the same two lists merged by tail score | 176 / 182 | 175 / 181 | 304 M |
+
+At 625 km2 the same five lists give 172 / 174, 185 / 185, 173 / 173, 183 / 186 and 189 / 190 found (one control
+acceptance for the pairs alone at 300). The merge by rank (alternate the two lists, drop a hypothesis within 5 m and
+5 deg of an earlier one) was chosen on the tune part with the oracle coverage. Geometry only (today's rule, 8 bins)
+at 2,460 km2: 54 found for the reference and for t12q4k.
+
+**The ablation over one hash** (the user's question: where is the sweet spot).
+- Engine, same 102 tune queries at 2,460 km2, true place in the best 100 / 300 (tail order), voting candidates per
+  query: 2 points + 2 directions 87 / 89, 160 M; 3 points + 3 directions 80 / 85, 71 M; 4 points + 4 directions
+  without the query cap 70 / 75, 10.5 M. At 100 km2 (204): 170, 175, 150 in the best 300; 4 points with the query
+  cap 124; 4 points without directions 79; 5 points: 0 true tuples per query (oracle), not run at scale.
+- Model of the "dims" agent (verified true bins of 204 at 2,460 km2; validated on the reference: 175 predicted, 181
+  measured; resolution about 8 queries): 3 points 145; + 1 direction difference (4 numbers) 152; + 2 differences
+  148; + 3 directions (10.9 bits) 173-175; 4 points 102; 4 points + 4 directions 123 with the cap, 139-147 without;
+  5 points 55-61. The model was wrong for the pairs (163 predicted, 178 measured at 625 km2) and its reason for the
+  4-point loss (chance bins of 17-28 votes) is not seen in the engine (512th bin: 4 votes): the weak queries have
+  too few true votes.
+- The query cap "1,024 tuples, largest span first" removes the 4-point tuples that the map rebuilds (true-bin votes
+  7 with the cap, 26 without). It costs the triples nothing.
+- Construction of the triple (model): the optimum is broad at 2.5-3 m and 10-15 deg; map take 12 or 16 and take 12
+  on both sides give no gain at 512 verified bins (engine at 100 km2: 176 against 175); 2,048 verified bins give no
+  gain in the lists of 100 and 300 (engine, 625 km2: 182 / 189 against 186 / 187); a vote that counts distinct
+  corners (lead's idea) gives no gain for the triples (167 against 175).
+- What gains: more QUERY triples from 12 query neighbours (map unchanged), pairs as a second form (they cover other
+  queries: either list 95 of 102 at 2,460 km2), and one vote for both forms gains less than the merged lists (100
+  km2: 184 against 188).
+
+**Direction in the lookup key** ("key" agent). Lossless form (bound on the angle of AB): the same per-query arrays as
+the test after the lookup in 204 / 204 queries at 100, 625 and 2,460 km2 (the lead checked 625 km2). Enumerated
+candidates per query 1,856 M -> 334 M at 2,460 km2. The time gain comes from the layout (stored descriptors and
+sub-cells, existing options) with the key in the sub-cells: lookup per piece 105 -> 7 ms, one query through all 100
+pieces 20.5 -> 12 s (reference) and 28 -> 14 s (t12q4k), measured with another agent's jobs on the GPU; verification
+and counts are now 10 of the 12 s. GPU map 2.5-2.9 MB per km2 against 0.9-1.05.
+
+**Unknown flight height** (scale factor unknown in 0.5-2; scale-free triple with 3 directions): 100 km2: 143 in the
+best 300 (known height 175), found by today's rule 85 (107); 625 km2: 146 (176), found 66 (73); fitted scale 0.98 of
+the true one (quartiles 0.96-1.00); 0 wrong place, 0 control answers; 37.7 s per query at 625 km2 under load.
+**Scale offset:** with the truth, the count at the true pose is largest at 0.97 times the rangefinder scale; the best
+factor differs by flight segment (0.950 for frames 2000-4000, 1.011 for 10000-12000). Constant 0.97 at 625 km2: lists
+179 / 184 against 174 / 176, first place 129 against 108, today's rule 68 against 73. Not confirmed on the report part.
+
+**Hash of hashes** ("levels" agent; level-1 triples as objects with centroid, shape and orientation).
+- Satellite map: level 2 as triples of objects finds 0-2 of 204 alone at 100, 625 and 2,460 km2; with the level-1
+  fallback the result equals level 1 (106 / 73 / 54 by today's rule) at 3-7 times the time. Pairs of objects at
+  100 km2: 64-88 found alone (level 1 on the same pieces 75) at 11 times the voting candidates and 5 times the map.
+  Oracle: at most 14-74 (triples of objects) and 119-151 (pairs) of 204 queries have a true level-2 tuple; level 1:
+  202. Levels 3 and 4 were counted only (upper bounds 62-108 and 43-81 queries with dense objects, 0 with sparse).
+- LiDAR, Glen Shields validation (523): reference 391 found; level 2 alone 274-339; level 2 first with fallback
+  389-394; 0 wrong place. Cross-dataset sample (1,343 queries of the 65 km joint map): reference 779 found, 1 near;
+  triples of objects first with fallback 793-796 found, 7-10 near; pairs first with fallback 796, 4 near; 0 wrong.
+  The gain is the decision: in 20 of 21 gained queries the reference's top group is the true place and fails only
+  the ratio rule; level 2 has fewer chance rivals. **Object check** (level 1 unchanged; a group refused only by the
+  ratio rule is accepted if its count of matched objects passes the same ratio; no level-2 lookup): 394 on Glen
+  Shields validation (+3, 0 lost), 791 on the cross sample (+12, 0 lost, 0 wrong); over 7,116 queries of leave-one-
+  out maps it examined 25 wrong candidates and accepted 0 (thinnest ratio 8 / 3). Its design followed the gained
+  queries, so these numbers are not held out; values frozen at 01:30 on 2026-11-25. Level 2 is slower than level 1
+  everywhere (lookup scan 19-370 times the level-1 entries; 0.5 m key tolerance cuts it 7 times).
+
+**Objects** ("objects" agent; found again at 3 m against a uniform chance share; Harris corners 0.48 / 0.115): road
+junctions 0.02-0.15; road centre-line points 0.58 / 0.03 but they slide along the road (engine on the flight area:
+112 with them in the count, 69 mixed into the triples, against 120); land-cover junctions 0.03-0.05; vegetation
+patches 0.10; building patches 0.41 / 0.007 (engine 109-112); class-free segment junctions 0.004-0.03. A road-mask
+score of the hypotheses separates no query that the gradient score does not. No object type beats the corners.
+
+**Closed ideas of the lead:** pairs lose on large maps (wrong: they gain), the vote by distinct corners, the merge by
+tail score at 2,460 km2, take 12 on both sides. **Plots:** `data/work/demos/aerial/fig/night2/`
+(`scripts/aerial/night2_plots.py`, and the agents' `dims_*`, `tuples_*`, `levels_*`, `objects_*`).
