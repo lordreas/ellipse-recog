@@ -53,7 +53,7 @@ def motion_inputs(frames):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--gaps', type=int, nargs='+', default=[1, 2, 3, 4, 5, 6, 7, 8, 16])
+    ap.add_argument('--gaps', type=int, nargs='+', default=[1, 2, 3, 4, 5, 6, 7, 8, 12, 14, 16, 20, 24, 28, 32])
     a = ap.parse_args()
     frames = np.load(LIST)['frame']
     cached = Q.cached_frames()
@@ -89,10 +89,11 @@ def main():
     print('wrote', out, len(df), 'pairs')
     for g, d in df.groupby('gap'):
         ok = d[d.ok]
-        q = lambda c: '/'.join(f'{x:.2f}' for x in np.percentile(ok[c], [50, 90, 99, 100]))  # noqa: E731
+        def q(x):
+            return '/'.join(f'{v:.2f}' for v in np.percentile(x, [50, 90, 99, 100]))
         print(f'gap {g} ({g * 2.5:.1f} s, median {d.dist_true.median():.1f} m): pairs {len(d)} chain ok {len(ok)}; '
-              f'position error m 50/90/99/100% {q("err_m")}; heading error deg {q("err_deg")}; '
-              f'|scale - 1| {q("scale") if False else "/".join(f"{x:.4f}" for x in np.percentile(np.abs(ok.scale - 1), [50, 90, 99, 100]))}; '
+              f'position error m 50/90/99/100% {q(ok.err_m)}; share of the distance {q(ok.err_m / ok.dist_true)}; '
+              f'heading error deg {q(ok.err_deg)}; |scale - 1| {q(np.abs(ok.scale - 1))}; '
               f'along-track error median {ok.err_along.median():+.2f} m', flush=True)
 
 

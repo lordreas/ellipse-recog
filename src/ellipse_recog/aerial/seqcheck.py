@@ -102,6 +102,59 @@ def image_motion(chain: list[int], fa: int, fb: int, motion: dict, nadir: dict, 
     return float(math.atan2(e[1], e[0])), o, float(np.hypot(*e))
 
 
+def footprint_local(shape, nadir, gsd: float, scale: float) -> np.ndarray:
+    """The levelled image rectangle in metres of its own query frame (counter-clockwise, 4 x 2)."""
+    h, w = shape
+    px = np.array([[0, 0], [w, 0], [w, h], [0, h]], np.float64)
+    q = (px - np.asarray(nadir, np.float64)) * np.array([1.0, -1.0]) * gsd * scale
+    return _ccw(q)
+
+
+def _ccw(P):
+    u, v = P[1] - P[0], P[2] - P[1]
+    return P[::-1].copy() if u[0] * v[1] - u[1] * v[0] < 0 else P
+
+
+def _clip(poly, a, b):
+    out = []
+    n = len(poly)
+    for i in range(n):
+        p, q = poly[i], poly[(i + 1) % n]
+        sp = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+        sq = (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])
+        if sp >= 0:
+            out.append(p)
+        if (sp >= 0) != (sq >= 0):
+            r = sp / (sp - sq)
+            out.append(p + r * (q - p))
+    return out
+
+
+def polygon_area(poly) -> float:
+    if len(poly) < 3:
+        return 0.0
+    P = np.asarray(poly)
+    return 0.5 * abs(np.dot(P[:, 0], np.roll(P[:, 1], -1)) - np.dot(P[:, 1], np.roll(P[:, 0], -1)))
+
+
+def overlap(pa, pb) -> float:
+    """Intersection area / area of the first of two convex counter-clockwise polygons in one frame."""
+    pa, pb = _ccw(np.asarray(pa, np.float64)), _ccw(np.asarray(pb, np.float64))
+    poly = list(pa)
+    for i in range(len(pb)):
+        poly = _clip(poly, pb[i], pb[(i + 1) % len(pb)])
+        if not poly:
+            return 0.0
+    return polygon_area(poly) / polygon_area(pa)
+
+
+def overlap_motion(fp_a, fp_b, phi: float, d) -> float:
+    """Footprint overlap of query b with query a (share of a's footprint) from the motion of b in a's frame."""
+    c, s = math.cos(phi), math.sin(phi)
+    pb = np.asarray(fp_b, np.float64) @ np.array([[c, s], [-s, c]]) + np.asarray(d, np.float64)
+    return overlap(fp_a, pb)
+
+
 def best_pair(ia, ib, score_a, score_b):
     """The agreeing pair with the best joint score (sum of the two scores); ties: the smaller rank sum."""
     if not len(ia):
