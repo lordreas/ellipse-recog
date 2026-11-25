@@ -919,6 +919,7 @@ wrong place = beyond 50 m. No run of the night gave a wrong place by the geometr
 | pairs + reference triples, lists merged by rank | 179 / 185 | 177 / 183 | 238 M |
 | pairs + t12q4k triples, lists merged by rank | 183 / 189 | 182 / 188 | 304 M |
 | the same two lists merged by tail score | 176 / 182 | 175 / 181 | 304 M |
+| pairs + reference triples merged by tail score (agent's count) | 168 / 178 | 166 / 176 | 238 M |
 
 At 625 km2 the same five lists give 172 / 174, 185 / 185, 173 / 173, 183 / 186 and 189 / 190 found (one control
 acceptance for the pairs alone at 300). The merge by rank (alternate the two lists, drop a hypothesis within 5 m and
@@ -955,10 +956,14 @@ and counts are now 10 of the 12 s. GPU map 2.5-2.9 MB per km2 against 0.9-1.05.
 
 **Unknown flight height** (scale factor unknown in 0.5-2; scale-free triple with 3 directions): 100 km2: 143 in the
 best 300 (known height 175), found by today's rule 85 (107); 625 km2: 146 (176), found 66 (73); fitted scale 0.98 of
-the true one (quartiles 0.96-1.00); 0 wrong place, 0 control answers; 37.7 s per query at 625 km2 under load.
+the true one (quartiles 0.96-1.00); 0 wrong place, 0 control answers; 37.7 s per query at 625 km2 under load. 2,460 km2
+(every 4th query, 51): 36 / 37 in the best 100 / 300 against 38 / 42 with the known height on the same queries, found
+11 against 12, 86 M voting candidates against 71 M.
 **Scale offset:** with the truth, the count at the true pose is largest at 0.97 times the rangefinder scale; the best
 factor differs by flight segment (0.950 for frames 2000-4000, 1.011 for 10000-12000). Constant 0.97 at 625 km2: lists
-179 / 184 against 174 / 176, first place 129 against 108, today's rule 68 against 73. Not confirmed on the report part.
+179 / 184 against 174 / 176, first place 129 against 108, today's rule 68 against 73. At 2,460 km2 with t12q4k (every 2nd
+query, 102): lists 87 / 92 against 87 / 91, image check 87 / 92 found, today's rule 26 against 32: no gain; the
+constant is closed, the offset by flight segment is open.
 
 **Hash of hashes** ("levels" agent; level-1 triples as objects with centroid, shape and orientation).
 - Satellite map: level 2 as triples of objects finds 0-2 of 204 alone at 100, 625 and 2,460 km2; with the level-1
