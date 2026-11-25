@@ -1233,3 +1233,21 @@ The figure of found and missed queries on the map (`scripts/aerial/fig_found_map
 shows the report part per query: the misses are whole stretches of flight lines, and the south-east loop (1 of 30
 found) was flown at 41-54 m above ground against 70-90 m elsewhere (lead's check of the rangefinder heights). This is
 a look into the report part; no setting was changed from it.
+
+### 10.25 Agreement of two scans on Boreas (2026-11-25; [lidar_seq.md](lidar_seq.md); user: "perhaps also run the geometric-only verification with multiple views ... also with Boreas, if applicable")
+
+The decision of 10.23 moved to the LiDAR reference: a scan that the present rule refuses is answered with its first
+vote group if the first group of a partner scan 200 m back agrees (2 m + 2% of the distance, 5 deg; declared before
+the run, both splits are held-out data). Motion from wheel pulses and the gyro yaw rate (dead reckoning; error at
+200 m: median 0.36 m). Every count recomputed by the lead from `tables/ls-fw-*.csv`.
+
+- Glen Shields test: not applicable. Only 1 of the 620 not-found queries has a correct first hypothesis (ORACLE).
+- Freeway (16,647 queries), triples with the object check: 8,500 -> 8,687 found (+187; FA +30, FB +9, FC +143,
+  FE +5), near 6 -> 17, wrong place 0. Reference without the object check: 8,354 -> 8,620, near 2 -> 17, wrong 0.
+  ORACLE bound of any decision on first hypotheses: +344.
+- False agreements (a new wrong answer each) by the gap to the partner: 11 at 5-10 m, 3 at 20 m, 1 at 50 m, 0 at
+  100, 150, 200 and 300 m. Neighbouring scans share their chance places, as on the satellite map.
+- The 11 new near answers are right in the plane and 2-6 m off in height (the agreement is planar).
+- Caveat: the 2025 freeway drives ship only a processed `imu.csv`; its yaw rate may come from the post-processing
+  that also gives the truth. A stress test with a 2% scale error and a gyro bias of 0.1 deg/s (4.6 m median error at
+  200 m) still gives +169 and 0 wrong at the declared setting. Not adopted; the user decides.
