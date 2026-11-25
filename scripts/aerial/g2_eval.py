@@ -60,6 +60,10 @@ def load(name: str, truth_t=None, truth_h=None):
     d['lscore'] = lst['score'][:len(d['frame']), :N]
     d['lvotes'] = lst['votes'][:len(d['frame']), :N]
     d['lpiece'] = lst['piece'][:len(d['frame']), :N]
+    rp = f'{RES}/g2-ring-{name}.npz'
+    if os.path.exists(rp):                            # ring uniqueness of the best hypotheses (g2_ring.py)
+        r = np.load(rp)
+        d['ring'] = {k: r[k] for k in r.files}
     qz = np.load(TRUTH[int(d['strip'])])
     assert np.array_equal(qz['frame'][:len(d['frame'])], d['frame'])
     tt, th = qz['t'][:len(d['frame'])], np.arctan2(qz['R'][:, 1, 0], qz['R'][:, 0, 0])[:len(d['frame'])]
@@ -100,6 +104,37 @@ def choose(d, score, N: int):
     return j, s1, gap
 
 
+def post(d, score, j, N: int, kappa: float, tau: float):
+    """Margin of the answer against every other place AND against 'none of them' (score kappa): s1 - tau *
+    logsumexp({s_i / tau: hypotheses farther than GAP_M} + {kappa / tau}). With tau -> 0 it is min(gap, s1 - kappa)."""
+    from scipy.special import logsumexp
+    out = np.full(len(j), -np.inf)
+    for q in range(len(j)):
+        if j[q] < 0:
+            continue
+        sc = score[q, :N]
+        far = (np.hypot(*(d['rt'][q, :N] - d['rt'][q, j[q]]).T) > GAP_M) & np.isfinite(sc)
+        v = np.r_[sc[far], kappa]
+        out[q] = sc[j[q]] - (tau * logsumexp(v / tau) if tau > 0 else v.max())
+    return out
+
+
+def ring_value(d, j, rule: str):
+    """Ring uniqueness of the answer: z = (value - ring mean) / ring std, or value - ring maximum; -inf when the
+    answer is not among the hypotheses of the ring file."""
+    out = np.full(len(j), -np.inf)
+    R = d.get('ring')
+    if R is None:
+        return out
+    for q in range(len(j)):
+        r = np.flatnonzero(R['index'][q] == j[q])
+        if j[q] >= 0 and len(r):
+            r = r[0]
+            out[q] = ((R['v0'][q, r] - R['ring_mean'][q, r]) / max(R['ring_std'][q, r], 1e-9) if rule == 'rz'
+                      else R['v0'][q, r] - R['ring_max'][q, r])
+    return out
+
+
 def zq(score, j, N: int):
     """(score of the answer - mean of the others) / their standard deviation, per query."""
     out = np.full(len(j), -np.inf)
@@ -135,22 +170,38 @@ def tail_threshold(score, d, rows, N, p_query=1e-3, q_u=0.99):
     return u + beta * math.log(N * (1 - q_u) / p_query)
 
 
+def dvalue(x, sc, j, s1, g1, rule: str, N: int):
+    """The value of the answer that a rule tests against its threshold."""
+    if rule in ('abs', 'tail'):
+        return s1
+    if rule == 'gap':
+        return g1
+    if rule.startswith('mix'):                         # mix<l>: margin + l * score (a line between gap and abs)
+        return g1 + float(rule[3:]) * s1
+    if rule == 'zq':                                   # the answer against the other hypotheses of its query
+        return zq(sc, j, N)
+    if rule in ('rz', 'rmax'):                         # ring uniqueness of the answer (soft count)
+        return ring_value(x, j, rule)
+    if rule.startswith('post'):                        # post<kappa>_<tau>: margin to the others and to 'none'
+        kappa, tau = (float(v) for v in rule[4:].split('_'))
+        return post(x, sc, j, N, kappa, tau)
+    raise ValueError(rule)
+
+
 def evaluate(d, c, expr: str, N: int, rule: str):
-    """Counts of one score, N and rule (thresholds from the other half). ``c``: the control statistics."""
+    """Counts of one score, N and rule (thresholds from the other half). ``c``: the control statistics. A rule name
+    ending in '+o' also takes the own control into its calibration: the best hypothesis of each in-map query of the
+    half after every hypothesis within 50 m of the truth is removed (evaluation only, as the image check's own
+    control); its acceptances on the counted half are reported as 'own'."""
+    own = rule.endswith('+o')
+    rule = rule[:-2] if own else rule
     sc, scc = score_of(d, expr), score_of(c, expr)
     j, s1, g1 = choose(d, sc, N)
     jc, s1c, g1c = choose(c, scc, N)
-    if rule in ('abs', 'tail'):
-        v, vc = s1, s1c
-    elif rule == 'gap':
-        v, vc = g1, g1c
-    elif rule.startswith('mix'):                       # mix<l>: margin + l * score (a line between gap and abs)
-        lam = float(rule[3:])
-        v, vc = g1 + lam * s1, g1c + lam * s1c
-    elif rule == 'zq':                                 # the answer against the other hypotheses of its query
-        v, vc = zq(sc, j, N), zq(scc, jc, N)
-    else:
-        raise ValueError(rule)
+    v, vc = dvalue(d, sc, j, s1, g1, rule, N), dvalue(c, scc, jc, s1c, g1c, rule, N)
+    sco = np.where((d['rdist'] <= WRONG_M) | (d['ldist'] <= WRONG_M), -np.inf, sc)
+    jo, s1o, g1o = choose(d, sco, N)
+    vo = dvalue(d, sco, jo, s1o, g1o, rule, N)
     Qn = len(j)
     halves = {'even': np.arange(0, Qn, 2), 'odd': np.arange(1, Qn, 2)}
     thr = {}
@@ -160,6 +211,8 @@ def evaluate(d, c, expr: str, N: int, rule: str):
         else:
             w = [v[q] for q in rows if j[q] >= 0 and d['rdist'][q, j[q]] > WRONG_M]
             w += [vc[q] for q in rows if jc[q] >= 0]
+            if own:
+                w += [vo[q] for q in rows if jo[q] >= 0]
             thr[h] = max(w) if w else -np.inf
     rows, crow = [], []
     for q in range(Qn):
@@ -174,7 +227,7 @@ def evaluate(d, c, expr: str, N: int, rule: str):
                          near=acc and o == 'near', wrong_place=acc and o == 'wrong_place',
                          true_in_N=bool(d['ltrue'][q, :N].any()), true_first=bool(k >= 0 and o == 'found'),
                          list_first_true=bool(d['ltrue'][q, 0]), scale=d['scale'][q, k] if k >= 0 else np.nan,
-                         count2=d['c2'][q, k] if k >= 0 else np.nan))
+                         count2=d['c2'][q, k] if k >= 0 else np.nan, own_accepted=bool(jo[q] >= 0 and vo[q] > th)))
         kc = jc[q]
         acc_c = bool(kc >= 0 and vc[q] > th)
         crow.append(dict(frame=int(c['frame'][q]), half=half, N=N, rule=rule, thr=th, chosen=int(kc), score2=s1c[q],
@@ -189,7 +242,8 @@ def evaluate(d, c, expr: str, N: int, rule: str):
 
 def summary(df, cf):
     return dict(true_in_N=int(df.true_in_N.sum()), first=int(df.true_first.sum()), found=int(df.found.sum()),
-                near=int(df.near.sum()), wrong=int(df.wrong_place.sum()), ctrl=int(cf.accepted.sum()))
+                near=int(df.near.sum()), wrong=int(df.wrong_place.sum()), ctrl=int(cf.accepted.sum()),
+                own=int(df.own_accepted.sum()))
 
 
 def write_list(d, c, expr, name, N):
@@ -237,7 +291,7 @@ def main():
                 allsum[f'{expr}|{N}|{rule}'] = dict(s, thr_even_cal=thr['even'], thr_odd_cal=thr['odd'])
                 if rule == a.rules[0]:
                     line += f' inN {s["true_in_N"]} first {s["first"]} |'
-                line += f' {rule} {s["found"]}/{s["near"]}/{s["wrong"]}/{s["ctrl"]}'
+                line += f' {rule} {s["found"]}/{s["near"]}/{s["wrong"]}/{s["ctrl"]}({s["own"]})'
                 if a.csv == expr:
                     base = f'{RES}/g2-{a.name}-{expr}-n{N}-{rule}'
                     df.to_csv(base + '.csv', index=False)

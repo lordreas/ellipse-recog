@@ -78,3 +78,20 @@ def test_refit_recovers_pose_and_scale():
     wrong = C2.check2(q, qd, qs, cm, h + 1.0, t + np.array([-120.0, 60.0]), 1.0)
     for k in ('c2', 't2', 'llr', 'sh0', 'shz', 'spread', 'coh_pairs'):
         assert r[k] > wrong[k], k
+
+
+def test_lsd_at_equals_check2_and_ring():
+    x, d, s = _scene(7)
+    cm = C2.CornerMap(x, d, s, cell=50.0)
+    rng = np.random.default_rng(8)
+    box = (np.abs(x[:, 0] - 300) < 75) & (np.abs(x[:, 1] - 300) < 55)
+    keep = np.flatnonzero(box)[rng.random(int(box.sum())) < 0.5]
+    h, t = 0.3, np.array([300.0, 300.0])
+    q = ((x[keep] + rng.normal(0, 0.3, (len(keep), 2)) - t) @ C2.rot(h))
+    qd, qs = np.mod(d[keep] - h, math.pi / 2), np.ones(len(keep))
+    r = C2.check2(q, qd, qs, cm, h, t, 1.0)
+    r0 = C2.check2(q, qd, qs, cm, r['head'], (r['tx'], r['ty']), r['scale'], refit=False)
+    v0, ring = C2.ring_lsd(q, qd, qs, cm, r['head'], (r['tx'], r['ty']), r['scale'])
+    # the same value up to the map corners of the query box that the smaller crop of check2 leaves out
+    assert abs(v0 - (r0['llr_dd'] + r0['llr_rev_dd'])) < 0.01 * max(1.0, abs(v0))
+    assert len(ring) == 38 and v0 > ring.max()

@@ -456,6 +456,59 @@ def shift_profile(p, qdm, mx, md, tol, r: float = 2.0, ring=(6.0, 16.0), step: f
     return out
 
 
+def lsd_at(q, qd, qs, mx, md, ms, tree, ddm, h: float, t, s: float, P: dict):
+    """The soft count both ways with the local direction density (``llr_dd + llr_rev_dd`` of ``check2``) at a fixed
+    pose (no refit), on a crop (mx, md, ms) with its cKDTree and DirDensity."""
+    from scipy.spatial import cKDTree
+    p = place(q, h, t, s)
+    qdm = qd + h
+    rho = tree.query_ball_point(p, P['dens_r'], return_length=True) / (math.pi * P['dens_r'] ** 2)
+    rho_m = np.maximum(rho, 1.0 / 1e6 * 500)
+    sa = math.radians(P['sigma_deg'])
+    v = float(_soft(p, qdm, mx, md, rho_m, P['sigma'], sa, _prior(qs, P), tree=tree, dd=ddm).sum())
+    mq = ((mx - np.asarray(t)) @ rot(h)) / s
+    qlo, qhi = q.min(0) + 3.0, q.max(0) - 3.0
+    inside = np.flatnonzero((mq[:, 0] > qlo[0]) & (mq[:, 0] < qhi[0]) & (mq[:, 1] > qlo[1]) & (mq[:, 1] < qhi[1]))
+    if len(inside):
+        qt = cKDTree(p)
+        rq = qt.query_ball_point(mx[inside], P['dens_r'], return_length=True) / (math.pi * P['dens_r'] ** 2)
+        rq = np.maximum(rq, 1.0 / 1e6 * 500)
+        v += float(_soft(mx[inside], md[inside], p, qdm, rq, P['sigma'], sa, _prior(ms[inside], P), tree=qt,
+                         dd=DirDensity(qdm)).sum())
+    return v
+
+
+def ring_lsd(q, qd, qs, cmap: CornerMap, h: float, t, s: float, prm: dict | None = None,
+             radii=(8.0, 12.0, 16.0), n_ang: int = 12, turns_deg=(-6.0, 6.0)):
+    """Uniqueness of a place for the soft count (as the image check compares its peak with a ring of shifts): the
+    soft count both ways at the pose and at shifted poses (``n_ang`` directions on each radius, metres) and turned
+    poses (heading +- ``turns_deg``, no shift), all without refit. Returns (value at the pose, ring values)."""
+    P = dict(DEFAULTS, **(prm or {}))
+    t = np.asarray(t, np.float64)[:2]
+    p0 = place(q, h, t, s)
+    m = P['margin'] + max(radii)
+    idx = cmap.crop(p0.min(0) - m, p0.max(0) + m)
+    mx, md, ms = cmap.x[idx], cmap.d[idx], cmap.s[idx]
+    if len(mx) < 3:
+        return 0.0, np.zeros(1)
+    from scipy.spatial import cKDTree
+    tree = cKDTree(mx)
+    lo, hi = p0.min(0) - P['margin'], p0.max(0) + P['margin']   # direction density on the crop of check2
+    ddm = DirDensity(md[(mx[:, 0] >= lo[0]) & (mx[:, 0] < hi[0]) & (mx[:, 1] >= lo[1]) & (mx[:, 1] < hi[1])])
+    v0 = lsd_at(q, qd, qs, mx, md, ms, tree, ddm, h, t, s, P)
+    ring = []
+    for r in radii:
+        for a in np.arange(n_ang) * 2 * math.pi / n_ang + (r / max(radii)) * math.pi / n_ang:
+            ring.append(lsd_at(q, qd, qs, mx, md, ms, tree, ddm, h, t + r * np.array([math.cos(a), math.sin(a)]),
+                               s, P))
+    for dt in turns_deg:
+        c = p0.mean(0)                                    # turn about the centre of the placed query
+        h2 = h + math.radians(dt)
+        t2 = c - s * rot(h2) @ ((c - t) / s @ rot(h))  # keeps the centre of the query in place
+        ring.append(lsd_at(q, qd, qs, mx, md, ms, tree, ddm, h2, t2, s, P))
+    return v0, np.array(ring)
+
+
 def _coherence(q, res, pairs, near=(4.0, 40.0), k_nb: int = 6, tol_pair: float = 0.5, tol_tri: float = 0.5):
     """Local pairs (a match and one of its ``k_nb`` nearest matched neighbours at 4-40 m) whose residual vectors
     differ by less than ``tol_pair``; local triples (a match and two such neighbours) whose residuals all lie within
