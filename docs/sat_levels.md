@@ -23,13 +23,21 @@ step of the method). All times were measured while other agents used the GPU ("u
   30,000; level-2 pairs alone 333-339; pairs first with the level-1 fallback **394 found (+3, 0 lost, 0 wrong)**. The
   lookup of the centroid key scans 19-370 times the level-1 map entries (crowded keys); key 0.5 m cuts it 7 times.
   The prototype takes 140-220 ms per query against 2.8 ms.
-- **Cross-dataset joint map (65 km, 1,343 sampled queries):** level-2 triples first with the level-1 fallback find
-  793 against 779 (21 gained, 7 lost to near answers, 0 wrong place, 0 false), at 0.4-1.6 s per query against
-  11-31 ms (section 5b).
+- **Cross-dataset joint map (65 km, 1,343 sampled queries; reference 779 found / 1 near / 0 wrong / 0 false):**
+  level 2 first with the level-1 fallback finds 793-796 (triples; pairs: 796), 0 wrong, 0 false, but 4-10 near
+  answers (level-2 poses 2-15 m off) and 0.14-1.6 s per query against 11-31 ms (section 5b).
+- **Why it gains:** in 20 of 21 gained queries the level-1 vote already has the true place as its top group; the
+  decision's ratio test refuses it (a chance group elsewhere has a third of its count). Level 2 has fewer chance
+  groups, so the ratio passes. The **object check** (level 1 unchanged; a group refused only by the ratio test is
+  accepted if its count of triangle objects passes the ratio; no level-2 lookup) gives +3 / 0 lost on Glen Shields
+  validation and +12 / 0 lost on the cross sample, 0 wrong place, 25 negatives examined and none accepted in 7,116
+  queries (incl. the leave-one-out maps), at level-1 cost plus a count of objects. Its values were frozen at 01:30;
+  the mode was designed after reading cross-sample records, so its numbers are **not held out**.
 - **Levels 3 and 4:** ORACLE ceiling of level 3 12-18 of 105 LiDAR queries (level 2: 70); not built.
-- The lead's expectation (no more found, far fewer candidates, faster where a true level-2 tuple exists) holds for
-  the candidates on LiDAR, not for the time (the lookup scan, not the vote, is the cost), and the found count grows
-  slightly with pairs plus fallback on LiDAR.
+- The lead's expectation (no more found, far fewer candidates, faster where a true level-2 tuple exists): the found
+  count does grow a little on LiDAR (through the decision, see above); the candidates fall with level-2 triples on
+  LiDAR (14-5,900 against 30,000) but not with pairs or on the satellite map; the time does not fall anywhere (the
+  lookup scan of the crowded centroid key, not the vote, is the cost).
 
 ## 1. Method
 
@@ -406,6 +414,12 @@ gain above level 2). Files: `data/work/demos/limits/tables/lv-oracle-l3-*.csv`.
 ## 7. What does not work, what was not done, open decisions
 
 What does not work (measured):
+- **Level-2 answers before the fallback on the joint map**: 4-10 near answers (2-15 m, mostly a heading or tilt error
+  of 5-8 deg from the centroid pose; the upright final fit lowers them from 10 to 7) and 4-7 reference-found queries
+  lost; one decision over the groups of both levels (the lead's rule, "merged") removes the near answers but also
+  the gains (774 found, 2 gained, 7 lost).
+- **Pairs on the joint map with a 5 GB allocator**: 63 of 1,343 queries ran out of GPU memory (their voting candidates
+  reach 2.6 M); 6.5 GB was enough.
 - **Level-2 triples on the satellite map**: 1 of 204 found at 100 km2 (level 1: 106); the oracle ceiling is 14-74 of
   204 depending on the object rule, and the dense rules cost 23-27 times the level-1 map. A Harris corner is found
   again with 0.2-0.4 within 2 m; a triple of objects needs 7-9 of them.
@@ -432,6 +446,11 @@ Not done:
   4 hours of GPU at the measured 0.76 s per 25 km2 piece and query).
 - A corner-direction test for the aerial pairs (it would cut their 3 M voting candidates; written as an idea only).
 - Level-2 pairs on LiDAR with a stop list of the map pairs (their voting candidates exceed level 1).
+- The not-in-map control of the aerial pairs at 100 km2 (every piece touches the flight area; a separate map without
+  the flight area would be needed).
+- A held-out run of the object check (gs-test and the freeway on their own maps): the lead's decision, the user decides.
+- A minimum number of matched objects in the object check (would remove the thin 8 / 3 negative): not tested.
+- A kernel version of the object count (the prototype counts on the processor in Python loops).
 - Times without load: every time of this night was measured while other agents used the GPU.
 
 Open decisions for the user:
