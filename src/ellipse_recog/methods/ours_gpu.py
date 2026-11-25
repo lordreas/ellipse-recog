@@ -405,14 +405,18 @@ class OursGpu(Ours):
             r1 = self.run_backend(x)
             best, score, det = self._decide(r1, x)
             oc = np.zeros(0, np.int64)
+            ocf = -1
             if best is None and det.get('bound_ok') and r1.get('groups'):
                 oc = self.levels.object_counts(x, list(zip(r1['R_pool'], r1['t_pool'])))
                 top = int(det['top'])
                 far = np.linalg.norm(r1['t'][:, :2] - r1['t'][top, :2], axis=1) > 5.0
-                if oc[top] > 0 and oc[top] >= 3.0 * max(int(oc[far].max()) if far.any() else 0, 1):
+                ocf = int(oc[far].max()) if far.any() else 0
+                if oc[top] > 0 and oc[top] >= 3.0 * max(ocf, 1):
                     best = top
             r1['levels'] = dict(level2_answered=int(best is not None and not det.get('ratio_ok')),
-                                level2_objcount_top=int(oc[int(det['top'])]) if len(oc) else -1)
+                                level2_examined=int(len(oc) > 0),
+                                level2_objcount_top=int(oc[int(det['top'])]) if len(oc) else -1,
+                                level2_objcount_far=ocf)
             return (r1, best, score, det), r1
         r2 = self.levels.run(x, self.backend.objects)
         if mode == 'merged':                           # level 2 and level 1, one decision over all their groups

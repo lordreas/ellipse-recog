@@ -322,6 +322,64 @@ deg on D2 and Venman): the pose of a level-2 group comes from centroids, and a l
 degrees. The fit was then made upright first (heading and translation at 2 m and 0.8 m, then 3D; option refit
 'yaw', the default from 01:00).
 
+**The lead's rule and a check at level-1 cost** (run `lv-cross2-all5bu`, the same 1,343 queries):
+
+| Method | found | near | wrong | false | found gained / lost | answered by the new rule | back-end ms (median per pack) |
+|---|---|---|---|---|---|---|---|
+| reference (level 1) | 779 | 1 | 0 | 0 | - | - | 11-31 |
+| level-2 triples first, level-1 fallback (`lv-cross-all5bu`, 3D final fit) | 793 | 10 | 0 | 0 | 21 / 7 | 522 at level 2 | 441-1,562 |
+| level-2 triples first, level-1 fallback, final fit upright first (lv2f3c4ky) | 796 | 7 | 0 | 0 | 22 / 5 | 522 at level 2 | 406-1,459 |
+| MERGED: level 2 and level 1, one decision over all groups (lv2m3c4k) | 774 | 1 | 0 | 0 | 2 / 7 | 110 groups of level 2 | 408-1,707 |
+| OBJECT CHECK: level 1; a group refused only by the ratio test is accepted if its count of objects passes the ratio (lv2o3) | **791** | 2 | 0 | 0 | **12 / 0** | 13 | 46-102 |
+
+Per pack, object check against the reference: gs-val 180 / 178, gs-test 186 / 186, fw 168 / 167, cc 4 / 0, venman 88 /
+84, d2 165 / 164. Reading:
+- The lead's rule (a level-2 answer must pass the level-1 decision) removes the near answers and also the gains: in one
+  decision over all groups the level-1 rivals return, the tests add up, and 7 reference-found queries are lost.
+- The object check keeps 12 of the 21 gains with no loss and no level-2 lookup. Its extra near answer (gs-val
+  e54a1a3c, 2.6 m and 2.2 deg) is a level-1 group whose final pose is that far off. The prototype counts objects on the
+  processor (Python loops, +20-70 ms per query); the count itself is a few hundred kd-tree probes.
+
+**Risk side of the object check** (`scripts/limits/lv_objcheck.sh`, `lv_objcheck2.sh`, `lv_objcheck_risk.py`;
+examined = a top group that the decision refused only by the ratio test, its bound holding; NEGATIVE = examined and
+not the true place by the ORACLE, or the query's dataset is not in the map):
+
+| Run (map) | queries | without a true place in the map | examined | accepted | negatives examined | negatives accepted | object ratio of the negatives (top / best far) |
+|---|---|---|---|---|---|---|---|
+| `lv-cross3-all5bu` (joint map, the 1,343 sample) | 1,343 | 86 not-in-map set-E queries, 154 queries > 50 m from any map view | 266 | 13 | 7 | 0 | 41/36, 27/26, 30/34, 22/24, 8/3 (2.7), 33/13 (2.5), 62/54 |
+| `lv-loo-cc` (joint map without Christ Church) | 252 | all 252 | 13 | 0 | 13 | 0 | 0.0-1.2 |
+| `lv-loo-venman` (without Venman) | 1,100 | all 1,100 | 3 | 0 | 3 | 0 | below 1.3 |
+| `lv-loo-d2` (without D2) | 706 | all 706 | 0 | 0 | 0 | 0 | - |
+| `lv-lofgs` (without Glen Shields; gs-val, gs-test every 4th) | 1,634 | the frames the freeway map does not cover | 19 | 7 (all at the true place through the freeway map) | 0 | 0 | - |
+| `lv-loffw` (without the freeway; fw every 8th) | 2,081 | the frames the Glen Shields map does not cover | 18 | 4 (true place) | 2 | 0 | 52/52, 2/3 |
+
+"False" (an answer for a query whose dataset is not in the map) cannot occur in the joint-map sample: all five
+datasets are in it; an answer at a wrong place counts as wrong (0 in every run). In 7,116 queries the object check
+examined 25 negatives and accepted none; their object ratio was at most 2.7 (Christ Church e4c1b58c: 8 objects against
+3) against the threshold 3, so the margin is thin when few objects match. Most examined groups are true places (259 of
+266 in the sample); the object ratio accepts 13 of them and refuses 246. Fewer than 50 negatives exist because a wrong place rarely passes
+the bound; the leave-one-out maps are the not-in-map configurations of the reference set (docs/cross_dataset.md
+section 4). A minimum number of matched objects (for example 10) would remove the thin case; not tested.
+
+**On the satellite map** the image check plays the role of the object check (an independent test of the best
+hypotheses); an object count of corner triangles there would be weak (1-3 of 60-160 compact objects are true per
+query), so it was not run.
+
+**Provenance of the object check's values (frozen at 01:30 on 2026-11-25):**
+- object rule `compact3`: chosen from the LiDAR ORACLE on Glen Shields validation (every 5th query, 105; compact1 /
+  2 / 3: 48 / 62 / 70 queries with a true level-2 triple), before any cross-dataset run;
+- position 0.8 m: the level-1 hash radius of `ours_gpu_tri_comb` (`LIDAR_DEFAULTS`, set by analogy before any LiDAR
+  run); shape 1.2 m and orientation 15 deg: `LIDAR_DEFAULTS`, set by analogy before any LiDAR run (1.5 times the hash
+  radius; the 15 deg of the satellite tests); the Glen Shields oracle afterwards showed deviations of 0.2-0.35 m and
+  0.6-1.8 deg (medians) on true tuples, and nothing was changed;
+- ratio 3: the engine's default `nfa_ratio` for LiDAR, unchanged; the bound unchanged;
+- **the mode itself** (the ratio on object counts where only the ratio fails) was designed after reading the
+  per-query records of the 21 gained cross-sample queries (packs gs-val, fw, cc, venman; gs-test had none). The cross
+  sample contains hold-out data (gs-test, fw and the whole packs of cc, venman, d2), so **the object check's
+  cross-dataset numbers are not held out**. Its Glen Shields validation run contains the gs-val queries whose
+  records were read (8 of the 21 gained queries were gs-val queries), so it is not held out either; a held-out check is the Glen
+  Shields test split on its own map or a new sample of the other packs.
+
 ## 6. Levels 3 and 4 (brief step 5: not built in the engine)
 
 Level 2 gains nowhere in found queries (sections 3-5); it gains in voting candidates on LiDAR only. So level 3 was not
