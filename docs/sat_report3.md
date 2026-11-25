@@ -1,0 +1,139 @@
+# Held-out run of the best list at 2,460 km2 (variant 3, report part; agent "report3", 2026-11-25)
+
+Brief: `data/work/demos/_status/brief_report3.md`; rules: `data/work/demos/_status/agent_rules_v5.md`. Progress:
+`data/work/demos/_status/report3.md`. Declaration: `docs/scale_plan.md` 10.21. Run ids `r3-report-*` (per-query
+files in `data/work/demos/aerial/results/`, piece runs `data/work/demos/aerial/pieces_runs/r3_*`, logs
+`data/work/demos/aerial/r3_logs/`). The user allowed one run per declared variant on the report part (2026-11-25);
+nothing on these runs is chosen. Found = within 10 m and 5 deg of the truth; wrong place = beyond 50 m; near = the
+rest. ORACLE = a number that reads the truth (list coverage), never a step of the method.
+
+## 1. The declared runs and the scripts
+
+| Query | List A: pairs with 2 directions in the key | List B: triples with 12 query neighbours |
+|---|---|---|
+| single images | `tk_run.py --form k2-rel01-key` (tune run `tk-tune-B24.8km-P5o200-k2-rel01-key-all`) | `pc_run.py`, `configs/aerial/ky/c64_h25_f10n10_kbL_t12q4k.toml` (tune run `ky_h24800_p5o200_dircd12k_h25_kbL_t12q4k_b512`, list alias `tk-ky2460-t12q4k`) |
+| strips of 7 | the same with `--strips 3` (tune `tk-tune-B24.8km-P5o200-k2-rel01-key-s7`) | `pc_run.py`, `configs/aerial/tk/c64_q8k_t12_f10n10_kbL.toml` (tune `tk-tune-B24.8km-P5o200-dircd12kq8k-t12-kbL`) |
+
+Common: 2,460 km2 (`--half 24800 --size 5000 --overlap 200`, 100 pieces), 512 bins per piece, query corners
+`d_harris05_d5k_ow4_z19`, map directions `harris05_d5k_ow4`, count set `d_harris05_d12k_ow4_z19`, all 203 report
+queries. Then per query type, as on tune: `tk_eval.sh` (CSVs at 8 and 512 bins, lists of 1,000 in count and tail
+order, control by omission of the flight pieces 44, 45, 54, 55), the rank merge A + B (`tk_merge_lists.py --mode
+rank`, A first), the image check `tk_ic2.sh` (frozen protocol, thresholds 5.057 single / 4.813 strips, NMAX 300,
+N = 100 and 300, RoMa stage n3 > 16) of A, B and the merged list, each with its control.
+
+Driver: `scripts/aerial/r3_runs.sh` (steps `check`, `fixcheck`, `fixtune`, `fix625`, `runA`, `runB`, `listA`,
+`listB`). Its only additions to the tune commands: `--part report`, and `--pieces` for several processes on disjoint
+pieces followed by one pass over all pieces (as the tune scripts do). Changes for the report part:
+`tk_run.py --part` takes `report`; `tk_eval.py` takes run ids `r3-` and refuses a run whose part does not match its
+id (`-report-` exactly for report-part runs). `pc_run.py`, `pc_order.py`, `tk_merge_lists.py` and the image-check
+scripts needed no change: they read the queries of the run (`queries.npz`), and `ic_eval.py` asserts that the frames
+of a list equal those of the run that its links name.
+
+## 2. Checks before the first report run
+
+**Sameness on tune** (`r3_runs.sh check`, `scripts/aerial/r3_check.py`, log `r3_logs/check.log`): the report-capable
+scripts on 3 tune queries (frames 616, 641, 666) and pieces 0, 44, 45 give the same per-piece arrays as the stored
+tune runs (all arrays except times; 34 arrays for `tk_run.py`, 30 for `pc_run.py`): 0 different arrays for all four
+runs (pairs single, t12q4k single, pairs strips, t12 strips).
+
+**The part of every result file** (`scripts/aerial/r3_verify.py 0|3`): the frames of every piece file, query table,
+per-query CSV (8 and 512 bins, map and control), list (count order, tail order, merged), image-check score file and
+per-query image-check file against the 203 frames of the report part (`configs/aerial/split.toml` through
+`run.part_frames`; frames 2691 ... 11641, none in the tune part), in the order of the engine run; the `part` column and
+the json; the targets of the links that `tk_ic2.sh` makes; the thresholds in the image-check files. Results in
+section 5.
+
+## 3. Defect found before the run: the pair key and corners without direction
+
+**What.** In the stored tune runs of list A at 2,460 km2 (single images `tk_h24800_p5o200_k2-rel01-key-all`, strips
+`tk_h24800_p5o200_k2-rel01-key-s3`) 33 of the 100 pieces give 0 candidates for every query. They are exactly the 33
+pieces whose map directions hold 1 to 16 NaN values among 121,000 to 166,000 corners (pieces 0-9, 11-17, 22, 23, 25,
+27, 60, 62, 67, 71, 78-81, 88-90, 99; 33 of 33 match). The flight pieces 44, 45, 54, 55 have none, so no true place
+was lost; the chance hypotheses of a third of the map were. At 625 km2 piece 15 of 25 is affected; at 100 km2 none.
+The triple runs (list B) have candidates in all pieces. The lead stopped list A on the report part (decision (b)).
+
+**Root cause** (`scripts/aerial/r3_nan.py map`, log `r3_logs/nan_map.log`). A corner without direction gives NaN
+direction numbers (`aerial/ktuples.py`, `dir_numbers`), and with `key` they go into the lookup key
+(`key_numbers`, line 245 after the fix; the filters are lines 282 and 345). In an affected piece 6 to 142 of 0.73 to 1.02 million pair rows have a NaN
+key. Two places then fail for the whole piece:
+- the lookup grid: `gpu/torch_ops.py` line 67, `HashGrid.__init__`: `self.lo = h.min(0).values - self.c`; the minimum
+  of a key column with a NaN is NaN (r3_nan.py: key column minima `[10.0, nan, nan]` in every affected piece), so the
+  grid origin is NaN and no probe finds a cell: 0 candidates;
+- the stop list: `core/tuples.py` lines 165 and 168, `cell_occupancy`: `np.floor(NaN).astype(int64)` and
+  `k -= k.min(0)` overflow, so most rows fall into one cell (largest cell 0.28 to 0.53 million rows against 19,700 to
+  61,600 without the NaN rows) and the stop-list limit is 20,596 to 160,703 instead of 3,767 to 10,746.
+The unit test reproduces it: on the code before the fix one NaN direction among 260 map corners leaves 0 of 1,243
+candidates.
+
+**Query side** (`scripts/aerial/r3_nan.py queries`, log `r3_logs/nan_queries.log`): 0 of 204 tune and 0 of 203 report
+queries, single images and strips, have a corner without direction (pair tuples: tune 49,127 / 81,186, report 37,971
+/ 67,507 for single / strips). On the code before the fix a NaN query corner gives its own tuples 0 candidates and
+changes no candidate of the other tuples (synthetic check on 3 corners, `tests/test_ktuples_nan.py` scene).
+
+**Fix** (`src/ellipse_recog/aerial/ktuples.py`, `map_side` and `query_side`, commit 9f295e3): with `key` a tuple that
+holds a corner without direction is left out (map side before the stop list, query side after the query cap), every
+other tuple is unchanged; forms without `key` keep these tuples (a NaN direction passes their test). No setting of
+the method changes; no file under `core/`, `gpu/`, `cpu/` changes. Test `tests/test_ktuples_nan.py`: one NaN direction
+in the map (or in the query) does not change the candidates of the tuples without that corner (GPU lookup and exact
+tests); it fails on the code before the fix.
+
+**Sameness of the fix on tune** (`r3_runs.sh fixcheck`, log `r3_logs/fixcheck.log`): all 204 tune queries on the
+pieces without NaN 10, 44, 45, 66 give the same per-piece arrays as the stored tune runs, single images and strips
+(0 different arrays). With 0 NaN query corners and no NaN map direction in the other 67 pieces, the fixed code gives
+those pieces' stored results unchanged; only the 33 affected pieces are run again (section 4).
+
+## 4. Old against fixed on tune (milestone M0)
+
+The 33 affected pieces run again with the fixed code on all 204 tune queries (`r3_runs.sh fixtune 0|3`, two processes
+on disjoint pieces; tags `tk_h24800_p5o200_k2-rel01-key-all-fix33`, `tk_h24800_p5o200_k2-rel01-key-s3-fix33`), joined
+with the stored files of the other 67 pieces (`scripts/aerial/r3_join.py`: rerun rows put into the stored query
+order by frame, query table checked equal; tags `...-key-all-fix`, `...-key-s3-fix`). The join equals a full run with
+the fixed code because the fixed code reproduces the stored arrays of pieces without NaN (section 3, 4 of 67 pieces,
+all 204 queries) and changes nothing in them by construction (no NaN map direction there, no NaN query corner).
+After the fix every piece has candidates. Then as on tune: `tk_eval.sh`, rank merge with the stored list B (single
+images `tk-ky2460-t12q4k-g512-s0`, strips `tk-tune-B24.8km-P5o200-dircd12kq8k-t12-kbL-g512-s3`), image checks.
+Counts: `scripts/aerial/r3_table.py fixcmp 0|3` (files `r3_logs/table_fixcmp_s0.md`, `_s3.md`). All TUNE part.
+
+**Single images, 2,460 km2** (204 queries; run ids old / fixed: `tk-tune-B24.8km-P5o200-k2-rel01-key-all[-fix]`,
+merged `tk-tune-B24.8km-P5o200-mergedrrk2t12[-fix]`; image-check ids old `tk-tune-B24.8km-P5o200-k2-rel01-key-all-g512-s0-ordnfa`,
+`tk2460-mrrk2t12-g512-s0-ordnfa`, fixed `tk2460-k2fix-g512-s0-ordnfa`, `tk2460-mrrk2t12fix-g512-s0-ordnfa`):
+
+| List | True in best 100 / 300 (ORACLE) | Image check N = 100: found / near / wrong / control acc. | N = 300 | With RoMa N = 100 | N = 300 | Geometry only (8 bins) found / near / wrong / control | Voting candidates per query | Engine time per query |
+|---|---|---|---|---|---|---|---|---|
+| A pairs, old (NaN defect) | 173 / 177 | 170 / 1 / 0 / 0 | 173 / 1 / 0 / 0 | 167 / 1 / 0 / 0 | 169 / 1 / 0 / 0 | 58 / 0 / 0 / 0 | 159.9 M | 31.5 s |
+| A pairs, fixed | 167 / 174 | 164 / 1 / 0 / 0 | 171 / 1 / 0 / 0 | 161 / 1 / 0 / 0 | 168 / 1 / 0 / 0 | 42 / 0 / 0 / 0 | 249.2 M | 34.0 s |
+| A + B rank merge, old | 183 / 189 | 182 / 1 / 0 / 0 | 188 / 1 / 0 / 0 | 176 / 1 / 0 / 0 | 183 / 1 / 0 / 0 | - | 303.6 M | 60.0 s |
+| A + B rank merge, fixed | 172 / 186 | 171 / 1 / 0 / 0 | 185 / 1 / 0 / 0 | 166 / 1 / 0 / 0 | 178 / 1 / 0 / 0 | - | 389.6 M | 62.6 s |
+
+Near answer in every row: single images frame 1941 (te 2.92 m, re 5.01 deg) for A, frame 12891 (1.40 m, 7.41 deg) for
+the merged list. Times: medians of the per-query sums over the pieces, under load, the 33 rerun pieces measured today
+beside other jobs; old and fixed times are not comparable to better than about 20%.
+
+**Strips of 7, 2,460 km2** (204 queries; run ids `tk-tune-B24.8km-P5o200-k2-rel01-key-s7[-fix]`, merged
+`tk-tune-B24.8km-P5o200-s7-mergedrrk2t12[-fix]`; image-check ids old `tk2460s-k2-g512-s3-ordnfa`,
+`tk2460s-mrrk2t12-g512-s3-ordnfa`, fixed `tk2460s-k2fix-g512-s3-ordnfa`, `tk2460s-mrrk2t12fix-g512-s3-ordnfa`):
+
+| List | True in best 100 / 300 (ORACLE) | Image check N = 100: found / near / wrong / control acc. | N = 300 | With RoMa N = 100 | N = 300 | Geometry only (8 bins) found / near / wrong / control | Voting candidates per strip | Engine time per strip |
+|---|---|---|---|---|---|---|---|---|
+| A pairs, old (NaN defect) | 167 / 174 | 166 / 1 / 0 / 0 | 172 / 1 / 0 / 0 | 163 / 1 / 0 / 0 | 167 / 1 / 0 / 0 | 53 / 0 / 0 / 0 | 278.5 M | 10.6 s |
+| A pairs, fixed | 166 / 172 | 165 / 1 / 0 / 0 | 170 / 1 / 0 / 1 | 161 / 1 / 0 / 0 | 166 / 1 / 0 / 0 | 42 / 0 / 0 / 0 | 437.0 M | 13.8 s |
+| A + B rank merge, old | 186 / 192 | 186 / 1 / 0 / 0 | 191 / 1 / 0 / 0 | 178 / 1 / 0 / 0 | 185 / 1 / 0 / 0 | - | 469.0 M | 18.8 s |
+| A + B rank merge, fixed | 178 / 187 | 178 / 1 / 0 / 0 | 187 / 1 / 0 / 1 | 172 / 1 / 0 / 0 | 181 / 1 / 0 / 0 | - | 622.7 M | 22.2 s |
+
+Near answer in every row: frame 12891 (te 1.54 m, re 7.24 deg). The control acceptance of the fixed strips at
+N = 300 (A and merged): frame 5716, a hypothesis 27.4 km from the truth in one of the 33 rerun pieces, image score
+4.857 against the threshold 4.813, 0 RoMa matches that agree with the pose (the RoMa stage refuses it).
+
+Reading:
+- The defect made list A easier: a third of the map had no chance hypotheses. With the fix the pairs keep
+  167 / 174 (single) and 166 / 172 (strips) true places in the best 100 / 300 (-6 / -3 and -1 / -2), and the merged
+  list loses more at N = 100 (-11 single, -8 strips) than at N = 300 (-3, -5): the pairs' new chance hypotheses push the
+  true places of the triples down the alternating list.
+- The image check of the merged list finds 171 / 185 single images and 178 / 187 strips (old 182 / 188 and 186 / 191);
+  still above each list alone (single: A 164 / 171, B 171 / 178; strips: A 165 / 170, B 178 / 184).
+- The control is no longer clean for the strips at N = 300 (1 acceptance), as for the long lists of variant 2.
+- Voting candidates per query +56% (single) and +57% (strips) for the pairs.
+
+## 5. Report part
+
+(to follow)

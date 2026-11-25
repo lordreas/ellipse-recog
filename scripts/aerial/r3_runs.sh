@@ -15,6 +15,11 @@
 #   bash scripts/aerial/r3_runs.sh runA 0     # list A, single images (report part); runA 3: strips of 7
 #   bash scripts/aerial/r3_runs.sh runB 0     # list B, single images (report part); runB 3: strips of 7
 #   bash scripts/aerial/r3_runs.sh lists 0    # evaluation, rank merge, image checks (after runA and runB); lists 3
+#   bash scripts/aerial/r3_runs.sh listB 0    # the same for list B alone; listA 0: list A, the merge, its checks
+# The NaN fix of the pair key (docs/sat_report3.md section 3), TUNE part only:
+#   bash scripts/aerial/r3_runs.sh fixcheck   # pieces without NaN: same arrays as the stored tune runs
+#   bash scripts/aerial/r3_runs.sh fixtune 0  # list A again on the 33 pieces with NaN directions, join, lists, checks
+#   bash scripts/aerial/r3_runs.sh fix625     # the same for piece 15 of the 625 km2 pair run
 # Environment: NPROC (processes per list, default 2), GPU_GB (allocator cap per engine process, default 3.5 as on tune).
 # Logs: data/work/demos/aerial/r3_logs/; a repeated command (GPU out of memory) is listed in r3_logs/repeats.log.
 set -uo pipefail
@@ -92,6 +97,7 @@ lists() { # <strip 0|3> <tag A> <run A> <tag B> <run B> <merged run>: evaluation
     $RA-g512-s$st-nim.json
 }
 
+main() {  # the whole step is parsed before it runs: an edit of this file cannot reach a running driver
 case "${1:-}" in
   check)    # 3 tune queries (--limit 3: frames 616, 641, 666), pieces 44, 45 (flight) and 0, against the stored tune runs
     C="--part tune --limit 3 --pieces 44,45,0"
@@ -202,3 +208,5 @@ case "${1:-}" in
     fi ;;
   *) echo "step: check | fixcheck | fixtune <0|3> | fix625 | runA|runB|lists|listA|listB <0|3>"; exit 2 ;;
 esac
+}
+main "$@"; exit $?

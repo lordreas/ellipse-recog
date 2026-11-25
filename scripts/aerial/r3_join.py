@@ -67,7 +67,7 @@ def main():
     json.dump(meta, open(f'{dn}/meta.json', 'w'), indent=1, default=str)
     print(f'{a.new} s{st}: {n_new} pieces from {a.rerun}, {n_link} links to {a.stored}; {len(rows)} queries in the '
           f'stored order')
-    if n_new != len(rerun) or n_new + n_link != 100:
+    if n_new != len(rerun) or n_new + n_link != len(stored):
         raise SystemExit('pieces missing')
 
 

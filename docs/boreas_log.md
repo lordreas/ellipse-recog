@@ -2544,3 +2544,20 @@ Details, tables and commands: [scale_limits.md](scale_limits.md) section 10. Run
   (period 180 deg, 90 deg for building corners), NaN for round objects (never rejects); shape numbers (trunk radius,
   pole height) as 'raw' linear attributes. The bound term uses the horizontal geometry only, so it holds for the 3D
   triples with a known vertical. With the upright-free voting (3D rotation) a direction is not invariant: not built.
+
+## 2026-11-25 — pair key without corners that have no direction (aerial k-tuple front, a fix; agent report3)
+
+- **Defect:** in a k-tuple form with the directions in the lookup key (`k2-rel01-key`, the pairs of variant 3) a
+  corner without direction (NaN in the map directions) gave a NaN key. One NaN key broke the lookup grid of the whole
+  piece (`gpu/torch_ops.HashGrid`: origin `h.min(0) - cell` is NaN, so no probe finds a cell) and its stop list
+  (`core/tuples.cell_occupancy`: NaN to int64 overflows). At 2,460 km2, 33 of 100 pieces (1 to 16 NaN directions
+  among 121,000 to 166,000 corners, map edges) gave 0 candidates in every tune run of the pairs; at 625 km2 1 of 25.
+  The flight pieces were not affected. Queries: 0 of 407 have a corner without direction.
+- **Fix:** `aerial/ktuples.py` `map_side` and `query_side`: with `key`, a tuple that holds a corner without direction
+  is left out (map side before the stop list, query side after the query cap); every other tuple is unchanged. Forms
+  without `key` are unchanged. No change in `core/`, `gpu/`, `cpu/`; no LiDAR path uses this front, so no identity run.
+- **Checks:** `tests/test_ktuples_nan.py` (one NaN direction in the map or the query does not change the candidates of
+  the other tuples; fails on the code before the fix); all 204 tune queries on pieces 10, 44, 45, 66 give the stored
+  per-piece arrays (single images and strips). The tune lists of the pairs were rebuilt on the 33 pieces
+  (`docs/sat_report3.md` section 4). For LiDAR: a landmark attribute that can be missing must not enter a lookup key as
+  NaN; the triple path of the engine (`gpu/attr_key.py`) already treats NaN as "never rejects".

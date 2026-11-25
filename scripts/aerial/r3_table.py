@@ -5,6 +5,7 @@ beyond 50 m, near = the rest).
     env -u PYTHONPATH uv run python scripts/aerial/r3_table.py report 0|3     # held-out runs, single images | strips
     env -u PYTHONPATH uv run python scripts/aerial/r3_table.py fixcmp 0|3     # TUNE: list A and the merged list, old
                                                                                # (NaN defect) against fixed
+    env -u PYTHONPATH uv run python scripts/aerial/r3_table.py fix625         # TUNE, 625 km2, single images
 
 Per list: true place among the best 100 / 300 of the tail-ordered list (ORACLE); image check (frozen gradient rule)
 found / near / wrong place / control acceptances at N = 100 and 300 (control: the list of the same run without the
@@ -139,11 +140,25 @@ def rows_fixcmp(st):
              None)]
 
 
+def rows_fix625():
+    ao, af = 'tk-tune-B12.5km-P5-k2-rel01-key', 'tk-tune-B12.5km-P5-k2-rel01-key-fix'
+    to, tf = 'tk_h12500_p5_k2-rel01-key', 'tk_h12500_p5_k2-rel01-key-fix'
+    gb = 'ky-tune-B12.5km-P5-dircd12k-h25-kbL-t12q4k-g512-s0.csv'
+    mf = 'tk-tune-B12.5km-P5-mergedrrk2t12-fix'
+    return [('A pairs, old (NaN defect)', f'pc-hyp1000-{ao}-g512-s0-ordnfa.npz', 'tk625-k2-g512-s0-ordnfa', to,
+             [f'{ao}-g512-s0.csv'], ao),
+            ('A pairs, fixed', f'pc-hyp1000-{af}-g512-s0-ordnfa.npz', 'tk625-k2fix-g512-s0-ordnfa', tf,
+             [f'{af}-g512-s0.csv'], af),
+            ('A + B rank merge, fixed', f'pc-hyp1000-{mf}-g512-s0-ordnfa.npz', 'tk625-mrrk2t12fix-g512-s0-ordnfa', tf,
+             [f'{af}-g512-s0.csv', gb], None)]
+
+
 def main():
-    mode, st = sys.argv[1], int(sys.argv[2])
-    rows = rows_report(st) if mode == 'report' else rows_fixcmp(st)
+    mode, st = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 0
+    rows = {'report': lambda: rows_report(st), 'fixcmp': lambda: rows_fixcmp(st), 'fix625': rows_fix625}[mode]()
     part = 'report part' if mode == 'report' else 'TUNE part, NaN fix of the pair key'
-    out = [f'# {part}, 2,460 km2, {"single images" if st == 0 else "strips of 7"} (counts from the per-query files)', '',
+    size = '625 km2' if mode == 'fix625' else '2,460 km2'
+    out = [f'# {part}, {size}, {"single images" if st == 0 else "strips of 7"} (counts from the per-query files)', '',
            '| List | True in best 100 / 300 (ORACLE) | Image check N = 100: found / near / wrong / control acc. | '
            'N = 300 | With RoMa N = 100 | With RoMa N = 300 | Geometry only (8 bins): found / near / wrong / control '
            'answers | Voting candidates per query (median) | Engine time per query (median) |',
