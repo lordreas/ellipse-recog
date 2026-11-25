@@ -29,6 +29,9 @@ def main():
     ap.add_argument('tags', nargs='+')
     ap.add_argument('--B', type=int, default=512)
     ap.add_argument('--strip', type=int, default=0)
+    ap.add_argument('--posthoc', action='store_true',
+                    help='the true bin from the chosen bins only (runs without the oracle part): votes_true = votes of '
+                         'the first chosen bin within one cell and one heading step of the truth (0 if none chosen)')
     a = ap.parse_args()
     for item in a.tags:
         tag, _, name = item.partition(':')
@@ -55,12 +58,23 @@ def main():
             bv = z['g_bvotes'][j]
             ok = z['g_count'][j] >= 0
             nb = int(ok.sum())
-            rows.append(dict(frame=int(f), piece=p, votes_true=int(z['votes_true'][j]),
+            vt, rc = int(z['votes_true'][j]), int(z['rank_chosen'][j])
+            if a.posthoc:
+                import math
+                import torch
+                cell = 5.0
+                ang = 2 * math.pi / 36
+                keys = torch.as_tensor(z['g_key'][j][:nb])
+                c = PC.bin_centres(keys, cell, ang)
+                Rt = qz['R'][k]
+                nr = PC.near_truth(c, qz['t'][k], float(math.atan2(Rt[1, 0], Rt[0, 0])), cell, ang).numpy()
+                rc = int(np.flatnonzero(nr)[0]) if nr.any() else -1
+                vt = int(bv[rc]) if rc >= 0 else 0
+            rows.append(dict(frame=int(f), piece=p, votes_true=vt,
                              votes_last=int(bv[min(a.B, nb) - 1]) if nb else 0, chosen=nb,
-                             rank_chosen=int(z['rank_chosen'][j]), bins_more=int(z['n_more'][j]),
-                             verified=bool(z['rank_chosen'][j] >= 0)))
+                             rank_chosen=rc, bins_more=int(z['n_more'][j]), verified=bool(rc >= 0)))
         df = pd.DataFrame(rows)
-        df.to_csv(f'{OUT}/results/tk-votes-{name}.csv', index=False)
+        df.to_csv(f'{OUT}/results/tk-votes-{name}{"-posthoc" if a.posthoc else ""}.csv', index=False)
         q = df[['votes_true', 'votes_last']].quantile([0.25, 0.5, 0.75])
         print(f'{name}: queries {len(df)}, verified {int(df.verified.sum())}; votes of the true bin '
               f'{q.votes_true.tolist()}, of the {a.B}th chosen bin {q.votes_last.tolist()} (quartiles); '
