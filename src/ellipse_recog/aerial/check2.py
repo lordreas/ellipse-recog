@@ -229,19 +229,57 @@ def _prior(strength, P):
     return np.where(strength >= np.quantile(strength, 2 / 3), P['prior_strong'], P['prior_weak'])
 
 
-def _soft(p, qd, mx, md, rho, sigma, sig_a, prior, period=PERIOD, tree=None):
+class DirDensity:
+    """Local density of edge directions (per radian over one period) of a corner set, from a histogram of
+    ``bins`` bins smoothed over 3 bins and mixed with the uniform density (weight ``mix``): the chance rate of a
+    direction agreement where the corners share a dominant direction (a street grid) is higher than 2 tol / period."""
+
+    def __init__(self, dirs, bins: int = 36, mix: float = 0.1, period: float = PERIOD):
+        d = np.asarray(dirs, np.float64)
+        d = d[np.isfinite(d)]
+        self.bins, self.period = bins, period
+        w = period / bins
+        if len(d) < 10:
+            self.dens = np.full(bins, 1.0 / period)
+        else:
+            h = np.histogram(np.mod(d, period), bins=bins, range=(0, period))[0].astype(np.float64)
+            h = (np.roll(h, 1) + h + np.roll(h, -1)) / 3.0
+            self.dens = (1 - mix) * h / (h.sum() * w) + mix / period
+        self.cum = np.r_[0.0, np.cumsum(self.dens * w)]          # cumulative share over one period
+
+    def at(self, a):
+        a = np.asarray(a, np.float64)
+        i = (np.mod(np.where(np.isfinite(a), a, 0.0), self.period) / (self.period / self.bins)).astype(int)
+        return np.where(np.isfinite(a), self.dens[np.clip(i, 0, self.bins - 1)], 1.0 / self.period)
+
+    def share(self, a, tol: float):
+        """Share of the corners whose direction is within ``tol`` of ``a`` (modulo the period)."""
+        a = np.asarray(a, np.float64)
+        w = self.period / self.bins
+
+        def F(x):                                       # cumulative share from 0 to x, any real x
+            k, r = np.divmod(x, self.period)
+            j = np.clip((r / w).astype(int), 0, self.bins - 1)
+            return k + self.cum[j] + (r - j * w) * self.dens[j]
+        v = F(np.where(np.isfinite(a), a, 0.0) + tol) - F(np.where(np.isfinite(a), a, 0.0) - tol)
+        return np.where(np.isfinite(a), v, 1.0)
+
+
+def _soft(p, qd, mx, md, rho, sigma, sig_a, prior, period=PERIOD, tree=None, dd: DirDensity | None = None):
     """Log likelihood ratio per query corner: (1 - prior) + prior * sum_j N(d_ij; sigma) G(dtheta_ij; sig_a) /
-    (rho_i / period): a partner at the true place against Poisson clutter of the local density with uniform
-    direction. NaN directions use the uniform direction density."""
+    (rho_i c_j): a partner at the true place against Poisson clutter of the local density; the chance density of
+    the direction c_j is uniform (1 / period) or, with ``dd``, the local direction density at the direction of map
+    corner j. NaN directions use the chance density (no direction information)."""
     qi, mj, d2 = cands(p, mx, 3.5 * sigma, tree)
     lr = np.zeros(len(p))
     if len(qi):
         g = np.exp(-0.5 * d2 / sigma ** 2) / (2 * math.pi * sigma ** 2)
         da = wrap(qd[qi] - md[mj], period)
         a = np.exp(-0.5 * (da / sig_a) ** 2) / (math.sqrt(2 * math.pi) * sig_a)
-        a = np.where(np.isfinite(a), a, 1.0 / period)
+        c = dd.at(md[mj]) if dd is not None else np.full(len(mj), 1.0 / period)
+        a = np.where(np.isfinite(a), a / c, 1.0)
         np.add.at(lr, qi, g * a)
-    return np.log((1 - prior) + prior * lr / (np.maximum(rho, 1e-6) / period))
+    return np.log((1 - prior) + prior * lr / np.maximum(rho, 1e-6))
 
 
 def tail(k: int, n: int, p: float) -> float:
@@ -287,15 +325,20 @@ def check2(q, qd, qs, cmap: CornerMap, head: float, t, s0: float = 1.0, prm: dic
         rho = np.zeros(n)
     f = min(1.0, 2 * tol / PERIOD)
     out['rho'] = float(rho.mean()) * 1e6               # corners per km2 under the placed query
+    ddm = DirDensity(md)                                # local direction density of the map corners
+    fq = ddm.share(qdm, tol)                            # chance of a direction agreement per query corner
+    out['fdir'] = float(fq.mean())
     pairs2 = None
     for r in P['count_radii']:
         pr, d2 = match(p, qdm, mx, md, r, tol, tree=tree)
         k = len(pr)
         pbar = float(np.mean((1 - np.exp(-rho * math.pi * r * r)) * f)) if n else 0.0
+        pdd = float(np.mean((1 - np.exp(-rho * math.pi * r * r)) * fq)) if n else 0.0
         tag = f'{r:g}'.replace('.', 'p')
         out[f'c{tag}'] = k
         out[f't{tag}'] = tail(k, n, pbar)
         out[f'z{tag}'] = (k - n * pbar) / math.sqrt(max(n * pbar, 1e-9))
+        out[f'd{tag}'] = tail(k, n, pdd)                # the tail with the local direction share
         if r == 2.0:
             pairs2, d22 = pr, d2
     # residuals of the matches at 2 m
@@ -315,6 +358,8 @@ def check2(q, qd, qs, cmap: CornerMap, head: float, t, s0: float = 1.0, prm: dic
     sq = _soft(p, qdm, mx, md, rho_m, P['sigma'], math.radians(P['sigma_deg']), _prior(qs, P), tree=tree)
     out['llr'] = float(sq.sum())
     out['llr_pos'] = float(np.maximum(sq, 0).sum())     # matched corners only (no penalty for the others)
+    out['llr_dd'] = float(_soft(p, qdm, mx, md, rho_m, P['sigma'], math.radians(P['sigma_deg']), _prior(qs, P),
+                                tree=tree, dd=ddm).sum())
     # reverse: map corners inside the query box (query frame, shrunk by 3 m) against the query corners
     mq = ((mx - tt) @ rot(h)) / s                        # map corners in the query frame
     qlo, qhi = q.min(0) + 3.0, q.max(0) - 3.0
@@ -326,11 +371,13 @@ def check2(q, qd, qs, cmap: CornerMap, head: float, t, s0: float = 1.0, prm: dic
         sm = _soft(mx[inside], md[inside], p, qdm, rq, P['sigma'], math.radians(P['sigma_deg']),
                    _prior(ms[inside], P), tree=qt)
         out['llr_rev'] = float(sm.sum())
+        out['llr_rev_dd'] = float(_soft(mx[inside], md[inside], p, qdm, rq, P['sigma'], math.radians(P['sigma_deg']),
+                                        _prior(ms[inside], P), tree=qt, dd=DirDensity(qdm)).sum())
         pr_r, _ = match(mx[inside], md[inside], p, qdm, 2.0, tol, tree=qt)
         out['n_inside'] = len(inside)
         out['c_rev'] = len(pr_r)
     else:
-        out.update(llr_rev=0.0, n_inside=len(inside), c_rev=0)
+        out.update(llr_rev=0.0, llr_rev_dd=0.0, n_inside=len(inside), c_rev=0)
     # strength: share of the strongest third of the query corners that is matched at 2 m, and of the map corners
     if n and pairs2 is not None:
         strong = qs >= np.quantile(qs, 2 / 3)

@@ -39,6 +39,7 @@ SCORES = {
     'tsum': 't2 + t1p5 + t1 + t0p7',
     'llr_sym': 'llr + llr_rev',
     'llr_tmax': 'llr + tmax',
+    'lsd': 'llr_dd + llr_rev_dd',                    # soft count both ways with the local direction density
 }
 
 
@@ -99,6 +100,18 @@ def choose(d, score, N: int):
     return j, s1, gap
 
 
+def zq(score, j, N: int):
+    """(score of the answer - mean of the others) / their standard deviation, per query."""
+    out = np.full(len(j), -np.inf)
+    for q in range(len(j)):
+        sc = score[q, :N]
+        ok = np.isfinite(sc)
+        ok[j[q]] = False
+        if j[q] >= 0 and ok.sum() > 2:
+            out[q] = (score[q, j[q]] - sc[ok].mean()) / max(sc[ok].std(), 1e-9)
+    return out
+
+
 def outcome(d, q, j, in_map=True):
     if j < 0:
         return 'none'
@@ -127,7 +140,17 @@ def evaluate(d, c, expr: str, N: int, rule: str):
     sc, scc = score_of(d, expr), score_of(c, expr)
     j, s1, g1 = choose(d, sc, N)
     jc, s1c, g1c = choose(c, scc, N)
-    v, vc = (s1, s1c) if rule in ('abs', 'tail') else (g1, g1c)
+    if rule in ('abs', 'tail'):
+        v, vc = s1, s1c
+    elif rule == 'gap':
+        v, vc = g1, g1c
+    elif rule.startswith('mix'):                       # mix<l>: margin + l * score (a line between gap and abs)
+        lam = float(rule[3:])
+        v, vc = g1 + lam * s1, g1c + lam * s1c
+    elif rule == 'zq':                                 # the answer against the other hypotheses of its query
+        v, vc = zq(sc, j, N), zq(scc, jc, N)
+    else:
+        raise ValueError(rule)
     Qn = len(j)
     halves = {'even': np.arange(0, Qn, 2), 'odd': np.arange(1, Qn, 2)}
     thr = {}
