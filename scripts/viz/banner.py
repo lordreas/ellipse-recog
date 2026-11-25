@@ -36,6 +36,7 @@ from ellipse_recog.viz.style import MPL  # noqa: E402
 # column name, share of found queries, share of wrong answers (checked numbers, docs/demo_status.md)
 COLUMNS = [
     ('boreas', 'LiDAR objects\nBoreas', 'found 99.7%, wrong 0%'),
+    ('cross', 'LiDAR, joint map of 5 datasets\n65 km', 'found 98.5%, wrong 0%'),
     ('forest', 'LiDAR trees\nWild-Places', 'found 99.1%, wrong 0.6%'),
     ('euroc', 'Visual-inertial landmarks\nEuRoC', 'found 27.3%, wrong 0%'),
     ('euroc_objects', 'Segmented objects\nEuRoC', 'found 21.3%, wrong 1.3%'),
@@ -145,13 +146,56 @@ def aerial_column(axs, frame=5841):
     FG._scale_bar(ax, [meta['lo'][0], meta['hi'][0], meta['lo'][1], meta['hi'][1]])
 
 
+def cross_column(axs):
+    """One Glen Shields scan found in the joint map of five LiDAR datasets (scripts/cross/example_figs.py)."""
+    z = np.load(MA.ROOT / 'cross' / 'fig' / 'example' / 'banner_example.npz', allow_pickle=True)
+    q, hit, p, w = z['q'], z['hit'].astype(bool), z['p'], z['window']
+    ax = axs[0]
+    ax.plot(-q[hit, 1], q[hit, 0], 'o', ms=6, mfc=MPL['matched'], mec='white', mew=0.8, ls='none')
+    ax.plot(-q[~hit, 1], q[~hit, 0], 'X', ms=7, mfc=MPL['unmatched'], mec='white', mew=0.8, ls='none')
+    ax.plot(0, 0, '^', ms=12, color='#333333')
+    r = 1.05 * np.abs(q).max()
+    ax.set_xlim(-r, r)
+    ax.set_ylim(-r, r)
+    ax.set_aspect('equal')
+    FG._scale_bar(ax, [-r, r, -r, r])
+    ax = axs[1]
+    ax.plot(z['map_xy'][:, 0], z['map_xy'][:, 1], 'o', ms=4, mfc=MPL['map'], mec='white', mew=0.5, ls='none')
+    ax.plot(p[hit, 0], p[hit, 1], 'o', ms=7, mfc=MPL['matched'], mec='white', mew=0.8, ls='none')
+    ax.plot(p[~hit, 0], p[~hit, 1], 'X', ms=8, mfc=MPL['unmatched'], mec='white', mew=0.8, ls='none')
+    L = 0.12 * (w[1] - w[0])
+    for t, h, col, lw in ((z['t_true'], float(z['head_true']), MPL['truth'], 6.0), (z['t_est'], float(z['head_est']), MPL['estimate'], 3.0)):
+        f = L * np.array([math.cos(h), math.sin(h)])
+        ax.annotate('', xy=t + f, xytext=t, arrowprops=dict(arrowstyle='-|>', color=col, lw=lw, shrinkA=0, shrinkB=0))
+        ax.plot(*t, 'o', ms=9, color=col)
+    ax.set_xlim(w[0], w[1])
+    ax.set_ylim(w[2], w[3])
+    ax.set_aspect('equal')
+    FG._scale_bar(ax, list(w))
+    ax = axs[2]
+    a = z['all_xy']
+    ax.plot(a[:, 0], a[:, 1], '.', ms=1.5, color='#d0d0d0')
+    gw = z['groups_w']
+    if len(gw):
+        o = np.argsort(gw)
+        ax.scatter(z['groups_xy'][o, 0], z['groups_xy'][o, 1], s=60 + 440 * gw[o] / gw.max(), c=MPL['vote'], edgecolors='white', linewidths=1.0, zorder=4)
+    ax.plot(*z['t_true'], 'o', ms=20, mfc='none', mec=MPL['truth'], mew=2.5, zorder=6)
+    ax.plot(*z['t_est'], '*', ms=17, mfc=MPL['estimate'], mec='#333333', mew=0.8, zorder=7)
+    ax.set_aspect('equal')
+    ax.margins(0.03)
+    x0, x1 = a[:, 0].min(), a[:, 0].max()
+    y0, y1 = a[:, 1].min(), a[:, 1].max()
+    FG._scale_bar(ax, [x0, x1, y0 - 0.25 * (x1 - x0), y1])
+    ax.set_ylim(y0 - 0.25 * (x1 - x0), y1 + 0.1 * (x1 - x0))
+
+
 def main():
     n = len(COLUMNS)
     fig, axs = plt.subplots(3, n, figsize=(4.3 * n, 13.6), gridspec_kw=dict(hspace=0.06, wspace=0.06))
     for k, (name, title, numbers) in enumerate(COLUMNS):
         col = axs[:, k]
         try:
-            aerial_column(col) if name == 'aerial' else demo_column(col, name)
+            {'aerial': aerial_column, 'cross': cross_column}[name](col) if name in ('aerial', 'cross') else demo_column(col, name)
         except Exception as e:                                     # a demo without stored debug files stays empty
             print(f'{name}: FAILED {type(e).__name__}: {e}')
         for ax in col:
