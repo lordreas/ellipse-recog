@@ -258,6 +258,8 @@ without the true place among the 300, only 3 (6) would pass the 1e-3 threshold f
 - Spread, local coherence (the satellite form of the object check), the continuous direction agreement alone and the
   share of strong corners do not separate better than the count.
 - Two-statistic gates (uniqueness under shift, ring uniqueness, margin) gain 2-5 in-sample; not used.
+- score2 divided by sqrt(n), sqrt(n + map corners in the footprint) or n: tail rule 90-115 single images and
+  138-149 strips against 139 / 155; no gain.
 - Not done: other corner attributes stored in the chunk files (polarity, second direction, coherence; a corner-only
   map could store them, but they are not "points, directions, strength"); line segments (`lsd025` covers only a small
   area); a GPU kernel; strips at 625 km2 (no list); the merged pair lists (defect being fixed).
