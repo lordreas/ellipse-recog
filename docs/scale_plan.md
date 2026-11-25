@@ -953,6 +953,12 @@ candidates per query 1,856 M -> 334 M at 2,460 km2. The time gain comes from the
 sub-cells, existing options) with the key in the sub-cells: lookup per piece 105 -> 7 ms, one query through all 100
 pieces 20.5 -> 12 s (reference) and 28 -> 14 s (t12q4k), measured with another agent's jobs on the GPU; verification
 and counts are now 10 of the 12 s. GPU map 2.5-2.9 MB per km2 against 0.9-1.05.
+**On the idle machine** (lead, 2026-11-25 03:37, exclusive GPU lock, 3 tune queries, the faster of 2 runs,
+`scripts/aerial/ky_onequery.py`, file `data/work/demos/aerial/diag/lead_onequery_idle_h24800.txt`): one query through
+all 100 pieces of the 2,460 km2 map takes 6.3-7.8 s with the layout of 2026-11-24 (vote stage 4.5-5.9 s), 2.1-2.4 s
+with the new layout and key (vote stage 0.4-0.6 s, verification 0.7-0.8 s, choose 0.13 s), and 2.7-3.0 s for t12q4k
+with the new layout. Loading the 100 pieces: 548 s for the stop lists and chance tables (not cached), 22-26 s for the
+layouts.
 
 **Unknown flight height** (scale factor unknown in 0.5-2; scale-free triple with 3 directions): 100 km2: 143 in the
 best 300 (known height 175), found by today's rule 85 (107); 625 km2: 146 (176), found 66 (73); fitted scale 0.98 of
