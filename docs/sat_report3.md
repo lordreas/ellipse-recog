@@ -14,7 +14,8 @@ rest. ORACLE = a number that reads the truth (list coverage), never a step of th
 | single images | `tk_run.py --form k2-rel01-key` (tune run `tk-tune-B24.8km-P5o200-k2-rel01-key-all`) | `pc_run.py`, `configs/aerial/ky/c64_h25_f10n10_kbL_t12q4k.toml` (tune run `ky_h24800_p5o200_dircd12k_h25_kbL_t12q4k_b512`, list alias `tk-ky2460-t12q4k`) |
 | strips of 7 | the same with `--strips 3` (tune `tk-tune-B24.8km-P5o200-k2-rel01-key-s7`) | `pc_run.py`, `configs/aerial/tk/c64_q8k_t12_f10n10_kbL.toml` (tune `tk-tune-B24.8km-P5o200-dircd12kq8k-t12-kbL`) |
 
-Common: 2,460 km2 (`--half 24800 --size 5000 --overlap 200`, 100 pieces), 512 bins per piece, query corners
+List A ran on the report part with the fix of the pair key (commit `9f295e3`, section 3; amendment of the declaration
+in `docs/scale_plan.md` 10.21). Common: 2,460 km2 (`--half 24800 --size 5000 --overlap 200`, 100 pieces), 512 bins per piece, query corners
 `d_harris05_d5k_ow4_z19`, map directions `harris05_d5k_ow4`, count set `d_harris05_d12k_ow4_z19`, all 203 report
 queries. Then per query type, as on tune: `tk_eval.sh` (CSVs at 8 and 512 bins, lists of 1,000 in count and tail
 order, control by omission of the flight pieces 44, 45, 54, 55), the rank merge A + B (`tk_merge_lists.py --mode
@@ -203,4 +204,71 @@ Reading (report part, single images):
 
 ### 5.2 Strips of 7 (203 queries; milestone M2)
 
-(to follow)
+Same layout as 5.1; variant 2 of 2026-11-23 for strips: one triple list (4,096 query triples, 2 m, tail order;
+`protocol_report-B24.8km-P5o200-dircd12kq4k-g512-s3-ordnfa.md`). Part check `r3_verify.py 3` (`r3_logs/verify_s3.log`):
+259 files, 0 problems, threshold 4.8126 in every image-check file. Every report cell has 0 near answers, 0 wrong places
+and 0 control acceptances, by the image check, with RoMa and by the geometry rule.
+
+| List | True in best 100 / 300 (ORACLE) | Image check found, N = 100 / 300 | With RoMa, N = 100 / 300 | Geometry only (8 bins) found | Voting candidates per strip (median) | Engine time per strip (median) |
+|---|---|---|---|---|---|---|
+| A pairs (fixed key) | **107 / 114**; tune 166 / 172 | **105 / 110**; tune 165 / 170 (1 control acceptance at 300) | **102 / 107**; tune 161 / 166 | **40**; tune 42 | 377.3 M; tune 437.0 M | 11.0 s |
+| B triples, 12 query neighbours, cap 8,192 | **101 / 117**; tune 178 / 184 | **100 / 115**; tune 178 / 184 | **98 / 112**; tune 171 / 177 | **34**; tune 60 | 176.7 M; tune 180.9 M | 11.3 s |
+| A + B rank merge | **106 / 117**; tune 178 / 187 | **104 / 113**; tune 178 / 187 (1 control acceptance at 300) | **101 / 110**; tune 172 / 181 | - | 538.4 M; tune 622.7 M | 22.0 s |
+| variant 2 (23 Nov), report | 94 / 108 | 93 / 104 | 90 / 99 | 20 | 98.6 M | 11.2 s (other load) |
+
+Near answers, wrong places, control acceptances: none in any list, at N = 100 and 300, with and without RoMa, and none
+by the geometry rule.
+
+Reading (report part, strips):
+- The merged list finds 104 / 113 strips at N = 100 / 300 (variant 2: 93 / 104), 0 wrong place, 0 control
+  acceptances. The lead's expectation before the runs was about 135 (120-150).
+- At N = 300 the merged list finds 2 strips fewer than the triples alone (113 against 115), with the same number of
+  true places in the list (117). Per query (from the per-query files): B finds 5 strips that the merge does not; in 3
+  (frames 3091, 3916, 9016) B's true place lies beyond rank 150 of B and the alternating list of 300 holds only the
+  first 150 of each list; in 2 (7091, 8091) the true place is in the merged list but the image check refuses the query
+  (at 7091 B's hypothesis with score 6.14 is dropped as within 5 m and 5 deg of an earlier A hypothesis 3.6 m off with
+  score 4.27, below the threshold). The merge finds 3 strips that B does not (2841, 3741, 3766). At N = 100 the merge
+  finds 104 against 100 (B) and 105 (A).
+- Single images do not show this: the merge loses no query against B and gains 2 (frames 3191, 3891).
+- The pairs (A) are stronger on the report strips than on tune relative to B (true in the best 100: 107 against 101).
+
+## 6. Cost
+
+Voting candidates per query and engine time are in the tables (medians of the per-query sums over the 100 pieces). The
+times were measured with 2 to 5 of my engine and image-check processes and one LiDAR agent on the machine, so they are
+not the idle-machine numbers. GPU per engine process 1.2 to 2.4 GB (allocator cap 3.5 GB), image check up to 6.2 GB;
+host peak 2.2 to 2.3 GB per engine process. Wall time of the report runs: list B single images 19 min (3 processes), list A
+single images 28 min (2 processes), list B strips 20 min (3 processes), list A strips 26 min (2 processes); each
+evaluation 4 to 6 min; each image check (list and control, N = 300, RoMa) 6 to 8 min.
+
+## 7. Commands (from the worktree root; `export BOREAS_ROOT=/home/leonard/git/ellipse-recog/data/boreas
+WORK_ROOT=/home/leonard/git/ellipse-recog/data/work`)
+
+    bash scripts/aerial/r3_runs.sh check                         # sameness on 3 tune queries (section 2)
+    bash scripts/aerial/r3_runs.sh fixcheck                      # the fix: sameness on pieces without NaN (section 3)
+    bash scripts/aerial/r3_runs.sh fixtune 0|3; bash scripts/aerial/r3_runs.sh fix625          # section 4 (tune)
+    NPROC=3 bash scripts/aerial/r3_runs.sh runB 0|3; NPROC=2 bash scripts/aerial/r3_runs.sh runA 0|3   # report runs
+    env -u PYTHONPATH uv run python scripts/aerial/r3_verify.py pieces <tag> <0|3>             # every piece has candidates
+    bash scripts/aerial/r3_runs.sh listB 0|3; bash scripts/aerial/r3_runs.sh listA 0|3          # evaluation, merge, checks
+    env -u PYTHONPATH uv run python scripts/aerial/r3_verify.py 0|3                             # part of every file
+    env -u PYTHONPATH uv run python scripts/aerial/r3_table.py report 0|3 | fixcmp 0|3 | fix625 # the tables
+    env -u PYTHONPATH uv run python scripts/aerial/r3_nan.py queries | map                      # NaN counts (section 3)
+    env -u PYTHONPATH uv run pytest -q -p no:warnings tests/test_ktuples_nan.py
+
+Full test suite after the last change (`env -u PYTHONPATH uv run pytest -q -p no:warnings`, through the GPU lock and the
+memory limit): 458 passed, 5 skipped, exit code 0.
+
+## 8. What does not work, what was not done, open points
+
+- The pair key had a defect (section 3); every earlier pair result at 2,460 km2 and 625 km2 that used
+  `k2-rel01-key` (tune, night of 2026-11-24) searched a part of the map only. Fixed tune numbers in section 4; the
+  numbers 188 and 191 of `docs/scale_plan.md` 10.20 are withdrawn by the lead (amendment in 10.21).
+- Technical repeats (`r3_logs/repeats.log`), none on the report part: the tune strips step `fixtune 3` was stopped by my
+  own signal during its evaluation and run again with the same command; the 625 km2 step stopped after its join
+  (my check expected 100 pieces, the map has 25; check corrected) and ran again with the same command.
+- RoMa match counts of the same pair differ between runs (frame 1941: 189 / 163 matches): the RoMa stage is not
+  deterministic; its threshold (16) is far from these counts.
+- Not done: no plot, no new experiment, no run at 625 or 100 km2 on the report part, no LiDAR run (no engine file under
+  `core/`, `gpu/`, `cpu/` changed).
+- Open: the rank merge cuts each list at 150 of 300; on the report strips this loses 3 true places that list B holds at
+  ranks 151 to 300 (a choice for later work on tune, not on these runs).
