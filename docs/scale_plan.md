@@ -1098,3 +1098,21 @@ strips) and a second geometric check of the best 300; the compact edge layer is 
 on the two first, then the user decides. Started: agents "seq" (`docs/sat_seq.md`, brief
 `data/work/demos/_status/brief_seq.md`) and "geo2" (`docs/sat_geo2.md`, `brief_geo2.md`), tune part only, triple
 lists only, no image and no tile in the check.
+
+**Amendment to the declaration of variant 3 (2026-11-25 09:45, before any pair run on the report part; the lead has
+seen no report-part number at this time).** The pair list runs with the fix of the pair key (commit `9f295e3` of the
+agent "report3": a tuple with a corner that has no direction is left out of a keyed form; pieces without such a corner
+give the same arrays as before in all 204 tune queries). Nothing else of the declaration changes. Tune part at
+2,460 km2 with the fix, recomputed by the lead (image check, best 100 / 300, found; 0 wrong place in every cell):
+
+| List | Single images, before the fix | Single images, fixed | Strips of 7, before the fix | Strips of 7, fixed |
+|---|---|---|---|---|
+| triples, 12 query neighbours (not affected) | 171 / 178 | 171 / 178 | 178 / 184 | 178 / 184 |
+| pairs + 2 directions | 170 / 173 | 164 / 171 | 166 / 172 | 165 / 170 |
+| rank merge of both | 182 / 188 | 171 / 185 | 186 / 191 | 178 / 187 |
+
+Control acceptances: 0, except 1 for the fixed pair list and the fixed merged list of the strips at 300 (frame 5716,
+score 4.857 against the threshold 4.813; the RoMa stage refuses it). The gain of the merged list over the triples
+alone is now 7 single images and 3 strips at 300 and 0 at 100, for 2.3 times the voting candidates (agent: 390 M
+against 146 M per single image). The numbers 188 and 191 of section 10.20 are withdrawn. At 625 km2 the fixed merged
+list finds 189 / 190 (before: 189 / 190).
