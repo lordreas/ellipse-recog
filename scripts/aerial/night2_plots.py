@@ -120,6 +120,36 @@ def final_plot():
     print('wrote', OUT / 'night2_found_tune.png')
 
 
+def strips_plot():
+    """Strips of 7 images at 2,460 km2: found with the image check (best 300, frozen strip threshold), tune."""
+    rows = [('triples, setting of 24 Nov', 'tk2460s-ref', '0.6'),
+            ('triples, 12 query neighbours', 'tk2460s-t12', 'tab:red'),
+            ('pairs with 2 directions', 'tk2460s-k2', 'tab:green'),
+            ('pairs + triples of 24 Nov, merged', 'tk2460s-mrrk2k3', 'tab:olive'),
+            ('pairs + 12-neighbour triples, merged', 'tk2460s-mrrk2t12', 'tab:blue')]
+    fig, ax = plt.subplots(figsize=(7.5, 5))
+    for i, (label, run, color) in enumerate(rows):
+        f = RES / f'ic-h1000-{run}-g512-s3-ordnfa-{IC}-n300.csv'
+        if not f.exists():
+            continue
+        r = list(csv.DictReader(f.open()))
+        ok = [q for q in r if float(q['score']) > float(q['thr'])]
+        v = sum(float(q['te']) <= 10.0 and float(q['re']) <= 5.0 for q in ok)
+        ax.bar(i, v, 0.7, label=label, color=color)
+        print(label, v, len(r))
+    ax.set_xticks([])
+    ax.set_ylim(0, 204)
+    ax.set_title('Found on the tune part with the image check (strips of 7, 2,460 km2)')
+    ax.set_xlabel('hypothesis list')
+    ax.set_ylabel('queries found (of 204)')
+    ax.grid(True, axis='y', alpha=0.3)
+    ax.legend(fontsize=8, loc='lower right')
+    fig.tight_layout()
+    fig.savefig(OUT / 'night2_found_tune_strips.png', dpi=150)
+    plt.close(fig)
+    print('wrote', OUT / 'night2_found_tune_strips.png')
+
+
 def order_plot():
     """True place among the best 300 hypotheses against map area for 2, 3 and 4 points (share of the common queries)."""
     forms = [('2 points + 2 directions', 'tab:green', 'o', {100: 'tk-tune-B5km-single-k2-rel01-key',
@@ -157,6 +187,7 @@ def order_plot():
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == 'final':
         final_plot()
+        strips_plot()
         order_plot()
         return
     path = sys.argv[1] if len(sys.argv) > 1 else ROOT / 'diag' / 'dm_table_a_own_a_own.csv'
