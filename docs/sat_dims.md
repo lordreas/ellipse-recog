@@ -283,3 +283,23 @@ with 102; `dm_compare.py --runs tl_k3:tl_k3 tk_q12m12c0:v_q12c0`; ORACLE true si
 The extra true triples of take 12 come with the clumping of section 5: each corner lies in 66 query triples instead of
 28, and the 512th chance bin of a piece rises with the true-bin votes. No gain at 512 bins; +2 to +4 at 2,048 bins at
 2-4 times the candidates.
+
+### 7.2 Strips of 7 images
+
+`dm_study.py --strip 3 --cap 4096` (tag `s3_own`; the strip in the frame of its middle image from the image motion,
+`queries.strip_points`; the found / lost split is that of the single images). True 204 queries (ORACLE columns),
+chance 51 queries x 4 blocks. Measured on the engine for comparison (triples with the stop list, 625 km2, cap 4,096):
+175 verified at 2.0 m, 174 at 3.0 m (`pieces_runs/h12500_p5_dircd12kq4k[_h30]_b512/s3`).
+
+| Variant | Tolerance | Bits | Candidates per query at 2,460 km2 | True tuples found / lost (median) | True-bin votes found / lost | 512th chance bin | Predicted verified |
+|---|---|---|---|---|---|---|---|
+| 2 pts + 2 dirs | 2.0 m, 10 deg | 6.0 | 242 M | 24 / 14 | 10 / 7 | 5 | 170 |
+| 2 pts + 2 dirs | 2.5 m, 10 deg | 5.8 | 293 M | 27 / 16 | 12 / 8 | 6 | 174 |
+| 3 pts + 3 dirs | 2.0 m, 10 deg | 11.2 | 165 M | 33 / 13.5 | 28 / 11 | 11 | 167 |
+| 3 pts + 3 dirs | 2.5 m, 10 deg | 10.3 | 302 M | 47.5 / 20.5 | 44 / 18 | 15 | 170 |
+| 3 pts + 3 dirs | 3.0 m, 15 deg | 8.4 | 1,153 M | 83 / 40 | 67.5 / 27.5 | 28 | 166 |
+| 4 pts + 4 dirs (cap 4,096) | 2.5 m, 10 deg | 15.6 | 35 M | 19.5 / 9.5 | 23 / 8.5 | 9 | 148 |
+| 4 pts (cap 4,096) | 2.5 m, 10 deg | 10.7 | 1,005 M | 34 / 15.5 | 32.5 / 16 | 20 | 123 |
+
+For strips the pairs are at least as good as the triples in the model (174 vs 170), as the engine found for single
+images (section 8). The model is about 5-8 low for the triples on strips as on single images (170 vs 174-175).
