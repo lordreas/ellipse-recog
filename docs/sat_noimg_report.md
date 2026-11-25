@@ -78,3 +78,78 @@ With the frozen thresholds the tune part gives (in-sample; `results/ni-tune-froz
 processed frames and form 3 flight blocks: frames 2691-4816 (86 queries, 212 s), 6941-9091 (87 queries, 215 s),
 10916-11641 (30 queries, 72 s). Every link of the motion table between consecutive frames of each block, including
 the members of the strips (3 frames on each side), exists and has 182 or more inliers. Nothing had to be built.
+
+## 4. Report part (203 queries, 2,460 km2; the one run, 2026-11-25 15:04-15:08)
+
+Found / near / wrong place / control acceptances (203 control queries); thresholds of section 3. Counts recomputed
+from the per-query files (`results/ni-report-*.csv`).
+
+| | Single images | Strips of 7 |
+|---|---|---|
+| true place among the best 300 | 107 | 117 |
+| true place first after the check | 104 | 117 |
+| rule of one view (tail 1e-3, threshold 88.57 / 72.25) | 83 / 0 / 0 / 0 | 101 / 0 / 0 / 0 |
+| rule of two views, earlier views only (answerable queries) | 56 / 0 / 0 / 0 (169) | 55 / 0 / 0 / 0 (139) |
+| rule of two views, later view allowed (answerable queries) | 66 / 0 / 0 / 0 (203) | 68 / 0 / 0 / 0 (196) |
+| **union, earlier views only** | **85 / 0 / 0 / 0** | **109 / 0 / 0 / 0** |
+| **union, later view allowed** | **99 / 0 / 0 / 0** | **109 / 0 / 0 / 0** |
+| image check of the best 300 (section 10.22) | 106 / 0 / 0 / 0 | 115 / 0 / 0 / 0 |
+| geometry rule of the engine, 8 bins (section 10.22) | 25 / - / 0 / 0 | 34 / - / 0 / 0 |
+
+Lead's expectation (section 10.24, written before the run) for the union with a later view allowed: about 90 single
+images and about 100 strips; 0 wrong place and 0 control acceptances.
+
+## 5. Checks of the run
+
+- **Re-runs on the report part: none.** `scripts/aerial/ni_runs.sh` ran once (log `results/ni-report-run.log`); no
+  parameter was changed.
+- The frames of every per-query file are the 203 report frames (`run.part_frames`, the order of the engine runs).
+- The query corners of the check equal `n_count` of the engine runs (`r3_h24800_p5o200_t12q4k-s0`,
+  `r3_h24800_p5o200_t12q8k-s7`) in 203 of 203 queries for both query types.
+- Labels: the te of the first hypothesis is the same with the truth of `Frames.true_similarity` and with the truth
+  of the engine runs' `queries.npz` (largest difference 0 m). The control holds no true hypothesis (checked in
+  `ni_decide.label`). The control has the same partners as the in-map lists.
+- The true place among the best 300 (107, 117) equals the count of section 10.22 for the same lists.
+
+## 6. Cost
+
+- Second check: 2.7 ms per hypothesis (single images) and 3.2 ms (strips), mean, one processor thread, with all
+  statistics of `check2` (score2 uses only a part of them); 0.81 s and 0.97 s per query for N = 300. Measured with
+  5 workers of this run and a load average of about 1.5 before the run.
+- Decision for all 203 queries: 0.5 s (single images) and 12 s (strips, mostly the footprint overlaps of the 7
+  members), one thread.
+
+## 7. Files and commands
+
+- Code: `scripts/aerial/ni_decide.py` (decision, freeze, chain check), `scripts/aerial/ni_runs.sh` (the report run);
+  `sq_eval.indep_members` and `g2_eval.load(truth=False)` / `--no-truth` (behaviour of the tune runs unchanged).
+- Thresholds: `results/ni-thresholds.json`.
+- Report part: statistics `results/g2-stats-r3-report-t12-{s0,s3}[-nim]-rts.npz`; re-scored lists
+  `results/pc-hyp1000-g2-r3-report-t12-{s0,s3}[-nim]-rts.npz`; per-query files
+  `results/ni-report-{s0,s3}-{past,both}[-nim].csv`; counts `results/ni-report-{s0,s3}.json`.
+- Tune part: `results/ni-tune-{s0,s3}-{past,both}[-nim].csv` (half-split thresholds) and
+  `results/ni-tune-frozen-{s0,s3}-...` (frozen thresholds, in-sample).
+- Columns of the per-query files: `frame, block, qidx, half, score2` (of the first hypothesis), `thr, one_view,
+  partner` (-1 = none), `partner_gap` (query steps, > 0 = earlier), `two_views, accepted` (union), `te, re,
+  true_in_300, true_first, found, near, wrong_place` (of the union; the count of one rule = that rule's column with
+  `true_first`, or `te` > 50 m for a wrong place).
+- Commands (from the worktree root):
+
+      M="scripts/tools/mem_run.sh 6 env -u PYTHONPATH uv run python"
+      $M scripts/aerial/ni_decide.py decide --list pc-hyp1000-g2-tk2460-t12-s0-rts.npz --strip 0 \
+          --source pc-hyp1000-pc-tk2460-t12-g512-s0-ordnfa.npz --thr-halves tk2460-t12-s0-rts --tag tune-s0
+      $M scripts/aerial/ni_decide.py decide --list pc-hyp1000-g2-tk2460s-t12-s3-rts.npz --strip 3 \
+          --source pc-hyp1000-pc-tk2460s-t12-g512-s3-ordnfa.npz --thr-halves tk2460s-t12-s3-rts --tag tune-s3
+      $M scripts/aerial/ni_decide.py freeze --stats tk2460-t12-s0-rts tk2460s-t12-s3-rts --out ni-thresholds
+      $M scripts/aerial/ni_decide.py chain --part report --strip 3
+      bash scripts/aerial/ni_runs.sh        # the report run (refuses to run again)
+
+## 8. Not verified
+
+- The image check (106 / 115) and the geometry rule of the engine (25 / 34) are copied from section 10.22, not
+  recomputed.
+- The map corner cache (`g2_mapcache.py`) was not rebuilt: the file of the agent "geo2" covers the same map box and
+  was used as it is.
+- The check prints a RuntimeWarning for `spread_m2` (square root of a negative value in some hypotheses; not in the
+  tune log `cache/g2/runs_tk2460.log`). This statistic does not enter score2 or the validity of a hypothesis
+  (`c2`); its cause was not examined.
