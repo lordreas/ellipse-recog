@@ -337,7 +337,10 @@ def candidates(qs_list, ms_: MapSet, rmax=RMAX, max_pairs=None):
         th, t, rms, sc = D.fit2d(P_all[I], ms_.Pm[J], similarity=True)
         out['gate'] = (rms <= FIT_R) & (sc >= SCALE_RANGE[0]) & (sc <= SCALE_RANGE[1])
     else:
-        th, t, rms = D.fit2d(P_all[I], ms_.Pm[J])
+        Pq_, Pm_ = P_all[I], ms_.Pm[J]
+        if OPT.get('abb') and Pq_.shape[1] == 2:          # option: the engine's pair fit on (A, B, B) (ktuples.py)
+            Pq_, Pm_ = Pq_[:, [0, 1, 1]], Pm_[:, [0, 1, 1]]
+        th, t, rms = D.fit2d(Pq_, Pm_)
         out['gate'] = rms <= FIT_R
     del rms
     relq, relm = r_all[I], ms_.relm[J]
@@ -689,10 +692,12 @@ def main():
     ap.add_argument('--no-votes', action='store_true', help='chance pass: candidates only')
     ap.add_argument('--qscale', type=float, default=1.0, help='query coordinates times this factor (wrong height)')
     ap.add_argument('--sim', action='store_true', help='similarity fit, scale gate 0.45-2.2 and scale bins (10%%)')
+    ap.add_argument('--abb', action='store_true', help='pairs fitted on (A, B, B) as the engine does')
     ap.add_argument('--vote-tols', nargs='*', default=[], help='r:a pairs with votes (replaces the default list)')
     ap.add_argument('--rules', nargs='*', default=[], help='variant:r:a with the corner vote rules a, b, c')
     ap.add_argument('--strip', type=int, default=0, help='strips of 2 n + 1 images (query cap: pass --cap 4096)')
     a = ap.parse_args()
+    OPT['abb'] = a.abb
     OPT.update(cap=a.cap, take=a.take, map_take=a.map_take, votes=not a.no_votes, sim=a.sim, qscale=a.qscale,
                rules=[(x.split(':')[0], float(x.split(':')[1]), float(x.split(':')[2])) for x in a.rules],
                vote_tols=[(float(x.split(':')[0]), float(x.split(':')[1])) for x in a.vote_tols])
