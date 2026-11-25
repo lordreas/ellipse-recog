@@ -11,11 +11,13 @@ classes come from stored per-query files in data/work/demos/aerial/results/.
 
 1. sat_found_imagecheck.png: decision with the image check of the best 300 hypotheses (triples with 12 query
    neighbours, single images, 2,460 km2), tune part (circles) and report part (squares).
-2. sat_found_noimage.png: decision without images, tune part: the second geometric check of the best 300 passes the
-   tail rule 1e-3 in one view, or two views (overlap at most 0.1, later view allowed, first hypotheses, image motion,
-   10 m + 10% and 5 deg) agree (docs/scale_plan.md section 10.23).
+2. sat_found_noimage.png: decision without images, tune and report part: the second geometric check of the best 300
+   passes the tail rule 1e-3 in one view, or two views (overlap at most 0.1, later view allowed, first hypotheses,
+   image motion, 10 m + 10% and 5 deg) agree (docs/scale_plan.md sections 10.23 and 10.24).
+3. sat_found_compare.png: both decisions per query: found by both, by the image check only, without images only,
+   by neither.
 
-Outputs: data/work/demos/aerial/fig/example/sat_found_{imagecheck,noimage}.png
+Outputs: data/work/demos/aerial/fig/example/sat_found_{imagecheck,noimage,compare}.png
 """
 from __future__ import annotations
 
@@ -45,7 +47,10 @@ IC = {'tune': 'ic-h1000-tk2460-t12-g512-s0-ordnfa-gpu05-mean_z-thrall100-n300.cs
 ONE = 'g2-tk2460-t12-s0-rts-lsd-n300-tail.csv'
 TWO = 'sq-g2-s0-2460-image-indep-both.csv'
 TWO_SETTING = dict(n='2', k='2', N='1', tol_m='10.0', tol_rel='0.1', tol_deg='5.0', ov_max='0.1')
-EXPECT = {('ic', 'tune'): 178, ('ic', 'report'): 106, ('noimage', 'tune'): 177}
+NI_REPORT = 'ni-report-s0-both.csv'                              # held-out run of 10.24 (frozen thresholds)
+EXPECT = {('ic', 'tune'): 178, ('ic', 'report'): 106, ('noimage', 'tune'): 177, ('noimage', 'report'): 99}
+CMP = (('both', '#1fd655', 'found by both'), ('image', '#3aa0ff', 'image check only'),
+       ('geometry', '#ffb000', 'without images only'), ('neither', '#ff2020', 'found by neither'))
 GREEN, RED, LINE = '#1fd655', '#ff2020', '#1e90ff'
 SHAPE = {'tune': 'o', 'report': 's'}
 
@@ -76,6 +81,12 @@ def no_image() -> dict[int, str]:
         out[f] = a if r['accepted'] == 'True' else b
         if r['accepted'] == 'True' and two[f]['accepted'] == 'True':
             assert a == b, (f, a, b)
+    return out
+
+
+def no_image_report() -> dict[int, str]:
+    out = {int(r['frame']): status_of(r) for r in csv.DictReader(open(f'{RES}/{NI_REPORT}'))}
+    assert len(out) == 203, len(out)
     return out
 
 
@@ -115,7 +126,15 @@ def draw(ax, xy, st, marker, part_label, size):
                    label=f'{part_label}wrong place ({int(k.sum())})')
 
 
-def figure(name, title, parts, sat, box, path):
+def draw_compare(ax, xy, st, marker, part_label, size):
+    for z, (cls, colour, text) in enumerate(CMP):
+        k = np.array([s == cls for s in st])
+        ax.scatter(xy[k, 0], xy[k, 1], s=size, marker=marker, c=colour, edgecolors='black', linewidths=0.5,
+                   zorder=4 + z if cls != 'neither' else 4, label=f'{part_label}{text} ({int(k.sum())})')
+
+
+def figure(name, title, parts, sat, box, path, draw=None):
+    draw = draw or globals()['draw']
     aw = 10.0                                                     # axes width (in); the height follows the box
     fig, ax = plt.subplots(figsize=(aw + 1.0, aw * (box[3] - box[1]) / (box[2] - box[0]) + 1.9))
     ax.imshow(sat, extent=(box[0], box[2], box[1], box[3]), alpha=0.85, zorder=1)
@@ -128,8 +147,14 @@ def figure(name, title, parts, sat, box, path):
     ax.set_xlabel('east (m)')
     ax.set_ylabel('north (m)')
     h, lb = ax.get_legend_handles_labels()                       # one column per part, the flight last
-    ax.legend(h[1:] + h[:1], lb[1:] + lb[:1], loc='upper center', bbox_to_anchor=(0.5, -0.07),
-              ncol=len(parts) + 1 if len(parts) > 1 else len(h), fontsize=9, frameon=False)
+    if len(parts) > 1:                                            # pad the flight column to the column length
+        per = (len(h) - 1) // len(parts)
+        blank = [plt.Line2D([], [], linestyle='none')] * (per - 1)
+        ax.legend(h[1:] + h[:1] + blank, lb[1:] + lb[:1] + [''] * (per - 1), loc='upper center',
+                  bbox_to_anchor=(0.5, -0.07), ncol=len(parts) + 1, fontsize=9, frameon=False)
+    else:
+        ax.legend(h[1:] + h[:1], lb[1:] + lb[:1], loc='upper center', bbox_to_anchor=(0.5, -0.07), ncol=len(h),
+                  fontsize=9, frameon=False)
     fig.tight_layout()
     fig.suptitle(title, y=ax.get_position().y1 + 0.012, va='bottom')   # just above the axes (equal aspect)
     os.makedirs(FIG, exist_ok=True)
@@ -142,7 +167,9 @@ def figure(name, title, parts, sat, box, path):
 def main():
     st = {('ic', p): image_check(p) for p in ('tune', 'report')}
     st[('noimage', 'tune')] = no_image()
-    assert set(st[('noimage', 'tune')]) == set(st[('ic', 'tune')])
+    st[('noimage', 'report')] = no_image_report()
+    for p in ('tune', 'report'):
+        assert set(st[('noimage', p)]) == set(st[('ic', p)])
     for (name, part), s in st.items():
         check(name, part, s)
     F, mount = Frames(), Mount.load()
@@ -159,8 +186,18 @@ def main():
         parts[(name, part)] = (np.array([place(f) for f in fr]), [s[f] for f in fr])
     figure('sat_found_imagecheck.png', 'Drone images found on the 2,460 km2 satellite map: decision with the image check',
            {p: parts[('ic', p)] for p in ('tune', 'report')}, sat, box, path)
-    figure('sat_found_noimage.png', 'Drone images found on the 2,460 km2 satellite map: decision without images (tune part)',
-           {'tune': parts[('noimage', 'tune')]}, sat, box, path)
+    figure('sat_found_noimage.png', 'Drone images found on the 2,460 km2 satellite map: decision without images',
+           {p: parts[('noimage', p)] for p in ('tune', 'report')}, sat, box, path)
+    cmp = {}
+    for p in ('tune', 'report'):
+        xy, a = parts[('ic', p)]
+        b = parts[('noimage', p)][1]
+        c = [('both' if x == 'found' and y == 'found' else 'image' if x == 'found' else 'geometry' if y == 'found'
+              else 'neither') for x, y in zip(a, b)]
+        print(f'compare {p}:', {k: c.count(k) for k, _, _ in CMP})
+        cmp[p] = (xy, c)
+    figure('sat_found_compare.png', 'Drone images found on the 2,460 km2 satellite map: image check against the '
+           'decision without images', cmp, sat, box, path, draw=draw_compare)
 
 
 if __name__ == '__main__':
