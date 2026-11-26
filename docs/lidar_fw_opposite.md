@@ -477,3 +477,57 @@ scan (GPU part and the check on the processor). Same direction: the same columns
 `env -u PYTHONPATH uv run python scripts/limits/fo_ho_eval.py`. The pipeline was tested before this commit on the
 first 30 tuning scans: the lists equal those of `d1q4k-tune` (candidates, groups, poses) and the evaluation equals
 the tuning table `fo-f2c-check-d1-n64.csv` scan by scan; the test files were deleted.
+
+## 14. Results of the held-out run (one run, 2026-11-26, 18:26-21:00; pre-registration commit 21eb684)
+
+Counts: found / near / wrong place / no answer. Every number is recounted from `tables/fo-ho-<group>.csv` (columns
+`ref_cls` = the reference, `single` = reference else check, `full` = then two scans, `step`, and the control columns
+`ctl_ref`, `ctl_chk`, `ctl_two`, `ctl_any`). The reference re-run equals the stored run `lv-ho-fw` in every scan of
+every group (answers and position, difference 0; `fo_identity.py --tag horef`).
+
+### 14.1 Opposite direction (`boreas-2025-08-13-07-54`, the 4,790 held-out scans)
+
+| Distance to the map drive | scans | reference | single scan (reference, else check) | full (then two scans) | answers from reference / check / two scans | control answers: reference step / check / two scans |
+|---|---|---|---|---|---|---|
+| **all** | 4,790 | 2,584 / 3 / 0 / 2,203 | 3,589 / 3 / 0 / 1,198 | **3,690 / 8 / 0 / 1,092** | 2,587 / 1,005 / 106 | 3 / 0 / 1 |
+| 0-15 m | 588 | 559 / 1 / 0 / 28 | 581 / 1 / 0 / 6 | 583 / 1 / 0 / 4 | 560 / 22 / 2 | 0 / 0 / 0 |
+| 15-30 m | 954 | 762 / 0 / 0 / 192 | 826 / 0 / 0 / 128 | 860 / 3 / 0 / 91 | 762 / 64 / 37 | 0 / 0 / 0 |
+| **30-50 m** | 3,001 | 1,233 / 2 / 0 / 1,766 (41.1%) | 2,126 / 2 / 0 / 873 (70.8%) | **2,184 / 4 / 0 / 813 (72.8%)** | 1,235 / 893 / 60 | 3 / 0 / 1 |
+| over 50 m | 247 | 30 / 0 / 0 / 217 | 56 / 0 / 0 / 191 | 63 / 0 / 0 / 184 | 30 / 26 / 7 | 0 / 0 / 0 |
+
+Per 5 km of the drive (`s`; the stretches 20-25 and 45-50 km are the tuning part):
+
+| s | scans | reference | single scan | full | from reference / check / two scans | control answers |
+|---|---|---|---|---|---|---|
+| 0-5 km | 495 | 480 / 0 / 0 / 15 | 490 / 0 / 0 / 5 | 491 / 1 / 0 / 3 | 480 / 10 / 2 | 0 / 0 / 0 |
+| 5-10 km | 500 | 347 / 0 / 0 / 153 | 393 / 0 / 0 / 107 | 418 / 2 / 0 / 80 | 347 / 46 / 27 | 0 / 0 / 0 |
+| 10-15 km | 497 | 393 / 0 / 0 / 104 | 408 / 0 / 0 / 89 | 422 / 0 / 0 / 75 | 393 / 15 / 14 | 3 / 0 / 0 |
+| 15-20 km | 500 | 268 / 0 / 0 / 232 | 364 / 0 / 0 / 136 | 370 / 1 / 0 / 129 | 268 / 96 / 7 | 0 / 0 / 0 |
+| 25-30 km | 500 | 107 / 0 / 0 / 393 | 242 / 0 / 0 / 258 | 265 / 0 / 0 / 235 | 107 / 135 / 23 | 0 / 0 / 1 |
+| 30-35 km | 500 | 211 / 2 / 0 / 287 | 381 / 2 / 0 / 117 | 390 / 2 / 0 / 108 | 213 / 170 / 9 | 0 / 0 / 0 |
+| 35-40 km | 501 | 191 / 0 / 0 / 310 | 372 / 0 / 0 / 129 | 377 / 1 / 0 / 123 | 191 / 181 / 6 | 0 / 0 / 0 |
+| 40-45 km | 499 | 175 / 0 / 0 / 324 | 310 / 0 / 0 / 189 | 316 / 0 / 0 / 183 | 175 / 135 / 6 | 0 / 0 / 0 |
+| 50-55 km | 500 | 143 / 0 / 0 / 357 | 338 / 0 / 0 / 162 | 348 / 0 / 0 / 152 | 143 / 195 / 10 | 0 / 0 / 0 |
+| 55-60 km | 298 | 269 / 1 / 0 / 28 | 291 / 1 / 0 / 6 | 293 / 1 / 0 / 4 | 270 / 22 / 2 | 0 / 0 / 0 |
+
+- **Found 2,584 -> 3,690 (+1,106; 53.9% -> 77.0%), 0 wrong place.** The check answers 1,005 of the 2,203 scans the
+  reference refuses, all found; the two-scan rule adds 101 found and 5 near.
+- **30-50 m band: 72.8% found (single scan 70.8%), 0 wrong place.** Expected from the tuning part: 65-70% and 0 wrong
+  place; the result is 2.8 points above the range. The tuning part itself: 67.0% (reference 35.4%); this band of the
+  held-out part: reference 41.1%.
+- **The check:** its best hypothesis is a true place in 3,739 scans (median score2 359), a wrong place in 1,044
+  (largest score2 131.5), near in 7 (largest 63.4); the threshold 161.64 accepts no wrong and no near best hypothesis.
+  On the control the largest score2 is 137.0 (tuning part: 138.2). Control answers of the check step: 0.
+- **Near answers of the full form (8):** 3 of the reference; 5 of the two-scan rule (2 with a heading error of
+  5.3-5.6 deg and a position error below 0.6 m; 3 with 2.1-3.3 m and 1.4-4.6 deg).
+- **Control answers (4 of 4,790; every one false):**
+  - reference step, 3: neighbouring scans at s = 13.04-13.10 km; on the reduced map the engine's decision (8 groups,
+    object check) accepts a group about 1 km from the truth with a count of 27-29 of 209-241 objects. This is the
+    reference's own rule on a map without the true place (here its stand-in of section 13), not a step of the new
+    variant. On the full map these three scans are answered at the true place.
+  - two scans, 1: scan `f9919fd94b5f5a5f` (s = 27.67 km) and its partner 210 m back both have their best control
+    hypothesis turned by 180 deg (the scan placed backwards, 400-830 m from the truth); the two agree within the
+    tolerance. A false agreement of the two-scan rule (tuning part and its guards: 0).
+- Partners: 4,767 of the 4,790 scans have one (42 partners are tuning scans; 4 two-scan answers use them).
+- **Time per scan** (GPU shared with other agents' jobs; median): reference 7.4 ms, lists 73.5 ms (p95 154.7 ms); the
+  check 2.85 ms per hypothesis on one CPU thread, 0.18 s per scan for 64 hypotheses.
