@@ -66,7 +66,10 @@ satellite images.)
 - **Plain DINOv2 is not a usable baseline** here (R@300 112-137 at 2,460 km2: a few generic village tiles attract
   many queries); MegaLoc is the reference. RoMa v2 is robust to any heading but slower than SuperPoint + LightGlue
   and has one wrong answer at 2,460 km2; LightGlue at 4 rotations is the better matcher here.
-- **Caveats:** tune part only, one flight area, choices made on the same queries, no drone-to-satellite model tried;
+- **Held-out run** (section 11; 203 queries, everything frozen, pre-registered in commit 4bd1097): MegaLoc +
+  LightGlue K = 100 finds **146**, 0 wrong place, 0 control answers (K = 20 / 50 / 300: 118 / 138 / 160). Ours on the
+  same queries (stored): causal 85, a later view allowed 99, image check 106, true place in our best 300 107.
+- **Caveats:** one flight area, settings chosen on the tune queries, no drone-to-satellite model tried;
   retrieval truth (50 m) is weaker than ours (section 7).
 
 ## 1. Set-up (same knowledge as our method)
@@ -488,3 +491,66 @@ a later view allowed 99 (`ni-report-s0-both.csv`), image check 106
 300: 107. Per-query overlap of the baseline at K = 100 with our causal decision and with our image check; found
 queries per flight block. Files: `results/lr-recall-report.csv`, `results/lr-report-megaloc_black_r24-lg.csv` (one
 row per K and query, with the control columns).
+
+### 11.1 Result of the held-out run (2026-11-26 16:34-16:59, after the pre-registration commit 4bd1097)
+
+The run went through once without a fault (`baselines/lr/logs/report.log`: no crash, no resume, no re-run). The frame
+check passed (203 of 203). 62,372 pairs (K = 300, in-map and control) were matched in 24 minutes. Recount:
+`scripts/aerial/lr_report_compare.py` (from `results/lr-report-megaloc_black_r24-lg.csv`,
+`results/lr-recall-report.csv` and our stored files).
+
+**Tile recall** (MegaLoc, 2,460 km2, of 203): R@1 / 5 / 20 / 100 / 300 = **58 / 91 / 115 / 151 / 166** (tune: 60 / 85 /
+114 / 156 / 184 of 204).
+
+| K | Threshold (frozen) | True tile in K | True in K (pose) | Pose found without the decision | Found | Near | Wrong place | No answer | Control answers | Matching time per query, median / 90th pct (s) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 20 | 54.05 | 115 | 121 | 121 | 118 | 0 | 0 | 85 | 0 | 0.42 / 0.56 |
+| 50 | 59.03 | 139 | 142 | 142 | 138 | 0 | 0 | 65 | 0 | 1.04 / 1.41 |
+| **100 (declared)** | **62.91** | **151** | **154** | **152** | **146** | **0** | **0** | **57** | **0** | **2.10 / 2.80** |
+| 300 | 67.34 | 166 | 168 | 167 | 160 | 0 | 0 | 43 | 0 | 6.37 / 8.42 |
+
+- Time per query: the matching times of this run (crop, SuperPoint and LightGlue, fit; GPU shared but quiet: 17 ms
+  per pair median) plus about 0.05 s for the query descriptors and the retrieval (section 6). The estimate from the
+  exclusive timing of section 6 (processor under load) is 0.8 / 1.9 / 3.8 / 11.3 s for K = 20 / 50 / 100 / 300.
+- Found poses: median 0.67 m and 0.32 deg (90th percentile 1.4 m) at K = 100. Found answers have a median of 202
+  inliers; the best control answer has at most 37 (K = 100) and 40 (K = 300) inliers against thresholds of 63 and
+  67; no control answer has a pose within 285 m of the truth. At K = 100, 6 queries have a found best pose below the
+  threshold (no answer).
+
+**Our method on the same 203 queries** (stored files, not re-run; 2,460 km2): decision without images, causal **85**
+(`ni-report-s0-past.csv`), a later view allowed **99** (`ni-report-s0-both.csv`), image check **106**
+(`ic-h1000-r3-report-B24.8km-P5o200-t12-s0-g512-s0-ordnfa-gpu05-mean_z-thrall100-n300.csv`), 0 wrong place in each;
+true place in our best 300: **107**.
+
+**Per query at K = 100:**
+
+| Against | Both | Baseline only | Ours only | Neither | Union |
+|---|---|---|---|---|---|
+| Ours, causal (85) | 80 | 66 | 5 | 52 | 151 |
+| Ours, a later view allowed (99) | 93 | 53 | 6 | 51 | 152 |
+| Ours, image check (106) | 100 | 46 | 6 | 51 | 152 |
+
+**Along the flight** (`results/lr-report-blocks.csv`; block = a run of consecutive processed frames; position and
+height above ground are block means from the truth and the rangefinder, evaluation only):
+
+| Block | Frames | Mean east / north (m) | Height above ground (m) | Baseline K = 100 / 300 | Ours causal / later view / image check | True tile in best 100 |
+|---|---|---|---|---|---|---|
+| 0 (frames 2691-4816, northern) | 86 | 465 / 421 | 80 | 85 / 86 | 45 / 48 / 53 | 85 |
+| 1 (frames 6941-9091) | 87 | 532 / 255 | 69 | 52 / 65 | 40 / 51 / 52 | 54 |
+| 2 (frames 10916-11641, the south-east loop) | 30 | 453 / 52 | 48 | 9 / 9 | 0 / 0 / 1 | 12 |
+
+Block 2 is the low south-east loop (41-54 m above ground, docs/scale_plan.md 10.24). Which lines of blocks 0 and 1 run
+along the river and which over the built-up area was not checked (only block means are given).
+
+- **The baseline beats our method on the held-out part:** 146 found at K = 100 against 85 (ours, causal), 99 (later
+  view) and 106 (image check), with 0 wrong places and 0 control answers. Even K = 20 (118 found, 0.4 s of matching)
+  finds more than our image check. On tune the gap was small (178 against 163 / 177 / 178). On the held-out part our
+  method falls (107 true in our best 300 against 179 on tune); the baseline holds (154 true in 100 against 182).
+- The difference lies in the northern block 0: the baseline finds 85 of 86, ours 45-53. In block 1 the baseline and
+  our image check are equal (52 and 52). In the low loop (block 2) both fail (9 and 0-1).
+- Ours finds only 5-6 queries that the baseline misses; the union with our image check is 152 of 203.
+
+**Caveats of the held-out run:** one flight area and one season; the thresholds and every setting come from the tune
+part of the same flight. The baseline needs 26 times the map storage of our method (section 6) and reads the
+satellite images at query time. The matching times of the run were measured on a shared but quiet GPU; they are
+lower than the estimate of section 6, whose processor was loaded by other agents.
