@@ -34,7 +34,7 @@ import ds_lib as D  # noqa: E402
 PCA = f'{D.DESC}/pca_sp50_m32.npz'
 DIM = 32
 GSD = 0.5
-BLOCK = 1024.0                                         # metres of a block core (2,048 pixels at 0.5 m)
+BLOCK = 512.0                                          # metres of a block core (1,024 pixels at 0.5 m)
 MARGIN_PX = 64
 SETS = {'h5k': '/home/leonard/git/ellipse-recog/data/work/demos/aerial/pieces/landmarks_big_d_harris05_d5k_z19_h24800.npy',
         'h12k': '/home/leonard/git/ellipse-recog/data/work/demos/aerial/cache/g2/countset_harris05_d12k_ow4_h24800.npz'}
