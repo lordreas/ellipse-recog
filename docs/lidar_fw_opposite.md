@@ -1,8 +1,76 @@
 # Scans on the other carriageway of the freeway: where they are lost, and the satellite lessons (agent "fwopp", 2026-11-26)
 
-Status: split written down before any run (this section). Results follow below when they exist.
+Status (2026-11-26, 11:40): F1, F2a-F2e done on the tuning part; F3 below. Nothing was run on the held-out part.
+Every count below can be recounted from the per-scan tables `data/work/demos/limits/tables/fo-*.csv` (section 12).
 
-## Split (fixed by the lead; written here before any run)
+## Summary
+
+Tuning part: 1,000 northbound scans 30-50 m from the southbound map drive (two stretches of 5 km, 500 scans each).
+Reference = `ours_gpu_tri_comb` with the object check (`ours_gpu_tri_comb_lv2o3`); re-run through its own `localize`,
+it reproduces the stored run `lv-ho-fw` in all 1,000 scans (same answer, position difference 0).
+
+**F1. Where the reference loses the 644 refused scans** (ORACLE diagnosis; `fo-f1-tune.csv`). Stages in order; a scan
+is counted at the first stage it fails. "Count at the true pose" = the engine's count rule with the true pose (0.8 m,
+unique matches); "check at the truth" = the second check of F2b started from the true pose against its threshold.
+
+| Stage | scans | 20-25 km / 45-50 km | median count at the true pose | median true-bin votes | check at the truth passes (threshold 164.4) |
+|---|---|---|---|---|---|
+| found | 354 | 234 / 120 | 59 | 20 | 331 |
+| near (2-15 m) | 2 | 2 / 0 | 45 | 29 | 2 |
+| L: no vote bin near the truth among all candidates (no shared triple) | 22 | 16 / 6 | 42 | 0 | 6 |
+| **V: true bin exists, not among the 8 verified bins (the vote)** | **519** | 188 / 331 | 49 | 4 | 350 |
+| X: true bin verified, its group fit is not true | 6 | 3 / 3 | 48 | 18 | 3 |
+| O: true group verified, another group has a higher count | 2 | 1 / 1 | 47 | 15 | 1 |
+| D: true group first, refused by the decision | 95 | 56 / 39 | 40 | 15 | 66 |
+
+- **The objects are shared; the triples are not.** Refused scans have a count of 47 at the true pose (median; found
+  scans 59) and 37% of their objects within 1 m of a map object (found: 45%). But the true vote bin has 4 votes
+  (median of stage V; found: 20) and 902 bins have more votes (median). 22 scans have no true triple at all.
+- **The vote is the largest loss: 519 of 644.** The decision refuses 95 true first groups (81 by the ratio test alone,
+  the object check did not rescue them; 14 by the bound, 13 of them also by the ratio).
+- **What no matcher can fix** (ORACLE, the check started from the true pose): 241 of the 1,000 scans stay below the
+  check's threshold even at the true pose (226 with the threshold of the best variant). With the engine's bound alone
+  only 12 scans fail at the true pose, but the bound alone is not safe (a false place 33 km away matched 41 of 134
+  objects, section 6).
+
+**F2. Variants on the tuning part** (found / near / wrong place / refused of 1,000; control = the same scans against the
+map without the objects within 300 m of the truth, every answer false; guards: every 11th scan of the same-direction
+drive (517) and Glen Shields set E against the freeway map (615); times are medians on a shared GPU and one CPU thread):
+
+| Variant | tuning part | control answers | same direction found (of 517) | set E answers | time per scan |
+|---|---|---|---|---|---|
+| reference with the object check | 354 / 2 / 0 / 644 | - | 500 | 0 | 9.5 ms (GPU) |
+| a: 512 verified bins, no cap, engine decision, count order (tail order) | 204 / 0 / 0 / 796 (201) | 0 | 484 | 0 | 40 ms + 0.2 s object counts |
+| a: 64 bins, count order (tail order) | 292 / 1 / 0 / 707 (291) | 0 | 499 | 0 | 40 ms + 0.2 s |
+| b: check of the best 64 (tail order) of the 512-bin lists, alone | 544 / 0 / 0 / 456 | 0 | 513 | 0 | 40 ms + 0.16 s (CPU) |
+| b: reference, else the check (union) | 566 / 2 / 0 / 432 | 0 | 513 | 0 | 50 ms + 0.16 s |
+| c: two scans on the reference | 404 / 4 / 0 / 592 | not run | not run | not run | + 24 us |
+| c: two scans on the union b | 624 / 2 / 0 / 374 | 0 false agreements | 514 | 0 | + 24 us |
+| d1: query cap 4,096, then the union b | 621 / 2 / 0 / 377 | 0 | GUARD_D1 | GUARD_D1E | 63 ms + 0.16 s |
+| d2: 12 query neighbours, cap 4,096, then the union b | 620 / 2 / 0 / 378 | 0 | not run | not run | 70 ms + 0.16 s |
+| d3: lookup tolerance 1.0 m, then the union b | 582 / 2 / 0 / 416 | 0 | not run | not run | 62 ms + 0.16 s |
+| D13_ROW |
+| e: shape term in the check (c2), union b | 545 / 2 / 0 / 453 | 0 | not run | not run | as b |
+| **best: d1 + union b + two scans (c)** | **670 / 2 / 0 / 328** | **0** | BEST_SAME | BEST_E | 73 ms + 0.16 s |
+
+- More verified bins alone (a) lose: the true group is first after the count in 612 scans with 512 bins (446 with 8),
+  but the ratio test refuses most of them (found 350 -> 204). The tail order does not help the first place.
+- The second check (b) is the gain: after its refit and soft count both ways, the true place is first in every scan
+  where it is among the 64 checked hypotheses (643 of 643). The threshold from the control (tail rule 1e-3) is 164.4;
+  the largest false score is 159.0.
+- The query cap of 4,096 (d1) doubles the votes of the true bin (median 7 -> 14) and lowers the largest false score
+  (159 -> 138): +55 found over b.
+- Two scans (c) add 49-58 on top of every single-scan variant, 0 wrong place, 0 false agreements in the control.
+- The shape term (e) raises the false tail more than the true scores: -21. Dropped.
+
+**F3. Verdict.** The largest loss is the vote (the true triples are few: 519 of 644 refused scans lose the true bin
+before verification). The loss no matcher can fix is the evidence itself: 226-241 of the 1,000 scans do not pass the
+check even from the true pose, because the objects seen from the other carriageway also match look-alike places of
+the 57 km map. The best variant (query cap 4,096, 512 bins, the check of the best 64 with the frozen threshold, union
+with the reference, two scans) finds 670 of 1,000 (reference 354), 0 wrong place, 0 control answers. Its declared form
+for a run on the held-out rest is in section 10; it was not run.
+
+## 1. Split (fixed by the lead; written here before any run)
 
 - Map drive `boreas-2025-07-18-16-24` (southbound). Query drive in the opposite direction `boreas-2025-08-13-07-54`
   (northbound, 5,790 scans, about 10 m apart). Per-scan table `data/work/demos/limits/tables/fw-direction-perscan.csv`
@@ -19,7 +87,7 @@ Status: split written down before any run (this section). Results follow below w
 - Labels (evaluation only): found = within 2 m and 5 deg of the truth; near = other answers within 15 m; wrong place
   = beyond 15 m. No in-map label by distance. ORACLE = a number that uses the truth (diagnosis only).
 
-## Expectations written before the runs (2026-11-26, committed 10:19; the tuning pass started 10:26)
+## 2. Expectations written before the runs (2026-11-26, committed 10:19; the tuning pass started 10:26)
 
 Seen before writing: the stored group lists of the reference on the tuning part (`runs/lv-ho-fw`, 8 groups per scan):
 619 of the 644 refused scans have no group within 2 m and 5 deg among the 8; 25 have it first (21 refused by the
@@ -77,3 +145,273 @@ d1 (query cap 4,096) 621, d2 (12 neighbours, cap 4,096) 620, d3 (tolerance 1.0 m
 true place is in the list (after the check) for 643 / 676 / 689 scans and d3 has the true bin chosen in 649. Variant
 d13 = query cap 4,096 and tolerance 1.0 m. Expected: true place in the list about 685, found after the check within
 +-10 of d1 (the threshold rises with the chance candidates, as for d2).
+
+How the expectations held: F1 as expected (L + V = 541; V far larger than L; the count at the true pose of refused scans
+is close to that of found ones). F2a as expected (-146 at 512 bins, -62 at 64). F2b above the expected range (union
+566 against 450-550; 0 wrong place, 0 control answers). F2c in range (+49 to +58). d1 in range (+55 found), d2 below
+(+54 found, the larger list was eaten by a higher threshold), d3 below the list gain expected (+22 in the list, +16
+found). F2e wrong in sign (-21).
+
+## 3. Setting and checks
+
+- **Map:** the freeway map of the reference (`maps/freeway/ours-681279b46ff1`, 626,189 objects, 22,003 map views),
+  loaded through the method (`configs/limits/lv_ho_fw.toml`, block `ours_gpu_tri_comb_lv2o3`) by
+  `scripts/limits/fo_lib.py` (`Fw`). Query objects: the stored landmark cache (query pack `fw`, `gs-test` for set E).
+- **Reference re-run:** `Fw.reference` calls the method's own `localize`. On the tuning part and the same-direction
+  guard every answer equals the stored run `runs/lv-ho-fw` (1,000 and 517 scans, position difference 0) and every class
+  equals the per-scan table (`scripts/limits/fo_identity.py`). The 8 verified bins of the reference come from
+  `run_compact(keep=True)`; its group counts equal those of `localize` in all 1,000 scans. No tuning scan reaches the
+  candidate cap of 4 million (largest 1.97 million), so "no candidate cap" changes nothing for the reference.
+- **Lists of B bins** (`Fw.lists`): all candidates (no cap), both vote grids, the first B = 512 bins in the stable
+  choose order of the satellite work (`aerial/pieces.choose_lattice`), verified in batches of 64 by
+  `aerial/pieces._verify` (members, pooled fit, regroup, count, final fit; the whole map as one piece). The first B'
+  groups of a list of 512 are the list of B' (the satellite work's prefix property). No engine file was changed.
+- **ORACLE numbers** (evaluation only, never used by a step of a variant): the true bin = the best bin within one
+  vote cell (3 m) in x, y and z and one heading step (10 deg) of the truth, its votes and the number of bins with more
+  votes; the rank of the first chosen bin near the truth; the count at the true pose (the engine's count rule,
+  `kernels_tri.shift_counts` with no shift); the count of the pooled fit started from the truth (`_oracle_count`);
+  query objects within 0.8 and 1.0 m of a map object at the true pose.
+- **Not-in-map control:** per tuning scan, the map objects within 300 m (horizontal) of the true position are removed:
+  candidates whose map triple holds one are dropped after the lookup, the count grid holds none (`Fw.control_grid`:
+  the method's grid with these objects taken out of their cells), the object check and the second check do not see
+  them. Every answer of the control is false. Not exact in one point: a rebuilt map would form a few new map triples
+  at the edge of the removed zone; the chance table of the decision is that of the full map (section 11).
+
+## 4. F1 details (`scripts/limits/fo_f1.py`, `tables/fo-f1-tune.csv`)
+
+Columns of the per-scan table: `stage` (found, near, L, V, X, O, D as in the summary), `refused_by` (stage D), `n`
+(query objects), `rep08`, `rep10` (objects within 0.8 / 1.0 m of a map object at the true pose), `count_true`,
+`votes_true`, `n_more` (bins with more votes than the true bin), `rank_chosen` (the true bin's place among the 512
+chosen bins, -1 = not chosen), `ref_bin_true` (the same among the reference's 8), `ref_group_true` (decision-order
+index of the first true group of the reference, -1 = none), `oc_count` (pooled fit from the truth), `truth_bound_ok`
+(the engine's bound with the local term passes at `count_true`), decision terms of the reference (`ref_count`,
+`ref_count_far`, `ref_lnfa`, `ref_base`, `ref_local`, `ref_ratio_ok`, `ref_bound_ok`).
+
+- Stage V: the true bin has 2 / 4 / 6 votes (quartiles); 89 / 902 / 8,264 bins have more (quartiles). With 512 bins
+  in the stable order, 187 of the 519 true bins are chosen; with the check (F2b) and the cap 4,096 (d1) about 220 of
+  the 519 end found (table of section 7).
+- Stage D (95): the true group has a count of 32 after its pooled fit (median; 40 at the true pose) against 16 for the
+  best group farther than 5 m: the ratio test (3x) refuses 81 with the bound passed; the object check did not rescue
+  them. The verification loses counts from weak bins (one smoke-test scan: count 19 after the pooled fit, 42 at the
+  truth); the refit of the check recovers them.
+- The engine's bound passes at the true pose in 988 of 1,000 scans (`truth_bound_ok`): by the bound alone, almost
+  every scan has enough shared objects. The check from the true pose (F2b) passes its safe threshold in 759 (774 at
+  the threshold of d1): that is the evidence limit of a safe decision on these objects.
+- By stretch: 20-25 km found 234 of 500, 45-50 km 120 of 500; the 45-50 km stretch has more stage V (331 against 188).
+
+## 5. F2a: more verified bins, no cap, tail order (`scripts/limits/fo_decide.py`, `tables/fo-f2a-*.csv`)
+
+The engine's decision (ratio 3 against the best count farther than 5 m; bound with H = the fits, at least the 22,003
+map views, plus the local term at the top's pooled pose) and the object check of the reference, on the first B' groups
+of the 512-bin lists. Top group by the count (the engine) or by the binomial tail of the count at the chance rate of
+its place (`tail`). Found / near / wrong place / refused; ORACLE: top group true / a true group in the list.
+
+| B' | count order | tail order | ORACLE (count order) | same direction (count) | control, set E |
+|---|---|---|---|---|---|
+| 8 (stable order, no cap) | 350 / 2 / 0 / 648 | 350 / 2 / 0 / 648 | 446 / 448 | 499 | 0, 0 |
+| 16 | 336 / 2 / 0 / 662 | 336 / 2 / 0 / 662 | 474 / 478 | | |
+| 32 | 315 / 1 / 0 / 684 | 315 / 1 / 0 / 684 | 502 / 510 | | |
+| 64 | 292 / 1 / 0 / 707 | 291 / 1 / 0 / 708 | 535 / 547 | 499 | 0, 0 |
+| 128 | 262 / 0 / 0 / 738 | 261 / 0 / 0 / 739 | 560 / 576 | | |
+| 256 | 228 / 0 / 0 / 772 | 226 / 0 / 0 / 774 | 587 / 612 | | |
+| 512 | 204 / 0 / 0 / 796 | 201 / 0 / 0 / 799 | 612 / 641 | 484 | 0, 0 |
+
+With 512 bins the true group is first in 612 scans; 397 of them are refused by the ratio test alone (the best far
+count grows with the list). As on the satellite map: more verified bins put the true group first more often, and the
+ratio rule then refuses more. Stable order with 8 bins differs from the reference (torch.topk order, cap 4 million) in
+a few scans: 350 against 354 found.
+
+## 6. F2b: second geometric check (`scripts/limits/fo_check.py`, `fo_check_eval.py`)
+
+**The check** (the form of `aerial/check2.py` for 3D object centroids without directions; it reads the query objects,
+the map objects near the hypothesis and the hypothesis pose, nothing else):
+1. Refit from the hypothesis pose: unique matches (nearest map object within the radius per query object, each map
+   object keeps its closest query object), rigid 3D fit (Kabsch), radii 2.0, 1.2, 0.8 m, 2 iterations each, at least 6
+   pairs.
+2. Soft count both ways at the refined pose (score2 = forward + reverse): per query object
+   log((1 - pi) + pi sum_j N(e_ij) / rho_i), N a Gaussian of 0.35 m horizontal and 0.25 m vertical, rho_i the density
+   of the map objects in a slab of 15 m radius and +-2 m height around the placed object, pi = 0.35; per map object
+   inside the view of the scan (the 36 sectors of the scan up to its farthest query object, less 2 m), the same against
+   the density of the placed query objects, pi = 0.07. The four values were read from ORACLE statistics of 250 tuning
+   scans at the refined true pose (residual median 0.30 m horizontal, 0.14 m vertical; 36% of the query objects and
+   6.8% of the map objects in view matched within 0.8 m); they were not searched.
+3. The hypotheses: the best N of the 512-bin list in tail order. The answer: the hypothesis with the highest score2,
+   at its refined pose. Accepted if score2 passes the threshold of the tail rule (exponential tail of the scores of all
+   false hypotheses above their 99th percentile, 1e-3 false acceptances per scan with N hypotheses; the larger of the
+   control's threshold and that of the in-map hypotheses farther than 15 m), as `g2_eval.tail_threshold`. Threshold
+   from all 1,000 tuning scans (the frozen form) and, as a check, half-split (even scans from odd ones and back).
+4. Union: the reference's answer where it answers, else the check's.
+
+**Results** (tuning part; found / near / wrong place / refused; control answers):
+
+| Lists | N | true place in the N (after the refit) / first after the check | threshold (halves) | largest false score | check alone | union | union, half-split |
+|---|---|---|---|---|---|---|---|
+| 512 bins | 32 | 641 / 641 | 156.7 (159.0 / 155.5) | 159.0 | 561 / 0 / **1** / 438; 1 | 574 / 2 / **1** / 423 | 572 / 2 / 1 / 425; 1 |
+| 512 bins | 64 | 643 / 643 | 164.4 (165.5 / 161.0) | 159.0 | 544 / 0 / 0 / 456; 0 | **566 / 2 / 0 / 432**; 0 | 566 / 2 / 0 / 432; 0 |
+| 512 bins | 128 | 648 / 647 | 162.7 (169.8 / 155.1) | 159.0 | 553 / 0 / 0 / 447; 0 | 572 / 2 / 0 / 426; 0 | 570 / 2 / **1** / 427; 1 |
+| d1 (cap 4,096) | 64 | 676 / 675 | 161.6 (161.5 / 162.7) | 138.2 | 605 / 0 / 0 / 395; 0 | **621 / 2 / 0 / 377**; 0 | 620 / 2 / 0 / 378; 0 |
+| d1 (cap 4,096) | 128 | 677 / 676 | 168.3 | 138.2 | 587 / 0 / 0 / 413; 0 | 612 / 2 / 0 / 386; 0 | 612 / 2 / 0 / 386; 0 |
+
+- **Order: the check is enough.** After the check the true place is first in every scan where it is among the
+  checked hypotheses (but 1 at N = 128).
+- **Decision: safe at N = 64, thin margin.** The largest false score on the 512-bin lists is 159.0: one scan
+  (`148256af9127511a`, s = 20,751 m) has a place 33 km away that matches 41 of its 134 objects at 0.8 m; it is in both
+  the in-map list and the control. At N = 32 and in one half-split at N = 128 the threshold falls below it (1 wrong
+  place, 1 control answer). With the cap of 4,096 (d1) this place is no longer among the best 64 and the largest false
+  score is 138.2 against a threshold of 161.6.
+- True answers score 245 (median); 101 of the 647 true first answers at N = 128 lie below 165.
+- Guards (threshold of all tuning scans, 512-bin lists, N = 64): same direction 513 found of 517 (reference 500), 0
+  near, 0 wrong place; set E 0 answers (largest score 65.7).
+- Cost: 2.45 ms per hypothesis on one CPU thread (Python and SciPy, under load): 0.16 s per scan at N = 64. A GPU
+  kernel was not built.
+
+## 7. F2c: two scans (`scripts/limits/fo_twoscan.py`, `tables/fo-f2c-*.csv`)
+
+The declared setting of docs/lidar_seq.md: a refused scan is answered with its first hypothesis if the first
+hypothesis of the latest earlier tuning scan at least 200 m back (by the wheel odometry, at most 300 m) agrees after
+the odometry motion (2 m + 2% of the distance, 5 deg; planar). First hypothesis = the check's best hypothesis (refined
+pose) for the check variants, the reference's first group for the reference. Only tuning scans are partners: 958 of
+1,000 have one (the first 200 m of each stretch have none). Control: the same rule on the control lists, same partners.
+
+| Single-scan variant | before | after | new found / near / wrong | false agreements in the control |
+|---|---|---|---|---|
+| reference with the object check | 354 / 2 / 0 / 644 | 404 / 4 / 0 / 592 | 50 / 2 / 0 | not run (no control list of the reference) |
+| union b, 512 bins, N = 64 | 566 / 2 / 0 / 432 | 624 / 2 / 0 / 374 | 58 / 0 / 0 | 0 |
+| union b, 512 bins, N = 128 | 572 / 2 / 0 / 426 | 628 / 2 / 0 / 370 | 56 / 0 / 0 | 0 |
+| **union b on d1, N = 64** | 621 / 2 / 0 / 377 | **670 / 2 / 0 / 328** | 49 / 0 / 0 | 0 |
+
+Guards of the 512-bin union (N = 64) with two scans: same direction 514 found (partners in the every-11th sample, 512
+of 517 have one), set E 0 answers (595 of 615 scans have a partner; odometry of that drive with the calibration of
+docs/lidar_seq.md).
+
+Best variant by stage of F1 (d1 + union + two scans; ORACLE): L 0 of 22, V 221 of 519, X 5 of 6, O 2 of 2, D 88 of
+95 found. By stretch: 20-25 km 380 of 500, 45-50 km 290 of 500. Of its 328 refused scans, 168 would pass the check
+from the true pose (the vote did not bring the true place into the 64) and 160 would not (the evidence).
+
+## 8. F2d: more query triples, wider lookup tolerance (`scripts/limits/fo_pass2.sh`)
+
+F1 shows that the vote is the loss, so F2d applies. Lists of 512 bins, then the check c1 (N = 64 and 128) with the
+threshold from each variant's own control. Method values changed by `fo_run.py --tweak` (scripts only; no engine
+default changed):
+
+| Variant | true-bin votes, median | true bin chosen (of 1,000) | true place in the list | candidates, median | lists ms, median | union b, N = 64 (threshold; largest false) | union b, N = 128 |
+|---|---|---|---|---|---|---|---|
+| 512 bins (reference values) | 7 | 634 | 641 | 0.66 M | 40 | 566 / 2 / 0 / 432 (164.4; 159.0) | 572 / 2 / 0 / 426 |
+| d1: query cap 4,096 | 14 | 661 | 671 | 2.57 M | 63 | **621 / 2 / 0 / 377** (161.6; 138.2) | 612 / 2 / 0 / 386 |
+| d2: 12 query neighbours, cap 4,096 | 17 | 682 | 689 | 2.51 M | 70 | 620 / 2 / 0 / 378 (167.8; 151.5) | 602 / 2 / 0 / 396 |
+| d3: lookup tolerance 1.0 m | 12 | 649 | 663 | 1.79 M | 62 | 582 / 2 / 0 / 416 (165.2; 152.3) | 576 / 2 / 0 / 422 |
+| D13_DETAIL |
+
+Control answers 0 in every row. More query triples help most per unit of cost (d1). 12 neighbours put more true places
+into the list but also more chance places with high scores, so the threshold rises and the gain is eaten. The wider
+tolerance adds fewer true votes than the larger cap. The lookup tolerance needs its own layout file
+(`demos/boreas/engine/freeway-ours-681279b46ff1-cfce6e24.layout-plain-r1.npz`, 331 MB, written by the load).
+
+## 9. F2e: what else F1 points to
+
+- **Shape term in the check (c2):** each pair of the soft count weighted by a likelihood ratio of the two objects'
+  shape vectors (feature `geom`; table read from ORACLE pairs of 200 tuning scans). Union at N = 64: 545 / 2 / 0 / 453
+  (c1: 566), threshold 185.2, largest false score 175.8 (c1: 159.0). The look-alike places also have look-alike
+  objects (the same poles and posts along the freeway). Dropped.
+- **Map with objects seen from one side; extraction at 30-50 m:** not done. F1 says the objects are shared (count at
+  the true pose 47, median, refused scans); the loss is the triples (and the look-alikes), not the extraction.
+- **The bound alone** (no ratio test) would accept the true pose in 988 of 1,000 scans; it was not tested as a
+  decision, because one false place reaches 41 matched objects of 134 (section 6) and the satellite work found the
+  bound-only rules unsafe on held-out data.
+
+## 10. F3: verdict, and the run on the held-out rest that would follow (declared here, NOT run)
+
+- **Largest loss:** the vote. 519 of the 644 refused scans lose the true bin before verification; the true bin has 4
+  votes (median) because few query triples of the other carriageway exist as map triples. 22 scans have no true triple.
+- **Loss the matcher cannot fix:** the evidence against look-alike places. From the true pose the check stays below
+  its safe threshold in 226-241 of the 1,000 scans. The objects are shared (the engine's bound would pass in 988), but
+  the freeway repeats its objects, and a safe decision must beat the best look-alike of 57 km of map.
+- **Best variant:** query cap 4,096, lists of 512 bins without a candidate cap, the check of the best 64 (tail
+  order) with the frozen threshold, union with the reference, two scans: 670 of 1,000 found (reference 354), 2 near,
+  0 wrong place, 0 control answers.
+
+**Declared run for the held-out rest (for the lead's decision; not run):**
+- Scans: every scan of the opposite direction not in the tuning part (4,790 scans of `boreas-2025-08-13-07-54`),
+  reported per distance band (0-15, 15-30, 30-50, beyond 50 m) and per 5 km; plus the same-direction drive (all 5,679)
+  and FN (5,178) and Glen Shields set E (615) as guards; numbers always per direction.
+- Method: the reference with the object check unchanged; for every scan it refuses: lists with `engine.query_cap =
+  4096`, no candidate cap, 512 bins (stable choose order), the best 64 in tail order, check c1 (`fo_check.DEFAULTS`
+  as committed), answer = the highest score2 if score2 > **161.64** (the threshold of all 1,000 tuning scans and
+  their control, d1, N = 64; frozen), else the two-scan rule (causal, 200 m, 2 m + 2%, 5 deg, wheel odometry; partners
+  among all scans of the drive).
+- Control: the held-out scans against the map without the objects within 300 m of their truth (as here); every
+  acceptance is false. Expected from the tuning part: in the 30-50 m band about 65% found (tuning part 67%), 0 wrong
+  place; the risk is a look-alike stronger than the tuning part's (the margin there is 161.6 against 138.2).
+
+## 11. Not done, not verified, caveats
+
+- Nothing was run on the held-out part. The variant and every value were chosen on the tuning part; only the
+  threshold comes from the control. The half-split shows the threshold's spread (155-170 at N = 128).
+- The decision margin is thin: one false place reaches 159.0 against thresholds of 156.7-164.4 on the 512-bin lists.
+  With d1 the margin is 23 (161.6 against 138.2), but this was not tested on other places.
+- The control removes the objects within 300 m of the truth from the lookup, the count and the checks, but does not
+  rebuild the map triples at the edge of the removed zone, and the chance table of the decision is that of the full
+  map. Both affect only places 200-400 m from the truth.
+- The guards of d2, d3 and d13 were not run (only of the best variant); the two-scan rule on the reference has no
+  control list.
+- The check's four values (sigma, sigma_z, two priors) were read from ORACLE statistics of the tuning part, not
+  searched; the shape table of c2 was read from ORACLE pairs.
+- Times were measured on a GPU shared with other agents and with three CPU processes running; the check is Python
+  on one thread (2.45 ms per hypothesis). No timing under the exclusive lock.
+- Two-scan partners are tuning scans only (the other scans of the drive are held out), so the first 200 m of each
+  stretch have no partner.
+- The yaw of the 2025 drives' gyro may come from the post-processing of the truth system (docs/lidar_seq.md); the
+  stress test there applies.
+- The first expectation paragraph read the float16 copy of the stored group positions; corrected in place (section 2).
+
+## 12. Files and commands
+
+Code (no file of `src/ellipse_recog` changed): `scripts/limits/fo_lib.py` (map, reference, B-bin lists, control grid,
+decisions), `fo_run.py` (GPU pass), `fo_f1.py` (funnel), `fo_decide.py` (F2a), `fo_check.py` (the check),
+`fo_check_eval.py` (thresholds and decision), `fo_twoscan.py` (F2c), `fo_oracle_true.py` (the check from the true
+pose), `fo_identity.py` (reference identity), `fo_pass1.sh`, `fo_pass2.sh`, `fo_pass2_all.sh`, `fo_pass3.sh`,
+`fo_pass4.sh`.
+
+Per-scan tables (`data/work/demos/limits/tables/`):
+- `fo-f1-tune.csv`: F1 (one row per tuning scan, the stage and the ORACLE numbers).
+- `fo-f2a-{tune,tune-ctl,same,gse}.csv`: F2a, one column per variant (class) plus `_toptrue`, `_intrue`, `_why`.
+- `fo-f2b-<check>-<lists>-n<N>-tail-score2.csv`: F2b per tuning scan (`chk_all`, `chk_half`, `union_all`,
+  `union_half`, `ctl_all`, `ctl_half`, `chk_score`, `true_in_N`, first hypothesis); `...-same.csv`, `...-gse.csv`: guards.
+- `fo-f2c-<variant>.csv`: F2c (`acc` before, `after`, `new`, `partner`, `agree`, `ctl_new`).
+- `fo-oracle-true-{c1,c2}.csv`: the check from the true pose.
+Raw outputs (`data/work/demos/limits/fo/`): `runs/<lists>-<set>[-ctl].csv/.npz` (per scan and the group lists),
+`check/<check>-<lists>-<set>-n128-tail.part*.npz` (every checked hypothesis), `fo-f1.md`, `fo-f2a-*.md`, `fo-f2b-*.md`
+and `.json` (thresholds), `logs/`.
+
+Commands (from the worktree root; `export WORK_ROOT=/home/leonard/git/ellipse-recog/data/work`):
+
+    # GPU pass: reference, 512-bin lists, control, guards (one shared lock)
+    scripts/tools/gpu_lock.sh shared scripts/tools/mem_run.sh 10 bash scripts/limits/fo_pass1.sh l512
+    env -u PYTHONPATH uv run python scripts/limits/fo_identity.py --tag l512
+    env -u PYTHONPATH uv run python scripts/limits/fo_f1.py --tag l512
+    env -u PYTHONPATH uv run python scripts/limits/fo_decide.py --tag l512 --sets tune same gse
+    env -u PYTHONPATH uv run python scripts/limits/fo_decide.py --tag l512 --sets tune-ctl
+    # the check (3 processes of one thread each), then its decision
+    for k in 0 1 2; do OMP_NUM_THREADS=1 scripts/tools/mem_run.sh 4 env -u PYTHONPATH uv run python \
+        scripts/limits/fo_check.py --runs l512-tune l512-tune-ctl --N 128 --order tail --tag c1 --part $k/3 & done
+    for k in 0 1; do OMP_NUM_THREADS=1 scripts/tools/mem_run.sh 4 env -u PYTHONPATH uv run python \
+        scripts/limits/fo_check.py --runs l512-same l512-gse --N 128 --order tail --tag c1 --part $k/2 & done
+    env -u PYTHONPATH uv run python scripts/limits/fo_check_eval.py --tag c1 --lists l512 --N 64 --from-N 128 \
+        --order tail --guards same gse
+    env -u PYTHONPATH uv run python scripts/limits/fo_oracle_true.py --tag c1
+    # two scans
+    env -u PYTHONPATH uv run python scripts/limits/fo_twoscan.py --variant ref
+    env -u PYTHONPATH uv run python scripts/limits/fo_twoscan.py --variant check-n64 \
+        --table data/work/demos/limits/tables/fo-f2b-c1-l512-n64-tail-score2.csv
+    env -u PYTHONPATH uv run python scripts/limits/fo_twoscan.py --variant check-n64 --guard same \
+        --table data/work/demos/limits/tables/fo-f2b-c1-l512-n64-tail-score2-same.csv
+    # F2d list variants (tune and control), the combined variant and the guards of d1 and d13
+    bash scripts/limits/fo_pass2_all.sh
+    bash scripts/limits/fo_pass4.sh
+    # then fo_check.py --runs d1q4k-tune d1q4k-tune-ctl ... and fo_check_eval.py --lists d1q4k (as above)
+    env -u PYTHONPATH uv run python scripts/limits/fo_twoscan.py --variant check-d1-n64 \
+        --table data/work/demos/limits/tables/fo-f2b-c1-d1q4k-n64-tail-score2.csv
+    # F2e: the shape term
+    for k in 0 1 2; do OMP_NUM_THREADS=1 scripts/tools/mem_run.sh 4 env -u PYTHONPATH uv run python \
+        scripts/limits/fo_check.py --runs l512-tune l512-tune-ctl --N 128 --order tail --tag c2 \
+        --prm '{"shape_lr": "default"}' --part $k/3 & done
