@@ -331,7 +331,6 @@ dense query corners, the test at 1/8; `d12off` = the same without the test. The 
 | f8t16 | 5.43 M | 0.048 M | 33 | 203 | 201 | 186 / 200 | 199 / 201 | 804 (test: 13 ms; 6 jobs on the GPU) |
 | d12off (dense, no test) | 39.9 M | 39.9 M | 73 | 194 | 195 | 169 / 193 | 194 / 194 | 1,174 (6 jobs on the GPU) |
 | **d12f8** | 39.9 M | 0.36 M | 66 | **204** | **203** | **196 / 203** | **203 / 203** | 552 (test: 19 ms) |
-D4A_MORE
 
 - **The test in the vote recovers the true places that the vote lost** (H1): with f8 the true bin of the flight piece
   is verified for 203 queries instead of 191, and the true place enters the list for 200 instead of 187 (13 gained,
@@ -350,6 +349,33 @@ D4A_MORE
   2.2 times the map triples near the flight (1.7 times over the whole map).
 - The time per query hardly changes with f8 (the lookup of all candidates dominates the stage; the test itself costs
   8 ms per query for 4 pieces); the descriptor in the lookup key (H4) would remove that work, not built.
+
+### 4.3 (A) and (B) together, by map size
+
+The two best votes (`f8`: today's corners; `d12f8`: the dense corners) on nested maps of the 2,460 km2 run (the
+pieces of each size, `sc_global.nested`), the merged list ordered by the descriptor count (1/64), the decision of
+4.1; the not-in-map control of a size is the same number of pieces nearest the flight area outside it
+(`sc_r1_check.control_pieces`; at 2,460 km2 the 96 other pieces). found / near / wrong place / control answers; "h"
+= thresholds from the other half. Reference = `docs/sat_scaling.md` section 8 (vote, count, second check, threshold
+B).
+
+| Map | Vote | Voting candidates per query | True place in the list | True first (tail order) | True first (descriptor count) | One view | Causal | A later view allowed |
+|---|---|---|---|---|---|---|---|---|
+| 100 km2 | reference | 4.64 M | 187 | 161 | 186 after the second check | 165 / 0 / 0 / 0 | 181 / 2 / 0 / 0 | 186 / 4 / 0 / 0 |
+| 100 km2 | reference vote + (B) | 4.64 M | 187 | 161 | 186 | 185 / 1 / 0 / 0 | 185 / 2 / 0 / 0 | 185 / 3 / 0 / 0 |
+| 100 km2 | f8 + (B) | 0.045 M | 200 | 185 | 197 | 187 / 1 / 0 / 0 (h same) | 190 / 1 / 0 / 0 (h same) | 197 / 1 / 0 / 0 |
+| 100 km2 | **d12f8 + (B)** | 0.36 M | **203** | 196 | **203** | 185 / 1 / 0 / 0 (h same) | **192 / 1 / 0 / 0** (h same) | **202 / 1 / 0 / 0** |
+| 625 km2 | reference | 35.4 M | 187 | 122 | 185 after the second check | 146 / 0 / 0 / 0 | 173 / 2 / 0 / 0 | 185 / 2 / 0 / 0 |
+| 625 km2 | reference vote + (B) | 35.4 M | 187 | 122 | 186 | 185 / 1 / 0 / 1 | 185 / 2 / 0 / 1 | 185 / 2 / 0 / 1 |
+| 625 km2 | f8 + (B) | 0.45 M | 200 | 133 | 197 | 180 / 1 / 0 / 0 (h 178) | 188 / 1 / 0 / 0 (h 186) | 197 / 1 / 0 / 0 |
+| 625 km2 | **d12f8 + (B)** | 3.49 M | **203** | 175 | **203** | 182 / 1 / 0 / 0 (h 181) | **190 / 1 / 0 / 0** (h same) | **202 / 1 / 0 / 0** |
+D4C_P100
+
+- With the dense vote and the descriptor count the true place is first for 203 of 204 queries at 100 and 625 km2;
+  the one other (frame 12891) is the known near pose. The causal decision finds 190-192 (reference 173-181) and with a
+  later view 202 (185-186), 0 wrong place and 0 control answers.
+- The one-view rule gains less than the order (185 / 182 against 203 first): the threshold of the dense vote's control
+  is higher (62.3 / 65.3 against 51.2 / 61.4 for f8), its chance hypotheses are better aligned.
 
 ## 5. D5: verdict
 
