@@ -1416,3 +1416,19 @@ features rank the true segment at a median of 14% of the 45,233 map segments, so
 it on the 57 km map. SegMap was not run: its trained weights are on a server with an expired certificate; the agent's
 download without the certificate check was refused by the permission system, and the lead did not do it either
 (the user's decision).
+
+## 10.34 Terlizzi-Fathian baseline merged (2026-11-26)
+
+Report: [sat_baseline_tf.md](sat_baseline_tf.md) (agent "tfbase"); recounted by the lead from
+`results/tf-grid2-s<P>-k30-m1-t5.csv`, all agree. Their code and flight data are not public (the earlier reading
+"code public" was wrong), so the method is re-implemented from the paper and our method could not be run on their
+data. Also corrected: their map is a disc of buildings around the flight (no separate prior), and one query is the
+stitched map of a whole flight (30-133 buildings), not one image; their method has no rule that refuses an answer.
+
+Their matcher (Delaunay stars, pose vote in 100 m bins, rescoring of the best 20) on our corners, tune part, 204
+single images, found (10 m, 5 deg) at 25 / 100 / 225 / 400 / 625 / 1,225 / 2,460 km2: 21 / 8 / 7 / 6 / 6 / 4 / 3;
+every other query gets a wrong place (the method always answers); the control gets 204 answers of 204. True place
+in the best 300: 32 / 18 / 17 / 14 / 9 / 5 / 4. Identity check (map corners as the query): 204 of 204 at four sizes.
+Cause (ORACLE diagnosis of the agent, not recounted): a Delaunay star needs all its corners; with 31% of the query
+corners found again within 2 m, 0.16 whole stars per image are in the map. With buildings (Microsoft footprints,
+strips of up to 41 images) it finds 31 at 25 km2 and 2 at 2,460 km2.
