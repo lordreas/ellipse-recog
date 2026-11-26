@@ -1579,3 +1579,20 @@ and one truth overlay (AMtown02 frame 673 on the existing tiles: the drone image
   (North Rhine-Westphalia), which the dataset already uses as its reference.
 - Open decisions of the user: the split (development against locked), the map size per new area, the tile source
   for VPAIR.
+
+## 10.41 Decisions of the user on the new flights (2026-11-26, night)
+
+- **Split (approved).** Development: AMtown02, AMvalley01, HKisland01, HKisland_GNSS01, the even segments of VPAIR.
+  Locked for the final report: all 7 HKairport runs, AMtown03, AMvalley02, AMvalley03, HKisland02, HKisland03,
+  HKisland_GNSS02, HKisland_GNSS03, HKisland_GNSS_Evening, the odd segments of VPAIR. No method is run on a locked
+  flight and no image of it is opened without the user's word.
+- **Hong Kong map:** one map with both areas, 22.09039-22.53066 N, 113.91845-114.38377 E, 471,226 tiles at zoom 19
+  (2,356 km2), "so we have the same reference" size as the AMtown map. The lead downloads it
+  (`scripts/aerial/fetch_tiles_box.py`: same source and rules as `fetch_tiles.py`, 6 requests per second, stops on
+  refusals; order by the distance to the nearer flight area, so 100 km2 around each area is there after about 2 h,
+  625 km2 after about 12 h, all after about 22 h). Root `data/datasets/mars_lvig/HK/maps/google_sat/19`; log
+  `data/work/demos/aerial_datasets/logs/fetch_hk.log`. Started 2026-11-26 20:32.
+- **VPAIR map:** from the open orthophotos of the state survey (agent "vpairmap"; no commercial tile server).
+- **First generalisation run** (agent "devrun", report `docs/aerial_dev.md`): the frozen main variant and the frozen
+  learned baseline on AMtown02 and AMvalley01 against the present 2,460 km2 map; protocol committed before the run.
+  Hong Kong and VPAIR follow when their maps exist.
