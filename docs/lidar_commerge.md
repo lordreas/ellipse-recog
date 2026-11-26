@@ -226,10 +226,12 @@ calibration file) are public on Google Drive without a login, but every request 
 Quota exceeded" (also for the 1 kB calibration file and for the annotated scans `inL_labelled.zip`); other Drive files
 download from this machine. No mirror exists (the site, its GitHub repository and a web search were checked). A retry
 loop tries every 30 minutes for 30 hours (`scripts/commerge/mcd_fetch.sh`, log `logs/mcd_fetch.log`). The C3 code for
-MCD is written but **not tested on MCD data** (`mcd_lib.py`: bz2 bag reading with `rosbags`, CustomMsg parser checked
-on a synthetic message, de-skew with the true motion inside the sweep, query frame = the VN100 body frame turned by 180
-deg about x; `mcd_prep.py`: one keyframe per metre; `mcd_run.py`, `mcd_merge.py`: as for Venman below). Commands in
-section 9.
+MCD is written but **not tested on MCD data** (`mcd_lib.py`: bz2 bag reading with `rosbags`, CustomMsg parser, de-skew
+with the true motion inside the sweep, query frame = the VN100 body frame turned by 180 deg about x; `mcd_prep.py`: one
+keyframe per metre; `mcd_run.py`, `mcd_merge.py`: as for Venman below). It ran end to end on a synthetic bz2 bag of two
+sessions (CustomMsg sweeps, pose_inW.csv, a calibration YAML; prep, SOLiD, objects, map, front part, table); the
+synthetic points land within 0.25 m (99th percentile) of the synthetic world. The real calibration file's layout is
+unknown (`load_extrinsic` looks for a 4x4 matrix under a key that contains "mid70"). Commands in section 9.
 
 ### 3.2 Wild-Places Venman instead
 

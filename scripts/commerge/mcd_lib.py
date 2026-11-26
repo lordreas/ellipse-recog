@@ -18,6 +18,7 @@ The bags are read with `rosbags` (bz2 chunks); the CustomMsg body is parsed with
 from __future__ import annotations
 
 import functools
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,7 +26,7 @@ from pathlib import Path
 import numpy as np
 from scipy.spatial.transform import Rotation, Slerp
 
-MCD = Path('/media/leonard/T9/ellipse-recog/datasets/mcd')     # bags on the external drive (exFAT)
+MCD = Path(os.environ.get('MCD_ROOT', '/media/leonard/T9/ellipse-recog/datasets/mcd'))   # bags: external drive (exFAT)
 RX_PI = np.diag([1.0, -1.0, -1.0, 1.0])     # B -> Q (turn by 180 deg about x)
 PT = np.dtype([('t', '<u4'), ('x', '<f4'), ('y', '<f4'), ('z', '<f4'), ('refl', 'u1'), ('tag', 'u1'),
                ('line', 'u1')])            # livox_ros_driver/CustomPoint, packed (19 bytes)
