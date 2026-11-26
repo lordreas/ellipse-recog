@@ -327,6 +327,7 @@ dense query corners, the test at 1/8; `d12off` = the same without the test. The 
 | reference (stored run) | 4.64 M | 4.64 M | 32 | 191 | 187 | 161 / 187 | 186 / 187 | 390 (piece 44: 97.5 ms, wrapper with the test off) |
 | **f8** | 4.64 M | **0.045 M** | 30 | **203** | **200** | **185 / 200** | **197 / 200** | 380 (test: 8 ms) |
 | f16 | 4.64 M | 0.011 M | 29 | 203 | 200 | 182 / 199 | 197 / 200 | 182 (test: 3 ms) |
+| f8h30 | 20.2 M | 0.17 M | 46 | 203 | 202 | 189 / 201 | 201 / 202 | 302 (test: 9 ms) |
 | **d12f8** | 39.9 M | 0.36 M | 66 | **204** | **203** | **196 / 203** | **203 / 203** | 552 (test: 19 ms) |
 D4A_MORE
 
