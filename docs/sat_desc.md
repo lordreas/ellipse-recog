@@ -402,7 +402,8 @@ proposes, the descriptor only verifies.
 
 **Caveats.**
 - Tune part only, one flight area and one season; every choice (model, resolution, 12 banks, 32-byte code, the test
-  strength 1/k) was made on the tune queries, and the thresholds of the test come from the tune truth (D2 pairs). The
+  strength 1/k) was made on the tune queries; the thresholds of the test are quantiles of chance pairs of the
+  flight-area map (D2). The
   held-out part was not run; the held-out run of our method fell from 179 to 107 true places in the best 300
   (`docs/sat_baseline_lr.md` section 11), so a tune gain says nothing yet about the held-out part.
 - No query statistic enters the codes, but the PCA of the codes comes from the flight-area map (map side only):
@@ -417,6 +418,15 @@ proposes, the descriptor only verifies.
   timing jobs for most of the session, so the map codes were built on the processor).
 - SuperPoint (Magic Leap licence of the weights: non-commercial research) is used as a frozen feature extractor; no
   network was trained or fine-tuned.
+
+**Not done.**
+- Pairs (two corners and two directions) with the code test: the pieces pipeline has no pair form with a per-corner
+  test; the model (D3) gave pairs the fewest true votes.
+- Code bits in the lookup key (H4, second form) and vote weights from the code similarity (H1 (d) as weights): not
+  built; the count of confirmed pairs took that role.
+- The second geometric check on the descriptor-ordered list (the descriptor count already puts 186 of 187 first);
+  strips; the held-out part; timing under the exclusive GPU lock; a PCA of map descriptors away from the flight; a
+  learned projection of the descriptors (fine-tuning on true pairs).
 
 ## 6. Commands
 
