@@ -143,7 +143,7 @@ def raster(cache: TileCache, e0: float, n0: float, e1: float, n1: float, gsd: fl
             have[(ty - ty0) * 256:(ty - ty0 + 1) * 256, (tx - tx0) * 256:(tx - tx0 + 1) * 256] = 255
     mx = (px - tx0 * 256 - 0.5).astype(np.float32)
     my = (py - ty0 * 256 - 0.5).astype(np.float32)
-    res = geo.ground_resolution(geo.ORIGIN[0], cache.z)
+    res = geo.ground_resolution(origin[0], cache.z)      # tile resolution at the map's latitude (AM: unchanged)
     if gsd > 1.5 * res:                               # shrinking: blur first against aliasing
         sig = 0.5 * gsd / res
         k = int(2 * math.ceil(2 * sig) + 1)
