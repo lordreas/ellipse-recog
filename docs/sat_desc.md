@@ -415,8 +415,9 @@ times today's).
   dense corners as triples, for 204 and 203, and the descriptor count then puts 203 of 204 first.
 - Together (dense vote with the test, then the descriptor count): at 2,460 km2 the true place is first for 203 of 204
   (the 204th is the known near pose), and the decision without images finds 170 (one view), 184 (causal) and 202 (a
-  later view allowed) against 139 / 164 / 177, with 0 wrong place and 0 control answers. With a later view this is
-  above the learned baseline at K = 100 (178) and K = 300 (196) on the same tune queries, with half its map.
+  later view allowed) against 139 / 164 / 177, with 0 wrong place and 0 control answers. On the same tune queries the
+  learned baseline finds 178 (K = 100) and 196 (K = 300) from one image; our causal rule (184) uses an earlier second
+  view where one view is not enough, our one-view rule finds 170. Map on disk about half of the baseline's.
 
 **What does not work, or not here.**
 - ViT patch features (DINOv2 ViT-S / ViT-B, MegaLoc backbone and its local features) sampled at the corners: 2.5-3.5
@@ -431,10 +432,11 @@ times today's).
 
 **Hypotheses.**
 - H1 (the descriptor buys selectivity, spend it on coverage): **held**. The test keeps about 1% of the chance
-  candidates and 94% of the true votes; spent on the dense corners (a) it verifies the true bin for every query at
-  100 km2. (b) pairs and (c) a wider lookup / more neighbours: see 4.2 (f8h30, f8t16; pairs not built). (d) the
-  descriptor evidence in the score: not as vote weights, but as the count of confirmed pairs of each hypothesis, the
-  largest single gain of the study.
+  candidates and 94% of the true votes. Spent on (a) the dense corners it verifies the true bin for every query (204
+  at 100 and 2,460 km2; without the test the dense triples reach only 194); on (c) a wider lookup (3.0 m, 15 deg) 202
+  in the list at 100 km2, on more query neighbours (16, cap 16,384) 201 (today's corners with the test: 200); (b) pairs
+  were not built. (d) The descriptor evidence in the score: not as vote weights but as the count of confirmed pairs of
+  each hypothesis, the largest single gain of the study.
 - H2 (keep Harris, sample a dense descriptor map): **held**. Harris repeats best; the SuperPoint dense map sampled at
   Harris corners is the selective descriptor; no learned detector is needed.
 - H3 (geometry selects the rotation bank): **held**. 12 banks chosen by the hypothesis heading come within 0.7 bits
