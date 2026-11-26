@@ -42,3 +42,20 @@ against 11-76; one refused scan has the true group first with a count of 19 (the
   148 against at most -9 for the false groups of the reference lists. Expected: check alone 300-450 found, union with
   the reference 450-550 found, 0 wrong place, 0-1 control acceptances.
 - **F2c (two scans):** a few tens more on top of the best single-scan variant, 0 wrong place.
+
+### Expectations for F2d, written before its runs (2026-11-26, 11:10)
+
+Seen before writing: F1 and F2a/F2b on the 512-bin lists. After the check of the best 128 hypotheses, 352 tuning scans
+still lack the true place in the list; 326 of them have a true vote bin with a median of 2 votes that is not among the
+512 chosen bins, 22 have no true bin; their count at the true pose is median 47 (found scans: 59). So the vote is the
+loss and F2d applies. Variants (each alone, lists of 512 bins, then the same check, N = 64 and 128, threshold from
+its own control):
+- **d1, query cap 4,096** (instead of 1,024 query triples, largest span first): the cap is reached in every scan; more
+  query triples give the true bin more votes. Expected: true place in the list +50 to +100, found after the check +30
+  to +80; more candidates and chance votes, so the threshold may rise a little.
+- **d2, 12 query neighbours and query cap 4,096** (the satellite work's 12 query neighbours): the map triples come
+  from the 8 nearest objects of each map view; a query object on the other carriageway has other neighbours, so a
+  larger query neighbourhood contains more map triples. Expected: more than d1 (+80 to +150 in the list).
+- **d3, lookup tolerance 1.0 m** (instead of 0.8 m; the count radius stays 0.8 m): the map oracle of docs/scale_map.md
+  shows that half of the existing map triples of the far carriageway fail the lookup or the fit. Expected: +30 to +80
+  in the list.

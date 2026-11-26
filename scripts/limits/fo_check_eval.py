@@ -70,6 +70,18 @@ def labelled(h, d, Q, in_map: bool):
     return h
 
 
+def with_ref(d, kind: str, ref: str = 'l512'):
+    """The reference's class per scan (from the pass with the reference, ``<ref>-<kind>.csv``) for list variants
+    that were run without it."""
+    import pandas as pd
+    if 'ref_cls' in d.columns:
+        return d
+    r = pd.read_csv(L.OUT / 'runs' / f'{ref}-{kind}.csv')[['uid', 'ref_cls']]
+    out = d.merge(r, on='uid', how='left')
+    assert len(out) == len(d) and (out.uid.values == d.uid.values).all()
+    return out
+
+
 def cnt_of(s) -> str:
     v = s.value_counts()
     return f"{v.get('found', 0)} / {v.get('near', 0)} / {v.get('wrong', 0)} / {v.get('none', 0)}"
@@ -92,7 +104,7 @@ def main():
     ap.add_argument('--guards', nargs='*', default=[])
     ap.add_argument('--from-N', type=int, default=0, help='read the check files of this N (keep the first N)')
     a = ap.parse_args()
-    d = pd.read_csv(L.OUT / 'runs' / f'{a.lists}-tune.csv')
+    d = with_ref(pd.read_csv(L.OUT / 'runs' / f'{a.lists}-tune.csv'), 'tune')
     Q = {q['uid']: q for q in L.queries('tune')}
     h = labelled(load_check(a.tag, f'{a.lists}-tune', a.N, a.order, a.from_N), d, Q, True)
     hc = labelled(load_check(a.tag, f'{a.lists}-tune-ctl', a.N, a.order, a.from_N), d, Q, False)
@@ -147,7 +159,7 @@ def main():
              f"| union (reference, else check), all | {cnt('union_all')} | {int((df.ctl_all == 'wrong').sum())} |",
              f"| union, half-split | {cnt('union_half')} | {int((df.ctl_half == 'wrong').sum())} |", '']
     for kind in a.guards:                              # guard sets with the threshold of all tuning scans
-        dg = pd.read_csv(L.OUT / 'runs' / f'{a.lists}-{kind}.csv')
+        dg = with_ref(pd.read_csv(L.OUT / 'runs' / f'{a.lists}-{kind}.csv'), kind)
         Qg = {q['uid']: q for q in L.queries(kind)}
         in_map = kind != 'gse'
         hg = labelled(load_check(a.tag, f'{a.lists}-{kind}', a.N, a.order, a.from_N), dg, Qg, in_map)

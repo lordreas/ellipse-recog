@@ -82,6 +82,7 @@ def main():
     ap.add_argument('--chunk', type=int, default=100)
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--no-objcount', action='store_true')
+    ap.add_argument('--no-ref', action='store_true', help='skip the reference (variants of the lists only)')
     ap.add_argument('--cap', type=int, default=0, help='candidate cap of the lists (0: none)')
     ap.add_argument('--tweak', default='', help='JSON: method values to override (dotted keys), a variant')
     a = ap.parse_args()
@@ -126,7 +127,7 @@ def main():
                 removed = np.hypot(F.xm[:, 0] - T[0, 3], F.xm[:, 1] - T[1, 3]) <= a.remove_m
                 rem_lev = np.hypot(lev_xy[:, 0] - T[0, 3], lev_xy[:, 1] - T[1, 3]) <= a.remove_m
                 row['removed'] = int(removed.sum())
-            else:
+            elif not a.no_ref:
                 est = F.reference(q['uid'], x)
                 rc = F.be.run_compact(np.asarray(x, np.float64), keep=True)
                 row.update(ref_row(F, q, est, rc, in_map))
