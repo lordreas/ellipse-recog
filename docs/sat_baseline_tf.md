@@ -224,13 +224,14 @@ others replaced by random points of the footprint, so the count stays), Gaussian
 | Kept share p | Corners within 2 m | Query stars with true central triangle / whole star | Found at 25 / 100 / 625 / 2,460 km2 | True bin first (25 km2) |
 |---|---|---|---|---|
 | 1.0, no noise (identity) | 70.4 | 106.6 / 85.0 | 204 / 204 / 204 / 204 | 204 |
-| 0.7 | 50.0 | 23.3 / 2.89 | 69 / 54 / 30 / SW07 | 18 |
-| 0.5 | 36.9 | 7.9 / 0.24 | 5 / 5 / 1 / SW05 | 2 |
-| 0.3 | 24.0 | 1.8 / 0.01 | 2 / 0 / 1 / SW03 | 1 |
+| 0.7 | 50.0 | 23.3 / 2.89 | 69 / 54 / 30 / 15 | 18 |
+| 0.5 | 36.9 | 7.9 / 0.24 | 5 / 5 / 1 / 0 | 2 |
+| 0.3 | 24.0 | 1.8 / 0.01 | 2 / 0 / 1 / 0 | 1 |
 | real query corners (31% within 2 m) | 22.2 | 3.5 / 0.16 | 21 / 8 / 6 / 3 | 4 |
 
-The method needs most landmarks to repeat: at 70% repeated corners it finds a third of the images at 25 km2 and 15%
-at 625 km2; at 50% it is near zero. By the true central triangles (3.5 per image) the real corners sit between
+The method needs most landmarks to repeat: at 70% repeated corners it finds a third of the images at 25 km2, 15% at
+625 km2 and 7% at 2,460 km2; at 50% it is near zero. (The 2,460 km2 points of p = 0.7, 0.5, 0.3 were run again with a
+GPU allocator cap of 6 GB after the first run stopped at the 4 GB cap; `logs/synth*_p100.log`.) By the true central triangles (3.5 per image) the real corners sit between
 p = 0.3 and p = 0.5; their found count at 25 km2 (21) is above both (not examined; their position noise may be below
 0.5 m, and their extra corners are not uniform). Our method works at this repeatability because a triple needs only
 its own three corners.
@@ -400,7 +401,8 @@ the adapted J threshold).
         --m-min 1 2 --tau 5 --control
     $LOCK shared $M scripts/aerial/tf_run.py --tag synth100 --synth 1.0 0.0 --sizes 1 4 25 100 \
         --k-top 3 10 30 100 --m-min 1 2 --tau 5                  # identity check (ORACLE query)
-    $LOCK shared $M scripts/aerial/tf_run.py --tag synth05s05 --synth 0.5 0.5 ...   # sweep, also 0.7 and 0.3
+    $LOCK shared $M scripts/aerial/tf_run.py --tag synth05s05 --synth 0.5 0.5 --sizes 1 4 25 100 \
+        --k-top 3 10 30 100 --m-min 1 2 --tau 5 [--gpu-gb 6]     # sweep, also 0.7 and 0.3
     $LOCK shared $M scripts/aerial/tf_run.py --tag bld10 --landmarks buildings --strip 10 --oracle-r 5 \
         --sizes 1 4 9 16 25 49 100 --k-top 3 10 30 100 0 --m-min 1 2 --tau 5 10 20 --control --gpu-gb 2
     $LOCK exclusive $M scripts/aerial/tf_run.py --tag time --sizes 1 4 9 16 25 49 100 --k-top 30 --m-min 1 \
