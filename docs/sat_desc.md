@@ -42,11 +42,19 @@ not-in-map control (a look-alike 17 km away; 0 with the threshold above the larg
 - **D3.** In the vote model the test removes the chance competition of the vote (the 512th chance bin falls from 9 to
   0-1 votes; 201-204 of 204 true bins verified for every construction): the model saturates and cannot say what
   matters at 2,460 km2, the order of the verified hypotheses.
-- **D4 (B).** The order was the loss; the descriptor count of the hypotheses removes it at every map size (true
-  first 186 at 100, 625 and 2,460 km2). The remaining 17 queries are lost in the vote (their true bin is not
-  verified); they are the low-repeat images (7 repeated 5,000-per-km2 corners against 19), but they still have 36
-  repeated dense corners against 4.8 by chance.
-D4A_SUMMARY
+- **D4 (B).** The order of the merged list is the main loss of the vote and count (true first 161 / 122 / 97 at 100
+  / 625 / 2,460 km2); the second geometric check repairs most of it (186 / 185 / 178); the descriptor count of the
+  hypotheses repairs all of it at every size (186 / 186 / 186 = every query whose true place is in the list but one,
+  which is in the best 5) and gives a score that separates better for the decision (one view 176 against 139 at
+  2,460 km2). The other 17 queries are lost in the vote (their true bin is not verified): the low-repeat images (7
+  repeated 5,000-per-km2 corners with direction against 19), which still have 36 repeated dense corners against 4.8
+  by chance.
+- **D4 (A).** The same codes as a test of the vote candidates (every corner pair of a candidate within 1/8 of the
+  chance pairs; after the direction test) keep 1% of the candidates and 94% of the true votes. At 100 km2 the true
+  bin is verified for 203 queries instead of 191 and the list holds the true place for 200 instead of 187 (13 of the
+  17 lost queries recovered); with the dense corners (12,000 per km2) as triples, which the test makes usable, for
+  204 and 203, and the descriptor count then puts the true place first for 203 of 204 (reference vote: 186).
+D4A_P100
 
 ## 1. D1: repeated points per image (ORACLE)
 
@@ -220,6 +228,12 @@ are 1.0 GB). Build on the processor (9 threads, other agents' jobs running): 66 
 0.6 s per km2 of it; the network on a GPU would take a small part of the rest). Query codes: 12 rotation banks
 (30 deg) of the drone image at 0.5 m, sampled at the query corners: 1.3 s per query on 2 processor threads, about
 50 ms on the GPU (D2 timing: 4.2 ms per canvas).
+
+**Map size on disk at 2,460 km2** (per km2 in brackets): reference pieces (5,000-per-km2 corners, triples with 200 m
+overlap) 7.0 GB (2.85 MB), dense count set 0.69 GB (0.28 MB); codes of the dense corners 0.87 GB (0.36 MB), codes of
+the vote corners 0.36 GB (0.15 MB). Variant (B) adds the dense codes (+0.36 MB per km2); (A) `f8` adds the vote
+codes (+0.15 MB); `d12f8` replaces the pieces by those of the dense corners (373.6 million triples with overlap
+against 220 million; 12 GB, 4.9 MB per km2) and needs only the dense codes.
 
 ### 4.1 (B) The descriptor count orders the hypotheses
 
