@@ -1394,3 +1394,25 @@ robots). Agent "commerge" (Opus, worktree), report `docs/lidar_commerge.md`:
 
 The full Commerge system (graph optimisations with Gurobi, exchange policy) is not reproduced unless its code is
 public. Disk: about 100 GB free; the agent downloads at most 35 GB.
+
+## 10.33 SegMatch baseline on the freeway merged (2026-11-26)
+
+Report: [lidar_baseline_seg.md](lidar_baseline_seg.md) (agent "segbase"); recounted by the lead from
+`data/work/demos/limits/tables/sg-*.csv`, all agree. SegMatch is a re-implementation in Python that calls the
+original libraries for the random forest (OpenCV) and the geometric check (PCL); forest trained on Glen Shields.
+
+| Query | Method | Same direction found | Opposite direction found | Wrong place | Set E answers (of 615) |
+|---|---|---|---|---|---|
+| one scan (5,679 / 5,790) | reference | 5,520 | 2,938 | 0 | 0 |
+| one scan | SegMatch, published values | 0 | 0 | 0 | 0 |
+| one scan | SegMatch, values chosen on Glen Shields | 5 | 0 | 0 | 0 |
+| submap of 40 m, every 10th query (568 / 555) | reference (no object check) | 565 | 394 | 0 | not run |
+| submap | SegMatch, published values | 2 | 0 | 0 | 0 |
+| submap | SegMatch, values chosen on Glen Shields | 3 | 0 | 1 | 0 |
+
+Glen Shields validation (4.5 km map, 414 queries, submap): SegMatch 78 (published) and 156 (chosen), reference 410.
+Cause (ORACLE diagnosis of the agent, not recounted): 23% of the query segments are in the map, but the eigenvalue
+features rank the true segment at a median of 14% of the 45,233 map segments, so k nearest neighbours rarely hold
+it on the 57 km map. SegMap was not run: its trained weights are on a server with an expired certificate; the agent's
+download without the certificate check was refused by the permission system, and the lead did not do it either
+(the user's decision).
