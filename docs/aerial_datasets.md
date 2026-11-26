@@ -12,8 +12,9 @@ sampling distance (metres per pixel); n.v. = not verified on the dataset's own p
 
 ## 0. Summary
 
-- **Prepared, with truth in the AMtown01 conventions: 21 new sequences, 5,302 new queries.** MARS-LVIG: all 20 camera
-  runs (AMtown02/03, AMvalley01-03, HKairport x 7, HKisland x 7; 5,001 queries) from the UAVScenes re-release on HF
+- **Prepared, with truth in the AMtown01 conventions: 20 new sequences, 5,302 new queries.** MARS-LVIG: the 19 camera
+  runs besides AMtown01 (AMtown02/03, AMvalley01-03, HKairport x 7, HKisland x 7; 5,001 queries; AMtown01 prepared
+  too, as a check) from the UAVScenes re-release on HF
   (the MARS-LVIG Google Drive refused every bag: quota). VPAIR: one 106 km nadir flight over Bonn and the Eifel
   (301 queries, 11 segments).
 - **Truth checks:** UAVScenes pose = our AMtown01 bag truth to 0.03 deg heading and 1 m on the ground; against the
@@ -253,6 +254,12 @@ area (it is mostly sea and rock, so it would be a weak final test of a building-
 structures). In both, no method result is looked at on a locked run before the final run. (The truth checks of this report
 opened a few frames of every run: overlays, contact sheets; no method or baseline was run on any of them.)
 
+
+Storage: external drive `/media/leonard/T9/ellipse-recog/datasets/`: `uavscenes/` 28.7 GB, `vpair/` 20.5 GB,
+`uav_visloc/` 0.36 GB (flights 07, 10, 18, the metadata tables of all 30 flights, `gt.json`, the processing
+scripts; nothing of it was run), together 49.6 GB of the 300 GB allowed. Internal disk: frame tables, query lists
+and the UAVScenes pose / RTK tables under `data/datasets/mars_lvig/<seq>/` and `.../uavscenes_meta/` (0.18 GB),
+`data/datasets/vpair/` (2 MB), checks and figures under `data/work/demos/aerial_datasets/` (5 MB).
 
 ## 7. Needs the user
 
