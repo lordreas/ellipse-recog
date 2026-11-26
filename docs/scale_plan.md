@@ -1618,3 +1618,26 @@ reference is lost. Control (true place removed from the map, 10,469 scans): the 
 rule 1: two hypotheses 210 m apart that agree falsely); the stand-in of the reference step gives 6. Time: lists
 64-74 ms on a shared GPU and 0.18-0.22 s for the check on one processor thread, only where the reference refuses
 (46% of the opposite scans, 2.8% of the same-direction scans). Not adopted as the reference yet: the user decides.
+
+## 10.43 Descriptor study merged (2026-11-27)
+
+Report: [sat_desc.md](sat_desc.md) (agent "desc"); the main rows recounted by the lead from
+`results/ds-rs-ds-hyp1000-ds-d12f8-P*-k64.csv` and `ni-ds-rs-ds-d12f8-P100-k64-*.csv`, all agree. Tune part only
+(204 single images); nothing under `src/` changed; the truth enters only the ORACLE ranks (checked in
+`ds_rescore.py` and `ds_run.py`).
+
+Method of the best variant: Harris corners at 12,000 per km2 for the vote (the dense set), triples as before; a
+32-byte code per corner (SuperPoint dense descriptor sampled at the corner, PCA from map descriptors) at 12 rotation
+banks for the query; (A) a vote candidate passes only if its 3 corner pairs agree in the code (bank chosen by the
+candidate's heading); (B) each hypothesis of the merged list is ordered by its count of code-confirmed corner pairs.
+
+| 2,460 km2, 204 tune queries | True place in the list | First | Causal decision: found / near / wrong / control |
+|---|---|---|---|
+| Reference with the second geometric check | 187 | 178 | 164 / 2 / 0 / 0 |
+| Reference vote, list ordered by the code count (B) | 187 | 186 | 181 / 2 / 0 / 1 |
+| Dense corners, code test (A) and code count (B) | 203 | 203 | 184 / 1 / 0 / 0 (a later view allowed: 202 / 1 / 0 / 0) |
+
+The true place is first for 203 of 204 also at 100 and 625 km2. Voting candidates 13.7 M per query (reference
+145.5 M), but the lookup still enumerates all candidates before the test (1.4 G), so the time does not fall yet
+(not timed on an idle machine). Carried map: dense corners 0.7 GB plus codes 0.9 GB. SuperPoint weights are
+non-commercial. All choices on the tune part: the next step is the frozen variant on the development flights.
