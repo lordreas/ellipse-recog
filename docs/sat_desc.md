@@ -13,7 +13,40 @@ without a matcher network?
 
 ## 0. Summary
 
-SUMMARY_PLACEHOLDER
+**Main result (tune part, 204 single images, 2,460 km2).** A 32-byte code per corner (the SuperPoint dense
+descriptor at 0.5 m per pixel, sampled at the Harris corner, reduced by a PCA of map descriptors) used to confirm the
+pairs of the count of each hypothesis puts the true place first for 186 queries instead of 97 (after the vote and the
+count; 178 after the second geometric check) and in the best 300 for 187 instead of 179. The vote is unchanged; the
+codes are compared only for the corner pairs that the pose of a hypothesis predicts, in the rotation bank that its
+heading selects. Decision without images on this order (tail rule 1e-3, threshold from the tune control): one view
+176 (reference 139), causal 181 (164), a later view allowed 183 (177); 0 wrong place; 1 answer of 204 on the
+not-in-map control (a look-alike 17 km away; 0 with the threshold above the largest control score: 171 / 177 / 182).
+
+| 2,460 km2, tune | True first | In the best 300 | One view | Causal | Later view | Map | Time per query |
+|---|---|---|---|---|---|---|---|
+| reference: vote + count (tail order) | 97 | 179 | | | | 1.0 GB corners | 3.06 s vote |
+| reference + second geometric check | 178 | 179 | 139 / 0 / 0 / 0 | 164 / 2 / 0 / 0 | 177 / 2 / 0 / 0 | 1.0 GB | + 0.81 s |
+| **reference vote + descriptor count (1/64)** | **186** | **187** | **176 / 1 / 0 / 1** | **181 / 2 / 0 / 1** | **183 / 2 / 0 / 1** | + 0.9 GB codes | + 0.09 s (1 thread) + query codes |
+| learned baseline MegaLoc + LightGlue (`docs/sat_baseline_lr.md`), K = 100 / 300 tiles | 60 (tile at rank 1) | 199 (pose in K = 300) | 178 / 196 (K = 100 / 300), 1 near, 0 wrong, 0 control | | | 26.3 GB | 3.8 / 11.3 s |
+
+(found / near / wrong place / control answers.)
+
+- **D1.** Repeated corners per image grow almost linearly with the density (17 / 54 / 143 / 447 above chance with the
+  direction test at 5,000 / 12,000 / 30,000 / 100,000 per km2), but chance grows faster. SuperPoint key points repeat
+  worse than Harris (detector stays Harris).
+- **D2.** Sampled at the Harris corners, the SuperPoint dense descriptor at 0.5 m is strongly selective across drone
+  and satellite without a matcher's context: after the direction test a 32-byte code keeps 92% of the true pairs at
+  1/16 and 86% at 1/64 of the chance pairs (7.5 bits at 80% kept). DINOv2 and MegaLoc patch features are weak (2.5-3.5
+  bits raw, under 2 bits as 32-byte codes). Without rotation handling the SuperPoint code is useless (0.8 bits); 12
+  rotation banks chosen by the hypothesis heading come within 0.7 bits of the exact heading.
+- **D3.** In the vote model the test removes the chance competition of the vote (the 512th chance bin falls from 9 to
+  0-1 votes; 201-204 of 204 true bins verified for every construction): the model saturates and cannot say what
+  matters at 2,460 km2, the order of the verified hypotheses.
+- **D4 (B).** The order was the loss; the descriptor count of the hypotheses removes it at every map size (true
+  first 186 at 100, 625 and 2,460 km2). The remaining 17 queries are lost in the vote (their true bin is not
+  verified); they are the low-repeat images (7 repeated 5,000-per-km2 corners against 19), but they still have 36
+  repeated dense corners against 4.8 by chance.
+D4A_SUMMARY
 
 ## 1. D1: repeated points per image (ORACLE)
 
@@ -237,6 +270,9 @@ control answers there) before the 625 and 2,460 km2 runs.
   the true place is first for 186 queries instead of 97 after the vote, and 178 after the second geometric check;
   in the best 300 for 187 instead of 179. The first place no longer falls with the map size: what the area still costs
   is the decision threshold (45.7 at 100 km2, 61.9 at 2,460 km2), not the order.
+- Margin at 2,460 km2 (1/64; medians over the 187 queries with the true place in the list): the true place counts 57
+  pairs, 48 of them confirmed by the codes (86%), tail 118 (10th percentile 71); the best hypothesis more than 50 m
+  away counts 32 pairs, 12 confirmed (38%), tail 24 (90th percentile 36, largest 68).
 - The geometric count alone at the same poses (`c_geo`, the engine's count recomputed) orders as the stored list (96 /
   126 / 160 first): the gain is the descriptor test of each counted pair, not a new count.
 - **Decision without images at 2,460 km2 (1/64): one view 176 (reference 139), causal 181 (164), a later view 183
