@@ -26,7 +26,7 @@ not-in-map control (a look-alike 17 km away; 0 with the threshold above the larg
 |---|---|---|---|---|---|---|---|
 | reference: vote + count (tail order) | 97 | 179 | | | | 1.0 GB corners | 3.06 s vote |
 | reference + second geometric check | 178 | 179 | 139 / 0 / 0 / 0 | 164 / 2 / 0 / 0 | 177 / 2 / 0 / 0 | 1.0 GB | + 0.81 s |
-| **reference vote + descriptor count (1/64)** | **186** | **187** | **176 / 1 / 0 / 1** | **181 / 2 / 0 / 1** | **183 / 2 / 0 / 1** | + 0.9 GB codes | + 0.09 s (1 thread) + query codes |
+| **reference vote + descriptor count (1/64)** | **186** | **187** | **176 / 1 / 0 / 1** | **181 / 2 / 0 / 1** | **183 / 2 / 0 / 1** | + 0.92 GB codes | + 0.09 s (1 thread) + query codes |
 | learned baseline MegaLoc + LightGlue (`docs/sat_baseline_lr.md`), K = 100 / 300 tiles | 60 (tile at rank 1) | 199 (pose in K = 300) | 178 / 196 (K = 100 / 300), 1 near, 0 wrong, 0 control | | | 26.3 GB | 3.8 / 11.3 s |
 
 (found / near / wrong place / control answers.)
@@ -83,8 +83,8 @@ point at least 200 m from the true nadir point). Medians per image:
   447 above chance per image from 5,000 to 100,000 per km2), while the share repeated grows slowly (0.49 -> 0.93 at
   3 m) and the chance share faster (0.14 -> 0.80). The evidence per image is not capped by the corners; it is capped
   by the chance coincidences, which a denser set brings in faster than true ones (chance with direction: 1.1 -> 222).
-- The direction test removes about 80% of the chance points and keeps 80-90% of the true ones up to 30,000 per km2;
-  at 100,000 per km2 it keeps 61% of the true ones (the corners of a dense set lie on weaker edges).
+- The direction test removes 76-78% of the chance points at every density and keeps 90 / 83 / 75 / 61% of the true
+  ones at 5,000 / 12,000 / 30,000 / 100,000 per km2 (the corners of a dense set lie on weaker edges).
 - SP key points repeat worse than Harris at the same density (12 against 21 at 5,000 per km2; as the learned
   detectors of `docs/sat_features.md` B.1). The detector stays Harris (H2).
 - Per flight line (15 lines of 2-50 images, a new line at a turn of the travel direction above 30 deg): Harris 5,000
@@ -157,8 +157,8 @@ DINOv2 and MegaLoc depend little on the rotation (none 2.4-2.8 against 2.6-3.3 b
   banks (30 deg) reach the exact heading within 0.7 bits; 8 banks lose 2 bits.
 - A PCA of the map descriptors alone gives better 32-byte codes than a PCA of both domains (7.5 against 6.5 bits):
   no query descriptor is needed to build the codes.
-- Independent of the direction test? On all pairs (without it) the SP 0.5 m code gives 7.7 bits at 80% (`filter =
-  all` rows): the descriptor bits add to the direction bits.
+- The descriptor bits add to the direction bits: on all pairs (without the direction test) the SP 0.5 m code gives
+  7.7 bits at 80% (`filter = all` rows), as after it.
 
 **Thresholds of the stores** (`scripts/aerial/ds_thr.py`, `desc/thr_sp50_m32.json`, `results/ds-thr.csv`): cosine of
 the 8-bit codes, 12 banks, after the direction test. This is the one value of the method that the truth sets (on
@@ -223,17 +223,18 @@ reference run `ky_h24800_p5o200_dircd12k_h25_kbL_t12q4k_b512` on the same nested
 **Stores** (`scripts/aerial/ds_mapdesc.py`; no truth, no query image): SP 0.5 m dense descriptors of the satellite
 raster (windows of 512 m plus 32 m, read at map + the calibration shift as every satellite reader of the demo),
 sampled at every corner of the 5,000 per km2 vote set (11,838,151) and of the 12,000 per km2 count set (28,594,731),
-32-byte codes of the map PCA. Size: 379 MB + 915 MB for 2,460 km2 (0.15 + 0.37 MB per km2; the corners themselves
-are 1.0 GB). Build on the processor (9 threads, other agents' jobs running): 66 minutes for 2,460 km2 (the raster is
-0.6 s per km2 of it; the network on a GPU would take a small part of the rest). Query codes: 12 rotation banks
+32-byte codes of the map PCA. Size: 0.38 GB + 0.92 GB for 2,460 km2 (0.15 + 0.37 MB per km2; the corners themselves
+are 1.0 GB). Build on the processor (9 threads, other agents' jobs running; the GPU was held by other agents): 69
+minutes for 2,460 km2. The raster alone takes about 0.6 s per km2; on a GPU the network would be a small part. Query codes: 12 rotation banks
 (30 deg) of the drone image at 0.5 m, sampled at the query corners: 1.3 s per query on 2 processor threads, about
 50 ms on the GPU (D2 timing: 4.2 ms per canvas).
 
 **Map size on disk at 2,460 km2** (per km2 in brackets): reference pieces (5,000-per-km2 corners, triples with 200 m
-overlap) 7.0 GB (2.85 MB), dense count set 0.69 GB (0.28 MB); codes of the dense corners 0.87 GB (0.36 MB), codes of
-the vote corners 0.36 GB (0.15 MB). Variant (B) adds the dense codes (+0.36 MB per km2); (A) `f8` adds the vote
+overlap) 7.0 GB (2.85 MB), dense count set 0.69 GB (0.28 MB); codes of the dense corners 0.92 GB (0.37 MB), codes of
+the vote corners 0.38 GB (0.15 MB). Variant (B) adds the dense codes (+0.37 MB per km2); (A) `f8` adds the vote
 codes (+0.15 MB); `d12f8` replaces the pieces by those of the dense corners (373.6 million triples with overlap
-against 220 million; 12 GB, 4.9 MB per km2) and needs only the dense codes.
+against 220 million; 12 GB, 4.9 MB per km2) and needs only the dense codes (the vote corners are then the count
+corners).
 
 ### 4.1 (B) The descriptor count orders the hypotheses
 
