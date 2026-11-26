@@ -131,7 +131,7 @@ def cmd_time(a):
             tmin = sum(np.min(P[p][f'tot_{mode}'][sub], 1) for p in pcs)          # (51,) sum of per-piece minima
             tmed = sum(np.median(P[p][f'tot_{mode}'][sub], 1) for p in pcs)
             smin = sum(np.min(P[p][f'stage_{mode}'][sub], 1) for p in pcs)        # (51, S)
-            tA = sum(P[p][f'tot_{mode}'][:, 0] for p in pcs)                        # (204,) pass A, one run
+            tA = sum(P[p][f'tot_{mode}'][:, 0] for p in pcs)                        # pass A, one run (NaN: not run)
             if mode == 'after':
                 tmin, tmed, tA = tmin + qs_min[sub], tmed + qs_med[sub], tA + qsz['ms'][:, 0]
             for i, q in enumerate(sub):
@@ -148,18 +148,18 @@ def cmd_time(a):
             load_all = sum(load_parts.values())
             maps.append(dict(P=size, area_km2=size * 25 if size < 100 else 2460, mode=mode,
                              total_min_ms=float(np.median(tmin)), total_median_ms=float(np.median(tmed)),
-                             passA_one_run_ms=float(np.median(tA)),
+                             passA_one_run_ms=float(np.nanmedian(tA)),
                              stage_sum_min_ms=float(np.median(smin.sum(1) + (qs_min[sub] if mode == 'after' else 0))),
                              query_once_ms=float(np.median(qs_min[sub])) if mode == 'after' else 0.0,
                              load_s=load_all - (load_parts['chance_s'] if mode == 'after' else 0.0),
                              chance_s=load_parts['chance_s'],
                              gpu_map_gb=sum(P[p]['L']['gpu_alloc_bytes'] for p in pcs) / 2 ** 30,
                              gpu_map_piece_mb_max=max(P[p]['L']['gpu_alloc_bytes'] for p in pcs) / 2 ** 20,
-                             work_mb_median=float(np.median(work)), work_mb_max=float(np.max(work)),
+                             work_mb_median=float(np.nanmedian(work)), work_mb_max=float(np.nanmax(work)),
                              query_side_mb_all=float(qsz['bytes'].sum() / 2 ** 20),
                              loadavg_min=float(la.min()), loadavg_median=float(np.median(la)), loadavg_max=float(la.max()),
                              same_as_stored=int(sum(P[p][f'same_{mode}'].sum() for p in pcs)),
-                             piece_queries=int(len(pcs) * len(P[pcs[0]][f'same_{mode}']))))
+                             piece_queries=int(sum(np.isfinite(P[p][f'tot_{mode}'][:, 0]).sum() for p in pcs))))
             st = dict(P=size, mode=mode)
             for k, s in enumerate(stages):
                 st[s] = float(np.median(smin[:, k]))
@@ -261,14 +261,9 @@ def decide_one(label: str, B: int, strip: int, stats: str, source: str, rescored
 def cmd_decide(a):
     if a.tag == 'stored':                              # the stored 512-bin lists (same code, for the comparison)
         s = STORED[a.strip]
-        times = None
-        if a.strip == 0 and os.path.exists(f'{SPEED}/sp-time/0044.npz'):   # the after mode of sp_time (pass A)
-            _, P, qsz = load_time('sp-time')
-            if len(P) == 100:
-                ms = sum(P[p]['tot_after'][:, 0] for p in P) + qsz['ms'][:, 0]
-                times = (ms, qsz['ms'][:, 0], len(P))
-        if a.strip == 3 and len(glob.glob(f'{RUNS}/sp_b512_s3/s3/[0-9]*.npz')) == 100:   # the 512-bin strips run
-            times = run_times('sp_b512_s3', 3)
+        times = None                                   # the time of the full 512-bin run with the speed options
+        if len(glob.glob(f'{RUNS}/sp_b512_s{a.strip}/s{a.strip}/[0-9]*.npz')) == 100:
+            times = run_times(f'sp_b512_s{a.strip}', a.strip)
         decide_one(f'stored512-s{a.strip}', 512, a.strip, s['stats'], s['list'], s['rescored'], times)
         return
     S = f's{a.strip}'

@@ -4,8 +4,9 @@ section 9; TUNE PART ONLY).
 One process loads the pieces of the 2,460 km2 map one at a time (the stored piece files, 200 m overlap; the load is
 timed by part as in ``sc_run.load_piece``) and runs the tune queries on each with ``pieces.run_piece`` in two modes:
 - before: the defaults (the query side made for every piece, the decision terms of today's rule);
-- after: ``terms=False``, ``query=QuerySide`` (the query side made once per query, at the first piece) and
-  ``local_mask=True`` (the cell mask of the regroup filter on the cells near each group).
+- after: ``terms=False`` and ``query=QuerySide`` (the query side made once per query, at the first piece).
+  (The first pass, tag ``sp-time`` at commit bcda5c8, also had ``local_mask=True``, a local cell mask of the regroup
+  filter; it was slower and was removed.)
 The piece load "after" is the load without the chance table (``PieceEngine(chance=False)`` leaves out that step only).
 
     LOCK=/home/leonard/git/ellipse-recog/scripts/tools/gpu_lock.sh
@@ -60,13 +61,14 @@ def run(pe, r, B, mode, qs, stage_ms=None):
                          stage_ms=stage_ms)
     else:
         o = PC.run_piece(pe, PC.lift(r['q']), B, 'stable', pre, qdir=r['qdir'], count_q=(r['cq'], r['cqd']),
-                         terms=False, query=qs, local_mask=True, stage_ms=stage_ms)
+                         terms=False, query=qs, stage_ms=stage_ms)
     return o, o['gpu_peak'] - a0 / 2 ** 20
 
 
-def same_groups(packed: dict, ref, qi: int) -> bool:
+def same_groups(packed: dict, ref, qi: int, k_: int | None = None) -> bool:
+    """Group arrays of query qi (row k_ of ``packed``, default qi) equal to those of the stored run."""
     for k in GKEYS:
-        a, b = packed[k][qi], ref[k][qi]
+        a, b = packed[k][qi if k_ is None else k_], ref[k][qi]
         if a.dtype != b.dtype or not np.array_equal(a, b, equal_nan=a.dtype.kind == 'f'):
             return False
     return True
@@ -82,6 +84,8 @@ def main():
     ap.add_argument('--B', type=int, default=512)
     ap.add_argument('--limit', type=int, default=0, help='first queries only (smoke test)')
     ap.add_argument('--gpu-gb', type=float, default=10.0)
+    ap.add_argument('--timing-only', action='store_true',
+                    help='pass A on the timing subset only (identity of those), no piece run written')
     a = ap.parse_args()
     cfg, run_ = load_config(a.config)
     meta_ref = json.load(open(f'{OUT}/pieces_runs/{REF}/meta.json'))
@@ -99,11 +103,12 @@ def main():
     odir = f'{OUT}/speed/{a.tag}'
     rdir = f'{OUT}/pieces_runs/{a.tag}'                # the after-mode groups as a piece run (for pc_order)
     os.makedirs(odir, exist_ok=True)
-    os.makedirs(f'{rdir}/s0', exist_ok=True)
-    json.dump(dict(meta_ref, tag=a.tag, no_terms=True, shared_query=True, local_mask=True,
-                   written_by='sp_time.py'), open(f'{rdir}/meta.json', 'w'), indent=1)
+    if not a.timing_only:
+        os.makedirs(f'{rdir}/s0', exist_ok=True)
+        json.dump(dict(meta_ref, tag=a.tag, no_terms=True, shared_query=True, written_by='sp_time.py'),
+                  open(f'{rdir}/meta.json', 'w'), indent=1)
     qref = np.load(f'{OUT}/pieces_runs/{REF}/s0/queries.npz')
-    if not a.limit:
+    if not a.limit and not a.timing_only:
         assert np.array_equal(qref['frame'], [r['frame'] for r in Qs])
         shutil.copyfile(f'{OUT}/pieces_runs/{REF}/s0/queries.npz', f'{rdir}/s0/queries.npz')
     json.dump(dict(vars(a), map_dir_pieces=d, half=half, frames=[int(r['frame']) for r in Qs], subset=sub,
@@ -146,23 +151,26 @@ def main():
         same = {m: np.zeros(nq, np.int8) for m in MODES}
         res = {m: [] for m in MODES}
         tA = time.perf_counter()
-        for qi, r in enumerate(Qs):                    # pass A: all queries, both modes, identity with the stored run
+        qA = sub if a.timing_only else list(range(nq))
+        for qi in qA:                                  # pass A: all queries, both modes, identity with the stored run
             for mode in MODES:
-                o, w = run(pe, r, a.B, mode, shared[qi])
+                o, w = run(pe, Qs[qi], a.B, mode, shared[qi])
                 tot[mode][qi, 0], work[mode][qi] = o['ms'], w
                 res[mode].append(o)
         tA = time.perf_counter() - tA
         packed = {m: pack(res[m], a.B) for m in MODES}
         for m in MODES:
-            for qi in range(nq):
-                same[m][qi] = int(same_groups(packed[m], ref, qi))
-        arr = packed['after']
-        arr['frame'] = np.array([r['frame'] for r in Qs])
-        info = dict(p=p, load_s=sum(v for k, v in L.items() if k.endswith('_s') and k != 'chance_s'),
-                    n_tuples=L['n_tuples'], no_terms=True, shared_query=True, local_mask=True)
-        np.savez(f'{rdir}/s0/{p:04d}.tmp.npz', info=json.dumps(info, default=float), **arr)
-        os.replace(f'{rdir}/s0/{p:04d}.tmp.npz', f'{rdir}/s0/{p:04d}.npz')
-        del res, packed, arr
+            for k_, qi in enumerate(qA):
+                same[m][qi] = int(same_groups(packed[m], ref, qi, k_))
+        if not a.timing_only:                          # the after-mode groups as a piece run (pc_order.py)
+            arr = packed['after']
+            arr['frame'] = np.array([r['frame'] for r in Qs])
+            info = dict(p=p, load_s=sum(v for k, v in L.items() if k.endswith('_s') and k != 'chance_s'),
+                        n_tuples=L['n_tuples'], no_terms=True, shared_query=True)
+            np.savez(f'{rdir}/s0/{p:04d}.tmp.npz', info=json.dumps(info, default=float), **arr)
+            os.replace(f'{rdir}/s0/{p:04d}.tmp.npz', f'{rdir}/s0/{p:04d}.npz')
+            del arr
+        del res, packed
         for rep in range(a.reps):                      # pass B: stage timers; pass C: totals (rep >= 1)
             modes = MODES if rep % 2 == 0 else MODES[::-1]
             for qi in sub:
@@ -185,9 +193,10 @@ def main():
         sa = np.nanmin(stage['after'][sub], 1).sum(1)
         log(f'piece {p}: load {sum(v for k, v in L.items() if k.endswith("_s")):.1f} s (chance table '
             f'{L["chance_s"]:.1f} s), GPU {L["gpu_alloc_bytes"] / 2 ** 20:.0f} MB; pass A {tA:.1f} s; same as stored '
-            f'before {int(same["before"].sum())}/{nq}, after {int(same["after"].sum())}/{nq}; ms median (stage sum, min '
-            f'of {a.reps}) before {np.median(sb):.1f}, after {np.median(sa):.1f}; total median before '
-            f'{np.median(np.nanmin(tot["before"][sub], 1)):.1f}, after {np.median(np.nanmin(tot["after"][sub], 1)):.1f}; '
+            f'before {int(same["before"].sum())}/{len(qA)}, after {int(same["after"].sum())}/{len(qA)}; ms median '
+            f'(stage sum, min of {a.reps}) before {np.median(sb):.1f}, after {np.median(sa):.1f}; total median before '
+            f'{np.median(np.nanmin(tot["before"][sub], 1)):.1f}, after '
+            f'{np.median(np.nanmin(tot["after"][sub], 1)):.1f}; '
             f'load avg {la0[0]:.2f}, gpu [{gu0}], host peak '
             f'{resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2 ** 20:.2f} GB')
         pe.free()

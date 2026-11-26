@@ -23,15 +23,17 @@ ORDER=(44,45,54,55,34,35,43,46,53,56,64,65,33,36,63,66,24,25,42,47,52,57,74,75,2
        39,60,69,93,96,2,7,20,29,70,79,92,97,1,8,10,19,80,89,91,98,0,9,90,99)
 stamp() { echo "$(date '+%F %T') $* load $(cut -d' ' -f1-3 /proc/loadavg)"; }
 case "$1" in
-  time)
+  time)                                           # TAG=sp-time2 (default); the first pass sp-time was at bcda5c8
+    TAG=${TAG:-sp-time2}
     for k in 0 1 2 3; do
-      stamp "time job $k waits for the lock" >> "$L/sp-time.log"
+      stamp "time job $k waits for the lock" >> "$L/$TAG.log"
       $LOCK exclusive bash -c "echo \"\$(date '+%F %T') time job $k starts, load \$(cut -d' ' -f1-3 /proc/loadavg)\"; \
-        $PY scripts/aerial/sp_time.py --tag sp-time --pieces ${ORDER[$k]}" >> "$L/sp-time.log" 2>&1
+        $PY scripts/aerial/sp_time.py --tag $TAG --pieces ${ORDER[$k]} --timing-only" >> "$L/$TAG.log" 2>&1
     done ;;
   ident)
-    $PYC scripts/aerial/pc_order.py --tags sp-time --B 512 --strip 0 --write sp-time:ordnfa:sp-time > "$L/sp-ident.log" 2>&1
-    $PYC scripts/aerial/sp_tables.py ident | tee -a "$L/sp-ident.log" ;;
+    TAG=${TAG:-sp-time2}
+    $PYC scripts/aerial/pc_order.py --tags $TAG --B 512 --strip 0 --write $TAG:ordnfa:$TAG > "$L/ident-$TAG.log" 2>&1
+    $PYC scripts/aerial/sp_tables.py ident --tag $TAG | tee -a "$L/ident-$TAG.log" ;;
   run)
     B=$2; ST=$3
     if [ "$ST" = 0 ]; then CFG=configs/aerial/standard/single.toml; else CFG=configs/aerial/standard/strips.toml; fi
@@ -40,7 +42,7 @@ case "$1" in
     $LOCK exclusive bash -c "echo \"\$(date '+%F %T') run $TAG starts, load \$(cut -d' ' -f1-3 /proc/loadavg)\"; \
       $PY scripts/aerial/pc_run.py --tag $TAG --half 24800 --size 5000 --overlap 200 --B $B --order stable \
       --strips $ST --config $CFG --map-dir harris05_d5k_ow4 --qvariant d_harris05_d5k_ow4_z19 \
-      --count-variant d_harris05_d12k_ow4_z19 --piece-dirs --gpu-gb 10 --no-terms --shared-query --local-mask; \
+      --count-variant d_harris05_d12k_ow4_z19 --piece-dirs --gpu-gb 10 --no-terms --shared-query; \
       echo \"\$(date '+%F %T') run $TAG ends, load \$(cut -d' ' -f1-3 /proc/loadavg)\"" >> "$L/$TAG.log" 2>&1 ;;
   post)
     B=$2; ST=$3
@@ -59,11 +61,11 @@ case "$1" in
       stamp "post $TAG done"
     } >> "$L/post_$TAG.log" 2>&1 ;;
   p2)                                             # all runs of the bins study, then their evaluation (CPU after
-    for x in "128 0" "256 0" "128 3" "256 3" "512 3"; do    # the GPU runs, so that no own job loads the processor)
-      set -- $x
+    for x in "128 0" "256 0" "512 0" "128 3" "256 3" "512 3"; do   # the GPU runs, so that no own job loads the
+      set -- $x                                                     # processor)
       bash scripts/aerial/sp_chain.sh run "$1" "$2"
     done
-    for x in "128 0" "256 0" "128 3" "256 3" "512 3"; do
+    for x in "128 0" "256 0" "512 0" "128 3" "256 3" "512 3"; do
       set -- $x
       $PYC scripts/aerial/sp_tables.py prefix --tag "sp_b$1_s$2" --B "$1" --strip "$2" | tee -a "$L/sp-prefix.log"
     done
@@ -71,8 +73,11 @@ case "$1" in
       set -- $x
       bash scripts/aerial/sp_chain.sh post "$1" "$2"
     done
-    $PYC scripts/aerial/pc_order.py --tags sp_b512_s3 --B 512 --strip 3 --write sp_b512_s3:ordnfa:sp_b512_s3 \
-      > "$L/post_sp_b512_s3.log" 2>&1
-    $PYC scripts/aerial/sp_tables.py listcmp --tag sp_b512_s3 --B 512 --strip 3 | tee -a "$L/sp-prefix.log" ;;
+    for x in "512 0" "512 3"; do                  # the 512-bin runs: their lists against the stored lists
+      set -- $x
+      $PYC scripts/aerial/pc_order.py --tags "sp_b$1_s$2" --B 512 --strip "$2" --write "sp_b$1_s$2:ordnfa:sp_b$1_s$2" \
+        > "$L/post_sp_b$1_s$2.log" 2>&1
+      $PYC scripts/aerial/sp_tables.py listcmp --tag "sp_b$1_s$2" --B 512 --strip "$2" | tee -a "$L/sp-prefix.log"
+    done ;;
   *) echo "unknown step $1"; exit 2 ;;
 esac

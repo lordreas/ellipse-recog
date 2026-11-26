@@ -680,14 +680,9 @@ class PieceEngine:
         torch.cuda.empty_cache()                       # the build's temporaries back to the shared GPU (agent key)
         self.load_s = time.perf_counter() - t0
 
-    def cell_mask(self, centres: np.ndarray, D: float, local: bool = False):
+    def cell_mask(self, centres: np.ndarray, D: float):
         """(cells,) bool on the GPU: the filter cells within D of one of the centres (x, y), conservatively (cell
-        centre within D plus half the cell diagonal).
-
-        ``local`` (option, off by default; agent "speed", 2026-11-26): the same test on the cells of a square around
-        each centre only (side 2 r plus 4 cells: every cell whose centre is within r lies inside it), all centres in
-        one set of kernels instead of a test of every cell of the piece per 16 centres. The test is the same float64
-        expression on the same cell centres, so the mask is the same."""
+        centre within D plus half the cell diagonal)."""
         import torch
         nx, ny = int(self.fn[0]), int(self.fn[1])
         r = D + self.fcell * 0.7072
@@ -695,22 +690,8 @@ class PieceEngine:
             ci = self.flo[0] + (np.arange(nx) + 0.5) * self.fcell
             cj = self.flo[1] + (np.arange(ny) + 0.5) * self.fcell
             self._cc = (torch.as_tensor(np.repeat(ci, ny), device='cuda'), torch.as_tensor(np.tile(cj, nx), device='cuda'))
-        cen = np.asarray(centres, np.float64).reshape(-1, 2)
-        c = torch.as_tensor(cen, device='cuda')
+        c = torch.as_tensor(np.asarray(centres, np.float64).reshape(-1, 2), device='cuda')
         m = torch.zeros(nx * ny, dtype=torch.bool, device='cuda')
-        if local:
-            k = int(math.ceil(2 * r / self.fcell)) + 4
-            i0 = np.floor((cen[:, 0] - r - self.flo[0]) / self.fcell - 0.5).astype(np.int64) - 1
-            j0 = np.floor((cen[:, 1] - r - self.flo[1]) / self.fcell - 0.5).astype(np.int64) - 1
-            d = np.arange(k)
-            ii = i0[:, None, None] + d[None, :, None] + np.zeros((1, 1, k), np.int64)          # (n, k, k)
-            jj = j0[:, None, None] + d[None, None, :] + np.zeros((1, k, 1), np.int64)
-            inb = (ii >= 0) & (ii < nx) & (jj >= 0) & (jj < ny)
-            cid = torch.as_tensor((np.clip(ii, 0, nx - 1) * ny + np.clip(jj, 0, ny - 1))[inb], device='cuda')
-            own = torch.as_tensor(np.nonzero(inb)[0], device='cuda')                            # centre of each test
-            hit = ((self._cc[0][cid] - c[own, 0]) ** 2 + (self._cc[1][cid] - c[own, 1]) ** 2) <= r * r
-            m[cid[hit]] = True
-            return m
         for k in range(0, len(c), 16):
             cc = c[k:k + 16]
             m |= (((self._cc[0][None] - cc[:, :1]) ** 2 + (self._cc[1][None] - cc[:, 1:]) ** 2) <= r * r).any(0)
@@ -731,7 +712,7 @@ class PieceEngine:
         torch.cuda.empty_cache()
 
 
-def _verify(pe, x, pool, cand, ok, gk, N: int, mem=None, cid=None, D: float = 0.0, local_mask: bool = False):
+def _verify(pe, x, pool, cand, ok, gk, N: int, mem=None, cid=None, D: float = 0.0):
     """Members, pooled fit, regroup, count and final fit of the bins ``gk`` (at most 64), as ``run_compact``.
     Compacted lists (same result, the stages do not depend on the order of the candidates): ``mem`` the candidates
     of the chosen bins (rows of cand), ``cid`` the filter cell of the first map object of every candidate; the regroup
@@ -763,8 +744,8 @@ def _verify(pe, x, pool, cand, ok, gk, N: int, mem=None, cid=None, D: float = 0.
     else:
         gp = gpose.cpu().numpy()
         use = gp[:, 0] >= 3
-        sel = pe.cell_mask(gp[use][:, 10:12], D, local_mask)[cid] if use.any() else \
-            torch.zeros(len(cand), dtype=torch.bool, device=cand.device)
+        sel = pe.cell_mask(gp[use][:, 10:12], D)[cid] if use.any() else torch.zeros(len(cand), dtype=torch.bool,
+                                                                                         device=cand.device)
         cr, orr = cand[sel], ok[sel]
     rcap = max(1, min(len(cr), be.member_cap))
     while True:
@@ -876,8 +857,7 @@ class QuerySide:
 def run_piece(pe: PieceEngine, x_np: np.ndarray, B: int, order: str = 'stable', prefixes=(8, 32, 128, 512),
               truth=None, oracle_count: bool = False, compact: bool = True, chooser: str = 'lattice',
               qdir: np.ndarray | None = None, n_running: int = 32, count_q=None, batch: int = BATCH,
-              terms: bool = True, query: QuerySide | None = None, local_mask: bool = False,
-              stage_ms: dict | None = None) -> dict:
+              terms: bool = True, query: QuerySide | None = None, stage_ms: dict | None = None) -> dict:
     """One query on one piece: all candidates, both vote grids, ``B`` chosen bins verified in batches of 64.
     ``truth`` = (R_true (2, 2), t_true (2,)) for the oracle numbers (never used by the method's steps): the votes of
     the true bin (the best bin within one cell and one heading step of the truth), the number of bins with more votes,
@@ -890,8 +870,6 @@ def run_piece(pe: PieceEngine, x_np: np.ndarray, B: int, order: str = 'stable', 
       does not read them. The chance table of the piece is then not needed either (``PieceEngine(chance=False)``).
     - ``query``: the query side made once for this query (:class:`QuerySide`, built with any piece of the same
       config); ``qdir`` and ``count_q`` are then not read. ``ms`` then does not hold the query side (``query.ms``).
-    - ``local_mask``: the cell mask of the regroup filter tests only the cells near each group
-      (``PieceEngine.cell_mask(local=True)``; the same mask).
     - ``stage_ms``: a dict; the time of every stage (ms) is added to it, with a synchronisation after each stage
       (measurement only; about 2% slower)."""
     import torch
@@ -1003,8 +981,7 @@ def run_piece(pe: PieceEngine, x_np: np.ndarray, B: int, order: str = 'stable', 
     if not 1 <= batch <= 255:
         raise ValueError("batch: 1 to 255 groups")
     for s in range(0, G, batch):
-        o, v, _, (a_, b_) = _verify(pe, x, pool, cand, ok, gkey[s:s + batch].contiguous(), N, mem, cid, D,
-                                    local_mask)
+        o, v, _, (a_, b_) = _verify(pe, x, pool, cand, ok, gkey[s:s + batch].contiguous(), N, mem, cid, D)
         nm, nr = nm + a_, nr + b_
         outs.append(o)
         vts.append(v)

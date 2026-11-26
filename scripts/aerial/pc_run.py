@@ -189,8 +189,6 @@ def main():
                     help='the query side (query triples, descriptors, key ranges, count-set tensors) once per query '
                          '(pieces.QuerySide, kept on the GPU for the run), not once per piece; its time per query is '
                          'stored as ms_query in s<strip>/queries.npz')
-    ap.add_argument('--local-mask', action='store_true',
-                    help='the cell mask of the regroup filter on the cells near each group only (same mask)')
     a = ap.parse_args()
     area = MD.get(a.area)
     if area is MD.AMTOWN:
@@ -262,7 +260,7 @@ def main():
                 lo=grid.lo.tolist(), hi=grid.hi.tolist(), map_dir_pieces=mdir,
                 prefixes=[p for p in PREFIXES if p <= a.B])
     json.dump(meta, open(f'{rdir}/meta.json', 'w'), indent=1)
-    meta.update(no_terms=a.no_terms, shared_query=a.shared_query, local_mask=a.local_mask)
+    meta.update(no_terms=a.no_terms, shared_query=a.shared_query)
     json.dump(meta, open(f'{rdir}/meta.json', 'w'), indent=1)
     first = True
     shared = {}                                        # --shared-query: strip -> list of QuerySide (built once)
@@ -339,7 +337,7 @@ def main():
                                         truth=(r["R"], r["t"]),
                                         oracle_count=inside or a.single, compact=not a.no_compact, chooser=a.chooser,
                                         qdir=r['qdir'], count_q=(r['cq'], r['cqd']) if a.count_variant else None,
-                                        batch=a.batch, terms=not a.no_terms, local_mask=a.local_mask,
+                                        batch=a.batch, terms=not a.no_terms,
                                         query=shared[st][qi] if st in shared else None))
             arr = pack(res, a.B)
             arr['frame'] = np.array([r['frame'] for r in Qs[st]])

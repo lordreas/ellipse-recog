@@ -101,8 +101,7 @@ def test_lattice_choose_equals_the_kernel():
 
 def test_speed_options_keep_the_groups():
     """run_piece options of the agent "speed" (2026-11-26): the query side made once (QuerySide, built with another
-    piece), no decision terms (terms=False, PieceEngine chance=False) and the local cell mask give the same groups as
-    the default; the local cell mask equals the full one."""
+    piece) and no decision terms (terms=False, PieceEngine chance=False) give the same groups as the default."""
     torch = pytest.importorskip('torch')
     if not torch.cuda.is_available():
         pytest.skip('no GPU')
@@ -137,19 +136,13 @@ def test_speed_options_keep_the_groups():
     best = []
     for (e_ref, e_new) in engines:
         ref = run_piece(e_ref, lift(q), 128, qdir=qd, count_q=(q, qd))
-        new = run_piece(e_new, lift(q), 128, qdir=qd, count_q=(q, qd), terms=False, query=shared, local_mask=True)
+        new = run_piece(e_new, lift(q), 128, qdir=qd, count_q=(q, qd), terms=False, query=shared)
         assert ref['chosen'] == new['chosen'] > 0
         for k in ('g_count', 'g_votes', 'g_pairs', 'g_t', 'g_head', 'g_bvotes', 'g_key', 'g_count_geo'):
             assert np.array_equal(ref[k], new[k], equal_nan=k in ('g_t', 'g_head')), k
         assert (ref['top'] >= 0).any() and (new['top'] == -1).all() and (new['rt_idx'] == -1).all()
         best.append(int(ref['g_count'].max()))
     assert best[0] >= 20 > best[1]                     # the query's place is in piece 0 only
-    pe = engines[0][1]                                 # the local cell mask equals the full one
-    for n, D in ((1, 30.0), (7, 153.0), (64, 260.0)):
-        cen = rng.uniform(-300, 900, (n, 2))           # also centres outside the piece
-        cen[0] = rng.uniform(100, 500, 2)
-        assert torch.equal(pe.cell_mask(cen, D), pe.cell_mask(cen, D, local=True))
-        assert pe.cell_mask(cen, D).any()
 
 
 def test_local_term_factor_option():
