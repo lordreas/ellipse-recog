@@ -1,6 +1,6 @@
 # Scans on the other carriageway of the freeway: where they are lost, and the satellite lessons (agent "fwopp", 2026-11-26)
 
-Status (2026-11-26, 11:40): F1, F2a-F2e done on the tuning part; F3 below. Nothing was run on the held-out part.
+Status (2026-11-26, 12:25): F1, F2a-F2e done on the tuning part; F3 below. Nothing was run on the held-out part.
 Every count below can be recounted from the per-scan tables `data/work/demos/limits/tables/fo-*.csv` (section 12).
 
 ## Summary
@@ -48,8 +48,8 @@ the lists, on a GPU shared with other agents) + the check on one CPU thread):
 | c: two scans on the reference | 404 / 4 / 0 / 592 | not run | not run | not run | + 24 us |
 | c: two scans on the union b | 624 / 2 / 0 / 374 | 0 false agreements | 514 | 0 | + 24 us |
 | d1: query cap 4,096, then the union b | 621 / 2 / 0 / 377 | 0 | 513 | 0 | 73 ms + 0.16 s |
-| d2: 12 query neighbours, cap 4,096, then the union b | 620 / 2 / 0 / 378 | 0 | D2_SAME | D2_E | 80 ms + 0.16 s |
-| d3: lookup tolerance 1.0 m, then the union b | 582 / 2 / 0 / 416 | 0 | D3_SAME | D3_E | 72 ms + 0.16 s |
+| d2: 12 query neighbours, cap 4,096, then the union b | 620 / 2 / 0 / 378 | 0 | 514 | 0 | 80 ms + 0.16 s |
+| d3: lookup tolerance 1.0 m, then the union b | 582 / 2 / 0 / 416 | 0 | 514 | 0 | 72 ms + 0.16 s |
 | d13: query cap 4,096 and tolerance 1.0 m, then the union b | 596 / 2 / 0 / 402 | 0 | 513 | 0 | 276 ms + 0.16 s |
 | e: shape term in the check (c2), union b | 545 / 2 / 0 / 453 | 0 | 514 | 0 | as b |
 | **best: d1 + union b + two scans (c)** | **670 / 2 / 0 / 328** | **0** | **514** | **0** | 73 ms + 0.16 s |
@@ -363,8 +363,9 @@ tolerance adds fewer true votes than the larger cap. The lookup tolerance needs 
 - The control removes the objects within 300 m of the truth from the lookup, the count and the checks, but does not
   rebuild the map triples at the edge of the removed zone, and the chance table of the decision is that of the full
   map. Both affect only places 200-400 m from the truth.
-- The guards of d2, d3 and d13 were not run (only of the best variant); the two-scan rule on the reference has no
-  control list.
+- Guards were run for every list variant with the check (union, N = 64): same direction 513-514 found of 517, set E
+  0 answers in every case. The two-scan rule on the reference has no control list and no guard run; the two-scan rule
+  was run on the guards for the 512-bin union and for d1 only.
 - The check's four values (sigma, sigma_z, two priors) were read from ORACLE statistics of the tuning part, not
   searched; the shape table of c2 was read from ORACLE pairs.
 - Times were measured on a GPU shared with other agents and with three CPU processes running; the check is Python
