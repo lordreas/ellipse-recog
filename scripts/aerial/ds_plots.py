@@ -83,15 +83,22 @@ def d4():
     area = {4: 100, 25: 625, 100: 2460}
     ref = pd.read_csv(f'{D.RES}/sc-r1-recall.csv')
     ref = ref[(ref.bins == 'b512') & (ref.thr_kind == 'B') & ref.P.isin(list(area))].sort_values('P')
-    desc = []
-    for P in area:
-        r = pd.read_csv(f'{D.RES}/ds-rs-sc-r1-hyp-b512-P{P}-k64.csv')
-        desc.append(int((r.rank_tail_desc == 0).sum()))
+    def firsts(name):
+        out = []
+        for P in area:
+            f = f'{D.RES}/ds-rs-{name.format(P=P)}-k64.csv'
+            out.append(int((pd.read_csv(f).rank_tail_desc == 0).sum()) if os.path.exists(f) else np.nan)
+        return out
     x = [area[P] for P in ref.P]
     fig, ax = plt.subplots(figsize=(6.4, 4.2))
     ax.plot(x, ref.recall1_count, marker='o', lw=2, color=C[1], label='vote and count (reference)')
     ax.plot(x, ref.recall1_check, marker='o', lw=2, color=C[2], label='vote, count and second geometric check')
-    ax.plot(x, desc, marker='o', lw=2, color=C[0], label='vote and descriptor count (32-byte codes)')
+    ax.plot(x, firsts('sc-r1-hyp-b512-P{P}'), marker='o', lw=2, color=C[0],
+            label='vote and descriptor count (32-byte codes)')
+    ax.plot(x, firsts('ds-hyp1000-ds-f8-P{P}'), marker='o', lw=2, color=C[3],
+            label='vote with the code test, descriptor count')
+    ax.plot(x, firsts('ds-hyp1000-ds-d12f8-P{P}'), marker='o', lw=2, color=C[4],
+            label='dense corners, vote with the code test, descriptor count')
     ax.set_xscale('log')
     ax.set_xticks(x)
     ax.set_xticklabels([f'{v:,}' for v in x])
