@@ -449,8 +449,9 @@ times today's).
 triples with their edge directions and looked up without any appearance; the hypotheses of the vote (a pose each)
 predict, for every query corner, the one map corner it should fall on. A compact learned code per corner (32 bytes,
 the SuperPoint dense descriptor sampled at the Harris corner, reduced by a PCA of map descriptors) then confirms or
-rejects each predicted correspondence, with the rotation bank chosen by the hypothesis' own heading. The descriptor is
-never searched and never indexed: there is no global image descriptor and no retrieval step, no nearest-neighbour
+rejects each predicted correspondence, with the rotation bank chosen by the hypothesis' own heading; the same per-pair
+test on the three corner pairs of every vote candidate (after its own triple fit) removes the chance coincidences of
+the vote, which makes denser corner sets usable. The descriptor is never searched and never indexed: there is no global image descriptor and no retrieval step, no nearest-neighbour
 search in descriptor space, no ratio test and no learned matcher; it is a per-pair test of a correspondence that the
 geometry has already fixed, so a weak, low-dimensional, rotation-banked code is enough. Against "retrieval network
 plus matcher network" (MegaLoc + LightGlue, `docs/sat_baseline_lr.md`) the map holds no image and no image-level
@@ -537,6 +538,12 @@ All under `data/work/demos/aerial/` (not in git):
   tail_desc) and `.csv` (ORACLE ranks per order); re-ordered lists `results/ds-hyp1000-<tag>[-nim]-rts.npz`;
   decisions `results/ni-<tag>-{all,halves,even-thr,odd-thr}-{past,both}[-nim].csv` (one row per query, the columns of
   `ni_decide.py`), `results/ds-decide-<tag>.json`, summary `results/ds-decide-summary.csv`; vote runs
-  `pieces_runs/ds-*/s0/<piece>.npz` (pc_run format plus `cand_dironly`, `cand_desc`, `ms_desc`), per query
-  `results/ds-d4-<tag>-P<P>.csv`, logs `desc/logs/`.
-- Plots: `fig/desc/d1_repeated_points.png`, `fig/desc/d2_selectivity.png`.
+  `pieces_runs/ds-{off,f8,f16,f8h30,f8t16,d12f8,d12off}/s0/<piece>.npz` (pc_run format plus `cand_dironly`,
+  `cand_desc`, `ms_desc`), their groups with tail scores `desc/groups/<tag>/`, per query `results/ds-d4-<tag>-P<P>.csv`
+  (ranks of the reference and the variant, true-bin votes and ranks, candidates, times), their lists
+  `results/ds-hyp1000-<tag>-P<P>[-nim].npz`, the descriptor counts of those lists
+  `results/ds-rs-ds-hyp1000-<tag>-P<P>[-nim]-k64.{npz,csv}` and decisions `results/ni-ds-rs-<tag>-P<P>-k64-*`; dense
+  pieces `pieces/big_d_harris05_d12k_ow4_z19_h24800_s5000_m400_2379da567524_o200/`, dense codes in piece order
+  `desc/map/sp50_m32_h12kbox.npy`; logs `desc/logs/`.
+- Plots: `fig/desc/d1_repeated_points.png`, `fig/desc/d2_selectivity.png`, `fig/desc/d4_first_by_area.png` (true place
+  first against the map area for the reference and the descriptor variants).
