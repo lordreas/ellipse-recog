@@ -162,9 +162,10 @@ DINOv2 and MegaLoc depend little on the rotation (none 2.4-2.8 against 2.6-3.3 b
 
 **Thresholds of the stores** (`scripts/aerial/ds_thr.py`, `desc/thr_sp50_m32.json`, `results/ds-thr.csv`): cosine of
 the 8-bit codes, 12 banks, after the direction test. A threshold is a quantile of the CHANCE pairs only (corners at
-random poses on the map), so it needs no truth: the truth enters only the share of true pairs kept (and the exclusion
-of random poses within 200 m of the true place, which a random pose on a 2,460 km2 map meets with a probability of
-about 5e-5). The strength 1/k is the one choice, made on tune.
+random poses on the map), so in principle it needs no truth: the truth enters only the share of true pairs kept and
+the exclusion of random poses within 200 m of the true place (D2 draws the random poses on the 1.2 km2 flight-area
+map; on the 2,460 km2 map a random pose falls that near with a probability of about 5e-5). The strength 1/k is the one
+choice, made on tune.
 
 | Chance pairs kept | 1/2 | 1/4 | 1/8 | 1/16 | 1/32 | 1/64 |
 |---|---|---|---|---|---|---|
