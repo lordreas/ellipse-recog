@@ -18,3 +18,24 @@ Status: split written down before any run (this section). Results follow below w
   there is a wrong place: the scans lie 7-18 km from the freeway map).
 - Labels (evaluation only): found = within 2 m and 5 deg of the truth; near = other answers within 15 m; wrong place
   = beyond 15 m. No in-map label by distance. ORACLE = a number that uses the truth (diagnosis only).
+
+## Expectations written before the runs (2026-11-26, 10:30)
+
+Seen before writing: the stored group lists of the reference on the tuning part (`runs/lv-ho-fw`, 8 groups per scan):
+619 of the 644 refused scans have no group within 2 m and 5 deg among the 8; 25 have it first (21 refused by the
+ratio, 3 by ratio and bound); 1 has it second. A smoke test of the GPU pass on the first 10 tuning scans: the count at
+the true pose is 38-47 for the 5 refused and the 4 found scans alike; the refused ones have 4-13 votes in the true bin
+against 11-76; one refused scan has the true group first with a count of 19 (the count at the truth 42).
+
+- **F1:** most of the loss lies before the verification: the true vote bin is missing (L) or weak and not chosen (V),
+  together about 600 of the 644 refused scans. I expect more V than L, and the evidence at the truth (count of the
+  pooled fit from the true pose) to be mostly as large as that of found scans: the objects are shared, the triples
+  are not.
+- **F2a (512 bins, no cap, tail order):** the true group enters the list in many more scans (several hundred), but the
+  engine's decision gains little or loses: the ratio test meets more far groups with high counts, and a true group
+  verified from a weak bin keeps a low count. Expected found: within -50 to +50 of the reference.
+- **F2b (refit and soft count both ways, best 64 in tail order, threshold from the control at 1e-3):** the refit
+  recovers the count of weak true groups; a prototype at the true pose (100 tuning scans, oracle) gave score2 median
+  148 against at most -9 for the false groups of the reference lists. Expected: check alone 300-450 found, union with
+  the reference 450-550 found, 0 wrong place, 0-1 control acceptances.
+- **F2c (two scans):** a few tens more on top of the best single-scan variant, 0 wrong place.
