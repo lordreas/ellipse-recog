@@ -3,11 +3,12 @@
 # the Livox Mid-70 bags of ntu_day_01, ntu_day_02, ntu_day_10, their discrete ground truth (pose_inW.csv) and the
 # calibration of the all-terrain vehicle. All files are public on Google Drive (no login); the owner's download quota
 # was exceeded on 2026-11-26, so every missing file is tried every 30 minutes until the end time (default: 30 h).
-# Refuses to download when less than 45 GB would stay free. About 1.05 GB in all.
+# Files go to the external drive (exFAT; coordinator, 2026-11-26 15:3x); no download when that drive has less than
+# 50 GB free (its download limit is 300 GB; about 1.05 GB here). Results stay on the internal disk (data/work).
 #   scripts/tools/mem_run.sh 1 bash scripts/commerge/mcd_fetch.sh
 set -uo pipefail
 cd "$(dirname "$0")/../.."
-ROOT=${MCD_ROOT:-/home/leonard/git/ellipse-recog/data/datasets/mcd}
+ROOT=${MCD_ROOT:-/media/leonard/T9/ellipse-recog/datasets/mcd}
 LOG=/home/leonard/git/ellipse-recog/data/work/demos/commerge/logs/mcd_fetch.log
 END=${END:-$(( $(date +%s) + 30 * 3600 ))}
 declare -A ID=(
@@ -32,7 +33,7 @@ while :; do
     dst=$ROOT/$f
     valid "$dst" && continue
     free_gb=$(df --output=avail -BG "$ROOT" | tail -1 | tr -dc 0-9)
-    if [ "$free_gb" -lt 45 ]; then
+    if [ "$free_gb" -lt 50 ]; then
       echo "$(date +'%F %T') only ${free_gb} GB free: no download" >> "$LOG"; missing=$((missing + 1)); continue
     fi
     mkdir -p "$(dirname "$dst")"

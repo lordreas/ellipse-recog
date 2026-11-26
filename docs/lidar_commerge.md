@@ -27,7 +27,7 @@ Glen Shields validation; our numbers are the stored per-scan results of the same
 | guard: Glen Shields set E against the freeway map | 615 | - | **6 answers** (all false) | 0 answers |
 
 Time per query (median, machine shared with other agents): front part 1.1-1.2 s (SOLiD 14 ms, retrieval 13-16 ms,
-KISS-Matcher 0.95-1.10 s on 4 threads, GICP 0.15-0.43 s); ours 11.5-15.6 ms engine (GPU) plus the object
+KISS-Matcher 0.95-1.10 s on 4 threads, GICP 0.15-0.43 s; 0.55 s on a quieter machine); ours 11.5-15.6 ms engine (GPU) plus the object
 extraction (250-260 ms with the CPU extractor of the stored run; 0.7 ms with the GPU extractor, item L9). Map: front
 part 9.9 MB of descriptors **plus 12.0 GB of keyframe scans** for the registration (209 MB per km); ours 38.8 MB of
 objects (0.68 MB per km), from which the GPU index (357 MB) is built.
@@ -46,7 +46,7 @@ when its top 1 is at the right place, KISS-Matcher gives a found pose in 1,557 o
 true nearest keyframe it registers 93% of the opposite-direction scans at 15-50 m (461 of 495; ORACLE). SOLiD ranks the true
 keyframe of an opposite-direction scan at about 7,000 of 22,003 (median): it carries no place information across the
 carriageway. Commerge's own strength is the exchange: 448 bytes per keyframe and, in the full stage, a few scans for
-one merge (2.9-3.0 MB of scans here, as in the paper's 2.9-3.9 MB on NTU). Our method needs no scan at all: B's
+one merge (3.9-4.6 MB with the descriptors here; the paper reports 2.9-3.9 MB in all on NTU). Our method needs no scan at all: B's
 objects, 12 bytes each, about 2.5 kB per keyframe, give a pose per keyframe, so one merge from all answers costs 2.8-3.0
 MB on Venman and is 0.26-0.31 m accurate. The full matching stage is fragile on this data: on the tune pair its
 registration of the same two submaps gave 1.25, 7.49 and 12.98 m in three runs (8 of 9 further repeats 1.26 m); on the
@@ -167,7 +167,7 @@ their Recall@1 is not defined there; the "right place" column is defined everywh
   answered and found. All other losses (1,182 no answer, 43 wrong place) are wrong retrievals; 57 scans are found from
   a top 1 15-26 m away. The wrong-place answers have 26-60 inliers (median 35): a 57 km freeway repeats its geometry
   well enough for KISS-Matcher.
-- **Overlap of the two methods:** same direction, the front part finds 37 scans that ours does not (ours 1,141 that
+- **Overlap of the two methods:** same direction, the front part finds 37 scans that ours does not (ours 1,182 that
   the front part does not); opposite direction 17 (ours 1,430).
 - **ORACLE diagnosis** (every 10th opposite-direction scan, 579; `cm_oracle.py`, `tables/cm-oracle-fw-opp.csv`):
 
@@ -194,7 +194,10 @@ processes at once, machine shared with other agents (load average 40-100 on 16 c
 | guard | 12.5 (30.5) | 16.3 (33.3) | 1,008 (1,572) | 410 (887) | 1,153 (1,946) |
 | ours (stored run `lv-ho-fw`), same / opposite | extraction 260 / 249 ms (CPU extractor) | | | | engine 11.5 / 15.6 ms (GPU) |
 
-Not measured on the idle machine; the KISS-Matcher time on one pair was 0.37 s with the machine less loaded (14:05).
+With the machine quieter (15:29, load average 5-13; one process, 4 threads; 51 same-direction scans, every 113th of
+the drive, `raw/timing-fa-idle/`): SOLiD 7.9 ms, retrieval 3.9 ms, KISS-Matcher 466 ms (95th percentile 839 ms),
+GICP 53 ms, sum 548 ms median (971 ms). Ours on the idle machine (docs/scale_plan.md 10.2, item L11): engine 7.2 ms
+median on the freeway map. Not an exclusive-lock measurement.
 
 | Method | What the map holds | Size | per km |
 |---|---|---|---|
@@ -328,8 +331,11 @@ caches of the Venman maps 236 MB, source copies 111 MB, SOLiD maps 14 MB, raw ro
 
 ## 8. Running in the background after this report
 
-`scripts/commerge/mcd_fetch.sh` (retry loop, every 30 minutes until 2026-11-27 20:10; at most 1.05 GB; stops below 45
-GB free). Stop it with `pkill -f mcd_fetch.sh`.
+`scripts/commerge/mcd_fetch.sh` (retry loop, every 30 minutes until 2026-11-27 20:10; at most 1.05 GB). Since 15:35
+it writes to the external drive, /media/leonard/T9/ellipse-recog/datasets/mcd/ (exFAT; bags and CSV files only;
+`mcd_lib.MCD` reads from there), and refuses a download when that drive has less than 50 GB free. Nothing had been
+downloaded to data/datasets/mcd (its empty folders were removed). Stop the loop with `pkill -f mcd_fetch.sh`. The relaxed budget (100 GB) changes nothing here: the files are refused, not too large, and
+no pair was cut for space. The Ouster bags of the same sequences (26 GB) are not needed (the paper uses the Livox).
 
 ## 9. Files and commands
 
