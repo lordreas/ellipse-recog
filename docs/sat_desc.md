@@ -411,8 +411,8 @@ times today's).
   second geometric check 186 / 185 / 178), and the decision without images finds more at 2,460 km2 (one view 176
   against 139, causal 181 against 164) with 0 wrong place and 1 control answer.
 - Used as a test of the candidates in the vote (4.2), it removes the chance bins that crowd the verified bins of a
-  piece: at 100 km2 the true bin is verified for 203 (191) and the list holds the true place for 200 (187); with the
-  dense corners as triples, for 204 and 203, and the descriptor count then puts 203 of 204 first.
+  piece: the true bin is verified for 203 (reference 191) and the list holds the true place for 200 (187) at 100 and
+  2,460 km2; with the dense corners as triples, for 204 and 203.
 - Together (dense vote with the test, then the descriptor count): at 2,460 km2 the true place is first for 203 of 204
   (the 204th is the known near pose), and the decision without images finds 170 (one view), 184 (causal) and 202 (a
   later view allowed) against 139 / 164 / 177, with 0 wrong place and 0 control answers. On the same tune queries the
@@ -471,8 +471,13 @@ proposes, the descriptor only verifies.
   fields, villages and forest, where the codes may be more or less selective.
 - The decision thresholds "all" are in-sample (as the per-size threshold B of `docs/sat_scaling.md`); "halves" are
   out of sample within tune. 0 control answers of 204 bounds the rate of false answers only below 1.5% (95%).
-- The descriptor count re-orders the 1,000 hypotheses of the vote; it cannot recover a true place that the vote does
-  not verify (17 of 204 at 100-625 km2, 25 not in the best 300 / 17 not in 1,000 at 2,460 km2).
+- The descriptor count re-orders the 1,000 hypotheses of the vote; alone it cannot recover a true place that the vote
+  does not verify (17 of 204 with today's vote); the dense vote with the test leaves 1 (frame 12891, a pose with a
+  heading error above 5 deg).
+- The test thresholds, the code PCA and the strength 1/64 were set before the 2,460 km2 runs, but every number is on
+  the 204 tune queries that also served the choices of the reference variant.
+- One look-alike place (control of frame 1391, 17 km from the flight) passes the code test on 29 of 53 pairs; it is
+  the one control answer of the reference vote with the descriptor count and of f8 at 2,460 km2.
 - Times on a shared machine (other agents' processor and GPU jobs; the GPU was held by another agent's exclusive
   timing jobs for most of the session, so the map codes were built on the processor).
 - SuperPoint (Magic Leap licence of the weights: non-commercial research) is used as a frozen feature extractor; no
@@ -503,7 +508,14 @@ From the worktree root; `export WORK_ROOT=/home/leonard/git/ellipse-recog/data/w
     DS_DEVICE=cpu $M scripts/aerial/ds_mapdesc.py query --R 12 --psets h5k h12k               # query codes
     $M scripts/aerial/ds_d3.py                                                               # D3 model
     bash scripts/aerial/ds_rs_sweep.sh sc-r1-hyp-b512-P100 ds-rs-P100 16 32 64              # descriptor count + decision
-    P=1 bash scripts/aerial/ds_d4_runs.sh off; P=4 bash scripts/aerial/ds_d4_runs.sh f8 f16 f8h30 f8t16   # D4 votes
+    P=1 bash scripts/aerial/ds_d4_runs.sh off; P=4 bash scripts/aerial/ds_d4_runs.sh f8 f16 f8h30   # D4 votes, 100 km2
+    $M scripts/aerial/pc_run.py --tag ds-build12k --map big_d_harris05_d12k_ow4_z19 --half 24800 --size 5000 \
+        --overlap 200 --config configs/aerial/standard/single.toml --build-only           # dense-corner pieces
+    $M scripts/aerial/ds_box12k.py                                                         # dense codes, piece order
+    bash scripts/aerial/ds_d4_window.sh f8:0 f8:1 d12f8:0 d12f8:1 d12off f8t16              # whole map, one GPU window
+    bash scripts/aerial/ds_d4_window.sh f8:2 f8:3 d12f8:2 d12f8:3
+    bash scripts/aerial/ds_d4_chain.sh ds-d12f8 100 64                                     # lists, descriptor count,
+                                                                                           # decision at 2,460 km2
     $M scripts/aerial/ds_eval.py --tag ds-f8 --P 4 [--write]                                 # D4 lists
     $M scripts/aerial/ds_table.py; $M scripts/aerial/ds_plots.py                             # tables, plots
 
