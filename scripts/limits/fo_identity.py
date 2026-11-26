@@ -4,6 +4,7 @@ poses) and against the per-scan class table. Set E of Glen Shields was never run
 its reference answers must be none.
 
     env -u PYTHONPATH uv run python scripts/limits/fo_identity.py --tag l512
+    env -u PYTHONPATH uv run python scripts/limits/fo_identity.py --tag horef --sets ho sameall fn gse   # held-out run
 """
 from __future__ import annotations
 
@@ -22,13 +23,14 @@ def main():
     import pandas as pd
     ap = argparse.ArgumentParser()
     ap.add_argument('--tag', default='l512')
+    ap.add_argument('--sets', nargs='+', default=['tune', 'same', 'gse'])
     a = ap.parse_args()
     stored = {}
     for line in open(L.STORED_RUN / 'results' / f'{L.OBJ}.jsonl'):
         r = json.loads(line)
         stored[r['uid']] = r
     per = L.perscan().set_index('uid')
-    for kind in ('tune', 'same', 'gse'):
+    for kind in a.sets:
         d = pd.read_csv(L.OUT / 'runs' / f'{a.tag}-{kind}.csv')
         if kind == 'gse':
             v = d.ref_cls.value_counts().to_dict()
