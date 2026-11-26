@@ -1,6 +1,8 @@
 # Scans on the other carriageway of the freeway: where they are lost, and the satellite lessons (agent "fwopp", 2026-11-26)
 
-Status (2026-11-26, 12:25): F1, F2a-F2e done on the tuning part; F3 below. Nothing was run on the held-out part.
+Status (2026-11-26, 21:10): F1, F2a-F2e on the tuning part; F3 below; the declared variant was run once on the held-out part
+(sections 13 and 14): opposite direction 2,584 -> 3,690 found of 4,790, 30-50 m band 41.1% -> 72.8%, same direction
+5,520 -> 5,662 of 5,679, 0 wrong place in every group; control: 2 false answers of the new steps in 10,469 scans.
 Every count below can be recounted from the per-scan tables `data/work/demos/limits/tables/fo-*.csv` (section 12).
 
 ## Summary
@@ -531,3 +533,73 @@ Per 5 km of the drive (`s`; the stretches 20-25 and 45-50 km are the tuning part
 - Partners: 4,767 of the 4,790 scans have one (42 partners are tuning scans; 4 two-scan answers use them).
 - **Time per scan** (GPU shared with other agents' jobs; median): reference 7.4 ms, lists 73.5 ms (p95 154.7 ms); the
   check 2.85 ms per hypothesis on one CPU thread, 0.18 s per scan for 64 hypotheses.
+
+Fall-off with the distance to the map drive, found (reference -> single scan -> full; `fo-ho-more.md`): 0-5 m 200 ->
+218 -> 220 of 223; 5-15 m 359 -> 363 -> 363 of 365; 15-20 m 366 -> 399 -> 422 of 466; 20-25 m 335 -> 366 -> 377 of
+427; 25-30 m 61 of 61; 30-35 m 383 -> 444 -> 450 of 499; 35-40 m 269 -> 513 -> 530 of 734; 40-45 m 504 -> 925 -> 949
+of 1,390; 45-50 m 77 -> 244 -> 255 of 378; 50-60 m 17 -> 33 -> 33 of 53; 60-100 m 11 -> 21 -> 24 of 70; 100-150 m 2 ->
+2 -> 6 of 34; over 150 m 0 of 90.
+
+### 14.2 Same direction (`boreas-2025-08-13-11-52`, all 5,679 scans; all 0-5 m from the map drive)
+
+| Group | scans | reference | single scan | full | answers from reference / check / two scans | control answers: reference step / check / two scans |
+|---|---|---|---|---|---|---|
+| **all** | 5,679 | 5,520 / 1 / 0 / 158 | 5,657 / 1 / 0 / 21 | **5,662 / 2 / 0 / 15** | 5,521 / 137 / 6 | 3 / 1 / 0 |
+
+Per 5 km (found, reference -> full): 0-5 km 472 -> 493 of 494; 5-10 km 440 -> 493 of 496; 10-15 km 468 -> 496 of 500;
+15-20 km 498 -> 500; 20-25 km 499 -> 500; 25-30 km 491 -> 500; 30-35 km 498 -> 500; 35-40 km 490 -> 495; 40-45 km 496 ->
+500; 45-50 km 493 -> 500; 50-55 km 439 -> 448 of 452; 55-60 km 236 -> 237 of 237 (all rows of `fo-ho-summary.md`).
+
+- Found 5,520 -> 5,662 (97.2% -> 99.7%), 0 wrong place, no found scan lost (the reference's answers stay).
+- The check's best hypothesis is a wrong place in 15 scans (largest score2 91.4).
+- **Control answers (4 of 5,679; every one false):**
+  - check, 1: scan `e7dfeff82164aaf1` (s = 30 m, the third scan of the drive): on the map without the objects within
+    300 m of its truth, its best hypothesis lies 39.4 km away, turned by 121 deg, with score2 205.5 (threshold 161.64).
+    On the full map this scan is found by the reference. It is the first control acceptance of the check (tuning part
+    and its control: 0 of 1,000; opposite held-out control: 0 of 4,790).
+  - reference step, 3: two scans with a group 551-994 m from the truth (count 30-36 of 161-213 objects) and one with a
+    single group of count 9 (all others 0) 11 km away.
+
+### 14.3 Guards
+
+| Group | scans | reference | single scan | full | answers from reference / check / two scans |
+|---|---|---|---|---|---|
+| Glen Shields set E (not in the map) | 615 | 0 / 0 / 0 / 615 | 0 / 0 / 0 / 615 | 0 / 0 / 0 / 615 | 0 / 0 / 0 |
+| FN (5,178 scans of ten Glen Shields drives, all over 50 m from the map drive) | 5,178 | 42 / 0 / 0 / 5,136 | 42 / 0 / 0 / 5,136 | 42 / 0 / 0 / 5,136 | 42 / 0 / 0 |
+
+No answer of the check or the two-scan rule on the guards; the 42 FN answers are the reference's, all found.
+
+### 14.4 Time per scan (median; GPU shared with other agents' timing jobs, the check in 3 processes of one thread)
+
+| Group | reference (GPU) | lists (GPU), median / p95 | check per hypothesis (CPU) | check per scan (64 hypotheses) |
+|---|---|---|---|---|
+| opposite | 7.4 ms | 73.5 / 154.7 ms | 2.85 ms | 0.18 s |
+| same direction | 8.0 ms | 64.5 / 104.0 ms | 3.50 ms | 0.22 s |
+| set E | 7.5 ms | 44.4 / 69.2 ms | 2.26 ms | 0.14 s |
+| FN | 6.7 ms | 63.3 / 102.0 ms | 3.26 ms | 0.21 s |
+
+The lists and the check run on every scan here (so that every scan has a hypothesis for the two-scan rule); a vehicle
+needs them only where the reference refuses (opposite 46%, same direction 2.8% of the scans). The two-scan rule costs
+microseconds.
+
+### 14.5 Against the expectation, and caveats
+
+- **Expectation met:** 30-50 m band of the opposite direction 72.8% found (expected 65-70%), 0 wrong place. Over all
+  held-out opposite scans 77.0% (reference 53.9%); same direction 99.7% (reference 97.2%); 0 wrong place in every group,
+  0 answers on set E, no new answer on FN.
+- **The control is not clean:** 8 false answers in 10,469 control scans. 6 come from the reference step (its stand-in:
+  the engine's decision on 8 groups of the reduced map); this concerns the reference's rule when the true place is
+  missing, not the new variant. The new steps make 2: the check 1 (score2 205.5 against 161.64; rate 1 in 10,469, below
+  the declared 1e-3 per scan) and the two-scan rule 1 (a false agreement of two backwards hypotheses 210 m apart).
+- **Scheduling, not computation, was changed during the run:** the four control steps of `fo_ho_run.sh gpu` were
+  stopped while they waited for the GPU lock (other agents' exclusive timing jobs took the lock between the single steps
+  for about 20 min each) and run with the same commands under one lock (`fo_ho_ctl.sh`); no step had started. The
+  checks ran per list run as soon as its lists existed (`fo_ho_check1.sh`, `fo_ho_check_all.sh`; 3 processes) instead of
+  the 4-process call of `fo_ho_run.sh check`. Nothing was re-run.
+- The guard checks on Glen Shields set E and FN, and the evaluation of these two groups, were run once before the
+  controls had finished (the same code, the same files; their numbers did not change in the final evaluation).
+- The reference step of the control is a stand-in (8 groups, stable choose order, no candidate cap), not the method's
+  own `localize`; on the tuning part it gave 350 found against 354.
+- Times were measured on a shared GPU and with 3 to 4 CPU processes; the check is Python.
+- The truth labels of FN: these scans lie over 50 m from the map drive; 42 are found by the reference (as in the
+  stored run). No in-map label by distance was used anywhere.
