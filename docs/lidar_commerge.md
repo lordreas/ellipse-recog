@@ -1,10 +1,9 @@
 # Commerge: their matching stage on our data, our method on their data (agent "commerge", 2026-11-26)
 
-Status (2026-11-26, 16:05): C1 and C2 done. C3 **not run on MCD NTU**: every MCD file on Google Drive (bags, ground
-truth, even the 1 kB calibration file) answered "Quota exceeded" at all six tries from 14:10 to 16:02; a retry loop
-runs (section 8). C3 was
-run instead on Wild-Places Venman, one of the paper's datasets (qualitative only there, no published numbers). Every
-count below can be recounted from the per-query tables in data/work/demos/commerge/tables/ (section 9).
+Status (2026-11-26, 17:30): C1, C2 and C3 done. C3 first ran on Wild-Places Venman (section 3.2), because Google
+Drive refused every MCD file from 14:10 to 16:02; the user then downloaded the MCD NTU files by hand, and C3 ran on MCD
+NTU as briefed (section 3.4). Every count below can be recounted from the per-query tables in
+data/work/demos/commerge/tables/ (section 9).
 
 Words: **found** = answer within 2 m and 5 deg of the truth; **near** = other answers within 15 m; **wrong place** =
 answers beyond 15 m; **no answer** = refused. **Front part** = SOLiD retrieval (brute force) + KISS-Matcher
@@ -40,18 +39,28 @@ objects (0.68 MB per km), from which the GPU index (357 MB) is built.
 | V-01 -> V-02 (tune) | 1,100 (1,053) | 0.122 | 128 / 13 / 0 / 959 | **475** / 1 / 0 / 624 | 0.26 / 0.23 / 1.81 m (median of 9 repeats; 12.9 m in one run) | 2.8 / 72.5 / 3.9 MB |
 | V-02 -> V-03 (report) | 1,204 (671) | 0.082 | 39 / 5 / 1 / 1,159 | **227** / 0 / 0 / 977 | 0.31 / 0.39 m / no merge (wrong region chosen, registration failed 10 of 10) | 3.0 / 22.7 / 4.6 MB |
 
+**C3, MCD NTU (Livox Mid-70, the paper's sensor; map = ntu_day_01, queries = ntu_day_02 (tune) and ntu_day_10 (report);
+one keyframe per metre; same keyframes for both methods):**
+
+| Pair, query form | keyframes (map keyframe within 5 m) | Recall@1, 5 m rule (paper) | front part: found / near / wrong / no answer | ours | one alignment, RMSE of B's keyframes: ours / front part / full stage (paper's e_rmse, other protocol) | MB exchanged: ours (B's objects) / front part / full stage (paper: Commerge / baselines) |
+|---|---|---|---|---|---|---|
+| 01-02, single sweep (tune) | 546 (546) | 0.606 (0.587) | 49 / 22 / 0 / 475 | **237** / 17 / 0 / 292 | 0.19 / 0.15 / 0.09 m (1.783 m) | 0.25 / 7.6 / 3.7 (2.9 / 252.4) |
+| 01-10, single sweep (report) | 1,371 (1,061) | 0.740 (0.351) | 117 / 43 / 0 / 1,211 | **638** / 16 / 0 / 717 | 0.15 / 0.06 / 0.09 m (2.594 m) | 0.71 / 17.0 / 3.3 (3.9 / 332.0) |
+| 01-02, 5 sweeps, ORACLE odometry (tune) | 546 (546) | 0.813 | 384 / 5 / 0 / 157 | **474** / 3 / 0 / 69 | 0.09 / 0.03 m / not run | 0.47 / 132.2 / - |
+| 01-10, 5 sweeps, ORACLE odometry (report) | 1,371 (1,061) | 0.836 | 826 / 13 / **2** / 530 | **1,016** / 10 / 0 / 345 | 0.14 / 0.04 m / not run | 1.19 / 312.2 / - |
+
 **Verdict.** Our method finds 1.7 times (same direction) and 35 times (opposite direction) as many freeway scans as
 the front part of Commerge, with no wrong place against 43 and 72, and 0 against 6 answers on the guard; on Venman 3.7
-and 5.8 times as many keyframes, 0 wrong. The loss of the front part is the SOLiD retrieval, not the registration:
-when its top 1 is at the right place, KISS-Matcher gives a found pose in 1,557 of 1,558 freeway scans, and with the
-true nearest keyframe it registers 93% of the opposite-direction scans at 15-50 m (461 of 495; ORACLE). SOLiD ranks the true
-keyframe of an opposite-direction scan at about 7,000 of 22,003 (median): it carries no place information across the
-carriageway. Commerge's own strength is the exchange: 448 bytes per keyframe and, in the full stage, a few scans for
-one merge (3.9-4.6 MB with the descriptors here; the paper reports 2.9-3.9 MB in all on NTU). Our method needs no scan at all: B's
-objects, 12 bytes each, about 2.5 kB per keyframe, give a pose per keyframe, so one merge from all answers costs 2.8-3.0
-MB on Venman and is 0.26-0.31 m accurate. The full matching stage is fragile on this data: on the tune pair its
-registration of the same two submaps gave 1.25, 7.49 and 12.98 m in three runs (8 of 9 further repeats 1.26 m); on the
-report pair it chose a region whose 32 pairs are all wrong and gave no merge.
+and 5.8 times as many keyframes, 0 wrong; on MCD NTU (their dataset and sensor) 4.8 and 5.5 times as many with single
+sweeps and 1.2 times as many with 5 accumulated sweeps, 0 wrong against 2. The loss of the front part is the SOLiD
+retrieval on the freeway and Venman (KISS-Matcher gives a found pose in 1,557 of 1,558 freeway scans whose top 1 is
+right; ORACLE 93% at 15-50 m across the carriageway; there the true keyframe ranks about 7,000 of 22,003), and the
+registration of one narrow Mid-70 sweep on NTU (130 of 305 right retrievals registered on 01-02; 417 of 439 with 5
+sweeps). On NTU the SOLiD retrieval is as good as in the paper (Recall@1 0.606 against 0.587 on 01-02). Commerge's own
+strength is the exchange of its full stage: one merge from a few scans, 3.3-3.7 MB on NTU (the paper: 2.9-3.9 MB),
+0.09 m RMSE there; on Venman it was fragile (1.25-12.98 m over runs, or no merge). Our method needs no scan at all: B's
+objects (12 bytes each; 0.25-1.19 MB for a whole NTU session, 2.8-3.0 MB on Venman) give a checked pose per keyframe,
+and one merge from all answers is 0.09-0.31 m accurate.
 
 ## C1. The paper and the code
 
@@ -220,19 +229,13 @@ median on the freeway map. Not an exclusive-lock measurement.
 
 ## 3. C3: our method on their data
 
-### 3.1 MCD NTU: not run
+### 3.1 MCD NTU: first blocked
 
-All files the comparison needs (Livox Mid-70 bags of ntu_day_01, 02, 10: 1.03 GB; pose_inW.csv; the vehicle's
-calibration file) are public on Google Drive without a login, but every request since 14:10 returns "Google Drive -
-Quota exceeded" (also for the 1 kB calibration file and for the annotated scans `inL_labelled.zip`); other Drive files
-download from this machine. No mirror exists (the site, its GitHub repository and a web search were checked). A retry
-loop tries every 30 minutes for 30 hours (`scripts/commerge/mcd_fetch.sh`, log `logs/mcd_fetch.log`). The C3 code for
-MCD is written but **not tested on MCD data** (`mcd_lib.py`: bz2 bag reading with `rosbags`, CustomMsg parser, de-skew
-with the true motion inside the sweep, query frame = the VN100 body frame turned by 180 deg about x; `mcd_prep.py`: one
-keyframe per metre; `mcd_run.py`, `mcd_merge.py`: as for Venman below). It ran end to end on a synthetic bz2 bag of two
-sessions (CustomMsg sweeps, pose_inW.csv, a calibration YAML; prep, SOLiD, objects, map, front part, table); the
-synthetic points land within 0.25 m (99th percentile) of the synthetic world. The real calibration file's layout is
-unknown (`load_extrinsic` looks for a 4x4 matrix under a key that contains "mid70"). Commands in section 9.
+All files the comparison needs (Livox Mid-70 bags of ntu_day_01, 02, 10: 1.08 GB; pose_inW.csv; the vehicle's
+calibration file) are public on Google Drive without a login, but every request from 14:10 to 16:02 returned "Google
+Drive - Quota exceeded" (also for the 1 kB calibration file). No mirror exists. C3 therefore ran first on Venman
+(sections 3.2, 3.3). At about 16:20 the user downloaded the files by hand to
+/media/leonard/T9/ellipse-recog/datasets/mcd/; C3 on MCD NTU is section 3.4. The retry loop was stopped.
 
 ### 3.2 Wild-Places Venman instead
 
@@ -285,44 +288,162 @@ Their published numbers for the same pairs: none (Venman is qualitative in the p
 2.9-3.9 MB per pair (descriptors and scans), the order of the full stage here (3.9-4.6 MB), and their e_rmse 1.8-2.6 m
 (with SLAM drift, other protocol).
 
+### 3.4 MCD NTU (the brief's dataset)
+
+**Data and checks.** Livox Mid-70 bags of ntu_day_01 (602 s), ntu_day_02 (229 s), ntu_day_10 (325 s); ground truth
+pose_inW.csv (body = VN100 IMU in the world frame of the prior map, 10 Hz); calibration calib_atv.yaml. What the code
+written before the data needed:
+
+- **CustomMsg parser:** no change. Every sweep has 9,984 points of 19 bytes, point times 0-99.8 ms after the header
+  stamp (the start of the sweep); the bag time is about 0.115 s later. Points at (0, 0, 0) are dropped (7,800-9,000
+  remain per sweep).
+- **Ground truth:** no change. The file is comma-separated with a header row; the reader skips it. Poses are
+  interpolated (linear in position, slerp in rotation) at the middle of the sweep; sweeps outside the truth's time span
+  are skipped (about 1 s at each end).
+- **Calibration:** no change. The file holds `body: <sensor>: T: 4x4 rows`; `load_extrinsic` takes `body/mid70/T`, the
+  pose of the Mid-70 in the body frame: rotation about diag(1, -1, -1) (the VN100 frame has z down, the Mid-70 z up)
+  with a pitch of 0.97 deg, translation (-0.011, -0.009, 0.037) m.
+- **Frames:** the query frame Q is the body frame turned by 180 deg about x (x forward, z up); both methods get the
+  sweep in Q; the truth of a keyframe is T_W_Q at the middle of the sweep.
+- **Changes:** the data path (the bags are on the external drive; `MCD_ROOT` overrides it) and the accumulated query
+  form below (`mcd_prep.py --accumulate N`). `mcd_check.py` is new (the check below).
+- **ORACLE check of the frames** (`mcd_check.py`, `tables/cm-mcd-check-ntu_day_02.json`): for 138 pairs of keyframes
+  two apart (about 2.6 m; ntu_day_02, 3.2 m/s median), the second sweep is placed on the first with the true relative
+  pose and GICP (voxel 0.25 m, 1 m) corrects it. Correction, median / 90th percentile:
+
+  | Variant | translation | rotation | points within 0.1 m of the other sweep at the truth |
+  |---|---|---|---|
+  | as built (de-skew, extrinsic of the file, time as stamped) | 0.089 / 0.283 m | 0.79 / 1.93 deg | 19% |
+  | without the de-skew | 0.146 / 0.383 m | 0.92 / 1.95 deg | 18% |
+  | truth 25 ms / 50 ms later | 0.092 / 0.090 m (median) | 0.65 / 0.69 deg | 19% / 19% |
+  | truth 50 ms earlier | 0.113 m | 1.02 deg | 17% |
+  | extrinsic inverted | 0.087 m | 0.84 deg | 19% |
+
+  The frames and the time base agree to about 9 cm and 0.8 deg between keyframes 2.6 m apart; the de-skew helps; a time
+  offset of 25-50 ms would help a little and was not applied (it is below every limit here). The inverted extrinsic
+  cannot be told apart (its rotation is almost symmetric). The ground in Q is tilted by 3.5 deg (median; 2.4 deg in
+  the world frame, so part of it is the slope of the campus roads); not corrected.
+
+**Setting.** Keyframes: one per metre of true travel (the paper's spacing): ntu_day_01 2,455 (3.2 km), ntu_day_02 546,
+ntu_day_10 1,371. Pairs as in the paper's "NTU 01-02" and "NTU 01-10": the paper's e_rmse moves robot beta (02, 10)
+into the frame of robot alpha (01), so 01 is the map and 02 / 10 are the queries. 01-02 is the tune pair, 01-10 the
+report pair.
+
+- **Ours:** the frozen reference `ours_gpu_tri_comb_lv2o3` unchanged; today's objects with the frozen Boreas values on
+  the sweep in Q (no sensor adaptation of the extractor); landmark map of ntu_day_01 by the Boreas map builder.
+- **Front part:** SOLiD with the data-sheet field of view (+-35.2 deg about the sensor axis, 0.97 deg up in Q), the
+  released Livox profile otherwise; KISS-Matcher + GICP as before. Thresholds from the tune pair (no wrong place, most
+  found): single sweep SOLiD >= 0.924, inliers >= 13; 5 sweeps SOLiD >= 0.899, inliers >= 12.
+- **Full matching stage:** the release with HiGHS on the single-sweep sessions (the paper's input); its two free values
+  from a grid on the tune pair (`cm-mcd-merge-grid-ntu_day_01-ntu_day_02.json`): threshold at the 99.0th percentile of
+  the affinity, minimum area 2,000 cells (the paper's 10,000 cells gave no region at any percentile; 99.5 gave a wrong
+  region and no registration; 99.9 with 50 cells gave 0.66 m).
+- **Second query form (the Mid-70 sweep is narrow and sparse):** the keyframe sweep plus the 4 sweeps before it (0.5 s),
+  moved into the keyframe's frame with the TRUE relative poses (**ORACLE odometry**; no odometry was run), voxel
+  0.05 m; map keyframes built the same way. Chosen on the tune pair only: with the single-sweep map, N = 5 / 10 / 20
+  gave 281 / 229 (1 wrong) / 177 found (single sweep 237); with map and queries accumulated alike, N = 5 gave 474 found
+  and N = 10 gave 475 (more near answers), so N = 5 was kept. Both methods get the same accumulated keyframes (map and
+  queries). Raw rows of these tests: `raw/side-*`.
+
+**Results** (`tables/cm-summary-c3-ntu_*.md`; per-query tables `cm-mcd-ntu_day_01-ntu_day_02.csv`,
+`cm-mcd-ntu_day_01-ntu_day_10.csv`, `cm-mcd-ntu_day_01-ntu_day_02_acc5.csv`, `cm-mcd-ntu_day_01-ntu_day_10_acc5.csv`):
+
+| Pair, query form | keyframes (map keyframe within 5 m / 15 m) | Recall@1 / AUC / F1 max of SOLiD, 5 m rule (paper) | ours | front part, KISS-Matcher | with GICP | front part: registration success (all attempts; with a true top 1) | ours: found of answers | objects per keyframe, median (p10-p90) | found again at the true pose, 0.8 m (ORACLE) |
+|---|---|---|---|---|---|---|---|---|---|
+| 01-02, single sweep | 546 (546 / 546) | 0.606 / 0.488 / 0.606 (0.587 / 0.587 / 0.608) | 237 / 17 / 0 / 292 | 49 / 22 / 0 / 475 | 66 / 5 / 0 / 475 | 131 of 460; 130 of 305 | 237 of 254 | 35 (23-55) | 0.71 |
+| 01-10, single sweep | 1,371 (1,061 / 1,137) | 0.740 / 0.664 / 0.697 (0.351 / 0.740 / 0.689) | 638 / 16 / 0 / 717 | 117 / 43 / 0 / 1,211 | 144 / 16 / 0 / 1,211 | 312 of 1,121; 312 of 719 | 638 of 654 | 42 (25-64) | 0.68 |
+| 01-02, 5 sweeps (ORACLE odometry) | 546 (546 / 546) | 0.813 / 0.795 / 0.829 | 474 / 3 / 0 / 69 | 384 / 5 / 0 / 157 | 389 / 0 / 0 / 157 | 419 of 494; 417 of 439 | 474 of 477 | 69 (44-106) | 0.80 |
+| 01-10, 5 sweeps (ORACLE odometry) | 1,371 (1,061 / 1,137) | 0.836 / 0.814 / 0.830 | 1,016 / 10 / 0 / 345 | 826 / 13 / 2 / 530 | 835 / 4 / 2 / 530 | 858 of 1,141; 854 of 882 | 1,016 of 1,026 | 70 (39-112) | 0.72 |
+
+Classes: found / near / wrong place / no answer, our limits. Our near answers are at the right place, 2-7 m or 5-10
+deg off; our found answers are 0.29-0.31 m and 0.9 deg off (median, single sweep), less precise than on Boreas
+(0.08 m): the objects of a 70 deg sweep span a short base.
+
+| Pair, query form | method | answers used / all | transform error | RMSE of B's keyframes after the merge | MB exchanged |
+|---|---|---|---|---|---|
+| 01-02, single | ours | 243 / 254 | 0.21 m, 0.19 deg | 0.19 m | B's objects 0.25 (20,526 x 12 B), or A's map 1.12 |
+| 01-02, single | front part | 70 / 71 | 0.47 m, 0.19 deg | 0.15 m | descriptors 1.34 + both scans of the 71 accepted matches 6.25 |
+| 01-02, single | full stage (release, HiGHS) | 36 of 36 clique pairs within 5 m; 26 + 21 scans | 0.16 m, 0.08 deg (10 of 10 runs alike) | 0.09 m | descriptors 1.34 + scans 2.38 (1.24 at 1 m voxels) |
+| 01-10, single | ours | 643 / 654 | 0.06 m, 0.04 deg | 0.15 m | B's objects 0.71, or A's map 1.12 |
+| 01-10, single | front part | 154 / 160 | 0.11 m, 0.02 deg | 0.06 m | descriptors 1.71 + scans 15.30 |
+| 01-10, single | full stage | 18 of 18 within 5 m; 14 + 13 scans | 0.04 m, 0.02 deg (10 of 10 alike) | 0.09 m | descriptors 1.71 + scans 1.59 (0.77 at 1 m) |
+| 01-02, 5 sweeps | ours | 473 / 477 | 0.13 m, 0.03 deg | 0.09 m | B's objects 0.47, or A's map 1.79 |
+| 01-02, 5 sweeps | front part | 388 / 389 | 0.05 m, 0.01 deg | 0.03 m | descriptors 1.34 + scans 130.9 |
+| 01-10, 5 sweeps | ours | 1,017 / 1,026 | 0.05 m, 0.03 deg | 0.14 m | B's objects 1.19, or A's map 1.79 |
+| 01-10, 5 sweeps | front part | 837 / 841 | 0.03 m, 0.01 deg | 0.04 m | descriptors 1.71 + scans 310.5 |
+
+The paper, same pairs: e_rmse Commerge 1.783 / 2.594 m, KISS-Matcher map-level 0.679 / 1.817 m; d_exch Commerge 2.9 /
+3.9 MB, KISS-Matcher 5.5 / 7.5 MB, the other baselines 252.4 / 332.0 MB; t_comm 3.4 / 4.6 s.
+
+Time per query (median; machine shared with other agents): front part, single sweep: SOLiD 0.2-0.3 ms, retrieval
+0.05 ms, KISS-Matcher 81-83 ms, GICP 15-17 ms; 5 sweeps: 0.9-1.2, 0.08, 193-198, 31-35 ms. Ours: extraction 4-5 ms
+(single) and 18-23 ms (5 sweeps) on the CPU, engine 1.4-1.5 and 4.1-4.3 ms on the GPU. Full stage: affinity 0.03-0.19
+s, steps (A)-(C) with HiGHS 177 s (01-02; one large region) and 3.1 s (01-10), submap registration 0.4-0.5 s.
+
+**Where the protocols differ from the paper:**
+- Sessions carry their true poses (the paper: FAST-LIO2 + SOLiD SLAM per robot, with drift). Our RMSE measures the
+  inter-robot transform only; the paper's e_rmse also holds the drift of both robots. So 0.09-0.19 m here is not
+  comparable to 1.783-2.594 m there.
+- Keyframes by true travel (1 m); the paper's by FAST-LIO2 odometry. Our Recall@1 counts every query keyframe with a
+  map keyframe within 5 m (546 of 546, 1,061 of 1,371); the paper's N_GT ("ground-truth loop closures") is not defined
+  further. On 01-02 we get 0.606 against 0.587; on 01-10 0.740 against 0.351 (their AUC, 0.740, is above their
+  Recall@1, so their counting must differ from ours).
+- MB exchanged by the full stage: here the exchanged scans at the session voxel (0.4 m, 16 B per point) plus all
+  descriptors of both sessions (448 B each); the paper's d_exch is measured on a WiFi link (all messages). Our method:
+  the objects of B's keyframes (12 B each), no scans, no descriptors.
+- The full stage uses HiGHS (the paper: Gurobi), the release's defaults (cosine affinity, 3 m consistency) and two free
+  values tuned on 01-02 (the paper: tau_inter 0.10 / 0.05, tau_area 10,000, tau_con 5 m).
+- The 5-sweep form uses true relative poses (ORACLE odometry); the paper uses single scans.
+
 ## 4. C4: where each method wins, and why
 
-- **Recognition, both datasets: ours.** Same direction 2,759 against 1,614 of 2,840 (97.1% against 56.8%), other
-  carriageway 1,455 against 42 of 2,895, Venman 475 against 128 and 227 against 39. The front part's limit is the
-  retrieval: one 448-byte histogram per keyframe gives Recall@1 0.53 (same direction), 0.07 (opposite, 0-15 m) and
-  0.08-0.12 (Venman); its registration is strong (1,557 of 1,558 right retrievals found; ORACLE 93% across 15-50 m).
-  Our objects are found again at the true pose at 0.47-0.59 (Venman) and the triples carry the place, so retrieval
-  and pose come from the same evidence.
-- **Wrong answers: ours.** 0 wrong place in every run against 43 + 72 on the freeway (1.5% and 2.5%), 1 on Venman, and 6
-  guard answers against 0. A threshold on inliers chosen on a 4.5 km map does not transfer to 57 km: look-alike
-  freeway places reach 26-60 inliers. (Post hoc, requiring a converged GICP leaves 3 + 9 wrong.)
-- **Cost per query and map: ours.** 12-16 ms engine (GPU) against 1.1-1.2 s on 4 CPU threads (KISS-Matcher 85% of
-  it). The front part must keep every keyframe scan for its registration: 12 GB for the freeway, 300 times our 39 MB.
-- **Bytes per keyframe: Commerge.** 448 B of descriptor against about 2.5 kB of objects (213 objects x 12 B) per
-  keyframe. But SOLiD alone gives no pose: every match the front part accepts costs two scans (about 0.5 MB at 0.4 m
-  voxels), and the full stage exchanges a few scans for one transform. Ours exchanges no scan: B's objects (2.8-3.0 MB
-  for a whole Venman session, or A's map of 2.1-2.3 MB) give a pose per keyframe, and one merge from all answers is
-  0.26-0.31 m accurate. The full stage spent 3.9-4.6 MB and gave 1.26 m (unstable over runs) or no merge.
+- **Recognition, all three datasets: ours.** Freeway same direction 2,759 against 1,614 of 2,840 (97.1% against
+  56.8%), other carriageway 1,455 against 42 of 2,895; Venman 475 against 128 and 227 against 39; MCD NTU single sweep
+  237 against 49 and 638 against 117 (66 and 144 with GICP), 5 sweeps 474 against 384 and 1,016 against 826. The front
+  part's limit is the retrieval on the freeway and Venman (Recall@1 0.53, 0.07 and 0.08-0.12) and the registration of
+  one narrow sweep on NTU (its Recall@1 is 0.61-0.74 there, but KISS-Matcher registers only 130 of 305 and 312 of 719
+  right retrievals). Our objects are found again at the true pose at 0.47-0.59 (Venman) and 0.68-0.80 (NTU), and the
+  triples carry the place, so retrieval and pose come from the same evidence.
+- **Wrong answers: ours.** 0 wrong place in every run against 43 + 72 on the freeway (1.5% and 2.5%), 1 on Venman, 2 on
+  NTU 01-10 (5 sweeps), and 6 guard answers against 0. A threshold on inliers chosen on one map does not transfer to
+  a larger one: look-alike freeway places reach 26-60 inliers. (Post hoc, requiring a converged GICP leaves 3 + 9 wrong
+  on the freeway.)
+- **Cost per query and map: ours.** Freeway: 12-16 ms engine (GPU) against 1.1-1.2 s on 4 CPU threads (KISS-Matcher
+  85% of it); NTU: 1.4-4.3 ms engine plus 4-23 ms extraction against 0.1-0.2 s. The front part must keep every keyframe
+  scan for its registration: 12 GB for the freeway, 300 times our 39 MB.
+- **Bytes per keyframe: Commerge.** 448 B of descriptor against 0.4-0.8 kB (NTU, 35-70 objects) or 2.5 kB (Venman,
+  213 objects) per keyframe. But SOLiD alone gives no pose: every match the front part accepts costs two scans (0.1 MB
+  per single NTU sweep pair, 0.3-0.5 MB for 5 sweeps or a Venman cloud), and the full stage exchanges a few scans for
+  one transform (3.3-3.7 MB on NTU, as the paper's 2.9-3.9 MB). Ours exchanges no scan: B's objects (0.25-1.19 MB for a
+  whole NTU session, 2.8-3.0 MB on Venman, or A's object map of 1.1-2.3 MB) give a pose per keyframe, and one merge
+  from all answers is 0.09-0.31 m accurate.
+- **One merge per session pair: on NTU a tie, on Venman ours.** On NTU the full stage chose a right region and merged
+  to 0.09 m RMSE (10 of 10 runs alike), the front part's answers to 0.03-0.15 m, ours to 0.09-0.19 m. On Venman the
+  full stage gave 1.26 m (12.98 m in one run) and no merge on the report pair.
 - **Online map merging between robots:** our method fits the Commerge setting directly: robots send compact objects
   (or the map holder sends its object map), every keyframe gets its own checked pose, and a wrong answer is rare, so
   the merge needs no region selection, no solver and no scan exchange. Commerge's selection makes few scans suffice
-  when its affinity region is right; on Venman V-02 -> V-03 the region was wrong.
+  when its affinity region is right (NTU); on Venman V-02 -> V-03 the region was wrong.
 
 ## 5. Caveats
 
-- MCD NTU, the brief's dataset, was not run (Google Drive quota). Venman stands in; the paper has no numbers there, so
-  no reproduction of their published numbers was possible. Their NTU numbers stay unverified.
+- Venman (section 3.2) has no published numbers. On MCD NTU the paper's protocol differs from ours in the sessions
+  (their SLAM with drift, ours true poses), the keyframes, the true-match counting and the measuring of the exchanged
+  bytes (section 3.4); their e_rmse and t_comm are not reproduced.
 - Front part = our implementation of their front part with their released components and values (SOLiD core,
   KISS-Matcher, small-GICP calls of `merge.register`); per-query single-scan retrieval is not how Commerge is used (it
-  merges sessions); the full stage (section 3) is the real Commerge path, run with HiGHS instead of Gurobi.
+  merges sessions); the full stage (sections 3.3 and 3.4) is the real Commerge path, run with HiGHS instead of Gurobi.
 - Freeway keyframes are every 2 m (paper: 1 m); queries every 2nd scan of each drive (a subset, same scans for ours).
 - SOLiD values per sensor were set from the field of view, not tuned; a better SOLiD setting may exist. The two
-  front-part thresholds come from Glen Shields validation (freeway) and the Venman tune pair; the post-hoc GICP rule
-  was seen on the freeway small pass.
-- KISS-Matcher + GICP on the same submaps is not deterministic (section 3.3); per-query numbers are single runs.
-- Times mostly under heavy load (load average 40-100 on 16 cores, other agents); one quieter sample of 51 scans
-  (section 2.3); no exclusive-lock measurement. Our extraction time is the CPU extractor's cached time; the GPU
-  extractor (0.7 ms) was not run here.
+  front-part thresholds come from Glen Shields validation (freeway) and from the tune pairs (Venman V-01 -> V-02, NTU
+  01-02 per query form); the post-hoc GICP rule was seen on the freeway small pass.
+- The NTU 5-sweep form uses true relative poses (ORACLE odometry) for both methods; N = 5 was chosen on the tune pair;
+  our map for that form is built from 5-sweep keyframes (with single-sweep map objects our method found 281 / 538).
+- The NTU query frame is tilted by about 3.5 deg against the ground (not corrected); our found answers there are 0.3 m
+  and 0.9 deg off (median).
+- KISS-Matcher + GICP on the same submaps is not deterministic (Venman, section 3.3); per-query numbers are single runs.
+- Times mostly under load from other agents; one quieter sample of 51 freeway scans (section 2.3); no exclusive-lock
+  measurement. Our extraction time is the CPU extractor's time; the GPU extractor (0.7 ms) was not run here.
 - Venman truth: the forest work found a constant 0.48 m offset between the truths of two Venman sessions in the
   TreeLoc++ data (V03/V04; item D1). Not checked for the WildScenes truths used here; merge errors of 0.2-0.4 m may be
   near such a floor.
@@ -332,40 +453,45 @@ Their published numbers for the same pairs: none (Venman is qualitative in the p
 
 ## 6. Not done, not verified
 
-- MCD NTU (C3 as briefed): blocked; code untested on MCD data; the Livox mounting (extrinsic), frames and time stamps
-  are taken from the MCD manual, not checked on data.
+- No odometry or SLAM was run on MCD: the 5-sweep form uses true relative poses (ORACLE odometry), and no session
+  carries the drift of the paper's sessions; so no like-for-like e_rmse.
+- The paper's N_GT for Recall@1 is not defined; our 0.740 against their 0.351 on NTU 01-10 is not explained.
+- The time offset of 25-50 ms between the Mid-70 and the truth (section 3.4 check) was seen, not applied.
 - AUC and F1 max only for the SOLiD retrieval (not for ours: our refused queries keep no ranked hypothesis in these
   runs); no t_comm.
 - No idle-machine timing; no GPU timing of our extractor in these runs.
-- The full matching stage was not run on the freeway (one merge per drive pair is not a per-query comparison).
+- The full matching stage was not run on the freeway (one merge per drive pair is not a per-query comparison) nor on
+  the NTU 5-sweep form (not the paper's input).
 - Kimera-Multi and HeLiPR (paper datasets with numbers) were not tried (HeLiPR needs a form; Kimera-Multi not checked).
 
 ## 7. Disk
 
-New files: 5.1 GB under data/work/demos/commerge/ (Venman keyframe points as memory-mapped arrays 4.8 GB, engine
-caches of the Venman maps 236 MB, source copies 111 MB, SOLiD maps 14 MB, raw rows and tables 15 MB), plus the
-`commerge` extra in the worktree's environment. Nothing downloaded from MCD.
+New files: 11 GB under data/work/demos/commerge/ (Venman keyframe points 4.8 GB; MCD keyframe points of the single and
+the accumulated forms about 5.2 GB, of which 3 GB belong to the N = 10 and 20 tune tests; engine caches, source copies,
+SOLiD maps, raw rows and tables under 0.5 GB), plus the `commerge` extra in the worktree's environment. The MCD bags
+(1.08 GB) are on the external drive, downloaded by the user.
 
-## 8. Running in the background after this report
+## 8. Background jobs
 
-`scripts/commerge/mcd_fetch.sh` (retry loop, every 30 minutes until 2026-11-27 20:10; at most 1.05 GB). Since 15:35
-it writes to the external drive, /media/leonard/T9/ellipse-recog/datasets/mcd/ (exFAT; bags and CSV files only;
-`mcd_lib.MCD` reads from there), and refuses a download when that drive has less than 50 GB free. Nothing had been
-downloaded to data/datasets/mcd (its empty folders were removed). Stop the loop with `pkill -f mcd_fetch.sh`. The relaxed budget (100 GB) changes nothing here: the files are refused, not too large, and
-no pair was cut for space. The Ouster bags of the same sequences (26 GB) are not needed (the paper uses the Livox).
+None. The MCD retry loop (`scripts/commerge/mcd_fetch.sh`) was stopped when the files arrived by hand.
 
 ## 9. Files and commands
 
 Code: `scripts/commerge/` (cm_lib, cm_map, cm_query, cm_eval, cm_thresholds, cm_oracle, cm_report, cm_report_c3, cm_pr,
-mcd_lib, mcd_prep, mcd_run, mcd_merge, venman_prep and the shell launchers). No file under `src/` changed.
+mcd_lib, mcd_prep, mcd_run, mcd_merge, mcd_check, mcd_synth, venman_prep and the shell launchers). No file under
+`src/` changed.
 
 Per-query tables (`data/work/demos/commerge/tables/`): `cm-gs-val.csv`, `cm-fw-same.csv`, `cm-fw-opp.csv`,
 `cm-fw-gse.csv` (columns: top1, sim1, top1_dist, kf_dist, r1_5 / gt_5 / r1_15 / gt_15 / r1_place, inliers, gicp_ok,
 te_ / re_kiss, te_ / re_gicp, acc, cls_kiss, cls_gicp, cls_conv, times, and on the freeway direction, near_map_m and
 `ours` = column `obj` of fw-direction-perscan.csv), `cm-oracle-fw-opp.csv`, `cm-thresholds-sweep.csv`,
-`cm-mcd-venman_V-01-venman_V-02.csv`, `cm-mcd-venman_V-02-venman_V-03.csv` (both methods per keyframe),
+`cm-mcd-venman_V-01-venman_V-02.csv`, `cm-mcd-venman_V-02-venman_V-03.csv`, `cm-mcd-ntu_day_01-ntu_day_02.csv`,
+`cm-mcd-ntu_day_01-ntu_day_10.csv`, `cm-mcd-ntu_day_01-ntu_day_02_acc5.csv`, `cm-mcd-ntu_day_01-ntu_day_10_acc5.csv`
+(both methods per keyframe: front-part columns as above, `ours_cls`, `ours_te`, `ours_re`, times, `n_objects`),
+`cm-mcd-check-ntu_day_02.json`, `cm-pr.md`,
 `cm-mcd-merge-*.json`, `cm-summary-c2.md`, `cm-summary-c3-*.md`. Raw rows: `raw/<pack>/*.jsonl`. Values:
-`thresholds.json` (freeway), `thresholds_venman.json`, `merge_values_venman.json`.
+`thresholds.json` (freeway), `thresholds_venman.json`, `merge_values_venman.json`, `thresholds_mcd.json`,
+`thresholds_mcd_acc5.json`, `merge_values_mcd.json`.
 
     # C2
     scripts/tools/mem_run.sh 8 env -u PYTHONPATH uv run python scripts/commerge/cm_map.py --split outbound
@@ -376,7 +502,7 @@ te_ / re_kiss, te_ / re_gicp, acc, cls_kiss, cls_gicp, cls_conv, times, and on t
     for t in gs-val fw-same fw-opp fw-gse; do env -u PYTHONPATH uv run python scripts/commerge/cm_eval.py --tag $t; done
     env -u PYTHONPATH uv run python scripts/commerge/cm_report.py
     env -u PYTHONPATH uv run python scripts/commerge/cm_pr.py
-    # C3 on Venman (MCD: mcd_prep.py --seq ntu_day_01|02|10, then the same with the ntu_* names)
+    # C3 on Venman
     for s in V-01 V-02 V-03; do env -u PYTHONPATH uv run python scripts/commerge/venman_prep.py --session $s; done
     for s in V-01 V-02 V-03; do env -u PYTHONPATH uv run python scripts/commerge/mcd_run.py solid --seq venman_$s; done
     for s in V-01 V-02; do env -u PYTHONPATH uv run python scripts/commerge/mcd_run.py map --seq venman_$s; done
@@ -386,3 +512,29 @@ te_ / re_kiss, te_ / re_gicp, acc, cls_kiss, cls_gicp, cls_conv, times, and on t
     env -u PYTHONPATH uv run python scripts/commerge/mcd_run.py thresholds --map venman_V-01 --query venman_V-02
     env -u PYTHONPATH uv run python scripts/commerge/mcd_merge.py --map venman_V-01 --query venman_V-02 --grid
     bash scripts/commerge/cm_c3merge.sh venman_V-01:venman_V-02 venman_V-02:venman_V-03
+
+    # C3 on MCD NTU (bags under /media/leonard/T9/ellipse-recog/datasets/mcd/)
+    env -u PYTHONPATH uv run python scripts/commerge/mcd_check.py --seq ntu_day_02 --n 150 --gap 2
+    for s in ntu_day_01 ntu_day_02 ntu_day_10; do
+      env -u PYTHONPATH uv run python scripts/commerge/mcd_prep.py --seq $s
+      env -u PYTHONPATH uv run python scripts/commerge/mcd_run.py objects --seq $s
+      env -u PYTHONPATH uv run python scripts/commerge/mcd_run.py solid --seq $s; done
+    env -u PYTHONPATH uv run python scripts/commerge/mcd_run.py map --seq ntu_day_01
+    bash scripts/commerge/cm_ours.sh ntu_day_01 ntu_day_02; bash scripts/commerge/cm_ours.sh ntu_day_01 ntu_day_10
+    bash scripts/commerge/cm_c3front.sh ntu_day_01 ntu_day_02 3; bash scripts/commerge/cm_c3front.sh ntu_day_01 ntu_day_10 3
+    env -u PYTHONPATH uv run python scripts/commerge/mcd_run.py thresholds --map ntu_day_01 --query ntu_day_02
+    env -u PYTHONPATH uv run python scripts/commerge/mcd_merge.py --map ntu_day_01 --query ntu_day_02 --grid
+    # 5 sweeps (ORACLE odometry): N chosen on the tune pair (cm_acc.sh 5 / 10 / 20, cm_acc_both.sh 10)
+    bash scripts/commerge/cm_acc.sh ntu_day_02 5; bash scripts/commerge/cm_acc.sh ntu_day_10 5
+    bash scripts/commerge/cm_acc_front.sh 5
+    env -u PYTHONPATH uv run python scripts/commerge/mcd_run.py objects --seq ntu_day_01_acc5
+    env -u PYTHONPATH uv run python scripts/commerge/mcd_run.py map --seq ntu_day_01_acc5
+    bash scripts/commerge/cm_ours.sh ntu_day_01 ntu_day_02_acc5; bash scripts/commerge/cm_ours.sh ntu_day_01 ntu_day_10_acc5
+    env -u PYTHONPATH uv run python scripts/commerge/mcd_run.py thresholds --map ntu_day_01 --query ntu_day_02_acc5
+    for q in ntu_day_02 ntu_day_10 ntu_day_02_acc5 ntu_day_10_acc5; do
+      env -u PYTHONPATH uv run python scripts/commerge/mcd_run.py table --map ntu_day_01 --query $q; done
+    for q in ntu_day_02 ntu_day_10; do env -u PYTHONPATH uv run python scripts/commerge/mcd_merge.py --map ntu_day_01 --query $q; done
+    for q in ntu_day_02_acc5 ntu_day_10_acc5; do
+      env -u PYTHONPATH uv run python scripts/commerge/mcd_merge.py --map ntu_day_01 --query $q --no-full; done
+    env -u PYTHONPATH uv run python scripts/commerge/cm_report_c3.py --pairs ntu_day_01:ntu_day_02 ntu_day_01:ntu_day_10 \
+        ntu_day_01:ntu_day_02_acc5 ntu_day_01:ntu_day_10_acc5

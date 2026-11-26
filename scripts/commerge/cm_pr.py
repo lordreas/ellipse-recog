@@ -38,7 +38,11 @@ def main():
     for name, f in [('freeway, same direction', 'cm-fw-same.csv'), ('freeway, opposite direction', 'cm-fw-opp.csv'),
                     ('Glen Shields validation (in map)', 'cm-gs-val.csv'),
                     ('Venman V-01 -> V-02', 'cm-mcd-venman_V-01-venman_V-02.csv'),
-                    ('Venman V-02 -> V-03', 'cm-mcd-venman_V-02-venman_V-03.csv')]:
+                    ('Venman V-02 -> V-03', 'cm-mcd-venman_V-02-venman_V-03.csv'),
+                    ('MCD NTU 01-02, single sweep', 'cm-mcd-ntu_day_01-ntu_day_02.csv'),
+                    ('MCD NTU 01-10, single sweep', 'cm-mcd-ntu_day_01-ntu_day_10.csv'),
+                    ('MCD NTU 01-02, 5 sweeps (ORACLE odometry)', 'cm-mcd-ntu_day_01-ntu_day_02_acc5.csv'),
+                    ('MCD NTU 01-10, 5 sweeps (ORACLE odometry)', 'cm-mcd-ntu_day_01-ntu_day_10_acc5.csv')]:
         p = T / f
         if not p.exists():
             continue

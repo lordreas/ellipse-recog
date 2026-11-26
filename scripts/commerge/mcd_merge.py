@@ -174,7 +174,7 @@ def grid(M: KF, Q: KF, G: np.ndarray, a) -> None:
     P_B = np.einsum('ij,njk->nik', G, Q.T)
     rows = []
     for pct in (99.0, 99.5, 99.9):
-        for area in (50, 300, 2000):
+        for area in (50, 300, 2000, 10000):      # 10,000: the paper's tau_area
             r = commerge_full(M, Q, G, None, pct, area, a.consistency, a.voxel)
             e = errors(None if r.get('T_A_B') is None else np.asarray(r['T_A_B']), G, P_B, Q.T)
             rows.append(dict(pct=pct, min_area=area, regions=r['regions'], scans=r['scans_a'] + r['scans_b'],
@@ -199,6 +199,7 @@ def main():
     ap.add_argument('--consistency', type=float, default=3.0)
     ap.add_argument('--voxel', type=float, default=0.4, help='voxel of the stored session scans (SOLiD default 0.4 m)')
     ap.add_argument('--grid', action='store_true', help='tune pair only: the release values of step (A) on a grid')
+    ap.add_argument('--no-full', action='store_true', help='skip the full matching stage')
     a = ap.parse_args()
     M, Q = KF(a.map), KF(a.query)
     G = secret_move()
@@ -225,8 +226,8 @@ def main():
         T, n, tot = from_answers(ans, P_B)
         out[name] = dict(answers=tot, averaged=n, **errors(T, G, P_B, Q.T))
     off, xyz, _ = objects(a.query)
-    offm, xyzm, _ = objects(a.map)
-    lm = np.load(MCDW / 'maps' / a.map / 'landmarks.npz')
+    from mcd_run import ours_map
+    lm = np.load(MCDW / 'maps' / ours_map(a.map, a.query) / 'landmarks.npz')
     ranl = sorted(ran)
     q_obj = int(sum(off[k + 1] - off[k] for k in ranl))
     out['exchange'] = dict(
@@ -239,15 +240,21 @@ def main():
         front_accepted=int(len(raw_f)))
     # the front part also sends both scans of every accepted match (session voxel, 16 bytes per point)
     from commerge.submap import voxel_downsample
+    from mcd_run import front_map
+    a.front_map = ''
+    FM = KF(front_map(a))                                  # the map keyframes the front part registered against
     sb = 0
     for k, T in raw_f.items():
         j = int(t.loc[t.k == k, 'top1'].iloc[0])
-        sb += (len(voxel_downsample(Q.scan(k), a.voxel)) + len(voxel_downsample(M.scan(j), a.voxel))) * 16
+        sb += (len(voxel_downsample(Q.scan(k), a.voxel)) + len(voxel_downsample(FM.scan(j), a.voxel))) * 16
     out['exchange']['front_scans_bytes'] = int(sb)
-    out['commerge_full'] = commerge_full(M, Q, G, None, a.pct, a.min_area, a.consistency, a.voxel, repeats=9)
-    cf = out['commerge_full']
-    out['commerge_full']['errors'] = errors(None if cf.get('T_A_B') is None else np.asarray(cf['T_A_B']), G, P_B,
-                                            Q.T)
+    if a.no_full:                     # query forms that Commerge does not use (accumulated sweeps): no full stage
+        cf = {}
+    else:
+        out['commerge_full'] = commerge_full(M, Q, G, None, a.pct, a.min_area, a.consistency, a.voxel, repeats=9)
+        cf = out['commerge_full']
+        out['commerge_full']['errors'] = errors(None if cf.get('T_A_B') is None else np.asarray(cf['T_A_B']), G, P_B,
+                                                Q.T)
     p = L.WORK / 'tables' / f'cm-mcd-merge-{a.map}-{a.query}.json'
     p.write_text(json.dumps(out, indent=1, default=float))
     print(json.dumps({k: v for k, v in out.items() if k != 'commerge_full'}, indent=1, default=float))

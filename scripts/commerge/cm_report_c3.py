@@ -28,7 +28,8 @@ def counts(c: pd.Series) -> str:
 
 
 def found_again(m: str, q: str, ks) -> tuple[float, float]:
-    lm = np.load(MCDW / 'maps' / m / 'landmarks.npz')
+    from mcd_run import ours_map
+    lm = np.load(MCDW / 'maps' / ours_map(m, q) / 'landmarks.npz')
     tree = cKDTree(lm['xyz'])
     Q = KF(q)
     off, xyz, _ = objects(q)
@@ -113,7 +114,9 @@ def main():
             err = '-' if e['trans_m'] is None else f"{e['trans_m']:.2f}, {e['rot_deg']:.2f}"
             rm = '-' if e['rmse_m'] is None else f"{e['rmse_m']:.2f}"
             md.append(f"| {r['pair']} | {name} | {e['averaged']} / {e['answers']} | {err} | {rm} | {by} |")
-        cf = mg['commerge_full']
+        cf = mg.get('commerge_full')
+        if not cf:                                   # accumulated query form: no full stage
+            continue
         e = cf['errors']
         err = '-' if e['trans_m'] is None else f"{e['trans_m']:.2f}, {e['rot_deg']:.2f}"
         rm = '-' if e['rmse_m'] is None else f"{e['rmse_m']:.2f}"

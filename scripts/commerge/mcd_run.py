@@ -37,8 +37,13 @@ FROZEN = dict(max_footprint=4.0, min_extent_z=0.25, min_points=6, max_range=100.
 
 
 def dataset(seq: str) -> str:
-    """Values chosen on a tune pair are kept per dataset: 'venman' or 'mcd'."""
-    return 'venman' if seq.startswith('venman') else 'mcd'
+    """Values chosen on a tune pair are kept per dataset and query form: 'venman', 'mcd', or 'mcd_acc<N>' (queries of N
+    accumulated sweeps)."""
+    if seq.startswith('venman'):
+        return 'venman'
+    import re
+    m = re.search(r'_acc(\d+)$', seq)
+    return f'mcd_acc{m.group(1)}' if m else 'mcd'
 
 
 class KF:
@@ -165,9 +170,32 @@ def _jsonl(path: Path) -> dict:
     return rows
 
 
+def front_map(a) -> str:
+    """The map session of the front part: --front-map, else the map of an accumulated query form when it exists
+    (map and query keyframes accumulated alike), else --map."""
+    if getattr(a, 'front_map', None):
+        return a.front_map
+    import re
+    m = re.search(r'_acc(\d+)$', a.query or '')
+    if m and (MCDW / f'{a.map}_acc{m.group(1)}' / 'keyframes.npz').exists():
+        return f'{a.map}_acc{m.group(1)}'
+    return a.map
+
+
+def ours_map(map_seq: str, query: str) -> str:
+    """Our map for a query form: for queries of N accumulated sweeps the map built from the map session's keyframes
+    accumulated the same way (maps/<map>_acc<N>), when it exists; else the single-sweep map."""
+    import re
+    m = re.search(r'_acc(\d+)$', query or '')
+    if m and (MCDW / 'maps' / f'{map_seq}_acc{m.group(1)}' / 'landmarks.npz').exists():
+        return f'{map_seq}_acc{m.group(1)}'
+    return map_seq
+
+
 def cmd_front(a):
-    M, Q = KF(a.map), KF(a.query)
-    sm = np.load(MCDW / a.map / 'solid.npz')
+    fm = front_map(a)
+    M, Q = KF(fm), KF(a.query)
+    sm = np.load(MCDW / fm / 'solid.npz')
     sq = np.load(MCDW / a.query / 'solid.npz')
     R = L.normalise_rows(sm['rsolid'].astype(np.float32))
     out = L.WORK / 'raw' / f'mcd-front-{a.map}-{a.query}' / f'part{a.part.replace("/", "of")}.jsonl'
@@ -216,7 +244,7 @@ def cmd_ours(a):
     m = make_method(p.pop('method'), p)
     m.name = REF_METHOD
     t0 = time.perf_counter()
-    m.load_map(map_dir(a.map))
+    m.load_map(map_dir(ours_map(a.map, a.query)))
     torch.cuda.synchronize()
     load_s = time.perf_counter() - t0
     provider = {}
@@ -251,7 +279,7 @@ def cmd_table(a):
     import pandas as pd
     M, Q = KF(a.map), KF(a.query)
     kfp = M.T[:, :3, 3]
-    tf = L.WORK / f'thresholds_{dataset(a.map)}.json'
+    tf = L.WORK / f'thresholds_{dataset(a.query)}.json'
     thr = json.loads(tf.read_text()) if tf.exists() \
         else {'sim': -1.0, 'inliers': 0}
     fr = _jsonl_all(L.WORK / 'raw' / f'mcd-front-{a.map}-{a.query}')
@@ -323,7 +351,7 @@ def cmd_thresholds(a):
                 best = key
     thr = {'sim': best[2], 'inliers': best[1], 'tune_pair': [a.map, a.query], 'tune_found': best[0],
            'tune_queries': int(len(Q)), 'found_any_threshold': int((ok & found).sum()), 'rule': cmd_thresholds.__doc__}
-    (L.WORK / f'thresholds_{dataset(a.map)}.json').write_text(json.dumps(thr, indent=1))
+    (L.WORK / f'thresholds_{dataset(a.query)}.json').write_text(json.dumps(thr, indent=1))
     print(json.dumps(thr, indent=1))
 
 
@@ -343,6 +371,7 @@ def main():
     ap.add_argument('--part', default='0/1')
     ap.add_argument('--gpu-gb', type=float, default=4.0)
     ap.add_argument('--every', type=int, default=1, help='front: every k-th query keyframe')
+    ap.add_argument('--front-map', default='', help='front: map session of the front part (default: see front_map)')
     a = ap.parse_args()
     globals()[f'cmd_{a.cmd}'](a)
 
