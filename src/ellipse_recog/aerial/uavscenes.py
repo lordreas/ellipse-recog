@@ -83,8 +83,10 @@ class SeqFrames:
         return cv2.imdecode(np.frombuffer(self.image_bytes(i), np.uint8),
                             cv2.IMREAD_GRAYSCALE if gray else cv2.IMREAD_COLOR)
 
-    def queries(self, every: int = 5) -> np.ndarray:
-        """Every ``every``-th frame of the cruise (2 Hz frames: 5 = one query per 2.5 s, as AMtown01)."""
+    def queries(self, every: int | None = None) -> np.ndarray:
+        """Every ``every``-th usable frame of the cruise (2 Hz frames: 5 = one query per 2.5 s, as AMtown01). Default:
+        the step of the prepared query list (5, or less where 5 gives under 200 queries)."""
+        every = int(self.z.get('query_every', 5)) if every is None else every
         idx = np.flatnonzero(self.ok & self.z['cruise'])
         return idx[::every]
 
