@@ -65,14 +65,18 @@ def cmd_codes(a):
         img, valid, nad = _load_img(seq, fr)
         S = D.canvas_size(valid, nad, 0.5)
         angs = [2 * math.pi * b / R_BANKS for b in range(R_BANKS)]
-        cv = np.stack([D.rotated_canvas(img, valid, nad, th, 0.5, S)[0] for th in angs])
-        f = dsc.dense(cv)
         h = float(np.load(f'{seq.img}/{int(fr):06d}.npz')['height'])
+        qs = {det: seq.points(fr, det)[0] * h / 80.0 for det in a.dets}
+        codes = {det: [] for det in a.dets}
+        for b0 in range(0, R_BANKS, a.batch):          # banks in batches (memory of the processor run)
+            ab = angs[b0:b0 + a.batch]
+            f = dsc.dense(np.stack([D.rotated_canvas(img, valid, nad, th, 0.5, S)[0] for th in ab]))
+            for det in a.dets:
+                smp = dsc.sample(f, [D.canvas_pixels(qs[det], th, 0.5, S) for th in ab], (S, S))
+                codes[det] += [cod(d).cpu().numpy() for d in smp]
+            del f
         for det in a.dets:
-            q80, _ = seq.points(fr, det)
-            q = q80 * h / 80.0
-            smp = dsc.sample(f, [D.canvas_pixels(q, th, 0.5, S) for th in angs], (S, S))
-            out[det][f'f{int(fr)}'] = np.stack([cod(d).cpu().numpy() for d in smp])
+            out[det][f'f{int(fr)}'] = np.stack(codes[det])
         if k % 50 == 0:
             print(f'{a.seq} codes: {k}/{len(seq.frames)} {time.time() - t0:.0f} s', flush=True)
     for det in a.dets:
@@ -342,6 +346,7 @@ def main():
     ap.add_argument('--run', default='')
     ap.add_argument('--dets', nargs='+', default=['harris05_d12k_ow4', 'harris05_d5k_ow4'])
     ap.add_argument('--thr', type=float, default=FROZEN_THR)
+    ap.add_argument('--batch', type=int, default=4, help='codes: rotation banks per forward pass')
     a = ap.parse_args()
     globals()[f'cmd_{a.cmd}'](a)
 
