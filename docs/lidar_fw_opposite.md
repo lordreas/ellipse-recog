@@ -50,7 +50,7 @@ the lists, on a GPU shared with other agents) + the check on one CPU thread):
 | d1: query cap 4,096, then the union b | 621 / 2 / 0 / 377 | 0 | 513 | 0 | 73 ms + 0.16 s |
 | d2: 12 query neighbours, cap 4,096, then the union b | 620 / 2 / 0 / 378 | 0 | D2_SAME | D2_E | 80 ms + 0.16 s |
 | d3: lookup tolerance 1.0 m, then the union b | 582 / 2 / 0 / 416 | 0 | D3_SAME | D3_E | 72 ms + 0.16 s |
-| d13: query cap 4,096 and tolerance 1.0 m, then the union b | 596 / 2 / 0 / 402 | 0 | D13_SAME | D13_E | 276 ms + 0.16 s |
+| d13: query cap 4,096 and tolerance 1.0 m, then the union b | 596 / 2 / 0 / 402 | 0 | 513 | 0 | 276 ms + 0.16 s |
 | e: shape term in the check (c2), union b | 545 / 2 / 0 / 453 | 0 | 514 | 0 | as b |
 | **best: d1 + union b + two scans (c)** | **670 / 2 / 0 / 328** | **0** | **514** | **0** | 73 ms + 0.16 s |
 
@@ -349,8 +349,10 @@ tolerance adds fewer true votes than the larger cap. The lookup tolerance needs 
   their control, d1, N = 64; frozen), else the two-scan rule (causal, 200 m, 2 m + 2%, 5 deg, wheel odometry; partners
   among all scans of the drive).
 - Control: the held-out scans against the map without the objects within 300 m of their truth (as here); every
-  acceptance is false. Expected from the tuning part: in the 30-50 m band about 65% found (tuning part 67%), 0 wrong
-  place; the risk is a look-alike stronger than the tuning part's (the margin there is 161.6 against 138.2).
+  acceptance is false. Expected from the tuning part: in the 30-50 m band 65-70% found (tuning part 67%; the tuning
+  part is a little harder than the band: the reference finds 35% there against 40% in the whole band), 0 wrong place;
+  the risk is a look-alike stronger than the tuning part's (the margin there is 161.6 against 138.2). The bands 0-30 m
+  and beyond 50 m were never looked at with the new variant; there the check only answers scans the reference refuses.
 
 ## 11. Not done, not verified, caveats
 
