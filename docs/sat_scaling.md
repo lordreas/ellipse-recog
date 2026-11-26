@@ -19,7 +19,7 @@ for every piece (P times). The merge of the pieces is almost flat (it stops at 1
 (N) and the decision are constant.
 
 **Measured exponents** (log-log slope against A from 25 to 2,460 km2, nested maps of 1 to 100 pieces; medians of
-204 queries for counts, of 51 queries for times; idle GPU under the exclusive lock):
+204 queries for counts, of 51 queries for times; GPU under the exclusive lock, processor load 0.75-8.5):
 
 | Quantity per query | 25 km2 | 2,460 km2 | Slope | Line: per km2 |
 |---|---|---|---|---|
@@ -43,16 +43,16 @@ direction test 0.16 s, choice of bins 0.14 s, fit and vote 0.13 s, member lists 
 **Is anything super-linear or reallocated?** No stage grows faster than the map. The slopes above 1.0 (up to 1.04)
 come from the map, not from the code: the outer pieces have a little more candidates per km2 than the inner ones, and
 the second half of the pieces was timed with a processor load of 4-8 from other agents (+1.9 ms per piece-query,
-section 3.4). No buffer of the query path grows with the map: the pieces are processed one after the other and every
+section 3.2). No buffer of the query path grows with the map: the pieces are processed one after the other and every
 buffer is sized by the candidates of one piece (section 3.1). The PyTorch allocator reserved new memory inside 772 of
 20,400 piece-queries (3.8%, median 84 MB; it keeps what it reserved until the next piece is loaded), and its reserved
 memory reaches 1.8 GB per piece (median; 5.9 GB at most) for an allocated peak of 0.15 GB (0.67 GB at most): the
 cache, not the method, sets the GPU memory of a run. The member and regroup tables were enlarged and the batch run
 again 25 and 174 times (in 170 of the 20,400 piece-queries); CuPy allocates nothing. The cost of a piece-query is
-mostly fixed:
-21 ms + 0.043 ms per million entries read + 1.7 ms per million voting candidates + 4.1 ms per million candidates in
-the regroup list (R2 0.87): about two thirds of the 30 ms of a piece are costs per piece (kernel launches, host
-waits, the query triples made on the host, the verification batches, the decision terms), not work per candidate.
+mostly fixed: 21 ms + 0.043 ms per million entries read + 1.7 ms per million voting candidates + 4.1 ms per million
+candidates in the regroup list (R2 0.87): about two thirds of the 30 ms of a piece are costs per piece (kernel
+launches, host waits, the query triples made on the host, the verification batches, the decision terms), not work
+per candidate.
 
 **S3: the verification work must grow with the map.** The true bin's rank inside its own piece does not depend on the
 map: the true bin is among the first 26 / 193 / 1,909 chosen bins of its piece for 90 / 95 / 100% of the 196 queries
@@ -68,7 +68,31 @@ votes, Poisson says 0.001).
 
 **S4: ranked avenues** (numbers at 2,460 km2, tune part; details in section 5):
 
-@@S4SUM@@
+1. **Fewer bins per piece (new): 128 or 256 instead of 512.** The true bin's rank in its piece does not change with the
+   map, but every verified chance group competes in the merged list. With 128 bins per piece the true place is in the
+   best 300 for 182 of 204 at every size (512 bins: 187 up to 625 km2, 179 at 2,460 km2) and first for 112 (97); the
+   decision without images finds 179 (union, later view allowed; 512 bins: 177) and 144 by one view (139), with 256
+   bins 181 and 141; 0 wrong place and 0 control acceptances in all. Verification and dense count cost a quarter
+   (128) or half (256): with 128, measured on 6 pieces, verification 2.1-3.0 ms per piece against 7.5-11.0, dense
+   count 1.1-1.2 against 3.3, choice 1.0 against 1.3: 0.84 s less per query (28%) at 2,460 km2. Still linear in A.
+   Chosen on the tune part (not held out).
+2. **Leave out what the declared variant does not read** (exact): the decision terms of today's rule (0.61 s per query,
+   20%) and the chance table of every piece (73% of the piece load).
+3. **Make the query side once per query** (exact): 0.29 s (10%) at 2,460 km2; measured on 25 resident pieces (697
+   against 769 ms per query).
+4. **Keep the pieces resident** (exact): no load per query, the GPU stages are as fast as with one piece; 6.2 MB per km2
+   (15.2 GB at 2,460 km2; 3.3 MB per km2 possible).
+5. **Verification of all pieces in one call** (not built): up to 0.57 s per query if each candidate is still tested
+   against at most 64 groups; the existing option of 255 groups per batch is slower (regroup 4 times).
+6. Dropped: one global list of K bins (equal at K = 16,384 at 2,460 km2, but K must grow with the map and 128 bins per
+   piece do better with less), query triples by rarity with a budget (the true triples are the common ones; a budget of 20 M candidates at 2,460 km2 loses the true bin of 37 of 191 queries in its own piece and makes the vote only 1.8 times faster),
+   a coarse selection of pieces by their best bin (118 of 187 in the best 300 with 16 of 100 pieces), more bits in the
+   key (7 times fewer candidates but 10-25% fewer true places, existing studies).
+
+Ranks 1-3 together: about 1.3 s per query at 2,460 km2 instead of 3.06 s (estimate from measured stages), still
+linear in A (about 0.5 ms per km2). No avenue makes the vote independent of the map at the same results: the
+evidence of the true place is fixed and its chance competitors grow with the area (S3). A cost that does not grow with
+the map needs more evidence per query (strips, sequences) or a bound on the searched area (a position prior).
 
 ## 1. Set-up of the measurement
 
@@ -153,6 +177,11 @@ Reading:
   (`scripts/aerial/pc_order.py`); it does not read them. Dropping both changes no list (by construction).
 - The query side (query triples with 12 neighbours made on the host, descriptors, direction ranges, upload of the
   count corners) does not depend on the map but is made again on every piece: 2.9 ms per piece, 10% of the time.
+- The second check does not depend on the map (`scripts/aerial/sc_check2_time.py`, `results/sc-check2-time.csv`): the
+  same 122 hypotheses (those of the stored lists of every 8th query that lie inside the 25 km2 box) checked on the
+  dense corner map cut to 25 / 100 / 625 / 2,460 km2 take 2.94 / 2.96 / 2.92 / 2.99 ms (median, one thread); the
+  corner map holds 9 / 38 / 234 / 915 MB on the host and loads in 1.8 / 2.3 / 4.2 / 4.6 s. The merge of the pieces
+  takes 30-31 ms per query from 4 to 100 pieces (8 ms with one piece; section 4.2).
 
 ### 2.3 Piece load, resident against loaded in turn
 
@@ -162,11 +191,18 @@ stop list 0.68 s, map directions from the chunks 0.55 s, layout and key 0.09 s, 
 
 - **Loaded in turn** (as the runs so far: one piece, all queries, next piece): the load is paid once per pass over the
   map and shared by the queries of the pass. One query alone would pay 765 s (2.1 s without the chance table: 210 s).
-  Host memory of the run 2.1-2.4 GB at every map size (one piece at a time); GPU memory one piece (0.15 GB) plus the
+  Host memory of the run 1.8-2.1 GB at every map size (one piece at a time); GPU memory one piece (0.15 GB) plus the
   working memory (section 3.2).
 - **Resident**: the queries pay no load; the GPU holds all pieces: 6.2 MB per km2 (15.2 GB at 2,460 km2; section 3.3).
 
-@@RESIDENT@@
+**Measured with 25 pieces resident** (the 625 km2 map; `scripts/aerial/sc_resident.py`, `results/sc-s1-resident.csv`;
+the 51 timed queries, each through all 25 pieces, 3 runs; processor load 4-7.7): GPU 3.71 GB for the 25 pieces (148
+MB per piece; the cache of PyTorch then reserves 5.7 GB). Time per query, sum of the per-piece minima: 769 ms resident
+against 739 ms loaded in turn for the same pieces and queries (timed at load below 2.5); per stage the GPU stages
+agree within 1% (lookup 108.8 / 108.3 ms, regroup 87.5 / 87.3), the host-side stages are 3-12% slower under the
+higher load (query triples, choice, dense count, decision terms). The wall time per query is 805 ms: 36 ms (1.4 ms per
+piece) of Python between the pieces. So keeping the pieces resident removes the load and changes nothing else; no
+effect of many resident pieces on the GPU stages was seen.
 
 ## 3. S2: memory, allocation, latency
 
@@ -182,7 +218,7 @@ ordering, same bin) gets the sentinel key, so a run counts distinct pairs. Hash 
 of the verified bins (sized by the members, not by the candidates).
 
 **Buffers of the query path** (all through the PyTorch caching allocator; the CuPy kernels run on PyTorch tensors and
-CuPy allocates nothing: its pool holds @@CUPY@@ after the resident run):
+CuPy allocates nothing: its pool holds 0 bytes after the resident runs):
 
 | Buffer | Size | Grows with |
 |---|---|---|
@@ -251,7 +287,7 @@ At 2,460 km2 (100 pieces with 200 m overlap; per km2 of map; per map triple afte
 | piece files (triples and descriptors before the stop list, landmarks) | disk | 7.4 GB | 3.0 MB | 42 B |
 | dense corner map of the second check (position, direction, strength) | host | 0.92 GB | 0.37 MB | - |
 | working memory of the query path (one piece at a time) | GPU | median 149 MB, largest 669 MB | - | 77 MB per million voting candidates + 59 MB |
-| host memory of a run (one piece at a time) | host | 2.1-2.4 GB at every size | - | - |
+| host memory of a run (one piece at a time) | host | 1.8-2.1 GB at every size | - | - |
 
 The lookup part alone is 2.7 MB per km2 (the sat_key number of 2.5-2.9 MB). The two count structures (3.2 MB per km2)
 are larger than the lookup: the count grid of the landmarks is a dense grid of 4 m cells (`core.lookup.object_grid`
@@ -278,7 +314,7 @@ bins near a chosen one), 2,048 per piece recorded.
 | 16 | 400 | 0 / 20 / 793 | 0 / 13 / 176 | 252 / 2,279 / 21,755 | (416 / 3,088 / 30,544) | 7 |
 | 25 | 625 | 1 / 87 / 4,064 | 0 / 61 / 1,019 | 1,499 / 7,016 / 38,089 | (650 / 4,825 / 47,725) | 12 |
 | 49 | 1,225 | 2 / 215 / 9,287 | 1 / 141 / 2,785 | 4,064 / 16,563 / 75,789 | (1,274 / 9,457 / 93,541) | 14 |
-| 100 | 2,460 | 4 / 434 / 16,224 | 2 / 235 / 4,772 | 7,134 / 29,274 / 160,017 | (2,600 / 19,300 / 190,900) | 14 |
+| 100 | 2,460 | 3.5 / 434 / 16,224 | 2 / 235 / 4,772 | 7,134 / 29,274 / 160,017 | (2,600 / 19,300 / 190,900) | 14 |
 
 (Percentages of the 196 queries whose true bin is among the 2,048 chosen bins of piece 44; the global ranks count
 ties as above, so they are upper bounds; "a piece above 2,048": a piece whose 2,048th chosen bin still has more votes
@@ -287,7 +323,7 @@ than the true bin, so the global rank is a lower bound for that query.)
 - The rank inside the true piece does not depend on the map: B per piece is the same at every size. With B = 512 per
   piece 191 of 204 true bins are verified; the verification turns 187 of them into the true place.
 - Over the whole map the bins with more votes than the true bin grow with the area: the 90% point of the global rank
-  grows from 26 to 7,134 (25 to 2,460 km2). Above 400 km2 a global list sorted by votes needs more bins than the
+  grows from 26 to 7,134 (25 to 2,460 km2). From 625 km2 on a global list sorted by votes needs more bins than the
   per-piece choice for 90% (the pieces differ in density; per piece is a local threshold).
 
 ### 4.2 Rank in the merged list before the second check
@@ -319,7 +355,7 @@ lambda 0.53), and the bins above v are (bins of the vote space) x P(Poisson >= v
 | bins with at least v votes, measured | 332,000 | 14,850 | 1,546 | 423 | 24 | 2 | 0 |
 | Poisson model | 416,000 | 928 | 0.40 | 0.0012 | 1e-10 | 3e-18 | 5e-35 |
 
-The model predicts a median global rank of the true bin of 1e-30 at every size; the measured median is 0-4 and the
+The model predicts a median global rank of the true bin below 1e-30 at every size; the measured median is 0-3.5 and the
 90% point 85-16,224. The chance votes are clumped: one chance coincidence of m corners at a pose is shared by every
 query triple of those corners (each corner is in about 66 query triples with 12 neighbours), so bins get votes in
 groups and the tail falls as about exp(-0.6 v) instead of the Poisson's faster fall. What does hold is the linear part
@@ -344,7 +380,7 @@ rule of one view with the half-split tail thresholds of the variant's own statis
 ### 5.1 Fewer bins per piece (new; a prefix of today's choice)
 
 The choice of bins is a prefix (the first B' of a run with B are the first B' groups), so B < 512 per piece can be read
-from the stored groups without a new run.
+from the stored groups without a new run. Plot: `fig/scaling/s4_list_variants.png`.
 
 | Bins per piece | Verified at 2,460 km2 | True place in the best 300 at 25 / 100 / 400 / 625 / 1,225 / 2,460 km2 | At 2,460 km2: best 1 / 100 / 1,000; list length for 95% / 100% | Decision at 2,460 km2: one view / union (earlier only, later allowed); wrong / control |
 |---|---|---|---|---|
@@ -357,9 +393,22 @@ from the stored groups without a new run.
 Fewer bins per piece lose a few true bins inside the piece (the rank in the piece does not depend on the map: 182 of
 187 true groups are among the first 128 bins of their piece) but put fewer chance groups into the merged list, so the
 true place stays in the best 300 at every size up to 2,460 km2 and is first more often (112 against 97 with 128 bins).
-The verification and the dense count scale with B: at 128 bins per piece they cost about a quarter of today's
-1.21 s at 2,460 km2 (estimate from the per-group times; the choice of 128 bins is also cheaper). The cost stays linear
-in A (P x B bins), with a 4 times smaller constant.
+Measured with 128 bins per piece (`sc_run.py --B 128`, tag `sc-b128`, pieces 44, 45, 54, 55, 22, 77; 51 queries,
+minimum of 3 runs; at a processor load of about 6 against 0.7-2.4 for the 512-bin times):
+
+| Piece | Choice of bins, 512 / 128 (ms) | Verification | Dense count | Decision terms | Total |
+|---|---|---|---|---|---|
+| 44 | 1.3 / 1.0 | 8.9 / 2.5 | 3.3 / 1.2 | 3.5 / 3.8 | 27.9 / 20.0 |
+| 45 | 1.3 / 1.0 | 7.8 / 2.2 | 3.3 / 1.2 | 5.2 / 5.5 | 28.0 / 20.1 |
+| 54 | 1.3 / 1.0 | 8.1 / 2.3 | 3.3 / 1.1 | 6.0 / 5.7 | 28.9 / 21.1 |
+| 55 | 1.3 / 1.0 | 7.5 / 2.1 | 3.2 / 1.2 | 6.0 / 5.7 | 27.8 / 20.4 |
+| 22 | 1.4 / 1.1 | 11.0 / 3.0 | 3.3 / 1.2 | 6.0 / 5.6 | 34.8 / 24.7 |
+| 77 | 1.3 / 1.0 | 7.6 / 2.1 | 3.3 / 1.1 | 6.9 / 5.7 | 28.4 / 20.3 |
+
+The verification falls to 0.28 of today's, the dense count to 0.36 (its fixed cost per call stays), the choice to
+0.77: about 8.4 ms less per piece, 0.84 s per query at 2,460 km2 (28%); against 512 bins timed at the same load
+(`sc-b64again`, pieces 44, 45, 54, 55: 29.5-30.8 ms) the saving is 9.4-10.7 ms per piece. The cost stays linear in A
+(P x B bins), with a smaller constant.
 
 ### 5.2 (a) One global list of the K bins with the most votes
 
@@ -374,8 +423,8 @@ in A (P x B bins), with a 4 times smaller constant.
 
 A fixed K keeps the results only up to a size: 4,096 up to 400 km2, 8,192 up to 625 km2, 16,384 up to 2,460 km2.
 Section 4.1 gives the reason: the global vote rank of the true bin grows with the area. At equal verified bins the
-per-piece choice is better at 1,225 and 2,460 km2 (12,800 bins at 2,460 km2: 182 with 128 bins per piece against about 176 for a global
-list of that size, interpolated between 8,192 and 16,384): a global list spends its bins in the dense pieces.
+per-piece choice is better at 1,225 and 2,460 km2 (12,800 bins at 2,460 km2: 182 with 128 bins per piece against
+about 176 for a global list of that size, between 8,192 and 16,384): a global list spends its bins in dense pieces.
 Dropped in favour of 5.1.
 
 ### 5.3 (b) Query triples by rarity with a budget of candidates
@@ -392,10 +441,33 @@ the truth (median 75.5 per query). At 2,460 km2 (146 M voting candidates per que
 
 The true triples are not rare: the shapes that the map repeats are common shapes (regular corners of buildings and
 roads), and the rarest query triples are mostly shapes that no map corner repeats. Per voting candidate the rarest
-triples carry about 1.25-1.5 times the true triples of a random choice (0.75-0.92 against 0.60 per million), but a fixed budget keeps fewer true triples
-the larger the map (at 5 M: 62 at 25 km2, 3 at 2,460 km2), so the true bin loses its votes.
+triples carry about 1.25-1.5 times the true triples of a random choice (0.75-0.92 against 0.60 per million), but a
+fixed budget keeps fewer true triples the larger the map (at 5 M: 62 at 25 km2, 3 at 2,460 km2), so the true bin
+loses its votes.
 
-@@BUDGET@@
+**Online test** (`scripts/aerial/sc_budget.py`, tag `sc-budget`; the probes of the dropped triples are switched off,
+so the lookup skips them; the vote and the choice of 2,048 bins per piece, no verification; `results/sc-s4b-budget.csv`,
+`sc-s4b-budget-summary.csv`). The rarity of a triple is its number of voting candidates in the map of that size (from
+the full run; a system would read it from a table of the key cells). ORACLE: the true bin's votes, its rank among the
+first 512 bins of its piece and its rank in one global list of the chosen bins of all pieces:
+
+| Map | Budget | Voting candidates (median) | Triples kept | True-bin votes (median) | True bin among the first 512 of its piece | Global rank below 4,096 / 16,384 | Vote time without the choice (ms) |
+|---|---|---|---|---|---|---|---|
+| 100 km2 | none | 4.6 M | 2,641 | 32 | 191 | 196 / 196 | 40 |
+| 100 km2 | 5 M | 4.6 M | 2,603 | 31.5 | 191 | 197 / 197 | 43 |
+| 625 km2 | none | 35 M | 2,641 | 32 | 191 | 186 / 193 | 260 |
+| 625 km2 | 20 M | 20 M | 2,244 | 23 | 191 | 187 / 193 | 216 |
+| 625 km2 | 5 M | 5.0 M | 1,445 | 7 | 152 | 145 / 164 | 152 |
+| 2,460 km2 | none | 146 M | 2,641 | 32 | 191 | 175 / 185 | 1,048 |
+| 2,460 km2 | 20 M | 20 M | 1,462 | 7 | 154 | 127 / 148 | 593 |
+| 2,460 km2 | 5 M | 5.0 M | 911 | 2 | 78 | 48 / 79 | 503 |
+
+(The full vote's times are from pass A of `sc-time`, the budget runs ran at a processor load of 4-6.) A budget of about
+half the candidates keeps the results (625 km2, 20 M); a fixed budget does not: at 2,460 km2 the budget of 20 M (7
+times fewer candidates) loses the true bin of 37 of the 191 queries in its own piece, and the vote is only 1.8 times
+faster because the vote's fixed cost per piece stays (query side and lookup launches: about 4 of its 10.5 ms per
+piece). The online run with the same number of triples taken at random was stopped (GPU time); offline, a random
+choice keeps more true triples but needs 2-9 times the candidates (table above). Dropped.
 
 ### 5.4 (c) A coarse first vote that selects pieces
 
@@ -419,10 +491,10 @@ overlapping 4-tuples of one chance alignment vote together (the 512th chance bin
 ### 5.6 (e) Verification batched over the pieces
 
 The existing option of 255 groups per batch (`--batch 255`, 4 flight pieces; `results/sc-s4e-batch.csv`) is slower,
-not faster: verification 14-20 ms per piece against 7.5-8.9 ms with 64 (regroup 11-17 ms against 2.6-4.0 ms; it was
-timed at a processor load of 6.4-7.8 against 0.8-1.2, but the regroup is GPU work). The regroup tests every candidate
-of the list against the groups of the batch until one fits, and the list of a batch of 255 groups is larger, so the
-work per candidate grows with the batch. The fixed part of the verification is 5.7 ms per piece (8 batches, model of
+not faster: verification 14-20 ms per piece against 7.8-9.3 ms with 64 groups timed again at the same processor load
+(6.4-7.8; tag `sc-b64again`; 7.5-8.9 ms at load 0.8-1.2): the regroup takes 11-17 ms against 2.6-4.0. The regroup
+tests every candidate of the list against the groups of the batch until one fits, and the list of a batch of 255
+groups is larger, so the work per candidate grows with the batch. The fixed part of the verification is 5.7 ms per piece (8 batches, model of
 section 3.2); a call over all pieces at once could remove most of it (up to 0.57 s per query at 2,460 km2, 19%) only if
 each candidate is tested against the groups of its own piece and batch, not against more groups. Not built.
 
@@ -432,18 +504,67 @@ each candidate is tested against the groups of its own piece and batch, not agai
 |---|---|---|
 | leave out the decision terms of today's rule (local terms, running tops) | 0.61 s (20%) | measured stage; the tail order does not read them |
 | leave out the chance table at the piece load | 556 s per pass over the map (73% of the load) | measured; only today's rule reads it |
-| make the query side once per query instead of once per piece | @@SHAREQ@@ | @@SHAREQB@@ |
+| make the query side once per query instead of once per piece | 0.29 s (10%): 3.0 ms once against 2.8 ms per piece | measured on 25 resident pieces: 697 against 769 ms per query (`sc-res25-shared`); the same input tensors for every piece (not compared group by group) |
 | keep the pieces resident | the load (765 s per pass, 210 s without the chance table) | 6.2 MB per km2 of GPU memory |
 
-@@RESIDENT2@@
+The GPU memory of a resident map could be about halved without a change of any answer: the stored descriptors
+(1.43 MB per km2) can be recomputed from the three landmarks at lookup time (`fmt=none`, docs/scale_kernels.md S7;
+not timed here with the direction key), and the dense count grid of the landmarks (1.44 MB per km2) has an
+occupied-cell form; with both, about 3.3 MB per km2 (8 GB at 2,460 km2).
 
 ### 5.8 Ranked list
 
-@@RANKED@@
+Ordered by the time saved at 2,460 km2 at the same or better results (tune part; every saving still leaves the cost
+linear in A unless said otherwise):
+
+| Rank | Avenue | Result at 2,460 km2 (decision union, later view allowed; one view) | Time per query saved | Kind |
+|---|---|---|---|---|
+| 1 | 128 or 256 bins per piece instead of 512 (5.1) | 179 / 181 against 177; 144 / 141 against 139; 0 wrong, 0 control | 0.84 s (28%) with 128 (measured on 6 pieces) | linear, smaller constant |
+| 2 | leave out the decision terms of today's rule and the chance table (5.7) | identical lists | 0.61 s (20%); 556 s per load pass | exact |
+| 3 | the query side once per query (5.7) | identical inputs | 0.29 s (10%) | exact; removes the only per-piece repetition of query work |
+| 4 | pieces resident (2.3, 5.7) | identical | the load (765 s per pass) | exact; 6.2 MB per km2 of GPU (3.3 possible) |
+| 5 | verification of all pieces in one call, 64 groups per candidate (5.6) | identical (if built so) | up to 0.57 s (estimate) | not built |
+| - | one global list of K bins (5.2) | 176 with K = 16,384; less with smaller K | 0.8 s at K = 16,384 | K must grow with A; below 5.1 at equal work |
+| - | rarity budget (5.3) | true bin lost in its piece for 37 of 191 (20 M) | vote 1.8 times faster | dropped |
+| - | coarse selection of pieces (5.4) | 118 of 187 in the best 300 with 16 pieces | | dropped |
+| - | more bits in the key (5.5) | about 10-25% fewer true places | about 7 times fewer candidates | dropped |
+
+Together, ranks 1-3 would take the measured 3.06 s per query at 2,460 km2 to about 1.3 s (estimate from the
+measured stages: the vote without the repeated query side 0.91 s, the verification and dense count at 128 bins per
+piece 0.34 s (measured per piece), the merge 0.03 s), that is about 0.5 ms per km2 and query. The rest is the vote,
+which is linear because the chance candidates are; section 4 shows why no selection before the verification keeps the results
+at a fixed cost: the true place's evidence does not grow with the map, and its chance competitors at every stage (bins,
+groups, hypotheses) grow linearly with it. A cost per query that does not grow with the map needs either more
+evidence per query as the map grows (strips of images, more query triples; the strips of 7 have about twice the
+triples) or a bound on the searched area (a position prior from the last fix and the motion, so that only the pieces
+within its uncertainty are searched: the cost then follows the searched area, not the map). Neither was measured here.
 
 ## 6. Not done, not verified
 
-@@NOTDONE@@
+- **Held-out part:** not run and not read (rule of the brief). Every list and decision number is on the 204 tune queries,
+  and the new variants of section 5 (fewer bins per piece, a global list) were chosen on them: not held out.
+- **Load:** every time was taken under the exclusive GPU lock, but half of the pieces of the main run, the batch-255
+  run, the resident runs and the budget runs ran at a processor load average of 4-8.5 from other agents' processor
+  jobs (about +6% per piece-query, section 3.2; the slopes above 1.0 partly come from this). Times on a fully idle
+  machine were not taken. The second check was timed on one thread at load 1-3 (2.9-3.0 ms per hypothesis) and in the
+  decision runs with 5 workers at load 8-12 (4.2-4.5 ms).
+- **One true piece:** all tune queries lie in piece 44, so the ORACLE ranks of section 4 describe the competition
+  that piece 44's true bins meet from the other 99 pieces; a query in a sparser or denser piece would meet another
+  share. The nested maps are squares around piece 44 with the 200 m overlap of the 2,460 km2 pieces; they are not the
+  100 and 625 km2 maps of the earlier runs (no overlap, other borders).
+- **Offline list variants:** the lists of fewer bins per piece and of a global list are built from the stored 512
+  groups per piece (the prefix property of the choice, docs/sat_pieces.md section 1); a run with 128 bins per piece
+  (`sc-b128`, 6 pieces) gave the same first 128 groups as the stored run in 1,224 of 1,224 piece-queries. The decision
+  numbers of these variants come from lists of 1,000 rebuilt offline, not from a full run of the method with B = 128.
+- **Model:** only the Poisson model was compared; a model of clumped chance votes (compound Poisson over the chance
+  coincidences of corners) was not fitted.
+- **Single images only:** strips of 7 images were not measured (their query has about twice the triples; the counts
+  scale the same way with the map).
+- **Not built:** the verification batched over pieces (5.6), the query side shared by pieces in the method code (5.7:
+  measured only in the resident script), a sparse count grid and stored descriptors in fewer bytes for the resident
+  map, the allocator setting `expandable_segments`.
+- **Entries read by the lookup** are counted by a copy of the keyed count kernel with one line changed
+  (`sc_run.examined`); the binary search of the cells (32 per probe and piece) is not in that count.
 
 ## 7. Commands
 
@@ -455,7 +576,8 @@ checkout (`/home/leonard/git/ellipse-recog/scripts/tools/gpu_lock.sh exclusive`;
     bash scripts/aerial/sc_chain.sh time            # 100 pieces, 4 jobs of 25 (sc_run.py, tag sc-time): S1, S2, S3 data
     bash scripts/aerial/sc_chain.sh batch255        # verification in batches of 255 groups, 4 pieces (tag sc-b255)
     bash scripts/aerial/sc_chain2.sh resident       # 25 pieces resident; then with the query side shared
-    bash scripts/aerial/sc_chain2.sh budget         # the vote with a budget of candidates, rarest first and at random
+    bash scripts/aerial/sc_chain2.sh budget         # the vote with a budget of candidates (the random step was stopped)
+    bash scripts/aerial/sc_chain3.sh                # 128 bins per piece (6 pieces), batches of 64 again (4 pieces)
     $M scripts/aerial/sc_groups.py                  # tail score of every verified group of the stored run (CPU)
     $M scripts/aerial/sc_global.py --write-lists    # merged lists on the nested maps, list variants (CPU)
     $M scripts/aerial/sc_global.py --per-piece 32 64 128 256 --K 16384 --m 16 --out sc-s3-perpiece

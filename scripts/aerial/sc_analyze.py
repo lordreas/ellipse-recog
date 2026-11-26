@@ -470,6 +470,30 @@ def s3lists():
     plt.close(fig)
 
 
+def p4():
+    """Plot: true place in the best 300 against the map area for the list variants (S4)."""
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    O = pd.concat([pd.read_csv(f'{RES}/sc-s3-lists-summary.csv'), pd.read_csv(f'{RES}/sc-s3-perpiece-summary.csv')])
+    O = O.drop_duplicates(['P', 'list'])
+    fig, ax = plt.subplots(figsize=(7, 5))
+    for name, lab, sty in (('ref', '512 bins per piece (today)', 'ks-'), ('perpiece256', '256 bins per piece', 'o-'),
+                           ('perpiece128', '128 bins per piece', 'o-'), ('perpiece64', '64 bins per piece', 'o-'),
+                           ('global16384', 'one global list of 16,384 bins', 'v--'),
+                           ('global4096', 'one global list of 4,096 bins', 'v--'),
+                           ('pieces16', 'the 16 pieces with the best bin', 'x:')):
+        g = O[O.list == name].sort_values('P')
+        ax.semilogx(g.area_km2, g.in300, sty, label=lab)
+    ax.set_xlabel('map area (km2)')
+    ax.set_ylabel('true place in the best 300 (tune queries of 204)')
+    ax.set_title('List variants against the map area')
+    ax.legend(fontsize=8)
+    fig.tight_layout()
+    fig.savefig(f'{FIG}/s4_list_variants.png', dpi=120)
+    plt.close(fig)
+
+
 def s4b():
     """Query triples by rarity (offline): per map size and budget of voting candidates, the triples kept (fewest
     candidates in the map first) and the ORACLE true triples among them (a candidate in a bin near the truth)."""
@@ -532,7 +556,10 @@ def s4():
         _, Zb = load_all('sc-b255')
         rows = []
         for p in sorted(Zb):
-            for name, z in (('64', Z[p]), ('255', Zb[p])):
+            Za = load_all('sc-b64again')[1] if os.path.exists(f'{OUT}/scaling/sc-b64again/0055.npz') else {}
+            for name, z in (('64', Z[p]), ('64 again', Za.get(p)), ('255', Zb[p])):
+                if z is None:
+                    continue
                 T = z['T']
                 tmin = np.nanmin(T[sub], 1) * 1e3
                 r = dict(piece=p, batch=name, same_as_stored=int(z['same'].sum()), loadavg=z['L']['loadavg'][0])
@@ -597,7 +624,7 @@ def s4():
                                  voting=int(sum(files[p][key + '_C'][q, 1] for p in ps)),
                                  kept=int(sum(files[p][key + '_C'][q, 0] for p in ps)),
                                  triples=int(files[44][key + '_C'][q, 2]),
-                                 vote_ms=1e3 * float(sum(files[p][key + '_T'][q].sum() for p in ps))))
+                                 vote_ms=1e3 * float(sum(files[p][key + '_T'][q, :5].sum() for p in ps))))   # without the choice (2,048 here)
     for P in (4, 25, 100):                                   # the full vote of sc-time on the same maps
         ps = nested(P)
         if not all(p in Z for p in ps):
@@ -608,7 +635,7 @@ def s4():
             above = sum(int(Z[p]['hist_chosen'][q, vt + 1:].sum()) for p in ps if p != 44)
             rk = int(z['o_rank_chosenL'][q])
             vote_stages = [stages.index(s) for s in ('pool', 'desc', 'ranges', 'lookup', 'dirfilter', 'vote0', 'vote1',
-                                                     'choose')]
+                                                     )]                       # the choice apart (512 there)
             rows.append(dict(tag='full', key=f'P{P}_full', P=P, q=q, votes_true=vt, rank_piece=rk,
                              rank_global=(rk + above) if rk >= 0 else -1,
                              voting=int(sum(Z[p]['c_voting'][q] for p in ps)),
@@ -632,4 +659,4 @@ def s4():
 
 
 if __name__ == '__main__':
-    {'s1': s1, 's2': s2, 's3': s3, 's3lists': s3lists, 's4b': s4b, 's4': s4}[sys.argv[1]]()
+    {'s1': s1, 's2': s2, 's3': s3, 's3lists': s3lists, 's4b': s4b, 's4': s4, 'p4': p4}[sys.argv[1]]()
