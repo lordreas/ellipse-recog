@@ -1515,3 +1515,28 @@ methods; N = 5 chosen on the tune pair. Error of one rigid alignment of the two 
 (release code, free solver) gives 0.09 m on both pairs (agent; paper's e_rmse 1.78 and 2.59 m, with SLAM drift, not
 comparable). Megabytes exchanged (ours = objects of the query session / front part = descriptors and the scans of the
 accepted matches): 0.25 / 7.6 and 0.71 / 17.0 with one sweep; the full stage 3.7 and 3.3 (paper 2.9 and 3.9).
+
+## 10.38b Held-out run of the learned baseline merged (2026-11-26)
+
+[sat_baseline_lr.md](sat_baseline_lr.md) section 11; recounted by the lead from
+`results/lr-report-megaloc_black_r24-lg.csv` and `lr-recall-report.csv`, all agree. The protocol commit 4bd1097
+(16:33:49) is before the start of the run (log: 16:33:59). One run, 203 single images, 2,460 km2, thresholds frozen
+from the 204 tune controls.
+
+| Method | Found of 203 | Wrong place | Control answers |
+|---|---|---|---|
+| Learned baseline, best 20 tiles | 118 | 0 | 0 |
+| Learned baseline, best 50 tiles | 138 | 0 | 0 |
+| Learned baseline, best 100 tiles (declared) | 146 | 0 | 0 |
+| Learned baseline, best 300 tiles | 160 | 0 | 0 |
+| Ours, without images, causal (stored) | 85 | 0 | 0 |
+| Ours, a later view allowed (stored) | 99 | 0 | 0 |
+| Ours, image check (stored) | 106 | 0 | 0 |
+
+Tile recall @1 / 5 / 20 / 100 / 300: 58 / 91 / 115 / 151 / 166. Largest control score at K = 100: 37 inliers
+(threshold 62.9). Per query, baseline K = 100 against ours causal: 80 both, 66 baseline only, 5 ours only, 52 neither;
+against ours with a later view: 93 / 53 / 6 / 51. Along the flight (agent's blocks, not recounted): northern block
+85 of 86 (ours causal 45), middle block 52 of 87 (40), low south-east loop 9 of 30 (0).
+Reading: on the held-out part the learned baseline is clearly better than our method (146 against 85 to 106). The
+loss of our method there is a loss of the corners (true place in our best 300: 107), not of the task: images still
+carry the place for 154 of 203 queries in 100 tiles.
