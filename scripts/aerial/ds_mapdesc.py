@@ -190,6 +190,9 @@ def build_map(half, workers, area=None, blocks=None):
         for name, (ks, order) in index.items():
             a, b = np.searchsorted(ks, k), np.searchsorted(ks, k, side='right')
             rows[name] = order[a:b]
+        if not any(len(r) for r in rows.values()):    # no landmark in the block (sea, border): nothing to describe
+            done[i, j] = True
+            continue
         jobs.append((int(i), int(j), rows))
     print(f'{len(jobs)} blocks to do, {workers} workers', flush=True)
     t0 = time.time()
