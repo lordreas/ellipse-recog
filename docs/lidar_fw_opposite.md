@@ -35,23 +35,24 @@ unique matches); "check at the truth" = the second check of F2b started from the
 
 **F2. Variants on the tuning part** (found / near / wrong place / refused of 1,000; control = the same scans against the
 map without the objects within 300 m of the truth, every answer false; guards: every 11th scan of the same-direction
-drive (517) and Glen Shields set E against the freeway map (615); times are medians on a shared GPU and one CPU thread):
+drive (517) and Glen Shields set E against the freeway map (615); time per scan = median GPU time (the reference plus
+the lists, on a GPU shared with other agents) + the check on one CPU thread):
 
 | Variant | tuning part | control answers | same direction found (of 517) | set E answers | time per scan |
 |---|---|---|---|---|---|
 | reference with the object check | 354 / 2 / 0 / 644 | - | 500 | 0 | 9.5 ms (GPU) |
-| a: 512 verified bins, no cap, engine decision, count order (tail order) | 204 / 0 / 0 / 796 (201) | 0 | 484 | 0 | 40 ms + 0.2 s object counts |
+| a: 512 verified bins, no cap, engine decision, count order (tail order) | 204 / 0 / 0 / 796 (201) | 0 | 484 | 0 | 40 ms + 0.2 s (object counts) |
 | a: 64 bins, count order (tail order) | 292 / 1 / 0 / 707 (291) | 0 | 499 | 0 | 40 ms + 0.2 s |
-| b: check of the best 64 (tail order) of the 512-bin lists, alone | 544 / 0 / 0 / 456 | 0 | 513 | 0 | 40 ms + 0.16 s (CPU) |
+| b: check of the best 64 (tail order) of the 512-bin lists, alone | 544 / 0 / 0 / 456 | 0 | 513 | 0 | 40 ms + 0.16 s |
 | b: reference, else the check (union) | 566 / 2 / 0 / 432 | 0 | 513 | 0 | 50 ms + 0.16 s |
 | c: two scans on the reference | 404 / 4 / 0 / 592 | not run | not run | not run | + 24 us |
 | c: two scans on the union b | 624 / 2 / 0 / 374 | 0 false agreements | 514 | 0 | + 24 us |
-| d1: query cap 4,096, then the union b | 621 / 2 / 0 / 377 | 0 | GUARD_D1 | GUARD_D1E | 63 ms + 0.16 s |
-| d2: 12 query neighbours, cap 4,096, then the union b | 620 / 2 / 0 / 378 | 0 | not run | not run | 70 ms + 0.16 s |
-| d3: lookup tolerance 1.0 m, then the union b | 582 / 2 / 0 / 416 | 0 | not run | not run | 62 ms + 0.16 s |
-| d13: query cap 4,096 and tolerance 1.0 m, then the union b | 596 / 2 / 0 / 402 | 0 | D13_SAME | D13_E | 266 ms + 0.16 s |
+| d1: query cap 4,096, then the union b | 621 / 2 / 0 / 377 | 0 | 513 | 0 | 73 ms + 0.16 s |
+| d2: 12 query neighbours, cap 4,096, then the union b | 620 / 2 / 0 / 378 | 0 | D2_SAME | D2_E | 80 ms + 0.16 s |
+| d3: lookup tolerance 1.0 m, then the union b | 582 / 2 / 0 / 416 | 0 | D3_SAME | D3_E | 72 ms + 0.16 s |
+| d13: query cap 4,096 and tolerance 1.0 m, then the union b | 596 / 2 / 0 / 402 | 0 | D13_SAME | D13_E | 276 ms + 0.16 s |
 | e: shape term in the check (c2), union b | 545 / 2 / 0 / 453 | 0 | 514 | 0 | as b |
-| **best: d1 + union b + two scans (c)** | **670 / 2 / 0 / 328** | **0** | BEST_SAME | BEST_E | 73 ms + 0.16 s |
+| **best: d1 + union b + two scans (c)** | **670 / 2 / 0 / 328** | **0** | **514** | **0** | 73 ms + 0.16 s |
 
 - More verified bins alone (a) lose: the true group is first after the count in 612 scans with 512 bins (446 with 8),
   but the ratio test refuses most of them (found 350 -> 204). The tail order does not help the first place.
@@ -241,6 +242,9 @@ the map objects near the hypothesis and the hypothesis pose, nothing else):
    control's threshold and that of the in-map hypotheses farther than 15 m), as `g2_eval.tail_threshold`. Threshold
    from all 1,000 tuning scans (the frozen form) and, as a check, half-split (even scans from odd ones and back).
 4. Union: the reference's answer where it answers, else the check's.
+
+The answer's pose is the method's own: a refit on the method's matched objects (centroids), no scan points and no
+dense registration.
 
 **Results** (tuning part; found / near / wrong place / refused; control answers):
 
