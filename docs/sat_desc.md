@@ -303,7 +303,7 @@ control answers there) before the 625 and 2,460 km2 runs.
   its pairs (D2: 86% at 1/64), while the chance hypotheses lose almost all of theirs.
 - Cost: 85 ms per query for 1,000 hypotheses on one processor thread (KD-tree over the 28.6 million dense corners,
   built once in 6 s), plus the query codes (about 50 ms on the GPU); the second geometric check of the reference costs
-  0.81 s per query. Map: 32 bytes per dense corner, 915 MB for 2,460 km2 (0.37 MB per km2).
+  0.81 s per query. Map: 32 bytes per dense corner, 0.92 GB for 2,460 km2 (0.37 MB per km2).
 
 ### 4.2 (A) The descriptor test in the vote
 
@@ -338,8 +338,9 @@ D4A_MORE
 - **The dense corners become usable as triples** (H1 (a)): with the test, triples of the 12,000 per km2 corners have
   66 true votes (5,000 per km2: 30) and verify the true bin for all 204 queries; the list holds the true place for
   203 and the descriptor count puts it first for 203 (the 204th, frame 12891, is the known near answer with a heading
-  error above 5 deg). Cost: 10 times the lookup candidates of today, 8 times the voting candidates of f8, 2.2 times
-  the map triples.
+  error above 5 deg). Cost: about 9 times the candidates of the lookup and of the direction test of today (39.9 M
+  against 4.64 M per query at 100 km2), but 13 times fewer voting candidates than today (0.36 M against 4.64 M);
+  2.2 times the map triples near the flight (1.7 times over the whole map).
 - The time per query hardly changes with f8 (the lookup of all candidates dominates the stage; the test itself costs
   8 ms per query for 4 pieces); the descriptor in the lookup key (H4) would remove that work, not built.
 
