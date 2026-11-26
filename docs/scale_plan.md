@@ -1540,3 +1540,22 @@ against ours with a later view: 93 / 53 / 6 / 51. Along the flight (agent's bloc
 Reading: on the held-out part the learned baseline is clearly better than our method (146 against 85 to 106). The
 loss of our method there is a loss of the corners (true place in our best 300: 107), not of the task: images still
 carry the place for 154 of 203 queries in 100 tiles.
+
+## 10.39 Decisions of the user (2026-11-26, evening) and the work started
+
+- **Descriptors per landmark** (agent "desc", report `docs/sat_desc.md`). The user wants the first idea of the
+  project back: geometric lookup first, appearance to prune and to verify; no bolt-on of the learned baseline.
+  Correction of the lead's proposal: a swap of the detector to SuperPoint was already tested on 2026-11-23
+  (docs/sat_features.md B.1): learned detectors repeat worse than Harris (0.19-0.29 against 0.48). So the study
+  keeps the Harris points and SAMPLES a descriptor at them (SuperPoint dense map, DINOv2 patch features).
+  Hypotheses: a descriptor buys key bits that cost no repeatability; the bits are spent on coverage (denser points,
+  pairs in place of triples, wider tolerance, more neighbours, no stop list, weighted votes); every geometric
+  candidate fixes the heading, so the query is described at R rotations and geometry selects the bank. Tune part only.
+- **Exact speed changes and bins per piece** (agent "speed"): options off by default; identity checks; full tune runs
+  with 128 and 256 bins, single images and strips.
+- **Freeway held-out run** of the declared variant of docs/lidar_fw_opposite.md section 10 (agent "fwopp", resumed):
+  pre-registration commit first, one run, split by direction.
+- **More nadir datasets** (agent "datasets", report `docs/aerial_datasets.md`): survey; preparation of MARS-LVIG
+  AMtown02 / 03 (covered by the present map) and other areas; the agent downloads no tiles and reports the boxes;
+  the lead downloads the tiles (the user asked for this on 2026-11-26: "can you then build the satellite tile
+  dataset yourself?"). A split into a development set and a locked set is proposed to the user.
