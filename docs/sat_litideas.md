@@ -20,25 +20,29 @@ Cell 1 m, heading step 1.5 deg, radius 2 m, direction 10 deg (30 bins of 3 deg);
 
 | Map | Scan: true place rank 1 / in 10 / in 300 | Hash vote list (triples): rank 1 / in 10 / in 300 | Rank merge (pairs + triples): rank 1 / in 300 | In 300: scan only / hash only | Scan + second check: true first; one view halves; one view at 88.57 |
 |---|---|---|---|---|---|
-| 100 km2 | 126 (130 with ties) / 151 / 201 | 163 / 184 / 187 (a) | - | 14 / 0 | 194; 140/0/0/0; 137/0/0/0 |
-| 625 km2 | 64 (66) / 102 / 145 | 125 / 166 / 187 | 110 / 193 | 3 / 45 | 144; 117/0/0/0; 126/0/0/0 |
-| 2,460 km2 | 41 (45) / 65 / 125 | 97 / 133 / **179** | 78 / 186 | 2 / 56 | 125; 111/0/0/0; 119/0/0/0 |
+| 100 km2 | 129 / 153 / 201 | 163 / 184 / 187 (a) | - | 14 / 0 | 194; 140/0/0/0; 137/0/0/0 |
+| 625 km2 | 64 / 103 / 145 | 125 / 166 / 187 | 110 / 193 | 3 / 45 | 144; 117/0/0/0; 126/0/0/0 |
+| 2,460 km2 | 42 / 65 / 125 | 97 / 133 / **179** | 78 / 186 | 2 / 56 | 125; 111/0/0/0; 119/0/0/0 |
 | reference (hash list + check, 2,460 km2) | | | | | **178; 139/0/0/0; 138/0/0/0** |
 
+Scan ranks: position of the first true maximum in the merged list of the area (ties of the integer count broken by
+the fixed cell hash). With ties counted against / for the true place (from the histogram of all maxima): rank 1
+126-130 / 64-66 / 41-45, in 10 151-153 / 102-107 / 65-70, in 300 198-202 / 144-153 / 125-128.
 (a) the 2,460 km2 triple list restricted to the 100 km2 area (the pieces vote independently, so this is the 100 km2
 vote for every hypothesis in the global best 1,000; a lower bound).
 
 - **Is the true place lost by the hash while the corners still carry it? Mostly no.** Of the 25 queries without the
   true place among the best 300 of the hash list, the scan puts 2 in its best 300 at 2,460 km2 (frames 2141 at rank
   97, 12091 at rank 19) and 5 in its best 1,000; median scan rank 7,464. Their count at the true place is low (true
-  maximum 29-70, median 44; all queries: median 68). The corners carry little evidence for them, as the
-  ORACLE of `docs/sat_geo2.md` (only 3 of the 25 pass the threshold from the true pose) already showed.
+  maximum 29-70, median 44; all queries: median 68). Of the 18 queries that the rank-merged list misses, the scan
+  recovers 1 (12091). The corners carry little evidence for them, as the ORACLE of `docs/sat_geo2.md` (only 3 of the
+  25 pass the threshold from the true pose) already showed.
 - **The plain count does not scale:** the best wrong count grows with the area (median 61 at 100 km2, 75.5 at 625,
   80.5 at 2,460 km2) and passes the median count of the true place (68) between 100 and 625 km2. The scan beats the
   hash vote at 100 km2 (201 against 187 in 300) and loses from 625 km2 on (145 against 187; 125 against 179). A
   normalised score (count against its local chance, Poisson scan statistic) is worse (100 km2: 167 in 300; section 1.6).
 - **Decision with the scan score alone is useless:** threshold = largest control score: 8 found at 100 km2, 2 at
-  2,460 km2 (in-sample); with thresholds from the other half 1-2 wrong places and 1-2 control answers.
+  2,460 km2 (in-sample); with thresholds from the other half 2-10 found, 0-2 wrong places and 1-2 control answers.
 - **Scan + second check at 2,460 km2:** 111/0/0/0 (halves) and 119/0/0/0 (frozen 88.57) against 139 / 138: fewer,
   because the scan lists hold the true place less often (125 against 179). It gains 2 queries (1741, 2141) and loses
   24-30.
@@ -49,6 +53,9 @@ vote for every hypothesis in the global best 1,000; a lower bound).
   GPU memory 1.07 GB per piece job. Map side: the corners only; the coverage planes are built per piece in 0.47 s
   (30 bits per cell = 3.75 MB per km2 if stored). A grid of 2 m and 2.5 deg costs 1.1 s per query at 2,460 km2 and
   holds the true place in 300 for 117 (section 1.6).
+- Extra (not in the brief): the union of the hash list and the scan list (600 hypotheses) into the check: true first
+  179; tail rule recalibrated for 600: 122/0/0/0; at the old threshold 88.57: 142/0/0/0 (+4), in-sample, with the
+  best control score2 at 81.2 (hash lists: 60.1): not a safe gain (section 1.5).
 - **Verdict L1: cost only.** A brute-force scan is practical in time (cheaper than the vote per query at this size)
   but its plain count ranks the true place worse than the hash vote from 625 km2 on, and it does not recover the
   queries the hash loses.
@@ -61,16 +68,20 @@ Best 300 hypotheses of the vote list; window +-10 m (0.5 m lattice), +-10 deg ex
 |---|---|---|---|---|
 | present check: lsd after the refit | **178** | **139/0/0/0** | 138/0/0/0 (88.57) | 1.2-1.4 ms (refit + score2) |
 | lsd at the L2 pose, scale 1 | 178 | 114/0/0/0 | 114/0/0/0 (91.46); 116/0/0/0 at 88.57 | 56 ms (53 ms stabbing) |
-| lsd at the L2 pose, 3 scale values | L2S3_FIRST | L2S3_HALVES | L2S3_FROZEN | L2S3_MS |
-| exact count, tail with the local direction share | 141 | 61/1/1/1 | 60/1/1/1 (22.06) | 56 ms |
-| exact count, tail with 20/90 | 140 | 61/0/0/0 | 60/0/0/0 (38.77) | 56 ms |
-| exact count | 96 | 7/0/0/0 | 7/0/0/0 (63.72) | 56 ms |
+| lsd at the L2 pose, 3 scale values (0.98, 0.99, 1.00) | **180** | 123/0/0/0 | 123/0/0/0 (92.14); 123/0/0/0 at 88.57 | 156 ms |
+| exact count, tail with the local direction share | 141 (3 scales: 152) | 61/1/1/1 (82/0/1/1) | 60/1/1/1 (79/0/1/1) | 56 ms (156 ms) |
+| exact count, tail with 20/90 | 140 (147) | 61/0/0/0 (75/0/1/1) | 60/0/0/0 (76/0/0/0) | same |
+| exact count | 96 (110) | 7/0/0/0 (7/0/0/0) | 7/0/0/0 (7/0/0/0) | same |
 
+- The window of +-10 m and +-10 deg recovers 3 true hypotheses that the list pose misses (a true L2 pose among the
+  300 for 182 queries, list pose 179): with 3 scale values the true place is first for 180 queries (2 more than the
+  present check; first gained 9616, 10416, 10441, 12066, 12141, lost 6041, 10516, 12941).
 - The exact optimum of the hard count is a worse pose for score2 than the least-squares refit: median score2 of the
-  true hypotheses 114.5 against 130.6; and it raises the best wrong scores (largest wrong score2 83.1 against 60.1),
-  because the window search also optimises every wrong hypothesis.
-- The exact count is a weak score (first 96-141); its tail with the local direction share accepts a wrong place.
-- **Verdict L2: no gain**, 40 times the cost.
+  true hypotheses 114.5 against 130.6 (scale 1); and it raises the best wrong scores (largest wrong score2 83.1
+  against 60.1), because the window search also optimises every wrong hypothesis. The decision loses 16-25 queries.
+- The exact count is a weak score (first 96-152); its tails accept a wrong place (frame 1866 with 3 scale values,
+  one with scale 1).
+- **Verdict L2: no gain for the decision** (+2 first with 3 scales, -16 accepted), 40-120 times the cost of the refit.
 
 ### L3. Sequential log odds (Astrometry.net form) as the one-view score
 
@@ -84,12 +95,12 @@ Refined poses of the present check; query corners in the order of strength.
 | r 1.5 m, q fitted | **169** | **109/0/0/0** / 107/0/0/0 | **115/0/0/0** | 91 / 167 |
 | r 1 m, q 0.48 | 161 | 70/0/0/0 / 69/0/0/0 | 91/0/0/0 | 39 / 168 |
 | r 1 m, q fitted | 165 | 101/0/0/0 / 101/0/0/0 | 109/0/0/0 | 120 / 167 |
-| score2 (lsd), same poses | **178** | **139/0/0/0 / 138/0/0/0** | - | all 168 corners and the map corners of the footprint |
+| score2 (lsd), same poses | **178** | **139/0/0/0 / 138/0/0/0** | - | all corners, and the map corners of the footprint |
 
 - Fitted q (ORACLE fit on the other half): 0.52 / 0.32 / 0.22 (2 m), 0.43 / 0.25 / 0.16 (1.5 m), 0.31 / 0.16 / 0.10
   (1 m) for the strongest / middle / weakest third; 0.48 holds only for the strongest third at 2 m.
 - The sequential test needs 39-120 corners per hypothesis instead of 168 (the reject bound changes no decision: the
-  same found counts for B = -10, -20, none), but it finds 106-115 against 139.
+  same answers for B = -10, -20, none), but it finds 91-115 against 139.
 - Time: 0.45-0.64 ms per hypothesis for the match vectors (one processor thread), after the refit (0.55-0.6 ms).
 - **Verdict L3: no gain.** The hard match and the one-way sum lose against the soft count both ways of score2; early
   stopping saves corners, not decisions.
@@ -206,6 +217,14 @@ per query `results/li-scan-c1h15-<area>-s0-rts-lsd-{tailhalves,tailfrozen,thr88}
 - At 2,460 km2, against the present pipeline (halves): gained 1741, 2141; lost 30. With 88.57: gained 1741, 2141,
   10466, 12116; lost 24.
 
+**Extra (not in the brief): union of the hash list and the scan list** (`li_union.py`, `li_union_runs.sh`; 600
+hypotheses per query, the check on all; per query `results/li-union-c1h15-a2460-s0-rts[-n600]-lsd-*.csv`). The first
+300 are the hash list: the check on them reproduces the reference exactly (179 / 178 / 139/0/0/0 / 138/0/0/0). All 600:
+true in 600 181, true first 179; tail rule 1e-3 recalibrated for N = 600: 122/0/0/0 (halves; threshold 100.1: the
+best control score2 rises from 60.1 to 81.2 with the scan maxima); at the frozen 88.57 (calibrated for the hash lists
+of 300, not for this list): 142/0/0/0, gained 1741, 2141, 10466, 12116, lost none. The gain at 88.57 is in-sample and
+the margin of the control to the threshold falls from 28 to 7: not a safe gain.
+
 ### 1.6 Variants
 
 - **Count normalised by its local chance** (`li_scan_norm.py`, tag `n1h15`; 100 km2 only): expected chance count
@@ -217,7 +236,7 @@ per query `results/li-scan-c1h15-<area>-s0-rts-lsd-{tailhalves,tailfrozen,thr88}
   query: `results/li-scan-n1h15-a100.csv`. 65 ms per piece and query (kernel).
 - **Coarser grid** (tag `c2h25`: cell 2 m, heading 2.5 deg, the example of the brief; all 100 pieces, own ORACLE
   crops): true place in the best 300 (merged list) 197 / 139 / 117 at 100 / 625 / 2,460 km2 (1 m grid: 201 / 145 /
-  125); rank 1: 110 / 44 / 30 (126 / 64 / 41); scan only in 300 against the triple list: 12 / 4 / 4. Kernel 7.9 ms
+  125); rank 1: 111 / 44 / 30 (129 / 64 / 42); scan only in 300 against the triple list: 12 / 4 / 4. Kernel 7.9 ms
   per piece and query, 11.4 ms with the maxima (exclusive GPU; 0.78 s / 1.12 s per query at 2,460 km2; GPU memory
   0.28 GB): 4 times cheaper, slightly worse. Per query: `results/li-scan-c2h25-<area>.csv`.
 - Times of the normalised scan (exclusive GPU): 65 ms per piece and query (kernel), 75 ms with the maxima, 1.23 GB.
@@ -243,9 +262,11 @@ Scores: (a) `lsd` at the L2 pose without refit; (b) `kmax`, its binomial tail (`
 the check at radius r (local density within 20 m; direction share 20/90: `tail_t`; local direction share: `tail_d`).
 The window recovers 3 hypotheses: a true L2 pose among the 300 for 182 queries (list pose: 179).
 
-Per query: `results/li-l2-r1-<score>-{tailhalves,tailfrozen}.csv` (and `-nim-`), `li-l2-r1-lsd-thr88.csv`;
-statistics `results/li-l2-stats-s0[-nim]-r1.npz` (per hypothesis: kmax, pose, tails, lsd, pairs, ms). Against the
-present check (halves): lsd at the L2 pose gains 1741, 10216, 10466 and loses 28.
+Per query: `results/li-l2-r1[s3]-<score>-{tailhalves,tailfrozen}.csv` (and `-nim-`), `li-l2-r1[s3]-lsd-thr88.csv`;
+statistics `results/li-l2-stats-s0[-nim]-r1[s3].npz` (per hypothesis: kmax, pose, scale, tails, lsd, pairs, ms).
+Against the present check (halves): lsd at the L2 pose gains 1741, 10216, 10466 and loses 28 (scale 1); gains 1741,
+1816, 6416, 10466 and loses 20 (3 scales). With 3 scale values the maximum count takes the scale 0.98 in 54 % of the
+hypotheses (0.99: 25 %, 1.00: 20 %).
 
 ## 3. L3 details (`scripts/aerial/li_l3.py`, `li_l3_eval.py`)
 
@@ -279,7 +300,10 @@ control's `-nim-` files; summaries `results/li-l3-r<r>.json`; vectors `cache/lit
   the processor at the same time); in the runs under load the kernel times vary from 32 to 67 ms per piece and query.
   L2 and L3 times are on one processor thread under load.
 - Not verified: the hash engine times (11.8-12.7 s per query) are copied from `docs/sat_report3.md` and
-  `docs/sat_tuples.md`.
+  `docs/sat_tuples.md`; the 625 km2 ranks of the scan above about 400 (cut pieces, see 1.1).
+- The test suite was not run (only new scripts; no existing file changed).
+- The brief named 18 queries without the true place among the best 300 (the rank-merged list, 186); with the triple
+  list of the check there are 25. All 204 queries were scanned at every map size, so both sets are covered.
 
 ## 5. Commands (from the worktree root; `export WORK_ROOT=/home/leonard/git/ellipse-recog/data/work`)
 
@@ -299,6 +323,7 @@ control's `-nim-` files; summaries `results/li-l3-r<r>.json`; vectors `cache/lit
     bash scripts/aerial/li_scan_runs.sh c2h25 50 $(seq 0 99) -- --cell 2 --dhead 2.5
     $M scripts/aerial/li_scan_eval.py --tag c2h25 --areas a100 a625 a2460
     bash scripts/aerial/li_timing.sh                               # times with the GPU lock held exclusively
+    bash scripts/aerial/li_union_runs.sh c1h15 a2460 1             # extra: union of hash and scan lists
     # L2
     bash scripts/aerial/li_l2_runs.sh r1 --r 1.0
     bash scripts/aerial/li_l2_runs.sh r1s3 --r 1.0 --scales 0.98,0.99,1.0

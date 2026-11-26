@@ -146,6 +146,7 @@ def main():
     else:
         d, c = G.load(a.name), G.load(a.name.replace('-s0-', '-s0-nim-'))
         tag = a.name[3:] if a.name.startswith('li-') else a.name
+        tag += '' if a.N == 300 else f'-n{a.N}'
         out = report(tag, d, c, a.scores or ['lsd'], a.N, fixed)
     json.dump(out, open(f'{RES}/li-{tag}.json', 'w'), indent=1, default=float)
 
