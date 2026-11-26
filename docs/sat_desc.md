@@ -330,7 +330,42 @@ D4A_MORE
 
 ## 5. D5: verdict
 
-VERDICT_PLACEHOLDER
+**What works (tune part).**
+- A 32-byte code per corner, the SuperPoint dense descriptor at 0.5 m sampled at the Harris corner (no learned
+  detector), compared only for corner pairs that a geometric hypothesis predicts, in the rotation bank of its heading.
+- Used in the count of each hypothesis of the merged list (4.1), it fixes the order of the list at every map size: the
+  true place is first for 186 of 204 at 100, 625 and 2,460 km2 (reference after the vote 161 / 122 / 97; after the
+  second geometric check 186 / 185 / 178), and the decision without images finds more at 2,460 km2 (one view 176
+  against 139, causal 181 against 164) with 0 wrong place and 1 control answer.
+- Used as a test of the candidates in the vote (4.2), it removes the chance bins that crowd the verified bins of a
+  piece: at 100 km2 the true bin is verified for 203 (191) and the list holds the true place for 200 (187); with the
+  dense corners as triples, for 204 and 203, and the descriptor count then puts 203 of 204 first.
+D5_P100
+
+**What does not work, or not here.**
+- ViT patch features (DINOv2 ViT-S / ViT-B, MegaLoc backbone and its local features) sampled at the corners: 2.5-3.5
+  bits at 80% raw, under 2 bits as 32-byte codes; they describe the area, not the corner.
+- SuperPoint without rotation handling (0.8 bits), SuperPoint at 0.25 m (5.9 bits against 8.0 at 0.5 m), binary codes
+  (4.4 bits for 16 bytes against 7.5 for the 32-byte PCA codes), a PCA of both domains (6.5 bits).
+- SuperPoint key points as the detector: they repeat worse than Harris (D1; as the learned detectors of
+  `docs/sat_features.md` B.1).
+- The time of the vote does not fall with the test after the lookup: the lookup enumerates every candidate first.
+- One look-alike place (frame 1391's control, 17 km away) passes the code test on 29 of 53 pairs: the codes do not
+  separate every repeated structure.
+
+**Hypotheses.**
+- H1 (the descriptor buys selectivity, spend it on coverage): **held**. The test keeps about 1% of the chance
+  candidates and 94% of the true votes; spent on the dense corners (a) it verifies the true bin for every query at
+  100 km2. (b) pairs and (c) a wider lookup / more neighbours: see 4.2 (f8h30, f8t16; pairs not built). (d) the
+  descriptor evidence in the score: not as vote weights, but as the count of confirmed pairs of each hypothesis, the
+  largest single gain of the study.
+- H2 (keep Harris, sample a dense descriptor map): **held**. Harris repeats best; the SuperPoint dense map sampled at
+  Harris corners is the selective descriptor; no learned detector is needed.
+- H3 (geometry selects the rotation bank): **held**. 12 banks chosen by the hypothesis heading come within 0.7 bits
+  of the exact heading; without banks the code is useless.
+- H4 (soft test after the lookup first; quantised descriptor bits in the key later): the soft test **works** and is
+  safe (no true candidate needs an exact code match); the key form was not built, so the cost per km2 of the lookup is
+  unchanged.
 
 **Contribution (one paragraph).** The method stays geometry-first: corners (not learned key points) are hashed in
 triples with their edge directions and looked up without any appearance; the hypotheses of the vote (a pose each)

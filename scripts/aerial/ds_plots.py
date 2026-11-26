@@ -78,7 +78,36 @@ def d2():
     plt.close(fig)
 
 
+def d4():
+    """True place first against the map area: reference order, reference with the second check, descriptor count."""
+    area = {4: 100, 25: 625, 100: 2460}
+    ref = pd.read_csv(f'{D.RES}/sc-r1-recall.csv')
+    ref = ref[(ref.bins == 'b512') & (ref.thr_kind == 'B') & ref.P.isin(list(area))].sort_values('P')
+    desc = []
+    for P in area:
+        r = pd.read_csv(f'{D.RES}/ds-rs-sc-r1-hyp-b512-P{P}-k64.csv')
+        desc.append(int((r.rank_tail_desc == 0).sum()))
+    x = [area[P] for P in ref.P]
+    fig, ax = plt.subplots(figsize=(6.4, 4.2))
+    ax.plot(x, ref.recall1_count, marker='o', lw=2, color=C[1], label='vote and count (reference)')
+    ax.plot(x, ref.recall1_check, marker='o', lw=2, color=C[2], label='vote, count and second geometric check')
+    ax.plot(x, desc, marker='o', lw=2, color=C[0], label='vote and descriptor count (32-byte codes)')
+    ax.set_xscale('log')
+    ax.set_xticks(x)
+    ax.set_xticklabels([f'{v:,}' for v in x])
+    ax.set_ylim(0, 204)
+    ax.set_xlabel('map area (km2)')
+    ax.set_ylabel('tune queries with the true place first (of 204)')
+    ax.set_title('True place first in the hypothesis list')
+    style(ax)
+    ax.legend(frameon=False, fontsize=8, loc='lower left')
+    fig.tight_layout()
+    fig.savefig(f'{D.FIG}/d4_first_by_area.png', dpi=150)
+    plt.close(fig)
+
+
 if __name__ == '__main__':
     os.makedirs(D.FIG, exist_ok=True)
     d1()
     d2()
+    d4()
