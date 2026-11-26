@@ -217,14 +217,17 @@ def main():
     ap.add_argument('--desc-thr', type=float, required=True, help='threshold on the cosine of the 8-bit codes')
     ap.add_argument('--desc-rule', default='min', choices=list(RULES))
     ap.add_argument('--desc-R', type=int, default=12)
-    ap.add_argument('--desc-set', default='h5k', help='map store / query point set of the codes')
+    ap.add_argument('--desc-set', default='h5k', help='map store of the codes (desc/map/sp50_m32_<set>.npy, rows = '
+                    'the box landmarks of the map)')
+    ap.add_argument('--desc-qset', default=None, help='query codes (desc/query/sp50_m32_R<R>_<qset>.npz); default '
+                    '--desc-set')
     ap.add_argument('--desc-off', action='store_true', help='no descriptor test (identity check of the wrapper)')
     a, rest = ap.parse_known_args()
     if rest and rest[0] == '--':
         rest = rest[1:]
     CTX['thr'], CTX['rule'] = a.desc_thr, RULES[a.desc_rule]
     CTX['mstore'] = np.load(f'{D.DESC}/map/sp50_m32_{a.desc_set}.npy', mmap_mode='r')
-    CTX['qcodes'] = dict(np.load(f'{D.DESC}/query/sp50_m32_R{a.desc_R}_{a.desc_set}.npz'))
+    CTX['qcodes'] = dict(np.load(f'{D.DESC}/query/sp50_m32_R{a.desc_R}_{a.desc_qset or a.desc_set}.npz'))
     if not a.desc_off:
         KS.dir_filter = dir_filter_desc
         PC.PieceEngine.from_file = classmethod(from_file_desc)
@@ -235,6 +238,7 @@ def main():
     tag = rest[rest.index('--tag') + 1]
     os.makedirs(f'{pc_run.OUT}/pieces_runs/{tag}', exist_ok=True)
     json.dump(dict(desc_thr=a.desc_thr, desc_rule=a.desc_rule, desc_R=a.desc_R, desc_set=a.desc_set,
+                   desc_qset=a.desc_qset or a.desc_set,
                    desc_off=a.desc_off, model='SuperPoint dense, 0.5 m, PCA of map descriptors to 32, 8-bit codes',
                    args=rest), open(f'{pc_run.OUT}/pieces_runs/{tag}/desc.json', 'w'), indent=1)
     pc_run.main()

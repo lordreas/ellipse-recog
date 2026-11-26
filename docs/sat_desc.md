@@ -1,0 +1,214 @@
+# A compact learned descriptor per landmark after the geometric lookup (agent "desc", 2026-11-26)
+
+Branch `worktree-agent-aa48bfc6e544ad9cc` (from `satellite-recog` at a2affe8). Tune part only (the 204 single images
+of MARS-LVIG AMtown01); no file of the held-out ("report") part was run or read. No file under `src/` was changed:
+every new step is a script (`scripts/aerial/ds_*`). ORACLE = a number that uses the ground truth (evaluation and
+diagnosis only). SP = SuperPoint. PCA = principal component analysis. Found = within 10 m and 5 deg; wrong place =
+beyond 50 m; near = the other answers. Counts are of the 204 tune queries unless stated.
+
+The user's idea (2026-11-26): invert "feature lookup, then geometry check" into "geometric lookup, then feature
+check". The question of this study: can a compact learned descriptor per landmark raise the number of drone images
+whose true place reaches the top of the geometric hash vote on the 2,460 km2 map, without a retrieval network and
+without a matcher network?
+
+## 0. Summary
+
+SUMMARY_PLACEHOLDER
+
+## 1. D1: repeated points per image (ORACLE)
+
+`scripts/aerial/ds_points.py` (new point sets), `scripts/aerial/ds_d1.py`; per query `results/ds-d1-queries.csv`,
+summary `results/ds-d1-summary.csv`, per flight line `results/ds-d1-lines.csv`; plot `fig/desc/d1_repeated_points.png`.
+
+Point sets on the tune drone images and the flight-area satellite chunks of the image cache (0.25 m per pixel): Harris
+corners (0.5 m) with the o4 edge direction (window 4 m) at 5,000 / 12,000 per km2 (the cached detectors
+`harris05_d5k_ow4`, `harris05_d12k_ow4`) and at 30,000 / 100,000 per km2 (the same function `detectors.corners` with
+NMS radius 1.0 / 0.5 m; `desc/det/*/harris05_d30k_ow4`, `harris05_d100k_ow4`); SP key points (detection only, 0.25 m,
+radius NMS 3 / 1.5 m, the strongest 5,000 / 12,000 per km2; comparison only). A point is repeated if a map point lies
+within 2 m at the true pose; "with direction": a map point within 2 m whose o4 direction agrees within 10 deg after
+the true heading. Chance: the same at 10 random poses per image (random heading, the query centroid on a random map
+point at least 200 m from the true nadir point). Medians per image:
+
+| Point set | Points per image | Repeated (2 m) | Chance (2 m) | Excess | Repeated with direction | Chance with direction | Excess with direction | Share repeated (3 m) / chance (3 m) |
+|---|---|---|---|---|---|---|---|---|
+| Harris 5,000 per km2 | 72 | 21 | 4.9 | 16.1 | 19 (q25-q75 12-25) | 1.1 | 17.5 | 0.49 / 0.14 |
+| Harris 12,000 | 174 | 71 | 23.9 | 49.0 | 59 (50-81) | 5.4 | 53.5 | 0.63 / 0.25 |
+| Harris 30,000 | 434 | 223 | 115.7 | 103.9 | 168 (141-215) | 26.6 | 143.0 | 0.74 / 0.44 |
+| Harris 100,000 | 1,445 | 1,109 | 908.3 | 203.1 | 675 (601-760) | 221.6 | 446.8 | 0.93 / 0.80 |
+| SP key points 5,000 | 72 | 12 | 4.9 | 7.1 | 10 | 1.0 | 9.0 | 0.30 / 0.15 |
+| SP key points 12,000 | 174 | 54 | 26.4 | 27.9 | 44 | 5.6 | 38.1 | 0.53 / 0.30 |
+
+- **The number of repeated points grows almost linearly with the density** (with direction: 17.5 -> 53.5 -> 143 ->
+  447 above chance per image from 5,000 to 100,000 per km2), while the share repeated grows slowly (0.49 -> 0.93 at
+  3 m) and the chance share faster (0.14 -> 0.80). The evidence per image is not capped by the corners; it is capped
+  by the chance coincidences, which a denser set brings in faster than true ones (chance with direction: 1.1 -> 222).
+- The direction test removes about 80% of the chance points and keeps 80-90% of the true ones up to 30,000 per km2;
+  at 100,000 per km2 it keeps 61% of the true ones (the corners of a dense set lie on weaker edges).
+- SP key points repeat worse than Harris at the same density (12 against 21 at 5,000 per km2; as the learned
+  detectors of `docs/sat_features.md` B.1). The detector stays Harris (H2).
+- Per flight line (15 lines of 2-50 images, a new line at a turn of the travel direction above 30 deg): Harris 5,000
+  repeats 7.5-24 points with direction per image (line medians), 12,000 repeats 38.5-78.5; the short lines with few
+  points are the turns.
+
+## 2. D2: selectivity of descriptors sampled at the corners (ORACLE)
+
+`scripts/aerial/ds_d2.py` (pairs and descriptors), `scripts/aerial/ds_d2_eval.py` (statistics),
+`scripts/aerial/ds_d2_runs.sh`; table `results/ds-d2-table.csv` (one row per model, point set, compression, mode,
+filter), per-pair similarities `desc/d2/sims_<model>_<pset>.npz`; plot `fig/desc/d2_selectivity.png`.
+
+**Pairs.** True: a drone corner and its nearest map corner within 2 m at the true pose (D1; 4,527 pairs at 5,000 per
+km2, 3,963 of them pass the direction test; 15,344 / 13,055 at 12,000). Chance: the same at 12 random poses per image
+(random heading psi; a fixed subsample of 30,000 at 12,000 per km2): 12,495 / 2,767 after the direction test at 5,000
+per km2. The pairs that pass the direction test are the null that matters: the vote already applies that test.
+
+**Descriptors**, sampled bilinearly at the corner from a dense feature map and L2-normalised; no learned detector:
+- SP: the dense 256-d descriptor map of SuperPoint (`lightglue` weights; stride 8 pixels), at 0.25 / 0.5 / 1.0 m per
+  pixel;
+- DINOv2 ViT-S/14 and ViT-B/14: last-layer patch tokens (384 / 768 numbers, patches of 3.5 / 7 m);
+- MegaLoc: the patch tokens of its fine-tuned DINOv2 ViT-B/14 backbone (768), and the local features of its
+  aggregator (`cluster_features`, 256).
+Query side: the drone image is resampled north-up for a heading hypothesis on a square canvas centred on the nadir
+pixel; the feature map of the canvas is sampled at the corners. Map side: north-up satellite windows (chunks of 140 m
+with 120 m cores, or raster windows of 512 m with 32 m margins: model names ending in `r`).
+
+**Rotation modes** (H3): `exact` = the canvas of the true heading (or psi for a chance pair); `R4` ... `R24` = the
+canvas of the bank nearest to that heading (banks every 360 / R deg); `none` = the drone image as it is (no rotation
+handling). In the method the heading of every geometric candidate selects the bank.
+
+**Compression** (no truth): `raw` (float, 2 bytes per number); `pca16` / `pca32` (PCA of both domains, each centred
+on its own mean, 8-bit codes); `pcam32` (PCA mean and basis of MAP descriptors only, 8-bit codes, 32 bytes: the codes
+of the stores below); `bin64` / `bin128` (signs of the first 64 / 128 PCA numbers, Hamming similarity).
+
+Share of the true pairs kept at a threshold that keeps 1/2, 1/4, 1/16, 1/64 of the chance pairs, and the bits
+(-log2 of the chance share kept) at 90 / 80 / 70% of the true pairs kept; after the direction test, 5,000 per km2,
+12 banks:
+
+| Descriptor (model, map side, compression) | Bytes per point | True kept at 1/2 / 1/4 / 1/16 / 1/64 of chance | Bits at 90 / 80 / 70% true kept | AUC |
+|---|---|---|---|---|
+| **SP 0.5 m, raster map, 32-byte code of the map PCA (`sp50r pcam32`)** | **32** | 0.99 / 0.98 / **0.92** / **0.86** | **4.8 / 7.5 / 9.8** | 0.978 |
+| SP 0.5 m, raster map, raw | 512 | 0.99 / 0.98 / 0.93 / 0.87 | 5.1 / 8.4 / 10.4 | 0.981 |
+| SP 0.5 m, raster map, pca32 (both domains) | 32 | 0.99 / 0.96 / 0.90 / 0.82 | 4.0 / 6.5 / 9.1 | 0.971 |
+| SP 0.5 m, raster map, pca16 | 16 | 0.98 / 0.94 / 0.87 / 0.74 | 3.2 / 5.1 / 6.7 | 0.958 |
+| SP 0.5 m, raster map, bin128 | 16 | 0.97 / 0.93 / 0.82 / 0.69 | 2.5 / 4.4 / 5.9 | 0.944 |
+| SP 0.5 m, raster map, bin64 | 8 | 0.97 / 0.93 / 0.81 / 0.68 | 2.6 / 4.2 / 5.7 | 0.945 |
+| SP 0.5 m, chunk map, raw | 512 | 0.99 / 0.98 / 0.93 / 0.87 | 4.9 / 8.0 / 10.4 | 0.981 |
+| SP 1.0 m, raster map, raw | 512 | 0.99 / 0.96 / 0.89 / 0.81 | 3.8 / 6.2 / 8.6 | 0.971 |
+| SP 0.25 m, chunk map, raw | 512 | 0.99 / 0.95 / 0.89 / 0.80 | 3.7 / 5.9 / 7.7 | 0.966 |
+| MegaLoc backbone 0.5 m, raw | 1,536 | 1.00 / 0.95 / 0.68 / 0.39 | 2.5 / 3.2 / 3.9 | 0.937 |
+| MegaLoc local features 0.25 m, raw | 512 | 0.99 / 0.95 / 0.74 / 0.46 | 2.6 / 3.4 / 4.2 | 0.941 |
+| MegaLoc local features 0.5 m, raw | 512 | 0.98 / 0.92 / 0.66 / 0.40 | 2.2 / 3.1 / 3.7 | 0.923 |
+| DINOv2 ViT-B 0.5 m, raw | 1,536 | 0.97 / 0.89 / 0.60 / 0.32 | 1.9 / 2.7 / 3.3 | 0.904 |
+| DINOv2 ViT-S 0.5 m, raw | 768 | 0.97 / 0.89 / 0.61 / 0.39 | 1.9 / 2.6 / 3.4 | 0.904 |
+| DINOv2 ViT-S 0.25 m, raw | 768 | 0.99 / 0.90 / 0.58 / 0.30 | 2.0 / 2.6 / 3.2 | 0.908 |
+| MegaLoc backbone 0.5 m, pcam32 | 32 | 0.90 / 0.77 / 0.50 / 0.32 | 1.0 / 1.8 / 2.5 | 0.839 |
+| DINOv2 ViT-S 0.5 m, pcam32 | 32 | 0.88 / 0.77 / 0.51 / 0.31 | 0.9 / 1.7 / 2.5 | 0.832 |
+
+Rotation handling (SP 0.5 m raster, raw, bits at 80%): exact 9.1, R24 8.4, R12 8.4, R8 6.4, R4 5.8, **none 0.8**.
+DINOv2 and MegaLoc depend little on the rotation (none 2.4-2.8 against 2.6-3.3 bits).
+
+- **The SP dense descriptor sampled at the Harris corners is strongly selective across drone and satellite without a
+  matcher's context**: after the direction test a 32-byte code keeps 92% of the true pairs at 1/16 of the chance pairs
+  and 86% at 1/64 (7.5 bits at 80% kept). This is well above the stop rule of the brief (2 bits at 80%).
+- The best resolution is 0.5 m per pixel (receptive field about 38 m); 0.25 m (about 19 m) and 1.0 m are worse.
+- The ViT patch features (DINOv2, MegaLoc) are weak here: 2.5-3.5 bits at 80% raw, under 2 bits as 32-byte codes.
+  They describe the class of the area (roof, road, field) more than the corner.
+- **Rotation: geometry must select the bank (H3).** Without rotation handling the SP code is useless (0.8 bits); 12
+  banks (30 deg) reach the exact heading within 0.7 bits; 8 banks lose 2 bits.
+- A PCA of the map descriptors alone gives better 32-byte codes than a PCA of both domains (7.5 against 6.5 bits):
+  no query descriptor is needed to build the codes.
+- Independent of the direction test? On all pairs (without it) the SP 0.5 m code gives 7.7 bits at 80% (`filter =
+  all` rows): the descriptor bits add to the direction bits.
+
+**Thresholds of the stores** (`scripts/aerial/ds_thr.py`, `desc/thr_sp50_m32.json`, `results/ds-thr.csv`): cosine of
+the 8-bit codes, 12 banks, after the direction test. This is the one value of the method that the truth sets (on
+tune, like the decision thresholds).
+
+| Chance pairs kept | 1/2 | 1/4 | 1/8 | 1/16 | 1/32 | 1/64 |
+|---|---|---|---|---|---|---|
+| threshold (5,000 per km2) | -0.008 | 0.112 | 0.199 | 0.273 | 0.330 | 0.395 |
+| true pairs kept (5,000) | 0.99 | 0.98 | 0.95 | 0.92 | 0.90 | 0.86 |
+| threshold (12,000 per km2) | -0.010 | 0.116 | 0.204 | 0.273 | 0.335 | 0.393 |
+| true pairs kept (12,000) | 0.99 | 0.97 | 0.95 | 0.92 | 0.89 | 0.85 |
+
+## 3. D3: prediction with the vote model
+
+`scripts/aerial/ds_d3.py`; `results/ds-d3-model.csv`, per query `results/ds-d3-queries.csv`.
+
+The vote model of `docs/sat_dims.md` (true-bin votes from the ORACLE true pass; chance bins of 4 sample blocks of
+1 km2 scaled to a piece of 5.4 x 5.4 km; "verified" = fewer than 512 chosen chance bins of the piece with at least the
+votes of the true bin), thinned by the descriptor test (every corner pair of a candidate must pass; per pair the true
+share s_t and the chance share s_c of the thresholds above). True bin: votes x s_t^k (k = 3 corners of a triple, 2
+of a pair). Chance bins: `indep` = each candidate passes alone with s_c^k (all bins of the blocks, no suppression);
+`clump` = a chance bin of v votes is a clump of m coincident corners (C(m, k) >= v), each corner passes with s_c.
+
+| Construction (the model's own map tuples, no stop list) | Test per pair (chance kept) | True tuples kept | Chance candidates kept | Votes of the true bin (median) | 512th chance bin | Verified (of 204) | Candidates per query at 2,460 km2 |
+|---|---|---|---|---|---|---|---|
+| triples, take 8, cap 1,024, 2.5 m 10 deg (today's key) | none | 1 | 1 | 24 | 9 | 172 | 91 M |
+| same | 1/4 | 0.93 | 1/64 | 22.4 | 1 / 0 | 201 / 202 | 1.4 M |
+| same | 1/8 | 0.86 | 1/512 | 20.6 | 1 / 0 | 201 / 203 | 0.18 M |
+| same | 1/16 | 0.79 | 1/4,096 | 18.8 | 1 / 0 | 203 / 203 | 22,000 |
+| triples, 3.0 m 15 deg | none / 1/8 | 1 / 0.86 | 1 / 1/512 | 37 / 31.8 | 16.5 / 1-0 | 170 / 204 | 367 M / 0.72 M |
+| triples, 3.5 m 10 deg | none / 1/8 | | | 39.5 / 34.0 | 16 / 1-0 | 165 / 204 | 228 M / 0.45 M |
+| triples, take 12 both sides, no cap | none / 1/8 | | | 70.5 / 60.6 | 28 / 1-0 | 174 / 204 | 322 M / 0.63 M |
+| triples, take 16 both sides, no cap | none / 1/8 | | | 139 / 119.6 | 55 / 1-0 | 167 / 204 | 760 M / 1.5 M |
+| pairs + 2 directions, 2.5 m 10 deg | none / 1/8 | 1 / 0.90 | 1 / 1/64 | 9 / 8.1 | 5 / 1-0 | 163 / 200-204 | 156 M / 2.4 M |
+| pairs + 2 directions, 3.0 m 15 deg | none / 1/8 | | | 12 / 10.9 | 7 / 1-0 | 167 / 204 | 380 M / 5.9 M |
+
+(Two values: `indep` / `clump`.)
+
+- In the model the test removes the chance competition of the vote almost completely: from 1/4 per pair on, the 512th
+  chance bin of a piece falls to 0-2 votes and 196-204 true bins are verified in every construction. **The model
+  saturates: it cannot rank the constructions** once the test is on, and it cannot say how the descriptor test changes
+  what matters at 2,460 km2.
+- The three most promising forms, chosen from the model and the cost: (1) **today's vote plus the test** (the cheapest:
+  the vote candidates fall from 91 M to about 0.2 M per query at 1/8), (2) **today's vote plus the test with a wider
+  lookup** (3.0 m, 15 deg; the true votes rise from 24 to 32 after the test at 0.7 M candidates), (3) **more query
+  neighbours without the query cap** (take 16, cap 16,384: true votes 120). Pairs gain least (9 true votes) and need
+  another engine form.
+- What the model cannot know: (a) the order of the verified groups in the merged list (the count stage, the main loss
+  at 2,460 km2: the true place is first for 97 and in the best 300 for 179 although the vote verifies its bin for 191);
+  (b) look-alike places whose corners agree in descriptor too (the chance pairs of D2 are corners of random poses; a
+  repeated block of houses is not random), so the independence of the corner tests is an assumption; (c) the stop list
+  of the engine (on the pair key it removed the crowded chance pairs, `docs/sat_dims.md` section 8); (d) the decision.
+
+D4_PLACEHOLDER
+
+## 5. D5: verdict
+
+VERDICT_PLACEHOLDER
+
+**Contribution (one paragraph).** The method stays geometry-first: corners (not learned key points) are hashed in
+triples with their edge directions and looked up without any appearance; the hypotheses of the vote (a pose each)
+predict, for every query corner, the one map corner it should fall on. A compact learned code per corner (32 bytes,
+the SuperPoint dense descriptor sampled at the Harris corner, reduced by a PCA of map descriptors) then confirms or
+rejects each predicted correspondence, with the rotation bank chosen by the hypothesis' own heading. The descriptor is
+never searched and never indexed: there is no global image descriptor and no retrieval step, no nearest-neighbour
+search in descriptor space, no ratio test and no learned matcher; it is a per-pair test of a correspondence that the
+geometry has already fixed, so a weak, low-dimensional, rotation-banked code is enough. Against "retrieval network
+plus matcher network" (MegaLoc + LightGlue, `docs/sat_baseline_lr.md`) the map holds no image and no image-level
+descriptor, only corners with 32-byte codes, and the cost grows with the map through the geometric vote alone.
+Against camera pose voting (Zeisl, Sattler and Pollefeys, ICCV 2015), where descriptor matching proposes the
+correspondences (with a relaxed ratio test) and geometry votes over the pose, the roles are inverted: geometry
+proposes, the descriptor only verifies.
+
+CAVEATS_PLACEHOLDER
+
+## 6. Commands
+
+From the worktree root; `export WORK_ROOT=/home/leonard/git/ellipse-recog/data/work`;
+`M="scripts/tools/mem_run.sh 10 env -u PYTHONPATH .venv/bin/python"`; GPU jobs through
+`/home/leonard/git/ellipse-recog/scripts/tools/gpu_lock.sh shared`; `DS_DEVICE=cpu` runs the networks on the processor.
+
+    $M scripts/aerial/ds_points.py --harris; $LOCK $M scripts/aerial/ds_points.py --sp      # D1 point sets
+    $M scripts/aerial/ds_d1.py                                                               # D1 counts
+    bash scripts/aerial/ds_d2_runs.sh gpu; bash scripts/aerial/ds_d2_runs.sh cpu              # D2 pairs and descriptors
+    bash scripts/aerial/ds_d2_runs.sh eval                                                   # D2 table
+    $M scripts/aerial/ds_mapdesc.py pca                                                      # map PCA of the codes
+    $M scripts/aerial/ds_thr.py                                                              # test thresholds
+    DS_DEVICE=cpu OMP_NUM_THREADS=3 $M scripts/aerial/ds_mapdesc.py map --half 24800 --workers 3   # map codes
+    DS_DEVICE=cpu $M scripts/aerial/ds_mapdesc.py query --R 12 --psets h5k h12k               # query codes
+    $M scripts/aerial/ds_d3.py                                                               # D3 model
+    bash scripts/aerial/ds_rs_sweep.sh sc-r1-hyp-b512-P100 ds-rs-P100 16 32 64              # descriptor count + decision
+    P=1 bash scripts/aerial/ds_d4_runs.sh off; P=4 bash scripts/aerial/ds_d4_runs.sh f8 f16 f8h30 f8t16   # D4 votes
+    $M scripts/aerial/ds_eval.py --tag ds-f8 --P 4 [--write]                                 # D4 lists
+    $M scripts/aerial/ds_table.py; $M scripts/aerial/ds_plots.py                             # tables, plots
