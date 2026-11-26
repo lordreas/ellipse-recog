@@ -171,7 +171,48 @@ of a pair). Chance bins: `indep` = each candidate passes alone with s_c^k (all b
   repeated block of houses is not random), so the independence of the corner tests is an assumption; (c) the stop list
   of the engine (on the pair key it removed the crowded chance pairs, `docs/sat_dims.md` section 8); (d) the decision.
 
-D4_PLACEHOLDER
+## 4. D4: the descriptor in the real pipeline
+
+Two places for the test, both on the 2,460 km2 map of the standard variant (`configs/aerial/standard/single.toml`:
+triples with 12 query neighbours, query cap 4,096, 2.5 m and the three directions in the key, stop list 20%, pieces
+of 5 km with 200 m overlap, 512 bins per piece, dense count set, merged list of 1,000 in tail order), against the
+reference run `ky_h24800_p5o200_dircd12k_h25_kbL_t12q4k_b512` on the same nested maps (`sc_global.nested`: 4 pieces
+= 100 km2, 25 = 625 km2, 100 = 2,460 km2).
+
+**Stores** (`scripts/aerial/ds_mapdesc.py`; no truth, no query image): SP 0.5 m dense descriptors of the satellite
+raster (windows of 512 m plus 32 m, read at map + the calibration shift as every satellite reader of the demo),
+sampled at every corner of the 5,000 per km2 vote set (11,838,151) and of the 12,000 per km2 count set (28,594,731),
+32-byte codes of the map PCA. Size: 379 MB + 915 MB for 2,460 km2 (0.15 + 0.37 MB per km2; the corners themselves
+are 1.0 GB). Build on the processor (9 threads, other agents' jobs running): 66 minutes for 2,460 km2 (the raster is
+0.6 s per km2 of it; the network on a GPU would take a small part of the rest). Query codes: 12 rotation banks
+(30 deg) of the drone image at 0.5 m, sampled at the query corners: 1.3 s per query on 2 processor threads, about
+50 ms on the GPU (D2 timing: 4.2 ms per canvas).
+
+### 4.1 (B) The descriptor count orders the hypotheses
+
+`scripts/aerial/ds_rescore.py`, `ds_decide.py`, `ds_rs_runs.sh`, `ds_rs_sweep.sh`. The vote is unchanged; every
+hypothesis of the merged list of 1,000 is counted again at its pose: the dense query corners placed by the pose, each
+on its nearest dense map corner within 2 m (a map corner keeps its closest query corner), direction within 10 deg
+(`c_geo`: the engine's count, recomputed), and of these the pairs whose codes agree (cosine >= the threshold of 1/k of
+the chance pairs; the query code of the bank nearest the hypothesis heading): `c_desc`. Score: the binomial tail of
+`c_desc` at the chance rate p s_c (p of `pc_order`: the density of dense corners within 40 m, 2 m, direction share
+20/90; s_c = 1/k). The list is re-ordered by this score. Decision: `ni_decide.py` unchanged on the re-ordered list
+(one view: the first hypothesis above the threshold; two views: the partner's first hypothesis agrees, earlier views
+only = causal, or also later views), the threshold by the tail rule 1e-3 on the not-in-map control (the lists of the
+control map of the same size, `sc-r1-hyp-b512-P<P>-nim`) and the in-map false hypotheses, from all tune queries
+("all", in-sample as the per-size threshold B of `docs/sat_scaling.md` section 8) or from the other half
+("halves", out of sample). Check: `c_geo` reproduces the stored order (true first 160 against 161 at 100 km2, 126
+against 122 at 625 km2).
+
+D4B_TABLE
+
+### 4.2 (A) The descriptor test in the vote
+
+`scripts/aerial/ds_run.py` (pc_run with the test after the direction test), `ds_d4_runs.sh`, `ds_eval.py`. Identity:
+with the test off the wrapper reproduces the reference run on piece 44 in all 204 queries (all group arrays equal:
+counts, votes, bin keys, poses, candidates, true-bin votes and ranks).
+
+D4A_TABLE
 
 ## 5. D5: verdict
 
@@ -212,3 +253,25 @@ From the worktree root; `export WORK_ROOT=/home/leonard/git/ellipse-recog/data/w
     P=1 bash scripts/aerial/ds_d4_runs.sh off; P=4 bash scripts/aerial/ds_d4_runs.sh f8 f16 f8h30 f8t16   # D4 votes
     $M scripts/aerial/ds_eval.py --tag ds-f8 --P 4 [--write]                                 # D4 lists
     $M scripts/aerial/ds_table.py; $M scripts/aerial/ds_plots.py                             # tables, plots
+
+## 7. Files (per-query tables for every count)
+
+All under `data/work/demos/aerial/` (not in git):
+- D1: `results/ds-d1-queries.csv` (one row per image and point set: points, repeated and chance at 2 / 3 m, with and
+  without direction, flight line), `results/ds-d1-summary.csv`, `results/ds-d1-lines.csv`; point sets
+  `desc/det/{drone,sat_z19}/<detector>/`.
+- D2: `desc/d2/<model>_<pset>.npz` (pairs: frame index, query and map corner, distance, direction flag, random pose;
+  query descriptors per mode, map descriptors), `desc/d2/sims_<model>_<pset>.npz` (per-pair similarities of every
+  compression and mode), `results/ds-d2-table.csv`; thresholds `desc/thr_sp50_m32.json`, `results/ds-thr.csv`.
+- Stores: `desc/pca_sp50_m32.npz` (map PCA), `desc/map/sp50_m32_h5k.npy` (11,838,151 x 32 int8, rows = the box
+  landmarks of the piece files), `desc/map/sp50_m32_h12k.npy` (28,594,731 x 32, rows = the dense count set),
+  `desc/map/sp50_m32_done.npy`, `desc/query/sp50_m32_R12_<h5k|h12k>.npz` (per frame (12, n, 32)).
+- D3: `results/ds-d3-model.csv`, `results/ds-d3-queries.csv` (per construction, test, model and query: true-bin votes
+  before / after, 512th chance bin, verified).
+- D4: descriptor counts `results/ds-rs-<list>-k<keep>.npz` (per query and hypothesis: c_geo, c_desc, p, tail_geo,
+  tail_desc) and `.csv` (ORACLE ranks per order); re-ordered lists `results/ds-hyp1000-<tag>[-nim]-rts.npz`;
+  decisions `results/ni-<tag>-{all,halves,even-thr,odd-thr}-{past,both}[-nim].csv` (one row per query, the columns of
+  `ni_decide.py`), `results/ds-decide-<tag>.json`, summary `results/ds-decide-summary.csv`; vote runs
+  `pieces_runs/ds-*/s0/<piece>.npz` (pc_run format plus `cand_dironly`, `cand_desc`, `ms_desc`), per query
+  `results/ds-d4-<tag>-P<P>.csv`, logs `desc/logs/`.
+- Plots: `fig/desc/d1_repeated_points.png`, `fig/desc/d2_selectivity.png`.
