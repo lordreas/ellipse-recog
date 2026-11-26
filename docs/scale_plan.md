@@ -1460,3 +1460,27 @@ wrong. One rigid alignment of the two sessions from the accepted answers: 0.26 m
 the tune pair, 0.31 m and 0.39 m on the report pair. Bytes: ours 2.8 and 3.0 MB of query objects; front part 1.0 MB
 of descriptors plus 71.6 and 21.7 MB of scans for the accepted matches. Times were taken under heavy load.
 A retry loop for the MCD files (`scripts/commerge/mcd_fetch.sh`, every 30 minutes until 2026-11-27 20:10) is running.
+
+## 10.36 Learned-retrieval baseline merged (2026-11-26)
+
+Report: [sat_baseline_lr.md](sat_baseline_lr.md) (agent "lrbase"); recounted by the lead from
+`results/lr-recall-full.csv` and `lr-full-megaloc_black_r24-{lg,out}.csv`, all agree. Tune part, 204 single images,
+same task knowledge as ours (known scale, nadir view, no position or heading prior).
+
+Baseline: 984,064 satellite tiles of 100 m on a 50 m stride, MegaLoc descriptor (DINOv2 with a place-recognition
+head), query at 24 headings, best K tiles matched with SuperPoint + LightGlue (4 rotations), similarity by RANSAC,
+decision by the inlier count with the tail rule 1e-3 (threshold from the other half of the queries).
+
+| Map (km2) | Tile recall @1 / @20 / @100 / @300 | LightGlue K = 20: found | K = 100: found | wrong | control answers |
+|---|---|---|---|---|---|
+| 25 | 81 / 171 / 202 / 204 | 197 | 203 | 0 | 1 at K = 20, 0 at K = 100 |
+| 625 | 65 / 128 / 177 / 198 | 148 | 196 | 0 | 0 |
+| 2,460 | 60 / 114 / 156 / 184 | 126 | 178 | 0 | 0 |
+
+At 2,460 km2: K = 50 finds 159, K = 300 finds 196 (0 wrong, 0 control; 1 near answer in every row). RoMa as the
+matcher: 120 (K = 20) and 171 (K = 100) with 1 wrong place and 1 control answer at K = 100. Ours on the same queries:
+163 (causal decision without images), 177 (a later view allowed), 178 (image check). Per query, LightGlue K = 100
+against our causal rule (agent's count): 148 both, 30 baseline only, 15 ours only, 11 neither.
+Cost (agent's measurements, not repeated): 0.8 / 3.8 / 11.3 s per query at K = 20 / 100 / 300; database 16.6 GB of
+descriptors plus the 9.7 GB of images for the matcher (26.3 GB on the robot); about 17 GB of GPU memory with the
+database resident; build 1.04 h. Not run on the held-out part (the user's decision).
