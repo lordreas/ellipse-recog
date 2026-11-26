@@ -1287,3 +1287,20 @@ Found with the object check: same direction 5,520 (97.2%), opposite 2,938 (50.7%
   voting, SegMap / X-View): two research agents, reports in the session; ideas under test by the agent "litideas"
   (`docs/sat_litideas.md`: exhaustive pose scan by correlation, exact local consensus with interval stabbing,
   sequential log-odds verification), tune part only, nothing goes into the engine.
+
+## 10.27 Scaling study merged (2026-11-26)
+
+Report: [sat_scaling.md](sat_scaling.md) (agent "scaling", merged in fd169ec). The lead recomputed these numbers from
+the per-query tables (`results/sc-s1-queries.csv`, `sc-s3-lists.csv`, `ni-sc-*.csv`); all agree with the report.
+
+- Time per query, tune part, minimum of 3 runs, median of 51 queries: 27.9 ms at 25 km2, 3,058 ms at 2,460 km2;
+  log-log slope 1.02; 1.24 ms per km2. Voting candidates 1.32 M to 145.5 M (slope 1.04). Bins verified 512 to 51,200.
+- True place in the best 300 of the merged list (of 204): 187 up to 625 km2, 186 at 1,225 km2, 179 at 2,460 km2.
+- Fewer bins per piece (lists rebuilt offline from the stored 512 groups, tune part, chosen there). Decision without
+  images, found of 204 (earlier views only / a later view allowed), wrong place, control answers:
+  512 bins 163 / 177, 0, 0; 256 bins 168 / 181, 0, 0; 128 bins 168 / 179, 0, 0; 64 bins 165 / 174, 0, 0.
+  The report gives the later-view form; the main (causal) form gains 5 queries with 128 or 256 bins.
+- Not adopted. Open decisions of the user: 128 or 256 bins per piece as the declared variant (needs a full method run
+  on the tune part first, and a held-out run only on the user's word); the exact changes (no decision terms and no
+  chance table for the declared variant, query side once per query, resident pieces) are engine work without a
+  change of answers.
