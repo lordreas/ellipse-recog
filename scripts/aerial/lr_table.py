@@ -61,6 +61,27 @@ def main():
             print(f"| {km2:,} | {K} | {row['true_in_K']} | {row['best_found']} | {row['found']} | {row['near']} | "
                   f"{row['wrong']} | {row['no_answer']} | {row['control']} | {thr} |")
     pd.DataFrame(summ).to_csv(f'{L.RES}/lr-summary-{a.tag}.csv', index=False)
+    # per query at 2,460 km2: the baseline against our decisions (tune, half-split thresholds)
+    ni = pd.read_csv(f'{L.RES}/ni-tune-s0-past.csv').set_index('frame')
+    nb = pd.read_csv(f'{L.RES}/ni-tune-s0-both.csv').set_index('frame')
+    ic = pd.read_csv(f'{L.RES}/ic-h1000-tk2460-t12-g512-s0-ordnfa-gpu05-mean_z-thrall100-n300.csv').set_index('frame')
+    ours = {'ours one view': ni.one_view & ni.found, 'ours causal (union, earlier views)': ni.found,
+            'ours union, later view allowed': nb.found, 'ours image check': ic.found}
+    print('\n## Per query at 2,460 km2: found by both / baseline only / ours only / neither\n')
+    for matcher in ('out', 'lg'):
+        f = f'{L.RES}/lr-{a.tag}-{a.var}-{matcher}.csv'
+        if not os.path.exists(f):
+            continue
+        df = pd.read_csv(f)
+        for K in sorted(df.K.unique()):
+            x = df[(df.km2 == 2460) & (df.K == K) & (df.rule == a.rule) & (df.score == 'inl')].set_index('frame')
+            if K < 20 or not len(x):
+                continue
+            for name, o in ours.items():
+                o = o.reindex(x.index).fillna(False).astype(bool)
+                b = x.found.astype(bool)
+                print(f'{matcher} K {K} vs {name}: {int((b & o).sum())} / {int((b & ~o).sum())} / '
+                      f'{int((~b & o).sum())} / {int((~b & ~o).sum())}; union {int((b | o).sum())}')
     for f in sorted(glob.glob(f'{L.RES}/lr-timing-*.json')):
         t = json.load(open(f))
         print(f"\ntiming {t['model']}: {json.dumps(t['ms_median'])}; DB on GPU {t['db_gpu_mb']:.0f} MB, model "

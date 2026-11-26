@@ -8,7 +8,66 @@ tiles, then a learned matcher for the pose. Branch `worktree-agent-a871f97b1e42c
 (evaluation and diagnosis only). VPR = visual place recognition. GeM = generalised mean pooling. RANSAC = random
 sample consensus.
 
-SUMMARY_PLACEHOLDER
+## 0. Summary
+
+**Built:** MegaLoc (a trained VPR model: DINOv2 ViT-B/14 with a SALAD-type aggregation) and plain DINOv2 (GeM and
+mean pooling) over 984,064 north-up satellite tiles of 100 m with a 50 m stride on the whole 2,460 km2 map; the query
+described at 24 headings; exact retrieval on the GPU; the best K tiles matched with RoMa v2 or SuperPoint + LightGlue
+(4 rotations), a similarity fitted with RANSAC, the tile with the most inliers answered; decision by the tail rule
+1e-3 with a not-in-map control, thresholds from the other half of the tune queries (as our tune numbers). Same
+knowledge as our method: known scale, levelled nadir view, no heading, no position prior.
+
+**Result (tune part, 204 single images):** the learned baseline is strong. Its limit is the retrieval (MegaLoc R@20
+falls from 171 at 25 km2 to 114 at 2,460 km2); the matcher turns almost every retrieved true place into a found pose
+and refuses the look-alikes. With K = 100 it finds as many queries at 2,460 km2 as our method with the image check,
+and more than our method without images; it needs 26 times more storage on the robot (descriptors and images).
+
+| Map (km2) | MegaLoc R@1 / R@20 / R@300 (tile within 50 m) | Ours: true hypothesis in best 1 / 20 / 300 (10 m, 5 deg) | MegaLoc + LightGlue, K = 20: found / wrong / control | K = 100: found / wrong / control | MegaLoc + RoMa v2, K = 20 | K = 100 |
+|---|---|---|---|---|---|---|
+| 25 | 81 / 171 / 204 | 178 / 187 / 187 | 197 / 0 / 1 | 203 / 0 / 0 | 189 / 0 / 0 | 199 / 0 / 1 |
+| 100 | 72 / 161 / 204 | 161 / 187 / 187 | 186 / 0 / 1 | 203 / 0 / 0 | 178 / 0 / 0 | 198 / 0 / 1 |
+| 225 | 69 / 146 / 203 | 142 / 184 / 187 | 171 / 0 / 0 | 200 / 0 / 0 | 165 / 0 / 2 | 194 / 0 / 0 |
+| 400 | 68 / 140 / 202 | 140 / 184 / 187 | 164 / 0 / 0 | 200 / 0 / 0 | 157 / 0 / 1 | 191 / 0 / 0 |
+| 625 | 65 / 128 / 198 | 122 / 171 / 187 | 148 / 0 / 0 | 196 / 0 / 0 | 141 / 0 / 0 | 189 / 0 / 1 |
+| 1,225 | 63 / 121 / 194 | 107 / 159 / 186 | 139 / 0 / 0 | 191 / 0 / 0 | 134 / 1 / 2 | 186 / 1 / 3 |
+| 2,460 | 60 / 114 / 184 | 97 / 145 / 179 | 126 / 0 / 0 | 178 / 0 / 0 | 120 / 0 / 0 | 171 / 1 / 1 |
+
+At 2,460 km2, the decisions side by side (found / near / wrong place / control answers of 204; time per query;
+map on the robot):
+
+| Method | Found | Near | Wrong | Control | Time per query | Map on the robot |
+|---|---|---|---|---|---|---|
+| Ours, one view, no image | 139 | 0 | 0 | 0 | 3.9 s | 1.0 GB |
+| Ours, causal (an earlier view may confirm), no image | 163 | 2 | 0 | 0 | 3.9 s | 1.0 GB |
+| Ours, a later view allowed, no image | 177 | 2 | 0 | 0 | 3.9 s + the wait for the view | 1.0 GB |
+| Ours, image check (300 hypotheses) | 178 | - | 0 | 0 | about 4.2 s | 1.0 GB + 9.7 GB images |
+| MegaLoc + LightGlue, K = 20 | 126 | 1 | 0 | 0 | 0.8 s | 26.3 GB |
+| MegaLoc + LightGlue, K = 50 | 159 | 1 | 0 | 0 | 1.9 s | 26.3 GB |
+| MegaLoc + LightGlue, K = 100 | **178** | 1 | **0** | **0** | 3.8 s | 26.3 GB |
+| MegaLoc + LightGlue, K = 300 | **196** | 1 | **0** | **0** | 11.3 s | 26.3 GB |
+| MegaLoc + RoMa v2, K = 20 | 120 | 1 | 0 | 0 | 2.5 s | 26.3 GB |
+| MegaLoc + RoMa v2, K = 100 | 171 | 1 | 1 | 1 | 12.4 s | 26.3 GB |
+
+(Times: ours from docs/sat_scaling.md (3.06 s vote, pieces in turn) and docs/sat_noimg_report.md (0.81 s second
+check), image check 1.1 s per query at 300 hypotheses with the GPU scorer (docs/sat_imgcheck.md section 6.1); the
+baseline measured under the exclusive GPU lock, section 6. 26.3 GB = 16.6 GB of MegaLoc descriptors + 9.7 GB of
+satellite images.)
+
+- **Where the baseline wins:** found answers at every map size once K is large enough (K = 100: 203 at 25 km2, 178 at
+  2,460 km2; K = 300: 196 at 2,460 km2), with 0 wrong places and 0 control answers for LightGlue. A single image is
+  enough; our single-view rule finds 139 at 2,460 km2.
+- **Where our method wins:** the map is 26 times smaller (1.0 GB of corners against 16.6 GB of descriptors plus the
+  9.7 GB of images that the matcher reads), it needs no image on the robot for the decision without images, and its
+  hypothesis list is better ordered (true place first 97 against MegaLoc R@1 60 at 2,460 km2, with a stricter
+  criterion). The time per query is about the same at K = 100 (3.8 s against 3.9 s); the baseline's GPU memory with
+  the database resident is 17 GB (ours 15.2 GB with all pieces resident, 0.3-0.6 GB one piece at a time).
+- **Complementary:** per query at 2,460 km2, MegaLoc + LightGlue K = 100 and our causal rule find 148 together, 30
+  only the baseline, 15 only ours, 11 neither (union 193; section 5.3).
+- **Plain DINOv2 is not a usable baseline** here (R@300 112-137 at 2,460 km2: a few generic village tiles attract
+  many queries); MegaLoc is the reference. RoMa v2 is robust to any heading but slower than SuperPoint + LightGlue
+  and has one wrong answer at 2,460 km2; LightGlue at 4 rotations is the better matcher here.
+- **Caveats:** tune part only, one flight area, choices made on the same queries, no drone-to-satellite model tried;
+  retrieval truth (50 m) is weaker than ours (section 7).
 
 ## 1. Set-up (same knowledge as our method)
 
@@ -60,8 +119,9 @@ fit. The answer of a query is the tile with the most inliers among the K (ties: 
 within 10 m and 5 deg of the truth; near = within 50 m, not found; wrong place = beyond 50 m (our criteria).
 
 **Control** (not in the map): the same queries against the database without the tiles whose centre lies within 300 m
-of the true nadir point (the matcher crop of such a tile reaches at most 130 m from its centre, so it never overlaps
-the true footprint); every answer there is false. **Decision:** accept the answer if its inlier count exceeds a
+of the true nadir point; every answer there is false (a matcher crop reaches at most 178 m from its tile centre and a
+drone image at most 133 m from its nadir point, so a tile 300 m away can touch the true footprint only in a corner
+sliver of at most 11 m; no control answer has a pose within 136 m of the truth). **Decision:** accept the answer if its inlier count exceeds a
 threshold; the threshold of a query comes from the other half of the queries (even / odd index, as `g2_eval.evaluate`
 and the tune numbers of our method). Rule `tail`: the tail rule 1e-3 of `g2_eval.tail_threshold` (exponential tail
 above the 99th percentile of the inlier counts of all false hypotheses among the K of every query of the half,
@@ -123,8 +183,8 @@ the found RoMa answers: 5th percentile 1,849, median 3,409; the best control ans
 984,064 tiles (100 pieces; every tile fully covered by satellite images). Build (`lr_build_all.sh`, 5 raster workers,
 both models in one pass, shared GPU under the load of other agents): 1.04 h of wall time summed over the pieces
 (pauses for the GPU lock not counted), of it 0.87 h on the GPU (230-370 tiles per second under load; 524 tiles per
-second for piece 44 with less load) and 2.37 h of raster time summed over the workers. A single model on an idle GPU
-would take about 31 minutes (524 tiles per second for both models).
+second for piece 44 with less load) and 2.37 h of raster time summed over the workers. On an idle GPU both models
+would take about 31 minutes (524 tiles per second).
 
 | Descriptor | Dimensions | Storage at 2,460 km2 (float16) | Per km2 |
 |---|---|---|---|
@@ -195,10 +255,79 @@ found and 2 / 1 / 1 / 1 / 2 / 4 / 1 control answers; LightGlue 197 / 186 / 171 /
   percentile 125 (LightGlue). Best control answer: up to 946 (RoMa) and 55 (LightGlue) inliers: RoMa gives many
   coherent matches on look-alike fields and villages, so its threshold is high.
 
-K100_PLACEHOLDER
+### 5.2 K = 50, 100 and 300 (`results/lr-full-megaloc_black_r24-{out,lg}.csv`)
 
+Found with the tail rule (true in K in brackets); wrong places and control answers named where not 0:
 
-## 6. Caveats
+| Map (km2) | LightGlue K = 20 | K = 50 | K = 100 | RoMa v2 K = 20 | K = 50 | K = 100 |
+|---|---|---|---|---|---|---|
+| 25 | 197 (199); control 1 | 201 (202) | 203 (204) | 189 (192) | 194 (202); control 1 | 199 (203); control 1 |
+| 100 | 186 (191); control 1 | 201 (202) | 203 (204) | 178 (182) | 195 (202) | 198 (203); control 1 |
+| 225 | 171 (173) | 197 (199) | 200 (202) | 165 (170); control 2 | 189 (195); control 1 | 194 (202) |
+| 400 | 164 (167) | 195 (196) | 200 (202) | 157 (164); control 1 | 185 (191); control 1 | 191 (200) |
+| 625 | 148 (148) | 183 (187) | 196 (199) | 141 (145) | 173 (179); wrong 1, control 1 | 189 (195); control 1 |
+| 1,225 | 139 (139) | 171 (175) | 191 (195) | 134 (137); wrong 1, control 2 | 164 (169); wrong 1, control 1 | 186 (189); wrong 1, control 3 |
+| 2,460 | 126 (126) | 159 (161) | 178 (182) | 120 (122) | 152 (156); wrong 1, control 1 | 171 (176); wrong 1, control 1 |
+
+LightGlue with K = 300 at 2,460 km2: **196 found (199 true in 300), 1 near, 0 wrong, 0 control answers**, threshold
+67 / 67 inliers; 11.3 s per query. Every row has 1 near answer (frame 12891, position within 1.1 m, heading error
+5.6-6.0 deg).
+
+- At 2,460 km2, **MegaLoc + SuperPoint + LightGlue with K = 100 finds 178 of 204, 0 wrong place, 0 control
+  answers** (threshold 62 / 65 inliers); the true place is among the fitted poses of the 100 for 182. The found poses
+  are accurate: median 0.76 m and 0.22 deg (90th percentile 1.55 m). The answer's tile has the median position 17.5 in the
+  retrieval list (counted from 0; 90th percentile 77): the matcher, not the descriptor, picks the place. One answer is near
+  (frame 12891: 0.6 m, heading error 6.0 deg); 4 best-of-K found answers stay below the threshold.
+- RoMa v2 with K = 100: 171 found, 1 near, **1 wrong place and 1 control answer** (frame 10341: the same look-alike
+  tile 16 km away with 829 inliers in the in-map and in the control list, threshold 793).
+- More tiles help as long as the matcher's false matches stay below the threshold: true in K grows from 126 (K = 20)
+  to 161 (50), 182 (100) and 199 (300) with LightGlue, while its threshold rises only from 59 / 48 to 62 / 65 inliers
+  (K = 100) and 67 / 67 (K = 300). The tail of LightGlue's false inlier counts is short (largest control answer 55
+  inliers against a median of 243 for the found answers); RoMa's is long (946), so RoMa needs a high threshold and
+  still lets one look-alike through.
+
+### 5.3 Per query at 2,460 km2 against our decisions (`lr_table.py`)
+
+Found by both / by the baseline only / by ours only / by neither (of 204):
+
+| Baseline | Ours, one view | Ours, causal | Ours, later view allowed | Ours, image check |
+|---|---|---|---|---|
+| MegaLoc + LightGlue K = 20 | 91 / 35 / 48 / 30 | 103 / 23 / 60 / 18 | 115 / 11 / 62 / 16 | 114 / 12 / 64 / 14 |
+| MegaLoc + LightGlue K = 100 | 130 / 48 / 9 / 17 | 148 / 30 / 15 / 11 | 163 / 15 / 14 / 12 | 163 / 15 / 15 / 11 |
+| MegaLoc + LightGlue K = 300 | 136 / 60 / 3 / 5 | 160 / 36 / 3 / 5 | 174 / 22 / 3 / 5 | 175 / 21 / 3 / 5 |
+| MegaLoc + RoMa v2 K = 100 | 130 / 41 / 9 / 24 | 144 / 27 / 19 / 14 | 157 / 14 / 20 / 13 | 156 / 15 / 22 / 11 |
+
+The two methods fail on partly different queries: with K = 100 the union of LightGlue and our causal rule is 193.
+
+## 6. Cost (B5)
+
+Measured under the exclusive GPU lock (`lr_time_all.sh`; RTX 5090; processor load average 40-47 from other agents
+during the run): `results/lr-timing-megaloc.json` (20 queries, medians) and 100 pairs of the K = 20 list at
+2,460 km2 per matcher (`baselines/lr/time/`).
+
+| Step (per query) | Time |
+|---|---|
+| 24 rotated crops of the query (processor) | 18 ms |
+| MegaLoc descriptors of the 24 crops (GPU, one batch) | 19 ms |
+| Retrieval, database resident on the GPU, at 25 / 100 / 225 / 400 / 625 / 1,225 / 2,460 km2 | 0.22 / 0.50 / 1.03 / 1.74 / 2.71 / 5.14 / 10.2 ms |
+| RoMa v2 per tile: satellite crop 22 ms + match and sample 102 ms + fit 0.2 ms | 124 ms |
+| SuperPoint + LightGlue per tile: crop 8 ms + SuperPoint of the crop and 4 LightGlue matches 29 ms + fit 0.3 ms | 38 ms |
+
+SuperPoint of the 4 query rotations runs once per query and was not timed apart. Per query at 2,460 km2:
+**LightGlue K = 20: 0.8 s; K = 100: 3.8 s; RoMa K = 20: 2.5 s; K = 100: 12.4 s** (the matching is 95-99% of it).
+Our method: 3.06 s (vote, pieces in turn) + 0.81 s (second geometric check of 300 hypotheses) = 3.9 s for the
+decision without images; the image check of 300 hypotheses costs 1.1 s per query (GPU scorer,
+docs/sat_imgcheck.md section 6.1). Under the shared load of the runs the matching itself was slower (median per
+pair: RoMa 107-212 ms, 1.1-2.1 times; LightGlue 71-181 ms, 2.4-6.2 times).
+
+| Resource | Baseline (MegaLoc + matcher) | Our method |
+|---|---|---|
+| Map on the robot | 16.63 GB descriptors (6.76 MB per km2) + 9.7 GB satellite images for the matcher = 26.3 GB | 1.0 GB of corners (no image) |
+| GPU memory | 17.1 GB peak with the database resident (15.9 GiB of descriptors, 0.9 GB model); matcher 3.3 GB (RoMa) or 0.7 GB (LightGlue) | 15.2 GB with all pieces resident, 0.3-0.6 GB with one piece at a time |
+| Build of the map | 1.04 h (GPU 0.87 h under load; about 31 min on an idle GPU) | (corners and triples: docs/sat_scaling.md) |
+| Growth with the map | retrieval linear (4.2 microseconds per km2 resident); matching fixed by K, but K must grow to keep the true place in the list (R@20 171 to 114) | linear (1.25 ms per km2) |
+
+## 7. Caveats
 
 - **Domain gap.** Neither descriptor nor matcher was trained on drone-to-satellite pairs or on this area. MegaLoc was
   trained on ground-level VPR data (street view, landmarks, indoor; to our knowledge no overhead images, not
@@ -212,7 +341,8 @@ K100_PLACEHOLDER
   the tune queries with the same tail rule 1e-3 (`g2_eval.tail_threshold`) and the same kind of not-in-map control
   (here per query: the tiles within 300 m of the truth removed; our method removes the flight pieces). The worst
   case of a crop 300 m away touching the true footprint is a corner sliver of 11 m (largest reach of a drone image
-  from its nadir point 133 m, crop margin 32 m); no control answer has a pose within 220 m of the truth.
+  from its nadir point 133 m, crop margin 32 m); no control answer has a pose within 136 m (RoMa) or 246 m
+  (LightGlue) of the truth.
 - **Retrieval truth** is a tile centre within 50 m of the true nadir point: weaker than our "true hypothesis" (a pose
   within 10 m and 5 deg). The fair comparison at the pose level is "true in K" (a fitted pose of the best K found)
   and the decision.
@@ -223,7 +353,7 @@ K100_PLACEHOLDER
 - **Times** were measured on the RTX 5090 of this machine shared with other agents (matching under load; the
   descriptor and retrieval times under the exclusive lock).
 
-## 7. Commands
+## 8. Commands
 
     G=/home/leonard/git/ellipse-recog/scripts/tools/gpu_lock.sh
     M="scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python"
@@ -241,12 +371,66 @@ K100_PLACEHOLDER
     # full map (sections 3-5)
     scripts/aerial/lr_build_all.sh
     $G shared $M scripts/aerial/lr_query.py describe --tag full --nrot 24 --fills black
-    scripts/aerial/lr_full.sh retrieve      # then pairs20, roma20, lg20, pairs100, roma100, eval
+    scripts/aerial/lr_full.sh retrieve all
+    scripts/aerial/lr_full.sh recall
+    # pair batches (a pair already in the store is not repeated): K = 20 at 25-225 / 400-1,225 / 2,460 km2,
+    # K = 100 at 2,460 / 25 and 625 / the other sizes, K = 300 at 2,460 km2
+    scripts/aerial/lr_full.sh pairs k20a 1,4,9 20;  scripts/aerial/lr_full.sh pairs k20b 16,25,49 20
+    scripts/aerial/lr_full.sh pairs k20c 100 20;    scripts/aerial/lr_full.sh pairs k100a 100 100
+    scripts/aerial/lr_full.sh pairs k100b 1,25 100; scripts/aerial/lr_full.sh pairs k100c 4,9,16,49 100
+    scripts/aerial/lr_full.sh pairs k300a 100 300
+    scripts/aerial/lr_full.sh chain roma k20a k20b k20c k100a k100b k100c
+    scripts/aerial/lr_full.sh chain lg k20a k20b k20c k100a k100b k300a k100c
+    $M scripts/aerial/lr_eval.py --tag full --var megaloc_black_r24 [--matcher lg] --sizes 1,4,9,16,25,49,100 \
+        --Ks 1,5,20,50,100,300
     $M scripts/aerial/lr_pairs.py --tag full --var megaloc_black_r24 --sizes 100 --K 20 --no-control --every 41 \
         --name time --out data/work/demos/aerial/baselines/lr/time/pairs_time.npz
     $G exclusive scripts/aerial/lr_time_all.sh
     $M scripts/aerial/lr_table.py --tag full
+    $M scripts/aerial/lr_plot.py
 
 <store> = data/work/demos/aerial/baselines/lr/match/<tag>_megaloc_black_r24.
 
-FILES_PLACEHOLDER
+## 9. Files (per-query tables for every number)
+
+Under `data/work/demos/aerial/` (20 GB in all, 19 GB of it the tile descriptors; the test descriptors of 72 headings
+0.7 GB):
+
+- `results/lr-recall-test.csv`, `results/lr-recall-full.csv`: per descriptor variant, map size and query: rank of the
+  first true tile (`first_true`, -1 = none in 300), distance of the first tile, heading error of the best rotation at
+  the first true tile, R@1 ... R@300 (section 2, 4).
+- `results/lr-test-megaloc_black_r24-{out,lg}.csv` (25 km2 test) and `results/lr-full-megaloc_black_r24-{out,lg}.csv`
+  (full map; `out` = RoMa v2, `lg` = SuperPoint + LightGlue): per map size, K, score, rule and query: threshold,
+  answer (`chosen` = its rank in the retrieval list), inliers, position and heading error, accepted, found, near,
+  wrong place, best of K found, true in K, first true tile, the control answer's score, acceptance and position error.
+- `results/lr-summary-full.csv`: the counts of section 5; `results/lr-timing-{megaloc,dino_gem}.json`: section 6.
+- `baselines/lr/db/<piece>.npz` (tile centres, valid share, build times) and `db/<model>/<piece>.npy` (descriptors);
+  `baselines/lr/q/<tag>/` (query descriptors); `baselines/lr/lists/<tag>/<variant>/<piece>.npz` (best 300 tiles per
+  piece, in-map and control); `baselines/lr/match/<tag>_megaloc_black_r24/{pairs,out,lg}_<batch>.npz` (every matched
+  pair: inliers, fitted pose, times); `baselines/lr/time/` (timing pairs); `baselines/lr/logs/`.
+- Figure `fig/baseline/lr_true_in_k.png` (`lr_plot.py`): true place in the best K against the map size, the
+  baseline (MegaLoc + matcher, K = 20, 100; LightGlue also 300 at 2,460 km2) and our list (best 20, 100, 300).
+
+Recount: `scripts/tools/mem_run.sh 4 env -u PYTHONPATH uv run python scripts/aerial/lr_table.py --tag full` prints
+every table of sections 3-6 from these files.
+
+## 10. Not done, not verified
+
+- **AnyLoc as published** (DINOv2 ViT-G/14, value facet of layer 31, VLAD with 32 clusters, 49,152 dimensions) was
+  not built: about 13 times the parameters of ViT-B (several GPU hours for 984,064 tiles) and 97 GB of float16
+  descriptors at 2,460 km2 (budget 30 GB). DINOv2 ViT-B with GeM and mean pooling stands in for it; both are far
+  below MegaLoc.
+- **No model trained for drone-to-satellite retrieval** (University-1652, SUES-200, DenseUAV, UAV-VisLoc families)
+  and no fine-tuning on this area. ALIKED + LightGlue: the ALIKED LightGlue weights are not cached; not downloaded.
+- **K = 300** only with LightGlue at 2,460 km2 (RoMa: K up to 100).
+- **Strips and sequences**: the baseline answers single images only (no two-view rule, no strip of 7).
+- **Tile size, stride, crop margin and the RANSAC model** were set once (100 m, 50 m, 32 m, similarity) and not
+  varied; a homography was not tried (the images are levelled nadir views).
+- **The decision of our method at the nested sizes** is not in the documents of this branch (only at 2,460 km2);
+  the per-size comparison of section 0 uses our "true in best K" for the smaller maps.
+- **Timing** of the matchers is from 100 pairs; SuperPoint of the 4 query rotations was not timed apart; the
+  processor was loaded by other agents (load average 40-47) during the timing run.
+- **MegaLoc's training data** (ground-level VPR data, no overhead images) is taken from its paper and README, not
+  verified.
+- **Held-out part:** not run (rule of the brief); every number here is a tune number, with choices made on the same
+  queries.

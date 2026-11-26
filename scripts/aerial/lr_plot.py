@@ -34,7 +34,7 @@ def main():
             continue
         df = pd.read_csv(f)
         df = df[(df.rule == 'tail') & (df.score == 'inl')]
-        for K, ls in ((20, '-'), (100, '--')):
+        for K, ls in ((20, '-'), (100, '--'), (300, ':')):
             x = df[df.K == K]
             if not len(x):
                 continue
