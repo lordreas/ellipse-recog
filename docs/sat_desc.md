@@ -547,3 +547,74 @@ All under `data/work/demos/aerial/` (not in git):
   `desc/map/sp50_m32_h12kbox.npy`; logs `desc/logs/`.
 - Plots: `fig/desc/d1_repeated_points.png`, `fig/desc/d2_selectivity.png`, `fig/desc/d4_first_by_area.png` (true place
   first against the map area for the reference and the descriptor variants).
+
+## 8. New flights (development flights AMtown02 and AMvalley01; round of 2026-11-26)
+
+### 8.1 Pre-registration (written and committed before the first query of a new flight was described or run)
+
+Coordinator's brief (2026-11-26): run the best variant of this study, FROZEN, on two flights that it has never seen.
+Split approved by the user (docs/aerial_datasets.md section 6, proposal A). Allowed: AMtown02 (240 queries),
+AMvalley01 (405 queries). Locked (not run, not described, no image opened): every HKairport run, AMtown03,
+AMvalley02, AMvalley03, HKisland02, HKisland03, HKisland_GNSS02, HKisland_GNSS03, HKisland_GNSS_Evening, the odd VPAIR
+segments, the held-out part of AMtown01. `scripts/aerial/ds_devio.py` refuses every flight but AMtown02 and
+AMvalley01 (and the AMtown01 tune part for identity checks).
+
+**The frozen variant** (`d12f8` + descriptor count at 1/64, sections 4.2-4.3; nothing changed for the new flights):
+
+- Map: the stored 2,460 km2 map as built: the dense-corner pieces
+  `pieces/big_d_harris05_d12k_ow4_z19_h24800_s5000_m400_2379da567524_o200` (100 pieces of 5 km, 200 m overlap, stop
+  list `cap_random` 20%), map directions `harris05_d12k_ow4` per piece, the dense count set; the code store
+  `desc/map/sp50_m32_h12kbox.npy` (piece order) and `desc/map/sp50_m32_h12k.npy` (count-set order), PCA
+  `desc/pca_sp50_m32.npz` (sha1 49a4a60e7e94b484...), thresholds `desc/thr_sp50_m32.json` (sha1 3661a21a3027487d...);
+  all built from AMtown01 map descriptors only.
+- Vote: `scripts/aerial/ds_run.py` (pc_run with the code test): config `configs/aerial/standard/single.toml` (triples
+  of the query's dense corners with 12 neighbours, cap 4,096, lookup 2.5 m with the three directions in the key,
+  direction test 10 deg), 512 bins per piece, stable order; code test after the direction test, rule `min`, threshold
+  0.20449131887372435 (1/8 of the chance pairs, h12k); 12 rotation banks chosen by the candidate's fitted heading.
+- Query codes: SuperPoint dense descriptors (the `lightglue` weights) at 0.5 m per pixel on 12 north-up canvases of the
+  levelled query image (heading 30 deg x b), sampled at the query's dense corners, 32-byte codes of the AMtown01 map
+  PCA (`ds_dev.py codes`, the code of `ds_mapdesc.build_query`).
+- List: groups of all 100 pieces with the tail score (density of the dense count corners within 40 m, radius 2 m,
+  direction share 20/90, n = the query's dense corners), merged in tail order (`pc_order.merged_rank`, 1,000 kept).
+- Descriptor count (B): every hypothesis of the list counted at its pose on the dense corners (2 m, one map corner per
+  query corner, direction 10 deg) with the code test at 1/64 (threshold 0.39282319740376853, h12k), tail at p / 64;
+  the list re-ordered by it; the best 300 kept.
+- Decision without images (`ni_decide.cmd_decide` unchanged): one view = the first hypothesis above the FROZEN
+  threshold **74.75394213623343** (the tail-rule threshold of this variant at 2,460 km2 on the AMtown01 tune part,
+  `results/ds-decide-ds-rs-ds-d12f8-P100-k64.json`); two views = the first hypotheses of the query and of its partner
+  agree (10 m + 10% of the distance, 5 deg), partner as on tune (`ni_decide.TWO`); causal = one view or an earlier
+  partner; later view allowed = one view or an earlier or later partner.
+
+**Inputs reused from the agent "devrun"** (read only, never written; `docs/aerial_dev.md` of branch
+`worktree-agent-ab6de6a86aeedabc6`): the query lists (`SeqFrames.queries()`: every 5th cruise frame, 2.5 s), the
+front-end caches `data/work/demos/aerial_dev/cache/<seq>/` made by its `dv_frontend.py` with the AMtown01 code
+(levelled images `img025` at 0.25 m with the measured height above ground; Harris corners `harris05_d12k_ow4` and
+`harris05_d5k_ow4` with o4 directions; the SIFT image motion chain `motion.npz`, `mot/`), the evaluation offsets
+`data/work/demos/aerial_dev/oracle/<seq>_offset.json` (`shift_eval`: AMtown02 (-0.22, -1.63) m, AMvalley01 (+2.34,
+-0.16) m; ORACLE), the control rule (`dv_common.flight_pieces`: AMtown02 pieces 44, 45, 54, 55; AMvalley01 55, 65).
+Code adapted from its `dv_common.py` into `scripts/aerial/ds_devio.py` (flight reader, truth with the offset, control
+pieces, the motion chain and the labels for `ni_decide`).
+
+**Differences forced by the loader** (as in `docs/aerial_dev.md` 1.2): the UAVScenes release has 2 Hz frames (the
+query step stays 2.5 s); the levelling uses the UAVScenes camera pose, which holds the mount tilt (about 1.3 deg more
+than on AMtown01, so the nadir pixel is the true nadir point); the height above ground follows the AMtown01 rule on the
+UAVScenes LiDAR scans; the image motion is the same SIFT rule. AMvalley01 has relief (40-150 m above ground within the
+run): one scale per image, no orthorectification. AMtown02 flies at 8 m/s with 8.4 deg tilt (AMtown01: 4 m/s, 5.1 deg).
+
+**Checks before the first new query** (AMtown01 tune part): (1) the flight reader of `ds_devio` gives the same query
+rows as `pc_run.queries` for the dense corners (204 of 204 queries, every array equal; `q`, directions, count
+corners, truth); (2) the chain `ds_dev.py lists / rescore / decide / table` on the stored tune run `ds-d12f8`
+reproduces section 4.3 with the frozen threshold (true place in the list 203, first in tail order 137, first by the
+code count 203; one view 170 / 1 / 0 / 0, causal 184 / 1 / 0 / 0, a later view 202 / 1 / 0 / 0; 0 control answers;
+run id `chk-tune-d12f8`).
+
+**Evaluation** (ORACLE): truth = UAVScenes camera centre + `shift_eval`, heading of the camera x axis; found = 10 m
+and 5 deg; near = answered within 50 m, not found; wrong place = beyond 50 m; no answer. Control = the same queries on
+the map without the pieces of the flight area (same vote run; lists without those pieces; same decision and partners);
+every answer there is false. Reported per flight: true place in the list of 1,000, first in tail order, first by the
+code count; one view, causal, a later view allowed (found / near / wrong / no answer); control answers; AMvalley01 per
+band of the height above ground (below 60, 60-90, 90-120, 120-150, 150 m and more). One run per flight; a re-run forced
+by a technical fault is reported. Beside it: this variant on AMtown01 tune (section 4.3), the reference variant on the
+new flights from the devrun tables, the learned baseline if devrun has it. After the frozen run: an ORACLE transfer
+check (repeated corners at 5,000 / 12,000 per km2; share of true pairs kept by the code at 1/8 and 1/64, and the share
+of chance pairs kept on the new area) and, when the GPU queue allows, one timing under the exclusive lock.
