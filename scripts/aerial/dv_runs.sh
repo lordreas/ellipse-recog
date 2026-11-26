@@ -63,6 +63,23 @@ case "${1:-}" in
     S=${2:?seq}
     $M scripts/aerial/dv_chain.py all --seq "$S" --tag "dv_${S}_t12" --run "dv-$S-t12" > "$L/chain_$S.log" 2>&1
     echo "$(date '+%F %T') chain done $S" >> "$L/batch.log" ;;
+  lrcheck)             # baseline identity check: descriptors, lists and recall of the AMtown01 tune queries
+    P="scripts/tools/mem_run.sh 10 env -u PYTHONPATH nice -n 10 uv run python"
+    { $LOCK shared $P scripts/aerial/dv_lr.py describe AMtown01-tune && \
+      $LOCK shared $P scripts/aerial/dv_lr.py retrieve AMtown01-tune && \
+      $P scripts/aerial/dv_lr.py recall AMtown01-tune && \
+      $P scripts/aerial/dv_lrcheck.py; } > "$L/lrcheck.log" 2>&1 ;;
+  diag)                # ORACLE: corners found again at the true pose (dv_diag.py), every flight given
+    shift
+    scripts/tools/mem_run.sh 8 env -u PYTHONPATH OMP_NUM_THREADS=1 nice -n 10 uv run python scripts/aerial/dv_diag.py \
+      "$@" > "$L/diag_corners.log" 2>&1 ;;
+  relief)              # ORACLE, post hoc: found again by distance from the nadir point and by a scale factor
+    shift
+    scripts/tools/mem_run.sh 8 env -u PYTHONPATH OMP_NUM_THREADS=1 nice -n 10 uv run python scripts/aerial/dv_relief.py \
+      "$@" > "$L/relief.log" 2>&1 ;;
+  table)
+    shift
+    env -u PYTHONPATH uv run python scripts/aerial/dv_table.py "$@" --fig 2>&1 | tee "$L/table.log" ;;
   lr)
     S=${2:?seq}
     bash scripts/aerial/dv_lr.sh "$S" > "$L/lr_$S.log" 2>&1
