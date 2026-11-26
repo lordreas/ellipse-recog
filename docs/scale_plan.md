@@ -1380,3 +1380,17 @@ recounted from the per-query tables (`results/li-*.csv`; ranks there start at 1)
 With the threshold fitted on the control of each size (56.5 to 88.2) the causal decision finds 181, 181, 180, 178,
 173, 170, 164. Two near answers at every size (right place, heading error just over 5 deg). 0 of 204 bounds each
 false rate by 1.5% (95%). The thresholds are in-sample (same 204 queries).
+
+## 10.32 Commerge comparison started (2026-11-26)
+
+The user approved both directions of a comparison with Commerge (arXiv 2606.25386; LiDAR map merging between
+robots). Agent "commerge" (Opus, worktree), report `docs/lidar_commerge.md`:
+
+- their front part (SOLiD descriptor, retrieval, KISS-Matcher registration) on the Boreas freeway, split by
+  direction, thresholds chosen on Glen Shields;
+- our frozen reference and the same front part on MCD NTU session pairs (one tune pair, the others report pairs):
+  recall@1, found / wrong, registration success at 2 m and 5 deg, bytes exchanged, one rigid alignment of the two
+  sessions from the accepted matches.
+
+The full Commerge system (graph optimisations with Gurobi, exchange policy) is not reproduced unless its code is
+public. Disk: about 100 GB free; the agent downloads at most 35 GB.
