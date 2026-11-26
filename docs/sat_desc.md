@@ -14,22 +14,27 @@ without a matcher network?
 ## 0. Summary
 
 **Main result (tune part, 204 single images, 2,460 km2).** A 32-byte code per corner (the SuperPoint dense
-descriptor at 0.5 m per pixel, sampled at the Harris corner, reduced by a PCA of map descriptors) used to confirm the
-pairs of the count of each hypothesis puts the true place first for 186 queries instead of 97 (after the vote and the
-count; 178 after the second geometric check) and in the best 300 for 187 instead of 179. The vote is unchanged; the
-codes are compared only for the corner pairs that the pose of a hypothesis predicts, in the rotation bank that its
-heading selects. Decision without images on this order (tail rule 1e-3, threshold from the tune control): one view
-176 (reference 139), causal 181 (164), a later view allowed 183 (177); 0 wrong place; 1 answer of 204 on the
-not-in-map control (a look-alike 17 km away; 0 with the threshold above the largest control score: 171 / 177 / 182).
+descriptor at 0.5 m per pixel, sampled at the Harris corner, reduced by a PCA of map descriptors) is compared only
+for the corner pairs that a geometric hypothesis predicts, in the rotation bank that its heading selects. Used twice
+it removes both losses of the hash vote at 2,460 km2: (A) as a test of the vote candidates it makes the dense corners
+(12,000 per km2) usable as triples, so the true bin is verified for 204 of 204 queries and the merged list holds the
+true place for 203 (reference 187); (B) as the count of confirmed pairs of each hypothesis it orders the list: the true
+place is first for **203 of 204 at 100, 625 and 2,460 km2** (reference after the vote and count 161 / 122 / 97; after
+the second geometric check 186 / 185 / 178). Decision without images on this order (tail rule 1e-3, threshold from the
+not-in-map control of the same size): one view 170 (reference 139), **causal 184 (164)**, a later view allowed **202
+(177)**; **0 wrong place and 0 control answers**, with thresholds from all tune queries and from the other half alike.
 
-| 2,460 km2, tune | True first | In the best 300 | One view | Causal | Later view | Map | Time per query |
+| 2,460 km2, tune | True in the list | True first | One view | Causal | Later view | Map on disk | Voting candidates per query |
 |---|---|---|---|---|---|---|---|
-| reference: vote + count (tail order) | 97 | 179 | | | | 1.0 GB corners | 3.06 s vote |
-| reference + second geometric check | 178 | 179 | 139 / 0 / 0 / 0 | 164 / 2 / 0 / 0 | 177 / 2 / 0 / 0 | 1.0 GB | + 0.81 s |
-| **reference vote + descriptor count (1/64)** | **186** | **187** | **176 / 1 / 0 / 1** | **181 / 2 / 0 / 1** | **183 / 2 / 0 / 1** | + 0.92 GB codes | + 0.09 s (1 thread) + query codes |
-| learned baseline MegaLoc + LightGlue (`docs/sat_baseline_lr.md`), K = 100 / 300 tiles | 60 (tile at rank 1) | 199 (pose in K = 300) | 178 / 196 (K = 100 / 300), 1 near, 0 wrong, 0 control | | | 26.3 GB | 3.8 / 11.3 s |
+| reference: vote + count | 187 | 97 | | | | 7.7 GB | 145.5 M |
+| reference + second geometric check | 187 | 178 | 139 / 0 / 0 / 0 | 164 / 2 / 0 / 0 | 177 / 2 / 0 / 0 | 7.7 GB | 145.5 M |
+| reference vote + descriptor count (B) | 187 | 186 | 176 / 1 / 0 / 1 | 181 / 2 / 0 / 1 | 183 / 2 / 0 / 1 | 8.6 GB | 145.5 M |
+| **dense corners, vote with the code test (A), descriptor count (B)** | **203** | **203** | **170 / 1 / 0 / 0** | **184 / 1 / 0 / 0** | **202 / 1 / 0 / 0** | 13.6 GB | 13.7 M |
+| learned baseline MegaLoc + LightGlue (`docs/sat_baseline_lr.md`), K = 100 / 300 tiles | 182 / 199 (pose in K) | 60 (tile at rank 1) | 178 / 196, 1 near, 0 wrong, 0 control | | | 26.3 GB | |
 
-(found / near / wrong place / control answers.)
+(found / near / wrong place / control answers. Map on disk: pieces with triples, dense corners and codes; the
+reference's robot map of `docs/sat_baseline_lr.md` counts 1.0 GB of corners. The near answer is frame 12891, a pose
+with a heading error above 5 deg.)
 
 - **D1.** Repeated corners per image grow almost linearly with the density (17 / 54 / 143 / 447 above chance with the
   direction test at 5,000 / 12,000 / 30,000 / 100,000 per km2), but chance grows faster. SuperPoint key points repeat
@@ -54,7 +59,9 @@ not-in-map control (a look-alike 17 km away; 0 with the threshold above the larg
   bin is verified for 203 queries instead of 191 and the list holds the true place for 200 instead of 187 (13 of the
   17 lost queries recovered); with the dense corners (12,000 per km2) as triples, which the test makes usable, for
   204 and 203, and the descriptor count then puts the true place first for 203 of 204 (reference vote: 186).
-D4A_P100
+  At 2,460 km2 (all 100 pieces): the dense vote with the test verifies the true bin for 204 and holds the true place in
+  the list for 203 (reference 187) with 13.7 M voting candidates per query (reference 145.5 M); with today's corners
+  the test gives 203 / 200 with 1.9 M.
 
 ## 1. D1: repeated points per image (ORACLE)
 
@@ -369,13 +376,30 @@ B).
 | 625 km2 | reference vote + (B) | 35.4 M | 187 | 122 | 186 | 185 / 1 / 0 / 1 | 185 / 2 / 0 / 1 | 185 / 2 / 0 / 1 |
 | 625 km2 | f8 + (B) | 0.45 M | 200 | 133 | 197 | 180 / 1 / 0 / 0 (h 178) | 188 / 1 / 0 / 0 (h 186) | 197 / 1 / 0 / 0 |
 | 625 km2 | **d12f8 + (B)** | 3.49 M | **203** | 175 | **203** | 182 / 1 / 0 / 0 (h 181) | **190 / 1 / 0 / 0** (h same) | **202 / 1 / 0 / 0** |
-D4C_P100
+| 2,460 km2 | reference | 145.5 M | 187 | 97 | 178 after the second check | 139 / 0 / 0 / 0 | 164 / 2 / 0 / 0 | 177 / 2 / 0 / 0 |
+| 2,460 km2 | reference vote + (B) | 145.5 M | 187 | 97 | 186 | 176 / 1 / 0 / 1 (h 175) | 181 / 2 / 0 / 1 (h 180) | 183 / 2 / 0 / 1 |
+| 2,460 km2 | f8 + (B) | 1.90 M | 200 | 101 | 196 | 165 / 1 / 0 / 1 (h 164) | 178 / 1 / 0 / 1 (h 177) | 196 / 1 / 0 / 1 |
+| 2,460 km2 | **d12f8 + (B)** | 13.7 M | **203** | 137 | **203** | **170 / 1 / 0 / 0** (h same) | **184 / 1 / 0 / 0** (h same) | **202 / 1 / 0 / 0** (h same) |
 
-- With the dense vote and the descriptor count the true place is first for 203 of 204 queries at 100 and 625 km2;
-  the one other (frame 12891) is the known near pose. The causal decision finds 190-192 (reference 173-181) and with a
-  later view 202 (185-186), 0 wrong place and 0 control answers.
-- The one-view rule gains less than the order (185 / 182 against 203 first): the threshold of the dense vote's control
-  is higher (62.3 / 65.3 against 51.2 / 61.4 for f8), its chance hypotheses are better aligned.
+Time per query at 2,460 km2 (sum over the 100 pieces; median; measured with 4 to 6 jobs on the GPU at once, so not
+comparable with the exclusive timing of 3.06 s of `docs/sat_scaling.md`): f8 16.3 s, d12f8 19.3 s, the stored
+reference run 28.5 s (another load); the code test itself 0.28 s (f8) and 0.67 s (d12f8). The cost that does not
+depend on the load: the voting candidates (145.5 M -> 1.9 M / 13.7 M) and the candidates of the lookup (d12f8 about 9
+times today's).
+
+- **With the dense vote and the descriptor count the true place is first for 203 of 204 queries at 100, 625 and
+  2,460 km2**; the one other (frame 12891) is the known near pose. The order no longer depends on the map size. At
+  2,460 km2 the causal decision finds 184 (reference 164) and with a later view 202 (177), one view 170 (139); 0
+  wrong place and 0 control answers at every size, thresholds from all queries or from the other half alike.
+- Per query at 2,460 km2: the reference's causal answers are all found by d12f8 + (B) but one (frame 12266); d12f8 +
+  (B) finds 21 more (with a later view: 25 more, none lost).
+- f8 (today's corners with the test) gains in the list (200 against 187) and with a later view (196), but its one-view
+  threshold rises (71.8 against 61.9 for the reference vote): the test in the vote verifies chance groups that already
+  agree in code, so the best chance scores of the control rise; and the look-alike of frame 1391 (section 4.1) is found
+  better aligned (score 85).
+- The one-view rule gains less than the order (185 / 182 / 170 against 203 first): the decision threshold rises with
+  the map (62.3 / 65.3 / 74.8 for d12f8) because the best chance score grows with the number of places tested; the
+  causal rule and a later view recover most of the rest.
 
 ## 5. D5: verdict
 
@@ -389,7 +413,10 @@ D4C_P100
 - Used as a test of the candidates in the vote (4.2), it removes the chance bins that crowd the verified bins of a
   piece: at 100 km2 the true bin is verified for 203 (191) and the list holds the true place for 200 (187); with the
   dense corners as triples, for 204 and 203, and the descriptor count then puts 203 of 204 first.
-D5_P100
+- Together (dense vote with the test, then the descriptor count): at 2,460 km2 the true place is first for 203 of 204
+  (the 204th is the known near pose), and the decision without images finds 170 (one view), 184 (causal) and 202 (a
+  later view allowed) against 139 / 164 / 177, with 0 wrong place and 0 control answers. With a later view this is
+  above the learned baseline at K = 100 (178) and K = 300 (196) on the same tune queries, with half its map.
 
 **What does not work, or not here.**
 - ViT patch features (DINOv2 ViT-S / ViT-B, MegaLoc backbone and its local features) sampled at the corners: 2.5-3.5
