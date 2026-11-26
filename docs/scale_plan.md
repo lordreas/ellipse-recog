@@ -1259,3 +1259,31 @@ drives of 2020-2022. Direction per scan from the heading against the nearest map
 freeway_direction.py`, table `tables/fw-direction.md`); it agrees with the set names for every scan within 50 m.
 Found with the object check: same direction 5,520 (97.2%), opposite 2,938 (50.7%; 95.1% at 0-15 m, 79.9% at 15-30 m,
 39.7% at 30-50 m, 12.1% beyond 50 m); with the two-scan rule 5,550 and 3,095; 0 wrong place in every row.
+
+### 10.26 Decisions of the user (2026-11-26) and the work started on them
+
+- **The decision without images with earlier views only (causal) is the main satellite variant** ("only earlier views,
+  this is for robotics, so should be causal"). Its held-out numbers are those of the one run of section 10.24 (no new
+  run on the report part): 85 of 203 single images, 109 of 203 strips of 7, 0 wrong place, 0 control answers; tune
+  part (frozen thresholds) 163 and 170 of 204. The image check and the later view are variants. Notion (demo page,
+  database row, banner) shows this variant first.
+- **Map size, prominent on the demo page:** 1.0 GB of corners for 2,460 km2 (dense count set 686 MB = 28,594,731
+  corners x 24 bytes; landmarks for the triples 189 MB plus directions 95 MB) against 9.7 GB of satellite images. The
+  686 MB are the dense corner set, not the triples; the triples are built from the corners (7.0 GB on disk, 32 bytes
+  per triple). 98.6% of the sparse corners are also in the dense set (2 km box at the map centre).
+- **Held-out misses:** the user's reading is that the missed stretches lie over terrain without stable structure
+  (wild growth); "an ill-posed problem we not yet need to fix". No work on it now.
+- **Freeway, opposite direction, by distance and by time** (lead, from `tables/fw-direction-perscan.csv`): the scans
+  are spaced by distance (median 9.8 m), so the found share by scan equals the share by route length (50.7% and 50.9%);
+  by time it is 63.9% (slow sections count more). The 30-50 m band (other carriageway) is 69% of the route (40.0 km)
+  with 39.7% found; per 5 km of the drive 21% to 54%.
+- **Tuning part for the other carriageway** (user: "a small subset tune part on the opposing high way section"):
+  scans of `boreas-2025-08-13-07-54` with `near_map_m` in [30, 50) and `s` in [20, 25) km or [45, 50) km. The rest of
+  the opposite direction stays held out. Agent "fwopp": loss funnel and the satellite lessons as variants
+  (`docs/lidar_fw_opposite.md`).
+- **Scaling analysis** (run time and storage against the map size, reallocation, verification work, ways to a cost
+  that does not grow with the map): agent "scaling" (`docs/sat_scaling.md`), tune part only.
+- **Literature** (globally optimal registration without correspondences, interval stabbing, OrienterNet, camera pose
+  voting, SegMap / X-View): two research agents, reports in the session; ideas under test by the agent "litideas"
+  (`docs/sat_litideas.md`: exhaustive pose scan by correlation, exact local consensus with interval stabbing,
+  sequential log-odds verification), tune part only, nothing goes into the engine.

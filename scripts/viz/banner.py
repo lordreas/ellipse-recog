@@ -40,7 +40,7 @@ COLUMNS = [
     ('forest', 'LiDAR trees\nWild-Places', 'found 99.1%, wrong 0.6%'),
     ('euroc', 'Visual-inertial landmarks\nEuRoC', 'found 27.3%, wrong 0%'),
     ('euroc_objects', 'Segmented objects\nEuRoC', 'found 21.3%, wrong 1.3%'),
-    ('aerial', 'Drone image to satellite map\nMARS-LVIG, 2,460 km2', 'found 53%, wrong 0%'),
+    ('aerial', 'Drone image to satellite map\nMARS-LVIG, 2,460 km2', 'found 42%, wrong 0%'),
     ('vigor', 'Panorama to satellite image\nVIGOR', 'found 3.0%, wrong 0%'),
     ('floorplan', 'Fisheye image to floor plan\nHilti-Trimble', 'found 2.2%, wrong 0%'),
 ]
