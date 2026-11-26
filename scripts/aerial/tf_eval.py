@@ -129,12 +129,43 @@ def oracle_rows(z, P):
     return out
 
 
+def timing(tag):
+    """Per-query stage times of a timing run (``tf_run.py --every 4 --reps 3``; the run with the smallest total of
+    each query is kept): results/tf-<tag>-times.csv, and the medians per map size."""
+    rdir = f'{BASE}/runs/{tag}'
+    zq = load(f'{rdir}/queries.npz')
+    rows, summ = [], []
+    for P in sorted(AREA):
+        if not os.path.exists(f'{rdir}/s{P}.npz'):
+            continue
+        z = load(f'{rdir}/s{P}.npz')
+        names = [str(n) for n in z['stage_names']]
+        st = z['stage_times']
+        for i in range(len(st)):
+            rows.append(dict(area_km2=AREA[P], frame=int(zq['frame'][i]), total_s=float(z['time_total'][i]),
+                             **{n: float(st[i, j]) for j, n in enumerate(names)}))
+        d = pd.DataFrame([r for r in rows if r['area_km2'] == AREA[P]])
+        summ.append(dict(area_km2=AREA[P], n=len(d), total_median_s=float(d['total_s'].median()),
+                         **{f'{n}_median_s': float(d[n].median()) for n in names if n in d},
+                         gpu_peak_gb=float(z['gpu_peak']) / 1e9, map_gpu_gb=float(z['map_bytes']) / 1e9,
+                         map_stars=int(z['n_stars']), host_peak_gb=float(z['host_peak_gb'])))
+    pd.DataFrame(rows).to_csv(f'{OUT}/results/tf-{tag}-times.csv', index=False, float_format='%.5f')
+    S = pd.DataFrame(summ)
+    S.to_csv(f'{OUT}/results/tf-{tag}-times-summary.csv', index=False, float_format='%.5f')
+    with pd.option_context('display.width', 250, 'display.max_columns', 40):
+        print(S.to_string(index=False))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--tag', required=True)
+    ap.add_argument('--timing', action='store_true', help='stage times of a timing run only')
     ap.add_argument('--csv', nargs=3, type=float, action='append', default=[],
                     help='write the per-query CSV of this grid point (k m tau)')
     a = ap.parse_args()
+    if a.timing:
+        timing(a.tag)
+        return
     rdir = f'{BASE}/runs/{a.tag}'
     zq = load(f'{rdir}/queries.npz')
     os.makedirs(f'{OUT}/results', exist_ok=True)

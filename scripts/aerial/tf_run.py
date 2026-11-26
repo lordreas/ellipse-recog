@@ -12,6 +12,12 @@ after the timers stop.
 A grid of the values the paper does not give (``--k-top``, ``--m-min``, ``--tau``) is evaluated in one pass: the
 matches are made once with the largest k, the smaller k are the best k of those (exact).
 
+Options: ``--landmarks buildings`` (their landmark type: map = Microsoft footprint centroids, ``tf_map.py --landmarks
+buildings``; query = the drone building patches of the processed frames within ``--strip`` of the query frame, joined
+with the image motion chain; control radius 300 m + the strip radius); ``--synth KEEP SIGMA`` (ORACLE diagnosis: the
+query replaced by the map corners inside the true footprint, a share KEEP kept, the rest random, noise SIGMA);
+``--every 4 --reps 3`` (timing: the fastest of 3 runs per query).
+
     LOCK=/home/leonard/git/ellipse-recog/scripts/tools/gpu_lock.sh
     $LOCK exclusive scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python scripts/aerial/tf_run.py \
         --tag grid --sizes 1 4 25 100 --k-top 1 10 100 0 --m-min 1 2 3 --tau 2 5 10 [--control] [--every 1]
