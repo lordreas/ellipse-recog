@@ -99,6 +99,59 @@ def test_lattice_choose_equals_the_kernel():
                 assert torch.equal(k1, k2) and torch.equal(w1, w2)
 
 
+def test_speed_options_keep_the_groups():
+    """run_piece options of the agent "speed" (2026-11-26): the query side made once (QuerySide, built with another
+    piece), no decision terms (terms=False, PieceEngine chance=False) and the local cell mask give the same groups as
+    the default; the local cell mask equals the full one."""
+    torch = pytest.importorskip('torch')
+    if not torch.cuda.is_available():
+        pytest.skip('no GPU')
+    import math
+    from ellipse_recog.aerial.pieces import PieceEngine, PieceGrid, QuerySide, lift, piece_tuples, run_piece
+    from ellipse_recog.core.engine import config_from_dict
+    c = dict(tomllib.load(open(Path(__file__).parents[1] / 'configs/aerial/standard/single.toml', 'rb'))['engine'])
+    extra = c.pop('extra')
+    cfg = config_from_dict(c)
+    cfg.extra.update(extra)
+    rng = np.random.default_rng(7)
+    xm = lift(rng.uniform(0, 900, (2600, 2)))
+    md = rng.uniform(0, math.pi / 2, len(xm))
+    grid = PieceGrid([0.0, 0.0], [900.0, 900.0], 450.0)
+    pid = grid.index(xm)
+    engines = []
+    for p in (0, 3):                                   # two pieces; the query lies in piece 0
+        c0, c1 = grid.box(p)
+        tu, hs = piece_tuples(xm, pid, p, c0, c1, cfg, block_m=300.0, overlap=50.0)
+        gid = np.flatnonzero((xm[:, 0] >= c0[0] - 200) & (xm[:, 0] < c1[0] + 200) &
+                             (xm[:, 1] >= c0[1] - 200) & (xm[:, 1] < c1[1] + 200))
+        tu = np.searchsorted(gid, tu).astype(np.int32)
+        engines.append([PieceEngine(xm[gid, :2], tu, hs, cfg, dict(rule='cap_random', drop=0.2), chance=ch,
+                                    mdir=md[gid], count_x=xm[gid, :2], count_dir=md[gid]) for ch in (True, False)])
+    a, ctr = math.radians(25.0), np.array([220.0, 230.0])
+    near = np.flatnonzero(np.hypot(*(xm[:, :2] - ctr).T) < 110)
+    R = np.array([[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]])
+    q = (xm[near, :2] - ctr) @ R                       # map = R q + ctr
+    qd = np.mod(md[near] - a, math.pi / 2)
+    q = q + rng.normal(0, 0.2, q.shape)
+    shared = QuerySide(engines[1][1].backend, lift(q), qd, (q, qd))      # made with the other piece
+    best = []
+    for (e_ref, e_new) in engines:
+        ref = run_piece(e_ref, lift(q), 128, qdir=qd, count_q=(q, qd))
+        new = run_piece(e_new, lift(q), 128, qdir=qd, count_q=(q, qd), terms=False, query=shared, local_mask=True)
+        assert ref['chosen'] == new['chosen'] > 0
+        for k in ('g_count', 'g_votes', 'g_pairs', 'g_t', 'g_head', 'g_bvotes', 'g_key', 'g_count_geo'):
+            assert np.array_equal(ref[k], new[k], equal_nan=k in ('g_t', 'g_head')), k
+        assert (ref['top'] >= 0).any() and (new['top'] == -1).all() and (new['rt_idx'] == -1).all()
+        best.append(int(ref['g_count'].max()))
+    assert best[0] >= 20 > best[1]                     # the query's place is in piece 0 only
+    pe = engines[0][1]                                 # the local cell mask equals the full one
+    for n, D in ((1, 30.0), (7, 153.0), (64, 260.0)):
+        cen = rng.uniform(-300, 900, (n, 2))           # also centres outside the piece
+        cen[0] = rng.uniform(100, 500, 2)
+        assert torch.equal(pe.cell_mask(cen, D), pe.cell_mask(cen, D, local=True))
+        assert pe.cell_mask(cen, D).any()
+
+
 def test_local_term_factor_option():
     """core.decision.decide_nfa, option nfa_local_ref_fits (off when absent): the local term times H / ref."""
     import math

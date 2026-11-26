@@ -680,9 +680,14 @@ class PieceEngine:
         torch.cuda.empty_cache()                       # the build's temporaries back to the shared GPU (agent key)
         self.load_s = time.perf_counter() - t0
 
-    def cell_mask(self, centres: np.ndarray, D: float):
+    def cell_mask(self, centres: np.ndarray, D: float, local: bool = False):
         """(cells,) bool on the GPU: the filter cells within D of one of the centres (x, y), conservatively (cell
-        centre within D plus half the cell diagonal)."""
+        centre within D plus half the cell diagonal).
+
+        ``local`` (option, off by default; agent "speed", 2026-11-26): the same test on the cells of a square around
+        each centre only (side 2 r plus 4 cells: every cell whose centre is within r lies inside it), all centres in
+        one set of kernels instead of a test of every cell of the piece per 16 centres. The test is the same float64
+        expression on the same cell centres, so the mask is the same."""
         import torch
         nx, ny = int(self.fn[0]), int(self.fn[1])
         r = D + self.fcell * 0.7072
@@ -690,8 +695,22 @@ class PieceEngine:
             ci = self.flo[0] + (np.arange(nx) + 0.5) * self.fcell
             cj = self.flo[1] + (np.arange(ny) + 0.5) * self.fcell
             self._cc = (torch.as_tensor(np.repeat(ci, ny), device='cuda'), torch.as_tensor(np.tile(cj, nx), device='cuda'))
-        c = torch.as_tensor(np.asarray(centres, np.float64).reshape(-1, 2), device='cuda')
+        cen = np.asarray(centres, np.float64).reshape(-1, 2)
+        c = torch.as_tensor(cen, device='cuda')
         m = torch.zeros(nx * ny, dtype=torch.bool, device='cuda')
+        if local:
+            k = int(math.ceil(2 * r / self.fcell)) + 4
+            i0 = np.floor((cen[:, 0] - r - self.flo[0]) / self.fcell - 0.5).astype(np.int64) - 1
+            j0 = np.floor((cen[:, 1] - r - self.flo[1]) / self.fcell - 0.5).astype(np.int64) - 1
+            d = np.arange(k)
+            ii = i0[:, None, None] + d[None, :, None] + np.zeros((1, 1, k), np.int64)          # (n, k, k)
+            jj = j0[:, None, None] + d[None, None, :] + np.zeros((1, k, 1), np.int64)
+            inb = (ii >= 0) & (ii < nx) & (jj >= 0) & (jj < ny)
+            cid = torch.as_tensor((np.clip(ii, 0, nx - 1) * ny + np.clip(jj, 0, ny - 1))[inb], device='cuda')
+            own = torch.as_tensor(np.nonzero(inb)[0], device='cuda')                            # centre of each test
+            hit = ((self._cc[0][cid] - c[own, 0]) ** 2 + (self._cc[1][cid] - c[own, 1]) ** 2) <= r * r
+            m[cid[hit]] = True
+            return m
         for k in range(0, len(c), 16):
             cc = c[k:k + 16]
             m |= (((self._cc[0][None] - cc[:, :1]) ** 2 + (self._cc[1][None] - cc[:, 1:]) ** 2) <= r * r).any(0)
@@ -712,7 +731,7 @@ class PieceEngine:
         torch.cuda.empty_cache()
 
 
-def _verify(pe, x, pool, cand, ok, gk, N: int, mem=None, cid=None, D: float = 0.0):
+def _verify(pe, x, pool, cand, ok, gk, N: int, mem=None, cid=None, D: float = 0.0, local_mask: bool = False):
     """Members, pooled fit, regroup, count and final fit of the bins ``gk`` (at most 64), as ``run_compact``.
     Compacted lists (same result, the stages do not depend on the order of the candidates): ``mem`` the candidates
     of the chosen bins (rows of cand), ``cid`` the filter cell of the first map object of every candidate; the regroup
@@ -744,8 +763,8 @@ def _verify(pe, x, pool, cand, ok, gk, N: int, mem=None, cid=None, D: float = 0.
     else:
         gp = gpose.cpu().numpy()
         use = gp[:, 0] >= 3
-        sel = pe.cell_mask(gp[use][:, 10:12], D)[cid] if use.any() else torch.zeros(len(cand), dtype=torch.bool,
-                                                                                         device=cand.device)
+        sel = pe.cell_mask(gp[use][:, 10:12], D, local_mask)[cid] if use.any() else \
+            torch.zeros(len(cand), dtype=torch.bool, device=cand.device)
         cr, orr = cand[sel], ok[sel]
     rcap = max(1, min(len(cr), be.member_cap))
     while True:
@@ -800,14 +819,81 @@ def _oracle_count(pe, x, pool, cand, ok, R3, t3, N: int, cid=None, D: float = 0.
     return int(o[0]), cnt, o[24:27].copy(), float(math.atan2(R[1, 0], R[0, 0]))
 
 
+def query_sig(be) -> tuple:
+    """What the query side of :class:`QuerySide` depends on besides the query: the query triples (cap, neighbours,
+    tag weight), the descriptors (order slack) and the code ranges of the direction key (its specs and radius)."""
+    cfg = be.cfg
+    key = None
+    if be.akey is not None:
+        key = (repr(be.akey.key.specs), float(be.akey.key.radius), bool(be.akey_dir))
+    return (int(be.cap), int(cfg.take), int(cfg.extra.get('query_take', 0) or 0), float(cfg.order_slack),
+            be.query_tag is None, float(be.tag_weight), key)
+
+
+class QuerySide:
+    """The query side of one query: the query points on the GPU, the query triples (``be.pool``), their descriptors,
+    the code ranges of the direction key, the query directions and the count-set tensors. None of these depends on
+    the map: the triples and the descriptors depend on the query and the config, the code ranges on the key spec
+    (config only); :func:`query_sig` lists what they depend on.
+
+    ``run_piece`` builds one for every piece by default (the behaviour of the stored runs). Option (off by default;
+    agent "speed", 2026-11-26, docs/sat_scaling.md section 9): build it once per query and pass it to every piece
+    (``run_piece(query=...)``); the same tensors enter every stage, so the groups are the same. ``ms``: its time."""
+
+    def __init__(self, be, x_np: np.ndarray, qdir=None, count_q=None, sync: bool = True):
+        import torch
+        if sync:                                       # ms is the time of this step only with sync
+            torch.cuda.synchronize()
+        t0 = time.perf_counter()
+        self.sig = query_sig(be)
+        x = be.upload(np.asarray(x_np, np.float64))
+        self.x = x
+        self.pool, self.ntup = be.pool(x)
+        self.h, self.good = be.descriptors(x, self.pool, self.ntup)
+        self.qd = None if qdir is None else torch.as_tensor(np.asarray(qdir, np.float64), device=x.device)
+        self.qd32 = None if self.qd is None else self.qd.float().contiguous()
+        self.rng = None                                # code ranges of the direction key (the lookup of be.lookup)
+        if be.akey is not None and be.akey_dir:
+            if self.qd32 is None:
+                raise ValueError('the direction key needs the query directions')
+            self.rng = be.akey.key.probe_ranges(x, self.pool[:(len(self.good) + 5) // 6],
+                                                self.qd32.reshape(-1, 1))[:len(self.good)]
+        self.xcnt = self.qcnt = None                   # the count set of the query (option of the features work)
+        if count_q is not None:
+            self.xcnt = torch.as_tensor(lift(count_q[0]), device=x.device)          # not be.upload: one pinned buffer
+            self.qcnt = torch.as_tensor(np.asarray(count_q[1], np.float64), device=x.device)
+        if sync:
+            torch.cuda.synchronize()
+        self.ms = (time.perf_counter() - t0) * 1e3
+
+    def nbytes(self) -> int:
+        import torch
+        return int(sum(t.numel() * t.element_size() for t in (self.x, self.pool, self.ntup, self.h, self.good, self.qd,
+                                                            self.qd32, self.rng, self.xcnt, self.qcnt)
+                       if torch.is_tensor(t)))
+
+
 def run_piece(pe: PieceEngine, x_np: np.ndarray, B: int, order: str = 'stable', prefixes=(8, 32, 128, 512),
               truth=None, oracle_count: bool = False, compact: bool = True, chooser: str = 'lattice',
-              qdir: np.ndarray | None = None, n_running: int = 32, count_q=None, batch: int = BATCH) -> dict:
+              qdir: np.ndarray | None = None, n_running: int = 32, count_q=None, batch: int = BATCH,
+              terms: bool = True, query: QuerySide | None = None, local_mask: bool = False,
+              stage_ms: dict | None = None) -> dict:
     """One query on one piece: all candidates, both vote grids, ``B`` chosen bins verified in batches of 64.
     ``truth`` = (R_true (2, 2), t_true (2,)) for the oracle numbers (never used by the method's steps): the votes of
     the true bin (the best bin within one cell and one heading step of the truth), the number of bins with more votes,
     the position of the first chosen bin near the truth; with ``oracle_count`` the count of the fit started from the
-    true pose. Returns numbers and per-group arrays (choose order)."""
+    true pose. Returns numbers and per-group arrays (choose order).
+
+    Options (agent "speed", 2026-11-26; off by default; the groups do not change):
+    - ``terms=False``: the decision terms of today's rule are not computed (the chance and the local term of the top
+      group of every prefix, the running tops: ``top*`` and ``rt_*`` stay -1 / NaN / 0). The tail order of the lists
+      does not read them. The chance table of the piece is then not needed either (``PieceEngine(chance=False)``).
+    - ``query``: the query side made once for this query (:class:`QuerySide`, built with any piece of the same
+      config); ``qdir`` and ``count_q`` are then not read. ``ms`` then does not hold the query side (``query.ms``).
+    - ``local_mask``: the cell mask of the regroup filter tests only the cells near each group
+      (``PieceEngine.cell_mask(local=True)``; the same mask).
+    - ``stage_ms``: a dict; the time of every stage (ms) is added to it, with a synchronisation after each stage
+      (measurement only; about 2% slower)."""
     import torch
     from ..core.decision import NFA_SHIFTS, chance_at
     from ..gpu import kernels_scale as KS
@@ -829,28 +915,44 @@ def run_piece(pe: PieceEngine, x_np: np.ndarray, B: int, order: str = 'stable', 
     torch.cuda.synchronize()
     torch.cuda.reset_peak_memory_stats()
     t0 = time.perf_counter()
-    x = be.upload(np.asarray(x_np, np.float64))
-    pool, ntup = be.pool(x)
-    h, good = be.descriptors(x, pool, ntup)
-    qd = tol = None
-    if pe.dir_filter > 0 or pe.dir_count > 0:
-        qd = torch.as_tensor(np.asarray(qdir, np.float64), device=x.device)
-        tol = math.radians(pe.dir_count) if pe.dir_count > 0 else None
+    tl = [t0]
+
+    def tick(name):                                    # stage timers (option stage_ms)
+        if stage_ms is not None:
+            torch.cuda.synchronize()
+            t = time.perf_counter()
+            stage_ms[name] = stage_ms.get(name, 0.0) + (t - tl[0]) * 1e3
+            tl[0] = t
+    use_dir = pe.dir_filter > 0 or pe.dir_count > 0
+    if query is None:                                  # the query side, made for this piece (default)
+        qs = QuerySide(be, x_np, qdir if use_dir else None, count_q if pe.count_set else None, sync=False)
+    else:                                              # option: made once for the query
+        if query.sig != query_sig(be):
+            raise ValueError('run_piece: the query side was made with another configuration')
+        qs = query
+    x, pool, h, good = qs.x, qs.pool, qs.h, qs.good
+    qd = qs.qd if use_dir else None
+    tol = math.radians(pe.dir_count) if use_dir and pe.dir_count > 0 else None
+    tick('query')
     if be.akey is None:
         cand, n_all = be.grid.candidates(h, good, None, nper=6)
     else:                                              # option: the attribute key of the lookup (agent key)
-        be.qdir = qd.float().contiguous()
-        cand, n_all = be.lookup(h, good, pool, x, None)
+        be.qdir = qs.qd32
+        if qs.rng is None:                             # attribute key with qattr: be.lookup makes the code ranges
+            cand, n_all = be.lookup(h, good, pool, x, None)
+        else:                                          # the steps of be.lookup with the code ranges of the query side
+            cand, n_all = be.akey.candidates(h, good, qs.rng, None, nper=6)
     del h, good
     out['candidates'] = int(n_all)
+    tick('lookup')
     xcnt, qcnt = x, qd                                  # the query landmarks that count (option: the count set)
     if pe.count_set:
-        xcnt = torch.as_tensor(lift(count_q[0]), device=x.device)          # not be.upload: one pinned buffer
-        qcnt = torch.as_tensor(np.asarray(count_q[1], np.float64), device=x.device)
+        xcnt, qcnt = qs.xcnt, qs.qcnt
     if pe.dir_filter > 0:                              # option: direction test of the candidates (features work)
-        be.qdir = qd.float().contiguous()
+        be.qdir = qs.qd32
         cand = KS.dir_filter(cand, pool, x, be.grid.tup, be.xm, be.qdir, be.mdir, be.dir_period, be.dir_tol)
         out['candidates_dir'] = len(cand)
+    tick('dirtest')
     n = len(cand)
     if not n:
         out['ms'] = (time.perf_counter() - t0) * 1e3
@@ -862,6 +964,7 @@ def run_piece(pe: PieceEngine, x_np: np.ndarray, B: int, order: str = 'stable', 
                                           float(cfg.fit_radius), inv_cell, inv_ang, be.n_ang) for g in (0, 1)]
     out['fits'] = int(nfits.item())
     out['bins'] = len(ub0) + len(ub1)
+    tick('vote')
     torch.cuda.synchronize()
     t1 = time.perf_counter()
     out['ms_vote'] = (t1 - t0) * 1e3
@@ -881,6 +984,9 @@ def run_piece(pe: PieceEngine, x_np: np.ndarray, B: int, order: str = 'stable', 
     torch.cuda.synchronize()
     t2 = time.perf_counter()
     out['ms_choose'] = (t2 - t1) * 1e3
+    tl[0] = t2
+    if stage_ms is not None:
+        stage_ms['choose'] = stage_ms.get('choose', 0.0) + (t2 - t1) * 1e3
     G = len(gkey)
     outs, vts = [], []
     mem = cid = None
@@ -892,17 +998,20 @@ def run_piece(pe: PieceEngine, x_np: np.ndarray, B: int, order: str = 'stable', 
         del k0, k1
         cid = pe.objcell[m0.long()]
         del m0
+    tick('memlist')
     nm = nr = 0
     if not 1 <= batch <= 255:
         raise ValueError("batch: 1 to 255 groups")
     for s in range(0, G, batch):
-        o, v, _, (a_, b_) = _verify(pe, x, pool, cand, ok, gkey[s:s + batch].contiguous(), N, mem, cid, D)
+        o, v, _, (a_, b_) = _verify(pe, x, pool, cand, ok, gkey[s:s + batch].contiguous(), N, mem, cid, D,
+                                    local_mask)
         nm, nr = nm + a_, nr + b_
         outs.append(o)
         vts.append(v)
     go = np.concatenate(outs) if outs else np.zeros((0, 27))
     t3 = time.perf_counter()
     out['ms_verify'] = (t3 - t2) * 1e3
+    tick('verify')
     out['n_members_list'], out['n_regroup_list'] = nm, nr
     cnt, vts = go[:, 1].astype(np.int64), np.concatenate(vts).astype(np.int64) if vts else np.zeros(0, np.int64)
     cnt_geo = cnt.copy()
@@ -913,6 +1022,14 @@ def run_piece(pe: PieceEngine, x_np: np.ndarray, B: int, order: str = 'stable', 
     out.update(chosen=G, g_count=cnt, g_votes=vts, g_pairs=go[:, 0].astype(np.int64), g_t=go[:, 24:27].copy(),
                g_head=np.arctan2(R[:, 1, 0], R[:, 0, 0]), g_bvotes=gv.cpu().numpy(), g_key=gkey.cpu().numpy(),
                g_count_geo=cnt_geo)
+    tick('count')
+    if not terms:                                      # option: no decision terms of today's rule
+        out['ms'] = (time.perf_counter() - t0) * 1e3
+        out['gpu_peak'] = torch.cuda.max_memory_allocated() / 2 ** 20
+        _oracle(out, pe, truth, oracle_count, ub0, v0, ub1, v1, gkey, cell, ang, x, pool, cand, ok, N, cid, D, xcnt,
+                qcnt, tol)
+        del cand, ok, ub0, v0, ub1, v1, pool, x, cid, mem
+        return out
 
     def local_term(top):
         if not (bool(opt.get('nfa_local', False)) and cnt[top] > 0):
@@ -946,30 +1063,42 @@ def run_piece(pe: PieceEngine, x_np: np.ndarray, B: int, order: str = 'stable', 
             r += 1
     out['ms'] = (time.perf_counter() - t0) * 1e3          # the method's time (the oracle below is not included)
     out['gpu_peak'] = torch.cuda.max_memory_allocated() / 2 ** 20
-    if truth is not None:                                  # ---- oracle numbers (evaluation only)
-        Rt, tt = truth
-        ht = float(math.atan2(Rt[1, 0], Rt[0, 0]))
-        best = 0
-        for ub, v in ((ub0, v0), (ub1, v1)):
-            nr = near_truth(bin_centres(ub, cell, ang), tt, ht, cell, ang)
-            if bool(nr.any()):
-                best = max(best, int(v[nr].max().item()))
-        out['votes_true'] = best
-        if best > 0:
-            out['n_more'] = int((v0 > best).sum().item() + (v1 > best).sum().item())
-            nr = near_truth(bin_centres(gkey, cell, ang), tt, ht, cell, ang)
-            if bool(nr.any()):
-                out['rank_chosen'] = int(torch.nonzero(nr)[0, 0].item())
-        R3 = np.eye(3)
-        R3[:2, :2] = Rt
-        t3v = np.r_[tt, 0.0]
-        if pe.counter is not None:
-            out['count_at_true'] = int(pe.counter.count(R3[None], t3v[None], xcnt, qcnt, tol)[0])
-        else:
-            out['count_at_true'] = int(shift_counts(R3, t3v, np.zeros((1, 2)), x, be.objects)[0])
-        if oracle_count:
-            out['oc_pairs'], out['oc_count'], out['oc_t'], out['oc_head'] = _oracle_count(pe, x, pool, cand, ok, R3,
-                                                                                         t3v, N, cid, D, pe.counter,
-                                                                                         qcnt, tol, xcnt)
+    tick('terms')
+    _oracle(out, pe, truth, oracle_count, ub0, v0, ub1, v1, gkey, cell, ang, x, pool, cand, ok, N, cid, D, xcnt, qcnt,
+            tol)
     del cand, ok, ub0, v0, ub1, v1, pool, x, cid, mem
     return out
+
+
+def _oracle(out, pe, truth, oracle_count, ub0, v0, ub1, v1, gkey, cell, ang, x, pool, cand, ok, N, cid, D, xcnt, qcnt,
+            tol):
+    """The oracle numbers of ``run_piece`` (evaluation only; after the method's timer)."""
+    if truth is None:
+        return
+    import torch
+    from ..gpu.kernels_tri import shift_counts
+    be = pe.backend
+    Rt, tt = truth
+    ht = float(math.atan2(Rt[1, 0], Rt[0, 0]))
+    best = 0
+    for ub, v in ((ub0, v0), (ub1, v1)):
+        nr = near_truth(bin_centres(ub, cell, ang), tt, ht, cell, ang)
+        if bool(nr.any()):
+            best = max(best, int(v[nr].max().item()))
+    out['votes_true'] = best
+    if best > 0:
+        out['n_more'] = int((v0 > best).sum().item() + (v1 > best).sum().item())
+        nr = near_truth(bin_centres(gkey, cell, ang), tt, ht, cell, ang)
+        if bool(nr.any()):
+            out['rank_chosen'] = int(torch.nonzero(nr)[0, 0].item())
+    R3 = np.eye(3)
+    R3[:2, :2] = Rt
+    t3v = np.r_[tt, 0.0]
+    if pe.counter is not None:
+        out['count_at_true'] = int(pe.counter.count(R3[None], t3v[None], xcnt, qcnt, tol)[0])
+    else:
+        out['count_at_true'] = int(shift_counts(R3, t3v, np.zeros((1, 2)), x, be.objects)[0])
+    if oracle_count:
+        out['oc_pairs'], out['oc_count'], out['oc_t'], out['oc_head'] = _oracle_count(pe, x, pool, cand, ok, R3,
+                                                                                     t3v, N, cid, D, pe.counter,
+                                                                                     qcnt, tol, xcnt)

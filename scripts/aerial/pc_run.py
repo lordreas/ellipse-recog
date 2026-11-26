@@ -181,6 +181,16 @@ def main():
     ap.add_argument('--split-single', action='store_true',
                     help='pieces from the cached triples of the single map, split by the piece of the first landmark '
                          '(check: the same triples as the single map; only the stop list and the borders differ)')
+    # exact speed options (agent "speed", 2026-11-26, docs/sat_scaling.md section 9; off by default, same groups)
+    ap.add_argument('--no-terms', action='store_true',
+                    help='no decision terms of today\'s rule (run_piece terms=False) and no chance table per piece '
+                         '(PieceEngine chance=False): the tail order of the lists reads neither; top* and rt_* are empty')
+    ap.add_argument('--shared-query', action='store_true',
+                    help='the query side (query triples, descriptors, key ranges, count-set tensors) once per query '
+                         '(pieces.QuerySide, kept on the GPU for the run), not once per piece; its time per query is '
+                         'stored as ms_query in s<strip>/queries.npz')
+    ap.add_argument('--local-mask', action='store_true',
+                    help='the cell mask of the regroup filter on the cells near each group only (same mask)')
     a = ap.parse_args()
     area = MD.get(a.area)
     if area is MD.AMTOWN:
@@ -252,7 +262,11 @@ def main():
                 lo=grid.lo.tolist(), hi=grid.hi.tolist(), map_dir_pieces=mdir,
                 prefixes=[p for p in PREFIXES if p <= a.B])
     json.dump(meta, open(f'{rdir}/meta.json', 'w'), indent=1)
+    meta.update(no_terms=a.no_terms, shared_query=a.shared_query, local_mask=a.local_mask)
+    json.dump(meta, open(f'{rdir}/meta.json', 'w'), indent=1)
     first = True
+    shared = {}                                        # --shared-query: strip -> list of QuerySide (built once)
+    ms_query = {st: np.zeros(len(Qs[st])) for st in a.strips}
     if a.piece_dirs:                                   # nearest the centre first (the extraction runs outward)
         cen = (grid.lo + grid.hi) / 2
         pieces = sorted(pieces, key=lambda p: float(np.abs((grid.box(p)[0] + grid.box(p)[1]) / 2 - cen).max()))
@@ -302,21 +316,31 @@ def main():
                     log(f'piece {p}: map directions not complete yet, skipped')
                     continue
             pe = PC.PieceEngine.from_file(f'{mdir}/{p:04d}.npz', cfg, sel, warmup=first, mdir_all=mdir_all,
-                                          mdir_piece=md, count=count)
+                                          mdir_piece=md, count=count, chance=not a.no_terms)
         first = False
         info = dict(p=p, load_s=pe.load_s, n_tuples=pe.n_tuples, n_landmarks=len(pe.xm), map_bytes=pe.map_bytes,
                     select=pe.select, c0=np.asarray(pe.c0).tolist(), c1=np.asarray(pe.c1).tolist())
         log(f'piece {p}: {len(pe.xm)} landmarks, {pe.n_tuples} triples, load {pe.load_s:.1f} s')
         for st in a.strips:
+            if a.shared_query and st not in shared and pe.backend.T > 0:   # the query side once per query
+                shared[st] = []
+                for qi, r in enumerate(Qs[st]):
+                    qs = PC.QuerySide(pe.backend, PC.lift(r['q']), r['qdir'] if use_dir else None,
+                                      (r['cq'], r['cqd']) if a.count_variant else None)
+                    ms_query[st][qi] = qs.ms
+                    shared[st].append(qs)
+                log(f's{st}: query side of {len(Qs[st])} queries made once: median {np.median(ms_query[st]):.2f} ms, '
+                    f'GPU {sum(q.nbytes() for q in shared[st]) / 2 ** 20:.0f} MB')
             res = []
             tq = time.perf_counter()
-            for r in Qs[st]:
+            for qi, r in enumerate(Qs[st]):
                 inside = bool(grid.index(r['t'][None])[0] == p)
                 res.append(PC.run_piece(pe, PC.lift(r["q"]), a.B, a.order, tuple(p for p in PREFIXES if p <= a.B),
                                         truth=(r["R"], r["t"]),
                                         oracle_count=inside or a.single, compact=not a.no_compact, chooser=a.chooser,
                                         qdir=r['qdir'], count_q=(r['cq'], r['cqd']) if a.count_variant else None,
-                                        batch=a.batch))
+                                        batch=a.batch, terms=not a.no_terms, local_mask=a.local_mask,
+                                        query=shared[st][qi] if st in shared else None))
             arr = pack(res, a.B)
             arr['frame'] = np.array([r['frame'] for r in Qs[st]])
             np.savez(f'{rdir}/s{st}/{p:04d}.tmp.npz', info=json.dumps(info, default=float), **arr)
@@ -336,7 +360,8 @@ def main():
                  R=np.stack([r['R'] for r in Qs[st]]), t=np.stack([r['t'] for r in Qs[st]]),
                  s=np.array([r['s'] for r in Qs[st]]), e=np.array([r['e'] for r in Qs[st]]),
                  n_=np.array([r['n_'] for r in Qs[st]]),
-                 extent=np.array([np.abs(r['q']).max() if len(r['q']) else 0.0 for r in Qs[st]]))
+                 extent=np.array([np.abs(r['q']).max() if len(r['q']) else 0.0 for r in Qs[st]]),
+                 ms_query=ms_query[st])
     log(f'done; {len(skipped)} pieces skipped (directions not complete): {skipped}; host peak '
         f'{resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2 ** 20:.2f} GB')
 
