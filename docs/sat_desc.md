@@ -328,6 +328,8 @@ dense query corners, the test at 1/8; `d12off` = the same without the test. The 
 | **f8** | 4.64 M | **0.045 M** | 30 | **203** | **200** | **185 / 200** | **197 / 200** | 380 (test: 8 ms) |
 | f16 | 4.64 M | 0.011 M | 29 | 203 | 200 | 182 / 199 | 197 / 200 | 182 (test: 3 ms) |
 | f8h30 | 20.2 M | 0.17 M | 46 | 203 | 202 | 189 / 201 | 201 / 202 | 302 (test: 9 ms) |
+| f8t16 | 5.43 M | 0.048 M | 33 | 203 | 201 | 186 / 200 | 199 / 201 | 804 (test: 13 ms; 6 jobs on the GPU) |
+| d12off (dense, no test) | 39.9 M | 39.9 M | 73 | 194 | 195 | 169 / 193 | 194 / 194 | 1,174 (6 jobs on the GPU) |
 | **d12f8** | 39.9 M | 0.36 M | 66 | **204** | **203** | **196 / 203** | **203 / 203** | 552 (test: 19 ms) |
 D4A_MORE
 
@@ -339,7 +341,8 @@ D4A_MORE
 - The test keeps about 1% of the candidates after the direction test (4.64 M -> 45,000 at 1/8; 11,000 at 1/16), less
   than an independent test of three pairs would (1/512 at 1/8): the corner tests of one chance candidate are
   correlated (look-alike structure), as D3 assumed possible.
-- **The dense corners become usable as triples** (H1 (a)): with the test, triples of the 12,000 per km2 corners have
+- **The dense corners become usable as triples** (H1 (a)): without the test the dense triples verify the true bin for
+  194 and hold it in the list for 195 (their chance bins crowd the verified bins, as D1 predicts); with the test, triples of the 12,000 per km2 corners have
   66 true votes (5,000 per km2: 30) and verify the true bin for all 204 queries; the list holds the true place for
   203 and the descriptor count puts it first for 203 (the 204th, frame 12891, is the known near answer with a heading
   error above 5 deg). Cost: about 9 times the candidates of the lookup and of the direction test of today (39.9 M
