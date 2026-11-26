@@ -204,7 +204,55 @@ control map of the same size, `sc-r1-hyp-b512-P<P>-nim`) and the in-map false hy
 ("halves", out of sample). Check: `c_geo` reproduces the stored order (true first 160 against 161 at 100 km2, 126
 against 122 at 625 km2).
 
-D4B_TABLE
+Results (tune, 204 single images; found / near / wrong place / control answers; "h" = thresholds from the other half;
+reference rows: `docs/sat_scaling.md` section 8, 512 bins, the second geometric check of the best 300 and the
+threshold B fitted on the control of each size, in-sample):
+
+| Map | List order | True first | In the best 20 | In the best 300 | One view | Causal (one view or two earlier views) | A later view allowed |
+|---|---|---|---|---|---|---|---|
+| 100 km2 | reference: tail of the count | 161 | 187 | 187 | | | |
+| 100 km2 | reference + second check | 186 (after the check) | | 187 | 165 / 0 / 0 / 0 | 181 / 2 / 0 / 0 | 186 / 4 / 0 / 0 |
+| 100 km2 | descriptor count, 1/8 of chance per pair | 186 | 187 | 187 | 166 / 1 / 0 / 0 (h 165 / 1 / 0 / 0) | 172 / 2 / 0 / 0 (h 172) | 183 / 3 / 0 / 0 (h 182) |
+| 100 km2 | descriptor count, 1/16 | 186 | 187 | 187 | 181 / 1 / 0 / 0 (h 182 / 1 / 0 / 1) | 182 / 2 / 0 / 0 (h 182 / 2 / 0 / 1) | 185 / 3 / 0 / 0 |
+| 100 km2 | descriptor count, 1/32 | 186 | 187 | 187 | 184 / 1 / 0 / 0 (h same) | 184 / 2 / 0 / 0 (h same) | 185 / 3 / 0 / 0 |
+| 100 km2 | **descriptor count, 1/64** | **186** | 187 | 187 | **185 / 1 / 0 / 0** (h same) | **185 / 2 / 0 / 0** (h same) | 185 / 3 / 0 / 0 |
+| 625 km2 | reference: tail of the count | 122 | 171 | 187 | | | |
+| 625 km2 | reference + second check | 185 (after the check) | | 187 | 146 / 0 / 0 / 0 | 173 / 2 / 0 / 0 | 185 / 2 / 0 / 0 |
+| 625 km2 | descriptor count, 1/16 | 186 | 187 | 187 | 171 / 1 / 0 / 0 (h 167 / 1 / 0 / 0) | 177 / 2 / 0 / 0 (h 174) | 184 / 2 / 0 / 0 (h 181) |
+| 625 km2 | descriptor count, 1/32 | 186 | 187 | 187 | 179 / 1 / 0 / 0 (h 178 / 1 / 0 / 1) | 182 / 2 / 0 / 0 (h 182 / 2 / 0 / 1) | 184 / 2 / 0 / 0 (h 183 / 2 / 0 / 1) |
+| 625 km2 | **descriptor count, 1/64** | **186** | 187 | 187 | **185 / 1 / 0 / 1** (h same) | **185 / 2 / 0 / 1** (h same) | 185 / 2 / 0 / 1 |
+| 2,460 km2 | reference: tail of the count | **97** | 145 | **179** | | | |
+| 2,460 km2 | reference + second check | 178 (after the check) | | 179 | **139 / 0 / 0 / 0** | **164 / 2 / 0 / 0** | **177 / 2 / 0 / 0** |
+| 2,460 km2 | descriptor count, 1/16 | 186 | 186 | 187 | 144 / 1 / 0 / 1 (h 143 / 1 / 0 / 1) | 157 / 2 / 0 / 1 (h 156) | 178 / 2 / 0 / 1 (h 177) |
+| 2,460 km2 | descriptor count, 1/32 | 186 | 187 | 187 | 170 / 1 / 0 / 1 (h 168 / 1 / 0 / 1) | 177 / 2 / 0 / 1 (h 175) | 182 / 2 / 0 / 1 (h 182) |
+| 2,460 km2 | **descriptor count, 1/64** | **186** | **187** | **187** | **176 / 1 / 0 / 1** (h 175 / 1 / 0 / 1) | **181 / 2 / 0 / 1** (h 180 / 2 / 0 / 1) | **183 / 2 / 0 / 1** (h 183) |
+| 2,460 km2 | descriptor count, 1/64, threshold above the largest control score (in-sample) | | | | 171 / 1 / 0 / 0 | 177 / 2 / 0 / 0 | 182 / 2 / 0 / 0 |
+
+Thresholds (tail rule, all tune queries): 100 km2 54.8 / 52.7 / 51.6 / 45.7 (1/8 ... 1/64), 625 km2 60.1 / 57.3 / 52.0
+(1/16 ... 1/64), 2,460 km2 74.1 / 68.5 / 61.9. The test strength 1/64 was chosen at 100 km2 (the best decision with 0
+control answers there) before the 625 and 2,460 km2 runs.
+
+- **The descriptor count puts the true place first for every query whose true place is in the list, at every map
+  size** (186 of 187; the one other, frame 12091, is third at 625 km2 and in the best 5 at 2,460 km2). At 2,460 km2
+  the true place is first for 186 queries instead of 97 after the vote, and 178 after the second geometric check;
+  in the best 300 for 187 instead of 179. The first place no longer falls with the map size: what the area still costs
+  is the decision threshold (45.7 at 100 km2, 61.9 at 2,460 km2), not the order.
+- The geometric count alone at the same poses (`c_geo`, the engine's count recomputed) orders as the stored list (96 /
+  126 / 160 first): the gain is the descriptor test of each counted pair, not a new count.
+- **Decision without images at 2,460 km2 (1/64): one view 176 (reference 139), causal 181 (164), a later view 183
+  (177); 0 wrong place; 1 control answer of 204** in every row at 2,460 km2: frame 1391, whose control list's best
+  hypothesis lies 17 km from the flight (-17,430, -1,787) with 29 of 53 counted pairs confirmed by the codes (the
+  true place of the same query: 72 of 91). It is a look-alike that the codes do not separate; its score (68.3) is
+  just above the threshold (61.9) and far below the true place's (206.5). With the threshold set above the largest
+  control score the counts are 171 / 177 / 182 with 0 control answers (in-sample by construction).
+- Per query at 2,460 km2 (causal rule): the reference and the descriptor count find 162 queries both, the reference
+  alone 2 (frames 10016, 10166), the descriptor count alone 19 (`results/ni-ds-rs-P100-k64-all-past.csv` against
+  `results/ni-sc-r1-b512-P100-B-past.csv`).
+- A stronger test is better for the decision at every size (1/8 < 1/16 < 1/32 < 1/64): the true place keeps most of
+  its pairs (D2: 86% at 1/64), while the chance hypotheses lose almost all of theirs.
+- Cost: 85 ms per query for 1,000 hypotheses on one processor thread (KD-tree over the 28.6 million dense corners,
+  built once in 6 s), plus the query codes (about 50 ms on the GPU); the second geometric check of the reference costs
+  0.81 s per query. Map: 32 bytes per dense corner, 915 MB for 2,460 km2 (0.37 MB per km2).
 
 ### 4.2 (A) The descriptor test in the vote
 
@@ -232,7 +280,23 @@ Against camera pose voting (Zeisl, Sattler and Pollefeys, ICCV 2015), where desc
 correspondences (with a relaxed ratio test) and geometry votes over the pose, the roles are inverted: geometry
 proposes, the descriptor only verifies.
 
-CAVEATS_PLACEHOLDER
+**Caveats.**
+- Tune part only, one flight area and one season; every choice (model, resolution, 12 banks, 32-byte code, the test
+  strength 1/k) was made on the tune queries, and the thresholds of the test come from the tune truth (D2 pairs). The
+  held-out part was not run; the held-out run of our method fell from 179 to 107 true places in the best 300
+  (`docs/sat_baseline_lr.md` section 11), so a tune gain says nothing yet about the held-out part.
+- No query statistic enters the codes, but the PCA of the codes comes from the flight-area map (map side only):
+  the same map region that the tune queries see. A PCA from map regions away from the flight was not tried.
+- The chance pairs of D2 and the threshold calibration are flight-area pairs (a town); the 2,460 km2 map is mostly
+  fields, villages and forest, where the codes may be more or less selective.
+- The decision thresholds "all" are in-sample (as the per-size threshold B of `docs/sat_scaling.md`); "halves" are
+  out of sample within tune. 0 control answers of 204 bounds the rate of false answers only below 1.5% (95%).
+- The descriptor count re-orders the 1,000 hypotheses of the vote; it cannot recover a true place that the vote does
+  not verify (17 of 204 at 100-625 km2, 25 not in the best 300 / 17 not in 1,000 at 2,460 km2).
+- Times on a shared machine (other agents' processor and GPU jobs; the GPU was held by another agent's exclusive
+  timing jobs for most of the session, so the map codes were built on the processor).
+- SuperPoint (Magic Leap licence of the weights: non-commercial research) is used as a frozen feature extractor; no
+  network was trained or fine-tuned.
 
 ## 6. Commands
 
