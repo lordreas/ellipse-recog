@@ -1641,3 +1641,20 @@ The true place is first for 203 of 204 also at 100 and 625 km2. Voting candidate
 145.5 M), but the lookup still enumerates all candidates before the test (1.4 G), so the time does not fall yet
 (not timed on an idle machine). Carried map: dense corners 0.7 GB plus codes 0.9 GB. SuperPoint weights are
 non-commercial. All choices on the tune part: the next step is the frozen variant on the development flights.
+
+## 10.44 VPAIR reference map merged (2026-11-27)
+
+[aerial_datasets.md](aerial_datasets.md) section 10 (agent "vpairmap"). The lead checked the tile count (441,216
+tiles, 7.0 GB on the internal disk), the overview figure (Bonn, the Rhine, the whole track inside the map) and the
+one changed line of `aerial/satellite.py` (the blur uses the latitude of the map's origin; unchanged for AMtown).
+
+- Source: open orthophotos of the state survey offices. North Rhine-Westphalia: DOP10 of 2025, licence
+  "Datenlizenz Deutschland - Zero - 2.0" (939 files). Rhineland-Palatinate (south-east corner, no camera position
+  above it): DOP20 of 2023, licence "Datenlizenz Deutschland - Namensnennung - 2.0"; every figure or publication of
+  the map must carry "(c) GeoBasis-DE / LVermGeoRP2026, dl-de/by-2-0, www.lvermgeo.rlp.de [Daten bearbeitet]".
+- Form: XYZ tiles of 256 px at zoom 19 in the `TileCache` layout, box plus 1 km = 1,018 km2; local frame with the
+  origin (50.65 N, 7.10 E); 48 pieces of 5 km. Flight of 2020-10-13 against a map of 2023-2025.
+- Check on the even segments (ORACLE): the map agrees with the truth to (-0.35, -0.26) m in the median (1.1 m median
+  length); the dataset's own renders are 3.2 m off and turned by 1.5 deg (grid north).
+- Next: the corner map and the pieces for this box (the front-end scripts have the AMtown root and origin built in
+  and need parameters), then the development run on the even segments.
