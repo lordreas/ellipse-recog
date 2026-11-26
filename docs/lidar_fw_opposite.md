@@ -19,11 +19,11 @@ Status: split written down before any run (this section). Results follow below w
 - Labels (evaluation only): found = within 2 m and 5 deg of the truth; near = other answers within 15 m; wrong place
   = beyond 15 m. No in-map label by distance. ORACLE = a number that uses the truth (diagnosis only).
 
-## Expectations written before the runs (2026-11-26, 10:30)
+## Expectations written before the runs (2026-11-26, committed 10:19; the tuning pass started 10:26)
 
 Seen before writing: the stored group lists of the reference on the tuning part (`runs/lv-ho-fw`, 8 groups per scan):
 619 of the 644 refused scans have no group within 2 m and 5 deg among the 8; 25 have it first (21 refused by the
-ratio, 3 by ratio and bound); 1 has it second. *Correction (10:45, after the expectations were written): these counts
+ratio, 3 by ratio and bound); 1 has it second. *Correction (about 10:22, after the expectations were written; found while the two-scan rule was applied to the stored reference lists, before any GPU result): these counts
 read the float16 copy `group_t` of the group positions (8 m steps at 10 km); with the centimetre copy `group_t_cm`
 they are 545 without a true group among the 8, 97 with it first (83 refused by the ratio with the bound passed, 13 by
 both, 1 by the bound), 2 with it second or later. The expectations below were not changed.* A smoke test of the GPU pass on the first 10 tuning scans: the count at
@@ -43,7 +43,7 @@ against 11-76; one refused scan has the true group first with a count of 19 (the
   the reference 450-550 found, 0 wrong place, 0-1 control acceptances.
 - **F2c (two scans):** a few tens more on top of the best single-scan variant, 0 wrong place.
 
-### Expectations for F2d, written before its runs (2026-11-26, 11:10)
+### Expectations for F2d, written before its runs (2026-11-26, committed 10:46; the first F2d pass started 10:54)
 
 Seen before writing: F1 and F2a/F2b on the 512-bin lists. After the check of the best 128 hypotheses, 352 tuning scans
 still lack the true place in the list; 326 of them have a true vote bin with a median of 2 votes that is not among the
@@ -60,7 +60,7 @@ its own control):
   shows that half of the existing map triples of the far carriageway fail the lookup or the fit. Expected: +30 to +80
   in the list.
 
-### Expectation for F2e (shape term in the check), written before its run (2026-11-26, 11:20)
+### Expectation for F2e (shape term in the check), written before its run (2026-11-26, about 10:47, just before the run started)
 
 Seen before writing: the check c1 on the 512-bin lists (union 566 found at N = 64, 0 wrong place, 0 control
 acceptances; 74 scans have the true place first after the check but stay below the threshold, score2 median 132
@@ -69,3 +69,11 @@ ORACLE pairs of 200 tuning scans: the distance of the two shape vectors (feature
 true pairs and for fewer false pairs; the likelihood ratio per bin of 0.1 is 6.6, 2.3, 1.2, 0.8, 0.7, 0.7, 0.6, 0.6,
 0.4, 0.2. Variant c2 = c1 with each pair of the soft count weighted by this ratio (both directions). Expected: true
 scores rise and false scores fall a little; +10 to +40 found at the same threshold rule, 0 wrong place.
+
+### Expectation for the combined list variant, written before its run (2026-11-26, 11:24)
+
+Seen before writing: union of the reference and the check (N = 64) on the tuning part: lists of 512 bins 566 found,
+d1 (query cap 4,096) 621, d2 (12 neighbours, cap 4,096) 620, d3 (tolerance 1.0 m): its check was still running; the
+true place is in the list (after the check) for 643 / 676 / 689 scans and d3 has the true bin chosen in 649. Variant
+d13 = query cap 4,096 and tolerance 1.0 m. Expected: true place in the list about 685, found after the check within
++-10 of d1 (the threshold rises with the chance candidates, as for d2).
