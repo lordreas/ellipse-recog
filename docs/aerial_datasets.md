@@ -19,8 +19,8 @@ on files of the dataset (range requests into the archive, or a small part downlo
 
 | # | Dataset (paper) | Access, licence, size | Sequences, images | Camera direction, image | Height, scale per image | Truth, heading | Place, built-up, date | Satellite / ortho reference shipped |
 |---|---|---|---|---|---|---|---|---|
-| 1 | **MARS-LVIG** (Li et al., IJRR 2024, DOI 10.1177/02783649241227968), https://mars.hku.hk/dataset.html | Public Google Drive folder (no login; the per-file links on the page give 404, the folder `1aG21le4QZl9LhSLE1O0vuVDQ8YgAwdas` holds the bags). **Refused on 2026-11-26: "Quota exceeded" for every bag** (probe 18:25 and later). CC BY-NC-SA 4.0, academic use. Bags 9.1-32.1 GB (table 4.1) | 21 sequences in 4 areas (+ 3 "Featureless"); camera 10 Hz | Hikvision CA-050, global shutter, 2448 x 2048, rigid on the airframe, "downward-looking" (paper); not on the gimbal (the gimbal carries the DJI L1) | 80 m (AMtown, HKairport), 90 m (HKisland), 130 m (AMvalley) above take-off; Livox Avia LiDAR looks down: height above ground per frame | DJI RTK 1 cm + 1 ppm (paper), DJI attitude 100 Hz: full 6-DoF, heading yes | AMtown: Urtsadzor village, Armenia (859 x 464 m); AMvalley: Azizken forest valley, Armenia (932 x 470 m); HKairport: model airfield, Yuen Long, Hong Kong; HKisland: two small islands, Hong Kong. July 2022 (probe: header times) | No; DJI L1 point-cloud maps (mapping truth) |
-| 2 | **UAVScenes** (Wang et al., ICCV 2025, arXiv 2507.22412), https://huggingface.co/datasets/sijieaaa/UAVScenes | HF, no login, not gated. CC BY-NC-SA 4.0 (GitHub page; the HF tag says CC BY-SA 4.0). `interval5_CAM_LIDAR.zip` 28.7 GB; labels 1.6 GB; DJI Terra maps 6.8 GB | Re-release of 20 MARS-LVIG sequences (all but "Featureless"): every 5th frame (2 Hz), 24,126 images (probe: archive listing) | Same raw images as the bags (probe: AMtown01 frame 1725, mean difference 1 grey level, 0.04 px feature shift) | One LiDAR scan per image (text file); RTK fixes (csv) | `T4x4` camera pose per 10 Hz frame (`sampleinfos_interpolated.json`); probe on AMtown01 against our bag truth: heading 0.03 deg (MAD 0.08), nadir point 0.98 m median (section 3.1) | as MARS-LVIG | No |
+| 1 | **MARS-LVIG** (Li et al., IJRR 2024, DOI 10.1177/02783649241227968), https://mars.hku.hk/dataset.html | Public Google Drive folder (no login; the per-file links on the page give 404, the folder `1aG21le4QZl9LhSLE1O0vuVDQ8YgAwdas` holds the bags). **Refused on 2026-11-26: "Quota exceeded" for every bag** (probe 18:25 and later). CC BY-NC-SA 4.0, academic use. Bags 9.1-32.1 GB (table 4.1) | 21 sequences in the paper (18 over 4 areas + 3 "Featureless"), 23 on the page (2 dusk runs added); camera 10 Hz | Hikvision CA-050, global shutter, 2448 x 2048, rigid on the airframe, "downward-looking" (paper); not on the gimbal (the gimbal carries the DJI L1) | 80 m (AMtown, HKairport), 90 m (HKisland), 130 m (AMvalley) above take-off; Livox Avia LiDAR looks down: height above ground per frame | DJI RTK 1 cm + 1 ppm (paper), DJI attitude 100 Hz: full 6-DoF, heading yes | AMtown: Urtsadzor village, Armenia (859 x 464 m); AMvalley: Azizken forest valley, Armenia (932 x 470 m); HKairport: model airfield, Yuen Long, Hong Kong; HKisland: two small islands, Hong Kong. AM: 18-19 July 2022; HK: 29 Nov and 21 Dec 2022, 24-25 Oct 2023 (probe: image times) | No; DJI L1 point-cloud maps (mapping truth) |
+| 2 | **UAVScenes** (Wang et al., ICCV 2025, arXiv 2507.22412), https://huggingface.co/datasets/sijieaaa/UAVScenes | HF, no login, not gated. CC BY-NC-SA 4.0 (GitHub page; the HF tag says CC BY-SA 4.0). `interval5_CAM_LIDAR.zip` 28.7 GB; labels 1.6 GB; DJI Terra maps 6.8 GB | Re-release of 20 MARS-LVIG sequences (all but "Featureless"): every 5th frame (2 Hz), 24,126 images (probe: archive listing) | Same raw images as the bags (probe: AMtown01 frame 1725, mean difference 1 grey level, 0.04 px feature shift) | One LiDAR scan per image (text file); RTK fixes (csv) | `T4x4` camera pose per 10 Hz frame (`sampleinfos_interpolated.json`); probe on AMtown01 against our bag truth: heading 0.03 deg (MAD 0.08), nadir point 0.98 m median (section 3.3) | as MARS-LVIG | No |
 | 3 | **UAV-VisLoc** (Xu et al., arXiv 2405.11936; v2: Zenodo record 19603534, 2026-05-18), https://github.com/IntelliSensing/UAV-VisLoc | v2 on Zenodo, open, "Academic Research Use Only"; 196.8 GB (mostly satellite chips); **Zenodo gave 0.2-0.5 MB/s and HTTP 429 after a burst of range requests**. v1 (17.7 GB) on Google Drive: "Quota exceeded"; Baidu: needs an account | v2: 30 flights = 21 real (China) + 9 synthetic (crops of OpenAerialMap images, outside China); 14,998 images (Zenodo page); 30-1,071 images per flight (probe) | Real flights 1-17, 21: fixed-wing mapping camera, 400-800 m ASL (11: 1,970-2,575 m); 18-20: multirotor, 166-170 m ASL (paper: two UAV types). **Images are released centre-cropped and rotated** (1876 x 1876 or 1414 x 1414 px; processing script in the archive): probe on flights 10 and 18: no rotation between consecutive images across 180 deg turns, so they are turned to a fixed direction (flight 18: -5.1 deg from the GNSS track, MAD 1.0 deg: likely magnetic north) | Height ASL only; GSD from image motion against GNSS: flight 10 0.096 m (p10-90 0.08-0.12), flight 18 0.020 m | Per image lat, lon, height ASL, Omega, Kappa, Phi1, Phi2 (meanings not documented). Accuracy not stated. Probe flight 10: direction of the GNSS step against the image step scatters by MAD 12.7 deg (position or time errors of metres); flight 18: MAD 1.0 deg | Yangtze river towns, Taizhou, Huzhou, Yunnan, Huailai, Shandan, Wuxi: villages, towns, farmland, river, hills (paper); 2016-06 to 2023-10, summer and autumn | Yes: Google Earth Pro imagery cut into overlapping chips (per flight; plate carrée; corner coordinates in the dataset's script); "subject to Google Earth terms" (README) |
 | 4 | **VPAIR** (Schleiss, Rouatbi, Cremers, arXiv 2205.11567), https://github.com/AerVisLoc/vpair | Direct link https://ltc.cvg.cit.tum.de/vpair/vpair.zip (probe: 200 OK, 20.49 GB, range requests). Academic use only, no commercial use | One single pass of 107 km; 2,706 queries (archive listing; paper: 2,788), 2,706 reference renders + depth, 10,000 distractor renders | Light aircraft (about 150 km/h), camera 1600 x 1200 at 25 Hz under the wing facing down, released at 800 x 600 (paper) | 300-400 m above ground (paper); scale from the pose and the depth renders | SBG Ellipse-D dual-antenna GNSS/INS, 6-DoF poses (`poses.csv`), heading yes; accuracy not stated | Bonn to Eifel, Germany: urban, rural, forest, farmland; 2020-10-13 (paper) | Reference renders from Geobasis NRW orthophotos (0.1 m, 2019-2021) and elevation; the orthophotos themselves are open data (Data licence Germany - Zero - 2.0) |
 | 5 | **AerialVL** (He et al., RA-L 2024, DOI 10.1109/LRA.2024.3441491), https://github.com/hmf21/AerialVL | HF `hmf21/AerialVL` (CC BY 4.0 tag), no login: `VAL` 57.8 GB as a 27-part zip, `VPR` 76.5 GB; raw rosbags and the elevation model only on Baidu (needs an account) | 11 sequences of 3.7-11 km (about 70 km); 18,361 images for place recognition | FLIR BFS-U3-31S4C-C on a gimbal (GitHub); downward n.v. | "multiple heights" (values n.v.); no height above ground in the released frames (n.v.) | NovAtel OEM718D, about 1.5 m RMS single point (GitHub); frames named by time, longitude, latitude: **no attitude or heading** in the released frames | Map box 120.42-120.48 E, 36.57-36.60 N (Qingdao area, inferred from the coordinates); March 2023 (folder names) | Yes: two north-up GeoTIFFs and tiles from Google Earth |
@@ -46,9 +46,8 @@ Probe notes:
   real flights are photogrammetry strips with 60-160 m between images (16 m for 18-20). Flights 18-20 are **thermal**
   (false-colour palette), multirotor, 0.02 m per pixel: an image covers only about 38 m. Flight 10 (fixed-wing,
   farmland by a reservoir): gradient correlation of 36 images against the dataset's own satellite chips at the
-  given position, north-up, 0.096 m per pixel, found no consistent offset (1 confident of 36): the season and the
-  water level differ, and the position or the turn of the image is off by more than the 60 m search, or both. The
-  truth would have to be rebuilt per flight (scale and turn from image motion, position from a registration) before
+  given position, north-up, 0.096 m per pixel, found no consistent offset (1 confident of 36): the scene changed (season, water level) or the position or the
+  turn is off, or both; not resolved. The truth would have to be rebuilt per flight (scale and turn from image motion, position from a registration) before
   a 10 m / 5 deg test is fair. Not prepared.
 - **VPAIR**: `camera_calibration.yaml` (read from the archive): pinhole 800 x 600, f = 750.6 px, radial-tangential
   distortion; at 300-400 m that is 0.40-0.53 m per pixel and a footprint of about 320-430 m x 240-320 m.
@@ -78,9 +77,11 @@ takes to bring the data into the frame-table form of AMtown01.
   (`c964fca7...9a36d9`), on the drive at `/media/leonard/T9/ellipse-recog/datasets/uavscenes/`. The images stay in
   the archive; the loader reads them by member name (about 0.9 MB per image).
 - Images: the raw camera images of the bags (checked on AMtown01 frame 1725: same pixels within JPEG noise, mean
-  difference 1 grey level, 3,491 SIFT matches shifted by 0.04 px). So the AMtown01 camera model holds
-  (`aerial/camera.py`: FAST-LIVO2 intrinsics and distortion). The intrinsics in the UAVScenes json (f = 1469.5 px,
-  no distortion) are not used.
+  difference 1 grey level, 3,491 SIFT matches shifted by 0.04 px). So the camera models of the FAST-LIVO2 config hold:
+  the AM block (`aerial/camera.py`, as AMtown01) for AMtown and AMvalley, the HK block (fx 1444.43, fy 1444.34, cx
+  1177.80, cy 1043.60, k1 -0.0573, k2 0.1210) for the Hong Kong runs (`uavscenes.camera_model`; the levelling
+  `uavscenes.nadir_image_k` equals `camera.nadir_image` for the AM model, unit test). The intrinsics in the UAVScenes
+  json (f = 1469.5 px, no distortion) are not used.
 - Pose truth: UAVScenes `T4x4` (camera to its world frame, one per 10 Hz frame), moved into our local ENU frame by a
   rigid fit of the camera centres to the RTK track of the same run (`rtk_positions_raw.csv`, 5 Hz; cruise frames;
   robust). The RTK is interpolated at the image time plus an offset chosen per run from a scan of -1 to +1 s (the
@@ -113,22 +114,22 @@ same ground point in this run minus in the first run of the area (cross-run chec
 | AMtown02 | 2022-07-18 12:28 | 1380 | 1197 | 240 (5) | 4.77 | 689 | 8.0 | 78 (52-88) | 8.4 / 15.0 | 0.30 / 0.54 (+0.10) | 10; 21 | -1.7, -2.1 (36) | +0.5, +2.0 (26) |
 | AMtown03 | 2022-07-18 12:10 | 1120 | 830 | 208 (4) | 4.79 | 559 | 12.0 | 79 (53-89) | 13.4 / 22.8 | 0.32 / 0.61 (+0.05) | 10; 20 | -1.6, -2.1 (28) | +0.5, +2.0 (23) |
 | AMvalley01 | 2022-07-19 14:57 | 2260 | 2021 | 405 (5) | 4.17 | 1141 | 4.0 | 119 (40-148) | 4.6 / 7.7 | 0.29 / 0.36 (+0.05) | 0; 215 | +1.0, -0.7 (23) | reference |
-| AMvalley02 | 2022-07-19 15:35 | 1266 | 1040 | 208 (5) | 4.17 | 641 | 8.0 | 119 (40-150) | 7.7 / 11.9 | 0.28 / 0.36 (+0.20) | 0; 107 | +1.1, -1.1 (20) | -0.0, -0.0 (35) |
-| AMvalley03 | 2022-07-19 15:22 | 961 | 725 | 242 (3) | 4.18 | 485 | 12.0 | 121 (40-154) | 13.0 / 19.9 | 0.34 / 0.97 (+0.00) | 0; 123 | +1.0, -1.0 (12) | -0.0, -0.0 (31) |
+| AMvalley02 | 2022-07-19 15:35 | 1266 | 1040 | 208 (5) | 4.17 | 641 | 8.0 | 119 (40-150) | 7.7 / 11.9 | 0.28 / 0.36 (+0.20) | 0; 107 | +1.1, -1.1 (20) | +0.0, +0.0 (35) |
+| AMvalley03 | 2022-07-19 15:22 | 961 | 725 | 242 (3) | 4.18 | 485 | 12.0 | 121 (40-154) | 13.0 / 19.9 | 0.34 / 0.97 (+0.00) | 0; 123 | +1.0, -1.0 (12) | +0.0, +0.0 (31) |
 | HKairport01 | 2022-12-21 15:07 | 1440 | 1259 | 252 (5) | 1.90 | 720 | 3.0 | 82 (68-93) | 7.1 / 10.9 | 0.27 / 0.41 (-0.20) | - | - | reference |
-| HKairport02 | 2022-12-21 16:05 | 786 | 633 | 211 (3) | 1.90 | 395 | 6.0 | 82 (68-94) | 10.8 / 16.2 | 0.29 / 0.51 (+0.05) | - | - | -0.0, -0.0 (25) |
-| HKairport03 | 2022-12-21 15:23 | 605 | 441 | 221 (2) | 1.91 | 305 | 9.0 | 83 (68-97) | 13.6 / 22.8 | 0.33 / 0.92 (-0.30) | - | - | -0.0, -0.0 (24) |
-| HKairport_GNSS01 | 2023-10-25 15:04 | 1356 | 1148 | 230 (5) | 1.89 | 732 | 3.0 | 80 (70-92) | 3.2 / 6.7 | 0.59 / 1.69 (+0.00) | - | - | -0.0, -0.5 (24) |
-| HKairport_GNSS02 | 2023-10-25 15:45 | 747 | 577 | 289 (2) | 1.90 | 403 | 6.0 | 81 (70-94) | 6.9 / 9.8 | 0.83 / 1.86 (-0.65) | - | - | -0.0, -1.0 (27) |
-| HKairport_GNSS03 | 2023-10-25 15:29 | 630 | 408 | 204 (2) | 1.91 | 337 | 9.0 | 82 (71-97) | 11.8 / 17.8 | 1.12 / 2.38 (-0.10) | - | - | +0.5, -0.5 (18) |
-| HKairport_GNSS_Evening | 2023-10-25 17:40 | 1415 | 1218 | 244 (5) | 1.89 | 727 | 3.0 | 81 (69-93) | 5.2 / 7.1 | 0.25 / 0.52 (-0.10) | - | - | -0.0, -0.0 (22) |
+| HKairport02 | 2022-12-21 16:05 | 786 | 633 | 211 (3) | 1.90 | 395 | 6.0 | 82 (68-94) | 10.8 / 16.2 | 0.29 / 0.51 (+0.05) | - | - | +0.0, +0.0 (26) |
+| HKairport03 | 2022-12-21 15:23 | 605 | 441 | 221 (2) | 1.91 | 305 | 9.0 | 83 (68-97) | 13.6 / 22.8 | 0.33 / 0.92 (-0.30) | - | - | +0.0, +0.0 (24) |
+| HKairport_GNSS01 | 2023-10-25 15:04 | 1356 | 1148 | 230 (5) | 1.89 | 732 | 3.0 | 80 (70-92) | 3.2 / 6.7 | 0.59 / 1.69 (+0.00) | - | - | +0.2, -0.8 (24) |
+| HKairport_GNSS02 | 2023-10-25 15:45 | 747 | 577 | 289 (2) | 1.90 | 403 | 6.0 | 81 (70-94) | 6.9 / 9.8 | 0.83 / 1.86 (-0.65) | - | - | +0.0, -1.0 (26) |
+| HKairport_GNSS03 | 2023-10-25 15:29 | 630 | 408 | 204 (2) | 1.91 | 337 | 9.0 | 82 (71-97) | 11.8 / 17.8 | 1.12 / 2.38 (-0.10) | - | - | +0.5, -0.5 (19) |
+| HKairport_GNSS_Evening | 2023-10-25 17:40 | 1415 | 1218 | 244 (5) | 1.89 | 727 | 3.0 | 81 (69-93) | 5.2 / 7.1 | 0.25 / 0.52 (-0.10) | - | - | +0.0, +0.0 (22) |
 | HKisland01 | 2022-11-29 14:31 | 1317 | 1058 | 212 (5) | 1.70 | 691 | 3.0 | 93 (59-97) | 5.1 / 6.0 | 0.39 / 0.60 (-0.05) | - | - | reference |
-| HKisland02 | 2022-11-29 14:07 | 775 | 526 | 261 (2) | 1.71 | 410 | 6.0 | 94 (59-97) | 7.9 / 12.5 | 0.50 / 1.15 (-0.40) | - | - | -0.0, -0.0 (32) |
-| HKisland03 | 2022-11-29 14:16 | 599 | 367 | 362 (1) | 1.71 | 320 | 8.9 | 95 (60-99) | 11.4 / 19.7 | 0.40 / 0.75 (-0.45) | - | - | -0.0, -0.0 (28) |
-| HKisland_GNSS01 | 2023-10-24 15:16 | 1356 | 1054 | 211 (5) | 1.70 | 713 | 3.0 | 93 (60-97) | 6.4 / 8.6 | 0.64 / 1.40 (+0.60) | - | - | -0.0, -0.5 (27) |
-| HKisland_GNSS02 | 2023-10-24 15:52 | 760 | 521 | 261 (2) | 1.71 | 406 | 6.0 | 94 (60-98) | 8.9 / 12.5 | 0.66 / 1.36 (-0.45) | - | - | -0.0, -0.5 (25) |
-| HKisland_GNSS03 | 2023-10-24 15:36 | 534 | 355 | 355 (1) | 1.72 | 331 | 8.9 | 96 (60-100) | 12.1 / 18.2 | 0.66 / 1.39 (+0.05) | - | - | -0.0, -0.0 (21) |
-| HKisland_GNSS_Evening | 2023-10-24 17:43 | 2230 | 1923 | 385 (5) | 3.39 | 1278 | 3.0 | 92 (60-96) | 4.9 / 6.6 | 0.55 / 1.09 (+0.15) | - | - | +0.8, -0.5 (22) |
+| HKisland02 | 2022-11-29 14:07 | 775 | 526 | 261 (2) | 1.71 | 410 | 6.0 | 94 (59-97) | 7.9 / 12.5 | 0.50 / 1.15 (-0.40) | - | - | +0.0, +0.0 (32) |
+| HKisland03 | 2022-11-29 14:16 | 599 | 367 | 362 (1) | 1.71 | 320 | 8.9 | 95 (60-99) | 11.4 / 19.7 | 0.40 / 0.75 (-0.45) | - | - | +0.0, +0.0 (29) |
+| HKisland_GNSS01 | 2023-10-24 15:16 | 1356 | 1054 | 211 (5) | 1.70 | 713 | 3.0 | 93 (60-97) | 6.4 / 8.6 | 0.64 / 1.40 (+0.60) | - | - | +0.0, -0.5 (26) |
+| HKisland_GNSS02 | 2023-10-24 15:52 | 760 | 521 | 261 (2) | 1.71 | 406 | 6.0 | 94 (60-98) | 8.9 / 12.5 | 0.66 / 1.36 (-0.45) | - | - | +0.0, -0.5 (26) |
+| HKisland_GNSS03 | 2023-10-24 15:36 | 534 | 355 | 355 (1) | 1.72 | 331 | 8.9 | 96 (60-100) | 12.1 / 18.2 | 0.66 / 1.39 (+0.05) | - | - | +0.0, +0.0 (21) |
+| HKisland_GNSS_Evening | 2023-10-24 17:43 | 2230 | 1923 | 385 (5) | 3.39 | 1278 | 3.0 | 92 (60-96) | 4.9 / 6.6 | 0.55 / 1.09 (+0.15) | - | - | +0.8, -0.5 (20) |
 
 Totals: 24,126 images with truth; **5,001 new queries** (AM 1,303 without AMtown01; HKairport 1,651; HKisland 2,047).
 All runs of one area fly the same waypoints at three speeds (AM: 4 / 8 / 12 m/s; HK: 3 / 6 / 9 m/s). The HK "GNSS"
@@ -140,13 +141,13 @@ runs are a second campaign one year later (October 2023 against November / Decem
 |---|---|
 | AMtown01: UAVScenes pose against our bag truth (RTK + 100 Hz attitude + mount phi 179.3 deg + shifts), 12,944 frames (`scripts/aerial/uavscenes_check.py`) | camera heading -0.03 deg median (MAD 0.08 deg, 5-95%: -0.32..+0.44 deg); the pixel of our levelled-image origin lands 0.98 m median (95%: 1.78 m) from our truth; UAVScenes tilt is 1.27 deg larger: the mount tilt that our `shift_q` (1.7 m at 80 m) stands for |
 | AMtown01: same per query (476), loader against `aerial/data.Frames` (`scripts/aerial/uavscenes_vs_bag.py`) | heading -0.03 deg median, 95% within 0.45 deg; height above ground equal (0.002 m median); the levelled-image origins differ by 2.7 m because the two truths level differently (with and without the mount tilt), as expected |
-| ORACLE: levelled frame against the satellite tiles on this machine (`google_sat` zoom 19) at the true pose, gradient correlation within +-20 m, 40 frames per run (`scripts/aerial/oracle_overlay.py`, figures `data/work/demos/aerial_datasets/oracle/fig/`) | AMtown01 (-0.74, -0.20) m, spread 0.9 m, 33 of 40 confident; with the bag truth the lead's RoMa offset was (-1.34, -0.62) m and the two truths differ by the footprint shift (0.57, 0.15) m: (-0.77, -0.47) expected, (-0.74, -0.20) measured. **AMtown02 (-1.66, -2.12) m and AMtown03 (-1.63, -2.08) m: the same 2 m north shift in both** (earlier runs of the same morning, probably another set-up of the mobile RTK base). AMvalley01-03: (+1.0..+1.1, -0.7..-1.1) m, fewer confident frames (12-23 of 40) |
-| Between runs over the same ground, no tiles (`scripts/aerial/cross_run.py`) | AMtown02 and AMtown03 against AMtown01: (+0.5, +2.0) m, the same shift as against the tiles. AMvalley, HKairport and HKisland runs (including the October 2023 runs and the dusk runs) against the first run of the area: 0.0-1.0 m median, 90% within 1.0-3.6 m |
+| ORACLE: levelled frame against the satellite tiles on this machine (`google_sat` zoom 19) at the true pose, gradient correlation within +-20 m, 40 frames per run (`scripts/aerial/oracle_overlay.py`, figures `data/work/demos/aerial_datasets/oracle/fig/`) | AMtown01 (-0.74, -0.20) m, spread 0.9 m, 33 of 40 confident; with the bag truth the lead's RoMa offset was (-1.34, -0.62) m and the two truths differ by the footprint shift (0.57, 0.15) m: (-0.77, -0.47) expected, (-0.74, -0.20) measured. **AMtown02 (-1.66, -2.12) m and AMtown03 (-1.63, -2.08) m: the same 2 m north shift in both** (earlier runs of the same day). The cause is the RTK: the three AMtown runs share one UAVScenes world frame (one DJI Terra map), and the fits of that frame to the RTK of each run differ by (+0.9, +2.1, +1.4) m east, north, up between AMtown01 and AMtown02/03 (AMtown02 and 03 equal to 3 cm): two set-ups of the mobile RTK base (D-RTK 2, paper section 4.3). AMvalley01-03: (+1.0..+1.1, -0.7..-1.1) m, fewer confident frames (12-23 of 40) |
+| Between runs over the same ground, no tiles (`scripts/aerial/cross_run.py`) | AMtown02 and AMtown03 against AMtown01: (+0.5, +2.0) m, the same shift as against the tiles. AMvalley, HKairport and HKisland runs (including the October 2023 runs and the dusk runs) against the first run of the area: 0.0-1.1 m median, 90% within 1.0-3.2 m |
 | By eye: overlays on the tiles | AMtown02 / AMtown03: roofs and roads continue across the checkerboard; AMvalley01 frame 1103: **does not fit one similarity**: the ground under the drone is 124 m away, the valley floor at the image edge much further (height above ground 40-150 m within a run) |
 
 Consequences for the evaluation (proposals, not done): (1) the satellite map needs a georeference offset per RTK
-session like `demos/aerial/sat/sat_shift.json` (measured with the truth, as for AMtown01): AMtown02/03 about 2.7 m
-from AMtown01, inside the 10 m found radius but not negligible for 5 m; (2) AMvalley is a relief stress test: a
+session like `demos/aerial/sat/sat_shift.json` (measured with the truth, as for AMtown01): 2.7 m for AMtown02/03
+against 0.8 m for AMtown01, inside the 10 m found radius but not negligible for 5 m; (2) AMvalley is a relief stress test: a
 similarity front-end needs the LiDAR or an elevation model to make the query an orthophoto first.
 
 ### 3.4 Built-up share
@@ -175,9 +176,8 @@ positions plus 150 m; the 25 / 100 / 625 km2 maps are squares centred on the fli
 | Both HK areas in one map (flight boxes + 12.5 km) | 22.09039, 113.91845, 22.53066, 114.38377 | 49.0 km x 47.9 km = 2,347 km2 | - | - | - | - | 471,226 tiles |
 
 Notes: the 625 km2 square around HKairport reaches 22.53 N and holds a large part of Shenzhen (dense city); the
-square around HKisland is about half sea. The two HK areas are 30 km apart, so a 2,347 km2 HK map like the AM one
+square around HKisland is about half sea. The two HK areas are about 32 km apart, so a 2,347 km2 HK map like the AM one
 holds both.
-
 
 ## 6. Split proposal (E3, for the user's decision; nothing was run)
 
@@ -190,8 +190,8 @@ AMtown01 stays as it is (tune and report parts). Proposal A:
 
 Alternative B: develop on HKairport01 and HKairport_GNSS01 instead of the HKisland runs, and lock the whole HKisland
 area (it is mostly sea and rock, so it would be a weak final test of a building-based front-end; HKairport has more
-structures). In both, the queries of a locked run are not opened (no figure, no count) before the final run.
-
+structures). In both, no method result is looked at on a locked run before the final run. (The truth checks of this report
+opened a few frames of every run: overlays, contact sheets; no method or baseline was run on any of them.)
 
 
 ## 7. Needs the user

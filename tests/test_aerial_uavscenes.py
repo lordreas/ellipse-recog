@@ -67,3 +67,15 @@ def test_lidar_agl_rule():
     assert abs(U.lidar_agl(xyz) - 78.0) < 0.1
     assert np.isnan(U.lidar_agl(xyz[:10]))
     assert U.area('HKisland_GNSS02') == 'HKisland' and U.area('AMvalley01') == 'AM'
+
+
+def test_generic_levelling_equals_the_amtown_one():
+    rng = np.random.default_rng(1)
+    img = rng.integers(0, 255, (C.H_IMG, C.W, 3), dtype=np.uint8)
+    R = _cam(0.4, 4.0)
+    a, va, na = U.nadir_image_k(img, R, 80.0, 1.0, C.K, C.DIST)
+    b, vb, _, nb = C.nadir_image(img, R, 80.0, 1.0)
+    assert a.shape == b.shape and np.allclose(na, nb)
+    assert np.abs(a.astype(int) - b.astype(int)).max() <= 1 and (va == vb).mean() > 0.999
+    K, dist, _, _ = U.camera_model('HKisland02')
+    assert abs(K[0, 0] - 1444.43) < 0.01 and U.camera_model('AMvalley01')[0] is C.K
