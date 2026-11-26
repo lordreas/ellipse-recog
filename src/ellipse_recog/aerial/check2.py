@@ -111,24 +111,23 @@ class CornerMap:
         return idx[inb]
 
 
-def build_count_set(det: str, half_m: float, out: str, threads: int = 4, log=print):
+def build_count_set(det: str, half_m: float | None, out: str, threads: int = 4, log=print, area=None):
     """All corners of detector ``det`` in the map box of +-half_m (the chunk files of ``piece_count_set``, same
-    selection, same georeference shift) with direction and strength, as one file (cell index by chunk)."""
-    import json
-    import sys
-    from .satmap import BIG, REPO, SHIFT
-    sys.path.insert(0, os.path.join(REPO, 'scripts', 'aerial'))
-    from bigmap_frontend import CENTRE, E0, N0, chunk_list
-    shift = np.asarray(json.load(open(SHIFT))['shift_en']) if os.path.exists(SHIFT) else np.zeros(2)
-    chunks = chunk_list(half_m / 1000.0)
+    selection, same georeference shift) with direction and strength, as one file (cell index by chunk). ``area``:
+    the map definition (``aerial/mapdef.py``; default AMtown; ``half_m`` None = its fixed box)."""
+    from . import mapdef as MD
+    md = MD.get(area)
+    shift = md.shift()
+    E0, N0 = md.chunk_origin
+    chunks = md.chunk_list(half_m)
 
     def one(ij):
-        f = f'{BIG}/{det}/{ij[0]}_{ij[1]}.npz'
+        f = f'{md.bigmap}/{det}/{ij[0]}_{ij[1]}.npz'
         if not os.path.exists(f):
             return None
         z = np.load(f)
         x = z['x']
-        inb = (np.abs(x[:, 0] - CENTRE[0]) <= half_m) & (np.abs(x[:, 1] - CENTRE[1]) <= half_m)
+        inb = md.in_box(x, half_m)
         return x[inb] - shift, z['dir1'][inb].astype(np.float32), z['score'][inb].astype(np.float32)
     X, D, S, missing = [], [], [], 0
     with ThreadPoolExecutor(threads) as ex:
@@ -142,8 +141,9 @@ def build_count_set(det: str, half_m: float, out: str, threads: int = 4, log=pri
             if k % 20000 == 0:
                 log(f'chunks {k}/{len(chunks)}', flush=True)
     x, d, s = np.concatenate(X), np.concatenate(D), np.concatenate(S)
+    extra = {} if md.is_amtown else dict(area=md.name, box=np.array(md.box_for(half_m)))
     np.savez(out + '.tmp.npz', x=x, d=d, s=s, cell=CHUNK, origin=np.array([E0, N0]) - shift, missing=missing,
-             det=det, half=half_m)
+             det=det, half=half_m if half_m else 0.0, **extra)
     os.replace(out + '.tmp.npz', out)
     log(f'{len(x)} corners from {len(chunks) - missing} chunks ({missing} missing) -> {out}')
     return out

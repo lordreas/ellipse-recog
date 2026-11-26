@@ -244,12 +244,20 @@ class Rasterizer:
     polynomial in between (``lr_common.Rasterizer`` with the resolution as a parameter). Tiles are read at map +
     the calibration shift of the evaluation (as every satellite reader of the demo)."""
 
-    def __init__(self, gsd: float, source='google_sat'):
+    def __init__(self, gsd: float, source='google_sat', area=None):
+        """``area``: the map definition (``aerial/mapdef.py``; default AMtown): tiles, zoom, local frame, shift."""
         import pathlib
+        from ellipse_recog.aerial import mapdef as MD
         from ellipse_recog.aerial import satellite as S
-        self.cache = S.TileCache(source, 19, root=pathlib.Path('/home/leonard/git/ellipse-recog/data/datasets/'
-                                                                 'mars_lvig/AMtown01/maps'), size=4096)
-        self.shift = sat_shift()
+        md = MD.get(area)
+        if md.is_amtown:
+            self.cache = S.TileCache(source, 19, root=pathlib.Path('/home/leonard/git/ellipse-recog/data/datasets/'
+                                                                     'mars_lvig/AMtown01/maps'), size=4096)
+            self.shift = sat_shift()
+        else:
+            self.cache = md.cache(size=4096)
+            self.shift = md.shift()
+        self.origin, self.zoom = md.origin, md.zoom
         self.gsd = gsd
 
     @staticmethod
@@ -263,8 +271,8 @@ class Rasterizer:
         U, V = np.meshgrid(uu, vv)
         E = e0 + (U.ravel() + 0.5) * self.gsd + self.shift[0]
         N = n1 - (V.ravel() + 0.5) * self.gsd + self.shift[1]
-        lat, lon, _ = geo.enu_to_geodetic(E, N, np.zeros(E.size))
-        px, py = geo.latlon_to_pixel(lat, lon, 19)
+        lat, lon, _ = geo.enu_to_geodetic(E, N, np.zeros(E.size), self.origin)
+        px, py = geo.latlon_to_pixel(lat, lon, self.zoom)
         xs, ys = U.ravel() / max(w, 1), V.ravel() / max(h, 1)
         A = np.stack(self._terms(xs, ys), -1)
         cx, *_ = np.linalg.lstsq(A, px - px.mean(), rcond=None)
@@ -302,7 +310,7 @@ class Rasterizer:
                     t = cv2.resize(t, (256, 256), interpolation=cv2.INTER_AREA)
                 big[(ty - ty0) * 256:(ty - ty0 + 1) * 256, (tx - tx0) * 256:(tx - tx0 + 1) * 256] = t
                 have[(ty - ty0) * 256:(ty - ty0 + 1) * 256, (tx - tx0) * 256:(tx - tx0 + 1) * 256] = 255
-        res = geo.ground_resolution(geo.ORIGIN[0], 19)
+        res = geo.ground_resolution(self.origin[0], self.zoom)  # tile resolution at the map's latitude (AM: unchanged)
         if self.gsd > 1.5 * res:                         # shrinking: blur first against aliasing
             sig = 0.5 * self.gsd / res
             k = int(2 * math.ceil(2 * sig) + 1)

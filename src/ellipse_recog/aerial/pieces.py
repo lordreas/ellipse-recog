@@ -127,40 +127,54 @@ def piece_tuples(x: np.ndarray, pid: np.ndarray, p: int, c0, c1, cfg, block_m: f
     return np.concatenate(TS), np.concatenate(HS)
 
 
-def map_dir(map_name: str, half_m: float, size: float, margin: float, cfg) -> str:
+def _area(area):
+    """The map definition (``aerial/mapdef.py``; None = AMtown, whose products keep their old folders and names)."""
+    from . import mapdef as MD
+    return MD.get(area)
+
+
+def map_dir(map_name: str, half_m: float | None, size: float, margin: float, cfg, area=None) -> str:
     from ..core.engine import map_key
-    key = hashlib.sha1(json.dumps([map_name, float(half_m), float(size), float(margin), map_key(cfg)], sort_keys=True,
-                                  default=str).encode()).hexdigest()[:12]
-    return f'{PIECES}/{map_name}_h{int(half_m)}_s{int(size)}_m{int(margin)}_{key}'
+    md = _area(area)
+    if md.is_amtown:                                   # md.pieces = PIECES unless the folders are redirected
+        key = hashlib.sha1(json.dumps([map_name, float(half_m), float(size), float(margin), map_key(cfg)],
+                                      sort_keys=True, default=str).encode()).hexdigest()[:12]
+        return f'{md.pieces}/{map_name}_h{int(half_m)}_s{int(size)}_m{int(margin)}_{key}'
+    key = hashlib.sha1(json.dumps([md.name, list(md.box_for(half_m)), map_name, float(size), float(margin),
+                                   map_key(cfg)], sort_keys=True, default=str).encode()).hexdigest()[:12]
+    return f'{md.pieces}/{map_name}_{md.tag(half_m)}_s{int(size)}_m{int(margin)}_{key}'
 
 
-def box_landmarks(map_name: str, half_m: float) -> np.ndarray:
+def box_landmarks(map_name: str, half_m: float | None, area=None) -> np.ndarray:
     """All landmarks of the map box (N, 2), cached as one file (the order of ``maps.build_map``)."""
-    path = f'{PIECES}/landmarks_{map_name}_h{int(half_m)}.npy'
+    md = _area(area)
+    path = f'{md.pieces}/landmarks_{map_name}_{md.tag(half_m)}.npy'
     if os.path.exists(path):
         return np.load(path)
     import tomllib
     from . import maps as MP
     from .satmap import REPO
     V = tomllib.load(open(f'{REPO}/configs/aerial/variants.toml', 'rb'))
-    x = np.asarray(MP.build_map(map_name, half_m, V).x, np.float64)
-    os.makedirs(PIECES, exist_ok=True)
+    x = np.asarray(MP.build_map(map_name, half_m, V, area=area).x, np.float64)
+    os.makedirs(md.pieces, exist_ok=True)
     np.save(path + '.tmp.npy', x)
     os.replace(path + '.tmp.npy', path)
     return x
 
 
-def box_dirs(map_name: str, half_m: float, det: str) -> np.ndarray:
+def box_dirs(map_name: str, half_m: float | None, det: str, area=None) -> np.ndarray:
     """Directions of the map landmarks of the box (``satmap.map_dirs``: detector ``det`` at the same points, same
     order as :func:`box_landmarks`), cached as one file."""
-    path = f'{PIECES}/dirs_{map_name}_h{int(half_m)}_{det}.npy'
+    md = _area(area)
+    path = f'{md.pieces}/dirs_{map_name}_{md.tag(half_m)}_{det}.npy'
     if os.path.exists(path):
         return np.load(path)
     import tomllib
     from .satmap import REPO, big_points
     V = tomllib.load(open(f'{REPO}/configs/aerial/variants.toml', 'rb'))
-    x0 = box_landmarks(map_name, half_m)
-    x1, d1 = big_points({**V[map_name[4:]], 'det': det}, half_m / 1000.0, with_dir=True)
+    x0 = box_landmarks(map_name, half_m, area)
+    x1, d1 = big_points({**V[map_name[4:]], 'det': det}, None if not half_m else half_m / 1000.0, with_dir=True,
+                        area=area)
     # the same points in the same order except where a chunk of the detector differs (2026-11-24: one chunk of the
     # +-12.5 km box, 75 against 74 points): exact match by coordinates, NaN (no direction) where there is none
     if x0.shape == x1.shape and np.array_equal(x0, x1):
@@ -173,39 +187,36 @@ def box_dirs(map_name: str, half_m: float, det: str) -> np.ndarray:
         d = m['d'].to_numpy()
         hit = a.merge(b.assign(h=1), on=['x', 'y'], how='left').sort_values('i')['h'].notna().to_numpy()
         print(f'box_dirs: {int((~hit).sum())} of {len(x0)} map points without a direction point (NaN)', flush=True)
-    os.makedirs(PIECES, exist_ok=True)
+    os.makedirs(md.pieces, exist_ok=True)
     np.save(path + '.tmp.npy', d)
     os.replace(path + '.tmp.npy', path)
     return d
 
 
-def piece_dirs(xp: np.ndarray, map_name: str, half_m: float, det: str):
+def piece_dirs(xp: np.ndarray, map_name: str, half_m: float | None, det: str, area=None):
     """Directions of the landmarks ``xp`` (N, 2) of one piece from the chunk files of detector ``det`` that cover
     them (exact match by coordinates, NaN where there is none), or None if a chunk of the box that the piece needs is
     not on disk yet (the extraction of the directions may still run)."""
-    import sys
     import tomllib
     import pandas as pd
     from .queries import det_select
-    from .satmap import BIG, REPO, SHIFT
-    sys.path.insert(0, os.path.join(REPO, 'scripts', 'aerial'))
-    from bigmap_frontend import CORE, E0, N0, chunk_list
+    from .satmap import REPO
+    md = _area(area)
     var = {**tomllib.load(open(f'{REPO}/configs/aerial/variants.toml', 'rb'))[map_name[4:]], 'det': det}
-    shift = np.asarray(json.load(open(SHIFT))['shift_en']) if os.path.exists(SHIFT) else np.zeros(2)
+    shift = md.shift()
     lo, hi = xp.min(0) + shift, xp.max(0) + shift
-    box = set(chunk_list(half_m / 1000.0))
+    box = set(md.chunk_list(half_m))
     X, D = [], []
-    for i in range(int(np.floor((lo[0] - E0) / CORE)) - 1, int(np.floor((hi[0] - E0) / CORE)) + 2):
-        for j in range(int(np.floor((lo[1] - N0) / CORE)) - 1, int(np.floor((hi[1] - N0) / CORE)) + 2):
-            if (i, j) not in box:
-                continue
-            f = f'{BIG}/{det}/{i}_{j}.npz'
-            if not os.path.exists(f):
-                return None
-            z = np.load(f)
-            k = det_select(z, var)
-            X.append(z['x'][k] - shift)
-            D.append(z['dir1'][k])
+    for (i, j) in md.chunk_range(lo, hi):
+        if (i, j) not in box:
+            continue
+        f = f'{md.bigmap}/{det}/{i}_{j}.npz'
+        if not os.path.exists(f):
+            return None
+        z = np.load(f)
+        k = det_select(z, var)
+        X.append(z['x'][k] - shift)
+        D.append(z['dir1'][k])
     a = pd.DataFrame({'x': xp[:, 0], 'y': xp[:, 1], 'i': np.arange(len(xp))})
     b = pd.DataFrame({'x': np.concatenate(X)[:, 0], 'y': np.concatenate(X)[:, 1], 'd': np.concatenate(D)}) \
         .drop_duplicates(['x', 'y'])
@@ -213,47 +224,49 @@ def piece_dirs(xp: np.ndarray, map_name: str, half_m: float, det: str):
     return m['d'].to_numpy(np.float64)
 
 
-def piece_count_set(c0, c1, margin: float, half_m: float, variant: str):
+def piece_count_set(c0, c1, margin: float, half_m: float | None, variant: str, area=None):
     """The count set of one piece (option of the features work, 2026-11-24: a denser landmark set used only in the
     count): the points of the 'det' variant ``variant`` (with their directions ``dir1``) inside the map box and inside
     the piece core plus ``margin``, read from the chunk files that cover it. None if a needed chunk is missing."""
-    import sys
     import tomllib
     from .queries import det_select
-    from .satmap import BIG, REPO, SHIFT
-    sys.path.insert(0, os.path.join(REPO, 'scripts', 'aerial'))
-    from bigmap_frontend import CENTRE, CORE, E0, N0, chunk_list
+    from .satmap import REPO
+    md = _area(area)
     var = tomllib.load(open(f'{REPO}/configs/aerial/variants.toml', 'rb'))[variant]
-    shift = np.asarray(json.load(open(SHIFT))['shift_en']) if os.path.exists(SHIFT) else np.zeros(2)
+    shift = md.shift()
     w0, w1 = np.asarray(c0, np.float64) - margin, np.asarray(c1, np.float64) + margin
     lo, hi = w0 + shift, w1 + shift
-    box = set(chunk_list(half_m / 1000.0))
+    box = set(md.chunk_list(half_m))
     X, D = [], []
-    for i in range(int(np.floor((lo[0] - E0) / CORE)) - 1, int(np.floor((hi[0] - E0) / CORE)) + 2):
-        for j in range(int(np.floor((lo[1] - N0) / CORE)) - 1, int(np.floor((hi[1] - N0) / CORE)) + 2):
-            if (i, j) not in box:
-                continue
-            f = f"{BIG}/{var['det']}/{i}_{j}.npz"
-            if not os.path.exists(f):
-                return None
-            z = np.load(f)
-            k = det_select(z, var)
-            x = z['x'][k]
-            inb = (np.abs(x[:, 0] - CENTRE[0]) <= half_m) & (np.abs(x[:, 1] - CENTRE[1]) <= half_m)  # big_points' box
-            X.append(x[inb] - shift)
-            D.append(z['dir1'][k][inb])
+    for (i, j) in md.chunk_range(lo, hi):
+        if (i, j) not in box:
+            continue
+        f = f"{md.bigmap}/{var['det']}/{i}_{j}.npz"
+        if not os.path.exists(f):
+            return None
+        z = np.load(f)
+        k = det_select(z, var)
+        x = z['x'][k]
+        inb = md.in_box(x, half_m)                                                       # big_points' box
+        X.append(x[inb] - shift)
+        D.append(z['dir1'][k][inb])
     x = np.concatenate(X).reshape(-1, 2) if X else np.zeros((0, 2))
     d = np.concatenate(D) if D else np.zeros(0)
     keep = (x[:, 0] >= w0[0]) & (x[:, 0] < w1[0]) & (x[:, 1] >= w0[1]) & (x[:, 1] < w1[1])
     return x[keep], np.asarray(d[keep], np.float64)
 
 
-def box_of(map_name: str, half_m: float):
-    """The map box (lo, hi) of ``maps.build_map`` for the real larger maps (centre of ``satmap.big_points``)."""
+def box_of(map_name: str, half_m: float | None, area=None):
+    """The map box (lo, hi) of ``maps.build_map`` for the real larger maps (centre of ``satmap.big_points``, or the
+    fixed box of the map area)."""
     if not map_name.startswith('big_'):
         raise ValueError('pieces: the real larger maps (big_*) only')
-    c = np.array([285.4, 234.6])
-    return c - half_m, c + half_m
+    md = _area(area)
+    if md.is_amtown:
+        c = np.array([285.4, 234.6])
+        return c - half_m, c + half_m
+    e0, n0, e1, n1 = md.box_for(half_m)
+    return np.array([e0, n0]), np.array([e1, n1])
 
 
 def build_piece(x3: np.ndarray, grid: PieceGrid, pid: np.ndarray, p: int, cfg, margin: float, path: str, log=print,

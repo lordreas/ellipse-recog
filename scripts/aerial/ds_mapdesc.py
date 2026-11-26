@@ -83,22 +83,59 @@ NB = int(math.ceil(49600.0 / BLOCK))
 _W = {}
 
 
-def _init():
+class Grid:
+    """The store of one map (``aerial/mapdef.py``): landmark sets, output files and the block grid. AMtown: the old
+    files and the grid of the 2,460 km2 box (97 x 97 blocks from CEN - 24.8 km); another map: the files of its own
+    folder (``<desc>/map/sp50_m32_<set>_<tag>.npy``) and blocks from the lower corner of its box."""
+
+    def __init__(self, area=None, half=None):
+        from ellipse_recog.aerial import mapdef as MD
+        md = MD.get(area)
+        self.md = md
+        self.am = md.name == MD.AMTOWN.name                # AMtown (also with other product folders: checks)
+        if self.am:
+            self.sets = dict(SETS)
+            self.out = {n: f'{md.desc}/map/sp50_m32_{n}.npy' for n in SETS}
+            self.done = f'{md.desc}/map/sp50_m32_done.npy'
+            self.glo, self.nb, self.cen = GLO, (NB, NB), CEN
+            self.want_box = (CEN - half, CEN + half)
+        else:
+            t = md.tag(half)
+            e0, n0, e1, n1 = md.box_for(half)
+            self.sets = {'h5k': f'{md.pieces}/landmarks_big_d_harris05_d5k_z19_{t}.npy',
+                         'h12k': f'{md.g2}/countset_harris05_d12k_ow4_{t}.npz'}
+            self.out = {n: f'{md.desc}/map/sp50_m32_{n}_{t}.npy' for n in self.sets}
+            self.done = f'{md.desc}/map/sp50_m32_done_{t}.npy'
+            self.glo = np.array([e0, n0]) - md.shift()     # landmarks are in the truth frame (shift subtracted)
+            self.nb = (int(math.ceil((e1 - e0) / BLOCK + 1e-9)) + 1, int(math.ceil((n1 - n0) / BLOCK + 1e-9)) + 1)
+            self.cen = np.asarray(md.centre, np.float64)
+            self.want_box = (self.glo - 1.0, self.glo + BLOCK * np.array(self.nb) + 1.0)
+
+    def landmarks(self, name):
+        p = self.sets[name]
+        if p.endswith('.npy'):
+            return np.load(p, mmap_mode='r')
+        return np.load(p)['x']
+
+
+def _init(area=None, half=None):
     import torch
     torch.set_num_threads(int(os.environ.get('OMP_NUM_THREADS', '4')))
+    g = Grid(area, half)
+    _W['grid'] = g
     _W['dsc'] = D.Describer('sp')
-    _W['ras'] = D.Rasterizer(GSD)
+    _W['ras'] = D.Rasterizer(GSD, area=g.md)
     _W['cod'] = Coder(_W['dsc'].dev)
-    _W['x'] = {n: landmarks(n) for n in SETS}
-    _W['out'] = {n: np.load(f'{D.DESC}/map/sp50_m32_{n}.npy', mmap_mode='r+') for n in SETS}
+    _W['x'] = {n: g.landmarks(n) for n in g.sets}
+    _W['out'] = {n: np.load(g.out[n], mmap_mode='r+') for n in g.sets}
 
 
 def _block(job):
     """Codes of the landmarks of every set in block (i, j): one raster window (the block plus 32 m), one dense map."""
     i, j, rows = job
-    dsc, ras, cod = _W['dsc'], _W['ras'], _W['cod']
-    e0 = GLO[0] + i * BLOCK - MARGIN_PX * GSD
-    n1 = GLO[1] + (j + 1) * BLOCK + MARGIN_PX * GSD
+    dsc, ras, cod, glo = _W['dsc'], _W['ras'], _W['cod'], _W['grid'].glo
+    e0 = glo[0] + i * BLOCK - MARGIN_PX * GSD
+    n1 = glo[1] + (j + 1) * BLOCK + MARGIN_PX * GSD
     W = int(round(BLOCK / GSD)) + 2 * MARGIN_PX
     img, _ = ras.raster(e0, n1, W, W)
     f = dsc.dense(img[None])
@@ -113,32 +150,42 @@ def _block(job):
     return i, j
 
 
-def build_map(half, workers):
-    os.makedirs(f'{D.DESC}/map', exist_ok=True)
-    done_path = f'{D.DESC}/map/sp50_m32_done.npy'
-    done = np.load(done_path) if os.path.exists(done_path) else np.zeros((NB, NB), bool)
-    want = np.zeros((NB, NB), bool)
-    c0 = np.floor((CEN - half - GLO) / BLOCK).astype(int)
-    c1 = np.floor((CEN + half - GLO) / BLOCK).astype(int)
-    want[max(c0[0], 0):min(c1[0], NB - 1) + 1, max(c0[1], 0):min(c1[1], NB - 1) + 1] = True
+def build_map(half, workers, area=None, blocks=None):
+    """Codes of every landmark of the map's sets, block by block (resumable through the mask of the done blocks).
+    ``blocks``: only these (i, j) (identity checks; the mask is not written)."""
+    g = Grid(area, half)
+    NBx, NBy = g.nb
+    os.makedirs(os.path.dirname(g.done), exist_ok=True)
+    done = np.load(g.done) if os.path.exists(g.done) else np.zeros((NBx, NBy), bool)
+    want = np.zeros((NBx, NBy), bool)
+    c0 = np.floor((g.want_box[0] - g.glo) / BLOCK).astype(int)
+    c1 = np.floor((g.want_box[1] - g.glo) / BLOCK).astype(int)
+    want[max(c0[0], 0):min(c1[0], NBx - 1) + 1, max(c0[1], 0):min(c1[1], NBy - 1) + 1] = True
+    if blocks is not None:
+        want[:] = False
+        done = np.zeros_like(done)
+        for i, j in blocks:
+            want[i, j] = True
     todo = [tuple(v) for v in np.argwhere(want & ~done)]
-    # nearest the flight area first
-    todo.sort(key=lambda ij: float(np.abs(GLO + (np.array(ij) + 0.5) * BLOCK - CEN).max()))
+    # nearest the flight area (the map centre) first
+    todo.sort(key=lambda ij: float(np.abs(g.glo + (np.array(ij) + 0.5) * BLOCK - g.cen).max()))
     index = {}
-    for name in SETS:
-        x = np.asarray(landmarks(name), np.float64)
-        out_path = f'{D.DESC}/map/sp50_m32_{name}.npy'
+    for name in g.sets:
+        x = np.asarray(g.landmarks(name), np.float64)
+        out_path = g.out[name]
         if not os.path.exists(out_path):
             np.lib.format.open_memmap(out_path, mode='w+', dtype=np.int8, shape=(len(x), DIM)).flush()
-        ij = np.floor((x - GLO) / BLOCK).astype(np.int64)
-        ok = np.all((ij >= 0) & (ij < NB), 1)
-        key = np.where(ok, ij[:, 0] * NB + ij[:, 1], -1)
+        ij = np.floor((x - g.glo) / BLOCK).astype(np.int64)
+        ok = (ij[:, 0] >= 0) & (ij[:, 0] < NBx) & (ij[:, 1] >= 0) & (ij[:, 1] < NBy)
+        key = np.where(ok, ij[:, 0] * NBy + ij[:, 1], -1)
         order = np.argsort(key, kind='stable')
         index[name] = (key[order], order)
         print(f'{name}: {len(x)} landmarks ({int((~ok).sum())} outside the block grid)', flush=True)
+        if (~ok).any() and not g.am:
+            raise SystemExit(f'{name}: landmarks outside the block grid')
     jobs = []
     for i, j in todo:
-        k = i * NB + j
+        k = i * NBy + j
         rows = {}
         for name, (ks, order) in index.items():
             a, b = np.searchsorted(ks, k), np.searchsorted(ks, k, side='right')
@@ -146,14 +193,17 @@ def build_map(half, workers):
         jobs.append((int(i), int(j), rows))
     print(f'{len(jobs)} blocks to do, {workers} workers', flush=True)
     t0 = time.time()
-    with ProcessPoolExecutor(workers, initializer=_init) as ex:
+    with ProcessPoolExecutor(workers, initializer=_init, initargs=(g.md, half)) as ex:
         for n, (i, j) in enumerate(ex.map(_block, jobs, chunksize=1)):
             done[i, j] = True
             if n % 25 == 0 or n == len(jobs) - 1:
-                np.save(done_path, done)
+                if blocks is None:
+                    np.save(g.done, done)
                 print(f'block {n + 1}/{len(jobs)} {time.time() - t0:.0f} s', flush=True)
-    np.save(done_path, done)
+    if blocks is None:
+        np.save(g.done, done)
     print(f'done in {time.time() - t0:.0f} s', flush=True)
+    return g
 
 
 def build_query(R, psets):
@@ -185,7 +235,11 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     ap.add_argument('what', choices=['pca', 'map', 'query'])
     ap.add_argument('--set', default='h5k')
-    ap.add_argument('--half', type=float, default=5600.0)
+    ap.add_argument('--area', default='amtown', help='map definition (aerial/mapdef.py); the PCA, network, resolution '
+                                                     'and code format stay those of AMtown (nothing is fitted again)')
+    ap.add_argument('--half', type=float, default=None,
+                    help='AMtown: blocks within +-half (default 5600); another map: half width of its square box '
+                         '(none: the fixed box)')
     ap.add_argument('--workers', type=int, default=2)
     ap.add_argument('--R', type=int, default=12)
     ap.add_argument('--psets', nargs='+', default=['h5k'])
@@ -193,6 +247,8 @@ if __name__ == '__main__':
     if a.what == 'pca':
         fit_pca()
     elif a.what == 'map':
-        build_map(a.half, a.workers)
+        if a.area == 'amtown' and a.half is None:
+            a.half = 5600.0                            # the old default
+        build_map(a.half, a.workers, a.area)
     else:
         build_query(a.R, a.psets)

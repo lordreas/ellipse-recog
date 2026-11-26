@@ -25,6 +25,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from run import REPO, load_config, part_frames  # noqa: E402
 
+from ellipse_recog.aerial import mapdef as MD  # noqa: E402
 from ellipse_recog.aerial import pieces as PC  # noqa: E402
 from ellipse_recog.aerial import queries as Q  # noqa: E402
 from ellipse_recog.aerial.data import OUT, Frames, Mount  # noqa: E402
@@ -146,7 +147,11 @@ def main():
                          'd_harris05_d12k_ow4_z19; map and query points of that variant')
     ap.add_argument('--qvariant', default=None, help='variant of the query points (default --variant; with directions: '
                                                      'd_harris05_d5k_ow4_z19, the same points with dir1)')
-    ap.add_argument('--half', type=float, required=True)
+    ap.add_argument('--area', default='amtown',
+                    help='map definition (aerial/mapdef.py): ' + ', '.join(MD.MAPS) + '; other areas: --build-only '
+                         '(the query tables of this script are those of AMtown01)')
+    ap.add_argument('--half', type=float, default=None,
+                    help='half width of the square map box (m); required for AMtown; none: the fixed box of the area')
     ap.add_argument('--size', type=float, default=5000.0)
     ap.add_argument('--margin', type=float, default=400.0, help='landmarks kept around a piece core (m)')
     ap.add_argument('--piece-dirs', action='store_true',
@@ -177,12 +182,21 @@ def main():
                     help='pieces from the cached triples of the single map, split by the piece of the first landmark '
                          '(check: the same triples as the single map; only the stop list and the borders differ)')
     a = ap.parse_args()
+    area = MD.get(a.area)
+    if area is MD.AMTOWN:
+        if a.half is None:
+            raise SystemExit('AMtown: --half is required')
+        area = None                                    # AMtown: the old folders and names
+    elif not a.build_only:
+        raise SystemExit(f'map {area.name}: only --build-only (the query tables of pc_run are those of AMtown01)')
+    elif a.single or a.split_single or a.exclude_flight:
+        raise SystemExit('--single, --split-single, --exclude-flight: AMtown only')
     cfg, run = load_config(a.config)
     sel = None
     if a.map_select:
         rule, drop = a.map_select.split(':')
         sel = dict(rule=rule, drop=float(drop))
-    lo, hi = PC.box_of(a.map, a.half)
+    lo, hi = PC.box_of(a.map, a.half, area)
     t_start = time.time()
     log = lambda s: print(f'[{time.time() - t_start:7.1f} s] {s}', flush=True)  # noqa: E731
     if a.single:
@@ -191,13 +205,13 @@ def main():
         mdir = None
     else:
         grid = PC.PieceGrid(lo, hi, a.size)
-        mdir = PC.map_dir(a.map, a.half, a.size, a.margin, cfg) + ('_split' if a.split_single else '') \
+        mdir = PC.map_dir(a.map, a.half, a.size, a.margin, cfg, area) + ('_split' if a.split_single else '') \
             + (f'_o{int(a.overlap)}' if a.overlap else '')
         os.makedirs(mdir, exist_ok=True)
         pieces = [int(p) for p in a.pieces.split(',')] if a.pieces else list(range(len(grid)))
         todo = [p for p in pieces if not os.path.exists(f'{mdir}/{p:04d}.npz')]
         if todo:
-            x3 = PC.lift(PC.box_landmarks(a.map, a.half))
+            x3 = PC.lift(PC.box_landmarks(a.map, a.half, area))
             pid = grid.index(x3)
             log(f'building {len(todo)} pieces of {len(grid)} ({grid.n[0]} x {grid.n[1]}), {len(x3)} landmarks')
             single = None
@@ -208,8 +222,11 @@ def main():
                 PC.build_piece(x3, grid, pid, p, cfg, a.margin, f'{mdir}/{p:04d}.npz', log=log, single=single,
                                overlap=a.overlap)
             del x3, pid, single
-        json.dump(dict(map=a.map, half=a.half, size=a.size, margin=a.margin, n=grid.n.tolist(), lo=grid.lo.tolist(),
-                       hi=grid.hi.tolist(), config=a.config), open(f'{mdir}/grid.json', 'w'))
+        gj = dict(map=a.map, half=a.half, size=a.size, margin=a.margin, n=grid.n.tolist(), lo=grid.lo.tolist(),
+                  hi=grid.hi.tolist(), config=a.config)
+        if area is not None:
+            gj.update(area=area.name, overlap=a.overlap, map_select=a.map_select)
+        json.dump(gj, open(f'{mdir}/grid.json', 'w'))
     if a.build_only:
         log(f'host peak {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2 ** 20:.2f} GB')
         return
@@ -223,7 +240,7 @@ def main():
     if use_dir:
         if not a.map_dir:
             raise SystemExit('the dir_* options of the config need --map-dir')
-        mdir_all = None if a.piece_dirs else PC.box_dirs(a.map, a.half, a.map_dir)
+        mdir_all = None if a.piece_dirs else PC.box_dirs(a.map, a.half, a.map_dir, area)
     Qs = queries(a.part, a.strips, V[a.qvariant or a.variant], height, run.get('height_source', 'nominal'), limit=a.limit,
                  with_dir=use_dir, cvar=V[a.count_variant] if a.count_variant else None)
     rdir = f'{OUT}/pieces_runs/{a.tag}'
@@ -256,7 +273,7 @@ def main():
                     count = (count[0][k], count[1][k])
             else:
                 zc = np.load(f'{mdir}/{p:04d}.npz')
-                count = PC.piece_count_set(zc['c0'], zc['c1'], a.margin, a.half, a.count_variant)
+                count = PC.piece_count_set(zc['c0'], zc['c1'], a.margin, a.half, a.count_variant, area)
             if count is None:
                 skipped.append(p)
                 log(f'piece {p}: count set not complete yet, skipped')
@@ -279,7 +296,7 @@ def main():
         else:
             md = None
             if use_dir and a.piece_dirs:
-                md = PC.piece_dirs(np.load(f'{mdir}/{p:04d}.npz')['x'], a.map, a.half, a.map_dir)
+                md = PC.piece_dirs(np.load(f'{mdir}/{p:04d}.npz')['x'], a.map, a.half, a.map_dir, area)
                 if md is None:
                     skipped.append(p)
                     log(f'piece {p}: map directions not complete yet, skipped')

@@ -46,7 +46,16 @@ def msb_corner_map(half_m: float, min_area: float = 15.0, centre=CENTRE, merge_m
     return LandmarkSet(v[keep], meta=dict(kind='msbc', half_m=half_m, km2=(2 * half_m / 1000) ** 2))
 
 
-def build_map(name: str, half_m: float, variants: dict | None = None, centre=CENTRE) -> LandmarkSet:
+def build_map(name: str, half_m: float | None, variants: dict | None = None, centre=CENTRE, area=None) -> LandmarkSet:
+    """``area`` (``aerial/mapdef.py``, default AMtown): the map area of the 'big_' maps; ``half_m`` None = its fixed
+    box."""
+    if area is not None and not name.startswith('big_'):
+        from . import mapdef as MD
+        if not MD.get(area).is_amtown:
+            raise ValueError(f'map {name}: AMtown only')
+    if name.startswith('big_') and area is not None:
+        from .satmap import big_map
+        return big_map(name[4:], None if not half_m else half_m / 1000.0, area=area)
     if name == 'msb':
         return msb_map(half_m, centre=centre)
     if name == 'msbc':

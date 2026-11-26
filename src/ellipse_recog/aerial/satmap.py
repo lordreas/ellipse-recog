@@ -82,31 +82,33 @@ def sat_map(detector: str, half_m: float | None = None, centre=None, build: bool
 BIG = f'{WORK}/demos/aerial/cache/bigmap'
 
 
-def big_points(variant: dict, half_km: float, centre=(285.4, 234.6), shift: bool = True,
-               with_dir: bool = False):
+def big_points(variant: dict, half_km: float | None, centre=(285.4, 234.6), shift: bool = True,
+               with_dir: bool = False, area=None):
     """Points of the real larger map (``scripts/aerial/bigmap_frontend.py`` chunks, zoom 19) inside +-half_km of the
-    centre: (ENU (N, 2), score, kind). Every chunk of the box must be done (else ValueError)."""
-    import glob
+    centre: (ENU (N, 2), score, kind). Every chunk of the box must be done (else ValueError). ``area``: the map
+    definition (``aerial/mapdef.py``; default AMtown, whose centre is ``centre``); ``half_km`` None: its fixed box."""
+    from . import mapdef as MD
     from .queries import _variants, det_select, dict_points
+    md = MD.get(area)
     if variant['type'] == 'union' and with_dir:
         V = _variants()
-        parts = [big_points(V[n], half_km, centre, shift, with_dir=True) for n in variant['parts']]
+        parts = [big_points(V[n], half_km, centre, shift, with_dir=True, area=area) for n in variant['parts']]
         return np.concatenate([p[0] for p in parts]).reshape(-1, 2), np.concatenate([p[1] for p in parts])
     if variant['type'] == 'union':
         V = _variants()
-        parts = [big_points(V[n], half_km, centre, shift) for n in variant['parts']]
+        parts = [big_points(V[n], half_km, centre, shift, area=area) for n in variant['parts']]
         return (np.concatenate([p[0] for p in parts]).reshape(-1, 2), np.concatenate([p[1] for p in parts]),
                 np.concatenate([np.full(len(p[0]), j) for j, p in enumerate(parts)]).astype(int))
-    import sys
-    sys.path.insert(0, os.path.join(REPO, 'scripts', 'aerial'))
-    from bigmap_frontend import CORE, chunk_box, chunk_list
+    if md is MD.AMTOWN and tuple(centre) != tuple(md.centre):
+        import dataclasses
+        md = dataclasses.replace(md, centre=tuple(centre))
     sub = variant['det'] if variant['type'] == 'det' else 'sam'
-    need = chunk_list(half_km)
+    half_m = None if half_km is None else half_km * 1000.0
+    need = md.chunk_list(half_m)
     X, S, K, D = [], [], [], []
     missing = 0
-    h = half_km * 1000.0
     for (i, j) in need:
-        f = f'{BIG}/{sub}/{i}_{j}.npz'
+        f = f'{md.bigmap}/{sub}/{i}_{j}.npz'
         if not os.path.exists(f):
             missing += 1
             continue
@@ -123,39 +125,40 @@ def big_points(variant: dict, half_km: float, centre=(285.4, 234.6), shift: bool
             ok = (x[:, 0] >= e0) & (x[:, 0] < e1) & (x[:, 1] >= n0) & (x[:, 1] < n1)
             x, sc, kd = x[ok], sc[ok], kd[ok]
             dd = np.full(len(x), np.nan)
-        inb = (np.abs(x[:, 0] - centre[0]) <= h) & (np.abs(x[:, 1] - centre[1]) <= h)
+        inb = md.in_box(x, half_m)
         X.append(x[inb])
         S.append(sc[inb])
         K.append(kd[inb])
         D.append(dd[inb])
     if missing:
-        raise ValueError(f'{missing} of {len(need)} chunks of the +-{half_km} km box are not done yet')
+        raise ValueError(f'{missing} of {len(need)} chunks of the {md.name} box ({md.tag(half_m)}) are not done yet')
     x = np.concatenate(X).reshape(-1, 2) if X else np.zeros((0, 2))
-    if shift and os.path.exists(SHIFT):
-        x = x - np.asarray(json.load(open(SHIFT))['shift_en'])
+    if shift and md.shift_file and os.path.exists(md.shift_file):
+        x = x - md.shift()
     if with_dir:
         return x, np.concatenate(D) if D else np.zeros(0)
     return x, (np.concatenate(S) if S else np.zeros(0)), (np.concatenate(K) if K else np.zeros(0, int))
 
 
-def map_dirs(map_name: str, half_m: float, det: str) -> np.ndarray:
+def map_dirs(map_name: str, half_m: float, det: str, area=None) -> np.ndarray:
     """Directions (``dir1``) of the detector ``det`` at the points of the map ``map_name`` (a 'sat_' or 'big_' map
     of a 'det' variant whose detector gives the same points, e.g. harris05_d5k and harris05_d5k_ow4); the points are
     checked to be the same, in the same order (option of 2026-11-23)."""
     V = tomllib.load(open(f'{REPO}/configs/aerial/variants.toml', 'rb'))
+    hk = None if not half_m else half_m / 1000.0
     if det == 'self':                                # the map variant's own directions (e.g. a union of det variants)
         var = V[map_name[4:]]
         if map_name.startswith('sat_'):
             return sat_points(var, with_dir=True)[1]
-        return big_points(var, half_m / 1000.0, with_dir=True)[1]
+        return big_points(var, hk, with_dir=True, area=area)[1]
     if map_name.startswith('sat_'):
         var = V[map_name[4:]]
         x0, _, _ = sat_points(var)
         x1, d = sat_points({**var, 'det': det}, with_dir=True)
     elif map_name.startswith('big_'):
         var = V[map_name[4:]]
-        x0, _, _ = big_points(var, half_m / 1000.0)
-        x1, d = big_points({**var, 'det': det}, half_m / 1000.0, with_dir=True)
+        x0, _, _ = big_points(var, hk, area=area)
+        x1, d = big_points({**var, 'det': det}, hk, with_dir=True, area=area)
     else:
         raise ValueError(f'map_dirs: no directions for map {map_name}')
     if x0.shape == x1.shape and np.array_equal(x0, x1):
@@ -173,7 +176,13 @@ def map_dirs(map_name: str, half_m: float, det: str) -> np.ndarray:
     return out
 
 
-def big_map(detector: str, half_km: float) -> LandmarkSet:
+def big_map(detector: str, half_km: float | None, area=None) -> LandmarkSet:
+    from . import mapdef as MD
     V = tomllib.load(open(f'{REPO}/configs/aerial/variants.toml', 'rb'))
-    x, _, kind = big_points(V[detector], half_km)
-    return LandmarkSet(x, kind=kind, meta=dict(kind=f'big_{detector}', km2=(2 * half_km) ** 2, half_km=half_km))
+    x, _, kind = big_points(V[detector], half_km, area=area)
+    md = MD.get(area)
+    if md.is_amtown:
+        return LandmarkSet(x, kind=kind, meta=dict(kind=f'big_{detector}', km2=(2 * half_km) ** 2, half_km=half_km))
+    e0, n0, e1, n1 = md.box_for(None if half_km is None else half_km * 1000.0)
+    return LandmarkSet(x, kind=kind, meta=dict(kind=f'big_{detector}', km2=(e1 - e0) * (n1 - n0) / 1e6,
+                                               half_km=half_km, area=md.name, box=[e0, n0, e1, n1]))
