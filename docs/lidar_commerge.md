@@ -306,10 +306,12 @@ Their published numbers for the same pairs: none (Venman is qualitative in the p
   front-part thresholds come from Glen Shields validation (freeway) and the Venman tune pair; the post-hoc GICP rule
   was seen on the freeway small pass.
 - KISS-Matcher + GICP on the same submaps is not deterministic (section 3.3); per-query numbers are single runs.
-- Times under heavy load (load average 40-100 on 16 cores, other agents); not idle-machine numbers. Our extraction
-  time is the CPU extractor's cached time; the GPU extractor (0.7 ms) was not run here.
-- Venman truth: the cross-dataset work found a constant 0.48 m offset between two Venman sessions (V03/V04; item D1);
-  merge errors of 0.2-0.4 m are near that floor.
+- Times mostly under heavy load (load average 40-100 on 16 cores, other agents); one quieter sample of 51 scans
+  (section 2.3); no exclusive-lock measurement. Our extraction time is the CPU extractor's cached time; the GPU
+  extractor (0.7 ms) was not run here.
+- Venman truth: the forest work found a constant 0.48 m offset between the truths of two Venman sessions in the
+  TreeLoc++ data (V03/V04; item D1). Not checked for the WildScenes truths used here; merge errors of 0.2-0.4 m may be
+  near such a floor.
 - The alignment RMSE is not the paper's e_rmse: our sessions have true poses (no drift); robot B's frame is a
   synthetic rigid move.
 - Glen Shields validation for ours (391 of 414) is the reference without the object check (ref2).
