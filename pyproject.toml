@@ -34,6 +34,14 @@ vision = [
 gpu = [
     "cupy-cuda13x>=14.2.0",
 ]
+# Commerge baseline (docs/lidar_commerge.md): their pipeline, SOLiD descriptor, KISS-Matcher registration; ROS1 bag
+# reader for the MCD dataset
+commerge = [
+    "commerge==2.1.0",
+    "kiss-matcher==1.0.2",
+    "solid-descriptor==2.1.0",
+    "rosbags>=0.10,<0.11",
+]
 
 [project.scripts]
 ellipse-recog = "ellipse_recog.synthetic.legacy2d.cli:app"

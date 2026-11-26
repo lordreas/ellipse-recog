@@ -1,0 +1,197 @@
+"""Task C3, the map-merging part: one rigid alignment of the two sessions.
+
+Robot A holds session `--map` in the world frame W; robot B holds session `--query` in its own frame B, which is W
+moved by a fixed rigid transform G (B's poses are G T_W_Q; a robot does not know where its start lies in the other's
+map). The truth of the alignment is T_A_B = G^-1. Rows:
+
+1. ours: every accepted answer k gives T_A_B,k = T_A_q,k (P_k)^-1 with P_k = B's pose of that keyframe; the robust
+   mean of these (medoid in translation + rotation, then the mean of the answers within 2 m and 5 deg of it).
+2. the Commerge front part (KISS-Matcher pose, accepted with the thresholds of thresholds_mcd.json): the same.
+3. the full Commerge matching stage from its release (`commerge` 2.1.0, HiGHS solver, no Gurobi): affinity of the
+   R-SOLiD descriptors of both sessions, steps (A), (B), (C), the exchange policy, submaps of the exchanged scans
+   (3 m minimum range), KISS-Matcher + GICP on the submaps. Values: the release's recipe (threshold = 99.9th
+   percentile of the affinity, min. area from the guide), the same for both pairs.
+
+Errors: of the transform (translation, rotation) and the stand-in for e_rmse: the RMSE of B's keyframe positions after
+the merge against their truth (B's poses are true, so this measures the alignment only; the paper's e_rmse also holds
+the SLAM drift of both robots). Bytes: see `exchange` in the output JSON.
+
+    env -u PYTHONPATH uv run python scripts/commerge/mcd_merge.py --map ntu_day_01 --query ntu_day_02
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+
+import numpy as np
+import pandas as pd
+from scipy.spatial.transform import Rotation
+
+sys.path.insert(0, os.path.dirname(__file__))
+import cm_lib as L  # noqa: E402
+from mcd_run import KF, MCDW, objects  # noqa: E402
+
+G_SEED = 20261126
+
+
+def secret_move(seed: int = G_SEED) -> np.ndarray:
+    """G: robot B's frame relative to W (yaw uniform, 100-300 m away, height +-5 m)."""
+    rng = np.random.default_rng(seed)
+    G = np.eye(4)
+    G[:3, :3] = Rotation.from_euler('z', rng.uniform(-np.pi, np.pi)).as_matrix()
+    ang = rng.uniform(-np.pi, np.pi)
+    G[:3, 3] = [np.cos(ang) * rng.uniform(100, 300), np.sin(ang) * rng.uniform(100, 300), rng.uniform(-5, 5)]
+    return G
+
+
+def rot_angle(R: np.ndarray) -> float:
+    return float(np.degrees(np.arccos(np.clip((np.trace(R) - 1) / 2, -1, 1))))
+
+
+def robust_mean(Ts: list[np.ndarray]) -> tuple[np.ndarray | None, int]:
+    """Medoid of the transforms (cost: translation difference in m + rotation difference in deg / 2.5), then the mean of
+    those within 2 m and 5 deg of it (rotation: chordal mean). Returns (T, number averaged)."""
+    if not Ts:
+        return None, 0
+    T = np.stack(Ts)
+    t = T[:, :3, 3]
+    dt = np.linalg.norm(t[:, None] - t[None], axis=2)
+    R = T[:, :3, :3]
+    tr = np.einsum('aij,bij->ab', R, R)            # trace(R_a^T R_b)
+    dr = np.degrees(np.arccos(np.clip((tr - 1) / 2, -1, 1)))
+    m = int(np.argmin((dt + dr / 2.5).sum(1)))
+    keep = (dt[m] <= 2.0) & (dr[m] <= 5.0)
+    out = np.eye(4)
+    out[:3, 3] = t[keep].mean(0)
+    out[:3, :3] = Rotation.from_matrix(R[keep]).mean().as_matrix()
+    return out, int(keep.sum())
+
+
+def errors(T_A_B: np.ndarray | None, G: np.ndarray, P_B: np.ndarray, T_W: np.ndarray) -> dict:
+    if T_A_B is None:
+        return dict(trans_m=None, rot_deg=None, rmse_m=None)
+    E = G @ T_A_B                                        # identity if exact (T_A_B = G^-1)
+    merged = np.einsum('ij,njk->nik', T_A_B, P_B)[:, :3, 3]
+    rmse = float(np.sqrt(np.mean(np.sum((merged - T_W[:, :3, 3]) ** 2, axis=1))))
+    return dict(trans_m=float(np.linalg.norm(E[:3, 3])), rot_deg=rot_angle(E[:3, :3]), rmse_m=rmse)
+
+
+def from_answers(T_A_q: dict, P_B: np.ndarray) -> tuple[np.ndarray | None, int, int]:
+    Ts = [T @ np.linalg.inv(P_B[k]) for k, T in T_A_q.items()]
+    T, n = robust_mean(Ts)
+    return T, n, len(Ts)
+
+
+def commerge_full(M: KF, Q: KF, G: np.ndarray, out_dir, threshold_pct: float, min_area: int, consistency: float,
+                  voxel: float) -> dict:
+    """The release's matching stage on the two sessions (A in W, B in its own frame)."""
+    from commerge.merge import alignment_error, choose_regions, register
+    from commerge.selection import cosine_affinity, select
+    from commerge.submap import voxel_downsample
+    sm = np.load(MCDW / M.seq / 'solid.npz')
+    sq = np.load(MCDW / Q.seq / 'solid.npz')
+    P_A = M.T
+    P_B = np.einsum('ij,njk->nik', G, Q.T)
+    t0 = time.perf_counter()
+    aff = cosine_affinity(sm['rsolid'], sq['rsolid'])
+    thr = float(np.percentile(aff, threshold_pct))
+    t_aff = time.perf_counter() - t0
+    log = []
+    sel = select(aff, P_A[:, :3, 3], P_B[:, :3, 3], thr, min_area, consistency, 'ABC', 'highs',
+                 log=lambda s: log.append(s))
+    t_sel = time.perf_counter() - t0 - t_aff
+    chosen = choose_regions(sel, aff, P_A[:, :3, 3], P_B[:, :3, 3], 'score', consistency)
+    ka = sorted({a for k in chosen for a in sel.regions[k].keyframes_a})
+    kb = sorted({b for k in chosen for b in sel.regions[k].keyframes_b})
+    res = dict(threshold=thr, threshold_pct=threshold_pct, min_area=min_area, consistency=consistency,
+               regions=len(sel.regions), chosen=chosen, scans_a=len(ka), scans_b=len(kb), log=log,
+               t_affinity_s=t_aff, t_select_s=t_sel)
+    if not ka or not kb:
+        res.update(T_A_B=None)
+        return res
+
+    def submap(kf: KF, ks, P):
+        clouds = []
+        for k in ks:
+            p = L.drop_near(kf.scan(k), 3.0)
+            clouds.append(p @ P[k][:3, :3].T + P[k][:3, 3])
+        return np.concatenate(clouds)
+    sub_a, sub_b = submap(M, ka, P_A), submap(Q, kb, P_B)
+    # what the robots send: the exchanged scans at the session voxel (`voxel`), x y z intensity float32 (16 bytes
+    # per point, as Commerge's PCD files), and all descriptors (448 bytes each)
+    pts = sum(len(voxel_downsample(M.scan(k), voxel)) for k in ka) + sum(len(voxel_downsample(Q.scan(k), voxel))
+                                                                         for k in kb)
+    pts_paper = sum(len(voxel_downsample(M.scan(k), 1.0)) for k in ka) + \
+        sum(len(voxel_downsample(Q.scan(k), 1.0)) for k in kb)
+    t1 = time.perf_counter()
+    reg = register(sub_a, sub_b, voxel=0.5)
+    t_reg = time.perf_counter() - t1
+    pairs = [p for k in chosen for p in sel.regions[k].pairs]
+    true_pairs = sum(np.linalg.norm(M.T[a][:3, 3] - Q.T[b][:3, 3]) <= 5.0 for a, b in pairs)
+    res.update(pairs=len(pairs), pairs_within_5m=int(true_pairs), t_register_s=t_reg,
+               bytes_scans=int(pts * 16), bytes_scans_1m=int(pts_paper * 16),
+               bytes_descriptors=int((len(M) + len(Q)) * L.SOLID_BYTES),
+               T_A_B=None if reg is None else reg.T_a_b.tolist(),
+               inliers=None if reg is None else reg.inliers)
+    if reg is not None:
+        et, er, em = alignment_error(reg.T_a_b, P_A, P_B, M.T, Q.T)
+        res.update(release_error=dict(trans_m=et, rot_deg=er, merged_mean_m=em))
+    return res
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--map', default='ntu_day_01')
+    ap.add_argument('--query', required=True)
+    ap.add_argument('--pct', type=float, default=99.9)
+    ap.add_argument('--min-area', type=int, default=2000)
+    ap.add_argument('--consistency', type=float, default=3.0)
+    ap.add_argument('--voxel', type=float, default=0.4, help='voxel of the stored session scans (SOLiD default 0.4 m)')
+    a = ap.parse_args()
+    M, Q = KF(a.map), KF(a.query)
+    G = secret_move()
+    P_B = np.einsum('ij,njk->nik', G, Q.T)
+    t = pd.read_csv(L.WORK / 'tables' / f'cm-mcd-{a.map}-{a.query}.csv')
+    raw_f = {}
+    from mcd_run import _jsonl_all
+    fr = _jsonl_all(L.WORK / 'raw' / f'mcd-front-{a.map}-{a.query}')
+    ou = _jsonl_all(L.WORK / 'raw' / f'mcd-ours-{a.map}-{a.query}')
+    for r in t.itertuples():
+        if getattr(r, 'acc', 0) == 1:
+            raw_f[int(r.k)] = np.reshape(fr[r.uid]['T_kiss'], (4, 4))
+    raw_o = {int(r['k']): np.reshape(r['T'], (4, 4)) for r in ou.values() if r['T'] is not None}
+    out = {'map': a.map, 'query': a.query, 'G': G.tolist(), 'keyframes': [len(M), len(Q)]}
+    for name, ans in (('ours', raw_o), ('front', raw_f)):
+        T, n, tot = from_answers(ans, P_B)
+        out[name] = dict(answers=tot, averaged=n, **errors(T, G, P_B, Q.T))
+    off, xyz, _ = objects(a.query)
+    offm, xyzm, _ = objects(a.map)
+    lm = np.load(MCDW / 'maps' / a.map / 'landmarks.npz')
+    out['exchange'] = dict(
+        ours_queries_objects=int(len(xyz)), ours_queries_bytes=int(len(xyz) * 12),
+        ours_map_objects=int(len(lm['xyz'])), ours_map_bytes=int(len(lm['xyz']) * 12 + len(lm['obs_kf']) * 8
+                                                                + len(lm['keyframes']) * 48),
+        front_descriptors_bytes=int((len(M) + len(Q)) * L.SOLID_BYTES),
+        front_accepted=int(len(raw_f)))
+    # the front part also sends both scans of every accepted match (session voxel, 16 bytes per point)
+    from commerge.submap import voxel_downsample
+    sb = 0
+    for k, T in raw_f.items():
+        j = int(t.loc[t.k == k, 'top1'].iloc[0])
+        sb += (len(voxel_downsample(Q.scan(k), a.voxel)) + len(voxel_downsample(M.scan(j), a.voxel))) * 16
+    out['exchange']['front_scans_bytes'] = int(sb)
+    out['commerge_full'] = commerge_full(M, Q, G, None, a.pct, a.min_area, a.consistency, a.voxel)
+    cf = out['commerge_full']
+    out['commerge_full']['errors'] = errors(None if cf.get('T_A_B') is None else np.asarray(cf['T_A_B']), G, P_B,
+                                            Q.T)
+    p = L.WORK / 'tables' / f'cm-mcd-merge-{a.map}-{a.query}.json'
+    p.write_text(json.dumps(out, indent=1, default=float))
+    print(json.dumps({k: v for k, v in out.items() if k != 'commerge_full'}, indent=1, default=float))
+    print(json.dumps({k: v for k, v in cf.items() if k != 'log'}, indent=1, default=float))
+
+
+if __name__ == '__main__':
+    main()
