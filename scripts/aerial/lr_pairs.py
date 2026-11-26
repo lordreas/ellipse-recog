@@ -44,22 +44,24 @@ def main():
     ap.add_argument('--K', type=int, default=20)
     ap.add_argument('--name', required=True)
     ap.add_argument('--no-control', action='store_true')
+    ap.add_argument('--every', type=int, default=1, help='every n-th query only (timing subset)')
+    ap.add_argument('--out', default='', help='write the pairs here (all, not checked against the store)')
     a = ap.parse_args()
     meta = json.load(open(f'{L.LR}/q/{a.tag}/meta.json'))
     frames = np.array(meta['frames'])
     nrot = meta['nrot']
-    have = known(a.tag, a.var)
+    have = set() if a.out else known(a.tag, a.var)
     new = {}
     for P in [int(s) for s in a.sizes.split(',')]:
         for ctrl in ([False] if a.no_control else [False, True]):
             Pi, Ii, _, Ri = LQ.merged(a.tag, a.var, L.nested(P), control=ctrl)
-            for q in range(len(frames)):
+            for q in range(0, len(frames), a.every):
                 for k in range(a.K):
                     key = (int(frames[q]), int(Pi[q, k]), int(Ii[q, k]))
                     if key not in have:
                         new[key] = int(Ri[q, k])
     os.makedirs(store(a.tag, a.var), exist_ok=True)
-    dst = f'{store(a.tag, a.var)}/pairs_{a.name}.npz'
+    dst = a.out or f'{store(a.tag, a.var)}/pairs_{a.name}.npz'
     assert not os.path.exists(dst), dst
     if not new:
         print('no new pairs')

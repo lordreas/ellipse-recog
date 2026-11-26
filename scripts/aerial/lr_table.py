@@ -34,6 +34,13 @@ def main():
     print('|---|---|' + '---|' * len(KS))
     for (v, km2), x in rc.groupby(['variant', 'km2']):
         print(f'| {v} | {km2:,} | ' + ' | '.join(str(int(x[f"r@{k}"].sum())) for k in KS) + ' |')
+    ours = pd.read_csv(f'{L.RES}/sc-s3-lists.csv')                  # our method, agent "scaling" (ORACLE ranks)
+    print('\n## Our method: true hypothesis (10 m, 5 deg) in the best K of the merged list (sc-s3-lists.csv)\n')
+    print('| km2 | ' + ' | '.join(f'in best {k}' for k in KS) + ' |')
+    print('|---|' + '---|' * len(KS))
+    for P, x in ours.groupby('P'):
+        r = x.rank_ref
+        print(f'| {L.KM2[int(P)]:,} | ' + ' | '.join(str(int(((r >= 0) & (r < k)).sum())) for k in KS) + ' |')
     summ = []
     for matcher in ('out', 'lg'):
         f = f'{L.RES}/lr-{a.tag}-{a.var}-{matcher}.csv'

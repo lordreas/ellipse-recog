@@ -95,7 +95,12 @@ def retrieve(a):
     keys = [k[:-4] for k in sorted(os.listdir(qdir(a.tag))) if k.endswith('.npy')]
     if a.models:
         keys = [k for k in keys if any(k.startswith(m + '_') for m in a.models.split(','))]
-    pieces = list(range(100)) if a.pieces == 'all' else [int(p) for p in a.pieces.split(',')]
+    if a.pieces == 'all':
+        pieces = list(range(100))
+    elif a.pieces == 'built':                              # the pieces whose database is finished
+        pieces = [p for p in range(100) if os.path.exists(f'{L.LR}/db/{p:03d}.npz')]
+    else:
+        pieces = [int(p) for p in a.pieces.split(',')]
     Tt = torch.tensor(T, device='cuda', dtype=torch.float32)
     for key in keys:
         model = key.rsplit('_', 1)[0]

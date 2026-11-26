@@ -79,7 +79,10 @@ def main():
     ap.add_argument('out')
     ap.add_argument('--gpu-gb', type=float, default=6.0)
     ap.add_argument('--n-sample', type=int, default=5000)
+    ap.add_argument('--max-min', type=float, default=25.0, help='save and exit with code 3 after this many minutes '
+                    '(shared GPU jobs stay short; the caller runs it again)')
     a = ap.parse_args()
+    t_start = time.time()
     torch.set_num_threads(2)
     cv2.setNumThreads(2)
     total = torch.cuda.get_device_properties(0).total_memory / 2 ** 30
@@ -141,6 +144,10 @@ def main():
             np.savez(part, done=done, **res)
             t_last = time.time()
             print(f'{int(done.sum())} of {n} pairs, last {ms:.0f} ms match, inliers {r["inl"]}', flush=True)
+        if time.time() - t_start > 60 * a.max_min and not done.all():
+            np.savez(part, done=done, **res)
+            print(f'time limit: {int(done.sum())} of {n} pairs saved', flush=True)
+            sys.exit(3)
     np.savez(a.out, done=done, gpu_peak_mb=torch.cuda.max_memory_allocated() / 2 ** 20, margin_m=MARGIN_M,
              tau_px=TAU_PX, **res)
     if os.path.exists(part):

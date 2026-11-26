@@ -48,7 +48,9 @@ def main():
     ap.add_argument('--nrot', type=int, default=8)
     ap.add_argument('--max-kp', type=int, default=2048)
     ap.add_argument('--gpu-gb', type=float, default=3.0)
+    ap.add_argument('--max-min', type=float, default=25.0, help='save and exit with code 3 after this many minutes')
     a = ap.parse_args()
+    t_start = time.time()
     import torch
     from lightglue import LightGlue, SuperPoint
     total = torch.cuda.get_device_properties(0).total_memory / 2 ** 30
@@ -62,6 +64,13 @@ def main():
     res['rot_best'] = np.full(n, np.nan)
     res['n_match'] = np.full(n, np.nan)
     done = np.zeros(n, bool)
+    part = a.out + '.part.npz'
+    if os.path.exists(part):
+        z = np.load(part)
+        for k in res:
+            if k in z.files:
+                res[k] = z[k]
+        done = z['done']
     S = IC.SatSampler()
     marg = int(round(MARGIN_M / G))
 
@@ -76,6 +85,8 @@ def main():
     torch.cuda.reset_peak_memory_stats()
     t_last = time.time()
     for i in order:
+        if done[i]:
+            continue
         f = int(P['frame'][i])
         if f != cur:
             img = cv2.imread(f'{IC.IMG}/{f:06d}.png', cv2.IMREAD_GRAYSCALE)
@@ -117,10 +128,17 @@ def main():
         res['n_match'][i] = nm
         done[i] = True
         if time.time() - t_last > 120:
+            np.savez(part, done=done, **res)
             t_last = time.time()
             print(f'{int(done.sum())} of {n} pairs, last {ms:.0f} ms, inliers {out["inl"]}', flush=True)
+        if time.time() - t_start > 60 * a.max_min and not done.all():
+            np.savez(part, done=done, **res)
+            print(f'time limit: {int(done.sum())} of {n} pairs saved', flush=True)
+            sys.exit(3)
     np.savez(a.out, done=done, gpu_peak_mb=torch.cuda.max_memory_allocated() / 2 ** 20, margin_m=MARGIN_M,
              nrot=a.nrot, **res)
+    if os.path.exists(part):
+        os.remove(part)
     print(f'done: {n} pairs, median {np.nanmedian(res["ms_match"]):.0f} ms per pair (SuperPoint of the crop + '
           f'{a.nrot} LightGlue matches), GPU peak {torch.cuda.max_memory_allocated() / 2 ** 20:.0f} MB', flush=True)
 
