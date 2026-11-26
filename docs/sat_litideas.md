@@ -42,11 +42,13 @@ vote for every hypothesis in the global best 1,000; a lower bound).
 - **Scan + second check at 2,460 km2:** 111/0/0/0 (halves) and 119/0/0/0 (frozen 88.57) against 139 / 138: fewer,
   because the scan lists hold the true place less often (125 against 179). It gains 2 queries (1741, 2141) and loses
   24-30.
-- **Cost:** 32-67 ms per query and 25 km2 piece on the GPU (kernel; median 49 ms under load, 32-35 ms without), 41-96
-  ms with the local maxima: 1.3-2.7 ms per km2 per query, linear in the area: 4.9 s (kernel) / 6.6 s (all) per query
-  at 2,460 km2, against 11.8-12.7 s of the hash engine for the triple list (`docs/sat_report3.md`, `sat_tuples.md`).
+- **Cost** (GPU lock held exclusively, `li_timing.sh`, pieces 44 and 0, 204 queries): 34.5 ms per query and 25 km2
+  piece (kernel), 44 ms with the local maxima: 1.4 / 1.8 ms per km2 per query, linear in the area: 3.4 s / 4.3 s per
+  query at 2,460 km2 (in the runs under load: median 49 ms per piece, sums 4.9 s / 6.6 s per query), against
+  11.8-12.7 s of the hash engine for the triple list (`docs/sat_report3.md`, `sat_tuples.md`).
   GPU memory 1.07 GB per piece job. Map side: the corners only; the coverage planes are built per piece in 0.47 s
-  (30 bits per cell = 3.75 MB per km2 if stored).
+  (30 bits per cell = 3.75 MB per km2 if stored). A grid of 2 m and 2.5 deg costs 1.1 s per query at 2,460 km2 and
+  holds the true place in 300 for 117 (section 1.6).
 - **Verdict L1: cost only.** A brute-force scan is practical in time (cheaper than the vote per query at this size)
   but its plain count ranks the true place worse than the hash vote from 625 km2 on, and it does not recover the
   queries the hash loses.
@@ -213,7 +215,12 @@ per query `results/li-scan-c1h15-<area>-s0-rts-lsd-{tailhalves,tailfrozen,thr88}
   the piece list and the crop, 7 of 7 checked). 100 km2: true place rank 1 for 116, in 10 for 140, in 300 for 167
   (plain count: 126 / 151 / 201). Worse: sparse areas with a few aligned structures get a low mu and a high G. Per
   query: `results/li-scan-n1h15-a100.csv`. 65 ms per piece and query (kernel).
-- **Coarser grid** (tag `c2h25`: cell 2 m, heading 2.5 deg): C2_TEXT
+- **Coarser grid** (tag `c2h25`: cell 2 m, heading 2.5 deg, the example of the brief; all 100 pieces, own ORACLE
+  crops): true place in the best 300 (merged list) 197 / 139 / 117 at 100 / 625 / 2,460 km2 (1 m grid: 201 / 145 /
+  125); rank 1: 110 / 44 / 30 (126 / 64 / 41); scan only in 300 against the triple list: 12 / 4 / 4. Kernel 7.9 ms
+  per piece and query, 11.4 ms with the maxima (exclusive GPU; 0.78 s / 1.12 s per query at 2,460 km2; GPU memory
+  0.28 GB): 4 times cheaper, slightly worse. Per query: `results/li-scan-c2h25-<area>.csv`.
+- Times of the normalised scan (exclusive GPU): 65 ms per piece and query (kernel), 75 ms with the maxima, 1.23 GB.
 
 ## 2. L2 details (`scripts/aerial/li_l2.py`)
 
@@ -251,6 +258,10 @@ log((q + (1 - q) p) / p), unmatched log(1 - q). Decisions: (i) full sum, order b
 running sum passes A or falls to B; the answer is the first accepted one; A = the tail rule 1e-3 on the statistic of
 the test (the largest running sum before B) of the wrong and control hypotheses of the other half.
 
+The reject bound B changes no answer: the sequential answers are the same for B = -10, -20 and none in all 6
+variants (checked per query). Against the present check (halves, 139): the best variant (1.5 m, fitted q, sequential,
+115) gains 5816, 6241, 12116 and loses 27; the full sum of that variant (109) gains 5816, 12116 and loses 32.
+
 Per query: `results/li-l3-r<r>-l3_<q>-{tailhalves,tailfrozen}.csv`, `li-l3-r<r>-<q>-seqB{10,20,none}.csv` and the
 control's `-nim-` files; summaries `results/li-l3-r<r>.json`; vectors `cache/litideas/l3-*.npz`.
 
@@ -264,8 +275,9 @@ control's `-nim-` files; summaries `results/li-l3-r<r>.json`; vectors `cache/lit
 - L2: radius 1 m only (2 m not run); the stabbing is exact on the 0.5 m lattice, not over the continuous translation.
 - L3: no reverse direction (map corners on query corners) in the sequential sum; q fitted with the truth of the other
   half (ORACLE fit).
-- Times under load; the GPU kernel times of the scan vary from 32 to 67 ms per piece and query with the load of the
-  other agents.
+- Times: the scan times of the summary were measured with the GPU lock held exclusively (my 3 processes of L2 ran on
+  the processor at the same time); in the runs under load the kernel times vary from 32 to 67 ms per piece and query.
+  L2 and L3 times are on one processor thread under load.
 - Not verified: the hash engine times (11.8-12.7 s per query) are copied from `docs/sat_report3.md` and
   `docs/sat_tuples.md`.
 
@@ -283,6 +295,10 @@ control's `-nim-` files; summaries `results/li-l3-r<r>.json`; vectors `cache/lit
     $M scripts/aerial/li_plots.py --tag c1h15
     ORACLE=1 bash scripts/aerial/li_scan_norm_runs.sh n1h15 0; bash scripts/aerial/li_scan_norm_runs.sh n1h15 8 44 45 54 55 24 25 34 35
     $M scripts/aerial/li_scan_eval.py --tag n1h15 --areas a100 --write-lists
+    ORACLE=1 bash scripts/aerial/li_scan_runs.sh c2h25 0 -- --cell 2 --dhead 2.5
+    bash scripts/aerial/li_scan_runs.sh c2h25 50 $(seq 0 99) -- --cell 2 --dhead 2.5
+    $M scripts/aerial/li_scan_eval.py --tag c2h25 --areas a100 a625 a2460
+    bash scripts/aerial/li_timing.sh                               # times with the GPU lock held exclusively
     # L2
     bash scripts/aerial/li_l2_runs.sh r1 --r 1.0
     bash scripts/aerial/li_l2_runs.sh r1s3 --r 1.0 --scales 0.98,0.99,1.0
