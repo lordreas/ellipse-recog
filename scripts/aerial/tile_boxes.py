@@ -79,6 +79,13 @@ def main():
         z = np.load(p)
         c = z['cruise'] & z['ok']
         res[str(z['seq'])] = boxes(z['lat'][c], z['lon'][c])
+    vp = f'{DATA}/vpair/frames_vpair.npz'
+    if os.path.exists(vp):
+        z = np.load(vp)
+        res['VPAIR (whole flight)'] = boxes(z['lat'], z['lon'], margin_m=300.0)
+        for g in np.unique(z['segment']):
+            s = z['segment'] == g
+            res[f'VPAIR segment {g}'] = boxes(z['lat'][s], z['lon'][s], margin_m=300.0)
     if a.visloc:
         import pandas as pd
         for p in sorted(glob.glob(f'{DATA}/uav_visloc/*/frames.csv')):

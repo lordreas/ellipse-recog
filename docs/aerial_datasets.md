@@ -10,6 +10,29 @@ Abbreviations: AGL = above ground level; ASL = above sea level; ENU = local east
 navigation satellite system; INS = inertial navigation system; RTK = real-time kinematic positioning; GSD = ground
 sampling distance (metres per pixel); n.v. = not verified on the dataset's own page or paper; HF = Hugging Face.
 
+## 0. Summary
+
+- **Prepared, with truth in the AMtown01 conventions: 21 new sequences, 5,302 new queries.** MARS-LVIG: all 20 camera
+  runs (AMtown02/03, AMvalley01-03, HKairport x 7, HKisland x 7; 5,001 queries) from the UAVScenes re-release on HF
+  (the MARS-LVIG Google Drive refused every bag: quota). VPAIR: one 106 km nadir flight over Bonn and the Eifel
+  (301 queries, 11 segments).
+- **Truth checks:** UAVScenes pose = our AMtown01 bag truth to 0.03 deg heading and 1 m on the ground; against the
+  satellite tiles on this machine AMtown01/02/03 sit within 0.8-2.7 m (AMtown02/03 have a 2 m RTK-session shift);
+  runs of one area agree to 0-1 m with each other (HK: across one year); VPAIR heading from image motion = truth to
+  0.01 deg, scale to 1%.
+- **Built-up:** only AMtown (village) and VPAIR (Bonn, towns: about a third of the frames) are built-up. HKairport is
+  an airfield in forest, HKisland rocks and sea, AMvalley a dry valley with strong relief (height above ground
+  40-150 m within a run: not a similarity without orthorectification).
+- **Tiles for the lead:** none for AMtown02/03 and AMvalley (inside the 2,460 km2 map); Hong Kong two small areas
+  (90-99 tiles each at zoom 19; 625 km2 squares about 126,000 tiles each; one 2,347 km2 map for both 471,226);
+  VPAIR flight box 885 km2 = 378,048 zoom-19 tiles (or zoom 18 / the open NRW orthophotos).
+- **Not prepared:** UAV-VisLoc (21 real flights in China; images released rotated and cropped, truth doubtful on the
+  flight probed, Zenodo slow), AerialVL (no attitude or height in the released frames), OrthoLoC (287 GB, single
+  images), AnyVisLoc (multi-view single shots).
+- Split proposal (section 6): lock the whole HKairport area plus unseen runs of the other areas; develop on AMtown02,
+  AMvalley01, HKisland01 + HKisland_GNSS01. VPAIR can be split by segment (proposal: even segments development, odd
+  locked).
+
 ## 1. Survey (E1)
 
 Checked on 2026-11-26 on each dataset's own page, repository, archive listing or paper. "Probe" = measured here
@@ -61,7 +84,7 @@ takes to bring the data into the frame-table form of AMtown01.
 |---|---|---|---|---|
 | 1 | MARS-LVIG via UAVScenes, area AM: AMtown02, AMtown03, AMvalley01-03 | Same camera and rig as AMtown01; scale from the LiDAR; truth = UAVScenes pose (agrees with our AMtown01 truth to 1 m and 0.03 deg); AMtown village, AMvalley mostly not built-up; 5 runs | **Done** (section 3) | **None**: inside the 2,460 km2 map |
 | 2 | MARS-LVIG via UAVScenes, Hong Kong: HKairport 01-03 + GNSS01-03 + GNSS_Evening, HKisland 01-03 + GNSS01-03 + GNSS_Evening | Same quality; new country and light (one evening run per area); built-up low to moderate (section 3.4) | **Done** (section 3) | New: two areas (section 5) |
-| 3 | VPAIR | Nadir, GNSS/INS 6-DoF, scale from the pose and the depth renders, partly built-up (Bonn), one 107 km pass (cut into segments for a split), 0.4-0.5 m per pixel, open orthophoto map possible (Geobasis NRW) | 20.5 GB download (started, section 4), loader of a pose table | NRW orthophoto (open licence) or tiles over a 25 x 25 km box |
+| 3 | VPAIR | Nadir, GNSS/INS 6-DoF (heading checked to 0.01 deg against the GNSS track), scale from the depth renders (1%), partly urban (Bonn), one 106 km pass (11 segments of 10 km for a split), 0.36-0.49 m per pixel, open orthophoto map possible (Geobasis NRW) | **Done** (section 4) | Flight box 885 km2 (section 4); or the NRW orthophoto (open licence) |
 | 4 | UAV-VisLoc v2 real flights | Many flights and regions; nadir mapping camera; but rotated crops, scale and heading to rebuild, positions doubtful on flight 10, three thermal flights | High: about 96 GB from a slow host, truth rebuild | Ships Google Earth chips per flight |
 | 5 | AerialVL | 11 sequences, but no attitude, no heading and no height above ground in the released frames | 57.8 GB; truth needs the Baidu rosbags | Ships Google Earth GeoTIFFs |
 | 6 | OrthoLoC | Very good truth, Germany and USA, built-up; single images, part oblique, images at 1024 px | 287 GB | Ships DOP / DSM crops; German open orthophotos |
@@ -159,7 +182,40 @@ HKairport = runway, apron, car parks, a few club buildings, roads and much fores
 frames; green grass in October 2023, brown in December 2022); HKisland = rocky islets, sea and one building complex
 (sea covers about half of most frames). **Only AMtown is a village; none of the new areas is urban.**
 
-VPAIR_PLACEHOLDER
+## 4. Prepared: VPAIR (E2 item 3)
+
+- Archive `vpair.zip` (20,489,436,499 bytes, the size the host announces; no checksum offered) at
+  `/media/leonard/T9/ellipse-recog/datasets/vpair/`; images, renders and depth stay in it. Licence file: academic use
+  only, commercial use prohibited, cite the dataset.
+- Frame table `data/datasets/vpair/frames_vpair.npz` (`scripts/aerial/prep_vpair.py`; loader
+  `src/ellipse_recog/aerial/vpair.py`, class `VpairFrames`, same interface; test `tests/test_aerial_vpair.py`):
+  2,706 images of one pass, 106.4 km, 38.6 m between images (max 56 m); local ENU origin 50.65 N 7.10 E.
+- Pose: `poses.csv` lat, lon, altitude (489 m median; the paper's "300-400 m above ground" fits an altitude above sea
+  level) and roll, pitch, yaw in rad (IMU in NED); camera rotation through `T_cam_imu` of `camera_calibration.yaml`
+  (pinhole 800 x 600, f = 750.6 px, radial-tangential). Tilt of the optical axis: median 3.7 deg, 95% 16.3 deg (the
+  aircraft banks in turns).
+- Height above ground: median depth of the central 20% x 20% of the dataset's depth render at the query position
+  (surface model with buildings and trees): median 310 m, 5-95% 271-366 m. GSD of the raw image 0.36-0.49 m.
+- Query list `data/datasets/vpair/queries.csv`: every 9th image, **301 queries** (one per about 350 m; consecutive
+  queries do not overlap much: an image covers about 330 x 250 m); 11 segments of 10 km (17-32 queries each) for a
+  split.
+- Built-up by eye (`data/work/demos/aerial_datasets/fig/vpair_sheet.jpg`, 16 evenly spaced queries): Bonn city,
+  industrial estates and towns in about 6 of 16 frames, the rest farmland and forest; October 2020 (autumn colours).
+
+Checks (`data/work/demos/aerial_datasets/oracle/vpair_check.json`, `vpair_motion.json`):
+
+| Check | Result |
+|---|---|
+| Heading and scale from image motion, no map: consecutive images levelled with the truth tilt, SIFT similarity, against the GNSS/INS step (`scripts/aerial/vpair_motion.py`, 148 pairs, 123 with tilt below 8 deg) | heading from motion minus truth heading **+0.01 deg median** (MAD 0.71 deg); image step / GNSS step **1.007** (10-90%: 0.997-1.044): conventions right, depth-render height gives the scale to 1% |
+| ORACLE: levelled query, turned north-up with the truth, against the dataset's own nadir north-up render (Geobasis NRW orthophoto) at the query position; turn -10..10 deg in 1 deg steps, shift +-40 m at 1 m per pixel (`prep_vpair.py --check 60`) | 36 of 60 confident; best turn -2 deg (22 frames) or -1 deg (13 frames) (a constant turn between the renders and the truth; the renders are probably north-up in the UTM grid of the NRW data, whose grid convergence at 7.1 E, 50.65 N is about 1.5 deg; the motion check above shows no bias of the truth heading against the GNSS track); render minus query position (-2, -3) m median, 3.6 m median length, 90% within 4.5 m |
+| By eye (`oracle/fig/vpair_overlay_*.jpg`) | roads, bridges and field edges continue across the checkerboard |
+
+Satellite map for VPAIR (for the lead): the flight box 50.52521-50.75445 N, 6.74166-7.23249 E (25.5 km x 34.7 km,
+about 885 km2) is 378,048 zoom-19 tiles (0.19 m per pixel there; zoom 18 at 0.38 m per pixel would match the 0.4-0.5 m
+images with about 94,500 tiles). Per 10 km segment, a 100 km2 square is about 43,000 zoom-19 tiles (table in
+`tile_boxes.json`). The Geobasis NRW orthophotos (0.1 m, Data licence Germany - Zero - 2.0) cover the whole flight and
+allow a stored map without the tile-server terms.
+
 
 ## 5. Boxes for the satellite map (for the lead; no tile was downloaded)
 
@@ -187,6 +243,10 @@ AMtown01 stays as it is (tune and report parts). Proposal A:
 |---|---|---|---|
 | Development | AMtown02; AMvalley01; HKisland01 + HKisland_GNSS01 | 240 + 405 + 212 + 211 = 1,068 | one run of each kind of ground (village, valley with relief, coast) and of each RTK set-up / year, so that values are not tuned to the village |
 | Locked (final report only) | **the whole HKairport area (7 runs incl. dusk)**; AMtown03; AMvalley02, AMvalley03; HKisland02, 03, GNSS02, GNSS03, GNSS_Evening | 1,651 + 208 + 450 + 1,624 = 3,933 | one complete area never seen; unseen speeds, the strongest tilt (AMtown03: 13 deg median), the second season and the dusk runs of the dev areas |
+
+VPAIR (one flight, a separate map): segments 0, 2, 4, 6, 8, 10 for development (156 queries), 1, 3, 5, 7, 9 locked
+(145 queries); both halves hold Bonn (segments 0-2) and open country. Or lock VPAIR as a whole as a second unseen area
+(another country, 300 m height, 0.4 m pixels).
 
 Alternative B: develop on HKairport01 and HKairport_GNSS01 instead of the HKisland runs, and lock the whole HKisland
 area (it is mostly sea and rock, so it would be a weak final test of a building-based front-end; HKairport has more
@@ -248,5 +308,7 @@ img, valid, nad = F.query_image(i, None, 0.25, F.agl[i]); R, t, s = F.true_simil
 - The MARS-LVIG bags (10 Hz frames, raw attitude, raw GNSS) were not downloaded (quota); the UAVScenes 2 Hz frames
   replace them for this task. The "Featureless" sequences are not in UAVScenes.
 - UAV-VisLoc, AerialVL, OrthoLoC, AnyVisLoc: surveyed, not prepared (reasons in sections 1-2).
+- VPAIR: the land-cover labels of the paper are not in the archive (built-up share by eye only); its 10,000
+  distractor renders and the reference renders are kept in the archive but not used.
 - The building footprints of Hong Kong were not fetched (built-up share there is by eye only).
 - No orthorectification of the AMvalley queries (the LiDAR would allow it).
