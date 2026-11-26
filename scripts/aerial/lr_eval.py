@@ -62,7 +62,8 @@ def load_store(tag, var, matcher):
             continue
         p, r = np.load(f), np.load(o)
         assert r['done'].all(), o
-        cols = {k: r[k] for k in ('inl', 'inl4', 'inl12', 'te', 'tn', 'head', 'scale', 'n_conf', 'ms_match')}
+        cols = {k: r[k] for k in ('inl', 'inl4', 'inl12', 'te', 'tn', 'head', 'scale', 'n_conf', 'ms_match', 'ms_crop',
+                                  'ms_fit') if k in r.files}
         for i, key in enumerate(zip(p['frame'].tolist(), p['piece'].tolist(), p['idx'].tolist())):
             res[key] = {k: float(v[i]) for k, v in cols.items()}
     return res
@@ -96,7 +97,11 @@ def main():
     ap.add_argument('--sizes', default='1')
     ap.add_argument('--Ks', default='20')
     ap.add_argument('--scores', default='inl')
+    ap.add_argument('--out', default='', help='output CSV (default results/lr-<tag>-<var>-<matcher>.csv)')
+    ap.add_argument('--frozen', default='', help='JSON file {K: threshold}: one frozen threshold per K for every query '
+                    '(rule "frozen"; the held-out run); no threshold is fitted here')
     a = ap.parse_args()
+    frozen = {int(k): float(v) for k, v in json.load(open(a.frozen))['thr'].items()} if a.frozen else None
     meta = json.load(open(f'{L.LR}/q/{a.tag}/meta.json'))
     frames = np.array(meta['frames'])
     T, H = L.truth(frames)                                      # ORACLE (labels and calibration of the threshold)
@@ -124,13 +129,22 @@ def main():
                 best = sc[np.arange(nq), j]
                 bestc = scc[np.arange(nq), jc]
                 thr = {}
-                for h, rows_h in halves.items():
-                    v_in = np.concatenate([sc[q][dd[q] > L.WRONG_M] for q in rows_h])
-                    v_c = scc[rows_h].ravel()
-                    t_tail = max(tail_threshold(v_in, K), tail_threshold(v_c, K))
-                    thr[h] = dict(tail=t_tail, maxctrl=float(bestc[rows_h].max()))
+                if frozen is None:
+                    for h, rows_h in halves.items():
+                        v_in = np.concatenate([sc[q][dd[q] > L.WRONG_M] for q in rows_h])
+                        v_c = scc[rows_h].ravel()
+                        t_tail = max(tail_threshold(v_in, K), tail_threshold(v_c, K))
+                        thr[h] = dict(tail=t_tail, maxctrl=float(bestc[rows_h].max()))
+                    rules = ('tail', 'maxctrl')
+                else:
+                    if K not in frozen:
+                        continue
+                    thr = {h: dict(frozen=frozen[K]) for h in halves}
+                    rules = ('frozen',)
                 rtrue = dc <= L.TRUE_TILE_M
-                for rule in ('tail', 'maxctrl'):
+                ms = np.array([sum(R[(int(frames[q]), int(lin[0][q, k]), int(lin[1][q, k]))].get(c, 0.0)
+                                   for k in range(K) for c in ('ms_crop', 'ms_match', 'ms_fit')) for q in range(nq)])
+                for rule in rules:
                     for q in range(nq):
                         h = 'even' if q % 2 == 0 else 'odd'
                         th = thr['odd' if h == 'even' else 'even'][rule]
@@ -147,7 +161,7 @@ def main():
                                          best_found=fnd, true_in_K=bool(found[q].any()),
                                          first_true_tile=int(np.argmax(rtrue[q])) if rtrue[q].any() else -1,
                                          ctrl_score=bestc[q], ctrl_accepted=bool(bestc[q] > th),
-                                         ctrl_te=dcc[q, jc[q]]))
+                                         ctrl_te=dcc[q, jc[q]], ctrl_chosen=int(jc[q]), ms_matching=ms[q]))
                     df = pd.DataFrame([r for r in rows if r['km2'] == L.KM2[P] and r['K'] == K and r['score'] == s
                                        and r['rule'] == rule])
                     summ.append(dict(km2=L.KM2[P], K=K, score=s, rule=rule,
@@ -158,7 +172,7 @@ def main():
                                      wrong=int(df.wrong_place.sum()), no_answer=int((~df.accepted).sum()),
                                      ctrl_acc=int(df.ctrl_accepted.sum()),
                                      thr=f"{thr['even'][rule]:.0f}/{thr['odd'][rule]:.0f}"))
-    out = f'{L.RES}/lr-{a.tag}-{a.var}-{a.matcher}.csv'
+    out = a.out or f'{L.RES}/lr-{a.tag}-{a.var}-{a.matcher}.csv'
     pd.DataFrame(rows).to_csv(out, index=False)
     print(pd.DataFrame(summ).to_string(index=False))
     print('->', out)

@@ -432,5 +432,59 @@ every table of sections 3-6 from these files.
   processor was loaded by other agents (load average 40-47) during the timing run.
 - **MegaLoc's training data** (ground-level VPR data, no overhead images) is taken from its paper and README, not
   verified.
-- **Held-out part:** not run (rule of the brief); every number here is a tune number, with choices made on the same
-  queries.
+- **Held-out part:** sections 0-10 are tune numbers, with choices made on the same queries; the one held-out run is
+  section 11.
+
+## 11. Held-out run (pre-registration, written and committed 2026-11-26 16:35, before any held-out query was described or matched)
+
+The user approved one run of the baseline on the held-out ("report") part of MARS-LVIG AMtown01 (coordinator's
+message of 2026-11-26). Before this commit no held-out image was read, described or matched; the only held-out file
+read was the frame column of `results/ni-report-s0-both.csv` (check of the frame list).
+
+**Frozen from the tune part (no choice on the held-out part):**
+
+- Map: the whole 2,460 km2 database of section 3 (984,064 tiles of 100 m, stride 50 m, 322 x 322 pixels at
+  0.3106 m), MegaLoc descriptors (float16), as built; no rebuild.
+- Query: the levelled drone image at 0.25 m (cache `img025`), 24 headings (15 deg), black fill, crop 322 x 322 centred
+  on the nadir pixel.
+- Retrieval: exact cosine similarity, best heading per tile, best 300 tiles per piece, merged over the 100 pieces.
+- Matching: SuperPoint + LightGlue (at most 2,048 keypoints, 4 rotations of the drone image), satellite crop on the
+  drone grid at the tile centre and the retrieval heading with 32 m margin, RANSAC similarity with a 2 m (8 pixel)
+  inlier threshold and 5,000 iterations (`lr_match.fit`). Score = inlier count. Answer = the tile with the most
+  inliers among the K (ties: better retrieval rank).
+- K = **100 is the declared main variant**; K = 20, 50 and 300 are side rows of the same matching pass (prefixes of
+  the K = 300 list).
+- **Thresholds** (`scripts/aerial/lr_freeze.py`, from the stored tune files only; `results/lr-report-thresholds.json`):
+  one per K, the tail rule 1e-3 (`g2_eval.tail_threshold`, N = K) on the inlier counts of all K hypotheses of the
+  control list of ALL 204 tune queries at 2,460 km2 (not on halves). Accept if the inliers of the answer exceed it:
+
+  | K | 20 | 50 | **100** | 300 |
+  |---|---|---|---|---|
+  | Threshold (inliers) | 54.05 | 59.03 | **62.91** | 67.34 |
+  | Largest tune control score among the K | 41 | 50 | 55 | 55 |
+  | Tail on the tune in-map false hypotheses (information, not used) | 56.08 | 59.50 | 63.68 | 67.07 |
+  | Tune part with this threshold: found / near / wrong / control (information) | 126 / 1 / 0 / 0 | 159 / 1 / 0 / 0 | 178 / 1 / 0 / 0 | 196 / 1 / 0 / 0 |
+
+- Queries: the 203 held-out single images of `run.part_frames(..., 'report', ...)`, the selection of our held-out
+  runs. Checked: the list equals the frames of `results/ni-report-s0-both.csv` (203 of 203), none is a tune frame.
+  `lr_query.py describe --check-frames` repeats the check before the first image is read.
+- Control: the same queries against the database without the tiles whose centre lies within 300 m of the true nadir
+  point; the same frozen thresholds; every acceptance there is false.
+- Labels (evaluation only, ORACLE): found = within 10 m and 5 deg; near = within 50 m, not found; wrong place = beyond
+  50 m; tile recall: a tile centre within 50 m of the true nadir point; true in K (pose): a fitted pose of the K found.
+  The truth enters only the labels and the removal of the control tiles.
+
+**Run:** `scripts/aerial/lr_report.sh` (describe with the frame check, retrieve, recall, pairs of K = 300 in-map
+and control, SuperPoint + LightGlue under the shared GPU lock in jobs of 25 minutes, evaluation with the frozen
+thresholds). One run. No re-run with other values; no change after a look at the failures. A re-run forced by a
+technical fault (crash, wrong file) is reported here with what happened.
+
+**Reported:** tile recall @1 / 5 / 20 / 100 / 300; per K: true tile in K, true in K (pose), pose found without the
+decision, found / near / wrong place / no answer with the decision, control answers; time per query (the matching
+times measured in the run under the shared load, and the estimate from the exclusive timing of section 6). Beside
+it, our stored held-out numbers (not re-run): decision without images, causal 85 of 203 (`ni-report-s0-past.csv`),
+a later view allowed 99 (`ni-report-s0-both.csv`), image check 106
+(`ic-h1000-r3-report-B24.8km-P5o200-t12-s0-g512-s0-ordnfa-gpu05-mean_z-thrall100-n300.csv`), true place in our best
+300: 107. Per-query overlap of the baseline at K = 100 with our causal decision and with our image check; found
+queries per flight block. Files: `results/lr-recall-report.csv`, `results/lr-report-megaloc_black_r24-lg.csv` (one
+row per K and query, with the control columns).

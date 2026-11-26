@@ -175,13 +175,18 @@ def block_tiles(ras: Rasterizer, cen_block: np.ndarray, na: int, nb: int):
 
 
 # ------------------------------------------------------------------------------------------------ queries
-def tune_frames():
+def part_frames(part: str = 'tune'):
+    """Processed frames of a part of the spatial split (``run.part_frames``, as every run of the demo)."""
     import sys
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from run import part_frames
+    from run import part_frames as pf
     from ellipse_recog.aerial import queries as Q
     from ellipse_recog.aerial.data import Frames
-    return np.asarray(part_frames(Frames(), 'tune', Q.cached_frames()), int)
+    return np.asarray(pf(Frames(), part, Q.cached_frames()), int)
+
+
+def tune_frames():
+    return part_frames('tune')
 
 
 def truth(frames):

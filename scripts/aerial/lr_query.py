@@ -48,7 +48,12 @@ def describe(a):
     import torch
     torch.cuda.set_per_process_memory_fraction(min(1.0, a.gpu_gb / (torch.cuda.get_device_properties(0).total_memory
                                                                      / 2 ** 30)))
-    frames = L.tune_frames()
+    frames = L.part_frames(a.part)
+    if a.check_frames:                                  # the frame list must equal that of a stored table
+        import pandas as pd
+        ref = pd.read_csv(a.check_frames).frame.to_numpy()
+        assert np.array_equal(np.sort(ref), np.sort(frames)), (len(ref), len(frames))
+        print(f'frame list equals {a.check_frames}: {len(frames)} of {len(ref)}', flush=True)
     M = L.Models(('megaloc', 'dino'))
     fills = a.fills.split(',')
     nrot = a.nrot
@@ -76,7 +81,7 @@ def describe(a):
     os.makedirs(qdir(a.tag), exist_ok=True)
     for k, v in out.items():
         np.save(f'{qdir(a.tag)}/{k}.npy', v)
-    json.dump(dict(frames=[int(f) for f in frames], nrot=nrot, fills=fills, t_crop_s=t_crop, t_gpu_s=t_gpu,
+    json.dump(dict(part=a.part, frames=[int(f) for f in frames], nrot=nrot, fills=fills, t_crop_s=t_crop, t_gpu_s=t_gpu,
                    per_query_ms=dict(crop=1e3 * t_crop / len(frames) / len(fills),
                                      gpu=1e3 * t_gpu / len(frames) / len(fills))),
               open(f'{qdir(a.tag)}/meta.json', 'w'), indent=1)
@@ -210,6 +215,8 @@ def main():
     ap.add_argument('--models', default='')
     ap.add_argument('--sizes', default='1,4,9,16,25,49,100')
     ap.add_argument('--gpu-gb', type=float, default=4.0)
+    ap.add_argument('--part', default='tune', choices=['tune', 'report'])
+    ap.add_argument('--check-frames', default='', help='describe: a CSV whose frame column must equal the frame list')
     a = ap.parse_args()
     {'describe': describe, 'retrieve': retrieve, 'recall': recall}[a.stage](a)
 
