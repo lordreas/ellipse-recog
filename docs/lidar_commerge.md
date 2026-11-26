@@ -1,7 +1,8 @@
 # Commerge: their matching stage on our data, our method on their data (agent "commerge", 2026-11-26)
 
-Status (2026-11-26, 15:30): C1 and C2 done. C3 **not run on MCD NTU**: every MCD file on Google Drive (bags, ground
-truth, even the 1 kB calibration file) answers "Quota exceeded" since 14:10; a retry loop runs (section 8). C3 was
+Status (2026-11-26, 16:05): C1 and C2 done. C3 **not run on MCD NTU**: every MCD file on Google Drive (bags, ground
+truth, even the 1 kB calibration file) answered "Quota exceeded" at all six tries from 14:10 to 16:02; a retry loop
+runs (section 8). C3 was
 run instead on Wild-Places Venman, one of the paper's datasets (qualitative only there, no published numbers). Every
 count below can be recounted from the per-query tables in data/work/demos/commerge/tables/ (section 9).
 
