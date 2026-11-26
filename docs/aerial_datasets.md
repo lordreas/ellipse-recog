@@ -259,7 +259,7 @@ Storage: external drive `/media/leonard/T9/ellipse-recog/datasets/`: `uavscenes/
 `uav_visloc/` 0.36 GB (flights 07, 10, 18, the metadata tables of all 30 flights, `gt.json`, the processing
 scripts; nothing of it was run), together 49.6 GB of the 300 GB allowed. Internal disk: frame tables, query lists
 and the UAVScenes pose / RTK tables under `data/datasets/mars_lvig/<seq>/` and `.../uavscenes_meta/` (0.18 GB),
-`data/datasets/vpair/` (2 MB), checks and figures under `data/work/demos/aerial_datasets/` (5 MB).
+`data/datasets/vpair/` (0.8 MB), checks and figures under `data/work/demos/aerial_datasets/` (4 MB).
 
 ## 7. Needs the user
 
