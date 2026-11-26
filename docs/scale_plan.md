@@ -1304,3 +1304,22 @@ the per-query tables (`results/sc-s1-queries.csv`, `sc-s3-lists.csv`, `ni-sc-*.c
   on the tune part first, and a held-out run only on the user's word); the exact changes (no decision terms and no
   chance table for the declared variant, query side once per query, resident pieces) are engine work without a
   change of answers.
+
+## 10.28 Freeway, other carriageway: tuning-part study merged (2026-11-26)
+
+Report: [lidar_fw_opposite.md](lidar_fw_opposite.md) (agent "fwopp"). Tuning part only (1,000 scans, 30-50 m from the
+map drive, drive km 20-25 and 45-50); nothing was run on the held-out rest. The lead recounted from the per-scan
+tables `data/work/demos/limits/tables/fo-*.csv`; all agree.
+
+- Reference (triples with the object check): 354 found, 2 near, 0 wrong, 644 refused.
+- Loss funnel of the 644 (ORACLE): 22 no true vote bin, 519 true bin not among the 8 verified bins, 6 group fit not
+  true, 2 not first, 95 first but refused (81 by the ratio test).
+- Best variant: query cap 4,096, 512 verified bins without the candidate cap, second geometric check of the best 64
+  (threshold 161.64 from the not-in-map control, tail rule 1e-3), union with the reference: 621 found; with the
+  agreement of two scans (the partner is an earlier scan, 200-300 m back): 670 found, 2 near, 0 wrong, 328 refused.
+  Control answers 0 of 1,000. Guards: same direction 514 of 517 found (reference 500), Glen Shields set E 0 answers
+  of 615.
+- Caveats: on the 512-bin lists without the larger query cap one false place scores 159.0 against a threshold of
+  164.4 (1 wrong place at N = 32); 226-241 of the 1,000 scans stay below the threshold even from the true pose; times
+  were taken on a shared GPU (73 ms + 0.16 s for the check on one processor thread per scan).
+- Not adopted. A run of the declared variant (section 10 of the report) on the held-out rest is the user's decision.
