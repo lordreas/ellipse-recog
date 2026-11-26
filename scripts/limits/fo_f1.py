@@ -78,10 +78,10 @@ def main():
     for i, r in enumerate(d.itertuples()):
         T = P.T_gt[at[r.uid]]
         z = np.load(L.STORED_RUN / 'debug' / L.OBJ / f'{r.uid}.npz')
-        if 'group_t' not in z.files:
+        if 'group_t_cm' not in z.files:
             d.loc[i, 'ref_count_other'] = 0
             continue
-        gt = z['group_t'].astype(np.float64)
+        gt = z['group_t_cm'].astype(np.float64) / 100.0         # cm, int64 (the stored group_t is float16)
         far = np.linalg.norm(gt[:, :2] - T[:2, 3], axis=1) > 5.0
         gc = z['group_count']
         d.loc[i, 'ref_count_other'] = int(gc[far].max()) if far.any() else 0

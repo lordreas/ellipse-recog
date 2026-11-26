@@ -38,10 +38,13 @@ DEFAULTS = dict(
     count_r=0.8,                  # count radius (the engine's)
     dens_r=15.0,                  # local density: horizontal radius (m)
     dens_h=2.0,                   # local density: half height of the slab (m)
+    # the next four values were read from ORACLE statistics of 250 tuning scans at the refined true pose (matches within
+    # 1 m: horizontal residual median 0.30 m, p90 0.71 m; vertical median 0.14 m, p90 0.41 m; query objects matched within
+    # 0.8 m 0.36; map objects inside the view matched 0.068); not searched
     sigma=0.35,                   # soft count: horizontal residual scale of a true match (m)
-    sigma_z=0.35,                 # soft count: vertical residual scale (m)
+    sigma_z=0.25,                 # soft count: vertical residual scale (m)
     prior_q=0.35,                 # chance that a query object has its partner at the true place
-    prior_m=0.25,                 # chance that a map object inside the view has a query partner
+    prior_m=0.07,                 # chance that a map object inside the view has a query partner
     sectors=36,                   # view of the scan: sectors of the horizontal angle
     view_margin=2.0,              # a map object counts as seen if it lies this much inside its sector's reach
     min_range=3.0,
@@ -185,7 +188,7 @@ def check(q, maps: MapObjects, R, t, drop=None, prm: dict | None = None, refit: 
 def load_lists(name: str):
     import pandas as pd
     d = pd.read_csv(L.OUT / 'runs' / f'{name}.csv')
-    z = np.load(L.OUT / 'runs' / f'{name}.npz')
+    z = dict(np.load(L.OUT / 'runs' / f'{name}.npz'))      # in memory (an NpzFile reads an array at every access)
     return d, z
 
 

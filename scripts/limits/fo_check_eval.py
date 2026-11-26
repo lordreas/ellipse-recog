@@ -25,17 +25,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fo_lib as L  # noqa: E402
 
 
-def load_check(tag: str, name: str, N: int, order: str):
+def load_check(tag: str, name: str, N: int, order: str, from_N: int = 0):
+    """The checked hypotheses of a list; ``from_N``: read the file of a larger N and keep the first N of each scan
+    (the same hypotheses: the order of the list does not depend on N)."""
     import glob
     import pandas as pd
-    files = sorted(glob.glob(str(L.OUT / 'check' / f'{tag}-{name}-n{N}-{order}.part*of*.npz')))
+    files = sorted(glob.glob(str(L.OUT / 'check' / f'{tag}-{name}-n{from_N or N}-{order}.part*of*.npz')))
     if not files:
-        raise FileNotFoundError(f'{tag}-{name}-n{N}-{order}')
+        raise FileNotFoundError(f'{tag}-{name}-n{from_N or N}-{order}')
     dfs = []
     for f in files:
         z = np.load(f)
         dfs.append(pd.DataFrame({k: z[k] for k in z.files if k != 'prm'}))
-    return pd.concat(dfs, ignore_index=True)
+    h = pd.concat(dfs, ignore_index=True)
+    return h[h['rank'] < N].reset_index(drop=True)
 
 
 def tail_threshold(v, N: int, p_query: float = 1e-3, q_u: float = 0.99) -> float:
@@ -67,6 +70,11 @@ def labelled(h, d, Q, in_map: bool):
     return h
 
 
+def cnt_of(s) -> str:
+    v = s.value_counts()
+    return f"{v.get('found', 0)} / {v.get('near', 0)} / {v.get('wrong', 0)} / {v.get('none', 0)}"
+
+
 def choose(h, score: str):
     """The answer of each scan: the hypothesis with the highest score."""
     idx = h.groupby('i')[score].idxmax()
@@ -82,11 +90,12 @@ def main():
     ap.add_argument('--order', default='tail')
     ap.add_argument('--score', default='score2')
     ap.add_argument('--guards', nargs='*', default=[])
+    ap.add_argument('--from-N', type=int, default=0, help='read the check files of this N (keep the first N)')
     a = ap.parse_args()
     d = pd.read_csv(L.OUT / 'runs' / f'{a.lists}-tune.csv')
     Q = {q['uid']: q for q in L.queries('tune')}
-    h = labelled(load_check(a.tag, f'{a.lists}-tune', a.N, a.order), d, Q, True)
-    hc = labelled(load_check(a.tag, f'{a.lists}-tune-ctl', a.N, a.order), d, Q, False)
+    h = labelled(load_check(a.tag, f'{a.lists}-tune', a.N, a.order, a.from_N), d, Q, True)
+    hc = labelled(load_check(a.tag, f'{a.lists}-tune-ctl', a.N, a.order, a.from_N), d, Q, False)
     sc = a.score
     # thresholds: control (all false) and in-map false hypotheses (beyond 15 m), the larger of the two
     thr_all = max(tail_threshold(hc[sc], a.N), tail_threshold(h[sc][h.te > L.WRONG_M], a.N))
@@ -107,7 +116,9 @@ def main():
         else:
             row.update(chk_score=-np.inf, chk_cls_first='none', true_in_N=0)
         if i in ctl.index:
-            row['ctl_score'] = float(ctl.loc[i][sc])
+            y = ctl.loc[i]
+            row.update(ctl_score=float(y[sc]), ctl_x=float(y.tx), ctl_y=float(y.ty),
+                       ctl_yaw=float(math.atan2(y.R3, y.R0)))
         else:
             row['ctl_score'] = -np.inf
         for lab, thr in (('all', thr_all), ('half', thr_half[i % 2])):
@@ -135,6 +146,23 @@ def main():
              f"| check, half-split thresholds | {cnt('chk_half')} | {int((df.ctl_half == 'wrong').sum())} |",
              f"| union (reference, else check), all | {cnt('union_all')} | {int((df.ctl_all == 'wrong').sum())} |",
              f"| union, half-split | {cnt('union_half')} | {int((df.ctl_half == 'wrong').sum())} |", '']
+    for kind in a.guards:                              # guard sets with the threshold of all tuning scans
+        dg = pd.read_csv(L.OUT / 'runs' / f'{a.lists}-{kind}.csv')
+        Qg = {q['uid']: q for q in L.queries(kind)}
+        in_map = kind != 'gse'
+        hg = labelled(load_check(a.tag, f'{a.lists}-{kind}', a.N, a.order, a.from_N), dg, Qg, in_map)
+        ag = choose(hg, sc)
+        rows_g = []
+        for i, r in enumerate(dg.itertuples()):
+            acc = i in ag.index and float(ag.loc[i][sc]) > thr_all
+            chk = ag.loc[i].cls if acc else 'none'
+            rows_g.append(dict(uid=r.uid, ref_cls=r.ref_cls, chk=chk, union=r.ref_cls if r.ref_cls != 'none' else chk,
+                               chk_score=float(ag.loc[i][sc]) if i in ag.index else -np.inf))
+        g = pd.DataFrame(rows_g)
+        g.to_csv(L.TABLES / f'fo-f2b-{a.tag}-{a.lists}-n{a.N}-{a.order}-{sc}-{kind}.csv', index=False)
+        lines += [f'Guard {kind} ({len(g)} scans), threshold of all tuning scans: reference {cnt_of(g.ref_cls)}; check '
+                  f'{cnt_of(g.chk)}; union {cnt_of(g.union)} (found / near / wrong place / refused); largest score '
+                  f'{g.chk_score.max():.2f}.', '']
     (L.OUT / f'fo-f2b-{a.tag}-{a.lists}-n{a.N}-{a.order}-{sc}.md').write_text('\n'.join(lines) + '\n')
     (L.OUT / f'fo-f2b-{a.tag}-{a.lists}-n{a.N}-{a.order}-{sc}.json').write_text(
         json.dumps(dict(thr_all=thr_all, thr_half=thr_half, N=a.N, order=a.order, score=sc), indent=1))

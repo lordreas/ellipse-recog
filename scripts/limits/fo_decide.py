@@ -40,7 +40,7 @@ def evaluate(name: str, kind: str, chance) -> 'pd.DataFrame':
     import pandas as pd
     from ellipse_recog.core.decision import chance_at
     d = pd.read_csv(L.OUT / 'runs' / f'{name}.csv')
-    z = np.load(L.OUT / 'runs' / f'{name}.npz')
+    z = dict(np.load(L.OUT / 'runs' / f'{name}.npz'))      # in memory (an NpzFile reads an array at every access)
     in_map = kind != 'gse' and not name.endswith('-ctl')
     Q = {q['uid']: q for q in L.queries(kind)}
     rows = []

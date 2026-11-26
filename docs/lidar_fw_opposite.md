@@ -23,7 +23,10 @@ Status: split written down before any run (this section). Results follow below w
 
 Seen before writing: the stored group lists of the reference on the tuning part (`runs/lv-ho-fw`, 8 groups per scan):
 619 of the 644 refused scans have no group within 2 m and 5 deg among the 8; 25 have it first (21 refused by the
-ratio, 3 by ratio and bound); 1 has it second. A smoke test of the GPU pass on the first 10 tuning scans: the count at
+ratio, 3 by ratio and bound); 1 has it second. *Correction (10:45, after the expectations were written): these counts
+read the float16 copy `group_t` of the group positions (8 m steps at 10 km); with the centimetre copy `group_t_cm`
+they are 545 without a true group among the 8, 97 with it first (83 refused by the ratio with the bound passed, 13 by
+both, 1 by the bound), 2 with it second or later. The expectations below were not changed.* A smoke test of the GPU pass on the first 10 tuning scans: the count at
 the true pose is 38-47 for the 5 refused and the 4 found scans alike; the refused ones have 4-13 votes in the true bin
 against 11-76; one refused scan has the true group first with a count of 19 (the count at the truth 42).
 
