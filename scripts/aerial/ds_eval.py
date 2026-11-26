@@ -12,7 +12,8 @@ time of the method (sum of ``ms`` over the pieces). The reference: the stored gr
         [--write]
 Output: results/ds-d4-<tag>-P<P>.csv (per query) and a summary line; with --write the lists of 1,000
 (results/ds-hyp1000-<tag>-P<P>[-nim].npz, format of ``pc_order --write``; the control = the same run without the 4
-flight pieces, at P = 100 only).
+flight pieces at P = 100; at P < 100 the P pieces nearest the flight area outside it, ``sc_r1_check.control_pieces``,
+when the run holds them).
 """
 from __future__ import annotations
 
@@ -106,6 +107,15 @@ def main():
             print(f'P={P}: pieces missing in {a.tag}: {miss}')
             continue
         G = {p: groups(a.tag, p, ncnt, cache) for p in pieces}
+        ctrl = None
+        if a.write and P < 100:                          # the control of this size: P other pieces (sc_r1_check)
+            from sc_r1_check import control_pieces
+            ctrl = control_pieces(P)
+            if all(p in have for p in ctrl):
+                G.update({p: groups(a.tag, p, ncnt, cache) for p in ctrl if p not in G})
+            else:
+                print(f'P={P}: control pieces missing in {a.tag}; no control list')
+                ctrl = None
         Gr = {p: groups(REF, p, ncnt, cache) for p in pieces}
         if not np.array_equal(G[pieces[0]]['frame'], qz['frame']):
             raise RuntimeError('query order differs from the reference')
@@ -133,8 +143,8 @@ def main():
                     row[f'ms_{name}'] = float(sum(GG[p]['ms'][q] for p in pieces))
                 if a.write and name == 'var':
                     lists.setdefault(P, {})[q] = (kept, g)
-                    if P == 100:
-                        gn = merged(GG, pieces, q, a.B, drop=FLIGHT)
+                    if P == 100 or ctrl is not None:
+                        gn = merged(GG, pieces if P == 100 else ctrl, q, a.B, drop=FLIGHT)
                         _, k0 = merged_rank(gn['tail'], gn['count'], gn['votes'], gn['t'], gn['head'],
                                             np.zeros(len(gn['count']), bool))
                         lists.setdefault(f'{P}-nim', {})[q] = (k0, gn)
