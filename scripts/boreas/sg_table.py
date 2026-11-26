@@ -86,16 +86,21 @@ def main():
         dirt[['uid', 'direction', 'near_map_m', 's', 'route_km', 'obj']], on='uid', how='left')
     df['band'] = [band_of(d) for d in df['near_map_m']]
     df['ref'] = df['obj'] if a.ref == 'scan' else df['uid'].map(ref_submap())
+    stages = ['t_cloud_s', 't_segment_s', 't_describe_s', 't_knn_s', 't_rf_s', 't_gc_s']
+    df['t_method_s'] = df[stages].sum(axis=1, min_count=1)        # one decision (one geometric consistency call)
     keep = ['uid', 'sequence', 'lidar_stamp', 'set', 'direction', 'near_map_m', 'band', 's', 'route_km', 'ref',
             'status', 'score', 'te', 're', 'scans', 'span_m', 'voxels', 'seg_clusters', 'segments', 'n_first',
             'n_cand', 'gc_size', 'ransac_failed', 'o_seg_true', 'o_knn_true', 'o_rf_true', 'o_cand_true',
-            'o_cand_pass', 'o_members_true', 'load_s', 'method_s', 't_cloud_s', 't_segment_s', 't_describe_s',
-            't_knn_s', 't_rf_s', 't_gc_s']
+            'o_cand_pass', 'o_members_true', 'load_s', 't_method_s', 't_cloud_s', 't_segment_s', 't_describe_s',
+            't_knn_s', 't_rf_s', 't_gc_s', 'window_segments']
     gcols = [c for c in df.columns if c.startswith('gc') and (c.endswith('_cls') or c.endswith('_te') or
                                                               c.endswith('_re') or c.endswith('_size'))]
     out = df[[c for c in keep if c in df] + gcols]
     TABLES.mkdir(parents=True, exist_ok=True)
     out.sort_values(['set', 'sequence', 'lidar_stamp']).to_csv(TABLES / f'sg-{a.name}.csv', index=False)
+    if a.guard:
+        gd = pd.concat([load_rows(g) for g in a.guard], ignore_index=True)
+        gd[[c for c in keep + gcols if c in gd]].to_csv(TABLES / f'sg-{a.name}-guard.csv', index=False)
 
     L = [f'# SegMatch on the freeway: {a.name}', '',
          f'Runs: {", ".join(a.runs)}; guard: {", ".join(a.guard) or "-"}. Per-scan table: '
@@ -124,10 +129,12 @@ def main():
                 ans = int((gdf[col] != 'none').sum())
                 L.append(f'Guard {gname}: {ans} of {len(gdf)} scans answered (every answer is a wrong place).')
         L.append('')
-    tcols = [c for c in ('t_cloud_s', 't_segment_s', 't_describe_s', 't_knn_s', 't_rf_s', 't_gc_s', 'method_s',
-                         'load_s') if c in df]
-    L += ['## Time per query (processor, one thread per query; seconds)', '', '| step | median | p95 | max |',
-          '|---|---:|---:|---:|']
+    tcols = [c for c in stages + ['t_method_s', 'load_s'] if c in df]
+    L += ['## Time per query (processor, one thread per query; seconds)', '',
+          't_cloud_s = input filter, placing the scans and voxel grid; t_method_s = sum of the steps for one least '
+          'cluster size (the runs repeat the consistency grouping for every reported size; that repeat is not '
+          'counted); load_s = reading and de-skewing the scans (data layer, not the method).', '',
+          '| step | median | p95 | max |', '|---|---:|---:|---:|']
     for c in tcols:
         v = df[c].dropna().values
         L.append(f'| {c} | {np.median(v):.3f} | {np.percentile(v, 95):.3f} | {v.max():.3f} |')
@@ -135,6 +142,20 @@ def main():
     for c in ('voxels', 'segments', 'o_seg_true', 'o_knn_true', 'o_rf_true', 'n_cand', 'gc_size'):
         if c in df:
             L.append(f'- {c}: median {np.median(df[c].dropna()):.0f}, sum {int(df[c].dropna().sum()):,}')
+    if 'o_seg_true' in df:
+        S, T, K, R = (int(df[c].sum()) for c in ('segments', 'o_seg_true', 'o_knn_true', 'o_rf_true'))
+        L += ['', 'Funnel (ORACLE, sums over the queries, per direction):', '',
+              '| direction | queries | query segments | with a map segment within 1 m at the truth | true map segment '
+              'among the k nearest | true pair passes the forest | queries with at least 4 true pairs after the '
+              'forest |', '|---|---:|---:|---:|---:|---:|---:|']
+        for d in ('same', 'opposite', 'all'):
+            s = df if d == 'all' else df[df['direction'] == d]
+            if not len(s):
+                continue
+            S, T, K, R = (int(s[c].sum()) for c in ('segments', 'o_seg_true', 'o_knn_true', 'o_rf_true'))
+            L.append(f'| {d} | {len(s):,} | {S:,} | {T:,} ({100 * T / max(S, 1):.1f}%) | {K:,} '
+                     f'({100 * K / max(T, 1):.1f}%) | {R:,} ({100 * R / max(K, 1):.1f}%) | '
+                     f'{int((s["o_rf_true"] >= 4).sum()):,} |')
     errs = int((df['status'] == 'error').sum())
     L += ['', f'Errors: {errs} of {len(df)} queries.']
     (SEG_ROOT / f'sg-{a.name}.md').write_text('\n'.join(L) + '\n')

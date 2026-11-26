@@ -16,12 +16,15 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from sg_lib import SEG_ROOT  # noqa: E402
+from sg_lib import SEG_ROOT, TABLES  # noqa: E402
 from sg_table import load_rows  # noqa: E402
 
 
 def table(run_id: str) -> tuple[list[str], int | None]:
     df = load_rows(run_id)
+    cols = [c for c in df.columns if c not in ('gt', 'est') and not c.endswith('_T')]
+    df[cols].sort_values(['set', 'sequence', 'lidar_stamp']).to_csv(TABLES / f'sg-{run_id.removeprefix("sg-")}.csv',
+                                                                       index=False)
     gs = sorted(int(m.group(1)) for c in df.columns if (m := re.fullmatch(r'gc(\d+)_cls', c)))
     inmap = df[df['set'] != 'E']
     e = df[df['set'] == 'E']

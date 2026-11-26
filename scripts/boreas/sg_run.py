@@ -26,6 +26,7 @@ import sg_lib  # noqa: E402
 from sg_lib import SEG_ROOT, Seqs, classify, errors, load_query_table, oracle, query_cloud  # noqa: E402
 
 from ellipse_recog.api import make_method  # noqa: E402
+from ellipse_recog.methods.segmatch import SegmentMap  # noqa: E402
 
 G: dict = {}
 
@@ -46,6 +47,12 @@ def _one(q: dict) -> dict:
     try:
         t0 = time.perf_counter()
         V, rec, info = query_cloud(m, seqs, q['sequence'], int(q['lidar_stamp']), a.form, a.length, a.spacing)
+        if a.oracle_window:
+            # ORACLE diagnosis only: the map is cut to the segments within the window around the true position
+            full = G['full_map']
+            keep = ((full.centroids[:, :2] - rec.T_map_lidar[:2, 3]) ** 2).sum(1) <= a.oracle_window ** 2
+            m.smap = SegmentMap(full.centroids[keep], full.eig[keep], full.npts[keep])
+            row['window_segments'] = int(keep.sum())
         t1 = time.perf_counter()
         est = m.localize_cloud(V, {'cloud_s': info['cloud_s']})
         t_loc = time.perf_counter() - t1
@@ -90,6 +97,8 @@ def main():
     ap.add_argument('--map-params', default='{}', help='JSON overrides of SegParams that select the map')
     ap.add_argument('--gc-mins', type=int, nargs='*', default=[3, 4, 5, 6, 7, 8, 10, 12, 15, 20])
     ap.add_argument('--workers', type=int, default=6)
+    ap.add_argument('--oracle-window', type=float, default=0.0,
+                    help='ORACLE diagnosis: keep only the map segments within this distance (m) of the true position')
     ap.add_argument('--run-id', required=True)
     a = ap.parse_args()
 
@@ -120,6 +129,7 @@ def main():
     m.load_map(wd)
     load_map_s = time.perf_counter() - t0
     G['method'] = m
+    G['full_map'] = m.smap
     manifest = dict(args=vars(a), map_dir=str(wd), map_segments=len(m.smap.centroids), load_map_s=load_map_s,
                     params=m.p.key(), queries=len(q), todo=len(todo), started=time.strftime('%Y-%m-%d %H:%M:%S'),
                     forest_trees=m.forest.ntrees if m.forest else 0,

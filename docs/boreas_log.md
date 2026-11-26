@@ -2561,3 +2561,16 @@ Details, tables and commands: [scale_limits.md](scale_limits.md) section 10. Run
   per-piece arrays (single images and strips). The tune lists of the pairs were rebuilt on the 33 pieces
   (`docs/sat_report3.md` section 4). For LiDAR: a landmark attribute that can be missing must not enter a lookup key as
   NaN; the triple path of the engine (`gpu/attr_key.py`) already treats NaN as "never rejects".
+
+## 2026-11-26 — SegMatch as a baseline on the freeway (agent segbase; details in [lidar_baseline_seg.md](lidar_baseline_seg.md))
+
+- **Method** `segmatch` (`methods/segmatch.py`): SegMatch (ICRA 2017) re-implemented from the released source
+  (ethz-asl/segmap, commits 78429432 and 3bdff9f); the random forest (OpenCV ml RTrees) and the geometric consistency
+  grouping (PCL) are the release's libraries, called through `scripts/native/segmatch_native.cpp`. No change in
+  `core/` or `tuplehash`. SegMap was not run: its weights sit behind an expired TLS certificate.
+- **Choices on Glen Shields only:** forest trained on validation-region pairs of three sessions, threshold on two
+  others; least cluster size by the rule "no wrong place, no set E answer" on the validation queries.
+- **Freeway:** submap form (every 10th query): published values find 2 of 568 same-direction and 0 of 555
+  opposite-direction queries (reference 565 and 394); one scan: 0-5 of 11,469; guard (set E) 0 answers. Cause: the
+  true map segment ranks at a median of 14% of the 45,233 map segments in feature space; k = 200 keeps 7.6% of them
+  (Glen Shields map: 28.8%).
