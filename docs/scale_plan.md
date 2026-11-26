@@ -1494,3 +1494,24 @@ K = 20, 50, 300 are side rows of the same pass. The protocol is committed before
 its stored held-out numbers (85 causal without images, 99 with a later view, 106 with the image check, of 203) stand
 beside the baseline. This is the first use of the held-out part for a baseline; our own method has used it three
 times.
+
+## 10.38 Commerge comparison on MCD NTU merged (2026-11-26)
+
+[lidar_commerge.md](lidar_commerge.md) section 3.4 (agent "commerge"); recounted by the lead from
+`data/work/demos/commerge/tables/cm-mcd-ntu_*.csv`, all agree. Files downloaded by the user. Sensor: Livox Mid-70
+(70 deg field of view). Map = ntu_day_01; tune pair 01-02 (546 keyframes), report pair 01-10 (1,371 keyframes);
+one keyframe per metre of true travel. Found / near / wrong place / no answer (2 m, 5 deg; wrong beyond 15 m):
+
+| Pair, query form | SOLiD recall@1 (5 m) | Their front part (SOLiD, KISS-Matcher) | Ours (frozen reference) |
+|---|---|---|---|
+| 01-02, one sweep (tune) | 331 of 546 | 49 / 22 / 0 / 475 | 237 / 17 / 0 / 292 |
+| 01-10, one sweep (report) | 785 of 1,061 | 117 / 43 / 0 / 1,211 | 638 / 16 / 0 / 717 |
+| 01-02, 5 sweeps (tune) | 444 of 546 | 384 / 5 / 0 / 157 | 474 / 3 / 0 / 69 |
+| 01-10, 5 sweeps (report) | 887 of 1,061 | 826 / 13 / 2 / 530 | 1,016 / 10 / 0 / 345 |
+
+The 5-sweep rows accumulate sweeps with the true relative poses (ORACLE odometry), for map and queries, for both
+methods; N = 5 chosen on the tune pair. Error of one rigid alignment of the two sessions (ours / front part): 0.19 /
+0.15 m and 0.15 / 0.06 m with one sweep, 0.09 / 0.03 m and 0.14 / 0.04 m with 5 sweeps; the full Commerge stage
+(release code, free solver) gives 0.09 m on both pairs (agent; paper's e_rmse 1.78 and 2.59 m, with SLAM drift, not
+comparable). Megabytes exchanged (ours = objects of the query session / front part = descriptors and the scans of the
+accepted matches): 0.25 / 7.6 and 0.71 / 17.0 with one sweep; the full stage 3.7 and 3.3 (paper 2.9 and 3.9).
