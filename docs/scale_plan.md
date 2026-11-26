@@ -1484,3 +1484,13 @@ against our causal rule (agent's count): 148 both, 30 baseline only, 15 ours onl
 Cost (agent's measurements, not repeated): 0.8 / 3.8 / 11.3 s per query at K = 20 / 100 / 300; database 16.6 GB of
 descriptors plus the 9.7 GB of images for the matcher (26.3 GB on the robot); about 17 GB of GPU memory with the
 database resident; build 1.04 h. Not run on the held-out part (the user's decision).
+
+## 10.37 Held-out run of the learned baseline approved (2026-11-26)
+
+The user approved one run of the learned baseline (MegaLoc retrieval, SuperPoint + LightGlue) on the held-out part
+(203 single images). Agent "lrbase", resumed. Frozen from the tune part: database, headings, matcher, RANSAC, one
+threshold per K from the control scores of all 204 tune queries (tail rule 1e-3). K = 100 is the declared variant;
+K = 20, 50, 300 are side rows of the same pass. The protocol is committed before the run. Our method is not re-run;
+its stored held-out numbers (85 causal without images, 99 with a later view, 106 with the image check, of 203) stand
+beside the baseline. This is the first use of the held-out part for a baseline; our own method has used it three
+times.
