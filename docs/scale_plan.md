@@ -1344,3 +1344,20 @@ tables `data/work/demos/limits/tables/fo-*.csv`; all agree.
     as ours (known scale, no position or heading prior). Report `docs/sat_baseline_lr.md`.
   - "segbase": SegMatch (and SegMap if its descriptor can be loaded) on the Boreas RT freeway, split by direction,
     values chosen on Glen Shields. Report `docs/lidar_baseline_seg.md`.
+
+## 10.30 Literature ideas tested and merged (2026-11-26)
+
+Report: [sat_litideas.md](sat_litideas.md) (agent "litideas"). Tune part, 204 single images, scripts only. The lead
+recounted from the per-query tables (`results/li-*.csv`; ranks there start at 1); all agree. No idea is adopted.
+
+- Correction of a number of the lead: the triples list holds the true place in its best 300 for 179 of 204 (tune)
+  and 107 of 203 (held out). The 186 and 109 used before belong to the merge with the pair list, which is dropped.
+  The Notion drone page is corrected.
+- L1, exhaustive pose scan (corner count at every pose, 1 m and 1.5 deg, GPU kernel): true place first / in the best
+  10 / in the best 300: 129 / 153 / 201 at 100 km2, 64 / 103 / 145 at 625 km2, 42 / 65 / 125 at 2,460 km2; the hash
+  list: 163 / 184 / 187, 125 / 166 / 187, 97 / 133 / 179. The scan is better only in the best 300 at 100 km2. Of the
+  25 queries that the hash list misses at 2,460 km2, the scan has 2 in its best 300. So the hash loses almost no
+  place that the corners still support; the limit is the corner evidence. Scan time 3.4 s per query at 2,460 km2.
+- L2, exact consensus by interval stabbing in place of the refit: true place first 178 (180 with 3 scales), but one
+  view accepts 114 (123) against 138 now; 56 ms per hypothesis against 1.3 ms.
+- L3, sequential log odds: first 169; one view 107-115 against 138.
