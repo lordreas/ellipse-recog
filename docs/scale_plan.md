@@ -1432,3 +1432,31 @@ in the best 300: 32 / 18 / 17 / 14 / 9 / 5 / 4. Identity check (map corners as t
 Cause (ORACLE diagnosis of the agent, not recounted): a Delaunay star needs all its corners; with 31% of the query
 corners found again within 2 m, 0.16 whole stars per image are in the map. With buildings (Microsoft footprints,
 strips of up to 41 images) it finds 31 at 25 km2 and 2 at 2,460 km2.
+
+## 10.35 Commerge comparison merged (2026-11-26)
+
+Report: [lidar_commerge.md](lidar_commerge.md) (agent "commerge"); recounted by the lead from
+`data/work/demos/commerge/tables/cm-*.csv`, all agree. The Commerge code is public (github.com/sparolab/Commerge,
+BSD) and runs with a free solver. MCD NTU could not be downloaded (Google Drive quota of the owner exceeded at every
+try), so the second comparison ran on Wild-Places Venman, another dataset of the paper (no published numbers there).
+
+Freeway, every 2nd scan, their front part (SOLiD retrieval, KISS-Matcher registration; thresholds from Glen Shields)
+against our stored reference on the same scans, found / near / wrong place / no answer:
+
+| Queries | n | Their front part | Ours |
+|---|---|---|---|
+| same direction | 2,840 | 1,614 / 0 / 43 / 1,183 | 2,759 / 0 / 0 / 81 |
+| opposite direction | 2,895 | 42 / 0 / 72 / 2,781 | 1,455 / 2 / 0 / 1,438 |
+| opposite, 0-15 m | 295 | 8 / 0 / 6 / 281 | 283 / 0 / 0 / 12 |
+| opposite, 15-30 m | 477 | 7 / 0 / 7 / 463 | 379 / 0 / 0 / 98 |
+| opposite, 30-50 m | 1,999 | 27 / 0 / 58 / 1,914 | 778 / 2 / 0 / 1,219 |
+| opposite, over 50 m | 124 | 0 / 0 / 1 / 123 | 15 / 0 / 0 / 109 |
+| set E (not in the map) | 615 | 6 answers | 0 answers |
+
+SOLiD recall@1 (5 m): 1,501 of 2,840 same direction; 8 of the 111 opposite scans that have a map keyframe within 5 m.
+Venman, same keyframes for both: V-01 to V-02 (tune pair, 1,100): front part 128 found, 13 near, 0 wrong; ours 475
+found, 1 near, 0 wrong. V-02 to V-03 (report pair, 1,204): front part 39 found, 5 near, 1 wrong; ours 227 found, 0
+wrong. One rigid alignment of the two sessions from the accepted answers: 0.26 m (ours) and 0.23 m (front part) on
+the tune pair, 0.31 m and 0.39 m on the report pair. Bytes: ours 2.8 and 3.0 MB of query objects; front part 1.0 MB
+of descriptors plus 71.6 and 21.7 MB of scans for the accepted matches. Times were taken under heavy load.
+A retry loop for the MCD files (`scripts/commerge/mcd_fetch.sh`, every 30 minutes until 2026-11-27 20:10) is running.
