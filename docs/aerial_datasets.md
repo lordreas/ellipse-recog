@@ -69,7 +69,130 @@ takes to bring the data into the frame-table form of AMtown01.
 | 7 | AnyVisLoc | Many Chinese scenes with poses; multi-view single shots (nadir subset only) | OneDrive folder, size n.v. | Ships orthophoto and Google Earth maps |
 | 8 | ALTO, DenseUAV, ODM sets, others | Partial release (ALTO), no heading (DenseUAV), small single flights with consumer GPS (ODM) | - | - |
 
-PREPARED_PLACEHOLDER
+## 3. Prepared: MARS-LVIG, all 20 camera sequences, from UAVScenes (E2 items 1 and 2)
+
+### 3.1 Source and conventions
+
+- The MARS-LVIG bags could not be downloaded (Google Drive quota, section 7). UAVScenes re-publishes the same
+  frames on HF: `interval5_CAM_LIDAR.zip`, 28,682,115,865 bytes, SHA-256 equal to the host's
+  (`c964fca7...9a36d9`), on the drive at `/media/leonard/T9/ellipse-recog/datasets/uavscenes/`. The images stay in
+  the archive; the loader reads them by member name (about 0.9 MB per image).
+- Images: the raw camera images of the bags (checked on AMtown01 frame 1725: same pixels within JPEG noise, mean
+  difference 1 grey level, 3,491 SIFT matches shifted by 0.04 px). So the AMtown01 camera model holds
+  (`aerial/camera.py`: FAST-LIVO2 intrinsics and distortion). The intrinsics in the UAVScenes json (f = 1469.5 px,
+  no distortion) are not used.
+- Pose truth: UAVScenes `T4x4` (camera to its world frame, one per 10 Hz frame), moved into our local ENU frame by a
+  rigid fit of the camera centres to the RTK track of the same run (`rtk_positions_raw.csv`, 5 Hz; cruise frames;
+  robust). The RTK is interpolated at the image time plus an offset chosen per run from a scan of -1 to +1 s (the
+  offset with the smallest residual; 0.3-1.1 m median residual after the fit). The offset is not one value for all
+  runs (-0.65 to +0.60 s): it is the timing or lever arm of the UAVScenes poses, not of the images. The fit rotates the
+  UAVScenes frame by at most 0.03 deg.
+- ENU frames: area AM uses the AMtown01 frame (`aerial/geo.ORIGIN`, 39.92 N 44.825 E), so AMtown02/03 and AMvalley
+  are in the same frame as the existing map. HKairport: origin 22.4164 N 114.0428 E; HKisland: 22.2057 N 114.2597 E
+  (site coordinates of the MARS-LVIG paper, section 4), ellipsoid height 0.
+- Height above ground: median LiDAR range near the axis (the AMtown01 rule of `scripts/aerial/frames.py`; the
+  UAVScenes LiDAR text files are in the LiDAR frame). On AMtown01 it equals the bag value: difference median 0.002 m,
+  95% within 0.20 m.
+- Truth similarity (loader `src/ellipse_recog/aerial/uavscenes.py`, class `SeqFrames`, same interface as
+  `aerial/data.Frames`): `p_enu = s R q + t`, R = heading of the camera x axis, t = camera centre (east, north),
+  s = height above ground / height used. The query image is levelled with the camera tilt from gravity (heading
+  removed). Difference to AMtown01: the UAVScenes rotation already holds the mount tilt (about 1.3 deg), so no
+  `shift_q` is needed; there is no `shift_en` either (that one belongs to the footprint map).
+- Cruise: camera height within 5 m of the cruise height and speed above 1 m/s. Query list: every 5th cruise frame
+  (2.5 s, as AMtown01); for short runs fewer steps so that each run has at least 200 queries
+  (`data/datasets/mars_lvig/<seq>/queries.csv`).
+
+### 3.2 Sequences
+
+Dates from the image times (local time: Armenia UTC+4, Hong Kong UTC+8). "Offset to the first run": position of the
+same ground point in this run minus in the first run of the area (cross-run check, section 3.3; 0.5 m grid).
+
+| Sequence | Date, local time | Images (2 Hz) | Cruise | Queries (step) | Path km | Duration s | Speed m/s | AGL median (5-95%) m | Tilt median / 95% deg | Fit to RTK median / 95% m (offset s) | Buildings per query (median; none) | Satellite - drone offset E, N m (confident of 40) | Offset to the first run E, N m (pairs) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| AMtown01 | 2022-07-18 13:37 | 2589 | 2378 | 476 (5) | 4.77 | 1294 | 4.0 | 77 (52-88) | 5.1 / 7.8 | 0.30 / 0.51 (+0.15) | 9; 42 | -0.7, -0.2 (33) | reference |
+| AMtown02 | 2022-07-18 12:28 | 1380 | 1197 | 240 (5) | 4.77 | 689 | 8.0 | 78 (52-88) | 8.4 / 15.0 | 0.30 / 0.54 (+0.10) | 10; 21 | -1.7, -2.1 (36) | +0.5, +2.0 (26) |
+| AMtown03 | 2022-07-18 12:10 | 1120 | 830 | 208 (4) | 4.79 | 559 | 12.0 | 79 (53-89) | 13.4 / 22.8 | 0.32 / 0.61 (+0.05) | 10; 20 | -1.6, -2.1 (28) | +0.5, +2.0 (23) |
+| AMvalley01 | 2022-07-19 14:57 | 2260 | 2021 | 405 (5) | 4.17 | 1141 | 4.0 | 119 (40-148) | 4.6 / 7.7 | 0.29 / 0.36 (+0.05) | 0; 215 | +1.0, -0.7 (23) | reference |
+| AMvalley02 | 2022-07-19 15:35 | 1266 | 1040 | 208 (5) | 4.17 | 641 | 8.0 | 119 (40-150) | 7.7 / 11.9 | 0.28 / 0.36 (+0.20) | 0; 107 | +1.1, -1.1 (20) | -0.0, -0.0 (35) |
+| AMvalley03 | 2022-07-19 15:22 | 961 | 725 | 242 (3) | 4.18 | 485 | 12.0 | 121 (40-154) | 13.0 / 19.9 | 0.34 / 0.97 (+0.00) | 0; 123 | +1.0, -1.0 (12) | -0.0, -0.0 (31) |
+| HKairport01 | 2022-12-21 15:07 | 1440 | 1259 | 252 (5) | 1.90 | 720 | 3.0 | 82 (68-93) | 7.1 / 10.9 | 0.27 / 0.41 (-0.20) | - | - | reference |
+| HKairport02 | 2022-12-21 16:05 | 786 | 633 | 211 (3) | 1.90 | 395 | 6.0 | 82 (68-94) | 10.8 / 16.2 | 0.29 / 0.51 (+0.05) | - | - | -0.0, -0.0 (25) |
+| HKairport03 | 2022-12-21 15:23 | 605 | 441 | 221 (2) | 1.91 | 305 | 9.0 | 83 (68-97) | 13.6 / 22.8 | 0.33 / 0.92 (-0.30) | - | - | -0.0, -0.0 (24) |
+| HKairport_GNSS01 | 2023-10-25 15:04 | 1356 | 1148 | 230 (5) | 1.89 | 732 | 3.0 | 80 (70-92) | 3.2 / 6.7 | 0.59 / 1.69 (+0.00) | - | - | -0.0, -0.5 (24) |
+| HKairport_GNSS02 | 2023-10-25 15:45 | 747 | 577 | 289 (2) | 1.90 | 403 | 6.0 | 81 (70-94) | 6.9 / 9.8 | 0.83 / 1.86 (-0.65) | - | - | -0.0, -1.0 (27) |
+| HKairport_GNSS03 | 2023-10-25 15:29 | 630 | 408 | 204 (2) | 1.91 | 337 | 9.0 | 82 (71-97) | 11.8 / 17.8 | 1.12 / 2.38 (-0.10) | - | - | +0.5, -0.5 (18) |
+| HKairport_GNSS_Evening | 2023-10-25 17:40 | 1415 | 1218 | 244 (5) | 1.89 | 727 | 3.0 | 81 (69-93) | 5.2 / 7.1 | 0.25 / 0.52 (-0.10) | - | - | -0.0, -0.0 (22) |
+| HKisland01 | 2022-11-29 14:31 | 1317 | 1058 | 212 (5) | 1.70 | 691 | 3.0 | 93 (59-97) | 5.1 / 6.0 | 0.39 / 0.60 (-0.05) | - | - | reference |
+| HKisland02 | 2022-11-29 14:07 | 775 | 526 | 261 (2) | 1.71 | 410 | 6.0 | 94 (59-97) | 7.9 / 12.5 | 0.50 / 1.15 (-0.40) | - | - | -0.0, -0.0 (32) |
+| HKisland03 | 2022-11-29 14:16 | 599 | 367 | 362 (1) | 1.71 | 320 | 8.9 | 95 (60-99) | 11.4 / 19.7 | 0.40 / 0.75 (-0.45) | - | - | -0.0, -0.0 (28) |
+| HKisland_GNSS01 | 2023-10-24 15:16 | 1356 | 1054 | 211 (5) | 1.70 | 713 | 3.0 | 93 (60-97) | 6.4 / 8.6 | 0.64 / 1.40 (+0.60) | - | - | -0.0, -0.5 (27) |
+| HKisland_GNSS02 | 2023-10-24 15:52 | 760 | 521 | 261 (2) | 1.71 | 406 | 6.0 | 94 (60-98) | 8.9 / 12.5 | 0.66 / 1.36 (-0.45) | - | - | -0.0, -0.5 (25) |
+| HKisland_GNSS03 | 2023-10-24 15:36 | 534 | 355 | 355 (1) | 1.72 | 331 | 8.9 | 96 (60-100) | 12.1 / 18.2 | 0.66 / 1.39 (+0.05) | - | - | -0.0, -0.0 (21) |
+| HKisland_GNSS_Evening | 2023-10-24 17:43 | 2230 | 1923 | 385 (5) | 3.39 | 1278 | 3.0 | 92 (60-96) | 4.9 / 6.6 | 0.55 / 1.09 (+0.15) | - | - | +0.8, -0.5 (22) |
+
+Totals: 24,126 images with truth; **5,001 new queries** (AM 1,303 without AMtown01; HKairport 1,651; HKisland 2,047).
+All runs of one area fly the same waypoints at three speeds (AM: 4 / 8 / 12 m/s; HK: 3 / 6 / 9 m/s). The HK "GNSS"
+runs are a second campaign one year later (October 2023 against November / December 2022) with a dusk run each.
+
+### 3.3 Checks of the truth
+
+| Check | Result |
+|---|---|
+| AMtown01: UAVScenes pose against our bag truth (RTK + 100 Hz attitude + mount phi 179.3 deg + shifts), 12,944 frames (`scripts/aerial/uavscenes_check.py`) | camera heading -0.03 deg median (MAD 0.08 deg, 5-95%: -0.32..+0.44 deg); the pixel of our levelled-image origin lands 0.98 m median (95%: 1.78 m) from our truth; UAVScenes tilt is 1.27 deg larger: the mount tilt that our `shift_q` (1.7 m at 80 m) stands for |
+| AMtown01: same per query (476), loader against `aerial/data.Frames` (`scripts/aerial/uavscenes_vs_bag.py`) | heading -0.03 deg median, 95% within 0.45 deg; height above ground equal (0.002 m median); the levelled-image origins differ by 2.7 m because the two truths level differently (with and without the mount tilt), as expected |
+| ORACLE: levelled frame against the satellite tiles on this machine (`google_sat` zoom 19) at the true pose, gradient correlation within +-20 m, 40 frames per run (`scripts/aerial/oracle_overlay.py`, figures `data/work/demos/aerial_datasets/oracle/fig/`) | AMtown01 (-0.74, -0.20) m, spread 0.9 m, 33 of 40 confident; with the bag truth the lead's RoMa offset was (-1.34, -0.62) m and the two truths differ by the footprint shift (0.57, 0.15) m: (-0.77, -0.47) expected, (-0.74, -0.20) measured. **AMtown02 (-1.66, -2.12) m and AMtown03 (-1.63, -2.08) m: the same 2 m north shift in both** (earlier runs of the same morning, probably another set-up of the mobile RTK base). AMvalley01-03: (+1.0..+1.1, -0.7..-1.1) m, fewer confident frames (12-23 of 40) |
+| Between runs over the same ground, no tiles (`scripts/aerial/cross_run.py`) | AMtown02 and AMtown03 against AMtown01: (+0.5, +2.0) m, the same shift as against the tiles. AMvalley, HKairport and HKisland runs (including the October 2023 runs and the dusk runs) against the first run of the area: 0.0-1.0 m median, 90% within 1.0-3.6 m |
+| By eye: overlays on the tiles | AMtown02 / AMtown03: roofs and roads continue across the checkerboard; AMvalley01 frame 1103: **does not fit one similarity**: the ground under the drone is 124 m away, the valley floor at the image edge much further (height above ground 40-150 m within a run) |
+
+Consequences for the evaluation (proposals, not done): (1) the satellite map needs a georeference offset per RTK
+session like `demos/aerial/sat/sat_shift.json` (measured with the truth, as for AMtown01): AMtown02/03 about 2.7 m
+from AMtown01, inside the 10 m found radius but not negligible for 5 m; (2) AMvalley is a relief stress test: a
+similarity front-end needs the LiDAR or an elevation model to make the query an orthophoto first.
+
+### 3.4 Built-up share
+
+Microsoft building footprints in the image footprint at the true pose (`scripts/aerial/seq_stats.py`, AM only): AMtown
+runs median 9-10 buildings per query (20-42 queries with none); AMvalley median 0 (about half of the queries with
+none, 16 or fewer with 10 or more). By eye (contact sheets `data/work/demos/aerial_datasets/fig/<seq>_sheet.jpg`):
+HKairport = runway, apron, car parks, a few club buildings, roads and much forest (structures in about a third of the
+frames; green grass in October 2023, brown in December 2022); HKisland = rocky islets, sea and one building complex
+(sea covers about half of most frames). **Only AMtown is a village; none of the new areas is urban.**
+
+VPAIR_PLACEHOLDER
+
+## 5. Boxes for the satellite map (for the lead; no tile was downloaded)
+
+`scripts/aerial/tile_boxes.py` (output `data/work/demos/aerial_datasets/tile_boxes.json`): flight box = cruise camera
+positions plus 150 m; the 25 / 100 / 625 km2 maps are squares centred on the flight box. Counts are zoom-19 XYZ tiles
+(256 px; 0.229 m per pixel in Armenia, 0.276 m in Hong Kong).
+
+| Area (runs) | Flight box lat0, lon0, lat1, lon1 | Flight box in local ENU (m) | Tiles: flight | 25 km2 | 100 km2 | 625 km2 | Already on this machine |
+|---|---|---|---|---|---|---|---|
+| AMtown (01-03) | 39.91810, 44.82149, 39.92608, 44.83512 | cameras E -150..715, N -61..525 (AM frame) | 340 | 7,482 | 29,412 | 182,756 | all (inside the 2,460 km2 map, x 327003-327857, y 198205-199059) |
+| AMvalley (01-03) | 39.94251, 44.88949, 39.94916, 44.90237 | cameras E 5663..6463, N 2653..3091 (AM frame) | 247 | 7,569 | 29,241 | 182,756 | all |
+| HKairport (7 runs) | 22.41344, 114.03982, 22.41837, 114.04620 | cameras E -156..199, N -178..69 (HKairport frame) | 90 | 5,184 | 20,306 | 126,025 | none |
+| HKisland (7 runs) | 22.20268, 114.25679, 22.20924, 114.26240 | cameras E -150..128, N -182..240 (HKisland frame) | 99 | 5,112 | 20,306 | 125,670 | none |
+| Both HK areas in one map (flight boxes + 12.5 km) | 22.09039, 113.91845, 22.53066, 114.38377 | 49.0 km x 47.9 km = 2,347 km2 | - | - | - | - | 471,226 tiles |
+
+Notes: the 625 km2 square around HKairport reaches 22.53 N and holds a large part of Shenzhen (dense city); the
+square around HKisland is about half sea. The two HK areas are 30 km apart, so a 2,347 km2 HK map like the AM one
+holds both.
+
+
+## 6. Split proposal (E3, for the user's decision; nothing was run)
+
+AMtown01 stays as it is (tune and report parts). Proposal A:
+
+| Set | Runs | Queries | Why |
+|---|---|---|---|
+| Development | AMtown02; AMvalley01; HKisland01 + HKisland_GNSS01 | 240 + 405 + 212 + 211 = 1,068 | one run of each kind of ground (village, valley with relief, coast) and of each RTK set-up / year, so that values are not tuned to the village |
+| Locked (final report only) | **the whole HKairport area (7 runs incl. dusk)**; AMtown03; AMvalley02, AMvalley03; HKisland02, 03, GNSS02, GNSS03, GNSS_Evening | 1,651 + 208 + 450 + 1,624 = 3,933 | one complete area never seen; unseen speeds, the strongest tilt (AMtown03: 13 deg median), the second season and the dusk runs of the dev areas |
+
+Alternative B: develop on HKairport01 and HKairport_GNSS01 instead of the HKisland runs, and lock the whole HKisland
+area (it is mostly sea and rock, so it would be a weak final test of a building-based front-end; HKairport has more
+structures). In both, the queries of a locked run are not opened (no figure, no count) before the final run.
+
+
 
 ## 7. Needs the user
 
@@ -83,3 +206,47 @@ PREPARED_PLACEHOLDER
 | Pix4D example projects | Registration for a trial; terms: training only | https://support.pix4d.com/hc/en-us/articles/360000235126 |
 | QD01 / QD02, CMHUAV, Denver flights of arXiv 2609.28225 | No public download found; would need an e-mail to the authors | see table 1.1 |
 | Satellite tiles for the Hong Kong areas | Lead only (boxes and counts in section 5) | - |
+
+## 8. Commands
+
+From the worktree root; `M="scripts/tools/mem_run.sh 6 env -u PYTHONPATH uv run python"`.
+
+```
+# downloads (one file at a time, resumable; never past a refusal)
+curl -f -L -C - -o /media/leonard/T9/ellipse-recog/datasets/uavscenes/interval5_CAM_LIDAR.zip \
+  https://huggingface.co/datasets/sijieaaa/UAVScenes/resolve/main/interval5_CAM_LIDAR.zip
+curl -f -L -C - -o /media/leonard/T9/ellipse-recog/datasets/vpair/vpair.zip https://ltc.cvg.cit.tum.de/vpair/vpair.zip
+scripts/aerial/fetch_mars_lvig.sh AMtown02 AMtown03       # MARS-LVIG bags (Google Drive; refused on 2026-11-26)
+scripts/aerial/fetch_uav_visloc.sh 01 02 ...              # UAV-VisLoc v2 flights (Zenodo; slow)
+env -u PYTHONPATH uv run python scripts/aerial/remote_zip.py URL --list   # read an archive listing by range requests
+
+# MARS-LVIG via UAVScenes: pose and RTK tables (range requests, 167 MB), frame tables, checks
+env -u PYTHONPATH uv run python scripts/aerial/remote_zip.py \
+  https://huggingface.co/datasets/sijieaaa/UAVScenes/resolve/main/interval5_CAM_LIDAR.zip \
+  --out data/datasets/mars_lvig/uavscenes_meta --get-list <member list>
+$M scripts/aerial/prep_uavscenes.py AMtown01 AMtown02 AMtown03 AMvalley01 AMvalley02 AMvalley03 HKairport01 ...
+$M scripts/aerial/uavscenes_check.py          # UAVScenes pose against the AMtown01 bag truth
+$M scripts/aerial/uavscenes_vs_bag.py         # loader against aerial/data.Frames on the AMtown01 queries
+$M scripts/aerial/oracle_overlay.py AMtown02 --n 40 --figs 3      # ORACLE: against the satellite tiles
+$M scripts/aerial/cross_run.py AMtown02 AMtown01 --n 40           # between runs, no tiles
+$M scripts/aerial/seq_stats.py AMtown02 ...   # footprint buildings per query (AM)
+$M scripts/aerial/contact_sheet.py HKairport01
+$M scripts/aerial/tile_boxes.py               # boxes and tile counts
+
+# VPAIR
+$M scripts/aerial/prep_vpair.py --check 60
+```
+
+Loader use: `from ellipse_recog.aerial.uavscenes import SeqFrames; F = SeqFrames('AMtown02'); qs = F.queries();
+img, valid, nad = F.query_image(i, None, 0.25, F.agl[i]); R, t, s = F.true_similarity(i, None, 80.0)` (VPAIR:
+`from ellipse_recog.aerial.vpair import VpairFrames`). Tests: `tests/test_aerial_uavscenes.py`, `tests/test_aerial_vpair.py`.
+
+## 9. What was not done
+
+- No method, baseline or engine run on the new data; `src/ellipse_recog/core/` unchanged; no satellite or map tile
+  downloaded (the oracle checks read only the tiles already under `data/datasets/mars_lvig/AMtown01/maps/google_sat`).
+- The MARS-LVIG bags (10 Hz frames, raw attitude, raw GNSS) were not downloaded (quota); the UAVScenes 2 Hz frames
+  replace them for this task. The "Featureless" sequences are not in UAVScenes.
+- UAV-VisLoc, AerialVL, OrthoLoC, AnyVisLoc: surveyed, not prepared (reasons in sections 1-2).
+- The building footprints of Hong Kong were not fetched (built-up share there is by eye only).
+- No orthorectification of the AMvalley queries (the LiDAR would allow it).
