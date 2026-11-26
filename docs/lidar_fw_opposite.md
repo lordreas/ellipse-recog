@@ -428,3 +428,52 @@ Commands (from the worktree root; `export WORK_ROOT=/home/leonard/git/ellipse-re
     for k in 0 1 2; do OMP_NUM_THREADS=1 scripts/tools/mem_run.sh 4 env -u PYTHONPATH uv run python \
         scripts/limits/fo_check.py --runs l512-tune l512-tune-ctl --N 128 --order tail --tag c2 \
         --prm '{"shape_lr": "default"}' --part $k/3 & done
+
+## 13. Held-out run (pre-registered 2026-11-26, before any held-out scan is run)
+
+Approval: the user, 2026-11-26 ("go ahead with points 3 and 4"; point 4 = this run), passed on by the coordinator.
+One run. No value is changed after a look at the results; a technical fault that forces a re-run is reported exactly.
+The values are those of section 10, frozen on the tuning part:
+
+- **Reference:** `ours_gpu_tri_comb_lv2o3` of `configs/limits/lv_ho_fw.toml` (the reference with the object check),
+  its own `localize`, values unchanged.
+- **Lists:** the reference values with `engine.query_cap = 4096`; all candidates (no candidate cap); 512 bins in the
+  stable choose order, verified in batches of 64 (`fo_lib.Fw.lists`).
+- **Check:** the best 64 groups of the list in tail order; check c1 with `fo_check.DEFAULTS` as committed (no option);
+  answer = the hypothesis with the highest score2, at its refined pose, if score2 > **161.64**.
+- **Union:** the reference's answer where it answers, else the check's.
+- **Two scans:** else the check's best hypothesis, if the check's best hypothesis of the latest EARLIER scan of the
+  same drive at least 200 m back by the wheel odometry (at most 300 m) agrees with it after the odometry motion within
+  2 m + 2% of the distance and 5 deg (planar). Wheel odometry of docs/lidar_seq.md (`ls/ls-odo-fw.csv`; set E: the same
+  calibration, `fo_twoscan.gse_odometry`). Partners: all scans of the drive. For the opposite drive this includes the
+  1,000 tuning scans with their hypotheses of the same variant (`d1q4k-tune` lists, check c1).
+- As on the tuning part, the lists and the check run on every scan, so that every scan has a first hypothesis for the
+  two-scan rule; the answer of a scan the reference answers stays the reference's.
+
+**Scan lists** (`data/work/demos/limits/tables/fo-ho-scans.csv`, column `group`; written from the per-scan table
+`fw-direction-perscan.csv` and the queries of `runs/lv-ho-gs-test`):
+- `ho`: the 4,790 scans of `boreas-2025-08-13-07-54` not in the tuning part (FB 588, FC 3,955, FE 247; by distance to
+  the map drive 0-15 m 588, 15-30 m 954, 30-50 m 3,001, over 50 m 247);
+- `sameall`: all 5,679 scans of `boreas-2025-08-13-11-52` (FA; 517 of them were the guard sample);
+- `gse`: the 615 scans of Glen Shields set E (not in the map: every answer is a wrong place);
+- `fn`: the 5,178 scans of FN (ten Glen Shields drives against the freeway map; labelled by the truth like every
+  other scan; no in-map label by distance).
+
+**Control:** `ho` and `sameall` against the map without the objects within 300 m (horizontal) of each scan's truth
+(`Fw.lists(removed=...)`, as on the tuning part). Step 1 cannot run the reference's own `localize` on a reduced map;
+it is replaced by the engine's decision with the object check on the first 8 groups of control lists with the
+reference values (stable order, no candidate cap; on the tuning part this rule gave 350 against the reference's 354
+found and 0 control answers). Steps 2 and 3 as declared, on the control lists. Every control acceptance is false.
+
+**Report:** always per direction. Opposite: per distance band and per 5 km of the drive; found / near / wrong place /
+no answer for the reference and for the variant on the same scans, the single-scan form (reference, else the check)
+and the full form (then two scans), the answers of each step, the control answers per step, the guards, the time per
+scan (GPU part and the check on the processor). Same direction: the same columns. Per-scan tables
+`tables/fo-ho-<group>.csv`.
+
+**Expectation (from the tuning part, section 10):** opposite direction, 30-50 m band: 65-70% found, 0 wrong place.
+
+**Commands:** `bash scripts/limits/fo_ho_run.sh gpu`, `bash scripts/limits/fo_ho_run.sh check`,
+`env -u PYTHONPATH uv run python scripts/limits/fo_ho_eval.py`. The pipeline was tested before this commit on the
+first 30 tuning scans: the lists equal those of `d1q4k-tune` (candidates, groups, poses) and the evaluation equals
+the tuning table `fo-f2c-check-d1-n64.csv` scan by scan; the test files were deleted.

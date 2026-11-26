@@ -74,7 +74,7 @@ def ref_row(F, q, est, rc, in_map: bool) -> dict:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--set', required=True, choices=['tune', 'same', 'gse'])
+    ap.add_argument('--set', required=True, choices=['tune', 'same', 'gse', 'ho', 'sameall', 'fn'])
     ap.add_argument('--tag', default='l512')
     ap.add_argument('--B', type=int, default=512)
     ap.add_argument('--control', action='store_true', help='not-in-map control: objects within --remove-m removed')
@@ -83,10 +83,12 @@ def main():
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--no-objcount', action='store_true')
     ap.add_argument('--no-ref', action='store_true', help='skip the reference (variants of the lists only)')
+    ap.add_argument('--ref-only', action='store_true', help='the reference only (no lists)')
+    ap.add_argument('--keep-parts', action='store_true', help='keep the chunk files after the merge')
     ap.add_argument('--cap', type=int, default=0, help='candidate cap of the lists (0: none)')
     ap.add_argument('--tweak', default='', help='JSON: method values to override (dotted keys), a variant')
     a = ap.parse_args()
-    if a.control and a.set != 'tune':
+    if a.control and a.set not in ('tune', 'ho', 'sameall'):
         raise SystemExit('the control is defined for the tuning scans')
     out_dir = L.OUT / 'runs'
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -132,7 +134,8 @@ def main():
                 rc = F.be.run_compact(np.asarray(x, np.float64), keep=True)
                 row.update(ref_row(F, q, est, rc, in_map))
                 del rc
-            Ls = F.lists(x, a.B, T_true=T if in_map else None, removed=removed, cap=a.cap or None)
+            Ls = {} if a.ref_only else F.lists(x, a.B, T_true=T if in_map else None, removed=removed,
+                                                cap=a.cap or None)
             for k in ('candidates', 'candidates_kept', 'fits', 'bins', 'chosen', 'ms', 'ms_lookup', 'ms_vote',
                       'ms_choose', 'ms_verify', 'votes_true', 'n_more', 'rank_chosen', 'oc_pairs', 'oc_count'):
                 if k in Ls:
@@ -196,6 +199,9 @@ def main():
         print(f'{name}: {done}/{len(Q)} scans, chunk {time.time() - t_chunk:.0f} s, lists median {ms:.0f} ms',
               flush=True)
     merge(name, parts)
+    if not a.keep_parts:                               # the merged files hold everything
+        for p in parts:
+            p.unlink(missing_ok=True)
 
 
 def merge(name: str, parts) -> None:

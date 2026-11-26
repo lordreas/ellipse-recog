@@ -6,8 +6,10 @@ its own ``localize``; the variants call the stages of ``gpu/backend_tri.TripleBa
 ``oracle_*`` and the labels; the decisions and checks of a variant read the query objects, the map and the group lists.
 
 Query sets (``queries``): 'tune' (the tuning part of the split, 1,000 scans), 'same' (guard: every 11th scan of the
-same-direction drive, 517 scans), 'gse' (guard: the 615 not-in-map scans of Glen Shields set E). Nothing else of the
-opposite direction is loaded by this module (held out).
+same-direction drive, 517 scans), 'gse' (guard: the 615 not-in-map scans of Glen Shields set E). The held-out run
+(declared in docs/lidar_fw_opposite.md, section 13; approved 2026-11-26) adds 'ho' (the 4,790 scans of the opposite
+drive that are not in the tuning part), 'sameall' (all 5,679 scans of the same-direction drive) and 'fn' (the 5,178
+scans of set FN, Glen Shields drives against the freeway map).
 """
 from __future__ import annotations
 
@@ -67,11 +69,29 @@ def same_table():
     return fa.iloc[::11].reset_index(drop=True)
 
 
+HO_KINDS = ('ho', 'sameall', 'fn')
+
+
+def ho_table(kind: str):
+    """Scan lists of the held-out run (docs/lidar_fw_opposite.md, section 13), in drive order."""
+    d = perscan()
+    if kind == 'ho':
+        q = d[d.sequence == QDRIVE]
+        q = q[~q.uid.isin(set(tune_table().uid))]
+    elif kind == 'sameall':
+        q = d[d.sequence == SDRIVE]
+    elif kind == 'fn':
+        q = d[d.set == 'FN']
+    else:
+        raise ValueError(kind)
+    return q.sort_values(['sequence', 'lidar_stamp']).reset_index(drop=True)
+
+
 def queries(kind: str) -> list[dict]:
     """[{uid, set, x (N, 3) float64 query objects, T (4, 4) truth (evaluation only), s, near_map_m}]"""
     from ellipse_recog.cross import data as D
-    if kind in ('tune', 'same'):
-        t = tune_table() if kind == 'tune' else same_table()
+    if kind in ('tune', 'same') + HO_KINDS:
+        t = tune_table() if kind == 'tune' else (same_table() if kind == 'same' else ho_table(kind))
         P = D.Pack.load('fw')
         at = {u: i for i, u in enumerate(P.uid)}
         out = []
