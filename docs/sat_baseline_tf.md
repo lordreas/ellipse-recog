@@ -23,8 +23,10 @@ Unmanned aerial vehicle = UAV; Global Navigation Satellite System = GNSS.
   map's Delaunay triangulation; the true 100 m bin gets 0-1 votes against chance maxima of 2-5. Time 12 ms (25 km2)
   to 437 ms (2,460 km2) per query, 0.85 MB of GPU memory per km2.
 - **Their landmark type on our data (extra).** Microsoft building footprints as the map and the drone building
-  patches of strips of up to 21 images as the query: 27 / 26 / 7 / 1 found (48 / 47 / 13 / 1 within 100 m) at
-  25 / 100 / 625 / 2,460 km2. BLD_SUMMARY
+  patches of strips of up to 41 images (median 56 buildings, as many as their flight maps) as the query: 31 / 30 / 13
+  / 2 found (50 / 49 / 15 / 3 within 100 m) at 25 / 100 / 625 / 2,460 km2, every control query answered. Same cause:
+  31-46% of the drone buildings have a map building within 5 m, 1-2 query stars per strip have their true central
+  triangle in the map, none the whole star.
 - **T3 not possible** (their data is not public).
 - **Same idea, different groups.** Both vote with poses from matched triangles of point landmarks. Their triangles
   come from one Delaunay triangulation, which breaks when landmarks are missing or extra; our triples (each anchor with
@@ -37,8 +39,8 @@ Unmanned aerial vehicle = UAV; Global Navigation Satellite System = GNSS.
 | TF on our corners (faithful, no shape) | Harris corners, 4,810 per km2 | tune, 204 single images | 25 km2 | none | 21 (within 100 m: 25) | 21 / 180 / 0 (no rule) | 204 of 204 | 12 ms (RTX 5090) | 0.02 GB GPU |
 | same | same | same | 625 km2 | none | 6 (6) | 6 / 198 / 0 | 204 | 104 ms | 0.53 GB |
 | same | same | same | 2,460 km2 | none | 3 (3) | 3 / 201 / 0 | 204 | 437 ms | 2.08 GB GPU (0.85 MB per km2) |
-| TF on buildings (their landmark type, no shape) | Microsoft footprints / drone building patches, strips of up to 21 images | tune, 204 strips | 25 km2 | none | 27 (48) | 27 / 160 / 0 | 204 | about 0.2 s (not timed apart) | 0.2 MB GPU |
-| same | same | same | 2,460 km2 | none | 1 (1) | 1 / 203 / 0 | 204 | same | 13 MB GPU |
+| TF on buildings (their landmark type, no shape) | Microsoft footprints / drone building patches, strips of up to 41 images | tune, 204 strips (not causal) | 25 km2 | none | 31 (50) | 31 / 154 / 0 | 204 | not timed apart | 0.2 MB GPU |
+| same | same | same | 2,460 km2 | none | 2 (3) | 2 / 201 / 0 | 204 | not timed apart | 13 MB GPU |
 | Ours (reference, `docs/sat_noimg_report.md`, `docs/sat_scaling.md`) | Harris corners | tune, 204 single images | 25 km2 | none | 178 (first after vote and count) | decision not run at this size | - | 28 ms | 0.16 GB GPU |
 | Ours | same | same | 2,460 km2 | none | 178 after the second check (97 before it) | 163 / 0 / 39, 2 near (causal union; 177 with a later view) | 0 of 204 | 3.06 s + 0.8 s check | 15.2 GB GPU resident (6.2 MB per km2), 2.9 MB per km2 disk |
 
@@ -74,8 +76,9 @@ Full text read (8 pages, `data/work/demos/aerial/baselines/tf/ext/paper/tf_2609.
 
 ### 1.2 Code and data
 
-- **Code: not public.** The repository `ariarobotics/aerial_urban_localization` (linked from the arXiv page of the
-  ARIA lab; last change 26 Sep 2026) holds only the project web page, a video and three figures. Its README says:
+- **Code: not public.** The repository `ariarobotics/aerial_urban_localization` (in the GitHub organisation of the
+  authors' ARIA lab, linked from the project page; last change 26 Sep 2026; read 2026-11-26) holds only the project
+  web page, a video and three figures. Its README says:
   "we are not publicly releasing the research code"; "The research implementation, evaluation datasets, and
   manuscript PDF are not included in this repository"; access by e-mail to the first author, "case-by-case"; "All
   rights reserved". The project page has no data link. The paper has no code or data statement.
@@ -214,7 +217,23 @@ The chain from corners to votes (means per query unless stated; a vote is weight
   the 99 / 35 / 26 / 21 / 14 / 10 / 4 queries that have a candidate within 100 m (25 to 2,460 km2).
 
 **Repeatability sweep (ORACLE query):** the map corners inside the true footprint, each kept with probability p (the
-others replaced by random points of the footprint, so the count stays), Gaussian noise 0.5 m. SWEEP_TABLE
+others replaced by random points of the footprint, so the count stays), Gaussian noise 0.5 m; same values
+(k_top 30, m_min 1, tau 5 m); `results/tf-synth<p>s05-s<P>-k30-m1-t5.csv`. Found (10 m and 5 deg) at 25 / 100 /
+625 / 2,460 km2, and the ORACLE chain per image:
+
+| Kept share p | Corners within 2 m | Query stars with true central triangle / whole star | Found at 25 / 100 / 625 / 2,460 km2 | True bin first (25 km2) |
+|---|---|---|---|---|
+| 1.0, no noise (identity) | 70.4 | 106.6 / 85.0 | 204 / 204 / 204 / 204 | 204 |
+| 0.7 | 50.0 | 23.3 / 2.89 | 69 / 54 / 30 / SW07 | 18 |
+| 0.5 | 36.9 | 7.9 / 0.24 | 5 / 5 / 1 / SW05 | 2 |
+| 0.3 | 24.0 | 1.8 / 0.01 | 2 / 0 / 1 / SW03 | 1 |
+| real query corners (31% within 2 m) | 22.2 | 3.5 / 0.16 | 21 / 8 / 6 / 3 | 4 |
+
+The method needs most landmarks to repeat: at 70% repeated corners it finds a third of the images at 25 km2 and 15%
+at 625 km2; at 50% it is near zero. By the true central triangles (3.5 per image) the real corners sit between
+p = 0.3 and p = 0.5; their found count at 25 km2 (21) is above both (not examined; their position noise may be below
+0.5 m, and their extra corners are not uniform). Our method works at this repeatability because a triple needs only
+its own three corners.
 
 ### 2.5 Time and memory
 
@@ -271,7 +290,24 @@ k_top = 100, m_min = 1, tau = 20 m (`results/tf-bld10-s<P>-k100-m1-t20.csv`):
 
 The building map is small near the flight (2,221 stars in the 25 km2 piece), so at 25-100 km2 the best 20 bins of
 100 m hold the true area for 125 queries by their sheer share of the built-up area; the MNN-Jaccard choice then picks
-it for 47-48. BLD20_TEXT
+it for 47-48.
+
+All three strip lengths, each with its own values chosen by the rule (per-query files
+`results/tf-bld3-s<P>-k3-m1-t20.csv`, `tf-bld10-s<P>-k100-m1-t20.csv`, `tf-bld20-s<P>-k0-m1-t10.csv`; k_top 0 = all
+matches kept); found (within 100 m) at 25 / 100 / 225 / 400 / 625 / 1,225 / 2,460 km2; every control query is answered:
+
+| Strip | Frames / buildings per query (median) | Values (k_top, m_min, tau) | Found | Within 100 m | Repeated within 5 m | True central triangles / whole stars per query |
+|---|---|---|---|---|---|---|
+| +-3 | 7 / 18 | 3, 1, 20 m | 15 / 17 / 10 / 10 / 5 / 5 / 3 | 18 / 18 / 10 / 10 / 5 / 5 / 3 | 8.5 of 18.7 | 1.1 of 20.8 / 0 |
+| +-10 | 21 / 37.5 | 100, 1, 20 m | 27 / 26 / 15 / 15 / 7 / 1 / 1 | 48 / 47 / 24 / 26 / 13 / 4 / 1 | 14.2 of 37.1 | 1.8 of 55.0 / 0 |
+| +-20 | 33 / 56.5 | all, 1, 10 m | 31 / 30 / 16 / 16 / 13 / 12 / 2 | 50 / 49 / 26 / 26 / 15 / 13 / 3 | 17.9 of 58.4 | 1.8 of 96.5 / 0 |
+
+With +-20 frames the query holds as many buildings as their flight maps (30-133), and the building map of 625 km2
+(20,459 buildings) is as large as their 6 km maps of flights 1 and 3 (18,711 and 17,987): there they localise 7 of 7
+flights within 100 m, here 15 of 204 strips are within 100 m. The cause is again the repeatability (31-46% of the
+drone buildings have a map building within 5 m; 1-2 true central triangles per query, no whole star), made worse here
+by single-frame patches without their mask fusion and pose graph, no shape numbers, another segmentation network and
+the Global ML footprints of a rural area.
 
 The same failure as with corners: of 37 buildings per strip (k = 10) 14 have a map building within 5 m of their true
 place; 1.8 of 55 query stars have their central triangle in the map and none the whole star (82 of 204 queries have no
@@ -305,6 +341,9 @@ Different:
 | Target accuracy | 100 m | 10 m and 5 deg |
 | Largest map | 452 km2, 277,091 buildings | 2,460 km2, 11.8 M corners (43 times more landmarks) |
 
+In landmark count their largest map (277,091 buildings) equals our corners on about 58 km2; on 25 km2 (121,917
+corners) their matcher finds 21 of 204 single images, ours puts the true place first for 178.
+
 ## 6. Caveats
 
 - Re-implementation from the paper; their code is not public. The index, k_top, the rotational tolerance and tau are
@@ -313,7 +352,7 @@ Different:
   their ablation the shape numbers lift recall@1 from 3/7 to 7/7 at 9 km. A corner analogue (the corner direction
   against the triangle edges) was not tried.
 - Different query units: their benchmark query is a whole flight (30-133 buildings); ours is one image (71
-  corners), and section 3 uses strips of up to 21 (k = 10) or 41 (k = 20) images, with later frames (not causal).
+  corners), and section 3 uses strips of up to 7, 21 or 41 images (k = 3, 10, 20), with later frames (not causal).
 - Corners lie on a 0.5 m grid in the map: cocircular sets (for example the 4 corners of a rectangle) have no unique
   Delaunay triangulation; Qhull resolves them in one way, the query (not on that grid) in another.
 - The refinement uses 1 frame instead of 20; it changes found by at most 1 against the coarse candidate.
@@ -325,7 +364,8 @@ Different:
 
 Code: `src/ellipse_recog/aerial/baseline_tf.py`, `scripts/aerial/tf_map.py`, `tf_run.py`, `tf_eval.py`,
 `tests/test_baseline_tf.py`. No change under `src/ellipse_recog/core/`. Paper and the fetched pages:
-`data/work/demos/aerial/baselines/tf/ext/paper/` (PDF, text, arXiv page). Map stars:
+`data/work/demos/aerial/baselines/tf/ext/paper/` (PDF `tf_2609.28225.pdf`, text `tf.txt`, arXiv page `abs.html`,
+the repository README `repo_README.md`). Map stars:
 `data/work/demos/aerial/baselines/tf/map/` (corners: `tri.npy` 284 MB, `stars.npz` 2.46 GB) and `map_buildings/`. Runs:
 `data/work/demos/aerial/baselines/tf/runs/<tag>/s<P>[-nim].npz`, logs in `.../tf/logs/`. Tables (per query and
 summaries) in `data/work/demos/aerial/results/tf-*.csv` (P = number of pieces: 1, 4, 9, 16, 25, 49, 100 = 25 to

@@ -32,7 +32,7 @@ Steps (paper section in brackets):
   the position and heading.
 
 Pose convention (as the engine's lists): ``p_map = s R(head) q + t``; ``t`` = map position of the nadir point.
-No ground truth enters any function of this module except those named ``oracle_*`` (evaluation and diagnosis).
+No ground truth enters any function of this module (the ORACLE numbers are computed in scripts/aerial/tf_run.py).
 """
 from __future__ import annotations
 
@@ -394,23 +394,6 @@ def refine(q, head, t, mc: MapCorners, allowed, d_max: float = D_MAX, kq: int = 
     t2 = R @ np.asarray(t, np.float64)[:2] + dt
     dth = math.atan2(R[1, 0], R[0, 0])
     return float((head + dth + math.pi) % (2 * math.pi) - math.pi), t2, len(pi)
-
-
-# ---- ORACLE (evaluation and diagnosis only) ----------------------------------------------------------------------
-def oracle_true_triangles(qs: dict, q: np.ndarray, R, t, s, mx: np.ndarray, mtree, tri_index: dict,
-                          r_match: float = 2.0):
-    """ORACLE: for every query star, the map triangle that is its true counterpart (all three central vertices have
-    a map landmark within ``r_match`` of their true place, and these three form a map Delaunay triangle), else -1.
-    Also the repeated corners (bool per query landmark). ``tri_index``: dict sorted vertex triple -> triangle."""
-    p = s * (np.asarray(q, np.float64) @ np.asarray(R).T) + np.asarray(t)[:2]
-    d, j = mtree.query(p, k=1, distance_upper_bound=r_match)
-    rep = np.isfinite(d)
-    out = np.full(len(qs['tid']), -1, np.int64)
-    for k, cv in enumerate(qs['cv']):
-        if rep[cv].all():
-            key = tuple(sorted(int(j[c]) for c in cv))
-            out[k] = tri_index.get(key, -1)
-    return out, rep, j
 
 
 class Timer:
