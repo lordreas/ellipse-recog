@@ -34,13 +34,12 @@ def null_area(tag, out):
         a = np.cumsum(km2[sel])
         m = np.maximum.accumulate(bf[:, sel], axis=1)
         med = np.median(m, 0)
-        lo, hi = np.quantile(m, 0.1, 0), np.quantile(m, 0.9, 0)
-        ax.plot(a, med, color=col, label=lab + ' (median)')
-        ax.fill_between(a, lo, hi, color=col, alpha=0.2, label=lab + ' (10-90 %)')
+        hi = np.quantile(m, 0.9, 0)
+        ax.step(a, med, where='post', color=col, label=lab + ' (median)')
+        ax.step(a, hi, where='post', color=col, ls='--', lw=0.9, label=lab + ' (90 %)')
     ok = s_true >= 0
     ax.axhline(np.median(s_true[ok]), color='C2', label='score of the true place (median)')
-    ax.axhspan(np.quantile(s_true[ok], 0.25), np.quantile(s_true[ok], 0.75), color='C2', alpha=0.15,
-               label='score of the true place (25-75 %)')
+    ax.axhline(np.quantile(s_true[ok], 0.75), color='C2', ls='--', lw=0.9, label='score of the true place (75 %)')
     ax.set_xscale('log')
     ax.set_xlabel('map area (km2)')
     ax.set_ylabel('scan score (query corners on a map corner)')
@@ -53,18 +52,18 @@ def null_area(tag, out):
 
 def rank_scan_hash(tag, area, out):
     df = pd.read_csv(f'{LC.RES}/li-scan-{tag}-{area}.csv')
-    big = 3000
-    s = np.where(df.rank_hi >= 1, df.rank_hi, big)
-    h = np.where(df.hash_rank >= 1, df.hash_rank, big)
-    fig, ax = plt.subplots(figsize=(5.2, 5.0))
+    bh, bs = 2000, 1e6
+    s = np.where(df.rank_hi >= 1, df.rank_hi, bs)
+    h = np.where(df.hash_rank >= 1, df.hash_rank, bh)
+    fig, ax = plt.subplots(figsize=(5.6, 5.0))
     ax.scatter(h, s, s=10, alpha=0.6, label='query')
-    ax.plot([1, big], [1, big], color='0.5', lw=0.8, label='equal rank')
+    ax.plot([1, bh], [1, bh], color='0.5', lw=0.8, label='equal rank')
     ax.axvline(300, color='C3', lw=0.8, ls='--', label='rank 300')
     ax.axhline(300, color='C3', lw=0.8, ls='--')
     ax.set_xscale('log')
     ax.set_yscale('log')
-    ax.set_xlabel('rank of the true place, hash vote list (3000 = not in the list of 1,000)')
-    ax.set_ylabel('rank of the true place, scan (3000 = no true maximum)')
+    ax.set_xlabel('true place rank, hash vote (2000 = not in its 1,000)')
+    ax.set_ylabel('true place rank, scan (1e6 = no true maximum)')
     ax.set_title(f'True place: scan against hash vote ({area[1:]} km2)')
     ax.legend(fontsize=7)
     fig.tight_layout()

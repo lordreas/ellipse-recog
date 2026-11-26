@@ -49,6 +49,8 @@ def load_stats(path: str, valid_key: str, truth: bool = True):
     d['lh'] = lst['head'][:nq, :N]
     d['rt'] = np.stack([d['tx'], d['ty']], -1)
     d['rh'] = d['head']
+    if 'lsd' in d and 'llr_dd' not in d:              # g2_eval names lsd = llr_dd + llr_rev_dd
+        d['llr_dd'], d['llr_rev_dd'] = d['lsd'], np.zeros_like(d['lsd'])
     d.setdefault('scale', np.ones_like(d['head']))
     d.setdefault('c2', d.get('kmax', np.full_like(d['head'], np.nan)))
     return labelled(d, nq, N, truth)
@@ -143,7 +145,7 @@ def main():
         out = report(tag, d, c, a.scores or ['lsd', 'tail_d', 'tail_t', 'kmax'], a.N, fixed)
     else:
         d, c = G.load(a.name), G.load(a.name.replace('-s0-', '-s0-nim-'))
-        tag = a.name
+        tag = a.name[3:] if a.name.startswith('li-') else a.name
         out = report(tag, d, c, a.scores or ['lsd'], a.N, fixed)
     json.dump(out, open(f'{RES}/li-{tag}.json', 'w'), indent=1, default=float)
 

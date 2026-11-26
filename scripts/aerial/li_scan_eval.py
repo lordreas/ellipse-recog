@@ -66,13 +66,16 @@ def merged(tag, pieces, box, nq, keep=1000, cache=None):
     """Per query: maxima of the pieces (score desc; ties: piece order, then rank in the piece), restricted to the
     box; and the histogram of all maxima scores (pieces fully inside the box only, else from the kept maxima)."""
     S, X, Y, H, PC = [], [], [], [], []
-    hist = np.zeros((nq, 256), np.int64)
+    z0 = cache[pieces[0]] if cache is not None else load_piece(tag, pieces[0])
+    hbin = float(z0['hbin']) if 'hbin' in z0 else 1.0
+    hn = z0['hist'].shape[1]
+    hist = np.zeros((nq, hn), np.int64)
     ms = np.zeros(nq)
     msq = np.zeros(nq)
     exact = True
     for p in pieces:
         z = cache[p] if cache is not None else load_piece(tag, p)
-        s, x, y, h = z['score'][:nq], z['tx'][:nq], z['ty'][:nq], z['head'][:nq]
+        s, x, y, h = z['score'][:nq].astype(np.float64), z['tx'][:nq], z['ty'][:nq], z['head'][:nq]
         a, b = LC.piece_box(p)
         inside = box is None or (np.all(a >= box[0]) and np.all(b <= box[1]))
         if inside:
@@ -82,21 +85,24 @@ def merged(tag, pieces, box, nq, keep=1000, cache=None):
             s = np.where(ok, s, -1)
             exact = False                              # the histogram of a cut piece holds only its kept maxima
             for qi in range(nq):
-                hist[qi] += np.bincount(s[qi][s[qi] >= 0], minlength=256)[:256]
+                v = s[qi][s[qi] >= 0]
+                hist[qi] += np.bincount(np.minimum((v / hbin).astype(np.int64), hn - 1), minlength=hn)[:hn]
         S.append(s), X.append(x), Y.append(y), H.append(h), PC.append(np.full(s.shape, p))
         ms += z['ms_kernel'][:nq]
         msq += z['ms_query'][:nq]
     S, X, Y, H, PC = (np.concatenate(v, 1) for v in (S, X, Y, H, PC))
     o = np.argsort(-S, axis=1, kind='stable')[:, :keep]
     g = lambda a: np.take_along_axis(a, o, 1)  # noqa: E731
-    return dict(score=g(S), tx=g(X), ty=g(Y), head=g(H), piece=g(PC), hist=hist, ms=ms, msq=msq, hist_exact=exact)
+    return dict(score=g(S), tx=g(X), ty=g(Y), head=g(H), piece=g(PC), hist=hist, ms=ms, msq=msq, hist_exact=exact,
+                hbin=hbin)
 
 
-def ranks(hist, s):
-    """Rank of a score among the maxima: 1 + number strictly above (optimistic) and the number at or above
-    (pessimistic, includes the maximum itself)."""
-    above = np.array([hist[q, s[q] + 1:].sum() if s[q] >= 0 else -1 for q in range(len(s))])
-    ateq = np.array([hist[q, s[q]:].sum() if s[q] >= 0 else -1 for q in range(len(s))])
+def ranks(hist, s, hbin=1.0):
+    """Rank of a score among the maxima: 1 + number in higher histogram bins (optimistic) and the number in its bin
+    or higher (pessimistic, includes the maximum itself). Integer scores (bins of 1): exact up to ties."""
+    b = np.minimum(np.floor(np.asarray(s, np.float64) / hbin + 1e-9).astype(np.int64), hist.shape[1] - 1)
+    above = np.array([hist[q, b[q] + 1:].sum() if s[q] >= 0 else -1 for q in range(len(s))])
+    ateq = np.array([hist[q, b[q]:].sum() if s[q] >= 0 else -1 for q in range(len(s))])
     return np.where(s >= 0, above + 1, -1), np.where(s >= 0, ateq, -1)
 
 
@@ -159,8 +165,8 @@ def main():
         first_true = np.array([int(np.flatnonzero(tru[q])[0]) + 1 if tru[q].any() else -1 for q in range(a.nq)])
         best_false = np.array([m['score'][q, np.flatnonzero(wrong[q])[0]] if wrong[q].any() else -1
                                for q in range(a.nq)])
-        s_tm = orc.loc[np.arange(a.nq), 's_truemax'].to_numpy().astype(int)
-        r_lo, r_hi = ranks(m['hist'], s_tm)
+        s_tm = orc.loc[np.arange(a.nq), 's_truemax'].to_numpy().astype(np.float64)
+        r_lo, r_hi = ranks(m['hist'], s_tm, m['hbin'])
         hname, hbox = HASH[ar]
         hr = hash_rank(hname, hbox, frames, tt, th)
         hm = hash_rank(HASH_MERGED[ar], None, frames, tt, th) if ar in HASH_MERGED else np.full(a.nq, -2)
@@ -174,8 +180,8 @@ def main():
             hash_rank=hr, hash_rank_merged=hm, ms_kernel=m['ms'], ms_query=m['msq'], ms_kernel_ctrl=c['ms']))
         # one-view decision on the scan score: threshold = the largest control best score (all queries, in-sample;
         # and from the other half)
-        thr_all = int(df.ctrl_best.max())
-        thr_h = {h: int(df.ctrl_best[df.half == h].max()) for h in ('even', 'odd')}
+        thr_all = float(df.ctrl_best.max())
+        thr_h = {h: float(df.ctrl_best[df.half == h].max()) for h in ('even', 'odd')}
         df['thr_halves'] = np.where(df.half == 'even', thr_h['odd'], thr_h['even'])
         df['acc_all'] = df.best_score > thr_all
         df['acc_halves'] = df.best_score > df.thr_halves
@@ -228,7 +234,7 @@ def null_by_area(tag, nq, tt, th, frames):
     c = LC.piece_box(44)[1]
     order = sorted(range(LC.n_pieces()), key=lambda p: (float(np.hypot(*(0.5 * (LC.piece_box(p)[0] +
                                                                               LC.piece_box(p)[1]) - c))), p))
-    bf = np.full((nq, len(order)), -1)
+    bf = np.full((nq, len(order)), -1.0)
     km2 = np.zeros(len(order))
     for k, p in enumerate(order):
         z = np.load(f'{SCAN}/{tag}/piece_{p}.npz')
