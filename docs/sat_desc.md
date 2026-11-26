@@ -296,7 +296,37 @@ control answers there) before the 625 and 2,460 km2 runs.
 with the test off the wrapper reproduces the reference run on piece 44 in all 204 queries (all group arrays equal:
 counts, votes, bin keys, poses, candidates, true-bin votes and ranks).
 
-D4A_TABLE
+Variants (test rule `min`: every corner pair of a candidate must pass; threshold of 1/k of the chance pairs per pair,
+`desc/thr_sp50_m32.json`): `f8` / `f16` = the standard vote plus the test at 1/8 / 1/16; `f8h30` = plus a wider
+lookup (3.0 m, candidate direction test 15 deg); `f8t16` = plus 16 query neighbours and a query cap of 16,384;
+`d12f8` = the dense corners (12,000 per km2) as the landmarks of the triples (map pieces of
+`big_d_harris05_d12k_ow4_z19` built with the same rules: 4.0-4.2 million triples per piece against 1.85 million), the
+dense query corners, the test at 1/8; `d12off` = the same without the test. The lists are then ordered as before
+(tail of the count) and by the descriptor count of 4.1 (1/64). 100 km2 (pieces 44, 45, 54, 55), tune, 204 queries:
+
+| Variant | Candidates after the direction test (per query, 4 pieces) | Voting candidates | Votes of the true bin (median) | True bin verified (flight piece) | True place in the list of 1,000 | Tail order: first / best 20 | Descriptor count order: first / best 20 | Time per query (4 pieces, ms, shared GPU) |
+|---|---|---|---|---|---|---|---|---|
+| reference (stored run) | 4.64 M | 4.64 M | 32 | 191 | 187 | 161 / 187 | 186 / 187 | 390 (piece 44: 97.5 ms, wrapper with the test off) |
+| **f8** | 4.64 M | **0.045 M** | 30 | **203** | **200** | **185 / 200** | **197 / 200** | 380 (test: 8 ms) |
+| f16 | 4.64 M | 0.011 M | 29 | 203 | 200 | 182 / 199 | 197 / 200 | 182 (test: 3 ms) |
+| **d12f8** | 39.9 M | 0.36 M | 66 | **204** | **203** | **196 / 203** | **203 / 203** | 552 (test: 19 ms) |
+D4A_MORE
+
+- **The test in the vote recovers the true places that the vote lost** (H1): with f8 the true bin of the flight piece
+  is verified for 203 queries instead of 191, and the true place enters the list for 200 instead of 187 (13 gained,
+  none lost: frames 9541, 9566, 9641, 9666, 10366, 10416, 12066, 12141, 12166, 12216, 12241, 12791, 12891; still
+  missing 9516, 9591, 10391, 12191). The chance bins no longer crowd the 512 verified bins of a piece; the true
+  bin keeps 30 of its 32 votes.
+- The test keeps about 1% of the candidates after the direction test (4.64 M -> 45,000 at 1/8; 11,000 at 1/16), less
+  than an independent test of three pairs would (1/512 at 1/8): the corner tests of one chance candidate are
+  correlated (look-alike structure), as D3 assumed possible.
+- **The dense corners become usable as triples** (H1 (a)): with the test, triples of the 12,000 per km2 corners have
+  66 true votes (5,000 per km2: 30) and verify the true bin for all 204 queries; the list holds the true place for
+  203 and the descriptor count puts it first for 203 (the 204th, frame 12891, is the known near answer with a heading
+  error above 5 deg). Cost: 10 times the lookup candidates of today, 8 times the voting candidates of f8, 2.2 times
+  the map triples.
+- The time per query hardly changes with f8 (the lookup of all candidates dominates the stage; the test itself costs
+  8 ms per query for 4 pieces); the descriptor in the lookup key (H4) would remove that work, not built.
 
 ## 5. D5: verdict
 
