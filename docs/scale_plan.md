@@ -1559,3 +1559,23 @@ carry the place for 154 of 203 queries in 100 tiles.
   AMtown02 / 03 (covered by the present map) and other areas; the agent downloads no tiles and reports the boxes;
   the lead downloads the tiles (the user asked for this on 2026-11-26: "can you then build the satellite tile
   dataset yourself?"). A split into a development set and a locked set is proposed to the user.
+
+## 10.40 More nadir datasets prepared (2026-11-26)
+
+Report: [aerial_datasets.md](aerial_datasets.md) (agent "datasets", merged). No method was run on the new data and
+no tile was downloaded. The lead checked the query counts (5,001 new MARS-LVIG queries in 19 runs, 301 VPAIR queries)
+and one truth overlay (AMtown02 frame 673 on the existing tiles: the drone image and the satellite image agree).
+
+- Source: UAVScenes (ICCV 2025, Hugging Face, CC BY-NC-SA 4.0) re-publishes every 5th frame of all 20 MARS-LVIG
+  camera runs with a camera pose per frame; the MARS-LVIG bags themselves are behind a Google Drive quota.
+- Prepared: AMtown02 / 03 (240 / 208 queries; same village as AMtown01, inside the 2,460 km2 map), AMvalley01-03
+  (855; inside the map; almost no buildings; height above ground 40-150 m inside one run), HKairport x 7 (1,651;
+  airfield in forest), HKisland x 7 (2,047; rocks and sea), VPAIR (301 queries in 11 segments of 10 km; Bonn to
+  Eifel at 300-400 m; about a third urban).
+- Truth: AMtown02 / 03 are offset by about 2 m against the tiles (a shift per RTK session; the evaluation needs one
+  satellite offset per session). Runs of one area agree within 0-1.1 m.
+- Tiles needed (zoom 19): Hong Kong: 20,306 per area for 100 km2, about 126,000 per area for 625 km2, 471,226 for
+  one map of 2,347 km2 with both areas. VPAIR: 378,048 for its 885 km2 box, or the open orthophotos of the state
+  (North Rhine-Westphalia), which the dataset already uses as its reference.
+- Open decisions of the user: the split (development against locked), the map size per new area, the tile source
+  for VPAIR.
