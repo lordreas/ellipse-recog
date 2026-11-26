@@ -182,6 +182,17 @@ their Recall@1 is not defined there; the "right place" column is defined everywh
   inlier threshold); SOLiD puts the true keyframe at a random rank. So the retrieval is the whole loss on the other
   carriageway: R-SOLiD is a range histogram around the sensor, and 30-50 m across the median the ranges change.
 
+**Their retrieval metrics** (paper Table 10 form; SOLiD top 1, 5 m rule, ranked by the top-1 similarity;
+`cm_pr.py`, `tables/cm-pr.md`; the paper reports 0.587 / 0.587 / 0.608 and 0.351 / 0.740 / 0.689 on NTU):
+
+| Queries | N_GT (a map keyframe within 5 m) | Recall@1 | AUC | F1 max |
+|---|---|---|---|---|
+| freeway, same direction | 2,840 | 0.529 | 0.456 | 0.565 |
+| freeway, opposite direction | 111 | 0.072 | 0.001 | 0.016 |
+| Glen Shields validation (in map) | 408 | 0.740 | 0.710 | 0.764 |
+| Venman V-01 -> V-02 | 1,053 | 0.122 | 0.039 | 0.122 |
+| Venman V-02 -> V-03 | 671 | 0.082 | 0.004 | 0.061 |
+
 ### 2.3 Time and storage
 
 Time per query, median (95th percentile), one process per query with 4 threads for KISS-Matcher and GICP, three
@@ -320,7 +331,8 @@ Their published numbers for the same pairs: none (Venman is qualitative in the p
 
 - MCD NTU (C3 as briefed): blocked; code untested on MCD data; the Livox mounting (extrinsic), frames and time stamps
   are taken from the MCD manual, not checked on data.
-- No AUC or F1 of the retrieval (only Recall@1); no t_comm.
+- AUC and F1 max only for the SOLiD retrieval (not for ours: our refused queries keep no ranked hypothesis in these
+  runs); no t_comm.
 - No idle-machine timing; no GPU timing of our extractor in these runs.
 - The full matching stage was not run on the freeway (one merge per drive pair is not a per-query comparison).
 - Kimera-Multi and HeLiPR (paper datasets with numbers) were not tried (HeLiPR needs a form; Kimera-Multi not checked).
@@ -341,7 +353,7 @@ no pair was cut for space. The Ouster bags of the same sequences (26 GB) are not
 
 ## 9. Files and commands
 
-Code: `scripts/commerge/` (cm_lib, cm_map, cm_query, cm_eval, cm_thresholds, cm_oracle, cm_report, cm_report_c3,
+Code: `scripts/commerge/` (cm_lib, cm_map, cm_query, cm_eval, cm_thresholds, cm_oracle, cm_report, cm_report_c3, cm_pr,
 mcd_lib, mcd_prep, mcd_run, mcd_merge, venman_prep and the shell launchers). No file under `src/` changed.
 
 Per-query tables (`data/work/demos/commerge/tables/`): `cm-gs-val.csv`, `cm-fw-same.csv`, `cm-fw-opp.csv`,
@@ -360,6 +372,7 @@ te_ / re_kiss, te_ / re_gicp, acc, cls_kiss, cls_gicp, cls_conv, times, and on t
     bash scripts/commerge/cm_full.sh            # fw-gse, fw-same and fw-opp every 2nd scan, ORACLE
     for t in gs-val fw-same fw-opp fw-gse; do env -u PYTHONPATH uv run python scripts/commerge/cm_eval.py --tag $t; done
     env -u PYTHONPATH uv run python scripts/commerge/cm_report.py
+    env -u PYTHONPATH uv run python scripts/commerge/cm_pr.py
     # C3 on Venman (MCD: mcd_prep.py --seq ntu_day_01|02|10, then the same with the ntu_* names)
     for s in V-01 V-02 V-03; do env -u PYTHONPATH uv run python scripts/commerge/venman_prep.py --session $s; done
     for s in V-01 V-02 V-03; do env -u PYTHONPATH uv run python scripts/commerge/mcd_run.py solid --seq venman_$s; done
