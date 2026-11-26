@@ -1,5 +1,7 @@
 """The VPAIR reference map: the open official orthophotos of North Rhine-Westphalia (Geobasis NRW, DOP10, 2025) and
-Rhineland-Palatinate (LVermGeo RP, DOP20, 2023 / 2025), resampled to XYZ Web-Mercator tiles of 256 px at zoom 19.
+Rhineland-Palatinate (LVermGeo RP, DOP20, 2023; south-east corner only), resampled to XYZ Web-Mercator tiles of 256 px
+at zoom 19. Map minus truth on the even segments: (-0.35, -0.26) m median (``data/work/demos/aerial_datasets/oracle/
+vpair_map_shift.json``).
 
 Same layout as every other map of the aerial demo (``<TILE_ROOT>/<SOURCE>/19/<x>/<y>.jpg``), so that
 :class:`ellipse_recog.aerial.satellite.TileCache` and :func:`ellipse_recog.aerial.satellite.raster` read it unchanged;

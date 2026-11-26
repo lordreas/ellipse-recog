@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Truth checks of the prepared MARS-LVIG runs (docs/aerial_datasets.md section 3.3). Run from the repository root.
-#   bash scripts/aerial/datasets_checks.sh [oracle|cross|stats|all]
+#   bash scripts/aerial/datasets_checks.sh [oracle|cross|stats|vpairmap|all]
 set -uo pipefail
 M="scripts/tools/mem_run.sh 6 env -u PYTHONPATH uv run python"
 what=${1:-all}
@@ -26,4 +26,8 @@ if [ "$what" = stats ] || [ "$what" = all ]; then
     $M scripts/aerial/contact_sheet.py $s --n 12
   done
   $M scripts/aerial/tile_boxes.py
+fi
+if [ "$what" = vpairmap ] || [ "$what" = all ]; then
+  # VPAIR map (docs/aerial_datasets.md section 10): even segments only (the odd ones are locked)
+  $M scripts/aerial/vpair_map_check.py --figs 6 | tail -3
 fi

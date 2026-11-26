@@ -33,6 +33,11 @@ sampling distance (metres per pixel); n.v. = not verified on the dataset's own p
 - Split proposal (section 6): lock the whole HKairport area plus unseen runs of the other areas; develop on AMtown02,
   AMvalley01, HKisland01 + HKisland_GNSS01. VPAIR can be split by segment (proposal: even segments development, odd
   locked).
+- **VPAIR map (section 10, agent `vpairmap`):** the whole VPAIR box plus 1 km (1,018 km2) as zoom-19 tiles from the
+  open orthophotos of NRW (DOP10, 2025, licence dl-de/zero-2-0) and Rhineland-Palatinate (DOP20, 2023, dl-de/by-2-0,
+  attribution required); 441,216 tiles, no gap, 7.0 GB. Map minus truth on the even segments (ORACLE): (-0.35, -0.26)
+  m median, 1.1 m median length, no turn; the dataset's own renders sit 3-4 m off and are turned 1.5 deg (UTM grid
+  north).
 
 ## 1. Survey (E1)
 
@@ -215,7 +220,8 @@ Satellite map for VPAIR (for the lead): the flight box 50.52521-50.75445 N, 6.74
 about 885 km2) is 378,048 zoom-19 tiles (0.19 m per pixel there; zoom 18 at 0.38 m per pixel would match the 0.4-0.5 m
 images with about 94,500 tiles). Per 10 km segment, a 100 km2 square is about 43,000 zoom-19 tiles (table in
 `tile_boxes.json`). The Geobasis NRW orthophotos (0.1 m, Data licence Germany - Zero - 2.0) cover the whole flight and
-allow a stored map without the tile-server terms.
+allow a stored map without the tile-server terms. **Built from them (and the RP orthophotos for the south-east
+corner): section 10.**
 
 
 ## 5. Boxes for the satellite map (for the lead; no tile was downloaded)
@@ -319,3 +325,186 @@ img, valid, nad = F.query_image(i, None, 0.25, F.agl[i]); R, t, s = F.true_simil
   distractor renders and the reference renders are kept in the archive but not used.
 - The building footprints of Hong Kong were not fetched (built-up share there is by eye only).
 - No orthorectification of the AMvalley queries (the LiDAR would allow it).
+
+
+## 10. VPAIR map (agent `vpairmap`, 2026-11-26)
+
+Brief: one continuous map of the whole VPAIR flight box plus 1 km, from the OPEN official orthophotos, that the
+pipeline reads without change, so that the drone-image-to-map registration can run on VPAIR without a position prior
+(user, 2026-11-26: "Also download the vpair dataset with its accompanying tiles"). No method or baseline was run;
+`src/ellipse_recog/core/` is unchanged. The odd segments (1, 3, 5, 7, 9) are locked: the checks read no image, render or
+pose of an odd segment (the overview figure draws the whole track only as a line on the map).
+
+Abbreviations: DOP = digital orthophoto (product of the German state survey offices); NRW = North Rhine-Westphalia;
+RP = Rhineland-Palatinate; UTM = Universal Transverse Mercator; ETRS89 = European Terrestrial Reference System 1989;
+NCC = normalised cross-correlation.
+
+### 10.1 Sources and licences (checked on the official pages on 2026-11-26, before the first download)
+
+| | NRW (most of the box) | RP (south-east corner only) |
+|---|---|---|
+| Provider | Geobasis NRW (Bezirksregierung Köln) | Landesamt für Vermessung und Geobasisinformation Rheinland-Pfalz (LVermGeo RP) |
+| Product | DOP10: 0.1 m, RGB + near infrared, true orthophoto (surface `bDOM`: roofs on their footprints), JPEG 2000, 1 km tiles, ETRS89 / UTM 32N (EPSG:25832) | DOP20 RGB: 0.2 m, JPEG 2000, 2 km tiles, ETRS89 / UTM 32N |
+| Access | Open data portal, file list `index.xml`: https://www.opengeodata.nrw.de/produkte/geobasis/lusat/akt/dop/dop_jp2_f10/ ; per-tile metadata `dop_meta.zip` (flight date, flight block, foliage), world files `dop_j2w.zip` | Metalink file lists per district with SHA-256 per file: https://geobasis-rlp.de/data/dop20rgb/current/meta4/dop20rgb_jp2_07131.meta4 (Ahrweiler), `..._07138.meta4` (Neuwied); linked from the viewer of https://geoshop.rlp.de/opendata-dop20.html |
+| Licence | "Datenlizenz Deutschland - Zero - Version 2.0" (https://www.govdata.de/dl-de/zero-2-0): "Jede Nutzung ist ohne Einschränkungen oder Bedingungen zulässig" (Geobasis NRW, "Nutzung von Geobasisdaten und -diensten ... unter Open Data-Prinzipien", Stand 3/2020, https://www.bezreg-koeln.nrw.de/system/files/media/document/file/lizenzbedingungen_geobasis_nrw.pdf; catalogue entry https://ckan.open.nrw.de/dataset/56fb584b-10cf-4009-a405-0bef06bb3e00) | "Datenlizenz Deutschland - Namensnennung - Version 2.0" (https://www.govdata.de/dl-de/by-2-0; text and required source note on https://geoshop.rlp.de/dl-de_by-2-0.html): any use, commercial too, with a source note |
+| Attribution | not required; we give "Geobasis NRW 2025, Datenlizenz Deutschland - Zero - Version 2.0" | **required, in this form:** "©GeoBasis-DE / LVermGeoRP2026, dl-de/by-2-0, www.lvermgeo.rlp.de [Daten bearbeitet]" (year of retrieval; "Daten bearbeitet" because we resampled). Every figure or published use of the map must carry it |
+| Login, limits | none (plain HTTPS) | none (plain HTTPS) |
+
+Both texts and the source note are also in `<tile root>/dop_nrw_rlp/README.txt` and in `aerial/vpair_map.ATTRIBUTION`.
+
+**Which state covers which part:** of the 1,130 UTM cells of 1 km that the map touches, 939 have an NRW tile; the
+other 191 (the south-east corner: Grafschaft, Bad Neuenahr-Ahrweiler, Remagen, Sinzig, and Unkel east of the Rhine)
+lie in RP and come from 57 RP tiles. No camera position of the flight lies over an RP cell (the flight starts on the
+Rhine at the state border, about 4 km north of Remagen); the RP part is map area for the place search. No cell has a no-data pixel (border tiles of both
+states are full images), so the rule is simple: NRW where an NRW tile exists, else RP. Per-cell source and date:
+`<tile root>/dop_nrw_rlp/sources.csv`.
+
+**Dates** (the method must cope with the difference; reported, not corrected):
+
+| | Date | Season |
+|---|---|---|
+| VPAIR flight | 2020-10-13 (paper) | autumn, leaves colouring |
+| NRW DOP10, flight block 1444/25 (Euskirchen / Blankenheim; west and Eifel, 368 cells) | 2025-03-19, 03-21, 04-03 | early spring; metadata foliage code 1, leaf-off by eye |
+| NRW DOP10, flight blocks 1450/25 and 1451/25 (Bonn and the east, 571 cells) | 2025-04-30, 05-01 (30 cells 07-01) | spring; foliage code 3, leaf-on by eye, rapeseed in flower |
+| RP DOP20 (191 cells) | 2023 (tile metadata: created 2023-09-07) | summer (harvested fields by eye) |
+| The dataset's reference renders | NRW orthophotos of 2019-2021 (paper) | |
+
+NRW date under the camera, per even segment: 0: 2025-04-30 / 05-01; 2: 05-01; 4: 04-30 / 05-01; 6: 03-21;
+8: 03-21 / 04-03; 10: 04-30. So 5 years and the season lie between map and flight; the leaf-off cells (segments 6, 8)
+differ most in the forests.
+
+### 10.2 Form (M1)
+
+**XYZ Web-Mercator tiles of 256 px at zoom 19, JPEG quality 90, in the `TileCache` layout**:
+`/home/leonard/git/ellipse-recog/data/datasets/vpair/maps/dop_nrw_rlp/19/<x>/<y>.jpg`, x 271935-272700, y
+176062-176637: 441,216 tiles, 0.189 m per pixel at 50.65 N. Reason: `satellite.TileCache` and `satellite.raster` read
+it unchanged, so the map front-end, the overlays and the image check need no new reader. A tiled GeoTIFF in UTM would
+save one resampling step but needs a second reader with the same interface and a frame change in every consumer; the
+loss of the extra step is small at 0.189 m against the 0.25-0.5 m that the pipeline samples.
+
+Reprojection and resampling (`scripts/aerial/vpair_map_build.py`):
+
+1. Each NRW tile is decoded at 0.1 m (Pillow with OpenJPEG; OpenCV's JPEG 2000 reader returns one grey band for these
+   4-band files) and reduced to 0.2 m by a 2 x 2 box average; the RP tiles are 0.2 m already. Pixel grid from the world
+   files (pixel edges on the full kilometre). These 0.2 m cell rasters were a temporary step (80 GB on the external
+   drive, deleted after the build).
+2. For each tile pixel centre: Web Mercator -> latitude, longitude (WGS84; ETRS89 taken as equal: the two differ by
+   about 0.8 m in 2020, inside the measured offset below) -> UTM 32 (Krüger series to n^6, `aerial/utm.py`; equal to
+   pyproj 3.7.2 within 1e-9 m, unit test) -> bilinear sample of a 0.2 m mosaic of the pixel's 1 km cell plus 100 m of
+   its 8 neighbours (no seam at cell borders). The UTM position is computed exactly at the 4 corners of a tile and
+   bilinearly inside it (error below 1 mm, unit test).
+3. JPEG quality 90 (the only lossy step after the source's own JPEG 2000 compression).
+
+Resampling chain: NRW 0.1 m -> 0.2 m (box 2 x 2) -> 0.189 m (bilinear); RP 0.2 m -> 0.189 m (bilinear). Check of the
+chain: a 400 m raster across a cell border read through `satellite.raster` equals a direct resampling of the 0.2 m
+cells (mean absolute difference 1.4 grey levels = JPEG noise; phase-correlation shift 0.002 px).
+
+**Local frame:** origin 50.65 N, 7.10 E, ellipsoid height 0 (`vpair_map.ORIGIN`) = the frame of the VPAIR frame table
+(`frames_vpair.npz`, `scripts/aerial/prep_vpair.ORIGIN`): map and truth share one frame. **Box** (`vpair_map.BOX`):
+flight box (50.52521-50.75445 N, 6.74166-7.23249 E; in this frame E -25,410..9,395 m, N -13,882..11,680 m) plus 1 km,
+rounded outwards to 100 m: **E -26,500..10,400 m, N -14,900..12,700 m (36.9 km x 27.6 km = 1,018 km2)**; the tiles
+cover the box plus 100 m.
+
+### 10.3 Download and build (M2)
+
+| Item | Value |
+|---|---|
+| Files downloaded | 939 NRW (1 km, 20-40 MB each) + 57 RP (2 km, 120-150 MB each) used; 1 more RP tile fetched as the format test (not used) |
+| Requests | 999 file requests (997 complete, 1 stopped by our own restart, 1 read time-out of the NRW server, fetched again after a restart); 7 list and metadata requests (NRW `index.xml`, `dop_meta.zip`, `dop_j2w.zip`; 2 RP Metalink lists, 1 RP world file, 1 RP metadata file); about 10 page reads for the licence check. No refusal, no login, no HTTP 403 / 429 |
+| Rate | one file at a time, 1 s pause, client name `research-client/0.1`; 3-4 MB/s per file in the evening, 25-40 MB/s after 22:40 |
+| Time | download 2026-11-26 20:41-22:47 (2 h 06 min); cell rasters behind the download (4 jobs, 2,700 s of passes); tiles 2,353 s of CPU (about 6 min with 4-6 jobs). SHA-256 of every RP file and the size of every NRW file checked |
+| Disk, external drive | `/media/leonard/T9/ellipse-recog/datasets/vpair/dop/`: `nrw/` 21 GB, `rlp/` 6.9 GB, `index/`, `meta/`, `plan.json`, `fetch_log.csv` (every file request): 28 GB in all |
+| Disk, internal | `/home/leonard/git/ellipse-recog/data/datasets/vpair/maps/`: tiles 6.5 GB of JPEG (441,216 files, 14.7 KB per tile), 7.0 GB on disk with the build markers (`_build/done/`, 1,105 files), the overview and `sources.csv` |
+| Gaps | **none**: every tile of the range written, no tile with a missing pixel, no no-data pixel in any source cell |
+
+Overview (10 m per pixel, UTM north up; white = map box, red = the whole flight track, yellow frames = RP cells):
+`<tile root>/dop_nrw_rlp/_overview/overview_track.jpg` (`overview_10m.jpg` without lines). The NRW flight blocks and
+the RP part differ in colour (season); the seams follow the block borders.
+
+### 10.4 Checks (M3; even segments only, ORACLE)
+
+`scripts/aerial/vpair_map_check.py` on every query of the even segments (156 frames; output
+`data/work/demos/aerial_datasets/oracle/vpair_map_check.{csv,json}`, `vpair_map_shift.json`, figures
+`oracle/fig/vpair_map_overlay_<i>.jpg` and `vpair_map_render_<i>.jpg` for frames 0, 504, 1071, 1611, 2169, 2700 = one
+per even segment). Confident = NCC peak above 0.2 and 1.2 times the second peak (as in section 4).
+
+| Check | Result |
+|---|---|
+| (a) Levelled query (truth tilt, true height above ground, 0.5 m per pixel) against the map at the true pose; turn -3..3 deg, shift +-30 m, NCC of gradient magnitudes | 75 of 156 confident (season and 5 years of change: farmland and forest often fail, towns pass). **Map minus truth: (-0.35, -0.26) m median, 1.12 m median length, 90% within 1.92 m. Turn 0 deg for 72 of 75** (+-1 deg for 3): the map is north-up and at the right scale |
+| (a) per even segment (confident frames) | 0: (-1.12, +0.23) m (21); 2: (-1.09, -1.07) m (16); 4: (-0.28, +0.87) m (5); 6: (+0.58, -0.49) m (22); 8: (+1.02, +0.10) m (8); 10: (+0.96, -0.27) m (3); spread within a segment 0.2-0.7 m |
+| Expected part of (a) from the frame (`vpair_map.projection_offset`): the map places latitude, longitude through the tangent plane at height 0, the levelled query puts the ground straight below the camera at its own height in the frame; the local vertical turns by distance / earth radius | 0.0 m near the origin (segments 0, 2) to (+0.97, +0.46) m in segment 8 (24 km south-west). After this term: (-0.57, -0.24) m median, 1.04 m median length; per segment (-1.1, +0.2) and (-1.1, -1.0) m in the east (0, 2), (+0.1..+0.5, -0.2..-0.8) m in the west (6, 8, 10): a remaining east-west difference of about 1.5 m (other flight blocks of the map, or the truth along the flight; not resolved) |
+| (b) The dataset's own render (nadir, north-up, NRW orthophotos 2019-2021, flat ground at the central depth) at the query position against a north-up raster of the map; turn -4..4 deg in 0.5 deg steps, 1 m per pixel | 93 of 156 confident. **Render minus map: (-2, -3) m median, 3.2 m median length, 90% within 5 m. The renders are turned by +1.5 deg** (counter-clockwise) in every segment: they are north-up in the UTM grid (grid convergence 1.4-1.7 deg over the box), not true north. This explains the "-2 deg / -1 deg" of section 4 |
+| (c) Query against the render (as section 4, no turn) | 100 of 156 confident; render minus truth (-2, -3) m median, 3.6 m median length: the 3.6 m of section 4 is the renders' offset; the new map agrees with the truth to about 1 m |
+| By eye (overlays) | roads, field edges, rivers and roofs continue across the checkerboard in all six segments. In Bonn (frame 504) the roofs of tall buildings lean outwards in the query (perspective image: about 3 m per 10 m of building height at 100 m from the nadir and 310 m height), while the true orthophoto shows roofs on their footprints |
+
+**Offset for the evaluation** (`vpair_map_shift.json`, meaning as `sat_shift.json`: map minus truth, subtracted from
+the map points): **(-0.35, -0.26) m**, one value for the whole flight. The per-segment values differ by up to 2.2 m, all
+far inside the 10 m found radius; the odd (locked) segments cannot be measured, so the single value is the one to use
+there. Optional, truth side: add `vpair_map.projection_offset` per frame and use the residual (-0.57, -0.24) m.
+
+### 10.5 For the next step (M4)
+
+- **Read the map:** `from ellipse_recog.aerial import vpair_map as VM; img, valid = VM.raster(e0, n0, e1, n1, gsd)`
+  (= `satellite.raster(VM.cache(), ..., origin=VM.ORIGIN)`); tile root
+  `/home/leonard/git/ellipse-recog/data/datasets/vpair/maps`, source `dop_nrw_rlp`, zoom 19, `.jpg`.
+- **Frame:** origin `VM.ORIGIN` = (50.65 N, 7.10 E, 0 m), the frame of `VpairFrames` (`F.origin`, `F.enu`,
+  `F.true_similarity`). Box `VM.BOX` = E -26,500..10,400 m, N -14,900..12,700 m (1,018 km2); it is not centred on the
+  origin, so the front-end must cover the box, not +-h km around a centre.
+- **What the AMtown tools need for VPAIR** (not done here): `scripts/aerial/bigmap_frontend.py` has the AM tile root
+  and source, the AM chunk-grid origin and centre, `chunk_list` around a centre, and calls `geo.enu_to_geodetic` and
+  `satellite.raster` with the default (AM) origin; `satmap.SHIFT` and `pieces` read the AM shift file
+  `demos/aerial/sat/sat_shift.json`. For VPAIR: `VM.TILE_ROOT`, `VM.SOURCE`, `origin=VM.ORIGIN` in both calls, a
+  chunk grid from the lower corner of `VM.BOX`, and `oracle/vpair_map_shift.json`. One line changed in
+  `satellite.raster`: the anti-alias blur now uses the tile resolution at the latitude of the given origin (0.189 m
+  here instead of the AM 0.229 m); AM results do not change (the AM calls use the AM origin).
+- **Pieces:** 5 km pieces from the lower corner of the box (`pieces.PieceGrid`): 8 x 6 = **48 pieces** (the last
+  column 1.9 km wide, the last row 2.6 km), 200 m overlap as at 2,460 km2.
+- **Expected cost of the corner map** (scaled by the area from docs/sat_pieces.md section 8, docs/aerial_satellite.md
+  section 17 and docs/sat_features.md; the detectors keep a fixed density per km2, so the counts scale with the area;
+  not measured on VPAIR, and the landscape and season differ from Armenia):
+
+| Item | Per km2 (AM, measured) | VPAIR box (1,018 km2, expected) |
+|---|---|---|
+| Front-end, frozen corners `harris05_d5k` | 730-822 km2/h on one core | 1.2-1.4 core-hours (about 15 min with 6 jobs) |
+| Front-end, corners with direction `harris05_d5k_ow4` | about 400 km2/h per core | about 2.5 core-hours (25 min with 6 jobs) |
+| Front-end, dense count set (`d_harris05_d12k_ow4_z19`) | 290 km2/h per core | about 3.5 core-hours (35 min with 6 jobs) |
+| Corner chunk files on disk | 0.53 MB (frozen), 0.7 MB (with direction) | 0.54 GB, 0.7 GB |
+| Landmarks | 4,810 | 4.9 million |
+| Map triples before the stop lists, 200 m overlap | 89,400 | 91 million |
+| Piece files on disk (32 bytes per triple) | 2.9 MB | 2.9 GB |
+| Map on the GPU if all pieces stay resident (18 bytes per triple after the stop lists) | 1.3 MB | 1.3 GB |
+| Piece build | 2.2 s per piece of 25 km2, one core | about 90 s; host peak about 1 GB |
+| Piece load (stop list, layout, chance table) | 8-9 s per piece | about 7 min for 48 pieces in turn |
+| Engine time per query, single image / strip of 7 (2,460 km2 run, under load) | 2.3 / 4.6 ms | about 2.3 / 4.7 s |
+| Dense corner map of the second check (host) | 0.37 MB | about 0.4 GB |
+
+### 10.6 Commands
+
+From the worktree root; `M="scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python"`.
+
+```
+env -u PYTHONPATH uv run python scripts/aerial/vpair_map_fetch.py --index   # NRW file list + RP Metalink lists
+env -u PYTHONPATH uv run python scripts/aerial/vpair_map_fetch.py --plan    # files needed (plan.json), no download
+env -u PYTHONPATH uv run python scripts/aerial/vpair_map_fetch.py           # one file at a time, resumable
+#   (the NRW dop_meta.zip and dop_j2w.zip were fetched once with curl into <RAW>/meta/)
+$M scripts/aerial/vpair_map_build.py cells --workers 6     # 0.2 m cell rasters (80 GB, temporary; delete after tiles)
+$M scripts/aerial/vpair_map_build.py tiles --workers 6     # zoom-19 tiles; resumable (maps/_build/done/)
+$M scripts/aerial/vpair_map_build.py overview              # overview, sources.csv, README.txt (needs the cells)
+scripts/tools/mem_run.sh 6 env -u PYTHONPATH uv run python scripts/aerial/vpair_map_check.py --figs 6   # even only
+bash scripts/aerial/datasets_checks.sh vpairmap
+```
+
+Test: `tests/test_aerial_vpair_map.py` (UTM against pyproj values, tile mapping, box, projection term, the map read
+through `satellite.raster`).
+
+### 10.7 What was not done
+
+- No method, baseline, front-end or piece build on the map; `src/ellipse_recog/core/` unchanged.
+- The odd segments were not looked at; their offset is not measured (use the single value of 10.4).
+- No correction of the season or of the dates (map 2023 / 2025, flight 2020); the historical NRW orthophotos (a 2020
+  flight would be closer to the VPAIR date) were not searched.
+- The remaining east-west difference of about 1.5 m between segments (10.4) is not explained.
+- ETRS89 and WGS84 were taken as equal (about 0.8 m; inside the measured offset).
+- 25 of the 26 RP tiles that touch the box only over cells with an NRW tile were not downloaded (NRW border tiles
+  are full images; the 26th was the format test).
+- No Google, Bing, Esri or other commercial tile was used.

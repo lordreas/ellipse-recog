@@ -11,7 +11,8 @@ UTM 32 (``aerial/utm``, exact per tile corner, bilinear inside a tile: error bel
 mosaic -> JPEG quality 90. Resampling chain: 0.1 m -> 0.2 m (box 2 x 2) -> 0.189 m (bilinear); RP: 0.2 m -> 0.189 m.
 Stage ``overview``: a 10 m per pixel overview of the map (UTM) with the source of every cell.
 
-Resumable (done cells are skipped). Memory: about 1.3 GB per worker in ``cells``, 0.6 GB in ``tiles``.
+Resumable (done cells are skipped). Memory: about 1.3 GB per worker in ``cells``, 0.6 GB in ``tiles``. The cell
+rasters (80 GB on the external drive) are temporary: run ``overview`` before deleting them.
 
     scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python scripts/aerial/vpair_map_build.py cells --workers 6
     scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python scripts/aerial/vpair_map_build.py tiles --workers 8
@@ -312,6 +313,15 @@ def stage_overview(a):
         for r in recs:
             w.writerow([r['cell'][0], r['cell'][1], r['state'], r['file'], r.get('year', ''), r.get('date', ''),
                         f"{r['nodata']:.5f}"])
+    (root / VM.SOURCE / 'README.txt').write_text(
+        'VPAIR reference map: XYZ Web-Mercator tiles, 256 px, zoom 19, JPEG quality 90, resampled from the official\n'
+        'open orthophotos (ETRS89 / UTM 32N) by scripts/aerial/vpair_map_build.py (ellipse-recog).\n\n'
+        'North Rhine-Westphalia: Geobasis NRW, DOP10 (2025), https://www.opengeodata.nrw.de/produkte/geobasis/lusat/\n'
+        '  akt/dop/dop_jp2_f10/ - Datenlizenz Deutschland - Zero - Version 2.0 (https://www.govdata.de/dl-de/zero-2-0)\n'
+        'Rhineland-Palatinate (south-east corner; cells listed in sources.csv): (c) GeoBasis-DE / LVermGeoRP2026,\n'
+        '  dl-de/by-2-0, www.lvermgeo.rlp.de [Daten bearbeitet] - Datenlizenz Deutschland - Namensnennung - Version 2.0\n'
+        '  (https://www.govdata.de/dl-de/by-2-0); data set: DOP20 RGB, https://geobasis-rlp.de/data/dop20rgb/current/\n\n'
+        'Every use of this map or of a figure made from it must carry the RP source note above.\n')
     print(f'overview: {len(recs)} cells, {ov.shape[1]} x {ov.shape[0]} px; '
           f'NRW {sum(r["state"] == "NRW" for r in recs)}, RP {sum(r["state"] == "RP" for r in recs)}', flush=True)
 

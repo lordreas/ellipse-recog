@@ -210,7 +210,7 @@ def main():
                render_minus_query=dict(meaning='render position minus truth position (no turn)',
                                        all=stats(okc, c['qr_d_east'], c['qr_d_north'])),
                projection_term=dict(meaning='expected map minus truth from the frame projection (tangent plane at U = 0)',
-                                    per_segment={int(s): np.median(np.c_[c['proj_east'], c['proj_north']][c['segment'] == s], 0).round(2).tolist()
+                                    per_segment={int(s): np.nanmedian(np.c_[c['proj_east'], c['proj_north']][c['segment'] == s], 0).round(2).tolist()
                                                  for s in a.segments}),
                residual_after_projection=dict(meaning='query_minus_map minus the projection term of the same frame',
                                               all=stats(okq, rde, rdn),

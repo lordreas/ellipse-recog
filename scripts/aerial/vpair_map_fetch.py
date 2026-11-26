@@ -185,7 +185,20 @@ def main():
         if a.max_files is not None and done >= a.max_files:
             break
         dst.parent.mkdir(parents=True, exist_ok=True)
-        if get_file(s, f, dst, log):
+        ok = False
+        for attempt in range(3):                     # network time-outs only (a refusal exits inside get_file)
+            try:
+                ok = get_file(s, f, dst, log)
+                break
+            except requests.exceptions.RequestException as e:
+                log(f['url'], f'error:{type(e).__name__}', 0, 0.0)
+                print(f'{time.strftime("%H:%M:%S")} {name}: {type(e).__name__}; wait 60 s (attempt {attempt + 1})',
+                      flush=True)
+                time.sleep(60)
+        else:
+            print(f'{name}: three network errors in a row; stop', flush=True)
+            sys.exit(2)
+        if ok:
             done += 1
             nbytes += f['size']
         if done % 25 == 0:
