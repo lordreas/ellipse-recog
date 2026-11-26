@@ -393,7 +393,8 @@ Per-scan tables (`data/work/demos/limits/tables/`):
 - `fo-oracle-true-{c1,c2}.csv`: the check from the true pose.
 Raw outputs (`data/work/demos/limits/fo/`): `runs/<lists>-<set>[-ctl].csv/.npz` (per scan and the group lists),
 `check/<check>-<lists>-<set>-n128-tail.part*.npz` (every checked hypothesis), `fo-f1.md`, `fo-f2a-*.md`, `fo-f2b-*.md`
-and `.json` (thresholds), `logs/`.
+and `.json` (thresholds), `logs/`. The chunk files `runs/*.part*.npz` of `fo_run.py` were deleted after the merge (a
+rerun recomputes them). New files in all: 2.3 GB here and the 331 MB layout file of the 1.0 m tolerance.
 
 Commands (from the worktree root; `export WORK_ROOT=/home/leonard/git/ellipse-recog/data/work`):
 
