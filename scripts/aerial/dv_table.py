@@ -26,7 +26,7 @@ import dv_common as DC  # noqa: E402
 
 AR = f'{DC.AER}/results'
 KS = (20, 50, 100, 300)
-RULES = (('one', 'one_view', 'past'), ('causal', 'accepted', 'past'), ('later', 'accepted', 'both'))
+RULES = (('one', 'one_view', 'past'), ('causal', 'causal', 'past'), ('later', 'later', 'both'))
 BANDS = [0, 60, 90, 120, 150, 1e9]
 
 
@@ -161,7 +161,8 @@ def figure(name, df, out):
     ax.set_xlabel('east (m)')
     ax.set_ylabel('north (m)')
     ax.set_title(f'{name}: queries found by ours (causal) and the baseline (K = 100)')
-    ax.legend(loc='best', fontsize=8, frameon=False)
+    h, lab = ax.get_legend_handles_labels()
+    ax.legend(h[::-1], lab[::-1], loc='best', fontsize=8, frameon=False)
     fig.tight_layout()
     fig.savefig(out)
     plt.close(fig)

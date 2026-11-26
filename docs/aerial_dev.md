@@ -128,3 +128,27 @@ tune computed by the same code (published: 0.48, chance 0.15).
   `ni-tune-frozen-s0-{past,both}[-nim]`: 138 / 163 / 177 found, 0 wrong, 0 control).
 - Baseline: `dv_lr.py describe / retrieve / recall` on the tune queries against the stored descriptors, lists and
   recall (`q/full`, `lists/full`, `lr-recall-full.csv`); the matcher and the evaluation are unchanged code.
+
+## 2. Checks (AMtown01 tune part; run before the new flights were matched)
+
+- **Chain** (`dv_chain.py all --seq AMtown01-tune` on the stored tune engine run, `dv_idcheck.py`,
+  `logs/idcheck_chain_compare.log`): the tail-ordered lists, the 55 statistics of the second check, the re-scored lists
+  and the 18 columns of the four decision files equal the stored tune files bit for bit (0 differences; in-map and
+  control). Counts: true place in the best 300 179, first after vote and count 97, first after the check 178; one
+  view 138, causal 163, later view 177 found, 0 wrong, 0 control (as `ni-tune-frozen-s0`). The control rule of
+  `dv_common.flight_pieces` gives pieces 44, 45, 54, 55 for AMtown01, as `pc_eval.flight_pieces`.
+- **Engine** and **baseline**: section 2.1 (filled in after the runs below).
+
+## 3. The evaluation offset (ORACLE; `dv_offset.py`, rule of section 1.4)
+
+| Flight | Query frames | Confident (60% / 30% template) | Offset satellite - drone, 60% (median, m) | 30% template (m) | Spread (median distance to the median) | Datasets agent (40 frames) | Shift of the truth into the map frame (offset - sat_shift) |
+|---|---|---|---|---|---|---|---|
+| AMtown02 | 240 | 213 / 206 | (-1.56, -2.25) | (-1.68, -2.40) | 0.70 m | (-1.66, -2.12) | (-0.22, -1.63) |
+| AMvalley01 | 405 | 232 / 315 | (+1.00, -0.78) | (+1.28, -1.05) | 1.14 m | (+1.0, -0.7) | (+2.34, -0.16) |
+
+- AMtown02: 10-90% of the confident frames: east -2.33 to -0.77 m, north -3.06 to -1.48 m. One value fits the run.
+- AMvalley01: the offset depends on the height above ground (median of the confident frames per band: below 60 m
+  (16 frames) (-0.09, -3.49) m; 60-90 m (22) (+0.99, -2.04); 90-120 m (47) (+1.45, -1.05); 120-150 m (134)
+  (+1.48, -0.51); 150 m and more (13) (+0.99, -0.55)). The low frames lie in another part of the valley; relief and
+  the levelled image (one scale for the whole image) both move the correlation peak. The spread is up to 3.6 m from
+  the value used, inside the 10 m of "found" but not negligible near its edge.

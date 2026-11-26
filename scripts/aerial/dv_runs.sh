@@ -14,7 +14,7 @@ export BOREAS_ROOT=${BOREAS_ROOT:-/home/leonard/git/ellipse-recog/data/boreas}
 LOCK=/home/leonard/git/ellipse-recog/scripts/tools/gpu_lock.sh
 L=$WORK_ROOT/demos/aerial_dev/logs
 mkdir -p "$L"
-NPROC=${NPROC:-2}
+NPROC=${NPROC:-3}                                     # 3 processes: each GPU job under 30 minutes
 PY="env -u PYTHONPATH OMP_NUM_THREADS=2 nice -n 10 uv run python"
 M="scripts/tools/mem_run.sh 10 env -u PYTHONPATH OMP_NUM_THREADS=1 nice -n 10 uv run python"
 
