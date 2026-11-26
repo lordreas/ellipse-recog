@@ -94,6 +94,12 @@ linear in A (about 0.5 ms per km2). No avenue makes the vote independent of the 
 evidence of the true place is fixed and its chance competitors grow with the area (S3). A cost that does not grow with
 the map needs more evidence per query (strips, sequences) or a bound on the searched area (a position prior).
 
+**Recall and false answers per map size** (section 8, follow-up of 2026-11-26; 512 bins per piece, 25 to 2,460 km2,
+of 204): recall@1 after the vote and count 87% to 48%; recall@1 after the second check 91% to 87%; the causal decision
+(one view, or two earlier views) with the frozen threshold finds 83% to 80%, with a threshold fitted on the control of
+each size 89% to 80%; 0 wrong place and 0 answers on the not-in-map control at every size and in every rule (95% upper
+bound 1.5%); precision 98.8-98.9% (the other answers are the right place with a heading error just above 5 deg).
+
 ## 1. Set-up of the measurement
 
 - **Nested maps.** Squares of 1, 4, 9, 16, 25, 49 and 100 pieces of the stored 2,460 km2 map (pieces
@@ -597,3 +603,122 @@ run, counts, vote histograms, ORACLE ranks, per-triple candidates), `scaling/sc-
 Columns of `sc-s1-queries.csv`: P, area_km2, map_triples, q, frame, timing_subset, n, ntup, probes, examined (entries
 read), kept, voting, fits, bins, chosen, members_list, regroup_list, regrow, gpu_work_mb_max, then per stage group
 tA_* (pass A, ms), tmin_* and tmed_* (51 queries), t_run_piece_ms.
+
+## 8. Recall and false answers per map size (follow-up of 2026-11-26)
+
+User request (2026-11-26): the success rate (recall@1) at every map size of the sweep, and the false positive rate.
+Tune part only (204 single images); the nested maps of section 1; nothing of the held-out part was run or read.
+
+**Definitions** (all ORACLE: the truth labels the answers; it enters no step of the method):
+- **Recall@1 after the count:** the first hypothesis of the merged list (tail order) is the true place (10 m and
+  5 deg). No decision.
+- **In the best 300:** a hypothesis of the best 300 of that list is the true place.
+- **Recall@1 after the check:** the first hypothesis after the second geometric check of the best 300 is the true
+  place. No decision.
+- **Decision** (`scripts/aerial/ni_decide.py`, unchanged): the rule of one view accepts the first hypothesis after the
+  check if its score2 passes the threshold of the tail rule 1e-3. The **main variant is causal**: one view, or two
+  earlier views agree (column "causal"). Two more columns: the same union with a later view allowed ("later view"),
+  and the rule of one view alone ("one view"). Found = within 10 m and 5 deg; wrong place = beyond 50 m; near = the
+  other answers; no answer = 204 - answers.
+- **Thresholds:** (A) the value frozen on 2026-11-25 from the 2,460 km2 run (88.574, `results/ni-thresholds.json`):
+  what a deployed system would use at every size; (B) the tail rule 1e-3 fitted again on the not-in-map control of
+  each map size alone (300 hypotheses of each of the 204 control queries).
+- **Not-in-map control of a map size:** a map of the same number of pieces that does not hold the flight area: the P
+  pieces nearest the flight area outside the 4 flight pieces (44, 45, 54, 55); at 100 pieces the other 96 pieces, the
+  control of the 2,460 km2 runs. Its lists are made, checked and decided as the in-map lists (same partners for two
+  views). Every answer there is false.
+- **False positive rate:** (i) wrong-place answers of the in-map queries / 204; (ii) answers on the control / 204;
+  (iii) precision = found / answers of the in-map queries. A count of 0 of 204 has the 95% upper bound 3 / 204 = 1.5%.
+
+**Method of the run** (`scripts/aerial/sc_r1_check.py`, `scripts/aerial/sc_r1_decide.py`): the merged lists of every
+size and of its control are rebuilt from the stored verified groups (`sc_groups.py`). The second check
+(`check2.DEFAULTS`) runs once per distinct hypothesis (620,569 checks, 3.5 ms median on one of 5 workers, processor
+load 5-11) and its statistics are shared by every list that holds the hypothesis. A hypothesis whose check window
+reaches outside the pieces of its map (core plus 400 m) is checked again on the corners of that map alone (51
+hypotheses, 49 of them in the 1-piece control). Checks at 2,460 km2: the lists of 1,000 and the statistics of the check
+equal the stored files (`pc-hyp1000-pc-tk2460-t12-g512-s0[-nim]-ordnfa`, `g2-stats-tk2460-t12-s0[-nim]-rts`) in all
+204 queries, bit for bit; the chain on the stored lists with the half-split thresholds gives 139 / 163 / 177 found, 0
+wrong, 0 control (`sc_decide.sh refcheck`, run again on `satellite-recog` 370d4b3), and with the frozen threshold
+138 / 163 / 177 (as `results/ni-tune-frozen-*`).
+
+**512 bins per piece (the declared variant), frozen threshold (A) = 88.574.** Counts of 204 (percent):
+
+| Map | km2 | Recall@1 after the count | In the best 300 | Recall@1 after the check | Causal: found / near / wrong / no answer | Later view: found / near / wrong / no answer | One view: found / near / wrong / no answer |
+|---|---|---|---|---|---|---|---|
+| 1 piece | 25 | 178 (87.3%) | 187 (91.7%) | 186 (91.2%) | 170 (83.3%) / 2 / 0 / 32 | 186 (91.2%) / 4 / 0 / 14 | 140 (68.6%) / 0 / 0 / 64 |
+| 4 | 100 | 161 (78.9%) | 187 (91.7%) | 186 (91.2%) | 170 (83.3%) / 2 / 0 / 32 | 186 (91.2%) / 4 / 0 / 14 | 140 (68.6%) / 0 / 0 / 64 |
+| 9 | 225 | 142 (69.6%) | 187 (91.7%) | 186 (91.2%) | 170 (83.3%) / 2 / 0 / 32 | 186 (91.2%) / 2 / 0 / 16 | 140 (68.6%) / 0 / 0 / 64 |
+| 16 | 400 | 140 (68.6%) | 187 (91.7%) | 186 (91.2%) | 170 (83.3%) / 2 / 0 / 32 | 186 (91.2%) / 2 / 0 / 16 | 140 (68.6%) / 0 / 0 / 64 |
+| 25 | 625 | 122 (59.8%) | 187 (91.7%) | 185 (90.7%) | 170 (83.3%) / 2 / 0 / 32 | 185 (90.7%) / 2 / 0 / 17 | 140 (68.6%) / 0 / 0 / 64 |
+| 49 | 1,225 | 107 (52.5%) | 186 (91.2%) | 184 (90.2%) | 168 (82.4%) / 2 / 0 / 34 | 184 (90.2%) / 2 / 0 / 18 | 140 (68.6%) / 0 / 0 / 64 |
+| 100 | 2,460 | 97 (47.5%) | 179 (87.7%) | 178 (87.3%) | 163 (79.9%) / 2 / 0 / 39 | 177 (86.8%) / 2 / 0 / 25 | 138 (67.6%) / 0 / 0 / 66 |
+
+**512 bins per piece, threshold (B) fitted on the control of each size** (recall@1 after the count and after the
+check and the best 300 do not depend on the threshold: as in the table above):
+
+| Map | km2 | Threshold (B) | Causal: found / near / wrong / no answer | Later view: found / near / wrong / no answer | One view: found / near / wrong / no answer |
+|---|---|---|---|---|---|
+| 1 piece | 25 | 56.5 | 181 (88.7%) / 2 / 0 / 21 | 186 (91.2%) / 4 / 0 / 14 | 165 (80.9%) / 1 / 0 / 38 |
+| 4 | 100 | 63.0 | 181 (88.7%) / 2 / 0 / 21 | 186 (91.2%) / 4 / 0 / 14 | 165 (80.9%) / 0 / 0 / 39 |
+| 9 | 225 | 70.7 | 180 (88.2%) / 2 / 0 / 22 | 186 (91.2%) / 2 / 0 / 16 | 160 (78.4%) / 0 / 0 / 44 |
+| 16 | 400 | 74.5 | 178 (87.3%) / 2 / 0 / 24 | 186 (91.2%) / 2 / 0 / 16 | 154 (75.5%) / 0 / 0 / 50 |
+| 25 | 625 | 79.9 | 173 (84.8%) / 2 / 0 / 29 | 185 (90.7%) / 2 / 0 / 17 | 146 (71.6%) / 0 / 0 / 58 |
+| 49 | 1,225 | 82.3 | 170 (83.3%) / 2 / 0 / 32 | 184 (90.2%) / 2 / 0 / 18 | 145 (71.1%) / 0 / 0 / 59 |
+| 100 | 2,460 | 88.2 | 164 (80.4%) / 2 / 0 / 38 | 177 (86.8%) / 2 / 0 / 25 | 139 (68.1%) / 0 / 0 / 65 |
+
+**False positive rate** (every row of both tables, every size, every rule): (i) wrong place 0 of 204 (0%, 95% upper
+bound 1.5%); (ii) answers on the not-in-map control 0 of 204 (0%, upper bound 1.5%); (iii) precision of the causal
+rule 98.8-98.9% (163 / 165 to 181 / 183), of the rule with a later view 97.9-98.9% (2 to 4 near), of the rule of one
+view 99.4-100% (at most 1 near). Every near answer is the right place with a heading error just above 5 deg: frames
+10416 (1.4 m, 5.1 deg) and 12891 (0.5 m, 7.1 deg); with a later view also 12141 (1.3 m, 5.1 deg) and 12216 (4.2 m,
+5.6 deg).
+
+**128 and 256 bins per piece (rebuilt lists, section 5.1;** 25 / 100 / 225 / 400 / 625 / 1,225 / 2,460 km2**):**
+
+| Bins | Threshold | Recall@1 after the count | In the best 300 | Recall@1 after the check | Causal found | Later view found | One view found |
+|---|---|---|---|---|---|---|---|
+| 256 | A | 180 / 168 / 152 / 152 / 134 / 113 / 105 | 186 up to 1,225 km2, 184 | 186 / 186 / 184 / 184 / 185 / 184 / 182 | 169 / 169 / 169 / 169 / 169 / 168 / 167 | 185 / 185 / 183 / 183 / 184 / 183 / 181 | 139 at every size |
+| 256 | B | as A | as A | as A | 181 / 181 / 179 / 179 / 175 / 170 / 167 | 186 / 186 / 183 / 183 / 184 / 183 / 181 | 165 / 165 / 159 / 159 / 150 / 144 / 139 |
+| 128 | A | 179 / 168 / 158 / 158 / 138 / 124 / 112 | 182 at every size | 183 / 183 / 182 / 182 / 182 / 181 / 180 | 167 / 167 / 167 / 167 / 167 / 166 / 166 | 182 / 182 / 181 / 181 / 181 / 180 / 179 | 139 at every size |
+| 128 | B | as A | as A | as A | 178 / 178 / 178 / 176 / 176 / 171 / 168 | 183 / 183 / 182 / 181 / 181 / 180 / 179 | 163 / 163 / 161 / 157 / 157 / 150 / 145 |
+
+0 wrong place and 0 control answers in every row; 2-4 near answers per rule (the frames above). Thresholds (B) for 256
+bins: 55.3 / 61.2 / 69.4 / 72.2 / 77.7 / 82.0 / 88.9; for 128 bins: 56.9 / 57.9 / 65.7 / 69.4 / 72.2 / 77.2 / 82.1.
+
+Plot: `fig/scaling/r1_recall.png` (512 bins: recall@1 after the count, after the check, and found by the causal
+decision with the thresholds A and B, against the map area). Files: `results/sc-r1-queries.csv` (one row per bins,
+map size, threshold kind and query: first_after_count, true_in_300, first_after_check, score2, te, re, partners, and
+per rule (one, past, both) answer, found, near, wrong, control_answer), `results/sc-r1-recall.csv` (one row per bins,
+map size and threshold kind: the counts above, thr_control, thr_in_map, precision), the lists
+`results/sc-r1-hyp-b<B>-P<P>[-nim].npz`, the statistics `results/g2-stats-sc-r1-b<B>-P<P>-s0[-nim]-rts.npz`, the
+re-scored lists `results/pc-hyp1000-g2-sc-r1-*`, the decisions `results/ni-sc-r1-b<B>-P<P>-<A|B>-{past,both}[-nim].csv`.
+
+Reading:
+- The vote and count alone lose the first place as the map grows (recall@1 87% at 25 km2, 48% at 2,460 km2). The
+  second check restores it almost to the list's ceiling at every size (91% to 87%; the true place in the best 300: 92%
+  to 88%). What the map size still costs after the check is the true places that fall out of the best 300 (8 of 187 at
+  2,460 km2; with 128 or 256 bins per piece none below 2,460 km2).
+- With the frozen threshold the causal decision finds 170 (83%) up to 625 km2 and 163 (80%) at 2,460 km2: the
+  threshold set at the largest map is safe at every smaller one (0 wrong, 0 control) but answers fewer queries there
+  than it could.
+- The threshold that keeps the chance answers at 1e-3 per query grows with the map: 56.5 at 25 km2 to 88.2 at 2,460
+  km2 (about 16 per factor of 10 in area): the best chance score of a query grows with the number of places tested.
+  With the threshold of each size the causal decision finds 181 (89%) at 25 km2 and 164 (80%) at 2,460 km2, still 0
+  wrong and 0 control answers. A system must take the threshold of the largest map it searches (A), or set it from
+  the searched area (B); (B) gains 3-11 queries below 1,000 km2.
+- At 2,460 km2, 128 or 256 bins per piece give the same or more found answers than 512 (causal 166 / 167 against 163
+  with A; later view 179 / 181 against 177), as in section 5.1.
+- The false positive rates are 0 of 204 at every size; with 204 queries this bounds them only below 1.5% (95%).
+
+Caveats: tune part only (204 queries; the frozen threshold was set on these same queries at 2,460 km2, and the
+thresholds B on their controls: in-sample); the control of a map size is a map of other pieces (the flight pieces
+cannot be left out of the 1- and 4-piece maps), so it shows the chance answers of a map of that size, not of that map
+without the flight area; the second check of every size reads the corners of the 2,460 km2 map except near the map
+borders (handled as above); the 128- and 256-bin rows come from rebuilt lists, not from runs of the method with
+B < 512; the near answers depend on the 5 deg limit of "found".
+
+Commands (from the worktree root, `export WORK_ROOT=/home/leonard/git/ellipse-recog/data/work`; processor only):
+
+    bash scripts/aerial/sc_decide.sh refcheck                    # 139 / 163 / 177, 0 wrong, 0 control at 2,460 km2
+    scripts/tools/mem_run.sh 10 env -u PYTHONPATH OMP_NUM_THREADS=1 uv run python scripts/aerial/sc_r1_check.py
+    scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python scripts/aerial/sc_r1_decide.py
