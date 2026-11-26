@@ -49,8 +49,8 @@ drive (517) and Glen Shields set E against the freeway map (615); times are medi
 | d1: query cap 4,096, then the union b | 621 / 2 / 0 / 377 | 0 | GUARD_D1 | GUARD_D1E | 63 ms + 0.16 s |
 | d2: 12 query neighbours, cap 4,096, then the union b | 620 / 2 / 0 / 378 | 0 | not run | not run | 70 ms + 0.16 s |
 | d3: lookup tolerance 1.0 m, then the union b | 582 / 2 / 0 / 416 | 0 | not run | not run | 62 ms + 0.16 s |
-| D13_ROW |
-| e: shape term in the check (c2), union b | 545 / 2 / 0 / 453 | 0 | not run | not run | as b |
+| d13: query cap 4,096 and tolerance 1.0 m, then the union b | 596 / 2 / 0 / 402 | 0 | D13_SAME | D13_E | 266 ms + 0.16 s |
+| e: shape term in the check (c2), union b | 545 / 2 / 0 / 453 | 0 | 514 | 0 | as b |
 | **best: d1 + union b + two scans (c)** | **670 / 2 / 0 / 328** | **0** | BEST_SAME | BEST_E | 73 ms + 0.16 s |
 
 - More verified bins alone (a) lose: the true group is first after the count in 612 scans with 512 bins (446 with 8),
@@ -150,7 +150,7 @@ How the expectations held: F1 as expected (L + V = 541; V far larger than L; the
 is close to that of found ones). F2a as expected (-146 at 512 bins, -62 at 64). F2b above the expected range (union
 566 against 450-550; 0 wrong place, 0 control answers). F2c in range (+49 to +58). d1 in range (+55 found), d2 below
 (+54 found, the larger list was eaten by a higher threshold), d3 below the list gain expected (+22 in the list, +16
-found). F2e wrong in sign (-21).
+found), d13 wrong (+30 found, below d1). F2e wrong in sign (-21).
 
 ## 3. Setting and checks
 
@@ -285,7 +285,9 @@ of 517 have one), set E 0 answers (595 of 615 scans have a partner; odometry of 
 docs/lidar_seq.md).
 
 Best variant by stage of F1 (d1 + union + two scans; ORACLE): L 0 of 22, V 221 of 519, X 5 of 6, O 2 of 2, D 88 of
-95 found. By stretch: 20-25 km 380 of 500, 45-50 km 290 of 500. Of its 328 refused scans, 168 would pass the check
+95 found. By stretch: 20-25 km 380 of 500, 45-50 km 290 of 500. Fall-off with the distance to the map drive (found,
+reference -> best variant): 30-35 m 95 -> 157 of 211; 35-40 m 139 -> 223 of 289; 40-45 m 87 -> 182 of 303; 45-50 m
+33 -> 108 of 197. Of its 328 refused scans, 168 would pass the check
 from the true pose (the vote did not bring the true place into the 64) and 160 would not (the evidence).
 
 ## 8. F2d: more query triples, wider lookup tolerance (`scripts/limits/fo_pass2.sh`)
@@ -300,9 +302,12 @@ default changed):
 | d1: query cap 4,096 | 14 | 661 | 671 | 2.57 M | 63 | **621 / 2 / 0 / 377** (161.6; 138.2) | 612 / 2 / 0 / 386 |
 | d2: 12 query neighbours, cap 4,096 | 17 | 682 | 689 | 2.51 M | 70 | 620 / 2 / 0 / 378 (167.8; 151.5) | 602 / 2 / 0 / 396 |
 | d3: lookup tolerance 1.0 m | 12 | 649 | 663 | 1.79 M | 62 | 582 / 2 / 0 / 416 (165.2; 152.3) | 576 / 2 / 0 / 422 |
-| D13_DETAIL |
+| d13: cap 4,096 and tolerance 1.0 m | 21 | 643 | 655 | 6.83 M | 266 | 596 / 2 / 0 / 402 (168.4; 150.3) | 594 / 2 / 0 / 404 |
 
-Control answers 0 in every row. More query triples help most per unit of cost (d1). 12 neighbours put more true places
+Control answers 0 in every row. More query triples help most per unit of cost (d1). The combination d13 gives the
+true bin the most votes (21) but also 6.8 million candidates; chance bins then crowd the true bin out of the 512 chosen
+(643 against 661 for d1), and the union finds 596 (d1: 621). The expectation for d13 (about 685 in the list, within
++-10 of d1) was wrong. 12 neighbours put more true places
 into the list but also more chance places with high scores, so the threshold rises and the gain is eaten. The wider
 tolerance adds fewer true votes than the larger cap. The lookup tolerance needs its own layout file
 (`demos/boreas/engine/freeway-ours-681279b46ff1-cfce6e24.layout-plain-r1.npz`, 331 MB, written by the load).
