@@ -1361,3 +1361,22 @@ recounted from the per-query tables (`results/li-*.csv`; ranks there start at 1)
 - L2, exact consensus by interval stabbing in place of the refit: true place first 178 (180 with 3 scales), but one
   view accepts 114 (123) against 138 now; 56 ms per hypothesis against 1.3 ms.
 - L3, sequential log odds: first 169; one view 107-115 against 138.
+
+## 10.31 Recall@1 and false positive rate per map size (2026-11-26)
+
+[sat_scaling.md](sat_scaling.md) section 8 (agent "scaling"); recounted by the lead from
+`results/sc-r1-queries.csv`, all agree. Tune part, 204 single images, 512 bins per piece, frozen threshold 88.574.
+
+| Map (km2) | True place first after the count | In the best 300 | First after the second check | Causal decision found | Wrong place | Control answers |
+|---|---|---|---|---|---|---|
+| 25 | 178 | 187 | 186 | 170 | 0 | 0 |
+| 100 | 161 | 187 | 186 | 170 | 0 | 0 |
+| 225 | 142 | 187 | 186 | 170 | 0 | 0 |
+| 400 | 140 | 187 | 186 | 170 | 0 | 0 |
+| 625 | 122 | 187 | 185 | 170 | 0 | 0 |
+| 1,225 | 107 | 186 | 184 | 168 | 0 | 0 |
+| 2,460 | 97 | 179 | 178 | 163 | 0 | 0 |
+
+With the threshold fitted on the control of each size (56.5 to 88.2) the causal decision finds 181, 181, 180, 178,
+173, 170, 164. Two near answers at every size (right place, heading error just over 5 deg). 0 of 204 bounds each
+false rate by 1.5% (95%). The thresholds are in-sample (same 204 queries).
