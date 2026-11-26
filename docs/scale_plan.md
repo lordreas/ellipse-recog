@@ -1323,3 +1323,24 @@ tables `data/work/demos/limits/tables/fo-*.csv`; all agree.
   164.4 (1 wrong place at N = 32); 226-241 of the 1,000 scans stay below the threshold even from the true pose; times
   were taken on a shared GPU (73 ms + 0.16 s for the check on one processor thread per scan).
 - Not adopted. A run of the declared variant (section 10 of the report) on the held-out rest is the user's decision.
+
+## 10.29 Decisions of the user (2026-11-26, afternoon)
+
+- **Pairs are dropped.** The pair list (two corners with two directions) is no part of any variant and is removed
+  from the Notion pages (drone page: table rows, hash bullet, pair figure; main page: the tuple sizes and the engine
+  check line). No file under `configs/aerial/` uses pairs; the study scripts stay as they are.
+- **Map size, stated correctly.** The robot carries the corners: 1.0 GB for 2,460 km2 (dense set 686 MB, corners of
+  the triples with directions 0.3 GB) against 9.7 GB of satellite images. The triples are an index built from the
+  corners (220 s on one core for the 100 pieces): 7.4 GB if stored on disk, 15.2 GB of GPU memory if the whole map
+  stays loaded (6.2 MB per km2; the lookup part is 2.7 MB per km2). So the carried map is 10% of the images, but the
+  built index is as large as the images. Both numbers are on the Notion pages now.
+- **Recall@1 and false positive rate per map size:** follow-up task to the agent "scaling" (nested maps of 25 to
+  2,460 km2, tune part; after the count, after the second check, with the causal decision; frozen and re-derived
+  thresholds; wrong-place answers and control answers).
+- **Baselines started** (Opus agents in worktrees, tune parts only for the satellite data):
+  - "tfbase": Terlizzi and Fathian (arXiv 2609.28225) with our corners on the nested maps, and our engine on their
+    landmarks if their data is public. Report `docs/sat_baseline_tf.md`.
+  - "lrbase": learned retrieval over satellite tiles (DINOv2 descriptors) plus a matcher (RoMa), same task knowledge
+    as ours (known scale, no position or heading prior). Report `docs/sat_baseline_lr.md`.
+  - "segbase": SegMatch (and SegMap if its descriptor can be loaded) on the Boreas RT freeway, split by direction,
+    values chosen on Glen Shields. Report `docs/lidar_baseline_seg.md`.
