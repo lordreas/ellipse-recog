@@ -4,9 +4,9 @@ Robot A holds session `--map` in the world frame W; robot B holds session `--que
 moved by a fixed rigid transform G (B's poses are G T_W_Q; a robot does not know where its start lies in the other's
 map). The truth of the alignment is T_A_B = G^-1. Rows:
 
-1. ours: every accepted answer k gives T_A_B,k = T_A_q,k (P_k)^-1 with P_k = B's pose of that keyframe; the robust
-   mean of these (medoid in translation + rotation, then the mean of the answers within 2 m and 5 deg of it).
-2. the Commerge front part (KISS-Matcher pose, accepted with the thresholds of thresholds_mcd.json): the same.
+1. ours: every accepted answer k gives T_A_B,k = T_A_q,k (P_k)^-1 with P_k = B's pose of that keyframe; one robust
+   transform from these (`robust_mean`: consensus on B's keyframe positions, 2 m, then a least-squares fit).
+2. the Commerge front part (KISS-Matcher pose, accepted with the thresholds of thresholds_<dataset>.json): the same.
 3. the full Commerge matching stage from its release (`commerge` 2.1.0, HiGHS solver, no Gurobi): affinity of the
    R-SOLiD descriptors of both sessions, steps (A), (B), (C), the exchange policy, submaps of the exchanged scans
    (3 m minimum range), KISS-Matcher + GICP on the submaps. Values: the release's recipe (threshold = 99.9th
@@ -32,7 +32,7 @@ from scipy.spatial.transform import Rotation
 
 sys.path.insert(0, os.path.dirname(__file__))
 import cm_lib as L  # noqa: E402
-from mcd_run import KF, MCDW, objects  # noqa: E402
+from mcd_run import KF, MCDW, dataset, objects  # noqa: E402
 
 G_SEED = 20261126
 
@@ -51,23 +51,39 @@ def rot_angle(R: np.ndarray) -> float:
     return float(np.degrees(np.arccos(np.clip((np.trace(R) - 1) / 2, -1, 1))))
 
 
-def robust_mean(Ts: list[np.ndarray]) -> tuple[np.ndarray | None, int]:
-    """Medoid of the transforms (cost: translation difference in m + rotation difference in deg / 2.5), then the mean of
-    those within 2 m and 5 deg of it (rotation: chordal mean). Returns (T, number averaged)."""
-    if not Ts:
+def robust_mean(Ta: np.ndarray, Pb: np.ndarray, gate: float = 2.0) -> tuple[np.ndarray | None, int]:
+    """One rigid T_A_B from the accepted answers: answer k says keyframe k (pose Pb_k in B's frame) lies at Ta_k in A's
+    frame, so T_k = Ta_k Pb_k^-1. Consensus (every T_k is a hypothesis; the one that puts the most answers' keyframe
+    positions within `gate` m of their answers wins), then a least-squares fit of the positions of its inliers (Kabsch,
+    3 rounds with the same gate). Comparing the hypotheses on B's keyframe positions, not on the transforms
+    themselves, keeps a small rotation error at a long lever arm (B's frame origin is 100-300 m away) from splitting
+    the consensus. Returns (T, number of answers in the fit)."""
+    n = len(Ta)
+    if n == 0:
         return None, 0
-    T = np.stack(Ts)
-    t = T[:, :3, 3]
-    dt = np.linalg.norm(t[:, None] - t[None], axis=2)
-    R = T[:, :3, :3]
-    tr = np.einsum('aij,bij->ab', R, R)            # trace(R_a^T R_b)
-    dr = np.degrees(np.arccos(np.clip((tr - 1) / 2, -1, 1)))
-    m = int(np.argmin((dt + dr / 2.5).sum(1)))
-    keep = (dt[m] <= 2.0) & (dr[m] <= 5.0)
-    out = np.eye(4)
-    out[:3, 3] = t[keep].mean(0)
-    out[:3, :3] = Rotation.from_matrix(R[keep]).mean().as_matrix()
-    return out, int(keep.sum())
+    ta, pb = Ta[:, :3, 3], Pb[:, :3, 3]
+    best, inl = None, None
+    for i in range(n):
+        T = Ta[i] @ np.linalg.inv(Pb[i])
+        m = np.linalg.norm(pb @ T[:3, :3].T + T[:3, 3] - ta, axis=1) <= gate
+        if inl is None or m.sum() > inl.sum():
+            best, inl = T, m
+    if inl.sum() < 3:
+        return best, int(inl.sum())
+    T = best
+    for _ in range(3):
+        a, b = pb[inl], ta[inl]
+        ma, mb = a.mean(0), b.mean(0)
+        U, _, Vt = np.linalg.svd((b - mb).T @ (a - ma))
+        D = np.diag([1.0, 1.0, np.sign(np.linalg.det(U @ Vt))])
+        T = np.eye(4)
+        T[:3, :3] = U @ D @ Vt
+        T[:3, 3] = mb - T[:3, :3] @ ma
+        new = np.linalg.norm(pb @ T[:3, :3].T + T[:3, 3] - ta, axis=1) <= gate
+        if new.sum() < 3 or (new == inl).all():
+            break
+        inl = new
+    return T, int(inl.sum())
 
 
 def errors(T_A_B: np.ndarray | None, G: np.ndarray, P_B: np.ndarray, T_W: np.ndarray) -> dict:
@@ -80,13 +96,15 @@ def errors(T_A_B: np.ndarray | None, G: np.ndarray, P_B: np.ndarray, T_W: np.nda
 
 
 def from_answers(T_A_q: dict, P_B: np.ndarray) -> tuple[np.ndarray | None, int, int]:
-    Ts = [T @ np.linalg.inv(P_B[k]) for k, T in T_A_q.items()]
-    T, n = robust_mean(Ts)
-    return T, n, len(Ts)
+    ks = sorted(T_A_q)
+    if not ks:
+        return None, 0, 0
+    T, n = robust_mean(np.stack([T_A_q[k] for k in ks]), P_B[ks])
+    return T, n, len(ks)
 
 
 def commerge_full(M: KF, Q: KF, G: np.ndarray, out_dir, threshold_pct: float, min_area: int, consistency: float,
-                  voxel: float) -> dict:
+                  voxel: float, repeats: int = 0) -> dict:
     """The release's matching stage on the two sessions (A in W, B in its own frame)."""
     from commerge.merge import alignment_error, choose_regions, register
     from commerge.selection import cosine_affinity, select
@@ -139,20 +157,58 @@ def commerge_full(M: KF, Q: KF, G: np.ndarray, out_dir, threshold_pct: float, mi
     if reg is not None:
         et, er, em = alignment_error(reg.T_a_b, P_A, P_B, M.T, Q.T)
         res.update(release_error=dict(trans_m=et, rot_deg=er, merged_mean_m=em))
+    # KISS-Matcher + GICP on the same two submaps does not always give the same transform (seen on the Venman tune
+    # pair: 1.25 m, then 7.49 m): register `repeats` more times and keep every result
+    reps = []
+    for _ in range(repeats):
+        rr = register(sub_a, sub_b, voxel=0.5)
+        reps.append(None if rr is None else errors(rr.T_a_b, G, P_B, Q.T))
+    res['repeats'] = reps
     return res
+
+
+def grid(M: KF, Q: KF, G: np.ndarray, a) -> None:
+    """Tune pair: the full matching stage for every threshold percentile and minimum area of the grid (the release's
+    recipe gives a percentile near 99.9 and a minimum area of 'a few tens of keyframes in sequence'); the pair with the
+    smallest translation error of the merge is written to merge_values.json and used on the report pairs."""
+    P_B = np.einsum('ij,njk->nik', G, Q.T)
+    rows = []
+    for pct in (99.0, 99.5, 99.9):
+        for area in (50, 300, 2000):
+            r = commerge_full(M, Q, G, None, pct, area, a.consistency, a.voxel)
+            e = errors(None if r.get('T_A_B') is None else np.asarray(r['T_A_B']), G, P_B, Q.T)
+            rows.append(dict(pct=pct, min_area=area, regions=r['regions'], scans=r['scans_a'] + r['scans_b'],
+                             pairs=r.get('pairs', 0), within5=r.get('pairs_within_5m', 0), **e))
+            print(rows[-1], flush=True)
+    ok = [r for r in rows if r['trans_m'] is not None]
+    best = min(ok, key=lambda r: (r['trans_m'], -r['pct'])) if ok else None
+    out = dict(tune_pair=[M.seq, Q.seq], grid=rows, chosen=best)
+    (L.WORK / 'tables' / f'cm-mcd-merge-grid-{M.seq}-{Q.seq}.json').write_text(json.dumps(out, indent=1, default=float))
+    if best:
+        (L.WORK / f'merge_values_{dataset(M.seq)}.json').write_text(json.dumps(dict(pct=best['pct'], min_area=best['min_area'],
+                                                                  tune_pair=[M.seq, Q.seq]), indent=1))
+    print('chosen', best)
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--map', default='ntu_day_01')
     ap.add_argument('--query', required=True)
-    ap.add_argument('--pct', type=float, default=99.9)
-    ap.add_argument('--min-area', type=int, default=2000)
+    ap.add_argument('--pct', type=float, default=None, help='default: merge_values.json (tune pair), else 99.9')
+    ap.add_argument('--min-area', type=int, default=None, help='default: merge_values.json (tune pair), else 2000')
     ap.add_argument('--consistency', type=float, default=3.0)
     ap.add_argument('--voxel', type=float, default=0.4, help='voxel of the stored session scans (SOLiD default 0.4 m)')
+    ap.add_argument('--grid', action='store_true', help='tune pair only: the release values of step (A) on a grid')
     a = ap.parse_args()
     M, Q = KF(a.map), KF(a.query)
     G = secret_move()
+    if a.grid:
+        grid(M, Q, G, a)
+        return
+    mv = L.WORK / f'merge_values_{dataset(a.map)}.json'
+    vals = json.loads(mv.read_text()) if mv.exists() else {'pct': 99.9, 'min_area': 2000}
+    a.pct = vals['pct'] if a.pct is None else a.pct
+    a.min_area = vals['min_area'] if a.min_area is None else a.min_area
     P_B = np.einsum('ij,njk->nik', G, Q.T)
     t = pd.read_csv(L.WORK / 'tables' / f'cm-mcd-{a.map}-{a.query}.csv')
     raw_f = {}
@@ -162,7 +218,8 @@ def main():
     for r in t.itertuples():
         if getattr(r, 'acc', 0) == 1:
             raw_f[int(r.k)] = np.reshape(fr[r.uid]['T_kiss'], (4, 4))
-    raw_o = {int(r['k']): np.reshape(r['T'], (4, 4)) for r in ou.values() if r['T'] is not None}
+    ran = set(t.loc[t.top1.notna(), 'k'].astype(int))              # the keyframes both methods ran on
+    raw_o = {int(r['k']): np.reshape(r['T'], (4, 4)) for r in ou.values() if r['T'] is not None and int(r['k']) in ran}
     out = {'map': a.map, 'query': a.query, 'G': G.tolist(), 'keyframes': [len(M), len(Q)]}
     for name, ans in (('ours', raw_o), ('front', raw_f)):
         T, n, tot = from_answers(ans, P_B)
@@ -170,11 +227,15 @@ def main():
     off, xyz, _ = objects(a.query)
     offm, xyzm, _ = objects(a.map)
     lm = np.load(MCDW / 'maps' / a.map / 'landmarks.npz')
+    ranl = sorted(ran)
+    q_obj = int(sum(off[k + 1] - off[k] for k in ranl))
     out['exchange'] = dict(
-        ours_queries_objects=int(len(xyz)), ours_queries_bytes=int(len(xyz) * 12),
+        # B's side counts the keyframes both methods ran on; A's side its whole map
+        query_keyframes=len(ranl),
+        ours_queries_objects=q_obj, ours_queries_bytes=q_obj * 12,
         ours_map_objects=int(len(lm['xyz'])), ours_map_bytes=int(len(lm['xyz']) * 12 + len(lm['obs_kf']) * 8
                                                                 + len(lm['keyframes']) * 48),
-        front_descriptors_bytes=int((len(M) + len(Q)) * L.SOLID_BYTES),
+        front_descriptors_bytes=int((len(M) + len(ranl)) * L.SOLID_BYTES),
         front_accepted=int(len(raw_f)))
     # the front part also sends both scans of every accepted match (session voxel, 16 bytes per point)
     from commerge.submap import voxel_downsample
@@ -183,7 +244,7 @@ def main():
         j = int(t.loc[t.k == k, 'top1'].iloc[0])
         sb += (len(voxel_downsample(Q.scan(k), a.voxel)) + len(voxel_downsample(M.scan(j), a.voxel))) * 16
     out['exchange']['front_scans_bytes'] = int(sb)
-    out['commerge_full'] = commerge_full(M, Q, G, None, a.pct, a.min_area, a.consistency, a.voxel)
+    out['commerge_full'] = commerge_full(M, Q, G, None, a.pct, a.min_area, a.consistency, a.voxel, repeats=9)
     cf = out['commerge_full']
     out['commerge_full']['errors'] = errors(None if cf.get('T_A_B') is None else np.asarray(cf['T_A_B']), G, P_B,
                                             Q.T)

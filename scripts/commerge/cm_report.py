@@ -42,8 +42,9 @@ def band_of(d):
 
 
 def rows_for(name: str, t: pd.DataFrame, ours: bool = True) -> list[str]:
-    line = (f'| {name} | {len(t)} | {recall(t, "5")} | {recall(t, "15")} | {counts(t.cls_kiss)} | '
-            f'{counts(t.cls_gicp)} |')
+    rp = f'{int(t.r1_place.sum())} / {len(t)} = {t.r1_place.mean():.3f}'
+    line = (f'| {name} | {len(t)} | {recall(t, "5")} | {recall(t, "15")} | {rp} | {counts(t.cls_kiss)} | '
+            f'{counts(t.cls_gicp)} | {counts(t.cls_conv)} |')
     if ours:
         line += f' {counts(t.ours.fillna("none"))} |'
     return [line]
@@ -54,7 +55,9 @@ def timing_table(tabs: dict) -> list[str]:
            'sum, ms (median of the per-query sums) |', '|---|---|---|---|---|---|']
     for name, t in tabs.items():
         s = (t.t_desc + t.t_ret + t.t_kiss + t.t_gicp) * 1e3
-        f = lambda c: f'{np.median(t[c]) * 1e3:.1f} ({np.percentile(t[c], 95) * 1e3:.1f})'  # noqa: E731
+        def f(c):
+            x = t.loc[t.reg_ok == 1, c] if c == 't_gicp' else t[c]       # GICP runs only after a valid KISS-Matcher
+            return f'{np.median(x) * 1e3:.1f} ({np.percentile(x, 95) * 1e3:.1f})'
         out.append(f'| {name} | {f("t_desc")} | {f("t_ret")} | {f("t_kiss")} | {f("t_gicp")} | '
                    f'{np.median(s):.0f} ({np.percentile(s, 95):.0f}) |')
     return out
@@ -95,6 +98,38 @@ def storage() -> list[str]:
     ]
 
 
+def oracle_table() -> list[str]:
+    """ORACLE diagnosis (every 10th opposite-direction scan): retrieval rank of the true place and registration against
+    the nearest map keyframe as if the retrieval were perfect."""
+    rows = []
+    for p in sorted((L.WORK / 'raw' / 'oracle-fw-opp').glob('*.jsonl')):
+        rows += [json.loads(s) for s in p.read_text().splitlines() if s.strip()]
+    if not rows:
+        return []
+    o = pd.DataFrame(rows)
+    ps = pd.read_csv(L.DATA / 'work/demos/limits/tables/fw-direction-perscan.csv', dtype={'uid': str})
+    o = o.merge(ps[['uid', 'near_map_m']], on='uid', how='left')
+    o['band'] = o.near_map_m.map(band_of)
+    o['found'] = (o.te_kiss <= 2) & (o.re_kiss <= 5)
+    thr = json.loads((L.WORK / 'thresholds.json').read_text())
+    o['found_acc'] = o.found & (o.inliers >= thr['inliers'])
+    o.to_csv(T / 'cm-oracle-fw-opp.csv', index=False, float_format='%.6g')
+    out = ['| Opposite direction, distance to the map drive | scans | nearest map keyframe, median distance (m) | its rank '
+           'in the SOLiD order of 22,003, median | nearest keyframe in the SOLiD top 1 / top 10 / top 100 | '
+           'KISS-Matcher against the nearest keyframe: found (2 m, 5 deg) | of these, with at least the inlier threshold |',
+           '|---|---|---|---|---|---|---|']
+    for a, b in BANDS:
+        name = f'{a}-{b:g} m' if np.isfinite(b) else f'over {a} m'
+        x = o[o.band == name]
+        if not len(x):
+            continue
+        r = x.rank_kf
+        out.append(f'| {name} | {len(x)} | {x.kf_dist.median():.1f} | {r.median():.0f} | '
+                   f'{int((r < 1).sum())} / {int((r < 10).sum())} / {int((r < 100).sum())} | '
+                   f'{int(x.found.sum())} | {int(x.found_acc.sum())} |')
+    return out
+
+
 def main():
     tabs = {p: pd.read_csv(T / f'cm-{p}.csv', dtype={'uid': str}) for p in ('fw-same', 'fw-opp', 'fw-gse', 'gs-val')
             if (T / f'cm-{p}.csv').exists()}
@@ -102,9 +137,11 @@ def main():
     md = [f'Thresholds (Glen Shields validation): SOLiD similarity >= {thr["sim"]:.4f}, KISS-Matcher inliers >= '
           f'{thr["inliers"]}.', '']
     head = ('| Queries | n | Recall@1, 5 m rule (top 1 within 5 m / queries with a keyframe within 5 m) | '
-            'Recall@1, 15 m rule | Commerge front part, KISS-Matcher pose: found / near / wrong / no answer | '
-            'with GICP | ours (stored reference): found / near / wrong / no answer |')
-    md += [head, '|---|---|---|---|---|---|---|']
+            'Recall@1, 15 m rule | top 1 at the right place (within 15 m of the map keyframe nearest to the truth) / '
+            'all queries | Commerge front part, KISS-Matcher pose: found / near / wrong / no answer | '
+            'with GICP | with GICP, only if GICP converged (post hoc) | '
+            'ours (stored reference): found / near / wrong / no answer |')
+    md += [head, '|---|---|---|---|---|---|---|---|---|']
     if 'fw-same' in tabs:
         md += rows_for('freeway, same direction (FA)', tabs['fw-same'])
     if 'fw-opp' in tabs:
@@ -129,6 +166,9 @@ def main():
     md += timing_table({k: v for k, v in tabs.items() if k != 'gs-val'})
     md += ['', '| Method | object extraction from the scan, ms | engine, ms |', '|---|---|---|'] + ours_timing()
     md += ['', 'Map storage (freeway):', ''] + storage()
+    ot = oracle_table()
+    if ot:
+        md += ['', 'ORACLE diagnosis (uses the truth; every 10th scan of the opposite direction):', ''] + ot
     txt = '\n'.join(md)
     (T / 'cm-summary-c2.md').write_text(txt + '\n')
     print(txt)

@@ -9,7 +9,7 @@ pair). Commands (data under data/work/demos/commerge/mcd/):
   map     --seq S                   our landmark map of a session (the Boreas map builder: 0.6 m, seen twice)
   front   --map A --query B         SOLiD top 1 over all of A, KISS-Matcher + GICP against it (method side only)
   ours    --map A --query B         the frozen reference ours_gpu_tri_comb_lv2o3 (GPU), on the query objects
-  eval    --map A --query B         per-query table with the truth (tables/cm-mcd-<A>-<B>.csv)
+  table   --map A --query B         per-query table with the truth (tables/cm-mcd-<A>-<B>.csv)
 
 Ground truth: the map builder reads the map session's keyframe poses; the evaluator reads the query poses. The
 methods get the query points (front) or the query objects (ours) in the query frame Q only.
@@ -36,13 +36,29 @@ REF_METHOD = 'ours_gpu_tri_comb_lv2o3'
 FROZEN = dict(max_footprint=4.0, min_extent_z=0.25, min_points=6, max_range=100.0)   # cross/data.py FROZEN
 
 
+def dataset(seq: str) -> str:
+    """Values chosen on a tune pair are kept per dataset: 'venman' or 'mcd'."""
+    return 'venman' if seq.startswith('venman') else 'mcd'
+
+
 class KF:
     """Keyframes of a session (mcd_prep.py)."""
 
     def __init__(self, seq: str):
         z = np.load(MCDW / seq / 'keyframes.npz')
-        self.seq, self.stamp, self.T, self.off, self.xyz = seq, z['stamp'], z['T'], z['off'], z['xyz']
+        self.seq, self.stamp, self.T, self.off = seq, z['stamp'], z['T'], z['off']
         self.T_B_L = z['T_B_L']
+        side = MCDW / seq / 'xyz.npy'            # the points as a plain array, memory-mapped (low RAM)
+        if not side.exists():
+            tmp = side.with_name(f'xyz.{os.getpid()}.npy')
+            np.save(tmp, z['xyz'])
+            tmp.replace(side)
+        if 'xyz' in z.files:                     # keep the points once: keyframes.npz without them
+            rest = {k: z[k] for k in z.files if k != 'xyz'}
+            tmp = MCDW / seq / f'keyframes.{os.getpid()}.npz'
+            np.savez(tmp, **rest)
+            tmp.replace(MCDW / seq / 'keyframes.npz')
+        self.xyz = np.load(side, mmap_mode='r')
 
     def __len__(self):
         return len(self.stamp)
@@ -70,7 +86,10 @@ def mid70_extractor(kf: KF):
 
 def cmd_solid(a):
     kf = KF(a.seq)
-    ext, el = mid70_extractor(kf)
+    if a.seq.startswith('venman'):
+        ext, el = L.solid_extractor('venman'), float('nan')
+    else:
+        ext, el = mid70_extractor(kf)
     R, A, t = [], [], []
     for k in range(len(kf)):
         r, aa, dt = L.describe(ext, kf.scan(k))
@@ -157,7 +176,7 @@ def cmd_front(a):
     for p in out.parent.glob('*.jsonl'):
         done |= set(_jsonl(p))
     i, n = map(int, a.part.split('/'))
-    ks = [k for k in range(len(Q)) if k % n == i]
+    ks = [k for k in range(0, len(Q), a.every)][i::n]
     with open(out, 'a') as f:
         for k in ks:
             if Q.uid(k) in done:
@@ -228,11 +247,12 @@ def cmd_ours(a):
     print(f'ours {a.map} -> {a.query}: {len(Q)} queries, map load {load_s:.1f} s')
 
 
-def cmd_eval(a):
+def cmd_table(a):
     import pandas as pd
     M, Q = KF(a.map), KF(a.query)
     kfp = M.T[:, :3, 3]
-    thr = json.loads((L.WORK / 'thresholds_mcd.json').read_text()) if (L.WORK / 'thresholds_mcd.json').exists() \
+    tf = L.WORK / f'thresholds_{dataset(a.map)}.json'
+    thr = json.loads(tf.read_text()) if tf.exists() \
         else {'sim': -1.0, 'inliers': 0}
     fr = _jsonl_all(L.WORK / 'raw' / f'mcd-front-{a.map}-{a.query}')
     ou = _jsonl_all(L.WORK / 'raw' / f'mcd-ours-{a.map}-{a.query}')
@@ -276,6 +296,37 @@ def cmd_eval(a):
             print(c, t[c].value_counts().to_dict())
 
 
+def cmd_thresholds(a):
+    """The front part's two thresholds on the tune pair (--map A --query B): among all pairs of observed values, those
+    with no wrong-place answer (beyond 15 m); the most found (KISS-Matcher pose); ties: the larger inlier threshold, then
+    the larger similarity threshold (the Glen Shields rule without its not-in-map set)."""
+    M, Q = KF(a.map), KF(a.query)
+    fr = _jsonl_all(L.WORK / 'raw' / f'mcd-front-{a.map}-{a.query}')
+    sim, inl, ok, found, wrong = [], [], [], [], []
+    for k in range(len(Q)):
+        r = fr[Q.uid(k)]
+        te, re = L.pose_error(np.reshape(r['T_kiss'], (4, 4)), Q.T[k]) if r['reg_ok'] else (np.inf, np.inf)
+        sim.append(r['sim'][0])
+        inl.append(r['inliers'])
+        ok.append(bool(r['reg_ok']))
+        found.append(te <= 2 and re <= 5)
+        wrong.append(te > 15)
+    sim, inl, ok, found, wrong = map(np.asarray, (sim, inl, ok, found, wrong))
+    best = None
+    for ti in np.unique(np.r_[inl[ok], 10 ** 9]):
+        for ts in np.unique(np.r_[sim[ok], 1.01]):
+            acc = ok & (inl >= ti) & (sim >= ts)
+            if (acc & wrong).any():
+                continue
+            key = (int((acc & found).sum()), int(ti), float(ts))
+            if best is None or key > best:
+                best = key
+    thr = {'sim': best[2], 'inliers': best[1], 'tune_pair': [a.map, a.query], 'tune_found': best[0],
+           'tune_queries': int(len(Q)), 'found_any_threshold': int((ok & found).sum()), 'rule': cmd_thresholds.__doc__}
+    (L.WORK / f'thresholds_{dataset(a.map)}.json').write_text(json.dumps(thr, indent=1))
+    print(json.dumps(thr, indent=1))
+
+
 def _jsonl_all(folder: Path) -> dict:
     rows = {}
     for p in sorted(folder.glob('*.jsonl')):
@@ -285,12 +336,13 @@ def _jsonl_all(folder: Path) -> dict:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['solid', 'objects', 'map', 'front', 'ours', 'eval'])
+    ap.add_argument('cmd', choices=['solid', 'objects', 'map', 'front', 'ours', 'thresholds', 'table'])
     ap.add_argument('--seq')
     ap.add_argument('--map', default='ntu_day_01')
     ap.add_argument('--query')
     ap.add_argument('--part', default='0/1')
     ap.add_argument('--gpu-gb', type=float, default=4.0)
+    ap.add_argument('--every', type=int, default=1, help='front: every k-th query keyframe')
     a = ap.parse_args()
     globals()[f'cmd_{a.cmd}'](a)
 

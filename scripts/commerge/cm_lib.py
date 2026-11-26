@@ -35,6 +35,10 @@ SOLID_PROFILES = {
     # released Livox profile (livox_mid360.yaml: 32).
     'mid70': dict(fov_up=35.2, fov_down=-35.2, num_angle=60, num_range=40, num_height=32,
                   min_range=1.0, max_range=80.0, voxel_size=0.4),
+    # Wild-Places Venman clouds (levelled submaps of a spinning VLP-16): elevation 1st-99th percentile of one cloud
+    # -25..+46 deg, horizontal range 99th percentile 32 m; max_range 40 m so the range bins cover the cloud.
+    'venman': dict(fov_up=46.0, fov_down=-26.0, num_angle=60, num_range=40, num_height=32,
+                   min_range=1.0, max_range=40.0, voxel_size=0.4),
 }
 # Commerge `merge.register` values (voxel 0.5 m for KISS-Matcher and GICP, GICP correspondence distance 2 m) and
 # the submap's minimum range (3 m).

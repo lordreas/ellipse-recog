@@ -75,6 +75,9 @@ def evaluate(tag: str, pack: str, thr: dict | None = None) -> pd.DataFrame:
                         kf_dist=float(dist.min()),
                         r1_5=int(dist[top1] <= 5.0), gt_5=int(dist.min() <= 5.0),
                         r1_15=int(dist[top1] <= 15.0), gt_15=int(dist.min() <= 15.0),
+                        # the right place along the route: top 1 within 15 m of the map keyframe nearest to the truth
+                        place_dist=float(np.linalg.norm(kf[top1] - kf[int(np.argmin(dist))])),
+                        r1_place=int(np.linalg.norm(kf[top1] - kf[int(np.argmin(dist))]) <= 15.0),
                         reg_ok=int(r.reg_ok), inliers=r.inliers, gicp_ok=int(r.gicp_ok), gicp_err=r.gicp_err,
                         te_kiss=tek, re_kiss=rek, te_gicp=teg, re_gicp=reg_,
                         t_desc=r.t_desc, t_ret=r.t_ret, t_kiss=r.t_kiss, t_gicp=r.t_gicp, t_load=r.t_load,
@@ -99,6 +102,10 @@ def apply_thresholds(t: pd.DataFrame, thr: dict) -> None:
     t['acc'] = acc.astype(int)
     t['cls_kiss'] = [L.classify(a, te, re) for a, te, re in zip(acc, t.te_kiss, t.re_kiss)]
     t['cls_gicp'] = [L.classify(a, te, re) for a, te, re in zip(acc, t.te_gicp, t.re_gicp)]
+    # post hoc (chosen after the small freeway pass; on Glen Shields validation it changes nothing): also require that
+    # GICP converged (the release falls back to the KISS-Matcher pose when it does not)
+    conv = acc & (t.gicp_ok == 1)
+    t['cls_conv'] = [L.classify(a, te, re) for a, te, re in zip(conv, t.te_gicp, t.re_gicp)]
     t.attrs['thr'] = thr
 
 
