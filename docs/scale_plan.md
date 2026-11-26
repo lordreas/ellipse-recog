@@ -1596,3 +1596,25 @@ and one truth overlay (AMtown02 frame 673 on the existing tiles: the drone image
 - **First generalisation run** (agent "devrun", report `docs/aerial_dev.md`): the frozen main variant and the frozen
   learned baseline on AMtown02 and AMvalley01 against the present 2,460 km2 map; protocol committed before the run.
   Hong Kong and VPAIR follow when their maps exist.
+
+## 10.42 Freeway held-out run of the variant for the other carriageway merged (2026-11-26)
+
+[lidar_fw_opposite.md](lidar_fw_opposite.md) sections 13 (pre-registration, commit 21eb684 at 18:26:43; the first
+held-out list file is from 18:40) and 14 (results); recounted by the lead from
+`data/work/demos/limits/tables/fo-ho-*.csv`, all agree. One run. Found / near / wrong place / no answer:
+
+| Scans | n | Reference | Single scan (reference, else check) | Full (then two scans) |
+|---|---|---|---|---|
+| Opposite direction, held out | 4,790 | 2,584 / 3 / 0 / 2,203 | 3,589 / 3 / 0 / 1,198 | 3,690 / 8 / 0 / 1,092 |
+| opposite, 0-15 m | 588 | 559 / 1 / 0 / 28 | 581 / 1 / 0 / 6 | 583 / 1 / 0 / 4 |
+| opposite, 15-30 m | 954 | 762 / 0 / 0 / 192 | 826 / 0 / 0 / 128 | 860 / 3 / 0 / 91 |
+| opposite, 30-50 m | 3,001 | 1,233 / 2 / 0 / 1,766 | 2,126 / 2 / 0 / 873 | 2,184 / 4 / 0 / 813 |
+| opposite, over 50 m | 247 | 30 / 0 / 0 / 217 | 56 / 0 / 0 / 191 | 63 / 0 / 0 / 184 |
+| Same direction, all | 5,679 | 5,520 / 1 / 0 / 158 | 5,657 / 1 / 0 / 21 | 5,662 / 2 / 0 / 15 |
+
+Guards: Glen Shields set E 0 answers of 615; FN (5,178): only the reference's 42 answers. No found scan of the
+reference is lost. Control (true place removed from the map, 10,469 scans): the new steps give 2 false answers
+(the check 1: a same-direction scan, a place 39 km away, score 205.5 against the threshold 161.64; the two-scan
+rule 1: two hypotheses 210 m apart that agree falsely); the stand-in of the reference step gives 6. Time: lists
+64-74 ms on a shared GPU and 0.18-0.22 s for the check on one processor thread, only where the reference refuses
+(46% of the opposite scans, 2.8% of the same-direction scans). Not adopted as the reference yet: the user decides.
