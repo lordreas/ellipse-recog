@@ -42,7 +42,7 @@ def evaluate(name: str, kind: str, chance) -> 'pd.DataFrame':
     d = pd.read_csv(L.OUT / 'runs' / f'{name}.csv')
     z = dict(np.load(L.OUT / 'runs' / f'{name}.npz'))      # in memory (an NpzFile reads an array at every access)
     in_map = kind != 'gse' and not name.endswith('-ctl')
-    Q = {q['uid']: q for q in L.queries(kind)}
+    Q = {q['uid']: q for q in L.queries(kind.replace('-ctl', ''))}
     rows = []
     for i, r in enumerate(d.itertuples()):
         q = Q[r.uid]
@@ -102,7 +102,7 @@ def main():
                          f"{int(df.get(vname + '_intrue', 0).sum())} |")
         lines.append('')
         print(f'-> {out}', flush=True)
-    (L.OUT / f'fo-f2a-{a.tag}.md').write_text('\n'.join(lines) + '\n')
+    (L.OUT / f'fo-f2a-{a.tag}-{"-".join(a.sets)}.md').write_text('\n'.join(lines) + '\n')
     print('\n'.join(lines))
 
 

@@ -46,11 +46,12 @@ def stage(r) -> str:
     return 'D'
 
 
-def oracle_decision(r, n_views: int) -> tuple[bool, bool]:
-    """Would the decision accept the oracle count (bound with the local term at the truth; ratio against the best
-    count of the reference's groups that are not true)? ORACLE."""
+def oracle_decision(r, n_views: int, col: str = 'oc_count') -> tuple[bool, bool]:
+    """Would the decision accept the oracle count ``col`` (bound with the local term at the truth; ratio against the
+    best count of the reference's groups that are not true)? ORACLE."""
     from ellipse_recog.core.decision import log10_local, log10_nfa
-    k, n = int(r.oc_count) if np.isfinite(r.oc_count) else 0, int(r.n)
+    v = getattr(r, col)
+    k, n = int(v) if np.isfinite(v) else 0, int(r.n)
     if k <= 0:
         return False, False
     base = log10_nfa(k, n, float(r.p_true), max(int(r.ref_fits), n_views))
@@ -90,6 +91,8 @@ def main():
     d['oracle_bound_ok'] = [int(b) for b, _ in ob]
     d['oracle_ratio_ok'] = [int(c) for _, c in ob]
     d['oracle_accept'] = d.oracle_bound_ok & d.oracle_ratio_ok
+    ob = [oracle_decision(r, n_views, 'count_true') for r in d.itertuples()]
+    d['truth_bound_ok'] = [int(b) for b, _ in ob]                 # the count at the true pose passes the bound
     d['stretch'] = np.where(d.s >= 45000, '45-50 km', '20-25 km')
     # decision terms of the stage D scans
     term = []
@@ -111,11 +114,12 @@ def main():
             'ref_local', 'ref_ratio_ok', 'ref_bound_ok', 'ref_fits', 'ref_cands', 'ref_bin_true', 'ref_group_true',
             'ref_true_count', 'ref_count_other', 'candidates', 'fits', 'bins', 'votes_true', 'n_more', 'rank_chosen',
             'list_true', 'oc_pairs', 'oc_count', 'oc_te', 'oc_he', 'p_true', 'shc_true_max', 'oracle_bound_ok',
-            'oracle_ratio_ok', 'oracle_accept', 'stage', 'refused_by', 'ref_keep_same']
+            'oracle_ratio_ok', 'oracle_accept', 'truth_bound_ok', 'stage', 'refused_by', 'ref_keep_same']
     d[[c for c in cols if c in d.columns]].to_csv(out, index=False)
     lines = [f'# F1 funnel of the reference with the object check, tuning part ({len(d)} scans; ORACLE)', '']
-    lines += ['| Stage | all | 20-25 km | 45-50 km | median objects within 1 m at the truth | median oracle count | '
-              'decision would accept the oracle count |', '|---|---|---|---|---|---|---|']
+    lines += ['| Stage | all | 20-25 km | 45-50 km | median objects within 1 m at the truth | median count at the true '
+              'pose | median oracle count | the bound passes at the true pose | decision would accept the oracle count |',
+              '|---|---|---|---|---|---|---|---|---|']
     for s in STAGES:
         m = d.stage == s
         if not m.any():
@@ -123,7 +127,8 @@ def main():
         c1 = int((m & (d.stretch == '20-25 km')).sum())
         c2 = int((m & (d.stretch == '45-50 km')).sum())
         lines.append(f'| {NAMES[s]} | {int(m.sum())} | {c1} | {c2} | {np.median(d.rep10[m]):.0f} of '
-                     f'{np.median(d.n[m]):.0f} | {np.nanmedian(d.oc_count[m]):.0f} | {int(d.oracle_accept[m].sum())} |')
+                     f'{np.median(d.n[m]):.0f} | {np.median(d.count_true[m]):.0f} | {np.nanmedian(d.oc_count[m]):.0f} | '
+                     f'{int(d.truth_bound_ok[m].sum())} | {int(d.oracle_accept[m].sum())} |')
     lines += ['', 'Refused by (stage D):', '']
     for k, v in d[d.stage == 'D'].refused_by.value_counts().items():
         lines.append(f'- {k}: {v}')

@@ -168,8 +168,13 @@ def main():
         for i, r in enumerate(dg.itertuples()):
             acc = i in ag.index and float(ag.loc[i][sc]) > thr_all
             chk = ag.loc[i].cls if acc else 'none'
-            rows_g.append(dict(uid=r.uid, ref_cls=r.ref_cls, chk=chk, union=r.ref_cls if r.ref_cls != 'none' else chk,
-                               chk_score=float(ag.loc[i][sc]) if i in ag.index else -np.inf))
+            rg = dict(uid=r.uid, ref_cls=r.ref_cls, chk=chk, union=r.ref_cls if r.ref_cls != 'none' else chk,
+                      chk_score=float(ag.loc[i][sc]) if i in ag.index else -np.inf)
+            if i in ag.index:
+                y = ag.loc[i]
+                rg.update(chk_x=float(y.tx), chk_y=float(y.ty), chk_yaw=float(math.atan2(y.R3, y.R0)),
+                          chk_cls_first=y.cls)
+            rows_g.append(rg)
         g = pd.DataFrame(rows_g)
         g.to_csv(L.TABLES / f'fo-f2b-{a.tag}-{a.lists}-n{a.N}-{a.order}-{sc}-{kind}.csv', index=False)
         lines += [f'Guard {kind} ({len(g)} scans), threshold of all tuning scans: reference {cnt_of(g.ref_cls)}; check '

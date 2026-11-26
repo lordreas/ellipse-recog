@@ -59,3 +59,13 @@ its own control):
 - **d3, lookup tolerance 1.0 m** (instead of 0.8 m; the count radius stays 0.8 m): the map oracle of docs/scale_map.md
   shows that half of the existing map triples of the far carriageway fail the lookup or the fit. Expected: +30 to +80
   in the list.
+
+### Expectation for F2e (shape term in the check), written before its run (2026-11-26, 11:20)
+
+Seen before writing: the check c1 on the 512-bin lists (union 566 found at N = 64, 0 wrong place, 0 control
+acceptances; 74 scans have the true place first after the check but stay below the threshold, score2 median 132
+against a threshold of 164; the largest false score is 159, a place 33 km away that matches 41 of 134 objects).
+ORACLE pairs of 200 tuning scans: the distance of the two shape vectors (feature `geom`) is below 0.1 for 10% of the
+true pairs and for fewer false pairs; the likelihood ratio per bin of 0.1 is 6.6, 2.3, 1.2, 0.8, 0.7, 0.7, 0.6, 0.6,
+0.4, 0.2. Variant c2 = c1 with each pair of the soft count weighted by this ratio (both directions). Expected: true
+scores rise and false scores fall a little; +10 to +40 found at the same threshold rule, 0 wrong place.

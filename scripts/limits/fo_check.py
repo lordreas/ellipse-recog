@@ -50,7 +50,13 @@ DEFAULTS = dict(
     min_range=3.0,
     crop=10.0,                    # crop: farthest query object plus this margin (m)
     rho_floor=2e-5,               # floor of the densities (objects per m3)
+    shape_lr=None,                # option (F2e, off when None): per pair of the soft count, a likelihood ratio of
+                                  # the object shapes (feature ``geom``) by the distance of the two shape vectors, in
+                                  # bins of 0.1 (the last value beyond); a table read from ORACLE pairs of the tuning part
 )
+# F2e: the shape table, read from 200 tuning scans (true pairs at the true place against pairs at false hypotheses
+# beyond 15 m, unique matches within 0.8 m; scratch study of 2026-11-26, numbers in docs/lidar_fw_opposite.md)
+SHAPE_LR = [6.59, 2.34, 1.2, 0.82, 0.69, 0.66, 0.56, 0.59, 0.4, 0.19]
 CTRL_M = 300.0
 
 
@@ -90,8 +96,9 @@ def density(at, tree_scaled, P):
     return np.maximum(n / vol, P['rho_floor'])
 
 
-def soft(p, other, tree_other, rho, prior, P):
-    """Per point of p: log((1 - prior) + prior * sum_j N(p - other_j) / rho)."""
+def soft(p, other, tree_other, rho, prior, P, fp=None, fo=None):
+    """Per point of p: log((1 - prior) + prior * sum_j N(p - other_j) / rho); with the shape option (``fp``, ``fo``
+    the shape vectors of p and other) each term is multiplied by the shape likelihood ratio of the pair."""
     sx, sz = P['sigma'], P['sigma_z']
     lists = tree_other.query_ball_point(p, 3.5 * max(sx, sz))
     lr = np.zeros(len(p))
@@ -102,6 +109,10 @@ def soft(p, other, tree_other, rho, prior, P):
         e = other[mj] - p[qi]
         g = np.exp(-0.5 * (e[:, 0] ** 2 + e[:, 1] ** 2) / sx ** 2 - 0.5 * e[:, 2] ** 2 / sz ** 2) / \
             ((2 * math.pi) ** 1.5 * sx * sx * sz)
+        if P.get('shape_lr') is not None and fp is not None and fo is not None:
+            tab = np.asarray(P['shape_lr'], np.float64)
+            b = np.minimum((np.linalg.norm(fp[qi] - fo[mj], axis=1) / 0.1).astype(int), len(tab) - 1)
+            g = g * tab[b]
         np.add.at(lr, qi, g)
     return np.log((1 - prior) + prior * lr / rho)
 
@@ -123,8 +134,9 @@ def view_mask(q, mq, P):
 class MapObjects:
     """Map objects with a 2D tree for crops; ``drop`` (bool) removes objects (the not-in-map control)."""
 
-    def __init__(self, xm):
+    def __init__(self, xm, f=None):
         self.xm = np.asarray(xm, np.float64)
+        self.f = None if f is None else np.asarray(f, np.float64)     # shape vectors (option)
         self.tree2 = cKDTree(self.xm[:, :2])
 
     def crop(self, centre, radius, drop=None):
@@ -134,8 +146,9 @@ class MapObjects:
         return idx
 
 
-def check(q, maps: MapObjects, R, t, drop=None, prm: dict | None = None, refit: bool = True) -> dict:
-    """Statistics of one hypothesis (R (3, 3), t (3,): map = R q + t) for the query objects ``q`` (N, 3)."""
+def check(q, maps: MapObjects, R, t, drop=None, prm: dict | None = None, refit: bool = True, qf=None) -> dict:
+    """Statistics of one hypothesis (R (3, 3), t (3,): map = R q + t) for the query objects ``q`` (N, 3); ``qf``: their
+    shape vectors (the shape option only)."""
     P = dict(DEFAULTS, **(prm or {}))
     q = np.asarray(q, np.float64)
     R, t = np.asarray(R, np.float64), np.asarray(t, np.float64)
@@ -165,7 +178,8 @@ def check(q, maps: MapObjects, R, t, drop=None, prm: dict | None = None, refit: 
     pch = float(np.mean(1 - np.exp(-rho * 4.0 / 3.0 * math.pi * P['count_r'] ** 3)))
     out.update(c08=k, t08=float(L.tail(np.array([k]), n, np.array([pch]))[0]), pch=pch,
                res_med=float(np.median(dd)) if k else P['count_r'])
-    fwd = soft(p, mx, tree, rho, P['prior_q'], P)
+    mf = maps.f[idx] if maps.f is not None else None
+    fwd = soft(p, mx, tree, rho, P['prior_q'], P, qf, mf)
     out['fwd'] = float(fwd.sum())
     # reverse: map objects inside the view of the scan against the placed query objects
     mq = (mx - t) @ R                                  # map objects in the query frame
@@ -174,7 +188,7 @@ def check(q, maps: MapObjects, R, t, drop=None, prm: dict | None = None, refit: 
     if vis.any():
         ptree = cKDTree(p)
         rq = density(mx[vis], cKDTree(scaled(p, P)), P)
-        rev = soft(mx[vis], p, ptree, rq, P['prior_m'], P)
+        rev = soft(mx[vis], p, ptree, rq, P['prior_m'], P, None if mf is None else mf[vis], qf)
         out['rev'] = float(rev.sum())
         out['c_rev'] = int(np.isfinite(ptree.query(mx[vis], distance_upper_bound=P['count_r'])[0]).sum())
     else:
@@ -221,7 +235,11 @@ def main():
     from ellipse_recog.cross import data as D
     from ellipse_recog.landmarks.map import LandmarkMap
     lm = LandmarkMap.load(D.MAPS['fw'] / 'landmarks.npz')
-    maps = MapObjects(lm.xyz)
+    shape = prm.get('shape_lr') is not None
+    if shape and prm['shape_lr'] == 'default':
+        prm['shape_lr'] = SHAPE_LR
+    maps = MapObjects(lm.xyz, np.load(D.MAPS['fw'] / 'landmarks.npz')['f_geom'] if shape else None)
+    cache = D.frozen_cache_dir()
     chance = dict(np.load(L.work_root() / 'demos' / 'scale' / 'kernels' / 'chance' /
                           'freeway-ours-681279b46ff1-r0.8.npz'))
     chance = dict(key=chance['key'], p=chance['p'], cell=float(chance['cell']), origin=chance['origin'],
@@ -250,9 +268,14 @@ def main():
             if b0 == a0:
                 continue
             o = hyp_order(z, i, len(x), chance, a.order)[:a.N]
+            qf = None
+            if shape:                                  # the query objects' shape vectors (landmark cache)
+                qf = np.load(cache / uid[:2] / f'{uid}.npz')['f_geom'].astype(np.float64)
+                if len(qf) != len(x):
+                    raise RuntimeError(f'{uid}: shape vectors and objects differ')
             for rank, g in enumerate(o):
                 R0, t0g = z['g_R'][a0 + g], z['g_t'][a0 + g]
-                st = check(x, maps, R0, t0g, drop, prm)
+                st = check(x, maps, R0, t0g, drop, prm, qf=qf)
                 rec = dict(i=i, rank=rank, g=int(g), score2=st['score2'], fwd=st['fwd'], rev=st['rev'], c08=st['c08'],
                            t08=st['t08'], n_view=st['n_view'], c_rev=st['c_rev'], iters=st['iters'],
                            count=int(z['g_count'][a0 + g]), votes=int(z['g_votes'][a0 + g]))

@@ -52,6 +52,29 @@ def ref_table():
     return pd.DataFrame(rows)
 
 
+def gse_odometry():
+    """Wheel odometry poses (x, y, yaw) of the Glen Shields set E scans (the calibration and the rule of
+    scripts/limits/ls_odo.py: pulses per metre of the freeway map drive, the gyro of the drive; no truth)."""
+    import json
+    import pandas as pd
+    from ellipse_recog.boreas.paths import boreas_root
+    from ellipse_recog.limits import odometry as O
+    cal = json.loads((L.work_root() / 'demos' / 'limits' / 'ls' / 'ls-odo-calib.json').read_text())
+    q = pd.read_csv(L.work_root() / 'runs' / 'lv-ho-gs-test' / 'queries.csv')
+    q = q[q.set == 'E']
+    root = boreas_root()
+    rows = []
+    for seq, g in q.groupby('sequence'):
+        dr = O.read_drive(root / seq)
+        lever, yoff = O.mounting(root / seq / 'calib', root / 'boreas-2025-07-18-16-24' / 'calib')
+        t, x, y, psi = O.dead_reckon(dr['t_dmi'], dr['pulses'], cal['pulses_per_m'], dr['t_gyro'],
+                                     cal['yaw_sign'] * dr['yaw_rate'])
+        P = O.sensor_poses(g['camera_stamp'].to_numpy() / 1e6, t, x, y, psi, lever, yoff)
+        rows.append(pd.DataFrame(dict(uid=g.uid.to_numpy(), sequence=seq, lidar_stamp=g.lidar_stamp.to_numpy(),
+                                      x=P[:, 0], y=P[:, 1], yaw=P[:, 2])))
+    return pd.concat(rows, ignore_index=True)
+
+
 def main():
     import pandas as pd
     from ellipse_recog.limits import scanpair as SP
@@ -60,18 +83,37 @@ def main():
     ap.add_argument('--table', default='')
     ap.add_argument('--acc-col', default='union_all')
     ap.add_argument('--ctl-col', default='ctl_all')
+    ap.add_argument('--guard', default='', choices=['', 'same', 'gse'], help='a guard set (table of fo_check_eval)')
     a = ap.parse_args()
-    t = L.tune_table()
-    if a.variant == 'ref':
-        v = ref_table()
+    if a.guard:
+        v = pd.read_csv(a.table).rename(columns={'union': 'acc', 'chk_x': 'hyp_x', 'chk_y': 'hyp_y', 'chk_yaw': 'hyp_yaw',
+                                                 'chk_cls_first': 'hyp_cls'})
+        if a.guard == 'same':
+            t = L.same_table()[['uid', 'sequence', 'lidar_stamp', 's']]
+            odo = pd.read_csv(L.work_root() / 'demos' / 'limits' / 'ls' / 'ls-odo-fw.csv').set_index('uid')
+        else:
+            go = gse_odometry()
+            t = go[['uid', 'sequence', 'lidar_stamp']]
+            odo = go.set_index('uid')
+        v = t.merge(v, on='uid', how='inner')
+        v['hyp_cls'] = v.hyp_cls.fillna('none')
+        a.variant = f'{a.variant}-{a.guard}'
     else:
-        v = pd.read_csv(a.table)
-        v = v.rename(columns={a.acc_col: 'acc', 'chk_x': 'hyp_x', 'chk_y': 'hyp_y', 'chk_yaw': 'hyp_yaw',
-                              'chk_cls_first': 'hyp_cls', a.ctl_col: 'ctl_acc'})
-    v = t[['uid', 'sequence', 'lidar_stamp', 's']].merge(v, on='uid', how='left')
-    odo = pd.read_csv(L.work_root() / 'demos' / 'limits' / 'ls' / 'ls-odo-fw.csv').set_index('uid')
+        t = L.tune_table()
+        if a.variant == 'ref':
+            v = ref_table()
+        else:
+            v = pd.read_csv(a.table)
+            v = v.rename(columns={a.acc_col: 'acc', 'chk_x': 'hyp_x', 'chk_y': 'hyp_y', 'chk_yaw': 'hyp_yaw',
+                                  'chk_cls_first': 'hyp_cls', a.ctl_col: 'ctl_acc'})
+        v = t[['uid', 'sequence', 'lidar_stamp', 's']].merge(v, on='uid', how='left')
+        odo = pd.read_csv(L.work_root() / 'demos' / 'limits' / 'ls' / 'ls-odo-fw.csv').set_index('uid')
     P = odo.loc[v.uid, ['x', 'y', 'yaw']].to_numpy()
-    part = SP.partners(v.lidar_stamp.to_numpy(), P[:, :2], D_M, EXTRA_M, 'past')
+    part = np.full(len(v), -1, np.int64)
+    for _, g in v.groupby('sequence'):                     # partners within one drive
+        idx = g.index.to_numpy()
+        p = SP.partners(g.lidar_stamp.to_numpy(), P[idx, :2], D_M, EXTRA_M, 'past')
+        part[idx[p >= 0]] = idx[p[p >= 0]]
     hyp = v[['hyp_x', 'hyp_y', 'hyp_yaw']].to_numpy(np.float64)
     has_ctl = {'ctl_x', 'ctl_y', 'ctl_yaw'} <= set(v.columns)
     hc = v[['ctl_x', 'ctl_y', 'ctl_yaw']].to_numpy(np.float64) if has_ctl else None
