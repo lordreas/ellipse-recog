@@ -1792,3 +1792,30 @@ before the runs. Old frozen variant (Harris 5,000 per km2, no codes) and frozen 
   34,900, 12,500) m = 2,299 km2 and hkisland (-34,900, -12,500, 12,600, 35,800) m = 2,294 km2
   (`mapdef.py`, tag `box`; both hold both flight areas; the chunk grid of the squares is reused). The lead started
   `maps_build.sh <area> -` for both, after `--redo-filled` for the 14 tiles.
+
+## 10.52 Descriptor study round 3 merged: denser corners, 8-byte code, per-query rule (2026-11-27)
+
+[sat_desc.md](sat_desc.md) section 10 (agent "desc"); the decision counts recounted by the lead from the nine
+tables `results/ds-r3-<flight>-<variant>-queries.csv`, all agree. Development data: AMtown01 tune, AMtown02,
+AMvalley01 (everything here was chosen on them).
+
+- Density (ORACLE, agent): repeated corners per image above chance: valley 20 / 79 / 169 / 250 at 12,000 / 30,000 /
+  60,000 / 100,000 Harris corners per km2; town 63 / 155 / 296 / 472. SuperPoint key points are weaker than Harris
+  (valley 54 at 30,000).
+- Best variant: 30,000 corners per km2, the 8-byte binary code in the vote test and the count, and a decision rule
+  per query (accept the first hypothesis if its code count is beyond the 1e-7 tail fitted on the other hypotheses of
+  its own list). At 2,460 km2, causal found / near / wrong / control answers:
+
+| Flight | Old variant | Frozen 12,000 + 32-byte code | 30,000 + 8-byte code + per-query rule | Learned baseline, 100 tiles |
+|---|---|---|---|---|
+| AMtown01 tune (204) | 163 / 2 / 0 / 0 | 184 / 1 / 0 / 0 | 193 / 1 / 0 / 0 | 178 |
+| AMtown02 (240) | 152 / 0 / 0 / 0 | 195 / 0 / 0 / 1 | 199 / 0 / 0 / 0 | 192 |
+| AMvalley01 (405) | 19 / 0 / 0 / 0 | 59 / 0 / 1 / 1 | 103 / 7 / 0 / 0 | 320 |
+
+- The valley's vote is still the limit: true place in the list for 132 of 405 at 30,000 per km2.
+- Cost: lookup candidates 20 G per query at 2,460 km2 on the town; 36-39 s per query with other jobs on the GPU
+  (about 20 s alone, agent's estimate); map 7.8 MB per km2 on disk for the 30,000 pieces.
+- Code bits in the lookup key were not built (a sign bit loses half of the true triples; ceiling of the saving 40%).
+- Below 60 m above ground the footprint is 0.0037 km2 and the repeated share equals chance.
+- Next (round 4, started): the frozen test of this variant on HKisland01, HKisland_GNSS01 and the even VPAIR
+  segments; then pairs with the code on the valley (a pair survives with p squared, a triple with p cubed).
