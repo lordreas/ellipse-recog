@@ -26,6 +26,14 @@ case "$1" in
     done
     INNER+="wait"
     $LOCK shared bash -c "$INNER" ;;
+  all)      # after the raw stores: two GPU windows, then the evaluation of every code
+    until grep -q "raw query descriptors" "$L/size-rawquery.log" 2>/dev/null; do sleep 30; done
+    bash "$0" window raw pca64 pca32 pca16 pca8 pca4 pca2
+    bash "$0" window bin128 bin64 bin32 bin16 q4x16 pq8
+    for c in raw pca64 pca32 pca16 pca8 pca4 pca2 bin128 bin64 bin32 bin16 q4x16 pq8; do
+      bash "$0" chain "$c" > "$L/size-chain-$c.log" 2>&1
+    done
+    echo ALL-DONE ;;
   chain)
     c=$2
     for s in lists rescore decide table; do
