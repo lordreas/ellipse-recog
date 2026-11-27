@@ -618,3 +618,60 @@ by a technical fault is reported. Beside it: this variant on AMtown01 tune (sect
 new flights from the devrun tables, the learned baseline if devrun has it. After the frozen run: an ORACLE transfer
 check (repeated corners at 5,000 / 12,000 per km2; share of true pairs kept by the code at 1/8 and 1/64, and the share
 of chance pairs kept on the new area) and, when the GPU queue allows, one timing under the exclusive lock.
+
+### 8.2 Results of the frozen run (one run per flight, 2026-11-26/27)
+
+Votes: `pieces_runs/ds-dev-<seq>-d12f8` (100 pieces each, all jobs finished without a fault; the only technical
+re-run: the processor job of the AMvalley01 query codes was killed for memory after 350 of 405 queries and run again
+with the 12 banks in batches of 4, commit 4ff1ec7; the codes do not depend on the batch). Chain: `ds_dev_runs.sh chain
+<seq>`. found / near / wrong place / no answer; control = answers on the not-in-map control.
+
+| Flight (queries) | Variant | True place in the list | First (tail order) | First (code count) | One view | Causal | A later view allowed | Control answers |
+|---|---|---|---|---|---|---|---|---|
+| AMtown01 tune (204) | this variant (frozen; section 4.3) | 203 | 137 | 203 | 170 / 1 / 0 / 33 | 184 / 1 / 0 / 19 | 202 / 1 / 0 / 1 | 0 |
+| **AMtown02 (240)** | **this variant, frozen** | **215** | 108 | **208** | **169 / 0 / 0 / 71** | **195 / 0 / 0 / 45** | **191 / 0 / 0 / 49** | **1** |
+| AMtown02 (240) | reference (devrun: 5,000 corners, count, second check, threshold 88.57) | 171 (best 300) | 67 | 165 (after the check) | 141 / 0 / 0 / 99 | 152 / 0 / 0 / 88 | 152 / 0 / 0 / 88 | 0 |
+| **AMvalley01 (405)** | **this variant, frozen** | **117** | 4 | **109** | **53 / 0 / 1 / 351** | **59 / 0 / 1 / 345** | **62 / 0 / 1 / 342** | **1** |
+| AMvalley01 (405) | reference (devrun) | 62 (best 300) | 3 | 60 (after the check) | 12 / 0 / 0 / 393 | 19 / 0 / 0 / 386 | 15 / 0 / 0 / 390 | 0 |
+
+The learned baseline of devrun was not in its tables when this was written.
+
+AMvalley01 per band of the height above ground (this variant):
+
+| AGL band | Queries | True place in the list | First (code count) | One view | Causal | Later view |
+|---|---|---|---|---|---|---|
+| below 60 m | 46 | 0 | 0 | 0 / 0 / 0 / 46 | 0 / 0 / 0 / 46 | 0 / 0 / 0 / 46 |
+| 60-90 m | 45 | 15 | 15 | 1 / 0 / 0 / 44 | 1 / 0 / 0 / 44 | 4 / 0 / 0 / 41 |
+| 90-120 m | 117 | 17 | 16 | 5 / 0 / 1 / 111 | 5 / 0 / 1 / 111 | 6 / 0 / 1 / 110 |
+| 120-150 m | 184 | 72 | 65 | 34 / 0 / 0 / 150 | 40 / 0 / 0 / 144 | 39 / 0 / 0 / 145 |
+| 150 m and more | 13 | 13 | 13 | 13 / 0 / 0 / 0 | 13 / 0 / 0 / 0 | 13 / 0 / 0 / 0 |
+
+- **The order transfers.** On both new flights the code count puts the true place first for almost every query whose
+  true place is in the list (AMtown02 208 of 215, AMvalley01 109 of 117), as on AMtown01 (203 of 203).
+- **AMtown02 (village, another RTK session, 8 m/s):** more than the reference in every row: in the list 215 against
+  171, causal 195 against 152 (+43), one view 169 against 141; 0 wrong place; 1 control answer (frame 138, score
+  76.5 against the frozen threshold 74.75).
+- **AMvalley01 (valley, relief):** the list holds the true place for 117 of 405 (reference 62 in the best 300), the
+  causal rule finds 59 (19); 1 wrong place and 1 control answer, the same hypothesis (frame 1113, 14.3 km away, score
+  97.8). The losses are the vote: below 120 m above ground the true place is almost never in the list (32 of 208);
+  above 150 m all 13 are found.
+- Two views help less than on AMtown01: on AMtown02 the later-view rule finds fewer than the causal one (191 against
+  195), because the union takes the partner of another direction.
+
+### 8.3 Transfer check (ORACLE; `scripts/aerial/ds_dev_transfer.py`, `results/ds-dev-transfer-<seq>.csv`)
+
+Medians per query; repeated = a map corner within 2 m at the true pose with the direction within 10 deg; chance = the
+same at 10 random poses within 2 km; code kept = share of the pairs at or above the thresholds of 1/8 and 1/64 of
+AMtown01 (dense corners, 12 banks).
+
+| Flight | Repeated 5,000 / chance | Repeated 12,000 / chance | True pairs kept at 1/8 / 1/64 | Chance pairs kept at 1/8 / 1/64 |
+|---|---|---|---|---|
+| AMtown01 tune | 19 / 1.2 | 59 / 5.8 | 0.948 / 0.846 | 0.114 / 0.011 |
+| AMtown02 | 19 / 1.2 | 59 / 5.4 | 0.956 / 0.859 | 0.110 / 0.009 |
+| AMvalley01 | **8 / 2.2** | **34 / 11.3** | 0.875 / 0.742 | **0.163 / 0.023** |
+
+- AMtown02: corners and code transfer unchanged.
+- AMvalley01: **the corners are the weak part** (repeated 8 instead of 19 at 5,000 per km2, chance twice as high:
+  fields and slopes, one scale for a relief image); the code is weaker too (true kept 0.87 / 0.74) and its thresholds
+  keep 1.3 / 1.5 times the intended chance share there. The code thresholds come from the town; a valley needs
+  thresholds of its own ground or a scale per image part.

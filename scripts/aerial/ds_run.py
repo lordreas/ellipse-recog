@@ -110,9 +110,9 @@ RULES = {'min': 0, 'mean': 1, 'two': 2}
 
 
 @functools.lru_cache(None)
-def _kernel():
+def _kernel(dim: int = DIM):
     import cupy as cp
-    code = K._table('PERM3', PERM3) + f'#define DSD {DIM}\n' + KS._CODE + SRC
+    code = K._table('PERM3', PERM3) + f'#define DSD {dim}\n' + KS._CODE + SRC
     return cp.RawModule(code=code, options=('--std=c++17', '--fmad=false')).get_function('ds_desc')
 
 
@@ -141,7 +141,8 @@ def dir_filter_desc(cand, pool_, xq, tup, xm, qdir, mdir, period, tol):
     import cupy as cp
     args = (cand, K.i32(n), pool_, xq, *tup, xm, CTX['qd'], K.i32(CTX['nq']), K.i32(CTX['nbank']), CTX['md'],
             K.i32(CTX['rule']), np.float32(CTX['thr']), score, keep)
-    call = lambda: _kernel()((K._blocks(n, 128),), (128,), tuple(K._arg(a) for a in args))  # noqa: E731
+    call = lambda: _kernel(CTX.get('dim', DIM))((K._blocks(n, 128),), (128,),  # noqa: E731
+                                               tuple(K._arg(a) for a in args))
     stream = torch.cuda.current_stream()
     if stream.cuda_stream == 0 and cp.cuda.get_current_stream().ptr == 0:
         call()
@@ -161,6 +162,17 @@ _orig_from_file = PC.PieceEngine.from_file.__func__
 def from_file_desc(cls, path, cfg, map_select=None, mdir_all=None, mdir_piece=None, count=None, **kw):
     import torch
     pe = _orig_from_file(cls, path, cfg, map_select, mdir_all, mdir_piece, count, **kw)
+    if CTX.get('code'):                                # code-size ablation: codes from the raw descriptors
+        import ds_size
+        crow = np.asarray(CTX['box2count'][pe.gid])
+        pos = np.clip(np.searchsorted(CTX['rawrows'], crow), 0, len(CTX['rawrows']) - 1)
+        have = CTX['rawrows'][pos] == crow
+        v = np.full((len(crow), CTX['dim']), np.nan, np.float32)
+        if have.any():
+            v[have] = ds_size.unit(ds_size.transform(np.asarray(CTX['raw'][pos[have]]), CTX['code']))
+        CTX['md'] = torch.as_tensor(v, device='cuda').contiguous()
+        print(f'piece {pe.p}: {CTX["code"]} codes of {int(have.sum())} of {len(crow)} landmarks', flush=True)
+        return pe
     codes = np.asarray(CTX['mstore'][pe.gid])
     miss = int(np.sum(~np.any(codes != 0, 1)))
     CTX['md'] = torch.as_tensor(_normed(codes), device='cuda').contiguous()
@@ -192,7 +204,12 @@ def run_piece_desc(pe, x_np, B, *args, **kw):
     c = CTX['qcodes'][f'f{fr}']
     if c.shape[1] != len(x_np):
         raise RuntimeError(f'frame {fr}: {c.shape[1]} query codes for {len(x_np)} landmarks')
-    CTX['qd'] = torch.as_tensor(np.nan_to_num(_normed(c)), device='cuda').contiguous()
+    if CTX.get('code'):
+        import ds_size
+        q = np.stack([ds_size.unit(ds_size.transform(b, CTX['code'])) for b in c])
+        CTX['qd'] = torch.as_tensor(np.nan_to_num(q), device='cuda').contiguous()
+    else:
+        CTX['qd'] = torch.as_tensor(np.nan_to_num(_normed(c)), device='cuda').contiguous()
     CTX['nq'], CTX['nbank'] = c.shape[1], c.shape[0]
     CTX['last'] = (-1, -1)
     CTX['ms'] = 0.0
@@ -214,7 +231,9 @@ def pack_desc(results, B):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--desc-thr', type=float, required=True, help='threshold on the cosine of the 8-bit codes')
+    ap.add_argument('--desc-thr', type=float, default=None, help='threshold on the cosine of the 8-bit codes')
+    ap.add_argument('--desc-code', default=None, help='code-size ablation (ds_size.CODES): codes from the raw '
+                    'descriptors of desc/size/, threshold at 1/8 of the chance pairs of that code')
     ap.add_argument('--desc-rule', default='min', choices=list(RULES))
     ap.add_argument('--desc-R', type=int, default=12)
     ap.add_argument('--desc-set', default='h5k', help='map store of the codes (desc/map/sp50_m32_<set>.npy, rows = '
@@ -231,8 +250,16 @@ def main():
     if rest and rest[0] == '--':
         rest = rest[1:]
     CTX['thr'], CTX['rule'] = a.desc_thr, RULES[a.desc_rule]
-    CTX['mstore'] = np.load(f'{D.DESC}/map/sp50_m32_{a.desc_set}.npy', mmap_mode='r')
-    CTX['qcodes'] = dict(np.load(a.desc_qfile or f'{D.DESC}/query/sp50_m32_R{a.desc_R}_{a.desc_qset or a.desc_set}.npz'))
+    if a.desc_code:
+        import ds_size
+        CTX['code'] = a.desc_code
+        CTX['thr'] = json.load(open(f'{ds_size.SIZE}/thr.json'))[a.desc_code]['thr8']
+        CTX['raw'] = np.load(f'{ds_size.SIZE}/raw_h12k.npy', mmap_mode='r')
+        CTX['rawrows'] = np.load(f'{ds_size.SIZE}/raw_h12k_rows.npy')
+        CTX['box2count'] = np.load(f'{ds_size.SIZE}/box_to_count.npy', mmap_mode='r')
+        CTX['dim'] = ds_size.transform(np.zeros((1, 256), np.float32), a.desc_code).shape[1]
+    CTX['mstore'] = None if a.desc_code else np.load(f'{D.DESC}/map/sp50_m32_{a.desc_set}.npy', mmap_mode='r')
+    CTX['qcodes'] = dict(np.load(f'{D.DESC}/size/raw_query_R12_h12k.npz')) if a.desc_code else dict(np.load(a.desc_qfile or f'{D.DESC}/query/sp50_m32_R{a.desc_R}_{a.desc_qset or a.desc_set}.npz'))
     global _orig_queries
     if a.seq:                                          # a development flight: its query reader (ds_devio)
         import ds_devio
@@ -246,7 +273,7 @@ def main():
     sys.argv = [sys.argv[0]] + rest
     tag = rest[rest.index('--tag') + 1]
     os.makedirs(f'{pc_run.OUT}/pieces_runs/{tag}', exist_ok=True)
-    json.dump(dict(desc_thr=a.desc_thr, desc_rule=a.desc_rule, desc_R=a.desc_R, desc_set=a.desc_set,
+    json.dump(dict(desc_thr=CTX['thr'], desc_code=a.desc_code, desc_rule=a.desc_rule, desc_R=a.desc_R, desc_set=a.desc_set,
                    desc_qset=a.desc_qset or a.desc_set, desc_qfile=a.desc_qfile, seq=a.seq, seq_det=a.seq_det,
                    seq_cdet=a.seq_cdet,
                    desc_off=a.desc_off, model='SuperPoint dense, 0.5 m, PCA of map descriptors to 32, 8-bit codes',
