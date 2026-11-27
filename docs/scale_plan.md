@@ -1779,3 +1779,16 @@ before the runs. Old frozen variant (Harris 5,000 per km2, no codes) and frozen 
 - The query side of the run tools now takes `--area` (identity on AMtown01 tune: 0 differences).
 - Summary over the five development flights with the old variant: found 152 of 240, 19 of 405, 0 of 212, 0 of 211,
   23 of 156; the learned baseline 192, 320, 95, 113, 85.
+
+## 10.51 Hong Kong tiles complete; full maps started (2026-11-27 18:30)
+
+- Download ended after 21.9 h: 471,226 tiles checked, 375,930 downloaded, 95,269 without imagery (open sea, HTTP
+  404), no refusal. The 16 tiles that failed with network errors were fetched again by the lead: 14 arrived, 2 are
+  sea. On disk: 375,971 tiles.
+- 625 km2 squares (`h12500`) built for both areas (lead, before the 14 tiles arrived: 8 holes of about 70 m per
+  map): hkisland 4.14 M dense corners, hkairport 7.32 M.
+- Full map "so we have the same reference": the two flight areas have separate local frames (the truth of each
+  area uses its own origin), so the whole downloaded box is one fixed box per frame: hkairport (-12,600, -35,900,
+  34,900, 12,500) m = 2,299 km2 and hkisland (-34,900, -12,500, 12,600, 35,800) m = 2,294 km2
+  (`mapdef.py`, tag `box`; both hold both flight areas; the chunk grid of the squares is reused). The lead started
+  `maps_build.sh <area> -` for both, after `--redo-filled` for the 14 tiles.
