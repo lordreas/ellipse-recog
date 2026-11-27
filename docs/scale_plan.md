@@ -1658,3 +1658,16 @@ one changed line of `aerial/satellite.py` (the blur uses the latitude of the map
   length); the dataset's own renders are 3.2 m off and turned by 1.5 deg (grid north).
 - Next: the corner map and the pieces for this box (the front-end scripts have the AMtown root and origin built in
   and need parameters), then the development run on the even segments.
+
+## 10.45 Restart after the usage limit (2026-11-27 morning)
+
+- At about 01:00 the weekly usage limit stopped four agents in mid-work ("desc" round 2, "speed", "devrun",
+  "maps"); their work is saved. The user said to continue; all four are resumed with their tasks unchanged.
+- New task for "desc" (user): an ablation of the code size per corner (raw 256 dimensions, 64 / 32 / 16 / 8 / 4 / 2
+  bytes, binary codes of 128 to 16 bits) on the tune part, after the frozen run on the new flights.
+- Clean-up asked by the user: 23 wait loops of old agents were stopped (most from 2026-11-12 to 2026-11-17; they
+  waited with `pgrep -f` for a pattern that matched their own command line, so they could never end). Kept: the
+  memory watchdog (`scripts/tools/mem_watchdog.sh`), the Hong Kong tile download and the front-end watcher of the
+  agent "maps".
+- Hong Kong tiles at 09:50: 285,000 of 471,226 checked, 232,231 downloaded, 52,742 without imagery (open sea),
+  radius 15.8 km around each flight area, no refusal.
