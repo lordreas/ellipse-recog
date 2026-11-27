@@ -1037,3 +1037,45 @@ AMvalley01 per band (S1 tables; footprint = the valid area of the levelled 0.25 
 - Per-query tables: `results/ds-r3-density-<seq>.csv` (S1), `results/ds-r3-<seq>-<k>k-h<half>-queries.csv` (S2),
   `results/ds-r3-<run>-queries.csv` for the frozen runs with rule (b) (`<seq>-d12f8`, `chk-tune-d12f8`) and rule (c)
   (`...-loc`), `results/ds-r3-rules.csv` (every rule and level).
+
+## 11. Round 4, part A: frozen test on HKisland01, HKisland_GNSS01 and the even VPAIR segments
+
+### 11.1 Pre-registration (written and committed before the first query of these flights is described or run by this agent)
+
+Variant (the best of round 3, frozen; nothing is fitted on these flights or maps):
+- Corners: Harris at 30,000 per km2 (`harris05_d30k_ow4`: the settings of `harris05_d12k_ow4` with radius NMS 1.0 m;
+  o4 direction, window 4 m), the same set as triple corners and as count corners, in the map and in the query.
+- Engine: `configs/aerial/standard/single.toml` (triples, 8 map and 12 query neighbours, query cap 4,096), pieces of
+  5 km with 200 m overlap, 512 bins per piece, stable order, map directions per piece, `--no-terms`.
+- Code: 8 bytes (64 sign bits of the PCA of the AMtown01 map descriptors; SuperPoint dense at 0.5 m; query on 12
+  heading banks), AMtown01 thresholds: vote test at 1/8 (cosine 0.15625, every corner pair of a triple), code count at
+  1/64 (cosine 0.28125, tail with the chance share 0.0128).
+- List: the best 1,000 of the merged pieces, ordered by the code-count tail.
+- One view: the per-query tail rule at p = 1e-7 (exponential tail above the 0.9 quantile of the other hypotheses of
+  the best 300 more than 50 m from the first). Causal: one view, or the two-view agreement with an earlier partner
+  (`ni_decide`, as in rounds 2-3; VPAIR: one flight block per even segment).
+
+Maps (the same boxes as the old-variant runs of `docs/aerial_dev.md` section 11, built from tiles only with the map
+tools for the 30,000 detector, in this study's own folders `desc/r3/<area>/`):
+- `hkisland`: square of half width 11,000 m around the fetch centre (484 km2, 25 pieces; open sea has no corners).
+- `vpair`: the fixed box (1,018 km2, 48 pieces), map points with the stored shift of the even segments.
+
+Queries: the frozen front-end caches of the devrun agent (`data/work/demos/aerial_dev/cache/<flight>/`, levelled
+0.25 m images, height above ground as there); the 30,000 corners and the codes are computed on these images with the
+settings above. VPAIR (300-400 m above ground, images upsampled to 0.25 m): a footprint of about 0.08 km2 gives about
+2,400 corners per query at 30,000 per km2 (AMtown01: 434), and the cap of 4,096 query triples keeps a much smaller
+share of the query's triples than on AMtown. Nothing is changed for that.
+
+Control and truth as `docs/aerial_dev.md` section 11: the map without the pieces whose landmark box (core + 400 m)
+meets the flight box (HKisland: camera positions +- 150 m) or, for VPAIR, each query's camera +- 400 m (per query);
+evaluation offsets of the devrun agent (`oracle/<flight>_offset.json`; VPAIR none). Labels: found within 10 m and 5
+deg; wrong place beyond 50 m (`sq_eval`); near between. Main number: HKisland causal; VPAIR one view (the motion chain
+breaks in segments 2, 6 and 10, `docs/aerial_dev.md` section 12).
+
+Runs: one per flight (HKisland01 212 queries, HKisland_GNSS01 211, VPAIR even segments 156); a re-run only after a
+technical fault, reported. Reported: true place in the list and first; one view and causal (found / near / wrong / no
+answer); control answers; beside them the old variant (found 0, 0, 23) and the learned baseline at K = 100 (95, 113,
+85); the per-query overlap with the baseline (`results/dv-<flight>-perquery.csv` of the devrun agent); HKisland by
+land share band, VPAIR per segment; time per query. Locked and not opened: every HKairport run, AMtown03,
+AMvalley02, AMvalley03, HKisland02, HKisland03, HKisland_GNSS02, HKisland_GNSS03, HKisland_GNSS_Evening, the odd VPAIR
+segments, the AMtown01 held-out part.
