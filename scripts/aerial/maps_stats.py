@@ -168,13 +168,70 @@ def histograms(specs):
     return out
 
 
+def _du(paths) -> int:
+    n = 0
+    for p in paths:
+        if os.path.isfile(p):
+            n += os.path.getsize(p)
+        elif os.path.isdir(p):
+            for root, _, files in os.walk(p):
+                n += sum(os.path.getsize(os.path.join(root, f)) for f in files)
+    return n
+
+
+def products(area, half) -> dict:
+    """Counts and disk sizes of the products of one map box (chunks of the box, landmarks, pieces and triples, count
+    set, codes)."""
+    import glob
+    md = MD.get(area)
+    t = md.tag(half)
+    cl = md.chunk_list(half)
+    out = dict(chunks_of_box=len(cl))
+    for det in ('harris05_d5k', 'harris05_d5k_ow4', 'harris05_d12k_ow4'):
+        fs = [f'{md.bigmap}/{det}/{i}_{j}.npz' for i, j in cl]
+        out[f'chunk_files_{det}'] = dict(n=sum(os.path.exists(f) for f in fs), bytes=_du(fs))
+    for key, (_, _, mname) in zip(('5k', '12k'), DETS.values()):
+        lp = f'{md.pieces}/landmarks_{mname}_{t}.npy'
+        row = dict(landmarks=int(np.load(lp, mmap_mode='r').shape[0]) if os.path.exists(lp) else None,
+                   landmarks_bytes=_du([lp]))
+        for d in sorted(glob.glob(f'{md.pieces}/{mname}_{t}_s5000_m400_*_o200')):
+            fs = sorted(glob.glob(f'{d}/[0-9]*.npz'))
+            n_tri = 0
+            for f in fs:
+                with np.load(f) as z:
+                    n_tri += int(z['tuples'].shape[0])
+            row.update(pieces_dir=d, pieces=len(fs), triples=n_tri, pieces_bytes=_du([d]))
+        out[key] = row
+    cs = f'{md.g2}/countset_harris05_d12k_ow4_{t}.npz'
+    if os.path.exists(cs):
+        with np.load(cs) as z:
+            out['count_set'] = dict(path=cs, corners=int(z['x'].shape[0]), missing_chunks=int(z['missing']),
+                                    bytes=_du([cs]))
+    sfx = '' if md.is_amtown else f'_{t}'
+    for s in ('h5k', 'h12k', 'h12kbox'):
+        p = f'{md.desc}/map/sp50_m32_{s}{sfx}.npy'
+        if os.path.exists(p):
+            c = np.load(p, mmap_mode='r')
+            out[f'codes_{s}'] = dict(path=p, rows=int(c.shape[0]), bytes=_du([p]))
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--area', default=None)
     ap.add_argument('--half', type=float, default=None)
     ap.add_argument('--hist', nargs='*', default=None, help='area[:half] of every map of the histograms')
+    ap.add_argument('--products', action='store_true', help='counts and sizes of the products of the box')
     a = ap.parse_args()
-    if a.area:
+    if a.area and a.products:
+        md = MD.get(a.area)
+        half = a.half if (a.half or md.box is not None) else 24800.0
+        p = products(md, half)
+        d = f'{MD.OUT}/maps/{md.name}'
+        os.makedirs(d, exist_ok=True)
+        json.dump(p, open(f'{d}/products_{md.tag(half)}.json', 'w'), indent=1)
+        print(json.dumps(p, indent=1), flush=True)
+    elif a.area:
         md = MD.get(a.area)
         half = a.half if (a.half or md.box is not None) else 24800.0
         s, cc = summary(md, half)
