@@ -706,3 +706,91 @@ minimum over the runs; median query; ms.
   a key that rejects 7 of 8 codes before a candidate is written would remove up to about 340 ms of the 391 ms and the
   output part of the lookup; the scan of the grid cells stays (`docs/sat_key.md`: the scan, not the hits, sets the
   lookup time). Estimate: 0.4-0.6 s of 1.84 s (20-30%) at 625 km2, still linear in the map.
+
+## 9. Code size (AMtown01 tune part; `scripts/aerial/ds_size.py`, `ds_size_eval.py`, `ds_size_runs.sh`, `ds_size_report.py`)
+
+Question of the user (2026-11-27): can the code be smaller than 32 bytes per corner, and what does a smaller code cost?
+
+Method:
+- All codes come from the same raw SuperPoint descriptor (256 numbers, sampled at the dense corners of the map and of
+  the 12 rotation banks of each query). Raw stores: `desc/size/raw_h12k.npy` (map, the 30 pieces of the 625 km2 map
+  and its control) and `desc/size/raw_query_R12_h12k.npz` (204 tune queries).
+- PCA codes: the first k components of a PCA fitted on map descriptors only (the 32-component basis is the one of
+  section 4; the larger basis agrees with it on the first 32 components), 8 bits per component; k = 64, 32, 16, 8, 4,
+  2 bytes. Binary codes: the signs of the first 128, 64, 32 or 16 PCA components (16, 8, 4, 2 bytes). Two compact
+  codes of 8 bytes: 16 PCA components at 4 bits each (`q4x16`), and product quantisation of the first 32 PCA
+  components in 8 parts of 256 code words each (`pq8`). `raw` = the 256 numbers (512 bytes as float16), the upper
+  bound.
+- Similarity: the cosine of the decoded vectors (binary: the share of equal signs, as a cosine of +-1 vectors).
+- Each code has its own thresholds from chance pairs (map corners at random poses): the test in the vote at 1/8, the
+  code count at 1/64 (`desc/size/thr.json`). No truth in the thresholds.
+- Pipeline per code: the frozen variant of section 8 (dense corners as triple corners, code test in the vote, code
+  count, merged list), on the 25 pieces of the 625 km2 map (`sc_global.nested(25)`) and the 25 control pieces
+  (`sc_r1_check.control_pieces(25)`), 30 pieces in total; the one-view threshold of each code is the tail rule 1e-3
+  on its own control and in-map false hypotheses (in-sample, as in section 4.3); then the decision rules of section 6.
+- Map to carry for 2,460 km2: the dense corners with directions (0.69 GB) plus 28.6 M corners times the bytes per
+  corner.
+
+### 9.1 Results at 625 km2 (`results/ds-size-summary.csv`, per query `results/ds-size-<code>-queries.csv`, selectivity `results/ds-size-select.csv`)
+
+True kept = share of the true pairs (map corner within 2 m at the true pose) at or above the threshold of 1/8 or 1/64
+of the chance pairs (13,055 true pairs, 6,500 chance pairs). Bits at 80% = -log2 of the chance share kept at the
+threshold that keeps 80% of the true pairs. Voting candidates = median per query, sum over the 25 in-map pieces.
+found / near / wrong place / no answer. Threshold = one-view threshold of that code. Map = 0.69 GB of corners plus
+28.6 M times the bytes per corner.
+
+| Code | Bytes per corner | True kept at 1/8 / 1/64 | Bits at 80% | Voting candidates (M) | True place in the list | First (tail / code count) | One view | Causal | Later view | Control (one / causal / later) | Threshold | Map 2,460 km2 (GB) | MB per km2 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| raw | 512 | 0.953 / 0.862 | 7.3 | 2.73 | 202 | 170 / 202 | 187 / 1 / 0 / 16 | 192 / 1 / 0 / 11 | 201 / 2 / 0 / 1 | 0 / 0 / 0 | 65.5 | 15.33 | 6.23 |
+| pca64 | 64 | 0.944 / 0.845 | 7.0 | 3.30 | 203 | 160 / 202 | 184 / 1 / 0 / 19 | 191 / 1 / 0 / 12 | 202 / 1 / 0 / 1 | 0 / 0 / 0 | 68.0 | 2.52 | 1.02 |
+| **pca32 (today)** | 32 | 0.948 / 0.846 | 7.0 | 3.48 | 203 | 175 / 203 | 181 / 1 / 0 / 22 | 190 / 1 / 0 / 13 | 202 / 1 / 0 / 1 | 0 / 0 / 0 | 65.1 | 1.61 | 0.65 |
+| pca16 | 16 | 0.924 / 0.763 | 5.3 | 2.35 | 203 | 165 / 201 | 190 / 1 / 0 / 13 | 194 / 1 / 0 / 9 | 201 / 1 / 0 / 2 | 0 / 0 / 0 | 49.1 | 1.15 | 0.47 |
+| pca8 | 8 | 0.884 / 0.621 | 4.0 | 2.10 | 203 | 167 / 201 | 180 / 1 / 0 / 23 | 186 / 1 / 0 / 17 | 199 / 1 / 0 / 4 | 0 / 0 / 0 | 43.7 | 0.92 | 0.37 |
+| pca4 | 4 | 0.753 / 0.288 | 2.7 | 1.23 | 202 | 166 / 179 | 115 / 1 / 0 / 88 | 145 / 1 / 0 / 58 | 172 / 1 / 0 / 31 | 1 / 1 / 1 | 28.5 | 0.80 | 0.33 |
+| pca2 | 2 | 0.437 / 0.067 | n/a (ties) | 0.64 | 144 | 112 / 36 | 4 / 0 / 1 / 199 | 6 / 0 / 1 / 197 | 8 / 0 / 1 / 195 | 0 / 0 / 0 | 19.7 | 0.75 | 0.30 |
+| bin128 | 16 | 0.866 / 0.695 | 4.3 | 1.74 | 203 | 161 / 202 | 185 / 1 / 0 / 18 | 190 / 1 / 0 / 13 | 202 / 1 / 0 / 1 | 0 / 0 / 0 | 52.9 | 1.15 | 0.47 |
+| **bin64** | 8 | 0.854 / 0.641 | 4.2 | 0.75 | 203 | 166 / 201 | 190 / 1 / 0 / 13 | 195 / 1 / 0 / 8 | 201 / 1 / 0 / 2 | 0 / 0 / 0 | 44.2 | 0.92 | 0.37 |
+| bin32 | 4 | 0.837 / 0.531 | 3.2 | 1.42 | 203 | 173 / 202 | 179 / 1 / 0 / 24 | 189 / 1 / 0 / 14 | 202 / 1 / 0 / 1 | 0 / 0 / 0 | 39.1 | 0.80 | 0.33 |
+| bin16 | 2 | 0.746 / 0.374 | 2.1 | 0.77 | 203 | 169 / 193 | 160 / 1 / 1 / 42 | 175 / 1 / 1 / 27 | 190 / 1 / 1 / 12 | 1 / 1 / 1 | 29.5 | 0.75 | 0.30 |
+| q4x16 | 8 | 0.918 / 0.747 | 5.2 | 2.15 | 203 | 169 / 202 | 191 / 1 / 0 / 12 | 196 / 1 / 0 / 7 | 201 / 1 / 0 / 2 | 1 / 1 / 1 | 46.1 | 0.92 | 0.37 |
+| **pq8** | 8 | 0.942 / 0.805 | 6.1 | 2.47 | 203 | 170 / 202 | 186 / 1 / 0 / 17 | 192 / 1 / 0 / 11 | 201 / 1 / 0 / 2 | 0 / 0 / 0 | 57.6 | 0.92 | 0.37 |
+
+Plot: `fig/desc/size_first_causal.png` (true place first by code count and causal found against the bytes per corner).
+
+- **Plateau down to 8 bytes.** From 512 bytes down to 8 bytes the result does not change by more than the noise of the
+  in-sample threshold: true place first 201-203, causal found 186-196, one view 180-191, 0 or 1 control answer. The
+  raw descriptor gives nothing over 32 bytes.
+- **4 bytes:** binary 32 bits still hold (causal 189, first 202); PCA at 4 bytes falls (causal 145, first 179). At 2
+  bytes both fall (binary 175 causal; PCA 6). At the same size a binary code spans more components (bin32: 32
+  components at 1 bit; pca4: 4 components at 8 bits) and degrades more slowly.
+- **The corners dominate the map from 8 bytes down:** 0.69 GB of 0.92 GB at 8 bytes. A code below 8 bytes saves at
+  most 0.17 GB (18%) at 2,460 km2. To make the map smaller still, the corners (position and direction) are the part
+  to compress, not the code.
+- Binary codes have few similarity values; their thresholds keep less than the nominal 1/8 and 1/64 of the chance
+  pairs (bin64: 0.087 / 0.013). This is why bin64 has the fewest voting candidates (0.75 M against 3.48 M of pca32),
+  which makes the vote faster.
+- pca32 uses the frozen thresholds of section 8 (the 1/8 threshold is 0.2045 in both); at 625 km2 its in-sample
+  one-view threshold is 65.1 instead of 74.75 at 2,460 km2, so its row is above the frozen 2,460 km2 row (causal 190
+  against 184).
+
+### 9.2 Recommendation
+
+**8 bytes per corner, as 64 sign bits of the PCA (bin64).** Same result as 32 bytes on the tune part (causal 195
+against 190, 0 control answers); the map at 2,460 km2 is 0.92 GB instead of 1.61 GB (0.37 MB per km2 instead of
+0.65); the test is a Hamming distance (one 64-bit word, popcount), without a code book; and it gives the fewest
+voting candidates. If a larger margin is needed (valleys, section 8.3: the code is weaker there), pq8 at the same 8
+bytes keeps the most true pairs (0.80 at 1/64, near raw 0.86) and gives the raw result, but it needs 8 code books
+and a table look-up per test. Do not go below 8 bytes without a check on the development flights: 4-byte binary
+holds on the town, but its true kept at 1/64 is 0.53 and the saving is at most 0.12 GB.
+
+### 9.3 Caveats
+
+- 625 km2 only (the 25 pieces of `nested(25)` plus 25 control pieces). The runs at 2,460 km2 for the three most
+  interesting sizes (bin64, pq8, bin32) are **not done** (budget). At 2,460 km2 the false hypotheses grow and the
+  thresholds rise; codes with a smaller margin (4 bytes and less) can fall earlier there.
+- One flight (AMtown01 tune, 204 queries), in-sample one-view threshold per code; differences of up to about 5 queries
+  between the codes of 8 to 64 bytes are noise.
+- Technical re-runs: the votes of raw and bin32 stopped on GPU memory (7 and 6 jobs on the GPU at the same time), the
+  vote of pq8 on the host limit of 6 GB (peak 6.5 GB); all three were resumed from the finished pieces (pq8 with 8 GB).
+  The first logs are kept as `desc/logs/size-vote-raw-oom.log`, `size-vote-bin32-first.log`,
+  `size-vote-pq8-first.log`.
