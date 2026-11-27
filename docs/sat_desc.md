@@ -675,3 +675,34 @@ AMtown01 (dense corners, 12 banks).
   fields and slopes, one scale for a relief image); the code is weaker too (true kept 0.87 / 0.74) and its thresholds
   keep 1.3 / 1.5 times the intended chance share there. The code thresholds come from the town; a valley needs
   thresholds of its own ground or a scale per image part.
+
+### 8.4 Timing under the exclusive GPU lock (`scripts/aerial/ds_time.py`, `results/ds-time.csv`, log `desc/logs/ds-time.log`)
+
+Run 2026-11-27 01:20-02:02, GPU held exclusively, the same machine state for the three variants: the 25 pieces of the
+625 km2 square around the flight area, 20 AMtown01 tune queries (every 10th), 3 runs after one warm-up query per
+piece; stage timers of `sc_run.timed_piece` (synchronised). Per query: the sum over the 25 pieces of the per-piece
+minimum over the runs; median query; ms.
+
+| Stage | reference (5,000 corners, no code) | f8 (5,000 corners, code test) | d12f8 (dense corners, code test) |
+|---|---|---|---|
+| query triples (pool, descriptors, key ranges) | 69 | 68 | 130 |
+| lookup | 106 | 106 | **783** |
+| direction test (+ code test) | 38 | 49 (code test 12) | **491** (code test 100) |
+| fit and vote (2 grids) | 32 | 7 | 10 |
+| choice of 512 bins, member lists | 48 | 35 | 38 |
+| verification (members, pooled fit, regroup, solve) | 209 | 143 | 160 |
+| dense count | 81 | 79 | 79 |
+| decision terms of today's rule (not used by the variant) | 150 | 144 | 151 |
+| **total** | **733** | **632** | **1,842** |
+| candidates of the lookup / voting candidates per query | 150 M / 31.7 M | 150 M / 0.48 M | 1,641 M / 3.7 M |
+
+- The code test itself is cheap (12 / 100 ms per query at 625 km2). With today's corners it makes the vote 14% faster
+  (fewer voting candidates: the vote, the verification and the regroup shrink).
+- With the dense corners the time goes to the lookup (783 ms) and the direction test (391 ms without the code test):
+  together 1.17 s of 1.84 s, to enumerate and test 1.64 G candidates of which 3.7 M vote. The dense variant costs 2.5
+  times the reference per query (at 2,460 km2 about 7.5 s instead of 3.0 s by the linear scaling of
+  `docs/sat_scaling.md`).
+- A code in the lookup key (not built): the direction test stage scales with the candidates the lookup returns;
+  a key that rejects 7 of 8 codes before a candidate is written would remove up to about 340 ms of the 391 ms and the
+  output part of the lookup; the scan of the grid cells stays (`docs/sat_key.md`: the scan, not the hits, sets the
+  lookup time). Estimate: 0.4-0.6 s of 1.84 s (20-30%) at 625 km2, still linear in the map.
