@@ -583,3 +583,15 @@ parts = ["d_harris05_d5k_ow4_z19", "d_ob_bb_lv5"]
 [u_cd12k_bb]
 type = "union"
 parts = ["d_harris05_d12k_ow4_z19", "d_ob_bb_lv5"]
+
+# round 3 of the agent "desc" (2026-11-27): denser Harris corners with o4 directions (detectors registered at run
+# time by scripts/aerial/ds_r3_reg.py; products in desc/r3/amtown)
+[d_harris05_d30k_ow4_z19]
+type = "det"
+det = "harris05_d30k_ow4"
+zoom = 19
+
+[d_harris05_d60k_ow4_z19]
+type = "det"
+det = "harris05_d60k_ow4"
+zoom = 19

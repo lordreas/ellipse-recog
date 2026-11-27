@@ -99,8 +99,11 @@ def run_dir(tag):
     raise SystemExit(f'no run {tag}')
 
 
+COUNT_DET = 'harris05_d12k_ow4'                        # the count corners of the query (round 3 sets it)
+
+
 def ncount(seq):
-    return np.array([len(seq.points(f, 'harris05_d12k_ow4')[0]) for f in seq.frames])
+    return np.array([len(seq.points(f, COUNT_DET)[0]) for f in seq.frames])
 
 
 def piece_groups(rdir, p, ncnt, cache):
@@ -138,8 +141,8 @@ def cmd_lists(a):
     meta = json.load(open(f'{rdir}/meta.json'))
     files = sorted(f for f in glob.glob(f'{rdir}/s0/[0-9]*.npz') if '.tmp' not in f)
     pieces = [int(os.path.basename(f)[:4]) for f in files]
-    if len(pieces) != 100:
-        raise SystemExit(f'{a.tag}: {len(pieces)} pieces, not 100')
+    if len(pieces) != getattr(a, 'npieces', 100):
+        raise SystemExit(f'{a.tag}: {len(pieces)} pieces, not {getattr(a, "npieces", 100)}')
     drop = DV.flight_pieces(seq, meta)
     print(f'{a.seq}: control = pieces {sorted(drop)} left out', flush=True)
     ncnt = ncount(seq)
@@ -270,7 +273,7 @@ def cmd_decide(a):
         np.savez(f'{D.RES}/ds-dev-ord-{a.run}{suf}-rts.npz', **out)
     ns = argparse.Namespace(list=f'{D.RES}/ds-dev-ord-{a.run}-rts.npz', nim=f'{D.RES}/ds-dev-ord-{a.run}-nim-rts.npz',
                             strip=0, source=f'{D.RES}/ds-dev-ord-{a.run}-rts.npz', thr=a.thr, thr_halves=None,
-                            tag=f'ds-dev-{a.run}')
+                            tag=f'ds-dev-{a.run}{getattr(a, "dtag", "")}')
     ND.cmd_decide(ns)
 
 

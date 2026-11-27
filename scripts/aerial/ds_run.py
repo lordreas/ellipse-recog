@@ -32,6 +32,9 @@ import time
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+if os.environ.get('DS_R3'):                            # round 3: denser corner sets in this study's own map folders
+    import ds_r3_reg  # noqa: E402
+    ds_r3_reg.register()
 import ds_lib as D  # noqa: E402
 import pc_run  # noqa: E402
 
@@ -159,9 +162,17 @@ def dir_filter_desc(cand, pool_, xq, tup, xm, qdir, mdir, period, tol):
 _orig_from_file = PC.PieceEngine.from_file.__func__
 
 
+def unpack64(c):
+    """Packed 64-bit codes (..., 8) uint8 -> unit vectors (..., 64) of +-1/8 (the cosine of two = 1 - 2 h / 64)."""
+    return (np.unpackbits(c, axis=-1).astype(np.float32) * 2.0 - 1.0) / 8.0
+
+
 def from_file_desc(cls, path, cfg, map_select=None, mdir_all=None, mdir_piece=None, count=None, **kw):
     import torch
     pe = _orig_from_file(cls, path, cfg, map_select, mdir_all, mdir_piece, count, **kw)
+    if CTX.get('packed') is not None:                  # round 3: packed 64-bit codes in the order of the box landmarks
+        CTX['md'] = torch.as_tensor(unpack64(np.asarray(CTX['packed'][pe.gid])), device='cuda').contiguous()
+        return pe
     if CTX.get('code'):                                # code-size ablation: codes from the raw descriptors
         import ds_size
         crow = np.asarray(CTX['box2count'][pe.gid])
@@ -204,7 +215,9 @@ def run_piece_desc(pe, x_np, B, *args, **kw):
     c = CTX['qcodes'][f'f{fr}']
     if c.shape[1] != len(x_np):
         raise RuntimeError(f'frame {fr}: {c.shape[1]} query codes for {len(x_np)} landmarks')
-    if CTX.get('code'):
+    if CTX.get('packed') is not None:
+        CTX['qd'] = torch.as_tensor(unpack64(c), device='cuda').contiguous()
+    elif CTX.get('code'):
         import ds_size
         q = np.stack([ds_size.unit(ds_size.transform(b, CTX['code'])) for b in c])
         CTX['qd'] = torch.as_tensor(np.nan_to_num(q), device='cuda').contiguous()
@@ -234,6 +247,8 @@ def main():
     ap.add_argument('--desc-thr', type=float, default=None, help='threshold on the cosine of the 8-bit codes')
     ap.add_argument('--desc-code', default=None, help='code-size ablation (ds_size.CODES): codes from the raw '
                     'descriptors of desc/size/, threshold at 1/8 of the chance pairs of that code')
+    ap.add_argument('--desc-packed', default=None, help='round 3: packed 64-bit map codes (n, 8) uint8 in the order '
+                    'of the box landmarks of --map; query codes from --desc-qfile (12, n, 8) per frame')
     ap.add_argument('--desc-rule', default='min', choices=list(RULES))
     ap.add_argument('--desc-R', type=int, default=12)
     ap.add_argument('--desc-set', default='h5k', help='map store of the codes (desc/map/sp50_m32_<set>.npy, rows = '
@@ -258,8 +273,15 @@ def main():
         CTX['rawrows'] = np.load(f'{ds_size.SIZE}/raw_h12k_rows.npy')
         CTX['box2count'] = np.load(f'{ds_size.SIZE}/box_to_count.npy', mmap_mode='r')
         CTX['dim'] = ds_size.transform(np.zeros((1, 256), np.float32), a.desc_code).shape[1]
-    CTX['mstore'] = None if a.desc_code else np.load(f'{D.DESC}/map/sp50_m32_{a.desc_set}.npy', mmap_mode='r')
-    CTX['qcodes'] = dict(np.load(f'{D.DESC}/size/raw_query_R12_h12k.npz')) if a.desc_code else dict(np.load(a.desc_qfile or f'{D.DESC}/query/sp50_m32_R{a.desc_R}_{a.desc_qset or a.desc_set}.npz'))
+    if a.desc_packed:
+        CTX['packed'] = np.load(a.desc_packed, mmap_mode='r')
+        CTX['dim'] = 64
+        if CTX['thr'] is None:
+            import ds_size
+            CTX['thr'] = json.load(open(f'{ds_size.SIZE}/thr.json'))['bin64']['thr8']
+    CTX['mstore'] = None if a.desc_code or a.desc_packed else np.load(f'{D.DESC}/map/sp50_m32_{a.desc_set}.npy', mmap_mode='r')
+    CTX['qcodes'] = dict(np.load(a.desc_qfile)) if a.desc_packed else \
+        dict(np.load(f'{D.DESC}/size/raw_query_R12_h12k.npz')) if a.desc_code else dict(np.load(a.desc_qfile or f'{D.DESC}/query/sp50_m32_R{a.desc_R}_{a.desc_qset or a.desc_set}.npz'))
     global _orig_queries
     if a.seq:                                          # a development flight: its query reader (ds_devio)
         import ds_devio
@@ -273,7 +295,7 @@ def main():
     sys.argv = [sys.argv[0]] + rest
     tag = rest[rest.index('--tag') + 1]
     os.makedirs(f'{pc_run.OUT}/pieces_runs/{tag}', exist_ok=True)
-    json.dump(dict(desc_thr=CTX['thr'], desc_code=a.desc_code, desc_rule=a.desc_rule, desc_R=a.desc_R, desc_set=a.desc_set,
+    json.dump(dict(desc_thr=CTX['thr'], desc_code=a.desc_code, desc_packed=a.desc_packed, desc_rule=a.desc_rule, desc_R=a.desc_R, desc_set=a.desc_set,
                    desc_qset=a.desc_qset or a.desc_set, desc_qfile=a.desc_qfile, seq=a.seq, seq_det=a.seq_det,
                    seq_cdet=a.seq_cdet,
                    desc_off=a.desc_off, model='SuperPoint dense, 0.5 m, PCA of map descriptors to 32, 8-bit codes',

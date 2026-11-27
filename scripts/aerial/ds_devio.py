@@ -59,7 +59,7 @@ class UavSeq:
 
     def points(self, f, det):
         """(q (n, 2) metres at the assumed 80 m, o4 direction (n,)) of a frame."""
-        z = np.load(self.det_file(det, f))
+        z = np.load(own_det(self.name, det, f) or self.det_file(det, f))
         return z['q'], z['dir1']
 
     def motion_table(self):
@@ -103,7 +103,7 @@ class BagSeq:
         return self.F.enu[int(f)]
 
     def points(self, f, det):
-        z = np.load(f'{AER}/cache/det/drone/{det}/{int(f):06d}.npz')
+        z = np.load(own_det('AMtown01-tune', det, f) or f'{AER}/cache/det/drone/{det}/{int(f):06d}.npz')
         return z['q'], z['dir1']
 
     def motion_table(self):
@@ -114,6 +114,12 @@ class BagSeq:
 
     def truth(self, f, height: float = HEIGHT):
         return self.F.true_similarity(int(f), self.M, height)
+
+
+def own_det(seq_name, det, f):
+    """Point sets of round 3 (``ds_r3_density.py``) in this study's own directory; None for the frozen sets."""
+    p = f'{DSDEV}/{seq_name}/det/{det}/{int(f):06d}.npz'
+    return p if det not in ('harris05_d12k_ow4', 'harris05_d5k_ow4', 'harris05_d5k') and os.path.exists(p) else None
 
 
 def make_seq(name):
