@@ -36,7 +36,12 @@ def patch(seq):
     from ellipse_recog.aerial import imgcheck as IC
     L.IMG = seq.img_dir()
     IC.IMG = seq.img_dir()
-    L.LR = f'{DC.DEV}/baselines/lr'
+    area = getattr(seq, 'area', 'amtown')
+    L.set_area(area, getattr(seq, 'half', None))       # another map: its box, pieces, tiles, frame and shift
+    db = L.LR + '/db'                                  # the map's database (AMtown: the stored one)
+    if area == 'amtown':
+        db = f'{DC.AER}/baselines/lr/db'
+    L.LR = f'{DC.DEV}/baselines/lr' + ('' if area == 'amtown' else f'_{area}')
     L.RES = DC.RES
     frames = np.asarray(seq.frames, int)
     L.part_frames = lambda part='tune': frames
@@ -51,7 +56,7 @@ def patch(seq):
     L.truth = truth
     os.makedirs(L.LR, exist_ok=True)
     if not os.path.exists(f'{L.LR}/db'):
-        os.symlink(f'{DC.AER}/baselines/lr/db', f'{L.LR}/db')
+        os.symlink(db, f'{L.LR}/db')
 
 
 def run_main(module, argv):
@@ -69,19 +74,20 @@ def main():
     tag = a.seq
     st = f'{L.LR}/match/{tag}_{VAR}'
     import lr_query as LQ
+    size = str(L.n_pieces())                           # the whole map (AMtown: 100 pieces)
     if a.stage == 'describe':
         LQ.describe(argparse.Namespace(tag=tag, part='tune', nrot=24, fills='black', all_pool=False, gpu_gb=4.0,
                                        check_frames=''))
     elif a.stage == 'retrieve':
         LQ.retrieve(argparse.Namespace(tag=tag, pieces='all', sub='24', models='megaloc', gpu_gb=4.0))
     elif a.stage == 'recall':
-        LQ.recall(argparse.Namespace(tag=tag, sizes='100'))
+        LQ.recall(argparse.Namespace(tag=tag, sizes=size))
     elif a.stage == 'pairs':
         import lr_pairs
         if os.path.exists(f'{st}/pairs_k300.npz'):
             print('pairs exist')
             return
-        run_main(lr_pairs, ['--tag', tag, '--var', VAR, '--sizes', '100', '--K', '300', '--name', 'k300'])
+        run_main(lr_pairs, ['--tag', tag, '--var', VAR, '--sizes', size, '--K', '300', '--name', 'k300'])
     elif a.stage == 'match':
         import lr_match_lg
         if os.path.exists(f'{st}/lg_k300.npz'):
@@ -90,7 +96,7 @@ def main():
         run_main(lr_match_lg, [f'{st}/pairs_k300.npz', f'{st}/lg_k300.npz', '--nrot', '4'])
     elif a.stage == 'eval':
         import lr_eval
-        run_main(lr_eval, ['--tag', tag, '--var', VAR, '--matcher', 'lg', '--sizes', '100', '--Ks', '20,50,100,300',
+        run_main(lr_eval, ['--tag', tag, '--var', VAR, '--matcher', 'lg', '--sizes', size, '--Ks', '20,50,100,300',
                            '--frozen', THR])
 
 

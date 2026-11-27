@@ -69,6 +69,10 @@ case "${1:-}" in
       $LOCK shared $P scripts/aerial/dv_lr.py retrieve AMtown01-tune && \
       $P scripts/aerial/dv_lr.py recall AMtown01-tune && \
       $P scripts/aerial/dv_lrcheck.py; } > "$L/lrcheck.log" 2>&1 ;;
+  lrdb)                # MegaLoc tile database of another map: lrdb <area> [half]
+    A=${2:?area}; H=${3:-}
+    $LOCK shared scripts/tools/mem_run.sh 10 $PY scripts/aerial/lr_build.py --area "$A" ${H:+--area-half $H} \
+      --pieces all --models megaloc > "$L/lrdb_$A.log" 2>&1 ;;
   diag)                # ORACLE: corners found again at the true pose (dv_diag.py), every flight given
     shift
     scripts/tools/mem_run.sh 8 env -u PYTHONPATH OMP_NUM_THREADS=1 nice -n 10 uv run python scripts/aerial/dv_diag.py \

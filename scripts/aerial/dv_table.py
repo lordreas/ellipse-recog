@@ -73,7 +73,7 @@ def lr_perquery(seq):
         return None, None
     d = pd.read_csv(p)
     rc = pd.read_csv(f'{DC.RES}/lr-recall-{seq.name}.csv')
-    rc = rc[(rc.variant == 'megaloc_black_r24') & (rc.km2 == 2460)].set_index('frame')
+    rc = rc[(rc.variant == 'megaloc_black_r24') & (rc.km2 == rc.km2.max())].set_index('frame')   # the whole map
     out = pd.DataFrame({'frame': rc.index.values})
     for k in (1, 5, 20, 100, 300):
         out[f'lr_r@{k}'] = rc[f'r@{k}'].values
