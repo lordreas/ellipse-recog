@@ -557,7 +557,7 @@ segment (queries; ours one view; baseline K = 100; tile recall @100): 0: 25; 4; 
   at 0.36-0.38 within 3 m but only 0.20 within 2 m (AMtown02: 0.33), and the true bin gets a median of 1 vote. The
   learned baseline finds 95 and 113 (K = 100) on the same queries with the same truth.
 - **VPAIR:** about 445 triple corners per query (6 times AMtown) are found again at 0.27 (chance 0.12), and the cap of
-  4,096 query triples uses a small share of them; segments 4 and 8 (rural and forest by the dataset sheet) give almost
+  4,096 query triples uses a small share of them; segments 4 and 8 (open country; Bonn lies in segments 0-2, docs/aerial_datasets.md section 6) give almost
   nothing to either method (tile recall @100 of 8 and 8).
 
 ## 14. Caveats and files of round 2
