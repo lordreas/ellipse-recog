@@ -1671,3 +1671,22 @@ one changed line of `aerial/satellite.py` (the blur uses the latitude of the map
   agent "maps".
 - Hong Kong tiles at 09:50: 285,000 of 471,226 checked, 232,231 downloaded, 52,742 without imagery (open sea),
   radius 15.8 km around each flight area, no refusal.
+
+## 10.46 Frozen method and learned baseline on AMtown02 and AMvalley01 merged (2026-11-27)
+
+Report: [aerial_dev.md](aerial_dev.md) (agent "devrun"); the decision counts recounted by the lead from
+`data/work/demos/aerial_dev/results/ni-dv-*-t12-s0-*.csv` and `lr-*-megaloc_black_r24-lg.csv`, all agree. Protocol
+commit cdde358 (2026-11-26 20:46) before the first query. Everything frozen from AMtown01; single images; 2,460 km2.
+
+| Flight | Queries | Ours, causal: found | Ours: true place in the best 300 | Baseline, 100 tiles: found | Wrong (both) | Control answers (both) |
+|---|---|---|---|---|---|---|
+| AMtown02 (same village, same day) | 240 | 152 | 171 | 192 | 0 | 0 |
+| AMtown02, held-out side of the AMtown01 split line (agent's split) | 101 | 49 | - | 71 | 0 | 0 |
+| AMvalley01 (new terrain, almost no buildings) | 405 | 19 | 62 | 320 | 0 | 0 |
+
+Baseline at 20 / 50 / 300 tiles: AMtown02 163 / 182 / 214; AMvalley01 280 / 300 / 329. Diagnosis (ORACLE, agent):
+on AMvalley01 the vote fails (343 of 386 misses have no true place in the best 300; share of query corners with a
+map corner within 3 m: 0.27 against 0.48 on AMtown, chance 0.15); below 60 m above ground neither method finds a
+query (46 queries). The fixed code in the satellite side (origin, box, tile root, shift) must get an area parameter
+before any Hong Kong or VPAIR run (the agent "maps" does this). For VPAIR the image-motion chain must run over all
+frames, not only the queries.
