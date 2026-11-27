@@ -1690,3 +1690,20 @@ map corner within 3 m: 0.27 against 0.48 on AMtown, chance 0.15); below 60 m abo
 query (46 queries). The fixed code in the satellite side (origin, box, tile root, shift) must get an area parameter
 before any Hong Kong or VPAIR run (the agent "maps" does this). For VPAIR the image-motion chain must run over all
 frames, not only the queries.
+
+## 10.47 Map definition and corner maps of the new areas merged (2026-11-27)
+
+Report: [aerial_maps.md](aerial_maps.md) (agent "maps"). The lead checked the identity file (38 entries, no failed
+flag: 120 corner chunks, the box landmarks at 100 and 2,460 km2, three pieces, the count set and two code blocks
+equal the stored AMtown products) and ran the test suite on the merged state (all pass, 3 skipped).
+
+- `aerial/mapdef.py`: one definition per map area (`amtown` default, `vpair`, `hkairport`, `hkisland`); the map
+  tools take `--area`; `scripts/aerial/maps_build.sh <area> [half]` builds every product.
+- Built (corners at 5,000 / 12,000 per km2; pieces; codes): VPAIR 1,018 km2: 4.73 M / 11.50 M corners, 48 pieces,
+  11.8 GB. HKairport 484 km2: 2.35 M / 5.67 M, 25 pieces, 6.1 GB. HKisland 484 km2: 1.38 M / 3.33 M, 25 pieces,
+  3.7 GB (38% of the box is sea). The codes use the AMtown network, PCA and thresholds; nothing is fitted on a new
+  map. Hong Kong is 22 km squares for now (the download radius was 16 km); 16 tiles failed with network errors.
+- Open: the 625 km2 and the full Hong Kong map when the download ends; no calibration shift for Hong Kong
+  (HKairport is locked, so its shift cannot be measured before the final run); the query side of the run tools
+  (round 2 of the agent "devrun": HKisland01, HKisland_GNSS01 and the even VPAIR segments, frozen variant and frozen
+  baseline).
