@@ -183,6 +183,8 @@ def main():
             df = df.merge(lr, on='frame', how='left')
         df['side_amtown01_split'] = side_of_split(df.east.values, df.north.values) if name.startswith('AMtown') else ''
         df['agl_band'] = pd.cut(df.agl, BANDS, right=False, labels=['<60', '60-90', '90-120', '120-150', '>=150'])
+        if name.startswith('VPAIR'):
+            df['segment'] = seq.segment[df.frame.values]
         cp = f'{DC.RES}/dv-{name}-corners.csv'
         if os.path.exists(cp):
             df = df.merge(pd.read_csv(cp).drop(columns=['agl']), on='frame', how='left')
@@ -228,7 +230,11 @@ def main():
         if 'share_d5k' in df:
             print(f"Corners found again at the true pose (3 m): d5k {df.share_d5k.mean():.3f} (chance "
                   f"{df.chance_d5k.mean():.3f}), d12k {df.share_d12k.mean():.3f} (chance {df.chance_d12k.mean():.3f})")
-        key = 'agl_band' if name.startswith('AMvalley') else 'side_amtown01_split'
+        if 'land_share' in df:
+            df['land_band'] = pd.cut(df.land_share, [0, 0.25, 0.5, 0.75, 1.01], right=False,
+                                     labels=['<0.25', '0.25-0.5', '0.5-0.75', '>=0.75'])
+        key = ('agl_band' if name.startswith('AMvalley') else 'segment' if name.startswith('VPAIR') else
+               'land_band' if name.startswith('HK') else 'side_amtown01_split')
         for v, x in df.groupby(key, observed=True):
             fo = x.causal.astype(bool) & x.true_first.astype(bool)
             row = dict(flight=name, by=key, value=str(v), queries=len(x), agl_median=float(x.agl.median()),

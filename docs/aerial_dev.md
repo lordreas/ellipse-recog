@@ -488,3 +488,89 @@ area; a drop set per query), `g2_check.py --area` (the map's count set), `lr_com
 runs: the engine identity check of round 1 (3 AMtown01 tune queries, 3 pieces) and the chain identity check
 (`dv_idcheck.py`) again with the changed code, and the baseline tile centres of all 100 AMtown pieces against the
 stored database.
+
+## 12. Results of round 2 (every count recounted from the per-query files)
+
+**Checks before the runs** (changed code, AMtown01 tune): chain `dv_idcheck.py` 0 differences; engine 3 queries x 3
+pieces 0 different arrays; baseline tile centres of all 100 AMtown pieces equal to the stored database (float32
+storage, at most 0.4 mm). Logs `logs/idcheck_chain2_compare.log`, `logs/idengine_check.log`, `logs/round2.log`.
+
+**Technical faults, re-run once each (reported):** (1) the HKisland engine runs stopped at pieces without any
+landmark (open sea: `pieces.piece_dirs` of an empty piece); fix b3fe983 (`pc_run.py` skips a piece without
+landmarks); the runs resumed, the finished pieces were kept. (2) `pc_eval.py` computed the map area from `half`,
+which the fixed VPAIR box does not have; same fix commit. The chains of all three flights ran again after the fix.
+No setting changed.
+
+**Evaluation offsets (ORACLE):** HKisland01 (+1.49, -0.50) m from only 7 confident frames of 212 (30% template:
+(+1.49, -0.20) m, 44 frames); HKisland_GNSS01 (+0.49, -0.51) m from 19 frames (30%: (+0.90, +0.19) m, 36 frames): the
+sea makes the correlation weak. VPAIR: the map carries the stored shift; no further shift. ORACLE check of the HK
+truth (post hoc): rotating the truth by +-2 / 4 deg, scaling it by 0.95 / 1.05 or moving it by 4 m never raises the
+share of query corners with a map corner within 2 m (0.199 at the truth; AMtown02 0.328): the truth is consistent.
+
+**VPAIR motion chain:** links below 15 inliers inside segments 2 (4 links), 6 (5) and 10 (1); segments 0, 4, 8 have
+a chain from the first to the last query. By the protocol, **the rule of one view is the VPAIR main number**.
+
+Found / near / wrong place / no answer; control = answers on the not-in-map control:
+
+| | **HKisland01** | **HKisland_GNSS01** | **VPAIR even segments** |
+|---|---|---|---|
+| Queries; map | 212; hkisland 484 km2 | 211; hkisland 484 km2 | 156; vpair 1,018 km2 |
+| Ours: true place in the best 300 / first after vote and count / first after the check | 1 / 0 / 0 | 2 / 0 / 0 | 28 / 0 / 28 |
+| Ours, one view | 0 / 0 / 0 / 212 | 0 / 0 / 0 / 211 | **23 / 0 / 0 / 133 (main)** |
+| Ours, causal | **0 / 0 / 0 / 212 (main)** | **0 / 0 / 0 / 211 (main)** | 24 / 0 / 0 / 132 |
+| Ours, a later view allowed | 0 / 0 / 0 / 212 | 0 / 0 / 0 / 211 | 24 / 0 / 0 / 132 |
+| Ours: control answers (one, causal, later) | 0, 0, 0 (piece 12 left out) | 0, 0, 0 (piece 12) | 0, 0, 0 (1-4 pieces per query) |
+| Baseline: tile recall @1 / 5 / 20 / 100 / 300 | 43 / 75 / 108 / 154 / 193 | 46 / 82 / 133 / 205 / 211 | 53 / 72 / 80 / 95 / 104 |
+| Baseline K = 20 | 86 / 1 / 0 / 125, control 0 | 98 / 0 / 0 / 113, control **1** | 75 / 0 / 0 / 81, control 0 |
+| Baseline K = 50 | 92 / 0 / 0 / 120, control 0 | 109 / 0 / 0 / 102, control 0 | 81 / 0 / 0 / 75, control 0 |
+| **Baseline K = 100 (declared)** | **95 / 0 / 0 / 117, control 0** | **113 / 0 / 0 / 98, control 0** | **85 / 0 / 0 / 71, control 1** |
+| Baseline K = 300 | 100 / 0 / 0 / 112, control 0 | 107 / 0 / 0 / 104, control 0 | 89 / 0 / 0 / 67, control 3 |
+| Overlap K = 100 against our causal rule: both / baseline only / ours only / neither | 0 / 95 / 0 / 117 | 0 / 113 / 0 / 98 | 22 / 63 / 2 / 69 |
+| Time per query (median, under load): our engine; second check; baseline matching at K = 100 | 7.5 s; 1.3 s; 5.1 s | 6.7 s; 2.4 s; 5.2 s | 14.2 s; 3.7 s; 5.0 s |
+
+- **Baseline control answers.** VPAIR K = 100: frame 162; K = 300: frames 162, 1593, 2250. They lie 0.9, 2.4 and
+  5.5 m from the truth: the true place, matched through a tile more than 300 m away (the frozen 300 m removal radius
+  was set for AMtown footprints of up to 133 m; a VPAIR footprint is up to 330 x 250 m). By the frozen protocol they
+  count as control answers. HKisland_GNSS01 K = 20: frame 782, 1,289 m from the truth (56 inliers against the
+  threshold 54.05): a real false answer at the side row K = 20.
+- **Ours:** no wrong place and no control answer on any flight. On HKisland our method finds nothing.
+
+**Bands.** HKisland by the textured land share of the image (section 11): below 0.25: 5 / 4 queries (baseline K = 100
+finds 0 / 0); 0.25-0.5: 54 / 61 (36 / 35); 0.5-0.75: 152 / 146 (59 / 78); ours 0 in every band. VPAIR per even
+segment (queries; ours one view; baseline K = 100; tile recall @100): 0: 25; 4; 21; 21 - 2: 29; 5; 24; 25 - 4: 27; 0;
+2; 8 - 6: 30; 11; 23; 23 - 8: 28; 1; 8; 8 - 10: 17; 2; 7; 10 (`results/dv-bands.csv`).
+
+## 13. Diagnosis of round 2 (ORACLE)
+
+| | HKisland01 | HKisland_GNSS01 | VPAIR even | AMtown02 (round 1) |
+|---|---|---|---|---|
+| Misses of the main rule: not in the best 300 / in 300 not first / refused | 211 / 1 / 0 | 209 / 2 / 0 | 128 / 0 / 5 | 69 / 6 / 13 |
+| True group verified (any piece, 512 bins) | 8 | 5 | 43 | 195 |
+| Votes of the true bin (median) | 1 | 1 | 2 | 25 |
+| Triple corners per query; found again within 3 m / chance | 96; 0.364 / 0.146 | 97; 0.381 / 0.140 | 445; 0.269 / 0.121 | 72; 0.477 / 0.159 |
+| Count corners per query; found again / chance | 231; 0.523 / 0.270 | 234; 0.508 / 0.262 | 1,068; 0.416 / 0.222 | 174; 0.620 / 0.280 |
+| Engine count at the true pose (median) | 20 | 20 | 171 | 51 |
+
+- **All three flights fail in the vote**, not in the decision: the true place reaches the best 300 for 1, 2 and 28
+  queries. When it does, the second check puts it first (VPAIR 28 of 28) and the rule of one view accepts 23.
+- **HKisland:** about half of each image is sea; the corners of rock, vegetation and the few buildings are found again
+  at 0.36-0.38 within 3 m but only 0.20 within 2 m (AMtown02: 0.33), and the true bin gets a median of 1 vote. The
+  learned baseline finds 95 and 113 (K = 100) on the same queries with the same truth.
+- **VPAIR:** about 445 triple corners per query (6 times AMtown) are found again at 0.27 (chance 0.12), and the cap of
+  4,096 query triples uses a small share of them; segments 4 and 8 (rural and forest by the dataset sheet) give almost
+  nothing to either method (tile recall @100 of 8 and 8).
+
+## 14. Caveats and files of round 2
+
+- HKisland offsets rest on 7 and 19 confident frames; the baseline counts move little with them (found poses within
+  about 1 m), ours are 0 anyway. HKisland_GNSS01 is a second campaign (October 2023) over the same islands.
+- The VPAIR control of ours is per query (camera +- 400 m); the baseline control (300 m) does not cover a VPAIR
+  footprint (the 4 control answers above lie on the true place).
+- Two-view answers on VPAIR: segments 2, 6 and 10 have broken chains; the one-view rule is the main number.
+- Times measured under load (two matchers, engine processes of this agent, other agents).
+- Files (`data/work/demos/aerial_dev/`): `results/dv-<flight>-perquery.csv` (flight = HKisland01, HKisland_GNSS01,
+  VPAIR-even; columns of section 8 plus `land_share` and `land_band` (HK) or `segment` (VPAIR)), `results/dv-summary.csv`,
+  `results/dv-bands.csv`, `ni-dv-<flight>-t12-s0-*.csv`, `lr-<flight>-megaloc_black_r24-lg.csv`,
+  `fig/dv_<flight>_map.png`, `oracle/HKisland*_offset.json`, front-end caches `cache/<flight>/`; MegaLoc databases
+  `data/work/demos/aerial/maps/{vpair,hkisland}/lr/db/` (MegaLoc only). Commands: `bash scripts/aerial/dv_round2.sh`,
+  then `dv_round2b.sh` (the re-run after the fault), `dv_runs.sh diag|table HKisland01 HKisland_GNSS01 VPAIR-even`.

@@ -36,14 +36,41 @@ def map_points(path):
     return np.load(path) if path.endswith('.npy') else np.load(path)['x']
 
 
+def area_sets(seq):
+    """Map corner files of the flight's map (AMtown: the stored 2,460 km2 files)."""
+    area = getattr(seq, 'area', 'amtown')
+    if area == 'amtown':
+        return {k: p for k, (p, _) in SETS.items()}
+    from g2_mapcache import path_for
+    from ellipse_recog.aerial import mapdef as MD
+    md, half = MD.get(area), seq.half
+    return {'d5k': f'{md.pieces}/landmarks_big_d_harris05_d5k_z19_{md.tag(half)}.npy',
+            'd12k': path_for('harris05_d12k_ow4', half, area)}
+
+
+def land_share(seq, f, R, t, tree12, step=10.0):
+    """ORACLE: share of the 10 m cells of the valid image area (levelled image, true pose) with a map count corner
+    within half a cell diagonal (open sea and water give none)."""
+    z = np.load(f'{seq.img_dir()}/{int(f):06d}.npz')
+    v, nad, g = z['valid'], np.asarray(z['nadir'], float), float(z['gsd'])
+    h, w = v.shape
+    k = max(1, int(round(step / g)))
+    yy, xx = np.mgrid[k // 2:h:k, k // 2:w:k]
+    ok = v[yy, xx]
+    q = np.stack([(xx[ok] - nad[0]) * g, -(yy[ok] - nad[1]) * g], -1)    # metres at the measured height
+    p = q @ np.asarray(R).T + t
+    d, _ = tree12.query(p, distance_upper_bound=step / np.sqrt(2))
+    return float(np.isfinite(d).mean()) if len(d) else np.nan
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('seqs', nargs='+')
     ap.add_argument('--samples', type=int, default=100)
     a = ap.parse_args()
-    maps = {k: map_points(p) for k, (p, _) in SETS.items()}
     for name in a.seqs:
         seq = DC.make_seq(name)
+        maps = {k: map_points(p) for k, p in area_sets(seq).items()}
         fl = seq.flight_xy()
         lo, hi = fl.min(0) - WINDOW, fl.max(0) + WINDOW
         rows = {int(f): dict(frame=int(f), agl=seq.agl(f)) for f in seq.frames}
@@ -70,6 +97,10 @@ def main():
                   f'{len(x)} corners within 2 km; found again mean {df.loc[ok, f"share_{k}"].mean():.3f} (median '
                   f'{df.loc[ok, f"share_{k}"].median():.3f}), chance mean {df.loc[ok, f"chance_{k}"].mean():.3f}',
                   flush=True)
+            if k == 'd12k' and getattr(seq, 'area', 'amtown') != 'amtown':    # textured land share (round 2)
+                for f in seq.frames:
+                    R, t, s = seq.truth(int(f), DC.HEIGHT)
+                    rows[int(f)]['land_share'] = land_share(seq, f, R, t, tree)
         df = pd.DataFrame(rows.values())
         df.to_csv(f'{DC.RES}/dv-{name}-corners.csv', index=False)
 
