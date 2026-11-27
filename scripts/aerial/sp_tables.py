@@ -125,20 +125,22 @@ def cmd_time(a):
     frames = np.array(meta['frames'])
     qs_min, qs_med = np.min(qsz['ms'], 1), np.median(qsz['ms'], 1)
     rows, maps, st_rows = [], [], []
+    p0 = next(iter(P.values()))
+    modes = [str(m) for m in p0['modes']] if 'modes' in p0 else ['before', 'after']
     for size in SIZES:
         pcs = nested(size) if size < 100 else sorted(P)
         assert all(p in P for p in pcs), f'pieces missing for {size}'
-        for mode in ('before', 'after'):
+        for mode in modes:
             tmin = sum(np.min(P[p][f'tot_{mode}'][sub], 1) for p in pcs)          # (51,) sum of per-piece minima
             tmed = sum(np.median(P[p][f'tot_{mode}'][sub], 1) for p in pcs)
             smin = sum(np.min(P[p][f'stage_{mode}'][sub], 1) for p in pcs)        # (51, S)
             tA = sum(P[p][f'tot_{mode}'][:, 0] for p in pcs)                        # pass A, one run (NaN: not run)
-            if mode == 'after':
+            if mode != 'before':
                 tmin, tmed, tA = tmin + qs_min[sub], tmed + qs_med[sub], tA + qsz['ms'][:, 0]
             for i, q in enumerate(sub):
                 r = dict(P=size, area_km2=size * 25 if size < 100 else 2460, mode=mode, q=int(q), frame=int(frames[q]),
                          total_min_ms=tmin[i], total_median_ms=tmed[i],
-                         query_once_ms=qs_min[q] if mode == 'after' else 0.0)
+                         query_once_ms=qs_min[q] if mode != 'before' else 0.0)
                 for k, s in enumerate(stages):
                     r[f'stage_{s}_ms'] = smin[i, k]
                 rows.append(r)
@@ -150,9 +152,9 @@ def cmd_time(a):
             maps.append(dict(P=size, area_km2=size * 25 if size < 100 else 2460, mode=mode,
                              total_min_ms=float(np.median(tmin)), total_median_ms=float(np.median(tmed)),
                              passA_one_run_ms=float(np.nanmedian(tA)),
-                             stage_sum_min_ms=float(np.median(smin.sum(1) + (qs_min[sub] if mode == 'after' else 0))),
-                             query_once_ms=float(np.median(qs_min[sub])) if mode == 'after' else 0.0,
-                             load_s=load_all - (load_parts['chance_s'] if mode == 'after' else 0.0),
+                             stage_sum_min_ms=float(np.median(smin.sum(1) + (qs_min[sub] if mode != 'before' else 0))),
+                             query_once_ms=float(np.median(qs_min[sub])) if mode != 'before' else 0.0,
+                             load_s=load_all - (load_parts['chance_s'] if mode != 'before' else 0.0),
                              chance_s=load_parts['chance_s'],
                              gpu_map_gb=sum(P[p]['L']['gpu_alloc_bytes'] for p in pcs) / 2 ** 30,
                              gpu_map_piece_mb_max=max(P[p]['L']['gpu_alloc_bytes'] for p in pcs) / 2 ** 20,
@@ -164,7 +166,7 @@ def cmd_time(a):
             st = dict(P=size, mode=mode)
             for k, s in enumerate(stages):
                 st[s] = float(np.median(smin[:, k]))
-            st['query_once'] = float(np.median(qs_min[sub])) if mode == 'after' else 0.0
+            st['query_once'] = float(np.median(qs_min[sub])) if mode != 'before' else 0.0
             st_rows.append(st)
     Q, M, S = pd.DataFrame(rows), pd.DataFrame(maps), pd.DataFrame(st_rows)
     Q.to_csv(f'{RES}/{a.tag}-queries.csv', index=False)

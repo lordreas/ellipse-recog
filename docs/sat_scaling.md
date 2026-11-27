@@ -722,3 +722,222 @@ Commands (from the worktree root, `export WORK_ROOT=/home/leonard/git/ellipse-re
     bash scripts/aerial/sc_decide.sh refcheck                    # 139 / 163 / 177, 0 wrong, 0 control at 2,460 km2
     scripts/tools/mem_run.sh 10 env -u PYTHONPATH OMP_NUM_THREADS=1 uv run python scripts/aerial/sc_r1_check.py
     scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python scripts/aerial/sc_r1_decide.py
+
+## 9. Speed changes and bins per piece (agent "speed", 2026-11-26/27)
+
+User approval (2026-11-26): "also try the other bins on the satellite map. Also go ahead with points 3 ...": the exact
+speed changes of section 5.7 (ranks 2 and 3 of section 5.8) and full runs of the method with 128 and 256 verified bins
+per piece (rank 1). Branch `worktree-agent-a730e5e39eed820de`. Tune part only (204 queries, single images and strips
+of 7, 2,460 km2); no file of the held-out ("report") part was run or read. ORACLE = a number that uses the truth
+(labels only).
+
+### 9.0 Summary
+
+- **Exact speed options** (off by default; section 9.1): no decision terms of today's rule and no chance table
+  (`--no-terms`), the query side once per query (`--shared-query`). Groups identical to the stored tune runs in
+  every check (section 9.2): 20,400 of 20,400 piece-queries with the options off and on, the merged lists 204 of 204
+  (and the control), and six full runs (128 / 256 / 512 bins, single images and strips) equal to the stored groups.
+- **Time per query** (51 timing queries, 3 runs, minimum, median; processor load median 6.4): 25 km2 28.7 to 24.8 ms
+  (-14%), 625 km2 763 to 542 ms (-29%), 2,460 km2 3,185 to 2,231 ms (-30%). Piece load per pass over the 2,460 km2
+  map: 1,168 to 242 s (the chance table was 79%). GPU memory unchanged except the query sides kept for the run
+  (1.3 MB per query).
+- **Bins per piece** (full runs, decision without images; table in 9.4): with each variant's own frozen threshold, the
+  causal decision finds 163 / 167 / 168 single images and 170 / 174 / 176 strips with 512 / 256 / 128 bins; 0 wrong
+  place and 0 control answers in every row. With the threshold frozen from the 512-bin lists (88.574) the single
+  images give 163 / 167 / 166, as the offline prediction (sections 5.1 and 8: 167 and 166). Time per query with the
+  options on, single images, 2,460 km2, the three numbers of bins timed one after the other per query (51 queries, 3
+  runs): 2,428 / 1,707 / 1,329 ms for 512 / 256 / 128 bins (-30% and -45%).
+- **Recommendation: 128 bins per piece** with its own frozen threshold (82.443 single images, 64.807 strips): the most
+  causal answers in both query types, 0 wrong, 0 control, and the fastest (section 9.5). Chosen on the tune part.
+
+### 9.1 Options and their names
+
+All options are off by default. Only `src/ellipse_recog/aerial/pieces.py` changed under `src/` (nothing in `core/`,
+`gpu/`, `cpu/`).
+
+| Option | Kind | What it leaves out | Why the answers do not change |
+|---|---|---|---|
+| `run_piece(terms=False)` | engine, new | the decision terms of today's rule: chance and local term (32 shifted counts) of the top group of every prefix and of up to 32 running tops (`top*`, `rt_*` stay -1 / NaN / 0) | the tail order of the lists (`pc_order.py`) reads only the count, the votes, the pose and the density of the count set near the group |
+| `PieceEngine(chance=False)` | engine, existed | the chance table of the piece at the load | only the decision terms read it |
+| `run_piece(query=QuerySide(...))`; class `pieces.QuerySide`, function `pieces.query_sig` | engine, new | the query side made once per query, not once per piece: query points on the GPU, query triples (12 neighbours, on the host), descriptors, code ranges of the direction key, query directions, count-set tensors | none depends on the map; `query_sig` lists what they depend on (query cap, neighbours, order slack, tag weight, key specs and radius) and `run_piece` refuses a query side made with another configuration. The default path builds the same object for every piece with the same calls as before |
+| `run_piece(stage_ms={})` | engine, new | nothing: the time of every stage, with a synchronisation after each (measurement only) | |
+| `pc_run.py --no-terms --shared-query` | runner, new | `--no-terms` = `terms=False` and `chance=False`; `--shared-query` = the query sides of all queries made at the first piece and kept on the GPU (265 MB for the 204 tune queries); their time per query is stored (`ms_query` in `s<strip>/queries.npz`) | |
+
+Item (c), other fixed costs per piece: one change was tried and removed (commit bcda5c8 only): `local_mask`, the cell
+mask of the regroup filter tested on a square of cells around each group instead of every cell of the piece. Same
+mask (20,400 of 20,400 piece-queries), but slower: verification 1,114 against 1,004 ms per query at 2,460 km2 (first
+timing pass `sp-time`); the host work and one more wait per batch cost more than the 32 small kernels it replaced
+(the profile that pointed to it counted kernel launches, not time). Not built: the dense count in one call for all
+groups of a piece (about 2 ms per piece at 512 bins, nothing at 128; its working memory grows with the bins), and the
+verification of all pieces in one call (section 5.6).
+
+### 9.2 Identity checks
+
+| Check | Result |
+|---|---|
+| options off (`run_piece` defaults), all 8 group arrays (`g_count, g_votes, g_pairs, g_t, g_head, g_bvotes, g_key, g_count_geo`, packed as `pc_run.pack`) against the stored run `ky_h24800_p5o200_dircd12k_h25_kbL_t12q4k_b512` | 20,400 of 20,400 piece-queries (`sp-time`, all queries, all pieces) |
+| options on (`sp-time`, with the removed local mask), the same arrays | 20,400 of 20,400 |
+| merged lists of 1,000 (tail order) from those groups against `pc-hyp1000-pc-tk2460-t12-g512-s0-ordnfa` and its control | 204 of 204 and 204 of 204, all six list arrays (`results/sp-ident-sp-time.csv`) |
+| options on as kept: second timing pass `sp-time2` (51 queries, both modes) and the bins timing `sp-time-bins` (51 queries, the first B groups) | 5,100 of 5,100 per mode (`sp-time2`) and per number of bins (`sp-time-bins`) |
+| full runs with the options on (`pc_run.py --no-terms --shared-query`): groups against the first B groups of the stored 512-bin runs (single images `ky_...b512`, strips `tk_h24800_p5o200_s3q8k_t12_kbL_b512`) | 20,400 of 20,400 for each of B = 128, 256, 512, single images and strips (`results/sp-prefix-sp_b<B>_s<0,3>.csv`) |
+| merged lists of the 512-bin full runs against the stored lists (single images, strips; map and control) | 204 of 204 in all four (`results/sp-listcmp-sp_b512_s{0,3}.csv`) |
+| the decision chain on the stored 512-bin lists (`sp_tables.py decide --tag stored`) | as `results/ni-tune-frozen-*`: single images 138 / 163 / 177, strips 155 / 170 / 180, 0 wrong, 0 control |
+| unit test `tests/test_pieces.py::test_speed_options_keep_the_groups` (two synthetic pieces; the query side made with the other piece) | passes; full suite after the merge of `satellite-recog`: 497 passed, 7 skipped, 0 failed (before the change: 0 failed) |
+| LiDAR | no run: nothing in `core/`, `gpu/`, `cpu/` changed; the only LiDAR caller of `pieces.py` (`scripts/limits/fo_lib.py`) uses `_verify`, `cell_mask` and the piece shim, whose code is unchanged |
+
+The 128- and 256-bin groups equal the first groups of the 512-bin run, so the full runs give exactly the lists that
+section 5.1 rebuilt offline; the decisions with threshold A equal those of section 8 at 2,460 km2.
+
+### 9.3 Times before and after
+
+Second timing pass `sp-time2` (`sp_time.py --timing-only`, options as kept): pieces loaded in turn, the 51 timing
+queries of section 1, 3 runs per mode; per query the two modes run one after the other (order alternating per run),
+so both see the same load. Before = defaults; after = `terms=False` and the query side once (made at the first piece
+of each job, 3 times, minimum). Time per query = sum over the pieces of the per-piece minimum of 3 runs (no stage
+timers), plus the query side once (after); median over the 51 queries. Exclusive GPU lock for every job (RTX 5090; two
+Blender processes of the user held 0.9 GB of GPU memory, idle); 16 processor threads. Processor load average at the
+start of each piece: median 6.4, 2.2 to 53.5, above 10 for 19 of 100 pieces (other agents' processor jobs).
+
+| Map | km2 | Before, min / median of 3 (ms) | After, min / median of 3 (ms) | Saved | Piece load per pass, before / after (s) |
+|---|---|---|---|---|---|
+| 1 piece | 25 | 28.7 / 29.8 | 24.8 / 25.2 | 3.9 ms (14%) | 8.0 / 2.0 |
+| 25 pieces | 625 | 763 / 773 | 542 / 551 | 221 ms (29%) | 212 / 52 |
+| 100 pieces | 2,460 | 3,185 / 3,291 | 2,231 / 2,296 | 954 ms (30%) | 1,168 / 242 |
+
+Time per stage (ms per query, sum of the per-piece minima, median of the 51 queries; `results/sp-time2-stages.csv`):
+
+| Stage | 25 km2 before / after | 625 km2 before / after | 2,460 km2 before / after |
+|---|---|---|---|
+| query side, per piece | 3.02 / 0.01 | 73.9 / 0.3 | 300.9 / 1.5 |
+| query side, once per query | - / 2.84 | - / 2.84 | - / 2.84 |
+| lookup (with the key ranges before) | 4.45 / 4.43 | 109.5 / 110.0 | 429.6 / 433.4 |
+| direction test | 1.53 / 1.53 | 39.1 / 39.2 | 160.1 / 160.2 |
+| fit and vote | 1.25 / 1.24 | 32.8 / 32.9 | 137.3 / 137.6 |
+| choice of bins | 1.32 / 1.31 | 32.9 / 32.8 | 139.6 / 139.3 |
+| member lists | 0.58 / 0.57 | 15.2 / 15.2 | 63.5 / 63.6 |
+| verification | 9.16 / 9.11 | 218.8 / 218.6 | 915.2 / 913.7 |
+| dense count | 3.40 / 3.38 | 84.4 / 84.0 | 360.2 / 359.6 |
+| decision terms | 3.72 / 0 | 154.1 / 0 | 647.5 / 0 |
+
+GPU memory: map 152-155 MB per piece (14.1 GB for all 100 pieces if resident), the same in both modes; working memory
+per piece-query median 101 / 100 MB, largest 466 / 465 MB; the query sides of the 204 queries 265 MB (1.3 MB each),
+held for the run. Host peak 2.1-2.2 GB. Per-query and per-map tables: `results/sp-time2-{queries,maps,stages}.csv`.
+
+Reading:
+- The two options remove what section 5.7 predicted: the decision terms (648 ms at 2,460 km2, 20%) and 299 of the
+  301 ms of the query side made per piece; every other stage is the same within 1%. The piece load loses the chance
+  table (926 of 1,168 s per pass). The saving is linear in the map (about 9.5 ms per piece).
+- The absolute times are 4% above those of the scaling study (3,185 against 3,058 ms before) at a higher processor
+  load. The first pass (`sp-time`, with the removed local mask, load median 12.7) gave 3,608 / 2,584 ms
+  (`results/sp-time-maps.csv`).
+
+### 9.4 Bins per piece: full runs of the method
+
+Full runs on the tune part, 2,460 km2, options on (`pc_run.py --no-terms --shared-query`, tags `sp_b<B>_s<0|3>`), then
+the chain of `docs/sat_noimg_report.md`: lists of 1,000 in tail order with their control (`pc_order.py`), second check
+of the best 300 (`g2_check.py`, `check2.DEFAULTS`), re-scored lists (`g2_eval.py --write-list lsd`), decision
+(`ni_decide.py decide`). The 512-bin rows are the stored lists through the same code (`sp_tables.py decide --tag
+stored`; the 512-bin full runs gave the same lists). Thresholds of the rule of one view: A = frozen on 2026-11-25
+from the 512-bin lists (88.574 single images, 72.247 strips); B = tail rule 1e-3 fitted on the control of the same
+variant; F = the variant's own freeze (the larger of the in-map and the control value, the rule of `ni_decide.py
+freeze`; for 512 bins F = A). Counts of 204: found / near / wrong place / no answer; control = answers on the
+not-in-map control (all false). "First after the count" and "in the best 300": ORACLE positions in the list before
+the check; "first after the check": the first hypothesis after the check is the true place.
+
+| Query | Bins | Thr. | Value | First after the count | In the best 300 | First after the check | Causal: found / near / wrong / no answer | Later view allowed | One view | Control answers (causal / later / one) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| single images | 512 | A = F | 88.574 | 97 | 179 | 178 | 163 / 2 / 0 / 39 | 177 / 2 / 0 / 25 | 138 / 0 / 0 / 66 | 0 / 0 / 0 |
+| single images | 512 | B | 88.221 | | | | 164 / 2 / 0 / 38 | 177 / 2 / 0 / 25 | 139 / 0 / 0 / 65 | 0 / 0 / 0 |
+| single images | 256 | A | 88.574 | 105 | 184 | 182 | 167 / 2 / 0 / 35 | 181 / 2 / 0 / 21 | 139 / 0 / 0 / 65 | 0 / 0 / 0 |
+| single images | 256 | B = F | 88.856 | | | | 167 / 2 / 0 / 35 | 181 / 2 / 0 / 21 | 139 / 0 / 0 / 65 | 0 / 0 / 0 |
+| single images | 128 | A | 88.574 | 112 | 182 | 180 | 166 / 2 / 0 / 36 | 179 / 2 / 0 / 23 | 139 / 0 / 0 / 65 | 0 / 0 / 0 |
+| single images | 128 | B | 82.120 | | | | 168 / 2 / 0 / 34 | 179 / 2 / 0 / 23 | 145 / 0 / 0 / 59 | 0 / 0 / 0 |
+| single images | 128 | F | 82.443 | | | | 168 / 2 / 0 / 34 | 179 / 2 / 0 / 23 | 145 / 0 / 0 / 59 | 0 / 0 / 0 |
+| strips of 7 | 512 | A = B = F | 72.247 | 75 | 184 | 184 | 170 / 1 / 0 / 33 | 180 / 1 / 0 / 23 | 155 / 0 / 0 / 49 | 0 / 0 / 0 |
+| strips of 7 | 256 | A | 72.247 | 91 | 191 | 191 | 171 / 1 / 0 / 32 | 181 / 1 / 0 / 22 | 155 / 0 / 0 / 49 | 0 / 0 / 0 |
+| strips of 7 | 256 | B = F | 68.771 | | | | 174 / 1 / 0 / 29 | 182 / 1 / 0 / 21 | 159 / 0 / 0 / 45 | 0 / 0 / 0 |
+| strips of 7 | 128 | A | 72.247 | 111 | 192 | 192 | 171 / 1 / 0 / 32 | 181 / 1 / 0 / 22 | 154 / 0 / 0 / 50 | 0 / 0 / 0 |
+| strips of 7 | 128 | B | 64.775 | | | | 176 / 1 / 0 / 27 | 184 / 1 / 0 / 19 | 160 / 0 / 0 / 44 | 0 / 0 / 0 |
+| strips of 7 | 128 | F | 64.807 | | | | 176 / 1 / 0 / 27 | 184 / 1 / 0 / 19 | 160 / 0 / 0 / 44 | 0 / 0 / 0 |
+
+In-map thresholds of the tail rule (for F): single images 86.896 (256), 82.443 (128); strips 68.323 (256), 64.807
+(128). The stored 512-bin numbers of the brief (163 / 177 / 139) are the rows A (one view 138) and B (139); the strip
+numbers of `docs/sat_noimg_report.md` section 3 (one view 155, union 170 / 180) are the row A. The offline prediction
+of section 8 (threshold A at 2,460 km2; 256 bins 167 / 181 / 139, 128 bins 166 / 179 / 139, in the best 300 184 /
+182) holds exactly.
+
+Near answers: the same 2 single images (frames 10416, 12891) and 1 strip in every row; precision 98.8% (single images)
+and 99.4% (strips) for the causal rule, 100% for one view.
+
+Time per query, full runs (ms, one run per query, median of 204: the query side once plus the sum of `run_piece`'s
+time over the 100 pieces; processor load of the run in brackets): single images 512 / 256 / 128 bins 2,507 (11-19) /
+1,806 (12-22) / 1,440 (6-14); strips 2,505 (5) / 1,772 (4.5-5) / 1,399 (5-8). The second check (300 hypotheses per
+query) takes 2.9 ms (single images) and 3.3 ms (strips) per hypothesis on one thread, the same for every B.
+
+Time per query under the same load (`sp-time-bins`: `sp_time.py --bins 128 256 512`, after mode, the three numbers
+of bins one after the other for every query, order alternating per run; 51 timing queries, 3 runs, minimum; load
+average at the start of each piece median 7.4, 4.2 to 29.7, above 10 for 41 of 100 pieces;
+`results/sp-time-bins-{queries,maps,stages}.csv`):
+
+| Map | km2 | 512 bins (ms) | 256 bins | 128 bins | Verification 512 / 256 / 128 | Dense count 512 / 256 / 128 | Choice 512 / 256 / 128 |
+|---|---|---|---|---|---|---|---|
+| 1 piece | 25 | 32.5 | 24.0 | 19.2 | 11.8 / 6.0 / 3.2 | 6.3 / 3.3 / 2.0 | 2.2 / 1.9 / 1.7 |
+| 25 pieces | 625 | 704 | 494 | 379 | 277 / 145 / 76 | 148 / 81 / 46 | 53 / 44 / 40 |
+| 100 pieces | 2,460 | 2,428 | 1,707 | 1,329 | 976 / 503 / 260 | 423 / 227 / 126 | 158 / 122 / 107 |
+
+The other stages do not depend on the bins (lookup 440, direction test 164, fit and vote 142, member lists 64-66 ms
+at 2,460 km2; query side once 3.9 ms). This job ran slower than `sp-time2` (512 bins after: 2,428 against 2,231 ms;
+the dense count of piece 44: 6.3 against 3.4 ms) at a higher processor load, so its ratios are the result: 128 bins
+cost 55% and 256 bins 70% of 512 bins. At the level of `sp-time2` that is about 1.2 s per query at 2,460 km2 for 128
+bins (the estimate of section 5.8 for ranks 1 to 3 together: about 1.3 s), still linear in the map.
+
+### 9.5 Recommendation
+
+**128 bins per piece**, with its own frozen threshold (82.443 single images, 64.807 strips), for single images and
+strips. Reasons (tune part, 2,460 km2):
+- the most answers of the causal decision in both query types: 168 single images and 176 strips against 167 / 174
+  (256 bins) and 163 / 170 (512 bins); also by the rule of one view (145 / 160 against 139 / 159 and 138 / 155);
+  0 wrong place and 0 control answers, as every row;
+- the true place first after the count for 112 single images and 111 strips (256: 105 / 91; 512: 97 / 75);
+- the fastest: 1,329 ms per query against 1,707 (256 bins) and 2,428 (512 bins) at the same load, -22% against 256.
+Fewer chance groups in the merged list lower the chance tail of the control (82.1 against 88.9 for 256 bins), so the
+rule of one view accepts more. Against it: 256 bins keep 2 more true places in the best 300 for single images at
+2,460 km2 and 4 more at the smaller maps (section 8: 186 against 182), and give 2 more single-image answers with a
+later view (181 against 179). The differences between 128 and 256 bins are 1 to 6 queries of 204, about what a
+held-out part can change. For a held-out run, freeze 128 bins and its thresholds F before the run; 256 bins is the
+fallback.
+
+### 9.6 Commands and files
+
+From the worktree root (`export WORK_ROOT=/home/leonard/git/ellipse-recog/data/work`; every GPU job takes the
+exclusive lock):
+
+    bash scripts/aerial/sp_chain.sh time          # sp_time.py --timing-only, tag sp-time2, 4 jobs of 25 pieces
+    bash scripts/aerial/sp_chain.sh timebins      # sp_time.py --bins 128 256 512, tag sp-time-bins
+    bash scripts/aerial/sp_chain.sh p2            # the six full runs, prefix checks, lists, check, decision
+    M="scripts/tools/mem_run.sh 6 env -u PYTHONPATH uv run python"
+    $M scripts/aerial/sp_tables.py time --tag sp-time2                # and --tag sp-time-bins
+    $M scripts/aerial/sp_tables.py decide --tag stored --strip 0      # and --strip 3: the 512-bin rows
+    $M scripts/aerial/sp_tables.py summary                           # results/sp-p2-summary.csv, sp-p2-queries.csv
+
+The first pass (`sp-time`, all 204 queries in both modes, with the local mask) needs the code of commit bcda5c8.
+Code: `src/ellipse_recog/aerial/pieces.py` (options), `scripts/aerial/pc_run.py` (flags), `scripts/aerial/sp_time.py`,
+`sp_tables.py`, `sp_chain.sh`, `tests/test_pieces.py`. Per-query tables (`data/work/demos/aerial/results/`):
+`sp-ident-sp-time.csv` (per query: pieces equal before / after, list and control list equal), `sp-time2-queries.csv`
+and `sp-time-bins-queries.csv` (per map size, mode and query: total min / median, every stage), `sp-prefix-<run>.csv`
+(per query: pieces whose groups equal the stored ones), `sp-listcmp-sp_b512_s{0,3}.csv`, `sp-p2-queries.csv` (per run,
+threshold kind and query: first after the count, true in 300, first after the check, score2, te, re, partners, per
+rule answer / found / near / wrong / control answer, time per query), `sp-p2-summary.csv`; decisions
+`ni-sp-<run>-{A,B,F}-{past,both}[-nim].csv`; lists `pc-hyp1000-sp_b<B>_s<st>-g<B>-s<st>[-nim]-ordnfa.npz`, statistics
+`g2-stats-sp_b<B>_s<st>-s<st>[-nim]-rts.npz`, re-scored lists `pc-hyp1000-g2-sp_b<B>_s<st>-s<st>[-nim]-rts.npz`. Raw:
+`data/work/demos/aerial/speed/<tag>/` (per piece: totals and stage times of every run, load parts, GPU memory, identity
+flags), `pieces_runs/sp_b<B>_s<st>/`, logs `speed/logs/`.
+
+### 9.7 Not done
+
+- Held-out part: not run, not read. 128 bins and its thresholds were chosen on the tune part (in-sample).
+- The verification of all pieces in one call and the dense count in one call per piece (section 9.1).
+- Pieces resident on the GPU with the options on (section 2.3 measured resident pieces without them).
+- Strips were not timed before / after with 3 runs (their full-run times are one run per query).
+- The processor load of other agents' jobs could not be avoided (stated per pass); the first pass and the full runs of
+  single images ran at a load of 10 to 20.
