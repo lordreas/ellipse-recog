@@ -275,9 +275,32 @@ def cmd_decide(a):
     assert not queue
 
 
+def cmd_table(a):
+    """Per-query table results/ds-r3-<run>-queries.csv: vote ranks, the first hypothesis, and the decision of the
+    per-query tail rule at --level (one view; causal = one view or two views with an earlier partner)."""
+    from ds_r3_rules import pstar
+    v = pd.read_csv(f'{D.RES}/ds-dev-{a.run.removesuffix("-loc")}-vote.csv')     # the vote of the local variant: its base
+    z = np.load(f'{D.RES}/ds-dev-ord-{a.run}-rts.npz')
+    zc = np.load(f'{D.RES}/ds-dev-ord-{a.run}-nim-rts.npz')
+    df = pd.read_csv(f'{D.RES}/ni-ds-dev-{a.run}-perq-past.csv')
+    cf = pd.read_csv(f'{D.RES}/ni-ds-dev-{a.run}-perq-past-nim.csv')
+    ps, pc = pstar(z['score'], z['t'][..., :2]), pstar(zc['score'], zc['t'][..., :2])
+    out = pd.DataFrame(dict(frame=df.frame, agl=v.agl, rank_tail=v.rank_tail, true_in_300=df.true_in_300,
+                            true_first=df.true_first, te=df.te, re=df.re, p_first=ps, one_view=ps < a.level,
+                            causal=(ps < a.level) | df.two_views, control_p_first=pc,
+                            control_causal=(pc < a.level) | cf.two_views))
+    for c in ('one_view', 'causal'):
+        out[f'{c}_outcome'] = np.where(~out[c], 'no answer', np.where(out.true_first, 'found',
+                                                                       np.where(out.te > 15.0, 'wrong', 'near')))
+    out.to_csv(f'{D.RES}/ds-r3-{a.run[3:] if a.run.startswith("r3-") else a.run}-queries.csv', index=False)
+    print(a.run, out.one_view_outcome.value_counts().to_dict(), out.causal_outcome.value_counts().to_dict(),
+          'control', int(out.control_causal.sum()), flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['mapcodes', 'qcodes', 'lists', 'rescore', 'decide'])
+    ap.add_argument('cmd', choices=['mapcodes', 'qcodes', 'lists', 'rescore', 'decide', 'table'])
+    ap.add_argument('--level', type=float, default=1e-6)
     ap.add_argument('--seq')
     ap.add_argument('--map')
     ap.add_argument('--half', type=float)

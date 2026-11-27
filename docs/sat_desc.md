@@ -794,3 +794,246 @@ holds on the town, but its true kept at 1/64 is 0.53 and the saving is at most 0
   vote of pq8 on the host limit of 6 GB (peak 6.5 GB); all three were resumed from the finished pieces (pq8 with 8 GB).
   The first logs are kept as `desc/logs/size-vote-raw-oom.log`, `size-vote-bin32-first.log`,
   `size-vote-pq8-first.log`.
+
+## 10. Round 3 (2026-11-27): density, the 8-byte code in the vote, rules for new ground
+
+Data: AMtown01 tune part (204 queries), AMtown02 (240), AMvalley01 (405); tuning on them is allowed in this round.
+Nothing under `src/` changed: the denser detectors and this study's own map folders are registered at run time
+(`scripts/aerial/ds_r3_reg.py`; map variants in `configs/aerial/variants.toml`; products in `desc/r3/amtown/`).
+Scripts: `ds_r3_density.py` and `ds_r3_density_table.py` (S1), `ds_r3_s2.sh` with `ds_r3.py` and `ds_r3_tool.py`
+(S2), `ds_r3_s3.sh` and `ds_r3_rules.py` (S3). Reader changes: `ds_devio.own_det` (the round-3 point sets),
+`ds_dev.COUNT_DET`, `ds_run.py --desc-packed` (packed 64-bit codes).
+
+### 10.1 S1: evidence per image against the density (ORACLE; `results/ds-r3-density-<seq>.csv`, `results/ds-r3-density-summary.csv`, plot `fig/desc/r3_density.png`)
+
+Per query, medians. Points: Harris corners (`hNk`: the settings of `harris05_d12k_ow4` at N thousand per km2,
+radius NMS 1.5 / 1.0 / 0.7 / 0.5 m; map rastered at 0.25 m as the map front-end, query on the 0.25 m image) and
+SuperPoint key points (`spNk`: detection on 0.5 m rasters, the same densities and radii; o4 direction of the same
+structure tensor). Repeated = query points with the nearest map point within 2 m at the true pose and the direction
+within 10 deg; chance = the same at 10 random poses 200-1,000 m from the true place. With code = the pair also
+passes the 8-byte binary code (64 sign bits) at the AMtown01 thresholds of 1/8 and 1/64 of the chance pairs. Above
+= repeated minus chance (median of the per-query difference).
+
+| Flight | Points | Per image | Repeated / chance | Above chance | With code 1/8: above (chance) | With code 1/64: above (chance) |
+|---|---|---|---|---|---|---|
+| AMvalley01 | h12k | 367 | 31 / 10.1 | 20 | 22 (1.0) | 17 (0.10) |
+| AMvalley01 | **h30k** | 918 | 130 / 55.2 | **79** | 92 (5.5) | **70 (0.70)** |
+| AMvalley01 | h60k | 1837 | 329 / 186.7 | 169 | 216 (20.5) | 169 (2.80) |
+| AMvalley01 | h100k | 3061 | 675 / 459.0 | 250 | 382 (55.2) | 293 (8.00) |
+| AMvalley01 | sp12k | 368 | 25 / 11.3 | 15 | 14 (1.2) | 12 (0.10) |
+| AMvalley01 | sp30k | 919 | 100 / 48.1 | 54 | 53 (5.2) | 42 (0.70) |
+| AMvalley01 | sp60k | 1838 | 242 / 123.2 | 127 | 131 (13.4) | 106 (1.80) |
+| AMvalley01 | sp100k | 3064 | 532 / 292.5 | 241 | 262 (32.5) | 210 (4.70) |
+| AMtown02 | **h12k** | 174 | 68 / 4.3 | **64** | 59 (0.3) | **45 (0.00)** |
+| AMtown02 | h30k | 434 | 190 / 23.8 | 162 | 155 (2.0) | 113 (0.20) |
+| AMtown02 | h60k | 868 | 402 / 80.0 | 308 | 317 (7.1) | 233 (0.80) |
+| AMtown02 | h100k | 1446 | 694 / 198.9 | 479 | 533 (19.1) | 398 (2.30) |
+| AMtown02 | sp12k | 174 | 49 / 5.1 | 43 | 43 (0.4) | 33 (0.00) |
+| AMtown02 | sp30k | 434 | 150 / 22.1 | 126 | 128 (2.1) | 100 (0.20) |
+| AMtown02 | sp60k | 869 | 368 / 56.8 | 304 | 313 (5.4) | 244 (0.60) |
+| AMtown02 | sp100k | 1448 | 691 / 135.3 | 546 | 581 (12.4) | 449 (1.50) |
+| AMtown01 tune | h12k | 174 | 68 / 4.2 | 63 | 58 (0.3) | 45 (0.00) |
+| AMtown01 tune | h30k | 434 | 182 / 23.1 | 155 | 146 (1.9) | 111 (0.20) |
+| AMtown01 tune | h60k | 867 | 380 / 80.1 | 296 | 301 (6.8) | 214 (0.70) |
+| AMtown01 tune | h100k | 1445 | 680 / 197.8 | 472 | 509 (18.5) | 352 (2.30) |
+| AMtown01 tune | sp12k | 174 | 43 / 5.2 | 39 | 38 (0.5) | 30 (0.05) |
+| AMtown01 tune | sp30k | 434 | 148 / 22.3 | 128 | 127 (2.0) | 99 (0.20) |
+| AMtown01 tune | sp60k | 868 | 346 / 56.8 | 298 | 296 (5.2) | 229 (0.60) |
+| AMtown01 tune | sp100k | 1446 | 680 / 131.6 | 549 | 567 (12.1) | 430 (1.40) |
+
+Above chance (direction test, median) per band of the height above ground:
+
+| Flight | Band | Queries | h12k | h30k | h60k | h100k | sp12k | sp30k | sp60k | sp100k |
+|---|---|---|---|---|---|---|---|---|---|---|
+| AMvalley01 | below 60 m | 46 | 0 | 1 | 5 | 12 | 0 | -1 | -2 | -2 |
+| AMvalley01 | 60-90 m | 45 | 10 | 33 | 78 | 107 | 4 | 18 | 49 | 112 |
+| AMvalley01 | 90-120 m | 117 | 12 | 40 | 90 | 162 | 9 | 33 | 77 | 139 |
+| AMvalley01 | 120-150 m | 184 | 43 | 132 | 286 | 539 | 48 | 165 | 396 | 709 |
+| AMvalley01 | 150 m and more | 13 | 89 | 163 | 318 | 689 | 109 | 327 | 760 | 1368 |
+| AMtown02 | below 60 m | 28 | 5 | 24 | 59 | 94 | 5 | 21 | 47 | 64 |
+| AMtown02 | 60-90 m | 209 | 70 | 170 | 316 | 506 | 46 | 135 | 319 | 584 |
+| AMtown02 | 90-120 m | 3 | 97 | 224 | 472 | 668 | 64 | 189 | 472 | 827 |
+| AMtown01 tune | 60-90 m | 204 | 63 | 155 | 296 | 472 | 39 | 128 | 298 | 549 |
+
+- **The valley needs about 30,000 Harris corners per km2 for the evidence that the town has at 12,000.** Town at
+  12,000: 63-64 above chance (45 with the code at 1/64, chance 0.00). Valley at 12,000: 20 (17); at 30,000: 79 (70
+  with the code, chance 0.7); at 60,000: 169 (169, chance 2.8).
+- The chance level grows faster on the valley (55 at 30,000 against 24 on the town): its corners are less specific
+  (fields, slopes), and the code matters more there (with the code at 1/64 the chance falls from 55 to 0.7).
+- The evidence grows almost linearly with the density on every flight and every band from 60 m up.
+- **SuperPoint key points do not help the valley:** 54 above chance at 30,000 against 79 for Harris (127 against
+  169 at 60,000). On the town they are close to Harris (546 against 479 at 100,000). Harris stays.
+- Below 60 m above ground nothing is repeated on the valley at any density (0-12 above chance); see 10.5.
+
+### 10.2 S2: the vote with denser corners and the 8-byte code (`scripts/aerial/ds_r3_s2.sh`; runs `pieces_runs/ds-r3-<seq>-<k>k-h<half>`, per-query tables `results/ds-r3-<seq>-<k>k-h<half>-queries.csv`)
+
+Variant: the d12f8 vote of section 4 with the Harris corners of S1 (12,000 or 30,000 per km2) as triple corners and
+as count corners, the 8-byte binary code (64 sign bits) in the vote test (1/8, rule min) and in the code count
+(1/64, AMtown01 thresholds), the list ordered by the code count, and the decision rule of 10.3 (per-query tail rule,
+p = 1e-7). Maps: the 625 km2 square of +-12.5 km around the map centre (it holds all three flights: the valley lies
+5.4-6.2 km east and 2.4-2.9 km north of the centre) and the 2,460 km2 map of section 8 (+-24.8 km). Control = the
+pieces that do not meet the flight (`ds_devio.flight_pieces`), as in section 8.
+
+Map build (this machine; products in `desc/r3/amtown/`):
+
+| Map | Front-end (corner chunks) | Pieces (triples) | Codes (GPU) | Corners and directions | Triples | Codes | Map per km2 |
+|---|---|---|---|---|---|---|---|
+| 12,000 per km2, 625 km2 | chunks of the 2,460 km2 map | 169 s | 133 s | 7.3 M, 168 MB | 3.2 GB | 59 MB | 5.5 MB |
+| 30,000 per km2, 625 km2 | 35 min, 6 processes (1,060 km2/h) | 275 s | 184 s | 18.5 M, 423 MB | 4.3 GB | 148 MB | 7.8 MB |
+| 30,000 per km2, 2,460 km2 | + 50 min for the rest, 12 processes (2,050 km2/h) | 731 s (6.2 GB) | 423 s | 72.4 M, 1.65 GB | 17 GB | 579 MB | 7.8 MB |
+
+Vote and decision. Candidates: median per query, summed over the pieces. Time: median wall time per query with 2-3
+jobs on the GPU at the same time (not exclusive). Decision: found / near / wrong place / control answers.
+
+| Map | Flight | Corners per km2 | Lookup candidates | After the direction test | Voting candidates | Time per query | True place in the list | First (tail / code count) | One view | Causal |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 625 km2 | AMtown01 tune | 12,000 | 1.49 G | 256 M | 0.50 M | 4.1 s | 203 | 172 / 203 | 161 / 1 / 0 / 0 | 184 / 1 / 0 / 0 |
+| 625 km2 | AMtown01 tune | 30,000 | 5.35 G | 791 M | 1.64 M | 12.6 s | 203 | 133 / 202 | 200 / 1 / 0 / 0 | 200 / 1 / 0 / 0 |
+| 625 km2 | AMtown02 | 12,000 | 1.50 G | 233 M | 0.56 M | 3.8 s | 220 | 150 / 213 | 163 / 0 / 0 / 0 | 202 / 1 / 0 / 0 |
+| 625 km2 | AMtown02 | 30,000 | 5.27 G | 733 M | 1.96 M | 11.8 s | 214 | 108 / 213 | 183 / 2 / 0 / 0 | 205 / 2 / 0 / 0 |
+| 625 km2 | AMvalley01 | 12,000 | 0.25 G | 41 M | 0.24 M | 2.6 s | 161 | 6 / 140 | 70 / 0 / 0 / 0 | 82 / 0 / 0 / 0 |
+| 625 km2 | AMvalley01 | 30,000 | 0.87 G | 118 M | 0.95 M | 7.4 s | 143 | 4 / 136 | 108 / 9 / 0 / 0 | 112 / 9 / 0 / 0 |
+| **2,460 km2** | **AMtown01 tune** | 30,000 | 20.4 G | 3.24 G | 8.7 M | 38.9 s | 203 | 74 / 202 | **185 / 1 / 0 / 0** | **193 / 1 / 0 / 0** |
+| **2,460 km2** | **AMtown02** | 30,000 | 20.1 G | 2.98 G | 10.4 M | 36.0 s | 215 | 68 / 212 | **169 / 0 / 0 / 0** | **199 / 0 / 0 / 0** |
+| **2,460 km2** | **AMvalley01** | 30,000 | 3.30 G | 0.46 G | 3.8 M | 12.0 s | 132 | 0 / 128 | **98 / 6 / 0 / 0** | **103 / 7 / 0 / 0** |
+
+Against the frozen run of section 8 and the learned baseline (causal found; 2,460 km2):
+
+| Flight | Frozen d12f8 (32-byte code, fixed threshold 74.75) | Frozen d12f8 with the per-query rule 1e-7 | **30,000 corners, 8-byte code, per-query rule 1e-7** | Learned baseline (docs/aerial_dev.md) |
+|---|---|---|---|---|
+| AMtown01 tune (204) | 184 / 1 / 0 / 0 | 176 / 1 / 0 / 0 | **193 / 1 / 0 / 0** | 178 |
+| AMtown02 (240) | 195 / 0 / 0 / 1 | 188 / 0 / 0 / 0 | **199 / 0 / 0 / 0** | 192 |
+| AMvalley01 (405) | 59 / 0 / 1 / 1 | 49 / 0 / 0 / 0 | **103 / 7 / 0 / 0** | 320 (at 100 tiles) |
+
+AMvalley01 at 2,460 km2 per band (30,000 corners; true place in the best 300 / first / causal found): below 60 m
+2 / 0 / 0 of 46; 60-90 m 13 / 12 / 11 of 45; 90-120 m 23 / 22 / 10 of 117; 120-150 m 85 / 85 / 73 of 184; 150 m and
+more 9 / 9 / 9 of 13.
+
+- **30,000 corners per km2 raise the answers on every flight**, with 0 wrong and 0 control answers: at 2,460 km2 the
+  valley finds 103 (frozen variant 59 with 1 wrong and 1 control answer), AMtown02 199 (195), the tune part 193
+  (184). The towns are above the learned baseline (199 against 192, 193 against 178); the valley stays far below it
+  (103 against 320).
+- The gain comes from the code count: once the true place is in the list it is first (valley 128 of 132) and clears
+  the per-query rule more often (S1: 3.5 times the evidence of 12,000).
+- **The vote itself does not gain on the valley:** at 625 km2 the true place is in the list for 143 queries at
+  30,000 against 161 at 12,000; at 2,460 km2 for 132. In the tail order it is almost never first (0-6). The denser
+  triples give more chance bins, and the 512 bins per piece hold the true bin less often. The valley's limit is now
+  the list (132 of 405; 46 queries are below 60 m, 10.5; 90-120 m: 23 of 117).
+- 6-9 near answers on the valley at 30,000 (2-15 m from the truth; 0 at 12,000): the denser count set lets a pose a
+  few metres off collect almost the same count. They are not wrong places.
+- **Candidates and time:** 30,000 gives 3.5 times the lookup candidates of 12,000 (5.3 G per query on the town at
+  625 km2, 20 G at 2,460 km2); the direction test keeps 15% and the code test (all three corners at 1/8) 0.2-0.3% of
+  those. The time per query is about 3 times that of 12,000 and grows linearly with the map: 36-39 s per query on
+  the town at 2,460 km2 with two jobs on the GPU (about 20 s alone, estimate), 12 s on the valley. This is the cost
+  of the density; see 10.4.
+
+### 10.3 S3: decision rules without truth and without a control flight (`scripts/aerial/ds_r3_s3.sh`, `ds_r3_rules.py`, `results/ds-r3-rules.csv`)
+
+The rules, on the lists of each run (no truth, no other flight):
+- (a) local code thresholds: the threshold of 1/64 of the code count from chance pairs of the query itself at 40
+  random poses (random heading and position) in the 5 km piece of each hypothesis; the tail of the count uses the
+  realised share. Map and query only; the code test in the vote (1/8) keeps the AMtown01 value.
+- (b) per-query tail rule: the first hypothesis is accepted (one view) if its score is beyond the tail of level p
+  fitted on the rest of its own list (the other hypotheses of the best 300 more than 50 m from the first;
+  exponential tail above their 0.9 quantile; threshold u + beta ln(0.1 n / p)). The control lists get their
+  thresholds from themselves in the same way.
+- (c) both.
+The causal rule = one view, or two views with an earlier partner (the two-view part uses no threshold).
+
+On the frozen 2,460 km2 runs of section 8 (d12f8, 32-byte code; found / near / wrong place / control answers):
+
+| Rule | AMtown01 tune: one view | causal | AMtown02: one view | causal | AMvalley01: one view | causal |
+|---|---|---|---|---|---|---|
+| today: fixed threshold 74.75 (AMtown01 tune and control) | 170 / 1 / 0 / 0 | 184 / 1 / 0 / 0 | 169 / 0 / 0 / 1 | 195 / 0 / 0 / 1 | 53 / 0 / 1 / 1 | 59 / 0 / 1 / 1 |
+| (a) local code thresholds, threshold 74.75 | 170 / 1 / 0 / 0 | 184 / 1 / 0 / 0 | 169 / 0 / 0 / 1 | 195 / 0 / 0 / 1 | 52 / 0 / 2 / 1 | 58 / 0 / 2 / 1 |
+| (b) per-query tail, p = 1e-3 | 194 / 1 / 0 / 1 | 198 / 1 / 0 / 1 | 190 / 0 / 0 / 0 | 201 / 0 / 0 / 0 | 82 / 0 / 2 / 2 | 84 / 0 / 2 / 2 |
+| (b) p = 1e-5 | 168 / 1 / 0 / 0 | 186 / 1 / 0 / 0 | 167 / 0 / 0 / 0 | 195 / 0 / 0 / 0 | 62 / 0 / 0 / 0 | 70 / 0 / 0 / 0 |
+| **(b) p = 1e-7** | 146 / 1 / 0 / 0 | 176 / 1 / 0 / 0 | 146 / 0 / 0 / 0 | 188 / 0 / 0 / 0 | 37 / 0 / 0 / 0 | 49 / 0 / 0 / 0 |
+| (c) local + per-query, p = 1e-3 | 194 / 1 / 0 / 2 | 198 / 1 / 0 / 2 | 190 / 0 / 0 / 0 | 201 / 0 / 0 / 0 | 86 / 0 / 0 / 5 | 87 / 0 / 0 / 5 |
+| (c) p = 1e-5 | 168 / 1 / 0 / 0 | 186 / 1 / 0 / 0 | 167 / 0 / 0 / 0 | 195 / 0 / 0 / 0 | 70 / 0 / 0 / 0 | 75 / 0 / 0 / 0 |
+
+Rule (b) on every run of this round (causal found, and in brackets wrong + control answers):
+
+| Run | p = 1e-5 | p = 1e-6 | **p = 1e-7** | p = 1e-8 |
+|---|---|---|---|---|
+| frozen d12f8, 2,460 km2: tune / AMtown02 / AMvalley01 | 186 (0) / 195 (0) / 70 (0) | 183 (0) / 191 (0) / 57 (0) | 176 (0) / 188 (0) / 49 (0) | 165 (0) / 188 (0) / 41 (0) |
+| 12,000 + 8-byte code, 625 km2 | 193 (0) / 204 (0) / 98 (0) | 187 (0) / 203 (0) / 89 (0) | 184 (0) / 202 (0) / 82 (0) | 182 (0) / 198 (0) / 73 (0) |
+| 30,000 + 8-byte code, 625 km2 | 201 (0) / 209 (0) / 122 (**2**) | 201 (0) / 208 (0) / 118 (0) | 200 (0) / 205 (0) / 112 (0) | 199 (0) / 203 (0) / 105 (0) |
+| 30,000 + 8-byte code, 2,460 km2 | 201 (0) / 202 (0) / 107 (0) | 197 (0) / 200 (0) / 105 (0) | 193 (0) / 199 (0) / 103 (0) | 188 (0) / 198 (0) / 98 (0) |
+
+- **The per-query tail rule removes the dependence on the town.** It needs no truth and no control flight, and its
+  threshold follows the score level of each list. The fixed town threshold does not fit the valley's score level
+  (1 wrong and 1 control answer, and fewer found than the per-query rule at 1e-5).
+- The nominal level is not calibrated: at p = 1e-3 the rule gives 0-10 control answers per run (expected about
+  0.2-0.4); the fitted exponential tail is lighter than the real one (the hypotheses of a list are not independent).
+  p = 1e-5 fails once (valley, 30,000, 625 km2: 1 wrong, 1 control answer); 1e-6 is the first level with 0 wrong and
+  0 control answers on all 12 runs; **1e-7 keeps one decade of margin** and costs 2-8 answers per run.
+- The local code thresholds (a, c) add answers at 12,000 (valley +5 to +7) but give 1 wrong answer on the valley at
+  30,000 and 2,460 km2 that no level removes, and they cost 1.4 s per query on the processor. Not recommended.
+- **Recommended frozen rule: (b), the per-query tail rule at p = 1e-7 on the code-count score, with the AMtown01
+  code thresholds;** causal = that one-view rule or the two-view agreement with an earlier partner. On all three
+  flights and all variants of this round: 0 wrong and 0 control answers. The level is chosen on these flights; the
+  next frozen test (HKisland01, HKisland_GNSS01, even VPAIR segments) must confirm it.
+
+### 10.4 S4: code bits in the lookup key (estimate only; not built)
+
+The time is dominated by candidates that the code rejects: at 30,000 the lookup returns 5.3 G candidates per query
+(town, 625 km2; 20 G at 2,460 km2), the direction test keeps 15% and the code test 0.2-0.3% of those. But a code bit in the key cannot keep
+the results equal:
+- A bit in the key keeps a triple only if that bit agrees for all three corners. True pairs agree on a sign bit with
+  a probability of about (1 + cos) / 2; the 1/8 threshold of the true pairs lies at a cosine of only 0.16 (85% of
+  the true pairs above it), so the agreement of a true pair is well below 1. With one bit per corner a chance triple
+  passes with 1/8, a true triple with (agreement)^3, roughly 0.3-0.5: the vote loses half or more of its true votes.
+- Probing the neighbouring keys (one flipped bit per corner) to keep the true triples multiplies the lookups by 4-8
+  and gives back most of the saving.
+- The ceiling from the timing of 8.4: the lookup and the direction test are 1.27 s of 1.84 s at 12,000; a key that
+  removes 7 of 8 candidates before they are written saves the output part of the lookup and 7/8 of the direction
+  test, about 40% of the time, still not half; the scan of the grid cells stays.
+Estimate: less than half of the time at equal results, so S4 is not built.
+
+### 10.5 S5: why the low flight heights fail (no new experiment)
+
+AMvalley01 per band (S1 tables; footprint = the valid area of the levelled 0.25 m image at the true height):
+
+| Band | Queries | Median height | Footprint (km2) | Corners per image, 12,000 / 100,000 | Repeated / chance at 12,000 | at 100,000 |
+|---|---|---|---|---|---|---|
+| below 60 m | 46 | 40 m | 0.0037 | 45 / 374 | 1.5 / 1.4 | 65 / 56 |
+| 60-90 m | 45 | 83 m | 0.0157 | 188 / 1,566 | 15 / 5.5 | 317 / 229 |
+| 90-120 m | 117 | 106 m | 0.0251 | 301 / 2,512 | 20 / 8.4 | 519 / 370 |
+| 120-150 m | 184 | 134 m | 0.0385 | 462 / 3,847 | 57 / 13.2 | 1,107 / 575 |
+| 150 m and more | 13 | 155 m | 0.0542 | 650 / 5,418 | 106 / 16.6 | 1,478 / 814 |
+
+- **Footprint:** at 40 m the image covers about 60 x 60 m (0.0037 km2), 10 times less than at 134 m; at the same
+  density it holds 10 times fewer corners (45 against 462 at 12,000 per km2). Even at 100,000 per km2 it has fewer
+  corners than a 134 m image at 12,000.
+- **Repeatability falls with the height:** repeated share at 12,000: 3% below 60 m (equal to chance), 8% at 60-90 m,
+  12% at 120-150 m, 16% above 150 m. At 100,000 below 60 m: 65 repeated against 56 by chance (+9).
+- **Relief (estimate):** the levelled image assumes flat ground at the measured height. A height difference dh in
+  the footprint changes the local scale by dh / height: 5 m of relief at 40 m gives 12%, 3.7 m of error at 30 m from
+  the image centre, more than the 2 m radius of every test; at 134 m the same relief gives 1.1 m. On the valley
+  (slopes) a 60 m footprint easily holds 5 m; on the flat town the low images still give 5-24 above chance (AMtown02
+  below 60 m, 28 queries).
+- **Resolution and parallax:** at 40 m the drone sees the ground at a few cm and every tree, bush and wall in
+  perspective (parallax = object height x distance from the nadir / flight height, 3 m for a 4 m object 30 m off
+  the nadir at 40 m); after resampling to 0.25 m (corners) and 0.5 m (code) the corners lie on objects that the
+  satellite tile (about 0.25 m, seen from above) shows differently. The learned baseline fails there too, so it is not specific
+  to corners.
+- Consequence: below about 60 m above ground (valley) a single image does not carry enough repeatable ground
+  structure; such queries need a longer stretch of the flight (a mosaic of several images, as the two-view rule
+  partly does) or a relief model in the levelling.
+
+### 10.6 Summary, caveats, files
+
+- Best variant per flight (all three the same, frozen: 30,000 Harris corners per km2 as triple and count corners,
+  8-byte binary code in the vote and the count, per-query tail rule at 1e-7), causal found at 2,460 km2: AMtown01 tune
+  193, AMtown02 199, AMvalley01 103; 0 wrong, 0 control answers. Learned baseline: 178, 192, 320.
+- The plot `fig/desc/r3_found_density.png`: causal found against the corner density at 625 km2 per flight (rule
+  1e-7), the learned baseline as dashed lines.
+- Caveats: the level 1e-7 and the density are chosen on these three flights (allowed in this round); the times are
+  wall times with 2-3 jobs on the GPU, not exclusive; the valley's remaining limit is the vote (true place in the list
+  132 of 405) and the low flight heights (10.5), not the decision; at 2,460 km2 the 30,000 variant costs about 20 s
+  per query on the town (estimate alone on the GPU) and 19 GB of map (7.8 MB per km2), against about 7.5 s (section 8.4,
+  linear scaling) and 5.5 MB per km2 for 12,000.
+- Per-query tables: `results/ds-r3-density-<seq>.csv` (S1), `results/ds-r3-<seq>-<k>k-h<half>-queries.csv` (S2),
+  `results/ds-r3-<run>-queries.csv` for the frozen runs with rule (b) (`<seq>-d12f8`, `chk-tune-d12f8`) and rule (c)
+  (`...-loc`), `results/ds-r3-rules.csv` (every rule and level).

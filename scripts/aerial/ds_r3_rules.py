@@ -17,7 +17,7 @@ import pandas as pd
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ds_lib as D  # noqa: E402
 
-LEVELS = [1e-3, 1e-4, 1e-5, 1e-6, 1e-8]
+LEVELS = [1e-3, 1e-4, 1e-5, 1e-6, 1e-7, 1e-8]
 
 
 def pstar(score, t, N=300, q_u=0.9, away=50.0):
