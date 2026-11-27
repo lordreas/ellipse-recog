@@ -183,14 +183,20 @@ _HK_ROOT = DATASETS / 'mars_lvig/HK/maps'
 _HK_MISS = f'{_HK_ROOT}/google_sat/missing_19.txt'
 
 
-def _hk(name, origin, centre):
+def _hk(name, origin, centre, box):
     return MapDef(name=name, tile_root=_HK_ROOT, source='google_sat', zoom=19, origin=origin, centre=centre,
-                  chunk_origin=(centre[0] - 12500.0, centre[1] - 12500.0), shift_file=None, missing=_HK_MISS,
-                  licence='Google imagery (lead download), private use', **_local(name))
+                  chunk_origin=(centre[0] - 12500.0, centre[1] - 12500.0), box=box, shift_file=None,
+                  missing=_HK_MISS, licence='Google imagery (lead download), private use', **_local(name))
 
 
-HKAIRPORT = _hk('hkairport', (22.4164, 114.0428, 0.0), (21.6, -55.4))      # fetch centre 22.41590 N, 114.04301 E
-HKISLAND = _hk('hkisland', (22.2057, 114.2597, 0.0), (-10.3, 28.8))        # fetch centre 22.20596 N, 114.25960 E
+# Fixed box (``half = None``, tag 'box'): the whole downloaded tile box (22.09039-22.53066 N, 113.91845-114.38377 E,
+# download complete 2026-11-27) in the frame of the area, 150 m inside its edges and rounded inwards to 100 m:
+# 2,299 and 2,294 km2. It holds both flight areas, so each area has a map of the size of the AMtown map (user,
+# 2026-11-26: "so we have the same reference"). The chunk grid is the one of the squares, so their chunks are reused.
+HKAIRPORT = _hk('hkairport', (22.4164, 114.0428, 0.0), (21.6, -55.4),      # fetch centre 22.41590 N, 114.04301 E
+                (-12600.0, -35900.0, 34900.0, 12500.0))
+HKISLAND = _hk('hkisland', (22.2057, 114.2597, 0.0), (-10.3, 28.8),        # fetch centre 22.20596 N, 114.25960 E
+               (-34900.0, -12500.0, 12600.0, 35800.0))
 
 MAPS = {m.name: m for m in (AMTOWN, VPAIR, HKAIRPORT, HKISLAND)}
 DEFAULT = AMTOWN
