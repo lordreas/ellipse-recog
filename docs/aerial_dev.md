@@ -129,7 +129,7 @@ tune computed by the same code (published: 0.48, chance 0.15).
 - Baseline: `dv_lr.py describe / retrieve / recall` on the tune queries against the stored descriptors, lists and
   recall (`q/full`, `lists/full`, `lr-recall-full.csv`); the matcher and the evaluation are unchanged code.
 
-## 2. Checks (AMtown01 tune part; run before the new flights were matched)
+## 2. Checks (AMtown01 tune part)
 
 - **Chain** (`dv_chain.py all --seq AMtown01-tune` on the stored tune engine run, `dv_idcheck.py`,
   `logs/idcheck_chain_compare.log`): the tail-ordered lists, the 55 statistics of the second check, the re-scored lists
@@ -137,7 +137,21 @@ tune computed by the same code (published: 0.48, chance 0.15).
   control). Counts: true place in the best 300 179, first after vote and count 97, first after the check 178; one
   view 138, causal 163, later view 177 found, 0 wrong, 0 control (as `ni-tune-frozen-s0`). The control rule of
   `dv_common.flight_pieces` gives pieces 44, 45, 54, 55 for AMtown01, as `pc_eval.flight_pieces`.
-- **Engine** and **baseline**: section 2.1 (filled in after the runs below).
+- **Engine** (`dv_runs.sh idengine`: `dv_run.py --seq AMtown01-tune --limit 3 --pieces 44,45,0`, then `r3_check.py`;
+  `logs/idengine_check.log`): the 30 arrays of every piece file (groups, counts, poses, oracle columns; times left out)
+  equal the stored tune run `ky_h24800_p5o200_dircd12k_h25_kbL_t12q4k_b512` for the 3 queries on the 3 pieces
+  (0 different arrays). This check waited for the same GPU lock as the AMtown02 engine run and ran at the same time
+  as its first pieces (21:06-21:07); the chain check (above) had passed before.
+- **Baseline** (`dv_runs.sh lrcheck`: `dv_lr.py describe / retrieve / recall AMtown01-tune`, then `dv_lrcheck.py`;
+  `logs/lrcheck.log`; finished before the first baseline stage of a new flight): the query descriptors (MegaLoc, DINOv2
+  GeM and mean) equal the stored ones bit for bit; the per-piece lists (in-map and control: 400 arrays) are equal;
+  recall @1 / 5 / 20 / 100 / 300 = 60 / 85 / 114 / 156 / 184, equal per query. The matcher and the evaluation are the
+  stored scripts; only the drone image folder is replaced.
+- **Front-end**: `dv_frontend.py` calls `det_run._drone` (the AMtown01 detector call) and the levelling of
+  `SeqFrames.query_image` (equal to `camera.nadir_image` for the AM camera by unit test,
+  `tests/test_aerial_uavscenes.py`). AMtown02: 240 frames in 36 s, 239 motion links, inliers 66 at least (median
+  344), none below 15 (also the link over the cruise gap at the start). AMvalley01: 405 frames in 86 s, 404 links, median 694 inliers, one link below 15 (it breaks
+  the chain there).
 
 ## 3. The evaluation offset (ORACLE; `dv_offset.py`, rule of section 1.4)
 
