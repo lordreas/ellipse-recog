@@ -166,3 +166,136 @@ tune computed by the same code (published: 0.48, chance 0.15).
   (+1.48, -0.51); 150 m and more (13) (+0.99, -0.55)). The low frames lie in another part of the valley; relief and
   the levelled image (one scale for the whole image) both move the correlation peak. The spread is up to 3.6 m from
   the value used, inside the 10 m of "found" but not negligible near its edge.
+- Sensitivity (post hoc, `dv_offset_sens.py`): with the 30% template offset or with no offset at all (raw UAVScenes
+  truth), every count of our method stays the same on both flights: the found answers lie at most 2.7 m (AMtown02)
+  and 4.0 m (AMvalley01) from the truth (median 0.94 m and 1.11 m). The median error vector of our found answers
+  (answer minus truth, causal rule) is (-0.18, -0.02) m on AMtown02 and (+0.45, +0.57) m on AMvalley01: the offset
+  measured with the images agrees with the method's own answers within 0.2 m and 0.7 m.
+
+## 4. Results (2,460 km2 map, single images; every count recounted from the per-query files)
+
+Found / near / wrong place / no answer; "control" = answers on the not-in-map control (every one false). AMtown01
+columns: stored files (`ni-tune-frozen-s0-*`, `ni-report-s0-*`, `lr-report-megaloc_black_r24-lg.csv`); the AMtown01
+tune row of the baseline uses the frozen thresholds in-sample (docs/sat_baseline_lr.md section 11).
+
+| | AMtown01 tune (in-sample) | AMtown01 held-out | **AMtown02** | **AMvalley01** |
+|---|---|---|---|---|
+| Queries | 204 | 203 | **240** | **405** |
+| Ours: true place in the best 300 | 179 | 107 | **171** | **62** |
+| Ours: first after vote and count | 97 | not stored | **67** | **3** |
+| Ours: first after the second check | 178 | 104 | **165** | **60** |
+| Ours, one view | 138 / 0 / 0 / 66 | 83 / 0 / 0 / 120 | **141 / 0 / 0 / 99** | **12 / 0 / 0 / 393** |
+| **Ours, causal (main)** | 163 / 2 / 0 / 39 | 85 / 0 / 0 / 118 | **152 / 0 / 0 / 88** | **19 / 0 / 0 / 386** |
+| Ours, a later view allowed | 177 / 2 / 0 / 25 | 99 / 0 / 0 / 104 | **152 / 0 / 0 / 88** | **15 / 0 / 0 / 390** |
+| Ours: control answers (one view, causal, later) | 0, 0, 0 | 0, 0, 0 | **0, 0, 0** | **0, 0, 0** |
+| Ours: answerable by two views (earlier / later allowed) | 143 / 204 | 169 / 203 | 233 / 240 | 341 / 397 |
+| Baseline: tile recall @1 / 5 / 20 / 100 / 300 | 60 / 85 / 114 / 156 / 184 | 58 / 91 / 115 / 151 / 166 | **75 / 128 / 159 / 185 / 213** | **157 / 234 / 274 / 315 / 333** |
+| Baseline K = 20 | 126 / 1 / 0 / 77 | 118 / 0 / 0 / 85 | **163 / 0 / 0 / 77** | **280 / 0 / 0 / 125** |
+| Baseline K = 50 | 159 / 1 / 0 / 44 | 138 / 0 / 0 / 65 | **182 / 0 / 0 / 58** | **300 / 0 / 0 / 105** |
+| **Baseline K = 100 (declared)** | 178 / 1 / 0 / 25 | 146 / 0 / 0 / 57 | **192 / 0 / 0 / 48** | **320 / 1 / 0 / 84** |
+| Baseline K = 300 | 196 / 1 / 0 / 7 | 160 / 0 / 0 / 43 | **214 / 0 / 0 / 26** | **329 / 2 / 0 / 74** |
+| Baseline: control answers (every K) | 0 | 0 | **0** | **0** |
+| Baseline: true pose in K (K = 20 / 50 / 100 / 300) | - | 121 / 142 / 154 / 168 | 166 / 188 / 197 / 222 | 284 / 313 / 335 / 347 |
+
+**Per query, baseline K = 100 against our causal rule** (found by both / baseline only / ours only / neither / union):
+AMtown01 tune 148 / 30 / 15 / 11 / 193 (half-split thresholds, docs/sat_baseline_lr.md section 0); held-out
+80 / 66 / 5 / 52 / 151; **AMtown02 142 / 50 / 10 / 38 / 202**; **AMvalley01 18 / 302 / 1 / 84 / 321**.
+
+**Time per query** (medians; under load: 3 engine processes or 2 matchers of this agent at a time, other agents on
+the GPU, exclusive timing jobs of another agent in between):
+
+| | AMtown01 (stored) | AMtown02 | AMvalley01 |
+|---|---|---|---|
+| Ours: engine, sum over the 100 pieces | 11.8 s held-out run (3.06 s with pieces in turn, docs/sat_scaling.md) | 5.75 s (90%: 6.72 s) | 12.27 s (90%: 12.92 s) |
+| Ours: second check of 300 hypotheses, one thread | 0.81 s (2.7 ms per hypothesis) | 1.44 s (4.79 ms) | 1.15 s (3.82 ms) |
+| Ours: decision | below 1 ms | 1.1 ms | 5.6 ms |
+| Baseline: matching at K = 20 / 50 / 100 / 300 | 0.42 / 1.04 / 2.10 / 6.37 s held-out run | 0.98 / 2.48 / 4.98 / 15.05 s | 0.82 / 2.11 / 4.26 / 13.05 s |
+
+The engine times of the two flights do not compare with each other: AMvalley01 ran with 3 engine processes and both
+matchers at the same time (and has fewer candidates than AMtown02: 285 M against 601 M per query).
+
+**Along the flight** (figures `data/work/demos/aerial_dev/fig/dv_AMtown02_map.png`, `dv_AMvalley01_map.png`: every
+query on the flight path, marked found by both, ours only, baseline only, neither).
+
+AMtown02 by the side of the AMtown01 split line (`configs/aerial/split.toml`; information: the new images over the
+AMtown01 tune side show places whose map area served for tuning):
+
+| Side | Queries | AGL median | True in 300 | First after check | Ours one view / causal / later | Baseline K = 100 / 300 | Tile recall @100 | Corners found again (d5k) |
+|---|---|---|---|---|---|---|---|---|
+| AMtown01 tune side | 93 | 84 m | 83 | 83 | 70 / 79 / 80 | 80 / 91 | 69 | 0.51 |
+| margin | 46 | 76 m | 31 | 29 | 23 / 24 / 24 | 41 / 42 | 45 | 0.44 |
+| AMtown01 held-out side | 101 | 75 m | 57 | 53 | 48 / 49 / 48 | 71 / 81 | 71 | 0.46 |
+
+AMvalley01 by the height above ground (bands declared in section 1.6):
+
+| AGL band | Queries | AGL median | True in 300 | First after check | Ours one view / causal / later | Baseline K = 100 / 300 | Tile recall @100 | Corners found again (d5k) / chance |
+|---|---|---|---|---|---|---|---|---|
+| below 60 m | 46 | 40 m | 0 | 0 | 0 / 0 / 0 | 0 / 0 | 2 | 0.24 / 0.22 |
+| 60-90 m | 45 | 83 m | 4 | 4 | 0 / 0 / 0 | 25 / 28 | 28 | 0.29 / 0.16 |
+| 90-120 m | 117 | 106 m | 3 | 3 | 1 / 1 / 1 | 102 / 104 | 96 | 0.26 / 0.14 |
+| 120-150 m | 184 | 134 m | 49 | 47 | 5 / 12 / 8 | 181 / 184 | 177 | 0.27 / 0.14 |
+| 150 m and more | 13 | 155 m | 6 | 6 | 6 / 6 / 6 | 12 / 13 | 12 | 0.33 / 0.13 |
+
+Reading:
+- **AMtown02 (village, new flight, same map):** our causal rule finds 152 of 240 (63%), 0 wrong place, 0 control
+  answers; between our AMtown01 tune (80%) and held-out (42%) numbers. Over the AMtown01 tune side it finds 79 of 93
+  (85%), over the held-out side 49 of 101 (49%): the part of the village decides more than the flight (8 m/s, more
+  tilt). The baseline finds 192 at K = 100 (80%), 0 wrong, 0 control; 10 queries only ours, 50 only the baseline.
+- **AMvalley01 (valley, relief, AGL 40-150 m):** our method collapses: 19 of 405 found (causal), 0 wrong, 0 control.
+  The true place reaches the best 300 for only 62 queries. The baseline finds 320 of 405 at K = 100, 0 wrong,
+  0 control (1 near). Both fail below 60 m (0 of 46 each).
+- **No false answer anywhere:** 0 wrong places and 0 control answers for every rule of ours and every K of the
+  baseline on both flights, with every threshold frozen on AMtown01. Our margin: the best first-hypothesis score2 on
+  the control is 81.0 (AMtown02) and 72.3 (AMvalley01) against the threshold 88.57 (AMtown01 tune: 60.1).
+- With a later view allowed, our rule does not find more here (152 and 15): the flights are one long block, so almost
+  every query has an earlier partner; a later partner nearer in time replaces it and can disagree (AMvalley01: 15
+  against 19).
+
+## 5. Diagnosis (ORACLE)
+
+**Where our causal rule misses** (misses = not found by the causal rule):
+
+| | AMtown01 tune | AMtown01 held-out | AMtown02 | AMvalley01 |
+|---|---|---|---|---|
+| Misses | 41 | 118 | 88 | 386 |
+| true place not in the best 300 (list) | 25 | 96 | 69 | 343 |
+| - of these: no verified true group in any piece (the vote, 512 bins) | 17 | not stored | 45 | 301 |
+| - of these: true group verified, below rank 300 of the tail order | 8 | not stored | 24 | 42 |
+| in the best 300, not first after the check | 1 | 3 | 6 | 2 |
+| first after the check, refused by the decision | 15 | 19 | 13 | 41 |
+
+(Verified true group: `true_rank >= 0` of `<run>-g512-s0.csv`: AMtown01 tune 187, AMtown02 195, AMvalley01 104. The
+best 300 of the count order would hold 165 / 173 / 98 true places, of the tail order (the frozen list) 179 / 171 / 62:
+on AMvalley01 the tail order holds 36 fewer true places than the count order. Post hoc observation; nothing changed.)
+
+**Corners found again at the true pose** (3 m; `dv_diag.py`; chance = the query turned at random with its centroid
+on a random map corner within 2 km of the flight; mean over the queries):
+
+| | AMtown01 tune | AMtown02 | AMvalley01 |
+|---|---|---|---|
+| Triple corners (d5k): per query (median) | 72 | 72 | 153 |
+| found again / chance | **0.481 / 0.155** (published 0.48 / 0.15) | **0.477 / 0.159** | **0.270 / 0.150** |
+| Count corners (d12k): per query; found again / chance | 174; 0.631 / 0.274 | 174; 0.620 / 0.280 | 367; 0.418 / 0.270 |
+| Engine count at the true pose (median) | 51 | 51 | 31 |
+| score2 of the true first hypotheses: median; above 88.57 | 135.9; 138 of 178 | 166.2; 141 of 165 | 21.0; 12 of 60 |
+
+**Relief or ground?** (post hoc, `dv_relief.py`): the found-again share of the triple corners by distance from the
+nadir point, and with the query scaled about the nadir point by the best factor per query (0.80-1.25):
+
+| | AMtown01 tune | AMtown02 | AMvalley01 |
+|---|---|---|---|
+| share at 0-20 / 20-40 / 40-60 / 60-80 / 80-100 m from the nadir point | 0.54 / 0.49 / 0.48 / 0.46 / 0.40 | 0.49 / 0.50 / 0.48 / 0.47 / 0.45 | 0.36 / 0.31 / 0.28 / 0.26 / 0.24 |
+| share at scale 1 / at the best scale per query | 0.481 / 0.526 | 0.477 / 0.519 | 0.270 / 0.324 |
+| best scale factor: median; queries with abs(f - 1) >= 0.05 | 0.975; 74 of 204 | 0.975; 104 of 240 | 1.025; 263 of 405 |
+
+Reading:
+- AMtown02 has the corner quality of AMtown01 tune (0.477 against 0.481): same village, same detector, same map.
+  Its losses are the vote (45) and the order (24), as on AMtown01, and they lie mostly on the AMtown01 held-out side.
+- AMvalley01 is a failure of the vote: for 301 of 405 queries no verified group of any piece is the true place. The
+  corners are found again at 0.27 (chance 0.15), within 20 m of the nadir point only at 0.36. The best scale per
+  query raises the share only to 0.32: relief (a wrong scale away from the nadir point) explains a small part; the
+  ground itself (dry grass, shrubs, rock, few buildings) gives few corners that the satellite image repeats. When the
+  true place is in the list, the second check puts it first (60 of 62), but its score2 is low (median 21): the rule of
+  one view refuses 48 of 60, the two-view rule rescues 7.
+- The learned baseline does not need repeatable corners: its tile recall at 100 is 315 of 405 on AMvalley01 and its
+  matcher confirms 320.
