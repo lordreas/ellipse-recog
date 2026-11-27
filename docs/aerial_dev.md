@@ -8,6 +8,18 @@ Abbreviations: AGL = height above ground level; ENU = local east-north-up frame;
 NCC = normalised cross-correlation; RANSAC = random sample consensus; ORACLE = a number that uses the ground truth
 (evaluation and diagnosis only; it never enters a step of a method).
 
+## 0. Summary
+
+- Protocol committed before the first query of a new flight: cdde358. Every setting and threshold frozen from
+  AMtown01; the stored scripts run unchanged (identity checks on the AMtown01 tune part: 0 differences, section 2).
+- **AMtown02** (village, 240 queries): ours causal 152 found (one view 141, later view 152), baseline K = 100: 192.
+  **AMvalley01** (valley with relief, 405 queries): ours causal 19 (one view 12, later view 15), baseline K = 100: 320.
+  **0 wrong places and 0 control answers** for every rule and every K on both flights.
+- AMtown02 over the AMtown01 held-out side: ours 49 of 101, baseline 71; over the tune side: 79 of 93 and 80.
+- Diagnosis (ORACLE): AMvalley01 fails in the vote (no verified true group for 301 of 405 queries); its corners are
+  found again at the true pose at 0.27 (chance 0.15) against 0.48 on AMtown01 tune and AMtown02; a better scale per
+  query (relief) raises that only to 0.32. AMtown02 has the AMtown01 corner quality (0.477).
+
 ## 1. Protocol (written and committed before the first query of a new flight was run)
 
 ### 1.1 Split and rules
@@ -299,3 +311,119 @@ Reading:
   one view refuses 48 of 60, the two-view rule rescues 7.
 - The learned baseline does not need repeatable corners: its tile recall at 100 is 315 of 405 on AMvalley01 and its
   matcher confirms 320.
+
+## 6. Caveats
+
+- **AMtown02 is not fully unseen.** It flies over the same village as AMtown01 on the same day (70 minutes earlier),
+  against the same map, and the AMtown01 tune side of the village served for the choices of the method. The fair
+  AMtown02 number is the AMtown01 held-out side: 49 of 101 (ours, causal) against 71 of 101 (baseline, K = 100).
+- **AMvalley01 is the only new terrain of this round**, and it is a hard one for corners (dry valley, strong relief,
+  very few buildings: median 0 buildings per image, docs/aerial_datasets.md section 3.4). Two flights do not give a
+  rate for "unseen flights" in general; the Hong Kong and VPAIR flights of the next rounds are needed for that.
+- **Relief, not corrected.** The scale of every query comes from the LiDAR height under the nadir point; no
+  orthorectification (both methods). Some AMvalley01 heights are implausibly low (5% of the queries below 40 m, the
+  lowest 15.6 m); they were used as the loader gives them (not checked against the flight height; both methods find
+  none of the 46 queries below 60 m).
+- **The evaluation offset** is measured per flight with the truth and the tiles (section 3); on AMvalley01 it varies
+  with the height by up to 3.6 m. No count changes with another offset (section 3, sensitivity).
+- **The controls differ** (as on AMtown01): ours leaves out the pieces that hold the flight area (AMtown02: 44, 45,
+  54, 55; AMvalley01: 55, 65), the baseline removes the tiles within 300 m of each query's truth. Both gave 0 answers.
+- **Times were measured under load** (section 4); the engine and matching times are upper values, not a comparison
+  of the two methods (docs/sat_baseline_lr.md section 6 has the timing under the exclusive lock).
+- **Order of the runs.** The protocol commit cdde358 came before the first query of a new flight. The front-end and
+  the evaluation offset of both flights ran before the engine identity check had finished (the GPU was locked by
+  another agent's timing job); the engine identity check ran at the same time as the first AMtown02 pieces and passed.
+  No setting was changed after that; every run on a new flight was made once (no technical re-run was needed; the
+  matcher jobs stop after 25 minutes and resume by design).
+- **"First after vote and count"** of the AMtown01 held-out part is not in the stored files and was not computed (the
+  held-out part is closed).
+- Single images only (no strips of 7); our image check was not run on the new flights.
+
+## 7. Commands
+
+From the worktree root (`WORK_ROOT=/home/leonard/git/ellipse-recog/data/work`; GPU steps take the shared lock of
+`/home/leonard/git/ellipse-recog/scripts/tools/gpu_lock.sh`):
+
+    bash scripts/aerial/dv_runs.sh idengine                         # engine identity check (AMtown01 tune)
+    scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python scripts/aerial/dv_chain.py all --seq AMtown01-tune \
+        --tag ky_h24800_p5o200_dircd12k_h25_kbL_t12q4k_b512 --run dvchk-tune-t12   # chain check (link to the stored run
+                                                                  # under demos/aerial_dev/pieces_runs)
+    env -u PYTHONPATH uv run python scripts/aerial/dv_idcheck.py     # compare with the stored tune files
+    bash scripts/aerial/dv_runs.sh lrcheck                          # baseline identity check
+    bash scripts/aerial/dv_runs.sh frontend AMtown02                # front-end caches (also AMvalley01)
+    bash scripts/aerial/dv_runs.sh offset AMtown02                  # ORACLE evaluation offset
+    bash scripts/aerial/dv_runs.sh engine AMtown02                  # engine run (3 processes on disjoint pieces)
+    bash scripts/aerial/dv_runs.sh chain AMtown02                   # lists, second check, re-scored lists, decision
+    bash scripts/aerial/dv_runs.sh lr AMtown02                      # learned baseline, frozen
+    bash scripts/aerial/dv_runs.sh diag AMtown01-tune AMtown02 AMvalley01      # ORACLE corners found again
+    bash scripts/aerial/dv_runs.sh relief AMtown01-tune AMtown02 AMvalley01    # ORACLE, post hoc
+    bash scripts/aerial/dv_runs.sh table AMtown02 AMvalley01        # every table of sections 4-5, figures
+    env -u PYTHONPATH uv run python scripts/aerial/dv_offset_sens.py AMtown02 AMvalley01   # post hoc
+
+## 8. Files
+
+Code (this branch): `scripts/aerial/dv_common.py` (query reader, truth with the offset, control pieces, motion chain
+and labels for the stored scripts), `dv_frontend.py`, `dv_offset.py`, `dv_run.py`, `dv_chain.py`, `dv_lr.py`,
+`dv_lr.sh`, `dv_runs.sh`, `dv_table.py`, `dv_diag.py`, `dv_relief.py`, `dv_offset_sens.py`, `dv_idcheck.py`,
+`dv_lrcheck.py`, `dv_status.sh`. No stored script and nothing under `src/` was changed.
+
+Data under `data/work/demos/aerial_dev/` (4.5 GB):
+- `results/dv-<seq>-perquery.csv` (**one row per query, for a recount**): frame, east, north, agl, agl_band,
+  side_amtown01_split; ours: true_in_300, first_count (first after vote and count), true_first (first after the
+  check), te, re, dx, dy (answer minus truth), score2, one_view, causal, later (acceptances), partner_past / gap_past,
+  partner_both / gap_both, ctrl_one_view, ctrl_causal, ctrl_later, ctrl_score2, engine_s; baseline: lr_r@1 ... lr_r@300
+  (tile recall), lr<K>_accepted / found / near / wrong_place / true_in_K / ctrl_accepted / score_best / ms_matching for
+  K = 20, 50, 100, 300; diagnosis: n_d5k, share_d5k, chance_d5k, n_d12k, share_d12k, chance_d12k. A found answer of a
+  rule = its acceptance column and `true_first`; wrong place = the acceptance and te > 50 m.
+- `results/dv-summary.csv`, `dv-bands.csv` (the tables of section 4), `dv-<seq>-corners.csv`, `dv-<seq>-relief.csv`.
+- Files of the stored scripts, as on AMtown01: `results/dv-<seq>-t12-g{8,512}-s0[-nim].csv|.json` (engine
+  evaluation), `pc-hyp1000-dv-<seq>-t12-g512-s0[-nim][-ordnfa].npz` (lists), `g2-stats-dv-<seq>-t12-s0[-nim]-rts.npz`,
+  `pc-hyp1000-g2-dv-<seq>-t12-s0[-nim]-rts.npz`, `ni-dv-<seq>-t12-s0-{past,both}[-nim].csv` and `.json` (decision),
+  `lr-<seq>-megaloc_black_r24-lg.csv`, `lr-recall-<seq>.csv` (baseline).
+- `pieces_runs/dv_<seq>_t12/` (engine output per piece), `cache/<seq>/` (img025, det, mot, sift, motion.npz),
+  `oracle/<seq>_offset.json|_offsets.csv`, `baselines/lr/{q,lists,match}/<seq>*` (`db` is a link to the AMtown01
+  database), `fig/dv_<seq>_map.png`, `logs/`.
+
+## 9. Not done
+
+- The Hong Kong flights (HKisland01, HKisland_GNSS01) and the even VPAIR segments (later rounds; section 10).
+- Strips of 7 and our image check on the new flights; an orthorectification of the AMvalley01 queries.
+- No check of the low AMvalley01 heights against the flight height; no per-query look at the AMvalley01 images.
+
+## 10. What the later rounds need (no locked data was opened for this list)
+
+**Code: the satellite side has the AMtown ENU frame built in.** `geo.ORIGIN` is the default origin of
+`satellite.raster`, `satellite.py` line 146 (`ground_resolution`), `bigmap_frontend.py` (chunk grid `E0`, `N0`,
+`CENTRE`, tile root `S.STUDENT_ROOT` = `AMtown01/maps`), `pieces.box_of` (centre (285.4, 234.6)),
+`pieces.piece_dirs` / `piece_count_set` (constants of `bigmap_frontend`), `lr_common.Rasterizer` and `CENTRE`,
+`imgcheck.SatSampler._affine` (default origin), `satmap.SHIFT` / `sat_shift.json` (the AMtown01 georeference shift).
+A Hong Kong or VPAIR map needs an area parameter (origin, box, tile root, shift) through these modules (additive,
+default unchanged). The flights' frame tables are already in their own ENU frames (HKisland: 22.2057 N, 114.2597 E;
+VPAIR: 50.65 N, 7.10 E). `dv_common` needs only the map name and its control pieces per area.
+
+**Map build per area, from the AMtown01 build** (2,460 km2: 11.8 M triple corners; disk per km2 measured on the
+AMtown01 files; times on this machine):
+
+| Step | Per km2 | 100 km2 | 625 km2 | 2,347 km2 |
+|---|---|---|---|---|
+| Zoom-19 tiles (the lead) | 3.9 MB | 0.4 GB | 2.5 GB | 9.2 GB |
+| Corner chunks harris05_d5k, harris05_d5k_ow4, harris05_d12k_ow4 (`bigmap_frontend.py`; the first pass, harris05_d5k, ran at 822 km2 per hour in the AMtown01 build; the two detectors with directions cost 2.8 and 3.7 s per km2 on one core against 0.54 s) | 2.6 MB | 0.26 GB; first pass 7 min | 1.6 GB; first pass 46 min | 6.1 GB; first pass 2.9 h |
+| Pieces of 5 km with 200 m overlap (`pc_run.py --build-only`, 2.2 s per piece, one core) | 2.85 MB | 4 pieces, 0.29 GB, 10 s | 25 pieces, 1.8 GB, 1 min | 100 pieces, 6.7 GB, 4 min |
+| Dense corner set of the second check (`g2_mapcache.py`) | 0.27 MB | 27 MB | 0.17 GB | 0.63 GB |
+| MegaLoc database of the baseline (`lr_build_all.sh`; 31 min per 2,460 km2 on an idle GPU, 62 min under load) | 6.76 MB | 0.68 GB, 1-3 min | 4.2 GB, 8-16 min | 15.9 GB, 30-60 min |
+| Our query run (engine about 2.3 ms per query and km2 plus 8-9 s per piece load) | | 0.2 s per query | 1.4 s per query | 5.4 s per query |
+
+The frozen threshold 88.574 holds for every map up to 2,460 km2 (it is conservative below: docs/sat_scaling.md
+section 8, threshold A). The evaluation offset per flight (`dv_offset.py`) works unchanged once the tile root is a
+parameter.
+
+**Loader points already visible (frame tables only):**
+- HKisland01 / HKisland_GNSS01: the HK camera block (`uavscenes.camera_model`) is handled by `nadir_image_k`; the
+  front-end needs no change. About half of every image is sea (docs/aerial_datasets.md section 3.4): few corners per
+  query are to be expected; the control must leave out the pieces of the HKisland flight area.
+- VPAIR: one query every 9th image (about 350 m apart) with a footprint of about 330 x 250 m: consecutive queries do
+  not overlap, so the image motion chain between consecutive QUERIES fails. The chain must run over all 2,706 images
+  (38.6 m apart) as the processed frames, with the queries a subset (`dv_common` already separates `cached` and
+  `frames`; `dv_frontend.py` processes only the queries and needs that change). The images are at 0.36-0.49 m per
+  pixel and are upsampled to 0.25 m by the front-end rule; a query holds about 400 triple corners (AMtown01: 72), so
+  the cap of 4,096 query triples keeps a much smaller share of the query's triples than on AMtown01.
