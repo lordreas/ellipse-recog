@@ -1756,3 +1756,26 @@ the vote, code count as the order, thresholds from AMtown01. 2,460 km2, single i
   (causal found 186-196 of 204); 64 sign bits (8 bytes): 195 found, 0 control answers, 0.75 M voting candidates,
   carried map 0.92 GB for 2,460 km2 (corners 0.69 GB); 4 bytes binary: 189; 2 bytes: 175 with a wrong answer.
   Not run at 2,460 km2.
+
+## 10.50 Round 2 of the development flights merged: Hong Kong island and VPAIR (2026-11-27)
+
+[aerial_dev.md](aerial_dev.md) sections 11-14 (agent "devrun"); recounted by the lead from
+`data/work/demos/aerial_dev/results/dv-<flight>-perquery.csv` and `ni-dv-*`, all agree. Protocol commit 487ed82
+before the runs. Old frozen variant (Harris 5,000 per km2, no codes) and frozen learned baseline; single images.
+
+| Flight | Queries; map | Ours: true place in the best 300 | Ours: found (main rule) | Baseline, 100 tiles: found | Wrong (both) | Control answers: ours / baseline |
+|---|---|---|---|---|---|---|
+| HKisland01 | 212; 484 km2 | 1 | 0 | 95 | 0 | 0 / 0 |
+| HKisland_GNSS01 | 211; 484 km2 | 2 | 0 | 113 | 0 | 0 / 0 |
+| VPAIR, even segments | 156; 1,018 km2 | 28 | 23 (one view; causal 24) | 85 | 0 | 0 / 1 |
+
+- The baseline's control answer on VPAIR lies 0.9 m from the truth (the true place matched through a tile beyond the
+  300 m removal radius; a VPAIR footprint is up to 330 m wide), so it is a fault of the control, not a false place.
+  At 20 tiles on HKisland_GNSS01 the baseline has one real false control answer (1,289 m away).
+- Diagnosis (ORACLE, agent): all three fail in the vote. HKisland: about half of each image is sea; corners repeat
+  at 0.20 within 2 m (AMtown02: 0.33); the true vote bin has a median of 1 vote (AMtown02: 25). VPAIR: about 445
+  corners per query and the cap of 4,096 query triples uses a small share of them; corners repeat at 0.27; two of
+  the six even segments are nearly empty for both methods.
+- The query side of the run tools now takes `--area` (identity on AMtown01 tune: 0 differences).
+- Summary over the five development flights with the old variant: found 152 of 240, 19 of 405, 0 of 212, 0 of 211,
+  23 of 156; the learned baseline 192, 320, 95, 113, 85.
