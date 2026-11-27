@@ -1079,3 +1079,47 @@ answer); control answers; beside them the old variant (found 0, 0, 23) and the l
 land share band, VPAIR per segment; time per query. Locked and not opened: every HKairport run, AMtown03,
 AMvalley02, AMvalley03, HKisland02, HKisland03, HKisland_GNSS02, HKisland_GNSS03, HKisland_GNSS_Evening, the odd VPAIR
 segments, the AMtown01 held-out part.
+
+### 11.2 Results (one run per flight, 2026-11-27/28; `scripts/aerial/ds_r4_a.sh`, `ds_r4_report.py`; per-query tables `results/ds-r4-<flight>-queries.csv`, `results/ds-r4-summary.csv`, `results/ds-r4-bands.csv`)
+
+Technical faults, reported exactly:
+1. HKisland01 and HKisland_GNSS01: the votes stopped on GPU memory at the cap of 8 GB per job (three jobs at the same
+   time); resumed with 13 GB from the finished pieces. No setting changed.
+2. VPAIR: the vote stopped at an engine limit: the verification kernel `group_solve3` takes at most 2,144 query
+   corners (shared memory), and the frozen front-end gives a median of 2,671 corners per VPAIR image at 30,000 per
+   km2. **Deviation forced by the limit (post hoc):** the query corners of an image are capped at 2,144, the strongest
+   by the detector's own selection (the same detector, its density scaled down for that image; median 2,101 corners
+   per image after the cap). The map is unchanged. No other setting changed.
+3. HKisland01: the evaluation chain stopped on a race (the two HKisland chains wrote the same cache file of the map
+   directions at the same time); run again, no change.
+
+Found / near / wrong place (beyond 50 m) / no answer; control = answers on the not-in-map control:
+
+| | **HKisland01** | **HKisland_GNSS01** | **VPAIR even segments** |
+|---|---|---|---|
+| Queries; map | 212; hkisland 484 km2 | 211; hkisland 484 km2 | 156; vpair 1,018 km2 |
+| True place in the list (best 1,000) / best 300 / first (code count) | 20 / 19 / 13 | 6 / 6 / 4 | 30 / 30 / 28 |
+| One view | 4 / 0 / 0 / 208 | 1 / 0 / **1** / 209 | **22 / 0 / 0 / 134 (main)** |
+| Causal | **4 / 0 / 0 / 208 (main)** | **1 / 0 / 1 / 209 (main)** | 25 / 0 / 0 / 131 |
+| Control answers (one view, causal) | 0, 0 | **1, 1** | 0, 0 |
+| Old variant (devrun), main rule | 0 found | 0 found | 23 found |
+| Learned baseline K = 100 (devrun) | 95 found | 113 found | 85 found |
+| Overlap with the baseline: both / baseline only / ours only / neither | 4 / 91 / 0 / 117 | 1 / 112 / 0 / 98 | 20 / 65 / 2 / 69 |
+| Lookup candidates / voting candidates per query (median) | 5.3 G / 2.8 M | 4.8 G / 2.4 M | 0.20 G / 0.42 M |
+| Time per query (median, engine, 2-3 jobs on the GPU) | 7.9 s | 7.9 s | 3.6 s |
+
+Bands (queries; ours, main rule; baseline K = 100; ours true in the best 300):
+- HKisland01 by land share: below 0.25: 5; 0; 0; 0 - 0.25-0.5: 54; 2; 36; 7 - 0.5-0.75: 152; 2; 59; 12 - 0.75 and
+  more: 1; 0; 0; 0.
+- HKisland_GNSS01: below 0.25: 4; 0; 0; 0 - 0.25-0.5: 61; 0; 35; 1 - 0.5-0.75: 146; 1; 78; 5.
+- VPAIR per even segment: 0: 25; 3; 21; 8 - 2: 29; 6; 24; 7 - 4: 27; 0; 2; 0 - 6: 30; 9; 23; 9 - 8: 28; 2; 8; 3 -
+  10: 17; 2; 7; 3.
+
+- **The frozen rule fails once:** HKisland_GNSS01 frame 242 is answered 9.8 km from the truth with p* = 2e-12, and the
+  same query is answered on the control (p* = 4e-12): one strong chance hypothesis that clears every level down to
+  1e-11. The per-query tail rule does not hold on this flight; 0 wrong / 0 control is not met.
+- **The vote is the limit on all three flights:** the true place reaches the list for 20, 6 and 30 queries. When it
+  does, the code count puts it first (13 of 19, 4 of 6, 28 of 30).
+- HKisland: 4 and 1 found against 0 and 0 for the old variant; the baseline finds 95 and 113. VPAIR: 22 (one view)
+  against 23 for the old variant; the corner cap and the query-triple cap (4,096 of about 2,100 corners) leave
+  little of each image to the vote; segments 4 and 8 give almost nothing to either method.

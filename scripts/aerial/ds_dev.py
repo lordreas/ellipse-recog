@@ -113,7 +113,8 @@ def piece_groups(rdir, p, ncnt, cache):
     z = np.load(f'{rdir}/s0/{p:04d}.npz')
     if cache.get('p') != p:
         z0 = np.load(f'{meta["map_dir_pieces"]}/{p:04d}.npz')
-        cx, _ = PC.piece_count_set(z0['c0'], z0['c1'], meta['margin'], meta['half'], meta['count_variant'])
+        cx, _ = PC.piece_count_set(z0['c0'], z0['c1'], meta['margin'], meta['half'], meta['count_variant'],
+                                   meta.get('area'))
         cache['tree'], cache['p'] = cKDTree(cx[:, :2]), p
     c = z['g_count'].astype(np.int64)
     ok = c >= 0
@@ -141,7 +142,7 @@ def cmd_lists(a):
     meta = json.load(open(f'{rdir}/meta.json'))
     files = sorted(f for f in glob.glob(f'{rdir}/s0/[0-9]*.npz') if '.tmp' not in f)
     pieces = [int(os.path.basename(f)[:4]) for f in files]
-    if len(pieces) != getattr(a, 'npieces', 100):
+    if getattr(a, 'npieces', 100) and len(pieces) != getattr(a, 'npieces', 100):
         raise SystemExit(f'{a.tag}: {len(pieces)} pieces, not {getattr(a, "npieces", 100)}')
     drop = DV.flight_pieces(seq, meta)
     print(f'{a.seq}: control = pieces {sorted(drop)} left out', flush=True)
@@ -159,7 +160,7 @@ def cmd_lists(a):
     for q, fr in enumerate(seq.frames):
         R, tt, _ = seq.truth(int(fr))
         hq = DV.heading(R)
-        for suf, dr in (('', set()), ('-nim', drop)):
+        for suf, dr in (('', set()), ('-nim', drop[q] if isinstance(drop, dict) else drop)):
             g = merged(G, pieces, q, 512, drop=dr)
             ist = np.zeros(len(g['count']), bool) if suf else \
                 (np.hypot(*(g['t'] - tt).T) <= 10.0) & (np.degrees(np.abs((g['head'] - hq + np.pi) % (2 * np.pi) - np.pi)) <= 5.0)
@@ -257,6 +258,8 @@ def cmd_decide(a):
     SE.RES = D.RES
     ND.Flight = DV.flight(seq) if a.seq != 'AMtown01-tune' else ND.Flight
     ND.label = DV.labeller(seq) if a.seq != 'AMtown01-tune' else ND.label
+    if hasattr(seq, 'blocks'):                          # VPAIR: one flight block per even segment (as dv_chain)
+        ND.blocks_of = lambda frames, cached: seq.blocks(frames)
     for suf in ('', '-nim'):
         L = np.load(f'{D.RES}/ds-dev-hyp1000-{a.run}{suf}.npz')
         S = np.load(f'{D.RES}/ds-dev-rs-{a.run}{suf}.npz')

@@ -13,7 +13,8 @@ from __future__ import annotations
 import os
 
 WORK = os.environ.get('WORK_ROOT', '/home/leonard/git/ellipse-recog/data/work')
-ROOT = f'{WORK}/demos/aerial/desc/r3/amtown'
+BASE = f'{WORK}/demos/aerial/desc/r3'
+ROOT = f'{BASE}/amtown'
 NMS = {30000: 1.0, 60000: 0.7, 100000: 0.5}
 _DONE = []
 
@@ -23,12 +24,16 @@ def register():
         return
     from ellipse_recog.aerial import mapdef as MD
     from ellipse_recog.aerial.detectors import DETECTORS
-    md = MD.AMTOWN.with_dirs(ROOT)
-    MD.AMTOWN, MD.DEFAULT = md, md
-    MD.MAPS[md.name] = md
+    for name, md0 in list(MD.MAPS.items()):           # every map area: products under desc/r3/<area> (round 4)
+        md = md0.with_dirs(f'{BASE}/{name}')
+        MD.MAPS[name] = md
+        for attr in ('AMTOWN', 'DEFAULT', 'VPAIR', 'HKISLAND', 'HKAIRPORT'):
+            if getattr(MD, attr, None) is md0:
+                setattr(MD, attr, md)
     fn, kw0 = DETECTORS['harris05_d12k_ow4']
     for d, nms in NMS.items():
         DETECTORS[f'harris05_d{d // 1000}k_ow4'] = (fn, {**kw0, 'nms_m': nms, 'density': float(d)})
-    for sub in ('bigmap', 'pieces', 'g2', 'desc'):
-        os.makedirs(f'{ROOT}/{sub}', exist_ok=True)
+    for name in MD.MAPS:
+        for sub in ('bigmap', 'pieces', 'g2', 'desc'):
+            os.makedirs(f'{BASE}/{name}/{sub}', exist_ok=True)
     _DONE.append(True)

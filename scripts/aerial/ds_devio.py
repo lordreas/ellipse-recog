@@ -122,13 +122,61 @@ def own_det(seq_name, det, f):
     return p if det not in ('harris05_d12k_ow4', 'harris05_d5k_ow4', 'harris05_d5k') and os.path.exists(p) else None
 
 
+FROZEN_TEST = ('HKisland01', 'HKisland_GNSS01', 'VPAIR-even')      # round 4, part A (frozen test only)
+
+
+class DvSeq:
+    """A flight of the frozen test of round 4 through the devrun agent's reader (``dv_common.make_seq``: front-end
+    caches, evaluation offsets, VPAIR even segments and blocks), with the interface of ``UavSeq``."""
+
+    def __init__(self, name: str):
+        if name not in FROZEN_TEST:
+            raise SystemExit(f'{name} is not a flight of the frozen test (locked or unknown)')
+        import dv_common as DC
+        self.s = DC.make_seq(name)
+        self.name = name
+        self.frames, self.cached = self.s.frames, self.s.cached
+        self.img = self.s.img_dir()
+        self.area, self.half = self.s.area, self.s.half
+        self.per_query_control = getattr(self.s, 'per_query_control', False)
+        if hasattr(self.s, 'blocks'):
+            self.blocks = self.s.blocks
+
+    def agl(self, f):
+        return self.s.agl(f)
+
+    def enu(self, f):
+        return self.s.enu(f)
+
+    def points(self, f, det):
+        z = np.load(own_det(self.name, det, f) or self.s.det_file(det, f))
+        return z['q'], z['dir1']
+
+    def motion_table(self):
+        return self.s.motion_table()
+
+    def meta(self, f):
+        return self.s.meta(f)
+
+    def flight_xy(self):
+        return self.s.flight_xy()
+
+    def truth(self, f, height: float = HEIGHT):
+        return self.s.truth(f, height)
+
+
 def make_seq(name):
+    if name in FROZEN_TEST:
+        return DvSeq(name)
     return BagSeq() if name == 'AMtown01-tune' else UavSeq(name)
 
 
 def flight_pieces(seq, meta) -> set:
     """Pieces whose landmark box (core + 400 m) meets the flight box (cameras +- 150 m): the control leaves them out
     (``dv_common.flight_pieces``)."""
+    if isinstance(seq, DvSeq):                          # round 4: the devrun rule (VPAIR: a dict per query)
+        import dv_common as DC
+        return DC.flight_pieces(seq.s, meta)
     from ellipse_recog.aerial.pieces import PieceGrid
     fl = seq.flight_xy()
     lo, hi = fl.min(0) - FLIGHT_PAD, fl.max(0) + FLIGHT_PAD

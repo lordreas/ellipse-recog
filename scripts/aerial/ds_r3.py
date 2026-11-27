@@ -40,8 +40,9 @@ POP = np.array([bin(i).count('1') for i in range(256)], np.uint8)
 N_LOCAL_POSES = 40
 
 
-def code_path(map_name, half):
-    return f'{ds_r3_reg.ROOT}/desc/bin64_{map_name}_h{int(half)}.npy'
+def code_path(map_name, half, area='amtown'):
+    tag = f'h{int(half)}' if half else 'box'
+    return f'{ds_r3_reg.BASE}/{area}/desc/bin64_{map_name}_{tag}.npy'
 
 
 def qcode_path(seq, det):
@@ -64,16 +65,17 @@ def _packer():
 
 def cmd_mapcodes(a):
     from ellipse_recog.aerial import pieces as PC
-    p = code_path(a.map, a.half)
+    p = code_path(a.map, a.half, a.area)
     if os.path.exists(p):
         print(f'{p} exists', flush=True)
         return
-    x = np.asarray(PC.box_landmarks(a.map, a.half))[:, :2]
+    x = np.asarray(PC.box_landmarks(a.map, a.half, a.area))[:, :2]
     t0 = time.time()
     log = lambda s0, n: print(f'  {s0}/{n} {time.time() - t0:.0f} s', flush=True) if s0 % 2_000_000 < 2000 else None  # noqa: E731
-    out = D.map_descriptors(D.Describer('sp'), D.Rasterizer(0.5), x, out_dtype=np.uint8, transform=_packer(), log=log)
+    out = D.map_descriptors(D.Describer('sp'), D.Rasterizer(0.5, area=None if a.area == 'amtown' else a.area), x,
+                            out_dtype=np.uint8, transform=_packer(), log=log)
     np.save(p, out)
-    print(f'{a.map} h{int(a.half)}: codes of {len(x)} landmarks ({len(x) / (2 * a.half / 1000) ** 2:.0f} per km2), '
+    print(f'{a.area} {a.map}: codes of {len(x)} landmarks, '
           f'{time.time() - t0:.0f} s, {out.nbytes / 1e6:.0f} MB', flush=True)
 
 
@@ -107,9 +109,44 @@ def cmd_qcodes(a):
     print(f'{a.seq} {a.det}: query codes of {len(out)} frames, {time.time() - t0:.0f} s', flush=True)
 
 
+def _qdet_one(job):
+    import cv2
+    from ellipse_recog.aerial.detectors import corners
+    from ds_r3_density import hkw
+    cv2.setNumThreads(1)
+    img_dir, out_dir, f, dens, cap = job
+    if os.path.exists(f'{out_dir}/{f:06d}.npz'):
+        return 0
+    bgr = cv2.imread(f'{img_dir}/{f:06d}.png', cv2.IMREAD_COLOR)
+    z = np.load(f'{img_dir}/{f:06d}.npz')
+    nad, g0 = np.asarray(z['nadir'], float), float(z['gsd'])
+    r = corners(bgr, z['valid'].astype(bool), g0, **hkw(dens))
+    if cap and len(r['xy']) > cap:                     # the strongest ``cap`` (the detector's own selection, same NMS)
+        kw = hkw(dens)
+        kw['density'] = float(dens) * 0.98 * cap / len(r['xy'])
+        r = corners(bgr, z['valid'].astype(bool), g0, **kw)
+    q = np.c_[r['xy'][:, 0] - nad[0], -(r['xy'][:, 1] - nad[1])] * g0 * 80.0 / float(z['height'])
+    np.savez(f'{out_dir}/{f:06d}.npz', q=q, dir1=r['dir1'], height=80.0)
+    return len(q)
+
+
+def cmd_qdet(a):
+    """Harris corners at --dens per km2 (the settings of ``ds_r3_density``) on the flight's levelled 0.25 m images;
+    format of the flight caches (q in metres at the assumed 80 m)."""
+    from concurrent.futures import ProcessPoolExecutor
+    seq = DV.make_seq(a.seq)
+    out = f'{DV.DSDEV}/{a.seq}/det/{a.name or f"harris05_d{a.dens // 1000}k_ow4"}'
+    os.makedirs(out, exist_ok=True)
+    t0 = time.time()
+    with ProcessPoolExecutor(6) as ex:
+        n = list(ex.map(_qdet_one, [(seq.img, out, int(f), a.dens, a.max_corners) for f in seq.frames], chunksize=4))
+    print(f'{a.seq}: corners of {len(n)} queries, median {int(np.median(n))} per image, {time.time() - t0:.0f} s',
+          flush=True)
+
+
 # ------------------------------------------------------------------------------------------------ lists
 def cmd_lists(a):
-    DS.COUNT_DET = a.det
+    DS.COUNT_DET = a.qdet or a.det
     DS.cmd_lists(argparse.Namespace(seq=a.seq, tag=a.tag, run=a.run, npieces=a.npieces))
 
 
@@ -132,14 +169,14 @@ class Codes:
             self.det = 'harris05_d12k_ow4'
         else:
             from ellipse_recog.aerial import pieces as PC
-            self.mx = np.asarray(PC.box_landmarks(a.map, a.half))[:, :2]
-            self.md = np.asarray(PC.box_dirs(a.map, a.half, a.det), np.float64)
-            self.mc = np.load(code_path(a.map, a.half), mmap_mode='r')[:]
+            self.mx = np.asarray(PC.box_landmarks(a.map, a.half, a.area))[:, :2]
+            self.md = np.asarray(PC.box_dirs(a.map, a.half, a.det, a.area), np.float64)
+            self.mc = np.load(code_path(a.map, a.half, a.area), mmap_mode='r')[:]
             self.mok = np.ones(len(self.mx), bool)
-            self.qc = np.load(qcode_path(a.seq, a.det))
+            self.qc = np.load(qcode_path(a.seq, a.qdet or a.det))
             thr = json.load(open(f'{SZ.SIZE}/thr.json'))['bin64']
             self.tau, self.s_c = thr['thr64'], thr['chance_kept64']
-            self.det = a.det
+            self.det = a.qdet or a.det                 # the query corners (map directions: --det)
         self.tree = cKDTree(self.mx)
 
     def qcodes(self, fr):
@@ -292,14 +329,20 @@ def cmd_table(a):
     for c in ('one_view', 'causal'):
         out[f'{c}_outcome'] = np.where(~out[c], 'no answer', np.where(out.true_first, 'found',
                                                                        np.where(out.te > 15.0, 'wrong', 'near')))
-    out.to_csv(f'{D.RES}/ds-r3-{a.run[3:] if a.run.startswith("r3-") else a.run}-queries.csv', index=False)
+    name = f'ds-r4-{a.run[3:]}' if a.run.startswith('r4-') else f'ds-r3-{a.run[3:] if a.run.startswith("r3-") else a.run}'
+    out.to_csv(f'{D.RES}/{name}-queries.csv', index=False)
     print(a.run, out.one_view_outcome.value_counts().to_dict(), out.causal_outcome.value_counts().to_dict(),
           'control', int(out.control_causal.sum()), flush=True)
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['mapcodes', 'qcodes', 'lists', 'rescore', 'decide', 'table'])
+    ap.add_argument('cmd', choices=['mapcodes', 'qcodes', 'qdet', 'lists', 'rescore', 'decide', 'table'])
+    ap.add_argument('--area', default='amtown')
+    ap.add_argument('--dens', type=int, default=30000)
+    ap.add_argument('--qdet', default=None, help='query corners when they differ from the map detector --det')
+    ap.add_argument('--name', default=None, help='qdet: name of the query corner set')
+    ap.add_argument('--max-corners', type=int, default=0, help='qdet: at most this many corners per image')
     ap.add_argument('--level', type=float, default=1e-6)
     ap.add_argument('--seq')
     ap.add_argument('--map')

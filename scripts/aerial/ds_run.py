@@ -286,6 +286,8 @@ def main():
     if a.seq:                                          # a development flight: its query reader (ds_devio)
         import ds_devio
         _orig_queries = ds_devio.engine_queries(ds_devio.make_seq(a.seq), a.seq_det, a.seq_cdet)
+        if '--area' in rest and rest[rest.index('--area') + 1] != 'amtown':
+            pc_run.EXTERNAL_QUERIES = True             # another map area: the flight supplies the queries (dv_run)
     if not a.desc_off:
         KS.dir_filter = dir_filter_desc
         PC.PieceEngine.from_file = classmethod(from_file_desc)
