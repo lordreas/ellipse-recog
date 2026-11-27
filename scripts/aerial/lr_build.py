@@ -31,10 +31,11 @@ BLOCK = 20
 _ras = None
 
 
-def _init():
+def _init(area='amtown', half=None):
     global _ras
     import cv2
     cv2.setNumThreads(1)
+    L.set_area(area, half)                              # spawned workers: the map of the main process
     _ras = L.Rasterizer()
 
 
@@ -59,13 +60,20 @@ def blocks_of(p: int):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--pieces', default='44', help="comma list, a range a-b, or 'all'")
+    ap.add_argument('--area', default='amtown', help='map definition (aerial/mapdef.py)')
+    ap.add_argument('--models', default='megaloc,dino', help='megaloc and/or dino (the frozen baseline needs megaloc)')
+    ap.add_argument('--area-half', type=float, default=None, help='half width of a square map box (m)')
     ap.add_argument('--all-pool', action='store_true')
     ap.add_argument('--workers', type=int, default=5)
     ap.add_argument('--batch', type=int, default=100)
     ap.add_argument('--gpu-gb', type=float, default=4.0)
     a = ap.parse_args()
+    global DB
+    L.set_area(a.area, a.area_half)
+    DB = f'{L.LR}/db'
+    os.makedirs(f'{DB}', exist_ok=True)
     if a.pieces == 'all':
-        pieces = list(range(100))
+        pieces = list(range(L.n_pieces()))
     elif '-' in a.pieces:
         x, y = a.pieces.split('-')
         pieces = list(range(int(x), int(y) + 1))
@@ -80,13 +88,14 @@ def main():
                                                                      / 2 ** 30)))
     torch.backends.cuda.matmul.allow_tf32 = True
     t_load = time.time()
-    M = L.Models(('megaloc', 'dino'))
+    M = L.Models(tuple(a.models.split(',')))
     t_load = time.time() - t_load
-    names = ['megaloc', 'dino_gem', 'dino_mean'] + (['dino_cls'] if a.all_pool else [])
+    names = ['megaloc'] if 'megaloc' in a.models else []
+    names += ['dino_gem', 'dino_mean'] + (['dino_cls'] if a.all_pool else []) if 'dino' in a.models else []
     for n in names:
         os.makedirs(f'{DB}/{n}', exist_ok=True)
     ctx = mp.get_context('spawn')
-    with ctx.Pool(a.workers, initializer=_init) as pool:
+    with ctx.Pool(a.workers, initializer=_init, initargs=(a.area, a.area_half)) as pool:
         for p in pieces:
             t0 = time.time()
             cen, blocks = blocks_of(p)

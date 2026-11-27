@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dv_common as DC  # noqa: E402
 import pc_run  # noqa: E402
 
-VARIANT = ['--half', '24800', '--size', '5000', '--overlap', '200', '--B', '512', '--order', 'stable', '--piece-dirs',
+VARIANT = ['--size', '5000', '--overlap', '200', '--B', '512', '--order', 'stable', '--piece-dirs',
            '--map-dir', 'harris05_d5k_ow4', '--qvariant', 'd_harris05_d5k_ow4_z19',
            '--count-variant', 'd_harris05_d12k_ow4_z19', '--config', 'configs/aerial/ky/c64_h25_f10n10_kbL_t12q4k.toml',
            '--strips', '0']
@@ -37,8 +37,11 @@ def main():
     a = ap.parse_args()
     seq = DC.make_seq(a.seq)
     pc_run.queries = DC.engine_queries(seq)            # the flight's queries
+    pc_run.EXTERNAL_QUERIES = True
+    area, half = getattr(seq, 'area', 'amtown'), getattr(seq, 'half', 24800.0)
     pc_run.OUT = DC.DEV                                # pieces_runs/<tag> under demos/aerial_dev
-    argv = ['pc_run.py', '--tag', a.tag, '--gpu-gb', a.gpu_gb] + VARIANT
+    argv = ['pc_run.py', '--tag', a.tag, '--gpu-gb', a.gpu_gb, '--area', area] + \
+        (['--half', str(half)] if half else []) + VARIANT
     if a.pieces:
         argv += ['--pieces', a.pieces]
     if a.limit:

@@ -30,6 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pc_eval import ang_diff, flight_pieces, heading  # noqa: E402
 from run import load_config  # noqa: E402
 
+from ellipse_recog.aerial import mapdef as MD  # noqa: E402
 from ellipse_recog.aerial import pieces as PC  # noqa: E402
 from ellipse_recog.aerial.data import OUT  # noqa: E402
 
@@ -79,6 +80,7 @@ def main():
     # per tag and B: lists of (count, votes, t, head, piece, p) per query, gathered piece by piece
     G = {(tag, B): [dict(c=[], v=[], t=[], h=[], p=[], j=[]) for _ in range(len(runs[tag]['qz']['frame']))]
          for tag in a.tags for B in a.B}
+    area = None if m0.get('area', 'amtown') == 'amtown' else MD.get(m0['area'])   # map of the run (AMtown: old folders)
     for jj, p in enumerate(pids):
         if m0.get('single'):                           # one piece = the whole map box (and the control map)
             lo, hi = PC.box_of(m0['map'], m0['half'])
@@ -95,7 +97,7 @@ def main():
         else:
             z0 = np.load(f'{m0["map_dir_pieces"]}/{p:04d}.npz')
             if m0.get('count_variant'):
-                cx, _ = PC.piece_count_set(z0['c0'], z0['c1'], m0['margin'], m0['half'], m0['count_variant'])
+                cx, _ = PC.piece_count_set(z0['c0'], z0['c1'], m0['margin'], m0['half'], m0['count_variant'], area)
             else:
                 cx = z0['x']
         tree = cKDTree(cx[:, :2])
@@ -174,7 +176,8 @@ def main():
                         continue
                     kept, c, v, t, h, jp, sc = L
                     if nim:                             # the control: groups of the flight pieces left out
-                        keep = ~np.isin(jp, list(drop))
+                        dq = drop[q] if isinstance(drop, dict) else drop   # dict: a drop set per query
+                        keep = ~np.isin(jp, list(dq))
                         if not keep.any():
                             continue
                         idx = np.flatnonzero(keep)

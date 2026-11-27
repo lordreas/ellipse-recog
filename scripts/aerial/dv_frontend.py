@@ -29,7 +29,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import det_run  # noqa: E402
 from drone_frontend import sift_motion  # noqa: E402,F401  (the pair rule, replicated in match_pair)
-from dv_common import DETS, UavSeq  # noqa: E402
+from dv_common import DETS, make_seq  # noqa: E402
 
 G = 0.25
 _W = {}
@@ -37,13 +37,13 @@ _W = {}
 
 def _seq(name):
     if 'S' not in _W:
-        _W['S'] = UavSeq(name, offset=False)            # no truth is used here
+        _W['S'] = make_seq(name, offset=False)          # no truth is used here
         _W['sift'] = cv2.SIFT_create(4000)
     return _W['S'], _W['sift']
 
 
 def frame_job(args):
-    name, f = args
+    name, f, is_query = args                           # not a query: only the image of the motion chain
     cv2.setNumThreads(1)
     S, sift = _seq(name)
     F = S.F
@@ -53,10 +53,10 @@ def frame_job(args):
     png = f'{c}/img025/{f:06d}.png'
     mot = f'{c}/mot/{f:06d}.npz'
     kp = f'{c}/sift/{f:06d}.npz'
-    need = not (os.path.exists(png) and os.path.exists(mot) and os.path.exists(kp))
+    need = not ((os.path.exists(png) or not is_query) and os.path.exists(mot) and os.path.exists(kp))
     raw = F.image(f) if need else None
     t_read = time.perf_counter() - t0
-    if not os.path.exists(png):
+    if is_query and not os.path.exists(png):
         h = float(F.agl[f])
         img, valid, nad = F.query_image(f, None, G, h, img=raw)
         np.savez(f'{c}/img025/{f:06d}.npz', valid=valid, nadir=nad, gsd=G, height=h)
@@ -64,7 +64,7 @@ def frame_job(args):
         os.replace(png + '.tmp.png', png)
     t_lev = time.perf_counter() - t0 - t_read
     dt_det = 0.0
-    for d in DETS:
+    for d in DETS if is_query else ():
         dt, _ = det_run._drone((d, png))
         dt_det += dt
     if not (os.path.exists(mot) and os.path.exists(kp)):
@@ -103,17 +103,18 @@ def main():
     ap.add_argument('--workers', type=int, default=4)
     ap.add_argument('--limit', type=int, default=0)
     a = ap.parse_args()
-    S = UavSeq(a.seq, offset=False)
+    S = make_seq(a.seq, offset=False)
     det_run.DET = f'{S.cache}/det'                      # det_run._drone writes <DET>/drone/<det>/<frame>.npz
     for d in ('img025', 'mot', 'sift') + tuple(f'det/drone/{x}' for x in DETS):
         os.makedirs(f'{S.cache}/{d}', exist_ok=True)
-    frames = [int(f) for f in S.frames]
+    queries = set(int(f) for f in S.frames)
+    frames = [int(f) for f in S.cached]                # processed frames (VPAIR: every frame of the even segments)
     if a.limit:
         frames = frames[:a.limit]
     t0 = time.time()
     rows = []
     with ProcessPoolExecutor(a.workers) as ex:
-        for k, r in enumerate(ex.map(frame_job, [(a.seq, f) for f in frames], chunksize=4)):
+        for k, r in enumerate(ex.map(frame_job, [(a.seq, f, f in queries) for f in frames], chunksize=4)):
             rows.append(r)
             if k % 50 == 0:
                 print(f'{k + 1}/{len(frames)} frame {r[0]}: read {r[1]:.2f} s, level {r[2]:.2f} s, detectors '

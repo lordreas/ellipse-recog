@@ -49,6 +49,8 @@ def patch(seq):
     sq_eval.RES = DC.RES
     ni_decide.Flight = DC.flight(seq)
     ni_decide.label = DC.labeller(seq)
+    if hasattr(seq, 'blocks'):                         # VPAIR: one flight block per even segment
+        ni_decide.blocks_of = lambda frames, cached: seq.blocks(frames)
 
 
 def run_main(module, argv):
@@ -68,8 +70,13 @@ def stage_lists(seq, a):
     meta = json.load(open(f'{rdir}/meta.json'))
     cfg, run = load_config(meta['config'])
     drop = DC.flight_pieces(seq, meta)
-    print(f'{seq.name}: control = pieces {sorted(drop)} left out', flush=True)
-    for control in (False, True):
+    if isinstance(drop, dict):                         # per query: the control lists only (pc_order below)
+        n = [len(v) for v in drop.values()]
+        print(f'{seq.name}: control per query, {min(n)}-{max(n)} pieces left out (median {sorted(n)[len(n) // 2]})',
+              flush=True)
+    else:
+        print(f'{seq.name}: control = pieces {sorted(drop)} left out', flush=True)
+    for control in ((False,) if isinstance(drop, dict) else (False, True)):
         d = drop if control else set()
         for B in (8, 512):
             rid = f'{a.run}-g{B}-s0' + ('-nim' if control else '')
@@ -86,7 +93,8 @@ def stage_check(seq, a):
     import g2_check
     for c in ('', '-nim'):
         run_main(g2_check, ['--list', f'pc-hyp1000-{a.run}-g512-s0{c}-ordnfa', '--strip', '0', '--N', '300',
-                            '--name', f'{a.run}-s0{c}-rts', '--workers', str(a.workers)])
+                            '--name', f'{a.run}-s0{c}-rts', '--workers', str(a.workers),
+                            '--area', getattr(seq, 'area', 'amtown'), '--half', str(getattr(seq, 'half', 24800.0) or 0)])
 
 
 def stage_rescore(seq, a):

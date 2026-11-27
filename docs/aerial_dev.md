@@ -427,3 +427,64 @@ parameter.
   `frames`; `dv_frontend.py` processes only the queries and needs that change). The images are at 0.36-0.49 m per
   pixel and are upsampled to 0.25 m by the front-end rule; a query holds about 400 triple corners (AMtown01: 72), so
   the cap of 4,096 query triples keeps a much smaller share of the query's triples than on AMtown01.
+
+# Round 2: HKisland01, HKisland_GNSS01 and the even VPAIR segments (2026-11-27)
+
+## 11. Protocol of round 2 (written and committed before the first query of these flights was described or run)
+
+Rules of section 1.1 unchanged (split, nothing tuned, one run per flight and method, re-runs only after a technical
+fault and reported, numbers added after a look marked "post hoc"). Everything frozen from AMtown01 as in round 1:
+front-end of section 1.2, our main variant of section 1.3 (threshold 88.5740), labels of section 1.4 (found 10 m and
+5 deg, wrong beyond 50 m), the baseline of section 1.5 (K = 100 declared; 20 / 50 / 300 side rows).
+
+**Maps** (agent "maps", docs/aerial_maps.md; built from tiles only, no flight data):
+
+| Flight | Queries | Map (`--area`) | Size | Pieces | Calibration shift of the map |
+|---|---|---|---|---|---|
+| HKisland01 | 212 | `hkisland`, square of half 11,000 m around the fetch centre | 484 km2 (about 38% open sea without tiles) | 25 | none |
+| HKisland_GNSS01 | 211 | same map | 484 km2 | 25 | none |
+| VPAIR even segments (0, 2, 4, 6, 8, 10) | 156 | `vpair`, the fixed box E -26,500..10,400, N -14,900..12,700 | 1,018 km2 | 48 | (-0.35, -0.26) m subtracted from every map point (`vpair_map_shift.json`, measured on the even segments) |
+
+**Evaluation offset (ORACLE).** HKisland flights: `dv_offset.py` (rule of section 1.4) against the HK tiles; the map
+has no shift, so the truth moves by the measured offset. VPAIR: the map points already carry the stored shift of the
+even segments, so the truth is the VPAIR pose without a further shift.
+
+**Controls.** Ours: the same queries on the map without the pieces whose landmark box (core + 400 m) meets the flight
+area. HKisland (small flight area): the flight box of the camera positions +- 150 m (rule of round 1). VPAIR (a flight
+of 10 km segments across the map): per query, its camera position +- 400 m (150 m plus half the diagonal of a
+footprint of up to 330 x 250 m); the control lists are made per query (`pc_order` takes a drop set per query; the
+engine-rule CSV of the control is not made). Baseline: per query, the tiles within 300 m of the truth removed (frozen).
+
+**Front-end differences.** HKisland: the UAVScenes loader with the HK camera block (`uavscenes.camera_model`); height
+above ground from the LiDAR (as AMtown02). VPAIR (`aerial.vpair.VpairFrames`): camera 800 x 600, 300-400 m above
+ground; height above ground = the median depth of the dataset's render near the image centre (a surface model with
+buildings and trees, not a LiDAR); the levelling with the GNSS/INS tilt. The frozen front-end resamples the VPAIR
+images from 0.36-0.49 m to 0.25 m per pixel (upsampling) and keeps 5,000 / 12,000 corners per km2: a footprint of
+about 0.08 km2 gives about 410 triple corners and 990 count corners per query (AMtown01: 72 and 174); the cap of
+4,096 query triples then keeps a much smaller share of the query's triples. Nothing is changed for that.
+
+**Two views.** HKisland: as AMtown02 (motion between consecutive queries, 2.5 s apart; one block per run). VPAIR: the
+queries are every 9th frame (about 350 m apart, footprints do not overlap), so the image motion chain runs over ALL
+frames of the even segments (38.6 m apart; same SIFT rule); one flight block per even segment; no frame of an odd
+segment is opened. If the chain of a segment breaks (a link below 15 inliers), its queries may lack a partner. Main
+number for VPAIR: the causal rule if every even segment holds a chain from its first to its last query; otherwise the
+rule of one view, with the causal rule beside it.
+
+**Baseline database.** MegaLoc only (the frozen baseline uses no DINOv2 descriptor), the frozen tiles of 100 m with a
+stride of 50 m (322 x 322 pixels) over every 5 km piece of the map, the tiles read at map + map shift in the map's
+frame (`lr_common.set_area`, `lr_build.py --area`). Retrieval over the whole map (all pieces).
+
+**Reported per flight** as in round 1 (table, overlap at K = 100, controls, map figure, times, per-query tables
+`results/dv-<flight>-perquery.csv`, front-end caches `cache/<flight>/`). Bands: VPAIR per segment; HKisland by the
+"textured land share" of the image (ORACLE: the share of 10 m cells of the footprint at the true pose that hold a map
+count corner; sea gives none), bands below 0.25, 0.25-0.5, 0.5-0.75, 0.75 and more. Diagnosis (ORACLE): misses by
+stage (vote, order, check, decision); corners found again within 3 m at the true pose against chance.
+
+**Query-side code for other maps** (additive, AMtown default unchanged): `pc_run.EXTERNAL_QUERIES` (a run on another
+area when `dv_run.py` supplies the queries; the meta file records the area), `pc_order.py` (count set of the run's
+area; a drop set per query), `g2_check.py --area` (the map's count set), `lr_common.set_area` and `--area` of
+`lr_build.py` (+ `--models`), `imgcheck.SatSampler(area=...)` (tiles, frame and shift of the map, used by
+`lr_match_lg.py`), `dv_*` (map of each flight, VPAIR loader, per-query control, blocks per segment). Check before the
+runs: the engine identity check of round 1 (3 AMtown01 tune queries, 3 pieces) and the chain identity check
+(`dv_idcheck.py`) again with the changed code, and the baseline tile centres of all 100 AMtown pieces against the
+stored database.

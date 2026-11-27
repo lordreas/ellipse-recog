@@ -101,7 +101,7 @@ def retrieve(a):
     if a.models:
         keys = [k for k in keys if any(k.startswith(m + '_') for m in a.models.split(','))]
     if a.pieces == 'all':
-        pieces = list(range(100))
+        pieces = list(range(L.n_pieces()))
     elif a.pieces == 'built':                              # the pieces whose database is finished
         pieces = [p for p in range(100) if os.path.exists(f'{L.LR}/db/{p:03d}.npz')]
     else:

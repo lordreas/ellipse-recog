@@ -52,7 +52,12 @@ def load_drone(frame: int):
 class SatSampler:
     """Satellite tiles (zoom 19 of the larger map) sampled in the pixel grid of a drone image at a hypothesis pose."""
 
-    def __init__(self, source: str = 'google_sat', z: int = 19, root=S.STUDENT_ROOT, shift=None, cache_tiles: int = 256):
+    def __init__(self, source: str = 'google_sat', z: int = 19, root=S.STUDENT_ROOT, shift=None, cache_tiles: int = 256,
+                 area=None):
+        self.origin = geo.ORIGIN
+        if area is not None and not area.is_amtown:     # another map (aerial/mapdef.py): its tiles, frame and shift
+            source, z, root, self.origin = area.source, area.zoom, area.tile_root, area.origin
+            shift = area.shift() if shift is None else shift
         self.cache = S.TileCache(source, z, root, size=cache_tiles)
         self.z = z
         self.shift = sat_shift() if shift is None else np.asarray(shift, float)
@@ -61,7 +66,7 @@ class SatSampler:
         """Affine map ENU -> global tile pixels at zoom z, fitted exactly at three points around (e, n) (the
         Mercator map is affine to millimetres over a few hundred metres)."""
         P = np.array([[e, n], [e + 100.0, n], [e, n + 100.0]])
-        lat, lon, _ = geo.enu_to_geodetic(P[:, 0], P[:, 1], np.zeros(3))
+        lat, lon, _ = geo.enu_to_geodetic(P[:, 0], P[:, 1], np.zeros(3), self.origin)
         x, y = geo.latlon_to_pixel(lat, lon, self.z)
         A = np.c_[P - [e, n], np.ones(3)]
         cx = np.linalg.solve(A, x)

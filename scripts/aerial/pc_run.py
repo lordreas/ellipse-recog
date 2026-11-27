@@ -31,6 +31,8 @@ from ellipse_recog.aerial import queries as Q  # noqa: E402
 from ellipse_recog.aerial.data import OUT, Frames, Mount  # noqa: E402
 
 PREFIXES = (8, 32, 128, 512, 2048)                 # bins of the evaluated prefixes (those up to B are used)
+EXTERNAL_QUERIES = False   # True: a driver replaced ``queries`` with the reader of another flight (dv_run.py); then a run
+                           # on another map area is allowed (the query tables are no longer those of AMtown01)
 
 
 def single_noflight(a, cfg, log=print):
@@ -195,7 +197,7 @@ def main():
         if a.half is None:
             raise SystemExit('AMtown: --half is required')
         area = None                                    # AMtown: the old folders and names
-    elif not a.build_only:
+    elif not a.build_only and not EXTERNAL_QUERIES:
         raise SystemExit(f'map {area.name}: only --build-only (the query tables of pc_run are those of AMtown01)')
     elif a.single or a.split_single or a.exclude_flight:
         raise SystemExit('--single, --split-single, --exclude-flight: AMtown only')
@@ -257,7 +259,7 @@ def main():
     meta = dict(tag=a.tag, map=a.map, half=a.half, size=a.size, margin=a.margin, config=a.config, map_select=a.map_select,
                 qvariant=a.qvariant, count_variant=a.count_variant, B=a.B, order=a.order, overlap=a.overlap,
                 exclude_flight=a.exclude_flight, single=a.single, part=a.part, strips=a.strips, n=grid.n.tolist(), map_dir=a.map_dir,
-                lo=grid.lo.tolist(), hi=grid.hi.tolist(), map_dir_pieces=mdir,
+                lo=grid.lo.tolist(), hi=grid.hi.tolist(), map_dir_pieces=mdir, area=a.area,
                 prefixes=[p for p in PREFIXES if p <= a.B])
     json.dump(meta, open(f'{rdir}/meta.json', 'w'), indent=1)
     meta.update(no_terms=a.no_terms, shared_query=a.shared_query)

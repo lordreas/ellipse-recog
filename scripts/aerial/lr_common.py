@@ -55,16 +55,43 @@ FOUND_M, FOUND_DEG, WRONG_M = 10.0, 5.0, 50.0
 TRUE_TILE_M = TILE_M / 2                               # retrieval: a tile is true if its centre is within 50 m
 
 
+AREA = None                                             # map definition (aerial/mapdef.py); None = AMtown
+NPX = NPY = NP                                          # pieces east, north
+
+
+def set_area(area='amtown', half=None):
+    """Another map area (``aerial/mapdef.py``; AMtown: nothing changes): its box, its 5 km pieces (the grid of
+    ``pieces.PieceGrid``, piece p = i * NPY + j), its tiles, frame and calibration shift, the folder of its database
+    (``maps/<area>/lr``); the size key of the whole map is its number of pieces."""
+    global AREA, CENTRE, HALF, LO, HI, NPX, NPY, LR
+    from ellipse_recog.aerial import mapdef as MD
+    md = MD.get(area)
+    if md.is_amtown:
+        return
+    e0, n0, e1, n1 = md.box_for(half)
+    AREA, LO, HI = md, np.array([e0, n0]), np.array([e1, n1])
+    CENTRE, HALF = (LO + HI) / 2, None
+    NPX, NPY = (int(math.ceil((HI[k] - LO[k]) / PIECE_M - 1e-9)) for k in (0, 1))
+    KM2[NPX * NPY] = int(round(float(np.prod(HI - LO)) / 1e6))
+    LR = f'{os.path.dirname(md.pieces)}/lr'
+
+
+def n_pieces() -> int:
+    return NPX * NPY
+
+
 def nested(P: int):
+    if AREA is not None:                               # another map: the whole map only
+        return list(range(n_pieces()))
     a, b = SIZES_P[P]
     return [i * 10 + j for i in range(a, b + 1) for j in range(a, b + 1)]
 
 
 def piece_box(p: int):
-    i, j = divmod(int(p), NP)
+    i, j = divmod(int(p), NPY)
     c0 = LO + np.array([i, j]) * PIECE_M
     c1 = np.minimum(c0 + PIECE_M, HI)
-    c1 = np.where(np.array([i, j]) == NP - 1, HI, c1)
+    c1 = np.where(np.array([i, j]) == np.array([NPX, NPY]) - 1, HI, c1)
     return c0, c1
 
 
@@ -94,8 +121,14 @@ class Rasterizer:
 
     def __init__(self, source='google_sat'):
         from ellipse_recog.aerial import satellite as S
-        self.cache = S.TileCache(source, Z, root=__import__('pathlib').Path(TILES_ROOT), size=4096)
-        self.shift = sat_shift()
+        from ellipse_recog.aerial import geo
+        if AREA is None:
+            self.cache = S.TileCache(source, Z, root=__import__('pathlib').Path(TILES_ROOT), size=4096)
+            self.shift, self.origin = sat_shift(), geo.ORIGIN
+        else:                                           # another map: its tiles, frame and calibration shift
+            self.cache = S.TileCache(AREA.source, AREA.zoom, root=__import__('pathlib').Path(AREA.tile_root),
+                                     ext=AREA.ext, size=4096)
+            self.shift, self.origin = AREA.shift(), AREA.origin
 
     @staticmethod
     def _terms(x, y):
@@ -108,7 +141,7 @@ class Rasterizer:
         U, V = np.meshgrid(uu, vv)
         E = e0 + (U.ravel() + 0.5) * GSD + self.shift[0]
         N = n1 - (V.ravel() + 0.5) * GSD + self.shift[1]
-        lat, lon, _ = geo.enu_to_geodetic(E, N, np.zeros(E.size))
+        lat, lon, _ = geo.enu_to_geodetic(E, N, np.zeros(E.size), self.origin)
         px, py = geo.latlon_to_pixel(lat, lon, Z)
         xs, ys = U.ravel() / max(w, 1), V.ravel() / max(h, 1)
         A = np.stack(self._terms(xs, ys), -1)

@@ -19,7 +19,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import pathlib
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
@@ -39,10 +38,10 @@ _W = {}
 def job(args):
     name, i = args
     cv2.setNumThreads(1)
-    from ellipse_recog.aerial import satellite as S
     if 'S' not in _W:
         _W['S'] = DC.UavSeq(name, offset=False)
-        _W['cache'] = S.TileCache('google_sat', 19, root=pathlib.Path(str(S.STUDENT_ROOT)), size=256)
+        from ellipse_recog.aerial import mapdef as MD
+        _W['cache'] = MD.get(_W['S'].area).cache(size=256)     # the tiles of the flight's map
     seq, cache = _W['S'], _W['cache']
     F = seq.F
     H = float(F.agl[i])
@@ -100,7 +99,8 @@ def main():
     df.to_csv(f'{DC.DEV}/oracle/{a.seq}_offsets.csv', index=False)
     s60, s30 = summary(df, 'c60'), summary(df, 'c30')
     off = np.asarray(s60['offset_en'], float)
-    sh = DC.sat_shift()
+    from ellipse_recog.aerial import mapdef as MD
+    sh = MD.get(seq.area).shift()                       # the map's calibration shift (AMtown: sat_shift.json; HK: none)
     out = dict(seq=a.seq, frames=len(df), with_tiles=int((df.tile_cover >= 0.5).sum()), template_60=s60,
                template_30=s30, offset_sat_minus_drone=off.tolist(), sat_shift_map=sh.tolist(),
                shift_eval=(off - sh).round(3).tolist(),

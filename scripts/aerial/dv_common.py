@@ -35,7 +35,12 @@ RES = f'{DEV}/results'
 HEIGHT = 80.0                                          # assumed height of the query caches (metres at 80 m)
 DETS = ('harris05_d5k_ow4', 'harris05_d12k_ow4')       # triple corners with directions; dense count corners
 DEV_FLIGHTS = ('AMtown02', 'AMvalley01')               # this round (inside the 2,460 km2 map)
-LATER_DEV = ('HKisland01', 'HKisland_GNSS01')          # later rounds (a Hong Kong map)
+LATER_DEV = ('HKisland01', 'HKisland_GNSS01')          # round 2 (the HKisland map)
+VPAIR = 'VPAIR-even'                                   # round 2: the even segments of VPAIR (the odd ones are locked)
+# map of each flight: area of aerial/mapdef.py, half width of the square box (None: the fixed box), control radius
+# around the cameras (m): AMtown rule (flight box +- 150 m), VPAIR per query (camera +- 400 m: 150 m + half the
+# diagonal of a footprint of up to 330 x 250 m at 400 m above ground)
+MAPS = {'AM': ('amtown', 24800.0), 'HKisland': ('hkisland', 11000.0), 'VPAIR': ('vpair', None)}
 MARGIN = 400.0                                         # landmarks kept around a piece core (pc_run --margin)
 FLIGHT_PAD = 150.0                                     # flight box = camera positions +- 150 m (pc_eval.flight_pieces)
 
@@ -63,6 +68,7 @@ class UavSeq:
     """A development flight of the UAVScenes release (see module doc)."""
 
     kind = 'uavscenes'
+    per_query_control = False
 
     def __init__(self, name: str, offset: bool = True):
         if name not in DEV_FLIGHTS + LATER_DEV:
@@ -75,6 +81,8 @@ class UavSeq:
         self.cache = f'{DEV}/cache/{name}'
         self.shift_eval = eval_shift(name) if offset else np.zeros(2)
         self._mot = None
+        from ellipse_recog.aerial.uavscenes import area as _area
+        self.area, self.half = MAPS['AM' if _area(name) == 'AM' else _area(name)]
 
     # ---- measurements (no truth) ----------------------------------------------------------------------------
     def agl(self, f) -> float:
@@ -167,8 +175,43 @@ class BagSeq:
         return self.F.true_similarity(int(f), self.M, height)
 
 
+class VpairSeq(UavSeq):
+    """The even segments of VPAIR (``aerial.vpair.VpairFrames``): queries = the prepared query frames (every 9th
+    image, about 350 m apart) of the even segments; processed frames = EVERY frame of the even segments (the image
+    motion chain between two queries runs over the 8 frames between them); one flight block per segment. Truth =
+    the VPAIR pose; the map was built with the stored georeference shift subtracted (``vpair_map_shift.json``, even
+    segments), so the evaluation shift is zero. No frame of an odd segment is read."""
+
+    kind = 'vpair'
+    per_query_control = True
+    CONTROL_R = 400.0
+
+    def __init__(self, name: str = VPAIR, offset: bool = True):
+        from ellipse_recog.aerial.vpair import VpairFrames
+        self.name = VPAIR
+        self.F = VpairFrames()
+        seg = self.F.z['segment']
+        q = np.asarray(self.F.queries(), int)
+        self.frames = q[seg[q] % 2 == 0]
+        self.cached = np.flatnonzero(self.F.ok & (seg % 2 == 0))
+        self.segment = seg
+        self.cache = f'{DEV}/cache/{VPAIR}'
+        self.shift_eval = np.zeros(2)
+        self._mot = None
+        self.area, self.half = MAPS['VPAIR']
+
+    def blocks(self, frames):
+        """Flight blocks: the queries of each even segment (time order)."""
+        f = np.asarray(frames, int)
+        return [f[self.segment[f] == s] for s in sorted(set(self.segment[f].tolist()))]
+
+
 def make_seq(name: str, offset: bool = True):
-    return BagSeq('tune') if name == 'AMtown01-tune' else UavSeq(name, offset)
+    if name == 'AMtown01-tune':
+        return BagSeq('tune')
+    if name == VPAIR:
+        return VpairSeq(name, offset)
+    return UavSeq(name, offset)
 
 
 # ------------------------------------------------------------------------------------------- control pieces
@@ -178,16 +221,21 @@ def flight_pieces(seq, meta: dict) -> set:
     (pieces 44, 45, 54, 55: no other piece reaches the flight area); for a flight near a piece border it also drops
     the neighbour piece whose margin and overlap hold the flight area."""
     from ellipse_recog.aerial.pieces import PieceGrid
-    fl = seq.flight_xy()
-    lo, hi = fl.min(0) - FLIGHT_PAD, fl.max(0) + FLIGHT_PAD
     g = PieceGrid(meta['lo'], meta['hi'], meta['size'])
-    out = set()
-    for p in range(len(g)):
-        c0, c1 = g.box(p)
-        c0, c1 = c0 - MARGIN, c1 + MARGIN
-        if c0[0] < hi[0] and c1[0] > lo[0] and c0[1] < hi[1] and c1[1] > lo[1]:
-            out.add(p)
-    return out
+
+    def meeting(lo, hi):
+        out = set()
+        for p in range(len(g)):
+            c0, c1 = g.box(p)
+            c0, c1 = c0 - MARGIN, c1 + MARGIN
+            if c0[0] < hi[0] and c1[0] > lo[0] and c0[1] < hi[1] and c1[1] > lo[1]:
+                out.add(p)
+        return out
+    if getattr(seq, 'per_query_control', False):       # a long flight: per query (dict query index -> pieces)
+        xy = seq.F.enu[seq.frames, :2]
+        return {k: meeting(x - seq.CONTROL_R, x + seq.CONTROL_R) for k, x in enumerate(xy)}
+    fl = seq.flight_xy()
+    return meeting(fl.min(0) - FLIGHT_PAD, fl.max(0) + FLIGHT_PAD)
 
 
 # ------------------------------------------------------------------------------------------- query readers

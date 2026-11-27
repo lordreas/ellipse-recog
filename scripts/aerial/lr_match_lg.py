@@ -71,7 +71,7 @@ def main():
             if k in z.files:
                 res[k] = z[k]
         done = z['done']
-    S = IC.SatSampler()
+    S = IC.SatSampler(area=L.AREA)                     # AMtown unless lr_common.set_area chose another map
     marg = int(round(MARGIN_M / G))
 
     def feats(gray):
