@@ -1819,3 +1819,12 @@ AMvalley01 (everything here was chosen on them).
 - Below 60 m above ground the footprint is 0.0037 km2 and the repeated share equals chance.
 - Next (round 4, started): the frozen test of this variant on HKisland01, HKisland_GNSS01 and the even VPAIR
   segments; then pairs with the code on the valley (a pair survives with p squared, a triple with p cubed).
+
+## 10.53 Full Hong Kong maps built (2026-11-27 23:30)
+
+`maps_build.sh hkisland -` and `maps_build.sh hkairport -` (lead; processor only; 5 processes): every one of the
+160,388 chunks of each box is done (0 missing). hkisland box (2,294 km2): 21,016,110 dense corners, done 20:48;
+hkairport box (2,299 km2): 21,044,803 dense corners, done 23:28. Products (corners at 5,000 and 12,000 per km2,
+pieces, count set, 32-byte codes) under `data/work/demos/aerial/maps/<area>/` with the tag `box` (32 and 33 GB per
+area with the smaller squares). No run uses them yet: the frozen tests of round 4 use the 484 km2 square, as the
+old-variant runs did.
