@@ -1731,3 +1731,28 @@ conflict with the map loaders. Tune part only.
 
 - The agent recommends 128 bins (thresholds 82.443 single images, 64.807 strips). Not adopted yet: the user decides;
   the descriptor variant may change the vote and the order anyway.
+
+## 10.49 Descriptor variant on two new flights, timing and code size merged (2026-11-27)
+
+[sat_desc.md](sat_desc.md) sections 8 and 9 (agent "desc"); recounted by the lead from
+`results/ds-dev-<flight>-d12f8-queries.csv` and `ds-size-summary.csv`, all agree. Pre-registration d7bf99c
+(2026-11-26 22:56) before the runs of 2026-11-27 09:55. Frozen variant: dense corners (12,000 per km2), code test in
+the vote, code count as the order, thresholds from AMtown01. 2,460 km2, single images.
+
+| Flight | Queries | True place first: old / new | Causal found: old / new | Learned baseline, 100 tiles | Wrong: new | Control answers: new |
+|---|---|---|---|---|---|---|
+| AMtown02 | 240 | 165 / 208 | 152 / 195 | 192 | 0 | 1 |
+| AMvalley01 | 405 | 60 / 109 | 19 / 59 | 320 | 1 | 1 |
+
+- AMvalley01: the wrong answer and the control answer are the same hypothesis (14.3 km away, score 97.8 against the
+  threshold 74.75 from the town). Transfer check (ORACLE, agent): repeated corners per image above chance at 12,000
+  per km2: 59 against 5.8 (AMtown01), 59 against 5.4 (AMtown02), 34 against 11.3 (AMvalley01); the code keeps 85%
+  of the true pairs at 1/64 of the chance pairs on the town flights and 74% on the valley, where it passes 1.3-1.5
+  times the intended chance share. So on the valley the corners are the weak part, and the town thresholds are not
+  safe there.
+- Timing (exclusive GPU, 625 km2): reference 733 ms, code test on the 5,000 corners 632 ms, dense variant 1,842 ms
+  per query (lookup 783 ms, direction test 491 ms).
+- Code size (AMtown01 tune, 625 km2, own thresholds per code): the result is level from 512 bytes to 8 bytes
+  (causal found 186-196 of 204); 64 sign bits (8 bytes): 195 found, 0 control answers, 0.75 M voting candidates,
+  carried map 0.92 GB for 2,460 km2 (corners 0.69 GB); 4 bytes binary: 189; 2 bytes: 175 with a wrong answer.
+  Not run at 2,460 km2.
