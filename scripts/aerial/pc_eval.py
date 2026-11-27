@@ -219,7 +219,8 @@ def evaluate(rdir: str, st: int, B: int, cfg, run: dict, run_id: str, drop: set,
     df.to_csv(f'{OUT}/results/{run_id}.csv.tmp', index=False)
     os.replace(f'{OUT}/results/{run_id}.csv.tmp', f'{OUT}/results/{run_id}.csv')
     np.savez(f'{OUT}/results/pc-pw-{run_id}.npz', frame=qz['frame'], pieces=np.array(pids), best_wrong=pw, best_true=pt)
-    s = dict(run=run_id, tag=meta['tag'], map=meta['map'], half_m=meta['half'], km2=(2 * meta['half'] / 1000) ** 2,
+    s = dict(run=run_id, tag=meta['tag'], map=meta['map'], half_m=meta['half'], km2=(2 * meta['half'] / 1000) ** 2 if meta['half'] else
+             float(np.prod(np.subtract(meta['hi'], meta['lo']))) / 1e6,
              pieces=len(P), dropped=sorted(drop), size_m=meta['size'], single=meta['single'], B=B, order=meta['order'],
              backend='cuda_tri pieces', config=os.path.basename(meta['config']), map_select=meta['map_select'],
              part=meta.get('part', 'tune'), strip=st, in_map=in_map, queries=len(df), found=int(df.found.sum()), found_5=int(df.found_5.sum()),

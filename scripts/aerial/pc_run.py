@@ -309,6 +309,9 @@ def main():
             del z
         else:
             md = None
+            if len(np.load(f'{mdir}/{p:04d}.npz')['x']) == 0:     # a piece without landmarks (open sea): nothing to vote
+                log(f'piece {p}: no landmarks, skipped')
+                continue
             if use_dir and a.piece_dirs:
                 md = PC.piece_dirs(np.load(f'{mdir}/{p:04d}.npz')['x'], a.map, a.half, a.map_dir, area)
                 if md is None:
