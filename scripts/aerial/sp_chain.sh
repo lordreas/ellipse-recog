@@ -30,6 +30,13 @@ case "$1" in
       $LOCK exclusive bash -c "echo \"\$(date '+%F %T') time job $k starts, load \$(cut -d' ' -f1-3 /proc/loadavg)\"; \
         $PY scripts/aerial/sp_time.py --tag $TAG --pieces ${ORDER[$k]} --timing-only" >> "$L/$TAG.log" 2>&1
     done ;;
+  timebins)                                       # after mode at 128, 256, 512 bins, one after the other per query
+    TAG=${TAG:-sp-time-bins}
+    for k in 0 1 2 3; do
+      stamp "timebins job $k waits for the lock" >> "$L/$TAG.log"
+      $LOCK exclusive bash -c "echo \"\$(date '+%F %T') timebins job $k starts, load \$(cut -d' ' -f1-3 /proc/loadavg)\"; \
+        $PY scripts/aerial/sp_time.py --tag $TAG --pieces ${ORDER[$k]} --bins 128 256 512" >> "$L/$TAG.log" 2>&1
+    done ;;
   ident)
     TAG=${TAG:-sp-time2}
     $PYC scripts/aerial/pc_order.py --tags $TAG --B 512 --strip 0 --write $TAG:ordnfa:$TAG > "$L/ident-$TAG.log" 2>&1

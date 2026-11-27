@@ -8,7 +8,8 @@
     $M scripts/aerial/sp_tables.py listcmp --tag sp_b512_s3 --B 512 --strip 3  # lists of a 512-bin run = stored
     $M scripts/aerial/sp_tables.py summary                         # the bins table (all runs and the stored 512)
 
-Files (results/): sp-ident.csv, sp-time-queries.csv, sp-time-maps.csv, sp-time-stages.csv, sp-prefix-<tag>.csv,
+Files (results/): sp-ident-<tag>.csv, <tag>-queries.csv, <tag>-maps.csv, <tag>-stages.csv (tag sp-time, sp-time2),
+sp-prefix-<tag>.csv, sp-listcmp-<tag>.csv,
 sp-p2-queries.csv (one row per run, threshold kind and query), sp-p2-summary.csv. The truth enters only the labels.
 """
 from __future__ import annotations
@@ -64,7 +65,7 @@ def cmd_ident(a):
           f'{len(files) * nq}, after {int(sa.sum())} of {len(files) * nq}')
     rows = dict(q=np.arange(nq), pieces_same_before=sb, pieces_same_after=sa)
     rows.update(list_compare(a.tag, 512, 0))
-    pd.DataFrame(rows).to_csv(f'{RES}/sp-ident.csv', index=False)
+    pd.DataFrame(rows).to_csv(f'{RES}/sp-ident-{a.tag}.csv', index=False)
 
 
 def list_compare(tag: str, B: int, strip: int) -> dict:
@@ -166,9 +167,9 @@ def cmd_time(a):
             st['query_once'] = float(np.median(qs_min[sub])) if mode == 'after' else 0.0
             st_rows.append(st)
     Q, M, S = pd.DataFrame(rows), pd.DataFrame(maps), pd.DataFrame(st_rows)
-    Q.to_csv(f'{RES}/sp-time-queries.csv', index=False)
-    M.to_csv(f'{RES}/sp-time-maps.csv', index=False)
-    S.to_csv(f'{RES}/sp-time-stages.csv', index=False)
+    Q.to_csv(f'{RES}/{a.tag}-queries.csv', index=False)
+    M.to_csv(f'{RES}/{a.tag}-maps.csv', index=False)
+    S.to_csv(f'{RES}/{a.tag}-stages.csv', index=False)
     with pd.option_context('display.width', 250, 'display.max_columns', 40):
         print(M.round(2).to_string())
         print(S.round(2).to_string())
@@ -201,7 +202,9 @@ def decide_one(label: str, B: int, strip: int, stats: str, source: str, rescored
         (ang_diff(L['head'][:, 0], np.array([heading(R) for R in qz['R']])) <= 5.0)
     st = np.load(f'{RES}/g2-stats-{stats}.npz')
     rows, summ = [], []
-    for kind, thr in (('A', frozen), ('B', t_c)):
+    # A: the value frozen on 2026-11-25 from the 512-bin lists; B: fitted on the control of this variant; F: this
+    # variant's own freeze (the rule of ni_decide.py freeze: the larger of the in-map and the control value)
+    for kind, thr in (('A', frozen), ('B', t_c), ('F', max(t_in, t_c))):
         tag = f'sp-{label}-{kind}'
         cmd = ['env', '-u', 'PYTHONPATH', 'uv', 'run', 'python', 'scripts/aerial/ni_decide.py', 'decide', '--list',
                f'{rescored}.npz', '--strip', str(strip), '--source', f'{source}.npz', '--thr', repr(float(thr)),

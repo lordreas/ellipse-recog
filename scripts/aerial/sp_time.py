@@ -51,12 +51,12 @@ MODES = ('before', 'after')
 GKEYS = ('g_count', 'g_votes', 'g_pairs', 'g_t', 'g_head', 'g_bvotes', 'g_key', 'g_count_geo')
 
 
-def run(pe, r, B, mode, qs, stage_ms=None):
-    """One query on one piece in one mode. Returns (out, working GPU memory in MB)."""
+def run(pe, r, B, kind, qs, stage_ms=None):
+    """One query on one piece in one mode (kind 'before' or 'after'). Returns (out, working GPU memory in MB)."""
     sync()
     a0 = torch.cuda.memory_allocated()
     pre = tuple(b for b in PREFIXES if b <= B)
-    if mode == 'before':
+    if kind == 'before':
         o = PC.run_piece(pe, PC.lift(r['q']), B, 'stable', pre, qdir=r['qdir'], count_q=(r['cq'], r['cqd']),
                          stage_ms=stage_ms)
     else:
@@ -68,7 +68,8 @@ def run(pe, r, B, mode, qs, stage_ms=None):
 def same_groups(packed: dict, ref, qi: int, k_: int | None = None) -> bool:
     """Group arrays of query qi (row k_ of ``packed``, default qi) equal to those of the stored run."""
     for k in GKEYS:
-        a, b = packed[k][qi if k_ is None else k_], ref[k][qi]
+        a = packed[k][qi if k_ is None else k_]
+        b = ref[k][qi][:len(a)]                        # fewer bins: the first B groups of the stored run
         if a.dtype != b.dtype or not np.array_equal(a, b, equal_nan=a.dtype.kind == 'f'):
             return False
     return True
@@ -86,7 +87,17 @@ def main():
     ap.add_argument('--gpu-gb', type=float, default=10.0)
     ap.add_argument('--timing-only', action='store_true',
                     help='pass A on the timing subset only (identity of those), no piece run written')
+    ap.add_argument('--bins', type=int, nargs='+', default=None,
+                    help='after mode only, one mode per number of bins (b128, b256, ...), run one after the other for '
+                         'every query; the load without the chance table; implies --timing-only')
     a = ap.parse_args()
+    if a.bins:
+        a.timing_only = True
+        modes = [f'b{B}' for B in a.bins]
+        mB, kind = dict(zip(modes, a.bins)), dict.fromkeys(modes, 'after')
+    else:
+        modes = list(MODES)
+        mB, kind = dict.fromkeys(modes, a.B), dict(before='before', after='after')
     cfg, run_ = load_config(a.config)
     meta_ref = json.load(open(f'{OUT}/pieces_runs/{REF}/meta.json'))
     d, half = meta_ref['map_dir_pieces'], float(meta_ref['half'])
@@ -122,7 +133,7 @@ def main():
         la0 = os.getloadavg()
         gu0 = gpu_util()
         first = shared is None
-        pe, L = load_piece(d, p, cfg, sel, half, warm=first, chance=True)
+        pe, L = load_piece(d, p, cfg, sel, half, warm=first, chance=not a.bins)
         L['loadavg'], L['gpu_util_before'] = la0, gu0
         if first:                                      # the query side of every query, once (timed --reps times)
             sync()
@@ -142,24 +153,24 @@ def main():
                      loadavg=np.array(os.getloadavg()))
             log(f'query side of {nq} queries: median {np.nanmedian(qs_ms.min(1)):.2f} ms (min of {a.reps}), '
                 f'{qs_bytes.sum() / 2 ** 20:.0f} MB on the GPU')
-            for mode in MODES:                         # compile the kernels of both paths
-                run(pe, Qs[0], a.B, mode, shared[0], {})
+            for mode in modes:                         # compile the kernels of both paths
+                run(pe, Qs[0], mB[mode], kind[mode], shared[0], {})
         ref = np.load(f'{OUT}/pieces_runs/{REF}/s0/{p:04d}.npz')
-        tot = {m: np.full((nq, a.reps), np.nan) for m in MODES}      # totals without stage timers (ms)
-        work = {m: np.full(nq, np.nan) for m in MODES}               # working GPU memory of pass A (MB)
-        stage = {m: np.full((nq, a.reps, len(STAGES)), np.nan) for m in MODES}
-        same = {m: np.zeros(nq, np.int8) for m in MODES}
-        res = {m: [] for m in MODES}
+        tot = {m: np.full((nq, a.reps), np.nan) for m in modes}      # totals without stage timers (ms)
+        work = {m: np.full(nq, np.nan) for m in modes}               # working GPU memory of pass A (MB)
+        stage = {m: np.full((nq, a.reps, len(STAGES)), np.nan) for m in modes}
+        same = {m: np.zeros(nq, np.int8) for m in modes}
+        res = {m: [] for m in modes}
         tA = time.perf_counter()
         qA = sub if a.timing_only else list(range(nq))
         for qi in qA:                                  # pass A: all queries, both modes, identity with the stored run
-            for mode in MODES:
-                o, w = run(pe, Qs[qi], a.B, mode, shared[qi])
+            for mode in modes:
+                o, w = run(pe, Qs[qi], mB[mode], kind[mode], shared[qi])
                 tot[mode][qi, 0], work[mode][qi] = o['ms'], w
                 res[mode].append(o)
         tA = time.perf_counter() - tA
-        packed = {m: pack(res[m], a.B) for m in MODES}
-        for m in MODES:
+        packed = {m: pack(res[m], mB[m]) for m in modes}
+        for m in modes:
             for k_, qi in enumerate(qA):
                 same[m][qi] = int(same_groups(packed[m], ref, qi, k_))
         if not a.timing_only:                          # the after-mode groups as a piece run (pc_order.py)
@@ -172,31 +183,29 @@ def main():
             del arr
         del res, packed
         for rep in range(a.reps):                      # pass B: stage timers; pass C: totals (rep >= 1)
-            modes = MODES if rep % 2 == 0 else MODES[::-1]
+            order = modes if rep % 2 == 0 else modes[::-1]
             for qi in sub:
-                for mode in modes:
+                for mode in order:
                     T = {}
-                    run(pe, Qs[qi], a.B, mode, shared[qi], T)
+                    run(pe, Qs[qi], mB[mode], kind[mode], shared[qi], T)
                     stage[mode][qi, rep] = [T.get(s, 0.0) for s in STAGES]
             if rep:
                 for qi in sub:
-                    for mode in modes:
-                        o, _ = run(pe, Qs[qi], a.B, mode, shared[qi])
+                    for mode in order:
+                        o, _ = run(pe, Qs[qi], mB[mode], kind[mode], shared[qi])
                         tot[mode][qi, rep] = o['ms']
         out = dict(stages=np.array(STAGES), load=json.dumps(L, default=float), loadavg_after=np.array(os.getloadavg()),
-                   gpu_util_after=gpu_util(), passA_s=tA, sub=np.array(sub))
-        for m in MODES:
+                   gpu_util_after=gpu_util(), passA_s=tA, sub=np.array(sub), modes=np.array(modes),
+                   bins=np.array([mB[m] for m in modes]))
+        for m in modes:
             out[f'tot_{m}'], out[f'work_{m}'], out[f'stage_{m}'], out[f'same_{m}'] = tot[m], work[m], stage[m], same[m]
         np.savez(f'{odir}/{p:04d}.tmp.npz', **out)
         os.replace(f'{odir}/{p:04d}.tmp.npz', f'{odir}/{p:04d}.npz')
-        sb = np.nanmin(stage['before'][sub], 1).sum(1)
-        sa = np.nanmin(stage['after'][sub], 1).sum(1)
+        txt = '; '.join(f'{m}: same as stored {int(same[m].sum())}/{len(qA)}, ms median (stage sum, min of {a.reps}) '
+                        f'{np.median(np.nanmin(stage[m][sub], 1).sum(1)):.1f}, total median '
+                        f'{np.median(np.nanmin(tot[m][sub], 1)):.1f}' for m in modes)
         log(f'piece {p}: load {sum(v for k, v in L.items() if k.endswith("_s")):.1f} s (chance table '
-            f'{L["chance_s"]:.1f} s), GPU {L["gpu_alloc_bytes"] / 2 ** 20:.0f} MB; pass A {tA:.1f} s; same as stored '
-            f'before {int(same["before"].sum())}/{len(qA)}, after {int(same["after"].sum())}/{len(qA)}; ms median '
-            f'(stage sum, min of {a.reps}) before {np.median(sb):.1f}, after {np.median(sa):.1f}; total median before '
-            f'{np.median(np.nanmin(tot["before"][sub], 1)):.1f}, after '
-            f'{np.median(np.nanmin(tot["after"][sub], 1)):.1f}; '
+            f'{L["chance_s"]:.1f} s), GPU {L["gpu_alloc_bytes"] / 2 ** 20:.0f} MB; pass A {tA:.1f} s; {txt}; '
             f'load avg {la0[0]:.2f}, gpu [{gu0}], host peak '
             f'{resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2 ** 20:.2f} GB')
         pe.free()
