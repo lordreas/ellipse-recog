@@ -1707,3 +1707,27 @@ equal the stored AMtown products) and ran the test suite on the merged state (al
   (HKairport is locked, so its shift cannot be measured before the final run); the query side of the run tools
   (round 2 of the agent "devrun": HKisland01, HKisland_GNSS01 and the even VPAIR segments, frozen variant and frozen
   baseline).
+
+## 10.48 Exact speed options and bins per piece merged (2026-11-27)
+
+[sat_scaling.md](sat_scaling.md) section 9 (agent "speed"); the bins table and the identity table recounted by the
+lead from `results/sp-p2-summary.csv`, `ni-sp-*-F-*.csv` and `sp-ident-sp-time.csv`, all agree. Merged without a
+conflict with the map loaders. Tune part only.
+
+- Options, off by default (`aerial/pieces.py` only): `--no-terms` (no decision terms of the old rule, no chance
+  table) and `--shared-query` (query side once per query). With the options on, the groups of 20,400 of 20,400
+  piece-queries and the lists of 204 of 204 queries (map and control) equal the stored run.
+- Time per query (51 timing queries, exclusive GPU, processor loaded by other agents): 28.7 to 24.8 ms at 25 km2,
+  763 to 542 ms at 625 km2, 3,185 to 2,231 ms at 2,460 km2 (30% less). Piece load per pass over the map: 1,168 s to
+  242 s.
+- Bins per piece, full runs at 2,460 km2, own frozen threshold per variant, found by the causal rule / with a later
+  view / by one view; 0 wrong place and 0 control answers in every row:
+
+| Query | 512 bins | 256 bins | 128 bins |
+|---|---|---|---|
+| Single images | 163 / 177 / 138 | 167 / 181 / 139 | 168 / 179 / 145 |
+| Strips of 7 | 170 / 180 / 155 | 174 / 182 / 159 | 176 / 184 / 160 |
+| Time per query, single images (with the speed options) | 2,428 ms | 1,707 ms | 1,329 ms |
+
+- The agent recommends 128 bins (thresholds 82.443 single images, 64.807 strips). Not adopted yet: the user decides;
+  the descriptor variant may change the vote and the order anyway.
