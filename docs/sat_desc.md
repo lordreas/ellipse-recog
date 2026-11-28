@@ -1221,6 +1221,6 @@ bins x P(Poisson >= k) < 0.5. Medians per query; level 1/1024 (1/64 and 1/256 in
   chance bin is higher than the Poisson number; true votes are counted per matched corner, but a heading error of 5
   deg moves a corner 50 m from the centre by 4.4 m, so they spread over neighbouring bins; the chance share on new
   ground is 2-4 times the town's at the same Hamming threshold.
-- Cost: 3 M to 0.6 G code matches per query after the threshold, from 0.6 to 2.6 x 10^11 code comparisons per query
+- Cost: 3 M to 0.6 G code matches per query after the threshold, 1.3 to 2.7 x 10^11 code comparisons per query
   at 2,460 km2 without an index; a Hamming index (multi-index hashing of the 64 bits) is needed, which is the usual
   feature-lookup design.
