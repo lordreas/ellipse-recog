@@ -1852,3 +1852,24 @@ old-variant runs did.
   repeat (built-up ground) and fails where a tenth repeat (valley, rocks and sea, fields). The code improves the
   order and the decision, not the vote. Open direction for the user: better-repeating landmarks, or votes from
   single corners with their code (the usual feature-lookup paradigm), or the built-up scope as the stated limit.
+
+## 10.55 Count for votes from single corners merged (2026-11-28)
+
+[sat_desc.md](sat_desc.md) section 13 (agent "desc"; ORACLE count from the caches, development flights only; the
+lead read the table `results/ds-r5-single.csv`, which agrees with the report). Each query corner is matched to
+every map corner whose 8-byte code is within Hamming distance 19 (1/1024 of the chance pairs on the town); a match
+votes for 4 headings; bins of 5 m and 10 deg; "best chance bin" from a Poisson tail over all bins of the map.
+
+| Flight | Corners per km2; map | True votes (median) | Best chance bin (Poisson) | Queries above it | Tuple vote today: true place in the list |
+|---|---|---|---|---|---|
+| AMtown01 tune | 30,000; 2,460 km2 | 63 | 6 | 100% | 203 of 204 |
+| AMtown02 | 30,000; 2,460 km2 | 69 | 6 | 96% | 215 of 240 |
+| AMvalley01 | 30,000; 2,460 km2 | 47 | 8 | 80% | 132 of 405 |
+| HKisland01 | 30,000; 484 km2 | 9 | 6 | 53% | 20 of 212 |
+| HKisland_GNSS01 | 30,000; 484 km2 | 14 | 6 | 68% | 6 of 211 |
+| VPAIR, even segments | 30,000; 1,018 km2 | 107 | 9 | 87% | 30 of 156 |
+
+The count is optimistic: chance votes are clumped (scaling study, S3), true votes spread over neighbouring bins,
+and the chance share on new ground is 2-4 times the town's. Cost: 3 million to 0.6 billion matches per query at
+2,460 km2; a Hamming index is needed. This is the usual order (feature lookup, then a geometric vote); whether to
+go there is the user's decision. No agent is running; the next step waits for that decision.
