@@ -1161,9 +1161,9 @@ Medians per query (share of queries with at least 3 true tuples):
 
 **Verdict: no.** The lead's hypothesis holds for triples: on the valley the median query has 0 true triples (at least
 3 in only 17-19% of the queries) against 31-56 on the town. Pairs and looser neighbour rules raise the true tuples
-(median 2-8; at least 3 in 42-72% of the queries), but the chance candidates grow faster: pairs have 9-10 times the
+(median 2-8; at least 3 in 42-72% of the queries), but the chance candidates grow faster: pairs have 10-30 times the
 chance of triples after the code at 1/8 (10.6-12.8 M against 0.35-1.24 M at 625 km2), and 16 neighbours multiply
-both by 5-9. The true votes per chance vote stay at 0.1-0.2 per million on the valley for every rule, 30-400 times
+the chance by 2-9. The true votes per chance vote stay at 0.1-0.2 per million on the valley for every rule, 30-400 times
 below the town's triples (6.5-42). A pair vote would add many chance bins for every true vote it gains; B2 is not
 run.
 
