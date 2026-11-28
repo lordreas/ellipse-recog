@@ -1123,3 +1123,72 @@ Bands (queries; ours, main rule; baseline K = 100; ours true in the best 300):
 - HKisland: 4 and 1 found against 0 and 0 for the old variant; the baseline finds 95 and 113. VPAIR: 22 (one view)
   against 23 for the old variant; the corner cap and the query-triple cap (4,096 of about 2,100 corners) leave
   little of each image to the vote; segments 4 and 8 give almost nothing to either method.
+
+## 12. Round 4, part B: pairs for the valley? (AMtown01 tune, AMtown02, AMvalley01; after part A was committed)
+
+### 12.1 B1: true tuples against chance candidates (ORACLE; `scripts/aerial/ds_r4_b1.py`, `ds_r4_b1_table.py`, `ds_r4_b.sh b1`; per query `results/ds-r4-b1-<seq>-<k>k.csv`, summary `results/ds-r4-b1-summary.csv`)
+
+True tuples (all queries): query tuples by the engine's rule (`core.levels.anchor_triples` / `anchor_pairs`: each
+corner with its 12 nearest within 80 m, span 10-150 m; triples capped at the 4,096 of largest span, as the engine)
+whose corners all repeat (map corner within 2 m at the true pose, direction within 10 deg) and whose map counterpart
+is a map tuple by the same rule with the map's 8 nearest (today) or 16 nearest (looser rule); with the 8-byte code at
+1/8 and 1/64 on every corner. Chance (every 10th query): the candidates of the query tuples in a 1 km2 map window 1.5
+km from the truth that pass the key (triple sides within 2.5 m; pair distance within 2.5 m, both orders), the
+direction test and the code test; times 625 for the 625 km2 map. Check against the measured vote (section 10.2,
+30,000, triples): measured 118-791 M after the direction test and 0.95-1.96 M voting candidates; this count 283-1,965
+M and 1.24-3.87 M (1.3-2.4 times higher: L-infinity sides, every orientation).
+
+Medians per query (share of queries with at least 3 true tuples):
+
+| Corners per km2 | Flight | Corners / repeated | Tuples (map neighbours) | True | True, code 1/8 | True, code 1/64 | Chance at 625 km2: direction / 1/8 / 1/64 | True per million chance (1/8) |
+|---|---|---|---|---|---|---|---|---|
+| 12,000 | AMtown01 tune | 174 / 59 | triples (8) | 56 (0.97) | 46 (0.95) | 25 (0.92) | 848 M / 1.12 M / 11.9 k | 41.7 |
+| 12,000 | AMtown01 tune | | pairs (8) | 23 (1.00) | 20 (0.98) | 11 (0.94) | 396 M / 2.79 M / 49.4 k | 7.0 |
+| 12,000 | AMtown02 | 174 / 59 | triples (8) | 48 (0.93) | 40 (0.91) | 26 (0.86) | 794 M / 1.43 M / 30.0 k | 27.7 |
+| 12,000 | AMtown02 | | pairs (8) | 22 (0.88) | 18 (0.86) | 11 (0.81) | 374 M / 2.73 M / 71.2 k | 6.4 |
+| 12,000 | **AMvalley01** | 367 / 34 | **triples (8)** | **0 (0.17)** | 0 (0.15) | 0 (0.12) | 121 M / 0.35 M / 4.4 k | 0.0 |
+| 12,000 | **AMvalley01** | | **pairs (8)** | **4 (0.54)** | 2 (0.47) | 1 (0.42) | 796 M / 10.57 M / 349 k | 0.2 |
+| 12,000 | AMvalley01 | | triples (16) | 1 (0.40) | 0 (0.36) | 0 (0.29) | 839 M / 2.25 M / 19.4 k | 0.0 |
+| 12,000 | AMvalley01 | | pairs (16) | 7 (0.69) | 5 (0.59) | 3 (0.53) | 2,057 M / 25.0 M / 711 k | 0.2 |
+| 30,000 | AMtown01 tune | 434 / 165 | triples (8) | 31 (0.98) | 26 (0.95) | 13 (0.90) | 1,965 M / 3.08 M / 33.8 k | 8.3 |
+| 30,000 | AMtown01 tune | | pairs (8) | 5 (0.69) | 3 (0.59) | 2 (0.43) | 369 M / 3.17 M / 59.4 k | 0.9 |
+| 30,000 | AMtown02 | 434 / 168 | triples (8) | 31 (0.90) | 25 (0.88) | 14 (0.80) | 1,634 M / 3.87 M / 115 k | 6.5 |
+| 30,000 | AMtown02 | | pairs (8) | 5 (0.70) | 4 (0.63) | 2 (0.49) | 333 M / 3.68 M / 99.1 k | 1.1 |
+| 30,000 | **AMvalley01** | 918 / 136 | **triples (8)** | **0 (0.19)** | 0 (0.18) | 0 (0.15) | 283 M / 1.24 M / 20.0 k | 0.0 |
+| 30,000 | **AMvalley01** | | **pairs (8)** | **2 (0.47)** | 2 (0.42) | 1 (0.36) | 766 M / 12.8 M / 498 k | 0.2 |
+| 30,000 | AMvalley01 | | triples (16) | 3 (0.54) | 2 (0.48) | 1 (0.40) | 3,102 M / 10.7 M / 173 k | 0.2 |
+| 30,000 | AMvalley01 | | pairs (16) | 8 (0.72) | 5 (0.62) | 3 (0.56) | 4,095 M / 61.3 M / 1,967 k | 0.1 |
+
+**Verdict: no.** The lead's hypothesis holds for triples: on the valley the median query has 0 true triples (at least
+3 in only 17-19% of the queries) against 31-56 on the town. Pairs and looser neighbour rules raise the true tuples
+(median 2-8; at least 3 in 42-72% of the queries), but the chance candidates grow faster: pairs have 9-10 times the
+chance of triples after the code at 1/8 (10.6-12.8 M against 0.35-1.24 M at 625 km2), and 16 neighbours multiply
+both by 5-9. The true votes per chance vote stay at 0.1-0.2 per million on the valley for every rule, 30-400 times
+below the town's triples (6.5-42). A pair vote would add many chance bins for every true vote it gains; B2 is not
+run.
+
+What else limits the vote on the valley:
+- **The repeat share, not the tuple size.** On the valley 9-15% of the corners repeat (34 of 367 at 12,000; 136 of
+  918 at 30,000); on the town 34-39% (59 of 174; 165 of 434). A tuple needs all its corners repeated among near
+  neighbours: about p squared = 1-2% of the neighbour pairs and p cubed = 0.1-0.3% of the neighbour triples on the
+  valley, against 12-15% and 4-6% on the town. The chance level of any tuple rule is set by all corners, 85-91% of
+  which have no partner on the valley; more tuples per corner therefore add chance faster than true votes.
+- The S1 evidence (79 corners above chance per image at 30,000) is spread over the image: it is enough for the count
+  at a given pose (the decision works once the true place is in the list), not for local tuples in the vote.
+- What would help is a higher repeat share of the corners that form the tuples: a corner detector or scale that
+  repeats on fields and slopes (relief, section 10.5), or tuples made only from the most repeatable corners (by a
+  learned repeatability score or the code's agreement), with the dense set kept for the count. Not tried in this
+  round.
+
+### 12.2 B3: time per query with the exact speed options
+
+The best variant (30,000 corners, 8-byte code) ran with `--no-terms` (no decision terms, no chance table) and without
+`--shared-query`. Scaled from the exclusive stage times of section 8.4 (12,000 corners, 625 km2) by the candidates
+and pieces of the 2,460 km2 runs (town: 20.4 G lookup candidates per query, 12.4 times those of 8.4; 100 pieces): the
+lookup about 9.7 s, the direction and code test about 6.1 s, the query side 1.3 s, the verification 1.3 s, the
+dense count 0.8 s, the choice of bins 0.2 s; about 19 s per query alone on the GPU (measured: 36-39 s with two jobs
+on the GPU). `--shared-query` removes most of the query side (1.3 s to about 0.05 s; exact, section 9 of
+`docs/sat_scaling.md`), so about 18 s per query; `--no-terms` is already in. **The lookup and the direction test
+dominate (about 87% of the time)**: the time scales with the 20 G lookup candidates per query, of which the code
+keeps 0.3%. Only fewer candidates help (smaller neighbourhoods, a code in the key with its losses (section 10.4),
+fewer bins or pieces); the valley needs about a third of the town's time (3.3 G candidates per query).
