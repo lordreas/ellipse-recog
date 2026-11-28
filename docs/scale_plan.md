@@ -1873,3 +1873,21 @@ The count is optimistic: chance votes are clumped (scaling study, S3), true vote
 and the chance share on new ground is 2-4 times the town's. Cost: 3 million to 0.6 billion matches per query at
 2,460 km2; a Hamming index is needed. This is the usual order (feature lookup, then a geometric vote); whether to
 go there is the user's decision. No agent is running; the next step waits for that decision.
+
+## 10.56 Descriptor study round 6 merged: tuple selection by features, vote from single corners (2026-11-28)
+
+[sat_desc.md](sat_desc.md) section 14 (agent "desc"); the lead read the summary tables (`ds-r6-t-summary.csv`,
+`ds-r6-s-summary.csv`), not the per-query files (token economy). Development flights only.
+
+- Tuple selection by features (user's idea; ORACLE count at 30,000 corners per km2; gain in true votes per chance
+  vote against nearest neighbours, triples / pairs): similar codes 0.4-1.2; dissimilar codes 0.5-2.0; rare codes
+  2.1 / 2.1 on the valley, 12.6 / 2.9 on VPAIR; strongest 30% of the corners 1.8 / 2.4 on the valley, 6-8 on
+  HKisland, 7.5 on the town. No rule reaches 3 times on the valley; on HKisland the median query still has 0 true
+  tuples. The self-test of repeatability was not done.
+- Vote from single corners (625 km2, every 5th query, brute force): AMvalley01 (81 queries): true place in the best
+  300 for 61 and first for 57, against 29 and 28 with the tuple vote; but the per-query rule accepts 24 against 22
+  (0 wrong, 0 control answers). Town flights: about equal to the tuple vote. Time 28-39 s per query with three jobs
+  on the GPU. The frozen test on Hong Kong and VPAIR was not run (the agent's rule: only after a clear gain in found
+  queries).
+- Reading: single corners repair the vote on the valley; the decision rule is now the limit, because the tail it
+  fits comes from a list chosen by the same code matches. A chance level from outside the list is needed.
