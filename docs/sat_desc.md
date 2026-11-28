@@ -1192,3 +1192,35 @@ on the GPU). `--shared-query` removes most of the query side (1.3 s to about 0.0
 dominate (about 87% of the time)**: the time scales with the 20 G lookup candidates per query, of which the code
 keeps 0.3%. Only fewer candidates help (smaller neighbourhoods, a code in the key with its losses (section 10.4),
 fewer bins or pieces); the valley needs about a third of the town's time (3.3 G candidates per query).
+
+## 13. Round 5: would a vote from single corners work? (ORACLE count; `scripts/aerial/ds_r5_single.py`, `ds_r5.sh`; `results/ds-r5-single.csv`)
+
+Each query corner matched to every map corner of the box whose 8-byte code is within a Hamming threshold; the o4
+direction gives 4 headings per pair, each with its rotation bank; one vote per match in a pose bin of 5 m and 10 deg.
+Thresholds from random pairs of the AMtown01 tune part: Hamming <= 23 / 21 / 19 for 1/64 / 1/256 / 1/1024 (each
+flight's own chance share in the table). True votes: query corners with a map corner within 2 m at the true pose
+(direction within 10 deg) whose code (bank of the true heading) passes. Chance: query corners x map corners x 4 x share
+over the bins of the occupied map area (100 m cells with a corner) x 36 headings; best chance bin = the smallest k with
+bins x P(Poisson >= k) < 0.5. Medians per query; level 1/1024 (1/64 and 1/256 in the CSV):
+
+| Flight | Corners per km2; map | Chance share here | True votes | Chance votes per bin | Best chance bin | Queries with true votes above it | Code matches per query |
+|---|---|---|---|---|---|---|---|
+| AMtown01 tune | 12,000; 625 km2 | 0.0006 | 25 | 0.003 | 4 | 0.99 | 3.1 M |
+| AMtown02 | 12,000; 625 km2 | 0.0007 | 26 | 0.004 | 4 | 0.91 | 3.7 M |
+| AMvalley01 | 12,000; 625 km2 | 0.0021 | 13 | 0.025 | 5 | 0.68 | 22 M |
+| AMtown01 tune | 30,000; 2,460 km2 | 0.0008 | 63 | 0.029 | 6 | 1.00 | 104 M |
+| AMtown02 | 30,000; 2,460 km2 | 0.0010 | 69 | 0.034 | 6 | 0.96 | 121 M |
+| AMvalley01 | 30,000; 2,460 km2 | 0.0023 | 47 | 0.175 | 8 | 0.80 | 622 M |
+| HKisland01 | 30,000; hkisland (306 km2 of land) | 0.0014 | 9 | 0.061 | 6 | 0.53 | 27 M |
+| HKisland_GNSS01 | 30,000; hkisland | 0.0015 | 14 | 0.065 | 6 | 0.68 | 28 M |
+| VPAIR even | 30,000 (cap 2,144); 1,018 km2 | 0.0018 | 107 | 0.305 | 9 | 0.87 | 448 M |
+
+- By this count single corners would put the true bin above the best chance bin for 53-80% of the queries on the
+  valley and HKisland (today's vote: the true place in the list for 33%, 9% and 3%) and for 87-100% elsewhere.
+- The count is optimistic: round 1 of the scaling study found chance votes clumped (structures repeat), so the best
+  chance bin is higher than the Poisson number; true votes are counted per matched corner, but a heading error of 5
+  deg moves a corner 50 m from the centre by 4.4 m, so they spread over neighbouring bins; the chance share on new
+  ground is 2-4 times the town's at the same Hamming threshold.
+- Cost: 3 M to 0.6 G code matches per query after the threshold, from 0.6 to 2.6 x 10^11 code comparisons per query
+  at 2,460 km2 without an index; a Hamming index (multi-index hashing of the 64 bits) is needed, which is the usual
+  feature-lookup design.
