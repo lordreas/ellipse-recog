@@ -1828,3 +1828,27 @@ hkairport box (2,299 km2): 21,044,803 dense corners, done 23:28. Products (corne
 pieces, count set, 32-byte codes) under `data/work/demos/aerial/maps/<area>/` with the tag `box` (32 and 33 GB per
 area with the smaller squares). No run uses them yet: the frozen tests of round 4 use the 484 km2 square, as the
 old-variant runs did.
+
+## 10.54 Descriptor study round 4 merged: the frozen test on new ground fails (2026-11-28)
+
+[sat_desc.md](sat_desc.md) sections 11 and 12 (agent "desc"); part A recounted by the lead from
+`results/ds-r4-<flight>-queries.csv`, all agree. Pre-registration 0ed7d1d (2026-11-27 22:08) before the results
+(00:29). Frozen variant of round 3: 30,000 Harris corners per km2, 8-byte code, per-query tail rule 1e-7.
+
+| Flight | Queries; map | True place in the best 300 | Found (main rule) | Wrong | Control answers | Old variant | Learned baseline, 100 tiles |
+|---|---|---|---|---|---|---|---|
+| HKisland01 | 212; 484 km2 | 19 | 4 | 0 | 0 | 0 | 95 |
+| HKisland_GNSS01 | 211; 484 km2 | 6 | 1 | 1 | 1 | 0 | 113 |
+| VPAIR, even segments | 156; 1,018 km2 | 30 | 22 (one view; causal 25) | 0 | 0 | 23 | 85 |
+
+- The per-query rule fails once: one HKisland_GNSS01 query is answered 9.8 km away with a tail value of 2e-12, and
+  the same query is answered on the control.
+- Deviation on VPAIR (forced, post hoc): a kernel takes at most 2,144 query corners; the strongest 2,144 were kept
+  (an image has a median of 2,671 at 30,000 per km2).
+- Pairs (B1, ORACLE count, agent): no gain. On the valley 9-15% of the corners repeat (town: 34-39%); pairs raise the
+  true votes but the chance votes grow 10-30 times faster; true votes per million chance votes: town triples 28-42,
+  valley triples 0.0, valley pairs 0.2. The pair vote was not run.
+- Reading of the lead: the corner tuple hash, with or without codes, works where a third or more of the corners
+  repeat (built-up ground) and fails where a tenth repeat (valley, rocks and sea, fields). The code improves the
+  order and the decision, not the vote. Open direction for the user: better-repeating landmarks, or votes from
+  single corners with their code (the usual feature-lookup paradigm), or the built-up scope as the stated limit.
