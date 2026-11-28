@@ -1224,3 +1224,81 @@ bins x P(Poisson >= k) < 0.5. Medians per query; level 1/1024 (1/64 and 1/256 in
 - Cost: 3 M to 0.6 G code matches per query after the threshold, 1.3 to 2.7 x 10^11 code comparisons per query
   at 2,460 km2 without an index; a Hamming index (multi-index hashing of the 64 bits) is needed, which is the usual
   feature-lookup design.
+
+## 14. Round 6: feature-based tuple selection (part T) and the vote from single corners (part S)
+
+### 14.1 Part T: tuple selection by corner features (ORACLE as section 12.1; `scripts/aerial/ds_r6_t.py`, `ds_r6_t_table.py`, `ds_r4_b.sh t`; per query `results/ds-r6-t-<flight>.csv`, summary `results/ds-r6-t-summary.csv`)
+
+30,000 corners per km2. The same rule on the map and the query side, from the corner's own data (query codes of the
+bank of the true heading). T0 nearest neighbours (map 8, query 12); T1-R the k nearest in Hamming distance among the
+corners within R m; T2-30 the k farthest; T3 only the rarest 30% of codes (fewest of 4,096 sampled map codes within
+Hamming 19), then nearest; T4 only the strongest 30% by Harris strength, then nearest; T6 = T4, then T1-30. T5 (the
+self-test of repeatability) was not done. Chance on every 20th query; the ratio to T0 uses the means (the median of
+the true tuples is 0 for most rules on the valley, HKisland and VPAIR).
+
+| Flight | Tuples | Rule | Selected corners (repeat share) | True, code 1/8 (share >= 3) | Chance at 625 km2 | True per million chance (median; mean) | Mean ratio to T0 |
+|---|---|---|---|---|---|---|---|
+| AMvalley01 | triples | T0 | 918 (0.16) | 0 (0.18) | 1.22 M | 0.00; 0.84 | 1.0 |
+| AMvalley01 | triples | T1-15 | 918 (0.16) | 1 (0.32) | 3.49 M | 0.29; 0.83 | 1.0 |
+| AMvalley01 | triples | T1-30 | 918 (0.16) | 0 (0.11) | 0.66 M | 0.00; 0.65 | 0.8 |
+| AMvalley01 | triples | T2-30 | 918 (0.16) | 0 (0.05) | 0.54 M | 0.00; 0.57 | 0.7 |
+| AMvalley01 | triples | T3 | 391 (0.17) | 0 (0.13) | 0.36 M | 0.00; 1.77 | 2.1 |
+| AMvalley01 | triples | T4 | 276 (0.20) | 0 (0.10) | 0.24 M | 0.00; 1.48 | 1.8 |
+| AMvalley01 | triples | T6 | 276 (0.20) | 0 (0.07) | 0.50 M | 0.00; 1.05 | 1.2 |
+| AMvalley01 | pairs | T0 | 918 (0.16) | 2 (0.42) | 12.27 M | 0.16; 0.29 | 1.0 |
+| AMvalley01 | pairs | T1-15 | 918 (0.16) | 5 (0.64) | 47.31 M | 0.11; 0.23 | 0.8 |
+| AMvalley01 | pairs | T1-30 | 918 (0.16) | 5 (0.61) | 44.38 M | 0.11; 0.33 | 1.2 |
+| AMvalley01 | pairs | T2-30 | 918 (0.16) | 21 (0.79) | 243.50 M | 0.09; 0.17 | 0.6 |
+| AMvalley01 | pairs | T3 | 391 (0.17) | 0 (0.35) | 6.21 M | 0.00; 0.61 | 2.1 |
+| AMvalley01 | pairs | T4 | 276 (0.20) | 1 (0.32) | 4.63 M | 0.22; 0.69 | 2.4 |
+| AMvalley01 | pairs | T6 | 276 (0.20) | 1 (0.33) | 5.57 M | 0.18; 0.65 | 2.3 |
+| HKisland01 | triples | T0 | 576 (0.16) | 0 (0.17) | 8.02 M | 0.00; 0.11 | 1.0 |
+| HKisland01 | triples | T1-15 | 576 (0.16) | 0 (0.15) | 12.53 M | 0.00; 0.11 | 1.0 |
+| HKisland01 | triples | T1-30 | 576 (0.16) | 0 (0.06) | 4.92 M | 0.00; 0.07 | 0.6 |
+| HKisland01 | triples | T2-30 | 576 (0.16) | 0 (0.00) | 0.31 M | 0.00; 0.22 | 2.0 |
+| HKisland01 | triples | T3 | 555 (0.16) | 0 (0.17) | 0.01 M | 0.00; 0.39 | 3.4 |
+| HKisland01 | triples | T4 | 173 (0.19) | 0 (0.08) | 1.10 M | 0.00; 0.71 | 6.3 |
+| HKisland01 | triples | T6 | 173 (0.19) | 0 (0.03) | 0.73 M | 0.00; 0.19 | 1.7 |
+| HKisland01 | pairs | T0 | 576 (0.16) | 0 (0.01) | 1.83 M | 0.00; 0.04 | 1.0 |
+| HKisland01 | pairs | T1-15 | 576 (0.16) | 0 (0.09) | 15.13 M | 0.00; 0.05 | 1.2 |
+| HKisland01 | pairs | T1-30 | 576 (0.16) | 0 (0.08) | 14.21 M | 0.00; 0.04 | 1.0 |
+| HKisland01 | pairs | T2-30 | 576 (0.16) | 2 (0.50) | 109.08 M | 0.02; 0.06 | 1.3 |
+| HKisland01 | pairs | T3 | 555 (0.16) | 0 (0.00) | 0.05 M | 0.00; 0.03 | 0.8 |
+| HKisland01 | pairs | T4 | 173 (0.19) | 0 (0.05) | 1.00 M | 0.00; 0.36 | 8.4 |
+| HKisland01 | pairs | T6 | 173 (0.19) | 0 (0.03) | 2.58 M | 0.00; 0.16 | 3.8 |
+| VPAIR-even | triples | T0 | 2101 (0.29) | 0 (0.12) | 0.26 M | 0.00; 0.07 | 1.0 |
+| VPAIR-even | triples | T1-15 | 2101 (0.29) | 3 (0.53) | 11.12 M | 0.27; 0.03 | 0.5 |
+| VPAIR-even | triples | T1-30 | 2101 (0.29) | 0 (0.22) | 1.41 M | 0.00; 0.03 | 0.4 |
+| VPAIR-even | triples | T2-30 | 2101 (0.29) | 0 (0.08) | 1.30 M | 0.00; 0.05 | 0.7 |
+| VPAIR-even | triples | T3 | 1482 (0.29) | 0 (0.06) | 0.12 M | 0.00; 0.89 | 12.6 |
+| VPAIR-even | triples | T4 | 631 (0.35) | 0 (0.06) | 0.17 M | 0.00; 0.10 | 1.5 |
+| VPAIR-even | triples | T6 | 631 (0.35) | 0 (0.13) | 0.97 M | 0.00; 0.13 | 1.8 |
+| VPAIR-even | pairs | T0 | 2101 (0.29) | 5 (0.65) | 46.55 M | 0.11; 0.14 | 1.0 |
+| VPAIR-even | pairs | T1-15 | 2101 (0.29) | 48 (0.86) | 242.72 M | 0.20; 0.07 | 0.5 |
+| VPAIR-even | pairs | T1-30 | 2101 (0.29) | 68 (0.87) | 263.10 M | 0.26; 0.07 | 0.5 |
+| VPAIR-even | pairs | T2-30 | 2101 (0.29) | 130 (0.90) | 884.77 M | 0.15; 0.07 | 0.5 |
+| VPAIR-even | pairs | T3 | 1482 (0.29) | 4 (0.61) | 25.97 M | 0.15; 0.41 | 2.9 |
+| VPAIR-even | pairs | T4 | 631 (0.35) | 6 (0.60) | 24.25 M | 0.23; 0.50 | 3.6 |
+| VPAIR-even | pairs | T6 | 631 (0.35) | 13 (0.71) | 47.50 M | 0.27; 0.28 | 2.0 |
+| AMtown02 | triples | T0 | 434 (0.40) | 25 (0.88) | 5.38 M | 4.64; 4.81 | 1.0 |
+| AMtown02 | triples | T1-15 | 434 (0.40) | 26 (0.90) | 11.30 M | 2.30; 2.02 | 0.4 |
+| AMtown02 | triples | T1-30 | 434 (0.40) | 8 (0.71) | 2.27 M | 3.53; 3.89 | 0.8 |
+| AMtown02 | triples | T2-30 | 434 (0.40) | 2 (0.40) | 0.38 M | 5.25; 7.44 | 1.5 |
+| AMtown02 | triples | T3 | 396 (0.41) | 25 (0.85) | 3.37 M | 7.42; 8.29 | 1.7 |
+| AMtown02 | triples | T4 | 130 (0.55) | 30 (0.84) | 0.90 M | 33.33; 36.19 | 7.5 |
+| AMtown02 | triples | T6 | 130 (0.55) | 14 (0.80) | 0.69 M | 20.94; 22.80 | 4.7 |
+| AMtown02 | pairs | T0 | 434 (0.40) | 4 (0.63) | 3.96 M | 1.01; 1.36 | 1.0 |
+| AMtown02 | pairs | T1-15 | 434 (0.40) | 20 (0.90) | 20.10 M | 0.99; 1.08 | 0.8 |
+| AMtown02 | pairs | T1-30 | 434 (0.40) | 22 (0.91) | 19.57 M | 1.15; 1.29 | 1.0 |
+| AMtown02 | pairs | T2-30 | 434 (0.40) | 69 (0.95) | 89.54 M | 0.77; 0.92 | 0.7 |
+| AMtown02 | pairs | T3 | 396 (0.41) | 4 (0.60) | 2.66 M | 1.50; 2.00 | 1.5 |
+| AMtown02 | pairs | T4 | 130 (0.55) | 12 (0.80) | 1.39 M | 8.65; 10.34 | 7.6 |
+| AMtown02 | pairs | T6 | 130 (0.55) | 12 (0.82) | 2.20 M | 5.44; 6.84 | 5.0 |
+
+- **No rule reaches 3 times T0 on the valley.** The best are T4 (strong corners, 2.4 times for pairs) and T3 (rare
+  codes, 2.1 times for triples); the median query still has 0-1 true tuples with the code. On HKisland T4 reaches 6-8
+  times, but from a median of 0 true tuples (3 or more in 5-8% of the queries). No rule gives 10 times on the valley
+  and on HKisland: part S follows.
+- Strong corners repeat a little more (valley 0.20 against 0.16; town 0.55 against 0.40) and cut the chance by about
+  5 times; on the town T4 raises true per chance 7.5 times (triples: 33 against 4.6 per million). Similar, dissimilar
+  or rare codes do not help.

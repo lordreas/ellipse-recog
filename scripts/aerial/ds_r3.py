@@ -126,7 +126,7 @@ def _qdet_one(job):
         kw['density'] = float(dens) * 0.98 * cap / len(r['xy'])
         r = corners(bgr, z['valid'].astype(bool), g0, **kw)
     q = np.c_[r['xy'][:, 0] - nad[0], -(r['xy'][:, 1] - nad[1])] * g0 * 80.0 / float(z['height'])
-    np.savez(f'{out_dir}/{f:06d}.npz', q=q, dir1=r['dir1'], height=80.0)
+    np.savez(f'{out_dir}/{f:06d}.npz', q=q, dir1=r['dir1'], score=r['score'], height=80.0)
     return len(q)
 
 
