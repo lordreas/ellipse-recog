@@ -29,3 +29,15 @@ if [ "$1" = t ]; then
   wait
   tail -q -n 1 "$L"/r6-t-*.log
 fi
+# round 6, part S: the vote from single corners at 625 km2, then the code count, the per-query rule and the table
+if [ "$1" = s ]; then
+  LOCK=/home/leonard/git/ellipse-recog/scripts/tools/gpu_lock.sh
+  for s in AMvalley01 AMtown02 AMtown01-tune; do
+    $LOCK shared scripts/tools/mem_run.sh 10 $PY scripts/aerial/ds_r6_s.py --seq $s > "$L/r6-s-$s.log" 2>&1
+    tail -n 1 "$L/r6-s-$s.log"
+    P="scripts/tools/mem_run.sh 10 $PY scripts/aerial/ds_r3.py"
+    { $P rescore --seq $s --run r6s-$s --code bin64 --det harris05_d30k_ow4 --map big_d_harris05_d30k_ow4_z19 --half 12500 &&
+      $P decide --seq $s --run r6s-$s --rule perq --dtag=-perq && $P table --run r6s-$s --level 1e-7; } > "$L/r6-s-chain-$s.log" 2>&1
+    tail -n 1 "$L/r6-s-chain-$s.log"
+  done
+fi

@@ -1302,3 +1302,36 @@ the true tuples is 0 for most rules on the valley, HKisland and VPAIR).
 - Strong corners repeat a little more (valley 0.20 against 0.16; town 0.55 against 0.40) and cut the chance by about
   5 times; on the town T4 raises true per chance 7.5 times (triples: 33 against 4.6 per million). Similar, dissimilar
   or rare codes do not help.
+
+### 14.2 Part S: the vote from single corners (`scripts/aerial/ds_r6_s.py`, `ds_r6_s_table.py`; lists `results/ds-dev-hyp1000-r6s-<seq>[-nim].npz`, per query `results/ds-r6-r6s-<seq>-queries.csv`, summary `results/ds-r6-s-summary.csv`)
+
+Every query corner (30,000 per km2) against every map corner of the 625 km2 box with Hamming distance at most 19
+(brute force on the GPU, tiles of 2.5 km with a 200 m margin); 4 headings per pair from the o4 directions, the code
+of each heading's bank; bins of 5 m and 10 deg on two grids (the second shifted by half a bin); the best 40 bins of
+every tile and grid, pose = the mean of the votes; the best 1,000 bins by votes; control without the map corners of
+the flight pieces; then the code count and the per-query rule (1e-7) of round 3 unchanged. **Every 5th query only**:
+the first full run needed about 100 s per valley query with three jobs on the GPU and was stopped. Technical faults:
+a dtype error in the bin sums (fixed, run again); the first full run stopped for time. Beside it: the round-3 tuple
+vote on the same map and the same queries (its causal column uses the partners of the full run, so only one view
+compares).
+
+| Flight | Vote | Queries | True in the best 300 / first | One view | Causal | Control (one view / causal) | Time per query |
+|---|---|---|---|---|---|---|---|
+| AMvalley01 | single corners | 81 | 61 / 57 | 24 / 1 / 0 / 56 | 24 / 1 / 0 / 56 | 0 / 0 | 28 s |
+| AMvalley01 | tuple vote (round 3) | 81 | 29 / 28 | 22 / 1 / 0 / 58 | 22 / 1 / 0 / 58 | 0 / 0 |  |
+| AMtown02 | single corners | 48 | 43 / 43 | 33 / 0 / 0 / 15 | 33 / 0 / 0 / 15 | 0 / 0 | 39 s |
+| AMtown02 | tuple vote (round 3) | 48 | 42 / 42 | 36 / 0 / 0 / 12 | 40 / 0 / 0 / 8 | 0 / 0 |  |
+| AMtown01-tune | single corners | 41 | 41 / 40 | 36 / 1 / 0 / 4 | 36 / 1 / 0 / 4 | 0 / 0 | 38 s |
+| AMtown01-tune | tuple vote (round 3) | 41 | 41 / 41 | 40 / 0 / 0 / 1 | 40 / 0 / 0 / 1 | 0 / 0 |  |
+
+- **Single corners double the list on the valley** (true place in the best 300: 61 of 81 against 29), and the code
+  count puts it first for 57. **But the per-query rule accepts only 24** (tuple vote 22): the other bins of a
+  single-corner list are chosen by the same code matches that the code count measures, so the tail fitted on them is
+  higher and the true place clears it less often. 0 wrong and 0 control answers.
+- On the town both votes hold the true place for almost every query; single corners accept slightly fewer (33
+  against 36, and 36 against 40).
+- Time: 28-39 s per query at 625 km2 by brute force (three jobs on the GPU), 3-4 times the tuple vote; larger maps
+  need an index of the codes.
+- Not a clear gain on the valley: no pre-registration and no frozen run on HKisland and VPAIR. What would use the
+  doubled list: a decision whose chance level does not come from the list itself (for example the tail of the code
+  count at random poses in the same piece, as the local thresholds of 10.3).
