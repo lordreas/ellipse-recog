@@ -1335,3 +1335,34 @@ compares).
 - Not a clear gain on the valley: no pre-registration and no frozen run on HKisland and VPAIR. What would use the
   doubled list: a decision whose chance level does not come from the list itself (for example the tail of the code
   count at random poses in the same piece, as the local thresholds of 10.3).
+
+## 15. Round 7: a chance level from outside the list for the single-corner vote (`scripts/aerial/ds_r7_d1.py`, `ds_r7_table.py`, `ds_r7.sh`; per query `results/ds-r7-d1-<seq>.csv`, rules `results/ds-r7-rules.csv`)
+
+On the stored round-6 lists (every 5th query, 625 km2, with control). First hypothesis of the code-count order. (a)
+its binomial code-count score against the tail of 2,000 random poses (random position in its 5 km piece, random
+heading), exponential above their 0.9 quantile, extended to the B = 9 x 10^8 pose bins of the box at 1e-3; (b) the
+binomial model of its code count with the code's chance share measured at those random poses, accepted if B x P <
+alpha; (c) the two-view agreement alone; (d) the second check of `check2.py` was not tried. Found / near / wrong
+place / no answer; control = answers on the control list:
+
+| Flight | Rule | One view | Causal |
+|---|---|---|---|
+| AMvalley01 (81) | (a) random-pose tail | 57 / 1 / **19** / 4; control **77** | the same |
+| AMvalley01 (81) | (b) binomial, alpha 1e-3 / 1e-6 | 57 / 1 / 23 / 0; control 81 / 57 / 1 / 22 / 1; control 78 | the same |
+| AMvalley01 (81) | (c) two views only | - | 0 / 0 / 0 / 81; control 0 |
+| AMtown02 (48) | (a) and (b) | 43 / 0 / 5 / 0; control 48 | the same |
+| AMtown02 (48) | (c) | - | 0 / 0 / 0 / 48; control 0 |
+| AMtown01 tune (41) | (a) and (b) | 40 / 1 / 0 / 0; control 41 | the same |
+| AMtown01 tune (41) | (c) | - | 0 / 0 / 0 / 41; control 0 |
+
+- **No rule works.** Random poses and the binomial model do not describe the best chance bin of a single-corner
+  vote: the vote searches 10^9 bins for coinciding code matches, and chance matches clump (repeated structures with
+  similar codes), so the first hypothesis of every control list scores like a true place (control answers on almost
+  every query). (c) accepts nothing on the subsample (no partner meets the motion check every 5th query).
+- The per-query rule of round 3 (fitted on the list) stays the only one with 0 wrong and 0 control answers; with it
+  the single-corner vote finds 24 of 81 on the valley (section 14.2). D2 (all valley queries, frozen test) is not run.
+- Cost (D3): the single-corner vote makes about 23-27 M code matches per query on the town and 158 M on the valley at
+  625 km2 (Hamming 19; section 13), from 1.6-6.8 x 10^10 comparisons. A multi-index hash of the 64 bits helps only
+  for small radii: at radius 19 (30% of the bits) 4 blocks of 16 bits need about 10,000 probes per code and bank and
+  return about 280 map codes per probe at 625 km2, no better than the brute force; an index needs a radius of about 8
+  bits or less, that is a longer or more specific code.
