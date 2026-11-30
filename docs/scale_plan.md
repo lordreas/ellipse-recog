@@ -1902,3 +1902,20 @@ check was not tried. The only clean rule stays the per-query tail rule: 24 of 81
 Hamming index does not pay at radius 19 of 64 bits. The frozen test on Hong Kong and VPAIR was not run.
 Reading of the lead: the vote from single corners brings the true place first (57 of 81 on the valley) but no rule
 tested can tell it from the best chance place; chance code matches clump on repeated structures.
+
+## 10.58 Descriptor study round 8 merged: tighter tolerances give nothing; the single-corner vote works on the full valley sequence (2026-11-30)
+
+[sat_desc.md](sat_desc.md) section 16 (agent "desc"; user decision of 2026-11-30: tighter bounds and the two cheap
+checks as the last steps on natural ground). The lead recounted the valley counts of part B1 from
+`results/ds-r8-r8s-AMvalley01-queries.csv`; the other numbers are the agent's recount.
+- Tighter tolerances (8-byte-code tuple variant, every 5th query, 625 km2): the position error of true corner
+  matches is 1.3-1.5 m (median) and 2.7-2.8 m (95 %), so the present bounds are already at the corner error. No
+  tighter side tolerance, direction tolerance or vote bin adds an answer; Hamming 25 adds 1 answer on the valley
+  but gives 1 wrong place and 1 control answer. Side tolerance 1.5 m is a speed option only (half the time, 2-3
+  answers fewer per flight).
+- Single-corner vote on all 405 valley queries (625 km2): per-query rule 149 found, two views alone 81, union
+  (causal) 185; 0 wrong, 0 control answers; true place first for 277. Tuple vote on the same queries: 108 / 112.
+  Learned baseline at 2,460 km2: 320. About 29 s per query (brute force).
+- Second geometric check on the single-corner lists (every 5th query): valley 27-30 found (per-query rule 24),
+  0 wrong, 0 control.
+- Not run: the frozen test on Hong Kong and VPAIR (the user's decision), the map of 2,460 km2.
