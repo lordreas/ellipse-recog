@@ -1474,3 +1474,27 @@ areas): every query corner (Harris, 30,000 per km2) against every map corner of 
 Query corners: those of rounds 3-4 (VPAIR: the set capped at 2,144 per image of round 4). Labels: found 10 m and 5
 deg, wrong place beyond 50 m. Reported beside: the tuple vote of rounds 3-4 and the learned baseline where they exist.
 Optional, last: AMvalley01 on the 2,460 km2 map, every 5th query, vote and list only. Locked flights stay closed.
+
+### 17.1 Results (`scripts/aerial/ds_r9_s.py`, `ds_r9.sh`, `ds_r9_doc.py`; per query `results/ds-r9-r9s-<flight>-queries.csv`)
+
+Found / near / wrong place (beyond 50 m) / no answer; control = answers on the control lists (one view, two views, causal). AMvalley01: the full-sequence run of section 16.3 (`r8s`). Time = median wall time per query (the GPU shared with other jobs).
+
+| Flight | True in 300 / first | One view (p 1e-7) | Two views alone | Causal union | Control | Time per query | Tuple vote, causal (round 3/4) | Learned baseline K = 100 |
+|---|---|---|---|---|---|---|---|---|
+| HKisland01 (212) | 101 / 68 | 2 / 0 / 1 / 209 | 21 / 0 / 0 / 191 | 23 / 0 / 1 / 188 | 0, 0, 0 | 17 s | 4 | 95 |
+| HKisland_GNSS01 (211) | 109 / 51 | 2 / 0 / 0 / 209 | 3 / 0 / 0 / 208 | 5 / 0 / 0 / 206 | 0, 0, 0 | 7 s | 1 | 113 |
+| VPAIR-even (156) | 107 / 87 | 39 / 0 / 0 / 117 | 68 / 0 / 0 / 88 | 73 / 0 / 0 / 83 | 0, 0, 0 | 86 s | 25 | 85 |
+| AMtown02 (240) | 217 / 213 | 164 / 0 / 0 / 76 | 179 / 0 / 0 / 61 | 199 / 0 / 0 / 41 | 0, 0, 0 | 24 s | 205 | 192 |
+| AMtown01-tune (204) | 204 / 202 | 180 / 2 / 0 / 22 | 131 / 1 / 0 / 72 | 190 / 2 / 0 / 12 | 0, 0, 0 | 24 s | 200 | - |
+| AMvalley01 (405) | 311 / 277 | 149 / 3 / 0 / 253 | 81 / 1 / 0 / 323 | 185 / 4 / 0 / 216 | 0, 0, 0 | 29 s | 112 | 320 |
+
+- **The list improves on every flight**; on HKisland the true place is in the best 300 for 101 and 109 queries (tuple
+  vote of round 4: 19 and 6), on VPAIR for 107 (30).
+- **The decision is the limit on HKisland:** the per-query rule accepts 2 and 2; the two-view rule adds 21 and 3. One
+  wrong place on HKisland01 (one view, so also causal): the frozen rule does not hold 0 wrong there. No control
+  answer on any flight.
+- VPAIR: 39 one view (tuple vote 22) and 73 causal (two views inside a segment), against 85 of the learned baseline.
+- Built-up ground on all queries: AMtown02 199 causal (tuple vote 205, baseline 192), AMtown01 tune 190 (tuple vote
+  200); the single-corner vote finds a little less than the tuple vote there.
+- Time: 7-29 s per query, VPAIR 86 s (2,100 corners per image against 29 M map corners), by brute force with the GPU
+  shared. The optional run of AMvalley01 at 2,460 km2 was not done (GPU time).
