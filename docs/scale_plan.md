@@ -1932,3 +1932,13 @@ Causal union, found / wrong (tuple vote with codes, causal; learned baseline K =
 - AMvalley01 (405, round 8): 185 / 0 (112; 320).
 0 control answers on every flight. True place in the best 300: HKisland 101 and 109, VPAIR 107 (tuple vote 19, 6,
 30). Deviation: the Hong Kong map is the 484 km2 box of round 4, not 625 km2. Not run: the valley at 2,460 km2.
+
+## 10.60 Cost study of the single-corner vote merged: 29 s to 0.59 s per query, same answers (2026-12-01)
+
+[sat_corner_cost.md](sat_corner_cost.md) (agent "cost"; summary table `results/ds-r10-summary.csv` read by the
+lead). Exact options, off by default, in `scripts/aerial/ds_r10_vote.py` (`--fused --f32 --ctl-reuse --dense`): one
+GPU kernel for the code test and the headings, bank in float32, control list from the same matches, bincount
+instead of a sort. AMvalley01, 405 queries, 625 km2: vote stage 29.0 s to 0.59 s (median), same counts as round 8
+(causal 185 found, 0 wrong, 0 control; first 277; best 300 311). The verification on the CPU (0.57 s) is unchanged,
+total about 1.2 s. Rejected: coarse-to-fine and thinned map (lose the list), strongest 250-400 query corners (199
+found on the valley but 2 control answers).
