@@ -1891,3 +1891,14 @@ go there is the user's decision. No agent is running; the next step waits for th
   queries).
 - Reading: single corners repair the vote on the valley; the decision rule is now the limit, because the tail it
   fits comes from a list chosen by the same code matches. A chance level from outside the list is needed.
+
+## 10.57 Descriptor study round 7 merged: no safe decision rule for the single-corner vote (2026-11-30)
+
+[sat_desc.md](sat_desc.md) section 15 (agent "desc"; summary table read by the lead). On the stored round-6 lists
+(every 5th query, 625 km2): a chance level from random poses and a binomial model both accept the first hypothesis
+of almost every control list (77-81 of 81 on the valley, all on the town flights), so they are unsafe; the
+agreement of two views alone accepts nothing on the subsample (no partner at that spacing); the second geometric
+check was not tried. The only clean rule stays the per-query tail rule: 24 of 81 on the valley (tuple vote 22). A
+Hamming index does not pay at radius 19 of 64 bits. The frozen test on Hong Kong and VPAIR was not run.
+Reading of the lead: the vote from single corners brings the true place first (57 of 81 on the valley) but no rule
+tested can tell it from the best chance place; chance code matches clump on repeated structures.
