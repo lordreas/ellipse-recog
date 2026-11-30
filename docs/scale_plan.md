@@ -1919,3 +1919,16 @@ checks as the last steps on natural ground). The lead recounted the valley count
 - Second geometric check on the single-corner lists (every 5th query): valley 27-30 found (per-query rule 24),
   0 wrong, 0 control.
 - Not run: the frozen test on Hong Kong and VPAIR (the user's decision), the map of 2,460 km2.
+
+## 10.59 Descriptor study round 9 merged: frozen test of the single-corner vote on all development flights (2026-11-30)
+
+[sat_desc.md](sat_desc.md) section 17 (protocol committed before the runs; user decision of 2026-11-30). Method
+frozen as round 8 part B1. The lead recounted the counts below from `results/ds-r9-r9s-<flight>-queries.csv`.
+Causal union, found / wrong (tuple vote with codes, causal; learned baseline K = 100):
+- HKisland01 (212, Hong Kong map of 484 km2): 23 / 1 (4; 95). The wrong place comes from the one-view rule.
+- HKisland_GNSS01 (211): 5 / 0 (1; 113).
+- VPAIR even segments (156): 73 / 0 (25; 85).
+- AMtown02 (240, 625 km2): 199 / 0 (205; 192). AMtown01 tune (204): 190 / 0 (200; -).
+- AMvalley01 (405, round 8): 185 / 0 (112; 320).
+0 control answers on every flight. True place in the best 300: HKisland 101 and 109, VPAIR 107 (tuple vote 19, 6,
+30). Deviation: the Hong Kong map is the 484 km2 box of round 4, not 625 km2. Not run: the valley at 2,460 km2.
