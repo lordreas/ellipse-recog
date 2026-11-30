@@ -96,6 +96,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--seq', required=True)
     ap.add_argument('--every', type=int, default=1, help='every n-th query (time)')
+    ap.add_argument('--name', default='r6s')
     a = ap.parse_args()
     from ellipse_recog.aerial import pieces as PC
     from ellipse_recog.aerial.pieces import PieceGrid
@@ -170,9 +171,9 @@ def main():
         if k % 25 == 0:
             print(f'  {a.seq} {k}/{nq} {time.time() - t0:.0f} s, {ms:.0f} ms', flush=True)
     for suf in ('', '-nim'):
-        np.savez(f'{D.RES}/ds-dev-hyp1000-r6s-{a.seq}{suf}.npz', frame=frames, **L[suf])
+        np.savez(f'{D.RES}/ds-dev-hyp1000-{a.name}-{a.seq}{suf}.npz', frame=frames, **L[suf])
     df = pd.DataFrame(rows)
-    df.to_csv(f'{D.RES}/ds-dev-r6s-{a.seq}-vote.csv', index=False)
+    df.to_csv(f'{D.RES}/ds-dev-{a.name}-{a.seq}-vote.csv', index=False)
     print(f'{a.seq}: true in the list {int((df.rank_tail >= 0).sum())}, first {int((df.rank_tail == 0).sum())}, '
           f'{df.ms.median():.0f} ms per query', flush=True)
 

@@ -1366,3 +1366,88 @@ place / no answer; control = answers on the control list:
   for small radii: at radius 19 (30% of the bits) 4 blocks of 16 bits need about 10,000 probes per code and bank and
   return about 280 map codes per probe at 625 km2, no better than the brute force; an index needs a radius of about 8
   bits or less, that is a longer or more specific code.
+
+## 16. Round 8: tighter tolerances and two cheap checks (AMtown01 tune, AMtown02, AMvalley01; 625 km2)
+
+User (2026-11-30): "Try tighter query bounds, perhaps we have been too lenient on the thresholds that we chose on lidar data. And you can also do the two cheap checks." Every 5th query as in rounds 6-7 (`DS_EVERY=5`), except B1. Scripts: `ds_r8.sh`, `ds_r8_err.py`, `ds_r8_table.py`, `ds_r8_check2.py`, `ds_r8_b1.sh`, `ds_r8_doc.py`; config variants `configs/aerial/ds/r8_<name>.toml` (one value changed in `configs/aerial/standard/single.toml`; defaults and the LiDAR configs unchanged).
+
+### 16.1 Reference: position error of true corner matches (ORACLE; `results/ds-r8-err.csv`)
+
+Nearest map corner within 3 m at the true pose, direction within 10 deg, code within Hamming 23 (30,000 corners per km2):
+
+| Flight | Matches | Median | 90% | 95% | Share within 1 m |
+|---|---|---|---|---|---|
+| AMtown01-tune | 6,367 | 1.31 m | 2.48 m | 2.73 m | 0.33 |
+| AMtown02 | 7,078 | 1.33 m | 2.47 m | 2.69 m | 0.33 |
+| AMvalley01 | 9,981 | 1.47 m | 2.58 m | 2.77 m | 0.28 |
+
+The true matches spread to about 2.7 m (95%; the 3 m search limit cuts the tail); half of them are more than 1.3-1.5 m off. The error of a side length of a triple is about 1.4 times that of a corner.
+
+### 16.2 Part A: one tolerance at a time on the 8-byte-code tuple variant (30,000 corners per km2; `results/ds-r8-sweep.csv`, per query `results/ds-r8-r8-<setting>-<seq>-queries.csv`)
+
+Signal / chance = votes of the best true bin over the votes of the best bin more than 50 m away (median). One view: per-query rule p = 1e-7; found / near / wrong place / no answer. Time = wall time per query with 2-4 jobs on the GPU.
+
+| Setting | Flight | Lookup candidates | Time per query | Signal / chance | True in 300 / first | One view | Control |
+|---|---|---|---|---|---|---|---|
+| today (side 2.5 m, direction 10 deg, bin 5 m / 10 deg, Hamming 27, count 2 m) | AMvalley01 (81) | 848 M | 13.6 s | 0.30 | 29 / 28 | 22 / 1 / 0 / 58 | 0 |
+|  | AMtown02 (48) | 5,085 M | 21.6 s | 1.05 | 42 / 42 | 36 / 0 / 0 / 12 | 0 |
+|  | AMtown01-tune (41) | 5,685 M | 22.6 s | 1.11 | 41 / 41 | 40 / 0 / 0 / 1 | 0 |
+| side tolerance 1.5 m | AMvalley01 (81) | 115 M | 7.6 s | 0.31 | 26 / 26 | 20 / 1 / 0 / 60 | 0 |
+|  | AMtown02 (48) | 743 M | 9.0 s | 1.06 | 41 / 41 | 33 / 0 / 0 / 15 | 0 |
+|  | AMtown01-tune (41) | 830 M | 9.3 s | 0.98 | 40 / 40 | 40 / 0 / 0 / 1 | 0 |
+| side tolerance 1.0 m | AMvalley01 (81) | 26 M | 6.4 s | 0.36 | 18 / 17 | 13 / 0 / 0 / 68 | 0 |
+|  | AMtown02 (48) | 163 M | 6.8 s | 1.19 | 38 / 37 | 31 / 1 / 0 / 16 | 0 |
+|  | AMtown01-tune (41) | 180 M | 6.9 s | 0.73 | 39 / 39 | 38 / 0 / 0 / 3 | 0 |
+| side tolerance 0.75 m | AMvalley01 (81) | 9 M | 5.9 s | 0.40 | 17 / 17 | 11 / 0 / 0 / 70 | 0 |
+|  | AMtown02 (48) | 51 M | 6.0 s | 0.83 | 34 / 33 | 28 / 0 / 0 / 20 | 0 |
+|  | AMtown01-tune (41) | 56 M | 6.1 s | 0.71 | 29 / 29 | 26 / 0 / 0 / 15 | 0 |
+| direction 7 deg | AMvalley01 (81) | 563 M | 11.9 s | 0.26 | 23 / 23 | 19 / 1 / 0 / 61 | 0 |
+|  | AMtown02 (48) | 3,812 M | 18.4 s | 0.70 | 41 / 39 | 35 / 0 / 0 / 13 | 0 |
+|  | AMtown01-tune (41) | 4,263 M | 18.9 s | 1.00 | 40 / 40 | 39 / 0 / 0 / 2 | 0 |
+| direction 5 deg | AMvalley01 (81) | 411 M | 9.6 s | 0.33 | 16 / 16 | 15 / 1 / 0 / 65 | 0 |
+|  | AMtown02 (48) | 3,076 M | 13.8 s | 0.74 | 41 / 40 | 33 / 0 / 0 / 15 | 0 |
+|  | AMtown01-tune (41) | 3,424 M | 14.4 s | 0.86 | 40 / 40 | 39 / 0 / 0 / 2 | 0 |
+| vote bin 3 m / 6 deg | AMvalley01 (81) | 848 M | 11.2 s | 0.35 | 24 / 23 | 19 / 2 / 0 / 60 | 0 |
+|  | AMtown02 (48) | 5,085 M | 15.4 s | 1.01 | 40 / 40 | 37 / 0 / 0 / 11 | 0 |
+|  | AMtown01-tune (41) | 5,685 M | 18.1 s | 0.86 | 41 / 41 | 40 / 0 / 0 / 1 | 0 |
+| vote bin 2 m / 4 deg | AMvalley01 (81) | 848 M | 10.9 s | 0.23 | 21 / 21 | 16 / 0 / 0 / 65 | 0 |
+|  | AMtown02 (48) | 5,085 M | 14.7 s | 0.96 | 40 / 40 | 34 / 0 / 0 / 14 | 0 |
+|  | AMtown01-tune (41) | 5,685 M | 18.2 s | 1.01 | 39 / 39 | 39 / 0 / 0 / 2 | 0 |
+| code test Hamming 25 | AMvalley01 (81) | 848 M | 10.9 s | 0.32 | 31 / 30 | 23 / 0 / 1 / 57 | 1 |
+|  | AMtown02 (48) | 5,085 M | 12.8 s | 1.01 | 44 / 44 | 37 / 0 / 0 / 11 | 0 |
+|  | AMtown01-tune (41) | 5,685 M | 17.9 s | 1.26 | 41 / 41 | 40 / 0 / 0 / 1 | 0 |
+| count radius 1.5 m | AMvalley01 (81) | 848 M | 13.6 s | 0.30 | 29 / 28 | 22 / 0 / 0 / 59 | 0 |
+|  | AMtown02 (48) | 5,085 M | 21.6 s | 1.05 | 42 / 42 | 35 / 0 / 0 / 13 | 0 |
+|  | AMtown01-tune (41) | 5,685 M | 22.6 s | 1.11 | 41 / 41 | 40 / 0 / 0 / 1 | 0 |
+
+- **No tighter bound gives more answers.** Valley found: today 22; side 1.5 / 1.0 / 0.75 m: 20, 13, 11; direction 7 / 5 deg: 19, 15; bins 3 m / 6 deg and 2 m / 4 deg: 19, 16; count radius 1.5 m: 22. The bounds sit at the corner error of 16.1: a tighter bound removes true votes as fast as chance votes (signal / chance stays 0.2-0.4 on the valley).
+- Hamming 25 in the code test: valley 31 in the best 300 (today 29) and 23 found, but 1 wrong place and 1 control answer: not safe.
+- **Time:** side 1.5 m cuts the lookup candidates 7 times and the time per query about 2 times (13.6 to 7.6 s on the valley) for 2-3 answers fewer per flight. No combination was run: no single step adds answers. The second geometric check is not part of this variant; it is tested in 16.3.
+
+### 16.3 Part B: the two cheap checks on the single-corner vote
+
+**B1. Two-view agreement on the full valley sequence** (all 405 queries, single-corner vote of 14.2 (run `r8s-AMvalley01`), code count, partner = an earlier query of the image motion chain; found / near / wrong / no answer; control = answers on the control lists):
+
+| Rule | AMvalley01 | Control answers |
+|---|---|---|
+| per-query rule p = 1e-7 (one view) | 149 / 3 / 0 / 253 | 0 |
+| two views alone (no score threshold) | 81 / 1 / 0 / 323 | 0 |
+| union (causal) | 185 / 4 / 0 / 216 | 0 |
+
+True place in the best 300: 311 of 405; first: 277.
+
+**B2. Second geometric check** (`aerial/check2.py`, defaults; score = binomial tail of its count at 1 m, `t1`) on the first and the best 10 hypotheses of the single-corner lists of 14.2 (every 5th query); threshold from the control lists only (tail rule 1e-3); `results/ds-r8-check2.csv`, `results/ds-r8-check2-summary.csv`:
+
+| Flight | Hypotheses checked | Threshold | Found / near / wrong | Control answers |
+|---|---|---|---|---|
+| AMvalley01 (81) | best 1 | 18.5 | 27 / 0 / 0 | 0 |
+| AMvalley01 (81) | best 10 | 18.6 | 30 / 0 / 0 | 0 |
+| AMtown02 (48) | best 1 | 23.6 | 34 / 0 / 0 | 0 |
+| AMtown02 (48) | best 10 | 32.3 | 30 / 0 / 0 | 0 |
+| AMtown01-tune (41) | best 1 | 28.2 | 32 / 0 / 0 | 0 |
+| AMtown01-tune (41) | best 10 | 31.8 | 31 / 0 / 0 | 0 |
+
+- **B1 gives a clear gain on the valley:** the single-corner vote on all 405 queries finds 149 with one view and 185 with the causal union, 0 wrong and 0 control answers; the tuple vote of round 3 on the same map and queries finds 108 and 112 (learned baseline at 2,460 km2: 320). The two-view agreement adds answers that the per-query rule refuses: on the full sequence the earlier partner exists (it did not on every 5th query, section 15).
+- B2: the second check on the single-corner lists finds a little more than the per-query rule on the same every-5th queries (valley 27 / 30 against 24), with 0 wrong and 0 control answers; on the town it finds about the same or fewer. Its threshold comes from the control lists of the same flight.
+- By the instruction of this round, the frozen test on HKisland and VPAIR is not run: B1 is the candidate for it (single-corner vote, code count, per-query rule 1e-7 or two views). Cost: about 29 s per valley query by brute force at 625 km2 (GPU shared).
+

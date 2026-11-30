@@ -227,6 +227,8 @@ def local_threshold(C, q, qd, qc, box, rng, keep=1 / 64):
 
 
 def cmd_rescore(a):
+    if a.rcount:                                       # round 8: count radius (default 2 m)
+        DS.R_COUNT = a.rcount
     from ds_rescore import tail
     from ellipse_recog.aerial.pieces import PieceGrid
     seq = DV.make_seq(a.seq)
@@ -329,7 +331,7 @@ def cmd_table(a):
     for c in ('one_view', 'causal'):
         out[f'{c}_outcome'] = np.where(~out[c], 'no answer', np.where(out.true_first, 'found',
                                                                        np.where(out.te > 15.0, 'wrong', 'near')))
-    name = f'ds-r6-{a.run}' if a.run.startswith('r6') else f'ds-r4-{a.run[3:]}' if a.run.startswith('r4-') else f'ds-r3-{a.run[3:] if a.run.startswith("r3-") else a.run}'
+    name = f'ds-r8-{a.run}' if a.run.startswith('r8') else f'ds-r6-{a.run}' if a.run.startswith('r6') else f'ds-r4-{a.run[3:]}' if a.run.startswith('r4-') else f'ds-r3-{a.run[3:] if a.run.startswith("r3-") else a.run}'
     out.to_csv(f'{D.RES}/{name}-queries.csv', index=False)
     print(a.run, out.one_view_outcome.value_counts().to_dict(), out.causal_outcome.value_counts().to_dict(),
           'control', int(out.control_causal.sum()), flush=True)
@@ -340,6 +342,7 @@ def main():
     ap.add_argument('cmd', choices=['mapcodes', 'qcodes', 'qdet', 'lists', 'rescore', 'decide', 'table'])
     ap.add_argument('--area', default='amtown')
     ap.add_argument('--dens', type=int, default=30000)
+    ap.add_argument('--rcount', type=float, default=0.0, help='rescore: count radius (m); 0 = 2 m')
     ap.add_argument('--qdet', default=None, help='query corners when they differ from the map detector --det')
     ap.add_argument('--name', default=None, help='qdet: name of the query corner set')
     ap.add_argument('--max-corners', type=int, default=0, help='qdet: at most this many corners per image')

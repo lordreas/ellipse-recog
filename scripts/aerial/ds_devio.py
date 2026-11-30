@@ -166,9 +166,10 @@ class DvSeq:
 
 
 def make_seq(name):
-    if name in FROZEN_TEST:
-        return DvSeq(name)
-    return BagSeq() if name == 'AMtown01-tune' else UavSeq(name)
+    seq = DvSeq(name) if name in FROZEN_TEST else BagSeq() if name == 'AMtown01-tune' else UavSeq(name)
+    if os.environ.get('DS_EVERY'):                     # rounds 6-8: every n-th query (the same subset in every tool)
+        seq.frames = np.asarray(seq.frames)[::int(os.environ['DS_EVERY'])]
+    return seq
 
 
 def flight_pieces(seq, meta) -> set:
