@@ -1451,3 +1451,26 @@ True place in the best 300: 311 of 405; first: 277.
 - B2: the second check on the single-corner lists finds a little more than the per-query rule on the same every-5th queries (valley 27 / 30 against 24), with 0 wrong and 0 control answers; on the town it finds about the same or fewer. Its threshold comes from the control lists of the same flight.
 - By the instruction of this round, the frozen test on HKisland and VPAIR is not run: B1 is the candidate for it (single-corner vote, code count, per-query rule 1e-7 or two views). Cost: about 29 s per valley query by brute force at 625 km2 (GPU shared).
 
+
+## 17. Round 9: frozen test of the single-corner vote on the other development flights
+
+### 17.0 Protocol (written and committed before the runs of this round)
+
+User (2026-11-30): "please run on the other datasets as well with the single corner method. on the dev sets you
+proposed". Method frozen as section 16.3 B1 (`scripts/aerial/ds_r6_s.py`, unchanged; driver `ds_r9_s.py` for the map
+areas): every query corner (Harris, 30,000 per km2) against every map corner of the box with Hamming distance at most
+19 of the 8-byte code, 4 headings per pair with the bank of each heading, bins of 5 m and 10 deg on two grids, tiles of
+2.5 km with 200 m margin, the best 1,000 bins; then the code count (1/64, AMtown01 thresholds), the per-query rule p =
+1e-7 (one view), the two-view rule with an earlier partner, the causal union. No parameter change, no threshold refit.
+
+| Flight | Queries | Map | Control |
+|---|---|---|---|
+| HKisland01 | 212 | `hkisland`, half 11,000 m (484 km2; the box of round 4) | the pieces that meet the flight box (round 4) |
+| HKisland_GNSS01 | 211 | the same | the same |
+| VPAIR even segments | 156 | `vpair`, fixed box (1,018 km2) | per query, the pieces within 400 m of the camera (round 4); two views only inside a segment |
+| AMtown02 | 240 (all) | AMtown 625 km2 (h12500) | the pieces that meet the flight box |
+| AMtown01 tune part | 204 (all) | the same | the same |
+
+Query corners: those of rounds 3-4 (VPAIR: the set capped at 2,144 per image of round 4). Labels: found 10 m and 5
+deg, wrong place beyond 50 m. Reported beside: the tuple vote of rounds 3-4 and the learned baseline where they exist.
+Optional, last: AMvalley01 on the 2,460 km2 map, every 5th query, vote and list only. Locked flights stay closed.
