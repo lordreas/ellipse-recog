@@ -13,6 +13,8 @@ builder of the mobile map.
 
 ## Summary
 
+**Round 5 (section 14), in short.** The near-vertical edges do not localise well against the TLS map with the unchanged engine: best edge row 118 of 1,294 (tuning) and 87 of 928 (validation) found, with 5 and 7 wrong places (both kinds, submaps, quads); with triples 0-16. Combined with the selective scale space (quads, submaps): 325 and 240 found (+15, +31 on the scale space alone) but 3 and 2 wrong places and 11 control answers. The round-3 rows stay the best (scale space 430 / 317, objects 440 / 298, triples, 0 wrong). Edge tuples are flat (positions at the ground height) and repeat along facades.
+
 **Round 4 (section 13), in short.** (1) The round-3 miss counts 768 / 37 / 670 were tuning plus validation;
 tuning alone: 864 missed = 433 refused with the true place on top + 17 lower + 414 not in the list. The ratio rule
 refuses them (true first hypotheses: ratio median 2.94; false and control: 1.47 or less at p90). The existing line
@@ -1089,6 +1091,159 @@ nearest point per cell; the Mid-70 fills its 70 deg field of view more densely w
 edges then come from neighbours in the image (or along the petal in time order), and the linking and the landmark
 rule stay the same.
 
+## 14. Round 5: end-to-end with the near-vertical edges
+
+Request of the lead (2026-12-01): the protocol of round 3 with the near-vertical edges of round 4. Front-ends:
+near-vertical curvature edges (`edges:curv`), near-vertical occlusion edges (`edges:occv`), both (`edges:vert`), and
+one combined front-end: curvature edges and the selective scale space as two landmark types in one map and one query
+(`comb:curv+ss`). The combination uses the existing type handling: `Landmarks.tag` (0 scale space, 1 edges), the map
+builder merges each type on its own (as for objects and corners in docs/spires_e2e.md) and the matching treats both
+types alike (tag weight 1); no new matching logic. Maps: the TLS virtual scans of the 5 m grid (virtual scans for
+single-scan queries, virtual 1 s submaps for submap queries), the mobile map as reference, the virtual-scan map of
+another site as control. Engine and methods unchanged (configs/spires/e2e.toml: `v3_quat_nb_q`, `ours_gpu_tri_comb`).
+
+- **No tolerance changed.** The bench error of the matched edges (0.31-0.38 m against the TLS, section 13.3) is
+  below that of the round-3 front-ends (0.40-0.56 m), and the hash and verification radii (0.8 m) and the fit radius
+  (0.5 m) were kept for them.
+- **The line direction is not used.** The kernel method has no attribute or feature check of landmark pairs (the
+  `feat` verification of core/types.py is not in the kernel path), and near-vertical segments differ by at most
+  20 deg in direction.
+- Queries, found / near / wrong place, control and misses as in round 3, misses per split as corrected in round 4.
+  Results `e2e/<split>/<front-end>_<cloud>_<form>_<method>.jsonl`; tables `e2e/doctables5.md` (`tls_e2e.py
+  doctables5`).
+
+TLS virtual scans, with the best rows of round 3 (submaps) beside them:
+
+| front-end | cloud | method | tuning, all | indoor | outdoor | validation, all | indoor | outdoor | control answers (tuning + validation) | engine ms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| edges:curv | scan | v3_quat_nb_q | 8 / 2 / 6 (1294) | 0 / 1 / 3 | 8 / 1 / 3 | 4 / 1 / 3 (928) | 0 / 1 / 0 | 4 / 0 / 3 | 7 of 2222 | 1.58 |
+| edges:curv | scan | ours_gpu_tri_comb | 2 / 0 / 0 (1294) | 0 / 0 / 0 | 2 / 0 / 0 | 1 / 0 / 0 (928) | 0 / 0 / 0 | 1 / 0 / 0 | 1 of 2222 | 1.32 |
+| edges:curv | sub | v3_quat_nb_q | 53 / 2 / 19 (1294) | 0 / 2 / 6 | 53 / 0 / 13 | 38 / 4 / 6 (928) | 5 / 1 / 4 | 33 / 3 / 2 | 25 of 2222 | 1.95 |
+| edges:curv | sub | ours_gpu_tri_comb | 6 / 0 / 0 (1294) | 0 / 0 / 0 | 6 / 0 / 0 | 7 / 0 / 0 (928) | 0 / 0 / 0 | 7 / 0 / 0 | 0 of 2222 | 4.02 |
+| edges:occv | scan | v3_quat_nb_q | 1 / 1 / 0 (1294) | 0 / 0 / 0 | 1 / 1 / 0 | 6 / 1 / 1 (928) | 6 / 1 / 1 | 0 / 0 / 0 | 2 of 2222 | 1.44 |
+| edges:occv | scan | ours_gpu_tri_comb | 0 / 0 / 0 (1294) | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 (928) | 0 / 0 / 0 | 0 / 0 / 0 | 0 of 2222 | 1.08 |
+| edges:occv | sub | v3_quat_nb_q | 24 / 0 / 1 (1294) | 1 / 0 / 1 | 23 / 0 / 0 | 14 / 4 / 1 (928) | 7 / 3 / 0 | 7 / 1 / 1 | 8 of 2222 | 1.52 |
+| edges:occv | sub | ours_gpu_tri_comb | 9 / 0 / 0 (1294) | 0 / 0 / 0 | 9 / 0 / 0 | 5 / 0 / 0 (928) | 1 / 0 / 0 | 4 / 0 / 0 | 0 of 2222 | 1.40 |
+| edges:vert | scan | v3_quat_nb_q | 44 / 2 / 1 (1294) | 0 / 0 / 0 | 44 / 2 / 1 | 25 / 6 / 0 (928) | 6 / 5 / 0 | 19 / 1 / 0 | 8 of 2222 | 1.69 |
+| edges:vert | scan | ours_gpu_tri_comb | 10 / 0 / 0 (1294) | 1 / 0 / 0 | 9 / 0 / 0 | 7 / 0 / 0 (928) | 2 / 0 / 0 | 5 / 0 / 0 | 0 of 2222 | 1.70 |
+| edges:vert | sub | v3_quat_nb_q | 118 / 8 / 5 (1294) | 3 / 2 / 0 | 115 / 6 / 5 | 87 / 6 / 7 (928) | 14 / 4 / 3 | 73 / 2 / 4 | 7 of 2222 | 2.12 |
+| edges:vert | sub | ours_gpu_tri_comb | 16 / 0 / 1 (1294) | 1 / 0 / 0 | 15 / 0 / 1 | 7 / 0 / 0 (928) | 3 / 0 / 0 | 4 / 0 / 0 | 0 of 2222 | 5.69 |
+| comb:curv+ss | scan | v3_quat_nb_q | 132 / 3 / 1 (1294) | 1 / 0 / 0 | 131 / 3 / 1 | 83 / 3 / 4 (928) | 23 / 3 / 1 | 60 / 0 / 3 | 2 of 2222 | 1.58 |
+| comb:curv+ss | scan | ours_gpu_tri_comb | 58 / 0 / 0 (1294) | 2 / 0 / 0 | 56 / 0 / 0 | 54 / 0 / 0 (928) | 14 / 0 / 0 | 40 / 0 / 0 | 0 of 2222 | 1.34 |
+| comb:curv+ss | sub | v3_quat_nb_q | 325 / 6 / 3 (1294) | 5 / 0 / 1 | 320 / 6 / 2 | 240 / 3 / 2 (928) | 47 / 1 / 1 | 193 / 2 / 1 | 11 of 2222 | 2.21 |
+| comb:curv+ss | sub | ours_gpu_tri_comb | 235 / 0 / 2 (1294) | 3 / 0 / 2 | 232 / 0 / 0 | 206 / 1 / 0 (928) | 44 / 1 / 0 | 162 / 0 / 0 | 1 of 2222 | 1.79 |
+| ss_tsdf@D030 (round 3) | sub | v3_quat_nb_q | 310 / 0 / 0 (1294) | 2 / 0 / 0 | 308 / 0 / 0 | 209 / 3 / 2 (928) | 35 / 1 / 2 | 174 / 2 / 0 | 0 of 2222 | 1.63 |
+| ss_tsdf@D030 (round 3) | sub | ours_gpu_tri_comb | 430 / 0 / 0 (1294) | 4 / 0 / 0 | 426 / 0 / 0 | 317 / 0 / 0 (928) | 54 / 0 / 0 | 263 / 0 / 0 | 0 of 2222 | 1.25 |
+| objects (round 3) | sub | v3_quat_nb_q | 150 / 2 / 0 (1294) | 1 / 0 / 0 | 149 / 2 / 0 | 97 / 3 / 0 (928) | 15 / 1 / 0 | 82 / 2 / 0 | 1 of 2222 | 1.47 |
+| objects (round 3) | sub | ours_gpu_tri_comb | 440 / 1 / 0 (1294) | 3 / 0 / 0 | 437 / 1 / 0 | 298 / 0 / 0 (928) | 23 / 0 / 0 | 275 / 0 / 0 | 0 of 2222 | 1.19 |
+
+The same queries against the mobile map (found: TLS virtual scans / mobile map):
+
+| front-end | cloud | method | tuning | validation |
+|---|---|---|---|---|
+| edges:curv | scan | v3_quat_nb_q | 8 / 38 | 4 / 27 |
+| edges:curv | scan | ours_gpu_tri_comb | 2 / 10 | 1 / 1 |
+| edges:curv | sub | v3_quat_nb_q | 48 / 91 | 38 / 73 |
+| edges:curv | sub | ours_gpu_tri_comb | 4 / 12 | 7 / 13 |
+| edges:occv | scan | v3_quat_nb_q | 1 / 30 | 6 / 36 |
+| edges:occv | scan | ours_gpu_tri_comb | 0 / 14 | 0 / 9 |
+| edges:occv | sub | v3_quat_nb_q | 20 / 119 | 14 / 109 |
+| edges:occv | sub | ours_gpu_tri_comb | 8 / 9 | 5 / 10 |
+| edges:vert | scan | v3_quat_nb_q | 44 / 81 | 25 / 95 |
+| edges:vert | scan | ours_gpu_tri_comb | 10 / 15 | 7 / 10 |
+| edges:vert | sub | v3_quat_nb_q | 109 / 157 | 87 / 162 |
+| edges:vert | sub | ours_gpu_tri_comb | 13 / 15 | 7 / 10 |
+| comb:curv+ss | scan | v3_quat_nb_q | 120 / 235 | 83 / 241 |
+| comb:curv+ss | scan | ours_gpu_tri_comb | 40 / 55 | 54 / 65 |
+| comb:curv+ss | sub | v3_quat_nb_q | 271 / 311 | 240 / 360 |
+| comb:curv+ss | sub | ours_gpu_tri_comb | 146 / 117 | 206 / 161 |
+| ss_tsdf@D030 | sub | v3_quat_nb_q | 252 / 438 | 209 / 451 |
+| ss_tsdf@D030 | sub | ours_gpu_tri_comb | 323 / 270 | 317 / 268 |
+| objects | sub | v3_quat_nb_q | 129 / 481 | 97 / 505 |
+| objects | sub | ours_gpu_tri_comb | 362 / 449 | 298 / 455 |
+
+Misses per split (unanswered queries; true place on top but refused / lower in the list / not in the list):
+
+| front-end | cloud | method | tuning | validation |
+|---|---|---|---|---|
+| edges:curv | scan | v3_quat_nb_q | 133 / 47 / 1098 | 95 / 26 / 799 |
+| edges:curv | scan | ours_gpu_tri_comb | 376 / 46 / 870 | 247 / 40 / 640 |
+| edges:curv | sub | v3_quat_nb_q | 229 / 36 / 955 | 138 / 32 / 710 |
+| edges:curv | sub | ours_gpu_tri_comb | 635 / 51 / 602 | 436 / 32 / 453 |
+| edges:occv | scan | v3_quat_nb_q | 128 / 37 / 1127 | 93 / 21 / 806 |
+| edges:occv | scan | ours_gpu_tri_comb | 352 / 59 / 883 | 256 / 34 / 638 |
+| edges:occv | sub | v3_quat_nb_q | 229 / 30 / 1010 | 159 / 26 / 724 |
+| edges:occv | sub | ours_gpu_tri_comb | 570 / 50 / 665 | 444 / 25 / 454 |
+| edges:vert | scan | v3_quat_nb_q | 231 / 31 / 985 | 144 / 30 / 723 |
+| edges:vert | scan | ours_gpu_tri_comb | 630 / 46 / 608 | 444 / 24 / 453 |
+| edges:vert | sub | v3_quat_nb_q | 314 / 28 / 821 | 211 / 24 / 593 |
+| edges:vert | sub | ours_gpu_tri_comb | 779 / 33 / 465 | 584 / 15 / 322 |
+| comb:curv+ss | scan | v3_quat_nb_q | 216 / 49 / 893 | 149 / 30 / 659 |
+| comb:curv+ss | scan | ours_gpu_tri_comb | 624 / 38 / 574 | 425 / 37 / 412 |
+| comb:curv+ss | sub | v3_quat_nb_q | 191 / 23 / 746 | 130 / 12 / 541 |
+| comb:curv+ss | sub | ours_gpu_tri_comb | 629 / 18 / 410 | 416 / 16 / 289 |
+| ss_tsdf@D030 | sub | v3_quat_nb_q | 125 / 18 / 841 | 108 / 12 / 594 |
+| ss_tsdf@D030 | sub | ours_gpu_tri_comb | 433 / 17 / 414 | 335 / 20 / 256 |
+| objects | sub | v3_quat_nb_q | 107 / 20 / 1015 | 72 / 6 / 750 |
+| objects | sub | ours_gpu_tri_comb | 227 / 21 / 605 | 195 / 19 / 416 |
+
+Error of the found answers and landmarks per query:
+
+| front-end | cloud | method | error | landmarks per query |
+|---|---|---|---|---|
+| edges:curv | scan | v3_quat_nb_q | 0.34, 1.10 (12) | 22 |
+| edges:curv | scan | ours_gpu_tri_comb | 0.22, 0.60 (3) | 22 |
+| edges:curv | sub | v3_quat_nb_q | 0.29, 0.63 (91) | 40 |
+| edges:curv | sub | ours_gpu_tri_comb | 0.35, 0.70 (13) | 40 |
+| edges:occv | scan | v3_quat_nb_q | 0.17, 0.69 (7) | 12 |
+| edges:occv | scan | ours_gpu_tri_comb | - | 12 |
+| edges:occv | sub | v3_quat_nb_q | 0.18, 0.61 (38) | 25 |
+| edges:occv | sub | ours_gpu_tri_comb | 0.17, 0.46 (14) | 25 |
+| edges:vert | scan | v3_quat_nb_q | 0.17, 0.62 (69) | 36 |
+| edges:vert | scan | ours_gpu_tri_comb | 0.17, 0.67 (17) | 36 |
+| edges:vert | sub | v3_quat_nb_q | 0.23, 0.60 (205) | 64 |
+| edges:vert | sub | ours_gpu_tri_comb | 0.22, 0.52 (23) | 64 |
+| comb:curv+ss | scan | v3_quat_nb_q | 0.19, 0.80 (215) | 41 |
+| comb:curv+ss | scan | ours_gpu_tri_comb | 0.14, 0.55 (112) | 41 |
+| comb:curv+ss | sub | v3_quat_nb_q | 0.19, 0.55 (565) | 103 |
+| comb:curv+ss | sub | ours_gpu_tri_comb | 0.16, 0.50 (441) | 103 |
+| ss_tsdf@D030 | sub | v3_quat_nb_q | 0.16, 0.68 (519) | 61 |
+| ss_tsdf@D030 | sub | ours_gpu_tri_comb | 0.14, 0.61 (747) | 61 |
+| objects | sub | v3_quat_nb_q | 0.22, 0.76 (247) | 47 |
+| objects | sub | ours_gpu_tri_comb | 0.16, 0.52 (738) | 47 |
+
+Map size per site:
+
+| front-end | map | landmarks | engine files (MB) |
+|---|---|---|---|
+| edges:curv | v5scan | 1,054 / 834 / 629 | 4.7 / 4.7 / 2.5 |
+| edges:curv | v5sub | 1,949 / 1,226 / 1,206 | 11.2 / 8.3 / 5.5 |
+| edges:occv | v5scan | 922 / 508 / 803 | 3.4 / 1.6 / 3.2 |
+| edges:occv | v5sub | 1,521 / 809 / 1,330 | 5.7 / 3.1 / 5.5 |
+| edges:vert | v5scan | 1,697 / 1,086 / 1,230 | 7.9 / 6.0 / 5.4 |
+| edges:vert | v5sub | 2,716 / 1,588 / 1,987 | 13.8 / 9.7 / 8.7 |
+| comb:curv+ss | v5scan | 2,130 / 1,511 / 1,470 | 10.9 / 8.7 / 7.4 |
+| comb:curv+ss | v5sub | 3,995 / 2,603 / 2,866 | 23.3 / 16.7 / 15.4 |
+
+**Reading.**
+1. **The edges alone localise poorly although the bench found them again well.** Best edge row: both near-vertical
+   kinds, submaps, quads: 118 of 1,294 found on tuning with 5 wrong places, 87 of 928 on validation with 7 wrong
+   (against 310 / 209 with 0 / 2 wrong for the selective scale space, and 440 / 298 with 0 wrong for objects with
+   triples). With triples the edges find 0-16. The curvature edges alone give up to 19 wrong places and 25 control
+   answers in a row (submaps, quads): the decision is no longer safe with them.
+2. **The true place is often on top but refused** (triples, submaps, both kinds: 779 of 1,277 missed queries on
+   tuning). A near-vertical edge gives its position at the ground height: the edges of a site lie near one surface
+   and many along straight facades (collinear, repeated window and door edges), so tuples of edges are flat and
+   repeat along a facade; true and false places get similar counts. The bench measures single landmarks; it does not
+   see this.
+3. **Combined with the scale space** (two types in one map, quads, submaps): 325 of 1,294 (+15 on the scale space
+   alone) and 240 of 928 (+31), but 3 and 2 wrong places and 11 control answers in 2,222 (scale space alone: 0, 2 and
+   0). With triples the combination loses (235 against 430; 206 against 317).
+4. The best TLS rows stay those of round 3: the selective scale space and the objects on the TLS virtual scans with
+   triples (430 / 317 and 440 / 298 found, 0 wrong places on tuning and validation).
+5. Time: 1.1-5.7 ms per query (engine, median); the slowest rows are edges on submaps with triples (4.0 and 5.7
+   ms).
+
 ## Code
 
 - New: [spires_tls.py](../src/ellipse_recog/spires_tls.py) (TLS reader, thinning, tiles, viewpoints, virtual
@@ -1102,6 +1257,8 @@ rule stay the same.
   `response`, `min_scale`, `nms_scale`, `gamma`, `max_points=None` (defaults keep round 1); bench command `vmap`
   (maps `v<spacing><scan|sub>`), evaluation maps `v5{cloud}` and `v3{cloud}`, selective variants `ss_*@D...`;
   tables `--round2`; figure `sweep_<split>.png`.
+- Round 5: `tls_e2e.py`: edge front-ends (`edges:curv`, `edges:occv`, `edges:vert`) and the combined front-end
+  `comb:curv+ss` (two landmark types with `Landmarks.tag`, merged per type), command `doctables5`.
 - Round 4: [range_edges.py](../src/ellipse_recog/landmarks/range_edges.py) (edge detector, new);
   `spires_tls.virtual_scan_torch(cells=True)` (rows and columns of a virtual scan); `tls_bench.py` (detector
   `edges`, variants `edges@c05`, `edges@c20`, evaluation names `edges:<part>`); `tls_e2e.py` commands `decision`,

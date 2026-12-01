@@ -71,51 +71,89 @@ def _save_map(name: str, lm, info: dict) -> None:
     (wd / '.built').write_text(json.dumps(dict(info, landmarks=len(lm), views=int(lm.obs_kf.max()) + 1), indent=1))
 
 
+# Round 5: a front-end of two landmark types in one map and one query (Landmarks.tag, merged per type as the map
+# builder does for objects and corners, docs/spires_e2e.md; the matching treats both types alike: tag weight 1)
+COMBOS = {'comb:curv+ss': (('ss_tsdf@D030', 0), ('edges:curv', 1))}
+
+
+def _parts(det: str):
+    return COMBOS.get(det, ((det, None),))
+
+
+def _merged(obs: list, n_views: int):
+    """Merge of the observations of every part (xyz, saliency, size, view) per part; the parts concatenated with
+    their tag (None for a single part)."""
+    from ellipse_recog.landmarks.map import merge
+    cols = {k: [] for k in ('xyz', 's', 'size', 'nobs', 'kf', 'owner', 'tag')}
+    off = 0
+    for (x, sal, size, view), tag in obs:
+        xyz, s_, sz, nobs, _, owner = merge(x, sal.astype(np.float64), size.astype(np.float64), {}, view,
+                                            MERGE_RADIUS, MIN_OBS)
+        cols['xyz'].append(xyz)
+        cols['s'].append(s_)
+        cols['size'].append(sz)
+        cols['nobs'].append(nobs)
+        cols['kf'].append(view)
+        cols['owner'].append(np.where(owner >= 0, owner + off, -1))
+        cols['tag'].append(np.full(len(xyz), 0 if tag is None else tag, np.int8))
+        off += len(xyz)
+    out = {k: np.concatenate(v) for k, v in cols.items()}
+    if obs[0][1] is None:
+        out['tag'] = None
+    return out
+
+
+def _landmark_map(m: dict, poses, det):
+    from ellipse_recog.landmarks.map import LandmarkMap
+    return LandmarkMap(m['xyz'], m['s'], m['size'], m['nobs'], {}, poses, det, m['kf'].astype(np.int32),
+                       m['owner'].astype(np.int32), m['tag'])
+
+
 def build_maps(dets) -> None:
-    from ellipse_recog.landmarks.map import LandmarkMap, merge
+    from ellipse_recog.landmarks.map import LandmarkMap
     d = B.items()
     T = B.truth()
     for det in dets:
         for site in (B.CC, B.KC, B.OQ):
-            # form A: the tile landmarks as they are; one view with the whole site
-            z = B.tls_map(det, site, 'tiles', full=True)
-            n = len(z['xyz'])
-            _save_map(map_name(det, 'A', site), LandmarkMap(
-                z['xyz'].astype(np.float64), np.abs(z['score']).astype(np.float64), z['size'].astype(np.float64),
-                np.ones(n, np.int64), {}, np.eye(4)[None], det, np.zeros(n, np.int32), np.arange(n, dtype=np.int32)),
-                dict(form='A', site=site, det=det))
+            # form A: the tile landmarks as they are; one view with the whole site (front-ends with a tile map)
+            z = B.tls_map(det, site, 'tiles', full=True) if det not in COMBOS else None
+            if z is not None:
+                n = len(z['xyz'])
+                _save_map(map_name(det, 'A', site), LandmarkMap(
+                    z['xyz'].astype(np.float64), np.abs(z['score']).astype(np.float64), z['size'].astype(np.float64),
+                    np.ones(n, np.int64), {}, np.eye(4)[None], det, np.zeros(n, np.int32),
+                    np.arange(n, dtype=np.int32)), dict(form='A', site=site, det=det))
             # form B: virtual scans (5 m grid), one view per virtual scan, merged by the map builder
             eyes = np.load(B.OUT / 'vscan' / f'{site}_grid5.npy')
+            poses = np.tile(np.eye(4), (len(eyes), 1, 1))
+            poses[:, :3, 3] = eyes
             for cloud in ('scan', 'sub'):
-                z = B.tls_map(det, site, f'v5{cloud}', full=True)
-                xyz, s, size, nobs, _, owner = merge(z['xyz'], np.abs(z['score']).astype(np.float64),
-                                                     z['size'].astype(np.float64), {}, z['view'], MERGE_RADIUS, MIN_OBS)
-                poses = np.tile(np.eye(4), (len(eyes), 1, 1))
-                poses[:, :3, 3] = eyes
-                _save_map(map_name(det, 'B', site, cloud), LandmarkMap(
-                    xyz, s, size, nobs, {}, poses, det, z['view'].astype(np.int32), owner.astype(np.int32)),
-                    dict(form='B', site=site, det=det, cloud=cloud))
+                obs = []
+                for part, tag in _parts(det):
+                    z = B.tls_map(part, site, f'v5{cloud}', full=True)
+                    obs.append(((z['xyz'], np.abs(z['score']), z['size'], z['view']), tag))
+                _save_map(map_name(det, 'B', site, cloud), _landmark_map(_merged(obs, len(eyes)), poses, det),
+                          dict(form='B', site=site, det=det, cloud=cloud))
         # form M: the mobile maps of round 1 (keyframes with their true poses)
         for mseq in sorted(set(B.MOBILE_MAP.values())):
             kfs = d[(d['sequence'] == mseq) & (d['role'] == 'map')]['uid'].tolist()
+            poses = np.stack([T[u] for u in kfs])
             for cloud in ('scan', 'sub'):
-                xs, sal, size, kf, poses = [], [], [], [], []
-                for k, u in enumerate(kfs):
-                    zz = B.load_lm(det, cloud, u)
-                    poses.append(T[u])
-                    if zz is None or not len(zz['xyz']):
-                        continue
-                    xs.append(zz['xyz'] @ T[u][:3, :3].T + T[u][:3, 3])
-                    sal.append(np.abs(zz['score']))
-                    size.append(zz['size'])
-                    kf.append(np.full(len(zz['xyz']), k))
-                obs_kf = np.concatenate(kf)
-                xyz, s, sz, nobs, _, owner = merge(np.concatenate(xs), np.concatenate(sal).astype(np.float64),
-                                                   np.concatenate(size).astype(np.float64), {}, obs_kf, MERGE_RADIUS,
-                                                   MIN_OBS)
-                _save_map(map_name(det, 'M', cloud=cloud, seq=mseq), LandmarkMap(
-                    xyz, s, sz, nobs, {}, np.stack(poses), det, obs_kf.astype(np.int32), owner.astype(np.int32)),
-                    dict(form='M', seq=mseq, det=det, cloud=cloud))
+                obs = []
+                for part, tag in _parts(det):
+                    xs, sal, size, kf = [], [], [], []
+                    for k, u in enumerate(kfs):
+                        zz = B.load_lm(part, cloud, u)
+                        if zz is None or not len(zz['xyz']):
+                            continue
+                        xs.append(zz['xyz'] @ T[u][:3, :3].T + T[u][:3, 3])
+                        sal.append(np.abs(zz['score']))
+                        size.append(zz['size'])
+                        kf.append(np.full(len(zz['xyz']), k))
+                    obs.append(((np.concatenate(xs), np.concatenate(sal), np.concatenate(size), np.concatenate(kf)),
+                                tag))
+                _save_map(map_name(det, 'M', cloud=cloud, seq=mseq), _landmark_map(_merged(obs, len(kfs)), poses, det),
+                          dict(form='M', seq=mseq, det=det, cloud=cloud))
         print(f'maps of {det} built', flush=True)
 
 
@@ -129,12 +167,20 @@ def queries(split: str) -> pd.DataFrame:
 
 
 def query_input(det: str, cloud: str, uid: str):
-    """Landmarks levelled with the IMU of the query and the levelling rotation (no ground truth)."""
+    """Landmarks levelled with the IMU of the query and the levelling rotation (no ground truth); a combined
+    front-end gives its parts with their tag."""
     from ellipse_recog.landmarks.base import Landmarks
-    z = B.load_lm(det, cloud, uid)
     R = B.level_rotation(np.load(B.OUT / 'chain' / f'{uid}.npz')['up'])
-    x = (np.asarray(z['xyz'], np.float64) @ R.T).astype(np.float32)
-    return Landmarks(x, np.abs(z['score']).astype(np.float32), z['size'].astype(np.float32), {}, det), R
+    xs, ss, zs, tags = [], [], [], []
+    for part, tag in _parts(det):
+        z = B.load_lm(part, cloud, uid)
+        xs.append(np.asarray(z['xyz'], np.float64) @ R.T)
+        ss.append(np.abs(z['score']))
+        zs.append(z['size'])
+        tags.append(np.full(len(z['xyz']), 0 if tag is None else tag, np.int8))
+    tag = np.concatenate(tags) if det in COMBOS else None
+    return Landmarks(np.concatenate(xs).astype(np.float32), np.concatenate(ss).astype(np.float32),
+                     np.concatenate(zs).astype(np.float32), {}, det, 0.0, tag), R
 
 
 def groups_for(form: str, Q: pd.DataFrame, det: str, cloud: str):
@@ -485,6 +531,80 @@ def cmd_visviews(a):
     pd.DataFrame(rows).to_csv(E2E / 'visviews.csv', index=False)
 
 
+DETS5 = ('edges:curv', 'edges:occv', 'edges:vert', 'comb:curv+ss')
+REF5 = (('ss_tsdf@D030', 'sub'), ('objects', 'sub'))
+
+
+def cmd_doctables5(a):
+    """Tables of round 5 (end-to-end with the near-vertical edges), from the stored result files."""
+    rows = [(det, cloud) for det in DETS5 for cloud in ('scan', 'sub')] + [(d, c) for d, c in REF5]
+    out = ['### TLS virtual scans (5 m grid): found / near / wrong place (queries in brackets)', '',
+           '| front-end | cloud | method | tuning, all | indoor | outdoor | validation, all | indoor | outdoor | '
+           'control answers (tuning + validation) | engine ms |', '|' + '---|' * 11]
+    for det, cloud in rows:
+        for mth in METHODS:
+            t, v = load('tune', det, cloud, 'B', mth), load('val', det, cloud, 'B', mth)
+            if t is None or v is None:
+                continue
+            ct, cv = load('tune', det, cloud, 'Bc', mth), load('val', det, cloud, 'Bc', mth)
+            parts = [f'{cell(x)} ({len(x)})' if i in (0, 3) else cell(x) for i, x in enumerate(
+                (t, t[t['env'] == 'indoor'], t[t['env'] == 'outdoor'], v, v[v['env'] == 'indoor'],
+                 v[v['env'] == 'outdoor']))]
+            ms = pd.concat([t, v])['t_backend_s'].median() * 1000
+            ref = ' (round 3)' if (det, cloud) in REF5 else ''
+            out.append(f"| {det}{ref} | {cloud} | {mth} | {' | '.join(parts)} | "
+                       f"{int(ct['est'].notna().sum() + cv['est'].notna().sum())} of {len(ct) + len(cv)} | {ms:.2f} |")
+    out += ['', '### Same queries (with a mobile map: tuning 1,102, validation 928), found: TLS virtual scans / mobile '
+            'map', '', '| front-end | cloud | method | tuning | validation |', '|---|---|---|---|---|']
+    for det, cloud in rows:
+        for mth in METHODS:
+            cs = []
+            for sp in ('tune', 'val'):
+                b, m = load(sp, det, cloud, 'B', mth), load(sp, det, cloud, 'M', mth)
+                if b is None or m is None:
+                    cs.append('-')
+                    continue
+                b = b[b['sequence'].isin(B.MOBILE_MAP)]
+                cs.append(f"{int((classify(b) == 'found').sum())} / {int((classify(m) == 'found').sum())}")
+            out.append(f'| {det} | {cloud} | {mth} | {cs[0]} | {cs[1]} |')
+    out += ['', '### Misses per split (TLS virtual scans; unanswered: true place on top refused / lower in the list / '
+            'not in the list)', '', '| front-end | cloud | method | tuning | validation |', '|---|---|---|---|---|']
+    for det, cloud in rows:
+        for mth in METHODS:
+            cs = []
+            for sp in ('tune', 'val'):
+                b = load(sp, det, cloud, 'B', mth)
+                cs.append('-' if b is None else ' / '.join(map(str, misses(b))))
+            out.append(f'| {det} | {cloud} | {mth} | {cs[0]} | {cs[1]} |')
+    out += ['', '### Error of the found answers (TLS virtual scans, tuning + validation; median m, deg; found) and '
+            'landmarks per query (median)', '', '| front-end | cloud | method | error | landmarks per query |',
+            '|---|---|---|---|---|']
+    for det, cloud in rows:
+        for mth in METHODS:
+            t, v = load('tune', det, cloud, 'B', mth), load('val', det, cloud, 'B', mth)
+            if t is None or v is None:
+                continue
+            d = pd.concat([t, v])
+            f = classify(d) == 'found'
+            err = f"{d.loc[f, 'te'].median():.2f}, {d.loc[f, 're'].median():.2f} ({int(f.sum())})" if f.any() else '-'
+            out.append(f"| {det} | {cloud} | {mth} | {err} | {d['n'].median():.0f} |")
+    out += ['', '### Map size per site (Christ Church / Keble College / Observatory Quarter): landmarks, engine files MB',
+            '', '| front-end | map | landmarks | engine files (MB) |', '|---|---|---|---|']
+    eng = work_root() / 'demos' / 'boreas' / 'engine'
+    for det in DETS5:
+        for tag in ('v5scan', 'v5sub'):
+            lms, mb = [], []
+            for site in (B.CC, B.KC, B.OQ):
+                name = f'{site}-{det}-{tag}'
+                info = json.loads((MAPS / name / '.built').read_text())
+                lms.append(f"{info['landmarks']:,}")
+                mb.append(f"{sum(f.stat().st_size for f in eng.glob(f'spires_tls-{name}-*')) / 1e6:.1f}")
+            out.append(f"| {det} | {tag} | {' / '.join(lms)} | {' / '.join(mb)} |")
+    txt = '\n'.join(out)
+    (E2E / 'doctables5.md').write_text(txt)
+    print(txt)
+
+
 def cmd_doctables4(a):
     """Tables of round 4 (items 1 and 2), from the stored result files."""
     out = ['### Misses of the best row per split (selective scale space, submaps, form B, triples)', '',
@@ -639,7 +759,7 @@ def cmd_mapcost(a):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('cmd', choices=['maps', 'run', 'report', 'mapcost', 'doctables', 'decision', 'visviews',
-                                    'doctables4'])
+                                    'doctables4', 'doctables5'])
     ap.add_argument('--dets', default=','.join(DETS))
     ap.add_argument('--det')
     ap.add_argument('--site')
@@ -658,7 +778,8 @@ def main():
         build_maps(a.dets.split(','))
     else:
         {'run': cmd_run, 'report': cmd_report, 'mapcost': cmd_mapcost, 'doctables': cmd_doctables,
-         'decision': cmd_decision, 'visviews': cmd_visviews, 'doctables4': cmd_doctables4}[a.cmd](a)
+         'decision': cmd_decision, 'visviews': cmd_visviews, 'doctables4': cmd_doctables4,
+         'doctables5': cmd_doctables5}[a.cmd](a)
 
 
 if __name__ == '__main__':
