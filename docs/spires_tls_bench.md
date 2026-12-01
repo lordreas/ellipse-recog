@@ -1,0 +1,508 @@
+# Landmarks found again between a hand-held LiDAR and the survey scanner map (Oxford Spires)
+
+Agent "spires-tls", 2026-12-01. User decision of 2026-12-01: a measurement bench for the share of landmarks that a
+detector finds again between a hand-held LiDAR (light detection and ranging) scan and the map of a terrestrial laser scanner (TLS, the survey
+scanner of each site), and five detectors measured on it. The purpose is a landmark that does not depend on the
+LiDAR type. No end-to-end localisation. Every number is measured in this session and recounted from the stored
+files (`data/work/demos/spires_tls/`, main checkout) by
+[tls_bench_tables.py](../scripts/spires/tls_bench_tables.py) before the commit.
+
+**ORACLE measurement.** The bench moves the landmarks of a query into the site frame with the true pose. No detector
+reads a pose. The true poses are read only by the bench (evaluation, chance poses, indoor label) and by the map
+builder of the mobile map.
+
+## Summary
+
+Numbers: development queries that are not validation (1,294 queries; 1,102 with a mobile map), 1 s submaps, 1 m,
+pooled. Found = share of the query landmarks with a map landmark within 1 m at the true pose; chance = the same at
+false poses; ratio = found / chance. The validation sequences (928 queries, run once at the end) give the same
+order of the detectors; their TLS ratios are 9-14% lower (corners 22%) (section 7).
+
+- **Relative to chance, the TLS map is as good as a mobile map for every detector.** On the same queries (within
+  2 m of the mobile map path) the TLS ratio divided by the mobile ratio is 0.99 (objects), 1.01 (corners), 1.27
+  (top-view corners), 1.60 (scale space, distance), 1.59 (scale space, occupancy), 1.16 (ellipsoids). **But fewer
+  landmarks are found again:** for example objects 22.5% against 89.9%, ellipsoids 26.8% against 86.9%. The TLS
+  map holds fewer landmarks near the queries, so its chance level drops by the same factor.
+- **Today's objects need a scan-like TLS input.** On TLS tiles they are found 20.6% (ratio 8.3), indoors only 4.7%
+  (the ground is the lowest point of the column, which is a lower floor under the Christ Church hall). On virtual
+  scans of the TLS cloud they are found 51.2% (ratio 8.4); the mobile map gives 54.4% (ratio 12.3).
+- **Best ratio against the TLS map: ellipsoids (lines and compact) 9.5** (26.6% found, 2.8% chance, 96 per
+  query), then objects 8.3 (20.6%, 2.5%, 46). Three-plane corners have a ratio of 70 and an error of 0.09 m but
+  a median of 0 per query (as on mobile maps, [extractor_planes.md](extractor_planes.md)).
+- **The dense detectors are found most often but are not selective.** Top-view corners 48.9% found at 10.7%
+  chance (ratio 4.6, 128 per query); scale space 40.0% at 8.1% (ratio 5.0, distance field) and 55.2% at 10.0%
+  (ratio 5.5, occupancy), at the cap of 600 per query. The distance field (the user's main idea) transfers best
+  between the sensors (TLS ratio / mobile ratio 1.6) but its absolute ratio stays at 5; no threshold made it
+  selective (section 4).
+- **Ellipsoids (items f and g).** The centre errors line up partly with the long axis: 43-61% of the error energy
+  lies along axis 1 (33% if isotropic). The fit "error^2 along an axis = alpha^2 s^2 + noise^2" gives alpha =
+  0.31-0.33 and noise 0.31-0.33 m against the TLS map, alpha = 0.36-0.38 and noise 0.22-0.29 m against a mobile
+  keyframe. The class does not survive the sensor change: mutual information of the class 0.03 bits (TLS) against
+  0.09-0.24 bits (mobile); 70-75% of the line and compact query landmarks have another class on the TLS side
+  (40-62% mobile). Rough usable bits per landmark: lines 1.3-2.6 bits against the TLS map (mostly the axis
+  direction, 5.5 deg median error), 5.4-7.4 bits between two mobile scans; compact ellipsoids and plane patches
+  below 1 bit (TLS).
+- **Time per scan** (one processor thread; graphics processor for d): objects 23 / 160 ms (scan / submap),
+  corners 93 / 467 ms, top-view corners 9 / 82 ms, ellipsoids 19 / 116 ms, scale space 55 / 82 ms (distance) and
+  41 / 71 ms (occupancy).
+
+Main table, submaps at 1 m (found % / chance % / ratio; landmarks per query, median):
+
+| Detector | landmarks per query | TLS map, tiles | TLS map, virtual scans | mobile map |
+|---|---|---|---|---|
+| a. objects (baseline) | 46 | 20.6 / 2.5 / 8.3 | 51.2 / 6.1 / 8.4 | 54.4 / 4.4 / 12.3 |
+| b. three-plane corners | 0 | 66.4 / 0.9 / 69.9 | 15.8 / 0.2 / 73.3 | 66.1 / 1.0 / 64.0 |
+| c. top-view corners | 128 | 48.9 / 10.7 / 4.6 | 45.6 / 7.4 / 6.2 | 63.9 / 14.5 / 4.4 |
+| d. scale space, distance | 600 | 40.0 / 8.1 / 5.0 | 86.0 / 25.3 / 3.4 | 68.5 / 18.8 / 3.6 |
+| d. scale space, occupancy | 600 | 55.2 / 10.0 / 5.5 | 81.2 / 22.6 / 3.6 | 68.5 / 18.1 / 3.8 |
+| e. ellipsoids, lines and compact | 96 | 26.6 / 2.8 / 9.5 | 40.2 / 3.9 / 10.3 | 56.1 / 6.0 / 9.3 |
+| e. ellipsoids, plane patches (separate row) | 353 | 39.7 / 6.1 / 6.5 | 69.9 / 9.7 / 7.2 | 67.8 / 12.0 / 5.7 |
+
+The mobile map column has fewer queries (1,102: not Observatory Quarter 01) and includes queries far from the map
+path; section 5.3 compares the same queries.
+
+## 1. Data
+
+**Source.** Oxford Spires (Oxford Dynamic Robot Systems group; Hugging Face repository
+`ori-drs/oxford_spires_dataset`; licence CC BY-NC-SA 4.0). Hand-held unit with a Hesai QT64 LiDAR (64 beams,
+104 deg vertical field of view, 10 Hz) and an inertial measurement unit (IMU). The TLS map of each site is a Leica
+RTC360 survey (registration reports: 44 set-ups at Christ Church, bundle error 5 mm). The ground-truth trajectories
+(`processed/trajectory/gt-tum.txt`) are in the frame of the TLS map of their site.
+
+**Download** ([download_tls.py](../scripts/spires/download_tls.py); anonymous, no token, generic client, 2 parallel
+files, resumable; 28.5 GB in about 10 min, to the external drive; nothing was refused, no login was asked for):
+
+| File | Size |
+|---|---|
+| TLS cloud, Christ Church (`ground_truth_map/christ-church/merged-cloud-1cm.pcd`, 114.0 million points) | 2.74 GB |
+| TLS cloud, Keble College (`merged-cloud-1cm.pcd`, 64.6 million points) | 1.55 GB |
+| TLS cloud, Observatory Quarter (`merged-clouds-1cm-no-colour.pcd`, 122.1 million points) | 1.95 GB |
+| Registration reports of the three sites (`FinalizeReport.pdf`) | 1.4 MB |
+| Raw LiDAR clouds (`raw/lidar-clouds.zip`): Christ Church 05, Keble College 02, 03, 04, 05, Observatory Quarter 01, 02 | 4.97, 2.17, 2.03, 4.62, 4.15, 2.14, 2.03 GB (22.1 GB) |
+| IMU (`raw/imu.csv`) of the same 7 sequences | 0.17 GB |
+
+Christ Church 02 and 03 were on disk (2026-11-19). The LOCKED sites (Blenheim Palace, Bodleian Library, New College)
+were not downloaded, not opened and not run. The registration reports hold no set-up positions; the individual
+set-up clouds (`individual_cloud_e57.zip`, 6-19 GB per site) were not downloaded.
+
+**Sites and sequences.** Environment from the dataset's project page; "indoor queries" from the bench label
+(section 2). Development sequences without ground truth: Christ Church 01 (removed by the authors), 04 and 06 (no
+trajectory), Keble College 01 (no ground truth). They are not used. Every development site has a TLS cloud.
+
+| Site | Sequence | Environment (project page) | Length | Role | Queries (indoor / outdoor) | Map keyframes |
+|---|---|---|---|---|---|---|
+| Christ Church | 2024-03-18-christ-church-02 | outdoor + indoor (proper) | 642 m | tuning | 312 (132 / 180) | 607 |
+| | 2024-03-18-christ-church-03 | indoor (proper) | 266 m | tuning | 129 (129 / 0) | 252 |
+| | 2024-03-20-christ-church-05 | outdoor + indoor (proper) | 816 m | **validation** | 397 (253 / 144) | - |
+| Keble College | 2024-03-12-keble-college-02 | outdoor + indoor (limited) | 294 m | tuning | 143 (30 / 113) | 280 |
+| | 2024-03-12-keble-college-03 | outdoor + indoor (limited) | 283 m | tuning | 138 (30 / 108) | 269 |
+| | 2024-03-12-keble-college-04 | outdoor | 783 m | tuning | 380 (0 / 380) | 739 |
+| | 2024-03-12-keble-college-05 | outdoor + indoor (limited) | 706 m | **validation** | 342 (56 / 286) | - |
+| Observatory Quarter | 2024-03-13-observatory-quarter-01 | outdoor | 397 m | tuning | 192 (0 / 192) | 375 |
+| | 2024-03-13-observatory-quarter-02 | outdoor | 393 m | **validation** | 189 (0 / 189) | - |
+
+Validation choice: per site the sequence that is not needed as a mobile map and, at Christ Church, the one of
+another day (2024-03-20). No parameter is tuned on a validation sequence; they were run once, at the end.
+
+**Checks of the frame** (bench side). At the true pose the sensor is 1.93 / 1.82 / 1.82 m (median) above the
+nearest TLS point below it (Christ Church / Keble College / Observatory Quarter); the TLS frame is the frame of the
+trajectories at all three sites, with z up. (The Observatory Quarter file has a rotated `VIEWPOINT` entry in its
+header; the points are not turned by it.)
+
+## 2. The bench
+
+Code: [tls_bench.py](../scripts/spires/tls_bench.py), [spires_tls.py](../src/ellipse_recog/spires_tls.py).
+
+- **Queries:** one per 2 m of travel of every sequence (true positions; the first and last second are skipped).
+  Two clouds per query: **one scan** (de-skewed with the gyro, `SpiresSequence.points`) and **a 1 s submap** (the
+  scans of the last second joined with scan-to-scan odometry by generalised iterative closest point (GICP), `spires_submap.chain`, as
+  [extractor_planes.md](extractor_planes.md)). Detectors that need a vertical get the cloud levelled with the IMU
+  gravity; their landmarks are turned back into the scan frame.
+- **TLS map, tiles (main TLS variant):** the TLS cloud is read in chunks through a memory map and thinned to 0.05 m
+  voxel centroids (Christ Church 17.2 million voxels in 39 s), then to 0.1 m (5.0 / 3.3 / 3.4 million points).
+  The detectors voxelise further (0.15 m), so per occupied voxel they see what a dense mobile cloud gives. The
+  0.1 m cloud is cut into tiles of 20 m with a margin of 6 m. A detector sees one tile; the landmarks inside the
+  20 m core are kept (each place of the site belongs to one core). There is no sensor in a tile: no range filter,
+  and the range slope of the object link is 0 (new option `Objects(link_slope=0)`).
+- **TLS map, virtual scans (variant):** a detector that needs a viewpoint (a ground below the sensor, a range link)
+  can see the TLS as a scan. Viewpoints: a 6 m grid; in a column of 0.5 m radius every flat surface with 2.2 m of
+  free space above it is a floor, the viewpoint is 1.2 m above it (259 / 154 / 104 viewpoints; the median query is
+  2.7-4.7 m from the nearest one). Virtual scan: the nearest TLS point in every beam cell of the QT64 pattern (64
+  rows over 104 deg, 0.3 deg in azimuth, 40 m). The detector runs with the mobile parameters; the landmarks of all
+  virtual scans are merged as the mobile map (below).
+- **Mobile map (reference):** the map keyframes (one per metre) of another development sequence of the site, each
+  processed as a query (same cloud kind), moved with their true poses and merged with the map builder of the
+  repository (`landmarks.map.merge`: 0.6 m, seen in at least 2 keyframes). Pairs: Christ Church 02 and 03 against
+  each other, Keble College 02 and 03 against each other, Keble 04 against 02; validation: Christ Church 05
+  against 02, Keble 05 against 04, Observatory Quarter 02 against 01. Observatory Quarter 01 has no mobile map in
+  the tuning set.
+- **Found:** share of the query landmarks with a map landmark within 0.5 / 1 / 2 m at the true pose (pooled over
+  all landmarks of the queries). **Chance:** the same share at 20 wrong poses per query, turned about the vertical
+  (uniform) and shifted horizontally by 3-20 m (a gravity-aware false pose; a 3D variant with a random rotation and
+  a 3D shift is in the stored tables). **Ratio = found / chance at 1 m (the main number).** Error: median distance
+  of the landmarks matched within 1 m.
+- **Indoor label:** a query is indoor if the TLS has at least 20 points (0.1 m cloud) in the vertical cylinder of
+  0.75 m radius from 1 to 30 m above the true sensor position, in sequences that the project page lists with indoor
+  parts; sequences listed as outdoor only, or indoor only, take that label. At Keble College the label also catches
+  arches and passages.
+
+## 3. The detectors
+
+Each detector is a front-end: it returns landmarks (`Landmarks`, and `landmark_set` gives the `LandmarkSet` of
+`core/types.py`), with no matching logic. New modules are not used by any method; every option is off by default.
+The same values are used on both sides; on the TLS side only the sensor terms are off (no range filter, link slope
+0).
+
+| Detector | Code | Input | Landmark |
+|---|---|---|---|
+| a. objects (baseline) | [objects.py](../src/ellipse_recog/landmarks/objects.py), frozen values of the quad and triple methods (footprint 4 m, extent 0.25 m, 6 voxels) | levelled | centroid of a compact cluster of non-ground points (ground: lowest point of 3 x 3 cells of 2 m) |
+| b. three-plane corners | [plane_corners.py](../src/ellipse_recog/landmarks/plane_corners.py), support and adjacency 1.6 m (`corners16`), hand-held range 1-60 m | scan frame (no vertical) | intersection of three large planes |
+| c. top-view corners | [topview_corners.py](../src/ellipse_recog/landmarks/topview_corners.py) (new) | levelled | Harris corner of an occupancy image of a height band |
+| d. 3D Gaussian scale space | [scale_space.py](../src/ellipse_recog/landmarks/scale_space.py) (new; graphics processor) | levelled | maximum of the normalised Laplacian over space and scale of a distance volume (`ss_tsdf`) or of the occupancy (`ss_occ`) |
+| e. ellipsoids | [ellipsoids.py](../src/ellipse_recog/landmarks/ellipsoids.py) (new) | scan frame (no vertical) | centre of a line or compact ellipsoid (`ell`); plane patches in a separate row (`ellplane`) |
+
+**c. Top-view corners.** Height above the local ground (the rule of today's objects). One occupancy image per band
+(0.5-2.0 m and 2.0-5.0 m above the ground) at 0.15 m per pixel; a pixel is 1 if a point falls into it (the point
+count is not used). Gaussian blur of 0.15 m. Harris response (OpenCV, window 5 pixels, aperture 3, k 0.04, as in
+the drone demo), divided by the response of an ideal corner (two walls of 0.3 m at a right angle). Local maxima
+above 0.3 (tuned; start value 0.1), radius suppression 1 m per band. Landmark: (x, y) of the pixel; z = ground under it + middle of the band.
+Range 1-40 m (hand-held).
+
+**d. 3D Gaussian scale space.** Occupancy volume at 0.15 m voxels (60 x 60 x 20 m around the sensor; the tile box
+on the TLS side). Field: the distance to the nearest occupied voxel, truncated at 0.5 m (tuned; start value 1 m; exact
+Euclidean distance by a separable transform over +-the truncation; not the point density, which differs strongly between the sensors), or the
+occupancy (0 / 1) for comparison. Gaussian scale space with 5 levels, sigma = 0.3, 0.42, 0.6, 0.85, 1.2 m. Response
+= Laplacian x sigma (distance; it has units of length) or - Laplacian x sigma^2 (occupancy): positive at surfaces.
+Key points: maxima over 3 x 3 x 3 voxels and the neighbouring levels (the first and the last level compare with
+their one neighbour: a thin pole has its strongest response at the finest level). Only surface points: the
+truncation itself makes maxima of the distance in free space (a shell at the truncation distance around every surface), so these are
+not used. At each key point the Hessian and its eigenvalues e1, e2, e3 (by magnitude): plane-like points
+(|e2| < 0.25 |e1|) are rejected; type blob (all three significant, one sign), line (|e3| < 0.25 |e1|; axis = the
+eigenvector of e3), junction (all three significant, mixed signs). Position refined by a quadratic fit per axis;
+characteristic size sigma x sqrt(3). Radius suppression 0.5 m, at most 600 points. On a synthetic pole of 3 m on a
+floor (test): with the distance field the key points are the top and the foot of the pole (blobs); with the
+occupancy they are line points along the pole (vertical axis) and a blob at the foot. Junctions did not occur on
+the real data (no mixed-sign Hessian at a surface maximum).
+
+**e. Ellipsoids** (segment ellipsoids of G3Reg, Qiao et al. 2023). Voxel centroids of 0.15 m (the covariances are
+then not weighted by the point density). Cells of 1 m: a cell with at least 8 centroids is planar if its thickness
+(square root of the smallest eigenvalue) is at most 0.05 m and its second spread at least 0.15 m. Plane segments:
+connected neighbouring planar cells with normals within 15 deg and centres within 0.1 m of each other's plane;
+bounded size: a segment is cut by cells of 4 m. Objects: the other centroids, without those within 0.1 m of the
+plane of a neighbouring planar cell, clustered with the present link (`planes.cluster3d`; 0.3 m + 0.06 m per metre
+of range on the hand-held side, 0 slope on the TLS side), 6 centroids at least, largest extent (4 standard
+deviations) 0.25-6 m. Every patch and object gives an ellipsoid (mean, covariance of its centroids). Class from
+the axis standard deviations s1 >= s2 >= s3: line if s2 < 0.35 s1, plane patch if s3 < 0.35 s2, compact otherwise.
+
+## 4. Tuning (development sequences that are not validation)
+
+Rule: the highest ratio at 1 m against the TLS map (tiles) on the 1 s submaps, the single scan as the tie-break,
+with a median of at least 20 landmarks per scan. Queries: the 1,294 tuning queries. One value changed at a time.
+Objects and corners keep their frozen values (they are the references).
+
+| Detector | Variant | landmarks per query, median (scan / submap) | ratio at 1 m (scan / submap) |
+|---|---|---|---|
+| c. top-view corners | start: min. response 0.1, 0.15 m pixels, 2 bands | 68 / 192 | 3.8 / 4.2 |
+| | **min. response 0.3 (chosen)** | 32 / 128 | **4.3 / 4.6** |
+| | min. response 0.05 | 95 / 220 | 3.6 / 4.0 |
+| | pixel 0.10 m / 0.20 m | 38 / 164; 143 / 220 | 3.9 / 4.2; 3.8 / 4.0 |
+| | 3 bands (0.5-1.5, 1.5-3, 3-6 m) | 80 / 247 | 3.9 / 4.4 |
+| d. scale space, distance | start: min. response 0.3, voxel 0.15 m, truncation 1 m | 600 / 600 | 3.8 / 4.4 |
+| | min. response 0.6 / 1.0 / 1.4 | 600 / 600; 385 / 210; 16 / 13 | 3.8 / 4.4; 3.3 / 4.6; 4.4 / 4.0 |
+| | voxel 0.10 m / 0.20 m | 600 / 600; 600 / 600 | 3.7 / 4.3; 3.9 / 4.4 |
+| | **truncation 0.5 m (chosen)** | 600 / 600 | **3.9 / 5.0** |
+| | truncation 2.0 m | 600 / 600 | 3.8 / 4.3 |
+| d. scale space, occupancy | **start: min. response 0.1 (kept)** | 114 / 600 | **4.6 / 5.5** |
+| | min. response 0.2 / 0.3 | 38 / 331; 9 / 111 | 4.4 / 5.5; 4.4 / 5.5 |
+| e. ellipsoids (line, compact) | **start: cells of 1 m (kept)** | 50 / 96 | **7.5 / 9.5** |
+| | cells of 0.5 m / 2 m | 56 / 172; 146 / 246 | 4.8 / 4.3; 4.5 / 5.3 |
+
+The chosen values raise the submap ratio by 10% (top view) and 14% (distance field); other cell sizes of the
+ellipsoids lower it by 44-55%. The detectors differ more than their tuned variants. The
+distance-field detector stays at the cap of 600 points in most queries: its responses are dense (every edge of the
+voxel surface), and a higher threshold removes good and bad points alike.
+
+## 5. Results on the development sequences (tuning set, 1,294 queries)
+
+Tables from `tables_tune.md`; per-query tables `eval/tune_<detector>_<cloud>_<map>.csv`. Detector names in the
+files: `objects`, `corners16`, `topview@r03`, `ss_tsdf@t05`, `ss_occ`, `ell`, `ellplane`.
+
+### 5.1 All queries (found % / chance % / ratio at 1 m)
+
+| Detector | cloud | landmarks per query, median | TLS map (tiles) | TLS map (virtual scans) | mobile map |
+|---|---|---|---|---|---|
+| a. objects | scan | 28 | 11.9 / 2.7 / 4.5 | 49.6 / 7.7 / 6.4 | 50.5 / 7.0 / 7.2 |
+| | submap | 46 | 20.6 / 2.5 / 8.3 | 51.2 / 6.1 / 8.4 | 54.4 / 4.4 / 12.3 |
+| b. corners | scan | 0 | 78.3 / 1.4 / 57.4 | 22.4 / 0.4 / 60.0 | 64.4 / 1.0 / 63.5 |
+| | submap | 0 | 66.4 / 0.9 / 69.9 | 15.8 / 0.2 / 73.3 | 66.1 / 1.0 / 64.0 |
+| c. top-view corners | scan | 32 | 53.4 / 12.5 / 4.3 | 52.2 / 8.6 / 6.1 | 60.9 / 11.0 / 5.5 |
+| | submap | 128 | 48.9 / 10.7 / 4.6 | 45.6 / 7.4 / 6.2 | 63.9 / 14.5 / 4.4 |
+| d. scale space, distance | scan | 600 | 31.6 / 8.1 / 3.9 | 88.8 / 30.8 / 2.9 | 67.4 / 21.2 / 3.2 |
+| | submap | 600 | 40.0 / 8.1 / 5.0 | 86.0 / 25.3 / 3.4 | 68.5 / 18.8 / 3.6 |
+| d. scale space, occupancy | scan | 114 | 63.9 / 14.0 / 4.6 | 83.3 / 25.2 / 3.3 | 64.4 / 16.0 / 4.0 |
+| | submap | 600 | 55.2 / 10.0 / 5.5 | 81.2 / 22.6 / 3.6 | 68.5 / 18.1 / 3.8 |
+| e. ellipsoids, lines and compact | scan | 50 | 21.5 / 2.9 / 7.5 | 36.6 / 4.3 / 8.5 | 53.2 / 5.6 / 9.6 |
+| | submap | 96 | 26.6 / 2.8 / 9.5 | 40.2 / 3.9 / 10.3 | 56.1 / 6.0 / 9.3 |
+| e. ellipsoids, plane patches | scan | 118 | 40.6 / 7.6 / 5.3 | 70.0 / 12.0 / 5.8 | 66.3 / 12.3 / 5.4 |
+| | submap | 353 | 39.7 / 6.1 / 6.5 | 69.9 / 9.7 / 7.2 | 67.8 / 12.0 / 5.7 |
+
+Map landmarks (tiles, Keble College): objects 1,238, corners 66, top-view corners 1,738, scale space 10,043 /
+8,795, ellipsoids 2,487 (plus 4,270 plane patches).
+
+### 5.2 Indoor and outdoor (submaps; found % / chance % / ratio at 1 m)
+
+321 indoor and 973 outdoor queries; with a mobile map 321 and 781.
+
+| Detector | env | landmarks per query | TLS map (tiles) | TLS map (virtual scans) | mobile map |
+|---|---|---|---|---|---|
+| a. objects | indoor | 28 | 4.7 / 0.9 / 5.5 | 31.7 / 5.3 / 5.9 | 72.9 / 10.5 / 6.9 |
+| | outdoor | 52 | 23.2 / 2.7 / 8.4 | 54.3 / 6.2 / 8.7 | 50.2 / 3.0 / 16.5 |
+| b. corners | indoor | 2 | 73.8 / 1.1 / 65.6 | 10.2 / 0.1 / 82.0 | 82.6 / 1.4 / 60.5 |
+| | outdoor | 0 | 56.1 / 0.7 / 79.3 | 23.5 / 0.3 / 69.0 | 30.8 / 0.3 / 96.7 |
+| c. top-view corners | indoor | 101 | 36.6 / 8.7 / 4.2 | 23.2 / 4.9 / 4.7 | 82.5 / 23.1 / 3.6 |
+| | outdoor | 144 | 51.4 / 11.1 / 4.6 | 50.3 / 7.9 / 6.4 | 58.7 / 12.2 / 4.8 |
+| d. scale space, distance | indoor | 548 | 36.7 / 8.0 / 4.6 | 82.0 / 21.6 / 3.8 | 85.9 / 24.9 / 3.5 |
+| | outdoor | 600 | 40.9 / 8.1 / 5.1 | 87.1 / 26.3 / 3.3 | 62.6 / 16.8 / 3.7 |
+| d. scale space, occupancy | indoor | 383 | 61.5 / 12.5 / 4.9 | 72.9 / 17.7 / 4.1 | 88.4 / 23.9 / 3.7 |
+| | outdoor | 600 | 53.6 / 9.4 / 5.7 | 83.2 / 23.7 / 3.5 | 62.4 / 16.4 / 3.8 |
+| e. ellipsoids | indoor | 49 | 18.6 / 2.8 / 6.6 | 19.3 / 3.1 / 6.2 | 73.4 / 11.9 / 6.2 |
+| | outdoor | 105 | 27.8 / 2.8 / 9.9 | 43.4 / 4.0 / 10.8 | 52.8 / 4.9 / 10.8 |
+| e. plane patches | indoor | 214 | 41.1 / 6.9 / 5.9 | 58.0 / 10.6 / 5.5 | 88.5 / 18.1 / 4.9 |
+| | outdoor | 382 | 39.4 / 5.9 / 6.6 | 72.3 / 9.5 / 7.6 | 62.7 / 10.5 / 6.0 |
+
+Single scans: `tables_tune.md`. Indoors the mobile maps are found more often (the indoor pairs are the Christ Church
+hall, walked twice on one day), and the TLS tiles fail for the objects (4.7%): their ground is the lowest TLS point of
+each 2 m column, which lies on a lower floor under the hall. The virtual scans see only the floor below the
+viewpoint (31.7%).
+
+### 5.3 Same queries: within 2 m of the mobile map path (568 queries; found % / chance % / ratio at 1 m)
+
+| Detector | cloud | TLS map (tiles) | TLS map (virtual scans) | mobile map | TLS ratio / mobile ratio |
+|---|---|---|---|---|---|
+| a. objects | scan | 12.7 / 1.9 / 6.9 | 44.2 / 5.9 / 7.5 | 85.5 / 10.9 / 7.8 | 0.88 |
+| | submap | 22.5 / 1.6 / 14.0 | 50.7 / 4.2 / 12.0 | 89.9 / 6.4 / 14.1 | 0.99 |
+| b. corners | scan | 82.0 / 1.6 / 50.6 | 16.0 / 0.4 / 45.6 | 82.8 / 1.4 / 60.6 | 0.84 |
+| | submap | 71.9 / 1.1 / 63.6 | 10.0 / 0.2 / 50.0 | 87.1 / 1.4 / 63.2 | 1.01 |
+| c. top-view corners | scan | 47.6 / 8.8 / 5.4 | 46.8 / 6.0 / 7.8 | 93.3 / 16.2 / 5.8 | 0.93 |
+| | submap | 44.1 / 7.6 / 5.8 | 41.6 / 5.4 / 7.8 | 96.6 / 21.1 / 4.6 | 1.27 |
+| d. scale space, distance | scan | 31.1 / 6.2 / 5.0 | 90.9 / 26.0 / 3.5 | 99.2 / 28.4 / 3.5 | 1.44 |
+| | submap | 40.4 / 6.4 / 6.3 | 88.2 / 21.5 / 4.1 | 98.8 / 25.1 / 3.9 | 1.60 |
+| d. scale space, occupancy | scan | 65.3 / 12.6 / 5.2 | 82.5 / 20.9 / 4.0 | 95.7 / 22.8 / 4.2 | 1.24 |
+| | submap | 53.6 / 8.1 / 6.6 | 79.9 / 18.7 / 4.3 | 99.3 / 24.1 / 4.1 | 1.59 |
+| e. ellipsoids | scan | 22.2 / 2.3 / 9.6 | 33.6 / 3.3 / 10.1 | 81.3 / 7.7 / 10.6 | 0.91 |
+| | submap | 26.8 / 2.2 / 12.1 | 38.2 / 3.1 / 12.5 | 86.9 / 8.3 / 10.4 | 1.16 |
+| e. plane patches | scan | 41.8 / 6.7 / 6.2 | 69.3 / 10.9 / 6.3 | 95.6 / 16.9 / 5.6 | 1.10 |
+| | submap | 39.9 / 5.1 / 7.9 | 69.0 / 8.4 / 8.2 | 98.6 / 16.0 / 6.2 | 1.28 |
+
+![Found / chance at 1 m, submaps, same queries](../data/work/demos/spires_tls/figures/ratio_tune.png)
+
+[ratio_tune.png](../data/work/demos/spires_tls/figures/ratio_tune.png): the ratio of the table above (submaps) per
+detector, TLS map (tiles) against mobile map, logarithmic axis.
+
+### 5.4 Radii and position error (TLS map, tiles; submaps)
+
+| Detector | found 0.5 / 1 / 2 m (%) | chance 0.5 / 1 / 2 m (%) | error of the matched landmarks (within 1 m), median |
+|---|---|---|---|
+| a. objects | 11.2 / 20.6 / 36.2 | 0.4 / 2.5 / 11.2 | 0.47 m |
+| b. corners | 61.8 / 66.4 / 70.5 | 0.1 / 0.9 / 4.7 | 0.09 m |
+| c. top-view corners | 24.1 / 48.9 / 75.6 | 2.2 / 10.7 / 31.7 | 0.51 m |
+| d. scale space, distance | 24.1 / 40.0 / 67.0 | 1.4 / 8.1 / 27.9 | 0.40 m |
+| d. scale space, occupancy | 29.7 / 55.2 / 77.3 | 1.9 / 10.0 / 30.0 | 0.47 m |
+| e. ellipsoids | 11.5 / 26.6 / 57.7 | 0.4 / 2.8 / 14.5 | 0.56 m |
+| e. plane patches | 12.5 / 39.7 / 86.8 | 1.0 / 6.1 / 28.0 | 0.65 m |
+
+At 0.5 m the ratios are higher (objects 27, ellipsoids 28, scale space 17 and 16, top-view corners 11, plane
+patches 13), at 2 m lower (2.4-4.0; corners 15). Except for the corners, the matched landmarks are 0.4-0.65 m from their TLS
+landmark: a centroid of a partly seen object, or a corner of a one-sided wall, moves with what each sensor sees.
+
+## 6. Ellipsoids: centre error along the axes (f) and attribute agreement (g)
+
+ORACLE. Pairs: mutual nearest ellipsoids (all classes) within 1 m at the true pose. Maps: the TLS tiles, and the
+nearest map keyframe of the mobile map sequence (one view, with its own shape covariances; "mobile"). Tables
+`ell_tune.md`, pairs `ell/tune_<cloud>_<map>.npz`. Axes 1-3 of the map ellipsoid, longest first; s = its axis
+standard deviation; e = centre error along an axis.
+
+### 6.1 Centre error along the axes (f; submaps)
+
+| Map | class (map) | pairs | median abs e1 / e2 / e3 (m) | p95 (95th percentile) abs e1 / e2 / e3 (m) | median e / s, axes 1 / 2 / 3 | p95 e / s | error energy on axis 1 | alpha | noise (m) |
+|---|---|---|---|---|---|---|---|---|---|
+| TLS | line | 52,160 | 0.31 / 0.25 / 0.09 | 0.80 / 0.74 / 0.57 | 0.48 / 1.75 / 3.63 | 2.0 / 15.4 / 92 | 0.48 | 0.31 | 0.33 |
+| | plane | 176,377 | 0.32 / 0.30 / 0.07 | 0.81 / 0.78 / 0.45 | 0.63 / 0.91 / 2.36 | 2.5 / 3.6 / 32 | 0.47 | 0.33 | 0.33 |
+| | compact | 24,690 | 0.26 / 0.22 / 0.16 | 0.75 / 0.68 / 0.57 | 0.57 / 0.88 / 1.17 | 2.8 / 4.7 / 8.0 | 0.43 | 0.33 | 0.31 |
+| mobile | line | 23,258 | 0.29 / 0.16 / 0.04 | 0.83 / 0.68 / 0.29 | 0.39 / 0.89 / 1.04 | 1.2 / 4.1 / 8.9 | 0.61 | 0.38 | 0.25 |
+| | plane | 114,072 | 0.30 / 0.26 / 0.04 | 0.79 / 0.75 / 0.24 | 0.61 / 0.81 / 1.09 | 2.3 / 3.1 / 7.4 | 0.52 | 0.37 | 0.29 |
+| | compact | 8,077 | 0.20 / 0.14 / 0.08 | 0.71 / 0.59 / 0.43 | 0.39 / 0.50 / 0.57 | 1.5 / 2.5 / 3.7 | 0.52 | 0.36 | 0.22 |
+
+alpha and noise: least squares of e_i^2 = alpha^2 s_i^2 + noise^2 over all pairs and the three axes. Single scans:
+alpha 0.29-0.33 and noise 0.32-0.33 m (TLS), alpha 0.27-0.36 and noise 0.23-0.29 m (mobile).
+
+![Centre error against axis size](../data/work/demos/spires_tls/figures/ellerr_tune.png)
+
+[ellerr_tune.png](../data/work/demos/spires_tls/figures/ellerr_tune.png): root mean square (RMS) centre error along an axis against
+the axis standard deviation of the map ellipsoid (submaps, TLS map), per class.
+
+**Reading.** The errors line up partly with the long axes: the share of the error energy on axis 1 is 0.43-0.48
+against the TLS and 0.52-0.61 against a mobile keyframe (0.33 if isotropic; for a line whose s1 is 3 times s2 the
+shape alone would give about 0.85). Along the short axes the errors (median 0.09-0.25 m against the TLS) are
+larger than the axis size (median e / s of 1.7-3.6 on axes 2 and 3 of lines). The RMS error grows with the axis size from about
+0.2-0.3 m at s = 0.03 m to 0.5 m at s = 1 m (figure). So a model "centre covariance = alpha^2 x shape covariance +
+noise" fits with **alpha of about 0.3 (0.31-0.33 TLS, 0.36-0.38 mobile) and an isotropic noise of 0.2-0.33 m**.
+The 1 m pair radius cuts the largest errors: alpha is a lower bound.
+
+### 6.2 Attribute agreement (g; submaps)
+
+Class confusion, rows = query class, columns = map class (pairs):
+
+| TLS map | line | plane | compact | | mobile map | line | plane | compact |
+|---|---|---|---|---|---|---|---|---|
+| line | 12,507 | 26,272 | 5,362 | | line | 8,483 | 13,449 | 1,302 |
+| plane | 36,620 | 142,788 | 14,273 | | plane | 13,620 | 97,037 | 3,499 |
+| compact | 3,033 | 7,317 | 5,055 | | compact | 1,155 | 3,586 | 3,276 |
+
+Agreement 63.3% (TLS) and 74.8% (mobile), dominated by plane patches; mutual information of the class 0.03 bits
+(TLS) and 0.09 bits (mobile; single scans 0.03 and 0.24). **Line and compact query landmarks with another class on
+the map side: 70.5% (TLS), 62.4% (mobile); single scans 74.7% and 39.7%.** A hash key that contains the class loses
+these landmarks.
+
+Pairs of the same class (ratio = query / map axis standard deviation, median and 10th-90th percentile; angle errors of the
+longest axis, median):
+
+| Map | class | pairs | ratio s1 | ratio s2 | ratio s3 | axis 1 angle | against the vertical | horizontal direction (pairs) | rough bits |
+|---|---|---|---|---|---|---|---|---|---|
+| TLS | line | 12,507 | 1.04 (0.61-2.61) | 1.12 (0.53-4.37) | 1.31 (0.43-9.65) | 5.5 deg | 3.3 deg | 2.5 deg (2,730) | 2.6 |
+| | plane | 142,788 | 1.00 (0.43-2.31) | 0.97 (0.43-2.09) | 1.18 (0.52-5.55) | 38.7 deg | 18.2 deg | 11.1 deg | 0.3 |
+| | compact | 5,055 | 1.01 (0.55-2.20) | 0.98 (0.50-2.16) | 0.88 (0.43-2.11) | 30.4 deg | 12.4 deg | 22.7 deg | 0.3 |
+| mobile | line | 8,483 | 1.00 (0.67-1.47) | 1.00 (0.60-1.66) | 1.00 (0.50-1.94) | 4.6 deg | 2.2 deg | 2.0 deg (2,604) | 5.4 |
+| | plane | 97,037 | 1.00 (0.51-1.99) | 1.00 (0.57-1.77) | 1.00 (0.54-1.84) | 33.4 deg | 14.2 deg | 9.7 deg | 0.6 |
+| | compact | 3,276 | 1.00 (0.65-1.52) | 1.00 (0.65-1.47) | 0.99 (0.58-1.61) | 20.1 deg | 9.9 deg | 8.5 deg | 1.7 |
+
+Rough bits: for each attribute, log2 of the spread of the map values (5th to 95th percentile) divided by twice the
+90th percentile of the disagreement, at least 0, summed over the three log axis sizes and, for lines and plane
+patches, the angle to the vertical and the horizontal direction (pairs with both axes at least 45 deg from the
+vertical). Single scans: lines 1.3 bits (TLS) and 7.4 bits (mobile), compact 0.6 and 2.1, plane patches 0.3 and 0.7.
+
+**Reading.** Between the two sensors, only the direction of a line is a usable attribute (axis error 5.5 deg,
+2-3 bits); its sizes spread by a factor of 2-10 (90th percentile), the class flips for 70% of the landmarks and gives 0.03 bits.
+Between two mobile scans the same attributes give 5-7 bits per line. For a sensor-independent hash key the shape
+class and the axis sizes are not usable; the line direction is.
+
+## 7. Validation (run once, at the end; 928 queries; submaps)
+
+Christ Church 05, Keble College 05, Observatory Quarter 02; frozen values. Tables `tables_val.md`, `ell_val.md`.
+
+| Detector | landmarks per query | TLS map (tiles) | TLS map (virtual scans) | mobile map | same queries (659): TLS ratio / mobile ratio |
+|---|---|---|---|---|---|
+| a. objects | 48 | 19.7 / 2.6 / 7.5 | 51.1 / 6.9 / 7.4 | 80.2 / 11.0 / 7.3 | 1.03 |
+| b. corners | 0 | 59.3 / 1.1 / 54.6 | 18.5 / 0.3 / 70.0 | 69.4 / 1.2 / 58.2 | 0.97 |
+| c. top-view corners | 131 | 53.2 / 13.1 / 4.1 | 46.3 / 8.3 / 5.6 | 83.8 / 27.9 / 3.0 | 1.36 |
+| d. scale space, distance | 600 | 38.7 / 8.9 / 4.3 | 85.1 / 27.6 / 3.1 | 83.6 / 30.7 / 2.7 | 1.58 |
+| d. scale space, occupancy | 582 | 55.5 / 11.3 / 4.9 | 80.6 / 24.4 / 3.3 | 85.3 / 29.0 / 2.9 | 1.74 |
+| e. ellipsoids | 93 | 26.1 / 3.1 / 8.3 | 39.0 / 4.1 / 9.4 | 82.6 / 12.2 / 6.8 | 1.22 |
+| e. plane patches | 342 | 40.3 / 6.9 / 5.9 | 69.6 / 10.6 / 6.6 | 87.5 / 19.5 / 4.5 | 1.33 |
+
+Indoor / outdoor (309 / 619 queries; TLS tiles, found % / chance % / ratio): objects 11.6 / 1.4 / 8.5 and 22.3 /
+3.0 / 7.4; top-view corners 54.1 / 15.1 / 3.6 and 52.8 / 12.3 / 4.3; scale space (distance) 34.5 / 9.0 / 3.8 and
+40.5 / 8.9 / 4.6; scale space (occupancy) 54.4 / 13.4 / 4.1 and 55.9 / 10.5 / 5.3; ellipsoids 19.4 / 3.3 / 5.8 and
+27.7 / 3.1 / 9.0. Mobile map indoors (Christ Church 05 against 02, another day): objects 42.6 / 7.1 / 6.0,
+ellipsoids 47.4 / 9.7 / 4.9.
+
+Ellipsoids (submaps): alpha 0.31-0.33, noise 0.31-0.33 m (TLS); alpha 0.34-0.38, noise 0.20-0.28 m (mobile);
+error energy on axis 1 0.44-0.48 (TLS), 0.54-0.64 (mobile); class mutual information 0.03 bits (TLS), 0.12 bits
+(mobile); line and compact landmarks with another map class 71.5% (TLS), 57.6% (mobile); rough bits of a line 2.4
+(TLS) and 6.1 (mobile).
+
+The validation keeps the order of the detectors by the TLS ratio (corners, ellipsoids, objects, plane patches,
+occupancy, distance, top view); the ratios are 9-14% lower than on the tuning set (corners 22%).
+
+## 8. Time per scan
+
+40 tuning queries, one after the other in one process. Processor detectors: one thread (`OMP_NUM_THREADS=1`),
+load average 4.7; scale space: graphics processor (RTX 5090, exclusive lock; warm-up run first; time includes the
+upload, the volume and the suppression on the processor). Medians (90th percentile):
+
+| Detector | one scan (median 60,000 points) | 1 s submap (median 663,000 points) |
+|---|---|---|
+| a. objects (processor) | 23 ms (31) | 160 ms (216) |
+| b. corners (processor) | 93 ms (105) | 467 ms (574) |
+| c. top-view corners (processor) | 9 ms (11) | 82 ms (109) |
+| d. scale space, distance (graphics processor) | 55 ms (57) | 82 ms (88) |
+| d. scale space, occupancy (graphics processor) | 41 ms (43) | 71 ms (77) |
+| e. ellipsoids (processor) | 19 ms (31) | 116 ms (190) |
+
+TLS side (tiles of 20 m plus 6 m margin, 0.1 m input; 99-135 tiles per site): median per tile 0.00-0.29 s; a
+whole site in 2-27 s per detector. Virtual scans: 517 in 69 s (2 processes).
+
+## 9. Reading
+
+1. **The sensor type is not the first problem; the input form is.** Relative to chance, every detector is found
+   again in the TLS map as well as in a mobile map (TLS ratio / mobile ratio 0.84-1.60 on the same queries;
+   validation 0.65-1.74). Detectors that assume a sensor (today's objects: a ground below, a range link) lose most
+   on the whole TLS cloud and recover on virtual scans (objects 20.6% to 51.2% found, ratio 8.3 to 8.4; indoors
+   4.7% to 31.7%).
+2. **The found fraction is the weak point.** Against the TLS tiles, the selective detectors are found 22-27% at 1 m
+   (objects, ellipsoids; submaps), against 87-90% on the same queries with a mobile map. A quad needs all four landmarks:
+   0.25^4 = 0.4% against 0.9^4 = 66%. The TLS map is not missing the places; it holds different landmarks (lower
+   chance by the same factor).
+3. **Ellipsoids (lines and compact) are the best new detector by ratio** (9.5 tiles, 10.3 virtual scans; validation
+   8.3 and 9.4), close to today's objects, with no vertical. Their attributes do not transfer: the class flips for
+   70% and the sizes spread by 2-10 x; only the line direction (5.5 deg) carries information.
+4. **The 3D Gaussian scale space (the main idea) transfers best but is not selective.** It is found again most
+   often among the non-corner detectors on the TLS tiles in occupancy form (55%), and its ratio against the TLS
+   is 1.6 times the mobile one; but at the cap of 600 points per query its chance level is 8-11%, so the ratio
+   stays at 5-5.5. The Laplacian of a voxelised field fires along every surface edge; the threshold removes good
+   and bad points alike (section 4). Not tried: the determinant of the Hessian (rejects edges), a pyramid with
+   larger scales, a minimum characteristic size.
+5. **Three-plane corners stay the most precise and selective landmark** (0.09 m error, ratio 55-70 against the
+   TLS) but remain too rare for tuples (median 0 per query).
+
+## 10. Not done, caveats
+
+- Validation and tuning are on three sites of one city, 2024-03; the LOCKED sites were not touched.
+- Chance poses are random wrong poses (turn about the vertical, 3-20 m shift), not the false candidates of the
+  engine. Ratios favour sparse detectors; the found fraction and the count matter for tuples too.
+- Pooled shares weight each query by its landmark count; the detectors at the cap of 600 points weight all queries
+  alike.
+- The indoor label counts arches and tree crowns over the sensor in mixed sequences (Keble College 02, 03, 05:
+  16-22% of the queries "indoor").
+- The mobile map pairs are on the same day except Christ Church 05 (validation); the TLS was not scanned during
+  the sequences (its registration report is dated 2024-08-07). Moved furniture and parked cars count as losses for
+  every map.
+- Viewpoints of the virtual scans come from a floor rule (259 / 154 / 104); 56-92% of the queries have one within
+  5 m. The TLS set-up positions were not used (only in the individual set-up files, not downloaded).
+- The ellipsoid pairs come from a 1 m mutual-nearest rule: errors above 1 m are cut (alpha is a lower bound), and
+  chance pairs (3-6% of the landmarks at 1 m) are included.
+- No end-to-end run (not asked). No change of the engine or of any default; the new detectors are not used by any
+  method.
+
+## Code
+
+- New: [spires_tls.py](../src/ellipse_recog/spires_tls.py) (TLS reader, thinning, tiles, viewpoints, virtual
+  scans, indoor label); [topview_corners.py](../src/ellipse_recog/landmarks/topview_corners.py),
+  [scale_space.py](../src/ellipse_recog/landmarks/scale_space.py),
+  [ellipsoids.py](../src/ellipse_recog/landmarks/ellipsoids.py) (front-ends, kinds of `make_extractor`; tuned
+  values of the bench: top-view `min_response=0.3`, scale space `trunc=0.5`; the module defaults are the start
+  values); [scripts/spires/](../scripts/spires/) (download, bench, tables, figures);
+  [test_tls_bench.py](../tests/test_tls_bench.py).
+- Changed: `landmarks/objects.py`: option `link_slope` (range slope of the cluster link; default 0.012 as before,
+  stored only when changed, so the cache key of the default is the same). `landmarks/planes.py`: a cloud without
+  any plane patch raised an `IndexError` (seen on small TLS tiles); it now gives no planes. No other change; the
+  reference numbers of today's objects and of the plane extractors do not change (tests pass).
+
+## Commands
+
+    export SPIRES_ROOT=<main checkout>/data/datasets/oxford_spires WORK_ROOT=<main checkout>/data/work
+    env -u PYTHONPATH HF_HUB_DISABLE_TELEMETRY=1 uv run python scripts/spires/download_tls.py $SPIRES_ROOT
+    B="scripts/tools/mem_run.sh 10 env -u PYTHONPATH OMP_NUM_THREADS=1 uv run python scripts/spires/tls_bench.py"
+    $B items; $B chains --workers 5
+    $B tls --site christ-church          # also keble-college, observatory-quarter
+    $B vscans --site christ-church --workers 2
+    $B extract --dets objects,corners16,topview@r03,ell --split tune --workers 5
+    scripts/tools/gpu_lock.sh shared $B extract --dets ss_tsdf@t05,ss_occ --split tune --workers 4
+    $B tlsmap --dets objects,corners16,topview@r03,ell --site christ-church --variant tiles --workers 3   # and vscan
+    scripts/tools/gpu_lock.sh shared $B tlsmap --dets ss_tsdf@t05,ss_occ --site christ-church --variant tiles
+    $B evaluate --dets objects,corners16,topview@r03,ss_tsdf@t05,ss_occ,ell,ellplane --split tune   # then val
+    $B ellcheck --split tune
+    $B timing --dets objects,corners16,topview@r03,ell --tag cpu
+    scripts/tools/gpu_lock.sh exclusive $B timing --dets ss_tsdf@t05,ss_occ --tag gpu
+    env -u PYTHONPATH uv run python scripts/spires/tls_bench_tables.py --split tune
+    env -u PYTHONPATH uv run python scripts/spires/tls_bench_fig.py --split tune

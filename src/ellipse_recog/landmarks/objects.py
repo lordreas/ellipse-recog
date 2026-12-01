@@ -245,12 +245,14 @@ class Objects(Extractor):
 
     def __init__(self, voxel=0.15, min_height=0.3, max_height=6.0, max_range=60.0, max_footprint=2.0,
                  min_extent_z=0.5, min_points=12, clip=False, clip_model='ViT-B-16', sam_model='facebook/sam-vit-base',
-                 position='centroid', cluster='euclidean', ground='grid', csf=None, min_range=2.5):
+                 position='centroid', cluster='euclidean', ground='grid', csf=None, min_range=2.5, link_slope=0.012):
         super().__init__(voxel=voxel, min_height=min_height, max_height=max_height, max_range=max_range,
                          max_footprint=max_footprint, min_extent_z=min_extent_z, min_points=min_points, clip=clip,
                          clip_model=clip_model if clip else None, sam_model=sam_model if clip else None)
         if float(min_range) != 2.5:                # horizontal minimum range (2.5 m: the vehicle body of Boreas); stored
             self.params['min_range'] = float(min_range)     # only when changed (docs/spires_e2e.md, hand-held sensor)
+        if float(link_slope) != 0.012:             # range slope of the cluster link; 0 for a cloud without a sensor
+            self.params['link_slope'] = float(link_slope)   # (TLS tiles, docs/spires_tls_bench.md); stored only when set
         if position != 'centroid':                 # keeps the cache key of the default unchanged
             self.params['position'] = position
         if cluster != 'euclidean':
@@ -294,7 +296,7 @@ class Objects(Extractor):
             v, lab = range_image_clusters(p, ring, P['voxel'])
         else:
             v = voxel_downsample(p, P['voxel'])
-            lab = cluster(v)
+            lab = cluster(v, slope=P.get('link_slope', 0.012))
         xyz, sal, size, geom, members = cluster_statistics(v, lab, P, gtree, ground_z)
         if not xyz:
             return Landmarks.empty(self.kind)

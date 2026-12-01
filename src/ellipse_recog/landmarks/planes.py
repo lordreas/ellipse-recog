@@ -241,8 +241,8 @@ def find_planes(points: np.ndarray, P: dict) -> PlaneSet:
     patch = grow_patches(v, normal, planar, idx, valid, P['angle_deg'], P['plane_dist'])
     cnt, c, nrm, ext, rms = patch_statistics(v, patch)
     large = (cnt >= P['min_plane_points']) & (ext[:, 1] >= P['min_plane_extent'])
-    new = np.full(len(cnt), -1, np.int64)
-    new[large] = np.arange(int(large.sum()))
+    new = np.full(max(len(cnt), 1), -1, np.int64)        # one entry at least: a cloud without any patch
+    new[:len(cnt)][large] = np.arange(int(large.sum()))
     surface = np.where(patch >= 0, new[np.maximum(patch, 0)], -1)
     # planar pieces of the large surfaces (the surfaces themselves where they are planar already)
     rng = np.random.default_rng(0)
@@ -258,8 +258,8 @@ def find_planes(points: np.ndarray, P: dict) -> PlaneSet:
             n_pieces += 1
     pc, pcen, pn, pext, prms = patch_statistics(v, plane)
     keep = (pc >= P['min_plane_points']) & (pext[:, 1] >= P['min_plane_extent'])
-    new = np.full(len(pc), -1, np.int64)
-    new[keep] = np.arange(int(keep.sum()))
+    new = np.full(max(len(pc), 1), -1, np.int64)         # one entry at least: a cloud without any large plane
+    new[:len(pc)][keep] = np.arange(int(keep.sum()))
     plane = np.where(plane >= 0, new[np.maximum(plane, 0)], -1)
     removed = surface >= 0
     on = np.flatnonzero(removed)
