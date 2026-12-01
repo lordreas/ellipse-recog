@@ -554,3 +554,42 @@ along the river and which over the built-up area was not checked (only block mea
 part of the same flight. The baseline needs 26 times the map storage of our method (section 6) and reads the
 satellite images at query time. The matching times of the run were measured on a shared but quiet GPU; they are
 lower than the estimate of section 6, whose processor was loaded by other agents.
+
+## 7. Retrieval with a search index against the map area
+
+Script `scripts/aerial/lr_index_timing.py`, output `results/lr-index-timing.json`, plot
+`fig/scaling/s1_times_baseline.png` (`sc_analyze.py s1base`). Same 20 tune queries as section 6 (every 10th, one
+warm-up), 24 rotated descriptors per query, best rotation per tile, best 300 tiles. Processor times: one thread
+unless stated, minimum of 3 runs per query, median over the queries, quiet machine (16 threads). PCA fitted on
+50,000 map tiles (500 per piece); the reduced descriptors are L2-normalised. KD tree: scipy `cKDTree`, exact
+k = 300 per rotation. HNSW: faiss `IndexHNSWFlat`, inner product, M = 32, efConstruction = 200, efSearch = 512
+(faiss-cpu through `uv run --with`, not a project dependency). The full descriptor fits in 10 GB of memory only up
+to 400 km2 (5.4 GB float32 at 160,000 tiles), so the processor trace of the full descriptor stops there. Fit:
+time = c A^p over the map sizes (log-log least squares), c in ms at 1 km2. Recall: share of the exact best
+100 / 300 tiles (full descriptor) among the best 100 / 300 of the method.
+
+| Trace | 25 km2 | 2,460 km2 | c (ms) | p | Recall 100 / 300 at 25 / 2,460 km2 | Build, size at 2,460 km2 |
+|---|---|---|---|---|---|---|
+| Exhaustive, full descriptor, GPU (section 6) | 0.22 ms | 10.2 ms | 0.0117 | 0.85 | 1 / 1 | - , 16.6 GB (float16) |
+| Exhaustive, full descriptor, processor, 1 thread (25-400 km2) | 37 ms | 677 ms at 400 km2 | 1.26 | 1.05 | 1 / 1 | - |
+| Exhaustive, full descriptor, processor, 16 threads (25-400 km2) | 9.8 ms | 177 ms at 400 km2 | 0.335 | 1.06 | 1 / 1 | - |
+| Exhaustive, PCA 256, processor, 1 thread | 1.7 ms | 160 ms | 0.053 | 1.02 | 0.68 / 0.84, 0.36 / 0.43 | - , 1.0 GB |
+| Exhaustive, PCA 256, processor, 16 threads | 0.40 ms | 42 ms | 0.0098 | 1.05 | as above | - |
+| KD tree, PCA 32 | 1.7 ms | 28 ms | 0.193 | 0.61 | 0.41 / 0.72, 0.03 / 0.06 | 0.5 s, 0.39 GB |
+| KD tree, PCA 128 | 4.3 ms | 1,431 ms | 0.0295 | 1.36 | 0.60 / 0.82, 0.20 / 0.28 | 2.1 s, 1.14 GB |
+| HNSW, PCA 256 | 3.7 ms | 9.0 ms | 1.76 | 0.20 | 0.68 / 0.84, 0.36 / 0.43 | 67 s (16 threads), 1.28 GB |
+| Baseline total, K = 100 (crops + descriptors + GPU retrieval + 100 x 38 ms) | 3.84 s | 3.85 s | 3,829 | 0.00 | - | - |
+| Our method, total (S1, docs/sat_scaling.md) | 28 ms | 3.06 s | 1.02 | 1.02 | - | - |
+
+- **The KD tree does not give a logarithmic law.** In 128 dimensions it is slower than a linear scan (p = 1.36;
+  1.4 s at 2,460 km2 against 160 ms for the exhaustive scan of the same tiles in 256 dimensions). In 32 dimensions
+  p = 0.61, but the PCA loses the neighbours: 3% of the exact best 100 at 2,460 km2.
+- **The graph index (HNSW) is near logarithmic** (p = 0.20, 9 ms at 2,460 km2, one thread). It returns the same
+  tiles as the exhaustive scan in its own 256-dimension space; all its loss comes from the PCA.
+- **The PCA to 256 dimensions loses most of the exact list on the large map:** 36% of the exact best 100 and 43% of
+  the best 300 at 2,460 km2 (60% of the variance of the sample is kept). Whether the true tile stays in the list was
+  not measured (no truth read). An HNSW on the full descriptor (16.6 GB) does not fit in 10 GB of memory.
+- The exhaustive GPU search costs 10 ms at 2,460 km2; the baseline total is fixed by the matching of 100 tiles
+  (3.8 s). The retrieval is not the cost of the baseline at these map sizes; on the processor the full exhaustive
+  scan grows linearly; extrapolated to 2,460 km2 it would take about 4.5 s with one thread and 1.3 s with 16 threads.
+- Sizes: KD tree data, index order and nodes (nodes estimated at 128 bytes each); HNSW the serialised faiss index.

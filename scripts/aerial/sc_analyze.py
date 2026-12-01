@@ -190,6 +190,44 @@ def plots_s1(D, M, S, SA):
     plt.close(fig)
 
 
+def s1base():
+    """s1_times.png with the retrieval of the learned baseline (results/lr-timing-megaloc.json, GPU;
+    results/lr-index-timing.json, processor) and the baseline total with K = 100 (crops + descriptors + exhaustive
+    GPU retrieval + 100 tiles of SuperPoint + LightGlue at 38 ms). Equal aspect: one decade has the same length on
+    both axes."""
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    D = pd.read_csv(f'{RES}/sc-s1-queries.csv')
+    M = pd.read_csv(f'{RES}/sc-s1-maps.csv').set_index('P')
+    S = D[D.timing_subset == 1].groupby('P').median(numeric_only=True)
+    A = M.loc[S.index, 'area_km2'].values
+    g = json.load(open(f'{RES}/lr-timing-megaloc.json'))
+    ix = json.load(open(f'{RES}/lr-index-timing.json'))
+    sizes = [1, 4, 9, 16, 25, 49, 100]
+    Ab = np.array([int(k) for k in ix['sizes']], float)
+    gpu = np.array([g['ms_median'][f'ret_{P}'] for P in sizes]) / 1e3
+    kd = np.array([v['ms_median']['kd128'] for v in ix['sizes'].values()]) / 1e3
+    hn = np.array([v['ms_median']['hnsw256'] for v in ix['sizes'].values()]) / 1e3
+    tot = gpu + (g['ms_median']['crop'] + g['ms_median']['desc'] + 100 * 38.0) / 1e3
+    fig, ax = plt.subplots(figsize=(9, 11))
+    for gname in list(GROUPS) + ['total']:
+        key = gname.replace(' ', '_')
+        ax.loglog(A, S[f'tmin_{key}_ms'].values / 1e3, 'o-' if gname != 'total' else 'ks-', label=gname)
+    ax.loglog(Ab, gpu, 'v--', color='tab:cyan', label='baseline: retrieval, exhaustive (GPU)')
+    ax.loglog(Ab, kd, '^--', color='darkred', label='baseline: retrieval, KD tree, 128 dim. (1 thread)')
+    ax.loglog(Ab, hn, 'D--', color='navy', label='baseline: retrieval, HNSW, 256 dim. (1 thread)')
+    ax.loglog(Ab, tot, 'ks--', mfc='none', label='baseline: total, K = 100')
+    ax.set_aspect('equal')
+    ax.set_xlabel('map area (km2)')
+    ax.set_ylabel('time per query (s)')
+    ax.set_title('Time per query against the map area: our method and the learned baseline')
+    ax.legend(fontsize=8, loc='upper left', bbox_to_anchor=(1.02, 1.0))
+    fig.tight_layout()
+    fig.savefig(f'{FIG}/s1_times_baseline.png', dpi=120, bbox_inches='tight')
+    plt.close(fig)
+
+
 def s2():
     meta, Z = load_all()
     stages = list(Z[44]['stages'])
@@ -659,4 +697,4 @@ def s4():
 
 
 if __name__ == '__main__':
-    {'s1': s1, 's2': s2, 's3': s3, 's3lists': s3lists, 's4b': s4b, 's4': s4, 'p4': p4}[sys.argv[1]]()
+    {'s1': s1, 's1base': s1base, 's2': s2, 's3': s3, 's3lists': s3lists, 's4b': s4b, 's4': s4, 'p4': p4}[sys.argv[1]]()
