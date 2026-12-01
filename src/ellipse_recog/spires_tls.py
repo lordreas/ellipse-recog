@@ -169,7 +169,7 @@ def virtual_scan(p: np.ndarray, tree, eye: np.ndarray, max_range: float = 60.0, 
 
 
 def virtual_scan_torch(P, eye: np.ndarray, max_range: float = 60.0, min_range: float = 0.5, rows: int = 64,
-                       el_deg: tuple[float, float] = (-52.1, 52.1), az_step_deg: float = 0.3) -> np.ndarray:
+                       el_deg: tuple[float, float] = (-52.1, 52.1), az_step_deg: float = 0.3, cells: bool = False):
     """:func:`virtual_scan` on the graphics processor: ``P`` is the whole site cloud as an (N, 3) float32 tensor.
     The nearest point of every beam cell wins (range image with the QT64 pattern: one point per beam and azimuth
     step, which is also the density of a QT64 scan). Points (M, 3) relative to ``eye`` (site axes)."""
@@ -190,7 +190,10 @@ def virtual_scan_torch(P, eye: np.ndarray, max_range: float = 60.0, min_range: f
     best = torch.full((rows * ncol,), torch.iinfo(torch.int64).max, dtype=torch.int64, device=P.device)
     best.scatter_reduce_(0, cell, key, reduce='amin')
     best = best[best != torch.iinfo(torch.int64).max]
-    return d[best & 0xFFFFFFFF].double().cpu().numpy()
+    sel = best & 0xFFFFFFFF
+    if cells:                                    # also the beam row and the azimuth column of every point
+        return (d[sel].double().cpu().numpy(), row[ok][sel].cpu().numpy(), col[ok][sel].cpu().numpy())
+    return d[sel].double().cpu().numpy()
 
 
 def virtual_submap(P, eye: np.ndarray, n: int = 5, length: float = 1.0, **kw) -> np.ndarray:

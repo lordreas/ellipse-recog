@@ -115,6 +115,32 @@ def test_scale_space_doh_selective():
     assert np.linalg.norm(x[np.argmax(r), :2] - [3.0, 3.0]) < 1.0
 
 
+def test_range_edges_pole_in_front_of_a_wall():
+    from ellipse_recog.landmarks.range_edges import RangeEdges
+    pts, rows = [], []
+    for k, el in enumerate(np.radians(np.linspace(-15, 15, 16))):
+        for az in np.radians(np.arange(-30, 30, 0.3)):
+            d = np.array([np.cos(el) * np.cos(az), np.cos(el) * np.sin(az), np.sin(el)])
+            # pole: vertical cylinder of 0.2 m radius at (5, 0) from z = -1.5 to 2; wall: x = 10; floor: z = -1.5
+            a, b = d[0] ** 2 + d[1] ** 2, -2 * 5 * d[0]
+            disc = b * b - 4 * a * (25 - 0.04)
+            hits = []
+            if disc >= 0:
+                t = (-b - np.sqrt(disc)) / (2 * a)
+                if -1.5 <= t * d[2] <= 2.0:
+                    hits.append(t)
+            hits.append(10 / d[0])
+            if d[2] < 0:
+                hits.append(-1.5 / d[2])
+            pts.append(min(hits) * d)
+            rows.append(k)
+    p = np.array(pts)
+    x, dr, kind, ln = RangeEdges(min_range=0.5).run([(p, np.array(rows), None, np.eye(4))], np.eye(3))
+    occv = x[kind == 0]
+    assert len(occv) >= 1
+    assert np.linalg.norm(occv[:, :2] - [5.0, 0.0], axis=1).min() < 0.4        # the pole silhouette, foreground side
+
+
 def test_virtual_scan_keeps_the_nearest():
     from scipy.spatial import cKDTree
     near = np.c_[np.full(50, 5.0), np.zeros(50), np.zeros(50)]

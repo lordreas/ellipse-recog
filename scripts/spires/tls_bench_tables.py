@@ -190,7 +190,71 @@ def round2_doc(split, dets):
     print(txt)
 
 
+def edges_tables(split):
+    """Round 4: the edge landmarks (found % / chance % / ratio; median position error of the matched within 1 m)."""
+    out = [f'### Edges, split {split}: TLS virtual scans (5 m) at 0.5 | 1 | 2 m, and the mobile map at 1 m', '',
+           '| detector | part | cloud | landmarks per query | TLS virtual 0.5 m | 1 m | 2 m | error (m) | mobile map 1 m | '
+           'error (m) |', '|---|---|---|---|---|---|---|---|---|---|']
+    env_rows = []
+    for e in B.EDGE_DETS:
+        for part in B.EDGE_PARTS:
+            det = f'{e}:{part}'
+            for cloud in ('scan', 'sub'):
+                v, m = load(split, det, cloud, f'v5{cloud}'), load(split, det, cloud, 'mobile')
+                if v is None:
+                    continue
+                ev = np.load(B.OUT / 'eval' / f'{split}_{det}_{cloud}_v5{cloud}.err.npy')
+                em = np.load(B.OUT / 'eval' / f'{split}_{det}_{cloud}_mobile.err.npy') if m is not None else []
+                out.append(f"| {e} | {part} | {cloud} | {v['n'].median():.0f} | {cell3(v)} | "
+                           f"{np.median(ev) if len(ev) else float('nan'):.2f} | {cell(m)} | "
+                           f"{np.median(em) if len(em) else float('nan'):.2f} |")
+                for env in ('indoor', 'outdoor'):
+                    ve = v[v['env'] == env]
+                    me = None if m is None else m[m['env'] == env]
+                    env_rows.append(f"| {e} | {part} | {cloud} | {env} | {len(ve)} | {ve['n'].median():.0f} | "
+                                    f"{cell(ve)} | {0 if me is None else len(me)} | {cell(me)} |")
+    out += ['', f'### Edges by environment, split {split} (found % / chance % / ratio at 1 m)', '',
+            '| detector | part | cloud | env | queries | landmarks per query | TLS virtual 5 m | queries with a mobile map '
+            '| mobile map |', '|---|---|---|---|---|---|---|---|---|'] + env_rows
+    txt = '\n'.join(out)
+    (B.OUT / f'tables_edges_{split}.md').write_text(txt)
+    print(txt)
+    # compact tables of the report: the chosen detector (curvature threshold 0.01)
+    doc = [f'#### Edges (curvature threshold 0.01), split {split}: found % / chance % / ratio', '',
+           '| part | cloud | landmarks per query | TLS virtual 5 m: 0.5 m | 1 m | 2 m | error (m) | TLS virtual 1 m, '
+           'indoor | outdoor | mobile map 1 m | error (m) |', '|---|---|---|---|---|---|---|---|---|---|---|']
+    names = dict(occv='occlusion, near-vertical', curv='curvature, near-vertical', vert='both near-vertical',
+                 occo='occlusion, other', curo='curvature, other', all='all edges')
+    for part in ('occv', 'curv', 'vert', 'occo', 'curo', 'all'):
+        for cloud in ('scan', 'sub'):
+            det = f'edges:{part}'
+            v, m = load(split, det, cloud, f'v5{cloud}'), load(split, det, cloud, 'mobile')
+            if v is None:
+                continue
+            ev = np.load(B.OUT / 'eval' / f'{split}_{det}_{cloud}_v5{cloud}.err.npy')
+            em = np.load(B.OUT / 'eval' / f'{split}_{det}_{cloud}_mobile.err.npy') if m is not None else []
+            doc.append(f"| {names[part]} | {cloud} | {v['n'].median():.0f} | {cell3(v)} | {np.median(ev):.2f} | "
+                       f"{cell(v[v['env'] == 'indoor'])} | {cell(v[v['env'] == 'outdoor'])} | {cell(m)} | "
+                       f"{np.median(em) if len(em) else float('nan'):.2f} |")
+    if split == 'tune':
+        doc += ['', '#### Curvature threshold (near-vertical curvature edges, tuning; found % / chance % / ratio at 1 m; '
+                'landmarks per query)', '', '| threshold | cloud | landmarks per query | TLS virtual 5 m | mobile map |',
+                '|---|---|---|---|---|']
+        for e, thr in (('edges@c05', '0.005'), ('edges', '0.01'), ('edges@c20', '0.02')):
+            for cloud in ('scan', 'sub'):
+                v, m = load(split, f'{e}:curv', cloud, f'v5{cloud}'), load(split, f'{e}:curv', cloud, 'mobile')
+                doc.append(f"| {thr} | {cloud} | {v['n'].median():.0f} | {cell(v)} | {cell(m)} |")
+    txt = '\n'.join(doc)
+    (B.OUT / f'tables_edges_doc_{split}.md').write_text(txt)
+
+
 if __name__ == '__main__':
+    if '--edges' in sys.argv:
+        sys.argv.remove('--edges')
+        ap = argparse.ArgumentParser()
+        ap.add_argument('--split', default='tune')
+        edges_tables(ap.parse_args().split)
+        sys.exit(0)
     if '--round2' in sys.argv:
         sys.argv.remove('--round2')
         ap = argparse.ArgumentParser()

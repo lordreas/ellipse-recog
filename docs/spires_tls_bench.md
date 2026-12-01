@@ -13,6 +13,17 @@ builder of the mobile map.
 
 ## Summary
 
+**Round 4 (section 13), in short.** (1) The round-3 miss counts 768 / 37 / 670 were tuning plus validation;
+tuning alone: 864 missed = 433 refused with the true place on top + 17 lower + 414 not in the list. The ratio rule
+refuses them (true first hypotheses: ratio median 2.94; false and control: 1.47 or less at p90). The existing line
+rule with accept_count 16 finds 549 instead of 430 on tuning at 0 wrong, but gives 6 wrong places on validation (453
+found): no existing setting is safe on both sets. (2) Whole-cloud landmarks with views by visibility (0.2-0.5 s per
+site) equal form A for objects and the scale space and help only the ellipsoids (34 to 109); form B stays ahead.
+(3) **Near-vertical edges of the range image are the best found-again landmark so far: curvature edges on single
+scans 69.9% within 1 m of the TLS virtual-scan map at 7.0% chance (ratio 10.0, 23 per scan), outdoors 93.3% / 10.6
+(validation 73.5% / 7.7 and 92.0% / 10.4)**; weak indoors on the tuning set (14.2%). No end-to-end run for the edges
+(user's correction).
+
 **Round 3 (section 12), in short: end-to-end against the TLS map, engine unchanged.** Best row: selective scale
 space, 1 s submaps, triples, TLS map from virtual scans: **430 of 1,294 tuning queries found (33%), 317 of 928 on
 validation (34%), 0 wrong places, 0 answers against another site.** On the same queries this is more than the mobile
@@ -865,6 +876,219 @@ both methods (`data/work/demos/boreas/engine/spires_tls-*`). Form B also needs t
 
 The end-to-end run answers the lead's question; no engine value was changed and nothing was tuned on its results.
 
+## 13. Round 4
+
+Requests of the lead (2026-12-01): (1) the miss counts and the decision rule, (2) a lean variant: landmarks of the
+whole TLS cloud, map tuples only from landmarks that can be seen together, (3) edge landmarks of the range image,
+measured on the bench only (user's correction: no end-to-end run for the edges). Code: `tls_e2e.py` (`decision`,
+`visviews`, `doctables4`, `--patch`), [range_edges.py](../src/ellipse_recog/landmarks/range_edges.py), `tls_bench.py`
+(edge detector `edges`), `tls_bench_tables.py --edges`. Tables `e2e/decision_<split>.md`, `e2e/doctables4.md`,
+`tables_edges_doc_<split>.md`.
+
+### 13.1 Miss counts and the decision (item 1)
+
+**Correction.** The round-3 counts of the best row (768 / 37 / 670) were the sum of the tuning and the validation
+set (2,222 queries, 747 found, 1,475 missed), not of the tuning set alone. Per split:
+
+| split | queries | found | missed | on top, refused | lower in the list | not in the list |
+|---|---|---|---|---|---|---|
+| tune | 1294 | 430 | 864 | 433 | 17 | 414 |
+| val | 928 | 317 | 611 | 335 | 20 | 256 |
+
+Counted (ORACLE, evaluation side; unanswered queries only): "on top, refused" = the first hypothesis of the
+decision order (highest count) lies within 2 m (horizontal) of the truth; "lower in the list" = a hypothesis group
+within 2 m exists, but not first; "not in the list" = no reported group within 2 m.
+
+**Decision quantities** of the first hypothesis (best row, tuning). True = within 2 m of the truth; other = 2-15 m;
+false = beyond 15 m; control = the first hypothesis against the map of another site. The decision (`decide_nfa`)
+answers if count >= 3 x the best rival more than 5 m away (ratio) and log10 NFA < -2 (bound):
+
+| first hypothesis | queries | accepted | ratio count / count far: p10 / p50 / p90 | log10 NFA: p10 / p50 / p90 | refused by: ratio only / bound only / both |
+|---|---|---|---|---|---|
+| true | 863 | 430 | 1.50 / 2.94 / 5.29 | -24.75 / -11.58 / -4.12 | 419 / 0 / 14 |
+| other | 30 | 0 | 1.00 / 1.17 / 1.43 | -3.04 / -1.07 / 0.26 | 6 / 0 / 24 |
+| false | 397 | 0 | 1.00 / 1.14 / 1.47 | -2.33 / -0.54 / 1.05 | 50 / 0 / 347 |
+| control | 1290 | 0 | 1.00 / 1.14 / 1.44 | -1.34 / -0.21 / 1.13 | 33 / 0 / 1257 |
+| no group | 8 | 0 | - | - | 0 / 0 / 0 |
+
+The bound never refuses a true first hypothesis; the ratio rule refuses 433 of them (419 alone): their ratio has
+a median of 2.94 (just below 3), while false and control first hypotheses stay at 1.47 or less (90th percentile)
+and are refused by both rules. The true places are not separated from the false ones by the bound alone (log10 NFA of
+false first hypotheses: p10 -2.33).
+
+**Existing decision settings, offline** (the stored inputs of the decision; exact for the decision, the class of the
+answer from the first hypothesis' horizontal distance). `nfa_ratio` and `nfa_eps` are options of
+core/decision.py but the kernel method calls it with the defaults; the `line` rule (count >= accept_count +
+accept_slope x query landmarks) is an option of the method (`engine.decision`):
+
+| existing setting (offline) | accepted, first hypothesis within 2 m / 2-15 m / beyond 15 m | control answers |
+|---|---|---|
+| nfa_ratio 3, nfa_eps 0.01 | 430 / 0 / 0 | 0 |
+| nfa_ratio 2.5, nfa_eps 0.01 | 543 / 0 / 0 | 1 |
+| nfa_ratio 2, nfa_eps 0.01 | 671 / 0 / 3 | 2 |
+| nfa_ratio 1.5, nfa_eps 0.01 | 776 / 0 / 13 | 11 |
+| nfa_ratio 3, nfa_eps 0.1 | 430 / 0 / 0 | 0 |
+| nfa_ratio 3, nfa_eps 1 | 430 / 0 / 0 | 0 |
+| nfa_ratio 2, nfa_eps 0.1 | 672 / 0 / 4 | 3 |
+| nfa_ratio 2, nfa_eps 1 | 672 / 0 / 6 | 4 |
+| nfa_ratio 1.5, nfa_eps 1 | 781 / 2 / 32 | 101 |
+| nfa_ratio 1.2, nfa_eps 1 | 842 / 12 / 112 | 344 |
+| line: accept_count 24, slope 0.13 | 329 / 0 / 0 | 0 |
+| line: accept_count 20, slope 0.13 | 422 / 0 / 0 | 0 |
+| line: accept_count 16, slope 0.13 | 549 / 0 / 0 | 0 |
+| line: accept_count 12, slope 0.13 | 701 / 0 / 7 | 0 |
+| line: accept_count 8, slope 0.13 | 822 / 1 / 29 | 6 |
+
+On the tuning set the loosest setting with 0 wrong places and 0 control answers is the line rule with accept_count
+16 (accept_slope 0.13, the triples' value): 549 found against 430 (+119). Run with the engine (`--patch`), tuning,
+then validation once:
+
+| split | decision | found / near / wrong place | control answers |
+|---|---|---|---|
+| tune | nfa (reference) | 430 / 0 / 0 | 0 of 1294 |
+| tune | line, accept_count 16, slope 0.13 | 549 / 0 / 0 | 0 of 1294 |
+| val | nfa (reference) | 317 / 0 / 0 | 0 of 928 |
+| val | line, accept_count 16, slope 0.13 | 453 / 0 / 6 | 0 of 928 |
+
+**Reading.** The line rule with accept_count 16 gives +119 on tuning (0 wrong) but **6 wrong places on validation**
+(+136 found). The reference decision (ratio 3) has 0 wrong places on both sets. No existing setting is safe on both;
+the reference stays.
+
+### 13.2 Lean variant: whole-cloud landmarks, views by visibility (item 2)
+
+Map landmarks of form A (the detector on the whole TLS cloud, no virtual scan). Views by common visibility from the
+viewpoints of the 5 m grid: a landmark belongs to the view of a viewpoint if the segment between them is free in an
+occupancy grid of the TLS cloud (0.25 m voxels, graphics processor), within 60 m; the last part of the segment
+(half the landmark size, 0.5-2 m) is not tested (the landmark sits on or in its object). The engine forms its tuples
+inside the views (its existing view rule): no engine option, no new map-builder option.
+
+Submaps, found / near / wrong place:
+
+| front-end | method | tuning: A | V | B | validation: A | V | B | control answers of V (both splits) |
+|---|---|---|---|---|---|---|---|---|
+| objects | v3_quat_nb_q | 18 / 0 / 2 | 5 / 0 / 2 | 150 / 2 / 0 | 8 / 0 / 2 | 6 / 2 / 1 | 97 / 3 / 0 | 1 of 2222 |
+| objects | ours_gpu_tri_comb | 44 / 0 / 0 | 42 / 0 / 0 | 440 / 1 / 0 | 38 / 0 / 0 | 32 / 0 / 0 | 298 / 0 / 0 | 0 of 2222 |
+| ell | v3_quat_nb_q | 3 / 0 / 0 | 13 / 1 / 0 | 44 / 8 / 2 | 2 / 0 / 1 | 19 / 0 / 0 | 27 / 5 / 3 | 0 of 2222 |
+| ell | ours_gpu_tri_comb | 34 / 0 / 0 | 109 / 1 / 0 | 376 / 2 / 0 | 9 / 0 / 0 | 58 / 1 / 0 | 216 / 4 / 0 | 0 of 2222 |
+| ss_tsdf@D030 | v3_quat_nb_q | 59 / 0 / 1 | 63 / 1 / 2 | 310 / 0 / 0 | 42 / 0 / 3 | 47 / 0 / 1 | 209 / 3 / 2 | 0 of 2222 |
+| ss_tsdf@D030 | ours_gpu_tri_comb | 163 / 0 / 0 | 157 / 1 / 0 | 430 / 0 / 0 | 102 / 1 / 0 | 118 / 1 / 1 | 317 / 0 / 0 | 0 of 2222 |
+
+Triples by environment, found:
+
+| front-end | split | indoor A / V / B | outdoor A / V / B |
+|---|---|---|---|
+| objects | tune | 0 / 0 / 3 | 44 / 42 / 437 |
+| objects | val | 4 / 9 / 23 | 34 / 23 / 275 |
+| ell | tune | 0 / 0 / 0 | 34 / 109 / 376 |
+| ell | val | 0 / 1 / 4 | 9 / 57 / 212 |
+| ss_tsdf@D030 | tune | 23 / 5 / 4 | 140 / 152 / 426 |
+| ss_tsdf@D030 | val | 25 / 25 / 54 | 77 / 93 / 263 |
+
+Build of form V per site (graphics processor):
+
+| site | front-end | landmarks | seen from a viewpoint | landmarks per view (median) | grid build s | visibility s | grid MB |
+|---|---|---|---|---|---|---|---|
+| christ-church | objects | 652 | 538 | 14 | 0.37 | 0.15 | 414 |
+| christ-church | ell | 2441 | 2201 | 192 | 0.37 | 0.07 | 414 |
+| christ-church | ss_tsdf@D030 | 1850 | 1692 | 78 | 0.37 | 0.06 | 414 |
+| keble-college | objects | 1238 | 715 | 15 | 0.16 | 0.04 | 452 |
+| keble-college | ell | 2487 | 1714 | 185 | 0.16 | 0.04 | 452 |
+| keble-college | ss_tsdf@D030 | 1573 | 1147 | 161 | 0.16 | 0.04 | 452 |
+| observatory-quarter | objects | 1880 | 1237 | 30 | 0.17 | 0.03 | 743 |
+| observatory-quarter | ell | 3286 | 2486 | 144 | 0.17 | 0.03 | 743 |
+| observatory-quarter | ss_tsdf@D030 | 2018 | 1607 | 96 | 0.17 | 0.02 | 743 |
+
+**Reading.** Visibility views are cheap (grid 0.16-0.37 s, visibility 0.02-0.15 s per site and front-end) but help
+only the ellipsoids (triples 34 to 109 tuning, 9 to 58 validation); for the objects and the scale space form V
+equals form A (42 / 44, 157 / 163 on tuning). The visibility of the tuple members is not what limits form A: the
+landmarks detected on the whole cloud are. Form B (the detector on virtual scans, 4-33 s per site) stays far ahead
+(376-440 on tuning).
+
+### 13.3 Edges of the range image (item 3; bench only)
+
+Detector [range_edges.py](../src/ellipse_recog/landmarks/range_edges.py) (module docstring): range image per scan
+(rows = the 64 rings of the Hesai, 1,200 azimuth columns; virtual scans: the 64 beam rows of the QT64 pattern);
+occlusion edges = range jumps between ring neighbours or between rows (more than 0.5 m + 10% of the nearer range),
+FOREGROUND point only; curvature edges = LOAM curvature along the ring (5 points on each side, divided by the range;
+threshold 0.01, about a 90 deg crease at 10 m); edge points linked over neighbouring cells (3D distance 0.3 m + 2% of
+the range) into components; a line component (at least 4 points, 0.5 m) is a segment; near-vertical (within 20 deg)
+gives its horizontal position at the ground height, other segments their mean point; submaps: the segments of the 11
+scans merged (0.5 m). Time (smoke test of 5 queries, one processor thread, shared machine): 10-20 ms per scan,
+0.12-0.22 s per 1 s submap. The direction of
+each segment is stored with the landmark (not evaluated here).
+
+Maps: the TLS virtual scans of the 5 m grid (the same detector on the virtual range images: the direct TLS route),
+the mobile map of round 1. A whole-cloud equivalent of the curvature edges (crease points from local normals) was
+not built; the line class of the ellipsoids (section 5) is the nearest measured equivalent.
+
+Curvature threshold (near-vertical curvature edges, tuning; found % / chance % / ratio at 1 m):
+
+| threshold | cloud | landmarks per query | TLS virtual 5 m | mobile map |
+|---|---|---|---|---|
+| 0.005 | scan | 12 | 61.7 / 5.5 / 11.3 | 63.6 / 5.7 / 11.1 |
+| 0.005 | sub | 33 | 71.7 / 7.6 / 9.4 | 67.2 / 8.5 / 7.9 |
+| 0.01 | scan | 23 | 69.9 / 7.0 / 10.0 | 72.3 / 7.9 / 9.1 |
+| 0.01 | sub | 40 | 76.7 / 9.2 / 8.4 | 70.3 / 10.2 / 6.9 |
+| 0.02 | scan | 26 | 69.9 / 6.9 / 10.1 | 69.4 / 8.0 / 8.7 |
+| 0.02 | sub | 36 | 72.1 / 8.5 / 8.4 | 68.8 / 10.4 / 6.6 |
+
+Edges with the threshold 0.01, tuning (found % / chance % / ratio; error = median distance of the matched within 1 m):
+
+| part | cloud | landmarks per query | TLS virtual 5 m: 0.5 m | 1 m | 2 m | error (m) | TLS virtual 1 m, indoor | outdoor | mobile map 1 m | error (m) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| occlusion, near-vertical | scan | 12 | 52.4 / 2.0 / 25.7 | 66.6 / 7.5 / 8.9 | 76.5 / 20.5 / 3.7 | 0.31 | 36.2 / 5.2 / 7.0 | 77.1 / 8.2 / 9.4 | 66.2 / 6.1 / 10.9 | 0.26 |
+| occlusion, near-vertical | sub | 24 | 49.3 / 2.8 / 17.8 | 63.7 / 9.8 / 6.5 | 74.9 / 24.8 / 3.0 | 0.32 | 29.5 / 5.4 / 5.5 | 76.0 / 11.4 / 6.7 | 63.4 / 9.4 / 6.8 | 0.25 |
+| curvature, near-vertical | scan | 23 | 54.6 / 2.2 / 25.1 | 69.9 / 7.0 / 10.0 | 77.1 / 17.5 / 4.4 | 0.35 | 14.2 / 2.6 / 5.6 | 93.3 / 8.8 / 10.6 | 72.3 / 7.9 / 9.1 | 0.28 |
+| curvature, near-vertical | sub | 40 | 57.2 / 2.7 / 20.9 | 76.7 / 9.2 / 8.4 | 84.2 / 22.8 / 3.7 | 0.37 | 32.8 / 5.5 / 6.0 | 93.7 / 10.6 / 8.8 | 70.3 / 10.2 / 6.9 | 0.29 |
+| both near-vertical | scan | 36 | 61.3 / 3.1 / 20.0 | 74.7 / 9.7 / 7.7 | 81.8 / 23.9 / 3.4 | 0.32 | 29.1 / 5.3 / 5.5 | 92.6 / 11.4 / 8.1 | 71.8 / 10.4 / 6.9 | 0.28 |
+| both near-vertical | sub | 64 | 60.0 / 3.8 / 15.8 | 77.0 / 12.6 / 6.1 | 85.1 / 29.8 / 2.9 | 0.35 | 37.8 / 8.0 / 4.7 | 91.8 / 14.3 / 6.4 | 69.0 / 13.2 / 5.2 | 0.28 |
+| occlusion, other | scan | 45 | 32.6 / 6.1 / 5.4 | 64.2 / 22.2 / 2.9 | 89.8 / 50.3 / 1.8 | 0.49 | 35.7 / 7.3 / 4.9 | 69.6 / 25.1 / 2.8 | 59.7 / 17.8 / 3.3 | 0.38 |
+| occlusion, other | sub | 216 | 49.3 / 12.4 / 4.0 | 84.5 / 33.9 / 2.5 | 96.8 / 58.5 / 1.7 | 0.45 | 65.3 / 15.6 / 4.2 | 87.1 / 36.4 / 2.4 | 62.5 / 22.2 / 2.8 | 0.32 |
+| curvature, other | scan | 34 | 17.3 / 1.8 / 9.8 | 44.5 / 9.2 / 4.8 | 74.0 / 30.4 / 2.4 | 0.59 | 12.0 / 4.8 / 2.5 | 54.7 / 10.6 / 5.1 | 62.6 / 12.0 / 5.2 | 0.37 |
+| curvature, other | sub | 167 | 38.5 / 4.8 / 8.1 | 72.7 / 18.7 / 3.9 | 91.7 / 43.7 / 2.1 | 0.48 | 36.3 / 10.4 / 3.5 | 84.2 / 21.3 / 4.0 | 66.4 / 15.1 / 4.4 | 0.32 |
+| all edges | scan | 118 | 45.3 / 9.3 / 4.9 | 74.7 / 31.2 / 2.4 | 93.3 / 59.9 / 1.6 | 0.43 | 40.8 / 14.5 / 2.8 | 84.4 / 36.0 / 2.3 | 66.9 / 24.0 / 2.8 | 0.33 |
+| all edges | sub | 465 | 58.2 / 15.9 / 3.7 | 89.3 / 39.7 / 2.2 | 98.3 / 63.2 / 1.6 | 0.41 | 66.2 / 22.4 / 3.0 | 94.6 / 43.7 / 2.2 | 66.6 / 25.9 / 2.6 | 0.32 |
+
+Validation (run once, threshold 0.01):
+
+| part | cloud | landmarks per query | TLS virtual 5 m: 0.5 m | 1 m | 2 m | error (m) | TLS virtual 1 m, indoor | outdoor | mobile map 1 m | error (m) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| occlusion, near-vertical | scan | 13 | 53.0 / 3.5 / 15.3 | 71.7 / 12.0 / 6.0 | 84.5 / 31.7 / 2.7 | 0.34 | 68.3 / 14.9 / 4.6 | 74.9 / 9.3 / 8.1 | 62.9 / 7.6 / 8.2 | 0.22 |
+| occlusion, near-vertical | sub | 26 | 52.8 / 4.9 / 10.8 | 71.9 / 15.7 / 4.6 | 85.2 / 36.8 / 2.3 | 0.34 | 68.3 / 19.4 / 3.5 | 75.0 / 12.4 / 6.0 | 68.5 / 13.4 / 5.1 | 0.23 |
+| curvature, near-vertical | scan | 21 | 53.9 / 2.9 / 18.8 | 73.5 / 9.5 / 7.7 | 84.3 / 24.9 / 3.4 | 0.36 | 46.6 / 10.4 / 4.5 | 92.0 / 8.9 / 10.4 | 73.4 / 8.3 / 8.9 | 0.27 |
+| curvature, near-vertical | sub | 39 | 58.4 / 4.1 / 14.1 | 81.3 / 13.1 / 6.2 | 90.2 / 31.4 / 2.9 | 0.38 | 62.9 / 17.0 / 3.7 | 92.6 / 10.8 / 8.6 | 75.9 / 11.0 / 6.9 | 0.27 |
+| both near-vertical | scan | 36 | 63.0 / 4.8 / 13.0 | 81.2 / 14.9 / 5.4 | 89.8 / 35.5 / 2.5 | 0.34 | 68.5 / 18.5 / 3.7 | 91.1 / 12.2 / 7.5 | 70.0 / 10.8 / 6.5 | 0.26 |
+| both near-vertical | sub | 65 | 63.4 / 6.3 / 10.0 | 83.5 / 18.9 / 4.4 | 92.0 / 41.0 / 2.2 | 0.35 | 73.4 / 24.5 / 3.0 | 90.7 / 15.0 / 6.1 | 73.6 / 16.1 / 4.6 | 0.26 |
+| occlusion, other | scan | 41 | 32.1 / 6.6 / 4.9 | 62.6 / 24.2 / 2.6 | 88.4 / 52.8 / 1.7 | 0.49 | 41.0 / 9.9 / 4.1 | 69.0 / 28.3 / 2.4 | 83.2 / 33.3 / 2.5 | 0.36 |
+| occlusion, other | sub | 187 | 48.9 / 13.4 / 3.7 | 83.4 / 36.8 / 2.3 | 96.6 / 61.9 / 1.6 | 0.44 | 68.4 / 18.8 / 3.6 | 87.0 / 41.1 / 2.1 | 89.0 / 41.3 / 2.2 | 0.31 |
+| curvature, other | scan | 33 | 16.6 / 1.9 / 8.8 | 41.8 / 9.2 / 4.5 | 70.6 / 29.7 / 2.4 | 0.58 | 19.2 / 5.5 / 3.5 | 53.3 / 11.1 / 4.8 | 69.6 / 14.0 / 5.0 | 0.36 |
+| curvature, other | sub | 165 | 37.4 / 5.4 / 6.9 | 71.5 / 19.9 / 3.6 | 91.4 / 45.3 / 2.0 | 0.48 | 49.8 / 15.0 / 3.3 | 82.4 / 22.4 / 3.7 | 79.8 / 22.9 / 3.5 | 0.31 |
+| all edges | scan | 116 | 45.8 / 10.0 / 4.6 | 76.0 / 33.2 / 2.3 | 94.3 / 62.4 / 1.5 | 0.43 | 61.2 / 22.8 / 2.7 | 83.4 / 38.4 / 2.2 | 77.8 / 35.0 / 2.2 | 0.32 |
+| all edges | sub | 461 | 58.4 / 17.1 / 3.4 | 89.9 / 42.8 / 2.1 | 98.5 / 66.4 / 1.5 | 0.41 | 79.0 / 31.6 / 2.5 | 94.1 / 47.2 / 2.0 | 84.3 / 40.6 / 2.1 | 0.31 |
+
+**Reading.**
+- **Near-vertical edges are found again across the sensors.** Curvature edges on single scans: 69.9% within 1 m of a
+  TLS virtual-scan landmark at 7.0% chance (ratio 10.0, 23 per scan; validation 73.5% / 9.5% / 7.7); outdoors
+  93.3% / 8.8% / 10.6 (validation 92.0% / 8.9% / 10.4). At 0.5 m: 54.6% at 2.2% (ratio 25). Occlusion edges
+  (foreground side): 66.6% / 7.5% / 8.9 (12 per scan). Position error of the matched 0.31-0.38 m (TLS), 0.22-0.29 m
+  (mobile).
+- Against the TLS they do as well as against the mobile map (curvature, single scans: 69.9% / 10.0 against 72.3% /
+  9.1).
+- **Indoors they are weak against the TLS** on the tuning set (curvature 14.2% on single scans, the Christ Church
+  hall), better on the validation set (46.6%).
+- Other (non-vertical) edges are numerous but not selective: ratio 2.1-4.8 at 1 m.
+- By the bench numbers the near-vertical edges are the best found-again landmark so far (single scans: about 70% at a
+  ratio of about 10, against 39-59% for the round-2 detectors at ratios 6.2-11.3). The end-to-end run was not made
+  (user's correction).
+
+**Livox-type sensor (non-repetitive pattern), from the data format.** The MCD NTU Mid-70 bags hold the Livox scans
+without rings: one prism-scanned beam traces a rosette, so a ring neighbour does not exist, but the points of one
+petal arrive in time order and are spatial neighbours along it (as Livox-LOAM uses). The same detector would run on
+a range image made by projecting the points of 0.1-1 s into a fixed angular grid (the method of the virtual scans:
+nearest point per cell; the Mid-70 fills its 70 deg field of view more densely with time); occlusion and curvature
+edges then come from neighbours in the image (or along the petal in time order), and the linking and the landmark
+rule stay the same.
+
 ## Code
 
 - New: [spires_tls.py](../src/ellipse_recog/spires_tls.py) (TLS reader, thinning, tiles, viewpoints, virtual
@@ -878,6 +1102,11 @@ The end-to-end run answers the lead's question; no engine value was changed and 
   `response`, `min_scale`, `nms_scale`, `gamma`, `max_points=None` (defaults keep round 1); bench command `vmap`
   (maps `v<spacing><scan|sub>`), evaluation maps `v5{cloud}` and `v3{cloud}`, selective variants `ss_*@D...`;
   tables `--round2`; figure `sweep_<split>.png`.
+- Round 4: [range_edges.py](../src/ellipse_recog/landmarks/range_edges.py) (edge detector, new);
+  `spires_tls.virtual_scan_torch(cells=True)` (rows and columns of a virtual scan); `tls_bench.py` (detector
+  `edges`, variants `edges@c05`, `edges@c20`, evaluation names `edges:<part>`); `tls_e2e.py` commands `decision`,
+  `visviews`, `doctables4` and the option `--patch` (a merged method configuration, existing keys only). No change of
+  the engine, the methods or the map builder.
 - Round 3: [tls_e2e.py](../scripts/spires/tls_e2e.py) (map folders of forms A, B and the mobile reference;
   runs of the methods of configs/spires/e2e.toml; tables; map cost). No change of the engine or of a method.
 - Changed: `landmarks/objects.py`: option `link_slope` (range slope of the cluster link; default 0.012 as before,

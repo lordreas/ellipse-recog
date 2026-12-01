@@ -57,6 +57,8 @@ def map_name(det: str, form: str, site: str = '', cloud: str = '', seq: str = ''
         return f'{site}-{det}-tiles'
     if form == 'B':
         return f'{site}-{det}-v5{cloud}'
+    if form == 'V':
+        return f'{site}-{det}-tilesvis'
     return f'{seq}-{det}-{cloud}'
 
 
@@ -138,7 +140,7 @@ def query_input(det: str, cloud: str, uid: str):
 def groups_for(form: str, Q: pd.DataFrame, det: str, cloud: str):
     """(map name, queries) pairs of a form."""
     out = []
-    if form in ('A', 'B', 'Ac', 'Bc'):
+    if form in ('A', 'B', 'V', 'Ac', 'Bc', 'Vc'):
         for site, g in Q.groupby('site'):
             ms = OTHER[site] if form.endswith('c') else site
             out.append((map_name(det, form[0], ms, cloud), g))
@@ -146,6 +148,13 @@ def groups_for(form: str, Q: pd.DataFrame, det: str, cloud: str):
         for seq, g in Q.groupby('sequence'):
             if seq in B.MOBILE_MAP:
                 out.append((map_name(det, 'M', cloud=cloud, seq=B.MOBILE_MAP[seq]), g))
+    return out
+
+
+def _deep_merge(base: dict, patch: dict) -> dict:
+    out = dict(base)
+    for k, v in patch.items():
+        out[k] = _deep_merge(out.get(k, {}), v) if isinstance(v, dict) else v
     return out
 
 
@@ -165,13 +174,13 @@ def cmd_run(a):
     folder.mkdir(parents=True, exist_ok=True)
     for form in a.forms:
         for name in a.methods:
-            path = folder / f'{a.det}_{a.cloud}_{form}_{name}.jsonl'
+            path = folder / f'{a.det}_{a.cloud}_{form}_{name}{a.tag}.jsonl'
             if path.exists() and not a.force:
                 print(f'{path.name}: exists', flush=True)
                 continue
             rows, maps = [], {}
             for mname, g in groups_for(form, Q, a.det, a.cloud):
-                p = dict(cfg[name])
+                p = _deep_merge(cfg[name], json.loads(a.patch)) if a.patch else dict(cfg[name])
                 m = make_method(p.pop('method'), p)
                 m.name = name
                 t0 = time.perf_counter()
@@ -326,6 +335,202 @@ def cmd_report(a):
     print(txt)
 
 
+def _decision_frame(split, det, cloud, form, mth):
+    """Per query of a run and of its control: the inputs of the decision (count, count far, log10 NFA, query
+    landmarks) and the class of the first hypothesis (evaluation side: horizontal distance of the top group to the
+    truth; the control has no true place)."""
+    d = load(split, det, cloud, form, mth)
+    c = load(split, det, cloud, form + 'c', mth)
+    d = d.assign(kind=np.where(d['top_dist'].astype(float) <= 2.0, 'true',
+                               np.where(d['top_dist'].astype(float) > WRONG_M, 'false', 'other')))
+    d.loc[d['top_dist'].isna(), 'kind'] = 'no group'
+    c = c.assign(kind=np.where(c['count'].notna(), 'control', 'no group'))
+    out = pd.concat([d, c], ignore_index=True)
+    out['accepted'] = out['est'].notna()
+    out['ratio'] = out['count'].astype(float) / np.maximum(out['count_far'].astype(float), 1)
+    return out
+
+
+def offline_accept(f: pd.DataFrame, rule: str, a: float, b: float = 0.0) -> pd.Series:
+    """The existing decisions of the engine applied to the stored inputs (core/decision.decide_nfa; ours_vote 'line'):
+    'nfa': count >= a * max(count far, 1) and log10 NFA < log10(b) (a = nfa_ratio, b = nfa_eps);
+    'line': count >= a + b * n (accept_count, accept_slope)."""
+    k = f['count'].astype(float)
+    if rule == 'nfa':
+        return (k > 0) & (k >= a * np.maximum(f['count_far'].astype(float), 1)) & \
+            (f['log10_nfa'].astype(float) < np.log10(b))
+    return (k > 0) & (k >= a + b * f['n'].astype(float))
+
+
+SWEEP_NFA = [(3.0, 0.01), (2.5, 0.01), (2.0, 0.01), (1.5, 0.01), (3.0, 0.1), (3.0, 1.0), (2.0, 0.1), (2.0, 1.0),
+             (1.5, 1.0), (1.2, 1.0)]
+SWEEP_LINE = [(24.0, 0.13), (20.0, 0.13), (16.0, 0.13), (12.0, 0.13), (8.0, 0.13)]
+
+
+def cmd_decision(a):
+    """Item 1 of round 4: decision quantities of true and false first hypotheses; existing decision settings
+    applied offline (exact for the decision, the class of the answer from the top group's horizontal distance)."""
+    out = []
+    rows = [('ss_tsdf@D030', 'sub', 'B', 'ours_gpu_tri_comb'), ('ss_tsdf@D030', 'sub', 'B', 'v3_quat_nb_q'),
+            ('objects', 'sub', 'B', 'ours_gpu_tri_comb'), ('ell', 'sub', 'B', 'ours_gpu_tri_comb')]
+    for det, cloud, form, mth in rows:
+        f = _decision_frame(a.split, det, cloud, form, mth)
+        out += [f'## {det} {cloud} form {form} {mth} (split {a.split})', '',
+                '| first hypothesis | queries | accepted | ratio count / count far: p10 / p50 / p90 | log10 NFA: p10 / '
+                'p50 / p90 | refused by: ratio only / bound only / both |', '|---|---|---|---|---|---|']
+        for kind in ('true', 'other', 'false', 'control', 'no group'):
+            g = f[f['kind'] == kind]
+            if not len(g):
+                continue
+            q = lambda s: ' / '.join(f'{v:.2f}' for v in s.astype(float).quantile([0.1, 0.5, 0.9]))  # noqa: E731
+            rf = g[~g['accepted']]
+            r_bad = rf['ratio'] < 3.0
+            b_bad = rf['log10_nfa'].astype(float) >= -2.0
+            out.append(f"| {kind} | {len(g)} | {int(g['accepted'].sum())} | "
+                       f"{q(g['ratio']) if g['count'].notna().any() else '-'} | "
+                       f"{q(g['log10_nfa']) if g['log10_nfa'].notna().any() else '-'} | "
+                       f"{int((r_bad & ~b_bad).sum())} / {int((~r_bad & b_bad).sum())} / {int((r_bad & b_bad).sum())} |")
+        out += ['', '| existing setting (offline) | accepted, first hypothesis within 2 m / 2-15 m / beyond 15 m | '
+                'control answers |', '|---|---|---|']
+        for rule, sweep in (('nfa', SWEEP_NFA), ('line', SWEEP_LINE)):
+            for x, y in sweep:
+                acc = offline_accept(f, rule, x, y)
+                own = f['kind'].isin(['true', 'other', 'false'])
+                label = f'nfa_ratio {x:g}, nfa_eps {y:g}' if rule == 'nfa' else f'line: accept_count {x:g}, slope {y:g}'
+                out.append(f"| {label} | {int((acc & (f['kind'] == 'true')).sum())} / "
+                           f"{int((acc & (f['kind'] == 'other')).sum())} / {int((acc & (f['kind'] == 'false')).sum())}"
+                           f" | {int((acc & (f['kind'] == 'control')).sum())} |")
+                del own
+        out.append('')
+    txt = '\n'.join(out)
+    (E2E / f'decision_{a.split}.md').write_text(txt)
+    print(txt)
+
+
+def visible_sets(occ, lo: np.ndarray, vox: float, eyes: np.ndarray, X: np.ndarray, end: np.ndarray,
+                 max_range: float = 60.0, start: float = 0.3) -> list[np.ndarray]:
+    """For every viewpoint the landmarks it sees: the segment from the viewpoint (from ``start``) to the landmark
+    (up to ``end`` before it: the landmark sits on or in its object) crosses no occupied voxel of the TLS grid."""
+    import torch
+    dev = occ.device
+    dims = torch.as_tensor(occ.shape, device=dev)
+    Xt = torch.as_tensor(X, dtype=torch.float32, device=dev)
+    Et = torch.as_tensor(end, dtype=torch.float32, device=dev)
+    lot = torch.as_tensor(lo, dtype=torch.float32, device=dev)
+    S = int(np.ceil(max_range / (vox / 2)))
+    ts = torch.arange(S, device=dev, dtype=torch.float32) * (vox / 2) + start
+    out = []
+    for e in eyes:
+        et = torch.as_tensor(e, dtype=torch.float32, device=dev)
+        d = Xt - et
+        L = torch.linalg.vector_norm(d, dim=1)
+        cand = torch.nonzero(L < max_range).squeeze(1)
+        if not len(cand):
+            out.append(np.zeros(0, np.int64))
+            continue
+        u = d[cand] / L[cand, None]
+        lim = (L[cand] - Et[cand])[:, None]
+        pts = et + u[:, None, :] * ts[None, :, None]                       # (C, S, 3)
+        ijk = torch.floor((pts - lot) / vox).long()
+        inside = ((ijk >= 0) & (ijk < dims)).all(-1) & (ts[None, :] < lim)
+        ijk = torch.where(inside[..., None], ijk, torch.zeros_like(ijk))
+        hit = occ[ijk[..., 0], ijk[..., 1], ijk[..., 2]] & inside
+        out.append(cand[~hit.any(1)].cpu().numpy())
+    return out
+
+
+def cmd_visviews(a):
+    """Round 4, item 2 (lean variant): the landmarks of form A (whole TLS cloud), map views by visibility: one view
+    per viewpoint of the 5 m grid = the landmarks it sees (line of sight free in a TLS occupancy grid of ``--vox``
+    metres, within 60 m). No virtual scan, no detector run on views; the engine forms its tuples inside the views
+    (its existing view rule)."""
+    import torch
+    from ellipse_recog.landmarks.map import LandmarkMap
+    vox = a.vox
+    rows = []
+    for site in (B.CC, B.KC, B.OQ):
+        t0 = time.perf_counter()
+        p = B.tls_cloud(site)
+        lo = p.min(0) - 1.0
+        dims = np.ceil((p.max(0) + 1.0 - lo) / vox).astype(int)
+        occ = torch.zeros(tuple(dims), dtype=torch.bool, device='cuda')
+        ijk = torch.as_tensor(np.floor((p - lo) / vox).astype(np.int64), device='cuda')
+        occ[ijk[:, 0], ijk[:, 1], ijk[:, 2]] = True
+        torch.cuda.synchronize()
+        t_occ = time.perf_counter() - t0
+        eyes = np.load(B.OUT / 'vscan' / f'{site}_grid5.npy')
+        for det in a.dets.split(','):
+            name = map_name(det, 'V', site)
+            z = B.tls_map(det, site, 'tiles', full=True)
+            X = z['xyz'].astype(np.float64)
+            end = np.clip(z['size'].astype(np.float64) / 2, 0.5, 2.0)
+            t1 = time.perf_counter()
+            sets = visible_sets(occ, lo, vox, eyes, X, end)
+            torch.cuda.synchronize()
+            t_vis = time.perf_counter() - t1
+            obs_kf = np.concatenate([np.full(len(s), i) for i, s in enumerate(sets)]).astype(np.int32)
+            owner = np.concatenate(sets).astype(np.int32)
+            nobs = np.bincount(owner, minlength=len(X))
+            poses = np.tile(np.eye(4), (len(eyes), 1, 1))
+            poses[:, :3, 3] = eyes
+            _save_map(name, LandmarkMap(X, np.abs(z['score']).astype(np.float64), z['size'].astype(np.float64),
+                                        nobs, {}, poses, det, obs_kf, owner),
+                      dict(form='V', site=site, det=det, vox=vox, occ_s=t_occ, vis_s=t_vis))
+            rows.append(dict(site=site, det=det, landmarks=len(X), seen=int((nobs > 0).sum()),
+                             per_view=float(np.median([len(s) for s in sets])), occ_s=t_occ, vis_s=t_vis,
+                             occ_mb=occ.numel() / 1e6))
+            print(rows[-1], flush=True)
+        del occ
+        torch.cuda.empty_cache()
+    pd.DataFrame(rows).to_csv(E2E / 'visviews.csv', index=False)
+
+
+def cmd_doctables4(a):
+    """Tables of round 4 (items 1 and 2), from the stored result files."""
+    out = ['### Misses of the best row per split (selective scale space, submaps, form B, triples)', '',
+           '| split | queries | found | missed | on top, refused | lower in the list | not in the list |',
+           '|---|---|---|---|---|---|---|']
+    for sp in ('tune', 'val'):
+        d = load(sp, 'ss_tsdf@D030', 'sub', 'B', 'ours_gpu_tri_comb')
+        f = int((classify(d) == 'found').sum())
+        m = misses(d)
+        out.append(f'| {sp} | {len(d)} | {f} | {len(d) - f} | {m[0]} | {m[1]} | {m[2]} |')
+    out += ['', '### Decision: reference against the existing line rule with accept_count 16 (best row)', '',
+            '| split | decision | found / near / wrong place | control answers |', '|---|---|---|---|']
+    for sp in ('tune', 'val'):
+        for tag, lab in (('', 'nfa (reference)'), ('_line16', 'line, accept_count 16, slope 0.13')):
+            d = load(sp, 'ss_tsdf@D030', 'sub', 'B', 'ours_gpu_tri_comb' + tag)
+            c = load(sp, 'ss_tsdf@D030', 'sub', 'Bc', 'ours_gpu_tri_comb' + tag)
+            out.append(f"| {sp} | {lab} | {cell(d)} | {int(c['est'].notna().sum())} of {len(c)} |")
+    out += ['', '### Form V (whole-cloud landmarks, views by visibility) against forms A and B, submaps '
+            '(found / near / wrong place)', '',
+            '| front-end | method | tuning: A | V | B | validation: A | V | B | control answers of V (both splits) |',
+            '|---|---|---|---|---|---|---|---|---|']
+    for det in DETS:
+        for mth in METHODS:
+            cs = [cell(load(sp, det, 'sub', f, mth)) for sp in ('tune', 'val') for f in ('A', 'V', 'B')]
+            ctl = sum(int(load(sp, det, 'sub', 'Vc', mth)['est'].notna().sum()) for sp in ('tune', 'val'))
+            out.append(f"| {det} | {mth} | {' | '.join(cs)} | {ctl} of 2222 |")
+    out += ['', '### Form V by environment (triples; found)', '', '| front-end | split | indoor A / V / B | '
+            'outdoor A / V / B |', '|---|---|---|---|']
+    for det in DETS:
+        for sp in ('tune', 'val'):
+            r = {f: load(sp, det, 'sub', f, 'ours_gpu_tri_comb') for f in ('A', 'V', 'B')}
+            ce = lambda env: ' / '.join(str(int((classify(x[x['env'] == env]) == 'found').sum()))  # noqa: E731
+                                        for x in r.values())
+            out.append(f'| {det} | {sp} | {ce("indoor")} | {ce("outdoor")} |')
+    vis = pd.read_csv(E2E / 'visviews.csv')
+    out += ['', '### Form V build (per site; occupancy grid 0.25 m on the graphics processor)', '',
+            '| site | front-end | landmarks | seen from a viewpoint | landmarks per view (median) | grid build s | '
+            'visibility s | grid MB |', '|---|---|---|---|---|---|---|---|']
+    for r in vis.itertuples():
+        out.append(f'| {r.site} | {r.det} | {r.landmarks} | {r.seen} | {r.per_view:.0f} | {r.occ_s:.2f} | '
+                   f'{r.vis_s:.2f} | {r.occ_mb:.0f} |')
+    txt = '\n'.join(out)
+    (E2E / 'doctables4.md').write_text(txt)
+    print(txt)
+
+
 def cmd_doctables(a):
     """Tables of the report (docs/spires_tls_bench.md section 12), both splits, from the stored result files."""
     out = []
@@ -433,7 +638,8 @@ def cmd_mapcost(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['maps', 'run', 'report', 'mapcost', 'doctables'])
+    ap.add_argument('cmd', choices=['maps', 'run', 'report', 'mapcost', 'doctables', 'decision', 'visviews',
+                                    'doctables4'])
     ap.add_argument('--dets', default=','.join(DETS))
     ap.add_argument('--det')
     ap.add_argument('--site')
@@ -443,12 +649,16 @@ def main():
     ap.add_argument('--methods', nargs='+', default=list(METHODS))
     ap.add_argument('--force', action='store_true')
     ap.add_argument('--limit', type=int, default=0)
+    ap.add_argument('--vox', type=float, default=0.25)
+    ap.add_argument('--patch', default='', help='JSON merged into the method configuration (existing keys only)')
+    ap.add_argument('--tag', default='', help='suffix of the result files of a patched run')
     a = ap.parse_args()
     E2E.mkdir(parents=True, exist_ok=True)
     if a.cmd == 'maps':
         build_maps(a.dets.split(','))
     else:
-        {'run': cmd_run, 'report': cmd_report, 'mapcost': cmd_mapcost, 'doctables': cmd_doctables}[a.cmd](a)
+        {'run': cmd_run, 'report': cmd_report, 'mapcost': cmd_mapcost, 'doctables': cmd_doctables,
+         'decision': cmd_decision, 'visviews': cmd_visviews, 'doctables4': cmd_doctables4}[a.cmd](a)
 
 
 if __name__ == '__main__':

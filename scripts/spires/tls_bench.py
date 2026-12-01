@@ -143,6 +143,18 @@ DETECTORS = {
 }
 # evaluation names that read the landmarks of a detector and keep some kinds (ellipsoids: 0 line, 1 plane, 2 compact)
 LM_SOURCE = {'ell': ('ell', (0, 2)), 'ellplane': ('ell', (1,)), 'ellall': ('ell', None)}
+# round 4: edges of the range image (kind 0 occlusion vertical, 1 occlusion other, 2 curvature vertical, 3 curvature
+# other); evaluation names <detector>:<part>
+EDGE_DETS = ('edges', 'edges@c05', 'edges@c20')
+EDGE_PARTS = {'occv': (0,), 'occo': (1,), 'curv': (2,), 'curo': (3,), 'occ': (0, 1), 'cur': (2, 3), 'vert': (0, 2),
+              'all': None}
+for _e in EDGE_DETS:
+    for _k, _v in EDGE_PARTS.items():
+        LM_SOURCE[f'{_e}:{_k}'] = (_e, _v)
+
+
+def is_edge(det: str) -> bool:
+    return det.split('@')[0].split(':')[0] == 'edges'
 
 
 def source(det: str):
@@ -158,6 +170,7 @@ VARIANTS = {
     'ss_tsdf@t20': dict(trunc=2.0),
     'ss_occ@r02': dict(min_response=0.2), 'ss_occ@r03': dict(min_response=0.3),
     'ell@c05': dict(cell=0.5), 'ell@c20': dict(cell=2.0),
+    'edges@c05': dict(curv_thr=0.005), 'edges@c20': dict(curv_thr=0.02),
 }
 # round 2, selective scale space: determinant of the Hessian, sigma^3 (distance) / sigma^4 (occupancy) per
 # derivative so that coarse levels can win, key points from sigma >= 0.6 m, suppression radius 2 sigma, no cap
@@ -180,7 +193,29 @@ def detector(name: str, side: str):
 
 
 def is_gpu(name: str) -> bool:
-    return DETECTORS[name.split('@')[0]][4]
+    return False if is_edge(name) else DETECTORS[name.split('@')[0]][4]
+
+
+def load_scans(row: dict, cloud: str):
+    """Scans of a query or keyframe with their rings: [(points, ring, None, T to the cloud frame)] and the
+    levelling rotation (IMU)."""
+    z = np.load(OUT / 'chain' / f"{row['uid']}.npz")
+    s = seq(row['sequence'])
+    if cloud == 'scan':
+        js, Ts = [int(row['scan'])], [np.eye(4)]
+    else:
+        js, Ts = z['idx'], z['T']
+    scans = [(s.points(int(j)).astype(np.float64), s.raw(int(j))['ring'], None, T) for j, T in zip(js, Ts)]
+    return scans, level_rotation(z['up'])
+
+
+def run_edges(det: str, scans, R: np.ndarray) -> dict:
+    """Edge landmarks in the cloud frame (levelled inside the detector, turned back)."""
+    from ellipse_recog.landmarks.range_edges import RangeEdges
+    t0 = time.perf_counter()
+    x, d, k, ln = RangeEdges(**VARIANTS.get(det, {})).run(scans, R)
+    return dict(xyz=x @ R, dir=d @ R, kind=k, size=ln.astype(np.float32), score=ln.astype(np.float32),
+                t=time.perf_counter() - t0)
 
 
 # ---- items --------------------------------------------------------------------------------------------------------
@@ -318,10 +353,18 @@ def _extract_job(job):
         todo = [d for d in dets if not _lm_path(d, cloud, row['uid']).exists()]
         if not todo:
             continue
-        p, R = load_cloud(row, cloud)
-        for d in todo:
-            _save(_lm_path(d, cloud, row['uid']), dict(run_detector(d, p, R), n_points=len(p)))
-            done += 1
+        edge = [d for d in todo if is_edge(d)]
+        rest = [d for d in todo if not is_edge(d)]
+        if edge:
+            scans, R = load_scans(row, cloud)
+            for d in edge:
+                _save(_lm_path(d, cloud, row['uid']), run_edges(d, scans, R))
+                done += 1
+        if rest:
+            p, R = load_cloud(row, cloud)
+            for d in rest:
+                _save(_lm_path(d, cloud, row['uid']), dict(run_detector(d, p, R), n_points=len(p)))
+                done += 1
     return f'{done} new'
 
 
@@ -473,7 +516,22 @@ VS_RANGE = 60.0             # range of the Hesai QT64 (specification)
 
 def _vmap_cpu_job(job):
     dets, pts, i = job
+    if isinstance(pts, list):                    # edges: the virtual scans with their beam rows and columns
+        return i, {d: run_edges(d, pts, np.eye(3)) for d in dets}
     return i, {d: run_detector(d, pts, np.eye(3), side='mobile') for d in dets}
+
+
+def _virtual_cells(P, eye, kind: str):
+    """Virtual scan(s) with rows and columns, as scans of the edge detector (frame of the last position)."""
+    from ellipse_recog.spires_tls import virtual_scan_torch
+    offs = [np.zeros(3)] if kind == 'scan' else [np.array([t, 0.0, 0.0]) for t in np.linspace(-1.0, 0.0, 5)]
+    out = []
+    for o in offs:
+        q, r, c = virtual_scan_torch(P, np.asarray(eye) + o, max_range=VS_RANGE, cells=True)
+        T = np.eye(4)
+        T[:3, 3] = o
+        out.append((q, r, c, T))
+    return out
 
 
 def cmd_vmap(a):
@@ -503,9 +561,13 @@ def cmd_vmap(a):
     t0 = time.time()
     B = 4 * a.workers
     for b0 in range(0, len(eyes), B):
-        clouds = [(i, virtual_scan_torch(P, eyes[i], max_range=VS_RANGE) if a.kind == 'scan'
-                   else virtual_submap(P, eyes[i], max_range=VS_RANGE)) for i in range(b0, min(b0 + B, len(eyes)))]
-        n_pts += [len(q) for _, q in clouds]
+        if any(is_edge(d) for d in todo):
+            clouds = [(i, _virtual_cells(P, eyes[i], a.kind)) for i in range(b0, min(b0 + B, len(eyes)))]
+            n_pts += [sum(len(s[0]) for s in q) for _, q in clouds]
+        else:
+            clouds = [(i, virtual_scan_torch(P, eyes[i], max_range=VS_RANGE) if a.kind == 'scan'
+                       else virtual_submap(P, eyes[i], max_range=VS_RANGE)) for i in range(b0, min(b0 + B, len(eyes)))]
+            n_pts += [len(q) for _, q in clouds]
         if cpu:
             for i, out in pool.map(_vmap_cpu_job, [(cpu, q, i) for i, q in clouds]):
                 for d, o in out.items():
