@@ -24,6 +24,11 @@ response and the types do not depend on it (up to the voxel grid).
 6. Position: voxel centre and a quadratic fit of the response per axis (at most half a voxel); size = sigma * sqrt(3)
    (characteristic size). Radius suppression ``nms`` (stronger first), at most ``max_points``.
 
+Selective options (round 2 of the bench; off by default): ``response = 'doh'``: the signed cube root of the
+normalised determinant of the Hessian in place of the Laplacian (near zero on planes and edges, large where three
+curvatures meet); ``min_scale``: no key points from levels finer than this sigma; ``nms_scale``: suppression radius
+= nms_scale x sigma of the stronger point; ``max_points = None``: no cap, the threshold sets the number.
+
 GPU (torch) when ``device`` is available; the same code runs on the processor.
 """
 from __future__ import annotations
@@ -41,7 +46,11 @@ SCALE_DEFAULTS = dict(
     min_response=0.3,                    # response (distance: a plane gives 0.8 at every level, a pole about 1.2)
     edge_ratio=0.25,                     # |e2| / |e1| below: plane-like, rejected; |e3| / |e1| below: line
     nms=0.5,                             # metres
-    max_points=600,
+    max_points=600,                      # None: no cap (the threshold alone sets the number)
+    response='laplacian',                # 'laplacian' | 'doh' (determinant of the Hessian: rejects edges, plane ridges)
+    min_scale=None,                      # sigma (metres): key points of finer levels are dropped; None: all levels
+    nms_scale=None,                      # radius suppression of nms_scale x sigma (the stronger point's level); None: nms
+    gamma=None,                          # scale normalisation sigma^gamma per derivative; None: 1 (distance), 2 (occupancy)
     half_xy=30.0,                        # box around the sensor (metres)
     z_range=(-6.0, 14.0),                # box around the sensor, levelled frame (metres)
     min_range=1.0,                       # hand-held: operator within arm's length
@@ -100,6 +109,33 @@ def gaussian(torch, v, sigma_vox: float):
     return out[0, 0]
 
 
+def hessian_det(torch, L):
+    """Determinant of the Hessian (central differences, voxel units) at every voxel."""
+    import torch.nn.functional as F
+    p = F.pad(L[None, None], (1, 1, 1, 1, 1, 1), mode='replicate')[0, 0]
+    c = p[1:-1, 1:-1, 1:-1]
+    xx = p[2:, 1:-1, 1:-1] + p[:-2, 1:-1, 1:-1] - 2 * c
+    yy = p[1:-1, 2:, 1:-1] + p[1:-1, :-2, 1:-1] - 2 * c
+    zz = p[1:-1, 1:-1, 2:] + p[1:-1, 1:-1, :-2] - 2 * c
+    xy = (p[2:, 2:, 1:-1] - p[2:, :-2, 1:-1] - p[:-2, 2:, 1:-1] + p[:-2, :-2, 1:-1]) / 4
+    xz = (p[2:, 1:-1, 2:] - p[2:, 1:-1, :-2] - p[:-2, 1:-1, 2:] + p[:-2, 1:-1, :-2]) / 4
+    yz = (p[1:-1, 2:, 2:] - p[1:-1, 2:, :-2] - p[1:-1, :-2, 2:] + p[1:-1, :-2, :-2]) / 4
+    return xx * (yy * zz - yz * yz) - xy * (xy * zz - yz * xz) + xz * (xy * yz - yy * xz)
+
+
+def radius_nms_var(x: np.ndarray, score: np.ndarray, radius: np.ndarray) -> np.ndarray:
+    """Greedy suppression, strongest first; each kept point suppresses within its own radius."""
+    from scipy.spatial import cKDTree
+    order = np.argsort(-score)
+    tree = cKDTree(x[order])
+    alive = np.ones(len(order), bool)
+    for i in range(len(order)):
+        if alive[i]:
+            alive[tree.query_ball_point(x[order[i]], radius[order[i]])] = False
+            alive[i] = True
+    return order[alive]
+
+
 def laplacian(torch, L):
     import torch.nn.functional as F
     p = F.pad(L[None, None], (1, 1, 1, 1, 1, 1), mode='replicate')[0, 0]
@@ -135,6 +171,8 @@ class ScaleSpace(Extractor):
         P = {**SCALE_DEFAULTS, **params}
         if P['field'] not in ('tsdf', 'occupancy'):
             raise ValueError("field must be 'tsdf' or 'occupancy'")
+        if P['response'] not in ('laplacian', 'doh'):
+            raise ValueError("response must be 'laplacian' or 'doh'")
         P['scales'] = tuple(map(float, P['scales']))
         P['z_range'] = tuple(map(float, P['z_range']))
         super().__init__(**P)
@@ -174,22 +212,29 @@ class ScaleSpace(Extractor):
             else:
                 f = occ.float()
                 gamma = 2.0
+            if P['gamma'] is not None:
+                gamma = float(P['gamma'])
             del occ
             Ls, Rs = [], []
             prev = 0.0
             L = f
+            sgn = 1.0 if P['field'] == 'tsdf' else -1.0       # surfaces: minima of the distance, maxima of occupancy
             for s in P['scales']:
                 inc = np.sqrt(s * s - prev * prev) / v
                 L = gaussian(torch, L, inc)
                 prev = s
                 Ls.append(L)
-                Rs.append(laplacian(torch, L) / v ** 2 * s ** gamma)
+                if P['response'] == 'doh':                     # signed cube root of the normalised determinant
+                    d = sgn * hessian_det(torch, L) * (s ** gamma / v ** 2) ** 3
+                    Rs.append(torch.sign(d) * d.abs().pow(1.0 / 3.0))
+                else:
+                    Rs.append(sgn * laplacian(torch, L) / v ** 2 * s ** gamma)
             import torch.nn.functional as F
             pos, kind, resp, size, axis = [], [], [], [], []
-            sgn = 1.0 if P['field'] == 'tsdf' else -1.0       # surfaces: minima of the distance, maxima of occupancy
-            Rs = [sgn * R for R in Rs]
             mx = [F.max_pool3d(R[None, None], 3, 1, 1)[0, 0] for R in Rs]
             for si in range(len(Rs)):
+                if P['min_scale'] and P['scales'][si] < P['min_scale'] - 1e-9:
+                    continue                                   # finer levels still take part in the comparison
                 R = Rs[si]
                 hi_ = mx[si]
                 for sj in (si - 1, si + 1):
@@ -239,8 +284,13 @@ class ScaleSpace(Extractor):
             sel = np.hypot(x[:, 0], x[:, 1]) <= P['max_range']
             x, k, rr, sz, ax = x[sel], k[sel], rr[sel], sz[sel], ax[sel]
         if len(x):
-            from .topview_corners import radius_nms
-            keep = radius_nms(x, np.abs(rr), P['nms'])[:P['max_points']]
+            if P['nms_scale']:
+                keep = radius_nms_var(x, np.abs(rr), P['nms_scale'] * sz / np.sqrt(3))
+            else:
+                from .topview_corners import radius_nms
+                keep = radius_nms(x, np.abs(rr), P['nms'])
+            if P['max_points']:
+                keep = keep[:P['max_points']]
             x, k, rr, sz, ax = x[keep], k[keep], rr[keep], sz[keep], ax[keep]
         return x, rr, k, sz, ax
 

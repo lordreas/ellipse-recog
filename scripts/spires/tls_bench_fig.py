@@ -4,7 +4,8 @@
 
 Figures in WORK_ROOT/demos/spires_tls/figures/: ratio_<split>.png (found / chance at 1 m per detector, 1 s
 submaps, TLS map and mobile map, queries within 2 m of the mobile map path); ellerr_<split>.png (centre error
-along the axes of the map ellipsoid against the axis standard deviation, 1 s submaps against the TLS map).
+along the axes of the map ellipsoid against the axis standard deviation, 1 s submaps against the TLS map);
+sweep_<split>.png (round 2: ratio against the landmarks per query of the selective scale space).
 """
 from __future__ import annotations
 
@@ -91,6 +92,35 @@ def ellerr_plot(split, out):
     fig.savefig(out, dpi=150)
 
 
+def sweep_plot(split, out):
+    """Round 2: ratio at 1 m against the landmarks per query for the selective scale space (submaps)."""
+    fig, ax = plt.subplots(figsize=(6.5, 4.5))
+    i = 0
+    for field, lab in (('ss_tsdf', 'distance'), ('ss_occ', 'occupancy')):
+        names = [k for k in B.SWEEP2 if k.startswith(field + '@') and not k.endswith('all')]
+        for m, mlab, ls in (('tls', 'TLS tiles', '-'), ('v5sub', 'TLS virtual submaps', '--')):
+            xs, ys = [], []
+            for det in names:
+                f = B.OUT / 'eval' / f'{split}_{det}_sub_{m}.csv'
+                if f.exists():
+                    r = pd.read_csv(f)
+                    xs.append(r['n'].median())
+                    ys.append(B.pooled(r)['ratio'])
+            if xs:
+                o = np.argsort(xs)
+                ax.plot(np.array(xs)[o], np.array(ys)[o], ls, marker='o', color=COL[i // 2], lw=2, ms=5,
+                        label=f'{lab}, {mlab}')
+            i += 1
+    ax.set_xlabel('landmarks per query (median)')
+    ax.set_ylabel('found / chance at 1 m')
+    ax.set_title('Selective scale space: ratio against count')
+    ax.legend(frameon=False)
+    for s in ('top', 'right'):
+        ax.spines[s].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(out, dpi=150)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--split', default='tune')
@@ -101,6 +131,7 @@ def main():
     ratio_plot(a.split, a.dets.split(','), fd / f'ratio_{a.split}.png')
     if (B.OUT / 'ell' / f'{a.split}_sub_tls.npz').exists():
         ellerr_plot(a.split, fd / f'ellerr_{a.split}.png')
+    sweep_plot(a.split, fd / f'sweep_{a.split}.png')
 
 
 if __name__ == '__main__':

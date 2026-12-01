@@ -92,5 +92,113 @@ def main():
     print(txt)
 
 
+def cell3(r):
+    """found / chance / ratio at 0.5, 1 and 2 m."""
+    if r is None or not len(r) or r['n'].sum() == 0:
+        return '- | - | -'
+    return ' | '.join(cell(r, rad) for rad in B.RADII)
+
+
+def map_size(det, variant):
+    """Landmarks per site of a TLS map (virtual-scan maps after the merge of the map builder)."""
+    out = []
+    for site in (B.CC, B.KC, B.OQ):
+        m = B.tls_map(det, site, variant)
+        out.append('-' if m is None else f'{len(m):,}')
+    return ' / '.join(out)
+
+
+def round2(split, dets, sweep):
+    out = [f'### Round 2, item 3: one query set for every column (split {split}): the queries within 2 m of the '
+           'mobile map path, by environment (found % / chance % / ratio at 1 m)', '',
+           '| detector | cloud | env | queries | TLS map (tiles) | TLS map (virtual, 5 m) | TLS map (virtual, 3 m) | '
+           'mobile map |', '|---|---|---|---|---|---|---|---|']
+    for det in dets:
+        for cloud in ('scan', 'sub'):
+            t, v, w, m = (load(split, det, cloud, k) for k in ('tls', f'v5{cloud}', f'v3{cloud}', 'mobile'))
+            if t is None or m is None:
+                continue
+            near = m.loc[m['view_m'] <= 2.0, ['uid', 'env']]
+            for env in ('all', 'indoor', 'outdoor'):
+                u = set(near['uid'] if env == 'all' else near.loc[near['env'] == env, 'uid'])
+                sel = [None if x is None else x[x['uid'].isin(u)] for x in (t, v, w, m)]
+                out.append(f"| {det} | {cloud} | {env} | {len(u)} | " + ' | '.join(cell(x) for x in sel) + ' |')
+    out += ['', f'### Round 2, item 1: TLS map from virtual scans (split {split}; all queries; found % / chance % / '
+            'ratio at 0.5 | 1 | 2 m)', '',
+            '| detector | cloud | env | map | landmarks per query | 0.5 m | 1 m | 2 m |', '|---|---|---|---|---|---|---|---|']
+    for det in dets:
+        for cloud in ('scan', 'sub'):
+            for env in ('all', 'indoor', 'outdoor'):
+                for mk in ('tls', 'vscan', f'v5{cloud}', f'v3{cloud}'):
+                    r = load(split, det, cloud, mk)
+                    if r is None:
+                        continue
+                    r = r if env == 'all' else r[r['env'] == env]
+                    out.append(f"| {det} | {cloud} | {env} | {mk} | {r['n'].median():.0f} | {cell3(r)} |")
+    out += ['', '### Round 2, map size: landmarks per site (Christ Church / Keble College / Observatory Quarter)', '',
+            '| detector | tiles | virtual scans, 6 m (round 1) | 5 m scan | 5 m submap | 3 m scan | 3 m submap |',
+            '|---|---|---|---|---|---|---|']
+    for det in dets:
+        out.append(f'| {det} | ' + ' | '.join(map_size(det, v) for v in ('tiles', 'vscan', 'v5scan', 'v5sub',
+                                                                          'v3scan', 'v3sub')) + ' |')
+    out += ['', f'### Round 2, item 2: selective scale space (split {split}, submaps; found % / chance % / ratio at '
+            '1 m)', '', '| variant | landmarks per query, median | TLS map (tiles) | TLS map (virtual submaps, 5 m) |',
+            '|---|---|---|---|']
+    for det in sweep:
+        t, v = load(split, det, 'sub', 'tls'), load(split, det, 'sub', 'v5sub')
+        if t is None:
+            continue
+        out.append(f"| {det} | {t['n'].median():.0f} | {cell(t)} | {cell(v)} |")
+    txt = '\n'.join(out)
+    (B.OUT / f'tables_round2_{split}.md').write_text(txt)
+    print(txt)
+
+
+def round2_doc(split, dets):
+    """Compact round-2 tables of the report: all queries of the split."""
+    out = [f'### Round 2 main (split {split}; all queries; found % / chance % / ratio at 1 m)', '',
+           '| detector | cloud | landmarks per query | TLS tiles (round 1) | TLS virtual, 5 m | TLS virtual, 3 m |',
+           '|---|---|---|---|---|---|']
+    for det in dets:
+        for cloud in ('scan', 'sub'):
+            t = load(split, det, cloud, 'tls')
+            if t is None:
+                continue
+            out.append(f"| {det} | {cloud} | {t['n'].median():.0f} | {cell(t)} | "
+                       f"{cell(load(split, det, cloud, f'v5{cloud}'))} | {cell(load(split, det, cloud, f'v3{cloud}'))} |")
+    out += ['', f'### Round 2 radii, TLS virtual 5 m (split {split}; found % / chance % / ratio)', '',
+            '| detector | cloud | 0.5 m | 1 m | 2 m |', '|---|---|---|---|---|']
+    for det in dets:
+        for cloud in ('scan', 'sub'):
+            v = load(split, det, cloud, f'v5{cloud}')
+            if v is not None:
+                out.append(f'| {det} | {cloud} | {cell3(v)} |')
+    out += ['', f'### Round 2 indoor / outdoor (split {split}; found % / chance % / ratio at 1 m)', '',
+            '| detector | cloud | env | queries | landmarks per query | TLS tiles | TLS virtual, 5 m |',
+            '|---|---|---|---|---|---|---|']
+    for det in dets:
+        for cloud in ('scan', 'sub'):
+            t, v = load(split, det, cloud, 'tls'), load(split, det, cloud, f'v5{cloud}')
+            if t is None:
+                continue
+            for env in ('indoor', 'outdoor'):
+                te = t[t['env'] == env]
+                ve = None if v is None else v[v['env'] == env]
+                out.append(f"| {det} | {cloud} | {env} | {len(te)} | {te['n'].median():.0f} | {cell(te)} | {cell(ve)} |")
+    txt = '\n'.join(out)
+    (B.OUT / f'tables_round2doc_{split}.md').write_text(txt)
+    print(txt)
+
+
 if __name__ == '__main__':
-    main()
+    if '--round2' in sys.argv:
+        sys.argv.remove('--round2')
+        ap = argparse.ArgumentParser()
+        ap.add_argument('--split', default='tune')
+        ap.add_argument('--dets', default='objects,corners16,topview@r03,ss_tsdf@t05,ss_occ,ss_tsdf@D030,ell,ellplane')
+        ap.add_argument('--sweep', default=','.join(B.SWEEP2))
+        a = ap.parse_args()
+        round2(a.split, a.dets.split(','), a.sweep.split(','))
+        round2_doc(a.split, a.dets.split(','))
+    else:
+        main()

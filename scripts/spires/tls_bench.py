@@ -16,6 +16,7 @@ gravity of the query (levelling, as the repository does).
   evaluate --dets D,... [--split tune|val]                                         per query tables, summary
   timing   --dets D,... [--n 40]                                                   time per scan, one process
   ellcheck [--split tune|val]   ellipsoids: centre error along the map axes, attribute agreement (ell_<split>.md)
+  vmap     --site S --spacing 3 --kind scan|sub --dets D,...   round 2: TLS map from virtual scans (v<spacing><kind>)
 
 Detector names: objects, corners16, topview, ss_tsdf, ss_occ, ell (evaluation also ellplane, ellall); a tuning
 variant is name@tag (VARIANTS). Frozen choice: objects, corners16, topview@r03, ss_tsdf@t05, ss_occ, ell.
@@ -158,6 +159,16 @@ VARIANTS = {
     'ss_occ@r02': dict(min_response=0.2), 'ss_occ@r03': dict(min_response=0.3),
     'ell@c05': dict(cell=0.5), 'ell@c20': dict(cell=2.0),
 }
+# round 2, selective scale space: determinant of the Hessian, sigma^3 (distance) / sigma^4 (occupancy) per
+# derivative so that coarse levels can win, key points from sigma >= 0.6 m, suppression radius 2 sigma, no cap
+_SEL = dict(response='doh', min_scale=0.6, nms_scale=2.0, max_points=None)
+for _t in (0.01, 0.015, 0.022, 0.03):
+    VARIANTS[f'ss_tsdf@D{int(_t * 1000):03d}'] = dict(_SEL, trunc=0.5, gamma=3.0, min_response=_t)
+for _t in (0.004, 0.006, 0.01, 0.016):
+    VARIANTS[f'ss_occ@D{int(_t * 1000):03d}'] = dict(_SEL, gamma=4.0, min_response=_t)
+VARIANTS['ss_tsdf@D022all'] = dict(VARIANTS['ss_tsdf@D022'], min_scale=None)
+VARIANTS['ss_occ@D010all'] = dict(VARIANTS['ss_occ@D010'], min_scale=None)
+SWEEP2 = [k for k in VARIANTS if '@D' in k]
 
 
 def detector(name: str, side: str):
@@ -456,6 +467,69 @@ def cmd_vscans(a):
     _pool_run(_vscan_job, [(a.site, i, e) for i, e in enumerate(eyes)], a.workers, 'virtual scans')
 
 
+VIEW_HEIGHT = 1.6           # round 2: viewpoints 1.6 m above a floor (about the height of the TLS set-ups)
+VS_RANGE = 60.0             # range of the Hesai QT64 (specification)
+
+
+def _vmap_cpu_job(job):
+    dets, pts, i = job
+    return i, {d: run_detector(d, pts, np.eye(3), side='mobile') for d in dets}
+
+
+def cmd_vmap(a):
+    """Round 2: TLS map from virtual scans. Viewpoints: a grid of ``--spacing`` metres, every floor of a column
+    (a flat surface with free space above it), 1.6 m above it; no trajectory is read. Per viewpoint a virtual scan
+    (``--kind scan``) or a virtual 1 s submap (``--kind sub``: 5 scans on a 1 m line). The detectors see it as a
+    levelled scan with the hand-held values; the evaluation merges the landmarks with the map builder."""
+    import multiprocessing as mp
+    from ellipse_recog.spires_tls import viewpoints, virtual_scan_torch, virtual_submap
+    variant = f'v{a.spacing:g}{a.kind}'
+    todo = [d for d in a.dets.split(',') if not (OUT / 'tlsmap' / variant / d / f'{a.site}.npz').exists()]
+    if not todo:
+        return
+    f = OUT / 'vscan' / f'{a.site}_grid{a.spacing:g}.npy'
+    if not f.exists():
+        f.parent.mkdir(parents=True, exist_ok=True)
+        np.save(f, viewpoints(tls_cloud(a.site), step=a.spacing, height=VIEW_HEIGHT))
+    eyes = np.load(f)
+    p = tls_cloud(a.site, TLS_VOXEL)          # the 0.05 m cloud: dense enough for the beams near the sensor
+    cpu = [d for d in todo if not is_gpu(d)]
+    gpu = [d for d in todo if is_gpu(d)]
+    pool = mp.get_context('fork').Pool(a.workers) if cpu else None        # forked before CUDA starts
+    import torch
+    P = torch.as_tensor(p.astype(np.float32), device='cuda')
+    res = {d: [] for d in todo}
+    n_pts = []
+    t0 = time.time()
+    B = 4 * a.workers
+    for b0 in range(0, len(eyes), B):
+        clouds = [(i, virtual_scan_torch(P, eyes[i], max_range=VS_RANGE) if a.kind == 'scan'
+                   else virtual_submap(P, eyes[i], max_range=VS_RANGE)) for i in range(b0, min(b0 + B, len(eyes)))]
+        n_pts += [len(q) for _, q in clouds]
+        if cpu:
+            for i, out in pool.map(_vmap_cpu_job, [(cpu, q, i) for i, q in clouds]):
+                for d, o in out.items():
+                    res[d].append((i, o))
+        for i, q in clouds:
+            for d in gpu:
+                res[d].append((i, run_detector(d, q, np.eye(3), side='mobile')))
+    if pool is not None:
+        pool.close()
+    for d, lst in res.items():
+        out = dict(xyz=np.concatenate([o['xyz'] + eyes[i] for i, o in lst]),
+                   size=np.concatenate([o['size'] for _, o in lst]), kind=np.concatenate([o['kind'] for _, o in lst]),
+                   score=np.concatenate([o['score'] for _, o in lst]),
+                   view=np.concatenate([np.full(len(o['xyz']), i) for i, o in lst]),
+                   t=np.array([o['t'] for _, o in lst]), n_points=np.array(n_pts))
+        if 'cov' in lst[0][1]:
+            out['cov'] = np.concatenate([o['cov'] for _, o in lst])
+        g = OUT / 'tlsmap' / variant / d / f'{a.site}.npz'
+        g.parent.mkdir(parents=True, exist_ok=True)
+        np.savez(g, **out)
+        print(f'{a.site} {variant} {d}: {len(eyes)} viewpoints, {len(out["xyz"])} landmarks, median '
+              f'{np.median(n_pts):.0f} points per virtual cloud ({time.time() - t0:.0f} s)', flush=True)
+
+
 def _tile_job(job):
     det, site, centre, idx, inner_n = job
     p = _TLS['p'][idx]
@@ -573,7 +647,7 @@ def tls_map(det, site, variant, full=False):
         z = {k: (v[sel] if k not in ('t', 'n_points') else v) for k, v in z.items()}
     if full:
         return z
-    if variant == 'vscan':
+    if variant != 'tiles':                    # virtual scans: the map builder of the mobile maps
         return merged_map(z['xyz'], np.abs(z['score']), z['size'], z['view'])
     return z['xyz']
 
@@ -631,6 +705,7 @@ def cmd_evaluate(a):
     for det in a.dets.split(','):
         for cloud in a.clouds.split(','):
             for mapkind in a.maps.split(','):
+                mapkind = mapkind.format(cloud=cloud)          # e.g. v3{cloud}: virtual scans for scan queries
                 f = OUT / 'eval' / f'{a.split}_{det}_{cloud}_{mapkind}.csv'
                 if f.exists() and not a.force:
                     continue
@@ -642,7 +717,7 @@ def cmd_evaluate(a):
                             continue
                         mx, kf = mobile_map(det, cloud, MOBILE_MAP[qseq], d, T)
                     else:
-                        mx = tls_map(det, site, 'tiles' if mapkind == 'tls' else 'vscan')
+                        mx = tls_map(det, site, 'tiles' if mapkind == 'tls' else mapkind)
                         if mx is None:
                             continue
                     xl, Tl, ok = [], [], []
@@ -930,7 +1005,9 @@ def cmd_timing(a):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('cmd', choices=['items', 'chains', 'tls', 'vscans', 'extract', 'tlsmap', 'evaluate', 'timing',
-                                    'summary', 'ellcheck'])
+                                    'summary', 'ellcheck', 'vmap'])
+    ap.add_argument('--spacing', type=float, default=3.0)
+    ap.add_argument('--kind', default='scan', choices=['scan', 'sub'])
     ap.add_argument('--site', choices=[CC, KC, OQ])
     ap.add_argument('--dets', default='objects,corners16,topview')
     ap.add_argument('--clouds', default='scan,sub')
@@ -948,7 +1025,8 @@ def main():
         summarise(a.split)
         return
     {'items': cmd_items, 'chains': cmd_chains, 'tls': cmd_tls, 'vscans': cmd_vscans, 'extract': cmd_extract,
-     'tlsmap': cmd_tlsmap, 'evaluate': cmd_evaluate, 'timing': cmd_timing, 'ellcheck': cmd_ellcheck}[a.cmd](a)
+     'tlsmap': cmd_tlsmap, 'evaluate': cmd_evaluate, 'timing': cmd_timing, 'ellcheck': cmd_ellcheck,
+     'vmap': cmd_vmap}[a.cmd](a)
 
 
 if __name__ == '__main__':

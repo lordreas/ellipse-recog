@@ -168,6 +168,41 @@ def virtual_scan(p: np.ndarray, tree, eye: np.ndarray, max_range: float = 60.0, 
     return d[first]
 
 
+def virtual_scan_torch(P, eye: np.ndarray, max_range: float = 60.0, min_range: float = 0.5, rows: int = 64,
+                       el_deg: tuple[float, float] = (-52.1, 52.1), az_step_deg: float = 0.3) -> np.ndarray:
+    """:func:`virtual_scan` on the graphics processor: ``P`` is the whole site cloud as an (N, 3) float32 tensor.
+    The nearest point of every beam cell wins (range image with the QT64 pattern: one point per beam and azimuth
+    step, which is also the density of a QT64 scan). Points (M, 3) relative to ``eye`` (site axes)."""
+    import torch
+    e = torch.as_tensor(np.asarray(eye, np.float32), device=P.device)
+    d = P - e
+    r = torch.linalg.vector_norm(d, dim=1)
+    idx = torch.nonzero((r > min_range) & (r < max_range)).squeeze(1)
+    d, r = d[idx], r[idx]
+    el = torch.rad2deg(torch.asin(torch.clamp(d[:, 2] / r, -1, 1)))
+    row = torch.floor((el - el_deg[0]) / (el_deg[1] - el_deg[0]) * rows).long()
+    ncol = int(round(360 / az_step_deg))
+    col = torch.clamp(((torch.atan2(d[:, 1], d[:, 0]) + np.pi) / (2 * np.pi) * ncol).long(), max=ncol - 1)
+    ok = (row >= 0) & (row < rows)
+    d, r, cell = d[ok], r[ok], (row * ncol + col)[ok]
+    # nearest per cell: the bits of a positive float32 keep its order; the low 32 bits carry the point index
+    key = (r.view(torch.int32).long() << 32) | torch.arange(len(r), device=P.device)
+    best = torch.full((rows * ncol,), torch.iinfo(torch.int64).max, dtype=torch.int64, device=P.device)
+    best.scatter_reduce_(0, cell, key, reduce='amin')
+    best = best[best != torch.iinfo(torch.int64).max]
+    return d[best & 0xFFFFFFFF].double().cpu().numpy()
+
+
+def virtual_submap(P, eye: np.ndarray, n: int = 5, length: float = 1.0, **kw) -> np.ndarray:
+    """A virtual 1 s submap: virtual scans at ``n`` positions on a line of ``length`` metres along the site x axis
+    that ends at ``eye`` (a walk of about 1 m in 1 s), joined in the frame of ``eye`` (the last position)."""
+    out = []
+    for t in np.linspace(-length, 0.0, n):
+        off = np.array([t, 0.0, 0.0])
+        out.append(virtual_scan_torch(P, np.asarray(eye) + off, **kw) + off)
+    return np.concatenate(out)
+
+
 def covered(tree2d, z: np.ndarray, pos: np.ndarray, radius: float = 0.75, above: tuple[float, float] = (1.0, 30.0),
             min_points: int = 20) -> np.ndarray:
     """(K,) bool: at least ``min_points`` TLS points in the vertical cylinder of ``radius`` from ``above[0]`` to

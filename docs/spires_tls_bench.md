@@ -13,6 +13,13 @@ builder of the mobile map.
 
 ## Summary
 
+**Round 2 (section 11), in short.** TLS map from virtual scans on a 5 m grid; selective scale space (determinant of
+the Hessian, 59 key points per submap). **Outdoors, the selective scale space reaches about 50% found at a ratio of
+about 10 at 1 m against the TLS map: 50.4% / 10.0 (submaps) and 50.1% / 12.2 (single scans) on the tuning set,
+50.8% / 9.4 and 50.6% / 11.5 on the validation set.** Ellipsoids on single scans come close outdoors (59.5% / 9.3
+and 60.3% / 8.7). Indoors no detector reaches it (selective scale space 14-40% found). The end-to-end localisation
+was not started (the lead decides).
+
 Numbers: development queries that are not validation (1,294 queries; 1,102 with a mobile map), 1 s submaps, 1 m,
 pooled. Found = share of the query landmarks with a map landmark within 1 m at the true pose; chance = the same at
 false poses; ratio = found / chance. The validation sequences (928 queries, run once at the end) give the same
@@ -46,20 +53,23 @@ order of the detectors; their TLS ratios are 9-14% lower (corners 22%) (section 
   corners 93 / 467 ms, top-view corners 9 / 82 ms, ellipsoids 19 / 116 ms, scale space 55 / 82 ms (distance) and
   41 / 71 ms (occupancy).
 
-Main table, submaps at 1 m (found % / chance % / ratio; landmarks per query, median):
+Main table, submaps at 1 m (found % / chance % / ratio). **All columns use one query set** (corrected in round 2,
+section 11.3): the 568 tuning queries within 2 m of the path of their mobile map (215 indoor, 353 outdoor).
 
-| Detector | landmarks per query | TLS map, tiles | TLS map, virtual scans | mobile map |
-|---|---|---|---|---|
-| a. objects (baseline) | 46 | 20.6 / 2.5 / 8.3 | 51.2 / 6.1 / 8.4 | 54.4 / 4.4 / 12.3 |
-| b. three-plane corners | 0 | 66.4 / 0.9 / 69.9 | 15.8 / 0.2 / 73.3 | 66.1 / 1.0 / 64.0 |
-| c. top-view corners | 128 | 48.9 / 10.7 / 4.6 | 45.6 / 7.4 / 6.2 | 63.9 / 14.5 / 4.4 |
-| d. scale space, distance | 600 | 40.0 / 8.1 / 5.0 | 86.0 / 25.3 / 3.4 | 68.5 / 18.8 / 3.6 |
-| d. scale space, occupancy | 600 | 55.2 / 10.0 / 5.5 | 81.2 / 22.6 / 3.6 | 68.5 / 18.1 / 3.8 |
-| e. ellipsoids, lines and compact | 96 | 26.6 / 2.8 / 9.5 | 40.2 / 3.9 / 10.3 | 56.1 / 6.0 / 9.3 |
-| e. ellipsoids, plane patches (separate row) | 353 | 39.7 / 6.1 / 6.5 | 69.9 / 9.7 / 7.2 | 67.8 / 12.0 / 5.7 |
+| Detector | TLS map, tiles (round 1) | TLS map, virtual scans 5 m (round 2) | mobile map |
+|---|---|---|---|
+| a. objects (baseline) | 22.5 / 1.6 / 14.0 | 57.8 / 4.6 / 12.5 | 89.9 / 6.4 / 14.1 |
+| b. three-plane corners | 71.9 / 1.1 / 63.6 | 32.4 / 0.6 / 54.4 | 87.1 / 1.4 / 63.2 |
+| c. top-view corners | 44.1 / 7.6 / 5.8 | 65.5 / 11.6 / 5.6 | 96.6 / 21.1 / 4.6 |
+| d. scale space, distance (round 1) | 40.4 / 6.4 / 6.3 | 89.7 / 22.1 / 4.1 | 98.8 / 25.1 / 3.9 |
+| d. scale space, occupancy (round 1) | 53.6 / 8.1 / 6.6 | 91.3 / 22.3 / 4.1 | 99.3 / 24.1 / 4.1 |
+| d. selective scale space (round 2) | 33.2 / 3.2 / 10.5 | 37.2 / 3.0 / 12.3 | 92.8 / 10.1 / 9.2 |
+| e. ellipsoids, lines and compact | 26.8 / 2.2 / 12.1 | 67.2 / 8.0 / 8.4 | 86.9 / 8.3 / 10.4 |
+| e. ellipsoids, plane patches (separate row) | 39.9 / 5.1 / 7.9 | 84.8 / 13.3 / 6.4 | 98.6 / 16.0 / 6.2 |
 
-The mobile map column has fewer queries (1,102: not Observatory Quarter 01) and includes queries far from the map
-path; section 5.3 compares the same queries.
+Indoor and outdoor on the same queries: section 11.3. Sections 5.1 and 5.2 give all 1,294 queries for the TLS maps;
+their mobile columns use the 1,102 queries that have a mobile map (not Observatory Quarter 01), near the map path or
+not.
 
 ## 1. Data
 
@@ -474,6 +484,198 @@ whole site in 2-27 s per detector. Virtual scans: 517 in 69 s (2 processes).
 - No end-to-end run (not asked). No change of the engine or of any default; the new detectors are not used by any
   method.
 
+## 11. Round 2
+
+Requests of the lead (2026-12-01): a TLS map from virtual scans for all detectors (11.1), a selective scale space
+(11.2), one query set for every column (11.3), and a clear statement if a detector reaches about 50% found at a ratio
+near 10 (11.5). Tuning on the tuning set; the validation set was run once, at the end (11.4). Tables
+`tables_round2_<split>.md` and `tables_round2doc_<split>.md` (from
+[tls_bench_tables.py](../scripts/spires/tls_bench_tables.py) `--round2`).
+
+### 11.1 TLS map from virtual scans
+
+- **Set-up positions are not available cheaply.** The registration reports hold none. The merged clouds have one
+  `VIEWPOINT` entry for the whole file. The set-up poses are only in the individual set-up files
+  (`individual_cloud_e57.zip`, 6-19 GB per site). Its zip directory, read by range requests, shows 45
+  deflate-compressed files at Christ Church: a pose needs the whole file. Not downloaded.
+- **Viewpoints: a regular grid in free space, from the TLS cloud only.** In every column of 0.5 m radius on a grid
+  of 3 m or 5 m, each flat surface with 2.2 m of free space above it is a floor; the viewpoint is 1.6 m above it
+  (about the height of the TLS set-ups). 5 m: 359 / 217 / 134 viewpoints (Christ Church / Keble College /
+  Observatory Quarter); 3 m: 995 / 613 / 374.
+- **Virtual scan** (graphics processor, [spires_tls.py](../src/ellipse_recog/spires_tls.py)
+  `virtual_scan_torch`): the 0.05 m TLS cloud within 60 m (the QT64 range); the nearest point of each beam cell of
+  the QT64 pattern (64 rows over 104 deg, 0.3 deg in azimuth). One point per beam is the density of a QT64 scan:
+  median 42,000-48,500 points (a real scan: 60,000). **Virtual 1 s submap**: 5 virtual scans on a 1 m line along the
+  site x axis that ends at the viewpoint, joined in its frame (211,000-242,000 points; a real submap: 663,000).
+  Single-scan queries use the map of virtual scans, submap queries the map of virtual submaps.
+- **Map:** every detector with its hand-held values on every virtual scan (levelled: site z), landmarks merged by
+  the map builder of the mobile maps (0.6 m, seen in at least 2 views). Time: 995 virtual scans and four processor
+  detectors in 47 s (Christ Church, 5 processes).
+- **Spacing (swept once):** 3 m finds more but its chance level rises faster; 5 m has the higher ratio for all 16
+  detector and cloud rows (table below). **5 m is the main grid.**
+
+Main table, tuning set, all 1,294 queries, at 1 m (found % / chance % / ratio):
+
+| Detector | cloud | landmarks per query | TLS tiles (round 1) | TLS virtual, 5 m | TLS virtual, 3 m |
+|---|---|---|---|---|---|
+| a. objects | scan | 28 | 11.9 / 2.7 / 4.5 | 55.9 / 8.7 / 6.5 | 74.4 / 13.8 / 5.4 |
+| | submap | 46 | 20.6 / 2.5 / 8.3 | 59.0 / 7.4 / 7.9 | 72.9 / 11.4 / 6.4 |
+| b. corners | scan | 0 | 78.3 / 1.4 / 57.4 | 31.9 / 0.5 / 68.5 | 46.2 / 0.8 / 60.0 |
+| | submap | 0 | 66.4 / 0.9 / 69.9 | 39.6 / 0.5 / 73.0 | 54.5 / 0.9 / 57.6 |
+| c. top-view corners | scan | 32 | 53.4 / 12.5 / 4.3 | 59.2 / 9.6 / 6.2 | 72.3 / 15.1 / 4.8 |
+| | submap | 128 | 48.9 / 10.7 / 4.6 | 68.3 / 14.1 / 4.9 | 78.7 / 19.5 / 4.0 |
+| d. scale space, distance (round 1) | scan | 600 | 31.6 / 8.1 / 3.9 | 91.0 / 32.1 / 2.8 | 95.9 / 34.8 / 2.8 |
+| | submap | 600 | 40.0 / 8.1 / 5.0 | 88.2 / 26.2 / 3.4 | 93.6 / 29.1 / 3.2 |
+| d. scale space, occupancy (round 1) | scan | 114 | 63.9 / 14.0 / 4.6 | 81.4 / 25.3 / 3.2 | 92.4 / 31.3 / 3.0 |
+| | submap | 600 | 55.2 / 10.0 / 5.5 | 91.5 / 26.6 / 3.4 | 95.7 / 29.3 / 3.3 |
+| d. selective scale space (11.2) | scan | 17 | 36.9 / 4.9 / 7.6 | 39.4 / 3.5 / 11.3 | 56.4 / 6.9 / 8.2 |
+| | submap | 59 | 34.5 / 3.9 / 8.9 | 43.5 / 4.6 / 9.5 | 61.8 / 8.5 / 7.3 |
+| e. ellipsoids | scan | 50 | 21.5 / 2.9 / 7.5 | 53.4 / 6.2 / 8.6 | 74.9 / 12.7 / 5.9 |
+| | submap | 96 | 26.6 / 2.8 / 9.5 | 67.2 / 9.6 / 7.0 | 82.7 / 15.0 / 5.5 |
+| e. plane patches | scan | 118 | 40.6 / 7.6 / 5.3 | 70.4 / 12.8 / 5.5 | 87.1 / 20.0 / 4.3 |
+| | submap | 353 | 39.7 / 6.1 / 6.5 | 85.6 / 15.9 / 5.4 | 93.5 / 19.7 / 4.7 |
+
+Radii, TLS virtual 5 m (found % / chance % / ratio at 0.5 | 1 | 2 m):
+
+| Detector | cloud | 0.5 m | 1 m | 2 m |
+|---|---|---|---|---|
+| a. objects | scan | 30.0 / 1.6 / 18.6 | 55.9 / 8.7 / 6.5 | 79.4 / 29.4 / 2.7 |
+| | submap | 33.0 / 1.3 / 24.6 | 59.0 / 7.4 / 7.9 | 80.0 / 25.4 / 3.1 |
+| c. top-view corners | submap | 46.3 / 3.4 / 13.7 | 68.3 / 14.1 / 4.9 | 84.8 / 34.5 / 2.5 |
+| d. selective scale space | scan | 23.4 / 0.6 / 41.9 | 39.4 / 3.5 / 11.3 | 56.2 / 16.9 / 3.3 |
+| | submap | 24.4 / 0.7 / 33.8 | 43.5 / 4.6 / 9.5 | 66.7 / 20.5 / 3.2 |
+| e. ellipsoids | scan | 25.4 / 1.1 / 23.3 | 53.4 / 6.2 / 8.6 | 80.3 / 24.5 / 3.3 |
+| | submap | 35.7 / 2.0 / 18.2 | 67.2 / 9.6 / 7.0 | 88.5 / 29.6 / 3.0 |
+
+Other rows: `tables_round2doc_tune.md`.
+
+Indoor and outdoor, at 1 m (321 indoor, 973 outdoor queries):
+
+| Detector | cloud | TLS tiles, indoor | TLS tiles, outdoor | TLS virtual 5 m, indoor | TLS virtual 5 m, outdoor |
+|---|---|---|---|---|---|
+| a. objects | scan | 3.6 / 1.1 / 3.3 | 14.1 / 3.1 / 4.6 | 21.5 / 5.8 / 3.7 | 65.4 / 9.4 / 6.9 |
+| | submap | 4.7 / 0.9 / 5.5 | 23.2 / 2.7 / 8.4 | 27.6 / 4.7 / 5.9 | 64.0 / 7.9 / 8.1 |
+| c. top-view corners | submap | 36.6 / 8.7 / 4.2 | 51.4 / 11.1 / 4.6 | 36.3 / 8.9 / 4.1 | 75.0 / 15.2 / 4.9 |
+| d. selective scale space | scan | 30.4 / 4.9 / 6.2 | 39.7 / 4.9 / 8.2 | 14.4 / 2.1 / 6.9 | **50.1 / 4.1 / 12.2** |
+| | submap | 30.0 / 4.0 / 7.6 | 35.7 / 3.9 / 9.2 | 19.2 / 2.9 / 6.6 | **50.4 / 5.0 / 10.0** |
+| e. ellipsoids | scan | 18.4 / 3.3 / 5.6 | 22.0 / 2.8 / 7.9 | 19.6 / 5.1 / 3.9 | 59.5 / 6.4 / 9.3 |
+| | submap | 18.6 / 2.8 / 6.6 | 27.8 / 2.8 / 9.9 | 30.0 / 6.8 / 4.4 | 72.9 / 10.0 / 7.3 |
+
+Map size, landmarks per site after the merge (Christ Church / Keble College / Observatory Quarter):
+
+| Detector | tiles | virtual 5 m, scans | virtual 5 m, submaps | virtual 3 m, scans | virtual 3 m, submaps |
+|---|---|---|---|---|---|
+| a. objects | 652 / 1,238 / 1,880 | 3,340 / 2,814 / 2,746 | 3,558 / 3,420 / 3,510 | 7,265 / 5,296 / 6,127 | 7,848 / 6,286 / 7,523 |
+| b. corners | 81 / 66 / 68 | 16 / 8 / 19 | 39 / 18 / 38 | 43 / 15 / 43 | 70 / 37 / 69 |
+| c. top-view corners | 2,147 / 1,738 / 2,525 | 1,544 / 1,227 / 1,052 | 3,277 / 2,747 / 2,237 | 3,005 / 2,407 / 2,352 | 6,126 / 5,161 / 4,292 |
+| d. scale space, distance (round 1) | 9,196 / 10,043 / 12,487 | 28,833 / 17,107 / 14,721 | 28,161 / 17,280 / 13,919 | 39,966 / 24,991 / 24,265 | 38,947 / 24,673 / 22,678 |
+| d. scale space, occupancy (round 1) | 8,911 / 8,795 / 10,362 | 19,361 / 10,969 / 9,347 | 27,805 / 17,024 / 14,451 | 29,562 / 17,412 / 16,539 | 37,244 / 23,121 / 22,152 |
+| d. selective scale space | 1,850 / 1,573 / 2,018 | 1,076 / 677 / 841 | 2,046 / 1,377 / 1,660 | 2,550 / 1,565 / 2,002 | 4,707 / 2,967 / 3,542 |
+| e. ellipsoids | 2,441 / 2,487 / 3,286 | 5,646 / 4,342 / 3,131 | 11,060 / 8,328 / 5,077 | 13,216 / 9,547 / 8,546 | 21,688 / 16,326 / 12,321 |
+| e. plane patches | 5,617 / 4,270 / 4,877 | 12,725 / 7,054 / 6,021 | 21,713 / 13,320 / 9,924 | 23,372 / 13,130 / 13,061 | 34,010 / 21,691 / 18,642 |
+
+**Reading.** The virtual scans raise the found fraction of every detector except the corners (objects 20.6% to
+59.0%, ellipsoids 26.6% to 67.2%, submaps), but their chance level rises too: the ratio changes little (objects 8.3
+to 7.9; ellipsoids 9.5 to 7.0; single scans gain: objects 4.5 to 6.5, ellipsoids 7.5 to 8.6). Outdoors the virtual
+map works; indoors it stays weak on the tuning set (objects 27.6%, ellipsoids 30.0%; the cause was not measured),
+but not on the validation set (objects 54.0%, section 11.4). The corners lose (66% to 40%): a virtual scan does not see both sides of a corner that the whole
+cloud holds.
+
+### 11.2 Selective scale space
+
+Options of [scale_space.py](../src/ellipse_recog/landmarks/scale_space.py) (off by default): (i) `response='doh'`:
+the signed cube root of the normalised determinant of the Hessian in place of the Laplacian (near zero on planes and
+edges); (ii) `min_scale`: no key points from levels finer than this sigma; (iii) `nms_scale`: suppression radius =
+nms_scale x sigma; (iv) `max_points=None`: a threshold in place of the cap of 600. With the round-1 normalisation
+(sigma per derivative for the distance) 98% of the determinant key points sit at the finest level, and a minimum
+scale of 0.6 m leaves 0-6 key points per submap for both responses (probe of 8 queries): the response falls with
+sigma. **A stronger normalisation lets the
+coarse levels win:** sigma^3 per derivative (distance), sigma^4 (occupancy) (option `gamma`); then the levels hold
+29 / 24 / 16 / 12 / 19% of the key points (distance; all key points above a small threshold). Sweep: minimum scale 0.6 m, suppression 2 sigma, no cap,
+truncation 0.5 m, four thresholds per field; two rows without the minimum scale. Submaps, tuning set:
+
+| Variant | landmarks per query | TLS tiles | TLS virtual submaps, 5 m |
+|---|---|---|---|
+| distance, threshold 0.010 | 211 | 27.8 / 5.8 / 4.8 | 67.2 / 19.8 / 3.4 |
+| distance, 0.015 | 165 | 29.4 / 5.4 / 5.5 | 64.7 / 16.6 / 3.9 |
+| distance, 0.022 | 108 | 32.7 / 4.7 / 6.9 | 55.9 / 10.0 / 5.6 |
+| **distance, 0.030 (chosen)** | 59 | **34.5 / 3.9 / 8.9** | **43.5 / 4.6 / 9.5** |
+| occupancy, 0.004 | 172 | 22.5 / 4.8 / 4.7 | 54.8 / 15.6 / 3.5 |
+| occupancy, 0.006 | 136 | 24.6 / 4.7 / 5.2 | 47.7 / 11.4 / 4.2 |
+| occupancy, 0.010 | 86 | 27.8 / 4.6 / 6.1 | 34.9 / 4.6 / 7.6 |
+| occupancy, 0.016 | 51 | 30.0 / 4.2 / 7.2 | 24.6 / 2.4 / 10.3 |
+| distance, 0.022, all levels | 129 | 30.6 / 5.1 / 6.0 | 60.7 / 13.1 / 4.6 |
+| occupancy, 0.010, all levels | 86 | 28.1 / 4.7 / 6.0 | 34.7 / 4.6 / 7.5 |
+| round 1: distance, Laplacian, cap 600 | 600 | 40.0 / 8.1 / 5.0 | 88.2 / 26.2 / 3.4 |
+
+![Ratio against count](../data/work/demos/spires_tls/figures/sweep_tune.png)
+
+[sweep_tune.png](../data/work/demos/spires_tls/figures/sweep_tune.png): ratio at 1 m against the landmarks per
+query, distance and occupancy input, TLS tiles and virtual submaps (5 m).
+
+**Reading.** Selection works: with 59 key points per submap the ratio rises from 5.0 to 8.9 (tiles) and from 3.4 to
+9.5 (virtual submaps); the found fraction falls from 40% to 34.5% (tiles). The minimum scale adds 15-22% to the
+ratio (6.9 against 6.0; 5.6 against 4.6); for the occupancy it changes nothing. At the same count the distance field
+beats the occupancy on the tiles (8.9 at 59 against 7.2 at 51) and keeps more found on the virtual map (43.5%
+against 24.6%). Chosen: distance, threshold 0.030 (`ss_tsdf@D030`); single scans then give 17 key points (median).
+Time on the graphics processor not measured again (one more determinant per level than round 1).
+
+### 11.3 One query set for every column (correction of the round-1 report to the lead)
+
+The table of the round-1 report to the lead mixed query sets: its "mobile, same queries" column used the 568 queries
+within 2 m of the mobile map path, but its "mobile in" and "mobile out" columns used all 1,102 queries that have a
+mobile map (section 5.2), and its TLS columns all 1,294 queries. The report sections were labelled (5.1, 5.2: all
+queries; 5.3: the 568), but the main table of the summary set the TLS map (1,294 queries) beside the mobile map
+(1,102 queries); it is corrected above. Here every column uses the same queries: the 568 within 2 m of the mobile
+map path, split by environment. Submaps, at 1 m (single scans: `tables_round2_tune.md`):
+
+| Detector | env | queries | TLS tiles | TLS virtual 5 m | TLS virtual 3 m | mobile map |
+|---|---|---|---|---|---|---|
+| a. objects | indoor | 215 | 4.7 / 0.9 / 5.1 | 23.5 / 4.4 / 5.3 | 45.2 / 10.6 / 4.3 | 88.2 / 12.5 / 7.1 |
+| | outdoor | 353 | 29.1 / 1.9 / 15.6 | 70.8 / 4.7 / 15.0 | 81.7 / 6.6 / 12.5 | 90.5 / 4.1 / 22.1 |
+| b. corners | indoor | 215 | 76.3 / 1.2 / 62.6 | 33.9 / 0.6 / 56.9 | 53.8 / 1.2 / 45.7 | 91.8 / 1.5 / 59.7 |
+| | outdoor | 353 | 54.6 / 0.8 / 69.2 | 26.3 / 0.6 / 44.4 | 41.4 / 0.8 / 52.5 | 69.1 / 0.8 / 91.3 |
+| c. top-view corners | indoor | 215 | 32.4 / 7.9 / 4.1 | 28.7 / 7.6 / 3.8 | 51.1 / 13.1 / 3.9 | 97.6 / 27.7 / 3.5 |
+| | outdoor | 353 | 48.9 / 7.5 / 6.5 | 80.6 / 13.2 / 6.1 | 87.3 / 17.6 / 5.0 | 96.1 / 18.4 / 5.2 |
+| d. scale space, distance (round 1) | indoor | 215 | 36.0 / 8.1 / 4.5 | 78.5 / 21.2 / 3.7 | 89.2 / 24.9 / 3.6 | 98.7 / 29.3 / 3.4 |
+| | outdoor | 353 | 42.6 / 5.7 / 7.5 | 95.0 / 22.6 / 4.2 | 97.2 / 23.9 / 4.1 | 98.8 / 23.1 / 4.3 |
+| d. scale space, occupancy (round 1) | indoor | 215 | 63.3 / 12.9 / 4.9 | 80.2 / 21.2 / 3.8 | 92.1 / 25.3 / 3.6 | 99.2 / 27.5 / 3.6 |
+| | outdoor | 353 | 49.3 / 6.0 / 8.2 | 96.2 / 22.8 / 4.2 | 97.8 / 24.1 / 4.1 | 99.3 / 22.6 / 4.4 |
+| d. selective scale space | indoor | 215 | 29.5 / 3.8 / 7.7 | 15.3 / 2.3 / 6.8 | 36.2 / 5.4 / 6.7 | 94.7 / 15.5 / 6.1 |
+| | outdoor | 353 | 35.6 / 2.7 / 13.1 | 51.3 / 3.5 / 14.6 | 69.0 / 6.0 / 11.6 | 91.6 / 6.6 / 13.9 |
+| e. ellipsoids | indoor | 215 | 18.0 / 2.9 / 6.3 | 26.0 / 6.8 / 3.8 | 49.1 / 11.6 / 4.2 | 86.6 / 14.1 / 6.2 |
+| | outdoor | 353 | 29.4 / 2.0 / 14.5 | 79.2 / 8.4 / 9.5 | 90.8 / 12.0 / 7.6 | 87.0 / 6.7 / 13.0 |
+| e. plane patches | indoor | 215 | 40.6 / 6.8 / 5.9 | 61.9 / 13.1 / 4.7 | 83.9 / 17.8 / 4.7 | 98.7 / 20.5 / 4.8 |
+| | outdoor | 353 | 39.7 / 4.4 / 9.0 | 93.5 / 13.4 / 7.0 | 97.4 / 15.8 / 6.2 | 98.6 / 14.3 / 6.9 |
+
+On the same queries, outdoors, the 5 m virtual map gives the selective scale space a higher ratio than the mobile
+map (14.6 against 13.9) at 51.3% found against 91.6%; objects 70.8% / 15.0 against 90.5% / 22.1.
+
+### 11.4 Validation (run once, at the end; 928 queries; 309 indoor, 619 outdoor)
+
+All queries, at 1 m (found % / chance % / ratio):
+
+| Detector | cloud | landmarks per query | TLS tiles | TLS virtual 5 m | TLS virtual 5 m, indoor | TLS virtual 5 m, outdoor |
+|---|---|---|---|---|---|---|
+| a. objects | scan | 30 | 11.2 / 2.9 / 3.9 | 60.1 / 10.6 / 5.7 | 50.3 / 10.8 / 4.7 | 65.3 / 10.4 / 6.3 |
+| | submap | 48 | 19.7 / 2.6 / 7.5 | 61.0 / 8.8 / 6.9 | 54.0 / 9.0 / 6.0 | 63.3 / 8.7 / 7.3 |
+| d. selective scale space | scan | 19 | 37.5 / 6.3 / 6.0 | 41.5 / 4.5 / 9.2 | 32.5 / 4.6 / 7.1 | **50.6 / 4.4 / 11.5** |
+| | submap | 66 | 34.5 / 4.9 / 7.1 | 46.9 / 5.9 / 8.0 | 39.9 / 6.7 / 6.0 | **50.8 / 5.4 / 9.4** |
+| e. ellipsoids | scan | 49 | 20.5 / 3.2 / 6.4 | 53.0 / 6.6 / 8.0 | 27.0 / 5.7 / 4.7 | 60.3 / 6.9 / 8.7 |
+| | submap | 93 | 26.1 / 3.1 / 8.3 | 66.0 / 10.2 / 6.5 | 39.5 / 7.7 / 5.1 | 72.5 / 10.8 / 6.7 |
+
+All detectors, both grids and the radii: `tables_round2doc_val.md`. The validation ratios on the 5 m map are 7-19%
+lower than on the tuning set; indoors (Christ Church 05, another day) the virtual map works better than on the tuning set
+(objects 54.0% against 27.6%).
+
+### 11.5 Statement on the target "about 50% found at a ratio near 10"
+
+**Reached outdoors by the selective scale space (distance field, determinant of the Hessian, threshold 0.030)
+against the TLS map from virtual scans on a 5 m grid: tuning 50.4% / 10.0 (submaps) and 50.1% / 12.2 (single
+scans); validation 50.8% / 9.4 and 50.6% / 11.5.** Ellipsoids on single scans come close outdoors (59.5% / 9.3,
+validation 60.3% / 8.7). Not reached indoors (selective scale space 14-40% found) and not on all queries together
+(39-47% at 8.0-11.3). As asked, the end-to-end localisation was not started; the lead decides.
+
 ## Code
 
 - New: [spires_tls.py](../src/ellipse_recog/spires_tls.py) (TLS reader, thinning, tiles, viewpoints, virtual
@@ -483,6 +685,10 @@ whole site in 2-27 s per detector. Virtual scans: 517 in 69 s (2 processes).
   values of the bench: top-view `min_response=0.3`, scale space `trunc=0.5`; the module defaults are the start
   values); [scripts/spires/](../scripts/spires/) (download, bench, tables, figures);
   [test_tls_bench.py](../tests/test_tls_bench.py).
+- Round 2: `spires_tls.virtual_scan_torch` and `virtual_submap` (graphics processor); `scale_space.py` options
+  `response`, `min_scale`, `nms_scale`, `gamma`, `max_points=None` (defaults keep round 1); bench command `vmap`
+  (maps `v<spacing><scan|sub>`), evaluation maps `v5{cloud}` and `v3{cloud}`, selective variants `ss_*@D...`;
+  tables `--round2`; figure `sweep_<split>.png`.
 - Changed: `landmarks/objects.py`: option `link_slope` (range slope of the cluster link; default 0.012 as before,
   stored only when changed, so the cache key of the default is the same). `landmarks/planes.py`: a cloud without
   any plane patch raised an `IndexError` (seen on small TLS tiles); it now gives no planes. No other change; the
@@ -506,3 +712,9 @@ whole site in 2-27 s per detector. Virtual scans: 517 in 69 s (2 processes).
     scripts/tools/gpu_lock.sh exclusive $B timing --dets ss_tsdf@t05,ss_occ --tag gpu
     env -u PYTHONPATH uv run python scripts/spires/tls_bench_tables.py --split tune
     env -u PYTHONPATH uv run python scripts/spires/tls_bench_fig.py --split tune
+    # round 2: virtual-scan maps (graphics processor for the virtual scans), sweep, tables
+    scripts/tools/gpu_lock.sh shared $B vmap --dets objects,corners16,topview@r03,ell --site christ-church \
+        --spacing 5 --kind sub --workers 5          # also --kind scan, --spacing 3, the other sites
+    scripts/tools/gpu_lock.sh shared $B extract --dets ss_tsdf@D030 --split tune --workers 4
+    $B evaluate --dets objects,ss_tsdf@D030,ell --split tune --maps "tls,v5{cloud},v3{cloud},mobile"
+    env -u PYTHONPATH uv run python scripts/spires/tls_bench_tables.py --round2 --split tune

@@ -94,6 +94,27 @@ def test_pcd_thin_and_tiles(tmp_path):
     assert (seen == 1).all()
 
 
+def test_virtual_scan_torch_keeps_the_nearest():
+    import torch
+    from ellipse_recog.spires_tls import virtual_scan_torch
+    near = np.c_[np.full(50, 5.0), np.zeros(50), np.zeros(50)]
+    far = np.c_[np.full(50, 9.0), np.zeros(50), np.zeros(50)]
+    P = torch.as_tensor(np.r_[far, near].astype(np.float32))
+    q = virtual_scan_torch(P, np.zeros(3), max_range=20.0)
+    assert len(q) == 1 and abs(q[0, 0] - 5.0) < 1e-6
+
+
+def test_scale_space_doh_selective():
+    rng = np.random.default_rng(4)
+    box = np.c_[rng.uniform(2.6, 3.4, (20000, 2)), rng.uniform(0, 0.8, 20000)]   # a block of 0.8 m on the floor
+    p = np.r_[_ground(rng, 8.0), box]
+    ss = ScaleSpace(device='cpu', half_xy=8.0, z_range=(-1.0, 5.0), max_range=None, field='tsdf', trunc=0.5,
+                    response='doh', gamma=3.0, min_scale=0.6, nms_scale=2.0, max_points=None, min_response=1e-3)
+    x, r, k, sz, ax = ss.run(p)
+    assert len(x) and (sz / np.sqrt(3) >= 0.6 - 1e-9).all()
+    assert np.linalg.norm(x[np.argmax(r), :2] - [3.0, 3.0]) < 1.0
+
+
 def test_virtual_scan_keeps_the_nearest():
     from scipy.spatial import cKDTree
     near = np.c_[np.full(50, 5.0), np.zeros(50), np.zeros(50)]
