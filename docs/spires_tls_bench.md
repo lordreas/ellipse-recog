@@ -13,6 +13,14 @@ builder of the mobile map.
 
 ## Summary
 
+**Round 3 (section 12), in short: end-to-end against the TLS map, engine unchanged.** Best row: selective scale
+space, 1 s submaps, triples, TLS map from virtual scans: **430 of 1,294 tuning queries found (33%), 317 of 928 on
+validation (34%), 0 wrong places, 0 answers against another site.** On the same queries this is more than the mobile
+map with the same front-end and method (323 against 270; 317 against 268) and less than the best mobile row (481,
+505). The whole TLS cloud without virtual scans (form A) finds 163 and 102 with the scale space (38% and 32% of
+form B), 44 / 38 with the objects and 34 / 9 with the ellipsoids. Indoors the TLS maps find little (at most 23 of
+321 tuning queries; 54 of 309 on validation). Engine 1.0-1.9 ms per query.
+
 **Round 2 (section 11), in short.** TLS map from virtual scans on a 5 m grid; selective scale space (determinant of
 the Hessian, 59 key points per submap). **Outdoors, the selective scale space reaches about 50% found at a ratio of
 about 10 at 1 m against the TLS map: 50.4% / 10.0 (submaps) and 50.1% / 12.2 (single scans) on the tuning set,
@@ -676,6 +684,187 @@ scans); validation 50.8% / 9.4 and 50.6% / 11.5.** Ellipsoids on single scans co
 validation 60.3% / 8.7). Not reached indoors (selective scale space 14-40% found) and not on all queries together
 (39-47% at 8.0-11.3). As asked, the end-to-end localisation was not started; the lead decides.
 
+## 12. Round 3: end-to-end localisation against the TLS map
+
+Request of the lead (2026-12-01): place recognition of a hand-held query (one scan, a 1 s submap) in the TLS map of
+its site, with no position prior and the unchanged engine. Code: [tls_e2e.py](../scripts/spires/tls_e2e.py); results
+`data/work/demos/spires_tls/e2e/<split>/<front-end>_<cloud>_<form>_<method>.jsonl`; tables `doctables.md` and
+`report_<split>.md` (recounted from the result files).
+
+### 12.1 Set-up
+
+- **Engine and methods unchanged**: configs/spires/e2e.toml as in [spires_e2e.md](spires_e2e.md): the upright-free
+  quads `v3_quat_nb_q` (the quad reference) and the triples `ours_gpu_tri_comb`; CUDA kernels; exclusive GPU lock.
+  **No tolerance changed.** The bench gives a median distance of 0.40-0.56 m between matched TLS and query landmarks
+  (section 5.4) against 0.25-0.47 m for mobile maps; the hash and verification radii (0.8 m) stay above it. The fit
+  radius (0.5 m) is the one tolerance that would follow the landmark error; it was kept so that the rows compare with
+  docs/spires_e2e.md.
+- **Front-ends** (landmarks of the bench caches): clustering (`objects`, baseline), ellipsoids (`ell`, line and
+  compact classes), selective scale space (`ss_tsdf@D030`, section 11.2). The query landmarks go to the method
+  levelled with the IMU gravity; the answer is turned back (as docs/spires_e2e.md does for the object sets).
+- **Map forms**: (A) the detector on the whole TLS cloud (tiles of round 1); the whole site is one view, so the map
+  tuples come from the nearest landmarks of the whole cloud (no viewpoint, no virtual scan: the leanest form). (B) the
+  detector on virtual scans of the 5 m grid (round 2); one view per virtual scan (single-scan queries) or per virtual
+  1 s submap (submap queries); the map builder merges (0.6 m, seen in at least 2 views). Reference: the mobile map of
+  round 1 (keyframes of another development sequence, true poses, the same map builder). Control: every query
+  against the map of form A or B of another development site (Christ Church to Keble College, Keble College to
+  Observatory Quarter, Observatory Quarter to Christ Church); every answer there is false.
+- **Queries**: tuning 1,294 (1,102 with a mobile map; 321 indoor, 973 outdoor), validation 928 (all with a mobile
+  map; 309 indoor, 619 outdoor), run once at the end. No choice was made on the results (the engine has no tuned
+  value here). Found = within 2 m and 5 deg of the truth; wrong place = beyond 15 m; near = between. No ICP.
+
+### 12.2 Results
+
+**Form A**, the detector on the whole TLS cloud (found / near / wrong place; queries in brackets):
+
+| front-end | cloud | method | tuning, all | indoor | outdoor | validation, all | indoor | outdoor | control: answered (tuning + validation) | engine ms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| objects | scan | v3_quat_nb_q | 0 / 0 / 5 (1294) | 0 / 0 / 0 | 0 / 0 / 5 | 0 / 0 / 6 (928) | 0 / 0 / 2 | 0 / 0 / 4 | 5 of 2222 | 1.29 |
+| objects | scan | ours_gpu_tri_comb | 3 / 1 / 0 (1294) | 0 / 0 / 0 | 3 / 1 / 0 | 1 / 0 / 2 (928) | 0 / 0 / 0 | 1 / 0 / 2 | 1 of 2222 | 1.04 |
+| objects | sub | v3_quat_nb_q | 18 / 0 / 2 (1294) | 0 / 0 / 2 | 18 / 0 / 0 | 8 / 0 / 2 (928) | 1 / 0 / 0 | 7 / 0 / 2 | 8 of 2222 | 1.34 |
+| objects | sub | ours_gpu_tri_comb | 44 / 0 / 0 (1294) | 0 / 0 / 0 | 44 / 0 / 0 | 38 / 0 / 0 (928) | 4 / 0 / 0 | 34 / 0 / 0 | 0 of 2222 | 1.08 |
+| ell | scan | v3_quat_nb_q | 0 / 0 / 0 (1294) | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 1 (928) | 0 / 0 / 1 | 0 / 0 / 0 | 0 of 2222 | 1.43 |
+| ell | scan | ours_gpu_tri_comb | 5 / 0 / 0 (1294) | 0 / 0 / 0 | 5 / 0 / 0 | 1 / 0 / 0 (928) | 0 / 0 / 0 | 1 / 0 / 0 | 0 of 2222 | 1.13 |
+| ell | sub | v3_quat_nb_q | 3 / 0 / 0 (1294) | 0 / 0 / 0 | 3 / 0 / 0 | 2 / 0 / 1 (928) | 0 / 0 / 0 | 2 / 0 / 1 | 0 of 2222 | 1.63 |
+| ell | sub | ours_gpu_tri_comb | 34 / 0 / 0 (1294) | 0 / 0 / 0 | 34 / 0 / 0 | 9 / 0 / 0 (928) | 0 / 0 / 0 | 9 / 0 / 0 | 0 of 2222 | 1.15 |
+| ss_tsdf@D030 | scan | v3_quat_nb_q | 3 / 0 / 6 (1294) | 0 / 0 / 2 | 3 / 0 / 4 | 0 / 1 / 4 (928) | 0 / 1 / 2 | 0 / 0 / 2 | 6 of 2222 | 1.29 |
+| ss_tsdf@D030 | scan | ours_gpu_tri_comb | 5 / 0 / 0 (1294) | 0 / 0 / 0 | 5 / 0 / 0 | 8 / 0 / 0 (928) | 6 / 0 / 0 | 2 / 0 / 0 | 0 of 2222 | 0.99 |
+| ss_tsdf@D030 | sub | v3_quat_nb_q | 59 / 0 / 1 (1294) | 5 / 0 / 1 | 54 / 0 / 0 | 42 / 0 / 3 (928) | 16 / 0 / 3 | 26 / 0 / 0 | 2 of 2222 | 1.67 |
+| ss_tsdf@D030 | sub | ours_gpu_tri_comb | 163 / 0 / 0 (1294) | 23 / 0 / 0 | 140 / 0 / 0 | 102 / 1 / 0 (928) | 25 / 1 / 0 | 77 / 0 / 0 | 0 of 2222 | 1.22 |
+
+**Form B**, the detector on virtual scans of the 5 m grid (found / near / wrong place):
+
+| front-end | cloud | method | tuning, all | indoor | outdoor | validation, all | indoor | outdoor | control: answered (tuning + validation) | engine ms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| objects | scan | v3_quat_nb_q | 31 / 4 / 2 (1294) | 0 / 0 / 0 | 31 / 4 / 2 | 32 / 1 / 1 (928) | 8 / 0 / 0 | 24 / 1 / 1 | 0 of 2222 | 1.39 |
+| objects | scan | ours_gpu_tri_comb | 54 / 0 / 0 (1294) | 3 / 0 / 0 | 51 / 0 / 0 | 55 / 0 / 0 (928) | 18 / 0 / 0 | 37 / 0 / 0 | 0 of 2222 | 1.09 |
+| objects | sub | v3_quat_nb_q | 150 / 2 / 0 (1294) | 1 / 0 / 0 | 149 / 2 / 0 | 97 / 3 / 0 (928) | 15 / 1 / 0 | 82 / 2 / 0 | 1 of 2222 | 1.47 |
+| objects | sub | ours_gpu_tri_comb | 440 / 1 / 0 (1294) | 3 / 0 / 0 | 437 / 1 / 0 | 298 / 0 / 0 (928) | 23 / 0 / 0 | 275 / 0 / 0 | 0 of 2222 | 1.19 |
+| ell | scan | v3_quat_nb_q | 13 / 3 / 14 (1294) | 0 / 0 / 3 | 13 / 3 / 11 | 4 / 3 / 7 (928) | 1 / 0 / 1 | 3 / 3 / 6 | 9 of 2222 | 1.52 |
+| ell | scan | ours_gpu_tri_comb | 137 / 3 / 0 (1294) | 0 / 0 / 0 | 137 / 3 / 0 | 99 / 0 / 0 (928) | 3 / 0 / 0 | 96 / 0 / 0 | 0 of 2222 | 1.21 |
+| ell | sub | v3_quat_nb_q | 44 / 8 / 2 (1294) | 0 / 0 / 0 | 44 / 8 / 2 | 27 / 5 / 3 (928) | 0 / 0 / 0 | 27 / 5 / 3 | 1 of 2222 | 1.86 |
+| ell | sub | ours_gpu_tri_comb | 376 / 2 / 0 (1294) | 0 / 0 / 0 | 376 / 2 / 0 | 216 / 4 / 0 (928) | 4 / 0 / 0 | 212 / 4 / 0 | 1 of 2222 | 1.38 |
+| ss_tsdf@D030 | scan | v3_quat_nb_q | 37 / 0 / 1 (1294) | 0 / 0 / 0 | 37 / 0 / 1 | 33 / 3 / 1 (928) | 14 / 3 / 0 | 19 / 0 / 1 | 1 of 2222 | 1.24 |
+| ss_tsdf@D030 | scan | ours_gpu_tri_comb | 58 / 0 / 0 (1294) | 0 / 0 / 0 | 58 / 0 / 0 | 45 / 0 / 0 (928) | 11 / 0 / 0 | 34 / 0 / 0 | 0 of 2222 | 1.00 |
+| ss_tsdf@D030 | sub | v3_quat_nb_q | 310 / 0 / 0 (1294) | 2 / 0 / 0 | 308 / 0 / 0 | 209 / 3 / 2 (928) | 35 / 1 / 2 | 174 / 2 / 0 | 0 of 2222 | 1.63 |
+| ss_tsdf@D030 | sub | ours_gpu_tri_comb | 430 / 0 / 0 (1294) | 4 / 0 / 0 | 426 / 0 / 0 | 317 / 0 / 0 (928) | 54 / 0 / 0 | 263 / 0 / 0 | 0 of 2222 | 1.25 |
+
+Reference on the queries with a mobile map:
+
+| front-end | cloud | method | tuning, all | indoor | outdoor | validation, all | indoor | outdoor | control: answered (tuning + validation) | engine ms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| objects | scan | v3_quat_nb_q | 195 / 0 / 0 (1102) | 32 / 0 / 0 | 163 / 0 / 0 | 286 / 0 / 1 (928) | 28 / 0 / 0 | 258 / 0 / 1 | - | 1.40 |
+| objects | scan | ours_gpu_tri_comb | 166 / 0 / 1 (1102) | 7 / 0 / 0 | 159 / 0 / 1 | 170 / 0 / 0 (928) | 25 / 0 / 0 | 145 / 0 / 0 | - | 1.10 |
+| objects | sub | v3_quat_nb_q | 481 / 0 / 0 (1102) | 59 / 0 / 0 | 422 / 0 / 0 | 505 / 0 / 0 (928) | 42 / 0 / 0 | 463 / 0 / 0 | - | 1.53 |
+| objects | sub | ours_gpu_tri_comb | 449 / 0 / 0 (1102) | 32 / 0 / 0 | 417 / 0 / 0 | 455 / 0 / 0 (928) | 39 / 0 / 0 | 416 / 0 / 0 | - | 1.19 |
+| ell | scan | v3_quat_nb_q | 232 / 8 / 0 (1102) | 20 / 2 / 0 | 212 / 6 / 0 | 329 / 3 / 1 (928) | 16 / 1 / 0 | 313 / 2 / 1 | - | 1.56 |
+| ell | scan | ours_gpu_tri_comb | 348 / 1 / 0 (1102) | 30 / 0 / 0 | 318 / 1 / 0 | 400 / 1 / 0 (928) | 44 / 1 / 0 | 356 / 0 / 0 | - | 1.25 |
+| ell | sub | v3_quat_nb_q | 404 / 16 / 3 (1102) | 27 / 8 / 3 | 377 / 8 / 0 | 521 / 7 / 1 (928) | 41 / 2 / 0 | 480 / 5 / 1 | - | 1.87 |
+| ell | sub | ours_gpu_tri_comb | 419 / 1 / 1 (1102) | 44 / 1 / 0 | 375 / 0 / 1 | 408 / 1 / 0 (928) | 41 / 1 / 0 | 367 / 0 / 0 | - | 1.40 |
+| ss_tsdf@D030 | scan | v3_quat_nb_q | 130 / 1 / 0 (1102) | 83 / 1 / 0 | 47 / 0 / 0 | 156 / 0 / 0 (928) | 36 / 0 / 0 | 120 / 0 / 0 | - | 1.31 |
+| ss_tsdf@D030 | scan | ours_gpu_tri_comb | 60 / 0 / 0 (1102) | 46 / 0 / 0 | 14 / 0 / 0 | 79 / 0 / 0 (928) | 27 / 0 / 0 | 52 / 0 / 0 | - | 1.03 |
+| ss_tsdf@D030 | sub | v3_quat_nb_q | 438 / 2 / 0 (1102) | 120 / 2 / 0 | 318 / 0 / 0 | 451 / 0 / 1 (928) | 70 / 0 / 0 | 381 / 0 / 1 | - | 1.91 |
+| ss_tsdf@D030 | sub | ours_gpu_tri_comb | 270 / 0 / 0 (1102) | 71 / 0 / 0 | 199 / 0 / 0 | 268 / 0 / 0 (928) | 40 / 0 / 0 | 228 / 0 / 0 | - | 1.48 |
+
+The same queries (all queries with a mobile map), found:
+
+| front-end | cloud | method | tuning: A / B / M | validation: A / B / M |
+|---|---|---|---|---|
+| objects | scan | v3_quat_nb_q | 0 / 26 / 195 | 0 / 32 / 286 |
+| objects | scan | ours_gpu_tri_comb | 3 / 45 / 166 | 1 / 55 / 170 |
+| objects | sub | v3_quat_nb_q | 18 / 129 / 481 | 8 / 97 / 505 |
+| objects | sub | ours_gpu_tri_comb | 43 / 362 / 449 | 38 / 298 / 455 |
+| ell | scan | v3_quat_nb_q | 0 / 12 / 232 | 0 / 4 / 329 |
+| ell | scan | ours_gpu_tri_comb | 5 / 106 / 348 | 1 / 99 / 400 |
+| ell | sub | v3_quat_nb_q | 3 / 35 / 404 | 2 / 27 / 521 |
+| ell | sub | ours_gpu_tri_comb | 34 / 310 / 419 | 9 / 216 / 408 |
+| ss_tsdf@D030 | scan | v3_quat_nb_q | 3 / 30 / 130 | 0 / 33 / 156 |
+| ss_tsdf@D030 | scan | ours_gpu_tri_comb | 5 / 43 / 60 | 8 / 45 / 79 |
+| ss_tsdf@D030 | sub | v3_quat_nb_q | 54 / 252 / 438 | 42 / 209 / 451 |
+| ss_tsdf@D030 | sub | ours_gpu_tri_comb | 135 / 323 / 270 | 102 / 317 / 268 |
+
+Misses (ORACLE diagnosis of the unanswered queries, tuning and validation together; the true place = a hypothesis
+group within 2 m of the truth): on top but refused by the decision / lower in the list / not in the list:
+
+| front-end | cloud | method | form A | form B | mobile map |
+|---|---|---|---|---|---|
+| objects | scan | v3_quat_nb_q | 6 / 10 / 2195 | 140 / 36 / 1975 | 466 / 29 / 1053 |
+| objects | scan | ours_gpu_tri_comb | 60 / 26 / 2129 | 721 / 58 / 1334 | 921 / 38 / 734 |
+| objects | sub | v3_quat_nb_q | 40 / 8 / 2144 | 179 / 26 / 1765 | 324 / 18 / 702 |
+| objects | sub | ours_gpu_tri_comb | 199 / 22 / 1919 | 422 / 40 / 1021 | 524 / 10 / 592 |
+| ell | scan | v3_quat_nb_q | 14 / 17 / 2190 | 46 / 21 / 2111 | 141 / 23 / 1293 |
+| ell | scan | ours_gpu_tri_comb | 101 / 34 / 2081 | 403 / 61 / 1519 | 548 / 26 / 706 |
+| ell | sub | v3_quat_nb_q | 30 / 11 / 2175 | 51 / 25 / 2057 | 121 / 13 / 944 |
+| ell | sub | ours_gpu_tri_comb | 88 / 29 / 2062 | 547 / 41 / 1036 | 619 / 17 / 564 |
+| ss_tsdf@D030 | scan | v3_quat_nb_q | 36 / 23 / 2149 | 383 / 45 / 1719 | 844 / 15 / 884 |
+| ss_tsdf@D030 | scan | ours_gpu_tri_comb | 237 / 63 / 1909 | 832 / 90 / 1197 | 1086 / 24 / 781 |
+| ss_tsdf@D030 | sub | v3_quat_nb_q | 130 / 37 / 1950 | 233 / 30 / 1435 | 497 / 10 / 631 |
+| ss_tsdf@D030 | sub | ours_gpu_tri_comb | 638 / 62 / 1256 | 768 / 37 / 670 | 933 / 12 / 547 |
+
+Error of the found answers (tuning and validation; median m, deg; number found):
+
+| front-end | cloud | method | form A | form B | mobile map |
+|---|---|---|---|---|---|
+| objects | scan | v3_quat_nb_q | - | 0.28, 1.53 (63) | 0.09, 0.49 (481) |
+| objects | scan | ours_gpu_tri_comb | 0.20, 1.65 (4) | 0.19, 0.96 (109) | 0.09, 0.48 (336) |
+| objects | sub | v3_quat_nb_q | 0.13, 0.52 (26) | 0.22, 0.76 (247) | 0.06, 0.29 (986) |
+| objects | sub | ours_gpu_tri_comb | 0.18, 0.83 (82) | 0.16, 0.52 (738) | 0.06, 0.28 (904) |
+| ell | scan | v3_quat_nb_q | - | 0.39, 1.94 (17) | 0.12, 0.60 (561) |
+| ell | scan | ours_gpu_tri_comb | 0.36, 2.06 (6) | 0.28, 1.10 (236) | 0.10, 0.47 (748) |
+| ell | sub | v3_quat_nb_q | 0.17, 1.23 (5) | 0.40, 1.62 (71) | 0.08, 0.41 (925) |
+| ell | sub | ours_gpu_tri_comb | 0.27, 1.18 (43) | 0.20, 0.75 (592) | 0.07, 0.34 (827) |
+| ss_tsdf@D030 | scan | v3_quat_nb_q | 0.24, 1.62 (3) | 0.19, 0.91 (70) | 0.07, 0.57 (286) |
+| ss_tsdf@D030 | scan | ours_gpu_tri_comb | 0.19, 0.95 (13) | 0.18, 1.04 (103) | 0.07, 0.50 (139) |
+| ss_tsdf@D030 | sub | v3_quat_nb_q | 0.21, 0.95 (101) | 0.16, 0.68 (519) | 0.05, 0.33 (889) |
+| ss_tsdf@D030 | sub | ours_gpu_tri_comb | 0.21, 0.87 (265) | 0.14, 0.61 (747) | 0.05, 0.32 (538) |
+
+Time per query: the engine needs 0.99-1.91 ms (median per row, tables above); the whole call of the method
+(`localize`, query landmarks given) 1.1-2.0 ms. The front-end times are in section 8 and 11.2.
+
+#### TLS map cost per site (Christ Church / Keble College / Observatory Quarter)
+
+| front-end | form | landmarks | views | landmarks.npz (kB) | engine files, quads + triples (MB) | build time (s) |
+|---|---|---|---|---|---|---|
+| objects | tiles | 652 / 1,238 / 1,880 | 1 / 1 / 1 | 39 / 71 / 107 | 1.0 / 1.4 / 2.6 | 14 / 7 / 12 |
+| objects | v5scan | 3,340 / 2,814 / 2,746 | 359 / 217 / 134 | 348 / 297 / 260 | 14.8 / 18.7 / 13.8 | 8 / 5 / 4 |
+| objects | v5sub | 3,558 / 3,420 / 3,510 | 359 / 217 / 134 | 372 / 348 / 337 | 16.8 / 22.4 / 19.5 | 24 / 15 / 11 |
+| ell | tiles | 2,441 / 2,487 / 3,286 | 1 / 1 / 1 | 139 / 141 / 186 | 3.6 / 3.0 / 4.7 | 17 / 10 / 11 |
+| ell | v5scan | 5,646 / 4,342 / 3,131 | 359 / 217 / 134 | 584 / 434 / 294 | 37.1 / 29.7 / 16.5 | 10 / 7 / 4 |
+| ell | v5sub | 11,060 / 8,328 / 5,077 | 359 / 217 / 134 | 1042 / 764 / 460 | 77.7 / 56.5 / 29.4 | 27 / 18 / 11 |
+| ss_tsdf@D030 | tiles | 1,850 / 1,573 / 2,018 | 1 / 1 / 1 | 106 / 90 / 115 | 3.5 / 2.9 / 3.8 | 5 / 4 / 5 |
+| ss_tsdf@D030 | v5scan | 1,076 / 677 / 841 | 359 / 217 / 134 | 149 / 92 / 94 | 4.6 / 3.1 / 4.3 | 27 / 18 / 11 |
+| ss_tsdf@D030 | v5sub | 2,046 / 1,377 / 1,660 | 359 / 217 / 134 | 239 / 156 / 168 | 11.2 / 8.2 / 9.8 | 33 / 21 / 14 |
+
+Build time: one process; form A = the detector on every tile (processor; scale space on the graphics processor);
+form B = the virtual scans (graphics processor) and the detector on each. Engine files: the map tuples and layouts of
+both methods (`data/work/demos/boreas/engine/spires_tls-*`). Form B also needs the viewpoint grid (one file per site).
+
+### 12.3 Reading
+
+1. **Best TLS row: selective scale space, 1 s submaps, triples, form B: 430 of 1,294 found (33%), 0 wrong place,
+   0 control answers; validation 317 of 928 (34%), 0 wrong.** On the same queries it finds more than the mobile map
+   with the same front-end and method (323 against 270; validation 317 against 268), but less than the best mobile
+   row (objects, quads: 481 and 505).
+2. **What form B gains over form A** (submaps, triples; tuning / validation): objects 44 / 38 to 440 / 298,
+   ellipsoids 34 / 9 to 376 / 216, selective scale space 163 / 102 to 430 / 317. **The scale space on form A is not
+   close to form B** (38% and 32% of it), but it is the only front-end that form A does not nearly lose (objects 10%
+   and 13%, ellipsoids 9% and 4% of form B). In form A the tuples of the whole cloud mix landmarks that one scan
+   cannot see together (other side of a wall, other floor); the misses are then mostly "not in the list".
+3. **Form B costs little**: 4-33 s of build time and 3-78 MB of engine files per site against 4-17 s and 1-5 MB for
+   form A, plus a viewpoint grid; the engine time per query is the same (1.0-1.9 ms).
+4. **Single scans are weak against the TLS** (form B: 13-137 found of 1,294 against 60-348 with the mobile map);
+   the 1 s submap is needed.
+5. **Indoors the TLS maps find little** on the tuning set (at most 23 of 321, form A, scale space); on the validation
+   set the scale space finds 54 of 309 (form B, triples). The mobile map finds 7-120 of 321 indoors.
+6. **The decision stays safe**: at most 14 wrong places in a row (ellipsoids, single scans, quads, form B); the
+   control against another site gets at most 9 answers of 2,222 queries per row, 0 in 14 of 24 rows.
+7. **The triples lose most queries in the decision**: with form B and the scale space, the true place is on top but
+   refused in 768 queries (tuning and validation), not in the list in 670.
+8. Found answers against the TLS are less precise than against a mobile map (0.13-0.40 m and 0.5-2.1 deg median,
+   against 0.05-0.12 m and 0.3-0.6 deg): the TLS landmarks lie 0.4-0.6 m from the query landmarks (section 5.4).
+
+The end-to-end run answers the lead's question; no engine value was changed and nothing was tuned on its results.
+
 ## Code
 
 - New: [spires_tls.py](../src/ellipse_recog/spires_tls.py) (TLS reader, thinning, tiles, viewpoints, virtual
@@ -689,6 +878,8 @@ validation 60.3% / 8.7). Not reached indoors (selective scale space 14-40% found
   `response`, `min_scale`, `nms_scale`, `gamma`, `max_points=None` (defaults keep round 1); bench command `vmap`
   (maps `v<spacing><scan|sub>`), evaluation maps `v5{cloud}` and `v3{cloud}`, selective variants `ss_*@D...`;
   tables `--round2`; figure `sweep_<split>.png`.
+- Round 3: [tls_e2e.py](../scripts/spires/tls_e2e.py) (map folders of forms A, B and the mobile reference;
+  runs of the methods of configs/spires/e2e.toml; tables; map cost). No change of the engine or of a method.
 - Changed: `landmarks/objects.py`: option `link_slope` (range slope of the cluster link; default 0.012 as before,
   stored only when changed, so the cache key of the default is the same). `landmarks/planes.py`: a cloud without
   any plane patch raised an `IndexError` (seen on small TLS tiles); it now gives no planes. No other change; the
@@ -718,3 +909,9 @@ validation 60.3% / 8.7). Not reached indoors (selective scale space 14-40% found
     scripts/tools/gpu_lock.sh shared $B extract --dets ss_tsdf@D030 --split tune --workers 4
     $B evaluate --dets objects,ss_tsdf@D030,ell --split tune --maps "tls,v5{cloud},v3{cloud},mobile"
     env -u PYTHONPATH uv run python scripts/spires/tls_bench_tables.py --round2 --split tune
+    # round 3: end-to-end (exclusive lock: engine times are reported)
+    E="scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python scripts/spires/tls_e2e.py"
+    $E maps
+    scripts/tools/gpu_lock.sh exclusive $E run --split tune --det ss_tsdf@D030 --cloud sub   # each front-end, cloud
+    scripts/tools/gpu_lock.sh exclusive $E mapcost --det ss_tsdf@D030 --site christ-church
+    $E report --split tune; $E doctables
