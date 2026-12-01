@@ -317,8 +317,25 @@ class TripleBackend:
         return res
 
     # ---- item S2: compact candidates and a sparse vote table ------------------------------------------------------
+    def _pool_views(self, x, views):
+        """Rolling-window vote (docs/spires_tls_bench.md section 15; off by default): the query is the union of the
+        landmarks of several views, moved into the frame of one view by the caller. The triples are formed inside each
+        view (``views``: (start, end) rows of ``x``), each view with its own cap; the pools are joined, so all later
+        stages (lookup, fits, one vote table, groups, count with all landmarks) see one query."""
+        rows, total = [], 0
+        for s, e in views:
+            p, nv = self.pool(x[s:e])
+            k = min(int(nv.item()), self.cap)              # the count is taken before the cap
+            rows.append(p[:k] + s)
+            total += k
+        cap = max(self.cap * len(views), 1)
+        out = torch.zeros((cap, 3), dtype=torch.int32, device=x.device)
+        if total:
+            out[:total] = torch.cat(rows)
+        return out, torch.tensor([total], dtype=torch.int32, device=x.device), cap
+
     def run_compact(self, x_np: np.ndarray, timed: bool = False, member_cap: int | None = None,
-                    keep: bool = False) -> dict:
+                    keep: bool = False, views=None) -> dict:
         """``run`` with 8 bytes per candidate (needs the in-place lookup): (slot << 32 | layout row) and a twin
         mask from the lookup; per grid, the bin keys of all candidates (fit recomputed), sorted, run lengths =
         distinct-pair votes over the unique bins (the reference's vote tensor, so ``torch.topk`` sees the same
@@ -340,7 +357,11 @@ class TripleBackend:
             res['timing'] = clock.times()
             return res
         x = self.upload(np.asarray(x_np, np.float64))
-        pool, ntup = self.pool(x)
+        if views is None:
+            pool, ntup = self.pool(x)
+            qcap = self.cap
+        else:
+            pool, ntup, qcap = self._pool_views(x, views)
         clock.mark('pool_s')
         h, good = self.descriptors(x, pool, ntup)
         clock.mark('desc_s')
@@ -377,7 +398,7 @@ class TripleBackend:
                 cand = cand[:cap]
         n = len(cand)
         clock.mark('lookup_s')
-        scal = KS.scal(ntup, self.cap, good)
+        scal = KS.scal(ntup, qcap, good)
         res['candidates'] = n_all
         if not n:
             s = scal.cpu().numpy()
@@ -424,7 +445,7 @@ class TripleBackend:
         members = max(int(tr[0]), 3 * int(tr[1]))
         if members > 3 * mcap:                             # member tables too small: once more with room for all
             self.repeats += 1                              # (the counters count beyond the room: exact size)
-            out = self.run_compact(x_np, timed, member_cap=members // 3 + 1, keep=keep)
+            out = self.run_compact(x_np, timed, member_cap=members // 3 + 1, keep=keep, views=views)
             out['repeated'] = 1
             return out
         res.update(tuples=int(tr[2]), probes=int(tr[3]), fits=int(tr[4]), members=members // 3)

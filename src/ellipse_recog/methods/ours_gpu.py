@@ -336,6 +336,11 @@ class OursGpu(Ours):
         """Groups of one query by the vote decision (query objects in): the back-end of the configured variant."""
         g = self.params['gpu']
         if self.triple:
+            views = getattr(self, 'query_views', None)    # rolling-window vote (off by default; set per query)
+            if views is not None:
+                if not g['compact']:
+                    raise ValueError('query views need the compact triple pipeline (gpu.compact)')
+                return self.backend.run_compact(x, views=views)
             return self.backend.run_compact(x) if g['compact'] else self.backend.run(x)
         if self.vote3d is not None:
             from ..gpu.vote3d import run_vote_v3

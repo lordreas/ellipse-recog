@@ -1244,6 +1244,22 @@ Map size per site:
 5. Time: 1.1-5.7 ms per query (engine, median); the slowest rows are edges on submaps with triples (4.0 and 5.7
    ms).
 
+## 15. Round 6: two-view agreement and rolling-window vote
+
+### 15.0 Frozen values (written on 2026-12-01 after the tuning runs, before the validation run)
+
+Chosen on the 1,294 tuning queries only (TLS virtual-scan map, triples `ours_gpu_tri_comb`, both front-ends):
+
+- **Part A (two-view agreement): gap 20 m** (the partner is the latest earlier view at a straight-line odometry
+  distance of 20-25 m); agreement within 2 m + 2% of the motion and 5 deg (the declared values of the existing rule,
+  `limits/scanpair.agree`). Reason: the fewest wrong places (scale space, submaps: 4; objects, submaps: 0) and at most
+  1 control answer; shorter gaps give more wrong places and control answers.
+- **Part B (rolling-window vote): 1 s submaps, L = 40 m, N = 4 views.** Reason: the most found answers with 0 wrong
+  places and 0 control answers for both front-ends on tuning (scale space 700 / 11 / 0, objects 652 / 3 / 0;
+  116 queries without a full horizon).
+- Relative motion: the walk odometry (scan-to-scan GICP of the 1 s submaps over the whole sequence); no ground truth.
+
+
 ## Code
 
 - New: [spires_tls.py](../src/ellipse_recog/spires_tls.py) (TLS reader, thinning, tiles, viewpoints, virtual

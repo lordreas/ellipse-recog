@@ -718,6 +718,348 @@ def cmd_doctables(a):
     print(txt)
 
 
+# ---- round 6: two-view agreement (A) and rolling-window vote (B) --------------------------------------------------
+SEQ = E2E / 'seq'
+TRI = 'ours_gpu_tri_comb'
+GAPS = (2.0, 5.0, 10.0, 20.0)
+WIN_L = (5.0, 10.0, 20.0, 40.0)
+WIN_N = (2, 4, 8)
+AGREE_TOL_M, AGREE_TOL_REL, AGREE_TOL_DEG = 2.0, 0.02, 5.0     # the declared values of the existing two-view rule
+
+
+def _yaw(R) -> float:
+    return float(np.arctan2(R[1, 0], R[0, 0]))
+
+
+def _record(m, x, uid, extra=None):
+    """Run the method's back-end and its decision on the query landmarks ``x`` (levelled); the first hypothesis
+    (decision order: highest count, ties by votes) and the decision inputs."""
+    t1 = time.perf_counter()
+    res = m.run_backend(x)
+    best, score, det = m._decide(res, x)
+    dt = time.perf_counter() - t1
+    rec = dict(uid=uid, n=len(x), accepted=best is not None, t_s=dt, fits=int(res.get('fits', 0)),
+               groups=int(res.get('groups', 0) or 0), **(extra or {}))
+    if res.get('groups'):
+        order = np.lexsort((-res['votes'], -res['count']))
+        top = int(order[0])
+        rec.update(R=res['R'][top].tolist(), t=res['t'][top].tolist(), count=int(res['count'][top]),
+                   gt_all=res['t'][order].tolist(), count_far=int(det.get('count_far', 0)) if det else None,
+                   log10_nfa=float(det['log10_nfa']) if det and 'log10_nfa' in det else None)
+        if best is not None and best != top:
+            rec.update(R=res['R'][best].tolist(), t=res['t'][best].tolist())
+    return rec
+
+
+def cmd_seqfirst(a):
+    """First hypotheses of every query and view of a split (single view; form B or the control Bc)."""
+    import torch
+    from ellipse_recog.api import make_method
+    cfg = tomllib.loads(CONFIG.read_text())['methods']
+    SEQ.mkdir(parents=True, exist_ok=True)
+    out = SEQ / f'{a.split}_{a.det}_{a.cloud}_{a.forms[0]}_first.pkl'
+    if out.exists() and not a.force:
+        return
+    Q = queries(a.split)
+    V = B.views_items(a.split)
+    items = pd.concat([Q[['uid', 'sequence', 'site']].assign(role='query'),
+                       V[['uid', 'sequence', 'site']].assign(role='view')]).drop_duplicates('uid')
+    rows = []
+    for site, g in items.groupby('site'):
+        ms = OTHER[site] if a.forms[0].endswith('c') else site
+        p = dict(cfg[TRI])
+        m = make_method(p.pop('method'), p)
+        m.load_map(MAPS / map_name(a.det, 'B', ms, a.cloud))
+        for r in g.itertuples():
+            lm, R = query_input(a.det, a.cloud, r.uid)
+            m._set_query_tag(lm)
+            rows.append(_record(m, lm.xyz.astype(np.float64), r.uid, dict(role=r.role, sequence=r.sequence,
+                                                                         site=r.site, Rlev=R.tolist())))
+        del m
+        gc.collect()
+        torch.cuda.empty_cache()
+    pd.DataFrame(rows).to_pickle(out)
+    print(f'{out.name}: {len(rows)} items', flush=True)
+
+
+def _horizon(Q, V, L: float, N: int):
+    """Per query: the views of its horizon (path length L ending at the query, N views at even spacing: the query and
+    the views nearest to s_q - i L / (N - 1) of the same walk, from the odometry), or None without a full horizon."""
+    out = {}
+    for seqname, g in Q.groupby('sequence'):
+        o = B.odometry(seqname)
+        v = V[V['sequence'] == seqname].sort_values('path_m')
+        vp, vu = v['path_m'].to_numpy(), v['uid'].to_numpy()
+        vs = v['scan'].to_numpy()
+        for r in g.itertuples():
+            sq = o['s'][int(r.scan)]
+            if sq - L < vp[0] - B.VIEW_STEP / 2:
+                out[r.uid] = None
+                continue
+            sel = []
+            for i in range(1, N):
+                j = int(np.argmin(np.abs(vp - (sq - i * L / (N - 1)))))
+                sel.append((vu[j], int(vs[j])))
+            out[r.uid] = (int(r.scan), sel)
+    return out
+
+
+def cmd_seqwin(a):
+    """Rolling-window vote of every query of a split for the configurations (L, N): the landmarks of the views moved by
+    the walk odometry into the query frame (levelled), triples inside each view, one vote, the unchanged decision."""
+    import torch
+    from ellipse_recog.api import make_method
+    cfg = tomllib.loads(CONFIG.read_text())['methods']
+    SEQ.mkdir(parents=True, exist_ok=True)
+    form = a.forms[0]
+    out = SEQ / f'{a.split}_{a.det}_{a.cloud}_{form}_win.pkl'
+    if out.exists() and not a.force:
+        return
+    Q = queries(a.split)
+    V = B.views_items(a.split)
+    cfgs = [(float(L), int(N)) for L in a.win_l for N in a.win_n]
+    hz = {c: _horizon(Q, V, *c) for c in cfgs}
+    odo = {sname: B.odometry(sname) for sname in Q['sequence'].unique()}
+    cache = {}
+
+    def lm_scan(uid):                            # landmarks in the scan frame
+        if uid not in cache:
+            cache[uid] = B.load_lm(a.det, a.cloud, uid)['xyz'].astype(np.float64)
+        return cache[uid]
+
+    rows = []
+    for site, g in Q.groupby('site'):
+        ms = OTHER[site] if form.endswith('c') else site
+        p = dict(cfg[TRI])
+        m = make_method(p.pop('method'), p)
+        m.load_map(MAPS / map_name(a.det, 'B', ms, a.cloud))
+        for r in g.itertuples():
+            Rq = B.level_rotation(np.load(B.OUT / 'chain' / f'{r.uid}.npz')['up'])
+            Tq = odo[r.sequence]['T'][int(r.scan)]
+            for c in cfgs:
+                h = hz[c][r.uid]
+                base = dict(sequence=r.sequence, site=r.site, L=c[0], N=c[1], Rlev=Rq.tolist())
+                if h is None:
+                    rows.append(dict(base, uid=r.uid, horizon=False))
+                    continue
+                parts = [lm_scan(r.uid) @ Rq.T]
+                for vu, vs in h[1]:
+                    Tqv = np.linalg.inv(Tq) @ odo[r.sequence]['T'][vs]
+                    parts.append((lm_scan(vu) @ Tqv[:3, :3].T + Tqv[:3, 3]) @ Rq.T)
+                ends = np.cumsum([len(x) for x in parts])
+                m.query_views = [(int(e - len(x)), int(e)) for x, e in zip(parts, ends) if len(x)]
+                rows.append(_record(m, np.concatenate(parts), r.uid, dict(base, horizon=True,
+                                                                           views=[vu for vu, _ in h[1]])))
+                m.query_views = None
+        del m
+        gc.collect()
+        torch.cuda.empty_cache()
+    pd.DataFrame(rows).to_pickle(out)
+    print(f'{out.name}: {len(rows)} rows', flush=True)
+
+
+def _class(rec_T, Tg):
+    from ellipse_recog.geometry import pose_errors
+    if rec_T is None:
+        return 'none', np.nan, np.nan
+    te, re = pose_errors(rec_T, Tg)
+    if te <= FOUND_M and re <= FOUND_DEG:
+        return 'found', te, re
+    return ('wrong' if te > WRONG_M else 'near'), te, re
+
+
+def _pose_scan(row):
+    """The first hypothesis as a pose of the scan frame (levelled answer turned back)."""
+    if not isinstance(row.get('t'), list):
+        return None
+    T = np.eye(4)
+    T[:3, :3], T[:3, 3] = np.asarray(row['R']), np.asarray(row['t'])
+    L = np.eye(4)
+    L[:3, :3] = np.asarray(row['Rlev'])
+    return T @ L
+
+
+def _motion(Ra_lev, Ta_odo, Rb_lev, Tb_odo):
+    """Planar motion (phi, d) of view b in the levelled frame of view a, from the walk odometry."""
+    M = np.eye(4)
+    M[:3, :3] = Ra_lev
+    Mb = np.eye(4)
+    Mb[:3, :3] = Rb_lev
+    T = M @ np.linalg.inv(Ta_odo) @ Tb_odo @ np.linalg.inv(Mb)
+    return _yaw(T[:3, :3]), T[:2, 3]
+
+
+def _agree(ha, hb, phi, d) -> bool:
+    """Hypothesis a (x, y, yaw) moved by the motion (phi, d) of b in a's frame agrees with hypothesis b (the test of
+    limits/scanpair.agree: within 2 m + 2 % of |d| and 5 deg)."""
+    xa, ya, wa = ha
+    xb, yb, wb = hb
+    c, s_ = np.cos(wa), np.sin(wa)
+    px, py = xa + c * d[0] - s_ * d[1], ya + s_ * d[0] + c * d[1]
+    dw = (wa + phi - wb + np.pi) % (2 * np.pi) - np.pi
+    return bool(np.hypot(px - xb, py - yb) <= AGREE_TOL_M + AGREE_TOL_REL * np.hypot(*d)
+                and abs(np.degrees(dw)) <= AGREE_TOL_DEG)
+
+
+def _hyp(row):
+    """(x, y, yaw) of the first hypothesis of the levelled query frame, or None."""
+    if not isinstance(row.get('t'), list):
+        return None
+    return float(row['t'][0]), float(row['t'][1]), _yaw(np.asarray(row['R']))
+
+
+def twoview(split, det, cloud, form, gap, T=None):
+    """Part A per query: (reference accepted, two-view answer accepted, answer pose of the scan frame)."""
+    F = pd.read_pickle(SEQ / f'{split}_{det}_{cloud}_{form}_first.pkl').set_index('uid')
+    Q = queries(split)
+    V = B.views_items(split)
+    out = []
+    for seqname, g in Q.groupby('sequence'):
+        o = B.odometry(seqname)
+        pos = o['T'][:, :3, 3]
+        v = V[V['sequence'] == seqname]
+        vsc, vu = v['scan'].to_numpy(), v['uid'].to_numpy()
+        for r in g.itertuples():
+            q = F.loc[r.uid].to_dict()
+            ref = bool(q['accepted'])
+            # partner: the latest earlier view at a straight-line odometry distance of at least the gap (at most
+            # gap + 5 m: a gap in the view list)
+            earlier = np.flatnonzero(vsc < int(r.scan))
+            dist = np.linalg.norm(pos[vsc[earlier]] - pos[int(r.scan)], axis=1)
+            okp = earlier[(dist >= gap) & (dist <= gap + 5.0)]
+            two = False
+            if not ref and len(okp) and _hyp(q) is not None:
+                pu, ps = vu[okp[-1]], int(vsc[okp[-1]])
+                pr = F.loc[pu].to_dict()
+                if _hyp(pr) is not None:
+                    phi, d = _motion(np.asarray(pr['Rlev']), o['T'][ps], np.asarray(q['Rlev']), o['T'][int(r.scan)])
+                    two = _agree(_hyp(pr), _hyp(q), phi, d)
+            out.append(dict(uid=r.uid, env=r.env, ref=ref, two=two, partner=bool(len(okp)),
+                            pose=_pose_scan(q) if (ref or two) else None, top=_pose_scan(q),
+                            gt_all=q.get('gt_all')))
+    return pd.DataFrame(out)
+
+
+def _tab_counts(cls) -> str:
+    c = pd.Series(cls)
+    return f"{(c == 'found').sum()} / {(c == 'near').sum()} / {(c == 'wrong').sum()}"
+
+
+def _miss3(df, T):
+    """Corrected miss breakdown of the unanswered queries: true place first but refused / lower / not in the list."""
+    a = b = c = 0
+    for r in df.itertuples():
+        if r.pose is not None:
+            continue
+        g = r.gt_all if isinstance(r.gt_all, list) else []
+        d = [np.hypot(t[0] - T[r.uid][0, 3], t[1] - T[r.uid][1, 3]) for t in g]
+        if d and d[0] <= 2.0:
+            a += 1
+        elif d and min(d) <= 2.0:
+            b += 1
+        else:
+            c += 1
+    return a, b, c
+
+
+def cmd_seqreport(a):
+    """Tables of round 6 (docs/spires_tls_bench.md section 15) from the stored pickles."""
+    T = B.truth()
+    lines = []
+    for split in a.splits:
+        Q = queries(split)
+        env = dict(zip(Q['uid'], Q['env']))
+        for det in a.dets.split(','):
+            for cloud in a.clouds:
+                f1 = SEQ / f'{split}_{det}_{cloud}_B_first.pkl'
+                if not f1.exists():
+                    continue
+                lines += [f'## {split} {det} {cloud}', '', '### Part A: two-view agreement (union with the single-view '
+                          'reference; found / near / wrong place)', '',
+                          '| gap | all | indoor | outdoor | new answers of the two-view rule | queries with a partner | '
+                          'control answers | misses: first refused / lower / not in list |', '|---|---|---|---|---|---|---|---|']
+                for gap in a.gaps:
+                    df = twoview(split, det, cloud, 'B', gap)
+                    ctl = twoview(split, det, cloud, 'Bc', gap)
+                    cls = [(_class(r.pose, T[r.uid])[0]) for r in df.itertuples()]
+                    df['cls'] = cls
+                    new = df[df['two']]
+                    lines.append(f"| {gap:g} m | {_tab_counts(df['cls'])} | "
+                                 f"{_tab_counts(df.loc[df['env'] == 'indoor', 'cls'])} | "
+                                 f"{_tab_counts(df.loc[df['env'] == 'outdoor', 'cls'])} | {_tab_counts(new['cls'])} | "
+                                 f"{int(df['partner'].sum())} | {int(ctl['ref'].sum() + ctl['two'].sum())} of {len(ctl)} | "
+                                 f"{' / '.join(map(str, _miss3(df, T)))} |")
+                f2 = SEQ / f'{split}_{det}_{cloud}_B_win.pkl'
+                if not f2.exists():
+                    continue
+                W = pd.read_pickle(f2)
+                C = pd.read_pickle(SEQ / f'{split}_{det}_{cloud}_Bc_win.pkl')
+                F = pd.read_pickle(f1).set_index('uid')
+                lines += ['', '### Part B: rolling-window vote (found / near / wrong place; no full horizon = not '
+                          'answered)', '', '| L | N | all | indoor | outdoor | no horizon | union with the single view | '
+                          'control answers | misses: first refused / lower / not in list | error of found (m, deg) | '
+                          'ms per query |', '|---|---|---|---|---|---|---|---|---|---|---|']
+                for (L, N), g in W.groupby(['L', 'N']):
+                    cls, uni, rows = [], [], []
+                    for r in g.to_dict('records'):
+                        pose = _pose_scan(r) if r.get('horizon') and r.get('accepted') else None
+                        c, te, re = _class(pose, T[r['uid']])
+                        cls.append(c)
+                        q = F.loc[r['uid']].to_dict()
+                        up = _pose_scan(q) if q['accepted'] else pose
+                        uni.append(_class(up, T[r['uid']])[0])
+                        rows.append(dict(uid=r['uid'], pose=pose, gt_all=r.get('gt_all'), te=te, re=re, cls=c))
+                    rr = pd.DataFrame(rows)
+                    e = np.array([env[u] for u in g['uid']])
+                    cg = C[(C['L'] == L) & (C['N'] == N)]
+                    fnd = rr['cls'] == 'found'
+                    err = f"{rr.loc[fnd, 'te'].median():.2f}, {rr.loc[fnd, 're'].median():.2f}" if fnd.any() else '-'
+                    hz = g['horizon'].astype(bool)
+                    lines.append(f"| {L:g} | {N} | {_tab_counts(cls)} | {_tab_counts(np.array(cls)[e == 'indoor'])} | "
+                                 f"{_tab_counts(np.array(cls)[e == 'outdoor'])} | {int((~hz).sum())} | {_tab_counts(uni)} | "
+                                 f"{int((cg['accepted'] == True).sum())} of {len(cg)} | "  # noqa: E712
+                                 f"{' / '.join(map(str, _miss3(rr[hz.to_numpy()], T)))} | {err} | "
+                                 f"{1000 * g.loc[hz, 't_s'].median():.1f} |")
+                lines.append('')
+    txt = '\n'.join(lines)
+    (E2E / f'seqreport{a.tag}.md').write_text(txt)
+    print(txt)
+
+
+def cmd_drift(a):
+    """Odometry drift against the horizon (evaluation side): error of the walk odometry between a query and the view at
+    path distance L behind it, against the truth."""
+    from ellipse_recog.spires import SpiresSequence
+    rows = []
+    for split in ('tune', 'val'):
+        Q = queries(split)
+        V = B.views_items(split)
+        for seqname, g in Q.groupby('sequence'):
+            o = B.odometry(seqname)
+            sq_ = SpiresSequence(seqname)
+            v = V[V['sequence'] == seqname].sort_values('path_m')
+            vp, vs = v['path_m'].to_numpy(), v['scan'].to_numpy()
+            for r in g.itertuples():
+                s_q = o['s'][int(r.scan)]
+                for L in WIN_L:
+                    if s_q - L < vp[0]:
+                        continue
+                    j = int(vs[np.argmin(np.abs(vp - (s_q - L)))])
+                    G = sq_.gt_T_world_lidar(sq_.times[[j, int(r.scan)]])
+                    if not np.isfinite(G[:, 0, 0]).all():
+                        continue
+                    E = np.linalg.inv(np.linalg.inv(G[1]) @ G[0]) @ (np.linalg.inv(o['T'][int(r.scan)]) @ o['T'][j])
+                    rows.append(dict(split=split, env=r.env, L=L, err_m=float(np.linalg.norm(E[:3, 3])),
+                                     err_deg=float(np.degrees(np.arccos(np.clip((np.trace(E[:3, :3]) - 1) / 2, -1, 1))))))
+    d = pd.DataFrame(rows)
+    d.to_csv(E2E / 'drift.csv', index=False)
+    s_ = d.groupby(['split', 'L']).agg(n=('err_m', 'size'), m_med=('err_m', 'median'),
+                                        m_p90=('err_m', lambda x: x.quantile(0.9)), deg_med=('err_deg', 'median'),
+                                        deg_p90=('err_deg', lambda x: x.quantile(0.9)))
+    print(s_.round(3).to_string())
+    (E2E / 'drift.md').write_text(s_.round(3).to_string())
+
+
 # ---- cost of the TLS maps -----------------------------------------------------------------------------------------
 def cmd_mapcost(a):
     """Build time of the TLS maps of one detector and site in one process (no file written): form A = the detector
@@ -759,7 +1101,7 @@ def cmd_mapcost(a):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('cmd', choices=['maps', 'run', 'report', 'mapcost', 'doctables', 'decision', 'visviews',
-                                    'doctables4', 'doctables5'])
+                                    'doctables4', 'doctables5', 'seqfirst', 'seqwin', 'seqreport', 'drift'])
     ap.add_argument('--dets', default=','.join(DETS))
     ap.add_argument('--det')
     ap.add_argument('--site')
@@ -772,6 +1114,11 @@ def main():
     ap.add_argument('--vox', type=float, default=0.25)
     ap.add_argument('--patch', default='', help='JSON merged into the method configuration (existing keys only)')
     ap.add_argument('--tag', default='', help='suffix of the result files of a patched run')
+    ap.add_argument('--win-l', type=float, nargs='+', default=list(WIN_L))
+    ap.add_argument('--win-n', type=int, nargs='+', default=list(WIN_N))
+    ap.add_argument('--gaps', type=float, nargs='+', default=list(GAPS))
+    ap.add_argument('--splits', nargs='+', default=['tune'])
+    ap.add_argument('--clouds', nargs='+', default=['scan', 'sub'])
     a = ap.parse_args()
     E2E.mkdir(parents=True, exist_ok=True)
     if a.cmd == 'maps':
@@ -779,7 +1126,8 @@ def main():
     else:
         {'run': cmd_run, 'report': cmd_report, 'mapcost': cmd_mapcost, 'doctables': cmd_doctables,
          'decision': cmd_decision, 'visviews': cmd_visviews, 'doctables4': cmd_doctables4,
-         'doctables5': cmd_doctables5}[a.cmd](a)
+         'doctables5': cmd_doctables5, 'seqfirst': cmd_seqfirst, 'seqwin': cmd_seqwin, 'seqreport': cmd_seqreport,
+         'drift': cmd_drift}[a.cmd](a)
 
 
 if __name__ == '__main__':

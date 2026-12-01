@@ -387,8 +387,8 @@ def select(split: str) -> pd.DataFrame:
 def cmd_extract(a):
     dets = a.dets.split(',')
     clouds = a.clouds.split(',')
-    sel = select(a.split)
-    if a.role:
+    sel = views_items(a.split) if a.role == 'view' else select(a.split)
+    if a.role and a.role != 'view':
         sel = sel[sel['role'] == a.role]
     rows = sel.drop_duplicates('uid').to_dict('records')
     cpu = [d for d in dets if not is_gpu(d)]
@@ -441,6 +441,85 @@ class _safe:
         except Exception as e:                                            # report, continue
             import traceback
             return f'error {type(e).__name__}: {e} {traceback.format_exc(limit=3)!r}'
+
+
+# ---- round 6: odometry of the walk and the grid of views ---------------------------------------------------------
+VIEW_STEP = 0.5             # views every 0.5 m of odometry path (round 6)
+
+
+def _odo_job(name: str):
+    """Scan-to-scan GICP over the whole sequence, the method of the 1 s submaps (spires_submap.chain: points
+    down-sampled to 0.25 m, correspondences within 1 m, initial guess = IMU rotation and the previous translation).
+    T[j] = pose of scan j in the frame of scan 0. No ground truth."""
+    import small_gicp
+    from ellipse_recog.spires_submap import DOWNSAMPLE, MAX_CORR, imu_rotation
+    path = OUT / 'odo' / f'{name}.npz'
+    if path.exists():
+        return 'cached'
+    s = seq(name)
+    st = s.times
+    n = len(st)
+    T = np.tile(np.eye(4), (n, 1, 1))
+    t_prev = np.zeros(3)
+    prev = s.points(0).astype(np.float64)
+    t0 = time.time()
+    for j in range(1, n):
+        cur = s.points(j).astype(np.float64)
+        init = np.eye(4)
+        init[:3, :3] = imu_rotation(s, st[j - 1], st[j])
+        init[:3, 3] = t_prev
+        r = small_gicp.align(cur, prev, init, registration_type='GICP', downsampling_resolution=DOWNSAMPLE,
+                             max_correspondence_distance=MAX_CORR, num_threads=2, max_iterations=30)
+        rel = np.asarray(r.T_target_source)                  # T_{j <- j-1}
+        t_prev = rel[:3, 3]
+        T[j] = T[j - 1] @ np.linalg.inv(rel)
+        prev = cur
+    step = np.r_[0.0, np.linalg.norm(np.diff(T[:, :3, 3], axis=0), axis=1)]
+    np.savez(path, stamps=s.stamps, T=T, s=np.cumsum(step), seconds=time.time() - t0)
+    return f'ok {n} scans {time.time() - t0:.0f} s'
+
+
+def cmd_odo(a):
+    (OUT / 'odo').mkdir(exist_ok=True)
+    _pool_run(_odo_job, list(SEQ), a.workers, 'walk odometry')
+
+
+def odometry(name: str) -> dict:
+    z = np.load(OUT / 'odo' / f'{name}.npz')
+    return dict(stamps=z['stamps'], T=z['T'], s=z['s'])
+
+
+def views_items(split: str | None = None) -> pd.DataFrame:
+    d = pd.read_csv(OUT / 'items_views.csv')
+    return d if split in (None, 'all') else d[d['split'] == split]
+
+
+def cmd_views(a):
+    """Views every VIEW_STEP m of odometry path of every sequence (not in the first and last second), with the chain
+    files of their 1 s submaps taken from the walk odometry (the same GICP)."""
+    rows = []
+    (OUT / 'chain').mkdir(exist_ok=True)
+    for name, (site, split) in SEQ.items():
+        o = odometry(name)
+        s = seq(name)
+        st, path = s.times, o['s']
+        ok = (s.stamps > s.stamps[0] + 1.0) & (s.stamps < s.stamps[-1] - 1.0)
+        nxt, sel = 0.0, []
+        for k in np.flatnonzero(ok):
+            if path[k] >= nxt:
+                sel.append(k)
+                nxt = path[k] + VIEW_STEP
+        for k in sel:
+            u = _uid(name, f'{s.stamps[k]:.6f}')
+            rows.append(dict(uid=u, sequence=name, site=site, split=split, role='view', scan=int(k),
+                             stamp=s.stamps[k], path_m=float(path[k])))
+            f = OUT / 'chain' / f'{u}.npz'
+            if not f.exists():
+                idx = np.array([j for j in range(k, -1, -1) if st[k] - st[j] <= SUB_SPAN_S + 1e-6][::-1])
+                Tk = np.linalg.inv(o['T'][k])
+                np.savez(f, idx=idx, T=np.stack([Tk @ o['T'][j] for j in idx]), up=s.up_lidar(st[k]))
+        print(f'{name}: {len(sel)} views over {path[-1]:.0f} m of odometry path', flush=True)
+    pd.DataFrame(rows).to_csv(OUT / 'items_views.csv', index=False)
 
 
 # ---- TLS side -----------------------------------------------------------------------------------------------------
@@ -1067,7 +1146,7 @@ def cmd_timing(a):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('cmd', choices=['items', 'chains', 'tls', 'vscans', 'extract', 'tlsmap', 'evaluate', 'timing',
-                                    'summary', 'ellcheck', 'vmap'])
+                                    'summary', 'ellcheck', 'vmap', 'odo', 'views'])
     ap.add_argument('--spacing', type=float, default=3.0)
     ap.add_argument('--kind', default='scan', choices=['scan', 'sub'])
     ap.add_argument('--site', choices=[CC, KC, OQ])
@@ -1088,7 +1167,7 @@ def main():
         return
     {'items': cmd_items, 'chains': cmd_chains, 'tls': cmd_tls, 'vscans': cmd_vscans, 'extract': cmd_extract,
      'tlsmap': cmd_tlsmap, 'evaluate': cmd_evaluate, 'timing': cmd_timing, 'ellcheck': cmd_ellcheck,
-     'vmap': cmd_vmap}[a.cmd](a)
+     'vmap': cmd_vmap, 'odo': cmd_odo, 'views': cmd_views}[a.cmd](a)
 
 
 if __name__ == '__main__':
