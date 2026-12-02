@@ -11,7 +11,8 @@ mkdir -p "$logs"
 name="$1"; mode="$2"; shift 2
 py="${PY:-$main/.venv/bin/python}"
 cd "$here"
-run=("$main/scripts/tools/mem_run.sh" 10 env -u PYTHONPATH OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}" "$py" "$@")
+pre=(); [ -n "${CORES:-}" ] && pre=(taskset -c "$CORES")      # option: CPU cores of the job (KITTI: KISS-Matcher)
+run=("$main/scripts/tools/mem_run.sh" 10 env -u PYTHONPATH OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}" "${pre[@]}" "$py" "$@")
 case "$mode" in
   cpu) "${run[@]}" > "$logs/$name.log" 2>&1 ;;
   shared|exclusive) "$main/scripts/tools/gpu_lock.sh" "$mode" "${run[@]}" > "$logs/$name.log" 2>&1 ;;

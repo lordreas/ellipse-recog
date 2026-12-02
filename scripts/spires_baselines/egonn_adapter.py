@@ -23,7 +23,7 @@ import common as C
 UPSTREAM = C.BASE / 'third_party' / 'Egonn'
 WEIGHTS = UPSTREAM / 'weights' / 'model_egonn_20210916_1104.pth'
 # round 2: EGONN_WEIGHTS = fine-tuned weights (row name egonn_ft), EGONN_DEVICE = cuda (graphics-processor build)
-GROUND_Z = -0.9                       # MulranPointCloudLoader.ground_plane_level
+GROUND_Z = float(__import__('os').environ.get('EGONN_GROUND', -0.9))   # MulRan loader; KITTI loader -1.5 (option)
 N_K = 128                             # evaluate.py --n_k default
 
 
