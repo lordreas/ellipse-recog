@@ -160,7 +160,7 @@ def main():
     out = {'rows': {}, 'power': power(a.jetson), 'fe': {}}
     for p in sorted((BENCH / 'out' / a.jetson).glob('*.jsonl')):
         stem = p.stem
-        if stem.startswith('fe_'):
+        if 'fe_' in stem:                     # front-end files (also the kept tf32_fe_sp run)
             continue
         dj, mj = load_rows(a.jetson, stem)
         row = re.sub(r'_t\d+$', '', stem)
