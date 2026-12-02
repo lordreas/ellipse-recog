@@ -252,7 +252,7 @@ accepted. Written on 2026-12-02 for the first four methods:
 | BTC (plane verification score) | -inf | -inf | 0 / 0 / 0; 1 / 0 / 0 |
 | BEVPlace++ (RANSAC inliers) | 34 | 34 | 333 / 4 / 0; 152 / 4 / 0 |
 | EgoNN (RANSAC inliers; submaps written 11:50, single scans 13:37) | 76 | 57 | 25 / 2 / 0; 75 / 4 / 0 |
-| KISS-Matcher (final inliers; submaps written 12:27) | | 44 | -; 474 / 2 / 0 |
+| KISS-Matcher (final inliers; submaps written 12:27, single scans 14:06) | 41 | 44 | 194 / 2 / 0; 474 / 2 / 0 |
 
 ### 3.1 Found / near / wrong place at the frozen threshold
 
@@ -445,7 +445,21 @@ processor). The 1 s submap itself (GICP of 10 scans) is an input of every method
   `prepare.py` (virtual views of the 5 m grid, query cloud cache), `run.py` (method adapters and driver),
   `evaluate.py` (ground truth, metrics, tables, figure), `job.sh` (memory limit and the graphics-processor lock of
   the main checkout), `fetch_code.sh` (third-party code as a tarball of one commit), `env_me.sh` (separate
-  environment for MinkowskiEngine). No change to `src/` or to the engine.
+  environment for MinkowskiEngine), `env_kiss.sh` (separate environment for KISS-Matcher), `chain.sh` (runs of one
+  split), `egonn_adapter.py`. No change to `src/`, to the engine, to `pyproject.toml` or to the lock file.
+- Third-party code (outside git, `data/work/demos/spires_baselines/third_party/` and `env/`), read before it was run;
+  no network access at run time:
+
+| Code | Repository and commit | Licence | Use |
+|---|---|---|---|
+| BEVPlace++ | zjuluolun/BEVPlace2 2d0636d (submodule `external/bevplace2` of the main checkout), weights `runs/Aug08_10-17-29/model_best.pth.tar` (KITTI 00) | MIT | network and weights; wrapper `methods/bevplace.py` |
+| STD | hku-mars/STD 6e5903c (`external/standalone/std`, built runner) | GPL-2.0 | released core, served by `scripts/native/runner.cpp` |
+| BTC | hku-mars/btc_descriptor 742af15 (`external/standalone/btc`) | no licence file | released core, same runner |
+| EgoNN | jac99/Egonn 84d5cc2, weights `weights/model_egonn_20210916_1104.pth` (MulRan, Apollo-SouthBay) | MIT | model, quantiser; the RANSAC call copied with the same values (`egonn_adapter.py`); `wandb` only in training (not imported) |
+| MinkowskiEngine | NVIDIA/MinkowskiEngine 02fc608 (0.5.4), processor build, patches in `PATCHES_spires_baselines.txt` | MIT (LICENSE file) | sparse convolutions of EgoNN |
+| KISS-Matcher | PyPI `kiss-matcher` 1.0.2 (MIT-SPARK/KISS-Matcher), binary wheel | MIT | global registration; the Python wrapper was read, the compiled library was not |
+| MinkLoc3Dv2 | jac99/MinkLoc3Dv2 2413a5d | MIT | downloaded, not run |
+| Scan Context | re-implementation of the repository (`methods/scan_context.py`) | - | descriptor, ring key, column shift |
 
 ## Commands
 
