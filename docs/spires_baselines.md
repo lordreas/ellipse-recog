@@ -8,26 +8,39 @@ again.
 
 ## Summary
 
-- **Six baselines run** with public code (and public weights for the learned ones) on the queries, map and poses of
-  the report: Scan Context, STD, BTC (classical, triangle hashing as ours), BEVPlace++ (learned, KITTI weights),
-  EgoNN (learned, MulRan / Apollo weights, processor build), KISS-Matcher (classical global registration against the
-  whole site map). Each method's accept threshold was set on tuning (0 wrong places, 0 control answers) and frozen
-  before its validation run.
-- **1 s submaps, validation, at the frozen threshold (found / near / wrong place of 928): ours 317 / 0 / 0,
-  KISS-Matcher 287 / 3 / 0, BEVPlace++ 115 / 1 / 0, EgoNN 43 / 1 / 0, Scan Context 10 / 21 / 0, STD 3 / 7 / 4,
-  BTC 0.** Tuning: ours 430, KISS-Matcher 474, BEVPlace++ 152. Control answers: 0 for every method except STD on
-  single scans (1 of 2,222). Our rolling window (a sequence variant; no baseline has one) finds 700 and 498.
-- **Where a baseline is better than ours:** (1) **single scans: BEVPlace++ and KISS-Matcher**: validation 224 and
-  113 found against our 45 (tuning 333 and 194 against 58); maximum F1 0.688 and 0.635 against 0.501.
-  (2) **KISS-Matcher** on the tuning submaps (474 against 430; maximum F1 0.821 against 0.766), **indoors** (validation 117 against 54), far from the grid (23% found beyond
-  5 m from a viewpoint against 9%), in position error (0.10 m against 0.14 m) and in average precision on validation
-  (0.712 against 0.683). KISS-Matcher needs 3.8-4.6 s per query on the processor; ours about 83 ms (front-end) of
-  which 1.25 ms is the engine.
-- **Precision-recall, validation submaps**: maximum F1 0.780 (ours) and 0.779 (KISS-Matcher); recall at 100%
-  precision 42.1% against 16.8%.
-- STD and BTC do not recognise hand-held QT64 clouds with their released configurations, even hand-held against
-  hand-held 2 m apart (checks in section 3.6); Scan Context retrieves 28-30% within 5 m but its answer is the pose
-  of a view.
+Final values after round 2 (2026-12-02). Our rows are the objects front-end (lead decision; the selective scale space
+is dropped): single view and growing horizon of [spires_tls_bench.md](spires_tls_bench.md) (sections 12, 16). Every
+baseline threshold was set on tuning (0 wrong places, 0 control answers; for fine-tuned rows on the held-out 30% of
+the tuning walks) and frozen before its one validation run.
+
+- **Single view, 1 s submaps, validation (found / near / wrong place of 928): ours 298 / 0 / 0; BEVPlace++
+  fine-tuned 601 / 36 / 5 (1 control answer); KISS-Matcher 295 / 3 / 0; EgoNN fine-tuned 164 / 3 / 0; BTC after the
+  search 141 / 3 / 1; BEVPlace++ public 115 / 1 / 0; EgoNN public 43 / 1 / 0; STD after the search 33 / 0 / 1; Scan
+  Context 10 / 21 / 0.** Tuning: ours 440, KISS-Matcher 501, BTC 189, BEVPlace++ public 152.
+- **Sequence rows, submaps, validation: ours, growing horizon 567 / 6 / 0; KISS-Matcher on the accumulated cloud
+  (submaps every 1 m over 20 m) 161 / 0 / 0; BEVPlace++ accumulated 26 / 2 / 0; Scan Context accumulated 1 / 2 / 10.**
+  Precision-recall: maximum F1 0.905 (ours) and 0.898 (KISS-Matcher accumulated), recall at 100% precision 76.4%
+  against 24.4%.
+- **Where a baseline is better than ours:**
+  1. **BEVPlace++ fine-tuned on the development data**: about twice our found answers with one view (601 against 298
+     on submaps; 557 against 55 on single scans) and more than our growing horizon (567); maximum F1 0.844 against
+     0.643, recall at 100% precision 55.7% against 39.2% (single view, submaps). Its frozen threshold gives 5 and 16
+     wrong places and 1 and 3 control answers on validation; ours 0.
+  2. **KISS-Matcher indoors and far from the grid**: single view 119 against our 23 indoors on validation (128 against
+     3 on tuning), 24% against 6% of the queries more than 5 m from a viewpoint, maximum F1 0.786 against 0.643; it
+     finds more on tuning (501 against 440) and as many on validation (295 against 298).
+  3. **Single scans**: BEVPlace++ public (224), KISS-Matcher (114) and EgoNN fine-tuned (324, 4 wrong) find more than
+     our single view (55).
+  4. KISS-Matcher on the accumulated cloud matches our growing horizon on the precision-recall curve (average
+     precision 0.846 against 0.843) and finds 778 of 928 with every answer accepted.
+- **Ours is better** at zero wrong places and zero control answers: no baseline row reaches our growing horizon (567)
+  without a wrong place or a control answer on validation, and ours has the highest recall at 100% precision of the
+  sequence rows (76.4%).
+- TIMING_SUMMARY
+- **Also in round 2**: KISS-Matcher with the map features computed once (C++ server; the answers agree with the Python
+  package within its own run-to-run variation); a bounded search for STD (27 configurations; 7 to 66 found on
+  tuning) and BTC (1 to 189); fine-tuning of BEVPlace++ (held-out recall@1 0.47 to 0.74, 3.3 h GPU) and EgoNN (0.23
+  to 0.69, 4.6 h GPU, after a user-space g++ 12 build of MinkowskiEngine for the GPU).
 - Not run: MinkLoc3Dv2, CASSPR, CrossLoc3D, LoGG3D-Net, HOTFormerLoc / HOTFLoc++, RING++, OverlapTransformer
   (section 1.5). No public checkpoint was trained on Oxford Spires.
 
