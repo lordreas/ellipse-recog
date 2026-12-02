@@ -17,8 +17,8 @@ again.
   KISS-Matcher 287 / 3 / 0, BEVPlace++ 115 / 1 / 0, EgoNN 43 / 1 / 0, Scan Context 10 / 21 / 0, STD 3 / 7 / 4,
   BTC 0.** Tuning: ours 430, KISS-Matcher 474, BEVPlace++ 152. Control answers: 0 for every method except STD on
   single scans (1 of 2,222). Our rolling window (a sequence variant; no baseline has one) finds 700 and 498.
-- **Where a baseline is better than ours:** (1) **BEVPlace++ on single scans**: validation 224 found against our 45
-  (tuning 333 against 58), maximum F1 0.688 against 0.501. (2) **KISS-Matcher** on the tuning submaps (474 against
+- **Where a baseline is better than ours:** (1) **single scans: BEVPlace++ and KISS-Matcher**: validation 224 and
+  113 found against our 45 (tuning 333 and 194 against 58); maximum F1 0.688 and 0.635 against 0.501. (2) **KISS-Matcher** on the tuning submaps (474 against
   430; maximum F1 0.821 against 0.766), **indoors** (validation 117 against 54), far from the grid (23% found beyond
   5 m from a viewpoint against 9%), in position error (0.10 m against 0.14 m) and in average precision on validation
   (0.712 against 0.683). KISS-Matcher needs 3.8-4.6 s per query on the processor; ours about 83 ms (front-end) of
@@ -273,6 +273,7 @@ Found = within 2 m and 5 deg; wrong place = beyond 15 m; near = between. Our row
 | **ours, single view** | scan | **58 / 0 / 0** | 0 / 0 / 0 | 58 / 0 / 0 | **45 / 0 / 0** | 11 / 0 / 0 | 34 / 0 / 0 | 0 of 2,222 |
 | ours, rolling window (sequence: 40 m, 4 scans) | scan | 459 / 8 / 0 | 30 / 0 / 0 | 429 / 8 / 0 | 316 / 1 / 0 | 52 / 0 / 0 | 264 / 1 / 0 | 0 of 2,222 |
 | BEVPlace++ | scan | 333 / 4 / 0 | 8 / 1 / 0 | 325 / 3 / 0 | 224 / 2 / 0 | 13 / 0 / 0 | 211 / 2 / 0 | 0 of 2,222 |
+| KISS-Matcher | scan | 194 / 2 / 0 | 27 / 1 / 0 | 167 / 1 / 0 | 113 / 1 / 0 | 38 / 0 / 0 | 75 / 1 / 0 | 0 of 2,222 |
 | EgoNN | scan | 25 / 2 / 0 | 1 / 1 / 0 | 24 / 1 / 0 | 23 / 0 / 0 | 7 / 0 / 0 | 16 / 0 / 0 | 0 of 2,222 |
 | Scan Context | scan | 3 / 18 / 0 | 2 / 18 / 0 | 1 / 0 / 0 | 3 / 11 / 0 | 3 / 11 / 0 | 0 / 0 / 0 | 0 of 2,222 |
 | STD | scan | 2 / 0 / 0 | 0 / 0 / 0 | 2 / 0 / 0 | 1 / 2 / 0 | 0 / 0 / 0 | 1 / 2 / 0 | 1 of 2,222 |
@@ -297,6 +298,7 @@ answers (validation).
 | BTC | sub | 0.0 / - | 0.0 / - | 1 / 0 / 0 | 0 / 0 / 0 | - |
 | ours, single view | scan | - | - | - | - | 0.18, 1.04 (tuning and validation) |
 | BEVPlace++ | scan | 61.1 / 76.7 | 57.3 / 74.1 | 804 / 161 / 329 | 536 / 147 / 245 | 0.38, 1.92 |
+| KISS-Matcher | scan | - | - | 776 / 136 / 240 | 489 / 142 / 170 | 0.14, 1.56 |
 | EgoNN | scan | 30.1 / 53.7 | 32.0 / 55.7 | 410 / 140 / 744 | 331 / 122 / 475 | 0.33, 1.67 |
 | Scan Context | scan | 24.5 / 29.4 | 23.2 / 29.7 | 133 / 331 / 830 | 103 / 216 / 609 | 1.28, 2.80 |
 | STD | scan | 0.5 / - | 0.5 / - | 2 / 9 / 29 | 1 / 7 / 15 | 0.19, 2.44 |
@@ -318,6 +320,7 @@ decision is part of the method; the first hypothesis is in the precision-recall 
 | BTC | sub | 0.002 / 0.000 | 0.001 / 0.000 | 0.1% / 0.0% |
 | ours, single view | scan | 0.478 / 0.501 | 0.333 / 0.354 | 10.3% / 8.2% |
 | BEVPlace++ | scan | **0.722 / 0.688** | **0.660 / 0.625** | **23.6% / 32.1%** |
+| KISS-Matcher | scan | 0.704 / 0.635 | 0.624 / 0.559 | 15.1% / 21.0% |
 | EgoNN | scan | 0.419 / 0.460 | 0.292 / 0.334 | 2.1% / 12.5% |
 | Scan Context | scan | 0.258 / 0.250 | 0.092 / 0.104 | 0.0% / 0.1% |
 | STD | scan | 0.009 / 0.009 | 0.003 / 0.004 | 0.2% / 0.3% |
@@ -343,6 +346,7 @@ submaps, own and control queries (BTC has no answer and no curve).
 | Scan Context | sub | 3.0 | 0.0 | 0.0 |
 | ours, single view | scan | 6.6 | 4.7 | 0.8 |
 | BEVPlace++ | scan | 39.8 | 19.6 | 0.0 |
+| KISS-Matcher | scan | 14.5 | 12.8 | 4.0 |
 | EgoNN | scan | 6.0 | 0.6 | 0.0 |
 
 STD and BTC stay below 1% in every bin. The rolling-window rows are not split here (their per-query files hold no
@@ -367,6 +371,7 @@ own site (ms):
 | STD | sub | - | - | - | 21.0 (whole native call) | 7.7 + 3.6 / 2.3 + 3.3 / 1.6 + 3.1 (clouds + descriptors) | 207,987 / 155,835 / 151,926 descriptors |
 | BTC | sub | - | - | - | 10.9 | 8.2 + 5.3 / 2.9 + 2.8 / 1.4 + 1.4 | 56,427 / 33,144 / 44,167 descriptors |
 | ours, single view | scan | 55 ms per scan (round 1 value) | engine 1.00 | in the engine | about 56 | 27 / 18 / 11 | 0.15 / 0.09 / 0.09 MB landmarks; 4.6 / 3.1 / 4.3 MB engine files |
+| KISS-Matcher | scan | features of query and map in every call | - | - | 1,938 (processor, 8 threads) | 14 / 2.4 / 1.9 | 36.7 / 22.3 / 20.3 MB (map points) |
 | BEVPlace++ | scan | 18.6 | 0.1 | 0.9 | 19.8 | 9.8 / 2.0 / 1.1 | 48.7 / 34.7 / 20.7 MB |
 | EgoNN | scan | 802 | 0.1 | 4.8 | 808 | 487 / 224 / 135 | 24.5 / 14.8 / 9.1 MB |
 | Scan Context | scan | 3.4 | 0.1 | 6.7 | 11.1 | 1.8 / 1.4 / 0.7 | 1.7 / 1.0 / 0.6 MB |
@@ -403,8 +408,9 @@ processor). The 1 s submap itself (GICP of 10 scans) is an input of every method
    precision (42.1% against 16.8% recall). It costs 3.8-4.6 s per query on the processor, about 50 times our
    front-end and engine together, because the released interface computes the features of the whole site map in
    every call; with stored map features it would be faster (not measured).
-3. **BEVPlace++ is better than ours on single scans**: 333 / 224 found against 58 / 45, recall@1 57-61% at 5 m, the
-   best retrieval of all rows. On submaps it finds less (152 / 115) than on single scans; the cause was not measured.
+3. **BEVPlace++ and KISS-Matcher are better than ours on single scans**: BEVPlace++ 333 / 224 found, KISS-Matcher
+   194 / 113, ours 58 / 45 (tuning / validation); BEVPlace++ has recall@1 of 57-61% at 5 m, the best retrieval of
+   all rows. On submaps it finds less (152 / 115) than on single scans; the cause was not measured.
    Our rolling window over single scans (459 / 316, a sequence of 4 views over 40 m) finds more than its single-scan
    row, but that compares a sequence with a single view.
 4. **Retrieval alone is limited by the grid**: a method that answers with the pose of a view (Scan Context) can be
