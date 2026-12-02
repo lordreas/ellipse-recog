@@ -231,6 +231,7 @@ accepted. Written on 2026-12-02 for the first four methods:
 | BTC (plane verification score) | -inf | -inf | 0 / 0 / 0; 1 / 0 / 0 |
 | BEVPlace++ (RANSAC inliers) | 34 | 34 | 333 / 4 / 0; 152 / 4 / 0 |
 | EgoNN (RANSAC inliers; submaps written 11:50) | | 57 | -; 75 / 4 / 0 |
+| KISS-Matcher (final inliers; submaps written 12:27) | | 44 | -; 474 / 2 / 0 |
 
 ### 3.x Checks of the set-up (tuning data only)
 
