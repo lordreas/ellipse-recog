@@ -57,7 +57,23 @@ descriptors (the closest to ours), one classical place descriptor, two learned m
 | egonn | EgoNN (Komorowski et al., RA-L 2022) | 6-DoF | official code (jac99/Egonn 84d5cc2), released weights (MulRan and Apollo-SouthBay); needs MinkowskiEngine |
 
 If EgoNN cannot be built for this graphics processor in reasonable time, the reason is recorded and a learned
-retrieval network in pure PyTorch with released weights takes its row. Settings of STD and BTC as in the Boreas runs
+retrieval network in pure PyTorch with released weights takes its row.
+
+**Amendments of 2026-12-02, written before the first run of the rows they concern:**
+
+- **kiss** (added): KISS-Matcher (Lim et al., ICRA 2025; MIT-SPARK/KISS-Matcher, MIT licence; PyPI `kiss-matcher`
+  1.0.2), the training-free global registration that the survey recommends first. The query is registered against
+  the whole site map: the views of the 5 m grid joined in the site frame and thinned to 0.1 m (scans for single-scan
+  queries, submaps for submap queries); default configuration (voxel 0.3 m, Faster-PFH, graph pruning, GNC solver).
+  Output 6-DoF; score = number of final inliers; no ranked views (no recall@N). The released Python interface
+  computes the features of both clouds in every call, so the map features are computed again for every query.
+- **EgoNN runs on the processor**: MinkowskiEngine 0.5.4 (master 02fc608) does not compile for CUDA 12 with g++ 13,
+  the only C++ host compiler of this workstation ("std::__to_address" is ambiguous between libstdc++ and the CUDA C++
+  library in `coordinate_map_gpu.cu`, after the include and profiling patches in
+  `third_party/MinkowskiEngine/PATCHES_spires_baselines.txt`); the processor build works. EgoNN times are processor
+  times (8 threads).
+- **STD and BTC keep the upstream outdoor configuration.** The other published configurations (STD
+  `config_livox.yaml`, BTC `config_indoor.yaml`) were tried once on a tuning check (below) and were worse. Settings of STD and BTC as in the Boreas runs
 of the repository ([boreas_results.md](boreas_results.md)): every view is a candidate (`skip_near_num` off), the best
 candidate and its score are always returned (`icp_threshold` 0, the evaluator applies the threshold), plane ICP off
 (not part of the place recognition step; a row with it would be named separately).
@@ -122,3 +138,12 @@ No baseline has a sequence variant in its release: the baselines are single-view
     $J vmap shared prepare.py vmap
     $J queries_tune cpu prepare.py queries --split tune --workers 5     # then --split val
     $J sc_tune cpu run.py --method sc --split tune --cloud sub          # also --control, --cloud scan
+    scripts/spires_baselines/chain.sh tune cpu sc std btc                # both clouds, own and control
+    scripts/spires_baselines/chain.sh tune exclusive bevplace
+    scripts/spires_baselines/env_me.sh                                   # ME_CPU=1: processor build
+    PY=<WORK_ROOT>/demos/spires_baselines/env/me/bin/python OMP_NUM_THREADS=8 \
+        scripts/spires_baselines/chain.sh tune cpu egonn
+    scripts/spires_baselines/env_kiss.sh
+    PY=<WORK_ROOT>/demos/spires_baselines/env/kiss/bin/python CLOUDS=sub scripts/spires_baselines/chain.sh tune cpu kiss
+    env -u PYTHONPATH <main checkout>/.venv/bin/python scripts/spires_baselines/evaluate.py thresholds
+    # validation once, with the frozen thresholds: chain.sh val ...; then evaluate.py tables

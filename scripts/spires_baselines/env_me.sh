@@ -37,8 +37,19 @@ for f, incs in patches.items():
 print('\n'.join(log))
 EOF
 fi
+rng="$me/src/3rdparty/cudf/detail/nvtx/ranges.hpp"     # the vendored nvtx3 clashes with the CUDA 12 nvtx3
+if grep -q nvtx3 "$rng"; then
+  printf '#pragma once\n// spires_baselines: profiling ranges removed (vendored nvtx3 clashes with CUDA 12)\n#define CUDF_FUNC_RANGE()\n' > "$rng"
+  echo "src/3rdparty/cudf/detail/nvtx/ranges.hpp: replaced by an empty CUDF_FUNC_RANGE() (no profiling ranges)" >> "$me/PATCHES_spires_baselines.txt"
+fi
+[ -x "$env/bin/pip" ] || VIRTUAL_ENV="$env" uv pip install -q pip      # setup.py calls 'pip uninstall'
 cd "$me"
-export CUDA_HOME=/usr/local/cuda-12.9 PATH=/usr/local/cuda-12.9/bin:$PATH TORCH_CUDA_ARCH_LIST="12.0" MAX_JOBS=3
-"$env/bin/python" setup.py install --blas=blas --force_cuda 2>&1 | tail -n 40
+export CUDA_HOME=/usr/local/cuda-12.9 PATH="$env/bin:/usr/local/cuda-12.9/bin:$PATH" TORCH_CUDA_ARCH_LIST="12.0" MAX_JOBS=3
+# The CUDA build fails with the only host compiler of this machine (g++ 13: "std::__to_address" is ambiguous between
+# libstdc++ and the CUDA 12 C++ library in coordinate_map_gpu.cu); ME_CPU=1 builds the processor version.
+if [ "${ME_CPU:-0}" = 1 ]; then flags=(--cpu_only); else flags=(--force_cuda); fi
+rm -rf build
+"$env/bin/python" setup.py install --blas=blas "${flags[@]}" > "$base/logs/me_build.log" 2>&1 || {
+  grep -n -E "error|Error" "$base/logs/me_build.log" | grep -v -i warning | head -n 40; exit 1; }
 cd /
 "$env/bin/python" -I -c "import torch, MinkowskiEngine as ME; print('MinkowskiEngine', ME.__version__, torch.__version__, torch.cuda.get_device_name(0))"

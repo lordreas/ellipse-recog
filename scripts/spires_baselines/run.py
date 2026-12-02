@@ -70,12 +70,32 @@ class SC:
 
 
 # ---- STD / BTC --------------------------------------------------------------------------------------------------------
-class Native:
-    """Released cores; upstream outdoor configuration; every view is a candidate; the best candidate and its plane
-    verification score are always returned (the evaluator applies the threshold); plane ICP off."""
+# The other published configurations of the two releases (STD config/config_livox.yaml, BTC config/config_indoor.yaml,
+# read on 2026-12-02); the default is the upstream outdoor / KITTI configuration of methods/native_triangle.py.
+ALT_CONFIG = {
+    'std': dict(maximum_corner_num=500, plane_detection_thre=0.01, plane_merge_normal_thre=0.1, voxel_size=1.0,
+                voxel_init_num=10, proj_image_resolution=0.25, proj_dis_min=0, proj_dis_max=5, corner_thre=10,
+                descriptor_near_num=15, descriptor_min_len=2, descriptor_max_len=30, non_max_suppression_radius=2,
+                std_side_resolution=0.2, candidate_num=50, vertex_diff_threshold=0.8, rough_dis_threshold=0.015,
+                normal_threshold=0.2, dis_threshold=0.5),
+    'btc': dict(useful_corner_num=500, plane_detection_thre=0.01, plane_merge_normal_thre=0.1,
+                plane_merge_dis_thre=0.3, voxel_size=0.5, voxel_init_num=10, proj_plane_num=2,
+                proj_image_resolution=0.2, proj_image_high_inc=0.1, proj_dis_min=-1.0, proj_dis_max=4.0,
+                summary_min_thre=6, line_filter_enable=0, descriptor_near_num=15, descriptor_min_len=1,
+                descriptor_max_len=30, max_constrait_dis=1, triangle_resolution=0.2, candidate_num=50,
+                similarity_threshold=0.7, rough_dis_threshold=0.01, normal_threshold=0.2, dis_threshold=0.5),
+}
 
-    def __init__(self, kind: str):
-        self.name = kind
+
+class Native:
+    """Released cores; upstream configuration; every view is a candidate; the best candidate and its plane
+    verification score are always returned (the evaluator applies the threshold); plane ICP off. ``alt``: the other
+    published configuration (ALT_CONFIG)."""
+
+    def __init__(self, kind: str, alt: bool = False):
+        self.kind = kind
+        self.name = kind + ('_alt' if alt else '')
+        self.config = ALT_CONFIG[kind] if alt else None
         from ellipse_recog.methods import native_triangle as nt
         nt.NATIVE = C.MAIN / 'external'                              # built runner of the main checkout
         # input: voxel centroids at the upstream ds_size; no ego-vehicle crop (queries are cropped at 1 m for all)
@@ -84,7 +104,7 @@ class Native:
 
     def _method(self):
         from ellipse_recog.api import make_method
-        return make_method(self.name, {})
+        return make_method(self.kind, {} if self.config is None else {'config': self.config})
 
     def build(self, views, workdir: Path):
         from ellipse_recog.api import Frame, MapFrame
@@ -97,6 +117,7 @@ class Native:
         self.m = self._method()
         self.m.load_map(workdir)
         self.poses = poses
+        (workdir / 'native_info.json').write_text(json.dumps(self.m.map_info))   # descriptors, native build time
 
     def query(self, p):
         t0 = time.perf_counter()
@@ -165,11 +186,47 @@ class BEV:
         self.m.close()
 
 
+# ---- KISS-Matcher -----------------------------------------------------------------------------------------------------
+class KISS:
+    """Global registration of the query against the whole site map: the views of the 5 m grid joined in the site
+    frame (no viewpoint, no retrieval). Released Python package (kiss-matcher 1.0.2), default configuration
+    (voxel 0.3 m; Faster-PFH, graph pruning, GNC solver). Score = number of final inliers."""
+    name = 'kiss'
+
+    def build(self, views, workdir: Path):
+        from ellipse_recog.spires_tls import voxel_thin
+        site = workdir.name.rsplit('_', 1)[0]
+        e = C.eyes(site)
+        pts = np.concatenate([voxel_thin(np.asarray(v, np.float64), 0.1) + e[i] for i, v in enumerate(views)])
+        np.save(workdir / 'map.npy', voxel_thin(pts, 0.1).astype(np.float32))     # thinned; the matcher voxelises
+
+    def load(self, workdir: Path, poses):
+        import kiss_matcher as km
+        self.map = np.load(workdir / 'map.npy')
+        self.km = km.KISSMatcher(km.KISSMatcherConfig())
+
+    def query(self, p):
+        t0 = time.perf_counter()
+        self.km.reset()
+        sol = self.km.estimate(np.asarray(p, np.float32), self.map)
+        t1 = time.perf_counter()
+        n = int(self.km.get_num_final_inliers())
+        T = None
+        if sol.valid:
+            T = np.eye(4)
+            T[:3, :3], T[:3, 3] = np.asarray(sol.rotation), np.asarray(sol.translation).ravel()
+        return dict(cand=[], cand_score=[], T=T, score=float(n) if T is not None else None,
+                    t_desc=float(self.km.get_extraction_time()) * 1e-3 if hasattr(self.km, 'get_extraction_time') else None,
+                    t_retr=None, t_pose=None, t_total_call=t1 - t0)
+
+
 def make(name: str):
+    if name == 'kiss':
+        return KISS()
     if name == 'sc':
         return SC()
-    if name in ('std', 'btc'):
-        return Native(name)
+    if name in ('std', 'btc', 'std_alt', 'btc_alt'):
+        return Native(name.split('_')[0], alt=name.endswith('_alt'))
     if name == 'bevplace':
         return BEV()
     if name == 'egonn':
