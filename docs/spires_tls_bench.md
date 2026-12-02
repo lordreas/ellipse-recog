@@ -13,6 +13,13 @@ builder of the mobile map.
 
 ## Summary
 
+**Round 8 (section 17), in short.** The refused correct first hypotheses of the round-7 row (276 scale space, 214
+objects on tuning) fail the ratio, not the bound (272 and 210 by the ratio only). The group that refuses them is the
+same place 5-10 m away in 11% and 27% of them, and another place 15 m or more away in 86% and 70%. Of four candidate
+rules (merge distance, view support, verified fraction, ratio), only the verified fraction (f = 0.30) passes the
+leave-one-sequence-out check on tuning, with a thin margin (first false answer at 0.274 and 0.263). On validation it
+finds 637 and 698 (reference 537 and 567) but gives **2 wrong places with the objects**: no candidate is safe.
+
 **Round 7 (section 16), in short.** Growing horizon of the rolling-window vote (TLS virtual scans, triples, 1 s
 submaps; views every d = 10 m of odometry path behind the query, up to L_max = 60 m; one rule for every query, a
 query at the start of a walk is the single view): scale space 780 of 1,294 found on tuning and 537 of 928 on
@@ -1585,6 +1592,165 @@ round 7 (growing horizon, L_max = 60 m, d = 10 m, 1 s submaps, triples, TLS virt
   control answers. Margin: the first wrong place or control answer appears at f = 0.274 (scale space) and 0.263
   (objects); f = 0.30 is the strictest value of the grid.
 
+**Result of the validation run (section 17.5): the rule is not safe.** Objects: 2 wrong places on validation.
+
+### 17.1 Set-up
+
+- **Quantities** (no ground truth; `tls_e2e.py seqwin --rich --tag _r8`, the frozen row rerun with a fuller record;
+  answers identical to the stored round-7 row in 1,294 of 1,294 tuning queries and control queries, both
+  front-ends): all groups in the decision order (count, votes, member pairs, position, heading); the terms of the
+  reference rule (bound without the local term, local term, bound with it, ratio against the best group farther
+  than 5 m); views and landmarks of the joined query; the verified count, its fraction of the query landmarks, and
+  per view the verified landmarks of the first hypothesis (from the matches of the top group; their sum equals the
+  count in 5,175 of 5,176 tuning rows, queries and control queries of both front-ends). The spread of the votes inside a group is not in the stored output; the
+  votes and the member pairs are.
+- **Labels** (evaluation only; first hypothesis against the truth, found = within 2 m and 5 deg): true first and
+  refused; true first and accepted; false first (near or wrong place, accepted or not); control (every first
+  hypothesis against the map of another site). The labels use the full found tolerance; the round-7 miss count
+  "first refused" uses the position only (280 against 276 here, scale space).
+- **Reference rule**: ratio count / best count farther than 5 m >= 3, and log10 NFA (with the local term) < -2.
+  A second group within 5 m of the first never counts against it.
+- **Candidates** (forms and grids written in `tls_refusals.py` before the labelled numbers were read; the bound is
+  kept in all; the value is one for both front-ends):
+
+| rule | condition | reason | grid |
+|---|---|---|---|
+| merge | ratio 3 against the groups farther than D | a second group near the first is the same place | D = 5-30 m |
+| support | reference, or >= 2 verified landmarks in at least k views | a true place is verified in many views of the walk, a chance match in few | k = 2-7 |
+| fraction | reference, or verified count >= f x landmarks | a true pose explains a large share of the landmarks | f = 0.05-0.30 |
+| ratio | ratio r against the groups farther than 5 m | the reference with another ratio (check of the margin) | r = 1.25-3 |
+
+- **Choice on tuning**: the value of the grid with the most found answers (both front-ends together) at 0 wrong
+  places and 0 control answers for both front-ends. **Leave-one-sequence-out**: for each of the 6 tuning sequences,
+  the value is chosen on the other 5 (their queries and control queries) and applied to the left-out sequence; the
+  sums over the 6 folds are reported. A candidate passes if the sums have 0 wrong places and 0 control answers.
+- Full tables (all quantities, both front-ends): `e2e/r8report_tune.md`; validation: `e2e/r8apply_val.md`.
+
+### 17.2 Cause of the refusals (true first hypotheses, tuning)
+
+| front-end | refused true first | outdoor / indoor | ratio only | bound only | ratio and bound |
+|---|---|---|---|---|---|
+| scale space | 276 | 205 / 71 | 272 | 0 | 4 |
+| objects | 214 | 156 / 58 | 210 | 0 | 4 |
+
+Validation (reference rule): scale space 318 refused (317 ratio only, 1 both), objects 206 (204, 2).
+
+**The ratio refuses them, not the bound.** Distance from the first hypothesis to the group that refuses it (the best
+group farther than 5 m), and its heading against the first:
+
+| distance | scale space: refusals | same heading (within 20 deg) | opposite heading (160-200 deg) | objects: refusals | same heading | opposite heading |
+|---|---|---|---|---|---|---|
+| 5-10 m | 30 | 29 | 0 | 57 | 56 | 1 |
+| 10-15 m | 10 | 4 | 3 | 7 | 3 | 2 |
+| 15-30 m | 28 | 1 | 14 | 23 | 6 | 12 |
+| 30-60 m | 84 | 4 | 3 | 38 | 8 | 17 |
+| 60 m or more | 124 | 4 | 64 | 89 | 8 | 32 |
+
+- A second group within the found tolerance (2 m) of the first never causes a refusal: the reference rule merges
+  every group within 5 m (52 of 276 and 66 of 214 refused queries have their second group within 2 m).
+- **The same place a little farther (5-10 m, same heading) causes 30 of 276 refusals (11%, scale space) and 57 of
+  214 (27%, objects).**
+- Most refusals come from a group at another place: 236 of 276 and 150 of 214 lie 15 m or more away, many with the
+  opposite heading (81 and 61); a probable cause is symmetric buildings and repeated facades (not checked).
+
+### 17.3 Quantities per label (tuning; median (p10, p90))
+
+Outdoor:
+
+| front-end | quantity | true, refused | true, accepted | false first | control |
+|---|---|---|---|---|---|
+| scale space | queries | 205 | 702 | 66 | 973 |
+| scale space | count of the first | 69 (34, 120) | 122 (71, 201) | 58 (24, 98) | 20 (13, 31) |
+| scale space | ratio | 1.64 (1.21, 2.75) | 5.29 (3.55, 13.84) | 1.32 (1.03, 5.26) | 1.17 (1.03, 1.59) |
+| scale space | log10 NFA | -20.7 (-42.8, -8.6) | -53.1 (-94.8, -24.8) | -11.3 (-34.5, -0.7) | 1.8 (-0.6, 3.8) |
+| scale space | verified fraction | 0.241 (0.178, 0.326) | 0.298 (0.210, 0.365) | 0.211 (0.104, 0.307) | 0.051 (0.032, 0.101) |
+| scale space | views with >= 2 verified | 7 (2, 7) | 7 (5, 7) | 7 (2, 7) | 5 (2, 7) |
+| scale space | median verified count per view | 11 (5, 22) | 18 (11, 28) | 8 (4.5, 14) | 3 (1, 5) |
+| objects | queries | 156 | 695 | 122 | 973 |
+| objects | count of the first | 74 (37, 274) | 137 (71, 252) | 29 (17, 52) | 25 (14, 42) |
+| objects | ratio | 2.16 (1.46, 2.82) | 5.04 (3.49, 9.24) | 1.26 (1.05, 2.12) | 1.17 (1.03, 1.57) |
+| objects | log10 NFA | -25.8 (-71.7, -7.3) | -44.9 (-79.6, -22.0) | -2.3 (-13.9, 0.9) | 2.7 (-0.2, 4.2) |
+| objects | verified fraction | 0.294 (0.192, 0.434) | 0.378 (0.294, 0.461) | 0.120 (0.075, 0.202) | 0.073 (0.047, 0.116) |
+| objects | views with >= 2 verified | 7 (3, 7) | 7 (4, 7) | 6 (2, 7) | 5 (2, 7) |
+| objects | median verified count per view | 11 (3.5, 44) | 20 (12, 34.6) | 4 (2, 8.9) | 4 (1.5, 6) |
+
+Indoor:
+
+| front-end | quantity | true, refused | true, accepted | false first | control |
+|---|---|---|---|---|---|
+| scale space | queries | 71 | 78 | 172 | 321 |
+| scale space | count of the first | 72 (32, 111) | 88 (60, 119) | 21 (16, 29) | 21 (14, 29) |
+| scale space | ratio | 2.21 (1.60, 2.86) | 3.94 (3.19, 5.89) | 1.16 (1.00, 1.56) | 1.16 (1.00, 1.53) |
+| scale space | log10 NFA | -15.9 (-37.2, -4.4) | -29.5 (-45.4, -17.1) | 2.1 (-0.6, 3.8) | 1.5 (-0.6, 3.5) |
+| scale space | verified fraction | 0.199 (0.100, 0.250) | 0.228 (0.168, 0.302) | 0.050 (0.037, 0.077) | 0.052 (0.038, 0.078) |
+| scale space | views with >= 2 verified | 6 (3, 7) | 7 (5, 7) | 5 (3, 7) | 5 (3, 6) |
+| scale space | median verified count per view | 8 (1, 15) | 13 (4.7, 17) | 3 (2, 5) | 3 (1, 4.5) |
+| objects | queries | 58 | 69 | 194 | 321 |
+| objects | count of the first | 56 (37, 79) | 65 (47, 113) | 35 (20, 49) | 28 (17, 49) |
+| objects | ratio | 2.33 (1.69, 2.84) | 3.92 (3.06, 5.54) | 1.13 (1.03, 1.40) | 1.12 (1.02, 1.45) |
+| objects | log10 NFA | -14.9 (-33.5, -5.5) | -18.9 (-43.3, -10.0) | -0.3 (-1.4, 0.8) | 0.1 (-0.9, 2.8) |
+| objects | verified fraction | 0.265 (0.201, 0.346) | 0.310 (0.261, 0.409) | 0.152 (0.112, 0.219) | 0.143 (0.075, 0.208) |
+| objects | views with >= 2 verified | 7 (4, 7) | 6 (4, 7) | 5 (2, 7) | 5 (2, 7) |
+| objects | median verified count per view | 7.5 (2, 11.3) | 9 (1.8, 21.2) | 5 (1, 8) | 3 (0, 8) |
+
+"False first" holds the near first hypotheses (2-15 m) too: outdoors 27 of 66 (scale space) and 27 of 122
+(objects), indoors 4 of 172 and 7 of 194. The near ones lie at the true place and have high counts; they widen the
+outdoor spread of this column.
+
+### 17.4 Candidate rules (tuning)
+
+| rule | value chosen | front-end | found / near / wrong | control answers | first wrong place or control answer at | leave-one-sequence-out: found / near / wrong, control | passes |
+|---|---|---|---|---|---|---|---|
+| reference | - | scale space | 780 / 23 / 0 | 0 | - | - | - |
+| reference | - | objects | 764 / 6 / 0 | 0 | - | - | - |
+| merge | D = 5 m (= reference) | scale space | 780 / 23 / 0 | 0 | D = 7.1 m | 787 / 23 / 0, 1 | no |
+| merge | D = 5 m | objects | 764 / 6 / 0 | 0 | D = 23.9 m | 765 / 6 / 0, 0 | |
+| support | none: every k gives wrong places or control answers | scale space | - | - | k = 7 (all views) | - | no |
+| support | none | objects | - | - | k = 7 | - | |
+| fraction | f = 0.30 | scale space | 822 / 23 / 0 | 0 | f = 0.274 | 822 / 23 / 0, 0 | yes |
+| fraction | f = 0.30 | objects | 852 / 7 / 0 | 0 | f = 0.263 | 852 / 7 / 0, 0 | |
+| ratio | r = 3 (= reference) | scale space | 780 / 23 / 0 | 0 | r = 2.25 | 799 / 23 / 0, 0 | no |
+| ratio | r = 3 | objects | 764 / 6 / 0 | 0 | r = 2.67 | 794 / 6 / 1, 0 | |
+
+- "First wrong place or control answer at": the exact value of the rule's quantity at which the first one is
+  accepted (rows that pass the bound).
+- Values chosen in the folds: merge 5 m in five folds, 7.5 m in one (christ-church-02; 1 control answer in that
+  sequence); fraction 0.30 in all six; ratio 3 in five folds, 2.5 in one (christ-church-02; 1 wrong place with the
+  objects).
+- Support fails because control queries have many supported views too (median 5 of 7 views with >= 2 verified
+  landmarks): with 7 views of 300-500 landmarks, 2 chance matches per view are common.
+
+### 17.5 Validation (run once with the frozen rule; 928 queries)
+
+| rule | front-end | all | indoor | outdoor | control answers |
+|---|---|---|---|---|---|
+| reference | scale space | 537 / 13 / 0 | 123 / 1 / 0 | 414 / 12 / 0 | 0 of 928 |
+| **fraction 0.30** | scale space | **637 / 13 / 0** | 127 / 1 / 0 | 510 / 12 / 0 | 0 of 928 |
+| reference | objects | 567 / 6 / 0 | 163 / 3 / 0 | 404 / 3 / 0 | 0 of 928 |
+| **fraction 0.30** | objects | **698 / 7 / 2** | 213 / 4 / 2 | 485 / 3 / 0 | 0 of 928 |
+
+The 2 wrong places (objects, christ-church-05, indoors) are queries near the start of a walk: 1 and 2 views, 40 and
+75 landmarks, verified fraction 0.50 and 0.41 (count 20 and 31; ratio 1.33 and 1.63). On validation the first
+wrong place or control answer of the rule lies at f = 0.50 (objects) and 0.28 (scale space).
+
+### 17.6 Reading
+
+1. **The ratio causes the refusals, not the bound**: 272 of 276 (scale space) and 210 of 214 (objects) refused true
+   first hypotheses fail the ratio only; the bound holds for them (median log10 NFA -21 and -26 outdoors).
+2. **A second hypothesis at the same place is a cause only between 5 and 10 m**: within 5 m the reference rule
+   merges it already; at 5-10 m with the same heading it causes 11% (scale space) and 27% (objects) of the
+   refusals. Merging farther is not safe: a control answer appears at D = 7.1 m (scale space).
+3. **Most refusals have a strong second place 15 m or more away** (86% and 70%), often with the opposite heading:
+   repeated and symmetric structure. The quantities of a single first hypothesis do not separate these true answers
+   from the false ones with a margin.
+4. **No candidate is safe.** Support and ratio fail the leave-one-out check; merge fails it with 1 control answer.
+   The verified fraction passes it on tuning (scale space +42, objects +88 found, 0 wrong) but with a thin margin
+   (0.30 against 0.274 and 0.263), and on validation it gives 2 wrong places with the objects (+100 and +131
+   found). As with the line rule of round 4, a rule that is clean on tuning without a clear margin is not a result.
+5. The 2 wrong places show the weak point of the fraction: a small joined query (1-2 views, 40-75 landmarks) at
+   the start of a walk reaches a high fraction with a small count. A rule with a minimum count or a minimum number
+   of views would need a new tuning cycle; the validation set is now spent for this question.
+
 ## Code
 
 - New: [spires_tls.py](../src/ellipse_recog/spires_tls.py) (TLS reader, thinning, tiles, viewpoints, virtual
@@ -1603,6 +1769,9 @@ round 7 (growing horizon, L_max = 60 m, d = 10 m, 1 s submaps, triples, TLS virt
   `_pool_views`) and `methods/ours_gpu.py` (`query_views`), both off by default (section 15.1).
 - Round 7: `tls_e2e.py` only: growing horizon (`_horizon_grow`, `seqwin --grow-d`), `seqwin --n12-only-at` and
   `--tag`, command `r7report` (`--bins-for`), `drift --win-l`. No change of the engine, a method or the map builder.
+- Round 8: `tls_e2e.py seqwin --rich` (`_rich`: the decision quantities of the first hypotheses);
+  [tls_refusals.py](../scripts/spires/tls_refusals.py) (labels, distributions, candidate rules, leave-one-sequence-out,
+  `apply` of the frozen rule). Analysis only: no change of the engine, a method or the map builder.
 - Round 5: `tls_e2e.py`: edge front-ends (`edges:curv`, `edges:occv`, `edges:vert`) and the combined front-end
   `comb:curv+ss` (two landmark types with `Landmarks.tag`, merged per type), command `doctables5`.
 - Round 4: [range_edges.py](../src/ellipse_recog/landmarks/range_edges.py) (edge detector, new);
@@ -1654,3 +1823,8 @@ round 7 (growing horizon, L_max = 60 m, d = 10 m, 1 s submaps, triples, TLS virt
         --win-l 40 60 80 --grow-d 7 10 13 20 --tag _r7grow      # validation: --win-l 60 --grow-d 10
     $E drift --win-l 5 10 20 40 60 80
     $E r7report --splits tune val --dets ss_tsdf@D030,objects --clouds sub scan --tag _final --bins-for 60 10
+    # round 8: decision quantities of the frozen row (forms B and Bc, both front-ends), analysis, frozen rule
+    scripts/tools/gpu_lock.sh exclusive $E seqwin --split tune --det ss_tsdf@D030 --cloud sub --forms B \
+        --win-l 60 --grow-d 10 --rich --tag _r8
+    env -u PYTHONPATH uv run python scripts/spires/tls_refusals.py table --split tune
+    env -u PYTHONPATH uv run python scripts/spires/tls_refusals.py apply --split val
