@@ -318,6 +318,14 @@ accepted. Written on 2026-12-02 for the first four methods:
 | STD, best configuration of the search | `std@s3` = `g22` (plane voxel 2 m, ds 0.25 m, 500 corners, sides 2-50 m) with candidate count 100 and rough threshold 0.03 (tie with `s2` at 66 found; fewer near answers) | 0.8704 | 0.4898 | 4 / 0 / 0; 66 / 0 / 0 |
 | BTC, best configuration of the search | `btc@g03` (plane voxel 0.5 m, ds 0.1 m, 500 corners, sides 1-30 m; `s1` ties at 189, the stage-1 configuration kept) | -inf | 0.3506 | 8 / 5 / 0; 189 / 2 / 0 |
 
+Accumulated queries, submaps (written 2026-12-02, 18:15; found / near / wrong place on tuning at each variant's own
+threshold):
+
+| Method | acc60 | dense10 | dense20 | chosen | threshold |
+|---|---|---|---|---|---|
+| Scan Context | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | acc60 (all equal; the horizon of ours) | 0.8634 |
+| BEVPlace++ | 10 / 0 / 0 | 19 / 2 / 0 | 8 / 2 / 0 | dense10 | 24 |
+
 ### 3.1 Found / near / wrong place at the frozen threshold
 
 Found = within 2 m and 5 deg; wrong place = beyond 15 m; near = between. Our rows are quoted from
