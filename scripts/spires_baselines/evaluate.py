@@ -21,8 +21,8 @@ import common as C
 from common import B
 
 PLACE_M, FOUND_M, FOUND_DEG, WRONG_M = 5.0, 2.0, 5.0, 15.0
-METHODS = ('sc', 'std', 'btc', 'bevplace', 'egonn')
-NAMES = {'sc': 'Scan Context', 'std': 'STD', 'btc': 'BTC', 'bevplace': 'BEVPlace++', 'egonn': 'EgoNN',
+METHODS = ('sc', 'std', 'btc', 'bevplace', 'egonn', 'kiss')
+NAMES = {'sc': 'Scan Context', 'std': 'STD', 'btc': 'BTC', 'bevplace': 'BEVPlace++', 'egonn': 'EgoNN', 'kiss': 'KISS-Matcher',
          'ours': 'ours (single view)', 'ours_win': 'ours (rolling window, 4 submaps)'}
 OURS = B.OUT / 'e2e'
 THR = C.RUNS / 'thresholds.json'
@@ -123,6 +123,9 @@ def pr_curve(score: np.ndarray, correct: np.ndarray, n_pos: int):
     """Precision and recall over thresholds (answered = score >= t); ties form one step."""
     ok = np.isfinite(score)
     s, c = score[ok], correct[ok].astype(bool)
+    if not len(s):
+        e = np.zeros(0)
+        return e, e, e, e
     order = np.argsort(-s, kind='stable')
     s, c = s[order], c[order]
     tp, fp = np.cumsum(c), np.cumsum(~c)
@@ -159,6 +162,23 @@ def ours_pr(split, cloud='sub'):
 
 
 # ---- tables -------------------------------------------------------------------------------------------------------------
+def map_memory(m: str, cloud: str, site: str) -> str:
+    """Size of what the method keeps of the map for localisation (MB); STD / BTC: descriptors built by the runner
+    from the stored clouds (count only, plus the clouds on disk)."""
+    wd = C.BASE / 'maps' / m / f'{site}_{cloud}'
+    if not wd.exists():
+        return '-'
+    if m == 'bevplace':
+        z = np.load(wd / 'bevplace.npz')
+        return f"{sum(z[k].nbytes for k in ('G', 'kp', 'desc', 'off', 'poses')) / 1e6:.1f}"
+    if m in ('std', 'btc'):
+        n = wd / 'native_info.json'
+        cl = sum(f.stat().st_size for f in (wd / 'clouds').glob('*.bin')) / 1e6
+        return f"{json.loads(n.read_text())['descriptors']:,} desc. ({cl:.0f} MB clouds)" if n.exists() else '-'
+    f = {'sc': 'sc.npy', 'egonn': 'egonn.npz', 'kiss': 'map.npy'}[m]
+    return f'{(wd / f).stat().st_size / 1e6:.1f}'
+
+
 def _med(x):
     x = pd.to_numeric(pd.Series(x), errors='coerce').dropna()
     return f'{1e3 * x.median():.1f}' if len(x) else '-'
@@ -175,7 +195,7 @@ def cmd_tables(a):
         prs = {}
         times = ['', '## Time per query (median, ms) and map', '',
                  '| method | cloud | descriptor | retrieval | pose | whole call | map build, CC / KC / OQ (s) | '
-                 'map on disk, CC / KC / OQ (MB) |', '|---|---|---|---|---|---|---|---|']
+                 'map kept for localisation, CC / KC / OQ (MB) |', '|---|---|---|---|---|---|---|---|']
         for m in METHODS:
             for cloud in ('scan', 'sub'):
                 own, ctl = load(split, m, cloud, 'own'), load(split, m, cloud, 'control')
@@ -203,9 +223,10 @@ def cmd_tables(a):
                 nat = [C.BASE / 'maps' / m / f'{s}_{cloud}' / 'native_info.json' for s in C.SITES]
                 bld = ' / '.join('-' if x is None else (f"{x['build_s']:.1f}" + (
                     f" + {json.loads(n.read_text())['native_build_s']:.1f}" if n.exists() else '')) for x, n in zip(cost, nat))
-                mem = ' / '.join('-' if x is None else f"{x['bytes'] / 1e6:.1f}" for x in cost)
+                mem = ' / '.join(map_memory(m, cloud, s) for s in C.SITES)
                 tot = own['t_native'] if m in ('std', 'btc') else own['wall_s']
-                times.append(f"| {NAMES[m]} | {cloud} | {_med(own.get('t_desc'))} | {_med(own.get('t_retr'))} | "
+                desc = None if m == 'kiss' else own.get('t_desc')     # kiss: features of both clouds in one call
+                times.append(f"| {NAMES[m]} | {cloud} | {_med(desc)} | {_med(own.get('t_retr'))} | "
                              f"{_med(own.get('t_pose'))} | {_med(tot)} | {bld} | {mem} |")
                 if ctl is not None:
                     prs[(m, cloud)] = baseline_pr(split, m, cloud)
@@ -232,7 +253,7 @@ def plot_pr(prs, split, cloud='sub'):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
-    fig, ax = plt.subplots(figsize=(6, 4.5))
+    fig, ax = plt.subplots(figsize=(6, 5.2))
     for (m, c), v in prs.items():
         if c != cloud or v is None or not len(v[1]):
             continue
@@ -244,7 +265,7 @@ def plot_pr(prs, split, cloud='sub'):
     ax.set_xlabel('recall')
     ax.set_ylabel('precision')
     ax.set_title(f'Precision-recall, 1 s submaps, {"validation" if split == "val" else "tuning"}')
-    ax.legend(loc='lower left', frameon=False)
+    ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.13), ncol=3, frameon=False)
     ax.grid(alpha=0.3)
     fig.tight_layout()
     f = C.RUNS / f'pr_{split}_{cloud}.png'

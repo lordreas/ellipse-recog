@@ -215,9 +215,11 @@ class KISS:
         if sol.valid:
             T = np.eye(4)
             T[:3, :3], T[:3, 3] = np.asarray(sol.rotation), np.asarray(sol.translation).ravel()
+        # the timers of the package (seconds): features of both clouds, matching, pruning, solver
         return dict(cand=[], cand_score=[], T=T, score=float(n) if T is not None else None,
-                    t_desc=float(self.km.get_extraction_time()) * 1e-3 if hasattr(self.km, 'get_extraction_time') else None,
-                    t_retr=None, t_pose=None, t_total_call=t1 - t0)
+                    t_desc=None, t_retr=None, t_pose=None, t_total_call=t1 - t0,
+                    t_km_extract=float(self.km.get_extraction_time()), t_km_match=float(self.km.get_matching_time()),
+                    t_km_reject=float(self.km.get_rejection_time()), t_km_solve=float(self.km.get_solver_time()))
 
 
 def make(name: str):

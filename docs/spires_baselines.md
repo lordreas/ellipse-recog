@@ -230,6 +230,19 @@ accepted. Written on 2026-12-02 for the first four methods:
 | STD (plane verification score) | 0.4788 | 0.2078 | 2 / 0 / 0; 7 / 10 / 0 |
 | BTC (plane verification score) | -inf | -inf | 0 / 0 / 0; 1 / 0 / 0 |
 | BEVPlace++ (RANSAC inliers) | 34 | 34 | 333 / 4 / 0; 152 / 4 / 0 |
+| EgoNN (RANSAC inliers; submaps written 11:50) | | 57 | -; 75 / 4 / 0 |
+
+### 3.x Checks of the set-up (tuning data only)
+
+- **Scan Context**: a map view turned by 30 deg and moved by 1.12 m, given as a query: the right view first and the
+  yaw within 0.1 deg (3 of 3 views).
+- **STD and BTC**: a map view given as its own query is found with score 1.000 and the right pose (3 of 3, both).
+  Moved by whole multiples of their 2 m plane voxels (2 m, 4 m): found, score 1.000. Moved by 0.05 m: STD 3 of 3
+  (score 0.80-0.98), BTC 0 of 3; moved by (0.3, 0.2) m: STD 1 of 3, BTC 0 of 3. **Hand-held against hand-held** (no
+  TLS): 30 submaps of Keble College 04, 4 m apart, as the map, the 30 submaps between them as queries: a neighbouring
+  map submap is returned for STD 5 of 30, BTC 0 of 30 (single scans 0 and 0; with the other published configurations
+  0 and 0). The pipeline works (an identical cloud is found with the right pose), but the released configurations do
+  not recognise hand-held QT64 clouds a few metres apart, even from the same sensor.
 
 ## 4. Open decisions
 
