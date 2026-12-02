@@ -208,17 +208,19 @@ def ours_pr(split, cloud='sub', grow=False):
 def map_memory(m: str, cloud: str, site: str) -> str:
     """Size of what the method keeps of the map for localisation (MB); STD / BTC: descriptors built by the runner
     from the stored clouds (count only, plus the clouds on disk)."""
+    m = m.split(':')[0]
+    kind = m.split('@')[0]
     wd = C.BASE / 'maps' / m / f'{site}_{cloud}'
     if not wd.exists():
         return '-'
-    if m == 'bevplace':
+    if kind.startswith('bevplace'):
         z = np.load(wd / 'bevplace.npz')
         return f"{sum(z[k].nbytes for k in ('G', 'kp', 'desc', 'off', 'poses')) / 1e6:.1f}"
-    if m in ('std', 'btc'):
+    if kind in ('std', 'btc'):
         n = wd / 'native_info.json'
         cl = sum(f.stat().st_size for f in (wd / 'clouds').glob('*.bin')) / 1e6
         return f"{json.loads(n.read_text())['descriptors']:,} desc. ({cl:.0f} MB clouds)" if n.exists() else '-'
-    f = {'sc': 'sc.npy', 'egonn': 'egonn.npz', 'kiss': 'map.npy'}[m]
+    f = 'sc.npy' if kind == 'sc' else 'egonn.npz' if kind.startswith('egonn') else 'map.npy'
     return f'{(wd / f).stat().st_size / 1e6:.1f}'
 
 
@@ -262,12 +264,12 @@ def cmd_tables(a):
                     d = [np.linalg.norm(C.eyes(r.site) - T[r.uid][:3, 3], axis=1).min() for r in own.itertuples()]
                     bound = 100 * np.mean(np.asarray(d) <= PLACE_M)
                 cost = [json.loads(p.read_text()) if p.exists() else None
-                        for p in (C.RUNS / 'maps' / f'{m}_{cloud}_{s}.json' for s in C.SITES)]
-                nat = [C.BASE / 'maps' / m / f'{s}_{cloud}' / 'native_info.json' for s in C.SITES]
+                        for p in (C.RUNS / 'maps' / f'{m.split(":")[0]}_{cloud}_{s}.json' for s in C.SITES)]
+                nat = [C.BASE / 'maps' / m.split(':')[0] / f'{s}_{cloud}' / 'native_info.json' for s in C.SITES]
                 bld = ' / '.join('-' if x is None else (f"{x['build_s']:.1f}" + (
                     f" + {json.loads(n.read_text())['native_build_s']:.1f}" if n.exists() else '')) for x, n in zip(cost, nat))
                 mem = ' / '.join(map_memory(m, cloud, s) for s in C.SITES)
-                tot = own['t_native'] if m in ('std', 'btc') else own['wall_s']
+                tot = own['t_native'] if m.split('@')[0] in ('std', 'btc') else own['wall_s']
                 desc = None if m == 'kiss' else own.get('t_desc')     # kiss: features of both clouds in one call
                 times.append(f"| {name(m)} | {cloud} | {_med(desc)} | {_med(own.get('t_retr'))} | "
                              f"{_med(own.get('t_pose'))} | {_med(tot)} | {bld} | {mem} |")
