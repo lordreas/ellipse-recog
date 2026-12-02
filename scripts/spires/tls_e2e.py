@@ -1056,7 +1056,6 @@ def cmd_seqreport(a):
 def cmd_r7report(a):
     """Round 7 tables: fixed horizons of 60 and 80 m (and the round-6 ones), the growing horizon by available path."""
     T = B.truth()
-    bins = [0, 5, 10, 20, 40, 80, 1e9]
     lines = []
     for split in a.splits:
         Q = queries(split)
@@ -1100,7 +1099,10 @@ def cmd_r7report(a):
                                   f"{g.loc[hz, 'N'].median():.0f}", f"{1000 * g.loc[hz, 't_s'].median():.1f}"]
                         lines.append(f'| {kv[0]:g} | {kv[1]:g} | ' + ' | '.join(cells) + ' |')
                         if grow and a.bins_for and (kv[0], kv[1]) == tuple(a.bins_for):
-                            rr['bin'] = pd.cut(rr['avail'], bins, right=False)
+                            edges = sorted({0.0, 10.0, 20.0, 40.0, float(kv[0])}) + [1e9]   # last bin: full horizon
+                            labels = [f'{lo:g}-{hi:g} m' for lo, hi in zip(edges[:-2], edges[1:-1])] + \
+                                     [f'{edges[-2]:g} m or more (full horizon)']
+                            rr['bin'] = pd.cut(rr['avail'], edges, right=False, labels=labels)
                             lines += ['', f'Growing horizon L_max = {kv[0]:g} m, d = {kv[1]:g} m by the path available '
                                       'behind the query (found / near / wrong place):', '',
                                       '| path available | queries | all | indoor | outdoor |', '|---|---|---|---|---|']

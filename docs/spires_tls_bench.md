@@ -13,6 +13,14 @@ builder of the mobile map.
 
 ## Summary
 
+**Round 7 (section 16), in short.** Growing horizon of the rolling-window vote (TLS virtual scans, triples, 1 s
+submaps; views every d = 10 m of odometry path behind the query, up to L_max = 60 m; one rule for every query, a
+query at the start of a walk is the single view): scale space 780 of 1,294 found on tuning and 537 of 928 on
+validation (round 6, fixed L = 40 m: 700 and 498; single view 430 and 317), objects 764 and 567 (652 and 497; 440 and
+298), 0 wrong places and 0 control answers on both sets. Fixed horizons of 60 and 80 m find at most 7 more than
+40 m (scale space; objects fewer) and give more near answers (odometry drift 0.74 and 1.14 m median over 60 and 80 m). Single scans at the frozen values:
+scale space 606 / 402, objects 548 / 410 (2 wrong places on validation).
+
 **Round 6 (section 15), in short.** Rolling-window vote (TLS virtual scans, triples, 1 s submaps, L = 40 m, N = 4 views moved by the walk odometry, one vote, unchanged decision): scale space 700 of 1,294 found on tuning and 498 of 928 on validation (single view 430 and 317), objects 652 and 497 (440 and 298), 0 wrong places and 0 control answers on both sets; 116 / 57 queries without a full horizon are not answered. Two-view agreement (gap 20 m): scale space 754 and 555, but 4 and 2 wrong places. Odometry drift over 40 m: 0.43 m and 2.1 deg (median).
 
 **Round 5 (section 14), in short.** The near-vertical edges do not localise well against the TLS map with the unchanged engine: best edge row 118 of 1,294 (tuning) and 87 of 928 (validation) found, with 5 and 7 wrong places (both kinds, submaps, quads); with triples 0-16. Combined with the selective scale space (quads, submaps): 325 and 240 found (+15, +31 on the scale space alone) but 3 and 2 wrong places and 11 control answers. The round-3 rows stay the best (scale space 430 / 317, objects 440 / 298, triples, 0 wrong). Edge tuples are flat (positions at the ground height) and repeat along facades.
@@ -1418,10 +1426,148 @@ front-ends, walk odometry):
   the single view.
 - Reason: the most found answers (both front-ends together: scale space 780 / 23 / 0, objects 764 / 6 / 0) among the
   settings at an L_max at which every spacing (d = 7, 10, 13, 20 m) gives 0 wrong places and 0 control answers for
-  both front-ends; that is true at L_max = 40 m and 60 m only. L_max = 80 m, d = 13 m finds 17 more (802 + 759, 0
+  both front-ends; that is true at L_max = 60 m only. L_max = 80 m, d = 13 m finds 17 more (802 + 759, 0
   wrong), but at L_max = 80 m the objects give wrong places at three of the four spacings (3, 1, 1) and the near
   answers double (65 against 29). L_max = 40 m finds less (at most 750 + 722).
+  *Correction after the validation run (text only; the values are unchanged):* the commit before the validation run
+  said "true at L_max = 40 m and 60 m"; at 40 m the objects give 1 control answer (d = 13 m) and 1 wrong place
+  (d = 20 m).
 - Single scans: the same values (one row on tuning and one on validation).
+
+### 16.1 Set-up
+
+- Map, front-ends, method, views and walk odometry as in section 15.1. The engine, the method and the decision are
+  unchanged; no core code change in this round (the option `views` of round 6 does the vote).
+- **Fixed horizon (step 1):** the rule of section 15.1 with L = 60 and 80 m and N = 4, 6, 8 (N = 12 at 80 m only).
+  Queries without a full horizon are not answered (column "no horizon").
+- **Growing horizon (step 2):** path available a = odometry path from the first view of the walk to the query. The
+  query uses the views at s_q - i d, i = 1 ... floor((min(L_max, a) + 0.25 m) / d) (the nearest view of the 0.5 m
+  grid). A query with a < d - 0.25 m is the single view. Every query is answered by this one rule: no "no horizon"
+  column, no union with the single view. Ablation on tuning: L_max = 40, 60, 80 m and d = 7, 10, 13, 20 m (the
+  spacings L / (N - 1) of the best fixed rows: 13-20 m for the scale space, 7-9 m for the objects).
+- Control answers: the same horizons against the map of the other development site (form Bc).
+- Odometry drift against the truth (evaluation only; 40 m from section 15.1 for reference):
+
+| split | L (m) | pairs | position error, median / p90 (m) | rotation error, median / p90 (deg) |
+|---|---|---|---|---|
+| tune | 40 | 1177 | 0.433 / 1.080 | 2.146 / 4.698 |
+| tune | 60 | 1119 | 0.739 / 1.994 | 2.776 / 5.737 |
+| tune | 80 | 1063 | 1.142 / 3.038 | 3.338 / 6.646 |
+| val | 40 | 870 | 0.426 / 1.077 | 2.121 / 4.064 |
+| val | 60 | 841 | 0.737 / 1.950 | 2.692 / 5.316 |
+| val | 80 | 813 | 1.100 / 3.007 | 3.138 / 6.232 |
+
+- Tables: `tls_e2e.py r7report` from the stored runs (`e2e/seq/*_win_r7fix.pkl`, `*_win_r7grow.pkl`); full output in
+  `e2e/r7report_fix.md`, `r7report_grow.md` and `r7report_final.md`. Found / near / wrong place as in section 12
+  (found: within 2 m and 5 deg; wrong place: more than 15 m).
+
+### 16.2 Fixed horizons of 60 and 80 m (tuning, submaps; found / near / wrong place)
+
+The round-6 row (L = 40 m, N = 4) for reference:
+
+| front-end | L | N | all | indoor | outdoor | no horizon | control answers | misses: first refused / lower / not in list | error of found (m, deg) | ms per query |
+|---|---|---|---|---|---|---|---|---|---|---|
+| scale space | 40 | 4 | 700 / 11 / 0 | 60 / 0 / 0 | 640 / 11 / 0 | 116 | 0 of 1294 | 237 / 12 / 218 | 0.21, 1.32 | 2.3 |
+| scale space | 60 | 4 | 707 / 19 / 0 | 76 / 0 / 0 | 631 / 19 / 0 | 175 | 0 of 1294 | 210 / 13 / 170 | 0.23, 1.53 | 2.5 |
+| scale space | 60 | 6 | 700 / 20 / 0 | 72 / 0 / 0 | 628 / 20 / 0 | 175 | 0 of 1294 | 228 / 12 / 159 | 0.24, 1.54 | 3.2 |
+| scale space | 60 | 8 | 694 / 23 / 0 | 66 / 0 / 0 | 628 / 23 / 0 | 175 | 0 of 1294 | 236 / 16 / 150 | 0.23, 1.52 | 4.0 |
+| scale space | 80 | 4 | 666 / 34 / 0 | 69 / 4 / 0 | 597 / 30 / 0 | 231 | 0 of 1294 | 187 / 26 / 150 | 0.26, 1.71 | 2.5 |
+| scale space | 80 | 6 | 678 / 32 / 0 | 84 / 2 / 0 | 594 / 30 / 0 | 231 | 0 of 1294 | 202 / 18 / 133 | 0.26, 1.70 | 3.1 |
+| scale space | 80 | 8 | 663 / 33 / 0 | 75 / 2 / 0 | 588 / 31 / 0 | 231 | 0 of 1294 | 226 / 13 / 128 | 0.26, 1.75 | 3.9 |
+| scale space | 80 | 12 | 644 / 35 / 1 | 66 / 2 / 0 | 578 / 33 / 1 | 231 | 0 of 1294 | 238 / 13 / 132 | 0.26, 1.75 | 5.3 |
+| objects | 40 | 4 | 652 / 3 / 0 | 35 / 0 / 0 | 617 / 3 / 0 | 116 | 0 of 1294 | 180 / 11 / 332 | 0.22, 1.22 | 2.0 |
+| objects | 60 | 4 | 630 / 12 / 0 | 46 / 1 / 0 | 584 / 11 / 0 | 175 | 0 of 1294 | 179 / 7 / 291 | 0.26, 1.33 | 2.2 |
+| objects | 60 | 6 | 643 / 5 / 2 | 51 / 2 / 0 | 592 / 3 / 2 | 175 | 0 of 1294 | 209 / 4 / 256 | 0.24, 1.41 | 2.7 |
+| objects | 60 | 8 | 652 / 8 / 1 | 55 / 2 / 0 | 597 / 6 / 1 | 175 | 0 of 1294 | 211 / 9 / 238 | 0.24, 1.37 | 3.2 |
+| objects | 80 | 4 | 593 / 28 / 1 | 48 / 2 / 0 | 545 / 26 / 1 | 231 | 0 of 1294 | 163 / 7 / 271 | 0.29, 1.42 | 2.1 |
+| objects | 80 | 6 | 613 / 24 / 1 | 65 / 1 / 0 | 548 / 23 / 1 | 231 | 1 of 1294 | 173 / 10 / 242 | 0.27, 1.48 | 2.6 |
+| objects | 80 | 8 | 625 / 22 / 0 | 67 / 2 / 0 | 558 / 20 / 0 | 231 | 0 of 1294 | 195 / 7 / 214 | 0.26, 1.49 | 3.2 |
+| objects | 80 | 12 | 643 / 16 / 0 | 79 / 2 / 0 | 564 / 14 / 0 | 231 | 0 of 1294 | 188 / 7 / 209 | 0.26, 1.53 | 4.2 |
+
+Misses count the queries with a horizon only. Time: engine part per query, median.
+
+### 16.3 Growing horizon (found / near / wrong place)
+
+Ablation on tuning (submaps); validation once with the frozen values (L_max = 60 m, d = 10 m); single scans at the
+frozen values:
+
+| front-end | cloud | split | L_max | d | all | indoor | outdoor | control answers | misses: first refused / lower / not in list | error of found (m, deg) | views per query, median | ms per query |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| scale space | sub | tuning | 40 | 7 | 707 / 7 / 0 | 40 / 0 / 0 | 667 / 7 / 0 | 0 of 1294 | 334 / 16 / 230 | 0.21, 1.27 | 6 | 3.2 |
+| scale space | sub | tuning | 40 | 10 | 750 / 10 / 0 | 53 / 1 / 0 | 697 / 9 / 0 | 0 of 1294 | 283 / 17 / 234 | 0.21, 1.32 | 5 | 2.9 |
+| scale space | sub | tuning | 40 | 13 | 762 / 12 / 0 | 61 / 0 / 0 | 701 / 12 / 0 | 0 of 1294 | 266 / 16 / 238 | 0.21, 1.26 | 4 | 2.5 |
+| scale space | sub | tuning | 40 | 20 | 761 / 12 / 0 | 69 / 1 / 0 | 692 / 11 / 0 | 0 of 1294 | 261 / 17 / 243 | 0.21, 1.25 | 3 | 2.1 |
+| scale space | sub | tuning | 60 | 7 | 746 / 21 / 0 | 59 / 0 / 0 | 687 / 21 / 0 | 0 of 1294 | 315 / 14 / 198 | 0.22, 1.52 | 9 | 4.1 |
+| scale space | sub | tuning | **60** | **10** | **780 / 23 / 0** | 78 / 1 / 0 | 702 / 22 / 0 | 0 of 1294 | 280 / 14 / 197 | 0.23, 1.54 | 7 | 3.5 |
+| scale space | sub | tuning | 60 | 13 | 778 / 19 / 0 | 70 / 0 / 0 | 708 / 19 / 0 | 0 of 1294 | 265 / 14 / 218 | 0.22, 1.40 | 5 | 2.8 |
+| scale space | sub | tuning | 60 | 20 | 788 / 21 / 0 | 83 / 1 / 0 | 705 / 20 / 0 | 0 of 1294 | 265 / 14 / 206 | 0.23, 1.51 | 4 | 2.4 |
+| scale space | sub | tuning | 80 | 7 | 778 / 27 / 0 | 89 / 0 / 0 | 689 / 27 / 0 | 0 of 1294 | 301 / 13 / 175 | 0.25, 1.71 | 12 | 5.1 |
+| scale space | sub | tuning | 80 | 10 | 797 / 36 / 0 | 96 / 2 / 0 | 701 / 34 / 0 | 0 of 1294 | 283 / 12 / 166 | 0.25, 1.68 | 9 | 4.1 |
+| scale space | sub | tuning | 80 | 13 | 802 / 40 / 0 | 96 / 2 / 0 | 706 / 38 / 0 | 0 of 1294 | 259 / 16 / 177 | 0.25, 1.65 | 7 | 3.4 |
+| scale space | sub | tuning | 80 | 20 | 791 / 36 / 0 | 88 / 4 / 0 | 703 / 32 / 0 | 0 of 1294 | 270 / 13 / 184 | 0.25, 1.64 | 5 | 2.8 |
+| scale space | sub | **validation** | 60 | 10 | **537 / 13 / 0** | 123 / 1 / 0 | 414 / 12 / 0 | 0 of 928 | 321 / 3 / 54 | 0.25, 1.37 | 7 | 3.7 |
+| scale space | scan | tuning | 60 | 10 | 606 / 14 / 0 | 42 / 2 / 0 | 564 / 12 / 0 | 0 of 1294 | 351 / 30 / 293 | 0.25, 1.68 | 7 | 2.1 |
+| scale space | scan | **validation** | 60 | 10 | 402 / 12 / 0 | 63 / 0 / 0 | 339 / 12 / 0 | 0 of 928 | 345 / 16 / 153 | 0.23, 1.21 | 7 | 2.2 |
+| objects | sub | tuning | 40 | 7 | 706 / 1 / 0 | 39 / 1 / 0 | 667 / 0 / 0 | 0 of 1294 | 237 / 6 / 344 | 0.20, 1.13 | 6 | 2.6 |
+| objects | sub | tuning | 40 | 10 | 722 / 2 / 0 | 44 / 0 / 0 | 678 / 2 / 0 | 0 of 1294 | 213 / 11 / 346 | 0.21, 1.14 | 5 | 2.3 |
+| objects | sub | tuning | 40 | 13 | 716 / 1 / 0 | 41 / 0 / 0 | 675 / 1 / 0 | 1 of 1294 | 213 / 11 / 353 | 0.22, 1.11 | 4 | 2.1 |
+| objects | sub | tuning | 40 | 20 | 680 / 6 / 1 | 31 / 0 / 0 | 649 / 6 / 1 | 0 of 1294 | 211 / 14 / 382 | 0.23, 1.06 | 3 | 1.8 |
+| objects | sub | tuning | 60 | 7 | 753 / 5 / 0 | 68 / 1 / 0 | 685 / 4 / 0 | 0 of 1294 | 243 / 4 / 289 | 0.23, 1.38 | 9 | 3.2 |
+| objects | sub | tuning | **60** | **10** | **764 / 6 / 0** | 69 / 1 / 0 | 695 / 5 / 0 | 0 of 1294 | 226 / 8 / 290 | 0.24, 1.38 | 7 | 2.8 |
+| objects | sub | tuning | 60 | 13 | 739 / 5 / 0 | 50 / 0 / 0 | 689 / 5 / 0 | 0 of 1294 | 224 / 8 / 318 | 0.23, 1.25 | 5 | 2.3 |
+| objects | sub | tuning | 60 | 20 | 720 / 12 / 0 | 54 / 1 / 0 | 666 / 11 / 0 | 0 of 1294 | 208 / 9 / 345 | 0.26, 1.29 | 4 | 2.0 |
+| objects | sub | tuning | 80 | 7 | 770 / 12 / 3 | 95 / 1 / 1 | 675 / 11 / 2 | 0 of 1294 | 242 / 4 / 263 | 0.26, 1.56 | 12 | 3.9 |
+| objects | sub | tuning | 80 | 10 | 758 / 17 / 1 | 77 / 3 / 0 | 681 / 14 / 1 | 0 of 1294 | 239 / 10 / 269 | 0.26, 1.55 | 9 | 3.2 |
+| objects | sub | tuning | 80 | 13 | 759 / 25 / 0 | 76 / 3 / 0 | 683 / 22 / 0 | 0 of 1294 | 213 / 7 / 290 | 0.26, 1.47 | 7 | 2.8 |
+| objects | sub | tuning | 80 | 20 | 730 / 28 / 1 | 68 / 0 / 0 | 662 / 28 / 1 | 0 of 1294 | 204 / 7 / 324 | 0.28, 1.38 | 5 | 2.3 |
+| objects | sub | **validation** | 60 | 10 | **567 / 6 / 0** | 163 / 3 / 0 | 404 / 3 / 0 | 0 of 928 | 212 / 3 / 140 | 0.25, 1.25 | 7 | 3.1 |
+| objects | scan | tuning | 60 | 10 | 548 / 5 / 0 | 55 / 0 / 0 | 493 / 5 / 0 | 0 of 1294 | 366 / 19 / 356 | 0.26, 1.57 | 7 | 2.5 |
+| objects | scan | **validation** | 60 | 10 | 410 / 9 / 2 | 134 / 1 / 0 | 276 / 8 / 2 | 0 of 928 | 304 / 8 / 195 | 0.24, 1.27 | 7 | 2.7 |
+
+Views per query: the query and the earlier views. Time: engine part per query (joined query), median.
+
+### 16.4 By the path available behind the query (frozen values, submaps; found / near / wrong place)
+
+| path available | tuning queries | scale space | objects | validation queries | scale space | objects |
+|---|---|---|---|---|---|---|
+| 0-10 m | 30 | 13 / 0 / 0 | 14 / 0 / 0 | 14 | 2 / 0 / 0 | 5 / 0 / 0 |
+| 10-20 m | 30 | 12 / 0 / 0 | 16 / 0 / 0 | 15 | 3 / 0 / 0 | 6 / 0 / 0 |
+| 20-40 m | 57 | 27 / 0 / 0 | 30 / 0 / 0 | 29 | 12 / 0 / 0 | 10 / 0 / 0 |
+| 40-60 m | 58 | 34 / 1 / 0 | 32 / 2 / 0 | 29 | 17 / 0 / 0 | 14 / 0 / 0 |
+| 60 m or more (full horizon) | 1119 | 694 / 22 / 0 | 672 / 4 / 0 | 841 | 503 / 13 / 0 | 532 / 6 / 0 |
+
+Below 9.75 m of path the query is the single view. The 20 indoor queries with less than 40 m of path (tuning; 20 on
+validation) give no answer with either front-end. Single scans by path: `e2e/r7report_final.md`.
+
+### 16.5 Reading
+
+1. **The growing horizon finds the most so far, with one rule for every query.** Frozen values (L_max = 60 m,
+   d = 10 m, submaps): scale space 780 of 1,294 found on tuning (60%) and 537 of 928 on validation (58%), objects
+   764 (59%) and 567 (61%); 0 wrong places and 0 control answers on both sets. Round 6 (L = 40 m, N = 4, no answer
+   without a full horizon): 700 / 498 and 652 / 497; single view: 430 / 317 and 440 / 298.
+2. **Queries with a short path behind them are answered too.** The 175 tuning queries with less than 60 m of path
+   give 86 (scale space) and 92 (objects) found answers and 0 wrong places; validation 34 and 35 of 87. The found
+   share is lower at the start of a walk (scale space, tuning: 13 of 30 below 10 m, 694 of 1,119 with the full
+   horizon; objects 14 of 30 and 672 of 1,119).
+3. **Fixed horizons longer than 40 m do not help.** Scale space: 694-707 found at 60 m and 644-678 at 80 m (40 m:
+   700), with 19-35 near answers (40 m: 11) and more queries without a horizon (175 and 231 against 116). Objects:
+   593-652 found, wrong places in four of seven rows (up to 2) and 1 control answer. The drift grows from 0.43 m
+   (40 m) to 0.74 m (60 m) and 1.14 m (80 m) median, p90 1.08, 1.99 and 3.04 m, near the 2 m tolerance of a found
+   answer; the near answers and the error of the found answers grow with it (0.21 m, 1.3 deg at 40 m; 0.26 m, 1.7
+   deg at 80 m, scale space).
+4. **Spacing.** At L_max = 60 m the found answers change little with d (scale space 746-788, objects 720-764), all
+   at 0 wrong places and 0 control answers. d = 7 m uses 9 views and is the slowest (4.1 and 3.2 ms) without a gain.
+   L_max = 80 m gives the most found answers with the scale space (802 at d = 13 m) but 27-40 near answers, and
+   wrong places with the objects at three of four spacings.
+5. **Indoors** (the hall; 321 tuning and 309 validation queries): 78 and 123 found (scale space), 69 and 163
+   (objects), against 60 / 110 and 35 / 125 in round 6.
+6. **Single scans** at the frozen values: scale space 606 tuning and 402 validation, 0 wrong; objects 548 and 410,
+   with 2 wrong places on validation (round 6, L = 40 m, N = 4: 459 / 316 and 420 / 316 with 1 and 4 wrong).
+   Submaps stay ahead.
+7. **Misses** of the frozen rows (validation, submaps): scale space 321 first refused / 3 lower / 54 not in the list;
+   objects 212 / 3 / 140. The refusals by the ratio rule remain the largest group.
+8. **Pose error and time** (frozen rows, submaps): found answers 0.23-0.25 m and 1.25-1.54 deg (median); engine
+   3.5 / 3.7 ms per query (scale space, tuning / validation) and 2.8 / 3.1 ms (objects), with a median of 7 views.
 
 ## Code
 
@@ -1439,6 +1585,8 @@ front-ends, walk odometry):
 - Round 6: `tls_bench.py` commands `odo` (walk odometry) and `views` (view grid, `extract --role view`);
   `tls_e2e.py` commands `seqfirst`, `seqwin`, `seqreport`, `drift`; core: `gpu/backend_tri.py` (`run_compact(views=)`,
   `_pool_views`) and `methods/ours_gpu.py` (`query_views`), both off by default (section 15.1).
+- Round 7: `tls_e2e.py` only: growing horizon (`_horizon_grow`, `seqwin --grow-d`), `seqwin --n12-only-at` and
+  `--tag`, command `r7report` (`--bins-for`), `drift --win-l`. No change of the engine, a method or the map builder.
 - Round 5: `tls_e2e.py`: edge front-ends (`edges:curv`, `edges:occv`, `edges:vert`) and the combined front-end
   `comb:curv+ss` (two landmark types with `Landmarks.tag`, merged per type), command `doctables5`.
 - Round 4: [range_edges.py](../src/ellipse_recog/landmarks/range_edges.py) (edge detector, new);
@@ -1483,3 +1631,10 @@ front-ends, walk odometry):
     scripts/tools/gpu_lock.sh exclusive $E run --split tune --det ss_tsdf@D030 --cloud sub   # each front-end, cloud
     scripts/tools/gpu_lock.sh exclusive $E mapcost --det ss_tsdf@D030 --site christ-church
     $E report --split tune; $E doctables
+    # round 7: fixed and growing horizon of the rolling-window vote (forms B and Bc, both front-ends)
+    scripts/tools/gpu_lock.sh exclusive $E seqwin --split tune --det ss_tsdf@D030 --cloud sub --forms B \
+        --win-l 60 80 --win-n 4 6 8 12 --n12-only-at 80 --tag _r7fix
+    scripts/tools/gpu_lock.sh exclusive $E seqwin --split tune --det ss_tsdf@D030 --cloud sub --forms B \
+        --win-l 40 60 80 --grow-d 7 10 13 20 --tag _r7grow      # validation: --win-l 60 --grow-d 10
+    $E drift --win-l 5 10 20 40 60 80
+    $E r7report --splits tune val --dets ss_tsdf@D030,objects --clouds sub scan --tag _final --bins-for 60 10
