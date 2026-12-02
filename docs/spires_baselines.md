@@ -12,7 +12,107 @@ again.
 
 ## 1. State of the art
 
-(Written after the survey.)
+Survey of 2026-12-02 (web; licences from the repository licence files, weights from the README files). "nv" = not
+verified on the page. Licence "none" = no licence file in the repository.
+
+### 1.1 Classical (handcrafted) methods
+
+| Method | Year, venue | Code | Licence | Output | Principle |
+|---|---|---|---|---|---|
+| Scan Context | 2018, IROS | gisbi-kim/scancontext | CC BY-NC-SA 4.0 | place + yaw | polar grid of maximum heights; column shift gives the yaw |
+| Scan Context++ (with Cart Context) | 2021, T-RO | gisbi-kim/scancontext_tro (Matlab), scancontext-pybind | CC BY-NC-SA 4.0 | place + yaw or lateral shift | polar and Cartesian contexts, augmentation |
+| M2DP | 2016, IROS (nv) | LiHeUA/M2DP (Matlab) | none | place | density signatures of 2D projections, SVD |
+| LiDAR-Iris | 2020, IROS | BigMoWangying/LiDAR-Iris | MIT | place + yaw | binary image of the bird's-eye view (BEV), Fourier yaw |
+| STD | 2023, ICRA | hku-mars/STD | GPL-2.0 | 6-DoF | triangles of plane-boundary key points, side lengths hashed, voting, plane verification |
+| BTC | 2024, T-RO | hku-mars/btc_descriptor | none | 6-DoF | STD triangles plus a binary local descriptor per key point |
+| RING / RING++ | 2022, IROS / 2023, T-RO | lus6-Jenny/RING | MIT | x, y, yaw | Radon sinogram and Fourier transform of the BEV |
+| SOLiD | 2024, RA-L | sparolab/SOLiD | BSD-3-Clause | place + yaw | range and azimuth signatures, field-of-view aware |
+| Contour Context | 2023, ICRA | lewisjiang/contour-context | GPL-3.0 | x, y, yaw | contours of BEV height slices |
+| BoW3D (LinK3D) | 2023, RA-L | YungeCui/BoW3D | none | 6-DoF (nv) | bag of words of edge key points |
+| Outram | 2024, ICRA | Pamphlett/Outram | Apache-2.0 | 6-DoF | triangulated semantic scene graph against a map (needs semantics) |
+| FPFH + TEASER++ | 2020, T-RO | MIT-SPARK/TEASER-plusplus | MIT | 6-DoF | certifiable robust registration of feature matches |
+| Quatro / Quatro++ | 2022, ICRA / 2024, IJRR | url-kaist/Quatro | GPL-3.0 | yaw + 3D translation | FPFH matches, gravity-aligned solver, ground segmentation |
+| KISS-Matcher | 2025, ICRA | MIT-SPARK/KISS-Matcher (PyPI `kiss-matcher`) | MIT | 6-DoF | Faster-PFH, graph pruning, GNC solver; made for large clouds |
+| G3Reg | 2024, T-ASE | HKUST-Aerial-Robotics/G3Reg | MIT | 6-DoF | planes, clusters, lines as Gaussian ellipsoids, compatibility graph, maximum cliques |
+| TreeLoc | 2026, arXiv 2602.01501 | minwoo0611/TreeLoc | nv | 6-DoF | forests: stem descriptor and 2D stem triangles |
+| InLiER | 2026, RA-L (arXiv 2607.16862) | not found | - | 6-DoF | learning-free heterogeneous-LiDAR recognition with key-point tokens |
+
+### 1.2 Learned methods
+
+| Method | Year, venue | Code | Licence | Public weights (training data) | Library | Output |
+|---|---|---|---|---|---|---|
+| PointNetVLAD | 2018, CVPR | mikacuy/pointnetvlad | MIT | yes (Oxford RobotCar submaps) | TensorFlow 1 | place |
+| MinkLoc3D / MinkLoc3Dv2 | 2021, WACV / 2022, ICPR (nv) | jac99/MinkLoc3D(v2) | MIT | yes (Oxford RobotCar submaps) | MinkowskiEngine | place |
+| LoGG3D-Net | 2022, ICRA | csiro-robotics/LoGG3D-Net | CSIRO (BSD/MIT variant) | yes (KITTI, MulRan) | torchsparse 1.4 | place |
+| EgoNN | 2022, RA-L | jac99/Egonn | MIT | yes (MulRan, Apollo-SouthBay) | MinkowskiEngine | 6-DoF |
+| OverlapTransformer | 2022, RA-L | haomo-ai/OverlapTransformer | GPL-3.0 | yes (KITTI, Haomo) | PyTorch | place |
+| CVTNet | 2023, T-II | BIT-MJY/CVTNet | MIT | yes (KITTI) | PyTorch | place |
+| CASSPR | 2023, ICCV | Yan-Xia/CASSPR | none | yes (Oxford, USyd) | MinkowskiEngine | place |
+| LCDNet | 2022, T-RO | robot-learning-freiburg/LCDNet | GPL-3.0 | yes (KITTI, KITTI-360) | spconv <= 2.1.25 | 6-DoF |
+| BEVPlace / BEVPlace++ | 2023, ICCV / 2025, T-RO | zjuluolun/BEVPlace2 | MIT | yes (KITTI 00) | PyTorch | x, y, yaw |
+| SALSA | 2024, RA-L | raktimgg/SALSA | none | yes (MulRan, Apollo-SouthBay) | PyTorch + torch-scatter | place |
+| SpectralGV | 2023, RA-L | csiro-robotics/SpectralGV | CSIRO | uses LoGG3D-Net / EgoNN weights | torchsparse, MinkowskiEngine | re-ranking + pose of the base model |
+| CrossLoc3D | 2023, ICCV | rayguan97/crossloc3d | MIT | yes (Oxford; CS-Campus3D aerial-ground) | MinkowskiEngine | place |
+| HOTFormerLoc | 2025, CVPR | csiro-robotics/HOTFormerLoc | CSIRO non-commercial | yes (CS-Wild-Places, CS-Campus3D, Wild-Places, Oxford) | ocnn (octree, PyTorch) | place |
+| HOTFLoc++ | 2026, RA-L | csiro-robotics/HOTFLoc | CSIRO non-commercial | yes (CS-Wild-Places, Wild-Places, MulRan) | ocnn (nv) | 6-DoF |
+| ForestLPR | 2025, CVPR | shenyanqing1105/ForestLPR-CVPR2025 | none | yes (Wild-Places) | PyTorch | place |
+| HeLiOS | 2025, ICRA | minwoo0611/HeLiOS | none | yes (HeLiPR, four LiDAR types) | nv | place |
+| ImLPR | 2025, CoRL | minwoo0611/ImLPR | nv | yes (HeLiPR) | PyTorch + DINOv2 | place |
+| RING# | 2025, T-RO | lus6-Jenny/RINGSharp | MIT | not found | PyTorch + torch-radon | x, y, yaw |
+| BUFFER-X (registration) | 2025, ICCV | MIT-SPARK/BUFFER-X | MIT | yes (3DMatch; others nv) | nv | 6-DoF |
+
+Methods for cross-sensor or prior-map localisation: CrossLoc3D, HOTFormerLoc / HOTFLoc++ (aerial against ground
+LiDAR), HeLiOS / ImLPR / InLiER (heterogeneous LiDAR types), BUFFER-X (zero-shot registration across sensors), and a
+learned method trained on LiDAR simulated in a scanned building mesh (Krummenacher et al., ICRA 2025, arXiv
+2504.12412; code not found). **No paper was found that localises a mobile LiDAR scan without a prior in a TLS map of
+a building-scale site.**
+
+### 1.3 Oxford Spires
+
+- Paper: Tao et al., "The Oxford Spires Dataset", arXiv 2411.10546; IJRR (DOI 10.1177/02783649251369905).
+- The paper benchmarks SLAM / odometry (VILENS-SLAM, Fast-LIO-SLAM, SC-LIO-SAM, ImMesh, Fast-LIVO2, HBA, COLMAP;
+  absolute trajectory error after alignment), 3D reconstruction (precision, recall, F-score at 5 and 10 cm) and
+  novel-view synthesis. **It has no place recognition or global localisation benchmark**; Scan Context appears only
+  as the loop-closure module of SC-LIO-SAM and Fast-LIO-SLAM. Ground truth: ICP of the Hesai QT64 scans to the TLS
+  map.
+- No place recognition paper with results on Oxford Spires was found (2024-2026), and **no public place recognition
+  checkpoint trained on Oxford Spires data** was found. The weights used here were trained on KITTI (BEVPlace++) and
+  on MulRan and Apollo-SouthBay (EgoNN); they saw no Oxford Spires sequence.
+
+### 1.4 Metrics in the field and the set for our paper
+
+Used in recent papers: recall@N and recall@1% (PointNetVLAD, MinkLoc3D, HOTFormerLoc; correct within 25 m on Oxford
+RobotCar), precision-recall curve (STD, BEVPlace++), maximum F1 (LoGG3D-Net, BEVPlace++, OverlapTransformer),
+average precision (BEVPlace++), extended precision (BoW3D), recall at 100% precision (BEVPlace++), pose error of the
+answers and success within 2 m and 5 deg (BEVPlace++, HOTFLoc++; Quatro++ uses 2 m and 10 deg), descriptor size and
+map memory (HOTFormerLoc, CASSPR, TreeLoc), run time per stage (STD, HOTFLoc++). Distance for a correct retrieval:
+3 m (Wild-Places), 4 m indoor and 20 m outdoor (STD), 5 m (BEVPlace++ on KITTI), 25 m (Oxford RobotCar), 30 m
+(CS-Wild-Places).
+
+Recommended set for the paper:
+
+| Metric | Reason |
+|---|---|
+| Found / near / wrong place at each method's own zero-wrong threshold (2 m and 5 deg; beyond 15 m) | the operating point of a robot; compares the methods at the same safety |
+| Answers on control queries (map of another site) | false positives when the robot is not in the map; our main claim |
+| Recall@1 and @5 at 5 m (retrieval methods) | the standard number of the field; places the retrieval baselines fairly |
+| Precision-recall curve, maximum F1, recall at 100% precision | threshold-free comparison that reviewers expect |
+| Median pose error of the found answers | accuracy of the metric localisation |
+| Time per query split into descriptor / retrieval / pose, on stated hardware | the run-time claim of the paper |
+| Map memory and map build time | the scaling claim (large maps) |
+
+Not recommended: recall@1% (depends on the size of the database; 1% of 134-359 views is 1-4 views), extended
+precision (rarely used).
+
+### 1.5 Selection
+
+Run (section 2.2): Scan Context (classical, the most cited, place and yaw), STD and BTC (classical, 6-DoF, triangle
+hashing with votes: the closest to ours), BEVPlace++ (learned, public KITTI weights, pose), EgoNN (learned, public
+weights, 6-DoF), KISS-Matcher (classical global registration, 6-DoF, the survey's first recommendation for a
+cross-sensor, prior-free setting). Not run: MinkLoc3Dv2, CASSPR, CrossLoc3D (trained on 4,096-point submaps of
+Oxford RobotCar or campus data, retrieval only), LoGG3D-Net (torchsparse 1.4 build), HOTFormerLoc / HOTFLoc++
+(non-commercial licence, forest weights), RING++ (torch-radon build), OverlapTransformer (retrieval only, KITTI range
+image of 64 x 900 with a 28 deg vertical field).
 
 ## 2. Protocol (fixed on 2026-12-02 before any baseline run)
 
@@ -118,7 +218,18 @@ No baseline has a sequence variant in its release: the baselines are single-view
 
 ## 3. Results
 
-(Written after the runs.)
+### 3.0 Frozen thresholds (from the tuning runs; written before the validation run of each method)
+
+Accept if the score is above the value (the highest score of a wrong place on the tuning queries or of a tuning
+control answer; `runs/thresholds.json`). "-inf": no wrong place and no control answer on tuning, every answer is
+accepted. Written on 2026-12-02 for the first four methods:
+
+| Method | single scan | 1 s submap | found / near / wrong place on tuning at the threshold (scan; submap) |
+|---|---|---|---|
+| Scan Context (1 - cosine distance) | 0.8587 | 0.8284 | 3 / 18 / 0; 8 / 33 / 0 |
+| STD (plane verification score) | 0.4788 | 0.2078 | 2 / 0 / 0; 7 / 10 / 0 |
+| BTC (plane verification score) | -inf | -inf | 0 / 0 / 0; 1 / 0 / 0 |
+| BEVPlace++ (RANSAC inliers) | 34 | 34 | 333 / 4 / 0; 152 / 4 / 0 |
 
 ## 4. Open decisions
 
