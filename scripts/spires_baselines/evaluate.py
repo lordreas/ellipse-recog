@@ -212,7 +212,7 @@ def cmd_tables(a):
                 ctl_n = '-' if ctl is None else f"{(classes(score_rows(ctl), t) == 'wrong').sum()} of {len(ctl)}"
                 f = own[call == 'found']
                 err = f"{f['te'].median():.2f}, {f['re'].median():.2f} ({len(f)})" if len(f) else '-'
-                out.append(f"| {NAMES[m]} | {cloud} | {100 * r1:.1f} / {(f'{100 * r5:.1f}' if has5 else '-')} | "
+                out.append(f"| {NAMES[m]} | {cloud} | {('-' if m == 'kiss' else f'{100 * r1:.1f}')} / {(f'{100 * r5:.1f}' if has5 else '-')} | "
                            f"{fnw(c)} ({len(own)}) | {fnw(c[ind])} | {fnw(c[outd])} | {ctl_n} | {fnw(call)} | {err} |")
                 if bound is None:
                     T = truth()
@@ -243,10 +243,45 @@ def cmd_tables(a):
             k = pr_metrics(*v[1:])
             out.append(f"| {NAMES[m]} | {cloud} | {k['f1']:.3f} | {k['ap']:.3f} | {100 * k['r100']:.1f}% |")
         out += times
+        out += falloff(split, thr)
         txt = '\n'.join(out) + '\n'
         (C.RUNS / f'tables_{split}.md').write_text(txt)
         print(txt)
         plot_pr(prs, split)
+
+
+BINS = ((0.0, 2.0), (2.0, 5.0), (5.0, np.inf))
+
+
+def falloff(split: str, thr: dict) -> list[str]:
+    """Found share at the threshold by the distance of the query to the nearest viewpoint of the grid."""
+    T = truth()
+    out = ['', '## Found at the threshold by distance to the nearest viewpoint (% of the queries in the bin)', '',
+           '| method | cloud | ' + ' | '.join(f'{a:g}-{b:g} m' for a, b in BINS) + ' |', '|---|---|---|---|---|']
+    Q = C.queries(split)
+    near = {r.uid: np.linalg.norm(C.eyes(r.site) - T[r.uid][:3, 3], axis=1).min() for r in Q.itertuples()}
+    counts = [sum(a <= v < b for v in near.values()) for a, b in BINS]
+    out.append('| queries | | ' + ' | '.join(str(n) for n in counts) + ' |')
+    rows = []
+    for cloud in ('scan', 'sub'):
+        p = OURS / split / f'ss_tsdf@D030_{cloud}_B_ours_gpu_tri_comb.jsonl'
+        d = pd.DataFrame([json.loads(x) for x in p.read_text().splitlines() if x.strip()])
+        f = d['est'].notna() & (pd.to_numeric(d['te']) <= FOUND_M) & (pd.to_numeric(d['re']) <= FOUND_DEG)
+        rows.append(('ours', cloud, dict(zip(d['uid'], f))))
+    for m in METHODS:
+        for cloud in ('scan', 'sub'):
+            own = load(split, m, cloud, 'own')
+            if own is None or f'{m}_{cloud}' not in thr:
+                continue
+            own = score_rows(own)
+            rows.append((m, cloud, dict(zip(own['uid'], classes(own, thr[f'{m}_{cloud}']['threshold']) == 'found'))))
+    for m, cloud, f in rows:
+        cells = []
+        for a, b in BINS:
+            us = [u for u, v in near.items() if a <= v < b]
+            cells.append(f'{100 * np.mean([bool(f.get(u, False)) for u in us]):.1f}' if us else '-')
+        out.append(f'| {NAMES[m]} | {cloud} | ' + ' | '.join(cells) + ' |')
+    return out
 
 
 def plot_pr(prs, split, cloud='sub'):
