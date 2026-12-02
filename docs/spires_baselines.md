@@ -542,25 +542,23 @@ TIMING_PENDING
 
 ## 4. Open decisions
 
-1. **Fine-tuning of the learned methods on the development sites** (not run, needs approval). Fair setting: train
-   BEVPlace++ (and EgoNN) on pairs of hand-held scans of the tuning sequences and TLS virtual views (5 m grid of the
-   three development sites), validate on the validation sequences once. Cost: the training pairs come from the
-   cached clouds (no download); BEVPlace++ trains in PyTorch on the graphics processor, about 4-8 h for one run
-   (estimate, not measured); EgoNN needs the GPU build of MinkowskiEngine (item 2). Risk: the tuning sequences then
-   serve as training data, so the thresholds would need a separate part of the development data.
-2. **GPU build of MinkowskiEngine** for EgoNN: it needs a host compiler g++ 12 or older (system package, needs
-   administrator rights) or a patched fork. Today EgoNN runs on the processor (0.25-2.1 s per query under load).
-3. **KISS-Matcher as the main competitor**: it is the strongest baseline on recall and indoors. Options: (a) keep the
-   released interface (3.8-4.6 s per query); (b) a C++ run with the map features computed once, to report its best
-   run time; (c) report its every-answer row beside the thresholded row. Our reading: (b) is the fair run-time
-   comparison for the paper.
-4. **Timing**: the processor was shared with other work (load average 35-73). The run times should be measured again
-   on an idle machine before they go into the paper.
-5. **More baselines** if reviewers ask: LoGG3D-Net (torchsparse 1.4 build), HOTFLoc++ (non-commercial licence,
-   forest weights, 6-DoF), RING++ (torch-radon build), Quatro++ / TEASER++ (FPFH global registration, close to
-   KISS-Matcher).
-6. **STD / BTC parameters**: a parameter search on tuning could make them work on hand-held data; it is outside the
-   protocol (published configurations only) and was not done.
+Done in round 2 (items 1-4 of the first version): fine-tuning of BEVPlace++ and EgoNN, the GPU build of
+MinkowskiEngine, KISS-Matcher with stored map features, the STD / BTC search, idle timings. Open:
+
+1. **The fine-tuned BEVPlace++ is now the strongest single-view baseline** (validation 601 found against our 298),
+   but its held-out threshold gave 5 wrong places and 1 control answer on validation. Options for the paper: report
+   it as frozen (as here); add its curve only; or give it more held-out data for the threshold (for example a whole
+   tuning walk instead of the last 30% of each walk). Our reading: report it as frozen, with the curve.
+2. **Fine-tuning of our method on the same data**: the baselines now use the development walks for training; our
+   front-end and engine values were set on the same sites by hand. A fine-tuning of the BEVPlace++ network with more
+   training queries (the map keyframes of the tuning walks, hand-held to hand-held pairs) was not tried.
+3. **Accumulated queries with fine-tuned weights** (BEVPlace++, EgoNN) were not run: round 2 item 2 used the public
+   weights. KISS-Matcher on the accumulated cloud has the best every-answer count (778 of 928) but needs a high
+   threshold for zero wrong places; a better score (for example inliers per keypoint) was not tried, because it
+   would be our change to the method.
+4. **KISS-Matcher is not deterministic** (voxel grid with an atomic counter); one run per row is reported. Repeated
+   runs would give its spread.
+5. More baselines if reviewers ask: LoGG3D-Net, HOTFLoc++ (non-commercial licence), RING++, TEASER++ / Quatro++.
 
 ## Code
 
@@ -569,7 +567,10 @@ TIMING_PENDING
   `evaluate.py` (ground truth, metrics, tables, figure), `job.sh` (memory limit and the graphics-processor lock of
   the main checkout), `fetch_code.sh` (third-party code as a tarball of one commit), `env_me.sh` (separate
   environment for MinkowskiEngine), `env_kiss.sh` (separate environment for KISS-Matcher), `chain.sh` (runs of one
-  split), `egonn_adapter.py`. No change to `src/`, to the engine, to `pyproject.toml` or to the lock file.
+  split), `egonn_adapter.py`. Round 2: `accum.py` (accumulated queries), `bev_finetune.py` (BEVPlace++ fine-tuning),
+  `egonn_finetune.py`, `env_me_gpu.sh`, `kiss_server.cpp`, `env_kiss_cpp.sh`, `kiss_cpp_adapter.py`, `search.sh`
+  (STD / BTC search), `par.sh`, `timing.py` and `timing_all.sh` (idle timings); `common.ft_split` (fine-tuning
+  split). No change to `src/`, to the engine, to `pyproject.toml` or to the lock file.
 - Third-party code (outside git, `data/work/demos/spires_baselines/third_party/` and `env/`), read before it was run;
   no network access at run time:
 
@@ -583,6 +584,8 @@ TIMING_PENDING
 | KISS-Matcher | PyPI `kiss-matcher` 1.0.2 (MIT-SPARK/KISS-Matcher), binary wheel | MIT | global registration; the Python wrapper was read, the compiled library was not |
 | MinkLoc3Dv2 | jac99/MinkLoc3Dv2 2413a5d | MIT | downloaded, not run |
 | Scan Context | re-implementation of the repository (`methods/scan_context.py`) | - | descriptor, ring key, column shift |
+| KISS-Matcher C++ (round 2) | MIT-SPARK/KISS-Matcher tag v1.0.2, commit e3440b6 (the PyPI 1.0.2 release); CMake fetches ROBIN v.1.2.7, MIT-SPARK/pmc 4bbd40a, xenium (branch main, not pinned); system Eigen 3.4, oneTBB 2021.11, FLANN 1.9.2 | MIT | `kiss_server.cpp` (ours): map voxel grid and Faster-PFH once, per query the library's steps (`env_kiss_cpp.sh`, `kiss_cpp_adapter.py`) |
+| MinkowskiEngine GPU build (round 2) | build copy of 02fc608 with one more patch (`coordinate_map_gpu.cuh`, `reserve()`), g++ 12.4.0 from conda-forge through micromamba 2.10.0 (user space), CUDA 12.9 | MIT | EgoNN on the graphics processor and its fine-tuning (`env_me_gpu.sh`, `egonn_finetune.py`) |
 
 ## Commands
 
