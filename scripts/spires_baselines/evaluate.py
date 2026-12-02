@@ -340,18 +340,19 @@ def plot_pr(prs, split, cloud='sub', out=''):
         if c != cloud or v is None or not len(v[1]):
             continue
         _, prec, rec, _ = v
-        ax.plot(np.r_[0, rec], np.r_[prec[0] if len(prec) else 1, prec], label=name(m), lw=1.6,
+        label = name(m).replace(' (C++, stored map features)', ' (C++)').replace('ours (', 'ours, objects (')
+        ax.plot(np.r_[0, rec], np.r_[prec[0] if len(prec) else 1, prec], label=label, lw=1.6,
                 color='black' if m.startswith('ours') else None)
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1.02)
     ax.set_xlabel('recall')
     ax.set_ylabel('precision')
     ax.set_title(f'Precision-recall, {"sequence rows" if "seq" in out else "single view"}, 1 s submaps, {"validation" if split == "val" else "tuning"}')
-    ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.13), ncol=3, frameon=False)
+    ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.13), ncol=2, frameon=False)
     ax.grid(alpha=0.3)
     fig.tight_layout()
     f = C.RUNS / f'pr_{split}_{cloud}{out}.png'
-    fig.savefig(f, dpi=150)
+    fig.savefig(f, dpi=150, bbox_inches='tight')
     print(f'figure {f}')
 
 

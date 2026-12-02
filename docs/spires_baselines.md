@@ -333,134 +333,140 @@ epochs ended at its last epoch, 0.730, and was replaced by the 40-epoch run). Th
 tuning queries and their control queries): single scan 21 inliers, submap 18; held-out at the threshold 249 / 9 / 0
 and 257 / 11 / 0 (released weights on the same 390 queries at their own thresholds: 106 / 1 / 0 and 65 / 1 / 0).
 
-### 3.1 Found / near / wrong place at the frozen threshold
+### 3.1 Single-view rows: found / near / wrong place at the frozen threshold
 
-Found = within 2 m and 5 deg; wrong place = beyond 15 m; near = between. Our rows are quoted from
-[spires_tls_bench.md](spires_tls_bench.md) (section 12.2, form B, selective scale space `ss_tsdf@D030`, triples
-`ours_gpu_tri_comb`, its unchanged decision; section 15.3 for the rolling window). Tables `runs/tables_<split>.md`.
+Found = within 2 m and 5 deg; wrong place = beyond 15 m; near = between. **Our rows are those of the objects
+front-end** (clustering; lead decision of 2026-12-02 evening: the selective scale space is dropped), quoted from
+[spires_tls_bench.md](spires_tls_bench.md) section 12.2 (form B, triples `ours_gpu_tri_comb`, unchanged decision).
+Tables `runs/tables_<split>_single.md` and `_seq.md`. Rows marked *replaced* are kept for the record; the row below
+them takes their place.
 
 | method | cloud | tuning, all (1,294) | indoor (321) | outdoor (973) | validation, all (928) | indoor (309) | outdoor (619) | control answers (tuning + validation) |
 |---|---|---|---|---|---|---|---|---|
-| **ours, single view** | sub | **430 / 0 / 0** | 4 / 0 / 0 | 426 / 0 / 0 | **317 / 0 / 0** | 54 / 0 / 0 | 263 / 0 / 0 | 0 of 2,222 |
-| ours, rolling window (sequence: 40 m, 4 submaps) | sub | 700 / 11 / 0 | 60 / 0 / 0 | 640 / 11 / 0 | 498 / 3 / 0 | 110 / 1 / 0 | 388 / 2 / 0 | 0 of 2,222 |
-| KISS-Matcher | sub | 474 / 2 / 0 | 122 / 2 / 0 | 352 / 0 / 0 | 287 / 3 / 0 | 117 / 3 / 0 | 170 / 0 / 0 | 0 of 2,222 |
-| BEVPlace++ | sub | 152 / 4 / 0 | 7 / 1 / 0 | 145 / 3 / 0 | 115 / 1 / 0 | 6 / 0 / 0 | 109 / 1 / 0 | 0 of 2,222 |
-| EgoNN | sub | 75 / 4 / 0 | 13 / 4 / 0 | 62 / 0 / 0 | 43 / 1 / 0 | 14 / 1 / 0 | 29 / 0 / 0 | 0 of 2,222 |
+| **ours, objects, single view** | sub | **440 / 1 / 0** | 3 / 0 / 0 | 437 / 1 / 0 | **298 / 0 / 0** | 23 / 0 / 0 | 275 / 0 / 0 | 0 of 2,222 |
+| BEVPlace++, fine-tuned (tuning: held-out 390 only) | sub | 257 / 11 / 0 (390) | 16 / 2 / 0 | 241 / 9 / 0 | **601 / 36 / 5** | 78 / 13 / 0 | 523 / 23 / 5 | 1 of 1,318 |
+| KISS-Matcher, C++ with stored map features | sub | 501 / 2 / 0 | 128 / 2 / 0 | 373 / 0 / 0 | 295 / 3 / 0 | 119 / 2 / 0 | 176 / 1 / 0 | 0 of 2,222 |
+| *KISS-Matcher, Python (replaced for run time)* | sub | 474 / 2 / 0 | 122 / 2 / 0 | 352 / 0 / 0 | 287 / 3 / 0 | 117 / 3 / 0 | 170 / 0 / 0 | 0 of 2,222 |
+| BTC, best configuration of the search (`g03`) | sub | 189 / 2 / 0 | 8 / 0 / 0 | 181 / 2 / 0 | 141 / 3 / 1 | 23 / 0 / 0 | 118 / 3 / 1 | 0 of 2,222 |
+| *BTC, upstream configuration (replaced)* | sub | 1 / 0 / 0 | 0 / 0 / 0 | 1 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 of 2,222 |
+| BEVPlace++, public weights | sub | 152 / 4 / 0 | 7 / 1 / 0 | 145 / 3 / 0 | 115 / 1 / 0 | 6 / 0 / 0 | 109 / 1 / 0 | 0 of 2,222 |
+| EgoNN, public weights | sub | 75 / 4 / 0 | 13 / 4 / 0 | 62 / 0 / 0 | 43 / 1 / 0 | 14 / 1 / 0 | 29 / 0 / 0 | 0 of 2,222 |
+| EGONN_FT_SUB |
+| STD, best configuration of the search (`s3`) | sub | 66 / 0 / 0 | 2 / 0 / 0 | 64 / 0 / 0 | 33 / 0 / 1 | 4 / 0 / 0 | 29 / 0 / 1 | 0 of 2,222 |
+| *STD, upstream configuration (replaced)* | sub | 7 / 10 / 0 | 1 / 0 / 0 | 6 / 10 / 0 | 3 / 7 / 4 | 0 / 0 / 0 | 3 / 7 / 4 | 0 of 2,222 |
 | Scan Context | sub | 8 / 33 / 0 | 2 / 32 / 0 | 6 / 1 / 0 | 10 / 21 / 0 | 6 / 21 / 0 | 4 / 0 / 0 | 0 of 2,222 |
-| STD | sub | 7 / 10 / 0 | 1 / 0 / 0 | 6 / 10 / 0 | 3 / 7 / **4** | 0 / 0 / 0 | 3 / 7 / 4 | 0 of 2,222 |
-| BTC | sub | 1 / 0 / 0 | 0 / 0 / 0 | 1 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 of 2,222 |
-| **ours, single view** | scan | **58 / 0 / 0** | 0 / 0 / 0 | 58 / 0 / 0 | **45 / 0 / 0** | 11 / 0 / 0 | 34 / 0 / 0 | 0 of 2,222 |
-| ours, rolling window (sequence: 40 m, 4 scans) | scan | 459 / 8 / 0 | 30 / 0 / 0 | 429 / 8 / 0 | 316 / 1 / 0 | 52 / 0 / 0 | 264 / 1 / 0 | 0 of 2,222 |
-| BEVPlace++ | scan | 333 / 4 / 0 | 8 / 1 / 0 | 325 / 3 / 0 | 224 / 2 / 0 | 13 / 0 / 0 | 211 / 2 / 0 | 0 of 2,222 |
-| KISS-Matcher | scan | 194 / 2 / 0 | 27 / 1 / 0 | 167 / 1 / 0 | 113 / 1 / 0 | 38 / 0 / 0 | 75 / 1 / 0 | 0 of 2,222 |
-| EgoNN | scan | 25 / 2 / 0 | 1 / 1 / 0 | 24 / 1 / 0 | 23 / 0 / 0 | 7 / 0 / 0 | 16 / 0 / 0 | 0 of 2,222 |
+| **ours, objects, single view** | scan | **54 / 0 / 0** | 3 / 0 / 0 | 51 / 0 / 0 | **55 / 0 / 0** | 18 / 0 / 0 | 37 / 0 / 0 | 0 of 2,222 |
+| BEVPlace++, fine-tuned (tuning: held-out 390 only) | scan | 249 / 9 / 0 (390) | 16 / 2 / 0 | 233 / 7 / 0 | **557 / 32 / 16** | 52 / 5 / 2 | 505 / 27 / 14 | 3 of 1,318 |
+| BEVPlace++, public weights | scan | 333 / 4 / 0 | 8 / 1 / 0 | 325 / 3 / 0 | 224 / 2 / 0 | 13 / 0 / 0 | 211 / 2 / 0 | 0 of 2,222 |
+| KISS-Matcher, C++ with stored map features | scan | 196 / 0 / 0 | 30 / 0 / 0 | 166 / 0 / 0 | 114 / 3 / 0 | 38 / 0 / 0 | 76 / 3 / 0 | 0 of 2,222 |
+| *KISS-Matcher, Python (replaced for run time)* | scan | 194 / 2 / 0 | 27 / 1 / 0 | 167 / 1 / 0 | 113 / 1 / 0 | 38 / 0 / 0 | 75 / 1 / 0 | 0 of 2,222 |
+| EgoNN, public weights | scan | 25 / 2 / 0 | 1 / 1 / 0 | 24 / 1 / 0 | 23 / 0 / 0 | 7 / 0 / 0 | 16 / 0 / 0 | 0 of 2,222 |
+| EGONN_FT_SCAN |
+| BTC, best configuration (`g03`) | scan | 8 / 5 / 0 | 3 / 3 / 0 | 5 / 2 / 0 | 16 / 3 / 4 | 12 / 3 / 4 | 4 / 0 / 0 | 1 of 2,222 |
+| STD, best configuration (`s3`) | scan | 4 / 0 / 0 | 0 / 0 / 0 | 4 / 0 / 0 | 2 / 0 / 0 | 0 / 0 / 0 | 2 / 0 / 0 | 0 of 2,222 |
 | Scan Context | scan | 3 / 18 / 0 | 2 / 18 / 0 | 1 / 0 / 0 | 3 / 11 / 0 | 3 / 11 / 0 | 0 / 0 / 0 | 0 of 2,222 |
-| STD | scan | 2 / 0 / 0 | 0 / 0 / 0 | 2 / 0 / 0 | 1 / 2 / 0 | 0 / 0 / 0 | 1 / 2 / 0 | 1 of 2,222 |
-| BTC | scan | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 of 2,222 |
 
-The rolling-window rows leave the queries without 40 m of walk behind them unanswered (116 tuning, 57 validation).
+Upstream STD / BTC rows on single scans (replaced): 2 / 0 / 0 and 0 on tuning, 1 / 2 / 0 and 0 on validation. **The
+fine-tuned rows have their tuning numbers on the 390 held-out queries only; they do not compare with the other tuning
+numbers. Validation is the comparison.** Their control count is held-out (390) plus validation (928). The scale-space
+rows of the first version of this report (single view 430 / 317) belong to the dropped front-end.
 
-### 3.2 Retrieval and every answer (no threshold)
+### 3.2 Sequence rows (the query and earlier views of the same walk; found / near / wrong place)
 
-Recall@N: a ranked view within 5 m (3D) of the truth; 86.4% of the queries have a viewpoint within 5 m (upper
-bound). Every answer: found / near / wrong place if every first answer is accepted. Median error of the found
-answers (validation).
+| method | cloud | tuning, all (1,294) | indoor | outdoor | validation, all (928) | indoor | outdoor | control answers (tuning + validation) |
+|---|---|---|---|---|---|---|---|---|
+| **ours, objects, growing horizon (60 m, views every 10 m)** | sub | **764 / 6 / 0** | 69 / 1 / 0 | 695 / 5 / 0 | **567 / 6 / 0** | 163 / 3 / 0 | 404 / 3 / 0 | 0 of 2,222 |
+| KISS-Matcher C++, accumulated `dense20` (submaps every 1 m over 20 m) | sub | 186 / 0 / 0 | 106 / 0 / 0 | 80 / 0 / 0 | 161 / 0 / 0 | 129 / 0 / 0 | 32 / 0 / 0 | 0 of 2,222 |
+| BEVPlace++ (public weights), accumulated `dense10` | sub | 19 / 2 / 0 | 3 / 1 / 0 | 16 / 1 / 0 | 26 / 2 / 0 | 9 / 0 / 0 | 17 / 2 / 0 | 0 of 2,222 |
+| Scan Context, accumulated `acc60` | sub | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 1 / 2 / **10** | 1 / 2 / 10 | 0 / 0 / 0 | 0 of 2,222 |
+| *ours, objects, rolling window 40 m, 4 views (replaced by the growing horizon)* | sub | 652 / 3 / 0 | 35 / 0 / 0 | 617 / 3 / 0 | 497 / 1 / 0 | 125 / 0 / 0 | 372 / 1 / 0 | 0 of 2,222 |
+| **ours, objects, growing horizon** | scan | **548 / 5 / 0** | 55 / 0 / 0 | 493 / 5 / 0 | **410 / 9 / 2** | 134 / 1 / 0 | 276 / 8 / 2 | 0 of 2,222 |
 
-| method | cloud | recall@1 / @5, tuning | recall@1 / @5, validation | every answer, tuning | every answer, validation | found: median error (m, deg) |
-|---|---|---|---|---|---|---|
-| ours, single view | sub | - | - | - | - | 0.14, 0.61 (tuning and validation) |
-| KISS-Matcher | sub | - | - | 965 / 67 / 74 | 633 / 68 / 66 | 0.10, 0.81 |
-| BEVPlace++ | sub | 31.3 / 56.0 | 32.5 / 57.3 | 596 / 93 / 605 | 444 / 99 / 385 | 0.42, 1.84 |
-| EgoNN | sub | 21.0 / 40.4 | 21.6 / 44.1 | 381 / 124 / 789 | 289 / 91 / 548 | 0.38, 1.64 |
-| Scan Context | sub | 30.1 / 36.6 | 28.1 / 36.4 | 152 / 407 / 735 | 111 / 271 / 546 | 1.29, 2.82 |
-| STD | sub | 1.7 / - | 1.4 / - | 9 / 43 / 219 | 3 / 26 / 151 | 0.65, 2.06 |
-| BTC | sub | 0.0 / - | 0.0 / - | 1 / 0 / 0 | 0 / 0 / 0 | - |
-| ours, single view | scan | - | - | - | - | 0.18, 1.04 (tuning and validation) |
-| BEVPlace++ | scan | 61.1 / 76.7 | 57.3 / 74.1 | 804 / 161 / 329 | 536 / 147 / 245 | 0.38, 1.92 |
-| KISS-Matcher | scan | - | - | 776 / 136 / 240 | 489 / 142 / 170 | 0.14, 1.56 |
-| EgoNN | scan | 30.1 / 53.7 | 32.0 / 55.7 | 410 / 140 / 744 | 331 / 122 / 475 | 0.33, 1.67 |
-| Scan Context | scan | 24.5 / 29.4 | 23.2 / 29.7 | 133 / 331 / 830 | 103 / 216 / 609 | 1.28, 2.80 |
-| STD | scan | 0.5 / - | 0.5 / - | 2 / 9 / 29 | 1 / 7 / 15 | 0.19, 2.44 |
-| BTC | scan | 0.0 / - | 0.0 / - | 0 / 0 / 0 | 0 / 0 / 0 | - |
+Choice of the accumulated variant on tuning (found at each variant's zero-wrong threshold): KISS-Matcher acc60 113,
+dense10 179, **dense20 186**; BEVPlace++ 10, **19**, 8; Scan Context 0, 0, 0 (acc60 kept). The accumulated
+variants were run with 1 s submaps only (the main row); single scans were not accumulated (time).
 
-Our method has no ranked list of views (it votes for poses in the whole map) and no "every answer" row (its
-decision is part of the method; the first hypothesis is in the precision-recall curve below).
+### 3.3 Retrieval, every answer, pose error (no threshold; validation)
 
-### 3.3 Precision-recall (place within 5 m; own and control queries)
+Recall@N: a ranked view within 5 m (3D); 86.4% of the queries have a viewpoint within 5 m (upper bound). Every
+answer: found / near / wrong place if every first answer is accepted. Error: median of the found answers.
 
-| method | cloud | maximum F1, tuning / validation | average precision, tuning / validation | recall at 100% precision, tuning / validation |
+| method | cloud | recall@1 / @5 | every answer | found: median error (m, deg) |
 |---|---|---|---|---|
-| ours, single view | sub | 0.766 / **0.780** | 0.653 / 0.683 | 38.3% / **42.1%** |
-| KISS-Matcher | sub | **0.821** / 0.779 | **0.766 / 0.712** | 33.5% / 16.8% |
-| BEVPlace++ | sub | 0.600 / 0.629 | 0.479 / 0.513 | 12.1% / 21.0% |
-| EgoNN | sub | 0.420 / 0.446 | 0.281 / 0.310 | 2.9% / 6.8% |
+| ours, objects, single view | sub | - | - | 0.16, 0.52 (tuning and validation) |
+| BEVPlace++, fine-tuned | sub | 74.7 / 82.9 | 699 / 123 / 106 | 0.40, 1.87 |
+| KISS-Matcher C++ | sub | - | 639 / 61 / 64 | 0.11, 0.82 |
+| BTC `g03` | sub | 15.2 / - | 224 / 65 / 84 | 0.16, 1.82 |
+| BEVPlace++, public | sub | 32.5 / 57.3 | 444 / 99 / 385 | 0.42, 1.84 |
+| EgoNN, public | sub | 21.6 / 44.1 | 289 / 91 / 548 | 0.38, 1.64 |
+| STD `s3` | sub | 11.6 / - | 77 / 234 / 617 | 0.60, 3.35 |
+| Scan Context | sub | 28.1 / 36.4 | 111 / 271 / 546 | 1.29, 2.82 |
+| ours, objects, single view | scan | - | - | 0.19, 0.96 (tuning and validation) |
+| BEVPlace++, fine-tuned | scan | 75.1 / 81.5 | 668 / 131 / 129 | 0.38, 1.87 |
+| BEVPlace++, public | scan | 57.3 / 74.1 | 536 / 147 / 245 | 0.38, 1.92 |
+| KISS-Matcher C++ | scan | - | 463 / 159 / 160 | 0.14, 1.62 |
+| ours, objects, growing horizon | sub | - | - | 0.25, 1.25 |
+| KISS-Matcher C++, accumulated dense20 | sub | - | **778 / 17 / 16** | 0.14, 1.00 |
+| BEVPlace++, accumulated dense10 | sub | 8.5 / 22.0 | 196 / 106 / 626 | 0.74, 2.28 |
+| Scan Context, accumulated acc60 | sub | 43.1 / 55.5 | 168 / 355 / 405 | 1.28, 2.73 |
+
+### 3.4 Precision-recall (place within 5 m; own and control queries; tuning / validation)
+
+| method | cloud | maximum F1 | average precision | recall at 100% precision |
+|---|---|---|---|---|
+| ours, objects, single view | sub | 0.638 / 0.643 | 0.483 / 0.490 | 42.7% / 39.2% |
+| BEVPlace++, fine-tuned (tuning: held-out) | sub | 0.858 / **0.844** | 0.872 / **0.829** | 62.3% / **55.7%** |
+| KISS-Matcher C++ | sub | 0.819 / 0.786 | 0.766 / 0.716 | 30.1% / 20.2% |
+| BEVPlace++, public | sub | 0.600 / 0.629 | 0.479 / 0.513 | 12.1% / 21.0% |
+| EgoNN, public | sub | 0.420 / 0.446 | 0.281 / 0.310 | 2.9% / 6.8% |
+| BTC `g03` | sub | 0.333 / 0.407 | 0.213 / 0.273 | 14.8% / 13.8% |
+| STD `s3` | sub | 0.317 / 0.255 | 0.218 / 0.157 | 5.1% / 0.1% |
 | Scan Context | sub | 0.315 / 0.306 | 0.130 / 0.134 | 0.0% / 0.1% |
-| STD | sub | 0.040 / 0.031 | 0.017 / 0.010 | 0.9% / 0.4% |
-| BTC | sub | 0.002 / 0.000 | 0.001 / 0.000 | 0.1% / 0.0% |
-| ours, single view | scan | 0.478 / 0.501 | 0.333 / 0.354 | 10.3% / 8.2% |
-| BEVPlace++ | scan | **0.722 / 0.688** | **0.660 / 0.625** | **23.6% / 32.1%** |
-| KISS-Matcher | scan | 0.704 / 0.635 | 0.624 / 0.559 | 15.1% / 21.0% |
-| EgoNN | scan | 0.419 / 0.460 | 0.292 / 0.334 | 2.1% / 12.5% |
-| Scan Context | scan | 0.258 / 0.250 | 0.092 / 0.104 | 0.0% / 0.1% |
-| STD | scan | 0.009 / 0.009 | 0.003 / 0.004 | 0.2% / 0.3% |
-| BTC | scan | 0.000 / 0.000 | 0.000 / 0.000 | 0.0% / 0.0% |
+| ours, objects, single view | scan | 0.466 / 0.471 | 0.319 / 0.325 | 12.1% / 8.7% |
+| BEVPlace++, fine-tuned (tuning: held-out) | scan | 0.830 / 0.796 | 0.831 / 0.781 | 63.6% / 35.1% |
+| BEVPlace++, public | scan | 0.722 / 0.688 | 0.660 / 0.625 | 23.6% / 32.1% |
+| KISS-Matcher C++ | scan | 0.696 / 0.631 | 0.621 / 0.548 | 15.1% / 21.6% |
+| **ours, objects, growing horizon** | sub | 0.852 / **0.905** | 0.765 / 0.843 | 63.2% / **76.4%** |
+| KISS-Matcher C++, accumulated dense20 | sub | **0.905** / 0.898 | **0.840 / 0.846** | 14.4% / 24.4% |
+| BEVPlace++, accumulated dense10 | sub | 0.221 / 0.347 | 0.120 / 0.226 | 0.7% / 3.4% |
+| Scan Context, accumulated acc60 | sub | 0.381 / 0.389 | 0.173 / 0.177 | 0.0% / 0.0% |
 
-Recall at 100% precision is the recall at the oracle threshold of each split (zero false answers on that split);
-the frozen threshold of section 3.1 is the fair operating point. Our curve uses the ratio of the decision as the
-score (section 2.3); at the ratio 3 it gives our 430 / 317 answers, all with the first hypothesis within 2 m.
+Our curves use the ratio of our decision as the score (section 2.3), from the stored objects result files (single
+view: `e2e/<split>/objects_<cloud>_B|Bc_ours_gpu_tri_comb.jsonl`; growing horizon: `e2e/seq/<split>_objects_<cloud>_
+B|Bc_win_r7grow.pkl`, L_max 60 m, d 10 m, first hypothesis within 5 m in 3D). At the ratio 3 they give our decision
+(441, 298; 770, 573 answers, all within 5 m).
 
-![Precision-recall, validation, submaps](../data/work/demos/spires_baselines/runs/pr_val_sub.png)
+![Precision-recall, single view, validation](../data/work/demos/spires_baselines/runs/pr_val_sub_single.png)
 
-[pr_val_sub.png](../data/work/demos/spires_baselines/runs/pr_val_sub.png): precision against recall, validation, 1 s
-submaps, own and control queries (BTC has no answer and no curve).
+![Precision-recall, sequence rows, validation](../data/work/demos/spires_baselines/runs/pr_val_sub_seq.png)
 
-### 3.4 Found by distance to the grid (validation, at the frozen threshold, % of the queries in the bin)
+[pr_val_sub_single.png](../data/work/demos/spires_baselines/runs/pr_val_sub_single.png),
+[pr_val_sub_seq.png](../data/work/demos/spires_baselines/runs/pr_val_sub_seq.png): precision against recall,
+validation, 1 s submaps, own and control queries.
+
+### 3.5 Found by distance to the grid (validation, at the frozen threshold, % of the queries in the bin)
 
 | method | cloud | nearest viewpoint 0-2 m (332 queries) | 2-5 m (470) | more than 5 m (126) |
 |---|---|---|---|---|
-| ours, single view | sub | 41.0 | 36.2 | 8.7 |
-| KISS-Matcher | sub | 32.5 | 31.9 | 23.0 |
-| BEVPlace++ | sub | 16.9 | 11.7 | 3.2 |
-| EgoNN | sub | 6.9 | 4.3 | 0.0 |
+| ours, objects, single view | sub | 42.8 | 31.7 | 5.6 |
+| BEVPlace++, fine-tuned | sub | 80.4 | 66.8 | 15.9 |
+| KISS-Matcher C++ | sub | 33.4 | 32.8 | 23.8 |
+| BTC `g03` | sub | 19.9 | 16.0 | 0.0 |
+| BEVPlace++, public | sub | 16.9 | 11.7 | 3.2 |
+| EgoNN, public | sub | 6.9 | 4.3 | 0.0 |
+| STD `s3` | sub | 4.8 | 3.6 | 0.0 |
 | Scan Context | sub | 3.0 | 0.0 | 0.0 |
-| ours, single view | scan | 6.6 | 4.7 | 0.8 |
-| BEVPlace++ | scan | 39.8 | 19.6 | 0.0 |
-| KISS-Matcher | scan | 14.5 | 12.8 | 4.0 |
-| EgoNN | scan | 6.0 | 0.6 | 0.0 |
+| KISS-Matcher C++, accumulated dense20 | sub | 12.7 | 17.7 | 28.6 |
+| ours, objects, single view | scan | 6.9 | 6.6 | 0.8 |
+| BEVPlace++, fine-tuned | scan | 76.8 | 61.3 | 11.1 |
+| BEVPlace++, public | scan | 39.8 | 19.6 | 0.0 |
+| KISS-Matcher C++ | scan | 14.5 | 13.0 | 4.0 |
 
-STD and BTC stay below 1% in every bin. The rolling-window rows are not split here (their per-query files hold no
-distance; their totals are in section 3.1).
+### 3.6 Time per query and map cost
 
-### 3.5 Time per query and map cost
+TIMING_PENDING
 
-Workstation: NVIDIA GeForce RTX 5090, AMD Ryzen 7 9800X3D (8 cores, 16 threads). **The processor was shared with
-other work during all runs (load average 35-73 on 16 threads)**: the processor times are upper bounds and vary by a
-factor of up to 2 between runs of the same method (for example EgoNN 0.6-2.1 s per query). Graphics-processor rows
-(BEVPlace++) ran under the exclusive lock; their BEV image is made on the processor. Median per query, tuning runs,
-own site (ms):
-
-| method | cloud | descriptor | retrieval | pose | whole call | map build per site, CC / KC / OQ (s) | map kept for localisation, CC / KC / OQ |
-|---|---|---|---|---|---|---|---|
-| ours, single view | sub | front-end: scale space on the graphics processor, 82 ms per submap (round 1 value; the selective variant was not timed again) | engine 1.25 (vote, groups, decision) | in the engine | about 83 | 33 / 21 / 14 (virtual submaps and detector) | 0.24 / 0.16 / 0.17 MB landmarks; engine files (quads and triples) 11.2 / 8.2 / 9.8 MB |
-| ours, rolling window | sub | as above, once per view | engine 2.3 (tuning) / 2.5 (validation) | in the engine | about 85 | as above | as above |
-| KISS-Matcher | sub | features of query and map in every call | - | - | 3,826 (processor, 8 threads) | 27 / 17 / 5 (join and thin the views) | 46.6 / 28.4 / 27.6 MB (map points) |
-| BEVPlace++ | sub | 34.2 (BEV image, network) | 0.1 | 1.0 | 36.1 | 8.2 / 3.4 / 2.2 | 54.1 / 38.5 / 23.5 MB |
-| EgoNN | sub | 695 (processor, 8 threads) | 0.1 | 3.4 | 699 | 537 / 269 / 114 (processor) | 24.5 / 14.8 / 9.1 MB |
-| Scan Context | sub | 8.0 | 0.1 | 4.6 | 13.0 | 3.2 / 1.6 / 1.4 | 1.7 / 1.0 / 0.6 MB |
-| STD | sub | - | - | - | 21.0 (whole native call) | 7.7 + 3.6 / 2.3 + 3.3 / 1.6 + 3.1 (clouds + descriptors) | 207,987 / 155,835 / 151,926 descriptors |
-| BTC | sub | - | - | - | 10.9 | 8.2 + 5.3 / 2.9 + 2.8 / 1.4 + 1.4 | 56,427 / 33,144 / 44,167 descriptors |
-| ours, single view | scan | 55 ms per scan (round 1 value) | engine 1.00 | in the engine | about 56 | 27 / 18 / 11 | 0.15 / 0.09 / 0.09 MB landmarks; 4.6 / 3.1 / 4.3 MB engine files |
-| KISS-Matcher | scan | features of query and map in every call | - | - | 1,938 (processor, 8 threads) | 14 / 2.4 / 1.9 | 36.7 / 22.3 / 20.3 MB (map points) |
-| BEVPlace++ | scan | 18.6 | 0.1 | 0.9 | 19.8 | 9.8 / 2.0 / 1.1 | 48.7 / 34.7 / 20.7 MB |
-| EgoNN | scan | 802 | 0.1 | 4.8 | 808 | 487 / 224 / 135 | 24.5 / 14.8 / 9.1 MB |
-| Scan Context | scan | 3.4 | 0.1 | 6.7 | 11.1 | 1.8 / 1.4 / 0.7 | 1.7 / 1.0 / 0.6 MB |
-| STD | scan | - | - | - | 3.9 | 1.3 + 2.1 / 0.7 + 2.2 / 0.4 + 0.8 | 81,156 / 44,740 / 69,019 descriptors |
-| BTC | scan | - | - | - | 3.9 | 2.5 + 1.9 / 1.1 + 1.1 / 1.3 + 0.6 | 23,293 / 14,970 / 21,714 descriptors |
-
-Our map build times and sizes are those of section 12.2 of the report (one process; virtual views on the graphics
-processor). The 1 s submap itself (GICP of 10 scans) is an input of every method and is not timed here.
-
-### 3.6 Checks of the set-up (tuning data only)
+### 3.7 Checks of the set-up and the search (tuning data only)
 
 - **Scan Context**: a map view turned by 30 deg and moved by 1.12 m, given as a query: the right view first and the
   yaw within 0.1 deg (3 of 3 views).
@@ -471,8 +477,19 @@ processor). The 1 s submap itself (GICP of 10 scans) is an input of every method
   map submap is returned for STD 5 of 30, BTC 0 of 30 (single scans 0 and 0; with the other published configurations
   0 and 0). The pipeline works (an identical cloud is found with the right pose), but the released configurations do
   not recognise hand-held QT64 clouds a few metres apart, even from the same sensor.
+- **STD / BTC search** (round 2; tuning submaps, 27 configurations per method; all rows in `runs/search_tune.md`; found
+  / near / wrong at each configuration's zero-wrong threshold). STD: upstream 7 / 10 / 0; best of stage 1 `g22`
+  (plane voxel 2 m, ds 0.25 m, 500 corners, sides 2-50 m) 45 / 8 / 0; stage 2 on it `s3` (candidates 100, rough
+  threshold 0.03) 66 / 0 / 0 (`s2` 66 / 9 / 0); 12 configurations with plane voxel 0.5 m or 1 m found 0-12. BTC:
+  upstream 1 / 0 / 0; `g03` (plane voxel 0.5 m, ds 0.1 m, 500 corners, sides 1-30 m) 189 / 2 / 0, `g18` (voxel 2 m,
+  ds 0.1 m, 100 corners, sides 2-50 m) 176 / 0 / 0, `g02` 148 / 0 / 0; stage 2 adds nothing (`s1` 189, `s2` 73,
+  `s3` 77). The fine input voxel (0.1 m) is the main gain for BTC.
+- **BEVPlace++ fine-tuning** (held-out recall@1 within 5 m, 390 queries x 2 clouds): released weights 0.473; epoch 1
+  0.610, 7 0.685, 20 0.730, **36 0.736 (kept)**, 40 0.724. Training anchors with a positive view within 5 m: 1,568
+  of 1,808 (both clouds); GPU 0.9 h (20-epoch run) + 2.4 h (40-epoch run).
+- EGONN_PENDING
 
-### 3.7 Reading
+### 3.8 Reading
 
 1. **1 s submaps, single view, at each method's zero-wrong threshold, ours finds the most on validation** (317
    against KISS-Matcher 287, BEVPlace++ 115, EgoNN 43, Scan Context 10, STD 3, BTC 0) **but not on tuning**
