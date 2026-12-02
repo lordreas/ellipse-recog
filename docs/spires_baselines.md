@@ -36,7 +36,11 @@ the tuning walks) and frozen before its one validation run.
 - **Ours is better** at zero wrong places and zero control answers: no baseline row reaches our growing horizon (567)
   without a wrong place or a control answer on validation, and ours has the highest recall at 100% precision of the
   sequence rows (76.4%).
-- TIMING_SUMMARY
+- **Time per query** (idle; section 3.6): ours 196 ms on a submap (object detection 194 ms on the processor,
+  engine 2.0 ms), 201 ms with the growing horizon (engine 2.8 ms); BEVPlace++ 25 ms, EgoNN on the graphics processor
+  30 ms, KISS-Matcher with stored map features 232 ms (1,132 ms on the accumulated cloud), BTC 63 ms, STD 83 ms, Scan
+  Context 11 ms; plus the common submap build (157 ms). On single scans ours takes 23 ms. **The learned baselines
+  are 6-8 times faster per submap than our front-end; our engine (2-3 ms) is not the cost.**
 - **Also in round 2**: KISS-Matcher with the map features computed once (C++ server; the answers agree with the Python
   package within its own run-to-run variation); a bounded search for STD (27 configurations; 7 to 66 found on
   tuning) and BTC (1 to 189); fine-tuning of BEVPlace++ (held-out recall@1 0.47 to 0.74, 3.3 h GPU) and EgoNN (0.23
@@ -491,7 +495,45 @@ validation, 1 s submaps, own and control queries.
 
 ### 3.6 Time per query and map cost
 
-TIMING_PENDING
+Idle timings (section 2.5 item 5; `timing.py`, `timing_all.sh`; summary `runs/timing/summary.md`). Workstation: NVIDIA
+GeForce RTX 5090, AMD Ryzen 7 9800X3D (8 cores, 16 threads). The same 120 tuning queries (the first 40 of each site),
+three runs, the run with the median total; median per query in ms. First pass started on 2026-12-02 at 23:20 at a
+load average of 0.86 (submap build and our rows, measured at a 1-minute load of 2.2-2.9 including the job itself);
+other jobs on the machine raised the load to 10-52 during its baseline rows, so the baseline rows were measured
+again in a second pass (start 23:49, load 0.61, no other job; the 1-minute load at the end of a row, 1-14, includes
+the decay of the previous row, because KISS-Matcher uses all 16 threads). The first pass is kept in
+`runs/timing_pass1/`. Graphics-processor rows under the exclusive lock. Fine-tuned rows have the same network and the
+same time as the public ones.
+
+| row | cloud | accumulation | descriptor / front-end | retrieval | pose / engine | total per query | map build per site, CC / KC / OQ (s) | map kept for localisation, CC / KC / OQ |
+|---|---|---|---|---|---|---|---|---|
+| ours, objects, single view | sub | - | 193.6 (object detection, processor) | engine 2.0 (vote, groups, decision; graphics processor) | in the engine | **195.6** | 24 / 15 / 11 | 0.37 / 0.35 / 0.34 MB landmarks; 16.8 / 22.4 / 19.5 MB engine files |
+| ours, objects, growing horizon | sub | - | 197.9 (the query's own detection; earlier views were detected as the walk went) | engine 2.8 | in the engine | **200.7** | as above | as above |
+| BEVPlace++ (public or fine-tuned) | sub | - | 20.3 | 0.06 | 0.49 | 24.5 | 8.2 / 3.4 / 2.2 | 54.1 / 38.5 / 23.5 MB |
+| EgoNN, graphics processor (public or fine-tuned) | sub | - | 23.4 | 0.05 | 3.1 | 30.2 | 8.9 / 5.4 / 3.4 | 24.5 / 14.8 / 9.1 MB |
+| KISS-Matcher C++ | sub | - | 39.1 (query features) | 162.9 (matching against the stored map features) | 19.2 (pruning, solver) | 231.8 | 27 / 17 / 5 (join, thin) + 3.4 / 2.0 / 1.9 (map features at start) | 46.6 / 28.4 / 27.6 MB map points |
+| BTC `g03` | sub | - | - | - | - | 63.2 (native 47.8) | 13.8 + 19.8 / 8.7 + 11.9 / 2.5 + 5.8 | 205,421 / 102,131 / 143,911 descriptors |
+| STD `s3` | sub | - | - | - | - | 83.1 (native 68.5) | 10.1 + 3.8 / 7.2 + 2.4 / 4.5 + 1.1 | 483,206 / 362,008 / 367,836 descriptors |
+| Scan Context | sub | - | 4.7 | 0.04 | 2.8 | 11.1 | 3.2 / 1.6 / 1.4 | 1.7 / 1.0 / 0.6 MB |
+| KISS-Matcher C++, accumulated dense20 | sub | 320.6 | 160.6 | 609.8 | 22.1 | 1,132 | as KISS-Matcher | as KISS-Matcher |
+| BEVPlace++, accumulated dense10 | sub | 161.4 | 58.0 | 0.11 | 0.63 | 231.8 | as BEVPlace++ | as BEVPlace++ |
+| Scan Context, accumulated acc60 | sub | 68.3 | 19.6 | 0.12 | 2.9 | 97.2 | as Scan Context | as Scan Context |
+| ours, objects, single view | scan | - | 21.6 | engine 1.5 | in the engine | **23.1** | 8 / 5 / 4 | 0.35 / 0.30 / 0.26 MB; 14.8 / 18.7 / 13.8 MB |
+| ours, objects, growing horizon | scan | - | 21.6 | engine 2.0 | in the engine | **23.6** | as above | as above |
+| BEVPlace++ | scan | - | 13.5 | 0.06 | 0.48 | 15.3 | 9.8 / 2.0 / 1.1 | 48.7 / 34.7 / 20.7 MB |
+| EgoNN, graphics processor | scan | - | 16.6 | 0.05 | 2.6 | 20.7 | 6.7 / 3.6 / 2.2 | 24.5 / 14.8 / 9.1 MB |
+| KISS-Matcher C++ | scan | - | 8.9 | 86.1 | 4.9 | 101.8 | 14 / 2.4 / 1.9 + start | 36.7 / 22.3 / 20.3 MB |
+| BTC `g03` | scan | - | - | - | - | 9.5 | 2.8 + 21.2 / 1.6 + 2.4 / 0.5 + 3.0 | 93,514 / 39,040 / 63,802 descriptors |
+| STD `s3` | scan | - | - | - | - | 9.8 | 2.5 + 2.6 / 2.7 + 1.0 / 0.8 + 0.8 | 167,450 / 85,568 / 153,375 descriptors |
+| Scan Context | scan | - | 1.3 | 0.03 | 2.8 | 5.2 | 1.8 / 1.4 / 0.7 | 1.7 / 1.0 / 0.6 MB |
+
+Common to every submap row and not in the totals: **the submap build, 157.4 ms** (the GICP chain of the 10 scans of
+1 s, scans already in memory; in a stream only one registration per new scan is needed), and for the baselines the
+0.05 m voxel grid of the submap (33.2 ms). Totals of the baselines include their input preparation (levelling,
+operator removal: 1-4 ms). EgoNN on the processor (public weights, first round): 0.25-1.2 s per query under load.
+Our map build: the virtual views (graphics processor) and the detector on each, one process (section 12.2 of the
+bench report); engine files hold the map tuples of both methods (quads and triples).
+
 
 ### 3.7 Checks of the set-up and the search (tuning data only)
 
@@ -551,7 +593,10 @@ TIMING_PENDING
    3 control answers); it stays below the fine-tuned BEVPlace++ on submaps and finds more than our single view on
    single scans (324 against 55) but with wrong places. On the GPU it takes about 25 ms per query (processor: 0.3-1.2
    s).
-8. TIMING_READING
+8. **Run time**: our cost is the object detection (194 ms per submap on the processor); the engine needs 2.0 ms
+   (single view) and 2.8 ms (growing horizon). BEVPlace++ (25 ms) and EgoNN on the graphics processor (30 ms) are
+   faster per submap, KISS-Matcher with stored map features takes about as long as ours (232 ms) and 1.1 s on the
+   accumulated cloud. On single scans ours (23 ms) is in the range of BEVPlace++ (15 ms) and EgoNN (21 ms).
 
 ## 4. Open decisions
 
@@ -615,3 +660,14 @@ MinkowskiEngine, KISS-Matcher with stored map features, the STD / BTC search, id
     PY=<WORK_ROOT>/demos/spires_baselines/env/kiss/bin/python CLOUDS=sub scripts/spires_baselines/chain.sh tune cpu kiss
     env -u PYTHONPATH <main checkout>/.venv/bin/python scripts/spires_baselines/evaluate.py thresholds
     # validation once, with the frozen thresholds: chain.sh val ...; then evaluate.py tables
+    # round 2
+    scripts/spires_baselines/env_kiss_cpp.sh; scripts/spires_baselines/env_me_gpu.sh
+    $J views_tune cpu prepare.py views --split tune --workers 5                     # then --split val
+    scripts/spires_baselines/search.sh "$(printf 'g%02d ' $(seq 0 23))"             # then NATIVE_BEST_STD=g22 ... "s1 s2 s3" std
+    CLOUDS=sub ACCS="acc60 dense10 dense20" scripts/spires_baselines/chain.sh tune cpu sc   # also bevplace (shared), kiss_cpp
+    $J bev_finetune40 shared bev_finetune.py --epochs 40 --lr 1e-5
+    PY=<env/me_gpu python> EGONN_DEVICE=cuda EGONN_WEIGHTS=<egonn_ft/model_best.pth> scripts/spires_baselines/chain.sh tune shared egonn_ft
+    evaluate.py thresholds --rows kiss_cpp std@s3 btc@g03 bevplace_ft egonn_ft sc:acc60 bevplace:dense10 kiss_cpp:dense20
+    evaluate.py tables --rows kiss_cpp bevplace bevplace_ft egonn egonn_ft sc std@s3 btc@g03 --out _single
+    evaluate.py tables --rows kiss_cpp:dense20 bevplace:dense10 sc:acc60 --out _seq --ours grow
+    scripts/spires_baselines/timing_all.sh                                           # BASE_ONLY=1: baseline rows again

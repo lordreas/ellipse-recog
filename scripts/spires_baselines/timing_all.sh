@@ -10,19 +10,21 @@ log="$main/data/work/demos/spires_baselines/logs/timing_all.log"
 start=$(date +%s)
 while :; do
   l1=$(cut -d' ' -f1 /proc/loadavg)
-  ours=$(pgrep -fc "run.py --method|bev_finetune.py|egonn_finetune.py|prepare.py" || true)
+  ours=$(pgrep -fc "python[0-9.]* [^ ]*(run.py --method|bev_finetune.py|egonn_finetune.py|prepare.py)" || true)
   if awk "BEGIN{exit !($l1 < 1.0)}" && [ "$ours" = 0 ]; then break; fi
-  if [ $(( $(date +%s) - start )) -gt 10800 ]; then echo "busy after 3 h: load $l1, our jobs $ours; measuring anyway" >> "$log"; break; fi
+  if [ $(( $(date +%s) - start )) -gt ${WAIT_S:-10800} ]; then echo "busy after 3 h: load $l1, our jobs $ours; measuring anyway" >> "$log"; break; fi
   sleep 60
 done
 echo "start $(date) load $(cat /proc/loadavg)" >> "$log"
 T() { "$here/job.sh" "timing_$1" "$2" timing.py "${@:3}" >> "$log" 2>&1; }
 export OMP_NUM_THREADS=8
+if [ "${BASE_ONLY:-0}" != 1 ]; then          # BASE_ONLY=1: the baseline rows again (first pass under others' load)
 T submap cpu submap
 T ours_sub exclusive ours --cloud sub
 T ours_scan exclusive ours --cloud scan
 T ours_sub_grow exclusive ours --cloud sub --grow
 T ours_scan_grow exclusive ours --cloud scan --grow
+fi
 for c in sub scan; do
   T "sc_$c" cpu base --method sc --cloud "$c"
   NATIVE_BEST_STD=g22 T "std_$c" cpu base --method std@s3 --cloud "$c"
