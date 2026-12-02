@@ -23,7 +23,8 @@ from common import B
 PLACE_M, FOUND_M, FOUND_DEG, WRONG_M = 5.0, 2.0, 5.0, 15.0
 METHODS = ('sc', 'std', 'btc', 'bevplace', 'egonn', 'kiss')
 NAMES = {'sc': 'Scan Context', 'std': 'STD', 'btc': 'BTC', 'bevplace': 'BEVPlace++', 'egonn': 'EgoNN', 'kiss': 'KISS-Matcher',
-         'ours': 'ours (single view)', 'ours_win': 'ours (rolling window, 4 submaps)'}
+         'ours': 'ours (single view)', 'ours_win': 'ours (rolling window, 4 submaps)',
+         'ours_grow': 'ours (growing horizon, 60 m)'}
 OURS = B.OUT / 'e2e'
 THR = C.RUNS / 'thresholds.json'
 
@@ -174,8 +175,31 @@ def baseline_pr(split, m, cloud):
     return pr_curve(s.astype(float), c, len(own))
 
 
-def ours_pr(split, cloud='sub'):
-    f = ours_frame(split, cloud)
+def ours_grow_frame(split: str, cloud: str = 'sub', det: str = 'ss_tsdf@D030') -> pd.DataFrame:
+    """Our growing horizon (spires_tls_bench.md section 16; L_max 60 m, d 10 m): first hypothesis of every query from
+    e2e/seq/<split>_<det>_<cloud>_<B|Bc>_win_r7grow.pkl; score as ours_frame; correct = within 5 m (3D)."""
+    T = truth()
+    rows = []
+    for form in ('B', 'Bc'):
+        d = pd.read_pickle(OURS / 'seq' / f'{split}_{det}_{cloud}_{form}_win_r7grow.pkl')
+        d = d[(d['L'] == 60.0) & (d['d'] == 10.0)]
+        cnt = pd.to_numeric(d['count'], errors='coerce')
+        far = pd.to_numeric(d['count_far'], errors='coerce').fillna(0)
+        nfa = pd.to_numeric(d['log10_nfa'], errors='coerce')
+        sc = np.where(cnt.notna() & (cnt > 0) & (nfa < -2), cnt / np.maximum(far, 1), np.nan)
+        ok = []
+        for r in d.itertuples():
+            if form == 'Bc' or not isinstance(r.t, list):
+                ok.append(False)
+                continue
+            ok.append(np.linalg.norm(np.asarray(r.t) - T[r.uid][:3, 3]) <= PLACE_M)
+        rows.append(pd.DataFrame(dict(uid=d['uid'].to_numpy(), form='own' if form == 'B' else 'control', score=sc,
+                                      correct=np.asarray(ok), accepted=d['accepted'].to_numpy())))
+    return pd.concat(rows, ignore_index=True)
+
+
+def ours_pr(split, cloud='sub', grow=False):
+    f = ours_grow_frame(split, cloud) if grow else ours_frame(split, cloud)
     own = f['form'] == 'own'
     return pr_curve(f['score'].to_numpy(float), (f['correct'] & own).to_numpy(), int(own.sum()))
 
@@ -255,7 +279,8 @@ def cmd_tables(a):
         out += ['', '## Precision-recall (place within 5 m; own and control queries)', '',
                 '| method | cloud | maximum F1 | average precision | recall at 100% precision |', '|---|---|---|---|---|']
         for cloud in ('scan', 'sub'):
-            prs[('ours', cloud)] = ours_pr(split, cloud)
+            key = 'ours_grow' if a.ours == 'grow' else 'ours'
+            prs[(key, cloud)] = ours_pr(split, cloud, grow=a.ours == 'grow')
         for (m, cloud), v in prs.items():
             if v is None:
                 continue
@@ -313,12 +338,12 @@ def plot_pr(prs, split, cloud='sub', out=''):
             continue
         _, prec, rec, _ = v
         ax.plot(np.r_[0, rec], np.r_[prec[0] if len(prec) else 1, prec], label=name(m), lw=1.6,
-                color='black' if m == 'ours' else None)
+                color='black' if m.startswith('ours') else None)
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1.02)
     ax.set_xlabel('recall')
     ax.set_ylabel('precision')
-    ax.set_title(f'Precision-recall, 1 s submaps, {"validation" if split == "val" else "tuning"}')
+    ax.set_title(f'Precision-recall, {"sequence rows" if "seq" in out else "single view"}, 1 s submaps, {"validation" if split == "val" else "tuning"}')
     ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.13), ncol=3, frameon=False)
     ax.grid(alpha=0.3)
     fig.tight_layout()
@@ -372,6 +397,7 @@ def main():
     ap.add_argument('--splits', nargs='+', default=['tune', 'val'])
     ap.add_argument('--rows', nargs='+', default=[], help="row names, e.g. kiss_cpp sc:acc60 bevplace_ft")
     ap.add_argument('--out', default='', help='suffix of the table and figure files')
+    ap.add_argument('--ours', default='single', choices=['single', 'grow'], help='our row in the precision-recall')
     a = ap.parse_args()
     ROWS = a.rows
     {'thresholds': cmd_thresholds, 'tables': cmd_tables, 'ours': cmd_ours, 'search': cmd_search}[a.cmd](a)

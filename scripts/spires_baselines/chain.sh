@@ -10,7 +10,11 @@ for m in "$@"; do
   for cloud in $clouds; do
     for form in own control; do
       extra=(); [ "$form" = control ] && extra=(--control)
-      "$here/job.sh" "${m}_${split}_${cloud}_${form}" "$mode" run.py --method "$m" --split "$split" --cloud "$cloud" "${extra[@]}" | tail -n 1
+      for acc in ${ACCS:-none}; do                       # round 2: ACCS="acc60 dense10 dense20" (accumulated)
+        a2=(); [ "$acc" != none ] && a2=(--acc "$acc")
+        "$here/job.sh" "${m}_${split}_${cloud}_${form}_${acc}" "$mode" run.py --method "$m" --split "$split" \
+          --cloud "$cloud" "${extra[@]}" "${a2[@]}" | tail -n 1
+      done
     done
   done
 done

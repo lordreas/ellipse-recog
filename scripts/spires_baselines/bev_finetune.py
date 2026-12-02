@@ -94,7 +94,7 @@ def to_tensor(imgs, rotate: bool, rng):
     return x[:, None].repeat(1, 3, 1, 1)
 
 
-def describe(net, imgs, bs=64):
+def describe(net, imgs, bs=16):
     import torch
     net.eval()
     g = []
@@ -174,17 +174,21 @@ def main():
                 imgs_q.append(D[f'q_{cloud}'][i])
                 imgs_p.append(D[f'v_{cloud}'][rng.choice(pos)])
                 imgs_n.extend(D[f'v_{cloud}'][hard])
-            x = torch.cat([to_tensor(imgs_q, True, rng), to_tensor(imgs_p, True, rng), to_tensor(imgs_n, True, rng)])
-            g = net(x)[2]
-            nb = len(batch)
-            gq_, gp_, gn_ = g[:nb], g[nb:2 * nb], g[2 * nb:].view(nb, N_NEG, -1)
-            dpos = torch.sqrt(((gq_ - gp_) ** 2).sum(1))
-            dneg = torch.sqrt(((gq_[:, None] - gn_) ** 2).sum(2))
-            loss = F.relu(dpos[:, None] - dneg + MARGIN).max(1).values.sum() / a.batch
+            # one anchor (query, positive, 10 negatives) per forward pass, gradients summed over the batch of 4: the
+            # same loss as upstream with less graphics memory (the GPU is shared; BatchNorm sees 12 images per pass)
             opt.zero_grad()
-            loss.backward()
+            total = 0.0
+            for k in range(len(batch)):
+                x = torch.cat([to_tensor(imgs_q[k:k + 1], True, rng), to_tensor(imgs_p[k:k + 1], True, rng),
+                               to_tensor(imgs_n[k * N_NEG:(k + 1) * N_NEG], True, rng)])
+                g = net(x)[2]
+                dpos = torch.sqrt(((g[0] - g[1]) ** 2).sum())
+                dneg = torch.sqrt(((g[0][None] - g[2:]) ** 2).sum(1))
+                loss = F.relu(dpos - dneg + MARGIN).max() / a.batch
+                loss.backward()
+                total += float(loss)
             opt.step()
-            losses.append(float(loss))
+            losses.append(total)
         r = recall_hold(net, D)
         log.append(dict(epoch=ep, loss=float(np.mean(losses)), recall_hold=r, s=time.time() - t_start))
         print(f'epoch {ep}: loss {np.mean(losses):.4f}, held-out recall@1 {r:.4f} ({time.time() - t_start:.0f} s)',
