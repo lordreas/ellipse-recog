@@ -26,6 +26,7 @@ NAMES = {'sc': 'Scan Context', 'std': 'STD', 'btc': 'BTC', 'bevplace': 'BEVPlace
          'ours': 'ours (single view)', 'ours_win': 'ours (rolling window, 4 submaps)',
          'ours_grow': 'ours (growing horizon, 60 m)'}
 OURS = B.OUT / 'e2e'
+OURS_DET = 'objects'          # lead decision of 2026-12-02 evening (the scale space ss_tsdf@D030 is dropped)
 THR = C.RUNS / 'thresholds.json'
 
 
@@ -120,7 +121,7 @@ def cmd_thresholds(a):
 
 
 # ---- ours (stored result files of docs/spires_tls_bench.md) ----------------------------------------------------------
-def ours_frame(split: str, cloud: str = 'sub', det: str = 'ss_tsdf@D030') -> pd.DataFrame:
+def ours_frame(split: str, cloud: str = 'sub', det: str = OURS_DET) -> pd.DataFrame:
     """Score = count / max(count far, 1) of the first hypothesis where log10 NFA < -2 (else none); correct place =
     first hypothesis within 5 m (horizontal, as stored); control: every answer is false."""
     rows = []
@@ -175,7 +176,7 @@ def baseline_pr(split, m, cloud):
     return pr_curve(s.astype(float), c, len(own))
 
 
-def ours_grow_frame(split: str, cloud: str = 'sub', det: str = 'ss_tsdf@D030') -> pd.DataFrame:
+def ours_grow_frame(split: str, cloud: str = 'sub', det: str = OURS_DET) -> pd.DataFrame:
     """Our growing horizon (spires_tls_bench.md section 16; L_max 60 m, d 10 m): first hypothesis of every query from
     e2e/seq/<split>_<det>_<cloud>_<B|Bc>_win_r7grow.pkl; score as ours_frame; correct = within 5 m (3D)."""
     T = truth()
@@ -310,7 +311,7 @@ def falloff(split: str, thr: dict) -> list[str]:
     out.append('| queries | | ' + ' | '.join(str(n) for n in counts) + ' |')
     rows = []
     for cloud in ('scan', 'sub'):
-        p = OURS / split / f'ss_tsdf@D030_{cloud}_B_ours_gpu_tri_comb.jsonl'
+        p = OURS / split / f'{OURS_DET}_{cloud}_B_ours_gpu_tri_comb.jsonl'
         d = pd.DataFrame([json.loads(x) for x in p.read_text().splitlines() if x.strip()])
         f = d['est'].notna() & (pd.to_numeric(d['te']) <= FOUND_M) & (pd.to_numeric(d['re']) <= FOUND_DEG)
         rows.append(('ours', cloud, dict(zip(d['uid'], f))))

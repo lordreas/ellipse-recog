@@ -21,7 +21,7 @@ import common as C
 from common import B
 
 OUT = C.RUNS / os.environ.get('TIMING_DIR', 'timing')
-DET = 'ss_tsdf@D030'
+DET = 'objects'                 # lead decision of 2026-12-02 evening: objects front-end only
 REPS = 3
 
 
