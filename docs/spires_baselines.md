@@ -333,6 +333,14 @@ epochs ended at its last epoch, 0.730, and was replaced by the 40-epoch run). Th
 tuning queries and their control queries): single scan 21 inliers, submap 18; held-out at the threshold 249 / 9 / 0
 and 257 / 11 / 0 (released weights on the same 390 queries at their own thresholds: 106 / 1 / 0 and 65 / 1 / 0).
 
+EgoNN fine-tuned (written 2026-12-02, 22:25): graphics-processor build of MinkowskiEngine (user-space g++ 12.4 from
+conda-forge, one-line patch of `coordinate_map_gpu.cuh`; GPU and processor descriptors agree within 3e-7), 160 epochs
+(the authors' count), learning rate 1e-4 (authors 1e-3), EgoNN's own pairs (positive view within 2 m, negative beyond
+10 m; 301 of 904 training queries per cloud have a view within 2 m), global and local losses; best epoch 133 by
+held-out recall@1 (0.690; public weights 0.231); 4.6 h of graphics processor. Thresholds from the held-out part:
+single scan 66 inliers, submap 73; held-out at the threshold 157 / 11 / 0 and 63 / 2 / 0 (public weights on the same
+390 queries: 12 / 2 / 0 and 13 / 0 / 0).
+
 ### 3.1 Single-view rows: found / near / wrong place at the frozen threshold
 
 Found = within 2 m and 5 deg; wrong place = beyond 15 m; near = between. **Our rows are those of the objects
@@ -491,33 +499,34 @@ TIMING_PENDING
 
 ### 3.8 Reading
 
-1. **1 s submaps, single view, at each method's zero-wrong threshold, ours finds the most on validation** (317
-   against KISS-Matcher 287, BEVPlace++ 115, EgoNN 43, Scan Context 10, STD 3, BTC 0) **but not on tuning**
-   (KISS-Matcher 474 against our 430). With every answer accepted, KISS-Matcher finds 965 and 633: its inlier count
-   separates right from wrong less well than our decision (one wrong place on tuning at 44 inliers sets its
-   threshold). Every thresholded row has 0 control answers except STD on single scans (1); STD gives 4 wrong places on
-   validation with its frozen threshold.
-2. **KISS-Matcher is better than ours indoors and far from the grid**: indoors 122 / 117 found (tuning / validation)
-   against our 4 / 54; beyond 5 m from a viewpoint 23% against 9% (validation). Its found positions are more precise
-   and its rotations less (median 0.10 m and 0.81 deg on validation against our 0.14 m and 0.61 deg on tuning and
-   validation together). Ours is better outdoors (263 against 170 on validation) and at 100%
-   precision (42.1% against 16.8% recall). It costs 3.8-4.6 s per query on the processor, about 50 times our
-   front-end and engine together, because the released interface computes the features of the whole site map in
-   every call; with stored map features it would be faster (not measured).
-3. **BEVPlace++ and KISS-Matcher are better than ours on single scans**: BEVPlace++ 333 / 224 found, KISS-Matcher
-   194 / 113, ours 58 / 45 (tuning / validation); BEVPlace++ has recall@1 of 57-61% at 5 m, the best retrieval of
-   all rows. On submaps it finds less (152 / 115) than on single scans; the cause was not measured.
-   Our rolling window over single scans (459 / 316, a sequence of 4 views over 40 m) finds more than its single-scan
-   row, but that compares a sequence with a single view.
-4. **Retrieval alone is limited by the grid**: a method that answers with the pose of a view (Scan Context) can be
-   found only near a viewpoint (35% of the queries are within 2 m of one); its found answers have a median error of
-   1.3 m. Methods with a relative pose (BEVPlace++, EgoNN, KISS-Matcher, ours) find answers 2-5 m from a viewpoint as
-   well (section 3.4).
-5. **STD and BTC, the triangle-hashing methods closest to ours, fail on this task** with their released
-   configurations; the checks (section 3.6) show that they fail already hand-held against hand-held a few metres
-   apart, so the TLS map is not the only cause.
-6. EgoNN (weights from car LiDARs) retrieves 21-32% within 5 m but its RANSAC inlier count does not separate right
-   from wrong (23-75 found at the threshold).
+1. **Single view, 1 s submaps, validation, at each method's frozen zero-wrong threshold: the fine-tuned BEVPlace++
+   finds about twice as many as ours** (601 / 36 / 5 against our 298 / 0 / 0), **but with 5 wrong places and 1
+   control answer**: the threshold chosen on the held-out tuning part (0 wrong there) did not hold on the validation
+   walks. Its precision-recall curve lies above ours (maximum F1 0.844 against 0.643, recall at 100% precision 55.7%
+   against 39.2%). Its found poses are less precise (0.40 m, 1.9 deg against 0.16 m, 0.5 deg). With public weights it
+   finds 115.
+2. **KISS-Matcher (C++, stored map features) finds as many as ours on validation submaps** (295 / 3 / 0 against
+   298 / 0 / 0) and more on tuning (501 against 440). It is better **indoors** (119 against 23 on validation; 128
+   against 3 on tuning) and far from the grid (24% found beyond 5 m from a viewpoint against 6%); ours is better
+   outdoors (275 against 176). Its maximum F1 is higher (0.786 against 0.643), its recall at 100% precision lower
+   (20.2% against 39.2%). Its answers with the stored map features agree with the Python package within the
+   package's own run-to-run variation (section 3.7).
+3. **Single scans: three baselines are better than ours** (validation 55): BEVPlace++ fine-tuned 557 (16 wrong, 3
+   control answers), BEVPlace++ public 224 (0 wrong), KISS-Matcher 114 (0 wrong).
+4. **Sequence rows (submaps): our growing horizon finds the most at zero wrong** (567 / 6 / 0 against KISS-Matcher
+   accumulated 161 / 0 / 0, BEVPlace++ accumulated 26, Scan Context accumulated 1 with 10 wrong places), and has the
+   highest recall at 100% precision (76.4% against 24.4%). **KISS-Matcher on the accumulated cloud is close to ours on
+   the curve** (maximum F1 0.898 against 0.905, average precision 0.846 against 0.843 on validation; on tuning its F1
+   is higher, 0.905 against 0.852) and finds 778 of 928 with every answer accepted, but its inlier count gives
+   confident wrong answers (a threshold of 97 inliers is needed for zero wrong on tuning). Accumulation helps neither
+   BEVPlace++ nor Scan Context: their descriptors of the map views do not match a 20-60 m accumulated cloud.
+5. **The fine-tuned BEVPlace++ single view (601, 5 wrong) finds more than our growing horizon (567, 0 wrong)**; at
+   zero wrong places and zero control answers on validation, ours stays ahead.
+6. **The STD / BTC search helps BTC** (validation submaps 0 to 141 / 3 / 1; tuning 1 to 189) through a finer input
+   voxel (0.1 m), and STD a little (3 to 33 / 0 / 1). Both give a wrong place on validation with their frozen
+   thresholds. They stay below ours, KISS-Matcher and the fine-tuned BEVPlace++.
+7. EGONN_READING
+8. TIMING_READING
 
 ## 4. Open decisions
 
