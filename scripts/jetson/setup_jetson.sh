@@ -6,7 +6,7 @@
 set -euo pipefail
 B=~/ellipse-recog-bench
 mkdir -p $B/bin && cd $B
-export UV_CACHE_DIR=$B/.uv-cache UV_PYTHON_INSTALL_DIR=$B/.uv-python
+export UV_CACHE_DIR=$B/.uv-cache UV_PYTHON_INSTALL_DIR=$B/.uv-python CUPY_CACHE_DIR=$B/cupy_cache
 if [ ! -x bin/uv ]; then
     curl -LsSf https://github.com/astral-sh/uv/releases/download/0.9.5/uv-aarch64-unknown-linux-gnu.tar.gz \
         | tar xz -C bin --strip-components=1

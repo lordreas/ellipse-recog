@@ -2,10 +2,11 @@
 # Jetson side: every row of the bench with tegrastats logging (no sudo). Runs ON the Jetson:
 #   ssh jetson 'bash ~/ellipse-recog-bench/repo/scripts/jetson/jetson_all.sh [rows...]'
 # Layout: ~/ellipse-recog-bench/{repo (src, configs, scripts), work (WORK_ROOT: maps, queries, samples), venv, bin}.
+# Detached (survives a dropped link): ssh jetson 'cd ~/ellipse-recog-bench && setsid nohup bash repo/scripts/jetson/jetson_all.sh > all.log 2>&1 < /dev/null &'
 # Per row: 20 s idle (power and GPU load before the row), then the row; markers in out/jetson/marks.txt.
 set -uo pipefail
 B=~/ellipse-recog-bench
-export WORK_ROOT=$B/work
+export WORK_ROOT=$B/work CUPY_CACHE_DIR=$B/cupy_cache   # CuPy kernel cache inside the bench folder
 . $B/venv/bin/activate
 cd $B/repo
 OUT=$WORK_ROOT/demos/jetson/out/jetson
@@ -38,8 +39,9 @@ for r in $ROWS; do
     case $r in
         cpu)
             for c in gs_tri_cpu gs_quad8_cpu fw_tri_cpu fw_quad8_cpu sp_ss_single_cpu sp_obj_single_cpu; do
-                for t in 1 8; do
-                    run ${c}_t$t python scripts/jetson/bench.py --row $c --threads $t --runs 3 --tag jetson
+                for t in 1 8; do     # fixed subsets where a full run would take more than about 15 minutes
+                    case $c-$t in fw*-1) ev=10 ;; fw*-8|gs*-1) ev=5 ;; *) ev=1 ;; esac
+                    run ${c}_t$t python scripts/jetson/bench.py --row $c --threads $t --runs 3 --every $ev --tag jetson
                 done
             done ;;
         fe)
@@ -48,3 +50,4 @@ for r in $ROWS; do
     esac
 done
 mark "done"
+echo ALL_DONE
