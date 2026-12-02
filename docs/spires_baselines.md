@@ -8,7 +8,28 @@ again.
 
 ## Summary
 
-(Written after the runs.)
+- **Six baselines run** with public code (and public weights for the learned ones) on the queries, map and poses of
+  the report: Scan Context, STD, BTC (classical, triangle hashing as ours), BEVPlace++ (learned, KITTI weights),
+  EgoNN (learned, MulRan / Apollo weights, processor build), KISS-Matcher (classical global registration against the
+  whole site map). Each method's accept threshold was set on tuning (0 wrong places, 0 control answers) and frozen
+  before its validation run.
+- **1 s submaps, validation, at the frozen threshold (found / near / wrong place of 928): ours 317 / 0 / 0,
+  KISS-Matcher 287 / 3 / 0, BEVPlace++ 115 / 1 / 0, EgoNN 43 / 1 / 0, Scan Context 10 / 21 / 0, STD 3 / 7 / 4,
+  BTC 0.** Tuning: ours 430, KISS-Matcher 474, BEVPlace++ 152. Control answers: 0 for every method except STD on
+  single scans (1 of 2,222). Our rolling window (a sequence variant; no baseline has one) finds 700 and 498.
+- **Where a baseline is better than ours:** (1) **BEVPlace++ on single scans**: validation 224 found against our 45
+  (tuning 333 against 58), maximum F1 0.688 against 0.501. (2) **KISS-Matcher** on the tuning submaps (474 against
+  430; maximum F1 0.821 against 0.766), **indoors** (validation 117 against 54), far from the grid (23% found beyond
+  5 m from a viewpoint against 9%), in position error (0.10 m against 0.14 m) and in average precision on validation
+  (0.712 against 0.683). KISS-Matcher needs 3.8-4.6 s per query on the processor; ours about 83 ms (front-end) of
+  which 1.25 ms is the engine.
+- **Precision-recall, validation submaps**: maximum F1 0.780 (ours) and 0.779 (KISS-Matcher); recall at 100%
+  precision 42.1% against 16.8%.
+- STD and BTC do not recognise hand-held QT64 clouds with their released configurations, even hand-held against
+  hand-held 2 m apart (checks in section 3.6); Scan Context retrieves 28-30% within 5 m but its answer is the pose
+  of a view.
+- Not run: MinkLoc3Dv2, CASSPR, CrossLoc3D, LoGG3D-Net, HOTFormerLoc / HOTFLoc++, RING++, OverlapTransformer
+  (section 1.5). No public checkpoint was trained on Oxford Spires.
 
 ## 1. State of the art
 
@@ -355,7 +376,7 @@ own site (ms):
 Our map build times and sizes are those of section 12.2 of the report (one process; virtual views on the graphics
 processor). The 1 s submap itself (GICP of 10 scans) is an input of every method and is not timed here.
 
-### 3.x Checks of the set-up (tuning data only)
+### 3.6 Checks of the set-up (tuning data only)
 
 - **Scan Context**: a map view turned by 30 deg and moved by 1.12 m, given as a query: the right view first and the
   yaw within 0.1 deg (3 of 3 views).
@@ -367,9 +388,56 @@ processor). The 1 s submap itself (GICP of 10 scans) is an input of every method
   0 and 0). The pipeline works (an identical cloud is found with the right pose), but the released configurations do
   not recognise hand-held QT64 clouds a few metres apart, even from the same sensor.
 
+### 3.7 Reading
+
+1. **1 s submaps, single view, at each method's zero-wrong threshold, ours finds the most on validation** (317
+   against KISS-Matcher 287, BEVPlace++ 115, EgoNN 43, Scan Context 10, STD 3, BTC 0) **but not on tuning**
+   (KISS-Matcher 474 against our 430). With every answer accepted, KISS-Matcher finds 965 and 633: its inlier count
+   separates right from wrong less well than our decision (one wrong place on tuning at 44 inliers sets its
+   threshold). Every thresholded row has 0 control answers except STD on single scans (1); STD gives 4 wrong places on
+   validation with its frozen threshold.
+2. **KISS-Matcher is better than ours indoors and far from the grid**: indoors 122 / 117 found (tuning / validation)
+   against our 4 / 54; beyond 5 m from a viewpoint 23% against 9% (validation). Its found positions are more precise
+   and its rotations less (median 0.10 m and 0.81 deg on validation against our 0.14 m and 0.61 deg on tuning and
+   validation together). Ours is better outdoors (263 against 170 on validation) and at 100%
+   precision (42.1% against 16.8% recall). It costs 3.8-4.6 s per query on the processor, about 50 times our
+   front-end and engine together, because the released interface computes the features of the whole site map in
+   every call; with stored map features it would be faster (not measured).
+3. **BEVPlace++ is better than ours on single scans**: 333 / 224 found against 58 / 45, recall@1 57-61% at 5 m, the
+   best retrieval of all rows. On submaps it finds less (152 / 115) than on single scans; the cause was not measured.
+   Our rolling window over single scans (459 / 316, a sequence of 4 views over 40 m) finds more than its single-scan
+   row, but that compares a sequence with a single view.
+4. **Retrieval alone is limited by the grid**: a method that answers with the pose of a view (Scan Context) can be
+   found only near a viewpoint (35% of the queries are within 2 m of one); its found answers have a median error of
+   1.3 m. Methods with a relative pose (BEVPlace++, EgoNN, KISS-Matcher, ours) find answers 2-5 m from a viewpoint as
+   well (section 3.4).
+5. **STD and BTC, the triangle-hashing methods closest to ours, fail on this task** with their released
+   configurations; the checks (section 3.6) show that they fail already hand-held against hand-held a few metres
+   apart, so the TLS map is not the only cause.
+6. EgoNN (weights from car LiDARs) retrieves 21-32% within 5 m but its RANSAC inlier count does not separate right
+   from wrong (23-75 found at the threshold).
+
 ## 4. Open decisions
 
-(Written after the runs.)
+1. **Fine-tuning of the learned methods on the development sites** (not run, needs approval). Fair setting: train
+   BEVPlace++ (and EgoNN) on pairs of hand-held scans of the tuning sequences and TLS virtual views (5 m grid of the
+   three development sites), validate on the validation sequences once. Cost: the training pairs come from the
+   cached clouds (no download); BEVPlace++ trains in PyTorch on the graphics processor, about 4-8 h for one run
+   (estimate, not measured); EgoNN needs the GPU build of MinkowskiEngine (item 2). Risk: the tuning sequences then
+   serve as training data, so the thresholds would need a separate part of the development data.
+2. **GPU build of MinkowskiEngine** for EgoNN: it needs a host compiler g++ 12 or older (system package, needs
+   administrator rights) or a patched fork. Today EgoNN runs on the processor (0.25-2.1 s per query under load).
+3. **KISS-Matcher as the main competitor**: it is the strongest baseline on recall and indoors. Options: (a) keep the
+   released interface (3.8-4.6 s per query); (b) a C++ run with the map features computed once, to report its best
+   run time; (c) report its every-answer row beside the thresholded row. Our reading: (b) is the fair run-time
+   comparison for the paper.
+4. **Timing**: the processor was shared with other work (load average 35-73). The run times should be measured again
+   on an idle machine before they go into the paper.
+5. **More baselines** if reviewers ask: LoGG3D-Net (torchsparse 1.4 build), HOTFLoc++ (non-commercial licence,
+   forest weights, 6-DoF), RING++ (torch-radon build), Quatro++ / TEASER++ (FPFH global registration, close to
+   KISS-Matcher).
+6. **STD / BTC parameters**: a parameter search on tuning could make them work on hand-held data; it is outside the
+   protocol (published configurations only) and was not done.
 
 ## Code
 
