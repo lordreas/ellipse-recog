@@ -22,6 +22,7 @@ import common as C
 
 UPSTREAM = C.BASE / 'third_party' / 'Egonn'
 WEIGHTS = UPSTREAM / 'weights' / 'model_egonn_20210916_1104.pth'
+# round 2: EGONN_WEIGHTS = fine-tuned weights (row name egonn_ft), EGONN_DEVICE = cuda (graphics-processor build)
 GROUND_Z = -0.9                       # MulranPointCloudLoader.ground_plane_level
 N_K = 128                             # evaluate.py --n_k default
 
@@ -52,16 +53,20 @@ def ransac(feat1, feat2, kp1, kp2, dist_th=0.5, max_it=10000):
 class EgoNN:
     name = 'egonn'
 
-    def __init__(self, n_cand: int):
+    def __init__(self, n_cand: int, name: str = 'egonn'):
+        import os
+        self.name = name
         sys.path.insert(0, str(UPSTREAM))
         import torch
+        self.device = os.environ.get('EGONN_DEVICE', 'cpu')
+        weights = os.environ.get('EGONN_WEIGHTS', str(WEIGHTS))
         torch.set_num_threads(int(__import__('os').environ.get('EGONN_THREADS', '8')))
         from misc.utils import ModelParams
         from models.model_factory import model_factory
         self.params = ModelParams(str(UPSTREAM / 'models' / 'egonn.txt'))
         self.model = model_factory(self.params)
-        self.model.load_state_dict(torch.load(WEIGHTS, map_location='cpu'))
-        self.model.eval()
+        self.model.load_state_dict(torch.load(weights, map_location='cpu'))
+        self.model.to(self.device).eval()
         self.n_cand = n_cand
 
     def _embed(self, p: np.ndarray):
@@ -73,11 +78,14 @@ class EgoNN:
         coords, _ = self.params.quantizer(torch.tensor(p, dtype=torch.float))
         with torch.no_grad():
             bc = ME.utils.batched_coordinates([coords])
-            y = self.model({'coords': bc, 'features': torch.ones((bc.shape[0], 1), dtype=torch.float32)})
-            g = y['global'].numpy()[0]
+            y = self.model({'coords': bc.to(self.device),
+                            'features': torch.ones((bc.shape[0], 1), dtype=torch.float32, device=self.device)})
+            g = y['global'].cpu().numpy()[0]
             sig = y['sigma'][0].squeeze(1)
             _, idx = torch.topk(sig, dim=0, k=min(len(sig), N_K), largest=False)
-            return g, y['keypoints'][0][idx].numpy(), y['descriptors'][0][idx].numpy()
+            if self.device != 'cpu':
+                torch.cuda.synchronize()
+            return g, y['keypoints'][0][idx].cpu().numpy(), y['descriptors'][0][idx].cpu().numpy()
 
     def build(self, views, workdir: Path):
         G, K, D, off = [], [], [], [0]

@@ -231,9 +231,9 @@ def make(name: str):
         return Native(name.split('_')[0], alt=name.endswith('_alt'))
     if name == 'bevplace':
         return BEV()
-    if name == 'egonn':
+    if name in ('egonn', 'egonn_gpu', 'egonn_ft'):          # round 2: GPU build / fine-tuned weights (env vars)
         import egonn_adapter
-        return egonn_adapter.EgoNN(N_CAND)
+        return egonn_adapter.EgoNN(N_CAND, name)
     raise ValueError(name)
 
 

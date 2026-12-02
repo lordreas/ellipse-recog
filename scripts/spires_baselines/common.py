@@ -45,6 +45,16 @@ def queries(split: str) -> pd.DataFrame:
     return q.reset_index(drop=True)
 
 
+def ft_split() -> pd.DataFrame:
+    """Fine-tuning split of the tuning queries (section 2.5 item 4): per tuning sequence, the queries of the first 70%
+    in time order are 'train', the last 30% (a whole stretch of the walk) are 'hold' (model selection, threshold)."""
+    q = queries('tune').sort_values(['sequence', 'stamp']).copy()
+    rank = q.groupby('sequence').cumcount()
+    n = q.groupby('sequence')['uid'].transform('size')
+    q['part'] = np.where(rank < np.floor(0.7 * n), 'train', 'hold')
+    return q.reset_index(drop=True)
+
+
 def eyes(site: str) -> np.ndarray:
     """Viewpoints of the 5 m grid (K, 3), site frame."""
     return np.load(BENCH / 'vscan' / f'{site}_grid5.npy')
