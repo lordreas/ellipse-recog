@@ -29,7 +29,8 @@ fi
 # 2. Python environment (same packages as env/me)
 if [ ! -x "$env/bin/python" ]; then
   uv venv -q -p 3.11 "$env"
-  VIRTUAL_ENV="$env" uv pip install -q torch==2.7.1 --index-url https://download.pytorch.org/whl/cu128
+  # torchvision: the augmentation of the EgoNN training (datasets/augmentation.py) imports it
+  VIRTUAL_ENV="$env" uv pip install -q torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cu128
   VIRTUAL_ENV="$env" uv pip install -q "numpy<2" ninja setuptools wheel scipy pandas open3d==0.19.0 \
       pytorch_metric_learning==2.8.1 pip
 fi
@@ -62,6 +63,11 @@ EOF
 # a directory of their own (no other system header is put on the include path)
 inc="$base/env/me_gpu_build/blas_include"; mkdir -p "$inc"
 for h in cblas.h cblas_mangling.h cblas_f77.h cblas-netlib.h; do ln -sf "/usr/include/x86_64-linux-gnu/$h" "$inc/$h"; done
+# setup.py turns --blas_library_dirs only into an rpath; the conda linker does not search /usr/lib: -L to a directory
+# with a link to the system libblas, the system directory as rpath and rpath-link (dependencies of libblas)
+lib="$base/env/me_gpu_build/blas_lib"; mkdir -p "$lib"
+ln -sf "$(readlink -f /usr/lib/x86_64-linux-gnu/libblas.so)" "$lib/libblas.so"
+export LDFLAGS="-L$lib -Wl,-rpath,/usr/lib/x86_64-linux-gnu -Wl,-rpath-link,/usr/lib/x86_64-linux-gnu"
 cd "$bld"
 export CUDA_HOME=/usr/local/cuda-12.9 PATH="$env/bin:/usr/local/cuda-12.9/bin:$gxx/bin:$PATH"
 export TORCH_CUDA_ARCH_LIST="12.0" MAX_JOBS=3

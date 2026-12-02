@@ -57,7 +57,7 @@ from datasets.augmentation import TrainTransform, TrainSetTransform  # noqa: E40
 from misc.poses import apply_transform  # noqa: E402
 
 WEIGHTS0 = UPSTREAM / 'weights' / 'model_egonn_20210916_1104.pth'
-OUT = C.BASE / 'egonn_ft'
+OUT = Path(os.environ.get('EGONN_FT_OUT', str(C.BASE / 'egonn_ft')))     # another folder for test runs
 GROUND_Z = -0.9
 KINDS = ('scan', 'sub')
 POS_M, NEG_M, PLACE_M = 2.0, 10.0, 5.0
@@ -65,6 +65,18 @@ POS_M, NEG_M, PLACE_M = 2.0, 10.0, 5.0
 CFG = dict(lr=1e-4, weight_decay=1e-4, epochs=160, milestones=[80], batch_size=32, batch_size_limit=128,
            batch_expansion_rate=1.4, batch_expansion_th=0.7, local_batch_size=8, margin=0.2,
            l_gammas=(1., 1., 1., 4.), aug_mode=2, rot_max=math.pi, trans_max=5.0)
+
+
+class TripletLoss(BatchHardTripletLossWithMasks):
+    """models/loss.py BatchHardTripletLossWithMasks unchanged (same miner, TripletMarginLoss with swap, AvgNonZeroReducer);
+    only the statistics are read under the names of pytorch_metric_learning 2.x (num_past_filter instead of
+    triplets_past_filter of the 0.9 release the authors used)."""
+
+    def __call__(self, embeddings, positives_mask, negatives_mask):
+        hard = self.miner_fn(embeddings, positives_mask, negatives_mask)
+        loss = self.loss_fn(embeddings, torch.arange(embeddings.shape[0]).to(embeddings.device), hard)
+        return loss, {'loss': loss.item(), 'num_non_zero_triplets': int(self.loss_fn.reducer.num_past_filter),
+                      'num_triplets': len(hard[0])}, hard
 
 
 def prep(p) -> np.ndarray:
@@ -264,24 +276,41 @@ def global_forward_backward(model, coords, pm, nm, loss_fn, dev, chunk: int, tra
     return loss.item(), st
 
 
+class CoordSet(torch.utils.data.Dataset):
+    def __init__(self, data: Data, quantizer):
+        self.data, self.q = data, quantizer
+
+    def __len__(self):
+        return len(self.data.items)
+
+    def __getitem__(self, i):
+        c = self.q(torch.tensor(self.data.cloud(i), dtype=torch.float))[0]
+        return c.to(torch.int16)
+
+
+def eval_coords(hold: Data, quantizer, workers: int):
+    """Quantised coordinates of every held-out query and every view (no augmentation: computed once per call)."""
+    dl = torch.utils.data.DataLoader(CoordSet(hold, quantizer), batch_size=None, num_workers=workers)
+    return [c for c in dl]
+
+
 @torch.no_grad()
-def embed_all(model, clouds_fn, n, quantizer, dev, bs=8):
-    """Global descriptors of n clouds (eval mode, as egonn_adapter: one quantised cloud per element)."""
+def embed_all(model, coords, idx, dev, bs=8):
+    """Global descriptors (eval mode, as egonn_adapter: one quantised cloud per batch element)."""
     out = []
-    for i in range(0, n, bs):
-        cs = [quantizer(torch.tensor(clouds_fn(j), dtype=torch.float))[0] for j in range(i, min(n, i + bs))]
-        bc = ME.utils.batched_coordinates(cs)
+    for i in range(0, len(idx), bs):
+        bc = ME.utils.batched_coordinates([coords[j].to(torch.int32) for j in idx[i:i + bs]])
         y = model({'coords': bc.to(dev), 'features': torch.ones((len(bc), 1), device=dev)})
         out.append(y['global'].cpu().numpy())
     return np.concatenate(out)
 
 
-def held_out_recall(model, hold: Data, quantizer, dev):
+def held_out_recall(model, hold: Data, coords, dev):
     """Recall@1 (nearest view within 5 m, 3D) of the held-out queries against the views of their site, per kind."""
     model.eval()
     res = {}
     q_idx = np.arange(hold.nq)
-    G = embed_all(model, hold.cloud, hold.nq, quantizer, dev)
+    G = embed_all(model, coords, q_idx, dev)
     for k in range(len(KINDS)):
         hit = tot = 0
         for si, s in enumerate(C.SITES):
@@ -289,7 +318,7 @@ def held_out_recall(model, hold: Data, quantizer, dev):
             qs = q_idx[(hold.kind[:hold.nq] == k) & (hold.site[:hold.nq] == si)]
             if len(qs) == 0:
                 continue
-            V = embed_all(model, lambda j: hold.cloud(v_idx[j]), len(v_idx), quantizer, dev)
+            V = embed_all(model, coords, v_idx, dev)
             d = np.linalg.norm(G[qs][:, None] - V[None], axis=2)
             nn = v_idx[np.argmin(d, axis=1)]
             hit += int((np.linalg.norm(hold.pos[nn] - hold.pos[qs], axis=1) <= PLACE_M).sum())
@@ -317,6 +346,8 @@ def cmd_train(a):
     sched = torch.optim.lr_scheduler.MultiStepLR(opt, CFG['milestones'], gamma=0.1)
     ck = OUT / 'ckpt_last.pth'
     hold = Data('hold')
+    hc = eval_coords(hold, quantizer, a.workers)
+    print(f'held-out input ready: {len(hc)} clouds, {(time.perf_counter() - t_start) / 60:.1f} min', flush=True)
     if ck.exists():
         s = torch.load(ck, map_location='cpu', weights_only=False)
         model.load_state_dict(s['model'])
@@ -325,7 +356,7 @@ def cmd_train(a):
         st = s['state']
     else:
         model.load_state_dict(torch.load(WEIGHTS0, map_location='cpu'))
-        r, rk = held_out_recall(model, hold, quantizer, dev)
+        r, rk = held_out_recall(model, hold, hc, dev)
         st = dict(epoch=0, batch_size=CFG['batch_size'], best=r, best_epoch=0, gpu_s=0.0)
         torch.save(model.state_dict(), OUT / 'model_best.pth')
         log(f'# EgoNN fine-tuning, settings {CFG}, pos < {POS_M} m, neg > {NEG_M} m, chunk {a.chunk}')
@@ -340,7 +371,7 @@ def cmd_train(a):
             f"train queries {train.nq // 2} per kind, anchors with a view within {POS_M} m: "
             f"scan {sum(train.kind[i] == 0 for i in train.anchors)}, sub {sum(train.kind[i] == 1 for i in train.anchors)}; "
             f"hold queries {hold.nq // 2} per kind\n")
-    loss_g, loss_l = BatchHardTripletLossWithMasks(CFG['margin']), KeypointCorrLoss(
+    loss_g, loss_l = TripletLoss(CFG['margin']), KeypointCorrLoss(
         gamma_chamfer=CFG['l_gammas'][0], gamma_p2p=CFG['l_gammas'][1], gamma_c=CFG['l_gammas'][2],
         beta=CFG['l_gammas'][3])
     gset, lset = GlobalSet(train), LocalSet(train, quantizer)
@@ -378,10 +409,14 @@ def cmd_train(a):
             opt.step()
             torch.cuda.empty_cache()
             rs.append((lg, sg['num_non_zero_triplets'], sg['num_triplets'], lo.item()))
+            if a.max_steps and len(rs) >= a.max_steps:
+                print(f'test: {len(rs)} steps, {time.perf_counter() - t0:.1f} s, peak GPU '
+                      f'{torch.cuda.max_memory_allocated() / 2**30:.2f} GiB', flush=True)
+                break
         sched.step()
         rs = np.array(rs, np.float64)
         rnz = rs[:, 1].mean() / rs[:, 2].mean()
-        r, rk = held_out_recall(model, hold, quantizer, dev)
+        r, rk = held_out_recall(model, hold, hc, dev)
         dt = time.perf_counter() - t0
         st['gpu_s'] += dt
         log(f"{ep}\t{st['batch_size']}\t{len(rs)}\t{rs[:, 0].mean():.4f}\t{rnz:.3f}\t{rs[:, 3].mean():.4f}\t{r:.4f}\t"
@@ -396,6 +431,8 @@ def cmd_train(a):
         torch.save(dict(model=model.state_dict(), opt=opt.state_dict(), sched=sched.state_dict(), state=st), ck)
         ep_time = dt if ep_time is None else max(ep_time, dt)
         torch.cuda.reset_peak_memory_stats()
+        if a.max_steps:
+            break
     if st['epoch'] >= CFG['epochs'] or st['gpu_s'] >= a.gpu_hours * 3600:
         log(f"# done: best epoch {st['best_epoch']} r1_hold {st['best']:.4f}, GPU hours {st['gpu_s'] / 3600:.2f}")
         return 0
@@ -439,7 +476,11 @@ def main():
     t.add_argument('--gpu_hours', type=float, default=8.0, help='total budget of the run')
     t.add_argument('--chunk', type=int, default=32, help='clouds per forward pass of the global batch')
     t.add_argument('--workers', type=int, default=6)
+    t.add_argument('--max_steps', type=int, default=0, help='test runs only: steps per epoch')
+    t.add_argument('--batch0', type=int, default=0, help='test runs only: initial batch size')
     a = ap.parse_args()
+    if a.cmd == 'train' and a.batch0:
+        CFG['batch_size'] = a.batch0
     if a.cmd == 'check':
         cmd_check(a)
         return 0
