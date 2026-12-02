@@ -11,7 +11,7 @@ export WORK_ROOT=$B/work CUPY_CACHE_DIR=$B/cupy_cache   # CuPy kernel cache insi
 cd $B/repo
 OUT=$WORK_ROOT/demos/jetson/out/jetson
 mkdir -p $OUT
-tegrastats --interval 200 --logfile $OUT/tegrastats.log &
+tegrastats --interval 200 --logfile $OUT/tegrastats_$(date +%H%M%S).log &
 TS=$!
 trap 'kill $TS 2>/dev/null' EXIT
 mark() { echo "$(date +%s.%N) $*" >> $OUT/marks.txt; }
@@ -44,6 +44,8 @@ for r in $ROWS; do
                     run ${c}_t$t python scripts/jetson/bench.py --row $c --threads $t --runs 3 --every $ev --tag jetson
                 done
             done ;;
+        fe_gs|fe_fw|fe_sp)
+            run $r python scripts/jetson/frontend.py --ds ${r#fe_} --runs 3 --tag jetson ;;
         fe)
             for d in gs fw sp; do run fe_$d python scripts/jetson/frontend.py --ds $d --runs 3 --tag jetson; done ;;
         *) run $r python scripts/jetson/bench.py --row $r --runs 3 --tag jetson ;;

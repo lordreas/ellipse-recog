@@ -68,10 +68,11 @@ def timing(d, by=None):
 def power(tag='jetson'):
     """Mean VDD_IN (board input) and GR3D per window of marks.txt (idle 20 s before the row, the row)."""
     o = BENCH / 'out' / tag
-    if not (o / 'tegrastats.log').exists():
+    logs = sorted(o.glob('tegrastats*.log'))
+    if not logs:
         return {}
     ts, pw, gr = [], [], []
-    for line in open(o / 'tegrastats.log'):
+    for line in (ln for p in logs for ln in open(p)):
         m = re.match(r'(\d\d-\d\d-\d{4} \d\d:\d\d:\d\d)', line)
         v = re.search(r'VDD_IN (\d+)mW', line)
         g = re.search(r'GR3D_FREQ (\d+)%', line)
@@ -126,14 +127,16 @@ def lm_compare(ds, a='jetson', b='ws'):
     for k in sorted(A.files):
         det = k.rsplit('_', 1)[0]
         x, y = A[k], Bz[k]
-        r = res.setdefault(det, dict(scans=0, count_differ=0, max_d=0.0, landmarks=0))
+        r = res.setdefault(det, dict(scans=0, count_differ=0, max_d=0.0, landmarks=0, landmarks_a=0, beyond_1cm=0))
         r['scans'] += 1
         r['landmarks'] += len(y)
+        r['landmarks_a'] += len(x)
         if len(x) != len(y):
             r['count_differ'] += 1
         if len(x) and len(y):
-            dd = max(cKDTree(y).query(x)[0].max(), cKDTree(x).query(y)[0].max())
-            r['max_d'] = max(r['max_d'], float(dd))
+            da, db = cKDTree(y).query(x)[0], cKDTree(x).query(y)[0]
+            r['max_d'] = max(r['max_d'], float(max(da.max(), db.max())))
+            r['beyond_1cm'] += int((da > 0.01).sum())
     return res
 
 

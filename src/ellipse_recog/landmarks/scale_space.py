@@ -33,10 +33,17 @@ GPU (torch) when ``device`` is available; the same code runs on the processor.
 """
 from __future__ import annotations
 
+import os
+
 import numpy as np
 
 from ..api import Frame
 from .base import Extractor, Landmarks
+
+# Portability option, off by default (docs/jetson_runtime.md): ELLIPSE_EIGH_CPU=1 runs the eigen-decomposition of the
+# 3 x 3 Hessians at the key points on the processor. The torch wheel of JetPack 6 (jp6/cu126) needs a cuSOLVER
+# function that the cuSOLVER of the Jetson lacks; every other stage stays on the graphics processor.
+EIGH_CPU = os.environ.get('ELLIPSE_EIGH_CPU', '0') == '1'
 
 SCALE_DEFAULTS = dict(
     voxel=0.15,                          # metres (0.1-0.2 m asked); the object voxel
@@ -246,7 +253,10 @@ class ScaleSpace(Extractor):
                 if not len(idx):
                     continue
                 H = hessian_at(torch, Ls[si], idx)
-                ev, evec = torch.linalg.eigh(H.double())
+                if EIGH_CPU:                           # portability option (Jetson): 3 x 3 eigh on the processor
+                    ev, evec = (t.to(dev) for t in torch.linalg.eigh(H.double().cpu()))
+                else:
+                    ev, evec = torch.linalg.eigh(H.double())
                 order = torch.argsort(ev.abs(), dim=1, descending=True)
                 ev = torch.gather(ev, 1, order)
                 evec = torch.gather(evec, 2, order[:, None, :].expand(-1, 3, -1))

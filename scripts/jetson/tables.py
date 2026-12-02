@@ -81,7 +81,8 @@ for ds, rows in DS.items():
         jj, ww = (fe.get('jetson') or {}).get(k), (fe.get('ws') or {}).get(k)
         key = 'ss' if k == 'ss_ms' else ('objects' if k == 'objects_ms' else None)
         d = lm.get(key) if key else None
-        dtxt = f"{d['count_differ']} / {d['max_d']:.1e}" if d else '-'
+        dtxt = (f"{d['count_differ']} / {d['max_d']:.1e} ({d['landmarks_a']} against {d['landmarks']} landmarks, "
+                f"{d['beyond_1cm']} more than 1 cm from every workstation landmark)") if d else '-'
         print(f"| {name} | {'graphics processor' if k == 'ss_ms' else 'processor'} | "
               f"{(f(jj[0]) + ' / ' + f(jj[1])) if jj else '-'} | {(f(ww[0]) + ' / ' + f(ww[1])) if ww else '-'} | "
               f"{dtxt} |")
