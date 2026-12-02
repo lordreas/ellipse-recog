@@ -1403,6 +1403,26 @@ from the walk (the views are detected once, as they are walked).
 6. Misses of the frozen rows (validation, submaps): scale space 304 first refused / 6 lower / 60 not in the list;
    objects 190 / 6 / 177. The refusals by the ratio rule remain the largest group.
 
+## 16. Round 7: longer horizons and a growing horizon of the rolling-window vote
+
+User decision of 2026-12-02: longer horizons and a growing horizon for the rolling-window vote; the two-view
+agreement is dropped (no further work on it).
+
+### 16.0 Frozen values (written on 2026-12-02 after the tuning runs, before the validation run)
+
+Chosen on the 1,294 tuning queries only (TLS virtual-scan map, triples `ours_gpu_tri_comb`, 1 s submaps, both
+front-ends, walk odometry):
+
+- **Growing horizon: L_max = 60 m, d = 10 m.** A query uses the views at 10, 20, ... m of odometry path behind it,
+  as far back as the walk goes and at most 60 m (at most 7 views with the query); a query at the start of a walk is
+  the single view.
+- Reason: the most found answers (both front-ends together: scale space 780 / 23 / 0, objects 764 / 6 / 0) among the
+  settings at an L_max at which every spacing (d = 7, 10, 13, 20 m) gives 0 wrong places and 0 control answers for
+  both front-ends; that is true at L_max = 40 m and 60 m only. L_max = 80 m, d = 13 m finds 17 more (802 + 759, 0
+  wrong), but at L_max = 80 m the objects give wrong places at three of the four spacings (3, 1, 1) and the near
+  answers double (65 against 29). L_max = 40 m finds less (at most 750 + 722).
+- Single scans: the same values (one row on tuning and one on validation).
+
 ## Code
 
 - New: [spires_tls.py](../src/ellipse_recog/spires_tls.py) (TLS reader, thinning, tiles, viewpoints, virtual

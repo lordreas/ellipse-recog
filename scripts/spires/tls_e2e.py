@@ -804,6 +804,26 @@ def _horizon(Q, V, L: float, N: int):
     return out
 
 
+def _horizon_grow(Q, V, Lmax: float, d: float):
+    """Growing horizon (round 7): per query, the views at s_q - i d (i = 1, 2, ...) as far back as the walk goes and
+    at most Lmax; a query at the start of a walk is the single view. Returns (scan, views, available path)."""
+    out = {}
+    for seqname, g in Q.groupby('sequence'):
+        o = B.odometry(seqname)
+        v = V[V['sequence'] == seqname].sort_values('path_m')
+        vp, vu, vs = v['path_m'].to_numpy(), v['uid'].to_numpy(), v['scan'].to_numpy()
+        for r in g.itertuples():
+            sq = o['s'][int(r.scan)]
+            avail = max(sq - vp[0], 0.0)
+            k = int(np.floor((min(Lmax, avail) + B.VIEW_STEP / 2) / d))
+            sel = []
+            for i in range(1, k + 1):
+                j = int(np.argmin(np.abs(vp - (sq - i * d))))
+                sel.append((vu[j], int(vs[j])))
+            out[r.uid] = (int(r.scan), sel, avail)
+    return out
+
+
 def cmd_seqwin(a):
     """Rolling-window vote of every query of a split for the configurations (L, N): the landmarks of the views moved by
     the walk odometry into the query frame (levelled), triples inside each view, one vote, the unchanged decision."""
@@ -812,13 +832,18 @@ def cmd_seqwin(a):
     cfg = tomllib.loads(CONFIG.read_text())['methods']
     SEQ.mkdir(parents=True, exist_ok=True)
     form = a.forms[0]
-    out = SEQ / f'{a.split}_{a.det}_{a.cloud}_{form}_win.pkl'
+    out = SEQ / f'{a.split}_{a.det}_{a.cloud}_{form}_win{a.tag}.pkl'
     if out.exists() and not a.force:
         return
     Q = queries(a.split)
     V = B.views_items(a.split)
-    cfgs = [(float(L), int(N)) for L in a.win_l for N in a.win_n]
-    hz = {c: _horizon(Q, V, *c) for c in cfgs}
+    if a.grow_d:                                 # growing horizon: (Lmax, d) -> horizons with the available path
+        cfgs = [(float(L), float(d)) for L in a.win_l for d in a.grow_d]
+        hz = {c: _horizon_grow(Q, V, *c) for c in cfgs}
+    else:
+        cfgs = [(float(L), int(N)) for L in a.win_l for N in a.win_n if not (a.n12_only_at and int(N) == 12
+                                                                              and float(L) != a.n12_only_at)]
+        hz = {c: _horizon(Q, V, *c) for c in cfgs}
     odo = {sname: B.odometry(sname) for sname in Q['sequence'].unique()}
     cache = {}
 
@@ -839,6 +864,8 @@ def cmd_seqwin(a):
             for c in cfgs:
                 h = hz[c][r.uid]
                 base = dict(sequence=r.sequence, site=r.site, L=c[0], N=c[1], Rlev=Rq.tolist())
+                if a.grow_d:
+                    base.update(d=c[1], N=1 + len(h[1]), avail=h[2])
                 if h is None:
                     rows.append(dict(base, uid=r.uid, horizon=False))
                     continue
@@ -1026,6 +1053,68 @@ def cmd_seqreport(a):
     print(txt)
 
 
+def cmd_r7report(a):
+    """Round 7 tables: fixed horizons of 60 and 80 m (and the round-6 ones), the growing horizon by available path."""
+    T = B.truth()
+    bins = [0, 5, 10, 20, 40, 80, 1e9]
+    lines = []
+    for split in a.splits:
+        Q = queries(split)
+        env = dict(zip(Q['uid'], Q['env']))
+        for det in a.dets.split(','):
+            for cloud in a.clouds:
+                F = SEQ / f'{split}_{det}_{cloud}_B_first.pkl'
+                if not F.exists():
+                    continue
+                for tag, title in (('_r7fix', 'fixed horizon'), ('_r7grow', 'growing horizon')):
+                    f = SEQ / f'{split}_{det}_{cloud}_B_win{tag}.pkl'
+                    if not f.exists():
+                        continue
+                    W = pd.read_pickle(f)
+                    C = pd.read_pickle(SEQ / f'{split}_{det}_{cloud}_Bc_win{tag}.pkl')
+                    grow = tag == '_r7grow'
+                    lines += [f'## {split} {det} {cloud}: {title}', '',
+                              ('| L_max | d |' if grow else '| L | N |') + ' all | indoor | outdoor |' +
+                              ('' if grow else ' no horizon |') + ' control answers | misses: first refused / lower / '
+                              'not in list | error of found (m, deg) | views per query, median | ms per query, median |',
+                              '|' + '---|' * (11 if not grow else 10)]
+                    keys = ['L', 'd'] if grow else ['L', 'N']
+                    for kv, g in W.groupby(keys):
+                        rows = []
+                        for r in g.to_dict('records'):
+                            pose = _pose_scan(r) if r.get('horizon', True) and r.get('accepted') else None
+                            c, te, re = _class(pose, T[r['uid']])
+                            rows.append(dict(uid=r['uid'], pose=pose, gt_all=r.get('gt_all'), te=te, re=re, cls=c,
+                                             env=env[r['uid']], avail=r.get('avail', np.nan), N=r.get('N')))
+                        rr = pd.DataFrame(rows)
+                        cg = C[(C[keys[0]] == kv[0]) & (C[keys[1]] == kv[1])]
+                        fnd = rr['cls'] == 'found'
+                        err = f"{rr.loc[fnd, 'te'].median():.2f}, {rr.loc[fnd, 're'].median():.2f}" if fnd.any() else '-'
+                        hz = g['horizon'].astype(bool).to_numpy() if 'horizon' in g else np.ones(len(g), bool)
+                        cells = [_tab_counts(rr['cls']), _tab_counts(rr.loc[rr['env'] == 'indoor', 'cls']),
+                                 _tab_counts(rr.loc[rr['env'] == 'outdoor', 'cls'])]
+                        if not grow:
+                            cells.append(str(int((~hz).sum())))
+                        cells += [f"{int((cg['accepted'] == True).sum())} of {len(cg)}",  # noqa: E712
+                                  ' / '.join(map(str, _miss3(rr[hz], T))), err,
+                                  f"{g.loc[hz, 'N'].median():.0f}", f"{1000 * g.loc[hz, 't_s'].median():.1f}"]
+                        lines.append(f'| {kv[0]:g} | {kv[1]:g} | ' + ' | '.join(cells) + ' |')
+                        if grow and a.bins_for and (kv[0], kv[1]) == tuple(a.bins_for):
+                            rr['bin'] = pd.cut(rr['avail'], bins, right=False)
+                            lines += ['', f'Growing horizon L_max = {kv[0]:g} m, d = {kv[1]:g} m by the path available '
+                                      'behind the query (found / near / wrong place):', '',
+                                      '| path available | queries | all | indoor | outdoor |', '|---|---|---|---|---|']
+                            for b, gb in rr.groupby('bin', observed=True):
+                                lines.append(f"| {b} | {len(gb)} | {_tab_counts(gb['cls'])} | "
+                                             f"{_tab_counts(gb.loc[gb['env'] == 'indoor', 'cls'])} | "
+                                             f"{_tab_counts(gb.loc[gb['env'] == 'outdoor', 'cls'])} |")
+                            lines.append('')
+                    lines.append('')
+    txt = '\n'.join(lines)
+    (E2E / f'r7report{a.tag}.md').write_text(txt)
+    print(txt)
+
+
 def cmd_drift(a):
     """Odometry drift against the horizon (evaluation side): error of the walk odometry between a query and the view at
     path distance L behind it, against the truth."""
@@ -1041,7 +1130,7 @@ def cmd_drift(a):
             vp, vs = v['path_m'].to_numpy(), v['scan'].to_numpy()
             for r in g.itertuples():
                 s_q = o['s'][int(r.scan)]
-                for L in WIN_L:
+                for L in a.win_l:
                     if s_q - L < vp[0]:
                         continue
                     j = int(vs[np.argmin(np.abs(vp - (s_q - L)))])
@@ -1101,7 +1190,8 @@ def cmd_mapcost(a):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('cmd', choices=['maps', 'run', 'report', 'mapcost', 'doctables', 'decision', 'visviews',
-                                    'doctables4', 'doctables5', 'seqfirst', 'seqwin', 'seqreport', 'drift'])
+                                    'doctables4', 'doctables5', 'seqfirst', 'seqwin', 'seqreport', 'drift',
+                                    'r7report'])
     ap.add_argument('--dets', default=','.join(DETS))
     ap.add_argument('--det')
     ap.add_argument('--site')
@@ -1119,6 +1209,9 @@ def main():
     ap.add_argument('--gaps', type=float, nargs='+', default=list(GAPS))
     ap.add_argument('--splits', nargs='+', default=['tune'])
     ap.add_argument('--clouds', nargs='+', default=['scan', 'sub'])
+    ap.add_argument('--grow-d', type=float, nargs='+', default=[], help='growing horizon: view spacing(s) d (m)')
+    ap.add_argument('--n12-only-at', type=float, default=0.0, help='N = 12 only at this L')
+    ap.add_argument('--bins-for', type=float, nargs=2, default=None, help='r7report: (L_max, d) of the bin table')
     a = ap.parse_args()
     E2E.mkdir(parents=True, exist_ok=True)
     if a.cmd == 'maps':
@@ -1127,7 +1220,7 @@ def main():
         {'run': cmd_run, 'report': cmd_report, 'mapcost': cmd_mapcost, 'doctables': cmd_doctables,
          'decision': cmd_decision, 'visviews': cmd_visviews, 'doctables4': cmd_doctables4,
          'doctables5': cmd_doctables5, 'seqfirst': cmd_seqfirst, 'seqwin': cmd_seqwin, 'seqreport': cmd_seqreport,
-         'drift': cmd_drift}[a.cmd](a)
+         'drift': cmd_drift, 'r7report': cmd_r7report}[a.cmd](a)
 
 
 if __name__ == '__main__':
