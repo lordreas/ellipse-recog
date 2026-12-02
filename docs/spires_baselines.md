@@ -325,6 +325,7 @@ threshold):
 |---|---|---|---|---|---|
 | Scan Context | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | acc60 (all equal; the horizon of ours) | 0.8634 |
 | BEVPlace++ | 10 / 0 / 0 | 19 / 2 / 0 | 8 / 2 / 0 | dense10 | 24 |
+| KISS-Matcher C++ (written 20:19) | 113 / 0 / 0 | 179 / 0 / 0 | 186 / 0 / 0 | dense20 | 97 |
 
 BEVPlace++ fine-tuned (written 2026-12-02, 19:47): training 40 epochs (the upstream count), learning rate 1e-5,
 best epoch 36 by held-out recall@1 (0.736; released weights 0.473), 2.4 h of graphics processor (a first run of 20
