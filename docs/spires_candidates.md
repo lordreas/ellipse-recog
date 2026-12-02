@@ -1,0 +1,242 @@
+# Coverage of the hypothesis list against the TLS map (Oxford Spires, tuning set)
+
+Agent study, night of 2026-12-02 to 2026-12-03. Question: how do we get the true place into the first K hypotheses
+of the vote more often, above all indoors and far from a virtual-scan viewpoint. The decision rule is not part of
+this study; another agent builds a check with the scan points that decides between the first hypotheses.
+Code: [cand_cover.py](../scripts/spires/cand_cover.py). Outputs: `data/work/demos/spires_tls/cand/` (main checkout;
+result files `runs/*.jsonl`, tables `tables.md`, `cost.md`, `indoor_*.md`).
+
+**ORACLE diagnosis.** Every coverage number below reads the true pose, on the evaluation side only. No method reads
+it. The map builder reads only the TLS cloud (viewpoints, virtual scans).
+
+## Summary
+
+- **Reference reproduced.** Objects, triples `ours_gpu_tri_comb`, TLS virtual 1 s submaps on the 5 m grid, list of
+  8 hypotheses (unchanged engine): 440 found / 1 near / 0 wrong place, as in the bench report. Coverage@1 51.4%,
+  coverage@5 52.6% (all 1,294 tuning queries), indoor 6.2% at K = 5.
+- **The list was short.** The triples return `groups = 8` hypotheses (an existing engine value; the kernels allow
+  at most 64). With `engine.groups = 50` the coverage of the objects rises to 58.1 / 60.4 / 61.4 / 61.7% at
+  K = 1 / 5 / 20 / 50. The longer list also changes the vote (more vote bins enter the pooled fits), so even K = 1
+  rises. It costs 0.4 ms (1.39 to 1.81 ms). No code change was needed.
+- **Best landmark for ranking: top-view corners (`topview@r03`).** Alone (5 m map, 50 groups): 78.4% at K = 5
+  (indoor 24.3%, outdoor 96.3%). With the objects in one set (two tags): 79.4% at K = 5, engine 3.2 ms, 174
+  landmarks per query. The decision rule (count ratio) cannot use these lists (14 to 197 found), but the scan-point
+  check does not need it.
+- **Map density helps every landmark.** Objects, 5 m / 3 m / 2.5 m grid: 60.4 / 69.6 / 71.9% at K = 5. Objects with
+  top-view corners on the 2.5 m grid: **82.2% at K = 5, indoor 34.9%, outdoor 97.8%, > 5 m from a viewpoint 42.6%**,
+  but engine 14.9 ms and 3.2 million map triples (three sites).
+- **Indoors, the limit is the upper floor of Christ Church (the hall and the rooms at z > 5.3 m), not the number of
+  landmarks.** On the ground floor of Christ Church the best variant covers 73.5% of the indoor queries (K = 5);
+  on the upper floor 8.2%, although 67% of the query objects are found again within 1 m there (median 23 per query).
+  A group within 10 m of the truth is in the list of 50 for 67.9% of the upper-floor queries: the vote finds the
+  area but not the pose within 2 m. Keble College indoor: 40.0% within 2 m, 58.3% within 10 m (K = 5).
+- **The map builder rule "seen in at least 2 views" removes half of the indoor landmarks** on the 5 m grid: found
+  again within 1 m indoors 27.6% (objects) with the rule, 58.5% without it (`@o1`). For the vote this gives less:
+  objects 60.4 to 62.1%, objects with top-view corners 79.4 to 80.8% (indoor 27.7 to 31.5%) at K = 5.
+- **No gain or small gain:** quads (26.9% objects, 64.7% top-view corners at K = 5), ellipsoids (63.4%), unions
+  with ellipsoids (64.5%), lower object thresholds (62.7%), hash radius 1.0 / 1.2 (+3.4 / +4.4 points for the
+  objects, +0.8 points with top-view corners), fit radius 0.7 (no change), minimum span 2 m, query cap 2,048,
+  no map tuple selection (all within 1 point).
+
+**Recommendation.** Combine the scan-point check with (1) **objects + top-view corners, 5 m grid, 50 groups**
+(79.4% at K = 5, 3.2 ms, map 18,749 landmarks) and, where map size and 15 ms are acceptable, (2) **the same on the
+2.5 m grid** (82.2% at K = 5, indoor 34.9%). Five hypotheses are enough: K = 20 adds at most 0.6 points to K = 5.
+Both are measured on the tuning set only.
+
+## 1. Set-up
+
+- Queries: the 1,294 tuning queries of the bench (1 s submaps; 321 indoor, 973 outdoor). No validation sequence
+  and no locked site was run or opened.
+- Engine and methods unchanged: `configs/spires/e2e.toml` through `tls_e2e.py` (triples `ours_gpu_tri_comb`, quads
+  `v3_quat_nb_q`). The query landmarks are levelled with the IMU gravity (as tls_e2e.py). New behaviour only through
+  existing configuration values given as a patch: `engine.groups` (triples) and `vote.groups` (quads), the list
+  length, 8 by default; `engine.hash_radius`, `engine.fit_radius`, `engine.min_span`, `engine.query_cap`,
+  `map_select.drop`. With no patch the reference result is unchanged (440 / 1 / 0, 150 / 2 / 0 for the quads).
+- Maps: TLS virtual 1 s submaps (5 virtual scans of the QT64 pattern on a 1 m line), viewpoints on a grid (5 m and
+  3 m stored, 2.5 m built here) 1.6 m above every floor; the detectors with their hand-held values; landmarks merged
+  by the map builder (0.6 m, seen in at least 2 views; `@o1`: at least 1 view).
+- Landmark unions (`a+b`): one landmark set, each detector with its own tag, merged per tag by the map builder (as
+  the round-5 combined front-end); the engine treats the tags alike (tag weight 1).
+- New detector variants (tuning only, both sides): `objects@lo` (min_points 3, min_extent_z 0.15, min_height 0.2)
+  and `objects@fp8` (max_footprint 8 m instead of 4 m).
+- **Coverage@K** (ORACLE): share of the queries with a hypothesis group within 2 m (horizontal) and 5 deg (heading
+  of the levelled query frame) of the truth among the first K groups in decision order (highest count, ties by
+  votes, an accepted group first). K = 20 and 50 only for lists of 50.
+- Distance to the viewpoint: 3D distance of the true position to the nearest viewpoint of the stored 5 m grid, the
+  same bins for every variant (0-2 m: 440 queries, 2-5 m: 678, > 5 m: 176).
+- Engine ms: median `backend_s` per query, exclusive GPU lock. Rows of the dense maps (3 m, 2.5 m, hash 1.2) have
+  0.3-0.7 million candidates per query and vary more; some of them ran while a processor-only diagnosis job ran.
+
+## 2. Coverage@K (ORACLE diagnosis; % of 1,294 tuning queries)
+
+Variant names: `<landmarks>_<map>_<method>_g<list length>[_<patch>]`; map `v5sub` = 5 m grid, `v3sub`, `v2.5sub`;
+`@o1` = map builder keeps landmarks seen in 1 view; `h10`, `h12` = hash radius 1.0, 1.2 m (default 0.8);
+`f07` = fit radius 0.7 m (default 0.5); `s2` = min span 2 m (default 4); `c2048` = query cap 2,048 (default 1,024);
+`sel0` = no map tuple selection (default drops 20%). Map tuples: sum of the three sites.
+
+### 2.1 Baseline and list length (step 1)
+
+| variant | K=1 | K=5 | K=20 | K=50 | K=5 indoor | K=5 outdoor | K=5 vp 0-2 m | K=5 vp 2-5 m | K=5 vp > 5 m | landmarks per query (median) | engine ms (median) | map landmarks / map tuples (3 sites) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| objects_v5sub_tri_g8 (reference) | 51.4 | 52.6 | - | - | 6.2 | 67.8 | 65.7 | 53.1 | 17.6 | 46 | 1.39 | 10,488 / 446,543 |
+| objects_v5sub_tri_g50 | 58.1 | 60.4 | 61.4 | 61.7 | 9.3 | 77.3 | 73.9 | 62.1 | 20.5 | 46 | 1.81 | 10,488 / 446,543 |
+| objects_v5sub_quad_g8 | 19.6 | 20.5 | - | - | 1.6 | 26.7 | 26.4 | 20.5 | 5.7 | 46 | 1.71 | 10,488 / 212,770 |
+| objects_v5sub_quad_g50 | 24.7 | 26.9 | 27.8 | 28.1 | 2.2 | 35.0 | 35.5 | 26.4 | 7.4 | 46 | 2.91 | 10,488 / 212,770 |
+| ell_v5sub_tri_g50 | 61.7 | 63.4 | 65.1 | 65.6 | 7.2 | 81.9 | 79.1 | 65.0 | 17.6 | 96 | 2.04 | 24,465 / 1,292,882 |
+| ell_v5sub_quad_g50 | 8.2 | 9.0 | 9.4 | 9.6 | 0.6 | 11.7 | 8.9 | 10.3 | 4.0 | 96 | 3.31 | 24,465 / 600,933 |
+| topview@r03_v5sub_tri_g8 | 73.7 | 75.7 | - | - | 22.4 | 93.3 | 90.7 | 78.2 | 29.0 | 128 | 2.37 | 8,261 / 357,383 |
+| topview@r03_v5sub_tri_g50 | 75.4 | 78.4 | 79.1 | 79.2 | 24.3 | 96.3 | 92.3 | 80.8 | 34.7 | 128 | 5.94 | 8,261 / 357,383 |
+| topview@r03_v5sub_quad_g50 | 63.3 | 64.7 | 65.0 | 65.0 | 10.9 | 82.4 | 81.8 | 66.2 | 15.9 | 128 | 4.01 | 8,261 / 167,477 |
+
+Check of the decision (the reference row only; found / near / wrong place): objects, triples, 8 groups 440 / 1 / 0;
+quads, 8 groups 150 / 2 / 0 (as the bench report). With 50 groups the unchanged decision finds less (triples 319 /
+1 / 0), because the ratio rule sees more rivals. Side note, not a result of this study: objects + top-view corners
+with 8 groups give 456 / 1 / 0 with the unchanged decision (`objects@fp8+topview@r03`: 481 / 0 / 0; tuning only).
+
+The miss counts of the bench report (13.1: true place first in 863 of 1,294, lower in 17, not in the list in 414)
+are not comparable one to one: that count uses 2 m only (no heading) and the scale-space front-end, which was
+not run here.
+
+### 2.2 Map density (step 2)
+
+| variant | K=1 | K=5 | K=20 | K=50 | K=5 indoor | K=5 outdoor | K=5 vp 0-2 m | K=5 vp 2-5 m | K=5 vp > 5 m | landmarks per query (median) | engine ms (median) | map landmarks / map tuples (3 sites) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| objects_v3sub_tri_g50 | 67.7 | 69.6 | 70.5 | 70.9 | 12.1 | 88.6 | 83.2 | 73.0 | 22.7 | 46 | 1.95 | 21,657 / 1,365,693 |
+| objects_v2.5sub_tri_g50 | 70.6 | 71.9 | 72.4 | 72.8 | 14.0 | 91.0 | 85.9 | 74.2 | 27.8 | 46 | 2.03 | 27,305 / 1,987,230 |
+| objects_v5sub@o1_tri_g50 | 60.4 | 62.1 | 63.0 | 63.3 | 10.9 | 79.0 | 75.7 | 64.0 | 21.0 | 46 | 1.83 | 21,979 / 597,985 |
+| objects_v3sub@o1_tri_g50 | 68.5 | 70.0 | 70.3 | 70.5 | 15.0 | 88.2 | 84.1 | 72.6 | 25.0 | 46 | 1.99 | 35,178 / 1,547,467 |
+| ell_v5sub@o1_tri_g50 | 61.4 | 63.1 | 64.2 | 64.9 | 9.3 | 80.8 | 77.3 | 64.7 | 21.0 | 96 | 2.03 | 47,938 / 1,630,405 |
+| topview@r03_v3sub_tri_g50 | 78.3 | 80.8 | 81.2 | 81.3 | 27.7 | 98.3 | 93.2 | 83.2 | 40.3 | 128 | 14.23 | 15,579 / 962,228 |
+| topview@r03_v2.5sub_tri_g50 | 78.9 | 81.7 | 81.8 | 81.8 | 32.4 | 97.9 | 93.9 | 83.5 | 44.3 | 128 | 17.70 | 19,471 / 1,388,487 |
+| topview@r03_v5sub@o1_tri_g50 | 77.3 | 79.9 | 80.3 | 80.3 | 29.6 | 96.5 | 92.7 | 81.9 | 40.3 | 128 | 7.43 | 16,630 / 441,695 |
+
+Viewpoints (true positions against the grid; 3D distance): on the 5 m grid 33% of the Christ Church indoor
+queries and 60% of the Keble College indoor queries are more than 5 m from a viewpoint (outdoor 3-12%); on the 3 m
+grid 13% and 0%. Christ Church keeps 8% of the outdoor queries beyond 5 m on the 3 m grid: there the floor test
+finds no viewpoint. A second viewpoint height was not tried (the sensor is 0.2-0.4 m above the viewpoints, median).
+
+Build of the 2.5 m map (objects and top-view corners together; virtual submaps on the graphics processor,
+detectors in 3 processes): Christ Church 1,442 viewpoints in 66 s, Keble College 879 in 39 s, Observatory Quarter
+550 in 28 s (the 5 m grid: 359 / 217 / 134). Stored landmark files 11 MB (objects) and 8.9 MB (top-view corners) for
+the three sites. First map load with the triple build: 9.3 s for the three sites (5 m: 2.4 s).
+
+### 2.3 More landmarks per query (step 3)
+
+| variant | K=1 | K=5 | K=20 | K=50 | K=5 indoor | K=5 outdoor | K=5 vp 0-2 m | K=5 vp 2-5 m | K=5 vp > 5 m | landmarks per query (median) | engine ms (median) | map landmarks / map tuples (3 sites) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| objects@lo_v5sub_tri_g50 | 60.6 | 62.7 | 63.7 | 64.1 | 10.3 | 80.0 | 76.4 | 65.8 | 16.5 | 64 | 1.91 | 16,208 / 735,082 |
+| objects@fp8_v5sub_tri_g50 | 65.2 | 67.5 | 68.2 | 68.5 | 11.5 | 85.9 | 81.4 | 69.9 | 23.3 | 51 | 1.85 | 12,206 / 547,967 |
+| objects+ell_v5sub_tri_g50 | 63.5 | 64.5 | 65.5 | 65.5 | 11.8 | 81.8 | 78.0 | 67.4 | 19.3 | 141 | 2.36 | 34,953 / 1,764,825 |
+| objects+edges:curv_v5sub_tri_g50 | 68.2 | 69.9 | 70.9 | 73.0 | 10.3 | 89.6 | 85.5 | 72.1 | 22.7 | 92 | 5.17 | 14,869 / 682,762 |
+| objects+edges:vert_v5sub_tri_g50 | 74.3 | 76.2 | 78.1 | 79.6 | 24.0 | 93.4 | 90.7 | 78.6 | 30.7 | 115 | 5.87 | 16,779 / 724,177 |
+| objects+topview@r03_v5sub_tri_g8 | 74.3 | 75.7 | - | - | 23.4 | 93.0 | 90.2 | 78.6 | 28.4 | 174 | 2.37 | 18,749 / 779,441 |
+| **objects+topview@r03_v5sub_tri_g50** | 76.8 | 79.4 | 80.0 | 80.1 | 27.7 | 96.5 | 93.2 | 81.9 | 35.8 | 174 | 3.15 | 18,749 / 779,441 |
+| objects+topview@r03+edges:vert_v5sub_tri_g50 | 76.6 | 79.4 | 79.6 | 81.0 | 29.9 | 95.7 | 93.0 | 81.6 | 36.9 | 243 | 4.87 | 25,040 / 963,880 |
+| objects@fp8+topview@r03_v5sub_tri_g50 | 77.0 | 79.3 | 79.6 | 79.7 | 27.7 | 96.3 | 93.0 | 81.3 | 37.5 | 180 | 3.15 | 20,467 / 861,972 |
+| objects+topview@r03_v5sub@o1_tri_g50 | 77.7 | 80.8 | 81.1 | 81.1 | 31.5 | 97.0 | 93.6 | 83.2 | 39.2 | 174 | 3.84 | 38,609 / 963,799 |
+| objects+topview@r03_v3sub_tri_g50 | 78.4 | 81.1 | 81.4 | 81.4 | 31.5 | 97.5 | 93.0 | 83.9 | 40.9 | 174 | 11.20 | 37,236 / 2,216,089 |
+| objects+topview@r03_v2.5sub_tri_g8 | 77.0 | 78.4 | - | - | 27.1 | 95.4 | 92.0 | 81.1 | 34.1 | 174 | 4.97 | 46,776 / 3,217,419 |
+| **objects+topview@r03_v2.5sub_tri_g50** | 79.7 | 82.2 | 82.5 | 82.5 | 34.9 | 97.8 | 93.9 | 85.0 | 42.6 | 174 | 14.86 | 46,776 / 3,217,419 |
+
+Query extraction of the two new object variants: 1,294 submaps in 229 s (3 processes, both variants, cloud
+loading included). The front-end time of the top-view corners is in the bench report (82 ms per submap).
+
+### 2.4 Tolerance and tuple limits (step 4; existing engine values)
+
+| variant | K=1 | K=5 | K=20 | K=50 | K=5 indoor | K=5 outdoor | K=5 vp 0-2 m | K=5 vp 2-5 m | K=5 vp > 5 m | landmarks per query (median) | engine ms (median) | map landmarks / map tuples (3 sites) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| objects_v5sub_tri_g50_h10 | 61.6 | 63.8 | 64.5 | 64.7 | 10.6 | 81.4 | 77.5 | 66.1 | 21.0 | 46 | 1.92 | 10,488 / 446,543 |
+| objects_v5sub_tri_g50_h12 | 62.8 | 64.8 | 65.7 | 65.7 | 12.1 | 82.2 | 78.0 | 67.3 | 22.7 | 46 | 2.10 | 10,488 / 446,543 |
+| objects_v5sub_tri_g50_f07 | 58.1 | 60.4 | 61.4 | 61.7 | 9.3 | 77.3 | 73.9 | 62.1 | 20.5 | 46 | 1.73 | 10,488 / 446,543 |
+| objects_v5sub_tri_g50_h10f07 | 61.7 | 64.3 | 64.9 | 65.0 | 11.5 | 81.7 | 78.0 | 66.5 | 21.6 | 46 | 1.94 | 10,488 / 446,543 |
+| objects+topview@r03_v5sub_tri_g50_h12 | 77.7 | 80.2 | 80.4 | 80.6 | 29.6 | 96.9 | 93.9 | 82.2 | 38.6 | 174 | 17.62 | 18,749 / 779,441 |
+| topview@r03_v5sub_tri_g50_h12 | 75.5 | 78.1 | 78.8 | 78.9 | 24.0 | 96.0 | 92.0 | 80.7 | 33.5 | 128 | 20.45 | 8,261 / 357,383 |
+| objects_v5sub_tri_g50_s2 | 58.8 | 60.6 | 61.8 | 62.1 | 9.7 | 77.4 | 73.9 | 62.2 | 21.0 | 46 | 1.75 | 10,488 / 463,076 |
+| objects_v2.5sub_tri_g50_s2 | 70.4 | 71.8 | 72.3 | 72.4 | 14.3 | 90.8 | 86.1 | 74.0 | 27.3 | 46 | 2.12 | 27,305 / 2,073,319 |
+| objects+topview@r03_v5sub_tri_g50_s2 | 76.7 | 79.1 | 79.4 | 79.4 | 26.5 | 96.4 | 92.0 | 81.7 | 36.4 | 174 | 4.87 | 18,749 / 919,448 |
+| objects+topview@r03_v5sub_tri_g50_c2048 | 77.8 | 80.1 | 80.4 | 80.4 | 27.7 | 97.4 | 93.4 | 82.9 | 36.4 | 174 | 9.29 | 18,749 / 779,441 |
+| objects_v5sub_tri_g50_sel0 | 59.2 | 61.0 | 61.7 | 62.1 | 10.0 | 77.8 | 74.8 | 62.2 | 21.6 | 46 | 1.85 | 10,488 / 557,125 |
+| objects+topview@r03_v2.5sub_tri_g50_sel0 | 78.4 | 81.3 | 81.5 | 81.5 | 31.2 | 97.8 | 93.6 | 83.8 | 40.9 | 174 | 28.85 | 46,776 / 4,021,597 |
+
+The hash radius helps the objects (+3.4 points at 1.0 m, +4.4 at 1.2 m, K = 5) and almost not the set with
+top-view corners (+0.8). The fit radius does nothing alone: at a hash radius of 0.8 m the residual gate of 0.5 m does
+not bind. The neighbour-bin option of the hash does not exist for the triples; the hash was not changed.
+
+## 3. What limits the indoor queries (step 5)
+
+ORACLE, tuning, 1 s submaps (`indoor_*.md`). Found again = query landmark with a merged map landmark within 1 m at
+the true pose. Median per query (25th, 75th percentile).
+
+5 m grid, map builder unchanged:
+
+| detector | env | query landmarks | found again (count) | found again % (pooled) | queries with >= 4 found | map landmarks within 20 m |
+|---|---|---|---|---|---|---|
+| objects | indoor | 28 (18, 38) | 7 (3, 11) | 27.6 | 74.1% | 301 |
+| objects | outdoor | 52 (41, 75) | 34 (26, 49) | 64.0 | 100% | 277 |
+| ellipsoids | indoor | 49 (37, 65) | 12 (9, 18) | 30.0 | 97.8% | 862 |
+| top-view corners | indoor | 101 (83, 110) | 29 (21, 38) | 36.3 | 94.1% | 309 |
+| top-view corners | outdoor | 144 (117, 174) | 111 (92, 130) | 75.0 | 100% | 297 |
+| edges:vert | indoor | 73 (48, 92) | 25 (17, 33) | 37.8 | 95.6% | 237 |
+| edges:curv | indoor | 45 (31, 61) | 14 (8, 21) | 32.8 | 91.9% | 163 |
+
+Found again % indoors by map form (objects / top-view corners): 5 m 27.6 / 36.3; 5 m `@o1` 58.5 / 63.3; 3 m 49.6 /
+55.7; 2.5 m 62.8 / 67.3 (2.5 m: 18 and 67 found per query). On the 5 m grid the share falls with the distance to
+the viewpoint (objects indoor 35.5 / 27.8 / 23.0% at 0-2 / 2-5 / > 5 m); with `@o1` it hardly does (60.2 / 59.1 /
+56.6%). Indoors the rule "seen in at least 2 views" removes the landmarks that only one virtual submap sees.
+
+But on the 2.5 m map the indoor coverage stays low although enough landmarks are found again. By place (objects +
+top-view corners, 2.5 m, 50 groups; ORACLE):
+
+| queries | number | K=5, 2 m and 5 deg | K=5, 2 m | K=5, 10 m | K=50, 2 m | K=50, 10 m |
+|---|---|---|---|---|---|---|
+| Christ Church indoor, ground floor (z <= 5.3 m) | 102 | 73.5 | 73.5 | 74.5 | 74.5 | 77.5 |
+| Christ Church indoor, upper floor (z > 5.3 m: hall, rooms) | 159 | 8.2 | 8.8 | 32.1 | 12.6 | 67.9 |
+| Keble College indoor | 60 | 40.0 | 40.0 | 58.3 | 46.7 | 95.0 |
+| outdoor | 973 | 97.8 | 97.8 | 97.8 | 97.9 | 98.3 |
+
+On the Christ Church upper floor the query objects are found again at 67% (23 per query) and the top-view corners
+at 64% (68 per query), and 26% of these queries have no viewpoint within 3 m (horizontal) and 1 m (height). The
+heading is not the problem (2 m with and without the heading test agree). The vote puts a group 2-10 m from the
+truth into the list (67.9% within 10 m at K = 50), not within 2 m. Likely cause (not measured): a repetitive room
+(long rows of tables and benches in the hall) gives several poses with similar counts, and the pooled fit of a
+small room is weak. The minimum span (2 m instead of 4 m), the query cap and the hash radius do not change it.
+
+**Most promising landmark indoors: top-view corners** (101 per query indoors, 36% found again on the 5 m map and 67%
+on the 2.5 m map; coverage indoors at K = 5: 24.3% alone and 27.7% with the objects on the 5 m map, 32.4% / 34.9% on
+the 2.5 m map, against 9.3% for the objects alone). The near-vertical edges come second (objects + edges:vert 24.0%).
+For the upper floor of Christ Church a check that can move a hypothesis by up to 10 m (local search around the first
+hypotheses) would reach more than a better landmark.
+
+## 4. What failed or gave little
+
+- Quads (`v3_quat_nb_q`): 26.9% (objects), 9.0% (ellipsoids), 64.7% (top-view corners) at K = 5, all below the
+  triples.
+- Ellipsoids in the union with the objects: 64.5% (the objects alone with 50 groups: 60.4%; with top-view corners
+  79.4%).
+- Lower object thresholds (`objects@lo`): +2.3 points; larger footprints (`objects@fp8`): +7.1 points alone, +0
+  with the top-view corners.
+- Fit radius, minimum span, query cap, no map tuple selection: within 1 point.
+- Engine time of the dense maps: 11-18 ms on the 3 m and 2.5 m grids with top-view corners (0.4-0.7 million
+  candidates per query), 29 ms without the map tuple selection.
+
+## 5. Caveats
+
+- Tuning set only; the coverage numbers were not checked on validation.
+- Coverage counts groups in the list; it says nothing about how the scan-point check will separate them.
+- The bins by viewpoint distance use the 5 m grid for every map; on a denser grid the queries are nearer to a
+  viewpoint than the bin says.
+- Engine times are medians of one run each; the dense-map rows vary (see 1).
+
+## Commands
+
+    # main checkout environment, worktree sources; WORK_ROOT and SPIRES_ROOT of the main checkout
+    R="scripts/tools/gpu_lock.sh exclusive scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python scripts/spires/cand_cover.py"
+    scripts/tools/mem_run.sh 10 env -u PYTHONPATH OMP_NUM_THREADS=1 uv run python scripts/spires/cand_cover.py \
+        extract --dets objects@lo,objects@fp8 --workers 3
+    $R vmap --dets objects,topview@r03 --spacing 2.5 --workers 3
+    $R vmap --dets objects@lo,objects@fp8 --spacing 5 --workers 3
+    $R run --spec objects --groups 8                       # reference: 440 / 1 / 0
+    $R run --spec objects+topview@r03 --variant v2.5sub --groups 50
+    $R run --spec objects --groups 50 --patch '{"engine": {"hash_radius": 1.2}}' --tag _h12
+    $R run --spec topview@r03 --variant v5sub@o1 --groups 50
+    ... table; ... cost; ... indoor --dets objects,topview@r03 --variant v2.5sub
