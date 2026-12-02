@@ -18,8 +18,8 @@ again.
   BTC 0.** Tuning: ours 430, KISS-Matcher 474, BEVPlace++ 152. Control answers: 0 for every method except STD on
   single scans (1 of 2,222). Our rolling window (a sequence variant; no baseline has one) finds 700 and 498.
 - **Where a baseline is better than ours:** (1) **single scans: BEVPlace++ and KISS-Matcher**: validation 224 and
-  113 found against our 45 (tuning 333 and 194 against 58); maximum F1 0.688 and 0.635 against 0.501. (2) **KISS-Matcher** on the tuning submaps (474 against
-  430; maximum F1 0.821 against 0.766), **indoors** (validation 117 against 54), far from the grid (23% found beyond
+  113 found against our 45 (tuning 333 and 194 against 58); maximum F1 0.688 and 0.635 against 0.501.
+  (2) **KISS-Matcher** on the tuning submaps (474 against 430; maximum F1 0.821 against 0.766), **indoors** (validation 117 against 54), far from the grid (23% found beyond
   5 m from a viewpoint against 9%), in position error (0.10 m against 0.14 m) and in average precision on validation
   (0.712 against 0.683). KISS-Matcher needs 3.8-4.6 s per query on the processor; ours about 83 ms (front-end) of
   which 1.25 ms is the engine.
@@ -178,7 +178,14 @@ descriptors (the closest to ours), one classical place descriptor, two learned m
 | egonn | EgoNN (Komorowski et al., RA-L 2022) | 6-DoF | official code (jac99/Egonn 84d5cc2), released weights (MulRan and Apollo-SouthBay); needs MinkowskiEngine |
 
 If EgoNN cannot be built for this graphics processor in reasonable time, the reason is recorded and a learned
-retrieval network in pure PyTorch with released weights takes its row.
+retrieval network in pure PyTorch with released weights takes its row. Settings of STD and BTC as in the Boreas
+runs of the repository ([boreas_results.md](boreas_results.md)): every view is a candidate (`skip_near_num` off), the
+best candidate and its score are always returned (`icp_threshold` 0, the evaluator applies the threshold), plane ICP
+off (not part of the place recognition step; a row with it would be named separately). No method gets an ICP or
+another registration that it does not have. Learned methods use their public weights as released; no fine-tuning (a
+fine-tuning on the development sites is an open decision for the user, section 4). No baseline has a sequence
+variant in its release: the baselines are single-view rows. Our rolling-window vote (section 15 of the report) is
+shown as a separate, labelled sequence row.
 
 **Amendments of 2026-12-02, written before the first run of the rows they concern:**
 
@@ -194,14 +201,7 @@ retrieval network in pure PyTorch with released weights takes its row.
   `third_party/MinkowskiEngine/PATCHES_spires_baselines.txt`); the processor build works. EgoNN times are processor
   times (8 threads).
 - **STD and BTC keep the upstream outdoor configuration.** The other published configurations (STD
-  `config_livox.yaml`, BTC `config_indoor.yaml`) were tried once on a tuning check (below) and were worse. Settings of STD and BTC as in the Boreas runs
-of the repository ([boreas_results.md](boreas_results.md)): every view is a candidate (`skip_near_num` off), the best
-candidate and its score are always returned (`icp_threshold` 0, the evaluator applies the threshold), plane ICP off
-(not part of the place recognition step; a row with it would be named separately).
-No method gets an ICP or another registration that it does not have. Learned methods use their public weights as
-released; no fine-tuning (a fine-tuning on the development sites is an open decision for the user, section 4).
-No baseline has a sequence variant in its release: the baselines are single-view rows. Our rolling-window vote
-(section 15 of the report) is shown as a separate, labelled sequence row.
+  `config_livox.yaml`, BTC `config_indoor.yaml`) were tried once on a tuning check (section 3.6) and were worse.
 
 ### 2.3 Metrics
 
