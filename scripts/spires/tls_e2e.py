@@ -731,9 +731,33 @@ def _yaw(R) -> float:
     return float(np.arctan2(R[1, 0], R[0, 0]))
 
 
-def _record(m, x, uid, extra=None):
+def _rich(m, res, det, x) -> dict:
+    """Round 8: the quantities that the method has for its first hypotheses (no ground truth): all groups in the
+    decision order (count, votes, pairs, position, heading), the terms of the reference rule (bound without and with
+    the local term, ratio, chance), and the support per view (verified landmarks of the first hypothesis in each
+    view of the joined query; ``m.query_views``, else one view)."""
+    from ellipse_recog.core.decision import log10_nfa
+    order = np.lexsort((-res['votes'], -res['count']))
+    top = int(order[0])
+    n = len(x)
+    views = getattr(m, 'query_views', None) or [(0, n)]
+    mq = res['match_q'][res['match_pose'] == top]
+    per = [int(((mq >= a) & (mq < b)).sum()) for a, b in views]
+    yaw = np.degrees(np.arctan2(res['R'][:, 1, 0], res['R'][:, 0, 0]))
+    H = max(int(res.get('fits', 0)), int(getattr(m, 'n_views', 0) or 0))
+    p = float(det.get('chance_p', np.nan))
+    return dict(counts_all=res['count'][order].tolist(), votes_all=res['votes'][order].tolist(),
+                pairs_all=res['pairs'][order].tolist(), yaw_all=yaw[order].tolist(),
+                view_n=[int(b - a) for a, b in views], view_count=per, n_match_top=int(len(mq)),
+                chance_p=p, H=H, log10_bound=float(log10_nfa(int(res['count'][top]), n, p, H)),
+                log10_local=float(det['log10_local']) if 'log10_local' in det else None,
+                shift_max=int(det['shift_max']) if 'shift_max' in det else None,
+                ratio_ok=bool(det.get('ratio_ok', False)), bound_ok=bool(det.get('bound_ok', False)))
+
+
+def _record(m, x, uid, extra=None, rich=False):
     """Run the method's back-end and its decision on the query landmarks ``x`` (levelled); the first hypothesis
-    (decision order: highest count, ties by votes) and the decision inputs."""
+    (decision order: highest count, ties by votes) and the decision inputs (``rich``: also :func:`_rich`)."""
     t1 = time.perf_counter()
     res = m.run_backend(x)
     best, score, det = m._decide(res, x)
@@ -748,6 +772,8 @@ def _record(m, x, uid, extra=None):
                    log10_nfa=float(det['log10_nfa']) if det and 'log10_nfa' in det else None)
         if best is not None and best != top:
             rec.update(R=res['R'][best].tolist(), t=res['t'][best].tolist())
+        if rich:
+            rec.update(_rich(m, res, det, x))
     return rec
 
 
@@ -876,7 +902,8 @@ def cmd_seqwin(a):
                 ends = np.cumsum([len(x) for x in parts])
                 m.query_views = [(int(e - len(x)), int(e)) for x, e in zip(parts, ends) if len(x)]
                 rows.append(_record(m, np.concatenate(parts), r.uid, dict(base, horizon=True,
-                                                                           views=[vu for vu, _ in h[1]])))
+                                                                           views=[vu for vu, _ in h[1]]),
+                                    rich=a.rich))
                 m.query_views = None
         del m
         gc.collect()
@@ -1213,6 +1240,7 @@ def main():
     ap.add_argument('--clouds', nargs='+', default=['scan', 'sub'])
     ap.add_argument('--grow-d', type=float, nargs='+', default=[], help='growing horizon: view spacing(s) d (m)')
     ap.add_argument('--n12-only-at', type=float, default=0.0, help='N = 12 only at this L')
+    ap.add_argument('--rich', action='store_true', help='seqwin: also the decision quantities of round 8')
     ap.add_argument('--bins-for', type=float, nargs=2, default=None, help='r7report: (L_max, d) of the bin table')
     a = ap.parse_args()
     E2E.mkdir(parents=True, exist_ok=True)

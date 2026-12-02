@@ -1569,6 +1569,22 @@ validation) give no answer with either front-end. Single scans by path: `e2e/r7r
 8. **Pose error and time** (frozen rows, submaps): found answers 0.23-0.25 m and 1.25-1.54 deg (median); engine
    3.5 / 3.7 ms per query (scale space, tuning / validation) and 2.8 / 3.1 ms (objects), with a median of 7 views.
 
+## 17. Round 8: correct first hypotheses that the decision rule refuses
+
+User decision of 2026-12-02: analysis only (no engine change, no new rule in the engine). Scope: the frozen row of
+round 7 (growing horizon, L_max = 60 m, d = 10 m, 1 s submaps, triples, TLS virtual-scan map), both front-ends.
+
+### 17.0 Frozen rule (written on 2026-12-02 after the tuning analysis, before the validation run)
+
+- **Rule "fraction", f = 0.30**, applied to the stored quantities: accept the first hypothesis if the reference rule
+  accepts it, or if the bound of the reference rule holds (log10 NFA with the local term < -2) and the verified
+  count is at least 0.30 of the landmarks of the joined query. One value for both front-ends.
+- Reason for the choice: of the four candidates written before the numbers (section 17.1), it is the only one that
+  passes the leave-one-sequence-out check on tuning with 0 wrong places and 0 control answers (all six folds chose
+  f = 0.30). Tuning: scale space 822 / 23 / 0 (reference 780 / 23 / 0), objects 852 / 7 / 0 (764 / 6 / 0), 0
+  control answers. Margin: the first wrong place or control answer appears at f = 0.274 (scale space) and 0.263
+  (objects); f = 0.30 is the strictest value of the grid.
+
 ## Code
 
 - New: [spires_tls.py](../src/ellipse_recog/spires_tls.py) (TLS reader, thinning, tiles, viewpoints, virtual
