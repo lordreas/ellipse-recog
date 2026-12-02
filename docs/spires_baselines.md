@@ -359,7 +359,7 @@ them takes their place.
 | *BTC, upstream configuration (replaced)* | sub | 1 / 0 / 0 | 0 / 0 / 0 | 1 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 of 2,222 |
 | BEVPlace++, public weights | sub | 152 / 4 / 0 | 7 / 1 / 0 | 145 / 3 / 0 | 115 / 1 / 0 | 6 / 0 / 0 | 109 / 1 / 0 | 0 of 2,222 |
 | EgoNN, public weights | sub | 75 / 4 / 0 | 13 / 4 / 0 | 62 / 0 / 0 | 43 / 1 / 0 | 14 / 1 / 0 | 29 / 0 / 0 | 0 of 2,222 |
-| EGONN_FT_SUB |
+| EgoNN, fine-tuned (tuning: held-out 390 only) | sub | 63 / 2 / 0 (390) | 6 / 1 / 0 | 57 / 1 / 0 | 164 / 3 / 0 | 21 / 0 / 0 | 143 / 3 / 0 | 0 of 1,318 |
 | STD, best configuration of the search (`s3`) | sub | 66 / 0 / 0 | 2 / 0 / 0 | 64 / 0 / 0 | 33 / 0 / 1 | 4 / 0 / 0 | 29 / 0 / 1 | 0 of 2,222 |
 | *STD, upstream configuration (replaced)* | sub | 7 / 10 / 0 | 1 / 0 / 0 | 6 / 10 / 0 | 3 / 7 / 4 | 0 / 0 / 0 | 3 / 7 / 4 | 0 of 2,222 |
 | Scan Context | sub | 8 / 33 / 0 | 2 / 32 / 0 | 6 / 1 / 0 | 10 / 21 / 0 | 6 / 21 / 0 | 4 / 0 / 0 | 0 of 2,222 |
@@ -369,7 +369,7 @@ them takes their place.
 | KISS-Matcher, C++ with stored map features | scan | 196 / 0 / 0 | 30 / 0 / 0 | 166 / 0 / 0 | 114 / 3 / 0 | 38 / 0 / 0 | 76 / 3 / 0 | 0 of 2,222 |
 | *KISS-Matcher, Python (replaced for run time)* | scan | 194 / 2 / 0 | 27 / 1 / 0 | 167 / 1 / 0 | 113 / 1 / 0 | 38 / 0 / 0 | 75 / 1 / 0 | 0 of 2,222 |
 | EgoNN, public weights | scan | 25 / 2 / 0 | 1 / 1 / 0 | 24 / 1 / 0 | 23 / 0 / 0 | 7 / 0 / 0 | 16 / 0 / 0 | 0 of 2,222 |
-| EGONN_FT_SCAN |
+| EgoNN, fine-tuned (tuning: held-out 390 only) | scan | 157 / 11 / 0 (390) | 9 / 8 / 0 | 148 / 3 / 0 | 324 / 25 / 4 | 42 / 6 / 0 | 282 / 19 / 4 | 3 of 1,318 |
 | BTC, best configuration (`g03`) | scan | 8 / 5 / 0 | 3 / 3 / 0 | 5 / 2 / 0 | 16 / 3 / 4 | 12 / 3 / 4 | 4 / 0 / 0 | 1 of 2,222 |
 | STD, best configuration (`s3`) | scan | 4 / 0 / 0 | 0 / 0 / 0 | 4 / 0 / 0 | 2 / 0 / 0 | 0 / 0 / 0 | 2 / 0 / 0 | 0 of 2,222 |
 | Scan Context | scan | 3 / 18 / 0 | 2 / 18 / 0 | 1 / 0 / 0 | 3 / 11 / 0 | 3 / 11 / 0 | 0 / 0 / 0 | 0 of 2,222 |
@@ -407,12 +407,14 @@ answer: found / near / wrong place if every first answer is accepted. Error: med
 | BTC `g03` | sub | 15.2 / - | 224 / 65 / 84 | 0.16, 1.82 |
 | BEVPlace++, public | sub | 32.5 / 57.3 | 444 / 99 / 385 | 0.42, 1.84 |
 | EgoNN, public | sub | 21.6 / 44.1 | 289 / 91 / 548 | 0.38, 1.64 |
+| EgoNN, fine-tuned | sub | 70.5 / 77.0 | 621 / 108 / 199 | 0.34, 1.65 |
 | STD `s3` | sub | 11.6 / - | 77 / 234 / 617 | 0.60, 3.35 |
 | Scan Context | sub | 28.1 / 36.4 | 111 / 271 / 546 | 1.29, 2.82 |
 | ours, objects, single view | scan | - | - | 0.19, 0.96 (tuning and validation) |
 | BEVPlace++, fine-tuned | scan | 75.1 / 81.5 | 668 / 131 / 129 | 0.38, 1.87 |
 | BEVPlace++, public | scan | 57.3 / 74.1 | 536 / 147 / 245 | 0.38, 1.92 |
 | KISS-Matcher C++ | scan | - | 463 / 159 / 160 | 0.14, 1.62 |
+| EgoNN, fine-tuned | scan | 67.5 / 77.4 | 578 / 136 / 214 | 0.32, 1.71 |
 | ours, objects, growing horizon | sub | - | - | 0.25, 1.25 |
 | KISS-Matcher C++, accumulated dense20 | sub | - | **778 / 17 / 16** | 0.14, 1.00 |
 | BEVPlace++, accumulated dense10 | sub | 8.5 / 22.0 | 196 / 106 / 626 | 0.74, 2.28 |
@@ -427,6 +429,7 @@ answer: found / near / wrong place if every first answer is accepted. Error: med
 | KISS-Matcher C++ | sub | 0.819 / 0.786 | 0.766 / 0.716 | 30.1% / 20.2% |
 | BEVPlace++, public | sub | 0.600 / 0.629 | 0.479 / 0.513 | 12.1% / 21.0% |
 | EgoNN, public | sub | 0.420 / 0.446 | 0.281 / 0.310 | 2.9% / 6.8% |
+| EgoNN, fine-tuned (tuning: held-out) | sub | 0.749 / 0.747 | 0.708 / 0.697 | 16.7% / 1.7% |
 | BTC `g03` | sub | 0.333 / 0.407 | 0.213 / 0.273 | 14.8% / 13.8% |
 | STD `s3` | sub | 0.317 / 0.255 | 0.218 / 0.157 | 5.1% / 0.1% |
 | Scan Context | sub | 0.315 / 0.306 | 0.130 / 0.134 | 0.0% / 0.1% |
@@ -434,6 +437,7 @@ answer: found / near / wrong place if every first answer is accepted. Error: med
 | BEVPlace++, fine-tuned (tuning: held-out) | scan | 0.830 / 0.796 | 0.831 / 0.781 | 63.6% / 35.1% |
 | BEVPlace++, public | scan | 0.722 / 0.688 | 0.660 / 0.625 | 23.6% / 32.1% |
 | KISS-Matcher C++ | scan | 0.696 / 0.631 | 0.621 / 0.548 | 15.1% / 21.6% |
+| EgoNN, fine-tuned (tuning: held-out) | scan | 0.708 / 0.686 | 0.662 / 0.637 | 13.8% / 16.5% |
 | **ours, objects, growing horizon** | sub | 0.852 / **0.905** | 0.765 / 0.843 | 63.2% / **76.4%** |
 | KISS-Matcher C++, accumulated dense20 | sub | **0.905** / 0.898 | **0.840 / 0.846** | 14.4% / 24.4% |
 | BEVPlace++, accumulated dense10 | sub | 0.221 / 0.347 | 0.120 / 0.226 | 0.7% / 3.4% |
@@ -462,6 +466,7 @@ validation, 1 s submaps, own and control queries.
 | BTC `g03` | sub | 19.9 | 16.0 | 0.0 |
 | BEVPlace++, public | sub | 16.9 | 11.7 | 3.2 |
 | EgoNN, public | sub | 6.9 | 4.3 | 0.0 |
+| EgoNN, fine-tuned | sub | 32.2 | 12.1 | 0.0 |
 | STD `s3` | sub | 4.8 | 3.6 | 0.0 |
 | Scan Context | sub | 3.0 | 0.0 | 0.0 |
 | KISS-Matcher C++, accumulated dense20 | sub | 12.7 | 17.7 | 28.6 |
@@ -469,6 +474,7 @@ validation, 1 s submaps, own and control queries.
 | BEVPlace++, fine-tuned | scan | 76.8 | 61.3 | 11.1 |
 | BEVPlace++, public | scan | 39.8 | 19.6 | 0.0 |
 | KISS-Matcher C++ | scan | 14.5 | 13.0 | 4.0 |
+| EgoNN, fine-tuned | scan | 61.4 | 25.5 | 0.0 |
 
 ### 3.6 Time per query and map cost
 
@@ -495,7 +501,10 @@ TIMING_PENDING
 - **BEVPlace++ fine-tuning** (held-out recall@1 within 5 m, 390 queries x 2 clouds): released weights 0.473; epoch 1
   0.610, 7 0.685, 20 0.730, **36 0.736 (kept)**, 40 0.724. Training anchors with a positive view within 5 m: 1,568
   of 1,808 (both clouds); GPU 0.9 h (20-epoch run) + 2.4 h (40-epoch run).
-- EGONN_PENDING
+- **EgoNN fine-tuning** (held-out recall@1, both clouds): public 0.231; epoch 1 0.442, 10 0.615, 46 0.671, **133
+  0.690 (kept)**, 160 0.660; from epoch 30 on between 0.63 and 0.69 (the best of 160 epochs is a little optimistic,
+  spread about 0.02). Batch 128 mined at once, forward and backward in chunks of 16 (the GPU was shared; exact
+  gradient, batch-norm per chunk); the true relative pose replaces the upstream ICP refinement of the pairs.
 
 ### 3.8 Reading
 
@@ -525,7 +534,10 @@ TIMING_PENDING
 6. **The STD / BTC search helps BTC** (validation submaps 0 to 141 / 3 / 1; tuning 1 to 189) through a finer input
    voxel (0.1 m), and STD a little (3 to 33 / 0 / 1). Both give a wrong place on validation with their frozen
    thresholds. They stay below ours, KISS-Matcher and the fine-tuned BEVPlace++.
-7. EGONN_READING
+7. **Fine-tuning helps EgoNN as well** (validation submaps 43 to 164 / 3 / 0, single scans 23 to 324 / 25 / 4 with
+   3 control answers); it stays below the fine-tuned BEVPlace++ on submaps and finds more than our single view on
+   single scans (324 against 55) but with wrong places. On the GPU it takes about 25 ms per query (processor: 0.3-1.2
+   s).
 8. TIMING_READING
 
 ## 4. Open decisions
