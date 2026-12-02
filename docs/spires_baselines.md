@@ -237,6 +237,62 @@ shown as a separate, labelled sequence row.
    values written into section 3.0 and committed.
 2. Validation and validation control, once per method with the frozen values.
 
+### 2.5 Round 2 (user decisions of 2026-12-02; written before the first run of each item)
+
+Our sequence row from now on is the growing horizon of [spires_tls_bench.md](spires_tls_bench.md) section 16 (L_max =
+60 m, d = 10 m; scale space: tuning 780 / 23 / 0, validation 537 / 13 / 0; objects 764 / 6 / 0 and 567 / 6 / 0). The
+rules of sections 2.1-2.4 hold for every new row (threshold on tuning own and control, frozen, validation once).
+
+1. **KISS-Matcher with the map features computed once** (`kiss_cpp`): the C++ library of MIT-SPARK/KISS-Matcher
+   (commit and build recorded in the code table) behind a small server of our own: the map (the same joined and
+   thinned views as the Python row) is voxelised and its Faster-PFH features are computed once at start; per query
+   only the query features, the matching, the pruning and the solver run, with the default configuration of the
+   Python package. Check: the answers against the Python rows on the same queries (share with the same class, pose
+   difference). The row replaces the Python row for run time; if the answers differ, both rows are kept.
+2. **Accumulated query for the baselines (sequence partner of our growing horizon).** The query cloud joined with the
+   1 s submaps of earlier views, moved by the walk odometry of the bench (scan-to-scan GICP; no ground truth) into the
+   scan frame of the query, levelled with the query's IMU gravity, voxelised at 0.05 m. Variants:
+   - `acc60`: the views of our growing horizon (`tls_e2e._horizon_grow`, L_max = 60 m, d = 10 m: the views at
+     s_q - 10 i m as far back as the walk goes, at most 60 m; a query at the start of a walk uses what exists);
+   - `dense10`, `dense20`: the views every 1 m over the last 10 m or 20 m of path (the view of the 0.5 m grid nearest
+     to s_q - i m), a dense cloud of the recent walk.
+   Methods: KISS-Matcher (`kiss_cpp` if it works, else the Python row), BEVPlace++ (public weights) and Scan Context.
+   The map is unchanged (virtual submaps of the 5 m grid; the whole site map for KISS-Matcher). For each method the
+   variant with the most found answers at zero wrong places and zero control answers on tuning is chosen, frozen and
+   run once on validation. Submaps are the main row; the chosen variant is run with single scans if time allows.
+   The accumulation (loading excluded, transform, join, voxel grid) is timed as its own number.
+3. **Bounded parameter search for STD and BTC** on the tuning submaps, at most about 30 configurations per method,
+   over the values the authors change between their own configurations (STD `config_kitti.yaml` / `config_livox.yaml`,
+   BTC `config_outdoor.yaml` / `config_indoor.yaml`): plane voxel size (0.5, 1, 2 m), input voxel `ds_size` (0.1,
+   0.25 m), number of corners (100, 500), descriptor side lengths (2-50 m, 1-30 m), and on the best of these the
+   candidate count (50, 100) and the rough verification threshold (`rough_dis_threshold` 0.01, 0.03). The best
+   configuration (most found at zero wrong and zero control answers on tuning) is frozen and run on tuning single
+   scans (threshold) and once on validation (both clouds).
+4. **Fine-tuning of the learned methods on the development data** (BEVPlace++ first, then EgoNN):
+   - Split of the tuning queries: per tuning sequence, the queries of the first 70% of its path (in time order) are
+     training data; the last 30% (a whole stretch of each walk) are held out for model selection and the accept
+     threshold. The validation sequences are not used for training or selection.
+   - Training pairs, as each method's own training defines them: anchor = a training query (single scan or 1 s
+     submap), positives = the TLS virtual views of the same cloud kind within 5 m of its true position, negatives =
+     virtual views beyond 7 m (BEVPlace++: its values 5 m / 7 m, triplet loss on the global descriptor, hard
+     negatives, random rotation; EgoNN: its own positive / negative rules and its local-descriptor loss with the true
+     relative pose). No hand-held to hand-held pairs unless the training needs them (stated if added).
+   - Start from the public weights; the authors' settings with a learning rate one tenth of theirs; at most about 8 h
+     of graphics processor per run (lock `shared`). Model selection: the epoch with the highest recall@1 (5 m) on the
+     held-out queries. Threshold: zero wrong places and zero control answers on the held-out queries and their
+     control queries. Public and fine-tuned rows side by side; **the tuning numbers of a fine-tuned row are those of
+     the held-out part only and do not compare with the other tuning numbers; validation is the comparison.**
+   - EgoNN needs the graphics-processor build of MinkowskiEngine: a C++ compiler g++ 11 or 12 in user space
+     (conda-forge through micromamba under `env/`), built against the CUDA of this machine. If the build fails after
+     a reasonable attempt, the error is recorded and EgoNN stays on the processor with public weights.
+5. **Idle timings** (last step): one process at a time, graphics-processor rows under the exclusive lock, started when
+   the load average is below 1 and no other job of ours runs (checked once; if busy, one wait of up to 3 h, then the
+   measurement with the load stated). The same 120 tuning queries (the first 40 of each site) for every method,
+   three runs, the run with the median total reported. Stages: submap build (GICP chain of 10 scans; the same input
+   for every submap row), accumulation (sequence rows), descriptor / front-end, retrieval, pose / engine, total. Ours:
+   front-end (submap build, landmark detection) and engine separately and in sum, single view and growing horizon.
+   Map build time and map memory as in section 3.5.
+
 ## 3. Results
 
 ### 3.0 Frozen thresholds (from the tuning runs; written before the validation run of each method)
