@@ -326,6 +326,12 @@ threshold):
 | Scan Context | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | acc60 (all equal; the horizon of ours) | 0.8634 |
 | BEVPlace++ | 10 / 0 / 0 | 19 / 2 / 0 | 8 / 2 / 0 | dense10 | 24 |
 
+BEVPlace++ fine-tuned (written 2026-12-02, 19:47): training 40 epochs (the upstream count), learning rate 1e-5,
+best epoch 36 by held-out recall@1 (0.736; released weights 0.473), 2.4 h of graphics processor (a first run of 20
+epochs ended at its last epoch, 0.730, and was replaced by the 40-epoch run). Thresholds from the held-out part (390
+tuning queries and their control queries): single scan 21 inliers, submap 18; held-out at the threshold 249 / 9 / 0
+and 257 / 11 / 0 (released weights on the same 390 queries at their own thresholds: 106 / 1 / 0 and 65 / 1 / 0).
+
 ### 3.1 Found / near / wrong place at the frozen threshold
 
 Found = within 2 m and 5 deg; wrong place = beyond 15 m; near = between. Our rows are quoted from
