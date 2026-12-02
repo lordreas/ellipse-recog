@@ -92,10 +92,15 @@ class Native:
     verification score are always returned (the evaluator applies the threshold); plane ICP off. ``alt``: the other
     published configuration (ALT_CONFIG)."""
 
-    def __init__(self, kind: str, alt: bool = False):
+    def __init__(self, kind: str, alt: bool = False, tag: str | None = None):
         self.kind = kind
-        self.name = kind + ('_alt' if alt else '')
+        self.name = kind + ('_alt' if alt else '') + (f'@{tag}' if tag else '')
         self.config = ALT_CONFIG[kind] if alt else None
+        self.ds = 0.25
+        if tag:                                                      # round 2: configuration of the search
+            cfg = dict(native_grid(kind)[tag])
+            self.ds = cfg.pop('ds_size')
+            self.config = cfg
         from ellipse_recog.methods import native_triangle as nt
         nt.NATIVE = C.MAIN / 'external'                              # built runner of the main checkout
         # input: voxel centroids at the upstream ds_size; no ego-vehicle crop (queries are cropped at 1 m for all)
@@ -104,7 +109,7 @@ class Native:
 
     def _method(self):
         from ellipse_recog.api import make_method
-        return make_method(self.kind, {} if self.config is None else {'config': self.config})
+        return make_method(self.kind, {'ds_size': self.ds, **({} if self.config is None else {'config': self.config})})
 
     def build(self, views, workdir: Path):
         from ellipse_recog.api import Frame, MapFrame
@@ -133,6 +138,35 @@ class Native:
         self.m.close()
 
 
+def native_grid(kind: str) -> dict:
+    """Round 2 search (section 2.5 item 3): tag -> configuration (upstream outdoor values with overrides, plus
+    ds_size). Stage 1 (g00-g23): plane voxel 0.5 / 1 / 2 m (projection image 0.2 / 0.25 / 0.5 m and suppression radius
+    1 / 2 / 2 m tied to it, as in the authors' files), ds_size 0.1 / 0.25 m, corners 100 / 500 (neighbours 10 / 15),
+    side lengths 2-50 / 1-30 m. Stage 2 (s1-s3, on the stage-1 configuration in env NATIVE_BEST_<KIND>): candidate
+    count 100, rough verification threshold 0.03, both."""
+    import itertools
+    import os
+    from ellipse_recog.methods.native_triangle import UPSTREAM
+    corners_key = 'maximum_corner_num' if kind == 'std' else 'useful_corner_num'
+    nms_key = 'non_max_suppression_radius' if kind == 'std' else 'max_constrait_dis'
+    out = {}
+    grid = itertools.product((0.5, 1.0, 2.0), (0.1, 0.25), (100, 500), ((2, 50), (1, 30)))
+    for i, (vox, ds, nc, (lo, hi)) in enumerate(grid):
+        c = dict(UPSTREAM[kind])
+        c.update(voxel_size=vox, proj_image_resolution={0.5: 0.2, 1.0: 0.25, 2.0: 0.5}[vox],
+                 descriptor_near_num=10 if nc == 100 else 15, descriptor_min_len=lo, descriptor_max_len=hi)
+        c[corners_key] = nc
+        c[nms_key] = 1 if vox == 0.5 else 2
+        out[f'g{i:02d}'] = dict(c, ds_size=ds)
+    best = os.environ.get(f'NATIVE_BEST_{kind.upper()}')
+    if best:
+        b = out[best]
+        out['s1'] = dict(b, candidate_num=100)
+        out['s2'] = dict(b, rough_dis_threshold=0.03)
+        out['s3'] = dict(b, candidate_num=100, rough_dis_threshold=0.03)
+    return out
+
+
 def _voxel4(p, ds):
     from ellipse_recog.spires_tls import voxel_thin
     v = voxel_thin(np.asarray(p, np.float64), ds)
@@ -151,14 +185,16 @@ class BEV:
     """Upstream values (crop 40 m, 0.4 m cells, FAST, 2-point RANSAC, first candidate only: top_k = 1)."""
     name = 'bevplace'
 
-    def __init__(self):
+    def __init__(self, name: str = 'bevplace'):
         from ellipse_recog.methods import bevplace as bp
         bp.UPSTREAM = C.MAIN / 'external' / 'bevplace2'
         self.bp = bp
+        self.name = name                    # round 2: 'bevplace_ft' = the weights of bev_finetune.py
+        self.weights = str(C.BASE / 'bev_ft' / 'model_best.pth.tar') if name == 'bevplace_ft' else bp.WEIGHTS
 
     def build(self, views, workdir: Path):
         from ellipse_recog.api import MapFrame
-        m = self.bp.BEVPlace(top_k=1, log_top=N_CAND)
+        m = self.bp.BEVPlace(top_k=1, log_top=N_CAND, weights=self.weights)
         m.build_map((MapFrame(_frame(f'v{i}', v), np.eye(4)) for i, v in enumerate(views)), workdir)
 
     def load(self, workdir: Path, poses):
@@ -168,7 +204,7 @@ class BEV:
             np.savez(workdir / 'bevplace.npz', **z)
         self.bp._load_map.cache_clear()
         self.bp._metric_xy.cache_clear()
-        self.m = self.bp.BEVPlace(top_k=1, log_top=N_CAND)
+        self.m = self.bp.BEVPlace(top_k=1, log_top=N_CAND, weights=self.weights)
         self.m.load_map(workdir)
 
     def query(self, p):
@@ -225,12 +261,17 @@ class KISS:
 def make(name: str):
     if name == 'kiss':
         return KISS()
+    if name == 'kiss_cpp':                                     # round 2: stored map features (kiss_cpp_adapter.py)
+        import kiss_cpp_adapter
+        return kiss_cpp_adapter.KISSCpp()
     if name == 'sc':
         return SC()
     if name in ('std', 'btc', 'std_alt', 'btc_alt'):
         return Native(name.split('_')[0], alt=name.endswith('_alt'))
-    if name == 'bevplace':
-        return BEV()
+    if name.split('@')[0] in ('std', 'btc'):
+        return Native(name.split('@')[0], tag=name.split('@')[1])
+    if name in ('bevplace', 'bevplace_ft'):
+        return BEV(name)
     if name in ('egonn', 'egonn_gpu', 'egonn_ft'):          # round 2: GPU build / fine-tuned weights (env vars)
         import egonn_adapter
         return egonn_adapter.EgoNN(N_CAND, name)
@@ -268,7 +309,11 @@ def run(a):
     form = 'control' if a.control else 'own'
     folder = C.RUNS / ('smoke' if a.limit else a.split)
     folder.mkdir(parents=True, exist_ok=True)
-    out = folder / f'{a.method}_{a.cloud}_{form}.jsonl'
+    out = folder / f'{a.method}_{a.cloud}_{form}{"_" + a.acc if a.acc else ""}.jsonl'
+    H = None
+    if a.acc:                                                   # round 2: accumulated query (accum.py)
+        import accum
+        H = accum.horizons(a.split, a.acc)
     if out.exists() and not a.force:
         print(f'{out} exists', flush=True)
         return
@@ -280,8 +325,14 @@ def run(a):
         m.load(wd, C.view_poses(msite))
         t_load = time.perf_counter() - t0
         for r in g.itertuples():
-            p, R = C.query_cloud(r.uid, a.cloud)
-            pl = C.level(C.min_range(p), R)
+            extra = {}
+            if H is not None:
+                p, R, n_parts, t_acc = accum.accumulate(r.uid, r.sequence, H[r.uid], a.cloud)
+                pl = C.level(p, R)                              # operator points removed per part
+                extra = dict(acc=a.acc, n_parts=n_parts, t_acc=t_acc)
+            else:
+                p, R = C.query_cloud(r.uid, a.cloud)
+                pl = C.level(C.min_range(p), R)
             t1 = time.perf_counter()
             try:
                 res, status = m.query(pl), 'ok'
@@ -293,7 +344,7 @@ def run(a):
             rows.append(dict(method=a.method, split=a.split, cloud=a.cloud, form=form, uid=r.uid,
                              sequence=r.sequence, site=site, map_site=msite, env=r.env, status=status,
                              est=None if est is None else [float(v) for v in np.asarray(est).ravel()],
-                             n_points=int(len(pl)), wall_s=wall, map_load_s=t_load,
+                             n_points=int(len(pl)), wall_s=wall, map_load_s=t_load, **extra,
                              **{k: (v[:N_CAND] if isinstance(v, list) else v) for k, v in res.items()}))
         if hasattr(m, 'close'):
             m.close()
@@ -323,6 +374,7 @@ def main():
     ap.add_argument('--control', action='store_true')
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--force', action='store_true')
+    ap.add_argument('--acc', default='', help='round 2: accumulated query variant (accum.VARIANTS)')
     run(ap.parse_args())
 
 

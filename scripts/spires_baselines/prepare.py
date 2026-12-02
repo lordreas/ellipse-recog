@@ -74,14 +74,48 @@ def cmd_queries(a):
     print(f'{a.split}: {len(rows)} queries cached ({time.time() - t0:.0f} s)', flush=True)
 
 
+def _view_job(job):
+    row, cloud = job
+    f = C.CACHE / 'view' / cloud / f"{row['uid']}.npz"
+    if f.exists():
+        return 0
+    p, _ = B.load_cloud(row, cloud)
+    if cloud == 'sub':
+        from ellipse_recog.spires_tls import voxel_thin
+        p = voxel_thin(p, C.SUB_VOXEL)
+    tmp = f.with_name(f'{f.stem}.{os.getpid()}.tmp.npz')
+    np.savez(tmp, points=p.astype(np.float32))
+    tmp.replace(f)
+    return 1
+
+
+def cmd_views(a):
+    """Round 2: the clouds of the earlier views that the accumulated queries use (accum.py), cached like queries."""
+    import accum
+    (C.CACHE / 'view' / a.cloud).mkdir(parents=True, exist_ok=True)
+    need = {}
+    for v in a.variants.split(','):
+        for uid, h in accum.horizons(a.split, v).items():
+            for vu, vs in h[1]:
+                need[vu] = vs
+    V = B.views_items(a.split).drop_duplicates('uid').set_index('uid')
+    rows = [dict(uid=u, sequence=V.loc[u, 'sequence'], scan=int(V.loc[u, 'scan'])) for u in need]
+    t0 = time.time()
+    with mp.get_context('fork').Pool(a.workers) as pool:
+        n = sum(pool.imap_unordered(_view_job, [(r, a.cloud) for r in rows], chunksize=4))
+    print(f'{a.split} {a.cloud}: {len(rows)} views needed, {n} new ({time.time() - t0:.0f} s)', flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['vmap', 'queries'])
+    ap.add_argument('cmd', choices=['vmap', 'queries', 'views'])
+    ap.add_argument('--variants', default='acc60,dense10,dense20')
+    ap.add_argument('--cloud', default='sub')
     ap.add_argument('--sites', nargs='+', default=list(C.SITES))
     ap.add_argument('--split', default='tune')
     ap.add_argument('--workers', type=int, default=5)
     a = ap.parse_args()
-    {'vmap': cmd_vmap, 'queries': cmd_queries}[a.cmd](a)
+    {'vmap': cmd_vmap, 'queries': cmd_queries, 'views': cmd_views}[a.cmd](a)
 
 
 if __name__ == '__main__':

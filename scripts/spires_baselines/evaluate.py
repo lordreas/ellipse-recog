@@ -28,11 +28,30 @@ OURS = B.OUT / 'e2e'
 THR = C.RUNS / 'thresholds.json'
 
 
+def name(row: str) -> str:
+    """Display name of a row: 'm' or 'm:acc' (accumulated query); suffixes _cpp, _ft, _gpu, @tag."""
+    m, _, acc = row.partition(':')
+    base, _, tag = m.partition('@')
+    b = base.replace('_cpp', '').replace('_ft', '').replace('_gpu', '')
+    s = NAMES.get(b, b)
+    s += ' (C++, stored map features)' if '_cpp' in base else ''
+    s += ' (fine-tuned)' if base.endswith('_ft') else ''
+    s += ' (graphics processor)' if base.endswith('_gpu') else ''
+    s += f' [{tag}]' if tag else ''
+    return s + (f', accumulated {acc}' if acc else '')
+
+
 def load(split, method, cloud, form) -> pd.DataFrame | None:
-    p = C.RUNS / split / f'{method}_{cloud}_{form}.jsonl'
+    """Result rows of a run; ``method`` may be 'm:acc'. Fine-tuned rows (_ft) on tuning: the held-out part only."""
+    m, _, acc = method.partition(':')
+    p = C.RUNS / split / f'{m}_{cloud}_{form}{"_" + acc if acc else ""}.jsonl'
     if not p.exists():
         return None
-    return pd.DataFrame([json.loads(x) for x in p.read_text().splitlines() if x.strip()])
+    d = pd.DataFrame([json.loads(x) for x in p.read_text().splitlines() if x.strip()])
+    if split == 'tune' and m.split('@')[0].endswith('_ft'):
+        hold = set(C.ft_split().query("part == 'hold'")['uid'])
+        d = d[d['uid'].isin(hold)].reset_index(drop=True)
+    return d
 
 
 _T = None
@@ -82,7 +101,7 @@ def fnw(c: pd.Series) -> str:
 
 def cmd_thresholds(a):
     out = {}
-    for m in METHODS:
+    for m in (a.rows or METHODS):
         for cloud in ('scan', 'sub'):
             own, ctl = load('tune', m, cloud, 'own'), load('tune', m, cloud, 'control')
             if own is None or ctl is None:
@@ -93,7 +112,7 @@ def cmd_thresholds(a):
             c = classes(own, thr)
             out[f'{m}_{cloud}'] = dict(threshold=thr, tune=fnw(c), wrong_own=int((own['has'] & (own['te'] > WRONG_M)).sum()),
                                        control_answers=int(ctl['has'].sum()))
-            print(f'{m} {cloud}: threshold {thr:.4g}; tuning at the threshold {fnw(c)}', flush=True)
+            print(f'{m} {cloud}: threshold {thr:.4g}; tuning at the threshold {fnw(c)} ({len(own)} queries)', flush=True)
     old = json.loads(THR.read_text()) if THR.exists() else {}
     old.update(out)
     THR.write_text(json.dumps(old, indent=1))
@@ -196,7 +215,7 @@ def cmd_tables(a):
         times = ['', '## Time per query (median, ms) and map', '',
                  '| method | cloud | descriptor | retrieval | pose | whole call | map build, CC / KC / OQ (s) | '
                  'map kept for localisation, CC / KC / OQ (MB) |', '|---|---|---|---|---|---|---|---|']
-        for m in METHODS:
+        for m in (a.rows or METHODS):
             for cloud in ('scan', 'sub'):
                 own, ctl = load(split, m, cloud, 'own'), load(split, m, cloud, 'control')
                 if own is None:
@@ -212,7 +231,7 @@ def cmd_tables(a):
                 ctl_n = '-' if ctl is None else f"{(classes(score_rows(ctl), t) == 'wrong').sum()} of {len(ctl)}"
                 f = own[call == 'found']
                 err = f"{f['te'].median():.2f}, {f['re'].median():.2f} ({len(f)})" if len(f) else '-'
-                out.append(f"| {NAMES[m]} | {cloud} | {('-' if m == 'kiss' else f'{100 * r1:.1f}')} / {(f'{100 * r5:.1f}' if has5 else '-')} | "
+                out.append(f"| {name(m)} | {cloud} | {('-' if m.startswith('kiss') else f'{100 * r1:.1f}')} / {(f'{100 * r5:.1f}' if has5 else '-')} | "
                            f"{fnw(c)} ({len(own)}) | {fnw(c[ind])} | {fnw(c[outd])} | {ctl_n} | {fnw(call)} | {err} |")
                 if bound is None:
                     T = truth()
@@ -226,7 +245,7 @@ def cmd_tables(a):
                 mem = ' / '.join(map_memory(m, cloud, s) for s in C.SITES)
                 tot = own['t_native'] if m in ('std', 'btc') else own['wall_s']
                 desc = None if m == 'kiss' else own.get('t_desc')     # kiss: features of both clouds in one call
-                times.append(f"| {NAMES[m]} | {cloud} | {_med(desc)} | {_med(own.get('t_retr'))} | "
+                times.append(f"| {name(m)} | {cloud} | {_med(desc)} | {_med(own.get('t_retr'))} | "
                              f"{_med(own.get('t_pose'))} | {_med(tot)} | {bld} | {mem} |")
                 if ctl is not None:
                     prs[(m, cloud)] = baseline_pr(split, m, cloud)
@@ -241,13 +260,13 @@ def cmd_tables(a):
             if v is None:
                 continue
             k = pr_metrics(*v[1:])
-            out.append(f"| {NAMES[m]} | {cloud} | {k['f1']:.3f} | {k['ap']:.3f} | {100 * k['r100']:.1f}% |")
+            out.append(f"| {name(m)} | {cloud} | {k['f1']:.3f} | {k['ap']:.3f} | {100 * k['r100']:.1f}% |")
         out += times
         out += falloff(split, thr)
         txt = '\n'.join(out) + '\n'
-        (C.RUNS / f'tables_{split}.md').write_text(txt)
+        (C.RUNS / f'tables_{split}{a.out}.md').write_text(txt)
         print(txt)
-        plot_pr(prs, split)
+        plot_pr(prs, split, out=a.out)
 
 
 BINS = ((0.0, 2.0), (2.0, 5.0), (5.0, np.inf))
@@ -268,7 +287,7 @@ def falloff(split: str, thr: dict) -> list[str]:
         d = pd.DataFrame([json.loads(x) for x in p.read_text().splitlines() if x.strip()])
         f = d['est'].notna() & (pd.to_numeric(d['te']) <= FOUND_M) & (pd.to_numeric(d['re']) <= FOUND_DEG)
         rows.append(('ours', cloud, dict(zip(d['uid'], f))))
-    for m in METHODS:
+    for m in (ROWS or METHODS):
         for cloud in ('scan', 'sub'):
             own = load(split, m, cloud, 'own')
             if own is None or f'{m}_{cloud}' not in thr:
@@ -280,11 +299,11 @@ def falloff(split: str, thr: dict) -> list[str]:
         for a, b in BINS:
             us = [u for u, v in near.items() if a <= v < b]
             cells.append(f'{100 * np.mean([bool(f.get(u, False)) for u in us]):.1f}' if us else '-')
-        out.append(f'| {NAMES[m]} | {cloud} | ' + ' | '.join(cells) + ' |')
+        out.append(f'| {name(m)} | {cloud} | ' + ' | '.join(cells) + ' |')
     return out
 
 
-def plot_pr(prs, split, cloud='sub'):
+def plot_pr(prs, split, cloud='sub', out=''):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
@@ -293,7 +312,7 @@ def plot_pr(prs, split, cloud='sub'):
         if c != cloud or v is None or not len(v[1]):
             continue
         _, prec, rec, _ = v
-        ax.plot(np.r_[0, rec], np.r_[prec[0] if len(prec) else 1, prec], label=NAMES[m], lw=1.6,
+        ax.plot(np.r_[0, rec], np.r_[prec[0] if len(prec) else 1, prec], label=name(m), lw=1.6,
                 color='black' if m == 'ours' else None)
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1.02)
@@ -303,7 +322,7 @@ def plot_pr(prs, split, cloud='sub'):
     ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.13), ncol=3, frameon=False)
     ax.grid(alpha=0.3)
     fig.tight_layout()
-    f = C.RUNS / f'pr_{split}_{cloud}.png'
+    f = C.RUNS / f'pr_{split}_{cloud}{out}.png'
     fig.savefig(f, dpi=150)
     print(f'figure {f}')
 
@@ -320,12 +339,42 @@ def cmd_ours(a):
                   f"(stored {int(ctl['accepted'].sum())})")
 
 
+def cmd_search(a):
+    """Round 2, item 3: per STD / BTC configuration on the tuning submaps, found / near / wrong at its own zero-wrong
+    threshold, every answer, control answers."""
+    out = ['| configuration | threshold | at the threshold | every answer | control answers (every answer) |',
+           '|---|---|---|---|---|']
+    res = []
+    for f in sorted((C.RUNS / 'tune').glob('*@*_sub_own.jsonl')):
+        m = f.name[:-len('_sub_own.jsonl')]
+        own, ctl = load('tune', m, 'sub', 'own'), load('tune', m, 'sub', 'control')
+        if ctl is None:
+            continue
+        own, ctl = score_rows(own), score_rows(ctl)
+        bad = pd.concat([own.loc[own['has'] & (own['te'] > WRONG_M), 'score'], ctl.loc[ctl['has'], 'score']])
+        thr = float(bad.max()) if len(bad) else -np.inf
+        c = classes(own, thr)
+        res.append(((c == 'found').sum(), m, thr, fnw(c), fnw(classes(own, -np.inf)), int(ctl['has'].sum())))
+    for n, m, thr, f1, f2, k in sorted(res, key=lambda x: (x[1].split('@')[0], -x[0])):
+        out.append(f'| {m} | {thr:.4g} | {f1} | {f2} | {k} |')
+    txt = '\n'.join(out) + '\n'
+    (C.RUNS / 'search_tune.md').write_text(txt)
+    print(txt)
+
+
+ROWS: list = []
+
+
 def main():
+    global ROWS
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['thresholds', 'tables', 'ours'])
+    ap.add_argument('cmd', choices=['thresholds', 'tables', 'ours', 'search'])
     ap.add_argument('--splits', nargs='+', default=['tune', 'val'])
+    ap.add_argument('--rows', nargs='+', default=[], help="row names, e.g. kiss_cpp sc:acc60 bevplace_ft")
+    ap.add_argument('--out', default='', help='suffix of the table and figure files')
     a = ap.parse_args()
-    {'thresholds': cmd_thresholds, 'tables': cmd_tables, 'ours': cmd_ours}[a.cmd](a)
+    ROWS = a.rows
+    {'thresholds': cmd_thresholds, 'tables': cmd_tables, 'ours': cmd_ours, 'search': cmd_search}[a.cmd](a)
 
 
 if __name__ == '__main__':
