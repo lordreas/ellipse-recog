@@ -75,6 +75,57 @@ distance; control queries against the map of another sequence; one job at a time
   BTC none: its own similarity rule gives no wrong answer (59 / 0 / 0). Stored in
   `data/work/demos/lidar_benchmarks/kitti_lc/thresholds.json`.
 
+### A.3 Results (test 00, 02, 05, 06, 08; run 2026-12-03/04, each sequence once per method; exclusive GPU lock)
+
+Ours: block-causal map, rebuilt every 100 frames from the 2 m keyframes older than the exclusion window (100 to 199
+frames); the baselines: the papers' per-query exclusion (100 frames). Labels with SemanticKITTI poses. Found / near /
+wrong at the frozen thresholds of A.2; control: every 10th frame (STD / BTC: every key frame) against the map of
+another sequence. STD and BTC answer key frames of 10 scans (one query per 10 frames).
+
+| Method | Found 00 / 02 / 05 / 06 / 08 | Found, sum | Near | Wrong place | Control answers | Max F1 00 / 02 / 05 / 06 / 08 |
+|---|---|---|---|---|---|---|
+| Ours (block-causal map) | 881 / 192 / 683 / 309 / 517 | **2,582** | 0 | 1 (00) | 1 of 1,718 (00 on map 02) | 0.998 / 0.751 / 0.997 / 1.000 / 1.000 |
+| BEVPlace++ | 807 / 279 / 535 / 273 / 348 | 2,242 | 16 | 2 (06) | 0 | 0.999 / 0.992 / 0.993 / 1.000 / 0.999 |
+| EgoNN | 756 / 269 / 392 / 244 / 94 | 1,755 | 15 | 20 (02) | 0 | 0.991 / 0.923 / 0.975 / 1.000 / 0.847 |
+| Scan Context | 641 / 195 / 290 / 201 / 53 | 1,380 | 33 | 13 (02) | 0 | 0.928 / 0.823 / 0.916 / 0.993 / 0.618 |
+| STD (key frames) | 26 / 6 / 13 / 47 / 20 | 112 | 4 | 21 | 0 of 1,713 | 0.629 / 0.378 / 0.595 / 0.962 / 0.694 |
+| BTC (key frames) | 27 / 1 / 23 / 36 / 8 | 95 | 2 | 11 | 1 of 1,713 | 0.495 / 0.138 / 0.557 / 0.962 / 0.421 |
+
+Queries (revisits within 5 m): 4,541 (804), 4,661 (314), 2,761 (446), 1,101 (270), 4,071 (347); key frames 454 (79),
+466 (27), 276 (44), 110 (26), 407 (30). Found can exceed the revisits: an answer within 2 m needs no earlier frame
+within 5 m. Average precision / recall at 100% precision, ours: 1.000 / 80.1%, 0.653 / 52.9%, 1.000 / 98.9%, 1.000 /
+100%, 1.000 / 100%; BEVPlace++: 1.000 / 99.8%, 0.998 / 98.1%, 0.987 / 98.7%, 1.000 / 100%, 1.000 / 99.7% (paper
+Table VI: AP 0.999 / 0.977 / 0.994 / 0.999 / 0.999, recall at 100% precision 98.4 / 70.0 / 96.2 / 100 / 76.4%). Full
+tables (both rules, median errors): `data/work/demos/lidar_benchmarks/kitti_lc/tables.md`. Median error of the found
+answers: ours 0.06-0.18 m, 0.19-0.98 deg; BEVPlace++ 0.07-0.43 m, 0.32-2.04 deg.
+
+Second rows (each paper's rule; same thresholds): Scan Context (50 frames, 4 m) found 641 / 195 / 320 / 201 / 53, max
+F1 0.935 / 0.823 / 0.920 / 0.994 / 0.610; STD (50 key frames, 20 m) found 26 / 6 / 14 / 31 / 22, max F1 0.629 / 0.333
+/ 0.637 / 0.949 / 0.675; BTC (same) found 27 / 1 / 22 / 27 / 8, max F1 0.412 / 0.093 / 0.483 / 0.900 / 0.281.
+
+Ours, the wrong place and the control answer: 00 frame 576 (block 5, map of frames 0-399): 157 m off, count 29, count
+far 9, log10 NFA -2.6; control 00 frame 1,490 on map 02: count 21, count far 7, log10 NFA -2.2. Both are near the
+NFA bound; development had neither (1,529 / 0 / 0).
+
+Cost (median ms per query over the test answers; load average 1.1-2.6, STD / BTC 2.4-7.7 with other users' jobs):
+
+| Method | Descriptor / detection | Retrieval | Pose / engine | Whole call |
+|---|---|---|---|---|
+| Ours | 0.9 (GPU front-end) | - | 1.6 | 2.7 |
+| BEVPlace++ | 16.5 | 0.1 | 0.5 | 17.1 |
+| EgoNN | 18.8 | 0.2 | 3.2 | 22.2 |
+| Scan Context | 3.2 | 0.1 | 2.8 | 6.1 |
+| STD | native 23.0 (descriptors and search) | | | 23.8 |
+| BTC | native 15.1 | | | 16.1 |
+
+Not in the query time: ours 164 map builds (median 5.6 s, at most 11.8 s; map load median 1.3 s, one per block);
+STD / BTC the odometry (22.9 ms per scan, GICP on 4 threads) and the join of the key frame.
+
+Reading: ours finds the most in total (2,582 against 2,242 for BEVPlace++), led by 05 and 08; BEVPlace++ finds more on
+02 (279 against 192) and has the better curve on 02 (max F1 0.992 against 0.751). Ours has one wrong place and one
+control answer, both near the NFA bound. Times: ours 2.7 ms per query with the GPU front-end (6x faster than BEVPlace++),
+plus a map rebuild every 100 frames.
+
 ## B. MulRan (on the T9: DCC 01-03, KAIST 01-03, Riverside 01-03; Sejong not downloaded)
 
 - **Test, as the papers**: loop closure inside KAIST 01, 02, 03, DCC 03, Riverside 02 (LoGG3D-Net: revisit 3 m, the
