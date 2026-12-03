@@ -9,6 +9,25 @@ result files `runs/*.jsonl`, tables `tables.md`, `cost.md`, `indoor_*.md`).
 **ORACLE diagnosis.** Every coverage number below reads the true pose, on the evaluation side only. No method reads
 it. The map builder reads only the TLS cloud (viewpoints, virtual scans).
 
+## Summary of part 3 (map triples across neighbouring viewpoints; section 7)
+
+- Map-builder option `@nb<r>` (off by default; engine matching unchanged): the view of a viewpoint also holds the
+  landmarks of the viewpoints within r m (horizontal) whose height differs by less than 1.5 m. On a regular grid
+  r = 3 m adds nothing on the 5 m grid (the nearest neighbours are 5 m away), so r = 5 m (4 neighbours) and 7.1 m
+  (8 neighbours) were run on the 5 m grid and r = 2.5 m and 3.6 m on the 2.5 m grid. Objects + top-view corners,
+  submaps, single view, 50 groups.
+- **No useful gain.** Coverage@5, all / indoor / outdoor / Christ Church upper floor: 5 m grid 79.4 / 27.7 / 96.5 / 3.8%
+  -> r = 5: 78.9 / 27.1 / 96.0 / 2.5%, r = 7.1: 78.7 / 27.4 / 95.6 / 3.1%; 2.5 m grid 82.2 / 34.9 / 97.8 / 8.2% ->
+  r = 2.5: 82.5 / 37.4 / 97.4 / 8.8%, r = 3.6: 82.8 / 39.6 / 97.0 / 9.4%. Beyond 5 m from a viewpoint: 35.8 -> 36.4 /
+  34.7% (5 m grid), 42.6 -> 45.5 / 47.7% (2.5 m grid). Outdoor falls by 0.5-0.9 points. Engine 3.2 -> 3.9-4.5 ms (5 m)
+  and 14.9 -> 17.7-19.1 ms (2.5 m).
+- **The cause is not removed.** The true triples seen together in one view rise upstairs (2.5 m grid: 5 -> 12 per
+  query, median), but the engine's map table holds no more of them (median 1 per query before and after; outdoor
+  21 -> 9). Reason: the engine forms a map triple from each landmark and 2 of its 8 nearest landmarks in the view; in a
+  joined view these nearest landmarks are other landmarks, so the triples change rather than add. The tuple
+  selection (`cap_random`, drop 0.2: a cap on the triples per descriptor cell, not per view) removes 20% in every
+  map; it binds by construction. No growing-horizon run (the option did not help).
+
 ## Summary of part 2 (lead's request of 2026-12-03; section 6)
 
 - **Detector time** (one thread, 40 tuning queries, load average 7.5-8.9 of 16 logical processors from other jobs):
@@ -392,6 +411,53 @@ are small, and a virtual submap from a viewpoint sees few of them. Map tuples ar
 votes are few and a place on another floor wins. Options to try next (not done): map triples from landmarks seen
 together from nearby viewpoints (union of the views of neighbouring viewpoints on the same floor), or the growing
 horizon (indoor 49.5% at K = 5, section 6.3).
+
+## 7. Part 3: map triples across neighbouring viewpoints
+
+Option `@nb<r>` of the map builder in `cand_cover.py` (`neighbour_views`, off by default): every observation (view n,
+merged landmark) is also recorded for each neighbour view of n (viewpoints within r m horizontally, height difference
+below 1.5 m). The landmarks are the merged landmarks of the map builder (0.6 m), so a joined view holds no
+duplicates. The engine reads the views from these records and forms its triples inside them with its own rule
+(each landmark with 2 of its 8 nearest in the view, spans 4-40 m) and its tuple selection. Nothing else changes.
+
+ORACLE coverage, objects + top-view corners, submaps, single view, 50 groups (all 1,294 tuning queries):
+
+| map | K=1 | K=5 | K=50 | K=5 indoor | K=5 outdoor | K=1 / K=5 CC upper floor (159) | K=5 vp 0-2 / 2-5 / > 5 m | engine ms | map landmarks / map triples (3 sites) | views: neighbours / landmarks per view (median, Christ Church) | build: views s / first load with triples s (3 sites) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 5 m grid | 76.8 | 79.4 | 80.1 | 27.7 | 96.5 | 3.8 / 3.8 | 93.2 / 81.9 / 35.8 | 3.15 | 18,749 / 779,441 | 0 / 71 | - / 2.4 |
+| 5 m, r = 5 m | 76.1 | 78.9 | 79.5 | 27.1 | 96.0 | 1.9 / 2.5 | 93.2 / 80.7 / 36.4 | 4.51 | 18,749 / 918,976 | 3 / 160 | 0.6 / 5.3 |
+| 5 m, r = 7.1 m | 75.7 | 78.7 | 79.2 | 27.4 | 95.6 | 3.1 / 3.1 | 92.3 / 81.3 / 34.7 | 3.90 | 18,749 / 857,387 | 6 / 236 | 0.8 / 6.5 |
+| 2.5 m grid | 79.7 | 82.2 | 82.5 | 34.9 | 97.8 | 8.2 / 8.2 | 93.9 / 85.0 / 42.6 | 14.86 | 46,776 / 3,217,419 | 0 / 87 | - / 9.3 |
+| 2.5 m, r = 2.5 m | 79.8 | 82.5 | 82.9 | 37.4 | 97.4 | 8.8 / 8.8 | 93.9 / 84.8 / 45.5 | 19.14 | 46,776 / 3,476,612 | 3 / 204 | 2.6 / 22.6 |
+| 2.5 m, r = 3.6 m | 80.0 | 82.8 | 83.1 | 39.6 | 97.0 | 9.4 / 9.4 | 94.3 / 84.4 / 47.7 | 17.72 | 46,776 / 3,005,071 | 6 / 288 | 3.4 / 24.9 |
+
+Map triples are after the tuple selection. "build: views s" = merge and view join of the three sites (one process);
+the first load builds the engine triples. The engine caches of the new maps were written to
+`data/work/demos/spires_tls/demos/boreas/engine/` (the engine's path rule for a map folder under `cand/maps/`).
+
+**Tuple selection.** `map_select = cap_random, drop 0.2`: a cap per descriptor cell of 1.6 (not per view), set so
+that 20% of the map triples are removed. It binds in every map by construction (removed share 0.200 in all six
+maps). With the joined views the cap per cell rises (Christ Church: 362 at r = 5 m, 1,718 at r = 2.5 m on the 2.5 m
+grid).
+
+**Is the cause removed?** ORACLE, median per query (mean in brackets): query triples with all three landmarks found
+again within 1 m, of them seen together in one map view, of them in the engine's map table (`cand_triples.py`):
+
+| map | CC upper floor: 3 found / one view / in the table | CC ground floor | outdoor |
+|---|---|---|---|
+| 5 m grid | 6 / 1 / 0 (0.8) | 80 / 18 / 4 (5.6) | 323 / 65 / 16 (19.5) |
+| 5 m, r = 7.1 m | 6 / 3 / 1 (1.1) | 80 / 51 / 2 (4.7) | 323 / 210 / 10 (15.0) |
+| 2.5 m grid | 66 / 5 / 1 (1.6) | 122 / 17 / 3 (5.8) | 435 / 77 / 21 (25.8) |
+| 2.5 m, r = 3.6 m | 66 / 12 / 1 (1.9) | 122 / 48 / 1 (3.3) | 435 / 224 / 9 (15.8) |
+
+The joined views put more true triples into one view (upstairs 5 -> 12 on the 2.5 m grid; outdoors 77 -> 224), but the
+engine's map table does not hold more of them: upstairs 1 per query before and after, outdoors fewer (21 -> 9). The
+engine forms a triple from a landmark and 2 of its 8 nearest landmarks in the view; in a joined view with 2-4 times
+the landmarks the 8 nearest are other landmarks, so the triples change rather than add. Most true triples are
+missing because of this neighbour rule (and the 20% selection), not because of the co-visibility alone. The upper
+floor of Christ Church stays at 2.5-9.4% (K = 5). The outdoor coverage falls by 0.4-0.9 points (more chance
+votes). The option does not help as specified; a test of it with a larger `take` was not run (that changes the
+engine's map and query rule, outside this experiment). No growing-horizon run.
 
 ## Commands
 

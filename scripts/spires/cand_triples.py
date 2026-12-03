@@ -52,7 +52,13 @@ def main():
     T = B.truth()
     rows = []
     for site, g in Q.groupby('site'):
-        z = np.load(C.build_map(a.spec, site, a.variant) / 'landmarks.npz')
+        wd = C.build_map(a.spec, site, a.variant)
+        z = np.load(wd / 'landmarks.npz')
+        # the engine's map triples (after its tuple selection), if the map was loaded by a run with the triples
+        table = set()
+        for root in (C.B.OUT / 'demos' / 'boreas' / 'engine', C.B.OUT.parents[1] / 'demos' / 'boreas' / 'engine'):
+            for f in root.glob(f'*-{wd.name}-cfce6e24.npz'):
+                table = set(map(tuple, np.sort(np.load(f)['tuples'], axis=1).tolist()))
         xm, kf, own = z['xyz'], z['obs_kf'], z['obs_owner']
         ok = own >= 0
         views = {}
@@ -66,23 +72,26 @@ def main():
             hit = dd <= 1.0
             tri = query_triples(x)
             f = hit[tri].all(1) if len(tri) else np.zeros(0, bool)
-            same = 0
+            same = intab = 0
             for t in tri[f]:
                 vs = [views.get(int(nn[i]), set()) for i in t]
                 same += bool(vs[0] & vs[1] & vs[2])
+                intab += tuple(sorted(int(nn[i]) for i in t)) in table
             zt = Tg[2, 3]
             pl = 'outdoor' if r.env == 'outdoor' else ('Keble indoor' if site != B.CC else
                                                        ('CC upper floor' if zt > 5.3 else 'CC ground floor'))
             rows.append(dict(place=pl, n=len(x), found=int(hit.sum()), tri=len(tri), tri_found=int(f.sum()),
-                             tri_view=same))
+                             tri_view=same, tri_table=intab))
     d = pd.DataFrame(rows)
     lines = [f'ORACLE, {a.spec}, map {a.variant}, tuning submaps: median per query (share of queries with >= 3 true '
              'triples in one view)', '',
              '| queries | number | landmarks | found again (1 m) | query triples | triples with 3 found | '
-             'of them in one map view | queries with >= 3 such triples |', '|---|---|---|---|---|---|---|---|']
+             'of them in one map view | queries with >= 3 such triples | of them in the engine map table |',
+             '|---|---|---|---|---|---|---|---|---|']
     for pl, g in d.groupby('place'):
         lines.append(f'| {pl} | {len(g)} | {g.n.median():.0f} | {g.found.median():.0f} | {g.tri.median():.0f} | '
-                     f'{g.tri_found.median():.0f} | {g.tri_view.median():.0f} | {100 * (g.tri_view >= 3).mean():.0f}% |')
+                     f'{g.tri_found.median():.0f} | {g.tri_view.median():.0f} | {100 * (g.tri_view >= 3).mean():.0f}% | '
+                     f'{g.tri_table.median():.0f} (mean {g.tri_table.mean():.1f}) |')
     out = C.CAND / f'triples_{a.spec}_{a.variant}.md'
     out.write_text('\n'.join(lines) + '\n')
     print('\n'.join(lines))

@@ -148,11 +148,44 @@ def build_map(spec: str, site: str, variant: str) -> Path:
         lm = E._landmark_map(E._merged(obs, len(eyes)), poses, map_spec(spec))
     finally:
         E.MIN_OBS = keep
+    info = {}
+    if opt.startswith('nb'):
+        lm, info = neighbour_views(lm, eyes, float(opt[2:]))
     wd.mkdir(parents=True, exist_ok=True)
     lm.save(wd / 'landmarks.npz')
     (wd / '.built').write_text(json.dumps(dict(spec=spec, site=site, variant=variant, landmarks=len(lm),
-                                               views=len(eyes), merge_s=time.perf_counter() - t0), indent=1))
+                                               views=len(eyes), merge_s=time.perf_counter() - t0, **info), indent=1))
     return wd
+
+
+NB_DZ = 1.5         # same floor: height difference of two viewpoints below this
+
+
+def neighbour_views(lm, eyes: np.ndarray, r: float):
+    """Map-builder option (part 3; variant ``@nb<r>``, off by default): the view of a viewpoint = its landmarks plus
+    the landmarks of the viewpoints within ``r`` m (horizontal) on the same floor (height difference below NB_DZ).
+    Implemented on the observation records: every observation (view n, landmark) is also recorded for each neighbour
+    view of n; a landmark is the merged landmark of the map builder, so duplicates are merged already. The engine forms
+    its triples inside the views with its own rule; nothing else changes."""
+    from scipy.spatial import cKDTree
+    nb = cKDTree(eyes[:, :2]).query_ball_point(eyes[:, :2], r + 1e-6)
+    nb = [[j for j in n if j != i and abs(eyes[j, 2] - eyes[i, 2]) < NB_DZ] for i, n in enumerate(nb)]
+    ok = lm.obs_owner >= 0
+    kf, own = lm.obs_kf[ok].astype(np.int64), lm.obs_owner[ok].astype(np.int64)
+    ek, eo = [kf], [own]
+    for k in range(len(eyes)):
+        if not nb[k]:
+            continue
+        sel = own[kf == k]
+        for j in nb[k]:
+            ek.append(np.full(len(sel), j, np.int64))
+            eo.append(sel)
+    pairs = np.unique(np.c_[np.concatenate(ek), np.concatenate(eo)], axis=0)
+    lm.obs_kf, lm.obs_owner = pairs[:, 0].astype(np.int32), pairs[:, 1].astype(np.int32)
+    per_view = np.bincount(pairs[:, 0], minlength=len(eyes))
+    before = np.bincount(np.unique(np.c_[kf, own], axis=0)[:, 0], minlength=len(eyes))
+    return lm, dict(nb_radius=r, nb_median=float(np.median([len(n) for n in nb])),
+                    landmarks_per_view_before=float(np.median(before)), landmarks_per_view_after=float(np.median(per_view)))
 
 
 # ---- extraction and maps of new variants -------------------------------------------------------------------------
