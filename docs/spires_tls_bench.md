@@ -19,7 +19,7 @@ and the H tests of the present bound; one value eps). Tuning only. With the corn
 the leave-one-out check for the top-view corners alone (847 / 0 / 0 at eps 1e-4) and, in 3-D with structure cells,
 for the growing horizon (1,110 / 8 / 0); objects + top-view corners keep 1 own-site turn in the Christ Church
 quadrangle (960 / 0 / 1). The 3-D model with independent landmarks is over-confident for single views (false
-places are structure, not clutter: their counts are 3-6 times the chance). Frozen rows for the fair test: 20.5.
+places are structure, not clutter: their counts are 1.8-12 times the chance). Frozen rows for the fair test: 20.5.
 
 **Round 10 (section 19), in short.** Rules from the landmark map and the hypothesis list only (no TLS points),
 tuning only. The vote count at the engine radius (test 1) never passes the leave-one-out check. The landmark count
@@ -2359,8 +2359,8 @@ section 19, no engine change.
 | C objects + top-view, 50 | 0.3 / 0.5 / 1.0 | 60 / 100 / 142 | 2.12 / 7.00 / 27.75 | 28 / 14 / 5.1 | 7 / 19 / 50 | 7 / 18 / 51 |
 | D growing horizon, 50 | 0.3 / 0.5 / 1.0 | 116 / 227 / 364 | 5.12 / 17.88 / 73.00 | 23 / 13 / 5.0 | 17 / 47 / 127 | 13 / 38 / 119 |
 
-The count at a false place (own site or another site) is 3-6 times the chance count of the moved copies: the false
-places of the list are structured, not clutter.
+The count at a false place (own site or another site) is 1.8-12 times the chance count of the moved copies at the
+true place (more at the tight radius): the false places of the list are structured, not clutter.
 
 ### 20.2 Detector statistics (tuning, true pose; also the engine pose of true first hypotheses)
 
