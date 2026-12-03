@@ -281,6 +281,38 @@ def true_rank(debug: dict, Tg: np.ndarray, R: np.ndarray) -> tuple[int | None, i
     return (int(ok[0]) + 1 if len(ok) else None), len(t)
 
 
+def set_query_take(m, take: int) -> None:
+    """Part 4: the query triples with another neighbour count than the map's (``engine.take`` sets both; the map
+    triples are built by core.tuples with any take). take <= 8: the GPU pool kernel with that take; take > 8 (the
+    kernel holds at most 8 neighbours): the same rule on the processor (``core.tuples.query_pool``: each landmark with
+    every 2 of its ``take`` nearest, span and neighbourhood limits, largest span first, at most ``query_cap``), handed
+    to the unchanged GPU pipeline. The query triples' count before the cap is returned as the kernel does."""
+    import dataclasses
+    import torch
+    from ellipse_recog.core.tuples import _take, descriptor, spatial_config
+    from ellipse_recog.methods.ours import wide_pool
+    from ellipse_recog.gpu import kernels_tri as KT
+    orig = getattr(KT.pool, '_orig', KT.pool)
+
+    def pool(x, cfg, cap, take_cfg, tag=None, weight=1.0):
+        t = int(take)
+        if 0 < t <= 8:
+            return orig(x, cfg, cap, t, tag, weight)
+        cfg2 = dataclasses.replace(cfg, take=abs(t))         # negative: the processor rule (check of take 8)
+        xn = x.detach().cpu().numpy()
+        p = wide_pool(xn, descriptor(cfg2), spatial_config(cfg2), _take(cfg2)) if len(xn) >= 3 else np.zeros((0, 3), int)
+        n_all = len(p)
+        if n_all:                                           # the order and cap of core.tuples.query_pool
+            s = np.linalg.norm(xn[p][:, [0, 0, 1]] - xn[p][:, [1, 2, 2]], axis=-1).max(1)
+            p = p[np.argsort(-s, kind='stable')][:cap]
+        out = torch.zeros((cap, 3), dtype=torch.int32, device=x.device)
+        if len(p):
+            out[:len(p)] = torch.as_tensor(np.asarray(p, np.int32), device=x.device)
+        return out, torch.tensor([n_all], dtype=torch.int32, device=x.device)
+    pool._orig = orig
+    KT.pool = pool
+
+
 def cmd_run(a):
     import torch
     from ellipse_recog.api import Estimate, make_method
@@ -340,6 +372,8 @@ def cmd_run(a):
         m = make_method(p.pop('method'), p)
         m.name = name
         t0 = time.perf_counter()
+        if a.query_take:
+            set_query_take(m, a.query_take)
         m.load_map(wd)
         maps[site] = dict(map=str(wd), load_s=time.perf_counter() - t0, map_landmarks=int(len(m.lmap.xyz)),
                           map_tuples=_map_tuples(m))
@@ -561,6 +595,7 @@ def main():
     ap.add_argument('--force', action='store_true')
     ap.add_argument('--role', default='query', choices=['query', 'view'])
     ap.add_argument('--clouds', default='sub')
+    ap.add_argument('--query-take', type=int, default=0, help='part 4: query neighbour count (0: engine.take)')
     ap.add_argument('--grow', default='', help='rolling-window vote: L_max,d (round 7: 60,10)')
     a = ap.parse_args()
     CAND.mkdir(parents=True, exist_ok=True)

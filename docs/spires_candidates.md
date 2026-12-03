@@ -9,6 +9,29 @@ result files `runs/*.jsonl`, tables `tables.md`, `cost.md`, `indoor_*.md`).
 **ORACLE diagnosis.** Every coverage number below reads the true pose, on the evaluation side only. No method reads
 it. The map builder reads only the TLS cloud (viewpoints, virtual scans).
 
+## Summary of part 4 (neighbour count `take` of the triples; section 8)
+
+- `engine.take` (existing value; map and query) was set on the map side only (query 8) and on both sides, 12, 16
+  and 24; objects + top-view corners, submaps, single view, 50 groups, 5 m grid. The GPU pool kernel holds at most 8
+  neighbours, so a query take above 8 runs the same rule on the processor (`core.tuples` rule) and hands the triples
+  to the unchanged GPU pipeline; engine ms of those rows include about 3.7 ms of processor pool. Reference check:
+  take 8 through the processor pool gives 76.8 / 79.4% (994 / 1,028 queries), the same as the GPU kernel.
+- **No gain beyond 1 point.** Coverage@5 (all): map side only 79.6 / 79.6 / 79.3% (take 12 / 16 / 24); both sides
+  76.4 / 74.3 / 70.6% with the default query cap of 1,024 triples (the cap binds: it keeps the largest spans), and
+  80.4 / 79.8% (take 12 / 16) with a query cap that does not bind (4,096 / 8,192). The query cap alone (take 8, cap
+  4,096) gives 80.1%. Christ Church upper floor stays at 2.5-4.4% at K = 5 in every row. Best row: take 12 on both
+  sides, cap 4,096: 78.1 / 80.4% (K = 1 / 5), indoor 28.0%, outdoor 97.6%, > 5 m from a viewpoint 39.8%, but 47 ms
+  (processor pool included) and 1.9 million map triples (0.78 million at take 8).
+- **The true triples do reach the table, the coverage does not follow.** Upper floor, true triples in the engine's
+  table per query (median): 0 (take 8), 6 (12 / 12), 16 (16 / 16), 61 (24 / 24); outdoors 18 -> 95 -> 272 -> 960. The
+  map triples grow as fast (x 2.5, x 4.5, x 9.8), so the false votes grow with the true ones. The neighbour rule is
+  not what limits the coverage; the upper floor stays lost to places on other floors.
+- With the 2.5 m grid (take 12 map side): 82.1% (2.5 m, take 8: 82.2%). With joined views (r = 7.1 m, take 12 map
+  side): 80.3% against 78.7% with take 8 (the joined views pay off a little with more neighbours) and 79.4% without
+  joined views.
+- Tuple selection: with take 12 (map side) and no selection 79.5% against 79.6% with the 20% selection; the selection
+  does not need to change.
+
 ## Summary of part 3 (map triples across neighbouring viewpoints; section 7)
 
 - Map-builder option `@nb<r>` (off by default; engine matching unchanged): the view of a viewpoint also holds the
@@ -458,6 +481,67 @@ missing because of this neighbour rule (and the 20% selection), not because of t
 floor of Christ Church stays at 2.5-9.4% (K = 5). The outdoor coverage falls by 0.4-0.9 points (more chance
 votes). The option does not help as specified; a test of it with a larger `take` was not run (that changes the
 engine's map and query rule, outside this experiment). No growing-horizon run.
+
+## 8. Part 4: neighbour count of the triples (`take`)
+
+`engine.take` sets the map triples (each landmark with every 2 of its `take` nearest in a view; built by
+`core/tuples.py`, any value) and the query triples (GPU kernel `kernels_tri.pool`, at most 8). Option of
+`cand_cover.py run`: `--query-take` (part 4): with a value above 8 (or negative, for the check) the query triples
+are formed by the same rule on the processor (`methods/ours.wide_pool`, largest span first, at most `query_cap`)
+and handed to the unchanged GPU pipeline (lookup, fits, vote, groups). The map key of the engine includes `take`,
+so every take has its own engine file. Objects + top-view corners, submaps, single view, 50 groups, 5 m grid unless
+noted; ORACLE coverage. Engine ms of the rows with a processor pool (query take > 8, and the check) include about
+3.7 ms for it (check row: 6.9 ms against 3.2 ms on the GPU kernel).
+
+| take: map / query (query cap) | K=1 | K=5 | K=50 | K=5 indoor | K=5 outdoor | K=1 / K=5 CC upper floor | K=5 vp 0-2 / 2-5 / > 5 m | engine ms | map triples (3 sites) | engine file, Christ Church | first map load s (3 sites) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 8 / 8 GPU (reference, part 1) | 76.8 | 79.4 | 80.1 | 27.7 | 96.5 | 3.8 / 3.8 | 93.2 / 81.9 / 35.8 | 3.15 | 779,441 | 18 MB | 2.4 |
+| 8 / 8 processor pool (check) | 76.8 | 79.4 | 80.1 | 27.7 | 96.5 | 3.8 / 3.8 | 93.2 / 81.9 / 35.8 | 6.89 | 779,441 | 18 MB | - |
+| 12 / 8 | 77.3 | 79.6 | 79.9 | 27.4 | 96.8 | 3.1 / 3.8 | 93.2 / 81.9 / 36.9 | 6.52 | 1,917,841 | 43 MB | about 7.6 |
+| 16 / 8 | 77.0 | 79.6 | 80.1 | 26.8 | 97.0 | 3.1 / 3.8 | 93.2 / 81.9 / 36.9 | 8.35 | 3,476,300 | 75 MB | 14.7 |
+| 24 / 8 | 76.8 | 79.3 | 79.6 | 25.2 | 97.1 | 2.5 / 3.1 | 92.5 / 81.4 / 38.1 | 11.02 | 7,647,988 | 162 MB | 36.3 |
+| 12 / 12 (1,024) | 73.6 | 76.4 | 76.9 | 27.7 | 92.4 | 3.8 / 4.4 | 90.7 / 78.3 / 33.0 | 12.66 | 1,917,841 | 43 MB | - |
+| 16 / 16 (1,024) | 71.3 | 74.3 | 74.9 | 24.0 | 91.0 | 2.5 / 3.1 | 88.4 / 76.3 / 31.8 | 21.43 | 3,476,300 | 75 MB | - |
+| 24 / 24 (1,024) | 68.2 | 70.6 | 71.3 | 16.8 | 88.4 | 2.5 / 2.5 | 85.0 / 73.2 / 25.0 | 45.97 | 7,647,988 | 162 MB | - |
+| 8 / 8 GPU (4,096) | 77.7 | 80.1 | 80.4 | 27.7 | 97.3 | 3.8 / 3.8 | 93.4 / 83.0 / 35.2 | 12.54 | 779,441 | 18 MB | - |
+| **12 / 12 (4,096)** | 78.1 | 80.4 | 80.8 | 28.0 | 97.6 | 2.5 / 3.1 | 93.9 / 82.2 / 39.8 | 47.09 | 1,917,841 | 43 MB | - |
+| 16 / 16 (8,192) | 77.4 | 79.8 | 80.1 | 25.2 | 97.8 | 1.9 / 2.5 | 93.0 / 82.2 / 38.1 | 93.64 | 3,476,300 | 75 MB | - |
+| 12 / 8, no tuple selection | 77.6 | 79.5 | 79.7 | 27.4 | 96.7 | 3.8 / 3.8 | 92.7 / 82.0 / 36.9 | 16.70 | 2,396,314 | - | 7.6 |
+| 2.5 m grid, 12 / 8 | 79.3 | 82.1 | 82.4 | 33.3 | 98.3 | 7.5 / 10.1 | 93.4 / 85.3 / 42.0 | 21.68 | 7,986,042 | - | 37.0 |
+| 5 m, joined views r = 7.1 m, 12 / 8 | 77.8 | 80.3 | 80.9 | 29.6 | 97.0 | 4.4 / 4.4 | 93.6 / 82.6 / 38.1 | 13.31 | 2,335,023 | - | 16.9 |
+
+Reference rows for comparison: 2.5 m grid, take 8: 82.2% at K = 5 (14.9 ms); joined views r = 7.1 m, take 8: 78.7%.
+The first map load builds the engine triples (one process); "-": the engine file was already built by another row.
+
+**Query cap.** At take 8 the query of objects + top-view corners already fills the cap of 1,024 triples (median of the
+query triples: 1,024, indoor and outdoor). With a larger take on the query side the cap keeps the 1,024 triples of largest span, so the rows
+"both sides, 1,024" lose 3-9 points. With a cap that does not bind the gain is 0.4-1.0 point, and most of it comes
+from the cap alone (take 8, cap 4,096: 80.1%).
+
+**True triples in the engine's table** (ORACLE, `cand_triples.py --mtake --qtake`, `cand/triples_take.md`; median per
+query, mean in brackets; query triples by the approximate rule without the query cap): with all three landmarks
+found again / of them in one map view / of them in the engine's map table (after the tuple selection):
+
+| take: map / query | CC upper floor | CC ground floor | outdoor |
+|---|---|---|---|
+| 8 / 8 | 6 / 1 / 0 (0.8) | 80 / 18 / 4 (6.2) | 323 / 65 / 18 (21.7) |
+| 12 / 8 | 6 / 1 / 1 (1.5) | 80 / 18 / 7 (8.8) | 323 / 65 / 26 (31.3) |
+| 16 / 8 | 6 / 1 / 1 (1.5) | 80 / 18 / 9 (10.1) | 323 / 65 / 33 (37.5) |
+| 24 / 8 | 6 / 1 / 1 (1.6) | 80 / 18 / 9 (10.0) | 323 / 65 / 35 (39.7) |
+| 12 / 12 | 43 / 10 / 6 (6.5) | 320 / 70 / 20 (27.1) | 1,138 / 247 / 95 (100.5) |
+| 16 / 16 | 138 / 31 / 16 (18.0) | 836 / 170 / 56 (77.4) | 2,665 / 607 / 272 (284.6) |
+| 24 / 24 | 508 / 125 / 61 (65.2) | 2,561 / 516 / 199 (318.0) | 8,042 / 1,891 / 960 (989.3) |
+
+(The take-8 row differs slightly from section 7 (18 against 16 outdoors): the random part of the tuple selection
+differs between the two engine files of take 8.)
+
+**Reading.** A larger take on both sides puts many more true triples into the table (upstairs 0 -> 6 -> 16 -> 61 per
+query), as the diagnosis of part 3 predicted, but the map triples and the query triples grow at the same rate, and
+with them the votes for false places. The coverage does not follow (80.4% at best, upper floor unchanged at 2.5-4.4%).
+The nearest-neighbour rule is a cause of the missing true triples, but removing it does not change the ranking: the
+upper floor of Christ Church loses to places on other floors also with 60 true triples per query in the table. The
+tuple selection does not need to change (no selection: 79.5% against 79.6%). Recommendation: keep take 8; the query
+cap 4,096 (+0.7 points, 12.5 ms) is the only cheap gain of this round.
 
 ## Commands
 

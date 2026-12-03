@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import itertools
+import json
 import sys
 from pathlib import Path
 
@@ -47,6 +48,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--spec', default='objects+topview@r03')
     ap.add_argument('--variant', default='v5sub')
+    ap.add_argument("--mtake", type=int, default=8)
+    ap.add_argument("--qtake", type=int, default=8)
     a = ap.parse_args()
     Q = E.queries('tune')
     T = B.truth()
@@ -57,8 +60,13 @@ def main():
         # the engine's map triples (after its tuple selection), if the map was loaded by a run with the triples
         table = set()
         for root in (C.B.OUT / 'demos' / 'boreas' / 'engine', C.B.OUT.parents[1] / 'demos' / 'boreas' / 'engine'):
-            for f in root.glob(f'*-{wd.name}-cfce6e24.npz'):
-                table = set(map(tuple, np.sort(np.load(f)['tuples'], axis=1).tolist()))
+            for f in root.glob(f'*-{wd.name}-*.npz'):
+                if 'layout' in f.name:
+                    continue
+                zz = np.load(f)
+                cfg = json.loads(str(zz['cfg']))
+                if int(cfg.get('take', 8)) == a.mtake and cfg.get('extra', {}).get('tuple') == 'triple_gravity':
+                    table = set(map(tuple, np.sort(zz['tuples'], axis=1).tolist()))
         xm, kf, own = z['xyz'], z['obs_kf'], z['obs_owner']
         ok = own >= 0
         views = {}
@@ -70,7 +78,7 @@ def main():
             x = C.lm_raw(a.spec, 'sub', r.uid)[0] @ Tg[:3, :3].T + Tg[:3, 3]
             dd, nn = tree.query(x)
             hit = dd <= 1.0
-            tri = query_triples(x)
+            tri = query_triples(x, take=a.qtake)
             f = hit[tri].all(1) if len(tri) else np.zeros(0, bool)
             same = intab = 0
             for t in tri[f]:
