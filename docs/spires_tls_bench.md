@@ -2308,6 +2308,40 @@ including those that fail: `e2e/r10report_tune.md`.
 - Indoor queries: the counts stay low indoors; a denser indoor landmark set is needed.
 - The engine option of 19.3 with the timing on the graphics processor.
 
+## 20. Round 11: a likelihood-ratio decision rule from the landmark map and the hypothesis list
+
+User direction of 2026-12-03: a principled vote decision rule; no TLS points on the robot (final); objects and
+top-view corners both stay. Tuning only, offline ([tls_llr.py](../scripts/spires/tls_llr.py)), variants A-D of
+section 19, no engine change.
+
+### 20.0 Rule and policy (written before the first rule run)
+
+- **Model** per query landmark i at a hypothesis pose T (engine pose, no re-fit): d_i = offset to the nearest map
+  landmark of the same type in the merged site map, each map landmark used once (the closest query landmark keeps
+  it), assignment gate 1.5 m. Inlier with probability p_d and offset density N(0, sigma^2 I) (3-D; for the top-view
+  corners also the 2-D form, horizontal offsets); otherwise clutter, a Poisson process of map landmarks of the type
+  with the local density lambda_i at T q_i.
+- **Score**: l_i = log((1 - p_d) + p_d f(d_i) / lambda_i) if d_i <= 3 sigma, else log(1 - p_d); S(T) = sum of l_i.
+  Under the clutter null E[exp(S)] = 1 (for independent l_i).
+- **Decision**: accept the candidate if S_c - logsumexp(S of the top-5 hypotheses at other places (more than 5 m
+  from the candidate), log H) >= log((1 - eps) / eps). H = the number of tests of the engine's present bound
+  (decide_nfa: the larger of the fits and the map views), recovered from the stored bound. Rule a: candidate = the
+  first hypothesis of the vote; rule b: the hypothesis with the largest S among the top 5. eps = 1e-2, 1e-3, 1e-4;
+  no other threshold.
+- **Detector statistics** p_d and sigma per landmark type (objects, top-view corners), measured on tuning at the
+  true pose (evaluation quantity): sigma = median offset of the assigned pairs within 1 m divided by 1.538 (3-D;
+  1.177 for 2-D); p_d = (share within 3 sigma - expected clutter share) / (1 - clutter share). Also measured at the
+  engine pose of true first hypotheses (the rule runs at the engine pose; its pose error adds to the offsets).
+  Leave-one-sequence-out: statistics from 5 sequences, rule applied to the sixth.
+- **Local density** lambda_i: map landmarks of the type within 3 m of T q_i (including a matched one), per m^3
+  (per m^2 for the 2-D form); compared with the density from the moved copies of round 10.
+- **Growing horizon (D)**: the same sum over the landmarks of all views. Labelled correction for the dependence of
+  views (stated reason: one landmark seen from several views is counted several times): effective landmarks = one
+  per cluster of query landmarks of the same type within 0.5 m.
+- **Report**: found / near / wrong, control answers (both other sites), indoor / outdoor, leave-one-out (pass: 0
+  wrong and 0 control in every fold), calibration (observed false-answer shares against eps), the strongest
+  negatives (margin, type), time per query; beside the present vote rule and the best test-2 rows of round 10.
+
 ## Code
 
 - New: [spires_tls.py](../src/ellipse_recog/spires_tls.py) (TLS reader, thinning, tiles, viewpoints, virtual
