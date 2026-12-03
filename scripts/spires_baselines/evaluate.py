@@ -63,6 +63,10 @@ def truth():
     global _T
     if _T is None:
         _T = B.truth()
+        f = C.BENCH / 'fair' / 'truth.npz'                  # fair test (Bodleian Library 02)
+        if f.exists():
+            z = np.load(f)
+            _T.update(dict(zip(z['uid'].tolist(), z['T'])))
     return _T
 
 
@@ -70,7 +74,7 @@ def score_rows(d: pd.DataFrame) -> pd.DataFrame:
     """Per query: pose errors of the answer, distance of the ranked views to the truth (own site only)."""
     from ellipse_recog.geometry import pose_errors
     T = truth()
-    eyes = {s: C.eyes(s) for s in C.SITES}
+    eyes = {s: C.eyes(s) for s in (*C.SITES, C.FAIR_SITE)}
     te, re, dv = [], [], []
     for r in d.itertuples():
         Tg = T[r.uid]

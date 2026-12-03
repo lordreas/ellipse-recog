@@ -36,8 +36,17 @@ QUERY_MIN_RANGE = 1.0                               # hand-held minimum range of
 SUB_VOXEL = 0.05                                    # submap queries stored as 0.05 m voxel centroids
 
 
+FAIR_SITE = 'bodleian-library'                     # fair test (2026-12-03): one opened site, run once
+
+
 def queries(split: str) -> pd.DataFrame:
-    """Query rows of a split (tune: 1,294; val: 928) with the indoor / outdoor label, as tls_e2e.queries."""
+    """Query rows of a split (tune: 1,294; val: 928; fair: 333 of Bodleian Library 02) with the indoor label."""
+    if split == 'fair':
+        q = pd.read_csv(BENCH / 'fair' / 'items.csv')
+        q = q[q['role'] == 'query'].copy()
+        lab = pd.read_csv(BENCH / 'fair' / 'labels.csv').set_index('uid')
+        q['env'] = lab.loc[q['uid'], 'env'].to_numpy()
+        return q.reset_index(drop=True)
     d = B.items()
     q = d[(d['role'] == 'query') & (d['split'] == split)].copy()
     lab = pd.read_csv(BENCH / 'labels.csv').set_index('uid')

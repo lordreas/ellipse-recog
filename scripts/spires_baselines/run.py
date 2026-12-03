@@ -309,7 +309,10 @@ def run(a):
     form = 'control' if a.control else 'own'
     folder = C.RUNS / ('smoke' if a.limit else a.split)
     folder.mkdir(parents=True, exist_ok=True)
-    out = folder / f'{a.method}_{a.cloud}_{form}{"_" + a.acc if a.acc else ""}.jsonl'
+    out = folder / (f'{a.method}_{a.cloud}_{form}{"_" + a.acc if a.acc else ""}'
+                    f'{"_vs_" + a.map_site if a.map_site else ""}{"_r" + str(a.rep) if a.rep else ""}.jsonl')
+    if a.map_site:                                              # fair test: one map for every query (control)
+        form = 'own' if all(s == a.map_site for s in Q['site']) else 'control'
     H = None
     if a.acc:                                                   # round 2: accumulated query (accum.py)
         import accum
@@ -319,7 +322,7 @@ def run(a):
         return
     rows = []
     for site, g in Q.groupby('site'):
-        msite = C.OTHER[site] if a.control else site
+        msite = a.map_site or (C.OTHER[site] if a.control else site)
         wd = ensure_map(m, msite, a.cloud)
         t0 = time.perf_counter()
         m.load(wd, C.view_poses(msite))
@@ -369,7 +372,9 @@ def _js(v):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--method', required=True)
-    ap.add_argument('--split', default='tune', choices=['tune', 'val'])
+    ap.add_argument('--split', default='tune', choices=['tune', 'val', 'fair'])
+    ap.add_argument('--map-site', default='', help='fair test: the map of this site for every query')
+    ap.add_argument('--rep', type=int, default=0, help='repeat number of an identical run (spread)')
     ap.add_argument('--cloud', default='sub', choices=['scan', 'sub'])
     ap.add_argument('--control', action='store_true')
     ap.add_argument('--limit', type=int, default=0)

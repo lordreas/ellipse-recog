@@ -310,6 +310,19 @@ rules of sections 2.1-2.4 hold for every new row (threshold on tuning own and co
    front-end (submap build, landmark detection) and engine separately and in sum, single view and growing horizon.
    Map build time and map memory as in section 3.5.
 
+### 2.6 Round 3 (user decisions of 2026-12-03; written before the runs)
+
+1. **Spread of KISS-Matcher**: the frozen C++ row (validation, 1 s submaps, own and control, threshold 43) run three
+   times more with the same settings and queries; found / near / wrong of each run and the range.
+2. **Fair test on one opened site, Bodleian Library 02** (sequence 2024-05-20-bodleian-library-02; prepared by the
+   bench, section 22 of the bench report; 333 queries, 291 outdoor, 42 indoor). The frozen round-2 rows run once, no
+   value changed, no threshold chosen again: Scan Context, BEVPlace++ public and fine-tuned, EgoNN public and
+   fine-tuned (graphics processor), STD `s3`, BTC `g03`, KISS-Matcher C++; single scans and 1 s submaps; map = the
+   virtual views of the Bodleian 5 m grid (538 viewpoints) as on the development sites. Control both ways: the
+   Bodleian queries against the maps of the three development sites, and the 1,294 development tuning queries
+   against the Bodleian map. Reported: found / near / wrong, control answers, maximum F1, recall at 100% precision
+   (own and control queries), pose error, time per query. Blenheim Palace and New College stay locked.
+
 ## 3. Results
 
 ### 3.0 Frozen thresholds (from the tuning runs; written before the validation run of each method)
