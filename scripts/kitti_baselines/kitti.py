@@ -19,7 +19,8 @@ import numpy as np
 
 ROOT = Path(os.environ.get('KITTI_ROOT', '/media/leonard/T9/ellipse-recog/datasets/kitti_odometry/dataset'))
 MAIN = Path(os.environ.get('MAIN_CHECKOUT', '/home/leonard/git/ellipse-recog'))
-OUT = MAIN / 'data' / 'work' / 'demos' / 'kitti_baselines'
+POSES = os.environ.get('KITTI_POSES', 'kitti')     # 'semantic': SemanticKITTI is the primary pose file (2026-12-03)
+OUT = MAIN / 'data' / 'work' / 'demos' / 'kitti_baselines' / ('sem' if POSES == 'semantic' else '')
 SPLIT = {'00': 3000, '02': 3400, '05': 1000, '06': 600, '08': 1000}     # BEVPlace++ code
 GAP = 200                                                                 # queries start 200 frames after the map
 TEST = ('00', '02', '05', '06', '08')
@@ -43,7 +44,7 @@ def tr(seq: str) -> np.ndarray:
 def gt_source(seq: str) -> str:
     """The pose file of a sequence: KITTI ground truth for 00-10 (the source of the BEVPlace++ split), SemanticKITTI
     for 11-21 (the only poses there)."""
-    return 'kitti' if int(seq) <= 10 else 'semantic'
+    return 'kitti' if int(seq) <= 10 and POSES == 'kitti' else 'semantic'
 
 
 @functools.lru_cache(maxsize=None)

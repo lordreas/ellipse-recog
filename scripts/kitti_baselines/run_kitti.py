@@ -134,6 +134,16 @@ class Base:
         r = self.a.query(np.asarray(p, np.float64))
         return r
 
+    def peak_mb(self):
+        """KISS-Matcher: peak resident memory of the server process (VmHWM), MB."""
+        proc = getattr(self.a, 'proc', None)
+        if proc is None or proc.poll() is not None:
+            return None
+        for ln in Path(f'/proc/{proc.pid}/status').read_text().splitlines():
+            if ln.startswith('VmHWM:'):
+                return int(ln.split()[1]) / 1024
+        return None
+
     def close(self):
         if hasattr(self.a, 'close'):
             self.a.close()
@@ -194,8 +204,9 @@ def main():
                          est=None if T is None else [float(v) for v in np.asarray(T).ravel()],
                          cand=[int(fr[c]) for c in cand[:N_CAND]], wall_s=wall, map_load_s=t_load,
                          **{k: v for k, v in r.items() if k != 'cand_score'}))
+    peak = m.peak_mb() if hasattr(m, 'peak_mb') else None
     m.close()
-    meta = dict(load_start=load0, load_end=os.getloadavg(), queries=len(rows))
+    meta = dict(load_start=load0, load_end=os.getloadavg(), queries=len(rows), server_peak_mb=peak)
     with open(out, 'w') as f:
         for row in rows:
             f.write(json.dumps(row, default=_js) + '\n')
