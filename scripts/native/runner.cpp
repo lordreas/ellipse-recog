@@ -113,8 +113,43 @@ int serve(int argc,char**argv) {
   return 0;
 }
 
+// ---- online mode (loop closure, docs/lidar_benchmarks.md part A) ----------------------
+// runner online <config_file>
+// stdin: "<key_frame_cloud_path> <plane_icp 0|1> [skip]" per key frame, in walk order. Each key frame is described,
+// searched against the database of the earlier key frames (upstream rule: frame-id difference above
+// skip_near_num; the optional third value sets skip_near_num for this key frame, for an exclusion by time),
+// answered, and then added to the database (the upstream online loop of the STD / BTC demos).
+// stdout: "READY" once, then per key frame "RESULT ..." as in serve mode.
+int online(int argc,char**argv) {
+  if(argc!=3){std::cerr<<"runner online config\n";return 2;}
+  tbb::global_control threads(tbb::global_control::max_allowed_parallelism,1);
+  ConfigSetting cfg{}; apply_config(cfg,argv[2]);
+  Manager manager(cfg); int id=0; std::string line,path;
+  std::cout<<"READY"<<std::endl;
+  while(std::getline(std::cin,line)){
+   if(line.empty())continue;
+   std::istringstream in(line); int plane_icp=0; in>>path>>plane_icp;
+   int skip; if(in>>skip) manager.config_setting_.skip_near_num_=skip;
+   auto cloud=read_bin(path); std::vector<Desc>d;
+   auto start=Clock::now(); generate(manager,cloud,id,d);
+   std::pair<int,double> result{-1,0};std::pair<Eigen::Vector3d,Eigen::Matrix3d> pose{Eigen::Vector3d::Zero(),Eigen::Matrix3d::Identity()};
+   std::vector<std::pair<Desc,Desc>> pairs;
+   if(id>0) manager.SearchLoop(d,result,pose,pairs);
+   if(plane_icp && result.first>=0 && manager.plane_cloud_vec_.back()->size()>=3 && manager.plane_cloud_vec_[result.first]->size()>=3)
+     manager.PlaneGeomrtricIcp(manager.plane_cloud_vec_.back(),manager.plane_cloud_vec_[result.first],pose);
+   double elapsed=std::chrono::duration<double>(Clock::now()-start).count();
+   std::cout<<std::setprecision(12)<<"RESULT "<<result.first<<" "<<result.second;
+   for(int i=0;i<3;i++)std::cout<<" "<<pose.first[i];
+   for(int i=0;i<3;i++)for(int j=0;j<3;j++)std::cout<<" "<<pose.second(i,j);
+   std::cout<<" "<<elapsed<<" "<<d.size()<<std::endl;
+   add(manager,d); ++id;
+  }
+  return 0;
+}
+
 int main(int argc,char**argv) {
  if(argc>1 && std::string(argv[1])=="serve") return serve(argc,argv);
+ if(argc>1 && std::string(argv[1])=="online") return online(argc,argv);
  if(argc!=4){std::cerr<<"runner map_list query_list output_csv\n";return 2;}
  tbb::global_control threads(tbb::global_control::max_allowed_parallelism,1);
  ConfigSetting cfg{};

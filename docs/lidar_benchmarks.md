@@ -30,6 +30,38 @@ distance; control queries against the map of another sequence; one job at a time
 - **Cost**: about 14,700 queries per method (five sequences); ours 150 map builds (10-150 s each) plus 95 ms per
   query: about 5 h; baselines 0.5-2 h each; KISS-Matcher about 12 h for every 10th query. Disk: caches under 5 GB.
 
+### A.1 Decisions before the runs (2026-12-03, lead's release of parts A, B, C)
+
+- **Ours**: block-causal map (lead's choice 1). Blocks of 100 frames; the queries of block b (frames 100b to 100b + 99)
+  use the map of the 2 m keyframes of the frames [0, 100 (b - 1)), built with the map-builder poses; blocks 0 and 1
+  have no map and no answer. The exclusion of ours is therefore 100 to 199 frames (the baselines: 100). Map: the
+  processor landmark cache (`objects`); query front-end: `objects_cuda` (option `live_frontend` of branch
+  `runtime-cuda`, merged at 16ef07a) if it gives the same answers as the processor front-end on development
+  sequence 07, else the processor front-end. Detection and engine times are reported apart; the map builds per block
+  are reported apart (not in the query time). Decision: its own (frozen); a threshold on its ratio count / count far
+  only if development shows a wrong place or a control answer.
+- **Scan Context, BEVPlace++, EgoNN**: every frame is a query and a map entry; the query sees the frames j < i - 100
+  (the papers' growing table: the frame is answered, then added). Values of stage 1 (EgoNN on the GPU, ground cut
+  -1.5 m).
+- **STD, BTC**: key frame k = frames 10k to 10k + 9 joined in the frame of the last one by scan-to-scan GICP odometry
+  (`small_gicp`: 0.25 m down-sampling, correspondences within 1 m, start from the previous relative pose; no ground
+  truth); input voxels 0.25 m as stage 1; the upstream online loop in the new runner mode `online`
+  (`scripts/native/runner.cpp`; describe, search the key frames with a frame-id difference above `skip_near_num`,
+  answer, add). Main row `skip_near_num` 10 key frames (100 frames); the key frame pose is the pose of its last frame.
+- **Second rows** (each paper's rule): Scan Context 50 frames excluded, revisit 4 m; STD and BTC 50 key frames
+  (`skip_near_num` of STD `config_kitti.yaml`), revisit 20 m. BEVPlace++: the main row is its rule. EgoNN and ours:
+  main row only. Thresholds of the second rows: those of the main rows.
+- **KISS-Matcher**: no row in part A (a map per block costs about 12 h for every 10th query; stage 1 found 17 of 1,431).
+- **Truth and labels**: SemanticKITTI poses for every sequence. Revisit (positive): an earlier frame outside the
+  exclusion within 5 m (second rows: 4 m / 20 m). Precision-recall as stage 1 (answered = score at or above the sweep
+  value; true positive = answered with a position within the revisit distance of the truth; a right answer to a query
+  without a revisit is not counted). Found / near / wrong at the frozen threshold.
+- **Control**: every 10th frame of each sequence against the whole map of `kitti.CONTROL[seq]` (baselines: all frames
+  of the other sequence; STD / BTC: every key frame against all key frames of the other sequence, serve mode; ours:
+  the last block map of the other sequence). Every answer is a control answer.
+- **Thresholds**: per method at 0 wrong places over the loop-closure runs of 07, 09, 13, 15, 16, 18, 03, 04, 10 and 0
+  control answers on their control runs; committed before the first test run.
+
 ## B. MulRan (on the T9: DCC 01-03, KAIST 01-03, Riverside 01-03; Sejong not downloaded)
 
 - **Test, as the papers**: loop closure inside KAIST 01, 02, 03, DCC 03, Riverside 02 (LoGG3D-Net: revisit 3 m, the
@@ -46,6 +78,29 @@ distance; control queries against the map of another sequence; one job at a time
 - **Cost**: 70,500 scans (1 MB each, 107 GB on the T9); queries every 1 m of travel (about 20,000); per method 1-4 h,
   ours about 4 h, KISS-Matcher only cross-session with every 10th query.
 
+### B.1 Decisions before the runs (2026-12-03)
+
+- **Extrinsic** (lead's choice 3): T_base_ouster from the official calibration file of the MulRan download page
+  (https://sites.google.com/view/mulran-pr/download, link "Base to Ouster OS1-64": Google Drive folder `calib`,
+  `base2ouster/calib_base2outer.txt`): x 1.7042 m, y -0.021 m, z 1.8047 m, roll 0.0001 deg, pitch 0.0003 deg, yaw
+  179.6654 deg (R = Rz Ry Rx). Ground truth T_world_ouster = T_world_base (`global_pose.csv`, translation linear,
+  rotation slerp at the scan stamp) T_base_ouster; UTM shifted by a fixed offset per place.
+- **Input**: the scan as recorded (sensor frame, upright), points of no return and within 1 m removed; scans of
+  another size than 1,048,576 bytes and scans more than 50 ms outside the pose stamps dropped.
+- **Loop closure** (LoGG3D-Net rule, main row): queries and map entries one per 1 m of travel; the entries older than
+  90 s before the query; revisit 3 m. Ours: block-causal map (blocks of 100 frames = 10 s; the 2 m keyframes older
+  than 90 s before the first frame of the block). STD / BTC: the key frame of 10 scans ending at each entry, online
+  runner with the per-key-frame exclusion (new optional value of the online mode).
+- **Multi-session** (HOTFLoc++): map session 01 (entries every 1 m; ours 2 m keyframes), queries of 02 every 1 m;
+  recall@1 at 5 m and 20 m, success 2 m / 5 deg. KISS-Matcher: multi-session only, every 10th query, the joined map
+  entries thinned to 0.1 m, 32 GB, alone.
+- **Control**: every 10th query of each query sequence against the map of another place (KAIST -> DCC01, DCC ->
+  Riverside01, Riverside -> DCC01).
+- **Values**: ours with the values of `kernels_gs.toml` unless development shows a failure (OS1-64: 64 rings, 120 m);
+  EgoNN with its MulRan loader (ground cut -0.9 m); others as part A. Thresholds per task (loop closure, multi-session)
+  at 0 wrong places and 0 control answers on Riverside03 and Riverside01 -> 03; committed before the first test run.
+- **Sejong 01 -> 02**: not downloaded; rows empty.
+
 ## C. NCLT (BEVPlace++ global localisation)
 
 - **Test**: map 2012-01-15; queries 2012-02-04, 2012-03-17, 2012-06-15, 2012-09-28, 2012-11-16, 2013-02-23 (BEVPlace++
@@ -56,6 +111,28 @@ distance; control queries against the map of another sequence; one job at a time
 - **Cost**: 10 sessions, 252 GB on the T9 (33,600 scans per session); queries about 6 x 3,000; per method 1-3 h.
   Indoor parts of the campus (useful for the hand-held question).
 
+### C.1 Decisions before the runs (2026-12-03)
+
+- **Input, all methods**: `velodyne_sync/<utime>.bin` (8 bytes per point). The NCLT paper (IJRR 2016, section 7.3, the
+  PDF of the authors' bucket) states these points are "motion compensated ... and then recorded in the Segway body
+  frame"; the devkit `project_vel_to_cam.py` uses them as body points, and the ground lies at about +0.3 m (body z
+  down), not at +1.2 m (Velodyne frame), so no Velodyne-to-body transform is applied. Each scan is levelled with the
+  roll and pitch of the MicroStrain IMU (`ms25_euler.csv`, sensor data; IMU axes = body axes, paper Table 4) and
+  turned to z up; points of raw value (0, 0, 0) and within 1 m removed. Residual tilt against the ground truth on
+  development session 2012-05-26: median 1.25 deg, p95 3.0 deg (without levelling the body tilt reaches 6.3 deg p95
+  in pitch). Ground truth: the nearest row of `groundtruth_<s>.csv` (at most 50 ms; 148 Hz), turned to z up.
+- **Map** 2012-01-15. Baselines: one entry per 1 m of travel; STD / BTC: the key frame of 10 scans ending at each
+  entry (scan-to-scan GICP odometry as part A; 10 scans at 5 Hz = 2 s); ours: the 2 m keyframes (one map).
+- **Queries**: one per 1 m of travel of each session (the protocol's proposal; selection by the ground truth, the
+  method sees only the scan).
+- **Metrics**: found / near / wrong (2 m, 5 deg; 15 m); recall@1 at 5 m over the queries with a map entry within 5 m
+  (BEVPlace++ Table IV) for the methods with a ranked list (ours, STD / BTC: the answer's position).
+- **Control**: every 10th query of each session against the part A map of KITTI 00 (another place and sensor).
+- **Values**: ours with the values of `kernels_gs.toml` (objects front-end on the GPU, as part A) unless development
+  shows a failure; EgoNN ground cut 0.2 m above the ground as its KITTI loader (-1.5 m with the sensor at 1.73 m):
+  -0.1 m here (ground at about -0.3 m); others as part A. Thresholds at 0 wrong places and 0 control answers on
+  2012-05-26 and 2012-08-20; committed before the first test run.
+
 ## D. Map-size study (proposal, not run)
 
 - **Design** (as the 500 km distractor test of [cross_dataset.md](cross_dataset.md)): a fixed query sample (1,000
@@ -64,8 +141,10 @@ distance; control queries against the map of another sequence; one job at a time
   steps: own map only (3-6 km), 10, 30, 100, 300 km of map path (about 15,000 to 450,000 map scans). Per method and
   step: found / wrong place, control answers, time per query (stages), map memory, map build time; fit of found,
   time and memory against the map size (power law; log-log slope).
-- **Which methods at which size** (10 GB host rule, GPU 32 GB shared): ours to about 250 km (the 23-bit object index and
-  the 10 GB build limit, cross_dataset.md); Scan Context and BEVPlace++ global descriptors to 300 km (BEVPlace++ needs
+- **Which methods at which size** (10 GB host rule, GPU 32 GB shared): ours to every step up to 300 km (correction of
+  2026-12-03: [scale_limits.md](scale_limits.md) of 2026-11-20/21 lifted the 23-bit object index to 27 bits, 134 M map
+  objects, and the host-memory limit of the load: the 500.7 km distractor map loads with 2.6 GB of host memory; the
+  limit left is the GPU memory, about 300 M triples or 640 km at the freeway density with 14 GB of GPU); Scan Context and BEVPlace++ global descriptors to 300 km (BEVPlace++ needs
   its local features only for the first candidate: 32 KB global descriptor per scan, 14 GB at 450,000 scans, so
   stored on disk and paged); EgoNN to about 100 km (70 KB per scan); STD / BTC to about 30 km (descriptor tables
   grow with every key frame); KISS-Matcher not beyond the own map (stage 1: over 10 GB at 3.4 km).
