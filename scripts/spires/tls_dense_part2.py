@@ -60,6 +60,8 @@ def scores(d):
     d['S3'] = d['s1_30'] * (1.0 - d['free_sh'])
     d['S1t'] = d['s1tol_30']
     d['S3t'] = d['s1tol_30'] * (1.0 - d['free_sh'])
+    d['S4'] = np.minimum(d['s1_30'], d['s1_hi'])          # the high points too (asymmetric tall structure)
+    d['S4t'] = np.minimum(d['s1tol_30'], d['s1_hi'])
     return d
 
 

@@ -14,11 +14,14 @@ builder of the mobile map.
 ## Summary
 
 **Round 9 (section 18), in short.** Check of the top hypotheses with the query points against the TLS cloud
-(offline). The share of points within 0.3 m separates true and false hypotheses well, except for poses turned by
-180 deg in the symmetric quadrangle of Christ Church. Validation, single view, objects + top-view corners: 771 / 1 /
-0 with 0 control answers (BEVPlace++ fine-tuned 601 / 36 / 5); growing horizon 770 / 0 / 0. But 4 of the 6 frozen
-rows give 1-2 wrong places or 4 control answers (all christ-church-05), and the leave-one-out check passes for 2
-rows only: no rule is safe with a margin yet.
+(offline; no engine change). The share of query points within 0.3 m of the TLS cloud separates true and false
+hypotheses well (median 0.88-0.96 against 0.09-0.18). Validation, single view, objects + top-view corners: **771 /
+1 / 0 with 0 control answers** (BEVPlace++ fine-tuned 601 / 36 / 5), but 4 of the 6 frozen rows give 1-2 wrong
+places or 4 control answers, and no row is clean in both the leave-one-out check and validation. Part 2 (tuning):
+every high-scoring negative is a pose turned by 90 or 180 deg in the symmetric quadrangle of Christ Church (one
+tuning sequence) or a control of that sequence; neither a two-sided check nor an evidence condition removes them,
+so no rule passes the leave-one-out check. A margin above the largest negative of all tuning keeps 65% found
+(top-view corners alone 61%). Check on the graphics processor: about 0.2 ms per query.
 
 **Round 8 (section 17), in short.** The refused correct first hypotheses of the round-7 row (276 scale space, 214
 objects on tuning) fail the ratio, not the bound (272 and 210 by the ratio only). The group that refuses them is the
@@ -1765,22 +1768,26 @@ BEVPlace++ (validation 601 / 36 / 5) at zero wrong places, with a check of the t
 points. Offline on stored hypothesis lists; no engine change; the reported pose is the hypothesis pose of the vote
 (no ICP, no refinement). Front-ends: the objects only (the scale space is dropped by the user).
 
-**Summary (final values).**
-- **ORACLE (tuning)**: the share s1 of the query points within 0.3 m of the TLS cloud separates the first hypotheses
-  well: median 0.88-0.96 when true, 0.09-0.18 when false or against another site. The overlap comes from symmetry:
-  poses turned by 180 deg (and 90 deg) in the large quadrangle of Christ Church score up to 0.89.
-- **Tuning**: every frozen rule is clean on the whole tuning set (objects 562-566 found, vote ratio 440; objects +
-  top-view corners 967-978, vote ratio 164; growing horizon 1,001-1,070, vote ratio 135; of 1,294). The
-  leave-one-sequence-out check passes for 2 of 6 frozen rows only; the others fail in christ-church-02 (the only
-  tuning sequence with the quadrangle). Margins to the first false answer: 0.01-0.03 in theta with the corners.
-- **Validation (once, 928 queries; found / near / wrong, control)**: objects + top-view corners, single view, s1:
-  **771 / 1 / 0, 0** (83%; BEVPlace++ fine-tuned 601 / 36 / 5); growing horizon, s1 with tolerance: **770 / 0 / 0,
-  0**. The other four rows give 1-2 wrong places or 4 control answers, all in christ-church-05 outdoors (180 deg
-  turns of the quadrangle; Christ Church against Keble College with tolerance), including both rows that passed the
-  leave-one-out check. **The dense check is the right information, but no rule of this round is safe with a margin.**
-- Time (processor, offline): s1 15-30 ms per hypothesis, 80-160 ms per query for 5 hypotheses; map tree 335-532 MB.
-- Recommendation: no engine option yet; next a margin against every other place of the 50-group list and a tighter
-  tau, on tuning; a fair test then needs data that has not seen a dense rule.
+**Summary (final values; round 9 parts 1 and 2).**
+- **ORACLE (tuning)**: the share s1 of the query points (above the ground, 1 s submap) within 0.3 m of the TLS cloud
+  at the hypothesis pose separates true and false hypotheses well: median 0.88-0.96 against 0.09-0.18.
+- **Validation (once, six frozen rows; the set is closed since then)**: objects + top-view corners, single view,
+  s1: **771 / 1 / 0 with 0 control answers** (83%; BEVPlace++ fine-tuned 601 / 36 / 5; vote ratio rule 116);
+  growing horizon with tolerance 770 / 0 / 0, 0. The other four rows give 1-2 wrong places or 4 control answers.
+  No frozen row is clean in both the leave-one-out check and validation; the margins were 0.01-0.03.
+- **Part 2 (tuning only)**: all 303 high-scoring negatives (s1 >= 0.6) are in christ-church-02: 295 poses turned by
+  90 or 180 deg in the symmetric quadrangle of Christ Church and 8 control hypotheses. The two-sided check (map
+  points confirmed 50% against 60%, seen through 50% against 41%) and the evidence conditions (36 of 36 azimuth
+  sectors; not a one-wall view) do not remove them. Christ-church-02 is the only tuning sequence with the
+  quadrangle, so **no rule passes the leave-one-out check** with the enlarged negatives (both other sites as
+  controls). With a margin of 0.05 above the largest negative of all tuning (theta 0.93), objects + top-view keeps
+  837 of 1,294 found (65%), top-view corners alone 786 (94% of it), growing horizon 398.
+- **Single scans (tuning)**: objects + top-view, rule a passes the leave-one-out check (819 / 1 / 0, 0; tuning
+  843 / 1 / 0).
+- **Cost on the graphics processor**: 0.17-0.24 ms per query for 5 hypotheses (+0.26-0.28 ms with the 27 offsets);
+  sparse grid 231 MB, dense bit grid 769 MB per site (Christ Church), built in 0.6 s each.
+- **Recommendation**: no engine option tonight; a map-side ambiguity layer (the map's own virtual scans as queries
+  mark symmetric places) before a margin rule; the top-view corners alone are almost as good as with the objects.
 
 ### 18.0 Frozen rules (written on 2026-12-03 after the tuning runs, before the validation run)
 
@@ -1987,22 +1994,115 @@ With single scans, rule a passes the leave-one-out check with both scores (no va
   million voxels; smaller chunks lower it). The reverse check (projection of 20,000-50,000 map points per
   hypothesis into the range image) is not measured on the graphics processor; it is of the same kind of work.
 
-### 18.7 Reading and recommendation
+### 18.7 Part 2 (tuning only): enlarged negatives, two-sided score, margin policy, top-view corners alone
+
+Request of the lead after the validation run (2026-12-03). All on the 1,294 tuning queries; the top 5 hypotheses of
+every query ([tls_dense_part2.py](../scripts/spires/tls_dense_part2.py), `tls_dense.py score2` and `table2`; s1 on
+a fixed subsample of 8,000 query points).
+
+- **Negatives**: every hypothesis of the top 5 more than 15 m from the truth at the own site, and every hypothesis of
+  the top 5 of the control queries against **both** other sites (forms Bc and Bc2).
+- **Reverse check**: the TLS points (0.5 m voxels) above the ground within 40 m of the pose, put into the range
+  image of the query scan: confirmed (within 0.3 m + 2% of the range of the measured surface), in free space (in
+  front of it, or in a cell without a return), occluded (behind it; not counted). Shares of confirmed and free.
+- **Evidence** of the query: points above the ground within 60 m, azimuth sectors of 10 deg with at least 10 of
+  them, and the ratio of the horizontal eigenvalues of their spread (about 0 for one wall).
+- **Rule** (one threshold): accept the hypothesis with the highest score S of the top 5 if its vote bound holds and
+  S >= theta, with theta = the largest negative S of the calibration sequences + a margin of 0.05 or 0.10.
+  Scores: S1 = s1; S1t = s1 with tolerance; S2 = min(s1, confirmed share); S3 = s1 x (1 - free share);
+  S4 = min(s1, s1 of the points more than 4 m above the ground). Leave-one-sequence-out: theta from the negatives of
+  5 sequences, applied to the sixth.
+
+Hypotheses of the top 5 by label, objects + top-view corners, single view (median (p10, p90)):
+
+| quantity | true (2,000) | 2-15 m (1,396) | wrong, own site (3,074) | control, both sites (12,940) | largest negative |
+|---|---|---|---|---|---|
+| s1 (0.3 m) | 0.875 (0.368, 0.979) | 0.309 (0.161, 0.462) | 0.194 (0.100, 0.585) | 0.160 (0.084, 0.258) | 0.880 |
+| s1 (0.15 m) | 0.632 (0.193, 0.883) | 0.166 (0.078, 0.280) | 0.097 (0.048, 0.358) | 0.079 (0.040, 0.138) | 0.700 |
+| s1 with tolerance | 0.915 (0.498, 0.980) | 0.356 (0.188, 0.510) | 0.222 (0.119, 0.657) | 0.181 (0.099, 0.298) | 0.899 |
+| s1, points 4 m above the ground | 0.907 (0.282, 0.990) | 0.230 (0.103, 0.428) | 0.138 (0.052, 0.528) | 0.090 (0.039, 0.194) | 0.887 |
+| map points confirmed | 0.500 (0.253, 0.698) | 0.193 (0.089, 0.344) | 0.159 (0.054, 0.483) | 0.076 (0.033, 0.215) | 0.804 |
+| map points in free space | 0.500 (0.302, 0.747) | 0.807 (0.656, 0.911) | 0.841 (0.517, 0.946) | 0.924 (0.785, 0.967) | - |
+
+**Largest negative per fold** (calibration on the other 5 sequences), s1: 0.88 in the five folds whose calibration
+holds christ-church-02, **0.51 in the fold that leaves christ-church-02 out**; the same pattern for every list and
+score (S1t 0.90 / 0.54; growing horizon 0.88 / 0.49; top-view corners alone 0.89 / 0.54).
+
+**What the high-scoring negatives are**: of the 303 negatives with s1 >= 0.6, **all 303 are in christ-church-02;
+295 are own-site poses turned by 90 or 180 deg** (the symmetric quadrangle) **and 8 are control hypotheses** of
+the same sequence. They are not queries that see one wall:
+
+| quantity (median (p10, p90)) | true hypotheses with s1 >= 0.6 | negatives with s1 >= 0.6 |
+|---|---|---|
+| s1 (0.3 m) | 0.954 (0.717, 0.984) | 0.728 (0.625, 0.819) |
+| s1 (0.15 m) | 0.807 (0.440, 0.896) | 0.465 (0.349, 0.612) |
+| s1, points 4 m above the ground | 0.968 (0.740, 0.993) | 0.698 (0.552, 0.795) |
+| map points confirmed | 0.595 (0.367, 0.720) | 0.498 (0.364, 0.687) |
+| map points in free space | 0.405 (0.280, 0.633) | 0.502 (0.313, 0.636) |
+| query points above the ground | 30,180 (19,318, 38,120) | 22,408 (19,282, 25,108) |
+| azimuth sectors with points (of 36) | 36 (35, 36) | 36 (33, 36) |
+| horizontal spread ratio | 0.378 (0.227, 0.742) | 0.267 (0.153, 0.376) |
+
+The turned pose agrees with the map from both sides: the reverse check confirms 50% of the map points it should
+see (true pose 60%) and sees through 50% (true 41%). The queries see all directions. Every quantity overlaps.
+
+Rule with a margin above the largest negative (found / near / wrong place on tuning, 0 control answers in every
+row on the whole set; leave-one-out sums):
+
+| list | score | margin | largest negative | theta | tuning | leave-one-out: found / near / wrong, control |
+|---|---|---|---|---|---|---|
+| objects + top-view, single view | S1 | 0.05 | 0.880 | 0.930 | **837 / 0 / 0** | 900 / 1 / 5, 9 |
+| objects + top-view, single view | S1 | 0.10 | 0.880 | 0.980 | 184 / 0 / 0 | 404 / 1 / 5, 7 |
+| objects + top-view, single view | S1t | 0.05 | 0.899 | 0.949 | 700 / 0 / 0 | 805 / 1 / 5, 21 |
+| objects + top-view, single view | S2 | 0.05 | 0.766 | 0.816 | 6 / 0 / 0 | 185 / 0 / 25, 0 |
+| objects + top-view, single view | S3 | 0.05 | 0.614 | 0.664 | 193 / 0 / 0 | 344 / 0 / 7, 1 |
+| objects + top-view, single view | S4 | 0.05 | 0.880 | 0.930 | 815 / 0 / 0 | 894 / 1 / 5, 7 |
+| top-view corners alone (96), single view | S1 | 0.05 | 0.890 | 0.940 | **786 / 0 / 0** | 856 / 0 / 6, 9 |
+| top-view corners alone (96), single view | S1t | 0.05 | 0.903 | 0.953 | 656 / 0 / 0 | 767 / 0 / 5, 24 |
+| top-view corners alone (96), single view | S3 | 0.05 | 0.596 | 0.646 | 272 / 0 / 0 | 408 / 0 / 4, 4 |
+| objects + 64 top-view, growing horizon | S1 | 0.05 | 0.876 | 0.926 | 398 / 0 / 0 | 581 / 0 / 1, 5 |
+| objects + 64 top-view, growing horizon | S1t | 0.05 | 0.888 | 0.938 | 363 / 0 / 0 | 531 / 0 / 3, 17 |
+| objects + 64 top-view, growing horizon | S3 | 0.05 | 0.545 | 0.595 | 288 / 0 / 0 | 460 / 0 / 1, 1 |
+
+All rows and the evidence variants: `e2e/r9p2_tune_*.md`.
+
+- **No rule passes the leave-one-out check.** In the fold without christ-church-02 the calibration holds no
+  symmetric place (largest negative 0.21-0.59, by score and list), so theta stays far below the turned poses of
+  christ-church-02 (up to 0.88), and they pass. No condition of this round removes them: the two-sided scores (S2, S3) make the separation
+  worse (S2: true median 0.48 against negatives up to 0.77), and the evidence quantities do not differ.
+- **The price of the margin on the whole tuning set**: theta = 0.93 (largest negative 0.88 + 0.05) keeps 837 of
+  1,294 found (65%; 0 near, 0 wrong, 0 control) for objects + top-view, single view; a margin of 0.10 keeps 184.
+  The growing horizon keeps fewer (398): its hypothesis poses are less precise (s1 of the true hypotheses 0.64
+  median, single view 0.88).
+- **Top-view corners alone** (strongest 96 per query, 50 groups): 786 found at the same rule against 837 with the
+  objects (94%); ORACLE coverage 75.4 / 78.4% against 76.8 / 79.4% at K = 1 / 5 (candidate study). The objects
+  front-end (198 ms per submap) adds about 6% found at this rule.
+
+### 18.8 Reading and recommendation
 
 1. **The points carry the missing information.** At the true pose 88-96% of the query points (above the ground)
-   lie within 0.3 m of the TLS cloud; at a false pose or against another site 9-18% (medians). With the top-view corners in the vote, a
-   rule on this score finds 771 of 928 validation queries in the single view (83%; vote ratio rule 116, objects 298,
-   BEVPlace++ 601 with 5 wrong places) with 0 wrong places in one frozen row.
-2. **Symmetry breaks it.** The large quadrangle of Christ Church is nearly symmetric under a turn of 180 deg: the
-   turned pose explains 67-89% of the points. When the true pose is not in the list (or scores lower), the turned
-   pose is accepted. Only christ-church-02 holds such queries in tuning, so the leave-one-out check fails there, and
-   christ-church-05 gives the false answers on validation. The tolerance variant also raises the scores of other
-   places (4 control answers).
-3. **Recommendation**: do not put a dense rule into the engine yet. Next, on tuning only: (a) score the whole
-   50-group list and require the margin delta against every other place in it (the true and the turned pose are
-   then both in the list in most cases: for 238 of the 247 wrong hypotheses with s1 (tolerance) above 0.7 in the
-   objects + top-view tuning lists, mostly turned poses, the true pose was in the top 5); (b) a tighter tau (0.15 m) for that margin; (c) a growing horizon long enough to leave the
-   quadrangle. A fair test then needs data that has not seen a dense rule (this validation set has now).
+   lie within 0.3 m of the TLS cloud; at a false pose or against another site 9-18% (medians). With the top-view
+   corners in the vote, single view, one frozen row finds 771 of 928 validation queries (83%) with 0 wrong places
+   and 0 control answers (vote ratio rule 116; objects 298; BEVPlace++ fine-tuned 601 with 5 wrong places).
+2. **Symmetry breaks the safety margin.** On tuning, every high-scoring negative (s1 >= 0.6; 303 of 303) is in
+   christ-church-02: 295 poses turned by 90 or 180 deg in the symmetric quadrangle, 8 control hypotheses. The turned
+   pose explains a median 73% of the points (true 95%) and agrees with the map from both sides (reverse check:
+   confirmed 50% against 60%). No score or evidence condition of this round removes them. Christ-church-02 is the
+   only tuning sequence with the quadrangle, so a threshold calibrated without it (largest negative 0.21-0.59)
+   cannot be safe there: no rule passes the leave-one-out check.
+3. **Price of a real margin** (whole tuning set as calibration): theta = largest negative + 0.05 (0.93 and 0.94)
+   keeps 837 of 1,294 found (65%) with objects + top-view corners and 786 (61%) with the top-view corners alone, at
+   0 wrong places and 0 control answers; a margin of 0.10 keeps 184 and 46. The leave-one-out check cannot confirm
+   it.
+4. **Lean system**: the top-view corners alone give 94% of the found answers of objects + top-view corners at the
+   same rule (786 against 837) and almost the same coverage; the objects front-end could be dropped for this task
+   if 6% found is worth 198 ms per submap less.
+5. **Recommendation** (for the user's design decision; nothing in the engine): (a) a map-side ambiguity layer,
+   computed from the map alone: run the TLS virtual scans of the map as queries against their own map and mark the
+   places where a hypothesis more than 15 m away also scores high (the symmetric quadrangle); in a marked place,
+   refuse the single view or ask for a growing horizon that leaves the place; (b) then the margin rule (theta
+   above the largest negative outside the marked places); (c) the check on the graphics processor (0.2-0.5 ms per
+   query, section 18.6). A fair test then needs data that has not seen a dense rule: this validation set has.
 
 ## Code
 
@@ -2026,8 +2126,10 @@ With single scans, rule a passes the leave-one-out check with both scores (no va
   [tls_refusals.py](../scripts/spires/tls_refusals.py) (labels, distributions, candidate rules, leave-one-sequence-out,
   `apply` of the frozen rule). Analysis only: no change of the engine, a method or the map builder.
 - Round 9: [tls_dense.py](../scripts/spires/tls_dense.py) (hypothesis lists, query points, dense scores) and
-  [tls_dense_rules.py](../scripts/spires/tls_dense_rules.py) (ORACLE table, rules, leave-one-out, `apply`); new
-  files, offline; the branch `spires-candidates` (candidate study, `cand_cover.py`) is merged (fast-forward).
+  [tls_dense_rules.py](../scripts/spires/tls_dense_rules.py) (ORACLE table, rules, leave-one-out, `apply`),
+  [tls_dense_part2.py](../scripts/spires/tls_dense_part2.py) (part 2: enlarged negatives, two-sided score, margin
+  policy) and [tls_dense_gpu.py](../scripts/spires/tls_dense_gpu.py) (cost on the graphics processor); new files,
+  offline; the branch `spires-candidates` (candidate study, `cand_cover.py`) is merged (fast-forward).
 - Round 5: `tls_e2e.py`: edge front-ends (`edges:curv`, `edges:occv`, `edges:vert`) and the combined front-end
   `comb:curv+ss` (two landmark types with `Landmarks.tag`, merged per type), command `doctables5`.
 - Round 4: [range_edges.py](../src/ellipse_recog/landmarks/range_edges.py) (edge detector, new);
@@ -2093,3 +2195,9 @@ With single scans, rule a passes the leave-one-out check with both scores (no va
     $D score --split tune --threads 4                                 # same arguments as hyps
     $D table --split tune --key s1,1,2,1                              # same arguments as hyps
     $D apply --split val
+    # part 2 (tuning): forms B, Bc, Bc2 (both other sites), two-sided scores, margin policy; graphics-processor cost
+    scripts/tools/gpu_lock.sh shared $D hyps --split tune --spec "topview@r03#96" --groups 50 --k 5 --forms B Bc Bc2
+    $D score2 --split tune --spec "topview@r03#96" --groups 50 --forms B Bc Bc2 --threads 4
+    $D table2 --split tune --spec "topview@r03#96" --groups 50
+    scripts/tools/gpu_lock.sh shared scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python \
+        scripts/spires/tls_dense_gpu.py bench --site christ-church --queries 150

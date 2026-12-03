@@ -427,7 +427,7 @@ def main():
     ap.add_argument('--workers', type=int, default=4)
     ap.add_argument('--threads', type=int, default=4)
     ap.add_argument('--key', default='', help='table: score key, e.g. s1,1,1,1 (kind, tau, range, subset indices)')
-    ap.add_argument('--keys2', nargs='+', default=['S1', 'S2', 'S3', 'S1t', 'S3t'], help='table2: scores')
+    ap.add_argument('--keys2', nargs='+', default=['S1', 'S2', 'S3', 'S4', 'S1t', 'S3t', 'S4t'], help='table2: scores')
     ap.add_argument('--evidence', nargs='+', default=['0,0'], help='table2: minimum points above ground,sectors')
     a = ap.parse_args()
     a.evidence = [tuple(int(v) for v in e.split(',')) for e in a.evidence]
