@@ -372,6 +372,47 @@ class ObjectsCuda(Extractor):
         return Landmarks(xyz, sal, size, {'geom': normalise(geom)}, self.kind)
 
 
+class FrontendCudaExtractor(Extractor):
+    """Extractor kind ``frontend_cuda``: objects and / or top-view corners of one cloud with ``FrontendCuda``, as one
+    landmark set (with both: ``tag`` 0 objects, 1 corners; score = object saliency, |corner response|). ``objects``,
+    ``topview``: the detector values (None: not run); ``topview_cap``: the strongest N corners by response (the
+    query-side cap ``#N`` of the bench). ``extract`` reads the frame's points as a levelled cloud;
+    ``extract_scans`` joins and levels the scans of a window on the GPU."""
+    kind = 'frontend_cuda'
+
+    def __init__(self, objects: dict | None = None, topview: dict | None = None, topview_cap: int | None = None):
+        super().__init__(objects=objects, topview=topview, topview_cap=topview_cap)
+        if objects is None and topview is None:
+            raise ValueError('frontend_cuda: objects, topview or both')
+        self.fe = FrontendCuda(objects=objects, topview=topview)
+
+    def extract(self, frame: Frame) -> Landmarks:
+        return self.extract_scans(_frame_points(frame))
+
+    def extract_scans(self, scans, T=None, R=None) -> Landmarks:
+        out = self.fe.run(scans, T, R)
+        parts = []
+        if 'objects' in out:
+            xo, so, zo, _ = out['objects']
+            parts.append((xo.astype(np.float64), so, zo))
+        if 'topview' in out:
+            xt, st, _ = out['topview']
+            st = np.abs(st)
+            cap = self.params['topview_cap']
+            if cap is not None and len(xt) > cap:
+                k = np.argsort(-st, kind='stable')[:int(cap)]
+                xt, st = xt[k], st[k]
+            parts.append((np.asarray(xt, np.float64).reshape(-1, 3), st, np.zeros(len(xt))))
+        x = np.concatenate([p[0] for p in parts]).astype(np.float32)
+        s = np.concatenate([p[1] for p in parts]).astype(np.float32)
+        z = np.concatenate([p[2] for p in parts]).astype(np.float32)
+        tag = np.concatenate([np.full(len(p[0]), i, np.int8) for i, p in enumerate(parts)]) if len(parts) > 1 else None
+        return Landmarks(x, s, z, {}, self.kind, 0.0, tag)
+
+
+EXTRACTOR = FrontendCudaExtractor
+
+
 class TopviewCuda(Extractor):
     """``topview_corners.TopviewCorners`` with the GPU steps of ``FrontendCuda`` (the frame's points: a levelled
     cloud)."""

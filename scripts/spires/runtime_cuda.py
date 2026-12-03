@@ -613,13 +613,153 @@ def _same(x, y) -> bool:
     return np.array_equal(np.asarray(x), np.asarray(y))
 
 
+# ---- the whole chain from the clouds: GPU front-end in the method (live_frontend), engine, decision ------------------
+VARIANT_SPEC = {'objects': ('objects', None), 'C': ('objects+topview@r03', None), 'D': ('objects+topview@r03', 64)}
+
+
+def chain_method(spec: str, site: str, variant: str, groups: int, cap, lmrule: dict | None, kitti: bool):
+    """ours_gpu_tri_comb with the GPU front-end as the method's live front-end (and the option lmrule)."""
+    import tomllib
+    import cand_cover as C
+    from ellipse_recog.api import make_method
+    fe = dict(kind='frontend_cuda', objects=dict(OBJ), topview=None if spec == 'objects' else dict(TOPVIEW),
+              topview_cap=cap)
+    if kitti:
+        cfgf = Path(__file__).resolve().parents[2] / 'configs' / 'boreas' / 'kernels_gs.toml'
+        p = dict(tomllib.loads(cfgf.read_text())['methods']['ours_gpu_tri_comb'])
+        wd = KITTI_OUT / 'maps' / 'ours' / site / 'map'
+    else:
+        C.register(spec)
+        p = tomllib.loads(E.CONFIG.read_text())['methods'][C.METHOD['tri']]
+        if groups != 8:
+            p = E._deep_merge(p, {'engine': {'groups': groups}})
+        wd = C.build_map(spec, site, variant)
+    p = E._deep_merge(p, {'live_frontend': fe, **({'lmrule': lmrule} if lmrule else {})})
+    m = make_method(p.pop('method'), p)
+    m.load_map(wd)
+    return m
+
+
+def cmd_chain(a):
+    """Clouds to answers with the GPU front-end inside the method: found / near / wrong on the tuning queries (Spires)
+    or the stored queries (KITTI), and the time per query: front-end, engine, decision (``--reps`` timed runs per
+    query after one warm-up; 0: one run, no repeat). ``--variant D``: growing horizon (round 7: L_max 60 m, d 10 m;
+    the landmarks of the earlier views come from the same front-end, computed once per view outside the clock)."""
+    import cupy as cp
+    from ellipse_recog.geometry import pose_errors
+    from ellipse_recog.landmarks.base import Landmarks
+    rows_c = None
+    lmrule = None
+    if a.lmrule:
+        import tomllib
+        rows_c = tomllib.loads((Path(__file__).resolve().parents[2] / 'configs' / 'spires' / 'lmrules.toml')
+                               .read_text())['rows']
+        lmrule = rows_c[a.lmrule]['lmrule']
+    spec, cap = VARIANT_SPEC[a.variant]
+    kitti = a.cloud == 'kitti'
+    variant = 'v5scan' if a.cloud == 'scan' else 'v5sub'
+    T = B.truth() if not kitti else None
+    grow = a.variant == 'D'
+    if grow:
+        Q = E.queries('tune')
+        V = B.views_items('tune')
+        hz = E._horizon_grow(Q, V, 60.0, 10.0)
+        odo = {s: B.odometry(s) for s in Q['sequence'].unique()}
+        vrows = V.drop_duplicates('uid').set_index('uid')
+        vcache = {}
+    load0 = os.getloadavg()
+    rows, m, cur = [], None, None
+    items = timing_items(a.cloud, a.limit) if (a.limit or kitti) else \
+        ((r['site'], r['uid'], *spires_input(r, a.cloud), r) for r in sorted(E.queries('tune').to_dict('records'),
+                                                                              key=lambda r: r['site']))
+    for site, name, scans, Tw, R, row in items:
+        if site != cur:
+            del m
+            m = chain_method(spec, site, variant, a.groups, cap, lmrule, kitti)
+            cur = site
+        tf, te, tl, tw = [], [], [], []
+        for rep in range(a.reps + 1):
+            t0 = time.perf_counter()
+            if grow:
+                lm = m.live.extract_scans(scans, Tw, R)
+                t1 = time.perf_counter()
+                parts, views = [lm], None
+                Tq = odo[row['sequence']]['T'][int(row['scan'])]
+                for vu, vs in hz[row['uid']][1]:
+                    if vu not in vcache:                      # earlier view: detected when it was the newest
+                        vr = dict(vrows.loc[vu])
+                        vr['uid'] = vu
+                        vs_, vT, vR = spires_input(vr, 'sub')
+                        lv = m.live.extract_scans(vs_, vT, vR)
+                        vcache[vu] = (lv.xyz.astype(np.float64) @ vR, lv)        # back to the view's scan frame
+                    xv, lv = vcache[vu]
+                    Tqv = np.linalg.inv(Tq) @ odo[row['sequence']]['T'][vs]
+                    parts.append(Landmarks((((xv @ Tqv[:3, :3].T + Tqv[:3, 3]) @ R.T)).astype(np.float32), lv.saliency,
+                                           lv.size, {}, lv.kind, 0.0, lv.tag))
+                if len(parts) > 1:
+                    ends = np.cumsum([len(p_) for p_ in parts])
+                    views = [(int(e - len(p_)), int(e)) for p_, e in zip(parts, ends) if len(p_)]
+                    lm = Landmarks(np.concatenate([p_.xyz for p_ in parts]), np.concatenate([p_.saliency for p_ in parts]),
+                                   np.concatenate([p_.size for p_ in parts]), {}, lm.kind, 0.0,
+                                   np.concatenate([p_.tag for p_ in parts]))
+                m.query_views = views if views and len(views) > 1 else None
+                m._frame_uid = name
+                est = m._localize_vote(lm.xyz.astype(np.float64), lm, {'frontend_s': t1 - t0})
+                m.query_views = None
+            else:
+                est = m.localize_scans(name, scans, Tw, R)
+            t2 = time.perf_counter()
+            if rep or not a.reps:
+                tf.append(est.timing['frontend_s'])
+                te.append(est.timing['backend_s'] - est.timing.get('lmrule_s', 0.0))
+                tl.append(est.timing.get('lmrule_s', 0.0))
+                tw.append(t2 - t0)
+        res = dict(site=site, name=name, n_lm=int(est.debug.get('n', 0)), frontend=float(np.median(tf)),
+                   engine=float(np.median(te)), decision=float(np.median(tl)), total=float(np.median(tw)),
+                   answered=est.T_map_lidar is not None)
+        if est.T_map_lidar is not None and not kitti:
+            L4 = np.eye(4)
+            L4[:3, :3] = R
+            tr, rr = pose_errors(np.asarray(est.T_map_lidar) @ L4, T[name])
+            res['lab'] = 'true' if tr <= 2 and rr <= 5 else 'wrong' if tr > 15 else 'near'
+        if kitti:
+            res['est'] = None if est.T_map_lidar is None else np.asarray(est.T_map_lidar).ravel().tolist()
+            res['stored_est'] = row['est']
+        rows.append(res)
+        if len(rows) % 100 == 0:
+            print(len(rows), name, flush=True)
+    del m
+    cp.get_default_memory_pool().free_all_blocks()
+    load1 = os.getloadavg()
+    d = pd.DataFrame(rows)
+    tag = f"chain_{a.cloud}_{a.variant}_g{a.groups}{'_' + a.lmrule if a.lmrule else ''}{a.tag}"
+    d.to_json(OUT / f'{tag}.jsonl', orient='records', lines=True)
+    lab = d['lab'].value_counts() if 'lab' in d else {}
+    lines = [f'{tag}: {len(d)} queries; load average (1 min) {load0[0]:.1f} before, {load1[0]:.1f} after; median of '
+             f'{max(a.reps, 1)} runs per query', '',
+             f"found / near / wrong: {lab.get('true', 0)} / {lab.get('near', 0)} / {lab.get('wrong', 0)}; answered "
+             f"{int(d.answered.sum())}", '', '| quantity | ms median | ms p90 |', '|---|---|---|']
+    for col in ('frontend', 'engine', 'decision', 'total'):
+        lines.append(f'| {col} | {1e3 * d[col].median():.2f} | {1e3 * d[col].quantile(.9):.2f} |')
+    lines.append(f'| landmarks | {d.n_lm.median():.0f} | {d.n_lm.quantile(.9):.0f} |')
+    if kitti:
+        same = [(x is None and y is None) or (x is not None and y is not None and np.allclose(x, y, rtol=0, atol=1e-9))
+                for x, y in zip(d['est'], d['stored_est'])]
+        lines.append(f'\nanswers equal to the stored processor run: {sum(same)} of {len(d)}')
+    text = '\n'.join(lines)
+    (OUT / f'{tag}.md').write_text(text + '\n')
+    print(text)
+
+
 def _ms(v, col):
     return f'{v:.0f}' if col.startswith('n_') or col.endswith('_equal') else f'{1e3 * v:.2f}'
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['profile', 'engine', 'compare', 'extract', 'timing', 'check'])
+    ap.add_argument('cmd', choices=['profile', 'engine', 'compare', 'extract', 'timing', 'check', 'chain'])
+    ap.add_argument('--variant', default='objects', choices=list(VARIANT_SPEC))
+    ap.add_argument('--lmrule', default='', help='chain: a row of configs/spires/lmrules.toml (e.g. r3_C)')
     ap.add_argument('--cloud', default='sub', choices=['scan', 'sub', 'kitti'])
     ap.add_argument('--limit', type=int, default=200)
     ap.add_argument('--gpu', action='store_true', help='profile: also the existing GPU object extractor')
@@ -632,7 +772,7 @@ def main():
     ap.add_argument('--compare-only', action='store_true', help='check: only compare the stored result files')
     a = ap.parse_args()
     {'profile': cmd_profile, 'compare': cmd_compare, 'timing': cmd_timing, 'extract': cmd_extract,
-     'check': cmd_check, 'engine': cmd_engine}[a.cmd](a)
+     'check': cmd_check, 'engine': cmd_engine, 'chain': cmd_chain}[a.cmd](a)
 
 
 if __name__ == '__main__':

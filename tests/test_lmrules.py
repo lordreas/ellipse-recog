@@ -1,0 +1,70 @@
+"""Landmark-map decision rules (``core/lmrules.py``, ``gpu/lmrule_kernels.py``) against the offline k-d tree form."""
+import numpy as np
+import pytest
+from scipy.spatial import cKDTree
+
+from ellipse_recog.core import lmrules as LR
+
+cp = pytest.importorskip('cupy')
+try:
+    if cp.cuda.runtime.getDeviceCount() < 1:
+        pytest.skip('no GPU', allow_module_level=True)
+except cp.cuda.runtime.CUDARuntimeError:
+    pytest.skip('no GPU', allow_module_level=True)
+
+from ellipse_recog.gpu.lmrule_kernels import LmGrid  # noqa: E402
+
+
+def offline(xm, mtag, x, qtag, P, gate=1.5, rho=3.0):
+    """The offline assignment (tls_llr._assign, _pose_data) per pose."""
+    out = []
+    for M in P:
+        q = x @ M[:, :3].T + M[:, 3]
+        d3, d2 = np.full(len(q), np.inf), np.full(len(q), np.inf)
+        n3, n2 = np.zeros(len(q), int), np.zeros(len(q), int)
+        for t in np.unique(qtag):
+            m, mm = qtag == t, mtag == t
+            for dim, dd, nn in ((3, d3, n3), (2, d2, n2)):
+                tree = cKDTree(xm[mm][:, :dim])
+                d, j = tree.query(q[m][:, :dim], distance_upper_bound=gate)
+                o = np.full(len(d), np.inf)
+                idx = np.flatnonzero(np.isfinite(d))
+                order = idx[np.argsort(d[idx], kind='stable')]
+                _, first = np.unique(j[order], return_index=True)
+                o[order[first]] = d[order[first]]
+                dd[m] = o
+                nn[m] = tree.query_ball_point(q[m][:, :dim], rho, return_length=True)
+        out.append(dict(d3=d3, d2=d2, n3=n3, n2=n2))
+    return out
+
+
+def test_assignment_as_kdtree():
+    rng = np.random.default_rng(3)
+    xm = rng.uniform([-40, -40, 0], [40, 40, 6], (3000, 3))
+    mtag = rng.integers(0, 2, len(xm)).astype(np.int8)
+    x = xm[rng.choice(len(xm), 300, replace=False)] + rng.normal(0, 0.3, (300, 3))
+    qtag = rng.integers(0, 2, 300)
+    P = LR.poses(np.stack([np.eye(3)] * 2), np.array([[0.0, 0, 0], [1.0, -2.0, 0.1]]), moved=True)
+    g = LmGrid(xm, mtag, 1.5, 3.0)
+    got = g.assign(P, x, qtag)
+    ref = offline(xm, mtag, x, qtag, P)
+    for k, r in enumerate(ref):
+        np.testing.assert_allclose(got['d3'][k], r['d3'], rtol=0, atol=1e-12)
+        np.testing.assert_allclose(got['d2'][k], r['d2'], rtol=0, atol=1e-12)
+        assert np.array_equal(got['n3'][k], r['n3']) and np.array_equal(got['n2'][k], r['n2'])
+
+
+def test_rules():
+    o = LR.parse({})
+    assert o['rule'] == 'test2' and o['theta'] == 18.8
+    t = np.array([[0.0, 0, 0], [20.0, 0, 0]])
+    hit = dict(d3=np.r_[np.full(30, 0.1), np.full(10, 2.0)], d2=np.zeros(40), n3=np.ones(40, int), n2=np.ones(40, int))
+    miss = dict(d3=np.full(40, np.inf), d2=np.zeros(40), n3=np.ones(40, int), n2=np.ones(40, int))
+    data = [hit] + [miss] * 8 + [miss] * 9
+    i, M, _ = LR.decide(o, t, data, np.zeros(40, int), 0.0)
+    assert i == 0 and M == 30.0
+    o2 = LR.parse(dict(rule='llr', types=['objects'], stats={'objects': dict(sigma=0.3, p_d=0.5)}))
+    i, M, _ = LR.decide(o2, t, [hit, miss], np.zeros(40, int), np.log(100.0))
+    assert i == 0 and M > np.log(1e4)
+    with pytest.raises(ValueError):
+        LR.parse(dict(rule='other'))

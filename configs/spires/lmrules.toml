@@ -1,0 +1,79 @@
+# Decision rules from the landmark map as engine options (docs/runtime_cuda.md; frozen rows 2-10 of
+# docs/spires_tls_bench.md sections 20.5 and 21.3). Each table is the `lmrule` option of ours_gpu_tri_comb
+# (configs/spires/e2e.toml) with engine.groups = 50; scripts/spires/runtime_lmrules.py merges them.
+# Variants: B top-view corners alone (strongest 96), C objects + top-view corners, D growing horizon
+# (objects + strongest 64 top-view corners per view, L_max 60 m, d 10 m). types: landmark type of tag 0, 1.
+
+[rows.r2_B]
+variant = "B"
+lmrule = { rule = "test2", pick = "b", radius = 0.3, theta = 20.6, margin = 8.0, types = ["corners"] }
+[rows.r3_C]
+variant = "C"
+lmrule = { rule = "test2", pick = "b", radius = 0.3, theta = 18.8, margin = 5.0, types = ["objects", "corners"] }
+[rows.r4_D]
+variant = "D"
+lmrule = { rule = "test2", pick = "b", radius = 0.3, theta = 35.9, margin = 8.0, types = ["objects", "corners"] }
+
+[rows.r5_B]
+variant = "B"
+[rows.r5_B.lmrule]
+rule = "llr"
+pick = "b"
+eps = 1e-4
+types = ["corners"]
+stats = { corners = { sigma = 0.203, p_d = 0.39, two_d = true } }
+[rows.r6_C]
+variant = "C"
+[rows.r6_C.lmrule]
+rule = "llr"
+pick = "b"
+eps = 1e-4
+types = ["objects", "corners"]
+stats = { objects = { sigma = 0.295, p_d = 0.46, two_d = false }, corners = { sigma = 0.208, p_d = 0.34, two_d = true } }
+[rows.r7_D]
+variant = "D"
+[rows.r7_D.lmrule]
+rule = "llr"
+pick = "b"
+eps = 1e-4
+cells = 2.0
+types = ["objects", "corners"]
+stats = { objects = { sigma = 0.340, p_d = 0.19, two_d = false }, corners = { sigma = 0.289, p_d = 0.20, two_d = false } }
+
+[rows.r8_B]
+variant = "B"
+[rows.r8_B.lmrule]
+rule = "lookalike"
+pick = "a"
+eps = 1e-4
+types = ["corners"]
+stats = { corners = { sigma = 0.232, p_d = 0.54 } }
+[rows.r9_C]
+variant = "C"
+[rows.r9_C.lmrule]
+rule = "lookalike"
+pick = "a"
+eps = 1e-4
+types = ["objects", "corners"]
+stats = { objects = { sigma = 0.295, p_d = 0.46 }, corners = { sigma = 0.238, p_d = 0.53 } }
+[rows.r10_D]
+variant = "D"
+[rows.r10_D.lmrule]
+rule = "lookalike"
+pick = "a"
+eps = 1e-4
+cells = 2.0
+types = ["objects", "corners"]
+stats = { objects = { sigma = 0.340, p_d = 0.19 }, corners = { sigma = 0.289, p_d = 0.20 } }
+
+# map-only look-alike statistics of the development maps (section 21.1), written to lookalike.json in each map
+# folder by `runtime_lmrules.py lookalike`
+[lookalike.christ-church]
+objects = { sigma = 0.410, p_d = 0.02 }
+corners = { sigma = 0.295, p_d = 0.22 }
+[lookalike.keble-college]
+objects = { sigma = 0.400, p_d = 0.01 }
+corners = { sigma = 0.319, p_d = 0.17 }
+[lookalike.observatory-quarter]
+objects = { sigma = 0.411, p_d = 0.01 }
+corners = { sigma = 0.351, p_d = 0.13 }

@@ -148,8 +148,23 @@ class OursGpu(Ours):
 
     def __init__(self, gpu: dict | None = None, vote: dict | None = None, engine: dict | None = None,
                  map_select: dict | None = None, vote3d: dict | None = None, tag_weight: float | None = None,
-                 count_local: bool | None = None, count_center: list | None = None, **params):
+                 count_local: bool | None = None, count_center: list | None = None, lmrule: dict | None = None,
+                 live_frontend: dict | None = None, **params):
         super().__init__(**params)
+        # query front-end on the GPU without PyTorch (docs/runtime_cuda.md; off by default, only stored when set):
+        # extractor kind and values, e.g. {kind = "frontend_cuda", objects = {...}, topview = {...}}; ``localize`` then
+        # extracts from the frame (a levelled cloud) and ``localize_scans`` from the scans of a window
+        self.live_frontend = None
+        if live_frontend:
+            self.live_frontend = dict(live_frontend)
+            self.params['live_frontend'] = dict(live_frontend)
+        # decision rules from the landmark map (core/lmrules.py, docs/runtime_cuda.md; off by default, only stored when
+        # set): replace the decision of the vote by the rule; the hash and the vote are unchanged
+        self.lmrule = self.lmgrid = self.look = None
+        if lmrule:
+            from ..core.lmrules import parse
+            self.lmrule = parse(dict(lmrule))
+            self.params['lmrule'] = dict(lmrule)
         # match count (docs/scale_limits.md): count_local on unless set false (or implied false by count_center); stored
         # in the parameters, so a run's manifest names the count it used
         if count_local is None:
@@ -222,6 +237,10 @@ class OursGpu(Ours):
         if self.vote3d is not None and (self.triple or self.params['gpu']['decision'] != 'vote'
                                         or not self.params['gpu']['compact']):
             raise ValueError('vote3d is for the quads with the vote decision and the compact pipeline (gpu.compact)')
+        if self.live_frontend is not None and not self.triple:
+            raise ValueError('live_frontend is for the triples')
+        if self.lmrule is not None and not (self.triple and self.params['gpu']['accept'] == 'nfa'):
+            raise ValueError('lmrule is for the triples with the decision without a line (engine.decision = "nfa")')
         if self.vote3d is not None and self.vote3d.decision6 and self.params['gpu']['accept'] != 'nfa':
             raise ValueError('vote3d.decision6 needs the decision without a line (gpu.accept = "nfa")')
         self.backend = self.live = None
@@ -498,12 +517,50 @@ class OursGpu(Ours):
         if g['live_extraction']:
             from ..landmarks.base import make_extractor
             self.live = make_extractor('objects_gpu', **self.params['landmark_params'])
+        if self.live_frontend is not None:
+            from ..landmarks.base import make_extractor
+            spec = dict(self.live_frontend)
+            self.live = make_extractor(spec.pop('kind'), **spec)
         self.backend.warmup(compact=bool(g['compact']))
         if self.levels is not None and self.levels.lv['mode'] != 'objcheck':
             self.levels.run(warmup_objects(np.asarray(xm), 500), self.backend.objects)
         self._warm_live()
         self._prepare_accept(workdir)
+        if self.lmrule is not None:
+            from ..core.lmrules import load_lookalike
+            from ..gpu.lmrule_kernels import LmGrid
+            self.lmgrid = LmGrid(self.lmap.xyz, self.lmap.tag, self.lmrule['gate'], self.lmrule['density_radius'])
+            if self.lmrule['rule'] == 'lookalike':
+                self.look = load_lookalike(workdir, self.lmrule['lookalike_file'])
         torch.cuda.empty_cache()        # the load-time scratch back to the shared GPU (no effect on any answer)
+
+    def _decide_lm(self, res: dict, x: np.ndarray, lm):
+        """Decision of the option ``lmrule`` on the top groups (core/lmrules.py): (best group or None, margin, details)."""
+        from ..core import lmrules as LR
+        from ..core.decision import chance_at
+        o = self.lmrule
+        order = np.lexsort((-res['votes'], -res['count']))[:o['top']]
+        R, t = res['R'][order], res['t'][order]
+        qt = np.zeros(len(x), np.int32) if getattr(lm, 'tag', None) is None else np.asarray(lm.tag, np.int32)
+        dat = self.lmgrid.assign(LR.poses(R, t, o['rule'] == 'test2'), x, qt, two_d=LR.needs_2d(o))
+        data = [{k: v[p] for k, v in dat.items()} for p in range(len(dat['d3']))]
+        H = max(int(res.get('fits', 0)), int(self.n_views or 0))
+        logH = LR.log_h(int(res['count'][order[0]]), len(x), float(chance_at(self.chance, res['t'][order[0]])), H)
+        cells = LR.cell_keys(x, o['cells']) if o['cells'] else None
+        i, M, det = LR.decide(o, t, data, qt, logH, self.look, cells)
+        return (None if i is None else int(order[i])), M, dict(det, lm_margin=M, lm_order=order.tolist(), lm_t=t)
+
+    def localize_scans(self, uid: str, scans, T=None, R=None) -> Estimate:
+        """``localize`` from the scans of a window (float32, de-skewed), their poses T_{k <- j} and the levelling
+        rotation R, with the GPU front-end of ``live_frontend`` (join and levelling on the GPU). The answer is the pose
+        of the levelled query frame."""
+        if self.live_frontend is None:
+            raise ValueError('localize_scans needs live_frontend')
+        t0 = time.perf_counter()
+        self._frame_uid = uid
+        lm = self.live.extract_scans(scans, T, R)
+        front = time.perf_counter() - t0
+        return self._localize_vote(lm.xyz.astype(np.float64), lm, {'frontend_s': front, 'frontend_wall_s': front})
 
     def localize(self, frame: Frame, budget_s: float | None = None) -> Estimate:
         t0 = time.perf_counter()
@@ -581,6 +638,10 @@ class OursGpu(Ours):
         if r2 is not None:
             timing.update(r2.get('timing', {}))
             timing.update({k: float(v) for k, v in r2['levels'].items()})
+        if self.lmrule is not None:
+            t_lm = time.perf_counter()
+            best, score, lm_det = self._decide_lm(res, x, lm) if res.get('groups') else (None, -np.inf, {})
+            timing['lmrule_s'] = time.perf_counter() - t_lm
         if Q is not None and res.get('groups'):
             res['R'], res['R_pool'] = res['R'] @ Q, res['R_pool'] @ Q
         timing.update(res.get('timing', {}))
@@ -599,6 +660,10 @@ class OursGpu(Ours):
         # first), so that decisions can be applied offline; vote_total = candidate poses that voted (the fits)
         debug.update(n=np.array(len(x)), vote_total=np.array(int(res.get('fits', 0))), best_group=np.array(0),
                      accepted=np.array(best is not None))
+        if self.lmrule is not None and lm_det:
+            debug.update(lm_margin=np.array(lm_det['lm_margin']), lm_score=np.array(lm_det['score']),
+                         lm_pick=np.array(lm_det['pick']), lm_order=np.array(lm_det['lm_order']),
+                         lm_t=np.asarray(lm_det['lm_t']))
         if det:
             debug.update(chance_p=np.array(det['chance_p']), log10_nfa=np.array(det['log10_nfa']),
                          count_far=np.array(det['count_far']))
