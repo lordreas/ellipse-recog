@@ -2457,6 +2457,34 @@ limit there.
 - The engine option: the unique-match count kernel with offsets returned, for the log ratios on the graphics
   processor.
 
+## 21. Round 12: the look-alike place as the null, with its statistics from the map
+
+Reason (lead): false places are structure, not clutter (section 20.1), so the clutter null of round 11 is the wrong
+null. Tuning only, offline ([tls_lookalike.py](../scripts/spires/tls_lookalike.py)); rows 1-7 of 20.5 stay frozen.
+
+### 21.0 Rule and policy (written before the first rule run)
+
+- **Map-only step** (no query, no ground truth of a query): the landmarks of the virtual 1 s submap of every TLS
+  viewpoint (5 m grid; objects + top-view corners) as a query against the map of its own site and of the two other
+  sites (50 groups, top 10). Look-alike hypotheses: those more than 5 m or 30 deg from the viewpoint pose (every
+  hypothesis against another site). Per view, the strongest look-alike (most landmarks within 0.5 m); at it, the
+  offsets of the landmarks (model of round 11). Look-alike statistics per landmark type with the formulas of p_d
+  and sigma: p_L, sigma_L, site-wide (all strongest look-alikes posed in that map) and per viewpoint (those posed
+  within 10 m of the viewpoint; the site-wide value with fewer than 50 landmarks of a type).
+- **Score against the look-alike null**: l_i = log(((1 - p_d) + p_d f(d_i) / lambda_i) / ((1 - p_L) + p_L f_L(d_i)
+  / lambda_i)) inside the gates (3 sigma for f, 3 sigma_L for f_L), log((1 - p_d) / (1 - p_L)) outside; 3-D for
+  both types in every variant; p_d, sigma at the true pose (round 11, leave-one-sequence-out); lambda_i local (3 m).
+  Growing horizon: the structure cells of round 11 (2 m).
+- **Decision** as round 11: S_c - logsumexp(S at other places, log H) >= log((1 - eps) / eps), eps = 1e-2, 1e-3,
+  1e-4; rule a (vote order) and rule b (S re-ranks the top 5). p_L site-wide or per viewpoint (the viewpoint
+  nearest to the hypothesis).
+- **Named alternatives** (option): the partner poses (round 9 part 3, the map's own symmetries; Christ Church
+  only) of the viewpoint nearest to each of the top 5 hypotheses (within 10 m) are scored and enter the
+  denominator; they are never answered.
+- **Leave-one-sequence-out**: p_d and sigma from 5 sequences, rule on the sixth; p_L and sigma_L come from the map
+  alone and are the same in every fold. Pass: 0 wrong places and 0 control answers in every fold.
+- **Report** as round 11, beside rows 2-7 of 20.5; then rows 8-10 (B, C, D; one eps) frozen.
+
 ## Code
 
 - New: [spires_tls.py](../src/ellipse_recog/spires_tls.py) (TLS reader, thinning, tiles, viewpoints, virtual
