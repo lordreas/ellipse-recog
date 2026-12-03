@@ -21,12 +21,12 @@ FORMS = ('B', 'Bc', 'Bc2')
 MARGINS = (0.05, 0.10)
 
 
-def load2(split, spec, groups, grow):
+def load2(split, spec, groups, grow, cloud="sub"):
     """One row per hypothesis (top 5) with the part-2 scores, the evidence of its query and its label."""
     from ellipse_recog.geometry import pose_errors
     T = B.truth()
     tag = '_grow' if grow else ''
-    st = D.stem(split, spec, groups)
+    st = D.stem(split, spec, groups, cloud)
     Q = E.queries(split).set_index('uid')
     out = []
     for form in FORMS:
@@ -104,7 +104,7 @@ def neg_max(d, key, ev, keep=None):
 
 
 def cmd_table2(a):
-    d = scores(load2(a.split, a.spec, a.groups, a.grow))
+    d = scores(load2(a.split, a.spec, a.groups, a.grow, a.clouds[0]))
     name = f"{a.spec}, {a.groups} groups, {'growing horizon' if a.grow else 'single view'}"
     L = [f'# Round 9 part 2 ({a.split}): {name}', '']
     feats = [('s1_30', 's1 (0.3 m)'), ('s1_15', 's1 (0.15 m)'), ('s1tol_30', 's1 with tolerance'),
@@ -156,6 +156,6 @@ def cmd_table2(a):
                          f"{tot['near']} / {tot['wrong']}, {tot['control']} | {', '.join(per)} |")
     L += ['', f'Folds: {", ".join(s[11:] for s in seqs)}. Queries: {d.loc[d.form == "B", "uid"].nunique()}.', '']
     txt = '\n'.join(L)
-    out = E.E2E / f"r9p2_{D.stem(a.split, a.spec, a.groups)}{'_grow' if a.grow else ''}.md"
+    out = E.E2E / f"r9p2_{D.stem(a.split, a.spec, a.groups, a.clouds[0])}{'_grow' if a.grow else ''}.md"
     out.write_text(txt)
     print(txt)
