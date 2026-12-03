@@ -13,6 +13,13 @@ builder of the mobile map.
 
 ## Summary
 
+**Round 10 (section 19), in short.** Rules from the landmark map and the hypothesis list only (no TLS points),
+tuning only. The vote count at the engine radius (test 1) never passes the leave-one-out check. The landmark count
+at a tight radius at the top 5 engine poses, re-ranked, with a margin to the best other place (test 2) passes it
+for every variant (0 wrong places, 0 control answers in every fold): objects 466 / 5 / 0 (vote rule 440),
+top-view corners alone 891 / 0 / 0, objects + top-view corners 953 / 1 / 0 (vote rule 164), growing horizon
+1,086 / 4 / 0 (vote rule 135); as good as the scan-point check of round 9 (967 and 1,052). Not validated.
+
 **Round 9 (section 18), in short.** Check of the top hypotheses with the query points against the TLS cloud
 (offline; no engine change). The share of query points within 0.3 m of the TLS cloud separates true and false
 hypotheses well (median 0.88-0.96 against 0.09-0.18). Validation (once, six frozen rows, closed since), single view,
@@ -2240,6 +2247,67 @@ Tuning set only (1,294 queries); the validation set is closed; offline
   Christ Church quadrangle, Keble look-alike, other). References: the present vote rule; the scan-point rows of
   round 9 (967 / 1 / 0 single view, 1,052 / 1 / 0 growing horizon).
 
+### 19.1 The fall from 456 to 164 (variant C, present rule, list of 8 against list of 50)
+
+295 queries are accepted with the list of 8 and refused with the list of 50. In all 295 the first hypothesis is
+the same place (< 2 m), and the ratio refuses them (the bound holds). The second group of the list is at the same
+place (within 5 m) in 249 of the 295, but such groups do not count against the ratio (it merges 5 m). The group
+that refuses them lies more than 5 m away (median 28 m) and is among the first 8 groups of the list of 50 in 287
+of 295: the longer list changes the groups and their counts, and a group at another place reaches a third of
+the first count.
+
+### 19.2 Results (tuning; found / near / wrong place; 0 control answers on the whole set in every row)
+
+Best rows that pass the leave-one-out check (0 wrong places and 0 control answers in every fold); all rows,
+including those that fail: `e2e/r10report_tune.md`.
+
+| variant | rule | value, theta | tuning | indoor / outdoor | leave-one-out | oracle median: true / wrong / control | strongest negatives |
+|---|---|---|---|---|---|---|---|
+| A objects, 8 | present vote rule | - | 440 / 1 / 0 | | - | | |
+| A objects, 8 | test 1, v - v_other | 15, 22 | 508 / 4 / 0 | 4 / 504 | fails: 1 control | 34 / 9 / 9 | controls (Christ Church on Observatory) |
+| A objects, 8 | **test 2 b, c at 1.0 m** | 12, 30 | **466 / 5 / 0** | 1 / 465 | 467 / 6 / 0, 0 | 38 / 11 / 11 | controls (Observatory on Keble, Keble on Observatory), own site |
+| B top-view alone, 50 | present vote rule | - | 1 / 0 / 0 | | - | | |
+| B top-view alone, 50 | test 1, v - v_other | 15, 48 | 795 / 0 / 0 | 41 / 754 | fails: 2 control | 72 / 35 / 35 | controls (Christ Church on Observatory) |
+| B top-view alone, 50 | **test 2 b, excess at 0.3 m** | 8, 20.6 | **891 / 0 / 0** | 42 / 849 | 896 / 0 / 0, 0 | 38.4 / 8.8 / 9.1 | Keble look-alike, controls |
+| C objects + top-view, 50 | present vote rule (list of 8) | - | 164 / 0 / 0 (456 / 1 / 0) | | - | | |
+| C objects + top-view, 50 | test 1, v - v_other | 15, 102 | 791 / 6 / 0 | 15 / 776 | fails: 2 wrong | 140 / 54 / 50 | own site (Observatory), controls |
+| C objects + top-view, 50 | test 2 a, c at 0.3 m | 8, 20 | 927 / 2 / 0 | 55 / 872 | 927 / 2 / 0, 0 | 60 / 7 / 7 | Keble look-alike, own site |
+| C objects + top-view, 50 | **test 2 b, excess at 0.3 m** | 5, 18.8 | **953 / 1 / 0** | 55 / 898 | 942 / 1 / 0, 0 | 57.1 / 7.9 / 7.8 | controls, Keble look-alike |
+| C objects + top-view, 50 | combined (test 1 and test 2 a) | 0 / 5, 18.8 | 934 / 1 / 0 | 55 / 879 | fails: 1 control | | |
+| D growing horizon, 50 | present vote rule | - | 135 / 2 / 0 | | - | | |
+| D growing horizon, 50 | test 1, v - v_other | 30, 250 | 861 / 6 / 0 | 95 / 766 | fails: 2 wrong, 27 control | 367 / 147 / 122 | own-site turns at Christ Church, Keble look-alike |
+| D growing horizon, 50 | test 2 b, c at 0.3 m | 8, 41 | 1078 / 4 / 0 | 144 / 934 | 1072 / 4 / 0, 0 | 116 / 20 / 16 | Keble look-alike |
+| D growing horizon, 50 | **test 2 b, excess at 0.3 m** | 8, 35.9 | **1086 / 4 / 0** | 144 / 942 | 1079 / 4 / 0, 0 | 110 / 15.2 / 12.2 | Keble look-alike |
+| reference: scan points, round 9 | single view, s1 | | 967 / 1 / 0 | | fails | | |
+| reference: scan points, round 9 | growing horizon, s1 at 0.15 m | | 1052 / 1 / 0 | | passes | | |
+
+- **Test 1 (vote margin) never passes**: the vote count at the engine radius does not separate the look-alike
+  places with a margin (true 34-367 against wrong and control 9-147, medians). The turn condition (other place
+  also when turned by more than 30 deg) changes at most 1 found and 1 control answer.
+- **Test 2 at a tight radius passes** for every variant: the counts within 0.3 m (or 1.0 m for the objects alone)
+  at the engine pose separate the true place (median 38-116) from the look-alikes (7-20). Several neighbouring
+  rows pass too (variant C: 4 rows with 909-953 found), so the best row is not an isolated choice; it is still the
+  best of 18 rows per variant, chosen on tuning.
+- **The landmark rule matches the scan-point check**: C 953 against 967 (single view; the scan-point row failed
+  the leave-one-out check), D 1,086 against 1,052. Without the objects (B) 891, 93% of C.
+- The combined row (test 1 and test 2) gives no gain and fails by 1 control answer.
+- Indoors stays weak: 1-144 found of 321 indoor queries.
+
+### 19.3 Cost
+
+- Test 2 on the processor (cKDTree of the map landmarks per type; 5 poses and 40 moved copies for the chance
+  count; the time includes reading the query landmarks): median 1.3 ms (A), 1.7 ms (B), 3.1 ms (C), 8.3 ms (D)
+  per query. The count c alone needs the 5 poses only.
+- An engine option would need: the unique-match count of `kernels_tri` at a second, tight radius (0.3 m) for the
+  top 5 groups at their pooled poses, and for the excess the moved copies (as the shifts of the local term);
+  no new data on the robot beyond the landmark map.
+
+### 19.4 Follow-up ideas (not started)
+
+- Frozen test-2 rule on new data (the validation set is closed for this question).
+- Indoor queries: the counts stay low indoors; a denser indoor landmark set is needed.
+- The engine option of 19.3 with the timing on the graphics processor.
+
 ## Code
 
 - New: [spires_tls.py](../src/ellipse_recog/spires_tls.py) (TLS reader, thinning, tiles, viewpoints, virtual
@@ -2261,6 +2329,8 @@ Tuning set only (1,294 queries); the validation set is closed; offline
 - Round 8: `tls_e2e.py seqwin --rich` (`_rich`: the decision quantities of the first hypotheses);
   [tls_refusals.py](../scripts/spires/tls_refusals.py) (labels, distributions, candidate rules, leave-one-sequence-out,
   `apply` of the frozen rule). Analysis only: no change of the engine, a method or the map builder.
+- Round 10: [tls_lmrules.py](../scripts/spires/tls_lmrules.py) (tests 1 and 2, calibration, leave-one-out);
+  `tls_dense.py hyps --suffix` (full lists). Offline; no engine change.
 - Round 9: [tls_dense.py](../scripts/spires/tls_dense.py) (hypothesis lists, query points, dense scores) and
   [tls_dense_rules.py](../scripts/spires/tls_dense_rules.py) (ORACLE table, rules, leave-one-out, `apply`),
   [tls_dense_part2.py](../scripts/spires/tls_dense_part2.py) (part 2: enlarged negatives, two-sided score, margin
@@ -2338,6 +2408,11 @@ Tuning set only (1,294 queries); the validation set is closed; offline
     $D table2 --split tune --spec "topview@r03#96" --groups 50
     scripts/tools/gpu_lock.sh shared scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python \
         scripts/spires/tls_dense_gpu.py bench --site christ-church --queries 150
+    # round 10 (tuning): full lists, landmark counts, rules
+    scripts/tools/gpu_lock.sh shared $D hyps --split tune --spec objects+topview@r03 --groups 50 --k 50 \
+        --suffix _k50 --forms B Bc Bc2                     # also topview@r03#96; objects+topview@r03#64 --grow
+    L10="scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python scripts/spires/tls_lmrules.py"
+    $L10 score --variant C; $L10 table                     # score for A, B, C, D
     # part 3 (tuning): partners from the map, candidates with partner poses, rule table
     P3="scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python scripts/spires/tls_dense_part3.py"
     scripts/tools/gpu_lock.sh shared $P3 partners --threads 4
