@@ -37,7 +37,7 @@ def load(split: str, tag: str = '', cloud: str = 'sub', spec: str = 'objects', g
     """Per form: list of query dicts with the hypotheses (pose, count, bound, class) and their scores."""
     T = B.truth()
     out = {}
-    st = D.stem(split, spec, groups)
+    st = D.stem(split, spec, groups, cloud)
     for form in ('B', 'Bc'):
         H = pd.read_pickle(D.DENSE / f'{st}_{form}_hyps{tag}.pkl')
         S = pd.read_pickle(D.DENSE / f'{st}_{form}_dense{tag}.pkl')
@@ -262,7 +262,7 @@ def cmd_table(a):
                      f"{tot['wrong']}, {tot['control']} | {', '.join(fv)} |")
     L += ['', f'Folds: {", ".join(seqs)}.', '']
     txt = '\n'.join(L)
-    name = f"r9report_{D.stem(a.split, a.spec, a.groups)}{'_grow' if a.grow else ''}_{a.clouds[0]}.md"
+    name = f"r9report_{D.stem(a.split, a.spec, a.groups, a.clouds[0])}{'_grow' if a.grow else ''}.md"
     (E.E2E / name).write_text(txt)
     print(txt)
 
