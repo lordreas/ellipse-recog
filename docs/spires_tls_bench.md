@@ -2709,6 +2709,21 @@ queries; control = the tuning queries against both other sites); variants A, B, 
   below 1e-2 also at look-alike places. The ratio 3 does the work; the bound removes few further answers.
 - Rule S finds fewer than the fitted rows of rounds 10-12 (C 768 against 953) and more than the present rule.
 
+### 23.2 Frozen row 11 (written on 2026-12-04 before the run; values of round 10, not changed)
+
+Row 11 = round 10, test 2, rule b, plain count c at r = 0.3 m (no chance copies, no model): candidate = the
+hypothesis with the largest c of the top 5; accept if c >= theta and c - (best c at another place of the top 5,
+more than 5 m from the candidate; 0 if none) >= delta. Common values as rows 2-4 (section 20.5).
+
+| row | variant | theta, delta | tuning (found / near / wrong, control) |
+|---|---|---|---|
+| 11 | B | 22, 12 | 860 / 0 / 0, 0 (leave-one-out: 1 control answer) |
+| 11 | C | 20, 8 | 942 / 2 / 0, 0 (leave-one-out passes) |
+| 11 | D | 41, 8 | 1078 / 4 / 0, 0 (leave-one-out passes) |
+
+User approval of 2026-12-04: one run on Bodleian Library with the fair-test products of section 22, both control
+directions; labelled "second use of the opened site; values from round 10".
+
 ## Code
 
 - New: [spires_tls.py](../src/ellipse_recog/spires_tls.py) (TLS reader, thinning, tiles, viewpoints, virtual
