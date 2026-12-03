@@ -1751,6 +1751,36 @@ wrong place or control answer of the rule lies at f = 0.50 (objects) and 0.28 (s
    the start of a walk reaches a high fraction with a small count. A rule with a minimum count or a minimum number
    of views would need a new tuning cycle; the validation set is now spent for this question.
 
+## 18. Round 9: check of the top hypotheses with the points of the query
+
+Task of the lead (2026-12-02, the user's task for the night): raise the single view towards the fine-tuned
+BEVPlace++ (validation 601 / 36 / 5) at zero wrong places, with a check of the top hypotheses against the TLS
+points. Offline on stored hypothesis lists; no engine change; the reported pose is the hypothesis pose of the vote
+(no ICP, no refinement). Front-ends: the objects only (the scale space is dropped by the user).
+
+### 18.0 Frozen rules (written on 2026-12-03 after the tuning runs, before the validation run)
+
+Score: s1 = share of the query points (1 s submap, 0.25 m voxels, 1-60 m, above the ground) within 0.3 m of the TLS
+cloud at the hypothesis pose; "with tolerance" = the largest s1 over 27 pose offsets (x, y +-0.4 m, heading
++-1.5 deg; the reported pose stays the hypothesis pose). Rules: a = the vote order stays, accept the first hypothesis
+if the reference bound holds, s >= theta and s - (best s farther than 5 m) >= delta; b = s re-ranks the list, accept
+the best-scored hypothesis if its vote bound holds, s >= theta and the same margin delta.
+
+Choice per variant and score: the rule and selection with 0 wrong places and 0 control answers in the
+leave-one-sequence-out check on tuning, else the fewest of them; ties: the most found on tuning.
+
+| variant | score | rule | theta | delta | tuning | leave-one-out: wrong + control | first false answer at theta, delta |
+|---|---|---|---|---|---|---|---|
+| objects, 8 groups, single view | s1 | b (margin selection) | 0.65 | 0.20 | 562 / 2 / 0 | 1 + 0 | 0.506, - |
+| objects, 8 groups, single view | s1 with tolerance | b (margin selection) | 0.75 | 0.25 | 566 / 0 / 0 | **0 + 0** | 0.518, - |
+| objects + top-view corners, 50 groups, top 5, single view | s1 | a | 0.75 | 0.05 | 967 / 1 / 0 | 0 + 2 | 0.739, 0.035 |
+| objects + top-view corners, 50 groups, top 5, single view | s1 with tolerance | a | 0.75 | 0.05 | 978 / 1 / 0 | **0 + 0** | 0.738, 0.018 |
+| objects + 64 top-view corners per view, 50 groups, top 5, growing horizon | s1 | b | 0.70 | 0.05 | 1070 / 0 / 0 | 0 + 2 | 0.677, - |
+| objects + 64 top-view corners per view, 50 groups, top 5, growing horizon | s1 with tolerance | a | 0.75 | 0.05 | 1001 / 1 / 0 | 0 + 2 | 0.727, - |
+
+Only two rows pass the leave-one-out check; the other four fail it in one fold (christ-church-02, section 18.3).
+The margins of the objects + top-view rows are small (0.01-0.03 in theta).
+
 ## Code
 
 - New: [spires_tls.py](../src/ellipse_recog/spires_tls.py) (TLS reader, thinning, tiles, viewpoints, virtual
