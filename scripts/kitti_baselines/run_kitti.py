@@ -163,6 +163,8 @@ def main():
     out.parent.mkdir(parents=True, exist_ok=True)
     m = make(a.method)
     wd = K.OUT / 'maps' / a.method / mseq
+    if a.method == 'ours':      # one folder per map: the landmark-map and engine caches are keyed by the parent folder
+        wd = wd / 'map'
     if not (wd / '.built').exists():
         wd.mkdir(parents=True, exist_ok=True)
         t0 = time.perf_counter()

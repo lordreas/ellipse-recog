@@ -87,7 +87,27 @@ changed for the HDL-64E.
 
 ## 2. Results
 
-(Written after the runs.)
+### 2.0 Frozen thresholds (development runs; written 2026-12-03 before the test runs)
+
+Development: 3,018 queries (1,308 positives) of 07, 09, 13, 15, 16, 18, their control queries and 457 negative
+queries of 03, 04, 10. Accept if the score is above the value. Found / near / wrong place on the development queries
+at the threshold; the control and negative queries give 0 answers for every row.
+
+| Method (score) | threshold | development at the threshold |
+|---|---|---|
+| ours (own decision, unchanged) | - | 1,240 / 18 / 2 |
+| BEVPlace++ (RANSAC inliers) | 66 | 1,260 / 18 / 0 |
+| EgoNN (RANSAC inliers) | 75 | 1,146 / 18 / 0 |
+| Scan Context (1 - cosine distance) | 0.8859 | 878 / 9 / 0 |
+| BTC (plane verification score) | 0.1271 | 529 / 12 / 0 |
+| STD (plane verification score) | 0.6787 | 451 / 15 / 0 |
+| KISS-Matcher C++ (final inliers; every 5th query, 606) | 23 | 12 / 3 / 0 |
+
+The 18 near answers of most rows are the 18 queries of 09: with the KITTI poses no map frame of 09 lies within 2 m
+of them (the KITTI and SemanticKITTI poses of 09 differ by 3.9 m at the revisit, section 1.1). Our 2 wrong places
+are on 13. A first development run of our method used one landmark-map cache for every sequence (the cache is keyed
+by the parent folder); it was discarded and run again with one folder per map.
+
 
 ## Code
 
