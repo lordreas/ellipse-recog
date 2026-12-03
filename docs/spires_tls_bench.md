@@ -13,6 +13,14 @@ builder of the mobile map.
 
 ## Summary
 
+**Round 12 (section 21), in short.** The look-alike place as the null of the likelihood-ratio rule, with its
+statistics (p_L, sigma_L per landmark type) from the map alone (virtual scans of the viewpoints against their own
+and the other maps; 16 bytes per site). It removes the cross-site false answers (objects + top-view corners: 0
+control answers) but not the Christ Church turns (4-9 wrong places; the turned corners match with p_L 0.40). Frozen
+rows 8-10 (rule a, eps 1e-4): top-view corners alone 907 / 0 / 1 (passes leave-one-out), objects + top-view 939 /
+1 / 4, growing horizon 857 / 4 / 0 (passes; fewer found than round 11). Per-viewpoint p_L and partner poses do not
+help.
+
 **Round 11 (section 20), in short.** A likelihood-ratio rule from the landmark map and the hypothesis list
 (inlier offsets N(0, sigma^2), clutter at the local map density, posterior against the other places of the top 5
 and the H tests of the present bound; one value eps). Tuning only. With the corners in their 2-D form it passes
@@ -2485,6 +2493,89 @@ null. Tuning only, offline ([tls_lookalike.py](../scripts/spires/tls_lookalike.p
   alone and are the same in every fold. Pass: 0 wrong places and 0 control answers in every fold.
 - **Report** as round 11, beside rows 2-7 of 20.5; then rows 8-10 (B, C, D; one eps) frozen.
 
+### 21.1 Look-alike statistics from the map (3-D; strongest look-alike per view)
+
+| map site | look-alikes (own-site views / other-site views) | objects: sigma_L, p_L | corners: sigma_L, p_L | per viewpoint p_L, objects / corners (median, p90) |
+|---|---|---|---|---|
+| Christ Church | 359 / 351 | 0.410 m, 0.02 | 0.295 m, 0.22 | 0.03 (0.06) / 0.22 (0.39) |
+| Keble College | 213 / 493 | 0.400 m, 0.01 | 0.319 m, 0.17 | 0.01 (0.05) / 0.18 (0.29) |
+| Observatory Quarter | 134 / 576 | 0.411 m, 0.01 | 0.351 m, 0.13 | 0.01 (0.04) / 0.12 (0.18) |
+
+- Christ Church turns (strongest look-alike turned by 60 deg or more, 260 views): objects p_L 0.07 (sigma_L 0.399
+  m), corners p_L 0.40 (sigma_L 0.251 m): the quadrangle repeats the corners, hardly the objects.
+- Real queries at false places (evaluation only; top 5 of variant C): own site objects p 0.05 (sigma 0.422 m),
+  corners 0.17 (0.349 m); control objects 0.01 (0.437 m), corners 0.07 (0.380 m). The map-only site-wide values
+  agree with the own-site values of real queries.
+- Storage: site-wide 16 bytes per site (2 types x p_L, sigma_L, float32); per viewpoint 16 bytes x 710 viewpoints
+  = 11,360 bytes for the 3 sites (19,880 bytes with the viewpoint positions). Map-only step: 4 s per map site.
+
+### 21.2 Results (tuning; found / near / wrong place; all rows in `e2e/r12report_tune.md`)
+
+| variant | p_L | rule, eps | tuning, control | indoor / outdoor | leave-one-out | pass |
+|---|---|---|---|---|---|---|
+| A objects, 8 | site | a, 1e-4 | 551 / 0 / 1, 7 | 6 / 545 | 554 / 0 / 1, 7 | no |
+| B top-view alone, 50 | site | a, 1e-3 | 919 / 0 / 1, 3 | 41 / 878 | 920 / 0 / 1, 2 | no |
+| B top-view alone, 50 | **site** | **a, 1e-4** | **907 / 0 / 1, 0** | 40 / 867 | **909 / 0 / 0, 0** | yes |
+| B top-view alone, 50 | site | b, 1e-4 | 921 / 0 / 1, 1 | 40 / 881 | 923 / 0 / 0, 1 | no |
+| B top-view alone, 50 | viewpoint | a, 1e-4 | 906 / 0 / 7, 4 | 60 / 846 | 905 / 0 / 7, 3 | no |
+| C objects + top-view, 50 | site | a, 1e-2 | 951 / 1 / 7, 0 | 64 / 887 | 953 / 1 / 7, 0 | no |
+| C objects + top-view, 50 | **site** | **a, 1e-4** | **939 / 1 / 4, 0** | 57 / 882 | 940 / 1 / 4, 0 | no |
+| C objects + top-view, 50 | site | b, 1e-4 | 951 / 1 / 4, 0 | 57 / 894 | 952 / 1 / 4, 0 | no |
+| C objects + top-view, 50 | viewpoint | b, 1e-4 | 942 / 1 / 14, 0 | 70 / 872 | 942 / 1 / 14, 0 | no |
+| D growing horizon, 50 (cells) | site | a, 1e-2 | 929 / 5 / 0, 0 | 97 / 832 | 913 / 5 / 0, 0 | yes |
+| D growing horizon, 50 (cells) | site | b, 1e-2 | 937 / 5 / 0, 0 | 97 / 840 | 921 / 5 / 0, 0 | yes |
+| D growing horizon, 50 (cells) | **site** | **a, 1e-4** | **857 / 4 / 0, 0** | 72 / 785 | 850 / 4 / 0, 0 | yes |
+| D growing horizon, 50 (cells) | viewpoint | a, 1e-4 | 919 / 1 / 4, 26 | 119 / 800 | 915 / 1 / 4, 32 | no |
+| frozen rows 5-7 (round 11, b, 1e-4) | | | B 847 / 0 / 0, C 960 / 0 / 1, D 1110 / 8 / 0 | | | B yes, C no, D yes |
+| frozen rows 2-4 (round 10, test 2) | | | B 891 / 0 / 0, C 953 / 1 / 0, D 1086 / 4 / 0 | | | yes |
+
+- **The look-alike null removes the cross-site false answers**: C has 0 control answers in every row (round 11
+  3-D: 7-16), B 0-5 with eps <= 1e-3. The strongest negatives now have margins of 8-12 (B, C) and below 1
+  (D) against 9.2 for eps 1e-4.
+- **It does not remove the Christ Church turns** (C: 4-9 wrong places; all in christ-church-02): at a turned pose
+  the corners match with p_L 0.40 (above the site-wide 0.22), and the objects add little against it.
+- **The per-viewpoint p_L is worse than the site-wide p_L** (C: 9-20 wrong; D: 26-203 control answers): few
+  look-alikes per viewpoint make p_L and sigma_L noisy, and a high p_L at the candidate lowers the score of the true
+  pose as much as that of the look-alike.
+- **Named alternatives (partner poses) change nothing** (at most 1 found or 1 wrong place). A probable cause (not
+  measured): a partner pose S T lies some decimetres and degrees from the true pose, outside 3 sigma for most
+  landmarks, so it scores low. Rows with the
+  option: `e2e/r12report_tune.md`.
+- **The growing horizon becomes conservative**: 0 false answers at every eps, but 857-937 found against 1,110 with
+  the clutter null (round 11): the look-alike null takes the evidence of the corners (p_d 0.20 against p_L 0.13-0.22).
+- Calibration (observed false shares against eps): C, site, a: 0.0054, 0.0046, 0.0031 wrong and 0 control at
+  eps 1e-2, 1e-3, 1e-4 (calibrated at 1e-2, over-confident below it for the turns); B, site, a: 0.0008 wrong at
+  every eps, control 0.0039, 0.0012, 0; D: 0 at every eps.
+- Time per query (processor): the rule 0.07-0.29 ms (0.10-0.42 ms with the partner poses), plus the offsets and
+  densities of round 11 (1.2-9.9 ms).
+- Change against the design of the lead: the look-alike statistics come from the strongest look-alike per view (the
+  one with the most landmarks within 0.5 m), not from every look-alike hypothesis; they were measured with the
+  objects + top-view map and are used for every variant (B uses the corner values).
+
+### 21.3 Frozen rows 8-10 (written on 2026-12-03; tuning only; nothing run on a locked site)
+
+Common values as rows 5-7 (section 20.5): triples `ours_gpu_tri_comb`, `engine.groups` 50, the candidate-study maps
+`v5sub`, top 5, other place more than 5 m from the candidate, assignment gate 1.5 m, local density of the type
+within 3 m (3-D, floor 1 per ball), H from the engine bound; **rule a** (the first hypothesis of the vote),
+**eps = 1e-4** (threshold 9.21); site-wide look-alike statistics of 21.1 per map site (objects sigma_L, p_L: Christ
+Church 0.410 m, 0.02; Keble College 0.400 m, 0.01; Observatory Quarter 0.411 m, 0.01; corners: 0.295 m, 0.22;
+0.319 m, 0.17; 0.351 m, 0.13); 3-D for both types; inlier gate 3 sigma, look-alike gate 3 sigma_L; no partner poses.
+
+| row | variant | detector statistics (true pose, tuning) | tuning (found / near / wrong, control) |
+|---|---|---|---|
+| 8 | B | corners sigma 0.232 m, p_d 0.54 | 907 / 0 / 1, 0 (leave-one-out 909 / 0 / 0, 0) |
+| 9 | C | objects sigma 0.295 m, p_d 0.46; corners sigma 0.238 m, p_d 0.53 | 939 / 1 / 4, 0 (leave-one-out 940 / 1 / 4, 0) |
+| 10 | D | objects sigma 0.340 m, p_d 0.19; corners sigma 0.289 m, p_d 0.20; structure cells of 2 m | 857 / 4 / 0, 0 (leave-one-out 850 / 4 / 0, 0) |
+
+Reason for eps = 1e-4 and rule a: the zero-wrong target and one value for the three variants (as rows 5-7); rule a
+at 1e-4 is the only setting that passes the leave-one-out check for B; for D every setting passes.
+
+### 21.4 Follow-up ideas (not started)
+
+- A look-alike null per place class (the quadrangle turns) instead of one site-wide value: the turns have p_L
+  0.40 for the corners.
+- Partner poses refined to the map landmarks before scoring (a small search), so that they compete at full score.
+
 ## Code
 
 - New: [spires_tls.py](../src/ellipse_recog/spires_tls.py) (TLS reader, thinning, tiles, viewpoints, virtual
@@ -2506,6 +2597,8 @@ null. Tuning only, offline ([tls_lookalike.py](../scripts/spires/tls_lookalike.p
 - Round 8: `tls_e2e.py seqwin --rich` (`_rich`: the decision quantities of the first hypotheses);
   [tls_refusals.py](../scripts/spires/tls_refusals.py) (labels, distributions, candidate rules, leave-one-sequence-out,
   `apply` of the frozen rule). Analysis only: no change of the engine, a method or the map builder.
+- Round 12: [tls_lookalike.py](../scripts/spires/tls_lookalike.py) (map-only look-alike statistics, partner-pose
+  offsets, rule against the look-alike null). Offline; no engine change.
 - Round 11: [tls_llr.py](../scripts/spires/tls_llr.py) (part 0 ratios, offsets and densities, likelihood-ratio
   rule, calibration, leave-one-out). Offline; no engine change.
 - Round 10: [tls_lmrules.py](../scripts/spires/tls_lmrules.py) (tests 1 and 2, calibration, leave-one-out);
@@ -2587,6 +2680,10 @@ null. Tuning only, offline ([tls_lookalike.py](../scripts/spires/tls_lookalike.p
     $D table2 --split tune --spec "topview@r03#96" --groups 50
     scripts/tools/gpu_lock.sh shared scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python \
         scripts/spires/tls_dense_gpu.py bench --site christ-church --queries 150
+    # round 12 (tuning): look-alike null from the map
+    R12="scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python scripts/spires/tls_lookalike.py"
+    scripts/tools/gpu_lock.sh shared $R12 lookalike; $R12 stats
+    $R12 partners --variant C; $R12 table                    # partners for A, B, C, D
     # round 11 (tuning): likelihood-ratio rule
     R11="scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python scripts/spires/tls_llr.py"
     $R11 ratios; $R11 prep --variant C; $R11 table           # prep for A, B, C, D
