@@ -13,6 +13,14 @@ builder of the mobile map.
 
 ## Summary
 
+**Round 11 (section 20), in short.** A likelihood-ratio rule from the landmark map and the hypothesis list
+(inlier offsets N(0, sigma^2), clutter at the local map density, posterior against the other places of the top 5
+and the H tests of the present bound; one value eps). Tuning only. With the corners in their 2-D form it passes
+the leave-one-out check for the top-view corners alone (847 / 0 / 0 at eps 1e-4) and, in 3-D with structure cells,
+for the growing horizon (1,110 / 8 / 0); objects + top-view corners keep 1 own-site turn in the Christ Church
+quadrangle (960 / 0 / 1). The 3-D model with independent landmarks is over-confident for single views (false
+places are structure, not clutter: their counts are 3-6 times the chance). Frozen rows for the fair test: 20.5.
+
 **Round 10 (section 19), in short.** Rules from the landmark map and the hypothesis list only (no TLS points),
 tuning only. The vote count at the engine radius (test 1) never passes the leave-one-out check. The landmark count
 at a tight radius at the top 5 engine poses, re-ranked, with a margin to the best other place (test 2) passes it
@@ -2342,6 +2350,113 @@ section 19, no engine change.
   wrong and 0 control in every fold), calibration (observed false-answer shares against eps), the strongest
   negatives (margin, type), time per query; beside the present vote rule and the best test-2 rows of round 10.
 
+### 20.1 Part 0: found and chance counts of test 2 (round 10; first hypothesis; medians)
+
+| variant | r (m) | c, true first | chance (8 moved copies) | ratio | c, wrong own site | c, control |
+|---|---|---|---|---|---|---|
+| A objects, 8 | 0.3 / 0.5 / 1.0 | 12 / 23 / 39 | 0.25 / 1.12 / 5.50 | 48 / 20 / 7.1 | 3 / 7 / 10 | 3 / 6 / 10 |
+| B top-view alone, 50 | 0.3 / 0.5 / 1.0 | 40 / 59 / 76 | 1.38 / 4.75 / 16.75 | 29 / 12 / 4.5 | 8 / 19 / 40 | 8 / 19 / 40 |
+| C objects + top-view, 50 | 0.3 / 0.5 / 1.0 | 60 / 100 / 142 | 2.12 / 7.00 / 27.75 | 28 / 14 / 5.1 | 7 / 19 / 50 | 7 / 18 / 51 |
+| D growing horizon, 50 | 0.3 / 0.5 / 1.0 | 116 / 227 / 364 | 5.12 / 17.88 / 73.00 | 23 / 13 / 5.0 | 17 / 47 / 127 | 13 / 38 / 119 |
+
+The count at a false place (own site or another site) is 3-6 times the chance count of the moved copies: the false
+places of the list are structured, not clutter.
+
+### 20.2 Detector statistics (tuning, true pose; also the engine pose of true first hypotheses)
+
+| variant | objects: sigma, p_d (3-D) | corners: sigma, p_d (3-D) | corners: sigma, p_d (2-D) |
+|---|---|---|---|
+| A | 0.295 m, 0.46 (engine pose 0.272 m, 0.50) | - | - |
+| B | - | 0.232 m, 0.54 (engine pose 0.184 m, 0.61) | 0.203 m, 0.39 |
+| C | 0.295 m, 0.46 (engine pose 0.286 m, 0.51) | 0.238 m, 0.53 (engine pose 0.202 m, 0.57) | 0.208 m, 0.34 |
+| D | 0.340 m, 0.19 (engine pose 0.315 m, 0.26) | 0.289 m, 0.20 (engine pose 0.230 m, 0.33) | 0.223 m, 0.01 (lower limit) |
+
+p_d = (share within 3 sigma - expected clutter share) / (1 - clutter share); clutter share 0.12-0.21 (3-D) and
+0.40-0.46 (2-D). In the growing horizon the earlier views carry the odometry drift, so p_d is low. Local density
+of map landmarks (median, per m^3): within 3 m 0.018 (A), 0.080 (B), 0.062 (C), 0.044 (D); from the moved copies
+0.021, 0.057, 0.042, 0.023. The local estimate is used.
+
+### 20.3 Results (tuning; found / near / wrong place; all rows in `e2e/r11report_tune.md`)
+
+Rows with the true-pose statistics; "pass" = 0 wrong places and 0 control answers in every leave-one-out fold:
+
+| variant | model | rule | eps | tuning | indoor / outdoor | control | leave-one-out | pass |
+|---|---|---|---|---|---|---|---|---|
+| A objects, 8 | 3-D | b | 1e-4 | 561 / 0 / 3 | 8 / 553 | 7 | 564 / 1 / 2, 9 | no |
+| A objects, 8 | 3-D, structure cells | b | 1e-4 | 557 / 0 / 1 | 7 / 550 | 4 | 562 / 0 / 0, 6 | no |
+| B top-view alone, 50 | 3-D | b | 1e-4 | 985 / 3 / 7 | 69 / 916 | 94 | 987 / 3 / 7, 99 | no |
+| B top-view alone, 50 | corners 2-D | a | 1e-2 | 876 / 0 / 0 | 34 / 842 | 0 | 869 / 0 / 0, 0 | yes |
+| B top-view alone, 50 | corners 2-D | b | 1e-3 | 879 / 0 / 0 | 30 / 849 | 0 | 857 / 0 / 0, 0 | yes |
+| B top-view alone, 50 | **corners 2-D** | **b** | **1e-4** | **847 / 0 / 0** | 28 / 819 | 0 | 819 / 0 / 0, 0 | yes |
+| C objects + top-view, 50 | 3-D | b | 1e-4 | 995 / 2 / 5 | 75 / 920 | 16 | 994 / 2 / 6, 15 | no |
+| C objects + top-view, 50 | 3-D, structure cells | b | 1e-4 | 992 / 2 / 4 | 75 / 917 | 7 | 990 / 2 / 4, 5 | no |
+| C objects + top-view, 50 | corners 2-D | b | 1e-2 | 977 / 0 / 2 | 62 / 915 | 0 | 975 / 0 / 2, 0 | no |
+| C objects + top-view, 50 | **corners 2-D** | **b** | **1e-4** | **960 / 0 / 1** | 58 / 902 | 0 | 960 / 0 / 1, 0 | no (1 turn) |
+| D growing horizon, 50 | 3-D | a | 1e-4 | 1081 / 9 / 0 | 152 / 929 | 0 | 1081 / 9 / 0, 0 | yes |
+| D growing horizon, 50 | 3-D | b | 1e-4 | 1112 / 9 / 0 | 153 / 959 | 4 | 1112 / 9 / 0, 4 | no |
+| D growing horizon, 50 | 3-D, structure cells | b | 1e-3 | 1113 / 8 / 0 | 152 / 961 | 1 | 1111 / 8 / 0, 1 | no |
+| D growing horizon, 50 | **3-D, structure cells** | **b** | **1e-4** | **1110 / 8 / 0** | 150 / 960 | 0 | 1108 / 8 / 0, 0 | yes |
+| D growing horizon, 50 | corners 2-D | b | 1e-2 | 1087 / 8 / 0 | 139 / 948 | 0 | 1088 / 8 / 0, 0 | yes |
+| references | present vote rule | | | A 440 / 1 / 0, B 1 / 0 / 0, C 164 / 0 / 0, D 135 / 2 / 0 | | 0 | | |
+| references | round 10, best test 2 | b | | B 891 / 0 / 0, C 953 / 1 / 0, D 1086 / 4 / 0 | | 0 | | yes |
+
+Time per query (processor): offsets and densities 0.7 ms (A), 1.2 ms (B), 2.1 ms (C), 9.9 ms (D; up to 7 views),
+including the reading of the query landmarks; the rule itself 0.05-0.26 ms.
+
+### 20.4 Calibration and the look-alike places
+
+- **The 3-D model with independent landmarks is over-confident for single views**: B, rule a, eps 1e-4: 4 wrong
+  of 1,294 (0.003) and 68 control answers of 2,588 (0.026), 30-260 times eps. The strongest negatives keep
+  margins of 15-27 (natural log) against log(1e4) = 9.2: Keble look-alikes, Christ Church queries against
+  Observatory Quarter, Christ Church turns. Their landmarks are structure, not clutter (section 20.1).
+- **Corrections** (labelled, with a stated reason, no threshold fitted): structure cells of 2 m (one mean log
+  ratio per cell: landmarks of one structure element are not independent) lower the margins by 10-30% but do not
+  remove the single-view false answers; effective landmarks of 0.5 m (growing horizon: one landmark seen from
+  several views) change little.
+- **The 2-D form of the corners is the better-calibrated model for single views**: the horizontal density of the
+  map corners is high (2-D clutter share 0.40), so a corner match gives less evidence; B has 0 false answers at
+  every eps and passes the leave-one-out check; C keeps 1-2 own-site turns in the Christ Church quadrangle
+  (margins 4-10), no control answers. Observed false share C (2-D, b): 0.0015 at eps 1e-2 and 1e-3, 0.0008 at
+  1e-4: below eps at 1e-2, above it at 1e-3 and 1e-4 (the turned pose is not clutter).
+- **Growing horizon**: 3-D with structure cells is calibrated on tuning (false shares 0.0012, 0.0004, 0 at eps
+  1e-2, 1e-3, 1e-4) and passes at 1e-4. The 2-D form passes at every eps but its corner p_d is at the lower limit
+  (the corners carry no information there).
+- Changes against the design of the lead: one-to-one assignment without a second choice (the closest query
+  landmark keeps a map landmark); p_d corrected for the clutter share inside 3 sigma; a floor of 1 landmark per
+  density volume; the 2-D corner form as the single-view model; the structure-cell correction for D.
+
+### 20.5 Frozen rows for the fair test (written on 2026-12-03; tuning only; nothing run on a locked site)
+
+Common to all rows: triples `ours_gpu_tri_comb` (configs/spires/e2e.toml), `engine.groups` 50, TLS virtual-scan
+maps of the 5 m grid of the candidate study (`cand_cover.py build_map`, map variant `v5sub`), 1 s submaps,
+landmarks levelled with the IMU; top 5 hypotheses for the checks; "other place" = more than 5 m from the
+candidate. B: strongest 96 top-view corners per query (`topview@r03#96`). C: objects + top-view corners
+(`objects+topview@r03`). D: growing horizon L_max 60 m, d 10 m (walk odometry), objects + the strongest 64
+top-view corners per view (`objects+topview@r03#64`).
+
+| row | variant | rule and every value | tuning (found / near / wrong, control) |
+|---|---|---|---|
+| 1 | B, C, D | present vote rule: ratio count / best count farther than 5 m >= 3, log10 NFA with the local term < -2 | B 1 / 0 / 0, 0; C 164 / 0 / 0, 0; D 135 / 2 / 0, 0 |
+| 2 | B | round 10 test 2, rule b: excess at 0.3 m (map landmarks of the same type that are the nearest neighbour of a query landmark within 0.3 m, each once, minus the mean of 8 moved copies: shifts of 6 m in x and y both ways, (4.2, 4.2) m, turns of 90, 180, 270 deg); re-rank the top 5; accept if excess >= 20.6 and excess - best excess at another place >= 8 | 891 / 0 / 0, 0 |
+| 3 | C | as row 2 with excess >= 18.8 and margin >= 5 | 953 / 1 / 0, 0 |
+| 4 | D | as row 2 with excess >= 35.9 and margin >= 8 | 1086 / 4 / 0, 0 |
+| 5 | B | round 11, rule b, eps = 1e-4; corners 2-D: sigma 0.203 m, p_d 0.39; gate 3 sigma; assignment gate 1.5 m; density = map corners within 3 m horizontally per m^2 (floor 1 per disc); H from the engine bound | 847 / 0 / 0, 0 |
+| 6 | C | round 11, rule b, eps = 1e-4; objects 3-D: sigma 0.295 m, p_d 0.46, density per m^3 within 3 m; corners 2-D: sigma 0.208 m, p_d 0.34; other values as row 5 | 960 / 0 / 1, 0 |
+| 7 | D | round 11, rule b, eps = 1e-4; 3-D for both types: objects sigma 0.340 m, p_d 0.19; corners sigma 0.289 m, p_d 0.20; structure cells of 2 m in the levelled query frame (one mean log ratio per cell); other values as row 5 | 1110 / 8 / 0, 0 |
+
+Reason for eps = 1e-4 (one value for all round-11 rows): the target is zero wrong places, and on tuning the rule
+is over-confident for look-alike places at the larger values (observed false shares above eps at 1e-3); 1e-4 is
+the strictest value of the grid. Reason for the 3-D model in D: the 2-D form gives the corners p_d at its lower
+limit there.
+
+### 20.6 Follow-up ideas (not started)
+
+- Fair test of rows 1-7 on the site the lead sends.
+- A model of the look-alike places (the map-only symmetry partners of round 9 as named alternatives in the
+  denominator), instead of clutter only.
+- The engine option: the unique-match count kernel with offsets returned, for the log ratios on the graphics
+  processor.
+
 ## Code
 
 - New: [spires_tls.py](../src/ellipse_recog/spires_tls.py) (TLS reader, thinning, tiles, viewpoints, virtual
@@ -2363,6 +2478,8 @@ section 19, no engine change.
 - Round 8: `tls_e2e.py seqwin --rich` (`_rich`: the decision quantities of the first hypotheses);
   [tls_refusals.py](../scripts/spires/tls_refusals.py) (labels, distributions, candidate rules, leave-one-sequence-out,
   `apply` of the frozen rule). Analysis only: no change of the engine, a method or the map builder.
+- Round 11: [tls_llr.py](../scripts/spires/tls_llr.py) (part 0 ratios, offsets and densities, likelihood-ratio
+  rule, calibration, leave-one-out). Offline; no engine change.
 - Round 10: [tls_lmrules.py](../scripts/spires/tls_lmrules.py) (tests 1 and 2, calibration, leave-one-out);
   `tls_dense.py hyps --suffix` (full lists). Offline; no engine change.
 - Round 9: [tls_dense.py](../scripts/spires/tls_dense.py) (hypothesis lists, query points, dense scores) and
@@ -2442,6 +2559,9 @@ section 19, no engine change.
     $D table2 --split tune --spec "topview@r03#96" --groups 50
     scripts/tools/gpu_lock.sh shared scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python \
         scripts/spires/tls_dense_gpu.py bench --site christ-church --queries 150
+    # round 11 (tuning): likelihood-ratio rule
+    R11="scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python scripts/spires/tls_llr.py"
+    $R11 ratios; $R11 prep --variant C; $R11 table           # prep for A, B, C, D
     # round 10 (tuning): full lists, landmark counts, rules
     scripts/tools/gpu_lock.sh shared $D hyps --split tune --spec objects+topview@r03 --groups 50 --k 50 \
         --suffix _k50 --forms B Bc Bc2                     # also topview@r03#96; objects+topview@r03#64 --grow

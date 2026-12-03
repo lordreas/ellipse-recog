@@ -159,7 +159,9 @@ def cmd_prep(a):
 def detector_stats(P, keep_seq=None, seq_of=None, where='tru', two_d=False):
     """p_d and sigma per type from the offsets at the true pose (or at the engine pose of true first hypotheses)."""
     out = {}
+    two_all = two_d
     for typ in (0, 1):
+        two_d = two_all and typ == 1           # the 2-D form applies to the top-view corners only
         dd, lam, n_all = [], [], 0
         for r in P:
             if keep_seq is not None and not keep_seq(seq_of[r['uid']]):
@@ -188,8 +190,17 @@ def detector_stats(P, keep_seq=None, seq_of=None, where='tru', two_d=False):
     return out
 
 
-def score(pdat, ty, stats, keep=None, two_d_corners=False):
-    """S = sum of l_i over the query landmarks (keep: effective landmarks)."""
+def score(pdat, ty, stats, keep=None, two_d_corners=False, cells=None):
+    """S = sum of l_i over the query landmarks (keep: effective landmarks; cells: one mean l per structure cell)."""
+    if cells is not None:
+        li = np.zeros(len(ty))
+        for typ, st in stats.items():
+            m = ty == typ
+            if m.any():
+                li[m] = _li(pdat, m, st, two_d_corners and typ == 1)
+        known = np.isin(ty, list(stats))
+        _, inv = np.unique(cells[known], return_inverse=True)
+        return float(np.sum(np.bincount(inv, li[known]) / np.bincount(inv)))
     S = 0.0
     for typ, st in stats.items():
         m = ty == typ
@@ -206,6 +217,18 @@ def score(pdat, ty, stats, keep=None, two_d_corners=False):
         inside = d <= 3 * sig
         S += float(np.sum(np.where(inside, np.log((1 - p) + p * f / lam), np.log(1 - p))))
     return S
+
+
+def _li(pdat, m, st, two):
+    d = pdat['d2' if two else 'd3'][m].astype(float)
+    lam = pdat['n2' if two else 'n3'][m].astype(float) / (np.pi * RHO ** 2 if two else 4 / 3 * np.pi * RHO ** 3)
+    lam = np.maximum(lam, 1.0 / (np.pi * RHO ** 2 if two else 4 / 3 * np.pi * RHO ** 3))
+    sig, p = st['sigma'], st['p_d']
+    f = np.exp(-d ** 2 / (2 * sig ** 2)) / ((2 * np.pi * sig ** 2) ** (1.0 if two else 1.5))
+    return np.where(d <= 3 * sig, np.log((1 - p) + p * f / lam), np.log(1 - p))
+
+
+CELL = 2.0                    # structure cell of the correction (m)
 
 
 def decide(Sv, t, rule, logH):
@@ -242,6 +265,22 @@ def cmd_table(a):
         for r in P:
             r['logH'] = Hs[(r['form'], r['uid'])]
         seqs = sorted(set(seq_of.values()))
+        # structure cells of the query landmarks (levelled query frame)
+        spec_, _, grow_, _ = LR.VARIANTS[var]
+        Q = E.queries('tune')
+        QI = Q.set_index('uid')
+        odo = {s: B.odometry(s) for s in Q['sequence'].unique()} if grow_ else {}
+        hz = E._horizon_grow(Q, B.views_items('tune'), 60.0, 10.0) if grow_ else {}
+        cache, cells = {}, {}
+        for r in P:
+            if r['uid'] not in cells:
+                q = Ls.loc[(r['form'], r['uid'])].to_dict()
+                q['uid'] = r['uid']
+                x, _ = LR._query(spec_, grow_, q, cache, odo, hz, QI)
+                c = np.floor(x / CELL).astype(np.int64)
+                cells[r['uid']] = (c[:, 0] * 100003 + c[:, 1]) * 100003 + c[:, 2]
+            r['cells'] = cells[r['uid']]
+        t_prep = float(np.median([r['t_prep'] for r in P]))
         variants_stats = [('true pose', 'tru', False), ('engine pose', 'eng', False)]
         if var in ('B', 'C', 'D'):
             variants_stats.append(('true pose, corners 2-D', 'tru', True))
@@ -250,12 +289,13 @@ def cmd_table(a):
             stat_rows.append(f"| {LR.NAMES[var]} | {sname} | " + ' | '.join(
                 f"{['objects', 'corners'][t]}: sigma {s['sigma']:.3f} m, p_d {s['p_d']:.2f} (share {s['share']:.2f}, "
                 f"clutter {s['clutter']:.3f}, n {s['n']})" for t, s in st_all.items()) + ' |')
-            for corr in ([False, True] if grow else [False]):
+            for corr in (['none', 'dedup', 'cells'] if grow else ['none', 'cells']):
                 for rule in ('a', 'b'):
                     t0 = time.perf_counter()
                     M_all = []
                     for r in P:
-                        Sv = np.array([score(h, r['ty'], st_all, r['keep'] if corr else None, two) for h in r['hyp']])
+                        Sv = np.array([score(h, r['ty'], st_all, r['keep'] if corr == 'dedup' else None, two,
+                                             r['cells'] if corr == 'cells' else None) for h in r['hyp']])
                         i, M = decide(Sv, r['t'], rule, r['logH'])
                         M_all.append((i, M))
                     t_q = (time.perf_counter() - t0) / len(P)
@@ -266,8 +306,8 @@ def cmd_table(a):
                         for k, r in enumerate(P):
                             if seq_of[r['uid']] != s:
                                 continue
-                            Sv = np.array([score(h, r['ty'], st_f, r['keep'] if corr else None, two)
-                                           for h in r['hyp']])
+                            Sv = np.array([score(h, r['ty'], st_f, r['keep'] if corr == 'dedup' else None, two,
+                                                 r['cells'] if corr == 'cells' else None) for h in r['hyp']])
                             M_lo[k] = decide(Sv, r['t'], rule, r['logH'])
                     for eps in EPS:
                         thr = np.log((1 - eps) / eps)
@@ -300,12 +340,13 @@ def cmd_table(a):
                                 typ = 'Keble look-alike' if (q['site'] == B.CC and q['map_site'] == B.KC) else \
                                     f"control {q['site'][:6]} on {q['map_site'][:6]}"
                             nt.append(f'{M:.1f} {typ}')
-                        lab = f"{sname}{', effective landmarks' if corr else ''}"
+                        lab = sname + {'none': '', 'dedup': ', effective landmarks (0.5 m)',
+                                       'cells': ', structure cells (2 m)'}[corr]
                         rows.append(f"| {LR.NAMES[var]} | {lab} | {rule} | {eps:g} | {o['true']} / {o['near']} / "
                                     f"{o['wrong']} | {o['tin']} / {o['tout']} | {o['control']} | {lo['true']} / "
                                     f"{lo['near']} / {lo['wrong']}, {lo['control']} | "
                                     f"{', '.join(f'{s[11:]} {n}' for s, n in lo['fold'].items()) or 'none'} | "
-                                    f"{'; '.join(nt)} | {1000 * t_q:.2f} |")
+                                    f"{'; '.join(nt)} | {1000 * t_q:.2f} + {1000 * t_prep:.1f} |")
                         cal_rows.append((var, lab, rule, eps, o['wrong'] / 1294, o['control'] / 2588))
         # density estimates: local (map within 3 m) against the moved copies (round 10, r = 1 m)
         S10 = pd.read_pickle(D.DENSE / f'r10_{var}.pkl')
@@ -318,7 +359,8 @@ def cmd_table(a):
             '| variant | map within 3 m | moved copies (round 10, r = 1 m) |', '|---|---|---|'] + lam_rows
     out += ['', '## Rule (posterior margin >= log((1 - eps) / eps))', '',
             '| variant | statistics | rule | eps | found / near / wrong | indoor / outdoor | control | leave-one-out: '
-            'found / near / wrong, control | false answers per fold | strongest negatives (margin) | ms per query |',
+            'found / near / wrong, control | false answers per fold | strongest negatives (margin) | ms per query: '
+            'rule + offsets and densities |',
             '|---|---|---|---|---|---|---|---|---|---|---|'] + rows
     out += ['', '## Calibration: observed false-answer shares against eps', '',
             '| variant | statistics | rule | eps | wrong / 1,294 | control / 2,588 |', '|---|---|---|---|---|---|']
