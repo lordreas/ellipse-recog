@@ -9,6 +9,35 @@ result files `runs/*.jsonl`, tables `tables.md`, `cost.md`, `indoor_*.md`).
 **ORACLE diagnosis.** Every coverage number below reads the true pose, on the evaluation side only. No method reads
 it. The map builder reads only the TLS cloud (viewpoints, virtual scans).
 
+## Summary of part 2 (lead's request of 2026-12-03; section 6)
+
+- **Detector time** (one thread, 40 tuning queries, load average 7.5-8.9 of 16 logical processors from other jobs):
+  top-view corners 10.6 ms per scan and 100 ms per 1 s submap (median); objects 25.8 and 198 ms; both 35.9 and
+  314 ms. The top-view detector costs half of the objects per submap.
+- **Fewer corners per query** (the strongest N by response, query side only; 5 m map, 50 groups): coverage@5 48.6 /
+  68.5 / 73.5 / 76.0 / 78.1 / 78.4% for N = 16 / 32 / 48 / 64 / 96 / all (median 128). The strongest 96 keep the
+  coverage; 64 lose 2.4 points. Objects + strongest 64 corners: 77.2% (all corners: 79.4%). The cap does not save
+  detector time (the corners are found first, then cut); it saves engine time only on single views.
+- **Single scans** (5 m map of virtual single scans, 50 groups): coverage@5 objects 45.8%, top-view corners 63.8%,
+  objects + top-view corners **73.3%** (indoor 16.8%, outdoor 91.9%). The decision-rule reference (objects, 8
+  groups) is reproduced: 54 found of 1,294.
+- **Growing horizon** (round-7 values: views every 10 m over at most 60 m; submaps; 50 groups): objects 81.0%, top-view
+  corners 87.1%, **objects + strongest 64 corners per view 87.5% (indoor 49.5%, outdoor 100.0%, > 5 m from a
+  viewpoint 63.1%)**, engine 25-33 ms. Reference check: objects, 8 groups, unchanged decision 764 / 6 / 0 found (round 7:
+  764). Without a per-view cap, objects + all corners exceed the count kernel (more than about 2,150 query landmarks;
+  66 queries refused).
+- **Upper floor of Christ Church** (159 queries): (a) a group within 2 m is in the list of 50 for only 5.7% (5 m map)
+  and 12.6% (2.5 m); (b) the first group lies on another floor in 95% (median |dz| 4.7 m) and 50 m away (median);
+  (c) a z test of the pose against the viewpoint heights removes true groups too (outdoor coverage@5 96.5 to 91.8%)
+  and helps nothing upstairs; the corner height is already in the 3D triple; (d) the wrong groups are not along the
+  long axis of a room (angle uniform, rooms not elongated). **Cause: the true triples are missing in the map.** Per
+  upper-floor query only 6 query triples (median) have all three landmarks found again on the 5 m map and 1 of them
+  lies in one map view (ground floor: 80 and 18); on the 2.5 m map 66 and 5. Other places, mostly on another floor,
+  win with more votes.
+- **3 m grid** for objects + top-view corners (from part 1): 81.1% at K = 5, indoor 31.5%, 11.2 ms, 37,236 map
+  landmarks and 2.2 million map triples (5 m: 79.4%, 3.2 ms, 18,749 and 0.78 million; 2.5 m: 82.2%, 14.9 ms, 46,776 and
+  3.2 million).
+
 ## Summary
 
 - **Reference reproduced.** Objects, triples `ours_gpu_tri_comb`, TLS virtual 1 s submaps on the 5 m grid, list of
@@ -227,6 +256,143 @@ hypotheses) would reach more than a better landmark.
   viewpoint than the bin says.
 - Engine times are medians of one run each; the dense-map rows vary (see 1).
 
+## 6. Part 2 (lead's request of 2026-12-03)
+
+Same rules: tuning set, engine unchanged, ORACLE coverage. New code: `cand_cover.py` (`run --variant v5scan`,
+`--grow L,d`, query cap `detector#N`, group records, command `timing`), [cand_floor.py](../scripts/spires/cand_floor.py),
+[cand_triples.py](../scripts/spires/cand_triples.py). Tables in `cand/`: `tables.md`, `timing.md`, `floor.md`,
+`triples_*.md`.
+
+### 6.1 Lean front-end
+
+**What the top-view detector does.** It levels the cloud with the IMU, takes the height above the local ground
+(lowest point of the 3 x 3 cells of 2 m) and draws one binary occupancy image (0.15 m pixels) for each of two height
+bands (0.5-2 m and 2-5 m above the ground). It finds corners in each image with the Harris response, keeps local
+maxima above 0.3 times the response of an ideal wall corner and suppresses weaker ones within 1 m. Each corner is a
+landmark at the pixel centre, at the ground height plus the middle of its band.
+
+**Values that depend on the scanner:** `min_range` 1 m and `max_range` 40 m (horizontal crop around the sensor; none
+for the TLS), `blur` 0.15 m (closes the gaps between the rings of a 64-beam scanner at range), `pixel` 0.15 m (point
+spacing), and the 2 m ground cell (the ground must be seen near the sensor; the field of view of the scanner). The
+image is binary, so the point density does not enter; `min_response` is relative to an ideal corner of the same
+pixel and blur, so it does not depend on the scanner.
+
+Detector time (`cand/timing.md`): one process, `OMP_NUM_THREADS=1`, OpenCV one thread, 40 tuning queries spread over
+the set, median of 3 runs per cloud after a warm-up, the cloud loaded and levelled outside the clock. The machine was
+not idle: load average 7.5 before and 8.9 after (16 logical processors; other agents' jobs).
+
+| detector | cloud | points (median) | ms median | ms p90 | landmarks (median) |
+|---|---|---|---|---|---|
+| top-view corners | scan | 60,248 | 10.6 | 13.0 | 36 |
+| top-view corners | 1 s submap | 663,494 | 100.3 | 131.8 | 124 |
+| objects | scan | 60,248 | 25.8 | 37.1 | 31 |
+| objects | 1 s submap | 663,494 | 197.5 | 329.5 | 46 |
+| both, one after the other | scan | 60,248 | 35.9 | 49.5 | 68 |
+| both, one after the other | 1 s submap | 663,494 | 313.5 | 438.3 | 172 |
+
+Landmarks per query against coverage (submaps, 5 m map, 50 groups; `#N` = the strongest N top-view corners of the
+query by response; the map is unchanged):
+
+| variant | landmarks per query (median) | K=1 | K=5 | K=5 indoor | K=5 outdoor | engine ms (median) |
+|---|---|---|---|---|---|---|
+| top-view corners #16 | 16 | 41.0 | 48.6 | 10.3 | 61.3 | 1.95 |
+| top-view corners #32 | 32 | 63.4 | 68.5 | 19.6 | 84.6 | 2.38 |
+| top-view corners #48 | 48 | 70.4 | 73.5 | 21.8 | 90.5 | 2.95 |
+| top-view corners #64 | 64 | 73.3 | 76.0 | 23.4 | 93.3 | 5.54 |
+| top-view corners #96 | 96 | 75.0 | 78.1 | 23.4 | 96.1 | 6.32 |
+| top-view corners, all | 128 | 75.4 | 78.4 | 24.3 | 96.3 | 5.94 |
+| objects + top-view corners #32 | 78 | 71.3 | 73.6 | 23.4 | 90.2 | 2.68 |
+| objects + top-view corners #64 | 110 | 74.3 | 77.2 | 26.2 | 94.0 | 2.93 |
+| objects + top-view corners, all | 174 | 76.8 | 79.4 | 27.7 | 96.5 | 3.15 |
+
+The strongest 96 corners keep the coverage (78.1 against 78.4%). The engine times do not fall in step with the
+landmarks (5.5-6.3 ms from 64 corners up; the corner-only rows have 0.4-0.7 million candidates per query, the rows
+with objects fewer); they are single runs. A cheaper detector setting was not found: the cap acts after the
+detector, and the detector time is the ground grid and the two images, not the number of corners.
+
+### 6.2 Single scans
+
+Map of virtual single scans (5 m grid, form B of the bench), 50 groups unless noted:
+
+| variant | landmarks per query (median) | K=1 | K=5 | K=20 | K=50 | K=5 indoor | K=5 outdoor | K=5 vp 0-2 / 2-5 / > 5 m | engine ms |
+|---|---|---|---|---|---|---|---|---|---|
+| objects, 8 groups (decision: 54 / 0 / 0 found) | 28 | 36.6 | 38.1 | - | - | 5.0 | 49.0 | 43.2 / 41.6 / 11.9 | 1.29 |
+| objects | 28 | 42.5 | 45.8 | 47.4 | 48.4 | 5.0 | 59.3 | 54.1 / 49.1 / 12.5 | 1.68 |
+| top-view corners | 32 | 55.6 | 63.8 | 66.8 | 67.2 | 12.1 | 80.8 | 81.4 / 65.5 / 13.1 | 2.13 |
+| objects + top-view corners | 61 | 69.6 | 73.3 | 74.7 | 74.8 | 16.8 | 91.9 | 88.2 / 77.1 / 21.0 | 2.48 |
+
+On single scans the hypothesis list is far better than the decision suggests: the true place is in the first 5 for
+73.3% of the queries with objects + top-view corners (decision with objects: 4.2% found).
+
+### 6.3 Growing horizon (rolling-window vote)
+
+Round-7 values: views every d = 10 m of walk odometry behind the query, at most 60 m; the view landmarks moved into
+the query frame by the odometry; triples inside each view, one vote (`query_views`, unchanged). A query at the start of a
+walk is the single view. View landmarks of the top-view corners extracted for the 4,856 tuning views (252 s, 3
+processes). Submaps, 5 m map:
+
+| variant | landmarks per query (median) | K=1 | K=5 | K=50 | K=5 indoor | K=5 outdoor | K=5 vp 0-2 / 2-5 / > 5 m | engine ms |
+|---|---|---|---|---|---|---|---|---|
+| objects, 8 groups (decision: 764 / 6 / 0; round 7: 764) | 292 | 76.9 | 77.4 | - | 41.7 | 89.2 | 86.8 / 77.4 / 54.0 | 3.17 |
+| objects | 292 | 80.0 | 81.0 | 81.5 | 43.0 | 93.5 | 89.3 / 81.9 / 56.8 | 3.66 |
+| top-view corners | 849 | 84.2 | 87.1 | 87.2 | 48.3 | 99.9 | 95.0 / 88.5 / 61.9 | 33.34 |
+| top-view corners #64 per view | 448 | 84.2 | 86.9 | 86.9 | 47.0 | 100.0 | 95.0 / 88.1 / 61.9 | 28.14 |
+| **objects + top-view corners #64 per view** | 734 | 85.1 | 87.5 | 87.5 | 49.5 | 100.0 | 95.0 / 88.9 / 63.1 | 24.60 |
+| objects + all top-view corners (66 queries refused) | 1122 | 80.9 | 84.2 | 84.4 | 57.0 | 93.1 | 92.0 / 85.3 / 60.2 | 30.06 |
+
+The last row is not valid: 66 queries have more than about 2,150 landmarks, which the count kernel (`group_solve3`,
+shared memory) refuses; they count as missed. A cap per view (`#64`) keeps the queries below the limit.
+
+### 6.4 Upper floor of Christ Church
+
+Objects + top-view corners, 50 groups (`cand/floor.md`, `cand/triples_*.md`; ORACLE). Upper floor = indoor queries
+of Christ Church with the true sensor above z = 5.3 m (the hall and the rooms above the ground floor).
+
+| map | queries | number | K=5 | K=50 | K=50, 2 m (no heading) | K=50, 10 m | K=5 after z test | first group: horizontal m (median) | first group: abs dz m (median) | first group on another floor (abs dz > 2 m) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 5 m | CC ground floor | 102 | 63.7 | 64.7 | 65.7 | 72.5 | 52.9 | 0.2 | 0.14 | 14.7% |
+| 5 m | CC upper floor | 159 | 3.8 | 4.4 | 5.7 | 32.7 | 0.0 | 50.2 | 4.65 | 95.0% |
+| 5 m | Keble indoor | 60 | 30.0 | 33.3 | 46.7 | 81.7 | 11.7 | 19.8 | 0.89 | 30.0% |
+| 5 m | outdoor | 973 | 96.5 | 96.9 | 96.9 | 98.0 | 91.8 | 0.1 | 0.14 | 0.1% |
+| 2.5 m | CC ground floor | 102 | 73.5 | 74.5 | 74.5 | 77.5 | 59.8 | 0.1 | 0.12 | 17.6% |
+| 2.5 m | CC upper floor | 159 | 8.2 | 8.2 | 12.6 | 67.9 | 2.5 | 42.0 | 4.56 | 90.6% |
+| 2.5 m | outdoor | 973 | 97.8 | 97.9 | 97.9 | 98.3 | 93.2 | 0.1 | 0.13 | 0.0% |
+
+- **(a)** A group within 2 m is in the list of 50 for 5.7% (5 m map) and 12.6% (2.5 m map) of the upper-floor
+  queries. A longer list does not help.
+- **(b)** The first group lies on another floor in 95% (5 m) and 91% (2.5 m) of them, median 42-50 m away. Map
+  landmarks within 20 m (horizontal) of the truth: 254 of 455 (5 m map) lie more than 3 m above or below the truth's
+  height. The map views are virtual 1 s submaps from one viewpoint, so a map triple seldom mixes floors; the mixing is
+  in the vote, where the query matches places of another floor.
+- **(c)** Z test of the pose (no ground truth): a hypothesis stays if a viewpoint of the 5 m grid lies within 5 m
+  (horizontal) at a height within 1 m of the hypothesis. It removes the wrong first groups upstairs, but also true
+  groups (54 of the outdoor queries lose their true group; coverage@5 outdoor 96.5 to 91.8%, ground floor 63.7 to
+  52.9%) and leaves upstairs 0.0-2.5%. It is not useful as it is. The corner height (band) is already in the 3D
+  positions of the triple.
+- **(d)** Wrong first groups 2-15 m from the truth are rare upstairs (1 on the 5 m map, 27 on the 2.5 m map); their
+  angle to the principal axis of the room is uniform (median 57 deg, 22% below 20 deg; uniform: 45 deg, 22%) and the
+  rooms are not elongated (square root of the eigenvalue ratio 1.3). No repetition along a hall axis.
+- **Cause: the true triples are missing in the map.** Query triples (approximation of the engine rule: each landmark
+  with 2 of its 8 nearest within 25 m, sides 4-40 m), median per query:
+
+| map | queries | landmarks | found again (1 m) | query triples | triples with 3 found | of them in one map view | queries with >= 3 such triples |
+|---|---|---|---|---|---|---|---|
+| 5 m | CC ground floor | 116 | 70 | 186 | 80 | 18 | 78% |
+| 5 m | CC upper floor | 141 | 47 | 137 | 6 | 1 | 33% |
+| 5 m | Keble indoor | 54 | 20 | 88 | 4 | 0 | 35% |
+| 5 m | outdoor | 197 | 161 | 593 | 323 | 65 | 100% |
+| 2.5 m | CC ground floor | 116 | 100 | 186 | 122 | 17 | 84% |
+| 2.5 m | CC upper floor | 141 | 114 | 137 | 66 | 5 | 69% |
+| 2.5 m | Keble indoor | 54 | 38 | 88 | 22 | 2 | 43% |
+| 2.5 m | outdoor | 197 | 180 | 593 | 435 | 77 | 100% |
+
+Upstairs the landmarks are found again on the 2.5 m map (114 of 141), but the three landmarks of a query triple
+are seldom seen together from one viewpoint (5 per query against 17 on the ground floor and 77 outdoors): the rooms
+are small, and a virtual submap from a viewpoint sees few of them. Map tuples are formed inside a view, so the true
+votes are few and a place on another floor wins. Options to try next (not done): map triples from landmarks seen
+together from nearby viewpoints (union of the views of neighbouring viewpoints on the same floor), or the growing
+horizon (indoor 49.5% at K = 5, section 6.3).
+
 ## Commands
 
     # main checkout environment, worktree sources; WORK_ROOT and SPIRES_ROOT of the main checkout
@@ -240,3 +406,13 @@ hypotheses) would reach more than a better landmark.
     $R run --spec objects --groups 50 --patch '{"engine": {"hash_radius": 1.2}}' --tag _h12
     $R run --spec topview@r03 --variant v5sub@o1 --groups 50
     ... table; ... cost; ... indoor --dets objects,topview@r03 --variant v2.5sub
+    # part 2
+    scripts/tools/mem_run.sh 10 env -u PYTHONPATH OMP_NUM_THREADS=1 uv run python scripts/spires/cand_cover.py \
+        timing --dets objects,topview@r03 --limit 40
+    $R run --spec "topview@r03#64" --groups 50
+    $R run --spec objects+topview@r03 --variant v5scan --groups 50
+    ... extract --dets topview@r03 --role view --workers 3        # views of the rolling window (tuning)
+    $R run --spec "objects+topview@r03#64" --groups 50 --grow 60,10
+    $R run --spec objects+topview@r03 --groups 50 --tag _rec
+    env -u PYTHONPATH uv run python scripts/spires/cand_floor.py --runs objects+topview@r03_v5sub_tri_g50_rec
+    env -u PYTHONPATH uv run python scripts/spires/cand_triples.py --spec objects+topview@r03 --variant v2.5sub

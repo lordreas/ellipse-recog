@@ -62,8 +62,39 @@ B._lm_path = _lm_path
 
 
 def parts(spec: str):
-    ps = spec.split('+')
+    """(detector, tag) of a spec; a query-side cap ``#N`` of a part (strongest N by |score|) is not part of the name."""
+    ps = [p.split('#')[0] for p in spec.split('+')]
     return tuple((p, None if len(ps) == 1 else i) for i, p in enumerate(ps))
+
+
+def map_spec(spec: str) -> str:
+    return '+'.join(p.split('#')[0] for p in spec.split('+'))
+
+
+def caps(spec: str) -> list:
+    return [int(p.split('#')[1]) if '#' in p else None for p in spec.split('+')]
+
+
+def lm_raw(spec: str, cloud: str, uid: str):
+    """Query landmarks of a spec in the scan frame (not levelled): xyz, |score|, size, tag."""
+    xs, ss, zs, tg = [], [], [], []
+    for (part, tag), cap in zip(parts(spec), caps(spec)):
+        z = B.load_lm(part, cloud, uid)
+        x, s_, sz = np.asarray(z['xyz'], np.float64).reshape(-1, 3), np.abs(z['score']), z['size']
+        if cap is not None and len(x) > cap:
+            k = np.argsort(-s_, kind='stable')[:cap]
+            x, s_, sz = x[k], s_[k], sz[k]
+        xs.append(x)
+        ss.append(s_)
+        zs.append(sz)
+        tg.append(np.full(len(x), 0 if tag is None else tag, np.int8))
+    return np.concatenate(xs), np.concatenate(ss), np.concatenate(zs), np.concatenate(tg)
+
+
+def to_landmarks(spec, x, s_, sz, tg):
+    from ellipse_recog.landmarks.base import Landmarks
+    return Landmarks(x.astype(np.float32), s_.astype(np.float32), sz.astype(np.float32), {}, spec, 0.0,
+                     tg if '+' in spec else None)
 
 
 def register(spec: str) -> None:
@@ -90,8 +121,11 @@ def grid_file(site: str, variant: str) -> Path:
 
 
 def map_dir(spec: str, site: str, variant: str) -> Path:
-    if '+' not in spec and variant == 'v5sub' and (E.MAPS / E.map_name(spec, 'B', site, 'sub') / 'landmarks.npz').exists():
-        return E.MAPS / E.map_name(spec, 'B', site, 'sub')        # the stored map of tls_e2e (same builder)
+    spec = map_spec(spec)
+    for cloud in ('sub', 'scan'):
+        if '+' not in spec and variant == f'v5{cloud}' and \
+                (E.MAPS / E.map_name(spec, 'B', site, cloud) / 'landmarks.npz').exists():
+            return E.MAPS / E.map_name(spec, 'B', site, cloud)    # the stored map of tls_e2e (same builder)
     return CAND / 'maps' / f'{site}-{spec}-{variant}'
 
 
@@ -111,7 +145,7 @@ def build_map(spec: str, site: str, variant: str) -> Path:
     keep = E.MIN_OBS
     E.MIN_OBS = 1 if opt == 'o1' else keep
     try:
-        lm = E._landmark_map(E._merged(obs, len(eyes)), poses, spec)
+        lm = E._landmark_map(E._merged(obs, len(eyes)), poses, map_spec(spec))
     finally:
         E.MIN_OBS = keep
     wd.mkdir(parents=True, exist_ok=True)
@@ -123,7 +157,7 @@ def build_map(spec: str, site: str, variant: str) -> Path:
 
 # ---- extraction and maps of new variants -------------------------------------------------------------------------
 def cmd_extract(a):
-    a.clouds, a.split, a.role = 'sub', 'tune', 'query'
+    a.split = 'tune'                     # queries ('query') or the views of the rolling window ('view'), tuning only
     B.cmd_extract(a)
 
 
@@ -232,12 +266,40 @@ def cmd_run(a):
         Q = Q.groupby('site').head(a.limit).reset_index(drop=True)
     T = B.truth()
     vd = viewpoint_distance(Q, T)
-    out = CAND / 'runs' / f'{a.spec}_{a.variant}_{a.method}_g{a.groups}{a.tag}{"_smoke" if a.limit else ""}.jsonl'
+    cloud = 'scan' if 'scan' in a.variant else 'sub'
+    win = f'_grow{a.grow.replace(",", "-")}' if a.grow else ''
+    out = CAND / 'runs' / f'{a.spec}_{a.variant}_{a.method}_g{a.groups}{win}{a.tag}{"_smoke" if a.limit else ""}.jsonl'
     if out.exists() and not a.force:
         print(f'{out.name}: exists', flush=True)
         return
     out.parent.mkdir(parents=True, exist_ok=True)
-    qin = {u: E.query_input(a.spec, 'sub', u) for u in Q['uid']}
+    hz, odo = {}, {}
+    if a.grow:                  # growing horizon of round 7 (views every d m of odometry path, at most L m)
+        L, d = (float(v) for v in a.grow.split(','))
+        hz = E._horizon_grow(Q, B.views_items('tune'), L, d)
+        odo = {sname: B.odometry(sname) for sname in Q['sequence'].unique()}
+    raw = {}
+
+    def lm_scan(uid):
+        if uid not in raw:
+            raw[uid] = lm_raw(a.spec, cloud, uid)
+        return raw[uid]
+
+    def query(r):
+        """Levelled query landmarks (window: the views moved by the walk odometry into the query frame) and views."""
+        R = B.level_rotation(np.load(B.OUT / 'chain' / f'{r.uid}.npz')['up'])
+        pts = [lm_scan(r.uid)]
+        if a.grow:
+            Tq = odo[r.sequence]['T'][int(r.scan)]
+            for vu, vs in hz[r.uid][1]:
+                Tqv = np.linalg.inv(Tq) @ odo[r.sequence]['T'][vs]
+                x, s_, sz, tg = lm_scan(vu)
+                pts.append((x @ Tqv[:3, :3].T + Tqv[:3, 3], s_, sz, tg))
+        cat = [np.concatenate([p_[i] for p_ in pts]) for i in range(4)]
+        cat[0] = cat[0] @ R.T
+        ends = np.cumsum([len(p_[0]) for p_ in pts])
+        views = [(int(e - len(p_[0])), int(e)) for p_, e in zip(pts, ends) if len(p_[0])] if a.grow else None
+        return to_landmarks(a.spec, *cat), R, views
     rows, maps = [], {}
     for site, g in Q.groupby('site'):
         wd = build_map(a.spec, site, a.variant)
@@ -251,13 +313,15 @@ def cmd_run(a):
         provider = {}
         m.extract = lambda frame: provider[frame.uid]
         for r in g.itertuples():
-            lm, R = qin[r.uid]
+            lm, R, views = query(r)
             provider[r.uid] = lm
             status = 'ok'
+            m.query_views = views if views and len(views) > 1 else None
             try:
                 est = m.localize(_frame(r.uid), None)
             except Exception as e:                                       # recorded per query
                 est, status = Estimate.none(), f'error {type(e).__name__}: {e}'[-300:]
+            m.query_views = None
             Te = None
             if est.T_map_lidar is not None:
                 L = np.eye(4)
@@ -272,7 +336,13 @@ def cmd_run(a):
                              status=status, n=len(lm), answered=Te is not None,
                              te=float(te) if np.isfinite(te) else None, re=float(re) if np.isfinite(re) else None,
                              rank=rank, rank_pos=true_rank.pos, rank_10m=true_rank.near10, groups=ng, tuples=st.get('tuples'), candidates=st.get('candidates'),
-                             t_backend_s=float(est.timing.get('backend_s', np.nan))))
+                             t_backend_s=float(est.timing.get('backend_s', np.nan)),
+                             n_views=1 + len(hz[r.uid][1]) if a.grow else 1,
+                             g_t=np.round(np.asarray(est.debug.get('group_t', np.zeros((0, 3))), float), 2).tolist(),
+                             g_yaw=np.round(np.degrees(np.asarray(est.debug.get('group_yaw', []), float)), 1).tolist(),
+                             g_count=np.asarray(est.debug.get('group_count', []), int).tolist(),
+                             yaw_true=float(np.degrees(np.arctan2((Tg[:3, :3] @ R.T)[1, 0], (Tg[:3, :3] @ R.T)[0, 0]))),
+                             truth=np.round(Tg[:3, 3], 2).tolist()))
         del m
         gc.collect()
         torch.cuda.empty_cache()
@@ -400,9 +470,49 @@ def cmd_cost(a):
     print('\n'.join(lines))
 
 
+def cmd_timing(a):
+    """Detector time per cloud (one thread; OpenCV also one thread), single scans and 1 s submaps of ``--limit``
+    tuning queries spread over the set; the cloud is loaded and levelled outside the clock. 'both' = the two
+    detectors one after the other on the same cloud. Load average before and after."""
+    import os
+    import cv2
+    cv2.setNumThreads(1)
+    Q = E.queries('tune')
+    Q = Q.iloc[np.linspace(0, len(Q) - 1, a.limit or 40).astype(int)]
+    dets = a.dets.split(',')
+    load0 = os.getloadavg()
+    rows = []
+    for r in Q.to_dict('records'):
+        for cloud in ('scan', 'sub'):
+            p, R = B.load_cloud(r, cloud)
+            for det in dets:
+                B.run_detector(det, p, R)                     # warm-up (caches, allocations)
+                t = []
+                for _ in range(3):
+                    t.append(B.run_detector(det, p, R)['t'])
+                out = B.run_detector(det, p, R)
+                rows.append(dict(uid=r['uid'], env=r['env'], cloud=cloud, det=det, n_points=len(p),
+                                 t=float(np.median(t)), n=len(out['xyz'])))
+    d = pd.DataFrame(rows)
+    both = d.groupby(['uid', 'cloud']).agg(t=('t', 'sum'), n=('n', 'sum'), n_points=('n_points', 'first'))
+    both = both.reset_index().assign(det='+'.join(dets))
+    d = pd.concat([d, both])
+    load1 = os.getloadavg()
+    lines = [f'{len(Q)} tuning queries, one thread (OMP_NUM_THREADS={os.environ.get("OMP_NUM_THREADS")}, '
+             f'cv2 threads 1), median of 3 runs per cloud after a warm-up; load average (1 min) '
+             f'{load0[0]:.1f} before, {load1[0]:.1f} after, {os.cpu_count()} logical processors', '',
+             '| detector | cloud | points (median) | ms median | ms p90 | landmarks (median) |', '|---|---|---|---|---|---|']
+    for (det, cloud), g in d.groupby(['det', 'cloud']):
+        lines.append(f'| {det} | {cloud} | {g.n_points.median():,.0f} | {1000 * g.t.median():.1f} | '
+                     f'{1000 * g.t.quantile(.9):.1f} | {g.n.median():.0f} |')
+    (CAND / 'timing.md').write_text('\n'.join(lines) + '\n')
+    d.to_csv(CAND / 'timing.csv', index=False)
+    print('\n'.join(lines))
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['extract', 'vmap', 'run', 'table', 'indoor', 'cost'])
+    ap.add_argument('cmd', choices=['extract', 'vmap', 'run', 'table', 'indoor', 'cost', 'timing'])
     ap.add_argument('--dets', default='objects')
     ap.add_argument('--workers', type=int, default=4)
     ap.add_argument('--spacing', type=float, default=2.5)
@@ -416,9 +526,12 @@ def main():
     ap.add_argument('--tag', default='')
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--force', action='store_true')
+    ap.add_argument('--role', default='query', choices=['query', 'view'])
+    ap.add_argument('--clouds', default='sub')
+    ap.add_argument('--grow', default='', help='rolling-window vote: L_max,d (round 7: 60,10)')
     a = ap.parse_args()
     CAND.mkdir(parents=True, exist_ok=True)
-    {'extract': cmd_extract, 'vmap': cmd_vmap, 'run': cmd_run, 'table': cmd_table, 'indoor': cmd_indoor, 'cost': cmd_cost}[a.cmd](a)
+    {'extract': cmd_extract, 'vmap': cmd_vmap, 'run': cmd_run, 'table': cmd_table, 'indoor': cmd_indoor, 'cost': cmd_cost, 'timing': cmd_timing}[a.cmd](a)
 
 
 if __name__ == '__main__':
