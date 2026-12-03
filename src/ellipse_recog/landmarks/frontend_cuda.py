@@ -1,0 +1,386 @@
+"""Front-end on the GPU with CuPy and CUDA kernels only (no PyTorch): objects and top-view corners from one upload of
+the cloud (docs/runtime_cuda.md, 2026-12-03). New extractor kinds, off by default: ``objects_cuda``,
+``topview_cuda``; the combined runner ``FrontendCuda`` (both detectors, one upload, shared join and levelling).
+
+Same rules and the same outputs as the processor detectors:
+
+- objects: ``objects.Objects`` (default ``position``, ``cluster``, ``ground``, ``min_range`` and ``link_slope``); the
+  kernels and the order of every step are those of ``objects_gpu.ObjectsGPU`` (voxels, clusters and float32
+  positions bit-identical to the processor), with CuPy in place of PyTorch for the sorts (``cupy.argsort``, stable),
+  the prefix sums and the compaction;
+- top-view corners: ``topview_corners.TopviewCorners``. The GPU does the range crop, the ground grid, the height
+  above the ground and the two binary band images (``gpu/frontend_kernels.py``); the processor runs the unchanged
+  OpenCV steps (blur, Harris response, peaks, radius suppression) on the downloaded images, so the corners are the
+  processor's by construction (OpenCV's float32 filters were not reproduced on the GPU: docs/runtime_cuda.md);
+- input: the de-skewed float32 scans of the window with their poses (the join of ``tls_bench.load_cloud``) or one
+  cloud, and the levelling rotation; the join and the levelling run on the GPU with NumPy's operation order.
+
+``FrontendCuda.run`` returns the landmarks in the levelled frame and, with ``timed``, the GPU time of every stage
+(CUDA events) and the host time of the processor steps.
+"""
+from __future__ import annotations
+
+import math
+import time
+
+import numpy as np
+
+from ..api import Frame
+from .base import Extractor, Landmarks, normalise
+from .objects_gpu import LINK
+from .topview_corners import TOPVIEW_DEFAULTS, ground_at, ideal_corner, radius_nms
+
+INT_MAX, INT_MIN = 2 ** 31 - 1, -2 ** 31
+BLOCK = 256
+OBJECT_DEFAULTS = dict(voxel=0.15, min_height=0.3, max_height=6.0, max_range=60.0, max_footprint=2.0, min_extent_z=0.5,
+                       min_points=12)
+i32, f64 = np.int32, np.float64
+
+
+def blocks(n: int) -> tuple[int]:
+    return (max((n + BLOCK - 1) // BLOCK, 1),)
+
+
+class _Events:
+    """Stage times on the GPU (CUDA events, no waits) and host times of processor steps."""
+
+    def __init__(self, on: bool):
+        self.on, self.names, self.ev, self.host = on, [], [], {}
+        if on:
+            import cupy as cp
+            e = cp.cuda.Event()
+            e.record()
+            self.ev.append(e)
+
+    def __call__(self, name: str) -> None:
+        if self.on:
+            import cupy as cp
+            e = cp.cuda.Event()
+            e.record()
+            self.names.append(name)
+            self.ev.append(e)
+
+    def add_host(self, name: str, dt: float) -> None:
+        self.host[name] = self.host.get(name, 0.0) + dt
+
+    def times(self) -> dict:
+        if not self.on:
+            return {}
+        import cupy as cp
+        self.ev[-1].synchronize()
+        t = {}
+        for k, a, b in zip(self.names, self.ev[:-1], self.ev[1:]):
+            t[k] = t.get(k, 0.0) + cp.cuda.get_elapsed_time(a, b) / 1e3
+        t.update({f'host_{k}': v for k, v in self.host.items()})
+        return t
+
+
+class FrontendCuda:
+    """Objects and top-view corners of one levelled cloud on the GPU; ``objects`` / ``topview``: the parameters
+    of each detector (``None``: not run)."""
+
+    def __init__(self, objects: dict | None = None, topview: dict | None = None):
+        import cupy as cp
+        from ..gpu.frontend_kernels import kernels
+        self.K, self.cp = kernels(), cp
+        self.po = None if objects is None else {**OBJECT_DEFAULTS, **objects}
+        if self.po is not None:
+            extra = set(self.po) - set(OBJECT_DEFAULTS)
+            if extra:
+                raise NotImplementedError(f'objects_cuda: parameters {sorted(extra)} are not supported')
+            P = self.po
+            self.gsize = (2 * math.ceil(P['max_range'] / 2.0) + 2) ** 2
+            self.bxy = math.ceil(math.log2(math.ceil(P['max_range'] / P['voxel']) + 2)) + 1
+            self.wide = 2 * self.bxy + 9 > 31
+            self.cell = LINK['cap'] * (1 + 1e-9)
+            h = math.ceil(P['max_range'] / self.cell) + 1
+            self.gx = self.gy = 2 * h + 1
+            self.gz, self.oz, self.oxy = 32, 12, h
+            self.ncells = self.gx * self.gy * self.gz
+            self._bounds0 = cp.asarray(np.array([INT_MAX, INT_MAX, INT_MIN, INT_MIN, 0, 0], np.int32))
+        self.pt = None if topview is None else {**TOPVIEW_DEFAULTS, **topview}
+        if self.pt is not None:
+            P = self.pt
+            P['bands'] = tuple(tuple(map(float, b)) for b in P['bands'])
+            if not P['max_range'] or len(P['bands']) != 2:
+                raise NotImplementedError('topview_cuda: needs max_range (a sensor at the origin) and two bands')
+            reach = 2 * P['max_range']
+            self.tg = int(math.ceil(reach / P['ground_cell'])) + 3              # ground cells per axis (room)
+            self.S = 4 * ((int(math.ceil(reach / P['pixel'])) + 16) // 4 + 1)   # image pixels per axis (room)
+            self.ref = ideal_corner(P['pixel'], P['blur'], P['block'], P['k'])
+        self._host = None                                                       # pinned upload buffer
+        self._cap = 0
+
+    # ---- upload, join and levelling -----------------------------------------------------------------------------
+    def upload(self, scans, T=None, R=None, ev=None):
+        """Levelled cloud on the GPU: float64 (N, 3) and its float32 copy. ``scans``: list of (Ni, 3) float32 arrays;
+        ``T``: (len(scans), 4, 4) poses T_{k <- j} or None (one cloud, no move); ``R``: levelling rotation or None."""
+        cp = self.cp
+        ev = ev or _Events(False)
+        sizes = [len(s) for s in scans]
+        n = int(sum(sizes))
+        if n > self._cap:
+            self._cap = max(n, 2 * self._cap)
+            self._host = cp.cuda.alloc_pinned_memory(12 * self._cap)
+            self._dev32_in = cp.empty((self._cap, 3), cp.float32)
+        t0 = time.perf_counter()
+        h = np.frombuffer(self._host, np.float32, 3 * n).reshape(n, 3)
+        o = 0
+        for s, k in zip(scans, sizes):
+            h[o:o + k] = s
+            o += k
+        ev.add_host('pack', time.perf_counter() - t0)
+        src = self._dev32_in[:n]
+        src.set(h)
+        ev('upload')
+        flags, Td, starts = 0, None, None
+        if T is not None and not (len(scans) == 1 and np.array_equal(T[0], np.eye(4))):
+            flags |= 1
+            Td = cp.asarray(np.ascontiguousarray(np.asarray(T, np.float64)[:, :3, :4]).reshape(-1))
+            starts = cp.asarray(np.r_[0, np.cumsum(sizes)].astype(np.int32))
+        if R is not None:
+            flags |= 2
+            Rd = cp.asarray(np.ascontiguousarray(R, np.float64).reshape(-1))
+        else:
+            Rd = cp.zeros(9, cp.float64)
+        if Td is None:
+            Td = cp.zeros(12, cp.float64)
+            starts = cp.zeros(2, cp.int32)
+        p64 = cp.empty((n, 3), cp.float64)
+        p32 = cp.empty((n, 3), cp.float32)
+        self.K['fe_join_level'](blocks(n), (BLOCK,), (src, i32(n), starts, i32(len(scans)), Td, Rd, i32(flags), p64,
+                                                       p32))
+        ev('join_level')
+        return p64, p32
+
+    # ---- objects --------------------------------------------------------------------------------------------------
+    def _voxel_keys(self, pts, gk, bounds, grid, wide: bool):
+        cp, P, n = self.cp, self.po, len(pts)
+        key = cp.empty(n, cp.int64 if wide else cp.int32)
+        self.K['height_voxel_key'](blocks(n), (BLOCK,), (
+            pts, gk, i32(n), bounds, grid, i32(self.gsize), f64(P['min_height']), f64(P['max_height']),
+            f64(P['voxel']), i32(wide), i32(self.bxy), key))
+        return key
+
+    def _voxel_starts(self, key, bounds, wide: bool):
+        cp, n = self.cp, len(key)
+        perm = cp.argsort(key)                                              # stable (thrust stable_sort_by_key)
+        sk = key[perm]
+        first = cp.empty(n, cp.uint8)
+        self.K['voxel_flags'](blocks(n), (BLOCK,), (sk, i32(n), i32(wide), first, bounds))
+        return cp.flatnonzero(first), perm                                  # waits for the GPU
+
+    def objects(self, pts, ev=None):
+        """Object landmarks of the float32 levelled cloud ``pts`` (N, 3): (xyz float32, saliency, size, geom)."""
+        cp, K, P = self.cp, self.K, self.po
+        ev = ev or _Events(False)
+        n = len(pts)
+        empty = (np.zeros((0, 3), np.float32), np.zeros(0, np.float32), np.zeros(0, np.float32), np.zeros((0, 9)))
+        if n < P['min_points']:
+            return empty
+        bounds = self._bounds0.copy()
+        gk = cp.empty((n, 2), cp.int32)
+        grid = cp.empty(self.gsize, cp.uint64)
+        K['range_cells'](blocks(n), (BLOCK,), (pts, i32(n), f64(2.5), f64(P['max_range']), f64(2.0), gk, bounds, grid,
+                                               i32(self.gsize)))
+        K['ground_min'](blocks(n), (BLOCK,), (pts, gk, i32(n), bounds, grid))
+        key = self._voxel_keys(pts, gk, bounds, grid, self.wide)
+        ev('obj_ground')
+        start, perm = self._voxel_starts(key, bounds, self.wide)
+        if not self.wide and int(bounds[4].get()):                          # a voxel index did not fit in 32 bits
+            key = self._voxel_keys(pts, gk, bounds, grid, True)
+            start, perm = self._voxel_starts(key, bounds, True)
+        m = len(start)
+        ev('obj_voxel_sort')
+        if m < P['min_points']:
+            return empty
+        v = cp.empty((m, 3), cp.float64)
+        r = cp.empty(m, cp.float64)
+        ck = cp.empty(m, cp.int32)
+        off = cp.zeros(self.ncells + 1, cp.int32)
+        K['voxel_mean'](blocks(m), (BLOCK,), (pts, perm, start, bounds, i32(m), f64(self.cell), i32(self.gx),
+                                              i32(self.gy), i32(self.gz), i32(self.oxy), i32(self.oxy), i32(self.oz),
+                                              v, r, ck, off))
+        ev('obj_voxel_mean')
+        perm2 = cp.argsort(ck)
+        cks = ck[perm2]
+        vs, rs = cp.empty_like(v), cp.empty_like(r)
+        vf = cp.empty((m, 4), cp.float32)
+        parent = cp.empty(m, cp.int32)
+        cnt = cp.empty(m, cp.int32)
+        K['gather_sorted'](blocks(m), (BLOCK,), (v, r, perm2, i32(m), vs, rs, vf, parent, cnt))
+        off = cp.cumsum(off, dtype=cp.int32)
+        ev('obj_grid')
+        K['link_union'](blocks(5 * m), (BLOCK,), (vs, rs, vf, cks, perm2, off, i32(m), i32(self.gx), i32(self.gy),
+                                                  i32(self.gz), i32(self.oxy), i32(self.oxy), i32(self.oz),
+                                                  f64(self.cell), f64(LINK['base']), f64(LINK['slope'] * 0.5),
+                                                  f64(LINK['cap']), parent))
+        ev('obj_link_union')
+        label = cp.empty(m, cp.int32)
+        bmin = cp.empty((m, 3), cp.uint64)
+        bmax = cp.empty((m, 3), cp.uint64)
+        K['flatten'](blocks(m), (BLOCK,), (parent, i32(m), label, cnt, bmin, bmax))
+        members = cp.argsort(label)
+        ls = label[members]
+        roots = cp.flatnonzero(cnt >= P['min_points'])                      # waits for the GPU
+        nc = len(roots)
+        ev('obj_components')
+        if nc == 0:
+            return empty
+        vm = cp.empty_like(v)
+        K['cluster_bounds'](blocks(m), (BLOCK,), (v, members, ls, cnt, i32(m), i32(P['min_points']), vm, bmin, bmax))
+        out = cp.empty((nc, 11), cp.float64)
+        K['cluster_stats']((nc,), (128,), (vm, ls, i32(m), roots, cnt, bmin, bmax, f64(P['min_extent_z']),
+                                           f64(P['max_footprint'] * math.sqrt(2) * (1 + 1e-9)), out))
+        S = out.get()
+        ev('obj_statistics')
+        t0 = time.perf_counter()
+        res = self._object_features(S)
+        ev.add_host('obj_features', time.perf_counter() - t0)
+        return res
+
+    def _object_features(self, S):
+        """Filters and features with the expressions of ``objects.cluster_statistics`` (as ``ObjectsGPU.landmarks``)."""
+        P = self.po
+        n, mean, major, minor, ez, ev, zmin = S[:, 0], S[:, 1:4], S[:, 4], S[:, 5], S[:, 6], S[:, 7:10], S[:, 10]
+        keep = ~((major > P['max_footprint']) | (ez < P['min_extent_z']))
+        n, mean, major, minor, ez, ev, zmin = n[keep], mean[keep], major[keep], minor[keep], ez[keep], ev[keep], zmin[keep]
+        ev3 = np.clip(ev, 0, None)[:, ::-1]
+        geom = np.c_[np.log1p(major), np.log1p(minor), np.log1p(ez),
+                     ev3 / np.maximum(ev3.sum(1), 1e-12)[:, None], np.log1p(np.maximum(zmin + 3.0, 0))]
+        return (mean.astype(np.float32), np.log(n).astype(np.float32), np.maximum(major, ez).astype(np.float32), geom)
+
+    # ---- top-view corners ------------------------------------------------------------------------------------------
+    def topview(self, p64, ev=None):
+        """Top-view corners of the float64 levelled cloud ``p64``: positions (M, 3) float64, score, band index."""
+        cp, K, P = self.cp, self.K, self.pt
+        ev = ev or _Events(False)
+        n = len(p64)
+        empty = (np.zeros((0, 3)), np.zeros(0), np.zeros(0, np.int64))
+        cell, px, S, tg = P['ground_cell'], P['pixel'], self.S, self.tg
+        sel = cp.empty(n, cp.uint8)
+        mm = cp.asarray(np.array([2 ** 64 - 1, 2 ** 64 - 1, 0, 0], np.uint64))
+        grid = cp.empty(tg * tg, cp.uint64)
+        img = cp.empty(2 * S * S, cp.uint8)
+        K['tv_select'](blocks(max(n, 1)), (BLOCK,), (p64, i32(n), f64(P['min_range']), f64(P['max_range']), sel, mm,
+                                                     grid, i32(tg * tg), img, i32(2 * S * S // 4)))
+        dims = cp.zeros(3, cp.int32)
+        K['tv_ground'](blocks(n), (BLOCK,), (p64, i32(n), sel, mm, f64(cell), i32(tg), i32(tg), grid, dims))
+        g = cp.empty(tg * tg, cp.float64)
+        K['tv_ground3'](blocks(tg * tg), (BLOCK,), (grid, i32(tg), i32(tg), dims, g))
+        cnt = cp.zeros(3, cp.int32)
+        (lo0, hi0), (lo1, hi1) = P['bands']
+        K['tv_image'](blocks(n), (BLOCK,), (p64, i32(n), sel, mm, f64(cell), g, i32(tg), f64(px), f64(lo0), f64(hi0),
+                                            f64(lo1), f64(hi1), i32(S), img, cnt))
+        ev('tv_gpu')
+        nsel = int(cp.count_nonzero(sel).get())
+        info = cp.concatenate([dims, cnt]).get()
+        mmh = mm.get()
+        ev('tv_wait')
+        if nsel < 10:
+            return empty
+        if info[2] or info[5]:
+            raise RuntimeError('topview_cuda: grid or image too small')
+        mn = _ord_dec(mmh[:2])
+        mx = _ord_dec(mmh[2:])
+        go = np.floor(mn / cell) * cell
+        A, Bd = int(info[0]), int(info[1])
+        o = np.floor(mn / px) * px - 4 * px
+        shape = tuple((np.ceil((mx - o) / px) + 4).astype(int))
+        if shape[0] > S or shape[1] > S:
+            raise RuntimeError('topview_cuda: image too small')
+        gh = g.reshape(tg, tg)[:A, :Bd].get()
+        imgs = img.reshape(2, S, S)[:, :shape[0], :shape[1]].get()
+        ev('tv_download')
+        t0 = time.perf_counter()
+        out = self._corners(imgs, info[3:5], gh, go, o)
+        ev.add_host('tv_opencv', time.perf_counter() - t0)
+        return out
+
+    def _corners(self, imgs, counts, g, go, o):
+        """The OpenCV steps of ``TopviewCorners.run`` on the band images (unchanged code)."""
+        import cv2
+        P = self.pt
+        px = P['pixel']
+        xs, ss, ks = [], [], []
+        for b, (lo, hi) in enumerate(P['bands']):
+            if counts[b] < 3:
+                continue
+            img = imgs[b].astype(np.float32)
+            if P['blur'] > 0:
+                img = cv2.GaussianBlur(img, (0, 0), P['blur'] / px)
+            R = cv2.cornerHarris(img, int(P['block']), 3, P['k']) / self.ref
+            peak = (R >= cv2.dilate(R, np.ones((3, 3), np.uint8))) & (R >= P['min_response'])
+            peak[:3], peak[-3:], peak[:, :3], peak[:, -3:] = False, False, False, False
+            i, j = np.nonzero(peak)
+            if not len(i):
+                continue
+            xy = o + (np.c_[i, j] + 0.5) * px
+            sc = R[i, j]
+            gz = ground_at(g, go, P['ground_cell'], xy)
+            ok = np.isfinite(gz)
+            if P['max_range']:
+                ok &= np.hypot(xy[:, 0], xy[:, 1]) <= P['max_range']
+            xy, sc, gz = xy[ok], sc[ok], gz[ok]
+            keep = radius_nms(xy, sc, P['nms']) if len(xy) else np.zeros(0, np.int64)
+            xs.append(np.c_[xy[keep], gz[keep] + (lo + hi) / 2])
+            ss.append(sc[keep])
+            ks.append(np.full(len(keep), b, np.int64))
+        if not xs:
+            return np.zeros((0, 3)), np.zeros(0), np.zeros(0, np.int64)
+        return np.concatenate(xs), np.concatenate(ss), np.concatenate(ks)
+
+    # ---- both ------------------------------------------------------------------------------------------------------
+    def run(self, scans, T=None, R=None, timed: bool = False) -> dict:
+        """Both detectors on one upload: dict(objects=(xyz, saliency, size, geom), topview=(xyz, score, band),
+        n_points, times)."""
+        ev = _Events(timed)
+        p64, p32 = self.upload(scans, T, R, ev)
+        out = dict(n_points=len(p64))
+        if self.po is not None:
+            out['objects'] = self.objects(p32, ev)
+        if self.pt is not None:
+            out['topview'] = self.topview(p64, ev)
+        out['times'] = ev.times()
+        return out
+
+
+def _ord_dec(u: np.ndarray) -> np.ndarray:
+    """Inverse of the kernels' order-preserving code of a double."""
+    u = np.asarray(u, np.uint64)
+    neg = (u & np.uint64(1 << 63)) == 0
+    bits = np.where(neg, ~u, u & np.uint64((1 << 63) - 1))
+    return bits.view(np.float64)
+
+
+def _frame_points(frame: Frame) -> list:
+    return [np.asarray(frame.points, np.float32)]
+
+
+class ObjectsCuda(Extractor):
+    """``objects.Objects`` on the GPU with CuPy only (the frame's points as they are; no levelling)."""
+    kind = 'objects_cuda'
+
+    def __init__(self, **params):
+        super().__init__(**{**OBJECT_DEFAULTS, **params})
+        self.fe = FrontendCuda(objects=dict(self.params))
+
+    def extract(self, frame: Frame) -> Landmarks:
+        xyz, sal, size, geom = self.fe.run(_frame_points(frame))['objects']
+        if not len(xyz):
+            return Landmarks.empty(self.kind)
+        return Landmarks(xyz, sal, size, {'geom': normalise(geom)}, self.kind)
+
+
+class TopviewCuda(Extractor):
+    """``topview_corners.TopviewCorners`` with the GPU steps of ``FrontendCuda`` (the frame's points: a levelled
+    cloud)."""
+    kind = 'topview_cuda'
+
+    def __init__(self, **params):
+        super().__init__(**{**TOPVIEW_DEFAULTS, **params})
+        self.fe = FrontendCuda(topview=dict(self.params))
+
+    def extract(self, frame: Frame) -> Landmarks:
+        x, s, _ = self.fe.run(_frame_points(frame))['topview']
+        return Landmarks(x.astype(np.float32), s.astype(np.float32), np.zeros(len(x), np.float32), {}, self.kind)
