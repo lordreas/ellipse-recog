@@ -113,7 +113,7 @@ def cmd_hyps(a):
     Q = E.queries(a.split)
     tag = '_grow' if a.grow else ''
     for form in a.forms:
-        out = DENSE / f'{stem(a.split, a.spec, a.groups, a.clouds[0])}_{form}_hyps{tag}.pkl'
+        out = DENSE / f'{stem(a.split, a.spec, a.groups, a.clouds[0])}_{form}_hyps{tag}{a.suffix}.pkl'
         if out.exists():
             continue
         if a.grow:                                      # growing horizon of round 7 (frozen: L_max 60 m, d 10 m)
@@ -421,6 +421,7 @@ def main():
     ap.add_argument('--spec', default='objects', help='landmarks: objects or a union of cand_cover.py')
     ap.add_argument('--groups', type=int, default=8, help='engine.groups (8: the reference configuration)')
     ap.add_argument('--k', type=int, default=K, help='hypotheses kept per query')
+    ap.add_argument('--suffix', default='', help='hyps: suffix of the output name (round 10: _k50)')
     ap.add_argument('--forms', nargs='+', default=['B', 'Bc'])
     ap.add_argument('--clouds', nargs='+', default=['sub'])
     ap.add_argument('--grow', action='store_true')

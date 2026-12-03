@@ -2204,6 +2204,42 @@ Other lists (tuning; same rule and calibration; selected rows, all rows in `e2e/
    maps, as the partners within one map) is the next step; check on the graphics processor (about 0.1 ms per
    candidate).
 
+## 19. Round 10: decision rules from the landmark map and the hypothesis list only
+
+User decision of 2026-12-03: the full point cloud is not wanted on the robot. Rules may use only the landmark map
+and the engine's hypothesis list; no TLS points. The scan-point check of round 9 stays as an upper reference.
+Tuning set only (1,294 queries); the validation set is closed; offline
+([tls_lmrules.py](../scripts/spires/tls_lmrules.py)); no engine change.
+
+### 19.0 Rules and policy (written before the first rule run)
+
+- **Variants** (single view unless noted; triples `ours_gpu_tri_comb`, TLS virtual-scan maps of the 5 m grid, 1 s
+  submaps): A objects, list of 8; B top-view corners alone (strongest 96 per query), list of 50; C objects +
+  top-view corners, list of 50; D growing horizon (round-7 values), objects + 64 top-view corners per view, list
+  of 50. Full lists stored (`tls_dense.py hyps --k 50 --suffix _k50`).
+- **Test 1, vote margin.** v = the group's count: the number of unique matched landmarks at the group's pose
+  (engine count radius), the quantity of the present ratio rule. Other place: a group more than 5 m from the first
+  (also reported: or turned by more than 30 deg). Rules on the first hypothesis: v >= theta and v - v_other >=
+  delta; v >= theta and v / v_other >= rho (v_other = best v at another place, 0 if none).
+- **Test 2, landmark count at a tight radius.** At each of the top 5 hypothesis poses (engine pose, no re-fit):
+  c_r = number of map landmarks of the merged site map (same landmark type) that are the nearest neighbour of a
+  query landmark within r (each map landmark counted once), r = 0.3, 0.5, 1.0 m. Scores: c; c / n (n = query
+  landmarks); excess = c - chance, chance = mean c_r at 8 moved copies of the pose (shifts of 6 m in 4
+  directions and one diagonal, turns of 90, 180, 270 deg about the pose). Rule a: the vote order stays; rule b:
+  the score re-ranks the top 5; accept if s >= theta and s - (best s at another place among the top 5) >= delta.
+- **Combined**: test 1 (v - v_other >= delta1) and test 2 rule a with the best test-2 score (s >= theta, gap >=
+  delta2).
+- **Policy (as round 9)**: delta (or rho) from a fixed grid, the value with the most found answers; theta = the
+  largest negative score that passes the delta (or rho) condition, plus a margin: +2 for counts and excess, +0.05
+  for shares. Negatives: own-site hypotheses more than 15 m from the truth, and control queries against both
+  other sites. Grids: delta1 0-30, rho 1.0-4.0, delta for counts 0-12, for shares 0-0.2.
+- **Leave-one-sequence-out**: delta and theta calibrated on 5 of the 6 tuning sequences (queries and their control
+  queries), applied to the sixth. A rule passes only with 0 wrong places and 0 control answers in every fold.
+- **Report**: found / near / wrong, control answers, indoor / outdoor, leave-one-out, oracle medians of the score
+  (first hypothesis: true / wrong own site / control), type of the strongest negatives (own-site turn in the
+  Christ Church quadrangle, Keble look-alike, other). References: the present vote rule; the scan-point rows of
+  round 9 (967 / 1 / 0 single view, 1,052 / 1 / 0 growing horizon).
+
 ## Code
 
 - New: [spires_tls.py](../src/ellipse_recog/spires_tls.py) (TLS reader, thinning, tiles, viewpoints, virtual
