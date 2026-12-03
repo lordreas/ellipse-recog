@@ -159,7 +159,8 @@ def cmd_run(a):
             if uid not in cache:
                 cache[uid] = CC.lm_raw(spec, 'sub', uid)
             return cache[uid]
-        p0 = E._deep_merge(cfg, {'engine': {'groups': 50}, 'lmrule': rows_c[name]['lmrule']})
+        p0 = E._deep_merge(cfg, {'engine': {'groups': 50}, 'lmrule': rows_c[name]['lmrule'],
+                                 **({'member_cap': a.member_cap} if a.member_cap else {})})
         for form in FORMS:
             for site, g in Q.groupby('site'):
                 ms = D.map_site(site, form)
@@ -214,7 +215,7 @@ def cmd_run(a):
                 gc.collect()
                 torch.cuda.empty_cache()
         d = pd.DataFrame([x for x in res_all if x['row'] == name])
-        d.to_pickle(OUT / f'run_{name}.pkl')
+        d.to_pickle(OUT / f"run_{name}{f'_mc{a.member_cap}' if a.member_cap else ''}.pkl")
         print(summary(d), flush=True)
 
 
@@ -243,6 +244,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('cmd', choices=['lookalike', 'ref', 'run'])
     ap.add_argument('--rows', default='r3_C')
+    ap.add_argument('--member-cap', type=int, default=0)
     a = ap.parse_args()
     {'lookalike': cmd_lookalike, 'ref': cmd_ref, 'run': cmd_run}[a.cmd](a)
 

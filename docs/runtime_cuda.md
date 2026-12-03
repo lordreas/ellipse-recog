@@ -223,7 +223,122 @@ OpenBLAS) may round differently in the last place. Not run on the Jetson.
 - Fewer waits in the front-end: 3 waits per object call (voxel count, cluster count, statistics) and 1 for the
   top-view.
 - Wire `FrontendCuda` into `ours_gpu` (`live_extraction` uses `objects_gpu` today) and into the bench scripts as the
-  default detector of the timing rows.
+  default detector of the timing rows. (Done in part 2, section 9.)
+
+## 9. Part 2 (coordinator's request of 2026-12-03, evening)
+
+`spires-tls-bench` (rounds 11, 12 and the fair test; sections 20-22 of the bench report) was merged into
+`runtime-cuda` without conflicts. Tuning set only; no validation sequence, no locked site, no Bodleian data read.
+All new behaviour is an option that is off by default: `live_frontend`, `lmrule` and `member_cap` of `ours_gpu`
+(stored in the parameters only when set).
+
+### 9.1 GPU front-end in the method
+
+- `ours_gpu` option `live_frontend` (for example `{kind = "frontend_cuda", objects = {...}, topview = {...},
+  topview_cap = 64}`): the method builds the extractor at map load (new kind `frontend_cuda`: objects and / or top-view
+  corners as one landmark set, tag 0 objects, 1 corners; `topview_cap` = the strongest N corners, the `#N` of the
+  bench). `localize(frame)` extracts from the frame (a levelled cloud); the new `localize_scans(uid, scans, T, R)` joins
+  and levels the scans of the window on the GPU and returns the pose of the levelled frame.
+- Bench command `runtime_cuda.py chain`: from the de-skewed scans of each tuning query to the answer, no landmark cache.
+  Growing horizon (D): the landmarks of the earlier views come from the same front-end (computed once per view).
+- Check from the clouds (all 1,294 tuning queries): objects, list of 8: **440 / 1 / 0** (reference 440 / 1 / 0);
+  objects + top-view corners, list of 50, round-11 rule (row 6): 960 / 0 / 1 (offline 960 / 0 / 1); growing horizon,
+  round-11 rule (row 7): 1,110 / 8 / 0 (offline 1,110 / 8 / 0). The query positions reach the engine directly as
+  float32 levelled positions (the cache route rotates them back and forth); no answer changed.
+
+### 9.2 Landmark-map decision rules in the engine
+
+- **Kernel** ([lmrule_kernels.py](../src/ellipse_recog/gpu/lmrule_kernels.py), CuPy): for the poses of the top 5
+  groups (and, for test 2, the 8 moved copies of each: 45 poses), one thread per (pose, query landmark): the landmark
+  moved by the pose (`x @ R.T + t` in NumPy's operation order), the nearest map landmark of the same type within 1.5 m
+  in 3-D and in 2-D, and the map landmarks of the type within 3 m (ball and disc); then one block per pose for the
+  one-to-one assignment (the closest query landmark keeps a map landmark; ties: the lower query index, as the offline
+  stable sort). One wait per query. The map landmarks are kept once more in float64 with their type in cells of 1.5 m
+  (the count grid of the engine holds float32 positions relative to the map centre; the rules compare offsets with
+  0.3 m and 3 sigma in float64, as the offline k-d trees).
+- **Rules** ([lmrules.py](../src/ellipse_recog/core/lmrules.py), `ours_gpu` option `lmrule`): `test2` (round 10),
+  `llr` (round 11), `lookalike` (round 12) with the formulas of the offline scripts; every value from the
+  configuration ([lmrules.toml](../configs/spires/lmrules.toml) holds frozen rows 2-10); defaults = the frozen values
+  of variant C. The map-only look-alike statistics are stored with the map (`lookalike.json` in the map folder,
+  written by `runtime_lmrules.py lookalike` from section 21.1). H = the larger of the fits and the map views, as the
+  stored bound (`log_h`). The hash, the vote and the present decision are unchanged; the rule replaces the
+  decision only when the option is set.
+- **Offline reference with the frozen values** (`runtime_lmrules.py ref`: the stored offsets of rounds 10 and 11 with the
+  frozen values, as `tls_fair.py` applies them): rows 2, 3, 5, 6, 7 give the numbers of sections 20.5 / 21.3; rows 4,
+  8, 9, 10 differ from the printed tuning numbers because the printed numbers come from the unrounded calibrated values
+  (theta 35.9 is a rounded value; rows 8-10 printed with the unrounded p_d, sigma, p_L, sigma_L), the frozen rows use
+  the rounded values (as the fair test did).
+
+Equality (tuning; forms B own site, Bc and Bc2 control on both other sites: 3,882 lists per row):
+
+| row | variant, rule | engine option: found / near / wrong, control | offline, frozen values | printed in the bench report | same decision | top-5 list equal |
+|---|---|---|---|---|---|---|
+| 2 | B, test 2 | 891 / 0 / 0, 0 | 891 / 0 / 0, 0 | 891 / 0 / 0, 0 | 3,882 of 3,882 | 3,882 |
+| 3 | C, test 2 | **953 / 1 / 0, 0** | 953 / 1 / 0, 0 | 953 / 1 / 0, 0 | 3,882 of 3,882 | 3,882 |
+| 4 | D, test 2 | 1,085 / 4 / 0, 0 | 1,085 / 4 / 0, 0 | 1,086 / 4 / 0, 0 | 3,882 of 3,882 | 3,882 |
+| 5 | B, round 11 | 847 / 0 / 0, 0 | 847 / 0 / 0, 0 | 847 / 0 / 0, 0 | 3,882 of 3,882 | 3,882 |
+| 6 | C, round 11 | **960 / 0 / 1, 0** | 960 / 0 / 1, 0 | 960 / 0 / 1, 0 | 3,882 of 3,882 | 3,882 |
+| 7 | D, round 11 | 1,110 / 8 / 0, 0 | 1,110 / 8 / 0, 0 | 1,110 / 8 / 0, 0 | 3,882 of 3,882 | 3,882 |
+| 8 | B, round 12 | 908 / 0 / 1, 0 | 908 / 0 / 1, 0 | 907 / 0 / 1, 0 | 3,882 of 3,882 | 3,882 |
+| 9 | C, round 12 | 943 / 1 / 4, 0 | 943 / 1 / 4, 0 | 939 / 1 / 4, 0 | 3,882 of 3,882 | 3,882 |
+| 10 | D, round 12 | 867 / 4 / 0, 0 | 867 / 4 / 0, 0 | 857 / 4 / 0, 0 | 3,882 of 3,882 | 3,882 |
+
+- No query differs between the engine option and the offline rule. The margins differ by at most 3e-5 (B, C, round
+  11 and 12) and 0.36 (D): the engine reads float32 query positions (`Landmarks.xyz`), the offline scripts float64; in D
+  a moved copy of test 2 changed its count by 1 in one query (0.125 = 1 / 8), never at a decision.
+- Rule time on the GPU (45 or 5 poses, one wait, the rule on the host): 0.3-0.6 ms (B, C), 0.9-1.3 ms (D), against
+  2.1-9.9 ms per query on the processor (bench report 20.3).
+
+### 9.3 Repeated back-end runs (found in the profile of the whole chain)
+
+The triple back-end has member tables for 2,048 members; a query whose groups have more members is run again with room
+for all (the answer does not depend on the room). In the growing horizon (D) 31 of 40 queries ran twice: engine 20.6
+ms instead of 8.1 ms. Option `member_cap` of `ours_gpu` (off by default): room for more members from the start. With
+65,536: 0 of 200 queries repeated; same decisions in all 3 x 3,882 lists of rows 4, 6, 7. Cost: larger tables to
+clear (engine, 200 queries: C median 3.4 to 4.0 ms, p90 8.9 to 4.5 ms; D median 21.0 to 8.7 ms).
+
+### 9.4 The whole chain per query
+
+Front-end (GPU) + engine + decision, median / p90 ms, 200 tuning queries (KITTI: the 130 stored queries), one warm-up
+and 3 timed runs per query, exclusive GPU lock, `member_cap` 65,536. Load average (1 minute) 7.1-7.2 of 16 during all
+rows (other agents' processor jobs; no quiet moment; the host OpenCV step of the top-view corners is the most
+load-sensitive part: 1.6-2.0 ms at load 1.4-2.6 in section 5, more here).
+
+| row | rule | front-end | engine | decision | total | BEVPlace++ |
+|---|---|---|---|---|---|---|
+| Spires submap, objects + top-view, single view (C) | round 11 (row 6) | 4.97 / 6.19 | 3.95 / 4.47 | 0.71 / 0.77 | **9.96 / 11.11** | 24.5 |
+| Spires submap, growing horizon (D) | round 11 (row 7) | 4.56 / 6.11 | 8.71 / 12.22 | 1.20 / 1.54 | **15.07 / 18.79** | 24.5 |
+| Spires scan, objects + top-view, single view | round 11 (row 6 values) | 2.82 / 3.37 | 2.65 / 3.15 | 0.48 / 0.51 | **6.07 / 6.86** | 15.3 |
+| Spires submap, objects, single view | present vote rule | 1.35 / 1.55 | 1.51 / 1.74 | in the engine | **3.10 / 3.35** | 24.5 |
+| KITTI scan, objects | present vote rule | 0.73 / 0.77 | 1.89 / 2.07 | in the engine | **2.83 / 3.01** | 17.9 |
+
+- Every row is below BEVPlace++, also at p90. Without `member_cap` the growing horizon was 26.8 / 38.8 ms (above
+  BEVPlace++, at the same load).
+- D front-end = the newest submap only (the earlier views were detected when they were the newest).
+- The scan row uses the frozen values of row 6 (tuned on submaps) for timing only; no rule was frozen for scans.
+- Engine stages of D (CUDA events, median): lookup 3.65 ms, regroup 0.67, pools of up to 7 views 0.80, group fits 0.73,
+  vote 0.53, fits 0.57.
+
+### 9.5 What is still PyTorch, and why (measured)
+
+The engine (`backend_tri.run_compact` and the wrappers of `kernels_tri.py`, `kernels_scale.py`) still uses PyTorch for
+memory, `torch.sort` of the bin keys, `torch.cumsum`, `torch.topk` and one copy to the host; all its own work is in
+CuPy kernels. Fused kernels were not written; the reasons, measured:
+
+- Host share of the engine call: 0.6-0.8 ms of 1.4-2.9 ms (profile of section 2: GPU kernels 0.6-2.2 ms, 109 PyTorch
+  calls, 11 waits). The repeated runs of 9.3 cost far more (12 ms in D) and are removed by the option.
+- The PyTorch GPU work is real work: sort of the bin keys (0.3-1.2 ms of kernel time); CuPy's sort is not faster
+  (20,000 / 100,000 / 500,000 keys: PyTorch 56 / 68 / 90 microseconds, CuPy 67 / 58 / 76).
+- `torch.topk` defines the order of equal vote counts, and the first groups depend on it; a CuPy replacement
+  (`argpartition` + sort) is 2 times slower (66-120 against 146-214 microseconds) and has another tie order, so the
+  answers could change; an own top-k kernel would have to reproduce PyTorch's tie order first.
+- Per call, CuPy is not cheaper than PyTorch (section 8), so a library swap without fusion gives no gain.
+- Expected gain of a fused engine (one kernel chain without the per-view waits of D and with an own top-k): at most
+  the host share, 0.6-0.8 ms per query; it was not started, as the request puts it after the items above.
+
+Follow-ups (not started): fused engine with an own top-k in PyTorch's tie order; the pools of the views of D in one
+launch without a wait per view (0.8 ms); an adaptive member room (the largest member count of the last queries)
+instead of a fixed 65,536; Harris on the GPU; the rules on the Jetson.
 
 ## Commands
 
@@ -238,3 +353,12 @@ OpenBLAS) may round differently in the last place. Not run on the Jetson.
     scripts/tools/gpu_lock.sh exclusive $R timing --cloud kitti --spec objects --groups 8
     scripts/tools/gpu_lock.sh exclusive $R timing --cloud sub --spec objects+topview@r03 --groups 50  # and the others
     scripts/tools/gpu_lock.sh exclusive $R engine --cloud sub --spec objects --groups 8 --limit 100
+    # part 2
+    L="scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python scripts/spires/runtime_lmrules.py"
+    $L lookalike; $L ref
+    scripts/tools/gpu_lock.sh shared $L run --rows r2_B,r3_C,r4_D,r5_B,r6_C,r7_D,r8_B,r9_C,r10_D
+    scripts/tools/gpu_lock.sh shared $L run --rows r7_D,r6_C,r4_D --member-cap 65536
+    scripts/tools/gpu_lock.sh shared $R chain --cloud sub --variant objects --groups 8 --limit 0 --reps 0 --tag _eq
+    scripts/tools/gpu_lock.sh shared $R chain --cloud sub --variant C --groups 50 --lmrule r6_C --limit 0 --reps 0 --tag _eq
+    scripts/tools/gpu_lock.sh exclusive $R chain --member-cap 65536 --cloud sub --variant D --groups 50 --lmrule r7_D \
+        --limit 200 --reps 3                                        # and the other rows of 9.4

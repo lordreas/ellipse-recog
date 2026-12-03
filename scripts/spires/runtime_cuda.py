@@ -617,7 +617,8 @@ def _same(x, y) -> bool:
 VARIANT_SPEC = {'objects': ('objects', None), 'C': ('objects+topview@r03', None), 'D': ('objects+topview@r03', 64)}
 
 
-def chain_method(spec: str, site: str, variant: str, groups: int, cap, lmrule: dict | None, kitti: bool):
+def chain_method(spec: str, site: str, variant: str, groups: int, cap, lmrule: dict | None, kitti: bool,
+                 member_cap: int = 0):
     """ours_gpu_tri_comb with the GPU front-end as the method's live front-end (and the option lmrule)."""
     import tomllib
     import cand_cover as C
@@ -634,7 +635,8 @@ def chain_method(spec: str, site: str, variant: str, groups: int, cap, lmrule: d
         if groups != 8:
             p = E._deep_merge(p, {'engine': {'groups': groups}})
         wd = C.build_map(spec, site, variant)
-    p = E._deep_merge(p, {'live_frontend': fe, **({'lmrule': lmrule} if lmrule else {})})
+    p = E._deep_merge(p, {'live_frontend': fe, **({'lmrule': lmrule} if lmrule else {}),
+                          **({'member_cap': member_cap} if member_cap else {})})
     m = make_method(p.pop('method'), p)
     m.load_map(wd)
     return m
@@ -675,7 +677,7 @@ def cmd_chain(a):
     for site, name, scans, Tw, R, row in items:
         if site != cur:
             del m
-            m = chain_method(spec, site, variant, a.groups, cap, lmrule, kitti)
+            m = chain_method(spec, site, variant, a.groups, cap, lmrule, kitti, a.member_cap)
             cur = site
         tf, te, tl, tw = [], [], [], []
         for rep in range(a.reps + 1):
@@ -716,7 +718,8 @@ def cmd_chain(a):
                 tw.append(t2 - t0)
         res = dict(site=site, name=name, n_lm=int(est.debug.get('n', 0)), frontend=float(np.median(tf)),
                    engine=float(np.median(te)), decision=float(np.median(tl)), total=float(np.median(tw)),
-                   answered=est.T_map_lidar is not None)
+                   answered=est.T_map_lidar is not None, repeated='repeated=' in est.debug.get('text', ''),
+                   **{f'eng_{k}': v for k, v in est.timing.items() if k.endswith('_s')})
         if est.T_map_lidar is not None and not kitti:
             L4 = np.eye(4)
             L4[:3, :3] = R
@@ -732,16 +735,20 @@ def cmd_chain(a):
     cp.get_default_memory_pool().free_all_blocks()
     load1 = os.getloadavg()
     d = pd.DataFrame(rows)
-    tag = f"chain_{a.cloud}_{a.variant}_g{a.groups}{'_' + a.lmrule if a.lmrule else ''}{a.tag}"
+    tag = f"chain_{a.cloud}_{a.variant}_g{a.groups}{'_' + a.lmrule if a.lmrule else ''}" \
+          f"{f'_mc{a.member_cap}' if a.member_cap else ''}{a.tag}"
     d.to_json(OUT / f'{tag}.jsonl', orient='records', lines=True)
     lab = d['lab'].value_counts() if 'lab' in d else {}
     lines = [f'{tag}: {len(d)} queries; load average (1 min) {load0[0]:.1f} before, {load1[0]:.1f} after; median of '
              f'{max(a.reps, 1)} runs per query', '',
              f"found / near / wrong: {lab.get('true', 0)} / {lab.get('near', 0)} / {lab.get('wrong', 0)}; answered "
-             f"{int(d.answered.sum())}", '', '| quantity | ms median | ms p90 |', '|---|---|---|']
+             f"{int(d.answered.sum())}; queries run twice by the back-end (member tables too small): "
+             f"{int(d.repeated.sum())}", '', '| quantity | ms median | ms p90 |', '|---|---|---|']
     for col in ('frontend', 'engine', 'decision', 'total'):
         lines.append(f'| {col} | {1e3 * d[col].median():.2f} | {1e3 * d[col].quantile(.9):.2f} |')
     lines.append(f'| landmarks | {d.n_lm.median():.0f} | {d.n_lm.quantile(.9):.0f} |')
+    for col in [c_ for c_ in d.columns if c_.startswith('eng_')]:
+        lines.append(f'| {col} (last run, CUDA events) | {1e3 * d[col].median():.2f} | {1e3 * d[col].quantile(.9):.2f} |')
     if kitti:
         same = [(x is None and y is None) or (x is not None and y is not None and np.allclose(x, y, rtol=0, atol=1e-9))
                 for x, y in zip(d['est'], d['stored_est'])]
@@ -759,6 +766,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('cmd', choices=['profile', 'engine', 'compare', 'extract', 'timing', 'check', 'chain'])
     ap.add_argument('--variant', default='objects', choices=list(VARIANT_SPEC))
+    ap.add_argument('--member-cap', type=int, default=0, help='chain: option member_cap of ours_gpu (0: default)')
     ap.add_argument('--lmrule', default='', help='chain: a row of configs/spires/lmrules.toml (e.g. r3_C)')
     ap.add_argument('--cloud', default='sub', choices=['scan', 'sub', 'kitti'])
     ap.add_argument('--limit', type=int, default=200)

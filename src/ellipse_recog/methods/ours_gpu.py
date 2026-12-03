@@ -149,8 +149,15 @@ class OursGpu(Ours):
     def __init__(self, gpu: dict | None = None, vote: dict | None = None, engine: dict | None = None,
                  map_select: dict | None = None, vote3d: dict | None = None, tag_weight: float | None = None,
                  count_local: bool | None = None, count_center: list | None = None, lmrule: dict | None = None,
-                 live_frontend: dict | None = None, **params):
+                 live_frontend: dict | None = None, member_cap: int | None = None, **params):
         super().__init__(**params)
+        # room of the member tables of the triple back-end (TripleBackend.member_cap, 2048 by default): a query whose
+        # groups have more members is run again with room for all, so the answer does not depend on it; a larger room
+        # only saves the repeat (docs/runtime_cuda.md; off by default, only stored when set)
+        self.member_cap = None
+        if member_cap is not None:
+            self.member_cap = int(member_cap)
+            self.params['member_cap'] = self.member_cap
         # query front-end on the GPU without PyTorch (docs/runtime_cuda.md; off by default, only stored when set):
         # extractor kind and values, e.g. {kind = "frontend_cuda", objects = {...}, topview = {...}}; ``localize`` then
         # extracts from the frame (a levelled cloud) and ``localize_scans`` from the scans of a window
@@ -508,6 +515,8 @@ class OursGpu(Ours):
         self.backend = TripleBackend(xm, tuples, hashes, self.ecfg, lookup=lookup, count_local=self.count_local,
                                      count_center=self.count_center)
         self.backend.tag_weight = self.tag_weight
+        if self.member_cap is not None:
+            self.backend.member_cap = self.member_cap
         del tuples, hashes
         self.levels = None
         if self.ecfg.extra.get('levels'):              # hash levels (core/levels.py, 2026-11-24; off when absent)
