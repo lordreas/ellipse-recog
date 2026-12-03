@@ -7,7 +7,46 @@ the map and the queries taken from one sequence. Code: `scripts/kitti_baselines/
 
 ## Summary
 
-(Written after the runs.)
+Stage 1: map = the first frames of a sequence, queries = single scans of the later pass (BEVPlace++ split; 08 split
+from its code). Thresholds of the baselines frozen on development sequences (07, 09, 13, 15, 16, 18; negatives 03,
+04, 10); test sequences 00, 02, 05, 06, 08 run once. Ours = the Boreas reference (objects, triples), unchanged.
+
+- **Found (within 2 m and 5 deg; SemanticKITTI poses, re-anchored) over the five test sequences: ours 2,121,
+  BEVPlace++ 2,102, EgoNN 1,832, Scan Context 1,343, STD 1,312, BTC 1,006.** Ours: 0 wrong places and 0 control
+  answers on every test sequence; BEVPlace++ and Scan Context also 0; EgoNN 20 wrong (02); STD 37 wrong and 9 control
+  answers; BTC 13 wrong and 2 control answers.
+- **Where a baseline is better than ours:** BEVPlace++ on 00 (685 against 654), 02 (273 against 179) and 06 (273
+  against 194); EgoNN on 00 (670), 02 (273) and 06 (268); STD (297), BTC (261) and Scan Context (205) on 06; on 02 the
+  curve of BEVPlace++ (maximum F1 0.995 against 0.741) and its recall at 100% precision (99.0% against 52.6%). Ours
+  is ahead on 05 (693 against 534) and 08 (401 against 337).
+- **Run time**: ours 95 ms per scan (object detection 93 ms on the processor, engine 1.9 ms); BEVPlace++ 18 ms, EgoNN
+  23 ms, Scan Context 6 ms, BTC 21 ms, STD 31 ms, KISS-Matcher 1.2 s.
+- **Reproduction**: BEVPlace++ recall@1 99.9 / 99.0 / 98.0 / 100.0 / 91.5 (KITTI poses) and 100.0 / 99.4 / 98.2 /
+  100.0 / 99.4 (SemanticKITTI poses) against the paper's 100.0 / 99.3 / 100.0 / 100.0 / 99.1: reproduced except 05
+  (1.8 points, not explained). The KITTI ground truth differs from the SemanticKITTI poses by 0.8 m (00), 1.7 m (02)
+  and 2.8 m (08) at the revisits (median); found counts are given with both.
+- **Failed**: KISS-Matcher on the maps of 00, 02, 08 (stopped by the 10 GB memory limit); on 05 and 06 it finds 12
+  and 0 (every 5th query).
+
+## 3. Reading
+
+1. Over all five sequences ours finds the most (2,121) with 0 wrong places and 0 control answers; BEVPlace++ (KITTI
+   weights, trained on the map range of 00) is close (2,102), also with 0 wrong.
+2. Ours is weaker than the learned methods on 02 and 06 and stronger on 05 and 08. On 05 and 08 ours finds queries
+   farther than 5 m from every map frame (693 found with 446 positives on 05), which a retrieval of the nearest map
+   scan cannot answer within 2 m.
+3. The cost of ours is the object detection (93 ms per HDL-64E scan on the processor); the engine needs 1.9 ms.
+4. The pose file matters on 02 and 08: with the KITTI poses many right answers fall between 2 and 15 m (near), for
+   every method alike.
+
+## 4. Open decisions
+
+1. The primary pose file: the SemanticKITTI poses agree at the revisits; the BEVPlace++ value for 08 matches them.
+2. KISS-Matcher on the large maps: a higher memory limit than 10 GB (or leave the row out); it found little where it
+   ran.
+3. Our weaker sequences 02 and 06: a front-end study on the development data (the HDL-64E has 64 rings; the
+   front-end kept its Boreas values).
+4. STD and BTC with their own key frames of 10 accumulated scans; stage 2 (loop closure, MulRan, NCLT).
 
 ## 1. Protocol (fixed on 2026-12-03 before the first run on a test sequence)
 
@@ -108,6 +147,116 @@ of them (the KITTI and SemanticKITTI poses of 09 differ by 3.9 m at the revisit,
 are on 13. A first development run of our method used one landmark-map cache for every sequence (the cache is keyed
 by the parent folder); it was discarded and run again with one folder per map.
 
+
+### 2.1 Per test sequence
+
+Found / near / wrong place at the frozen threshold (ours: its own decision). Primary truth: KITTI poses; second count:
+SemanticKITTI poses with the answer re-anchored (section 1.1). Recall@N and the curve: positives = queries with a
+map frame within 5 m. KISS-Matcher: every 5th query; its maps of 00, 02 and 08 did not run (section 2.4). Times: median
+of the whole call per query, load average 2.4-5.8 during the runs (section 2.3). Tables `tables.md`.
+
+#### 00
+
+| method | queries (positives) | found / near / wrong, KITTI poses | found, SemanticKITTI poses (re-anchored) | control answers | recall@1 / @5 | max F1 / AP / recall at 100% precision | SemanticKITTI: recall@1 | SemanticKITTI: max F1 / AP / recall at 100% precision | found: median error (m, deg) | ms per query (median) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| ours (objects, triples) | 1341 (682) | 654 / 0 / 0 | 654 | 0 of 1341 | - | 0.999 / 1.000 / 96.9% | - | 0.999 / 1.000 / 96.9% | 0.75, 0.33 | 93.9 |
+| BEVPlace++ | 1341 (682) | 685 / 0 / 0 | 685 | 0 of 1341 | 99.9 / 99.9 | 1.000 / 1.000 / 100.0% | 100.0 | 1.000 / 1.000 / 100.0% | 0.77, 0.53 | 18.0 |
+| EgoNN | 1341 (682) | 670 / 0 / 0 | 670 | 0 of 1341 | 98.4 / 98.8 | 0.994 / 0.988 / 98.8% | 98.8 | 0.996 / 0.991 / 99.1% | 0.76, 0.55 | 22.2 |
+| Scan Context | 1341 (682) | 586 / 0 / 0 | 586 | 0 of 1341 | 98.2 / 98.7 | 0.972 / 0.978 / 91.9% | 98.7 | 0.975 / 0.983 / 92.3% | 0.75, 0.79 | 6.1 |
+| STD | 1341 (682) | 366 / 0 / 0 | 365 | 1 of 1341 | 62.2 / - | 0.788 / 0.711 / 55.9% | 62.6 | 0.788 / 0.713 / 56.0% | 0.76, 1.05 | 45.1 |
+| BTC | 1341 (682) | 404 / 1 / 0 | 403 | 1 of 1341 | 56.2 / - | 0.741 / 0.588 / 58.8% | 56.1 | 0.741 / 0.589 / 58.9% | 0.73, 0.63 | 28.7 |
+
+#### 02
+
+| method | queries (positives) | found / near / wrong, KITTI poses | found, SemanticKITTI poses (re-anchored) | control answers | recall@1 / @5 | max F1 / AP / recall at 100% precision | SemanticKITTI: recall@1 | SemanticKITTI: max F1 / AP / recall at 100% precision | found: median error (m, deg) | ms per query (median) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| ours (objects, triples) | 1061 (304) | 57 / 123 / 0 | 179 | 0 of 1061 | - | 0.741 / 0.612 / 52.6% | - | 0.756 / 0.620 / 53.1% | 1.36, 0.52 | 97.8 |
+| BEVPlace++ | 1061 (304) | 99 / 187 / 0 | 273 | 0 of 1061 | 99.0 / 100.0 | 0.995 / 0.999 / 99.0% | 99.4 | 0.997 / 1.000 / 99.4% | 1.56, 0.53 | 18.1 |
+| EgoNN | 1061 (304) | 100 / 187 / 20 | 273 | 0 of 1061 | 92.4 / 96.4 | 0.951 / 0.932 / 84.5% | 91.6 | 0.945 / 0.921 / 83.2% | 1.53, 0.65 | 22.6 |
+| Scan Context | 1061 (304) | 57 / 172 / 0 | 196 | 0 of 1061 | 84.9 / 87.8 | 0.860 / 0.810 / 43.1% | 84.8 | 0.852 / 0.802 / 42.4% | 1.55, 0.40 | 6.2 |
+| STD | 1061 (304) | 40 / 156 / 31 | 154 | 6 of 1061 | 43.4 / - | 0.594 / 0.510 / 11.2% | 48.5 | 0.616 / 0.536 / 13.3% | 1.17, 1.24 | 35.0 |
+| BTC | 1061 (304) | 4 / 38 / 1 | 42 | 0 of 1061 | 11.5 / - | 0.233 / 0.132 / 13.2% | 12.3 | 0.234 / 0.133 / 13.3% | 1.20, 1.05 | 19.7 |
+
+#### 05
+
+| method | queries (positives) | found / near / wrong, KITTI poses | found, SemanticKITTI poses (re-anchored) | control answers | recall@1 / @5 | max F1 / AP / recall at 100% precision | SemanticKITTI: recall@1 | SemanticKITTI: max F1 / AP / recall at 100% precision | found: median error (m, deg) | ms per query (median) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| ours (objects, triples) | 1561 (446) | 693 / 0 / 0 | 693 | 0 of 1561 | - | 1.000 / 1.000 / 100.0% | - | 1.000 / 1.000 / 100.0% | 0.20, 0.17 | 94.6 |
+| KISS-Matcher (C++) | 313 (90) | 12 / 0 / 0 | 12 | 0 of 313 | - | 0.135 / 0.051 / 2.2% | - | 0.136 / 0.052 / 2.2% | 0.38, 0.44 | 1298.6 |
+| BEVPlace++ | 1561 (446) | 534 / 0 / 0 | 534 | 0 of 1561 | 98.0 / 98.7 | 0.993 / 0.987 / 98.7% | 98.2 | 0.993 / 0.987 / 98.7% | 0.18, 0.55 | 17.9 |
+| EgoNN | 1561 (446) | 418 / 0 / 0 | 418 | 0 of 1561 | 95.1 / 97.8 | 0.983 / 0.966 / 96.6% | 95.3 | 0.983 / 0.966 / 96.6% | 0.18, 0.46 | 23.0 |
+| Scan Context | 1561 (446) | 297 / 0 / 0 | 297 | 0 of 1561 | 94.6 / 95.3 | 0.916 / 0.921 / 82.3% | 94.8 | 0.917 / 0.923 / 82.5% | 0.41, 0.49 | 6.2 |
+| STD | 1561 (446) | 232 / 0 / 0 | 232 | 0 of 1561 | 57.4 / - | 0.714 / 0.655 / 46.2% | 57.3 | 0.715 / 0.656 / 46.3% | 0.30, 1.00 | 32.4 |
+| BTC | 1561 (446) | 178 / 0 / 0 | 178 | 0 of 1561 | 35.0 / - | 0.552 / 0.381 / 38.1% | 34.8 | 0.553 / 0.382 / 38.2% | 0.20, 0.51 | 20.8 |
+
+#### 06
+
+| method | queries (positives) | found / near / wrong, KITTI poses | found, SemanticKITTI poses (re-anchored) | control answers | recall@1 / @5 | max F1 / AP / recall at 100% precision | SemanticKITTI: recall@1 | SemanticKITTI: max F1 / AP / recall at 100% precision | found: median error (m, deg) | ms per query (median) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| ours (objects, triples) | 301 (270) | 194 / 0 / 0 | 194 | 0 of 301 | - | 1.000 / 1.000 / 100.0% | - | 1.000 / 1.000 / 100.0% | 0.07, 0.17 | 71.6 |
+| KISS-Matcher (C++) | 61 (54) | 0 / 0 / 0 | 0 | - | - | 0.071 / 0.037 / 3.7% | - | 0.071 / 0.037 / 3.7% | - | 1054.2 |
+| BEVPlace++ | 301 (270) | 273 / 0 / 0 | 273 | 0 of 301 | 100.0 / 100.0 | 1.000 / 1.000 / 100.0% | 100.0 | 1.000 / 1.000 / 100.0% | 0.10, 0.24 | 17.9 |
+| EgoNN | 301 (270) | 268 / 0 / 0 | 268 | 0 of 301 | 100.0 / 100.0 | 1.000 / 1.000 / 100.0% | 100.0 | 1.000 / 1.000 / 100.0% | 0.10, 0.23 | 19.9 |
+| Scan Context | 301 (270) | 205 / 0 / 0 | 205 | 0 of 301 | 99.6 / 99.6 | 0.993 / 0.996 / 98.5% | 99.6 | 0.993 / 0.996 / 98.5% | 0.28, 0.44 | 6.1 |
+| STD | 301 (270) | 297 / 1 / 0 | 297 | 0 of 301 | 80.0 / - | 1.000 / 1.000 / 100.0% | 79.6 | 1.000 / 1.000 / 100.0% | 0.19, 0.68 | 33.9 |
+| BTC | 301 (270) | 261 / 1 / 12 | 261 | 0 of 301 | 91.1 / - | 0.969 / 0.941 / 94.1% | 91.1 | 0.969 / 0.941 / 94.1% | 0.11, 0.40 | 32.8 |
+
+#### 08
+
+| method | queries (positives) | found / near / wrong, KITTI poses | found, SemanticKITTI poses (re-anchored) | control answers | recall@1 / @5 | max F1 / AP / recall at 100% precision | SemanticKITTI: recall@1 | SemanticKITTI: max F1 / AP / recall at 100% precision | found: median error (m, deg) | ms per query (median) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| ours (objects, triples) | 2871 (305) | 152 / 301 / 0 | 401 | 0 of 2871 | - | 0.792 / 0.609 / 1.0% | - | 1.000 / 1.000 / 100.0% | 1.02, 0.32 | 98.0 |
+| BEVPlace++ | 2871 (305) | 110 / 227 / 0 | 337 | 0 of 2871 | 91.5 / 97.4 | 0.887 / 0.876 / 18.4% | 99.4 | 1.000 / 1.000 / 100.0% | 1.11, 1.87 | 17.9 |
+| EgoNN | 2871 (305) | 100 / 103 / 0 | 203 | 0 of 2871 | 83.6 / 95.4 | 0.915 / 0.898 / 55.4% | 92.9 | 0.956 / 0.936 / 90.5% | 1.09, 1.81 | 23.3 |
+| Scan Context | 2871 (305) | 16 / 43 / 0 | 59 | 0 of 2871 | 82.3 / 91.1 | 0.695 / 0.709 / 42.6% | 92.6 | 0.701 / 0.756 / 38.6% | 1.19, 1.41 | 6.2 |
+| STD | 2871 (305) | 61 / 229 / 6 | 264 | 2 of 2871 | 49.5 / - | 0.766 / 0.684 / 0.7% | 61.7 | 0.839 / 0.818 / 0.6% | 1.10, 1.13 | 24.3 |
+| BTC | 2871 (305) | 24 / 104 / 0 | 122 | 1 of 2871 | 21.3 / - | 0.519 / 0.346 / 3.9% | 25.2 | 0.520 / 0.352 / 27.6% | 1.10, 1.05 | 19.3 |
+
+
+### 2.2 Totals over the five test sequences (found, SemanticKITTI poses; wrong places; control answers)
+
+| method | 00 | 02 | 05 | 06 | 08 | sum found | wrong places (KITTI poses) | control answers |
+|---|---|---|---|---|---|---|---|---|
+| ours | 654 | 179 | **693** | 194 | **401** | **2,121** | 0 | 0 |
+| BEVPlace++ | **685** | **273** | 534 | 273 | 337 | 2,102 | 0 | 0 |
+| EgoNN | 670 | **273** | 418 | 268 | 203 | 1,832 | 20 (02) | 0 |
+| Scan Context | 586 | 196 | 297 | 205 | 59 | 1,343 | 0 | 0 |
+| STD | 365 | 154 | 232 | **297** | 264 | 1,312 | 37 (02, 08) | 9 |
+| BTC | 403 | 42 | 178 | 261 | 122 | 1,006 | 13 (02, 06) | 2 |
+
+### 2.3 Time per query and map cost (test runs, own queries of all five sequences)
+
+Each run alone among our jobs (at most 8 threads of ours), the user's work on the machine: load average 2.4-5.8
+(KISS-Matcher 5.4-11.5 with its 8 cores). NVIDIA GeForce RTX 5090, AMD Ryzen 7 9800X3D. Median ms per query.
+
+| method | descriptor / front-end | retrieval | pose / engine | whole call | map build 00 / 02 / 05 / 06 / 08 (s) | map size 00 / 02 / 05 / 06 / 08 (MB) |
+|---|---|---|---|---|---|---|
+| ours | 92.8 (object detection, processor) | - | 1.9 (engine, graphics processor) | 95.4 | 89 / 151 / 31 / 21 / 36 | landmarks and index 23 / 27 / 7 / 13 / 13; engine files 46 / 53 / 15 / 25 / 26 |
+| BEVPlace++ | 16.8 | 0.1 | 0.6 | 17.9 | 41 / 48 / 15 / 9 / 15 | 612 / 723 / 217 / 185 / 269 (with the stored BEV images) |
+| EgoNN (graphics processor) | 19.1 | 0.2 | 3.2 | 22.9 | 73 / 83 / 24 / 14 / 24 | 204 / 232 / 68 / 41 / 68 |
+| Scan Context | 2.9 | 0.1 | 2.8 | 6.1 | 22 / 26 / 8 / 4 / 8 | 14 / 16 / 5 / 3 / 5 |
+| STD | - | - | - | 30.7 (native 23.0) | 23 / 33 / 10 / 6 / 10 | 919 / 1,137 / 328 / 282 / 414 (stored clouds; descriptors built at start) |
+| BTC | - | - | - | 21.3 (native 13.7) | 30 / 31 / 10 / 6 / 11 | as STD |
+| KISS-Matcher C++ | 28.3 (query features) | 1,198.5 (matching) | 16.8 | 1,243.3 | 95 / 79 / 13 / 8 / 20 (joined map) | 407 / 582 / 122 / 93 / 270 (map points) |
+
+### 2.4 What did not run or ran short
+
+- **KISS-Matcher on the maps of 00, 02 and 08**: the server was stopped by the 10 GB memory limit while it computed
+  the map features (joined maps of 34, 48 and 22.5 million points after the 0.1 m thinning); also its control runs
+  against these maps. It ran on 05 and 06 (every 5th query): 12 and 0 found, and 12 found on the development data.
+- STD and BTC ran on single scans; their papers use key frames of 10 accumulated scans (not run in stage 1).
+- A first development run of our method used one landmark-map cache for every map (the cache is keyed by the parent
+  folder of the map); it was discarded and run again before the thresholds were frozen.
+
+### 2.5 Reproduction check
+
+| method | value of the paper | measured here | reading |
+|---|---|---|---|
+| BEVPlace++ recall@1 at 5 m (00 / 02 / 05 / 06 / 08) | 100.0 / 99.3 / 100.0 / 100.0 / 99.1 | KITTI poses 99.9 / 99.0 / 98.0 / 100.0 / 91.5; SemanticKITTI poses 100.0 / 99.4 / 98.2 / 100.0 / 99.4 | reproduced except 05 (98.2 against 100.0; the earlier port of the repository gave 98.2 as well; not explained) and 08 with the KITTI poses: the 8-point gap is the pose file (the KITTI and SemanticKITTI poses of 08 differ by 2.8 m median at the revisits); with SemanticKITTI poses 99.4 |
+| EgoNN recall@1 at 5 m, KITTI 00 | 97.4 (its own split: map = first 170 s) | 98.4 (BEVPlace++ split) | consistent (other split) |
+| EgoNN pose success within 2 m and 5 deg, KITTI 00 | 99.7 (over the retrieval successes, ground truth refined by ICP) | found 670 of 682 positives (98.2%), KITTI poses | consistent |
+| KISS-Matcher success | 100% (pairs of scans 10 m apart) | 12 found of 90 positives on 05, 0 of 54 on 06 (one scan against the whole map range) | not comparable: our task registers one scan against a 1-3 km map without a candidate; flagged, not a reproduction |
+| Scan Context, STD | loop-closure curves only (every scan against all earlier scans) | - | not comparable in stage 1 |
 
 ## Code
 

@@ -77,7 +77,11 @@ def score_rows(d: pd.DataFrame, source: str | None = None) -> pd.DataFrame:
         r5.append(len(dc) > 0 and (dc[:5] <= POS_M).any())
         t = getattr(r, 'top_t', None)
         if own and isinstance(t, list):
-            top_ok.append(np.linalg.norm(np.asarray(t) - A[0][:3, 3] * 0 - Tg[:3, 3]) <= POS_M)
+            t = np.asarray(t, np.float64)
+            if source is not None and source != K.gt_source(mseq):      # re-anchor the first hypothesis as well
+                m = mf[tree_a.query(t)[1]]
+                t = (M[m] @ np.linalg.inv(A[m]) @ np.r_[t, 1.0])[:3]
+            top_ok.append(np.linalg.norm(t - Tg[:3, 3]) <= POS_M)
         else:
             top_ok.append(own and te[-1] <= POS_M)
     d = d.copy()
@@ -148,7 +152,9 @@ def pr(d):
     n_pos = int(d['pos'].sum())
     s = d['sc'].to_numpy(float)
     ok = d['top_ok'].to_numpy(bool) if d['method'].iloc[0] == 'ours' else (d['te'] <= POS_M).to_numpy()
+    pos = d['pos'].to_numpy(bool)
     sel = np.isfinite(s) & (d['acc'].to_numpy() | (d['method'].iloc[0] == 'ours'))
+    sel &= ~(ok & ~pos)                 # a right answer to a query without a map frame within 5 m: not counted
     s, ok = s[sel], ok[sel]
     if not len(s) or n_pos == 0:
         return dict(f1=0.0, ap=0.0, r100=0.0)
@@ -169,7 +175,8 @@ def cmd_tables(a):
     for s in K.TEST:
         out += [f'## {s}', '', '| method | queries (positives) | found / near / wrong, KITTI poses | found, SemanticKITTI '
                 'poses (re-anchored) | control answers | recall@1 / @5 | max F1 / AP / recall at 100% precision | '
-                'found: median error (m, deg) | ms per query (median) |', '|---|---|---|---|---|---|---|---|---|']
+                'SemanticKITTI: recall@1 | SemanticKITTI: max F1 / AP / recall at 100% precision | '
+                'found: median error (m, deg) | ms per query (median) |', '|---|---|---|---|---|---|---|---|---|---|---|']
         for m in METHODS:
             d = load(m, s, 'own')
             if d is None:
@@ -187,10 +194,13 @@ def cmd_tables(a):
             if m in ('std', 'btc') and r != '-':
                 r = r.split(' / ')[0] + ' / -'
             k = pr(d1)
+            k2 = pr(d2)
+            r2 = '-' if m in ('ours', 'kiss_cpp') else f"{100 * d2.loc[d2['pos'], 'r1'].mean():.1f}"
             f = d1[c == 'found']
             err = f"{f['te'].median():.2f}, {f['re'].median():.2f}" if len(f) else '-'
             out.append(f"| {NAMES[m]} | {len(d1)} ({npos}) | {fnw(c)} | {(c2 == 'found').sum()} | {cc} | {r} | "
-                       f"{k['f1']:.3f} / {k['ap']:.3f} / {100 * k['r100']:.1f}% | {err} | "
+                       f"{k['f1']:.3f} / {k['ap']:.3f} / {100 * k['r100']:.1f}% | {r2} | "
+                       f"{k2['f1']:.3f} / {k2['ap']:.3f} / {100 * k2['r100']:.1f}% | {err} | "
                        f"{1e3 * d1['wall_s'].median():.1f} |")
         out.append('')
     txt = '\n'.join(out) + '\n'
@@ -198,11 +208,46 @@ def cmd_tables(a):
     print(txt)
 
 
+def cmd_cost(a):
+    """Stage medians (ms) over the own test queries of all sequences, load at the start / end of the runs, map build
+    time (s) and map size (MB) per test map."""
+    out = ['| method | descriptor / front-end | retrieval | pose / engine | whole call | load average (1 min) during the runs | '
+           'map build 00 / 02 / 05 / 06 / 08 (s) | map size 00 / 02 / 05 / 06 / 08 (MB) |', '|---|---|---|---|---|---|---|---|']
+    for m in METHODS:
+        ds, loads = [], []
+        for s in K.TEST:
+            d = load(m, s, 'own')
+            if d is None:
+                continue
+            ds.append(d)
+            mt = K.OUT / 'runs' / m / f'{s}_own.meta.json'
+            if mt.exists():
+                z = json.loads(mt.read_text())
+                loads += [z['load_start'][0], z['load_end'][0]]
+        if not ds:
+            continue
+        d = pd.concat(ds)
+        med = lambda k: f"{1e3 * pd.to_numeric(d[k], errors='coerce').median():.1f}" if k in d and pd.to_numeric(d[k], errors='coerce').notna().any() else '-'  # noqa: E731
+        bt, sz = [], []
+        for s in K.TEST:
+            c = K.OUT / 'maps' / m / s / ('map/cost.json' if m == 'ours' else 'cost.json')
+            z = json.loads(c.read_text()) if c.exists() else None
+            bt.append('-' if z is None else f"{z['build_s']:.0f}")
+            sz.append('-' if z is None else f"{z['bytes'] / 1e6:.0f}")
+        native = med('t_native') if m in ('std', 'btc') else None
+        out.append(f"| {NAMES[m]} | {med('t_desc')} | {med('t_retr')} | {med('t_pose')} | "
+                   f"{med('wall_s')}{' (native ' + native + ')' if native else ''} | "
+                   f"{min(loads):.1f}-{max(loads):.1f} | {' / '.join(bt)} | {' / '.join(sz)} |")
+    txt = '\n'.join(out) + '\n'
+    (K.OUT / 'cost.md').write_text(txt)
+    print(txt)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['thresholds', 'tables'])
+    ap.add_argument('cmd', choices=['thresholds', 'tables', 'cost'])
     a = ap.parse_args()
-    {'thresholds': cmd_thresholds, 'tables': cmd_tables}[a.cmd](a)
+    {'thresholds': cmd_thresholds, 'tables': cmd_tables, 'cost': cmd_cost}[a.cmd](a)
 
 
 if __name__ == '__main__':
