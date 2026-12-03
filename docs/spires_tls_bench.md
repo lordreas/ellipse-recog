@@ -2724,6 +2724,19 @@ more than 5 m from the candidate; 0 if none) >= delta. Common values as rows 2-4
 User approval of 2026-12-04: one run on Bodleian Library with the fair-test products of section 22, both control
 directions; labelled "second use of the opened site; values from round 10".
 
+### 23.3 Row 11 on Bodleian Library (second use of the opened site; values from round 10)
+
+Run once ([tls_fair_row11.py](../scripts/spires/tls_fair_row11.py), fair-test products of section 22); 333 queries.
+
+| row | variant | found / near / wrong | indoor / outdoor found | control: Bodleian on development maps (999) | control: development on Bodleian (1,294) |
+|---|---|---|---|---|---|
+| 11 | B | 221 / 0 / 0 | 11 / 210 | 0 | 0 |
+| 11 | C | 243 / 0 / 0 | 17 / 226 | 0 | 0 |
+| 11 | D | 297 / 3 / 0 | 32 / 265 | 0 | 0 |
+
+- No wrong place and no control answer. Rows 2-4 (excess): B 227, C 243, D 304; best rows: B 243 (row 8),
+  C 251 (row 6), D 319 (row 7).
+
 ## Code
 
 - New: [spires_tls.py](../src/ellipse_recog/spires_tls.py) (TLS reader, thinning, tiles, viewpoints, virtual
