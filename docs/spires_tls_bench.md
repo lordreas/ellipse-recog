@@ -2691,6 +2691,24 @@ queries; control = the tuning queries against both other sites); variants A, B, 
 - **Fair test**: only if rule S has 0 wrong places and 0 control answers on tuning for B, C and D, it becomes
   frozen row 11 and runs once on Bodleian Library (fair-test products of section 22, both control directions).
 
+### 23.1 Results (tuning; found / near / wrong place, control; all rows and types in `e2e/r13report_tune.md`)
+
+| variant | rule S (r 0.3, ratio 3) | r 0.5 | ratio 2 | ratio 4 | (1) alone | (2) alone | no re-ranking | best of rounds 10-12 | present rule |
+|---|---|---|---|---|---|---|---|---|---|
+| A | 302 / 1 / 5, 7 | 403 / 2 / 0, 1 | 474 / 5 / 20, 38 | 179 / 1 / 0, 2 | 304 / 2 / 21, 33 | 577 / 21 / 69, 202 | 302 / 1 / 3, 3 | 466 / 5 / 0, 0 | 440 / 1 / 0, 0 |
+| B | 575 / 0 / 1, 4 | 245 / 0 / 0, 7 | 791 / 2 / 5, 32 | 350 / 0 / 1, 4 | 575 / 0 / 5, 16 | 992 / 7 / 80, 994 | 574 / 0 / 0, 4 | 907 / 0 / 1, 0 (row 8) | 1 / 0 / 0, 0 |
+| C | 768 / 1 / 0, 2 | 640 / 2 / 0, 2 | 845 / 2 / 6, 56 | 661 / 1 / 0, 0 | 768 / 1 / 1, 26 | 993 / 7 / 44, 545 | 767 / 1 / 0, 2 | 953 / 1 / 0, 0 (row 3) | 164 / 0 / 0, 0 |
+| D | 909 / 3 / 0, 3 | 837 / 4 / 0, 4 | 965 / 3 / 1, 39 | 852 / 3 / 0, 2 | 909 / 3 / 0, 11 | 1121 / 8 / 58, 794 | 905 / 5 / 0, 3 | 1110 / 8 / 0, 0 (row 7) | 135 / 2 / 0, 0 |
+
+- **Rule S fails the 0 / 0 condition** for B (1 wrong, 4 control), C (2 control) and D (3 control). The fair test
+  on Bodleian Library was not run.
+- Types of the false answers of rule S: B Christ Church turn 1, Keble look-alike 2, other controls 2
+  (Keble on Christ Church, Observatory on Keble); C Keble look-alike 1, Keble on Christ Church 1; D Keble
+  look-alike 2, Keble on Christ Church 1.
+- The binomial bound alone accepts almost every control (B 994): with p0 from the chance count, H x P is far
+  below 1e-2 also at look-alike places. The ratio 3 does the work; the bound removes few further answers.
+- Rule S finds fewer than the fitted rows of rounds 10-12 (C 768 against 953) and more than the present rule.
+
 ## Code
 
 - New: [spires_tls.py](../src/ellipse_recog/spires_tls.py) (TLS reader, thinning, tiles, viewpoints, virtual
