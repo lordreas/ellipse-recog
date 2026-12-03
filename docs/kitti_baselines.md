@@ -28,26 +28,6 @@ from its code). Thresholds of the baselines frozen on development sequences (07,
 - **Failed**: KISS-Matcher on the maps of 00, 02, 08 (stopped by the 10 GB memory limit); on 05 and 06 it finds 12
   and 0 (every 5th query).
 
-## 3. Reading
-
-1. Over all five sequences ours finds the most (2,121) with 0 wrong places and 0 control answers; BEVPlace++ (KITTI
-   weights, trained on the map range of 00) is close (2,102), also with 0 wrong.
-2. Ours is weaker than the learned methods on 02 and 06 and stronger on 05 and 08. On 05 and 08 ours finds queries
-   farther than 5 m from every map frame (693 found with 446 positives on 05), which a retrieval of the nearest map
-   scan cannot answer within 2 m.
-3. The cost of ours is the object detection (93 ms per HDL-64E scan on the processor); the engine needs 1.9 ms.
-4. The pose file matters on 02 and 08: with the KITTI poses many right answers fall between 2 and 15 m (near), for
-   every method alike.
-
-## 4. Open decisions
-
-1. The primary pose file: the SemanticKITTI poses agree at the revisits; the BEVPlace++ value for 08 matches them.
-2. KISS-Matcher on the large maps: a higher memory limit than 10 GB (or leave the row out); it found little where it
-   ran.
-3. Our weaker sequences 02 and 06: a front-end study on the development data (the HDL-64E has 64 rings; the
-   front-end kept its Boreas values).
-4. STD and BTC with their own key frames of 10 accumulated scans; stage 2 (loop closure, MulRan, NCLT).
-
 ## 1. Protocol (fixed on 2026-12-03 before the first run on a test sequence)
 
 ### 1.1 Data, splits, poses
@@ -257,6 +237,26 @@ Each run alone among our jobs (at most 8 threads of ours), the user's work on th
 | EgoNN pose success within 2 m and 5 deg, KITTI 00 | 99.7 (over the retrieval successes, ground truth refined by ICP) | found 670 of 682 positives (98.2%), KITTI poses | consistent |
 | KISS-Matcher success | 100% (pairs of scans 10 m apart) | 12 found of 90 positives on 05, 0 of 54 on 06 (one scan against the whole map range) | not comparable: our task registers one scan against a 1-3 km map without a candidate; flagged, not a reproduction |
 | Scan Context, STD | loop-closure curves only (every scan against all earlier scans) | - | not comparable in stage 1 |
+
+## 3. Reading
+
+1. Over all five sequences ours finds the most (2,121) with 0 wrong places and 0 control answers; BEVPlace++ (KITTI
+   weights, trained on the map range of 00) is close (2,102), also with 0 wrong.
+2. Ours is weaker than the learned methods on 02 and 06 and stronger on 05 and 08. On 05 and 08 ours finds queries
+   farther than 5 m from every map frame (693 found with 446 positives on 05), which a retrieval of the nearest map
+   scan cannot answer within 2 m.
+3. The cost of ours is the object detection (93 ms per HDL-64E scan on the processor); the engine needs 1.9 ms.
+4. The pose file matters on 02 and 08: with the KITTI poses many right answers fall between 2 and 15 m (near), for
+   every method alike.
+
+## 4. Open decisions
+
+1. The primary pose file: the SemanticKITTI poses agree at the revisits; the BEVPlace++ value for 08 matches them.
+2. KISS-Matcher on the large maps: a higher memory limit than 10 GB (or leave the row out); it found little where it
+   ran.
+3. Our weaker sequences 02 and 06: a front-end study on the development data (the HDL-64E has 64 rings; the
+   front-end kept its Boreas values).
+4. STD and BTC with their own key frames of 10 accumulated scans; stage 2 (loop closure, MulRan, NCLT).
 
 ## Code
 
