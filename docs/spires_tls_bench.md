@@ -2576,6 +2576,45 @@ at 1e-4 is the only setting that passes the leave-one-out check for B; for D eve
   0.40 for the corners.
 - Partner poses refined to the map landmarks before scoring (a small search), so that they compete at full score.
 
+## 22. Fair test: Bodleian Library (sequence bodleian-library-02)
+
+User approval of 2026-12-03; the lead chose the site. Bodleian Library is opened for this one test. Blenheim Palace
+and New College stay locked (never read, parsed or run); the Spires validation sequences stay closed.
+
+### 22.0 Protocol (written before any run)
+
+- **Rows**: rows 1-10 as frozen in sections 20.5 and 21.3, no value changed: 1 present vote rule; 2-4 round 10
+  test 2 (B, C, D); 5-7 round 11 likelihood-ratio rule (B, C, D); 8-10 round 12 look-alike null (B, C, D).
+  Variants: B top-view corners alone (strongest 96 per query), C objects + top-view corners, D growing horizon
+  (objects + strongest 64 top-view corners per view, L_max 60 m, d 10 m); all with triples `ours_gpu_tri_comb`,
+  `engine.groups` 50.
+- **Pipeline, every value as on the development sites**:
+  - TLS map: the E57 cloud (`ground_truth_map/bodleian-library/merged-cloud-1cm.e57`) converted once with a
+    temporary environment (`uv run --with pye57`, no change of pyproject or lock file), thinned to 0.05 m voxel
+    centroids (stored) and 0.10 m (detector input), as `spires_tls.thin_file` does for the PCD clouds.
+  - Queries: one per 2 m of travel of the ground truth, not in the first and the last second; 1 s submaps by the
+    scan-to-scan GICP chain (`spires_submap.chain`); levelled with the IMU; indoor label = TLS points above the
+    true position (`spires_tls.covered`, evaluation only).
+  - Map: viewpoints on the 5 m grid of every floor, 1.6 m above it (`spires_tls.viewpoints`); virtual 1 s submaps
+    (5 virtual QT64 scans on 1 m, range 60 m, the 0.05 m cloud); detectors `objects` (frozen values) and
+    `topview@r03`; map builder of the candidate study (`cand_cover.build_map`, merge 0.6 m, seen in at least 2
+    views). For the baselines also the virtual scans of the round-1 viewpoints (range 40 m).
+  - Query landmarks: the same detectors on the 1 s query submaps (hand-held values, 1-60 m).
+  - Growing horizon: walk odometry (scan-to-scan GICP over the whole sequence), views every 0.5 m of odometry
+    path with their 1 s submaps from the odometry, horizon L_max 60 m, d 10 m.
+  - Rows 8-10: the look-alike statistics of the development maps as frozen (21.1); for the Bodleian map the same
+    map-only step (the virtual-submap landmarks of the Bodleian viewpoints and of the viewpoints of the three
+    development sites against the Bodleian map; strongest look-alike per view; site-wide p_L, sigma_L).
+- **Evaluation** (ground truth in the evaluation only): found within 2 m and 5 deg, wrong place beyond 15 m, near
+  between; indoor / outdoor. Control both ways: the Bodleian queries against the maps of the three development
+  sites, and the 1,294 development tuning queries against the Bodleian map (B, C single view; D growing horizon).
+  Also reported: the first-hypothesis coverage (ORACLE: true place first; true place in the top 5), time per query.
+- **Allowed checks (not tuning)**: the alignment of the ground truth with the TLS frame (share of the 1 s submap
+  points within 0.3 m of the TLS cloud at the true pose, against the development sites; evaluation side only);
+  counts of scans, queries and views. With a wrong alignment the test stops; no repair by fitting to results.
+- **Once**: rows 1-10 run once; no value changed after the first run, no rule added, no row re-run with other
+  values; a technical crash is fixed and the run repeated with the same values, and reported.
+
 ## Code
 
 - New: [spires_tls.py](../src/ellipse_recog/spires_tls.py) (TLS reader, thinning, tiles, viewpoints, virtual
