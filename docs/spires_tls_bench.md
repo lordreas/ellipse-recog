@@ -13,6 +13,11 @@ builder of the mobile map.
 
 ## Summary
 
+**Fair test (section 22), in short.** Bodleian Library (bodleian-library-02, 333 queries), frozen rows 1-10 run
+once: no row gives a wrong place or a control answer in either direction (999 Bodleian queries on the development
+maps, 1,294 development queries on the Bodleian map). Best found: top-view corners alone 243 (round 12), objects +
+top-view corners 251 (round 11), growing horizon 319 of 333 (round 11, 96%); present vote rule 11 / 126 / 145.
+
 **Round 12 (section 21), in short.** The look-alike place as the null of the likelihood-ratio rule, with its
 statistics (p_L, sigma_L per landmark type) from the map alone (virtual scans of the viewpoints against their own
 and the other maps; 16 bytes per site). It removes the cross-site false answers (objects + top-view corners: 0
@@ -2615,6 +2620,55 @@ and New College stay locked (never read, parsed or run); the Spires validation s
 - **Once**: rows 1-10 run once; no value changed after the first run, no rule added, no row re-run with other
   values; a technical crash is fixed and the run repeated with the same values, and reported.
 
+### 22.1 Data and checks
+
+- TLS map: 191 million points (E57, one merged cloud, identity pose) converted once with `uv run --no-project
+  --with pye57 --with numpy` ([tls_fair_e57.py](../scripts/spires/tls_fair_e57.py), the chunked thinning of
+  `spires_tls.thin_file`; 86 s): 33.8 million voxels of 0.05 m, 10.4 million of 0.10 m; extent x -254 to 212 m,
+  y 112 to 549 m, z -10 to 109 m. No change of pyproject.toml or of the lock file.
+- Sequence: 5,007 scans, 4,985 with ground truth, 689 m of path; 333 queries (291 outdoor, 42 indoor); walk
+  odometry 699 m, 1,209 views; 538 viewpoints on the 5 m grid (64,264 object and 38,829 corner landmarks from the
+  virtual submaps); 395 round-1 viewpoints with virtual scans (for the baselines).
+- **Alignment of the ground truth with the TLS frame** (share of the 1 s submap points within 0.3 m of the TLS
+  cloud at the true pose, 40 random queries, evaluation side only): Bodleian median 0.972 (p10 0.929, minimum
+  0.092 at one query); development sites 0.988 (Christ Church), 0.987 (Keble College), 0.932 (Observatory
+  Quarter). The alignment is correct; the test went on.
+- Look-alike statistics of the Bodleian map (rows 8-10; map only, 1,247 look-alikes, 7 s): objects sigma_L 0.393
+  m, p_L 0.02; corners sigma_L 0.319 m, p_L 0.12.
+- The run went through once without a crash; no value was changed ([tls_fair.py](../scripts/spires/tls_fair.py)).
+
+### 22.2 Results (333 queries; found / near / wrong place)
+
+| row | variant | rule | found / near / wrong | indoor / outdoor found | control: Bodleian queries on the 3 development maps (999) | control: development tuning queries on Bodleian (1,294) |
+|---|---|---|---|---|---|---|
+| 1 | B top-view alone | present vote rule | 11 / 0 / 0 | 0 / 11 | 0 | 0 |
+| 2 | B | round 10, test 2 | 227 / 0 / 0 | 14 / 213 | 0 | 0 |
+| 5 | B | round 11, likelihood ratio | 225 / 1 / 0 | 17 / 208 | 0 | 0 |
+| 8 | B | round 12, look-alike null | **243 / 0 / 0** | 17 / 226 | 0 | 0 |
+| 1 | C objects + top-view | present vote rule | 126 / 0 / 0 | 4 / 122 | 0 | 0 |
+| 3 | C | round 10, test 2 | 243 / 0 / 0 | 17 / 226 | 0 | 0 |
+| 6 | C | round 11, likelihood ratio | **251 / 0 / 0** | 22 / 229 | 0 | 0 |
+| 9 | C | round 12, look-alike null | 247 / 0 / 0 | 18 / 229 | 0 | 0 |
+| 1 | D growing horizon | present vote rule | 145 / 1 / 0 | 15 / 130 | 0 | 0 |
+| 4 | D | round 10, test 2 | 304 / 3 / 0 | 34 / 270 | 0 | 0 |
+| 7 | D | round 11, likelihood ratio | **319 / 3 / 0** | 41 / 278 | 0 | 0 |
+| 10 | D | round 12, look-alike null | 284 / 3 / 0 | 29 / 255 | 0 | 0 |
+
+- **No row gives a wrong place or a control answer**, in either direction. The near answers (1-3) are within 15 m.
+- ORACLE first-hypothesis coverage (true place first / in the top 5): B 268 / 271, C 269 / 271, D 326 / 330 of 333.
+  The best rows find 243 of 268 (B), 251 of 269 (C) and 319 of 326 (D) of the true first hypotheses.
+- Time per query (processor; median): vote 3.0 ms (B, C) and 15.4 ms (D); the counts and offsets of rows 2-10
+  2.9 ms (B), 5.3 ms (C), 18.0 ms (D), including the reading of the landmarks; the rules themselves below 0.3 ms.
+
+### 22.3 Products for the baselines (shared work folder `data/work/demos/spires_tls/`)
+
+`tls/bodleian-library_005.npz` and `_010.npz` (thinned clouds), `vscan/bodleian-library_grid5.npy` (viewpoints of
+the 5 m grid), `vscan/bodleian-library_viewpoints.npy` and `vscan/bodleian-library/*.npz` (round-1 viewpoints and
+virtual scans), `tlsmap/v5sub/{objects,topview@r03}/bodleian-library.npz` (virtual-submap landmarks; the submap
+points are not stored, as for the development sites: `spires_tls.virtual_submap` on the grid), `fair/items.csv`,
+`fair/truth.npz`, `fair/labels.csv` (queries with ground truth and indoor label), `chain/<uid>.npz` (1 s submap
+chains), `odo/2024-05-20-bodleian-library-02.npz` and `fair/items_views.csv` (walk odometry and views).
+
 ## Code
 
 - New: [spires_tls.py](../src/ellipse_recog/spires_tls.py) (TLS reader, thinning, tiles, viewpoints, virtual
@@ -2636,6 +2690,8 @@ and New College stay locked (never read, parsed or run); the Spires validation s
 - Round 8: `tls_e2e.py seqwin --rich` (`_rich`: the decision quantities of the first hypotheses);
   [tls_refusals.py](../scripts/spires/tls_refusals.py) (labels, distributions, candidate rules, leave-one-sequence-out,
   `apply` of the frozen rule). Analysis only: no change of the engine, a method or the map builder.
+- Fair test: [tls_fair.py](../scripts/spires/tls_fair.py) (Bodleian pipeline with the frozen values, rows 1-10) and
+  [tls_fair_e57.py](../scripts/spires/tls_fair_e57.py) (one-time E57 conversion in a temporary environment).
 - Round 12: [tls_lookalike.py](../scripts/spires/tls_lookalike.py) (map-only look-alike statistics, partner-pose
   offsets, rule against the look-alike null). Offline; no engine change.
 - Round 11: [tls_llr.py](../scripts/spires/tls_llr.py) (part 0 ratios, offsets and densities, likelihood-ratio
@@ -2719,6 +2775,11 @@ and New College stay locked (never read, parsed or run); the Spires validation s
     $D table2 --split tune --spec "topview@r03#96" --groups 50
     scripts/tools/gpu_lock.sh shared scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python \
         scripts/spires/tls_dense_gpu.py bench --site christ-church --queries 150
+    # fair test (Bodleian Library): conversion, pipeline, the one run of rows 1-10
+    env -u PYTHONPATH uv run --no-project --with pye57 --with numpy python scripts/spires/tls_fair_e57.py \
+        $SPIRES_ROOT/ground_truth_map/bodleian-library/merged-cloud-1cm.e57 $WORK_ROOT/demos/spires_tls/tls/bodleian-library_005.npz
+    FT="scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python scripts/spires/tls_fair.py"
+    for c in tls items chains labels align vmap maps odo extract vscans hyps lookalike prep table; do $FT $c; done
     # round 12 (tuning): look-alike null from the map
     R12="scripts/tools/mem_run.sh 10 env -u PYTHONPATH uv run python scripts/spires/tls_lookalike.py"
     scripts/tools/gpu_lock.sh shared $R12 lookalike; $R12 stats
