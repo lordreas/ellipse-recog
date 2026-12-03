@@ -2669,6 +2669,28 @@ points are not stored, as for the development sites: `spires_tls.virtual_submap`
 `fair/truth.npz`, `fair/labels.csv` (queries with ground truth and indoor label), `chain/<uid>.npz` (1 s submap
 chains), `odo/2024-05-20-bodleian-library-02.npz` and `fair/items_views.csv` (walk odometry and views).
 
+## 23. Round 13: the present rule with the count at a tight radius (rule S)
+
+Goal (user): a decision rule without the point cloud that is as simple as possible. Tuning set only (1,294
+queries; control = the tuning queries against both other sites); variants A, B, C, D; scores of round 10
+(`e2e/dense/r10_<variant>.pkl`); offline ([tls_rule_s.py](../scripts/spires/tls_rule_s.py)); no engine change.
+
+### 23.0 Rule and policy (written before the first rule run)
+
+- **Rule S** (all values a priori; nothing fitted to the negatives): c_r = the one-to-one count of round 10 (map
+  landmarks of the same type that are the nearest neighbour of a query landmark within r, each once) at each of
+  the top 5 hypothesis poses; r = 0.3 m. Candidate = the hypothesis with the largest c_r of the top 5. Accept if
+  (1) c_r >= 3 x the best c_r at another place of the top 5 (more than 5 m from the candidate; 0 if none), and
+  (2) H x P(Binomial(n, p0) >= c_r) <= 1e-2, with n = the number of query landmarks, p0 = mean chance count of the
+  candidate (8 moved copies of round 10) / n, floor 0.5 / n, H = the number of tests of the present engine bound
+  (recovered from the stored lists as in `tls_llr.py`).
+- **Sensitivity rows** (reported, not used to choose): r = 0.5 m; ratio 2 and 4; condition (1) alone; condition
+  (2) alone; no re-ranking (candidate = the first hypothesis of the vote).
+- **Evaluation**: found within 2 m and 5 deg, wrong place beyond 15 m, near between; control answers; indoor /
+  outdoor. Type of every wrong or control answer of rule S: Christ Church turn, Keble look-alike, other.
+- **Fair test**: only if rule S has 0 wrong places and 0 control answers on tuning for B, C and D, it becomes
+  frozen row 11 and runs once on Bodleian Library (fair-test products of section 22, both control directions).
+
 ## Code
 
 - New: [spires_tls.py](../src/ellipse_recog/spires_tls.py) (TLS reader, thinning, tiles, viewpoints, virtual
