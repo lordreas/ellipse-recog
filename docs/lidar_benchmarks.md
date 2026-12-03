@@ -62,6 +62,19 @@ distance; control queries against the map of another sequence; one job at a time
 - **Thresholds**: per method at 0 wrong places over the loop-closure runs of 07, 09, 13, 15, 16, 18, 03, 04, 10 and 0
   control answers on their control runs; committed before the first test run.
 
+### A.2 Development result and frozen values (2026-12-03, before the first test run)
+
+- **GPU front-end check** (sequence 07, loop closure, main rule): `objects_cuda` and the processor front-end give the
+  same status in 1,101 of 1,101 queries, the same count in 1,101, and the same pose in all 85 answers (largest
+  difference 0.0). Our rows use the GPU front-end. Median per query: detection 0.88 ms (GPU) against 77.6 ms
+  (processor), engine 1.36 ms.
+- **Thresholds** (answer if the score is above the value; 0 wrong places in the loop closure of 07, 09, 13, 15, 16,
+  18, 03, 04, 10 and 0 control answers on 07-18; found / near / wrong on development in brackets): ours its own
+  decision, no threshold (1,529 / 0 / 0; 0 answers on 03, 04, 10); BEVPlace++ 66 inliers (1,318 / 0 / 0); EgoNN 87
+  inliers (1,052 / 0 / 0); Scan Context similarity 0.8908 (883 / 0 / 0); STD score 0.5875 (29 / 0 / 0, key frames);
+  BTC none: its own similarity rule gives no wrong answer (59 / 0 / 0). Stored in
+  `data/work/demos/lidar_benchmarks/kitti_lc/thresholds.json`.
+
 ## B. MulRan (on the T9: DCC 01-03, KAIST 01-03, Riverside 01-03; Sejong not downloaded)
 
 - **Test, as the papers**: loop closure inside KAIST 01, 02, 03, DCC 03, Riverside 02 (LoGG3D-Net: revisit 3 m, the
