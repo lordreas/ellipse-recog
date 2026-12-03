@@ -611,6 +611,54 @@ bench report); engine files hold the map tuples of both methods (quads and tripl
    faster per submap, KISS-Matcher with stored map features takes about as long as ours (232 ms) and 1.1 s on the
    accumulated cloud. On single scans ours (23 ms) is in the range of BEVPlace++ (15 ms) and EgoNN (21 ms).
 
+### 3.9 Round 3: KISS-Matcher spread and the fair test on Bodleian Library 02 (2026-12-03)
+
+Every row with the settings and thresholds frozen in rounds 1 and 2; each fair-test row run once; one job at a time,
+at most 6 cores. Our rows for comparison are quoted from the bench report (section 22.2, objects front-end): present
+vote rule, objects + top-view corners 126 / 0 / 0; round 11 likelihood-ratio rule 251 / 0 / 0 (single view) and
+319 / 3 / 0 (growing horizon); 0 control answers in both directions for every row of ours.
+
+#### KISS-Matcher C++, validation, 1 s submaps, threshold 43 (found / near / wrong; control answers)
+
+| run | own (928) | control (928) |
+|---|---|---|
+| round 2 | 295 / 3 / 0 | 0 |
+| r1 | 300 / 1 / 0 | 0 |
+| r2 | 292 / 2 / 0 | 0 |
+| r3 | 296 / 2 / 0 | 0 |
+
+#### Fair test, Bodleian Library 02 (333 queries; frozen thresholds)
+
+| row | cloud | found / near / wrong | indoor / outdoor found | control: Bodleian queries on the 3 development maps (999) | control: tuning queries on the Bodleian map (1,294) | maximum F1 | recall at 100% precision | found: median error (m, deg) | ms per query |
+|---|---|---|---|---|---|---|---|---|---|
+| Scan Context | sub | 1 / 0 / 0 | 0 / 1 | 0 | 0 | 0.214 | 0.6% | 0.93, 2.04 | 7.8 |
+| Scan Context | scan | 0 / 0 / 0 | 0 / 0 | 0 | 0 | 0.179 | 0.9% | - | 3.6 |
+| BEVPlace++ | sub | 71 / 0 / 0 | 3 / 68 | 0 | 0 | 0.778 | 51.4% | 0.41, 1.35 | 21.3 |
+| BEVPlace++ | scan | 85 / 1 / 0 | 1 / 84 | 0 | 0 | 0.803 | 53.2% | 0.40, 1.38 | 12.7 |
+| BEVPlace++ (fine-tuned) | sub | 260 / 7 / 0 | 25 / 235 | 0 | 1 | 0.904 | 80.8% | 0.42, 1.49 | 21.1 |
+| BEVPlace++ (fine-tuned) | scan | 228 / 13 / 0 | 17 / 211 | 1 | 5 | 0.870 | 70.3% | 0.42, 1.50 | 12.5 |
+| EgoNN | sub | 21 / 0 / 0 | 2 / 19 | 0 | 0 | 0.337 | 14.4% | 0.37, 1.19 | 77.5 |
+| EgoNN | scan | 1 / 0 / 0 | 0 / 1 | 0 | 0 | 0.329 | 12.3% | 0.32, 1.72 | 20.8 |
+| EgoNN (fine-tuned) | sub | 41 / 4 / 1 | 6 / 35 | 0 | 0 | 0.746 | 3.3% | 0.34, 1.08 | 76.8 |
+| EgoNN (fine-tuned) | scan | 85 / 13 / 1 | 10 / 75 | 1 | 12 | 0.668 | 7.2% | 0.37, 1.56 | 19.8 |
+| STD [s3] | sub | 15 / 5 / 3 | 2 / 13 | 0 | 0 | 0.162 | 0.0% | 0.48, 2.06 | 121.5 |
+| STD [s3] | scan | 5 / 3 / 0 | 1 / 4 | 0 | 0 | 0.177 | 1.5% | 0.22, 1.75 | 11.7 |
+| BTC [g03] | sub | 130 / 5 / 3 | 8 / 122 | 2 | 1 | 0.570 | 37.5% | 0.14, 1.34 | 88.0 |
+| BTC [g03] | scan | 3 / 5 / 12 | 0 / 3 | 2 | 3 | 0.023 | 0.6% | 0.78, 2.14 | 8.3 |
+| KISS-Matcher (C++, stored map features) | sub | 3 / 0 / 0 | 0 / 3 | 0 | 0 | 0.475 | 7.5% | 0.12, 0.40 | 817.2 |
+| KISS-Matcher (C++, stored map features) | scan | 4 / 0 / 0 | 1 / 3 | 0 | 0 | 0.282 | 6.6% | 0.12, 1.56 | 353.0 |
+
+- **Spread of KISS-Matcher** (the library is not deterministic): 292-300 found of 928 in four runs of the same row
+  (range 8), 0 wrong places and 0 control answers in every run.
+- **Fair test**: the fine-tuned BEVPlace++ finds 260 / 7 / 0 (submaps) and 228 / 13 / 0 (single scans) on the opened
+  site, with 1 and 6 control answers; our single view finds 251 / 0 / 0 (round 11 rule; 126 with the present rule) and
+  our growing horizon 319 / 3 / 0, with 0 control answers. The other baselines find less: BTC 130 (3 wrong, 3 control
+  answers), BEVPlace++ public 71-85, fine-tuned EgoNN 41-85 (1 wrong each, up to 13 control answers), EgoNN public
+  1-21, STD 5-15, KISS-Matcher 3-4, Scan Context 0-1.
+- **Where a baseline is better than ours on this site**: the fine-tuned BEVPlace++ finds more than our single view
+  with the present rule (260 against 126) and about as many as with the round-11 rule (251); its maximum F1 0.904.
+  Our growing horizon finds the most (319). KISS-Matcher, which led indoors on the development sites, finds 3-4 here.
+
 ## 4. Open decisions
 
 Done in round 2 (items 1-4 of the first version): fine-tuning of BEVPlace++ and EgoNN, the GPU build of
