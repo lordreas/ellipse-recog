@@ -314,3 +314,51 @@ gives few of the objects our car values detect; the frozen values were not chang
 - **Open choices for the lead**: (1) the query data sets and the step sizes; (2) whether Wild-Places submaps (forest,
   already downsampled) and the Spires TLS views count as distractors of a car map; (3) the order: MulRan and NCLT
   first, then the map-size study on top of them.
+
+### D.1 Prepared launcher (2026-12-04; design approved by the user; not run, dry run only)
+
+**Start (one command, unattended, resumable):**
+
+```
+scripts/mapsize/run_all.sh
+```
+
+Code: [run_all.sh](../scripts/mapsize/run_all.sh), [mapsize.py](../scripts/mapsize/mapsize.py) (plan, run, report),
+[parts.py](../scripts/mapsize/parts.py) (readers of Boreas, Wild-Places, Spires). Output under
+`data/work/demos/mapsize/`: `plan.json`, `runs/<query set>_<row>/<step>/<method>.jsonl` (+ `.meta.json`),
+`logs/<query set>_<row>_<step>_<method>.log`, `logs/run_all.log` (start and end of every job), and at the end
+`report.md` (tables and fitted laws, written by `mapsize.py report` without an agent).
+
+- **Queries**: 1,000 each (evenly spread, fixed): KITTI 00 frames 3,200-4,540 against frames 0-2,999 of 00 (BEVPlace++
+  split), MulRan DCC02 against DCC01, NCLT 2012-02-04 against 2012-01-15. Inputs, values and thresholds as parts A, B
+  and C (ours frozen, its own decision; the baselines' thresholds of `thresholds.json` of parts A, B multi-session, C).
+- **Steps**: own map, then own map + 10, 30, 100, 300 km of distractors. **Rows**: `all` (every data set on disk except
+  the query's place: MulRan, NCLT, KITTI, Boreas, Wild-Places, Spires development sites; KITTI queries take no KITTI
+  part, DCC queries no DCC part, NCLT queries no NCLT part) and `car` (KITTI, MulRan, Boreas). Parts are taken
+  round-robin over the data sets in a fixed order; the last part of a step is cut at the step's km; mirrored copies
+  only if the sources run out (the plan needs none: 48-57 parts give 307-348 km in the `all` rows, 22-35 parts 304-329
+  km in the `car` rows). Each part gets its own yaw (seed 20261205) and place (shelf packing, 5 km gaps).
+- **Methods**: ours (each part's landmark map and engine cache once; the joint map of a step is their union, streamed as
+  `cross/joint.union_caches`), Scan Context, BEVPlace++ (global descriptors on the GPU, local features read per
+  candidate from memory maps), EgoNN (the same; ground cut of each entry's data set), STD and BTC (serve mode, key
+  frames of 10 scans), KISS-Matcher (own map only, 32 GB). Map entries: own maps every 1 m (STD / BTC 2 m), distractors
+  every 2 m; ours 2 m keyframes everywhere.
+- **Per run**: found / near / wrong place / answers in a distractor part, median ms per query (stages in the rows), host
+  peak memory (Python plus a native server), GPU peak, map build time. **Fits**: log-log slope of found, ms per query
+  and host memory against the map km per method (`report.md`).
+- **Limits**: a run that fails (10 GB rule, 32 GB for KISS-Matcher, or an error) writes `<method>.failed` with the exit
+  code and marks the method's limit for that query set and row; the larger steps are not run, and the report prints
+  the limit as a result. One job at a time, cores 0-5 (`CORES=0-3` for daytime), GPU jobs under the exclusive lock.
+- **Dry run** (`scripts/mapsize/run_all.sh dry`: own map and a 1 km step, 20 queries per query set; 2026-12-04,
+  10:35-11:08, 4 cores): every method ran end to end in both rows, except KISS-Matcher on the own maps of DCC01 and
+  NCLT 2012-01-15 (server killed at 32 GB: the limit is reported, as in part B). The 1 km step gave the same 20 answers
+  as the own map for ours (joint map 27,814 objects = 12,608 own + 15,206 of the part). A fault found by the dry run
+  and fixed: the engine cache name holds the parent folder's name, so every step now has its own folder.
+- **Expected run time**: about 15-20 h at 6 cores. The distractors hold about 440 km of unique path (220,000 entries
+  at 2 m; Boreas about 240 km of it); per entry: ours' processor detection about 0.1 s (6 h), BEVPlace++ and EgoNN 15-25
+  ms (1.5 h each), Scan Context 6 ms, plus reading the scans from the T9 once per method (about 1 h per method);
+  queries 144,000 in all (6 rows x 4 steps x 6 methods x 1,000) at 3-30 ms; STD / BTC stop at their limit (expected
+  10-30 km).
+- **Disk** (internal drive, `data/work/demos/mapsize/`): about 100 GB (BEVPlace++ local features 160 KB per entry,
+  about 40 GB; EgoNN 60 KB, about 15 GB; our union caches of the steps about 20 GB; key frames of STD / BTC about
+  10 GB). The dry run used 7.7 GB.
