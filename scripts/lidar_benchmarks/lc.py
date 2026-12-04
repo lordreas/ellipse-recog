@@ -422,7 +422,82 @@ UNIFIED = Dm.REPO / 'configs' / 'lidar_benchmarks' / 'unified.toml'
 def unified(method, data):
     """Unified method U (docs/unified_method.md): ours_u = objects + top-view corners, ours_uo = objects only; the
     sensor values of the data set (car: KITTI, MulRan)."""
-    return OursLC('cpu', UNIFIED, f'{method}_car')
+    if data == 'nclt':
+        return OursLC('cpu', UNIFIED, 'ours_u_nclt')
+    return OursLC('cpu', UNIFIED, f'{"ours_u" if method == "ours_ua" else method}_car')
+
+
+class Accum:
+    """Ours with accumulation (docs/unified_method.md): the landmarks of the query scan joined with those of earlier
+    scans of the same drive, one view at every 10 m of travel back to 60 m (the growing horizon of Oxford Spires,
+    docs/spires_tls_bench.md sections 15-16), moved into the query frame by the scan-to-scan GICP odometry of the
+    STD / BTC key frames (``rel[j] = T_{j <- j-1}``; no ground truth); engine option ``query_views``. The map is the
+    single-scan map of U."""
+    STEP, LMAX = 10.0, 60.0
+    CAP, MAXQ = 64, 2000            # corners per earlier view (Spires D); landmarks per query (group kernel room)
+
+    def __init__(self, m, D, seq, rel):
+        self.m, self.D, self.seq = m, D, seq
+        P = np.tile(np.eye(4), (len(rel), 1, 1))
+        for j in range(1, len(rel)):
+            P[j] = P[j - 1] @ np.linalg.inv(rel[j])                   # T_{0 <- j}
+        self.P = P
+        self.path = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(P[:, :3, 3], axis=0), axis=1))]
+
+    @staticmethod
+    def need(D, seq, frames, n):
+        """Frames whose odometry step the windows of ``frames`` use (all steps up to LMAX before each; by frame
+        count, 2,000 scans at most)."""
+        out = set()
+        for i in frames:
+            out.update(range(max(1, int(i) - 2000), int(i) + 1))
+        return np.asarray(sorted(out), int)
+
+    def views(self, i):
+        out, mark = [], self.STEP
+        for j in range(i - 1, -1, -1):
+            d = self.path[i] - self.path[j]
+            if d > self.LMAX + 1e-9:
+                break
+            if d >= mark:
+                out.append(j)
+                mark += self.STEP
+        return out
+
+    def query(self, i, p, uid):
+        from ellipse_recog.landmarks.base import Landmarks
+        mm = self.m.m
+        ex = mm.extract
+        parts = [ex(_frame(uid, p))]
+        for j in self.views(i):
+            lj = ex(_frame(self.D.uid(self.seq, j), self.D.scan(self.seq, int(j))))
+            T = np.linalg.inv(self.P[i]) @ self.P[j]
+            k = np.arange(len(lj))
+            if lj.tag is not None:          # earlier views: objects and the strongest CAP corners (Spires variant D)
+                c = k[lj.tag == 1]
+                c = c[np.argsort(-np.asarray(lj.saliency)[c], kind='stable')[:self.CAP]]
+                k = np.sort(np.r_[k[lj.tag != 1], c])
+            if sum(len(q) for q in parts) + len(k) > self.MAXQ:    # room of the group kernel: older views dropped
+                break
+            parts.append(Landmarks((np.asarray(lj.xyz, float)[k] @ T[:3, :3].T + T[:3, 3]).astype(np.float32),
+                                   np.asarray(lj.saliency)[k], np.asarray(lj.size)[k], {}, lj.kind, 0.0,
+                                   None if lj.tag is None else np.asarray(lj.tag)[k]))
+        parts = [q for q in parts if len(q)]
+        if not parts:
+            return self.m.query(p, uid)
+        tag = None if parts[0].tag is None else np.concatenate([q.tag for q in parts])
+        lm = Landmarks(np.concatenate([q.xyz for q in parts]), np.concatenate([q.saliency for q in parts]),
+                       np.concatenate([q.size for q in parts]), {}, parts[0].kind, 0.0, tag)
+        ends = np.cumsum([len(q) for q in parts])
+        views = [(int(e - len(q)), int(e)) for q, e in zip(parts, ends)]
+        mm.extract = lambda frame: lm
+        mm.query_views = views if len(views) > 1 else None
+        try:
+            r = self.m.query(p, uid)
+        finally:
+            mm.extract, mm.query_views = ex, None
+        r['views'] = len(views)
+        return r
 
 
 def block_limit(D, seq, b):
@@ -460,6 +535,8 @@ def run_ours(a, D, root):
     sys.path.insert(0, str(Dm.REPO / 'scripts' / 'kitti_baselines'))
     m = OursLC(a.frontend) if a.method == 'ours' else unified(a.method, D.name)
     n = D.n(a.seq)
+    acc = Accum(m, D, a.seq, odometry(D, root, a.seq)) if a.method == 'ours_ua' else None
+    mapm = 'ours_u' if a.method == 'ours_ua' else a.method          # accumulation: the single-scan maps of U
     rows, cost = [], []
     if a.kind == 'lc':
         nb = (n + BLOCK - 1) // BLOCK
@@ -469,7 +546,7 @@ def run_ours(a, D, root):
             frames = np.arange(BLOCK * b, min(n, BLOCK * (b + 1)))
             if qset is not None:
                 frames = np.asarray([i for i in frames if int(i) in qset], int)
-            wd, nkf = prev = block_map(D, root, a.seq, b, m, cost, prev, a.method)
+            wd, nkf = prev = block_map(D, root, a.seq, b, m, cost, prev, mapm)
             if wd is not None and wd != loaded:
                 t_load = m.load(wd)
                 loaded = wd
@@ -478,7 +555,8 @@ def run_ours(a, D, root):
             for i in frames:
                 p = D.scan(a.seq, int(i))
                 t1 = time.perf_counter()
-                r = m.query(p, D.uid(a.seq, i)) if wd is not None else dict(T=None, score=None, cand=[])
+                r = (acc.query(int(i), p, D.uid(a.seq, i)) if acc else m.query(p, D.uid(a.seq, i))) \
+                    if wd is not None else dict(T=None, score=None, cand=[])
                 rows.append(_row(a, a.seq, int(i), r, time.perf_counter() - t1, block=b, map_keyframes=nkf,
                                  map_load_s=t_load))
             print(f'block {b}/{nb}: {nkf} keyframes, {sum(r["est"] is not None for r in rows)} answers so far',
@@ -486,12 +564,12 @@ def run_ours(a, D, root):
     else:
         mseq = D.CONTROL[a.seq]
         nm = D.n(mseq)
-        wd, nkf = block_map(D, root, mseq, (nm + BLOCK - 1) // BLOCK - 1, m, cost, None, a.method)
+        wd, nkf = block_map(D, root, mseq, (nm + BLOCK - 1) // BLOCK - 1, m, cost, None, mapm)
         t_load = m.load(wd)
         for i in np.arange(0, n, 10):
             p = D.scan(a.seq, int(i))
             t1 = time.perf_counter()
-            r = m.query(p, D.uid(a.seq, i))
+            r = acc.query(int(i), p, D.uid(a.seq, i)) if acc else m.query(p, D.uid(a.seq, i))
             rows.append(_row(a, mseq, int(i), r, time.perf_counter() - t1, map_keyframes=nkf, map_load_s=t_load))
     return rows, cost
 
@@ -518,7 +596,7 @@ def main():
     load0 = os.getloadavg()
     t0 = time.perf_counter()
     cost = None
-    if a.method in ('ours', 'ours_u', 'ours_uo'):
+    if a.method in ('ours', 'ours_u', 'ours_uo', 'ours_ua'):
         rows, cost = run_ours(a, D, root)
     elif a.method in ('std', 'btc'):
         rows = run_native(a, D, root)

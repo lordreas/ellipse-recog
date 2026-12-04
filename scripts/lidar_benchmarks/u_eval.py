@@ -66,6 +66,21 @@ def mulran_data(method):
     return pd.concat(parts, ignore_index=True)
 
 
+def nclt_xs_data(method):
+    """NCLT development from xs.py runs (the accumulation row ours_ua)."""
+    D = Dm.dataset('nclt')
+    root = X.out_root('nclt')
+    parts = []
+    for s in D.DEV:
+        for kind in ('own', 'control'):
+            d = XE.load(root, method, s, kind)
+            if d is None:
+                continue
+            d = XE.score_rows(D, d)
+            parts.append(_frame_rows(d, XE.classes(d, None), 'xs' if kind == 'own' else 'control'))
+    return pd.concat(parts, ignore_index=True)
+
+
 def nclt_data():
     """NCLT: run lm_test2 of nclt_diag.py (scanner values, list of 50, test2 scores); n from the landmark cache."""
     import nclt_lmeval as NE
@@ -146,6 +161,8 @@ def main():
     ap.add_argument('--method', default='ours_u')
     a = ap.parse_args()
     data = {'KITTI': pd.concat(lc_data('kitti', a.method), ignore_index=True), 'MulRan': mulran_data(a.method)}
+    if a.method == 'ours_ua':
+        data['NCLT'] = nclt_xs_data(a.method)
     if a.method == 'ours_u':
         data['NCLT'] = nclt_data()
         data['Spires'] = spires_data()

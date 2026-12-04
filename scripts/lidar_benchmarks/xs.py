@@ -134,16 +134,17 @@ def run(a):
         o.parent.mkdir(parents=True, exist_ok=True)
     entries = np.arange(DM.n(mseq)) if mdata == 'kitti' else DM.sampled(mseq)
     t0 = time.perf_counter()
-    if a.method in ('ours', 'ours_scanner', 'ours_u', 'ours_uo'):
+    if a.method in ('ours', 'ours_scanner', 'ours_u', 'ours_uo', 'ours_ua'):
         # ours_scanner: the scanner values of docs/nclt_diagnosis.md (processor front-end, no live_frontend; its own
         # maps, the control map: the 2 m keyframes of KITTI 00 with the same values)
         sc = a.method == 'ours_scanner'
         m = L.OursLC('cpu', SCANNER, 'ours_nclt_scanner') if sc else L.OursLC('cuda')
-        if a.method in ('ours_u', 'ours_uo'):                       # unified method U (docs/unified_method.md)
+        if a.method in ('ours_u', 'ours_uo', 'ours_ua'):            # unified method U (docs/unified_method.md)
             m, sc = L.unified(a.method, a.data), True
+        meth = 'ours_u' if a.method == 'ours_ua' else a.method     # accumulation: the single-scan maps of U
         if mdata == 'kitti' and sc:
             kf = Dm.keyframes(DM.poses(mseq), np.arange(DM.n(mseq)), 2.0)
-            wd = out_root(a.data) / 'maps' / a.method / (f'scanner_control_{mdata}{mseq}' if a.method == 'ours_scanner' else f'{a.method}_control_{mdata}{mseq}') / 'map'
+            wd = out_root(a.data) / 'maps' / a.method / (f'scanner_control_{mdata}{mseq}' if a.method == 'ours_scanner' else f'{meth}_control_{mdata}{mseq}') / 'map'
             nkf = len(kf)
         elif mdata == 'kitti':                                        # control: the last block map of part A
             b = (DM.n(mseq) + L.BLOCK - 1) // L.BLOCK - 1
@@ -151,13 +152,22 @@ def run(a):
             nkf = None
         else:
             kf = Dm.keyframes(DM.poses(mseq), np.arange(DM.n(mseq)), 2.0)
-            wd = mroot / 'maps' / a.method / ((f'scanner_{mseq}' if a.method == 'ours_scanner' else f'{a.method}_{mseq}') if sc else mseq) / 'map'
+            wd = mroot / 'maps' / a.method / ((f'scanner_{mseq}' if a.method == 'ours_scanner' else f'{meth}_{mseq}') if sc else mseq) / 'map'
             nkf = len(kf)
         if not (wd / '.built').exists():
             m.build(DM, mseq, kf, wd)
         t_load = m.load(wd)
 
+        acc = {}
+        if a.method == 'ours_ua':                                   # odometry of the query drives (no ground truth)
+            for s in qseqs:
+                q = D.sampled(s)
+                q = q[::SUB] if a.control else q
+                acc[s] = L.Accum(m, D, s, odometry_at(D, root, s, L.Accum.need(D, s, q, D.n(s))))
+
         def ask(qseq, i, p):
+            if qseq in acc:
+                return acc[qseq].query(int(i), p, D.uid(qseq, i))
             return m.query(p, D.uid(qseq, i))
     elif a.method == 'kiss_cpp':          # the map entries joined with the map-builder poses, thinned to 0.1 m
         import kiss_cpp_adapter

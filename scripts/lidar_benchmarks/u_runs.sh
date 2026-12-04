@@ -10,5 +10,9 @@ for m in ${METHODS:-ours_u ours_uo}; do
   ./job.sh "u_mulran_${m}_Riverside03_lc" shared lc.py run --data mulran --seq Riverside03 --method "$m" | tail -n 1
   ./job.sh "u_mulran_${m}_xs" shared xs.py run --data mulran --method "$m" --map Riverside01 --qseqs Riverside03 | tail -n 1
   ./job.sh "u_mulran_${m}_control" shared xs.py run --data mulran --method "$m" --qseqs Riverside03 --control | tail -n 1
+  if [ "$m" = ours_ua ]; then        # NCLT single view of U: nclt_diag.py lmrun (tag lm_test2)
+    ./job.sh "u_nclt_${m}_own" shared xs.py run --data nclt --method "$m" --qseqs 2012-05-26,2012-08-20 | tail -n 1
+    ./job.sh "u_nclt_${m}_control" shared xs.py run --data nclt --method "$m" --qseqs 2012-05-26,2012-08-20 --control | tail -n 1
+  fi
 done
 echo u_runs done
