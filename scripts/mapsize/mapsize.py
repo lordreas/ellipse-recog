@@ -670,12 +670,17 @@ def classify(qset, rows, own_box):
 
 
 def thresholds():
-    """Frozen thresholds of parts A (KITTI), B (MulRan multi-session) and C (NCLT)."""
+    """Frozen thresholds: kitti00 the stage-1 split (kitti_baselines.md, SemanticKITTI poses; STD / BTC on key frames:
+    part A), dcc02 part B multi-session, nclt0204 part C."""
     out = {}
-    for qset, f in (('kitti00', Dm.OUT / 'kitti_lc' / 'thresholds.json'),
+    for qset, f in (('kitti00', Dm.MAIN / 'data' / 'work' / 'demos' / 'kitti_baselines' / 'sem' / 'thresholds.json'),
                     ('dcc02', Dm.OUT / 'mulran_xs' / 'thresholds.json'),
                     ('nclt0204', Dm.OUT / 'nclt_xs' / 'thresholds.json')):
         out[qset] = json.loads(f.read_text()) if f.exists() else {}
+    fa = Dm.OUT / 'kitti_lc' / 'thresholds.json'
+    if fa.exists():
+        a = json.loads(fa.read_text())
+        out['kitti00'].update({m: a[m] for m in ('std', 'btc') if m in a})
     return out
 
 
