@@ -154,3 +154,49 @@ other folder names. A first control check of this study failed because of this (
 2. `link_slope` and `ground_cell` in the GPU objects front-end (time per query back to about 5 ms).
 3. Season: winter map against summer queries; a map from two sessions.
 4. Top-view corner values for the HDL-32E (pixel, blur, bands); only `max_range` 30 m was tried.
+
+## Follow-up: decision from the landmark map (option `lmrule`, docs/spires_tls_bench.md sections 19-20)
+
+Scanner values (objects + top-view corners), engine list of 50 (`engine.groups = 50`), development sessions in
+full (11,012 queries) and control every 10th query against a KITTI 00 map of 2 m keyframes with the same values
+(1,103). Code: `nclt_diag.py stats` / `lmrun`, `nclt_lmeval.py` (thresholds applied to the stored scores).
+
+- **test2**: the rule of `core/lmrules.py` (score = count of one-to-one same-type pairs within 0.3 m minus the mean
+  at 8 moved copies, re-ranked among the top 5; gap to the best other place more than 5 m away). The implemented
+  score is this excess, not the plain count. Policy of 19.0: delta 0-12, theta = largest negative + 2.
+- **llr**: round 11, eps 1e-4. Detector statistics at the true pose (sample of step 1): 2012-05-26 objects sigma
+  0.332 m, p_d 0.512; corners (2-D) 0.223 m, 0.776. 2012-08-20 objects 0.342 m, 0.448; corners 0.230 m, 0.712.
+- Harder control (NCLT map with the true place removed): not run; it needs one map per query (not cheap).
+
+| Rule (development, 11,012 queries) | Found / near / wrong | Control answers | Oracle top 1 (list of 50) |
+|---|---|---|---|
+| Present rule (scanner values, list of 8) | 4,719 / 0 / 0 | 0 | 79.3% (sample) |
+| test2, calibrated on both sessions (theta 27.0, delta 11) | 8,333 / 6 / 0 | 0 of 1,103 | 86.9% |
+| llr, statistics of 2012-05-26 | 2,461 / 0 / 0 | 0 | 87.1% |
+| llr, statistics of 2012-08-20 | 2,757 / 0 / 0 | 0 | 87.1% |
+| BEVPlace++ (28 inliers) | 7,737 / 90 / 0 | 0 | - |
+
+Leave-one-session-out:
+
+| Calibrated on -> applied to | test2 (theta, delta): found / near / wrong, control | llr: found / near / wrong, control |
+|---|---|---|
+| 2012-05-26 -> 2012-08-20 | (27.0, 0): 3,866 / 7 / 0, 0 | 956 / 0 / 0, 0 |
+| 2012-08-20 -> 2012-05-26 | (22.5, 12): 4,677 / 2 / **1**, **1** | 1,643 / 0 / 0, 0 |
+
+test2 fails the check (1 wrong place and 1 control answer in one fold; delta at the end of the grid). llr passes
+and was frozen (commit 91e366b, `configs/lidar_benchmarks/nclt_scanner.toml` `rows.llr_scanner`, statistics of
+2012-08-20), although on development it finds fewer than the present rule.
+
+### Spare session 2013-04-05 against 2012-01-15 (run once; never used before)
+
+| Row | Queries | Found / near / wrong | Control answers | Recall@1 at 5 m |
+|---|---|---|---|---|
+| Ours, scanner values, present rule | 4,097 | 1,612 / 2 / 0 | 0 of 410 | 44.3 |
+| Ours, scanner values, llr (frozen) | 4,097 | 1,799 / 0 / 0 | 0 of 410 | - |
+| BEVPlace++ (28 inliers) | 4,097 | 2,490 / 34 / 0 | 0 of 410 | 88.0 |
+
+Oracle top 1 of the llr run on the spare session: 77.8%.
+
+GPU front-end for the scanner values: `FrontendCuda.objects` must take the ground cell (now the constant 2.0 in the
+`range_cells` call and the grid size `gsize`) and the link slope (now the constant `LINK` of `objects_gpu`) as
+values; `min_points` is already a value.

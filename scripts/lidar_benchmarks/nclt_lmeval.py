@@ -89,6 +89,9 @@ def main():
         res[f'llr_stats_{src}_all'] = count(rows, [r['gap'] >= lim for r in rows])
         app = [r for r in rows if r['seq'] != src]
         res[f'llr_stats_{src}_to_other'] = count(app, [r['gap'] >= lim for r in app])
+    if (ROOT / 'lm_llr_frozen' / '2013-04-05_control.jsonl').exists():      # spare session, frozen rule
+        rows = load('lm_llr_frozen', '2013-04-05')
+        res['spare_llr_frozen'] = count(rows, [r['cls'] != 'none' for r in rows])
     for k, v in res.items():
         print(k, json.dumps(v))
     (ROOT / 'lmrules_dev.json').write_text(json.dumps(res, indent=1))

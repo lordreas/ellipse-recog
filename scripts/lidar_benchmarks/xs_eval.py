@@ -132,6 +132,8 @@ def cmd_tables(a):
     root = X.out_root(a.data)
     thr = json.loads(thr_file(root).read_text())
     pairs = dev_pairs(D) if a.dev else test_pairs(D)
+    if a.spare:                                   # NCLT spare session (docs/nclt_diagnosis.md follow-up)
+        pairs = [(D.MAP, a.spare)]
     out = ['| method | map -> query | queries (positives 5 m) | found / near / wrong | control answers | recall@1 5 m / 20 m '
            '| found: median error (m, deg) | ms per query (median) |', '|---|---|---|---|---|---|---|---|']
     for m in METHODS:
@@ -150,7 +152,7 @@ def cmd_tables(a):
             out.append(f"| {NAMES.get(m, m)} | {ms} -> {s} | {len(d)} ({int(d['pos5'].sum())}) | {fnw(c)} | {cc} | {r1} | "
                        f"{err} | {1e3 * d['wall_s'].median():.1f} |")
     txt = '\n'.join(out) + '\n'
-    (root / ('tables_dev.md' if a.dev else 'tables.md')).write_text(txt)
+    (root / ('tables_spare.md' if a.spare else 'tables_dev.md' if a.dev else 'tables.md')).write_text(txt)
     print(txt)
 
 
@@ -160,6 +162,7 @@ def main():
     ap.add_argument('--data', default='nclt')
     ap.add_argument('--methods', default=','.join(METHODS))
     ap.add_argument('--dev', action='store_true')
+    ap.add_argument('--spare', default='')
     a = ap.parse_args()
     {'thresholds': cmd_thresholds, 'tables': cmd_tables}[a.cmd](a)
 

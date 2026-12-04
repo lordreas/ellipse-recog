@@ -37,6 +37,7 @@ for t in ${LMRUN:-}; do              # rule runs (follow-up of docs/nclt_diagnos
     lm_test2) L='{"rule":"test2","pick":"b","radius":0.3,"theta":-1e9,"margin":-1e9,"types":["objects","corners"]}' ;;
     lm_llr_a) L='{"rule":"llr","pick":"b","eps":0.999999,"types":["objects","corners"],"stats":{"objects":{"sigma":0.332,"p_d":0.512,"two_d":false},"corners":{"sigma":0.223,"p_d":0.776,"two_d":true}}}' ;;  # stats of 2012-05-26
     lm_llr_b) L='{"rule":"llr","pick":"b","eps":0.999999,"types":["objects","corners"],"stats":{"objects":{"sigma":0.342,"p_d":0.448,"two_d":false},"corners":{"sigma":0.230,"p_d":0.712,"two_d":true}}}' ;;  # stats of 2012-08-20
+    lm_llr_frozen) L='{"rule":"llr","pick":"b","eps":1e-4,"types":["objects","corners"],"stats":{"objects":{"sigma":0.342,"p_d":0.448,"two_d":false},"corners":{"sigma":0.230,"p_d":0.712,"two_d":true}}}' ;;  # configs/lidar_benchmarks/nclt_scanner.toml rows.llr_scanner
   esac
   S=$(python3 -c "import json,sys;s=json.loads(sys.argv[1]);s['lmrule']=json.loads(sys.argv[2]);s.setdefault('engine',{})['groups']=50;print(json.dumps(s))" "$BEST" "$L")
   ./job.sh "nclt_diag_$t" shared nclt_diag.py lmrun --tag "$t" --set "$S" --qseqs "${QSEQS:-2012-05-26,2012-08-20}"
