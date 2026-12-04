@@ -129,6 +129,18 @@ def _ellipsoids(params):
     return f
 
 
+def _topview_f32(params):
+    """Top-view corners of the CuPy front-end with its option f32 (docs/jetson_bevplace.md; a detector variant)."""
+    from ellipse_recog.landmarks.frontend_cuda import FrontendCuda
+    fe = FrontendCuda(topview=dict(params))
+    fe.f32 = True
+
+    def f(p, bounds=None):
+        x, s, k = fe.run([np.ascontiguousarray(p, np.float32)])['topview']
+        return x, np.zeros(len(x)), k, s
+    return f
+
+
 TLS_NOSENSOR = dict(min_range=0.0, max_range=None)
 DETECTORS = {
     # name: (level, factory, mobile params, TLS tile params, GPU)
@@ -136,6 +148,9 @@ DETECTORS = {
     'corners16': (False, _corners, dict(HANDHELD, support_radius=1.6, adjacent=1.6),
                   dict(min_range=0.0, max_range=1e9, support_radius=1.6, adjacent=1.6), False),
     'topview': (True, _topview, {}, dict(TLS_NOSENSOR), False),
+    # variants of docs/jetson_bevplace.md (tuning only): corner step on the GPU; float32 top-view steps of the front-end
+    'topviewg': (True, _topview, dict(gpu_corners=True), dict(TLS_NOSENSOR, gpu_corners=True), True),
+    'topviewf': (True, _topview_f32, {}, dict(TLS_NOSENSOR), True),
     'ss_tsdf': (True, _scale, {}, dict(TLS_NOSENSOR), True),
     'ss_occ': (True, _scale, dict(field='occupancy', min_response=0.1),
                dict(TLS_NOSENSOR, field='occupancy', min_response=0.1), True),
@@ -162,6 +177,7 @@ def source(det: str):
 # tuning variants (development sequences that are not validation only): name@tag -> changed values (both sides)
 VARIANTS = {
     'topview@r03': dict(min_response=0.3), 'topview@r005': dict(min_response=0.05),
+    'topviewg@r03': dict(min_response=0.3), 'topviewf@r03': dict(min_response=0.3),
     'topview@px10': dict(pixel=0.10), 'topview@px20': dict(pixel=0.20),
     'topview@b3': dict(bands=((0.5, 1.5), (1.5, 3.0), (3.0, 6.0))),
     'ss_tsdf@r06': dict(min_response=0.6), 'ss_tsdf@r10': dict(min_response=1.0),

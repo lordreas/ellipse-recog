@@ -29,6 +29,7 @@ from ..api import Frame
 from .base import Extractor, Landmarks, normalise
 from .objects_gpu import LINK
 from .topview_corners import TOPVIEW_DEFAULTS, ground_at, ideal_corner, radius_nms
+from .topview_gpu import corners
 
 INT_MAX, INT_MIN = 2 ** 31 - 1, -2 ** 31
 BLOCK = 256
@@ -146,8 +147,14 @@ class FrontendCuda:
         if Td is None:
             Td = cp.zeros(12, cp.float64)
             starts = cp.zeros(2, cp.int32)
-        p64 = cp.empty((n, 3), cp.float64)
         p32 = cp.empty((n, 3), cp.float32)
+        if getattr(self, 'f32', False):             # option f32: float32 join and levelling, no float64 copy
+            self.K['fe_join_level_f'](blocks(n), (BLOCK,), (src, i32(n), starts, i32(len(scans)),
+                                                             Td.astype(cp.float32), Rd.astype(cp.float32), i32(flags),
+                                                             p32))
+            ev('join_level')
+            return p32, p32
+        p64 = cp.empty((n, 3), cp.float64)
         self.K['fe_join_level'](blocks(n), (BLOCK,), (src, i32(n), starts, i32(len(scans)), Td, Rd, i32(flags), p64,
                                                        p32))
         ev('join_level')
@@ -262,16 +269,18 @@ class FrontendCuda:
         mm = cp.asarray(np.array([2 ** 64 - 1, 2 ** 64 - 1, 0, 0], np.uint64))
         grid = cp.empty(tg * tg, cp.uint64)
         img = cp.empty(2 * S * S, cp.uint8)
-        K['tv_select'](blocks(max(n, 1)), (BLOCK,), (p64, i32(n), f64(P['min_range']), f64(P['max_range']), sel, mm,
-                                                     grid, i32(tg * tg), img, i32(2 * S * S // 4)))
+        F = getattr(self, 'f32', False)             # option f32: the top-view steps in float32
+        sf, fl = ('_f', np.float32) if F else ('', f64)
+        K['tv_select' + sf](blocks(max(n, 1)), (BLOCK,), (p64, i32(n), fl(P['min_range']), fl(P['max_range']), sel,
+                                                          mm, grid, i32(tg * tg), img, i32(2 * S * S // 4)))
         dims = cp.zeros(3, cp.int32)
-        K['tv_ground'](blocks(n), (BLOCK,), (p64, i32(n), sel, mm, f64(cell), i32(tg), i32(tg), grid, dims))
+        K['tv_ground' + sf](blocks(n), (BLOCK,), (p64, i32(n), sel, mm, fl(cell), i32(tg), i32(tg), grid, dims))
         g = cp.empty(tg * tg, cp.float64)
         K['tv_ground3'](blocks(tg * tg), (BLOCK,), (grid, i32(tg), i32(tg), dims, g))
         cnt = cp.zeros(3, cp.int32)
         (lo0, hi0), (lo1, hi1) = P['bands']
-        K['tv_image'](blocks(n), (BLOCK,), (p64, i32(n), sel, mm, f64(cell), g, i32(tg), f64(px), f64(lo0), f64(hi0),
-                                            f64(lo1), f64(hi1), i32(S), img, cnt))
+        K['tv_image' + sf](blocks(n), (BLOCK,), (p64, i32(n), sel, mm, fl(cell), g, i32(tg), fl(px), fl(lo0), fl(hi0),
+                                                 fl(lo1), fl(hi1), i32(S), img, cnt))
         ev('tv_gpu')
         nsel = int(cp.count_nonzero(sel).get())
         info = cp.concatenate([dims, cnt]).get()
@@ -289,6 +298,11 @@ class FrontendCuda:
         shape = tuple((np.ceil((mx - o) / px) + 4).astype(int))
         if shape[0] > S or shape[1] > S:
             raise RuntimeError('topview_cuda: image too small')
+        if P.get('gpu_corners'):                    # option: corner step on the GPU, no image download
+            gd = g.reshape(tg, tg)[:A, :Bd]
+            out = corners(img, S, shape[0], shape[1], P['bands'], info[3:5], gd, tg, go, o, P, self.ref)
+            ev('tv_corners_gpu')
+            return (lambda: out) if defer else out
         gh = g.reshape(tg, tg)[:A, :Bd].get()
         imgs = img.reshape(2, S, S)[:, :shape[0], :shape[1]].get()
         ev('tv_download')
@@ -395,13 +409,16 @@ class FrontendCudaExtractor(Extractor):
     kind = 'frontend_cuda'
 
     def __init__(self, objects: dict | None = None, topview: dict | None = None, topview_cap: int | None = None,
-                 overlap: bool = False):
-        kw = {'overlap': True} if overlap else {}          # option (docs/jetson_bevplace.md), stored only when set
+                 overlap: bool = False, f32: bool = False):
+        kw = {'overlap': True} if overlap else {}          # options (docs/jetson_bevplace.md), stored only when set
+        if f32:
+            kw['f32'] = True
         super().__init__(objects=objects, topview=topview, topview_cap=topview_cap, **kw)
         if objects is None and topview is None:
             raise ValueError('frontend_cuda: objects, topview or both')
         self.fe = FrontendCuda(objects=objects, topview=topview)
         self.fe.overlap = bool(overlap)
+        self.fe.f32 = bool(f32)
 
     def extract(self, frame: Frame) -> Landmarks:
         return self.extract_scans(_frame_points(frame))

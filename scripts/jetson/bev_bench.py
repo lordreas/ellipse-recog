@@ -86,6 +86,10 @@ def cmd_ours(a):
     meta, z = load(a.set)
     p = json.loads(json.dumps(meta['ours']['params']))
     name = meta['ours']['method']
+    if a.gpu_corners and p['live_frontend'].get('topview'):  # option: corner step on the GPU (another detector)
+        p['live_frontend']['topview']['gpu_corners'] = True
+    if a.f32:                                    # option: float32 join, levelling and top-view steps
+        p['live_frontend']['f32'] = True
     if a.overlap and p['live_frontend'].get('topview'):     # option: corner step on the host beside the object stages
         p['live_frontend']['overlap'] = True
     if a.engine == 'cpu':                        # option: the plain C++ engine (ours_cpu), same values
@@ -149,6 +153,8 @@ def main():
     ap.add_argument('--sched', type=int, default=None)
     ap.add_argument('--overlap', action='store_true')
     ap.add_argument('--stages', action='store_true', help='ours: print the stage times of the last run')
+    ap.add_argument('--gpu-corners', action='store_true')
+    ap.add_argument('--f32', action='store_true')
     ap.add_argument('--limit', type=int, default=0, help='first N queries only (profiles)')
     a = ap.parse_args()
     if a.sched is not None:                      # option: CUDA wait mode of the context (0 auto, 1 spin, 2 yield, 4 block)

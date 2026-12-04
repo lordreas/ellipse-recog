@@ -614,7 +614,9 @@ def _same(x, y) -> bool:
 
 
 # ---- the whole chain from the clouds: GPU front-end in the method (live_frontend), engine, decision ------------------
-VARIANT_SPEC = {'objects': ('objects', None), 'C': ('objects+topview@r03', None), 'D': ('objects+topview@r03', 64)}
+VARIANT_SPEC = {'objects': ('objects', None), 'C': ('objects+topview@r03', None), 'D': ('objects+topview@r03', 64),
+                # detector variants of docs/jetson_bevplace.md (maps built with the same variant)
+                'Cg': ('objects+topviewg@r03', None), 'Cf': ('objects+topviewf@r03', None)}
 
 
 def chain_method(spec: str, site: str, variant: str, groups: int, cap, lmrule: dict | None, kitti: bool,
@@ -625,6 +627,10 @@ def chain_method(spec: str, site: str, variant: str, groups: int, cap, lmrule: d
     from ellipse_recog.api import make_method
     fe = dict(kind='frontend_cuda', objects=dict(OBJ), topview=None if spec == 'objects' else dict(TOPVIEW),
               topview_cap=cap)
+    if 'topviewg@' in spec:
+        fe['topview']['gpu_corners'] = True
+    if 'topviewf@' in spec:
+        fe['f32'] = True
     if kitti:
         cfgf = Path(__file__).resolve().parents[2] / 'configs' / 'boreas' / 'kernels_gs.toml'
         p = dict(tomllib.loads(cfgf.read_text())['methods']['ours_gpu_tri_comb'])
@@ -677,7 +683,11 @@ def cmd_chain(a):
     for site, name, scans, Tw, R, row in items:
         if site != cur:
             del m
-            m = chain_method(spec, site, variant, a.groups, cap, lmrule, kitti, a.member_cap)
+            msite = site
+            if a.map_shift and not kitti:              # control: the map of another tuning site (cyclic order)
+                sites = sorted(E.queries('tune')['site'].unique())
+                msite = sites[(sites.index(site) + a.map_shift) % len(sites)]
+            m = chain_method(spec, msite, variant, a.groups, cap, lmrule, kitti, a.member_cap)
             cur = site
         tf, te, tl, tw = [], [], [], []
         for rep in range(a.reps + 1):
@@ -725,6 +735,9 @@ def cmd_chain(a):
             L4[:3, :3] = R
             tr, rr = pose_errors(np.asarray(est.T_map_lidar) @ L4, T[name])
             res['lab'] = 'true' if tr <= 2 and rr <= 5 else 'wrong' if tr > 15 else 'near'
+        if not kitti and not a.map_shift:              # ORACLE: rank of the first true group (cand_cover.true_rank)
+            import cand_cover as CC
+            res['rank'] = CC.true_rank(est.debug, T[name], R)[0]
         if kitti:
             res['est'] = None if est.T_map_lidar is None else np.asarray(est.T_map_lidar).ravel().tolist()
             res['stored_est'] = row['est']
@@ -736,14 +749,16 @@ def cmd_chain(a):
     load1 = os.getloadavg()
     d = pd.DataFrame(rows)
     tag = f"chain_{a.cloud}_{a.variant}_g{a.groups}{'_' + a.lmrule if a.lmrule else ''}" \
-          f"{f'_mc{a.member_cap}' if a.member_cap else ''}{a.tag}"
+          f"{f'_mc{a.member_cap}' if a.member_cap else ''}{f'_shift{a.map_shift}' if a.map_shift else ''}{a.tag}"
     d.to_json(OUT / f'{tag}.jsonl', orient='records', lines=True)
     lab = d['lab'].value_counts() if 'lab' in d else {}
     lines = [f'{tag}: {len(d)} queries; load average (1 min) {load0[0]:.1f} before, {load1[0]:.1f} after; median of '
              f'{max(a.reps, 1)} runs per query', '',
              f"found / near / wrong: {lab.get('true', 0)} / {lab.get('near', 0)} / {lab.get('wrong', 0)}; answered "
              f"{int(d.answered.sum())}; queries run twice by the back-end (member tables too small): "
-             f"{int(d.repeated.sum())}", '', '| quantity | ms median | ms p90 |', '|---|---|---|']
+             f"{int(d.repeated.sum())}" + (f"; coverage@1 {(d['rank'].fillna(999) <= 1).mean() * 100:.1f}%"
+                                              if 'rank' in d else ''),
+             '', '| quantity | ms median | ms p90 |', '|---|---|---|']
     for col in ('frontend', 'engine', 'decision', 'total'):
         lines.append(f'| {col} | {1e3 * d[col].median():.2f} | {1e3 * d[col].quantile(.9):.2f} |')
     lines.append(f'| landmarks | {d.n_lm.median():.0f} | {d.n_lm.quantile(.9):.0f} |')
@@ -776,6 +791,7 @@ def main():
     ap.add_argument('--tag', default='')
     ap.add_argument('--spec', default='objects', choices=['objects', 'objects+topview@r03'])
     ap.add_argument('--groups', type=int, default=8)
+    ap.add_argument('--map-shift', type=int, default=0, help='chain: map of another tuning site (control)')
     ap.add_argument('--reps', type=int, default=3)
     ap.add_argument('--compare-only', action='store_true', help='check: only compare the stored result files')
     a = ap.parse_args()

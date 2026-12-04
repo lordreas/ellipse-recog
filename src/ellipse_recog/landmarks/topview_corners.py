@@ -38,6 +38,7 @@ TOPVIEW_DEFAULTS = dict(
     ground_cell=2.0,                # today's object ground cell
     min_range=1.0,                  # hand-held: operator within arm's length
     max_range=40.0,                 # horizontal; None: no crop (TLS tile)
+    gpu_corners=False,              # option: blur, Harris, peaks on the GPU (topview_gpu.py; not bit-equal to OpenCV)
 )
 
 
@@ -95,6 +96,8 @@ class TopviewCorners(Extractor):
             raise ValueError(f'unknown parameters {sorted(unknown)}')
         P = {**TOPVIEW_DEFAULTS, **params}
         P['bands'] = tuple(tuple(map(float, b)) for b in P['bands'])
+        if not P['gpu_corners']:
+            P.pop('gpu_corners')                    # stored only when set (parameters of existing caches unchanged)
         super().__init__(**P)
 
     def run(self, points: np.ndarray):
@@ -115,6 +118,19 @@ class TopviewCorners(Extractor):
         o = np.floor(p[:, :2].min(0) / px) * px - 4 * px
         shape = tuple((np.ceil((p[:, :2].max(0) - o) / px) + 4).astype(int))
         ref = ideal_corner(px, P['blur'], P['block'], P['k'])
+        if P.get('gpu_corners'):                    # option: the corner step on the GPU (topview_gpu.py)
+            import cupy as cp
+            from .topview_gpu import corners
+            im8 = np.zeros((2,) + shape, np.uint8)
+            cnt = []
+            for b, (lo, hi) in enumerate(P['bands']):
+                q = p[(h >= lo) & (h < hi)]
+                cnt.append(len(q))
+                ij = np.floor((q[:, :2] - o) / px).astype(np.int64)
+                im8[b, ij[:, 0], ij[:, 1]] = 1
+            gd = cp.asarray(g)
+            return corners(cp.asarray(im8).ravel(), shape[1], shape[0], shape[1], P['bands'], cnt, gd, g.shape[1], go,
+                           o, P, ref, boff=shape[0] * shape[1])
         xs, ss, ks = [], [], []
         for b, (lo, hi) in enumerate(P['bands']):
             q = p[(h >= lo) & (h < hi)]

@@ -216,20 +216,21 @@ def cmd_vmap(a):
         t_grid = time.time() - t0
         eyes = np.load(f)
         p = B.tls_cloud(site, B.TLS_VOXEL)
-        pool = mp.get_context('fork').Pool(a.workers)
+        pool = mp.get_context('fork').Pool(a.workers) if a.workers else None    # 0: detectors in this process (GPU)
         import torch
         P = torch.as_tensor(p.astype(np.float32), device='cuda')
         res = {d: [] for d in todo}
         t_vs = 0.0
-        bs = 4 * a.workers
+        bs = 4 * max(a.workers, 1)
         for b0 in range(0, len(eyes), bs):
             t1 = time.time()
             clouds = [(i, virtual_submap(P, eyes[i], max_range=B.VS_RANGE)) for i in range(b0, min(b0 + bs, len(eyes)))]
             t_vs += time.time() - t1
-            for i, out in pool.map(B._vmap_cpu_job, [(todo, q, i) for i, q in clouds]):
+            for i, out in (pool.map if pool else map)(B._vmap_cpu_job, [(todo, q, i) for i, q in clouds]):
                 for d, o in out.items():
                     res[d].append((i, o))
-        pool.close()
+        if pool:
+            pool.close()
         del P
         torch.cuda.empty_cache()
         for d, lst in res.items():

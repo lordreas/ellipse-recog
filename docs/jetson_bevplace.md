@@ -143,3 +143,62 @@ base run.
 - Front-end GPU stages in float64 (`tv_image`, voxel means): float32 would change landmarks (separate row).
 - C++ engine: lookup about 45% of 20 ms; thread count not studied.
 - Corner step on the GPU (OpenCV Harris reproduced bit for bit) to remove the last GPU-host round trip.
+
+## Part 3: corners on the GPU, float32 stages, engine threads (request of 2026-12-04, second)
+
+Uptime load average 0.8-2.6 before the rows; GPU use (GR3D, mean of the 10 s before each row) 0-45% (desktop and
+browser left open). Each step is an option, off by default; with all off nothing changes (tests pass).
+
+### Steps
+
+1. **Corners on the GPU** (`gpu_corners` of `topview_corners` and `frontend_cuda`; `landmarks/topview_gpu.py`): blur
+   (OpenCV's kernel and size, reflect-101), Sobel products, separable box sums, Harris response, peaks with ground
+   height and range crop in one kernel; one download of the few peaks for both bands; the radius suppression stays on
+   the host (`radius_nms`). First version (one Harris kernel with 25 Sobels per pixel, CuPy post-processing) took
+   10.7 ms, the same as OpenCV; the separable version takes 4.4 ms (front-end stage, submap).
+2. **float32 stages** (`f32` of `frontend_cuda`): join and levelling in float32 (no float64 copy) and the four top-view
+   kernels in float32. The object kernels keep their float64 internals (not changed).
+3. **Engine threads**: `cpu.threads` of `ours_cpu` does not reach the engine in this chain (2, 4, 6, 8 give the same
+   time); the thread count is set by `OMP_NUM_THREADS` (measured: 1 thread 113 ms, 4 33 ms, 6 25-29 ms, 7 22 ms,
+   8 20 ms engine, submap, 40 queries). `OMP_PROC_BIND` close / spread: no effect (20.0-20.6 ms). Best: 8 threads,
+   the value already used. A reset of the thread count before each query was tried and removed (slower, 37 ms).
+
+### Result check (workstation, Spires tuning set, all 1,294 queries, objects + top-view corners, list of 50)
+
+Queries through the GPU front-end of the chain; maps rebuilt with the same detector variant (`cand_cover.py vmap
+--workers 0`, detectors `topviewg@r03`, `topviewf@r03`; both variants for the three tuning sites in 32 s).
+
+| variant | corners within 0.05 m | coverage of the first hypothesis | row 6 found / near / wrong | control answers |
+|---|---|---|---|---|
+| reference (this run) | - | 76.8% | 960 / 0 / 1 | 0 |
+| 1. corners on the GPU | 99.77% (173,617 corners; objects 100%) | 76.9% | 965 / 0 / 1 | 0 |
+| 2. float32 stages | 99.98% (objects 100%) | 77.4% | 955 / 0 / 0 | 0 |
+
+Control: the queries of each site against the maps of the two other sites (2 x 1,294), row 6. Step 2 changes the map
+corners more than the query corners (the map side runs through the CuPy front-end in float32 instead of the
+processor detector).
+
+### Timing (Jetson, median / p90 ms; same three query sets; C++ engine, 8 threads, blocking wait, overlap)
+
+| row | Spires submap | Spires scan | KITTI 07 scan |
+|---|---|---|---|
+| BEVPlace++ | 115.0 / 220.7 | 90.3 / 197.6 | 103.0 / 212.0 |
+| last row of part 2 | 53.5 / 119.6 | 25.5 / 70.0 | 12.8 / 13.4 |
+| 1. + corners on the GPU | 50.1 / 126.0 | 21.7 / 75.6 | 12.8 / 13.3 |
+| 2. + float32 stages | 44.6 / 58.6 | 25.5 / 71.5 | 12.7 / 13.2 |
+| 3. threads (8 = part 2) | 53.5 / 119.6 | 25.5 / 70.0 | 12.8 / 13.4 |
+| **1 + 2** | **42.8 / 111.2** | **21.0 / 25.6** | **12.7 / 13.3** |
+
+Stages of 1 + 2 (median): submap front-end 18.8, engine 21.1, decision 2.5; scan 8.0 / 10.6 / 2.2; KITTI 6.2 / 6.3 / 0
+(KITTI: objects only, the steps do not apply). GPU use before the rows: 1: 0-45%, 2: 10-45%, 1 + 2: 10-45%. The p90
+still swings between runs (the tail of part 2). The Jetson rows use the base maps (timing only); answers of 1 + 2
+against the workstation run of the same options: 94 / 100 / 56 equal (6 submaps within 5 cm).
+
+Workstation, all options (C++ engine 3 threads, load average about 6): 20.7 / 9.7 / 5.6 ms (the C++ engine
+dominates there; the GPU engine is faster on the workstation).
+
+### Left (not started)
+
+- Object kernels in float32 (float64 internals of voxel means, links, statistics); KITTI front-end 6.2 ms.
+- The engine (20 ms, 8 threads) is now the largest stage on Spires.
+- `cpu.threads` not reaching the engine in the chain (only `OMP_NUM_THREADS` works).

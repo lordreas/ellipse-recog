@@ -16,6 +16,8 @@ ap = argparse.ArgumentParser()
 ap.add_argument('--set', default='sub')
 ap.add_argument('--limit', type=int, default=20)
 ap.add_argument('--sched', type=int, default=None)
+ap.add_argument('--gpu-corners', action='store_true')
+ap.add_argument('--f32', action='store_true')
 a = ap.parse_args()
 if a.sched is not None:
     import ctypes
@@ -23,6 +25,10 @@ if a.sched is not None:
     assert cu.cuInit(0) == 0 and cu.cuDevicePrimaryCtxSetFlags_v2(0, a.sched) == 0
 meta, z = BB.load(a.set)
 spec = dict(json.loads(json.dumps(meta['ours']['params']))['live_frontend'])
+if a.gpu_corners:
+    spec['topview'] = dict(spec['topview'], gpu_corners=True)
+if a.f32:
+    spec['f32'] = True
 fe = make_extractor(spec.pop('kind'), **spec)
 qs = [BB.scans_of(z, i) for i in range(a.limit)]
 for s, T, R in qs:                          # warm-up
@@ -32,7 +38,7 @@ pr.enable()
 for s, T, R in qs:
     fe.extract_scans(s, T, R)
 pr.disable()
-pstats.Stats(pr).sort_stats('tottime').print_stats(12)
+pstats.Stats(pr).sort_stats('tottime').print_stats(8)
 
 # stage times (CUDA events between stages, host steps) and wall time per query
 import time  # noqa: E402
