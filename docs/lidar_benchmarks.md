@@ -165,6 +165,23 @@ plus a map rebuild every 100 frames.
   at 0 wrong places and 0 control answers on Riverside03 and Riverside01 -> 03; committed before the first test run.
 - **Sejong 01 -> 02**: not downloaded; rows empty.
 
+### B.2 Development result and frozen values (2026-12-04, before the first test run)
+
+- **Ours, loop closure**: the first block maps of a sequence hold a few keyframes without a map tuple; such a block
+  has no map and no answer (fixed in `lc.block_map` before the test runs).
+- **Thresholds, loop closure** (Riverside03, 5,301 queries, 2,269 with a revisit; control 531 queries against
+  DCC01): ours its own decision (1,932 / 0 / 0); BEVPlace++ 92 (1,868 / 3 / 0); EgoNN 74 (1,994 / 0 / 0); Scan Context
+  0.9120 (1,357 / 0 / 0); STD 0.9173 (0 / 0 / 0); BTC 0.8732 (2 / 0 / 0).
+- **Thresholds, multi-session** (Riverside01 -> 03, 5,301 queries): only 113 queries have a Riverside01 entry within
+  5 m (the two drives share few lanes). Ours had wrong places with its own decision, so its ratio threshold is 3.0
+  (1,296 / 608 / 0; the found answers have a median error of 1.56 m, so many land just beyond 2 m); every baseline has a
+  wrong place at a high score and gets 0 / 0 / 0 at its threshold (BEVPlace++ 58, EgoNN 99, Scan Context 0.8398, STD
+  0.8289, BTC 0.7778). The development pair is the protocol's; no value was changed.
+- **KISS-Matcher**: the server was killed at 32 GB on both multi-session maps during development (DCC01, 70 M points
+  joined at 0.1 m, the control map; Riverside01, the same size); the test maps are the same two maps, so it is not
+  run on the test pairs (limit reported).
+- Stored in `data/work/demos/lidar_benchmarks/mulran_lc/thresholds.json` and `.../mulran_xs/thresholds.json`.
+
 ## C. NCLT (BEVPlace++ global localisation)
 
 - **Test**: map 2012-01-15; queries 2012-02-04, 2012-03-17, 2012-06-15, 2012-09-28, 2012-11-16, 2013-02-23 (BEVPlace++

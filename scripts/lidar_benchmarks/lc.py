@@ -428,11 +428,17 @@ def block_map(D, root, seq, b, frontend_m, cost, prev=None):
     if lim <= 0:
         return None, 0
     kf = Dm.keyframes(P, np.arange(lim))
-    if prev is not None and prev[0] is not None and prev[1] == len(kf):
+    if prev is not None and prev[1] == len(kf):
         return prev
     wd = root / 'maps' / 'ours' / f'{seq}_b{b:03d}' / 'map'
+    if (wd / '.empty').exists():
+        return None, len(kf)
     if not (wd / '.built').exists():
-        cost.append(dict(block=b, keyframes=len(kf), build_s=frontend_m.build(D, seq, kf, wd)))
+        try:
+            cost.append(dict(block=b, keyframes=len(kf), build_s=frontend_m.build(D, seq, kf, wd)))
+        except (ValueError, RuntimeError) as e:         # a few keyframes with no map tuple: no map, no answer
+            (wd / '.empty').write_text(f'{type(e).__name__}: {e}')
+            return None, len(kf)
     return wd, len(kf)
 
 
