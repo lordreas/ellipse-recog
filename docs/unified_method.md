@@ -162,3 +162,23 @@ aerial demo) and changes the hash input. It is not an ablation of the vote.
    test2).
 3. Planar vote: wire the processor engine to the runners on a sample.
 4. Item C for KITTI global localisation and the Spires fair-test rows.
+
+## Freeze before the test runs (2026-12-04)
+
+User approval: run U on all test sets, single view and accumulation. Values frozen here, before the first test run;
+no change after it. Policy of 19.0 with the delta grid widened to 0, 1, 2, 3, 5, 8, 12, 16, 20, 25, 30, 40, 50, 60,
+80 (the KITTI and MulRan pairs sat at the end of 0-12). Calibrated per data set and task on the development runs;
+MulRan loop closure (Riverside03) and across sessions (Riverside01 -> 03) apart. KITTI: one pair for global
+localisation and loop closure, calibrated on the loop-closure development runs (U has no stage-1 development run).
+Values in `data/work/demos/lidar_benchmarks/unified_frozen.json` (`scripts/lidar_benchmarks/u_freeze.py`).
+
+| Data set, task | Ours (U single view): theta / delta | Development (form 2) | Ours with accumulation: theta / delta | Development (form 2) |
+|---|---|---|---|---|
+| KITTI (both protocols) | 41.75 / 25 | 1,677 / 0 / 0, 0 | 2.0 / 40 | 1,949 / 0 / 0, 0 |
+| MulRan loop closure | 43.375 / 1 | 2,156 / 1 / 0, 0 | 56.125 / 25 | 2,228 / 21 / 0, 0 |
+| MulRan across sessions | 43.125 / 40 | 1,352 / 804 / 0, 0 | 118.25 / 60 | 1,645 / 1,121 / 0, 0 |
+| NCLT | 27.75 / 2 | 8,325 / 9 / 0, 0 | 31.25 / 20 | 9,297 / 234 / 0, 0 |
+| Spires | 18.8 / 5 (frozen r3_C) | 953 / 1 / 0 | frozen Spires row 4 | - |
+
+Sensor values and configs as in section 5 (`configs/lidar_benchmarks/unified.toml`). For KITTI with accumulation
+theta = 2.0 is the margin alone: no negative reaches the lead of 40.
