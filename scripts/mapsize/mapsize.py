@@ -710,7 +710,11 @@ def cmd_report(a):
                 t = thr[qset].get(m, {}).get('threshold')
                 if t is not None:
                     for x in rows:
-                        if x.get('score') is None or x['score'] <= t:
+                        s = x.get('score')
+                        if m == 'ours':                  # ours: the ratio count / max(count far, 1) (parts A-C)
+                            c0, far, nfa = x.get('count'), x.get('count_far') or 0, x.get('log10_nfa')
+                            s = c0 / max(far, 1) if c0 and nfa is not None and nfa < -2 else None
+                        if s is None or s <= t:
                             x['est'] = None
                 c = classify(qset, rows, pl['own_box'])
                 meta = json.loads(f.with_suffix('.meta.json').read_text())
