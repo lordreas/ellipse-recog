@@ -182,6 +182,45 @@ plus a map rebuild every 100 frames.
   run on the test pairs (limit reported).
 - Stored in `data/work/demos/lidar_benchmarks/mulran_lc/thresholds.json` and `.../mulran_xs/thresholds.json`.
 
+### B.3 Results (run 2026-12-04, each sequence once per method; exclusive GPU lock; from 08:00 4 cores)
+
+Loop closure (LoGG3D-Net rule: queries and entries every 1 m, the last 90 s excluded, revisit 3 m; ours block-causal
+map). Queries (revisits) KAIST01 4,226 (1,326), KAIST02 4,216 (1,630), KAIST03 4,222 (2,000), DCC03 3,831 (989),
+Riverside02 4,926 (1,703); control every 10th query against another place (2,145).
+
+| Method | Found KAIST01 / 02 / 03 / DCC03 / Riverside02 | Found, sum (of 21,421) | Near | Wrong | Control | Max F1 |
+|---|---|---|---|---|---|---|
+| Ours (block-causal map) | 2,087 / 1,927 / 2,112 / 2,142 / 1,686 | **9,954** | 26 | 1 (DCC03) | 0 | 1.000 / 1.000 / 1.000 / 0.999 / 0.980 |
+| BEVPlace++ | 1,261 / 1,368 / 1,979 / 930 / 1,425 | 6,963 | 4 | 0 | 0 | 0.987 / 0.970 / 0.999 / 0.947 / 0.915 |
+| EgoNN | 1,252 / 1,357 / 1,952 / 850 / 1,562 | 6,973 | 0 | 0 | 0 | 0.985 / 0.972 / 0.999 / 0.957 / 0.989 |
+| Scan Context | 777 / 568 / 1,430 / 302 / 911 | 3,988 | 3 | 0 | 0 | 0.982 / 0.936 / 0.986 / 0.869 / 0.832 |
+| STD (key frames) | 1 / 0 / 2 / 0 / 0 | 3 | 0 | 0 | 0 | 0.751 / 0.642 / 0.808 / 0.542 / 0.365 |
+| BTC (key frames) | 22 / 4 / 6 / 0 / 0 | 32 | 0 | 0 | 0 | 0.800 / 0.708 / 0.867 / 0.943 / 0.875 |
+
+LoGG3D-Net (Table II, max F1 K1 / K2 / K3 / D3 / R2): 0.966 / 0.938 / 0.991 / 0.977 / 0.969. Median ms per query:
+ours 2.4-2.6, BEVPlace++ 12.8-13.1, EgoNN 17-20, Scan Context 3.7-3.8, STD 75-100, BTC 36-77.
+
+Multi-session (HOTFLoc++ pairs; queries every 1 m; control every 10th query against another place; Sejong 01 -> 02 not
+downloaded, no row; KISS-Matcher not run, B.2):
+
+| Method | DCC01 -> 02: found / near / wrong | Riverside01 -> 02: found / near / wrong | Recall@1 5 m / 20 m (DCC; Riverside) | Control |
+|---|---|---|---|---|
+| Ours | 614 / 1,634 / 0 | **2,316** / 1,039 / 0 | 63.4 / 71.3; 65.3 / 72.7 | 0 of 815 |
+| BEVPlace++ | **652** / 1,589 / 0 | 2,171 / 997 / 47 | 71.0 / 84.0; 75.5 / 81.7 | 0 |
+| EgoNN | 178 / 466 / 0 | 415 / 178 / 0 | 71.1 / 81.7; 85.3 / 83.4 | 0 |
+| Scan Context | 442 / 1,413 / 0 | 1,015 / 456 / 137 | 71.8 / 81.8; 66.0 / 65.6 | 0 |
+| STD | 0 / 1 / 0 | 41 / 17 / 21 | 17.4 / 20.7; 24.3 / 31.7 | 0 |
+| BTC | 26 / 123 / 0 | 176 / 39 / 12 | 70.9 / 75.4; 60.6 / 72.1 | 0 |
+
+Queries 3,214 (DCC02; 2,539 with a map entry within 5 m) and 4,926 (Riverside02; 3,981). Across sessions every method
+has many "near" answers: the found answers have a median error of 0.6-1.25 m against 0.1-0.2 m in loop closure, so the
+ground truth of two MulRan sessions disagrees by about 1-2 m and many right answers land just beyond 2 m (found +
+near: ours 2,248 / 3,355, BEVPlace++ 2,241 / 3,168).
+
+Reading: in loop closure ours finds the most (9,954 against about 7,000 for BEVPlace++ and EgoNN) with one wrong place
+and the best curve on four of five sequences; across sessions ours and BEVPlace++ are level (2,930 against 2,823
+found; ours 0 wrong places, BEVPlace++ 47).
+
 ## C. NCLT (BEVPlace++ global localisation)
 
 - **Test**: map 2012-01-15; queries 2012-02-04, 2012-03-17, 2012-06-15, 2012-09-28, 2012-11-16, 2013-02-23 (BEVPlace++
