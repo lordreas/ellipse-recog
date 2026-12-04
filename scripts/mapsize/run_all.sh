@@ -16,22 +16,24 @@ W="$main/data/work/demos/spires_baselines"
 PY_MAIN="$main/.venv/bin/python"
 mode="${1:-full}"
 cd "$here"
-if [ "$mode" = dry ]; then steps="own dry1"; lim=20; sfx=_dry; else steps="own 10 30 100 300"; lim=0; sfx=; fi
+if [ "$mode" = dry ]; then steps="own dry1 xdry1"; lim=20; sfx=_dry; else steps="own 10 30 100 300 x10 x30 x100 x300"; lim=0; sfx=; fi
+# x<km>: out-of-map run (the distractor parts of step <km> only, own map removed; docs/unified_method.md)
 "$main/scripts/tools/mem_run.sh" 10 env -u PYTHONPATH taskset -c "${CORES:-0-5}" "$PY_MAIN" mapsize.py plan > "$logs/plan.log" 2>&1 \
   || { echo "plan failed: $(tail -n 1 "$logs/plan.log")"; exit 1; }
 for row in all car; do
   for qset in kitti00 dcc02 nclt0204; do
-    for m in ${METHODS:-ours sc bevplace egonn std btc kiss_cpp}; do
+    for m in ${METHODS:-ours_u sc bevplace egonn std btc kiss_cpp}; do
       for st in $steps; do
         [ "$st" = own ] && [ "$row" = car ] && continue          # the own map is the same in both rows (row all)
         [ "$m" = kiss_cpp ] && [ "$st" != own ] && continue       # KISS-Matcher: own map only (protocol)
         d="$OUT/runs/${qset}_${row}/$st"
         mkdir -p "$d"
         [ -e "$d/$m$sfx.jsonl" ] && continue
-        [ -e "$OUT/runs/${qset}_${row}/limit_$m$sfx" ] && continue
+        [ -e "$OUT/runs/${qset}_${row}/limit_$m$sfx" ] && [ "${st#x}" = "$st" ] && continue
+        lx="$OUT/runs/${qset}_${row}/limitx_$m$sfx"; [ -e "$lx" ] && [ "${st#x}" != "$st" ] && continue
         py="$PY_MAIN"; mem=10; envs=(OMP_NUM_THREADS=4); gpu=0
         case "$m" in
-          ours|bevplace) gpu=1 ;;
+          ours|ours_u|bevplace) gpu=1 ;;
           egonn) gpu=1; py="$W/env/me_gpu/bin/python"; envs+=(EGONN_DEVICE=cuda) ;;
           kiss_cpp) mem=32; envs=(OMP_NUM_THREADS=6) ;;
         esac
@@ -43,7 +45,7 @@ for row in all car; do
         rc=$?
         if [ "$rc" != 0 ]; then
           echo "exit $rc at $st: $(grep -E 'Error|Killed|exit' "$log" | tail -n 1 | cut -c1-160)" > "$d/$m$sfx.failed"
-          echo "$st" > "$OUT/runs/${qset}_${row}/limit_$m$sfx"
+          if [ "${st#x}" = "$st" ]; then echo "$st" > "$OUT/runs/${qset}_${row}/limit_$m$sfx"; else echo "$st" > "$lx"; fi
         fi
         echo "$(date '+%F %T') end $qset $row $st $m: exit $rc; $(tail -n 1 "$log" | cut -c1-160)" >> "$logs/run_all.log"
       done

@@ -41,7 +41,11 @@ import parts as Pa  # noqa: E402
 
 OUT = Dm.OUT.parent / 'mapsize'
 STEPS = ('own', '10', '30', '100', '300')
-METHODS = ('ours', 'sc', 'bevplace', 'egonn', 'std', 'btc', 'kiss_cpp')
+METHODS = ('ours_u', 'ours', 'sc', 'bevplace', 'egonn', 'std', 'btc', 'kiss_cpp')
+# ours_u: the unified method U (docs/unified_method.md; the sensor values and the frozen pair of the query's data set
+# for every part). Out-of-map runs: step 'x<km>' = the same queries against the distractor parts of step <km> only
+# (own map removed); every answer is a false positive.
+U_PAIR = {'kitti00': 'ours_u/kitti', 'dcc02': 'ours_u/mulran_xs', 'nclt0204': 'ours_u/nclt'}
 QSETS = {'kitti00': ('kitti', '00', '00'), 'dcc02': ('mulran', 'DCC02', 'DCC01'),
          'nclt0204': ('nclt', '2012-02-04', '2012-01-15')}
 ORDER = ('mulran', 'nclt', 'kitti', 'boreas', 'wildplaces', 'spires')
@@ -185,7 +189,7 @@ def scan_of(D, s, i, mirror):
 class Entries:
     """The map of one step for the table methods: concatenated entries (own map first), poses in the joint frame."""
 
-    def __init__(self, qset, plan_parts, entry_step):
+    def __init__(self, qset, plan_parts, entry_step, drop_own=False):
         data, _, mseq = QSETS[qset]
         D = Pa.source(data)
         fr = own_map_frames(qset)
@@ -195,6 +199,8 @@ class Entries:
             kf = part_frames(p)
             self.blocks.append(dict(data=p['data'], seq=p['seq'], frames=kf, G=G_of(p), mirror=p['mirror'],
                                     name=part_name(p, kf)))
+        if drop_own:                                     # out-of-map run: the distractor parts only
+            self.blocks = self.blocks[1:]
 
     def poses(self):
         """Entry poses in the joint frame: a mirrored copy has T' = M T M (world and sensor mirrored), then the
@@ -409,29 +415,37 @@ def table_method(m):
 
 
 # ---- ours: part maps and their union ------------------------------------------------------------------------------
-def ours_step_map(qset, row, step, plan_parts, log=print):
-    """Folder of the joint map of a step: landmarks.npz (own map + placed parts) and the union engine cache."""
+def uname(pre, name):
+    """Part folder name: the engine cache is keyed by the folder names only (ours_engine.engine_cache_path)."""
+    return name if pre == 'ours' else f'{pre}_{name}'
+
+
+def ours_step_map(qset, row, step, plan_parts, log=print, method='ours'):
+    """Folder of the joint map of a step: landmarks.npz (own map + placed parts) and the union engine cache.
+    ours_u: the unified method with the sensor values of the query's data set; step 'x..': without the own map."""
     import lc as L
     from ellipse_recog.landmarks.map import LandmarkMap
     from ellipse_recog.methods.ours_engine import build_engine, engine_cache_path
-    m = L.OursLC('cuda')
-    ecfg, sel = m.m.ecfg, m.m._map_select()
     data, _, mseq = QSETS[qset]
+    m = L.unified('ours_u', data) if method == 'ours_u' else L.OursLC('cuda')
+    ecfg, sel = m.m.ecfg, m.m._map_select()
+    pre = 'ours' if method == 'ours' else f'{method}_{data}'        # part folders per landmark values
     D = Pa.source(data)
     blocks = []
-    own_wd = OUT / 'parts' / 'ours' / f'own_{qset}' / 'map'
+    own_wd = OUT / 'parts' / pre / (f'own_{qset}' if pre == 'ours' else f'{pre}_own_{qset}') / 'map'
     if not (own_wd / '.built').exists():
         m.build(D, mseq, Dm.keyframes(D.poses(mseq), own_map_frames(qset), 2.0), own_wd)
-    blocks.append((own_wd, np.eye(4)))
+    if not step.startswith('x'):
+        blocks.append((own_wd, np.eye(4)))
     for p in plan_parts:
         Dp = Pa.source(p['data'])
         kf = part_frames(p)
-        base_wd = OUT / 'parts' / 'ours' / part_name(dict(p, mirror=False), kf) / 'map'
+        base_wd = OUT / 'parts' / pre / uname(pre, part_name(dict(p, mirror=False), kf)) / 'map'
         if not (base_wd / '.built').exists():
             m.build(Dp, p['seq'], kf, base_wd)
         wd = base_wd
         if p['mirror']:                         # mirrored copy: its own landmark map and engine cache
-            wd = OUT / 'parts' / 'ours' / part_name(p, kf) / 'map'
+            wd = OUT / 'parts' / pre / uname(pre, part_name(p, kf)) / 'map'
             if not (wd / 'landmarks.npz').exists():
                 lm = LandmarkMap.load(base_wd / 'landmarks.npz')
                 lm.xyz = lm.xyz * [1, -1, 1]
@@ -442,7 +456,7 @@ def ours_step_map(qset, row, step, plan_parts, log=print):
             build_engine(wd, ecfg, sel, gpu=False, log=log)
         blocks.append((wd, _place(dict(G=G_of(p), mirror=p['mirror']))))
     # the engine cache name holds the parent folder's name (ours_engine.engine_cache_path): one folder per step
-    sw = OUT / 'maps' / 'ours' / f'{qset}_{row}_{step}' / 'map'
+    sw = OUT / 'maps' / method / f'{method}_{qset}_{row}_{step}' / 'map'
     if (sw / '.built').exists():
         return m, sw
     if step == 'own':
@@ -461,12 +475,13 @@ def union(blocks, sw, ecfg, sel):
     from ellipse_recog.gpu.mapload import CHUNK, NpzWriter, npz_mmap, read_rows
     from ellipse_recog.landmarks.map import LandmarkMap
     from ellipse_recog.methods.ours_engine import boreas_views, engine_cache_path
-    xs, sal, size, nobs, kfs, okf, oown, srcs = [], [], [], [], [], [], [], []
+    xs, sal, size, nobs, kfs, okf, oown, srcs, tags = [], [], [], [], [], [], [], [], []
     n_obj = n_kf = 0
     for wd, G in blocks:
         lm = LandmarkMap.load(wd / 'landmarks.npz')
         xs.append(lm.xyz @ G[:3, :3].T + G[:3, 3])
         sal.append(lm.saliency)
+        tags.append(np.zeros(len(lm.xyz), np.int8) if lm.tag is None else np.asarray(lm.tag, np.int8))
         size.append(lm.size)
         nobs.append(lm.n_obs)
         kfs.append(np.einsum('ij,kjl->kil', G, lm.keyframes))
@@ -478,7 +493,7 @@ def union(blocks, sw, ecfg, sel):
         n_kf += len(lm.keyframes)
     jm = LandmarkMap(np.concatenate(xs), np.concatenate(sal), np.concatenate(size), np.concatenate(nobs), {},
                      np.concatenate(kfs), 'objects', np.concatenate(okf).astype(np.int32),
-                     np.concatenate(oown).astype(np.int32), None)
+                     np.concatenate(oown).astype(np.int32), np.concatenate(tags))
     jm.save(sw / 'landmarks.npz')
     total = int(sum(len(t) for _, t, _ in srcs))
     wt, wh = srcs[0][1].shape[1], srcs[0][2].shape[1]
@@ -521,7 +536,8 @@ def peak_host_gb():
 
 def cmd_run(a):
     plan = json.loads((OUT / 'plan.json').read_text())[f'{a.qset}/{a.row}']
-    pparts = [] if a.step == 'own' else plan['steps'][a.step]
+    out_map = a.step.startswith('x')                      # out-of-map run: distractor parts only
+    pparts = [] if a.step == 'own' else plan['steps'][a.step[1:] if out_map else a.step]
     out = OUT / 'runs' / f'{a.qset}_{a.row}' / a.step / f'{a.method}{"_dry" if a.limit else ""}.jsonl'
     if out.exists():
         print(f'{out} exists')
@@ -535,8 +551,8 @@ def cmd_run(a):
     t0 = time.perf_counter()
     info = dict(qset=a.qset, row=a.row, step=a.step, method=a.method,
                 km=float(sum(p['take_km'] for p in pparts)), parts=len(pparts))
-    if a.method == 'ours':
-        m, wd = ours_step_map(a.qset, a.row, a.step, pparts)
+    if a.method in ('ours', 'ours_u'):
+        m, wd = ours_step_map(a.qset, a.row, a.step, pparts, method=a.method)
         t1 = time.perf_counter()
         info['load_s'] = m.load(wd)
         import torch
@@ -545,7 +561,7 @@ def cmd_run(a):
         ask, t1 = native_map(a, plan, pparts, info)
     else:
         tm = table_method(a.method)
-        E = Entries(a.qset, pparts, 1.0)
+        E = Entries(a.qset, pparts, 1.0, out_map)
         dirs = []
         for b in E.blocks:
             D = Pa.source(b['data'])
@@ -564,9 +580,10 @@ def cmd_run(a):
         T = r.pop('T', None)
         rows.append(dict(frame=int(i), est=None if T is None else [float(v) for v in np.asarray(T).ravel()],
                          wall_s=wall, **{k: v for k, v in r.items() if k in ('score', 'count', 'count_far', 'log10_nfa',
-                                                                            't_desc', 't_retr', 't_pose', 'cand')}))
+                                                                            't_desc', 't_retr', 't_pose', 'cand',
+                                                                            'lm_score', 'lm_pick', 'lm_margin')}))
     info['host_peak_gb'] = peak_host_gb()
-    if a.method in ('ours', 'bevplace', 'egonn'):
+    if a.method in ('ours', 'ours_u', 'bevplace', 'egonn'):
         try:
             import torch
             info['gpu_peak_gb'] = torch.cuda.max_memory_allocated() / 1e9
@@ -593,7 +610,7 @@ def native_map(a, plan, pparts, info):
     import xs as X
     data, qseq, mseq = QSETS[a.qset]
     Dq = Pa.source(data)
-    E = Entries(a.qset, pparts, 2.0)
+    E = Entries(a.qset, pparts, 2.0, a.step.startswith('x'))
     poses = E.poses()
     if a.method == 'kiss_cpp':
         if a.step != 'own':
@@ -689,16 +706,19 @@ def cmd_report(a):
     thr = thresholds()
     lines = ['# Map-size study: results (written by mapsize.py report, no agent)', '',
              'Found / near / wrong place / answers in a distractor part at the frozen thresholds of parts A-C (ours: '
-             'its own decision). ms = median whole call per query. "limit" = the run failed (memory rule, error); the '
-             'larger steps were not run.', '']
+             'its own decision; ours_u: the frozen pair of the query\'s data set). ms = median whole call per query. '
+             '"limit" = the run failed (memory rule, error); the larger steps were not run. Steps x<km>: the same '
+             'queries against the distractor parts of step <km> only (own map removed): every answer is a false '
+             'positive (column "out-of-map answers").', '']
+    U = json.loads((Dm.OUT / 'unified_frozen.json').read_text()) if (Dm.OUT / 'unified_frozen.json').exists() else {}
     fits = []
     for key, pl in plan.items():
         qset, row = key.split('/')
-        lines += [f'## {qset}, row {row}', '', '| method | step | km | found | near | wrong | distractor | ms | host GB | '
-                  'GPU GB | map build s |', '|---|---|---|---|---|---|---|---|---|---|---|']
+        lines += [f'## {qset}, row {row}', '', '| method | step | km | found | near | wrong | distractor | out-of-map '
+                  'answers | ms | host GB | GPU GB | map build s |', '|---|---|---|---|---|---|---|---|---|---|---|---|']
         for m in METHODS:
             pts = []
-            for st in STEPS:
+            for st in STEPS + tuple('x' + x for x in STEPS[1:]):
                 d = OUT / 'runs' / f'{qset}_{"all" if st == "own" else row}' / st     # one own-map run per query set
                 f, fail = d / f'{m}.jsonl', d / f'{m}.failed'
                 if fail.exists():
@@ -708,7 +728,14 @@ def cmd_report(a):
                     continue
                 rows = [json.loads(x) for x in f.read_text().splitlines() if x.strip()]
                 t = thr[qset].get(m, {}).get('threshold')
-                if t is not None:
+                if m == 'ours_u' and U_PAIR[qset] in U:     # the frozen pair (theta, delta) of the query's data set
+                    th, de = U[U_PAIR[qset]]['theta'], U[U_PAIR[qset]]['delta']
+                    for x in rows:
+                        sc, pk, g = x.get('lm_score'), x.get('lm_pick'), x.get('lm_margin')
+                        if not (isinstance(sc, list) and pk is not None and g is not None and sc[int(pk)] >= th
+                                and g >= de):
+                            x['est'] = None
+                elif t is not None:
                     for x in rows:
                         s = x.get('score')
                         if m == 'ours':                  # ours: the ratio count / max(count far, 1) (parts A-C)
@@ -717,15 +744,21 @@ def cmd_report(a):
                         if s is None or s <= t:
                             x['est'] = None
                 c = classify(qset, rows, pl['own_box'])
+                xo = sum(x['est'] is not None for x in rows) if st.startswith('x') else ''
+                if st.startswith('x'):
+                    c = dict(found='', near='', wrong='', distractor='')
                 meta = json.loads(f.with_suffix('.meta.json').read_text())
                 own_km = path_km(Pa.source(QSETS[qset][0]).poses(QSETS[qset][2])[own_map_frames(qset)])
                 km = own_km + meta['km']
+                if st.startswith('x'):                   # out-of-map: the distractor parts only
+                    km = meta['km']
                 ms = 1e3 * float(np.median([x['wall_s'] for x in rows]))
                 host = meta['host_peak_gb'] + meta.get('server_peak_gb', 0.0)     # Python + native server
                 lines.append(f"| {m} | {st} | {km:.1f} | {c['found']} | {c['near']} | {c['wrong']} | {c['distractor']} | "
-                             f"{ms:.1f} | {host:.2f} | {meta.get('gpu_peak_gb', float('nan')):.2f} | "
+                             f"{xo} | {ms:.1f} | {host:.2f} | {meta.get('gpu_peak_gb', float('nan')):.2f} | "
                              f"{meta['build_s']:.0f} |")
-                pts.append((km, max(c['found'], 1), ms, host))
+                if not st.startswith('x'):
+                    pts.append((km, max(c['found'], 1), ms, host))
             if len(pts) >= 3:
                 k = np.log([p[0] for p in pts])
                 sl = [np.polyfit(k, np.log([p[j] for p in pts]), 1)[0] for j in (1, 2, 3)]
