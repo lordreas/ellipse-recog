@@ -251,7 +251,7 @@ class FrontendCuda:
         return (mean.astype(np.float32), np.log(n).astype(np.float32), np.maximum(major, ez).astype(np.float32), geom)
 
     # ---- top-view corners ------------------------------------------------------------------------------------------
-    def topview(self, p64, ev=None):
+    def topview(self, p64, ev=None, defer: bool = False):
         """Top-view corners of the float64 levelled cloud ``p64``: positions (M, 3) float64, score, band index."""
         cp, K, P = self.cp, self.K, self.pt
         ev = ev or _Events(False)
@@ -278,7 +278,7 @@ class FrontendCuda:
         mmh = mm.get()
         ev('tv_wait')
         if nsel < 10:
-            return empty
+            return (lambda: empty) if defer else empty
         if info[2] or info[5]:
             raise RuntimeError('topview_cuda: grid or image too small')
         mn = _ord_dec(mmh[:2])
@@ -292,6 +292,8 @@ class FrontendCuda:
         gh = g.reshape(tg, tg)[:A, :Bd].get()
         imgs = img.reshape(2, S, S)[:, :shape[0], :shape[1]].get()
         ev('tv_download')
+        if defer:                                   # the host step is left to the caller (option overlap)
+            return lambda: self._corners(imgs, info[3:5], gh, go, o)
         t0 = time.perf_counter()
         out = self._corners(imgs, info[3:5], gh, go, o)
         ev.add_host('tv_opencv', time.perf_counter() - t0)
@@ -337,6 +339,18 @@ class FrontendCuda:
         ev = _Events(timed)
         p64, p32 = self.upload(scans, T, R, ev)
         out = dict(n_points=len(p64))
+        if getattr(self, 'overlap', False) and self.po is not None and self.pt is not None:
+            # option overlap: top-view GPU stages and download first, then the OpenCV corner step in a thread while
+            # the object stages run on the GPU (same code and inputs: same landmarks)
+            from concurrent.futures import ThreadPoolExecutor
+            if not hasattr(self, '_pool'):
+                self._pool = ThreadPoolExecutor(1)
+            host = self.topview(p64, ev, defer=True)
+            fut = self._pool.submit(host)
+            out['objects'] = self.objects(p32, ev)
+            out['topview'] = fut.result()
+            out['times'] = ev.times()
+            return out
         if self.po is not None:
             out['objects'] = self.objects(p32, ev)
         if self.pt is not None:
@@ -380,11 +394,14 @@ class FrontendCudaExtractor(Extractor):
     ``extract_scans`` joins and levels the scans of a window on the GPU."""
     kind = 'frontend_cuda'
 
-    def __init__(self, objects: dict | None = None, topview: dict | None = None, topview_cap: int | None = None):
-        super().__init__(objects=objects, topview=topview, topview_cap=topview_cap)
+    def __init__(self, objects: dict | None = None, topview: dict | None = None, topview_cap: int | None = None,
+                 overlap: bool = False):
+        kw = {'overlap': True} if overlap else {}          # option (docs/jetson_bevplace.md), stored only when set
+        super().__init__(objects=objects, topview=topview, topview_cap=topview_cap, **kw)
         if objects is None and topview is None:
             raise ValueError('frontend_cuda: objects, topview or both')
         self.fe = FrontendCuda(objects=objects, topview=topview)
+        self.fe.overlap = bool(overlap)
 
     def extract(self, frame: Frame) -> Landmarks:
         return self.extract_scans(_frame_points(frame))

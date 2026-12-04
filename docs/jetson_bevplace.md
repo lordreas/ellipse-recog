@@ -77,3 +77,69 @@ Jetson against the workstation run of the same script on the same inputs (`bev_b
     ssh jetson 'cd ~/ellipse-recog-bench && setsid nohup bash repo_bev/scripts/jetson/bev_jetson.sh > bev.log 2>&1 < /dev/null &'
     # back on the workstation (Jetson out/ copied to WORK_ROOT/demos/jetson/bev/jetson_out)
     python scripts/jetson/bev_bench.py compare --tag jetson; python scripts/jetson/bev_table.py <jetson_out>
+
+## Part 2: our chain made faster on the Jetson (request of 2026-12-04)
+
+Power mode `MAXN` (`nvpmodel -q`, no sudo); GPU clock fixed at 918 MHz (devfreq min = max = cur); processor
+governor `schedutil`. Uptime load average 0.6-2.0 before the rows; GPU load 0-98% in short spikes (desktop).
+The browser was not closed: the command was refused by the permission check of this session.
+
+### Profile (Jetson, Spires submap, nsys and CUDA events, GPU engine, 20 queries)
+
+- GPU busy 89 ms per query of 113 ms; host-device copies are small (H2D 0.34 ms, D2H 0.05 ms per query). The time
+  in `cudaMemcpyAsync` / `cudaStreamSynchronize` (47 + 30 ms per query) is waiting for kernels, not transfer.
+- Engine kernels per query: `ip_count` 23.9 ms + `ip_write` 9.7 (lookup), `group_solve3` 13.6, `s2_regroup` 9.4,
+  `group_pool` 7.0, `s2_bins` 3.1, `s2_members` 1.1: about 68 ms. Memsets of the member tables (`member_cap`
+  65,536): 0.2 ms.
+- Front-end (31.4 ms wall): GPU stages objects 9.4 ms, top-view 7.4 ms (`tv_image` 4.3, float64), upload and join
+  3.4 ms; host: OpenCV corner step 9.9 ms (two band images down, corners back), packing 0.9 ms.
+- Decision (round-11 rule, GPU kernel + host) 2.4 ms.
+- The p90 tail (2-3 times the median, 10-15% of queries) is not tied to queries (correlation of the per-query
+  front-end time between two runs: -0.17); it comes in all stages and in BEVPlace++ as well. Not removed.
+
+### Changes (each an option, off by default; with all off nothing changes)
+
+1. `--engine cpu`: the plain C++ engine (`ours_cpu`, 8 threads) with the same values; `ours_cpu.load_map` now also
+   builds the options `live_frontend` and `lmrule` (shared helpers `_load_live`, `_load_lmrule` of `ours_gpu`).
+   Front-end on the GPU, landmarks to the host once, engine on the processor, decision on the GPU.
+2. `--sched 4`: CUDA wait mode "blocking sync" of the primary context (driver `cuDevicePrimaryCtxSetFlags`).
+3. `overlap` (option of `frontend_cuda`, `--overlap`): the top-view GPU stages and their download run first; the
+   OpenCV corner step runs in a host thread while the object stages run on the GPU. Same code and inputs.
+
+Not done: candidate b (GPU lookup with sorted probes / compact layout) and c (pinned or mapped memory, upload
+stream): with the C++ engine the engine has no GPU memory traffic, and the copies are below 0.5 ms per query.
+
+### Before / after (Jetson, median / p90 ms, 100 / 100 / 56 queries)
+
+| row | Spires submap | Spires scan | KITTI 07 scan |
+|---|---|---|---|
+| BEVPlace++ | 115.0 / 220.7 | 90.3 / 197.6 | 103.0 / 212.0 |
+| before: GPU engine | 111.5 / 259.8 | 60.3 / 128.2 | 30.7 / 102.3 |
+| sched 4 only | 112.1 / 230.0 | - | - |
+| C++ engine | 55.4 / 123.1 | 28.4 / 71.7 | 12.7 / 13.4 |
+| C++ engine + sched 4 | 55.7 / 123.9 | 28.8 / 76.9 | 12.9 / 13.7 |
+| **C++ engine + sched 4 + overlap** | **53.5 / 119.6** | **25.5 / 70.0** | **12.8 / 13.4** |
+
+Stages of the last row (median): submap front-end 29.5, engine 20.1, decision 2.5; scan 11.7 / 11.0 / 2.4;
+KITTI 6.3 / 6.3 / 0.
+
+- The C++ engine is the large gain: engine 75 to 20 ms (submap), 42 to 11 ms (scan), 24 to 6.3 ms (KITTI).
+- Overlap: front-end -3.3 ms (submap and scan). `sched 4`: no gain on the full sets (the shorter tail of a 30-query
+  test did not repeat).
+- Our chain against BEVPlace++ on the Jetson: 2.1x (submap), 3.5x (scan), 8.0x (KITTI) faster at the median.
+
+Same answers: every option row gives the answers of the Jetson base row (100 / 100 / 56 of 100 / 100 / 56); against
+the workstation as in the first part (89 / 99 / 56 equal, the rest at the same place, 1 mm to 11 cm, from the
+front-end positions on the two devices).
+
+Workstation, one run of the same options (load average 5.7-9.4 of 16, shared GPU lock, C++ engine 3 threads by the
+workstation rule): C++ engine + sched 4 + overlap 20.6 / 10.3 / 5.3 ms (slower than the GPU engine there); GPU
+engine + sched 4 + overlap 7.3 / 5.3 / 2.6 ms. Every option row: 100 / 100 / 56 answers equal to the workstation
+base run.
+
+### Left (not started)
+
+- The p90 tail (probably GPU time slices of the desktop; a test with the browser and desktop closed).
+- Front-end GPU stages in float64 (`tv_image`, voxel means): float32 would change landmarks (separate row).
+- C++ engine: lookup about 45% of 20 ms; thread count not studied.
+- Corner step on the GPU (OpenCV Harris reproduced bit for bit) to remove the last GPU-host round trip.

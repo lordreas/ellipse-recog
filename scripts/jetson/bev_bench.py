@@ -85,11 +85,18 @@ def cmd_ours(a):
     from ellipse_recog.api import make_method
     meta, z = load(a.set)
     p = json.loads(json.dumps(meta['ours']['params']))
-    m = make_method(meta['ours']['method'], p)
+    name = meta['ours']['method']
+    if a.overlap and p['live_frontend'].get('topview'):     # option: corner step on the host beside the object stages
+        p['live_frontend']['overlap'] = True
+    if a.engine == 'cpu':                        # option: the plain C++ engine (ours_cpu), same values
+        name = 'ours_cpu'
+        p.pop('member_cap', None)                # GPU table room only
+        p['cpu'] = dict(threads=a.threads)
+    m = make_method(name, p)
     m.load_map(WORK / meta['ours']['wd'])
     load0 = os.getloadavg()
     rows = []
-    for i, name in enumerate(meta['names']):
+    for i, name in enumerate(meta['names'][:a.limit or None]):
         scans, T, R = scans_of(z, i)
         ts = []
         for rep in range(a.reps + 1):
@@ -101,8 +108,13 @@ def cmd_ours(a):
                                engine_s=est.timing['backend_s'] - est.timing.get('lmrule_s', 0.0),
                                decision_s=est.timing.get('lmrule_s', 0.0), total_s=t1 - t0))
         r = {k: float(np.median([t[k] for t in ts])) for k in ts[0]}
+        r.update({f'eng_{k}': float(v) for k, v in est.timing.items() if k.endswith('_s')})   # last run, own clocks
         r.update(name=name, est=None if est.T_map_lidar is None else np.asarray(est.T_map_lidar).ravel().tolist())
         rows.append(r)
+    if a.stages:
+        for k in sorted(c for c in rows[0] if c.startswith('eng_')):
+            v = [r_.get(k, 0.0) for r_ in rows]
+            print(f'{k:28s} {1e3 * np.median(v):8.2f} {1e3 * np.quantile(v, .9):8.2f} ms')
     del m
     cp.get_default_memory_pool().free_all_blocks()
     save(f'ours_{a.set}_{a.tag}', rows, ('frontend_s', 'engine_s', 'decision_s', 'total_s'), load0)
@@ -132,7 +144,17 @@ def main():
     ap.add_argument('--tag', default='ws')
     ap.add_argument('--ref', default='ws')
     ap.add_argument('--reps', type=int, default=3)
+    ap.add_argument('--engine', default='gpu', choices=['gpu', 'cpu'])
+    ap.add_argument('--threads', type=int, default=8)
+    ap.add_argument('--sched', type=int, default=None)
+    ap.add_argument('--overlap', action='store_true')
+    ap.add_argument('--stages', action='store_true', help='ours: print the stage times of the last run')
+    ap.add_argument('--limit', type=int, default=0, help='first N queries only (profiles)')
     a = ap.parse_args()
+    if a.sched is not None:                      # option: CUDA wait mode of the context (0 auto, 1 spin, 2 yield, 4 block)
+        import ctypes                            # driver API: flags of the primary context, before its creation
+        cu = ctypes.CDLL('libcuda.so.1')
+        assert cu.cuInit(0) == 0 and cu.cuDevicePrimaryCtxSetFlags_v2(0, a.sched) == 0
     globals()[f'cmd_{a.cmd}'](a)
 
 

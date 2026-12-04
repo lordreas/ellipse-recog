@@ -84,7 +84,10 @@ class OursCpu(OursGpu):
         # warm-up on map objects around the first one (thread pool, buffers), as the GPU methods
         local = xm[np.linalg.norm(xm[:, :2] - xm[0, :2], axis=1) < 50] - xm[0]
         self.backend.run(local)
+        self._load_live()                           # options live_frontend and lmrule (off by default)
+        self._warm_live()
         self._prepare_accept(workdir)
+        self._load_lmrule(workdir)
 
     def run_backend(self, x: np.ndarray) -> dict:
         return self.backend.run(x)

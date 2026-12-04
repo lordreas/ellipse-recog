@@ -526,22 +526,30 @@ class OursGpu(Ours):
         if g['live_extraction']:
             from ..landmarks.base import make_extractor
             self.live = make_extractor('objects_gpu', **self.params['landmark_params'])
-        if self.live_frontend is not None:
-            from ..landmarks.base import make_extractor
-            spec = dict(self.live_frontend)
-            self.live = make_extractor(spec.pop('kind'), **spec)
+        self._load_live()
         self.backend.warmup(compact=bool(g['compact']))
         if self.levels is not None and self.levels.lv['mode'] != 'objcheck':
             self.levels.run(warmup_objects(np.asarray(xm), 500), self.backend.objects)
         self._warm_live()
         self._prepare_accept(workdir)
+        self._load_lmrule(workdir)
+        torch.cuda.empty_cache()        # the load-time scratch back to the shared GPU (no effect on any answer)
+
+    def _load_live(self) -> None:
+        """The extractor of the option ``live_frontend`` (also used by ``ours_cpu``)."""
+        if self.live_frontend is not None:
+            from ..landmarks.base import make_extractor
+            spec = dict(self.live_frontend)
+            self.live = make_extractor(spec.pop('kind'), **spec)
+
+    def _load_lmrule(self, workdir: Path) -> None:
+        """The map grid of the option ``lmrule`` (also used by ``ours_cpu``)."""
         if self.lmrule is not None:
             from ..core.lmrules import load_lookalike
             from ..gpu.lmrule_kernels import LmGrid
             self.lmgrid = LmGrid(self.lmap.xyz, self.lmap.tag, self.lmrule['gate'], self.lmrule['density_radius'])
             if self.lmrule['rule'] == 'lookalike':
                 self.look = load_lookalike(workdir, self.lmrule['lookalike_file'])
-        torch.cuda.empty_cache()        # the load-time scratch back to the shared GPU (no effect on any answer)
 
     def _decide_lm(self, res: dict, x: np.ndarray, lm):
         """Decision of the option ``lmrule`` on the top groups (core/lmrules.py): (best group or None, margin, details)."""
