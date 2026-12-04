@@ -1,0 +1,55 @@
+# NCLT scanner values (docs/nclt_diagnosis.md, frozen 2026-12-04 before the second test run): ours_gpu_tri_comb of
+# configs/boreas/kernels_gs.toml with the landmark front-end changed for the HDL-32E (32 rings, 1.33 deg, upside
+# down at 1.2 m). Engine, tuple hash and decision values unchanged.
+[methods.ours_nclt_scanner]
+method = "ours_gpu"
+landmarks = "objects_topview"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+
+[methods.ours_nclt_scanner.gpu]
+decision = "vote"
+tuple = "triple_gravity"
+live_extraction = false
+gpu_memory_gb = 4.0
+lookup = "inplace:fmt=none"
+compact = true
+
+[methods.ours_nclt_scanner.engine]
+take = 8
+vote_dof = "gravity"
+decision = "nfa"
+accept_count = 24.0
+accept_slope = 0.13
+
+[methods.ours_nclt_scanner.engine.extra]
+tuple = "triple_gravity"
+regroup = 1.5
+max_candidates = 4000000
+nfa_local = true
+
+[methods.ours_nclt_scanner.landmark_params.objects]
+max_footprint = 4.0
+min_extent_z = 0.25
+min_points = 4          # car 6
+max_range = 100.0
+link_slope = 0.04       # car 0.012 (0.4 deg rings); 1.33 deg rings
+ground_cell = 1.0       # car 2.0
+
+[methods.ours_nclt_scanner.landmark_params.topview]   # top-view corners, defaults of topview_corners.py
+
+[methods.ours_nclt_scanner.spatial]
+neighborhood_radius = 25.0
+min_span = 4.0
+max_span = 40.0
+hash_radius = 0.8
+fit_radius = 0.5
+verification_radius = 0.8
+min_fraction = 0.15
+min_extra = 4
+
+[methods.ours_nclt_scanner.map_select]
+rule = "cap_random"
+drop = 0.2

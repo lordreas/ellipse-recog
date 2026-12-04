@@ -245,7 +245,8 @@ class Objects(Extractor):
 
     def __init__(self, voxel=0.15, min_height=0.3, max_height=6.0, max_range=60.0, max_footprint=2.0,
                  min_extent_z=0.5, min_points=12, clip=False, clip_model='ViT-B-16', sam_model='facebook/sam-vit-base',
-                 position='centroid', cluster='euclidean', ground='grid', csf=None, min_range=2.5, link_slope=0.012):
+                 position='centroid', cluster='euclidean', ground='grid', csf=None, min_range=2.5, link_slope=0.012,
+                 ground_cell=2.0):
         super().__init__(voxel=voxel, min_height=min_height, max_height=max_height, max_range=max_range,
                          max_footprint=max_footprint, min_extent_z=min_extent_z, min_points=min_points, clip=clip,
                          clip_model=clip_model if clip else None, sam_model=sam_model if clip else None)
@@ -253,6 +254,8 @@ class Objects(Extractor):
             self.params['min_range'] = float(min_range)     # only when changed (docs/spires_e2e.md, hand-held sensor)
         if float(link_slope) != 0.012:             # range slope of the cluster link; 0 for a cloud without a sensor
             self.params['link_slope'] = float(link_slope)   # (TLS tiles, docs/spires_tls_bench.md); stored only when set
+        if float(ground_cell) != 2.0:              # cell of the grid ground (3 x 3 minimum); stored only when set
+            self.params['ground_cell'] = float(ground_cell)     # (docs/nclt_diagnosis.md, sensor at 1.2 m)
         if position != 'centroid':                 # keeps the cache key of the default unchanged
             self.params['position'] = position
         if cluster != 'euclidean':
@@ -282,7 +285,7 @@ class Objects(Extractor):
         sel = (r > P.get('min_range', 2.5)) & (r < P['max_range'])
         p, ring = p[sel], frame.ring[sel]
         csf = P['csf'] if P.get('ground', 'grid') == 'csf' else None
-        h = height_above_cloth(p, **csf) if csf else height_above_ground(p)
+        h = height_above_cloth(p, **csf) if csf else height_above_ground(p, P.get('ground_cell', 2.0))
         ground_z = p[:, 2] - h
         keep = (h > P['min_height']) & (h < P['max_height'])
         if csf and csf['class_threshold'] is not None:      # the library's ground / non-ground split first

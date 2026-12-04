@@ -25,7 +25,7 @@ import data as Dm  # noqa: E402
 import xs as X  # noqa: E402
 from lc_eval import NAMES, classes, fnw, rot_deg, WRONG_M  # noqa: E402
 
-METHODS = ('ours', 'bevplace', 'egonn', 'sc', 'std', 'btc', 'kiss_cpp')
+METHODS = ('ours', 'ours_scanner', 'bevplace', 'egonn', 'sc', 'std', 'btc', 'kiss_cpp')
 NAMES = dict(NAMES, kiss_cpp='KISS-Matcher (C++)', ours='ours (objects, triples)')
 
 
@@ -62,14 +62,14 @@ def score_rows(D, d):
         r1_5, r1_20 = [], []
         for r in d.itertuples():
             c = list(r.cand) if isinstance(r.cand, list) else []
-            if c and method not in ('ours', 'std', 'btc', 'kiss_cpp'):
+            if c and method not in ('ours', 'ours_scanner', 'std', 'btc', 'kiss_cpp'):
                 dc = np.linalg.norm(PM[c[0], :3, 3] - P[r.frame][:3, 3])
             else:
                 dc = r.te
             r1_5.append(dc <= 5.0)
             r1_20.append(dc <= 20.0)
         d['r1_5'], d['r1_20'] = r1_5, r1_20
-    if method == 'ours':
+    if method in ('ours', 'ours_scanner'):
         cnt = pd.to_numeric(d.get('count'), errors='coerce')
         far = pd.to_numeric(d.get('count_far'), errors='coerce').fillna(0)
         nfa = pd.to_numeric(d.get('log10_nfa'), errors='coerce')
@@ -111,7 +111,7 @@ def cmd_thresholds(a):
         if not runs:
             continue
         bad = pd.concat([r.loc[r['acc'] & ((r['kind'] != 'lc') | (r['te'] > WRONG_M)), 'sc'] for r in runs])
-        if m == 'ours':
+        if m in ('ours', 'ours_scanner'):
             thr = None if not len(bad) else float(bad.max())
         else:
             thr = float(bad.max()) if len(bad) else -np.inf

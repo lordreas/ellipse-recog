@@ -11,7 +11,7 @@ if [ "$phase" = dev ]; then q="2012-05-26,2012-08-20"; gmode=shared
 else q="2012-02-04,2012-03-17,2012-06-15,2012-09-28,2012-11-16,2013-02-23"; gmode=exclusive; fi
 for m in ${METHODS:-ours sc bevplace egonn std btc}; do
   case "$m" in
-    ours|bevplace) mode=$gmode; envs=() ;;
+    ours|ours_scanner|bevplace) mode=$gmode; envs=() ;;
     egonn) mode=$gmode; envs=(PY=$W/env/me_gpu/bin/python EGONN_DEVICE=cuda EGONN_GROUND=-0.1) ;;
     *) mode=cpu; envs=() ;;
   esac

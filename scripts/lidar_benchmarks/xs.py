@@ -29,6 +29,7 @@ import data as Dm  # noqa: E402
 import lc as L  # noqa: E402
 
 SUB = 10
+SCANNER = Dm.REPO / 'configs' / 'lidar_benchmarks' / 'nclt_scanner.toml'
 
 
 def out_root(data: str) -> Path:
@@ -133,15 +134,22 @@ def run(a):
         o.parent.mkdir(parents=True, exist_ok=True)
     entries = np.arange(DM.n(mseq)) if mdata == 'kitti' else DM.sampled(mseq)
     t0 = time.perf_counter()
-    if a.method == 'ours':
-        m = L.OursLC('cuda')
-        if mdata == 'kitti':                                        # control: the last block map of part A
+    if a.method in ('ours', 'ours_scanner'):
+        # ours_scanner: the scanner values of docs/nclt_diagnosis.md (processor front-end, no live_frontend; its own
+        # maps, the control map: the 2 m keyframes of KITTI 00 with the same values)
+        sc = a.method == 'ours_scanner'
+        m = L.OursLC('cpu', SCANNER, 'ours_nclt_scanner') if sc else L.OursLC('cuda')
+        if mdata == 'kitti' and sc:
+            kf = Dm.keyframes(DM.poses(mseq), np.arange(DM.n(mseq)), 2.0)
+            wd = out_root(a.data) / 'maps' / a.method / f'scanner_control_{mdata}{mseq}' / 'map'
+            nkf = len(kf)
+        elif mdata == 'kitti':                                        # control: the last block map of part A
             b = (DM.n(mseq) + L.BLOCK - 1) // L.BLOCK - 1
             wd = mroot / 'maps' / 'ours' / f'{mseq}_b{b:03d}' / 'map'
             nkf = None
         else:
             kf = Dm.keyframes(DM.poses(mseq), np.arange(DM.n(mseq)), 2.0)
-            wd = mroot / 'maps' / 'ours' / mseq / 'map'
+            wd = mroot / 'maps' / a.method / (f'scanner_{mseq}' if sc else mseq) / 'map'
             nkf = len(kf)
         if not (wd / '.built').exists():
             m.build(DM, mseq, kf, wd)

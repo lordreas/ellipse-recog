@@ -366,10 +366,10 @@ class OursLC:
     """ours_gpu_tri_comb (kernels_gs.toml), objects front-end; frontend 'cuda': the query objects from objects_cuda
     (option live_frontend), the map from the processor landmark cache (the same objects, docs/runtime_cuda.md)."""
 
-    def __init__(self, frontend: str):
+    def __init__(self, frontend: str, config: Path | None = None, name: str = 'ours_gpu_tri_comb'):
         import tomllib
         from ellipse_recog.api import make_method
-        p = dict(tomllib.loads(CONFIG.read_text())['methods']['ours_gpu_tri_comb'])
+        p = dict(tomllib.loads((config or CONFIG).read_text())['methods'][name])
         if frontend == 'cuda':
             p['live_frontend'] = dict(kind='frontend_cuda', objects=dict(p['landmark_params']))
         self.m = make_method(p.pop('method'), p)
