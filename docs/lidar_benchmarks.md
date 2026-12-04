@@ -212,6 +212,32 @@ plus a map rebuild every 100 frames.
 - **Ours on NCLT** finds 22% of the development queries (BEVPlace++ 70%) with the frozen car values; no value was
   changed (the lead's rule: our method stays as frozen).
 
+### C.3 Results (test sessions against 2012-01-15; run 2026-12-04, each session once per method, exclusive GPU lock)
+
+Queries one per 1 m: 4,976 / 5,228 / 3,635 / 5,000 / 4,392 / 4,739 (27,970) for 2012-02-04 / 03-17 / 06-15 / 09-28 /
+11-16 / 2013-02-23. Found = within 2 m and 5 deg at the frozen thresholds of C.2; recall@1 at 5 m over the queries with
+a map entry within 5 m (ranked methods: the first candidate; ours, STD, BTC: the accepted answer). Control: every 10th
+query against the KITTI 00 map.
+
+| Method | Found per session | Found, sum (of 27,970) | Near | Wrong place | Control answers | Recall@1 at 5 m per session |
+|---|---|---|---|---|---|---|
+| Ours | 1,706 / 1,728 / 725 / 770 / 688 / 1,059 | 6,676 | 93 | 0 | 0 of 2,799 | 34.9 / 34.2 / 23.5 / 17.7 / 21.1 / 26.1 |
+| BEVPlace++ | 4,125 / 4,239 / 2,523 / 3,229 / 2,546 / 3,210 | **19,872** | 355 | 9 | 0 | 95.6 / 93.3 / 92.2 / 90.0 / 91.0 / 90.3 |
+| EgoNN | 1,802 / 1,718 / 285 / 417 / 493 / 487 | 5,202 | 79 | 2 | 0 | 92.8 / 87.5 / 74.6 / 70.5 / 78.2 / 83.0 |
+| Scan Context | 0 (threshold 1.0, C.2) | 0 | 0 | 0 | 0 | 72.4 / 59.1 / 58.0 / 55.2 / 49.1 / 72.7 |
+| STD (key frames, 2 m map) | 10 / 38 / 9 / 6 / 1 / 0 | 64 | 2 | 0 | 0 | 16.3 / 16.2 / 5.8 / 5.4 / 7.2 / 7.5 |
+| BTC (key frames, 2 m map) | 72 / 107 / 14 / 14 / 14 / 7 | 228 | 5 | 0 | 0 | 12.0 / 12.6 / 2.7 / 2.7 / 2.8 / 5.2 |
+
+BEVPlace++ Table IV (recall@1): 95.3 / 94.2 / 90.2 / 88.9 / 91.3 / 87.8; our run reproduces it (within 2.5 points).
+Median error of the found answers: ours 0.14-0.23 m, 1.4-2.3 deg; BEVPlace++ 0.20-0.27 m, 1.4-2.1 deg. Median ms per
+query: ours 3.6-4.2 (GPU front-end and engine), BEVPlace++ 13.1-13.6, EgoNN 23.0-25.7, Scan Context 3.9-4.2, STD
+80-104, BTC 28-43 (native call; the key frame odometry not counted). Full table:
+`data/work/demos/lidar_benchmarks/nclt_xs/tables.md`.
+
+Reading: on NCLT ours finds a third of what BEVPlace++ finds (6,676 against 19,872), with no wrong place and no control
+answer (BEVPlace++ 9 wrong places). The HDL-32E mounted upside down at 1.2 m on a Segway, campus and indoor parts,
+gives few of the objects our car values detect; the frozen values were not changed (C.2).
+
 ## D. Map-size study (proposal, not run)
 
 - **Design** (as the 500 km distractor test of [cross_dataset.md](cross_dataset.md)): a fixed query sample (1,000
