@@ -322,17 +322,103 @@ def control(a):
     (ROOT / a.tag / 'control.json').write_text(json.dumps(r, indent=1))
 
 
+def stats(a):
+    """Detector statistics at the true pose (evaluation quantity, round 11 of docs/spires_tls_bench.md) per session:
+    sigma = median offset of the pairs within 1 m / 1.538 (objects, 3-D) or / 1.177 (corners, 2-D); p_d = (share
+    within 3 sigma - clutter share) / (1 - clutter share), clutter share at the 20 false poses of ``found_again``."""
+    from scipy.spatial import cKDTree
+    D = Dm.dataset('nclt')
+    m = method(json.loads(a.set))
+    ex = m.extract
+    z = np.load(ROOT / a.tag / 'map' / 'landmarks.npz')
+    trees = {}
+    for t, two in ((0, False), (1, True)):
+        x = z['xyz'][z['tag'] == t].astype(float)
+        trees[t] = cKDTree(x[:, :2] if two else x)
+    rng = np.random.default_rng(0)
+    out = {}
+    for s, qs in sample(D).items():
+        d = {0: [], 1: []}
+        f = {0: [], 1: []}
+        for i in qs:
+            lm = ex(L._frame(D.uid(s, i), D.scan(s, int(i))))
+            T = D.poses(s)[i]
+            for t, two in ((0, False), (1, True)):
+                q = np.asarray(lm.xyz, float)[np.asarray(lm.tag) == t]
+                if not len(q):
+                    continue
+                w = q @ T[:3, :3].T + T[:3, 3]
+                d[t].append(trees[t].query(w[:, :2] if two else w)[0])
+                for _ in range(5):
+                    th, r, ph = rng.uniform(0, 2 * np.pi), rng.uniform(3, 20), rng.uniform(0, 2 * np.pi)
+                    Rz = np.array([[np.cos(th), -np.sin(th), 0], [np.sin(th), np.cos(th), 0], [0, 0, 1]])
+                    w2 = q @ (T[:3, :3] @ Rz).T + T[:3, 3] + np.array([r * np.cos(ph), r * np.sin(ph), 0])
+                    f[t].append(trees[t].query(w2[:, :2] if two else w2)[0])
+        res = {}
+        for t, name, k in ((0, 'objects', 1.538), (1, 'corners', 1.177)):
+            dd, ff = np.concatenate(d[t]), np.concatenate(f[t])
+            sig = float(np.median(dd[dd <= 1.0]) / k)
+            share, clut = float(np.mean(dd <= 3 * sig)), float(np.mean(ff <= 3 * sig))
+            res[name] = dict(sigma=round(sig, 3), p_d=round((share - clut) / (1 - clut), 3), two_d=bool(t),
+                             share=round(share, 3), clutter=round(clut, 3))
+        out[s] = res
+    print(json.dumps(out), flush=True)
+    (ROOT / a.tag / 'stats.json').write_text(json.dumps(out, indent=1))
+
+
+def lmrun(a):
+    """All queries (1 m rule) of --qseqs and every 10th against a KITTI 00 map; the debug of option lmrule stored
+    (score per top group, pick, positions, margin) so that thresholds are applied after the run."""
+    D, K = Dm.dataset('nclt'), Dm.dataset('kitti')
+    m = method(json.loads(a.set))
+    out = ROOT / a.tag
+    out.mkdir(parents=True, exist_ok=True)
+    (out / 'config.json').write_text(json.dumps(dict(set=json.loads(a.set)), indent=1))
+    qs = {s: D.sampled(s) for s in a.qseqs.split(',')}
+
+    def one(f, s, i):
+        est = m.localize(L._frame(D.uid(s, i), D.scan(s, int(i))), None)
+        d = est.debug
+        r = dict(seq=s, frame=int(i), est=None if est.T_map_lidar is None else np.asarray(est.T_map_lidar).ravel()
+                 .tolist(), vote_t=np.asarray(d['group_t'])[:1].tolist() if 'group_t' in d else [],
+                 vote_yaw=np.asarray(d['group_yaw'])[:1].tolist() if 'group_yaw' in d else [])
+        if 'lm_score' in d:
+            r.update(score=np.asarray(d['lm_score']).tolist(), pick=int(d['lm_pick']), margin=float(d['lm_margin']),
+                     t=np.asarray(d['lm_t']).tolist())
+        f.write(json.dumps(r) + '\n')
+    for kind in ('own', 'control'):
+        name = f'{"_".join(qs)}_{kind}.jsonl'
+        if (out / name).exists():
+            continue
+        if kind == 'own':
+            wd = out / 'map'
+            if not (wd / '.built').exists():
+                build(m, D, D.MAP, Dm.keyframes(D.poses(D.MAP), np.arange(D.n(D.MAP)), 2.0), wd, 1)
+        else:
+            wd = out / f'control_kitti00_{a.tag}' / 'map'
+            if not (wd / '.built').exists():
+                build(m, K, '00', Dm.keyframes(K.poses('00'), np.arange(K.n('00')), 2.0), wd, 1)
+        m.load_map(wd)
+        with open(out / (name + '.part'), 'w') as f:
+            for s, q in qs.items():
+                for i in (q if kind == 'own' else q[::10]):
+                    one(f, s, i)
+        (out / (name + '.part')).rename(out / name)
+        print(kind, 'done', flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['run', 'kitti', 'control', 'overlay', 'metrics'])
+    ap.add_argument('cmd', choices=['run', 'kitti', 'control', 'overlay', 'metrics', 'stats', 'lmrun'])
     ap.add_argument('--tag', default='car')
     ap.add_argument('--set', default='')
     ap.add_argument('--submap', type=int, default=1)
+    ap.add_argument('--qseqs', default='2012-05-26,2012-08-20')
     a = ap.parse_args()
     if a.cmd == 'metrics':
         print(json.dumps(metrics(Dm.dataset('nclt'), ROOT / a.tag)))
         return
-    dict(run=run, kitti=kitti, control=control, overlay=overlay)[a.cmd](a)
+    dict(run=run, kitti=kitti, control=control, overlay=overlay, stats=stats, lmrun=lmrun)[a.cmd](a)
 
 
 if __name__ == '__main__':

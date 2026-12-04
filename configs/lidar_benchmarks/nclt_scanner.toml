@@ -53,3 +53,10 @@ min_extra = 4
 [methods.ours_nclt_scanner.map_select]
 rule = "cap_random"
 drop = 0.2
+
+# Follow-up (docs/nclt_diagnosis.md), frozen before the spare-session run: merged on ours_nclt_scanner, engine.groups
+# = 50 and the option lmrule, rule llr of round 11 (core/lmrules.py); detector statistics measured at the true pose
+# on development session 2012-08-20. Leave-one-session-out passed (0 wrong places, 0 control answers).
+[rows.llr_scanner]
+engine = { groups = 50 }
+lmrule = { rule = "llr", pick = "b", eps = 1e-4, types = ["objects", "corners"], stats = { objects = { sigma = 0.342, p_d = 0.448, two_d = false }, corners = { sigma = 0.230, p_d = 0.712, two_d = true } } }
