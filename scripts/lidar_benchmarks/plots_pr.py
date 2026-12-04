@@ -93,11 +93,55 @@ def finish(ax, fig, title, name):
 def order(ms):
     return [m for m in ms if not m.startswith('ours')] + [m for m in ms if m.startswith('ours')]
 
+# ---- two definitions per benchmark ------------------------------------------------------------------------------------
+# place: true positive = the answer (ours: the first hypothesis) within the place distance; the curve of the scripts.
+# pose:  true positive = the answer pose within 2 m and 5 deg ("found" of the tables); only rows with a pose.
+# Both: recall over the positives of the benchmark; a right answer to a query without a positive is not counted.
+ROWS = []
+
+
+class Bench:
+    def __init__(self, title, name, place_m=5):
+        self.title, self.name, self.place_m = title, name, place_m
+        self.fp, self.ap = plt.subplots(figsize=(5.5, 5))
+        self.fq, self.aq = plt.subplots(figsize=(5.5, 5))
+
+    def add(self, key, s, ok_place, ok_pose, pos, has_pose, acc, n_pos, found_table, ls='-'):
+        """s: swept score (nan = not answered); acc: answered at the frozen operating point."""
+        s = np.asarray(s, float)
+        for mode, ok, ax in (('place', ok_place, self.ap), ('pose', ok_pose, self.aq)):
+            ok = np.asarray(ok, bool)
+            keep = ~(ok & ~pos)
+            if mode == 'pose':
+                keep = keep & has_pose
+            rec, prec = curve(s[keep], ok[keep], n_pos)
+            r, p, n = op(acc & keep, ok, n_pos)
+            trace(ax, key, rec, prec, r, p, ls)
+            ROWS.append((self.name if mode == 'place' else self.name + '_pose', LAB.get(key, key), n_pos,
+                         int((acc & keep & ok).sum()), n, found_table))
+
+    def finish(self):
+        finish(self.ap, self.fp, f'{self.title}, place within {self.place_m} m', self.name)
+        finish(self.aq, self.fq, f'{self.title}, pose within 2 m and 5 deg', self.name + '_pose')
+
+
+def pose_ok(d):
+    return ((d['te'] <= 2.0) & (d['re'] <= 5.0)).to_numpy(bool)
+
+
+def common_rows(d, m, thr, ok, pos):
+    t = thr[m]['threshold']
+    ours = m.startswith('ours')
+    acc = d['acc'].to_numpy(bool) & (True if t is None else (d['sc'] > t).to_numpy())
+    s = np.where(d['acc'].to_numpy() | ours, d['sc'].to_numpy(float), np.nan)
+    return dict(s=s, ok_place=ok, ok_pose=pose_ok(d), pos=pos, has_pose=d['est'].notna().to_numpy(bool),
+                acc=acc, n_pos=int(pos.sum()), found_table=int((acc & pose_ok(d)).sum()))
+
 
 # ---- stage 1 KITTI (scripts/kitti_baselines/eval_kitti.py) ------------------------------------------------------------
 def kitti_stage1():
     thr = json.loads(EK.THR.read_text())
-    fig, ax = plt.subplots(figsize=(5.5, 5))
+    B = Bench('KITTI global localisation', 'pr_kitti_stage1')
     for m in order(list(EK.METHODS)):
         ds = [EK.load(m, s, 'own') for s in K.TEST]
         ds = [EK.score_rows(d) for d in ds if d is not None]
@@ -105,15 +149,8 @@ def kitti_stage1():
             continue
         d = pd.concat(ds, ignore_index=True)
         ok = (d['top_ok'] if m == 'ours' else d['te'] <= EK.POS_M).to_numpy(bool)
-        pos = d['pos'].to_numpy(bool)
-        sel = np.isfinite(d['sc'].to_numpy(float)) & (d['acc'].to_numpy() | (m == 'ours')) & ~(ok & ~pos)
-        n_pos = int(pos.sum())
-        rec, prec = curve(d['sc'].to_numpy(float)[sel], ok[sel], n_pos)
-        t = thr[m]['threshold']
-        acc = d['acc'].to_numpy(bool) & (True if t is None else (d['sc'] > t).to_numpy()) & ~(ok & ~pos)
-        r, p, _ = op(acc, ok, n_pos)
-        trace(ax, m, rec, prec, r, p)
-    finish(ax, fig, 'KITTI global localisation (stage 1)', 'pr_kitti_stage1')
+        B.add(m, **common_rows(d, m, thr, ok, d['pos'].to_numpy(bool)))
+    B.finish()
 
 
 # ---- stage 2 loop closure (lc_eval.py) --------------------------------------------------------------------------------
@@ -121,23 +158,15 @@ def loop_closure(data, title, name):
     D = Dm.dataset(data)
     root = L.out_root(data)
     thr = json.loads(LE.thr_file(root).read_text())
-    fig, ax = plt.subplots(figsize=(5.5, 5))
+    B = Bench(title, name, 3 if data == 'mulran' else 5)
     for m in order(list(LE.METHODS)):
         ds = [LE.load(root, m, s, 'lc', 'main') for s in LE.test_seqs(D)]
         ds = [LE.score_rows(D, d) for d in ds if d is not None]
         if not ds:
             continue
         d = pd.concat(ds, ignore_index=True)
-        ok = d['top_ok'].to_numpy(bool)
-        pos = d['pos'].to_numpy(bool)
-        sel = np.isfinite(d['sc'].to_numpy(float)) & (d['acc'].to_numpy() | m.startswith('ours')) & ~(ok & ~pos)
-        n_pos = int(pos.sum())
-        rec, prec = curve(d['sc'].to_numpy(float)[sel], ok[sel], n_pos)
-        t = thr[m]['threshold']
-        acc = d['acc'].to_numpy(bool) & (True if t is None else (d['sc'] > t).to_numpy()) & ~(ok & ~pos)
-        r, p, _ = op(acc, ok, n_pos)
-        trace(ax, m, rec, prec, r, p)
-    finish(ax, fig, title, name)
+        B.add(m, **common_rows(d, m, thr, d['top_ok'].to_numpy(bool), d['pos'].to_numpy(bool)))
+    B.finish()
 
 
 # ---- stage 2 multi-session (xs_eval.py rows; the curve definition of stage 1) -----------------------------------------
@@ -145,7 +174,7 @@ def multi_session(data, title, name, methods):
     D = Dm.dataset(data)
     root = X.out_root(data)
     thr = json.loads(XE.thr_file(root).read_text())
-    fig, ax = plt.subplots(figsize=(5.5, 5))
+    B = Bench(title, name)
     for m in order(methods):
         ds = [XE.load(root, m, s, 'own') for _, s in XE.test_pairs(D)]
         ds = [XE.score_rows(D, d) for d in ds if d is not None]
@@ -159,15 +188,8 @@ def multi_session(data, title, name, methods):
                            for r in d.itertuples()], bool)
         else:
             ok = (d['te'] <= 5.0).to_numpy(bool)
-        pos = d['pos5'].to_numpy(bool)
-        sel = np.isfinite(d['sc'].to_numpy(float)) & (d['acc'].to_numpy() | m.startswith('ours')) & ~(ok & ~pos)
-        n_pos = int(pos.sum())
-        rec, prec = curve(d['sc'].to_numpy(float)[sel], ok[sel], n_pos)
-        t = thr[m]['threshold']
-        acc = d['acc'].to_numpy(bool) & (True if t is None else (d['sc'] > t).to_numpy()) & ~(ok & ~pos)
-        r, p, _ = op(acc, ok, n_pos)
-        trace(ax, m, rec, prec, r, p)
-    finish(ax, fig, title, name)
+        B.add(m, **common_rows(d, m, thr, ok, d['pos5'].to_numpy(bool)))
+    B.finish()
 
 
 # ---- Oxford Spires (scripts/spires_baselines/evaluate.py, eval_fair.py) ----------------------------------------------
@@ -185,7 +207,8 @@ def spires(split):
     import evaluate as E
     thr = json.loads(E.THR.read_text())
     rows = lambda p: pd.DataFrame([json.loads(x) for x in p.read_text().splitlines() if x.strip()])  # noqa: E731
-    fig, ax = plt.subplots(figsize=(5.5, 5))
+    B = Bench('Oxford Spires validation' if split == 'val' else 'Oxford Spires unseen site',
+              'pr_spires_val' if split == 'val' else 'pr_spires_fair')
     for m in SP_ROWS:
         t = thr[f'{m}_sub']['threshold']
         if split == 'val':
@@ -193,44 +216,53 @@ def spires(split):
         else:
             own = E.score_rows(rows(C.RUNS / 'fair' / f'{m}_sub_own_vs_{C.FAIR_SITE}.jsonl'))
             ctl = [E.score_rows(rows(C.RUNS / 'fair' / f'{m}_sub_own_vs_{s}.jsonl')) for s in SP_DEV]
+        n_c = sum(len(d) for d in ctl)
         s = np.r_[np.where(own['has'], own['score'], np.nan),
                   *[np.where(d['has'], d['score'], np.nan) for d in ctl]].astype(float)
-        ok = np.r_[(own['te'] <= E.PLACE_M).to_numpy(), np.zeros(sum(len(d) for d in ctl), bool)]
-        _, prec, rec, _ = E.pr_curve(s, ok, len(own))
+        okp = np.r_[(own['te'] <= E.PLACE_M).to_numpy(), np.zeros(n_c, bool)]
+        okq = np.r_[pose_ok(own), np.zeros(n_c, bool)]
         acc = np.r_[*[(d['has'] & (d['score'] > t)).to_numpy(bool) for d in (own, *ctl)]]
-        r, p, _ = op(acc, ok, len(own))
+        has = np.r_[*[d['has'].to_numpy(bool) for d in (own, *ctl)]]
         LAB[m] = sp_label(m)
-        trace(ax, m, rec, prec, r, p, ls='--' if m.endswith('_ft') else '-')
-    # ours
+        B.add(m, s, okp, okq, np.r_[np.ones(len(own), bool), np.zeros(n_c, bool)], has, acc, len(own),
+              int((acc & okq).sum()), ls='--' if m.endswith('_ft') else '-')
     if split == 'val':
-        f = E.ours_frame('val', 'sub')
+        f = E.ours_frame('val', 'sub')           # keeps no pose error: no trace of ours in the pose figure
         own = (f['form'] == 'own').to_numpy()
-        s, ok = f['score'].to_numpy(float), (f['correct'] & own).to_numpy(bool)
+        s, okp = f['score'].to_numpy(float), (f['correct'] & own).to_numpy(bool)
         acc = f['accepted'].to_numpy(bool)
-        n_pos = int(own.sum())
+        okq, has, ft = np.zeros(len(f), bool), np.zeros(len(f), bool), None
     else:
         F = C.BENCH / 'fair'
         z = np.load(F / 'truth.npz', allow_pickle=True)
         T = dict(zip(z['uid'], z['T']))
         parts = [pd.read_pickle(F / 'hyps_C_own.pkl')] + [pd.read_pickle(F / f'hyps_C_on_{x}.pkl') for x in SP_DEV]
-        s, ok, acc = [], [], []
+        s, okp, okq, acc = [], [], [], []
         for i, d in enumerate(parts):
             cnt = np.array([c[0] if len(c) else np.nan for c in d['count']], float)
             far = pd.to_numeric(d['count_far'], errors='coerce').fillna(0).to_numpy()
             nfa = pd.to_numeric(d['log10_nfa'], errors='coerce').to_numpy()
             s.append(np.where((cnt > 0) & (nfa < -2), cnt / np.maximum(far, 1), np.nan))
-            ok.append(np.array([i == 0 and len(r.t) > 0 and np.linalg.norm(np.asarray(r.t[0]) - T[r.uid][:3, 3]) <= 5
-                                for r in d.itertuples()], bool))
+            ep, eq = [], []
+            for r in d.itertuples():
+                if i or not len(r.t):
+                    ep.append(False)
+                    eq.append(False)
+                    continue
+                Tg = T[r.uid]
+                te = np.linalg.norm(np.asarray(r.t[0]) - Tg[:3, 3])
+                Rq = np.asarray(r.R[0]) @ np.asarray(r.Rlev)     # hypothesis rotation applied to the levelled query
+                ep.append(te <= 5.0)
+                eq.append(te <= 2.0 and LE.rot_deg(Rq.T @ Tg[:3, :3]) <= 5.0)
+            okp.append(np.array(ep, bool))
+            okq.append(np.array(eq, bool))
             acc.append(d['accepted'].to_numpy(bool))
-        s, ok, acc = np.concatenate(s), np.concatenate(ok), np.concatenate(acc)
-        n_pos = len(parts[0])
-    rec, prec = curve(s, ok, n_pos)
-    r, p, _ = op(acc, ok, n_pos)
-    trace(ax, 'ours', rec, prec, r, p)
-    if split == 'val':
-        finish(ax, fig, 'Oxford Spires validation (submaps)', 'pr_spires_val')
-    else:
-        finish(ax, fig, 'Oxford Spires unseen site, Bodleian Library (submaps)', 'pr_spires_fair')
+        s, okp, okq, acc = map(np.concatenate, (s, okp, okq, acc))
+        has = np.isfinite(s)
+        own = np.r_[np.ones(len(parts[0]), bool), np.zeros(len(s) - len(parts[0]), bool)]
+        ft = int((acc & okq).sum())
+    B.add('ours', s, okp, okq, own, has, acc, int(own.sum()), ft)
+    B.finish()
 
 
 def main():
@@ -250,6 +282,11 @@ def main():
     if 'nclt' in which:
         multi_session('nclt', 'NCLT across sessions', 'pr_nclt',
                       ['ours', 'ours_scanner', 'bevplace', 'egonn', 'sc', 'std', 'btc'])
+    out = ['| Figure | Method | Positives (recall denominator) | True positives at the marker | Answers at the marker | '
+           'Found (2 m, 5 deg, every query) at the frozen point |', '|---|---|---|---|---|---|']
+    out += [f'| {a} | {b} | {c:,} | {d:,} | {e:,} | {"-" if f is None else f"{f:,}"} |' for a, b, c, d, e, f in ROWS]
+    (FIG / 'pr_markers.md').write_text('\n'.join(out) + '\n')
+    print('\n'.join(out))
 
 
 if __name__ == '__main__':
