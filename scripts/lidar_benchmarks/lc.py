@@ -407,8 +407,22 @@ class OursLC:
                     count=_num(d.get('count')) if 'count' in d else _text(d.get('text', ''), 'count'),
                     count_far=_num(d.get('count_far')), log10_nfa=_num(d.get('log10_nfa')),
                     top_t=None if gt is None or not len(gt) else [float(v) for v in np.asarray(gt)[0]],
+                    top_yaw=float(d['group_yaw'][0]) if 'group_yaw' in d and len(d['group_yaw']) else None,
+                    n_lm=int(d['n']) if 'n' in d else None,
+                    lm_score=np.asarray(d['lm_score']).tolist() if 'lm_score' in d else None,
+                    lm_pick=int(d['lm_pick']) if 'lm_pick' in d else None,
+                    lm_margin=float(d['lm_margin']) if 'lm_margin' in d else None,
                     t_desc=tm.get('frontend_s'), t_pose=tm.get('backend_s'),
                     timing={k: float(v) for k, v in tm.items() if np.isscalar(v)})
+
+
+UNIFIED = Dm.REPO / 'configs' / 'lidar_benchmarks' / 'unified.toml'
+
+
+def unified(method, data):
+    """Unified method U (docs/unified_method.md): ours_u = objects + top-view corners, ours_uo = objects only; the
+    sensor values of the data set (car: KITTI, MulRan)."""
+    return OursLC('cpu', UNIFIED, f'{method}_car')
 
 
 def block_limit(D, seq, b):
@@ -420,7 +434,7 @@ def block_limit(D, seq, b):
     return int(np.searchsorted(t, t[BLOCK * b] - EXCL_S, 'left'))
 
 
-def block_map(D, root, seq, b, frontend_m, cost, prev=None):
+def block_map(D, root, seq, b, frontend_m, cost, prev=None, method='ours'):
     """The map of block b: the 2 m keyframes of frames [0, block_limit); the previous block's map when the keyframes
     are the same (``prev`` = (wd, keyframes))."""
     P = D.poses(seq)
@@ -430,7 +444,7 @@ def block_map(D, root, seq, b, frontend_m, cost, prev=None):
     kf = Dm.keyframes(P, np.arange(lim))
     if prev is not None and prev[1] == len(kf):
         return prev
-    wd = root / 'maps' / 'ours' / f'{seq}_b{b:03d}' / 'map'
+    wd = root / 'maps' / method / (f'{seq}_b{b:03d}' if method == 'ours' else f'{method}_{seq}_b{b:03d}') / 'map'
     if (wd / '.empty').exists():
         return None, len(kf)
     if not (wd / '.built').exists():
@@ -444,7 +458,7 @@ def block_map(D, root, seq, b, frontend_m, cost, prev=None):
 
 def run_ours(a, D, root):
     sys.path.insert(0, str(Dm.REPO / 'scripts' / 'kitti_baselines'))
-    m = OursLC(a.frontend)
+    m = OursLC(a.frontend) if a.method == 'ours' else unified(a.method, D.name)
     n = D.n(a.seq)
     rows, cost = [], []
     if a.kind == 'lc':
@@ -455,7 +469,7 @@ def run_ours(a, D, root):
             frames = np.arange(BLOCK * b, min(n, BLOCK * (b + 1)))
             if qset is not None:
                 frames = np.asarray([i for i in frames if int(i) in qset], int)
-            wd, nkf = prev = block_map(D, root, a.seq, b, m, cost, prev)
+            wd, nkf = prev = block_map(D, root, a.seq, b, m, cost, prev, a.method)
             if wd is not None and wd != loaded:
                 t_load = m.load(wd)
                 loaded = wd
@@ -472,7 +486,7 @@ def run_ours(a, D, root):
     else:
         mseq = D.CONTROL[a.seq]
         nm = D.n(mseq)
-        wd, nkf = block_map(D, root, mseq, (nm + BLOCK - 1) // BLOCK - 1, m, cost)
+        wd, nkf = block_map(D, root, mseq, (nm + BLOCK - 1) // BLOCK - 1, m, cost, None, a.method)
         t_load = m.load(wd)
         for i in np.arange(0, n, 10):
             p = D.scan(a.seq, int(i))
@@ -504,7 +518,7 @@ def main():
     load0 = os.getloadavg()
     t0 = time.perf_counter()
     cost = None
-    if a.method == 'ours':
+    if a.method in ('ours', 'ours_u', 'ours_uo'):
         rows, cost = run_ours(a, D, root)
     elif a.method in ('std', 'btc'):
         rows = run_native(a, D, root)

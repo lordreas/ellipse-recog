@@ -36,7 +36,8 @@ import tls_dense as D  # noqa: E402
 E, B = D.E, D.B
 VARIANTS = {'A': ('objects', 8, False, ''), 'B': ('topview@r03#96', 50, False, '_k50'),
             'C': ('objects+topview@r03', 50, False, '_k50'), 'D': ('objects+topview@r03#64', 50, True, '_k50'),
-            'C8': ('objects+topview@r03', 8, False, '')}
+            'C8': ('objects+topview@r03', 8, False, ''), 'Cs': ('objects+topview@r03', 50, False, '')}
+CLOUD = {'Cs': 'scan'}          # Cs: single scans (v5scan maps of the candidate study; docs/unified_method.md)
 NAMES = {'A': 'A objects, 8', 'B': 'B top-view alone, 50', 'C': 'C objects + top-view, 50',
          'D': 'D growing horizon, 50'}
 FORMS = ('B', 'Bc', 'Bc2')
@@ -58,7 +59,7 @@ def lists(var: str, forms=FORMS) -> pd.DataFrame:
     """One row per query and form: the full list (count, votes, position, heading), labels of the top 5."""
     from ellipse_recog.geometry import pose_errors
     spec, groups, grow, suf = VARIANTS[var]
-    st = D.stem('tune', spec, groups)
+    st = D.stem('tune', spec, groups, CLOUD.get(var, 'sub'))
     tag = '_grow' if grow else ''
     T = B.truth()
     Q = E.queries('tune').set_index('uid')
@@ -97,21 +98,21 @@ def other_mask(q, i, turn: bool):
 
 
 # ---- test 2: landmark counts --------------------------------------------------------------------------------------
-def _map(spec, site):
+def _map(spec, site, cloud='sub'):
     import cand_cover as CC
     from scipy.spatial import cKDTree
-    z = np.load(CC.build_map(spec, site, 'v5sub') / 'landmarks.npz')
+    z = np.load(CC.build_map(spec, site, f'v5{cloud}') / 'landmarks.npz')
     tag = z['tag'] if 'tag' in z.files else np.zeros(len(z['xyz']), np.int8)
     return {int(t): cKDTree(z['xyz'][tag == t]) for t in np.unique(tag)}
 
 
-def _query(spec, grow, r, cache, odo, hz, Q):
+def _query(spec, grow, r, cache, odo, hz, Q, cloud='sub'):
     """Levelled query landmarks and tags (growing horizon: the views moved by the walk odometry)."""
     import cand_cover as CC
 
     def raw(uid):
         if uid not in cache:
-            cache[uid] = CC.lm_raw(spec, 'sub', uid)
+            cache[uid] = CC.lm_raw(spec, cloud, uid)
         return cache[uid]
     pts = [raw(r['uid'])]
     if grow:
@@ -151,10 +152,10 @@ def cmd_score(a):
         if not r['k']:
             continue
         if r['map_site'] not in maps:
-            maps[r['map_site']] = _map(spec, r['map_site'])
+            maps[r['map_site']] = _map(spec, r['map_site'], CLOUD.get(a.variant, 'sub'))
         trees = maps[r['map_site']]
         t0 = time.perf_counter()
-        x, tg = _query(spec, grow, r, cache, odo, hz, QI)
+        x, tg = _query(spec, grow, r, cache, odo, hz, QI, CLOUD.get(a.variant, 'sub'))
         for i in range(min(5, r['k'])):
             R, t = r['R'][i], r['t'][i]
             c = _counts(trees, x, tg, R, t)

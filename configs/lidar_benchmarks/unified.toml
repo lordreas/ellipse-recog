@@ -1,0 +1,35 @@
+# Unified method U (docs/unified_method.md): ours_gpu_tri_comb of configs/boreas/kernels_gs.toml with
+# landmarks = objects + top-view corners in one set, engine.groups = 50 and the decision lmrule test2 (excess count
+# at 0.3 m, pick b). The runs store the test2 score and lead of every query (theta and margin at -1e9: no query
+# refused by the rule); theta and delta are applied after the run (the same decision, docs/unified_method.md).
+# Sensor values: "car" = KITTI and MulRan (64 rings, the frozen car object values); NCLT: nclt_scanner.toml;
+# Spires: configs/spires/lmrules.toml (rows.r3_C). Top-view corners: defaults of topview_corners.py.
+
+[methods.ours_u_car]
+method = "ours_gpu"
+landmarks = "frontend_cuda"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+gpu = { decision = "vote", tuple = "triple_gravity", live_extraction = false, gpu_memory_gb = 4.0, lookup = "inplace:fmt=none", compact = true }
+engine = { take = 8, vote_dof = "gravity", decision = "nfa", accept_count = 24.0, accept_slope = 0.13, groups = 50, extra = { tuple = "triple_gravity", regroup = 1.5, max_candidates = 4000000, nfa_local = true } }
+landmark_params = { objects = { max_footprint = 4.0, min_extent_z = 0.25, min_points = 6, max_range = 100.0 }, topview = {} }
+spatial = { neighborhood_radius = 25.0, min_span = 4.0, max_span = 40.0, hash_radius = 0.8, fit_radius = 0.5, verification_radius = 0.8, min_fraction = 0.15, min_extra = 4 }
+map_select = { rule = "cap_random", drop = 0.2 }
+lmrule = { rule = "test2", pick = "b", radius = 0.3, theta = -1e9, margin = -1e9, types = ["objects", "corners"] }
+
+# ablation: objects only (the same engine, list and rule)
+[methods.ours_uo_car]
+method = "ours_gpu"
+landmarks = "frontend_cuda"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+gpu = { decision = "vote", tuple = "triple_gravity", live_extraction = false, gpu_memory_gb = 4.0, lookup = "inplace:fmt=none", compact = true }
+engine = { take = 8, vote_dof = "gravity", decision = "nfa", accept_count = 24.0, accept_slope = 0.13, groups = 50, extra = { tuple = "triple_gravity", regroup = 1.5, max_candidates = 4000000, nfa_local = true } }
+landmark_params = { objects = { max_footprint = 4.0, min_extent_z = 0.25, min_points = 6, max_range = 100.0 } }
+spatial = { neighborhood_radius = 25.0, min_span = 4.0, max_span = 40.0, hash_radius = 0.8, fit_radius = 0.5, verification_radius = 0.8, min_fraction = 0.15, min_extra = 4 }
+map_select = { rule = "cap_random", drop = 0.2 }
+lmrule = { rule = "test2", pick = "b", radius = 0.3, theta = -1e9, margin = -1e9, types = ["objects"] }
