@@ -75,6 +75,7 @@ class Ours:
     def query(self, p, uid):
         est = self.m.localize(_frame(uid, p), None)
         d = est.debug
+        self._last = d
         gt = d.get('group_t')
         return dict(T=est.T_map_lidar, score=float(est.score) if np.isfinite(est.score) else None, cand=[],
                     count=_num(d.get('count')) if 'count' in d else _text(d.get('text', ''), 'count'),
@@ -149,7 +150,60 @@ class Base:
             self.a.close()
 
 
+class OursU(Ours):
+    """Unified method U (docs/unified_method.md): ours_u_car of configs/lidar_benchmarks/unified.toml; the test2
+    score and lead of every query are stored (the frozen pair is applied after the run). ours_ua: with accumulation
+    (lc.Accum: earlier scans of the drive moved by the scan-to-scan odometry, no ground truth)."""
+
+    def __init__(self, name):
+        import tomllib
+        sys.path.insert(0, str(HERE.parents[1] / 'src'))       # the package of this branch (option lmrule)
+        from ellipse_recog.api import make_method
+        self.name = name
+        cfg = HERE.parents[1] / 'configs' / 'lidar_benchmarks' / 'unified.toml'
+        p = dict(tomllib.loads(cfg.read_text())['methods']['ours_u_car'])
+        self.m = make_method(p.pop('method'), p)
+        self.acc = None
+
+    def query(self, p, uid):
+        r = Ours.query(self, p, uid)
+        return r
+
+    def query_frame(self, seq, i, p, uid):
+        if self.name == 'ours_ua':
+            if self.acc is None or self.acc.seq != seq:
+                sys.path.insert(0, str(HERE.parent / 'lidar_benchmarks'))
+                import data as Dm
+                import lc as L
+                D = Dm.dataset('kitti')
+                self.acc = L.Accum(_Wrap(self), D, seq, L.odometry(D, L.out_root('kitti'), seq))
+            return self.acc.query(int(i), p, uid)
+        return self._query_u(p, uid)
+
+    def _query_u(self, p, uid):
+        r = Ours.query(self, p, uid)
+        d = self._last
+        r.update(top_yaw=float(d['group_yaw'][0]) if 'group_yaw' in d and len(d['group_yaw']) else None,
+                 n_lm=int(d['n']) if 'n' in d else None,
+                 lm_score=np.asarray(d['lm_score']).tolist() if 'lm_score' in d else None,
+                 lm_pick=int(d['lm_pick']) if 'lm_pick' in d else None,
+                 lm_margin=float(d['lm_margin']) if 'lm_margin' in d else None)
+        return r
+
+
+class _Wrap:
+    """The interface of lc.OursLC for lc.Accum (.m and .query)."""
+
+    def __init__(self, o):
+        self.o, self.m = o, o.m
+
+    def query(self, p, uid):
+        return self.o._query_u(p, uid)
+
+
 def make(name):
+    if name in ('ours_u', 'ours_ua'):
+        return OursU(name)
     return Ours() if name == 'ours' else Base(name)
 
 
@@ -173,7 +227,9 @@ def main():
     out.parent.mkdir(parents=True, exist_ok=True)
     m = make(a.method)
     wd = K.OUT / 'maps' / a.method / mseq
-    if a.method == 'ours':      # one folder per map: the landmark-map and engine caches are keyed by the parent folder
+    if a.method in ('ours_u', 'ours_ua'):        # the single-scan maps of U (one folder per map)
+        wd = K.OUT / 'maps' / 'ours_u' / f'u_{mseq}' / 'map'
+    elif a.method == 'ours':      # one folder per map: the landmark-map and engine caches are keyed by the parent folder
         wd = wd / 'map'
     if not (wd / '.built').exists():
         wd.mkdir(parents=True, exist_ok=True)
@@ -193,7 +249,10 @@ def main():
         p = K.scan(a.seq, int(i))
         t1 = time.perf_counter()
         try:
-            r, status = m.query(p, f'kitti{a.seq}_{int(i)}') if a.method == 'ours' else m.query(p, None), 'ok'
+            if a.method in ('ours_u', 'ours_ua'):
+                r, status = m.query_frame(a.seq, int(i), p, f'kitti{a.seq}_{int(i)}'), 'ok'
+            else:
+                r, status = m.query(p, f'kitti{a.seq}_{int(i)}') if a.method == 'ours' else m.query(p, None), 'ok'
         except Exception as e:                                          # recorded per query
             r, status = dict(T=None, score=None, cand=[], error=f'{type(e).__name__}: {e}'[-300:]), 'error'
         wall = time.perf_counter() - t1
