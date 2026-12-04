@@ -11,6 +11,8 @@ mkdir -p "$logs"
 name="$1"; mode="$2"; shift 2
 py="${PY:-$main/.venv/bin/python}"
 cd "$here"
+h=$((10#$(date +%H)))
+if [ -z "${CORES:-}" ] && [ "$h" -ge 8 ] && [ "$h" -lt 20 ]; then CORES=0-3; fi     # day: the user works, 4 cores
 run=("$main/scripts/tools/mem_run.sh" "${MEM_GB:-10}" env -u PYTHONPATH OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}"
      taskset -c "${CORES:-0-5}" "$py" "$@")
 case "$mode" in

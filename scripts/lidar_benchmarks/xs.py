@@ -173,6 +173,8 @@ def run(a):
         def ask(qseq, i, p):
             return m.query(np.asarray(p, np.float64))
     elif a.method in ('std', 'btc'):
+        if mdata == 'nclt':      # 10 GB rule: 6,749 key frames at 1 m need more (KITTI 00: 0.75 GB for 454); 2 m
+            entries = DM.sampled(mseq, 2.0)
         if mdata == 'kitti':
             mpaths = L.keyframe_clouds(DM, mroot, mseq)
         else:
@@ -180,7 +182,7 @@ def run(a):
         lst = Path(tempfile.mkdtemp(prefix='kf-map-')) / 'map_list.txt'
         lst.write_text('\n'.join(mpaths) + '\n')
         t1 = time.perf_counter()
-        r = L.Runner(a.method, 'serve', {}, str(lst))
+        R_ = [L.Runner(a.method, 'serve', {}, str(lst)), 0]
         t_load = time.perf_counter() - t1
         nkf = len(mpaths)
         PM = DM.poses(mseq)
@@ -188,7 +190,15 @@ def run(a):
         qpaths = {}
 
         def ask(qseq, i, p):
-            c, score, T, native_s, ndesc = r.ask(qpaths[qseq][i])
+            # the serve mode keeps about 0.6 MB per query (STD on NCLT: 4.1 GB at READY, 7.3 GB after 5,500 queries):
+            # the runner is restarted (same map, 33 s) when it holds more than 7 GB, so a job stays below 10 GB
+            R_[1] += 1
+            if R_[1] % 250 == 0:
+                for ln in Path(f'/proc/{R_[0].proc.pid}/status').read_text().splitlines():
+                    if ln.startswith('VmRSS:') and int(ln.split()[1]) > 7_000_000:
+                        R_[0].close()
+                        R_[0] = L.Runner(a.method, 'serve', {}, str(lst))
+            c, score, T, native_s, ndesc = R_[0].ask(qpaths[qseq][i])
             est = None if T is None else PM[kf_frame[c]] @ T
             return dict(T=est, score=score, cand=[] if c < 0 else [int(kf_frame[c])], t_native=native_s,
                         descriptors=ndesc)
@@ -231,7 +241,7 @@ def run(a):
         print(f'{a.method} {qseq} {kind}: {len(rows)} queries, {sum(x["est"] is not None for x in rows)} answers, '
               f'median {1e3 * np.median([x["wall_s"] for x in rows]):.1f} ms', flush=True)
     if a.method in ('std', 'btc'):
-        r.close()
+        R_[0].close()
 
 
 def main():

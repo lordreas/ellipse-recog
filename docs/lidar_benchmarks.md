@@ -197,6 +197,21 @@ plus a map rebuild every 100 frames.
   -0.1 m here (ground at about -0.3 m); others as part A. Thresholds at 0 wrong places and 0 control answers on
   2012-05-26 and 2012-08-20; committed before the first test run.
 
+### C.2 Development result and frozen values (2026-12-04, before the first test run)
+
+- **STD / BTC map, change before the test runs**: the 6,749 key frames at 1 m do not fit the 10 GB rule (STD: 4.1 GB
+  for 3,549 key frames at READY, and the serve mode keeps about 0.6 MB per query); the map entries of STD and BTC are
+  one per 2 m (3,549 key frames, the spacing of our keyframes), and the runner restarts with the same map (33 s) when
+  it holds more than 7 GB. The other methods keep the 1 m entries.
+- **Thresholds** (0 wrong places and 0 control answers on 2012-05-26 and 2012-08-20; found / near / wrong in
+  brackets, 11,012 queries): ours its own decision, no threshold (2,458 / 9 / 0); BEVPlace++ 28 inliers
+  (7,737 / 90 / 0); EgoNN 77 inliers (1,139 / 14 / 0); STD 0.8041 (44 / 0 / 0); BTC 0.6544 (90 / 4 / 0); Scan Context
+  1.0, so no answer (0 / 0 / 0): 82 development answers have similarity exactly 1.0 and 40 of them are wrong places
+  (the upstream similarity is the mean cosine over the columns both descriptors fill; the sparse upside-down HDL-32E
+  fills few columns, and a few equal columns give 1.0). Stored in `data/work/demos/lidar_benchmarks/nclt_xs/thresholds.json`.
+- **Ours on NCLT** finds 22% of the development queries (BEVPlace++ 70%) with the frozen car values; no value was
+  changed (the lead's rule: our method stays as frozen).
+
 ## D. Map-size study (proposal, not run)
 
 - **Design** (as the 500 km distractor test of [cross_dataset.md](cross_dataset.md)): a fixed query sample (1,000
