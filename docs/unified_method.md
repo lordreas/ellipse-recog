@@ -277,3 +277,14 @@ Correction (2026-12-05): `u_eval.py nclt_data` read the landmark cache only from
 the shared cache and stops when a query has no cache entry. The share-form NCLT numbers of step 3 in this document
 were computed from this checkout's cache (n = 220 per query, median), so they stand. In another checkout they would
 have used n = 1.
+
+## Map-size study with U (started 2026-12-05 06:15)
+
+`scripts/mapsize/run_all.sh` (merged from `kitti-baselines`, commit e330200) with our method = U single view
+(`ours_u`, the sensor values and the frozen pair of the query's data set; distractor parts are built with the
+query data set's values). The accumulation row was not added: the study's query loop would need the odometry of
+the query sets. New out-of-map runs: step `x<km>` = the same 1,000 queries against the distractor parts of step
+<km> only (own map removed); every answer there is a false positive, reported for every method in the column
+"out-of-map answers" of `data/work/demos/mapsize/report.md`. The dry run passed on all query sets and rows (KISS-
+Matcher's own-map failures of 2026-12-04 are the known memory limit). Started with `CORES=0-5`, detached; logs in
+`data/work/demos/mapsize/logs/` (`run_all.log`, one log per step).
