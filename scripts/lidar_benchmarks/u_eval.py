@@ -92,10 +92,15 @@ def nclt_data():
     rows = NE.load('lm_test2')
     raw = [json.loads(x) for k in ('own', 'control')
            for x in open(NE.ROOT / 'lm_test2' / f'2012-05-26_2012-08-20_{k}.jsonl')]
+    ex2 = CachedExtractor(make_extractor(cfg['landmarks'], **cfg['landmark_params']),
+                          Dm.MAIN / 'data' / 'work' / 'landmarks')         # the shared cache (other checkouts)
     n = []
     for r in raw:
         p = ex.path(D.uid(r['seq'], r['frame']))
-        n.append(float(len(np.load(p)['xyz'])) if p.exists() else 1.0)
+        p = p if p.exists() else ex2.path(D.uid(r['seq'], r['frame']))
+        if not p.exists():
+            raise FileNotFoundError(f'no landmark cache for {r["seq"]} {r["frame"]}: n unknown')
+        n.append(float(len(np.load(p)['xyz'])))
     lab = [{'found': 'true', 'control': 'control'}.get(r['cls'], r['cls']) for r in rows]
     from scipy.spatial import cKDTree
     ent = cKDTree(D.poses(D.MAP)[D.sampled(D.MAP)][:, :3, 3])           # the 1 m map entries of the baselines

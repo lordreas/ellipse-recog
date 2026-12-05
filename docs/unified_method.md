@@ -182,3 +182,96 @@ Values in `data/work/demos/lidar_benchmarks/unified_frozen.json` (`scripts/lidar
 
 Sensor values and configs as in section 5 (`configs/lidar_benchmarks/unified.toml`). For KITTI with accumulation
 theta = 2.0 is the margin alone: no negative reaches the lead of 40.
+
+## Test results (2026-12-05; frozen pairs of commit ae95d6d; each test set run once)
+
+Ours is the second variant on these test sets. The first variant is the vote rule, read from the stored results.
+Runs: `scripts/lidar_benchmarks/u_test.sh`. Tables: `u_test_eval.py` and `u_test_tables.py`. Numbers:
+`data/work/demos/lidar_benchmarks/unified_test.json`.
+
+- Scores: the runs store the test2 score and lead of every query that has a first hypothesis, also when the pair
+  refuses it. The precision-recall curve of ours therefore covers the whole range.
+- Recall at 100% precision: the score is swept. For ours the score is the test2 score of the queries whose lead
+  reaches delta. Form (a): right = within the place radius, false = beyond it, over the positives. Form (b):
+  right = 2 m and 5 deg, false = beyond 15 m or a control answer, over all queries.
+- KITTI global localisation: the stage-1 split (SemanticKITTI poses).
+- STD and BTC run on key frames in loop closure (fewer positives).
+- MulRan across sessions: the papers' rule counts answers 5-15 m away as wrong. Every method gives many such near
+  answers on DCC and Riverside.
+- Oxford Spires was not run again. Bodleian fair test: row 3 243 / 0 / 0; row 4 (accumulation) 304 / 3 / 0.
+- Time: the front-end of the accumulation row is counted in the engine column (cached landmarks of the earlier
+  views). The first variant ran the GPU objects front-end; U runs objects on the GPU and top-view corners with
+  OpenCV on the processor.
+
+### Form (a), papers' rule: TP by place / by pose (answers, wrong); recall at 100% precision %
+
+| Method | KITTI global loc. (2007) | KITTI loop closure (2181) | MulRan loop closure (7648) | MulRan across sessions (6520) | NCLT (24168) |
+|---|---|---|---|---|---|
+| Ours (U, second variant on these test sets) | 1,810 / 1,549 (1,835, 25); 75.6 | 2,031 / 2,031 (2,031, 0); 93.1 | 7,432 / 7,406 (7,432, 0); 99.1 | 4,510 / 2,765 (5,390, 880); 0.0 | 20,014 / 19,759 (20,023, 9); 45.9 |
+| Ours with accumulation (second variant) | 1,826 / 1,555 (1,853, 27); 86.2 | 2,041 / 2,037 (2,041, 0); 93.6 | 7,494 / 7,435 (7,511, 17); 79.2 | 4,502 / 2,734 (5,366, 864); 0.0 | 22,317 / 21,320 (22,326, 9); 61.3 |
+| Ours, vote rule (first variant) | 1,619 / 1,367 (1,662, 43); 0.8 | 1,795 / 1,795 (1,795, 0); 82.3 | 7,257 / 7,233 (7,257, 0); 94.9 | 4,170 / 2,830 (4,803, 633); 0.0 | 6,503 / 6,414 (6,503, 0); 26.9 |
+| BEVPlace++ | 1,950 / 1,587 (1,973, 23); 50.5 | 2,135 / 2,119 (2,135, 0); 99.7 | 6,736 / 6,732 (6,736, 0); 90.4 | 4,265 / 2,821 (4,992, 727); 0.0 | 19,742 / 19,405 (19,760, 18); 64.6 |
+| EgoNN | 1,838 / 1,552 (1,839, 1); 89.6 | 1,770 / 1,755 (1,770, 0); 94.0 | 6,880 / 6,880 (6,880, 0); 93.7 | 1,148 / 593 (1,210, 62); 0.6 | 5,274 / 5,202 (5,283, 9); 10.8 |
+| Scan Context | 1,373 / 1,161 (1,376, 3); 21.4 | 1,410 / 1,380 (1,413, 3); 19.8 | 3,991 / 3,988 (3,991, 0); 78.5 | 2,819 / 1,457 (3,339, 520); 0.3 | 0 / 0 (0, 0); 0.0 |
+| STD | 1,153 / 872 (1,225, 72); 3.2 | 80 / 79 (82, 2); 38.8 | 3 / 3 (3, 0); 7.2 | 55 / 40 (72, 17); 0.0 | 66 / 64 (66, 0); 0.7 |
+| BTC | 975 / 847 (984, 9); 22.8 | 78 / 77 (78, 0); 37.9 | 32 / 32 (32, 0); 70.9 | 361 / 200 (371, 10); 0.5 | 230 / 226 (231, 1); 0.3 |
+| KISS-Matcher (every 5th query) | 0 / 0 (0, 0); 3.5 | - | - | - | - |
+
+### Form (b), all queries: found / near / wrong, c = control answers; recall at 100% precision %
+
+| Method | KITTI global loc. (7135) | KITTI loop closure (17135) | MulRan loop closure (21421) | MulRan across sessions (8140) | NCLT (27970) |
+|---|---|---|---|---|---|
+| Ours (U, second variant on these test sets) | 1,985 / 380 / 0, c 0; 28.0 | 3,025 / 0 / 2, c 0; 17.2 | 9,872 / 26 / 0, c 2; 45.8 | 2,865 / 3,438 / 0, c 0; 35.2 | 21,053 / 279 / 3, c 1; 65.0 |
+| Ours with accumulation (second variant) | 2,173 / 456 / 4, c 0; 29.0 | 3,603 / 4 / 3, c 0; 20.4 | 10,401 / 144 / 0, c 2; 48.3 | 2,890 / 3,439 / 0, c 0; 38.5 | 23,140 / 1,174 / 3, c 0; 77.0 |
+| Ours, vote rule (first variant) | 1,750 / 424 / 0, c 0; 24.5 | 2,582 / 0 / 1, c 1; 14.0 | 9,954 / 26 / 1, c 0; 43.2 | 2,930 / 2,673 / 0, c 0; 36.3 | 6,676 / 93 / 0, c 0; 23.9 |
+| BEVPlace++ | 1,701 / 414 / 0, c 0; 24.0 | 2,242 / 16 / 2, c 0; 12.0 | 6,963 / 4 / 0, c 0; 33.6 | 2,823 / 2,586 / 47, c 0; 16.8 | 19,872 / 355 / 9, c 0; 61.5 |
+| EgoNN | 1,556 / 290 / 20, c 0; 18.0 | 1,755 / 15 / 20, c 0; 4.2 | 6,973 / 0 / 0, c 0; 34.2 | 593 / 644 / 0, c 0; 8.1 | 5,202 / 79 / 2, c 0; 9.2 |
+| Scan Context | 1,161 / 215 / 0, c 0; 16.6 | 1,380 / 33 / 13, c 0; 7.1 | 3,988 / 3 / 0, c 0; 24.6 | 1,457 / 1,869 / 137, c 0; 11.4 | 0 / 0 / 0, c 0; 0.0 |
+| STD | 996 / 386 / 37, c 9; 7.9 | 112 / 4 / 21, c 0; 4.6 | 3 / 0 / 0, c 0; 1.4 | 41 / 18 / 21, c 0; 0.0 | 64 / 2 / 0, c 0; 0.6 |
+| BTC | 871 / 144 / 13, c 2; 11.7 | 95 / 2 / 11, c 1; 3.6 | 32 / 0 / 0, c 0; 3.3 | 202 / 162 / 12, c 0; 0.4 | 228 / 5 / 0, c 0; 1.8 |
+| KISS-Matcher (every 5th query) | 12 / 0 / 0, c 0; 6.7 | - | - | - | - |
+
+### Time per query (median ms: whole call; front-end / engine and decision)
+
+| Method | KITTI global loc. | KITTI loop closure | MulRan loop closure | MulRan across sessions | NCLT |
+|---|---|---|---|---|---|
+| Ours (U, second variant on these test sets) | 13.8 (4.7 / 10.2) | 15.7 (4.6 / 14.5) | 12.3 (4.1 / 7.2) | 22.5 (3.7 / 20.1) | 63.2 (31.1 / 62.3) |
+| Ours with accumulation (second variant) | 27.6 (0.0 / 24.9) | 35.4 (0.0 / 35.5) | 34.8 (0.0 / 26.6) | 74.5 (0.0 / 64.3) | 256.4 (0.0 / 169.4) |
+| Ours, vote rule (first variant) | 95.4 (92.8 / 1.9) | 2.7 (0.9 / 1.6) | 2.5 (0.6 / 1.8) | 3.2 (0.6 / 2.5) | 3.9 (0.6 / 3.1) |
+| BEVPlace++ | 17.9 (16.8 / 0.6) | 17.1 (16.5 / 0.5) | 12.9 (12.3 / 0.5) | 13.0 (12.3 / 0.5) | 13.4 (12.6 / 0.5) |
+| EgoNN | 22.9 (19.1 / 3.2) | 22.2 (18.8 / 3.2) | 18.3 (15.8 / 3.3) | 17.9 (15.8 / 0.9) | 24.6 (17.1 / 3.7) |
+| Scan Context | 6.1 (2.9 / 2.8) | 6.1 (3.2 / 2.8) | 3.8 (0.9 / 2.8) | 3.9 (0.9 / 2.8) | 4.1 (1.1 / 2.8) |
+| STD | 30.7 (- / -) | 23.8 (- / -) | 82.0 (- / -) | 173.2 (- / -) | 89.2 (- / -) |
+| BTC | 21.3 (- / -) | 16.1 (- / -) | 43.8 (- / -) | 125.4 (- / -) | 33.8 (- / -) |
+| KISS-Matcher (every 5th query) | 1243.3 (28.3 / 16.8) | - | - | - | - |
+
+### One setting for all data sets (test)
+
+Ours: one pair for all data sets = the largest theta and the largest delta of the frozen pairs. Single view
+(43.375, 40); accumulation (118.25, 60). Baselines: the strictest development threshold, section C. Form (b) found /
+near / wrong, c = control answers.
+
+| Method | KITTI global loc. | KITTI loop closure | MulRan loop closure | MulRan across sessions | NCLT |
+|---|---|---|---|---|---|
+| Ours (U), common pair | 1,961 / 364 / 0, c 0 | 2,950 / 0 / 0, c 0 | 9,716 / 26 / 0, c 0 | 2,865 / 3,438 / 0, c 0 | 12,360 / 112 / 0, c 0 |
+| Ours with accumulation, common pair | 2,037 / 384 / 0, c 0 | 3,234 / 4 / 0, c 0 | 9,850 / 96 / 0, c 0 | 2,890 / 3,439 / 0, c 0 | 5,950 / 113 / 0, c 0 |
+| BEVPlace++ 92 | - | 2,056 / 11 / 1 | 6,963 / 4 / 0 | 2,082 / 2,205 / 1 | 5,004 / 35 / 0 |
+| EgoNN 99 | - | 1,356 / 14 / 2 | 3,507 / 0 / 0 | 593 / 644 / 0 | 340 / 9 / 0 |
+| Scan Context 1.0, STD 0.917, BTC 0.873 | - | 0 / 0 / 1 | 0 / 3 / 32 | 0 / 0 / 3 | 0 / 1 / 0 |
+
+Form (a) of the common pair, ours single view: KITTI loop closure 2,024 / 2,024 of 2,181 (0 wrong); MulRan loop closure
+7,376 / 7,350 of 7,648 (0); NCLT 11,903 / 11,792 of 24,168 (0). Numbers: `unified_test_common.json`.
+
+Reading of the test results:
+- With the per-data-set pairs, U finds the most in form (a) on MulRan loop closure (7,432 against 7,257 for the vote
+  rule and 6,736 for BEVPlace++) and on NCLT (20,014 against 19,742 for BEVPlace++). BEVPlace++ finds more on KITTI
+  loop closure (2,135 against 2,031) and on KITTI global localisation (1,950 against 1,810).
+- U is not free of false answers on the test sets: KITTI loop closure 2 wrong places, MulRan loop closure 2 control
+  answers, NCLT 3 wrong places and 1 control answer (single view). With the common pair, single view has 0 wrong
+  places and 0 control answers on all five test sets.
+- Accumulation adds answers everywhere (NCLT 21,053 -> 23,140 in form (b)). It costs 2-4 times the time per query.
+
+Correction (2026-12-05): `u_eval.py nclt_data` read the landmark cache only from this checkout. It now also reads
+the shared cache and stops when a query has no cache entry. The share-form NCLT numbers of step 3 in this document
+were computed from this checkout's cache (n = 220 per query, median), so they stand. In another checkout they would
+have used n = 1.

@@ -26,12 +26,17 @@ import xs as X  # noqa: E402
 import xs_eval as XE  # noqa: E402
 
 FROZEN = json.loads((Dm.OUT / 'unified_frozen.json').read_text())
+import os  # noqa: E402
+COMMON = bool(os.environ.get('U_COMMON'))
 BASE = ('bevplace', 'egonn', 'sc', 'std', 'btc', 'kiss_cpp')
 KEY = {'kgl': 'kitti', 'klc': 'kitti', 'mlc': 'mulran_lc', 'mxs': 'mulran_xs', 'nclt': 'nclt'}
 
 
 def u_cols(d, m, bench):
     f = FROZEN[f'{m}/{KEY[bench]}']
+    if COMMON:                       # one setting for all data sets: the largest theta and the largest delta
+        v = [x for k, x in FROZEN.items() if k.startswith(m + '/')]
+        f = dict(theta=max(x['theta'] for x in v), delta=max(x['delta'] for x in v))
     s = np.array([(-np.inf if not isinstance(sc, list) or p is None or (isinstance(p, float) and np.isnan(p))
                    else float(sc[int(p)])) for sc, p in zip(d['lm_score'], d['lm_pick'])])
     g = pd.to_numeric(d['lm_margin'], errors='coerce').fillna(-np.inf).to_numpy()
@@ -158,7 +163,7 @@ def table(bench, m):
 def main():
     res = {}
     for bench in ('kgl', 'klc', 'mlc', 'mxs', 'nclt'):
-        for m in ('ours_u', 'ours_ua', 'ours') + BASE:
+        for m in (('ours_u', 'ours_ua') if COMMON else ('ours_u', 'ours_ua', 'ours') + BASE):
             try:
                 r = table(bench, m)
             except Exception as e:                       # recorded, the table goes on
@@ -166,7 +171,7 @@ def main():
             if r:
                 res[f'{bench}/{m}'] = r
                 print(bench, m, json.dumps(r), flush=True)
-    (Dm.OUT / 'unified_test.json').write_text(json.dumps(res, indent=1))
+    (Dm.OUT / ('unified_test_common.json' if COMMON else 'unified_test.json')).write_text(json.dumps(res, indent=1))
 
 
 if __name__ == '__main__':
