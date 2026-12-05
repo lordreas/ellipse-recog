@@ -257,7 +257,9 @@ near / wrong, c = control answers.
 | Ours with accumulation, common pair | 2,037 / 384 / 0, c 0 | 3,234 / 4 / 0, c 0 | 9,850 / 96 / 0, c 0 | 2,890 / 3,439 / 0, c 0 | 5,950 / 113 / 0, c 0 |
 | BEVPlace++ 92 | - | 2,056 / 11 / 1 | 6,963 / 4 / 0 | 2,082 / 2,205 / 1 | 5,004 / 35 / 0 |
 | EgoNN 99 | - | 1,356 / 14 / 2 | 3,507 / 0 / 0 | 593 / 644 / 0 | 340 / 9 / 0 |
-| Scan Context 1.0, STD 0.917, BTC 0.873 | - | 0 / 0 / 1 | 0 / 3 / 32 | 0 / 0 / 3 | 0 / 1 / 0 |
+| Scan Context 1.0 | - | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
+| STD 0.917 | - | 0 / 0 / 0 | 3 / 0 / 0 | 0 / 0 / 0 | 1 / 0 / 0 |
+| BTC 0.873 | - | 1 / 0 / 0 | 32 / 0 / 0 | 3 / 0 / 0 | 0 / 0 / 0 |
 
 Form (a) of the common pair, ours single view: KITTI loop closure 2,024 / 2,024 of 2,181 (0 wrong); MulRan loop closure
 7,376 / 7,350 of 7,648 (0); NCLT 11,903 / 11,792 of 24,168 (0). Numbers: `unified_test_common.json`.
