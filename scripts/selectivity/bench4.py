@@ -1,7 +1,7 @@
 """Task 4 of docs/tuple_selectivity.md: the option ``attr_filter`` on a development size bench.
 
   bench4.py maps                                   joint maps: own KITTI 13 map + distractor parts of 10 / 30 / 100 km
-  bench4.py run --step own|10|30|100 --variant base|type|code|typecode [--every 2]
+  bench4.py run --step own|10|30|100 --variant base|code21|code24|type [--every 2]
   bench4.py table
 
 Queries: KITTI 13 frames 1000 and later with a map keyframe within 5 m (every ``every``-th), against the U map of KITTI
@@ -31,9 +31,9 @@ G[:3, 3] = [-40000.0, -40000.0, 0.0]
 THETA, DELTA = 41.75, 25.0
 VARIANTS = {
     'base': None,
+    'code21': dict(type=False, code_sum=21, spread=1),
+    'code24': dict(type=False, code_sum=24, spread=1),
     'type': dict(type=True, code_sum=-1),
-    'code': dict(type=False, code_sum=18),
-    'typecode': dict(type=True, code_sum=18),
 }
 
 
@@ -75,12 +75,6 @@ def cmd_maps(a):
         assert np.array_equal(tag, lm.tag), 'part order differs from the joint map'
         np.savez(sw.parent / 'map_codes.npz', code=code)
         print(step, len(lm.xyz), f'codes non-zero {np.mean(code > 0):.2f}', flush=True)
-
-
-def method(variant):
-    from ellipse_recog.api import make_method
-    p = dict(tomllib.loads((C.REPO / 'configs' / 'lidar_benchmarks' / 'unified.toml').read_text())['methods']['ours_u_car'])
-    return p, make_method
 
 
 def cmd_run(a):

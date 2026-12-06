@@ -149,8 +149,20 @@ class OursGpu(Ours):
     def __init__(self, gpu: dict | None = None, vote: dict | None = None, engine: dict | None = None,
                  map_select: dict | None = None, vote3d: dict | None = None, tag_weight: float | None = None,
                  count_local: bool | None = None, count_center: list | None = None, lmrule: dict | None = None,
-                 live_frontend: dict | None = None, member_cap: int | None = None, **params):
+                 live_frontend: dict | None = None, member_cap: int | None = None, attr_filter: dict | None = None,
+                 **params):
         super().__init__(**params)
+        # landmark attributes tested on the lookup candidates (gpu/attr_filter.py, docs/tuple_selectivity.md; off by
+        # default, only stored when set): {type: bool, code_sum: int (-1 off), banks: int, spread: int, map_codes: path of an npz
+        # with ``code`` (uint32 per map landmark, map order)}; the query codes come from the frame's points
+        # (landmarks/shape_code.codes_torch, on the GPU)
+        self.attr_filter = None
+        if attr_filter:
+            unknown = set(attr_filter) - {'type', 'code_sum', 'banks', 'spread', 'map_codes'}
+            if unknown:
+                raise ValueError(f'unknown attr_filter values {sorted(unknown)}')
+            self.attr_filter = dict(attr_filter)
+            self.params['attr_filter'] = dict(attr_filter)
         # room of the member tables of the triple back-end (TripleBackend.member_cap, 2048 by default): a query whose
         # groups have more members is run again with room for all, so the answer does not depend on it; a larger room
         # only saves the repeat (docs/runtime_cuda.md; off by default, only stored when set)
@@ -270,6 +282,22 @@ class OursGpu(Ours):
             return
         import torch
         self.backend.query_tag = torch.as_tensor(np.asarray(tag) > 0, device='cuda')
+
+    def _set_query_attr(self, points, lm, timing: dict) -> None:
+        """Types and shape codes of the query landmarks for the option ``attr_filter`` (codes on the GPU)."""
+        import torch
+        t0 = time.perf_counter()
+        a = self.attr_filter
+        n = len(lm.xyz)
+        tag = np.zeros(n, np.int8) if getattr(lm, 'tag', None) is None else np.asarray(lm.tag, np.int8)
+        qtag = torch.as_tensor(tag, device='cuda')
+        qcode = None
+        if int(a.get('code_sum', -1)) >= 0 and n:
+            from ..landmarks.shape_code import codes_torch
+            qcode = codes_torch(points, np.asarray(lm.xyz, np.float64), int(a.get('banks', 36)))
+        self.backend.query_attr = (qtag, qcode)
+        torch.cuda.synchronize()
+        timing['attr_codes_s'] = time.perf_counter() - t0
 
     def load_map(self, workdir) -> None:
         import torch
@@ -517,6 +545,15 @@ class OursGpu(Ours):
         self.backend.tag_weight = self.tag_weight
         if self.member_cap is not None:
             self.backend.member_cap = self.member_cap
+        if self.attr_filter is not None:
+            if not g['compact']:
+                raise ValueError('attr_filter needs the compact pipeline (gpu.compact)')
+            a = self.attr_filter
+            mcode = None
+            if int(a.get('code_sum', -1)) >= 0:
+                mcode = np.load(a['map_codes'])['code']
+            mtag = np.zeros(len(xm), np.int8) if self.lmap.tag is None else self.lmap.tag
+            self.backend.set_attr(mtag, mcode, a)
         del tuples, hashes
         self.levels = None
         if self.ecfg.extra.get('levels'):              # hash levels (core/levels.py, 2026-11-24; off when absent)
@@ -591,6 +628,8 @@ class OursGpu(Ours):
             front_wall = time.perf_counter() - t0
             timing = {'frontend_s': lm.extract_s, 'frontend_wall_s': front_wall}
         if self.triple:                     # the engine's own minimum (extra.min_landmarks) applies
+            if self.attr_filter is not None:
+                self._set_query_attr(frame.points, lm, timing)
             return self._localize_vote(lm.xyz.astype(np.float64), lm, timing)
         if len(lm) < self.desc.points + self.cfg.min_extra:
             return Estimate(None, -np.inf, timing, {'text': f'{len(lm)} landmarks'})
@@ -652,6 +691,7 @@ class OursGpu(Ours):
             self.backend.query_tag = None
             best, score, det = self._decide(res, x)
         self.backend.query_tag = None
+        self.backend.query_attr = None
         if r2 is not None:
             timing.update(r2.get('timing', {}))
             timing.update({k: float(v) for k, v in r2['levels'].items()})
@@ -667,7 +707,7 @@ class OursGpu(Ours):
         stats = {k: int(res[k]) for k in ('tuples', 'probes', 'candidates', 'fits', 'groups')}
         # members of the groups (compact pipelines; triples: largest of the two stages), repeated query
         stats.update({k: int(res[k]) for k in ('members', 'repeated') if k in res})
-        stats.update({k: int(res[k]) for k in ('members_gated',) if k in res})
+        stats.update({k: int(res[k]) for k in ('members_gated', 'candidates_kept') if k in res})
         debug = {'q_landmarks': lm.xyz, 'text': ' '.join(f'{k}={v}' for k, v in stats.items())}
         if Q is not None:
             debug['rot_Q'] = Q

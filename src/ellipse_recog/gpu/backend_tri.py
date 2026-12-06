@@ -121,6 +121,9 @@ class TripleBackend:
         # set_attr_key / set_dir_key; the query attributes go to self.qattr (or self.qdir for the direction key)
         self.akey = self.qattr = None
         self.akey_dir = False
+        # landmark attributes tested on the candidates (gpu/attr_filter.py, docs/tuple_selectivity.md; off by default):
+        # ``attr`` = AttrFilter of the map (set_attr), ``query_attr`` = (types, codes) of the query, set per query
+        self.attr, self.query_attr, self._mtup32 = None, None, None
 
     def set_directions(self, mdir: np.ndarray, tol_deg: float, period_deg: float = 180.0) -> None:
         """Switch on the direction test of the candidates (``run_compact`` only): after the lookup, before the
@@ -175,6 +178,14 @@ class TripleBackend:
         p0 = a0 // 6
         r = self.akey.key.probe_ranges(x, pool[p0:p0 + (len(good) + 5) // 6], qa)[:len(good)]
         return self.akey.candidates(h, good, r, cap, nper=nper)
+
+    def set_attr(self, mtag, mcode, opts: dict) -> None:
+        """Map attributes of the option ``attr_filter`` (compact pipeline with the in-place lookup only)."""
+        from .attr_filter import AttrFilter
+        if not self.inplace or self.mtup is None:
+            raise ValueError('attr_filter needs the in-place lookup with 32-bit map triples')
+        self.attr = AttrFilter(mtag, mcode, opts, device=self.device)
+        self._mtup32 = self.mtup if self.mtup.dtype == torch.int32 else self.mtup.to(torch.int32)
 
     def upload(self, x_np: np.ndarray) -> torch.Tensor:
         n = len(x_np)
@@ -368,36 +379,51 @@ class TripleBackend:
         cap = opt['max_candidates']
         cap = None if cap is None or int(cap) <= 0 else int(cap)          # 0 or None: no cap
         directions = self.dir_tol > 0 and self.mdir is not None and self.qdir is not None
-        if not directions:
-            if self.akey is None or (self.qdir if self.akey_dir else self.qattr) is None:    # (warm-up: no query
-                cand, n_all = self.grid.candidates(h, good, cap, nper=6)                      # attributes, no key)
-            else:                                          # option: the attribute key (agent key, 2026-11-24)
-                cand, n_all = self.lookup(h, good, pool, x, cap)
-        else:                                              # option: direction test before the cap (and the fit)
-            # the probes in pieces of dir_chunk query triples (6 orderings each, so the twins stay together): all
-            # candidates of a piece, the test, then the next piece; the slots get the offset of the piece. The kept
-            # list is the one of a single pass, in the same order, with the working memory of one piece.
-            step = 6 * self.dir_chunk
-            parts, n_all = [], 0
-            for a0 in range(0, len(good), step):
-                if self.akey is None:
-                    c, nn = self.grid.candidates(h[a0:a0 + step], good[a0:a0 + step], None, nper=6)
-                else:                                      # option: the attribute key (agent key, 2026-11-24)
-                    c, nn = self.lookup(h[a0:a0 + step], good[a0:a0 + step], pool, x, None, a0=a0)
-                n_all += nn
-                if len(c):
-                    if a0:
-                        c = c + (a0 << 32)
-                    parts.append(KS.dir_filter(c, pool, x, self.grid.tup, self.xm, self.qdir, self.mdir,
-                                               self.dir_period, self.dir_tol))
-                del c
-            cand = torch.cat(parts) if parts else torch.zeros(0, dtype=torch.int64, device=x.device)
-            del parts
-            res['candidates_dir'] = len(cand)
-            if cap is not None and len(cand) > cap:
-                cand = cand[:cap]
+        keyed = self.akey is not None and (self.qdir if self.akey_dir else self.qattr) is not None
+        if directions or keyed:                # options of the satellite work, as on its branch
+            if not directions:
+                if self.akey is None or (self.qdir if self.akey_dir else self.qattr) is None:    # (warm-up: no query
+                    cand, n_all = self.grid.candidates(h, good, cap, nper=6)                      # attributes, no key)
+                else:                                          # option: the attribute key (agent key, 2026-11-24)
+                    cand, n_all = self.lookup(h, good, pool, x, cap)
+            else:                                              # option: direction test before the cap (and the fit)
+                # the probes in pieces of dir_chunk query triples (6 orderings each, so the twins stay together): all
+                # candidates of a piece, the test, then the next piece; the slots get the offset of the piece. The kept
+                # list is the one of a single pass, in the same order, with the working memory of one piece.
+                step = 6 * self.dir_chunk
+                parts, n_all = [], 0
+                for a0 in range(0, len(good), step):
+                    if self.akey is None:
+                        c, nn = self.grid.candidates(h[a0:a0 + step], good[a0:a0 + step], None, nper=6)
+                    else:                                      # option: the attribute key (agent key, 2026-11-24)
+                        c, nn = self.lookup(h[a0:a0 + step], good[a0:a0 + step], pool, x, None, a0=a0)
+                    n_all += nn
+                    if len(c):
+                        if a0:
+                            c = c + (a0 << 32)
+                        parts.append(KS.dir_filter(c, pool, x, self.grid.tup, self.xm, self.qdir, self.mdir,
+                                                   self.dir_period, self.dir_tol))
+                    del c
+                cand = torch.cat(parts) if parts else torch.zeros(0, dtype=torch.int64, device=x.device)
+                del parts
+                res['candidates_dir'] = len(cand)
+                if cap is not None and len(cand) > cap:
+                    cand = cand[:cap]
+        else:
+            if self.attr is not None and self.query_attr is not None:
+                # option attr_filter: all pairs of the lookup, the attribute test, then the cap on the kept ones
+                cand, n_all = self.grid.candidates(h, good, None, nper=6)
+                clock.mark('lookup_s')
+                qtag, qcode = self.query_attr
+                cand = self.attr.keep(cand, pool, self._mtup32, x, self.xm, qtag, qcode)
+                res['candidates_kept'] = len(cand)
+                if cap is not None and len(cand) > cap:
+                    cand = cand[:cap]
+                clock.mark('attr_s')
+            else:
+                cand, n_all = self.grid.candidates(h, good, cap, nper=6)
+                clock.mark('lookup_s')
         n = len(cand)
-        clock.mark('lookup_s')
         scal = KS.scal(ntup, qcap, good)
         res['candidates'] = n_all
         if not n:

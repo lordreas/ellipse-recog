@@ -34,6 +34,7 @@ def _part_job(args):
     import parts as Pa
     from ellipse_recog.landmarks.base import make_extractor
     from ellipse_recog.landmarks.map import LandmarkMap
+    from ellipse_recog.landmarks.shape_code import codes_torch
     out = MA / f'{folder.parent.name}.npz'
     if out.exists():
         return str(out), 'exists'
@@ -59,7 +60,10 @@ def _part_job(args):
             return str(out), f'keyframe {k}: {len(x)} landmarks, map has {per_kf[k]}'
         T = lm.keyframes[k]
         yw = float(np.arctan2(T[1, 0], T[0, 0]))
-        codes.append(code_only(pts, x, yw))
+        if len(x):
+            codes.append(codes_torch(pts, x, phis=[yw]).cpu().numpy()[:, 0].astype(np.uint32))
+        else:
+            codes.append(np.zeros(0, np.uint32))
         yaws.append(np.full(len(x), yw))
         tags.append(tag)
     obs_code = np.concatenate(codes)
