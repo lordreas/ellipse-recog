@@ -169,7 +169,57 @@ class Spires:
         return Dm.keyframes(self.poses(s), np.arange(self.n(s)), step)
 
 
-SRC = {'boreas': Boreas, 'wildplaces': WildPlaces, 'spires': Spires}
+class DigiForests:
+    """DigiForests ground scans (``<plot>/raw/<split>/<month>/<exp>/ground_clouds/*.pcd``, SLAM poses of
+    ``poses.txt``; the sessions of one plot share one frame). Sequence name ``<plot>_<month>_<exp>``. Distractor maps
+    and the forest bench (docs/baseline_scale.md): the cloud is levelled with the roll and pitch of its pose (map
+    builder only); a query is levelled from its own ground (``scan_query``, no pose)."""
+    name = 'digiforests'
+    ROOT = Dm.MAIN / 'data' / 'datasets' / 'digiforests'
+    PATHS = {f'{p.parent.parent.parent.parent.parent.name}_{p.parent.parent.name}_{p.parent.name}': p.parent
+             for p in sorted(ROOT.glob('*/raw/*/*/*/poses.txt'))}
+    SEQS = tuple(sorted(PATHS))
+
+    @functools.lru_cache(maxsize=None)
+    def frames(self, s):
+        sys.path.insert(0, str(HERE.parent / 'forest'))
+        from digiforests import read_poses
+        d = self.PATHS[s]
+        stamps, T = read_poses(d / 'poses.txt')
+        files = sorted((d / 'ground_clouds').glob('*.pcd'))
+        st = np.array([int(f.stem.split('_')[1]) + int(f.stem.split('_')[2]) * 1e-9 for f in files])
+        m = np.array([int(np.argmin(np.abs(stamps - t))) for t in st])
+        ok = np.abs(stamps[m] - st) <= 0.01
+        R_rp, Tl = level(T[m][ok])
+        return dict(files=[f for f, o in zip(files, ok) if o], R_rp=R_rp, T=Tl, T_raw=T[m][ok], t=st[ok])
+
+    def n(self, s):
+        return len(self.frames(s)['files'])
+
+    def raw(self, s, i):
+        sys.path.insert(0, str(HERE.parent / 'forest'))
+        from digiforests import load_xyz
+        p = load_xyz(self.frames(s)['files'][int(i)])
+        return p[np.linalg.norm(p, axis=1) > 1.0]
+
+    def scan(self, s, i):
+        return (self.raw(s, i) @ self.frames(s)['R_rp'][int(i)].T).astype(np.float32)
+
+    def uid(self, s, i):
+        return f'dfD_{s}_{self.frames(s)["files"][int(i)].stem}'
+
+    def poses(self, s):
+        return self.frames(s)['T']
+
+    def times(self, s):
+        return self.frames(s)['t']
+
+    @functools.lru_cache(maxsize=None)
+    def sampled(self, s, step=1.0):
+        return Dm.keyframes(self.poses(s), np.arange(self.n(s)), step)
+
+
+SRC = {'boreas': Boreas, 'wildplaces': WildPlaces, 'spires': Spires, 'digiforests': DigiForests}
 
 
 @functools.lru_cache(maxsize=None)
