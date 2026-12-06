@@ -219,3 +219,44 @@ One setting for all data sets. The sensor values, the engine, the vote, test2 an
 - The rule needs at least a few tens of views per map; the first block maps of a drive (24-56 views) give high levels,
   so the first 100-200 m of a drive give few answers.
 - H1 (likelihood ratio) was not built; see section 3.
+
+## 7. Test sets (2026-12-07; frozen map-null rule of commit bf94e5d; each test set evaluated once)
+
+The map-null rule is the third decision variant of ours on these test sets (first: vote rule; second: U with the
+per-data-set pairs). It runs offline on the stored test runs of U (count and lead of every query; result folders of
+docs/unified_method.md). New: the map-only statistics of the test maps.
+
+- KITTI loop closure and MulRan loop closure: every block map rebuilt (the build of the test runs, `lc.block_map`),
+  the map-only step run on its new views, the block map and its engine cache deleted again; the statistics files stay
+  (`map_null/src/<set>/`). Time (shared GPU, 3 threads): KITTI 00, 02, 05, 08 in 73 min (06 before, a few minutes),
+  MulRan KAIST01-03, DCC03, Riverside02 in 111 min; most of it is the map build.
+- KITTI global localisation: the five SemanticKITTI maps of the new runs (`kitti_baselines/sem/maps/ours_u`), all
+  views (944, 1,482, 299, 262, 357 views; 5-149 s each).
+- NCLT: the map 2012-01-15 and the control map are the development maps (same landmark files); MulRan across
+  sessions: maps DCC01 and Riverside01 (development statistics).
+- Oxford Spires was not run (lead decision); no locked site was opened.
+
+Form (a): papers' positives, TP by place / by pose (answers, wrong); form (b): all queries, found / near / wrong,
+c = control answers. Recall at 100% precision (a / b) %. U rows and BEVPlace++: the stored rows, computed again with
+the same code.
+
+| Rule | KITTI global loc. (2,040 pos.) | KITTI loop closure (2,181) | MulRan loop closure (7,648) | MulRan across sessions (6,520) | NCLT (24,168) |
+|---|---|---|---|---|---|
+| **Ours, map-null rule (third variant)** | 1,924 / 1,924 (1,924, 0); 2,436 / 0 / 0, c 0; 94.4 / 34.2 | 2,027 / 2,027 (2,027, 0); 2,933 / 0 / 0, c 0; 93.2 / 17.4 | 7,372 / 7,346 (7,372, 0); 9,884 / 26 / **1**, c 0; 99.2 / 46.0 | 4,525 / 2,763 (5,404, 879); 2,858 / 3,451 / 0, c 0; 0.0 / 37.1 | 19,326 / 19,093 (19,326, 0); 20,306 / 249 / 0, c 0; 82.8 / 75.4 |
+| Ours, U with per-data-set pairs (second variant) | 1,925 / 1,925 (1,925, 0); 2,477 / 0 / 0, c 0; 94.4 / 35.0 | 2,031 / 2,031 (2,031, 0); 3,025 / 0 / **2**, c 0; 93.1 / 17.2 | 7,432 / 7,406 (7,432, 0); 9,872 / 26 / 0, c **2**; 99.1 / 45.8 | 4,510 / 2,765 (5,390, 880); 2,865 / 3,438 / 0, c 0; 0.0 / 35.2 | 20,014 / 19,759 (20,023, 9); 21,053 / 279 / **3**, c **1**; 45.9 / 65.0 |
+| Ours, U with the common pair (43.375, 40) | 1,920 / 1,920 (1,920, 0); 2,436 / 0 / 0, c 0; 94.1 / 34.1 | 2,024 / 2,024 (2,024, 0); 2,950 / 0 / 0, c 0; 92.8 / 17.2 | 7,376 / 7,350 (7,376, 0); 9,716 / 26 / 0, c 0; 96.5 / 45.4 | 4,510 / 2,765 (5,390, 880); 2,865 / 3,438 / 0, c 0; 0.0 / 35.2 | 11,903 / 11,792 (11,903, 0); 12,360 / 112 / 0, c 0; 50.2 / 45.0 |
+| BEVPlace++ (own thresholds) | 1,996 / 1,983 (1,996, 0); 2,102 / 13 / 0, c 0; 99.7 / 29.7 | 2,135 / 2,119 (2,135, 0); 2,242 / 16 / **2**, c 0; 99.7 / 12.0 | 6,736 / 6,732 (6,736, 0); 6,963 / 4 / 0, c 0; 90.4 / 33.6 | 4,265 / 2,821 (4,992, 727); 2,823 / 2,586 / **47**, c 0; 0.0 / 16.8 | 19,742 / 19,405 (19,760, 18); 19,872 / 355 / **9**, c 0; 64.6 / 61.5 |
+
+Reading:
+- False answers (form b, wrong + control) over the five test sets: map-null rule 1, U with per-data-set pairs 8,
+  common pair 0, BEVPlace++ 58.
+- The one wrong place of the map-null rule: MulRan DCC03, frame 2,795, 197 m from the truth, against block map b027
+  (535 views; u 16.1, sigma 2.95, m 54). s = 34.25 (S = 3.53), g = 18.9 (G = 3.16, just above 3). The next negative
+  of MulRan loop closure has min(S, G) = 2.60.
+- Found against the common pair: NCLT +7,946 (20,306 against 12,360), MulRan loop closure +168, KITTI loop closure
+  -17, KITTI global localisation and MulRan across sessions equal within 7.
+- Found against the per-data-set pairs: NCLT -747 (-3.5%), KITTI loop closure -92 (-3.0%), KITTI global localisation
+  -41, MulRan loop closure +12, MulRan across sessions -7.
+- Form (a), the papers' rule: answers on positives outside the radius are 0 on every set except MulRan across sessions
+  (879; every method has hundreds there, docs/unified_method.md).
+- Recall at 100% precision on min(S, G): NCLT 82.8% in form (a) against 45.9% for the per-data-set pair score.
