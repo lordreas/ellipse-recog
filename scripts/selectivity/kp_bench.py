@@ -28,7 +28,7 @@ import common as C  # noqa: E402
 
 KD = C.OUT / 'keypoints'
 RADII = (0.3, 0.5, 1.0)
-DETS = ('objects', 'corners', 'walledges')
+DETS = ('objects', 'corners', 'walledges', 'wallends')
 
 KSETS = {
     'kitti13': dict(src='kitti', mseq='13', qseq='13', nclt=False),
@@ -54,7 +54,7 @@ class Dets:
             make_extractor('frontend_cuda', objects=dict(C.CAR_OBJECTS), topview={})
         self.fo = FrontendCuda(objects=dict(C.CAR_OBJECTS), topview=None)
         self.ft = FrontendCuda(objects=None, topview={})
-        self.we = WallEdges()
+        self.we = WallEdges(end_tol=1.5, max_turn=25.0, min_length=0.8)
 
     def __call__(self, p, timed=False):
         import torch
@@ -62,7 +62,8 @@ class Dets:
         x = np.asarray(L.xyz, np.float64)
         tag = np.zeros(len(x), np.int8) if L.tag is None else np.asarray(L.tag, np.int8)
         r = self.we.run(p, timed=timed)
-        out = dict(objects=x[tag == 0], corners=x[tag == 1], walledges=r['xyz'], we_arms=r['arms'],
+        out = dict(objects=x[tag == 0], corners=x[tag == 1], walledges=r['xyz'],
+                   wallends=np.concatenate([r['xyz'], r['ends']]), we_arms=r['arms'],
                    we_convex=r['convex'], we_opening=r['opening'])
         if timed:
             tm = {}
@@ -77,6 +78,7 @@ class Dets:
             r2 = self.we.run(p, timed=True)
             tm['walledges'] = time.perf_counter() - t0
             tm['walledges_gpu'] = r2.get('gpu_s', np.nan)
+            tm['wallends'], tm['wallends_gpu'] = tm['walledges'], tm['walledges_gpu']
             out['times'] = tm
         return out
 

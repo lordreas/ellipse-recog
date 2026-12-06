@@ -32,6 +32,10 @@ SETS = {
     'kitti13': dict(data='kitti', mseq='13', qseq='13', split=1000, kind='frontend_cuda'),
     'nclt': dict(data='nclt', mseq='2012-01-15', qseq='2012-05-26', kind='objects_topview'),
     'mulran': dict(data='mulran', mseq='Riverside01', qseq='Riverside03', kind='frontend_cuda'),
+    # Riverside01 -> 03: the stored ground truth of the two sessions does not align (docs/unified_method.md: only 113
+    # queries within 5 m); the study uses Riverside03 alone: map = 2 m keyframes of the frames older than 90 s before
+    # frame 5000, queries = frames 5000 and later (one per metre) with a map keyframe within 5 m
+    'mulran03': dict(data='mulran', mseq='Riverside03', qseq='Riverside03', split=5000, kind='frontend_cuda'),
 }
 
 
@@ -61,6 +65,9 @@ def map_frames(name: str) -> np.ndarray:
     P = D.poses(s['mseq'])
     if name == 'kitti13':
         return Dm.keyframes(P, np.arange(s['split'] - 100), 2.0)
+    if name == 'mulran03':
+        t = D.times(s['mseq'])
+        return Dm.keyframes(P, np.arange(int(np.searchsorted(t, t[s['split']] - 90.0, 'left'))), 2.0)
     return Dm.keyframes(P, np.arange(D.n(s['mseq'])), 2.0)
 
 
@@ -72,6 +79,9 @@ def query_frames(name: str, n: int, seed: int = 0) -> np.ndarray:
     P = D.poses(s['qseq'])
     if name == 'kitti13':
         cand = np.arange(s['split'], D.n(s['qseq']))
+    elif name == 'mulran03':
+        cand = D.sampled(s['qseq'])
+        cand = cand[cand >= s['split']]
     else:
         cand = D.sampled(s['qseq'])
     PM = D.poses(s['mseq'])
@@ -84,8 +94,8 @@ def query_frames(name: str, n: int, seed: int = 0) -> np.ndarray:
 
 
 def map_dir(name: str) -> Path:
-    if name == 'kitti13':
-        return OUT / 'maps' / 'ours_u_kitti13' / 'map'
+    if name in ('kitti13', 'mulran03'):
+        return OUT / 'maps' / f'ours_u_{name}' / 'map'
     if name == 'nclt':
         return LB / 'nclt_xs' / 'maps' / 'ours_u' / 'ours_u_2012-01-15' / 'map'
     return LB / 'mulran_xs' / 'maps' / 'ours_u' / 'ours_u_Riverside01' / 'map'

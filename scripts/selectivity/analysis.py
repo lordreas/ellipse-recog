@@ -75,6 +75,18 @@ def features(name):
     F['code_q'], F['code_m'] = cqb, M['code'][m]
     F['ham'] = A.popcount(np.bitwise_xor(cqb.astype(np.uint64), F['code_m'].astype(np.uint64)))
     F['code_ok'] = (cqb > 0) & (F['code_m'] > 0)
+    # the heading of the descriptor frame (direction A -> B in the map minus in the query), as the GPU test reads it,
+    # and the smallest Hamming distance over that bank and its two neighbours
+    pq = np.arctan2(xq[:, 1, 1] - xq[:, 0, 1], xq[:, 1, 0] - xq[:, 0, 0])
+    pm = np.arctan2(xm[:, 1, 1] - xm[:, 0, 1], xm[:, 1, 0] - xm[:, 0, 0])
+    bab = np.round((pm - pq) / (2 * np.pi / A.BANKS)).astype(np.int64) % A.BANKS
+    mc64 = F['code_m'].astype(np.uint64)
+    hb = []
+    for dbk in (-1, 0, 1):
+        cb = Q['code_banks'][q, ((bab + dbk) % A.BANKS)[:, None].repeat(3, 1)]
+        hb.append(A.popcount(np.bitwise_xor(cb.astype(np.uint64), mc64)))
+    F['ham_ab'] = hb[1]
+    F['ham_ab3'] = np.minimum(np.minimum(hb[0], hb[1]), hb[2])
     return F
 
 
@@ -141,6 +153,16 @@ def t_code_sum(F, k=18, **_):
     return h.sum(1) <= k
 
 
+def t_code_ab(F, k=18, **_):
+    h = np.where(F['code_ok'], F['ham_ab'], 0)
+    return h.sum(1) <= k
+
+
+def t_code_ab3(F, k=18, **_):
+    h = np.where(F['code_ok'], F['ham_ab3'], 0)
+    return h.sum(1) <= k
+
+
 def t_res(F, rc=0.3, ro=0.5, **_):
     lim = np.where(F['tq'] == 1, rc, ro)
     return (F['res'] <= lim).all(1)
@@ -165,6 +187,8 @@ TESTS = {
              '1 byte'),
     'code': (t_code, [dict(k=k) for k in (3, 4, 5, 6, 8)], 'shape code (32 bits) Hamming <= k per landmark', '4 bytes'),
     'code_sum': (t_code_sum, [dict(k=k) for k in (9, 12, 15, 18)], 'shape code, summed Hamming <= k', '4 bytes'),
+    'code_ab': (t_code_ab, [dict(k=k) for k in (12, 15, 18, 21, 24)], 'shape code at the A->B heading (GPU form), summed', '4 bytes'),
+    'code_ab3': (t_code_ab3, [dict(k=k) for k in (12, 15, 18, 21, 24)], 'shape code, best of 3 neighbouring banks, summed', '4 bytes'),
     'res': (t_res, [dict(rc=rc, ro=ro) for rc, ro in ((0.3, 0.5), (0.4, 0.5), (0.4, 0.6), (0.5, 0.6), (0.3, 0.4))],
             'fit residual per landmark: corners <= rc, objects <= ro (m)', '0'),
     'dist': (t_dist, [dict(r=r) for r in (0.4, 0.5, 0.6, 0.7)], 'descriptor radius (m) instead of 0.8', '0'),
@@ -175,7 +199,8 @@ EXTRA = {   # looser settings for the combinations only
     'top_all': [dict(tol=2.0), dict(tol=2.5)],
     'beta': [dict(tol=60)],
     'omega': [dict(tol=45)],
-    'code_sum': [dict(k=21), dict(k=24)],
+    'code_sum': [dict(k=21), dict(k=24), dict(k=27)],
+    'code_ab3': [dict(k=27)],
     'res': [dict(rc=0.45, ro=0.6)],
 }
 
@@ -216,16 +241,17 @@ def cmd_table(a):
     for size in range(1, 6):
         nxt = {}
         for keys, cur, _ in beam:
-            fams = {combos[k][0] for k in keys}
+            fams = {combos[k][0].split('_')[0] for k in keys}
             for k in combos:
-                if combos[k][0] in fams:
+                if combos[k][0].split('_')[0] in fams:
                     continue
                 kk = tuple(sorted(keys + (k,)))
                 if kk in nxt:
                     continue
                 mk = {s: cur[s] & masks[s][k] for s in sets}
                 vals = [score(Fs[s], mk[s]) for s in sets]
-                if min(v[0] for v in vals) < 0.9:
+                kt_rule = np.mean([v[0] for v in vals]) if a.rule == 'mean' else min(v[0] for v in vals)
+                if kt_rule < 0.9:
                     continue
                 fac = 1.0 / np.mean([1.0 / v[1] for v in vals])
                 nxt[kk] = (mk, (fac, vals))
@@ -236,7 +262,8 @@ def cmd_table(a):
     hist = [dict(tests=list(kk), factor=v[0], kept=float(np.mean([x[0] for x in v[1]])),
                  sets={s: x for s, x in zip(sets, v[1])}) for kk, v in best_by_size]
     lines.append('')
-    lines.append('Best combination per number of tests (beam search; every set keeps at least 90% of its true candidates):')
+    lines.append('Best combination per number of tests (beam search; ' + ('the mean over the sets keeps' if a.rule == 'mean'
+                 else 'every set keeps') + ' at least 90% of the true candidates):')
     lines.append('')
     lines.append('| tests | combination | ' + ' | '.join(f'{s}: true kept / factor' for s in sets) + ' | mean true kept / factor / bits |')
     lines.append('|---|---|' + '---|' * len(sets) + '---|')
@@ -269,9 +296,24 @@ def cmd_table(a):
                      f'|d top| objects true median {np.median(dtop):.2f} m, chance {np.median(dtopc):.2f} m; '
                      f'type agree true {(F["tq"] == F["tm"])[t].all(1).mean():.3f}')
     txt = '\n'.join(lines)
-    (C.OUT / 'pairs' / 'table.md').write_text(txt)
-    (C.OUT / 'pairs' / 'table.json').write_text(json.dumps(dict(tests=out, greedy=hist), indent=1))
+    (C.OUT / 'pairs' / f'table_{a.rule}.md').write_text(txt)
+    (C.OUT / 'pairs' / f'table_{a.rule}.json').write_text(json.dumps(dict(tests=out, greedy=hist), indent=1))
     print(txt)
+
+
+def knn_pairs(X, k=16, lo=4.0, hi=20.0):
+    """Pairs (i < j) of each point with its k nearest (horizontal) at lo-hi metres (both sides use this rule)."""
+    from scipy.spatial import cKDTree
+    if len(X) < 2:
+        return np.zeros((0, 2), int)
+    kk = min(k + 1, len(X))
+    d, nn = cKDTree(X[:, :2]).query(X[:, :2], kk, distance_upper_bound=hi)
+    i = np.repeat(np.arange(len(X)), kk)
+    j, dd = nn.ravel(), d.ravel()
+    ok = np.isfinite(dd) & (dd >= lo) & (j < len(X))
+    p = np.c_[i[ok], j[ok]]
+    p = np.sort(p, axis=1)
+    return np.unique(p, axis=0)
 
 
 # ---- smaller tuples ----------------------------------------------------------------------------------------------
@@ -337,9 +379,7 @@ def cmd_small(a):
                            for j in range(len(Q['lens']))])))
         # pair of oriented corners: map pairs within 4-25 m (both directions)
         X = M['xyz'][mc]
-        pr = cKDTree(X[:, :2]).query_pairs(25.0, output_type='ndarray')
-        dh = np.linalg.norm(X[pr[:, 0], :2] - X[pr[:, 1], :2], axis=1)
-        pr = pr[dh >= 4.0]
+        pr = knn_pairs(X)
         pr = np.r_[pr, pr[:, ::-1]]
 
         def pdesc(xy, z, beta, om):
@@ -371,11 +411,7 @@ def cmd_small(a):
             if len(qi) < 2:
                 continue
             xq = Q['x'][qi]
-            qp = cKDTree(xq[:, :2]).query_pairs(25.0, output_type='ndarray')
-            if not len(qp):
-                continue
-            dq = np.linalg.norm(xq[qp[:, 0], :2] - xq[qp[:, 1], :2], axis=1)
-            qp = qp[dq >= 4.0]
+            qp = knn_pairs(xq)
             if not len(qp):
                 continue
             npairs_q.append(len(qp))
@@ -416,7 +452,8 @@ def main():
     sp = ap.add_subparsers(dest='cmd', required=True)
     for c in ('table', 'small'):
         p = sp.add_parser(c)
-        p.add_argument('--sets', default='kitti13,nclt,mulran')
+        p.add_argument('--sets', default='kitti13,nclt,mulran03')
+        p.add_argument('--rule', default='min')
     a = ap.parse_args()
     {'table': cmd_table, 'small': cmd_small}[a.cmd](a)
 
