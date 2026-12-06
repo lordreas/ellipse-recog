@@ -530,6 +530,7 @@ def cmd_run(a):
         m.m.lmrule = None if spec.get('norule') else base_rule
         attr = spec.get('attr')
         be.attr = None
+        m.m.attr_filter = dict(attr) if attr else None
         if attr:                                   # option attr_filter: map codes of the step (selectivity study)
             mcode = None
             if attr.get('code_sum', -1) >= 0:
@@ -581,7 +582,7 @@ def cmd_run(a):
                        g_count=np.asarray(d['group_count'])[:10].astype(int).tolist() if 'group_count' in d else None,
                        timing={k: float(z) for k, z in est.timing.items() if np.isscalar(z)},
                        counts={k: int(res[k]) for k in ('tuples', 'probes', 'candidates', 'fits', 'groups', 'members',
-                                                        'bins', 'repeated') + SCALE_STATS if k in res})
+                                                        'bins', 'repeated', 'candidates_kept') + SCALE_STATS if k in res})
             if 'anytime_steps' in d:
                 row['anytime_steps'] = int(d['anytime_steps'])
             rows.append(row)

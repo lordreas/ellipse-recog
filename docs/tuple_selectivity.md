@@ -12,6 +12,35 @@ uses the ground truth of development queries to label pairs; the ground truth ne
 Code: `scripts/selectivity/` (study), `src/ellipse_recog/landmarks/wall_edges.py` (new front-end, off by default).
 Data: `data/work/demos/selectivity/` of the main checkout.
 
+## Summary
+
+- **Bit budget (task 1).** The present triple descriptor resolves about 12 bits per probe on every map from 0.6 to
+  100 km (b_probe 11.6-12.4; the cell entropy stays near 12 bits), so the chance candidates grow in proportion to the
+  map: 16,891 per probe and 26.7 M per query at 100 km (above the 4 M cap). About one chance candidate per query triple
+  needs 14.7 more bits at 100 km and 18.0 more at 1,000 km (estimate). Triples of three top-view corners hold 33% of
+  the map triples but draw 61% of the chance candidates (15 times the candidates of a probe of three objects).
+  Handedness is already in the descriptor (worth 1 bit).
+- **Attributes (task 2, ORACLE, three development sets).** Only the 32-bit shape code of the occupancy around each
+  landmark, compared at the candidate's heading, adds several bits: 2.5-3.1 bits on the mean (2-4.4 per set) at 93-96%
+  of the true pairs, 4 bytes per map landmark. Landmark type 1.2 bits at 81%; corner band 0.5 bits at 99%; height
+  1.4 bits at 88% (with the corners; the object height alone 0.1 bit); corner bisector, opening and convex side about
+  1 bit each at 56-91%; object axis nothing; tighter residual or radius trade true pairs at the descriptor's own rate.
+  Best combination at >= 90% in every set: code + fit residual, 2.7 bits. Smaller tuples with oriented corners: the
+  corner arms are not repeatable enough (bisector right within 20 deg for 33-55% of the true corner pairs).
+- **Key points (task 3).** The 3-D wall edge (two wall planes meeting, with both wall directions) is the most
+  selective landmark measured: chance 0.01-0.3% at 0.3 m, error 0.16-0.31 m, but only 1-4 per scan. Wall edges + wall
+  ends: 9-48 per scan with the ratio of the objects and 2-5 times the ratio of the top-view corners.
+- **Built (task 4).** Option `attr_filter` of `ours_gpu` (off by default): landmark type and shape code tested on the
+  lookup candidates in one CUDA kernel. On the k13 development bench at 100 km: type + code keeps 1 in 45 candidates,
+  finds 170 of 400 against 162 for U (178 on the own map), at 128 ms against 303 ms per query. The lookup itself
+  (107 ms) is now the cost.
+- **Recommendation.** (1) Keep the shape code and the type as the candidate test; move the type into the lookup key
+  and the code test into the write pass of the in-place lookup, so that the chance pairs are not written. (2) Replace
+  the top-view corners (the source of most chance candidates) by wall edges + wall ends, and test the tuples end to
+  end. (3) Attributes of the present landmarks give about a factor 10-45, not the factor 26,000 that 100 km needs;
+  the rest must come from fewer examined cells (the engine side, branch `scale-lookup`) and from more selective key
+  points.
+
 ## 1. The bit budget of the present descriptor (task 1)
 
 Script `scripts/selectivity/bits.py`; numbers in `bits/maps.json`. Descriptor of U (`ours_gpu_tri_comb`,
@@ -259,7 +288,7 @@ scan on KITTI).
 | | wall edges + ends | 18 / 22 | 51.8 / 1.0 / 50 | 74.8 / 3.5 / 22 | 91.1 / 12.3 / 7.4 | 0.27 | 136 |
 
 Times: wall clock per scan with other agents on the same GPU (about 90% busy with their jobs); a run under the
-exclusive lock waited behind other agents' long jobs and is not in this table (TIMING_NOTE). The U front-end times
+exclusive lock waited behind other agents' long jobs and is not in this table (the bench queue of the other agents held the GPU for more than 30 minutes). The U front-end times
 of the test runs on an idle GPU are 4-5 ms (KITTI) and 31 ms (NCLT, objects on the processor), docs/unified_method.md.
 
 Reading:
@@ -279,3 +308,109 @@ Reading:
   the wall edges a tag), and measure the tuples end to end; the GPU implementation is a first version (PyTorch with
   Python loops for the normals and the label propagation, about 100-130 ms on a shared GPU; a CUDA version of the
   same steps is estimated at a few ms, not measured).
+
+## 4. Built into the engine: the option `attr_filter` (task 4)
+
+What is built (all off by default; with the option off the code paths are those of before):
+
+- `src/ellipse_recog/landmarks/shape_code.py`: the 32-bit shape code of section 2 (processor reference `codes_numpy`,
+  GPU version `codes_torch`; equal on a synthetic scene in 99.5% or more of the codes, test `tests/test_attr_filter.py`).
+- `src/ellipse_recog/gpu/attr_filter.py`: one CUDA kernel on the candidates of the in-place lookup: for each
+  candidate (query triple ordering, map triple) it reads the three landmark pairs and tests (a) `type`: the same type
+  in each pair, (b) `code_sum` = K: the summed Hamming distance of the codes at the bank of the descriptor-frame
+  heading (A -> B in the map minus A -> B in the query), best of the bank and its two neighbours (`spread` 1), at most
+  K. The twin masks of the kept candidates keep only the orderings that pass. Kept candidates stay in the lookup's
+  order (stable compaction), then the engine's cap (4 M) applies to the kept ones.
+- `TripleBackend.set_attr` / `query_attr` (`gpu/backend_tri.py`, compact pipeline): with the option on, the lookup
+  returns all pairs (no cap), the kernel keeps the candidates, then the cap. Result key `candidates_kept`.
+- `ours_gpu` option `attr_filter = {type, code_sum, banks, spread, map_codes}`: the map codes (uint32 per map landmark,
+  a file next to the map) and the map tags (`LandmarkMap.tag`) go to the GPU at the map load; the query codes are
+  computed on the GPU from the query cloud (`codes_torch`, 36 banks) before the back-end (time key `attr_codes_s`).
+- Map side: `scripts/selectivity/map_attrs.py` reads the scans of every map keyframe again (the map builder holds them),
+  computes the codes in the map frame and merges them by the stored observation owners (bitwise majority). 4 bytes per
+  map landmark: 9.6 MB for the 2.4 M landmarks of the 100 km joint map.
+- Tests (the whole suite passes, 3 skipped): `tests/test_attr_filter.py` (GPU code against the processor code; the kernel against a direct evaluation
+  of the type and code test; a filter that keeps every candidate gives the result of the run without it; the wall
+  edge of a synthetic L-shaped wall).
+- Change to the tuple hash: none. The descriptor, the lookup radius and the map triples are unchanged; the filter acts
+  on the lookup's candidates.
+
+Bench: `scripts/scale_lookup/bench.py` of the branch `scale-lookup` (merged into this branch, commit cc64f73; no second
+bench script): query set k13 (KITTI 13 in the stage-1 form: map frames 0-1416, queries over frames 1617-3280,
+development), own map, 10, 30 and 100 km of distractor parts of the map-size study (no KITTI part). New variant keys
+of that script: `code=K` and `type`; options `--runs` (folder of the runs) and `--codes` (map codes). Method U with the
+frozen KITTI pair (41.75, 25) applied in its evaluation.
+
+### 4.1 Results (k13, 400 of the 1,000 queries evenly spaced, 155 of them within 5 m of the map; exclusive GPU lock)
+
+Found / near / wrong on all 400 queries with the frozen pair; no variant gives a wrong place, a near answer or an
+answer in a distractor part, except one wrong answer of `type` on the own map. Candidates = pairs of the lookup
+(median); kept = after the test (median). Time = whole call, median (p90), ms; query codes = the GPU shape codes of the
+query (part of the whole call).
+
+| Step | Variant | found / near / wrong | candidates | kept | factor | ms median (p90) | query codes ms | lookup ms |
+|---|---|---|---|---|---|---|---|---|
+| own (1.1 M map triples) | U | 178 / 0 / 0 | 185,572 | - | - | 9.9 (22.5) | - | 2.5 |
+| | code <= 21 | 180 / 0 / 0 | 185,572 | 45,418 | 4.1 | 19.1 (31.3) | 10.7 | 2.5 |
+| | type | 176 / 0 / 1 | 185,572 | 53,144 | 3.5 | 5.8 (14.5) | - | 2.5 |
+| | type + code <= 21 | 178 / 0 / 0 | 185,572 | 14,221 | 13.0 | 16.7 (21.6) | 10.6 | 2.5 |
+| 10 km (8.6 M) | U | 173 / 0 / 0 | 814,021 | - | - | 40.8 (94.4) | - | 11.8 |
+| | code <= 21 | 178 / 0 / 0 | 814,021 | 91,113 | 8.9 | 39.1 (89.6) | 10.7 | 11.9 |
+| | type | 171 / 0 / 0 | 814,021 | 216,634 | 3.8 | 16.3 (74.2) | - | 11.7 |
+| | type + code <= 21 | 177 / 0 / 0 | 814,021 | 25,291 | 32 | 26.6 (51.4) | 10.7 | 11.9 |
+| 30 km (25.7 M) | U | 171 / 0 / 0 | 2,166,526 | - | - | 109.6 (215.1) | - | 34.1 |
+| | code <= 21 | 175 / 0 / 0 | 2,166,526 | 192,342 | 11.3 | 88.0 (217.9) | 10.8 | 34.1 |
+| | type | 170 / 0 / 0 | 2,166,526 | 622,728 | 3.5 | 44.5 (213.1) | - | 33.6 |
+| | type + code <= 21 | 174 / 0 / 0 | 2,166,526 | 57,765 | 37 | 48.1 (134.8) | 10.7 | 33.4 |
+| 100 km (≈84 M) | U | 162 / 0 / 0 | 6,807,428 (cap 4 M) | - | - | 303.5 (510.5) | - | 94.9 |
+| | code <= 21 | 173 / 0 / 0 | 6,807,428 | 494,586 | 13.8 | 292.9 (751.5) | 10.9 | 110.1 |
+| | code <= 24 | 171 / 0 / 0 | 6,807,428 | 790,075 | 8.6 | 315.2 (762.2) | 10.8 | 109.4 |
+| | type | 169 / 0 / 0 | 6,807,428 | 1,989,334 | 3.4 | 170.8 (633.9) | - | 110.3 |
+| | type + code <= 21 | 170 / 0 / 0 | 6,807,428 | 151,078 | 45 | 128.0 (484.9) | 10.8 | 106.7 |
+
+Positives found by pose (map entry within 5 m): 154-156 of 155 in every row. Runs: `data/work/demos/selectivity/
+sl_runs/k13/` (rows with the kept counts: tag `_k`; the first pass without the tag stored the same answers without
+the kept counts). Stage times: `scripts/selectivity/sl_times.py`.
+
+Reading:
+- **At 100 km, the shape code recovers the answers that the cap costs**: U falls from 178 found on the own map to
+  162 at 100 km (its 6.8 M candidates are cut at 4 M); with the code test 173 (code <= 21), with type + code 170.
+- **Type + code is 2.4 times faster at 100 km** (128 ms against 303 ms median) and 2.3 times at 30 km (48 against
+  110 ms), with 8 and 3 more found. The kept candidates fall 45 times at 100 km (151,078 against 6.8 M), close to the
+  ORACLE factors of section 2 (code alone 13.8 measured against 4-22 in section 2; type 3.4 against 2.3).
+- After the test, the lookup itself is the cost: about 107 ms of the 128 ms at 100 km (U: 95 ms, capped at 4 M). It examines and writes every
+  pair within the radius (no cap with the option on), and the test acts after it. The code alone (kept 0.49 M) is no
+  faster than U at 100 km; its p90 is higher (752 against 511 ms), because the lookup writes all pairs instead of the
+  first 4 M.
+- On the own map the query codes cost 10.7 ms (PyTorch, not tuned), more than the U back-end (10 ms); type alone
+  costs nothing there and halves the time, but loses 2 found and gives one wrong answer.
+- What remains to reach 1,000 km: the lookup must not examine the chance pairs. The type test can go into the lookup
+  key (one sub-table per type triple, 4 composition classes x orderings; no probe multiplication, as the type of a
+  query landmark is known exactly), and the code test into the write pass of the in-place lookup (a failing pair is
+  never written; the examined pairs stay). Neither is built.
+
+## 5. Changes to the tuple hash and the engine (record)
+
+- Tuple hash (descriptor, radius, map triples, stop list): **no change**.
+- New, off by default: `landmarks/wall_edges.py` (front-end), `landmarks/shape_code.py` (front-end attribute),
+  `gpu/attr_filter.py` (candidate test), `TripleBackend.set_attr` / `query_attr` / result key `candidates_kept`,
+  `ours_gpu` option `attr_filter`. With the option off, `run_compact` runs the lookup with the cap as before (the
+  lookup timing mark stays after the candidate count).
+- Merged: branch `scale-lookup` (commit cc64f73), for its bench script; its options are off by default. Its bench got
+  the variant keys `code=K`, `type` and the options `--runs`, `--codes`; its evaluation writes `eval.json` next to the
+  runs folder given by `--runs`.
+- Not combined: the option `attr_filter` with the anytime loop of `scale-lookup` (the query attributes are cleared
+  after the first back-end run).
+
+## 6. Caveats
+
+- The ORACLE labels use a 1.0 m radius per landmark; true candidates with one landmark pair farther than 1 m count as
+  chance.
+- The attribute factors of KITTI 13 are the smallest because its map is 0.6 km long (chance candidates at the same
+  place); on the joint maps the measured code factor (13.8 at 100 km) is in the range of NCLT and MulRan.
+- Query codes are computed in PyTorch (10.7 ms per query); a CUDA kernel is estimated at about 1 ms (not built).
+- The wall-edge GPU times (94-136 ms) were measured with other agents on the GPU, PyTorch with Python loops.
+- MulRan across sessions (Riverside01 -> 03) could not be labelled (the stored ground truth of the two sessions does
+  not align); Riverside03 alone was used.
+- One bench query set (k13, 400 queries); NCLT was not run on the size bench (its distractor parts need codes with the
+  NCLT values: a second extraction of about 100 km).
