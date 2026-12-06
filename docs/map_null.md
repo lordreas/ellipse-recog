@@ -275,8 +275,7 @@ landmarks, voted together (`query_views`). Its counts are larger (own pairs KITT
 2. **A drive order of the map keyframes.** True for the car maps (KITTI, MulRan, NCLT). Not for the Spires TLS grid
    (no drive): there the row stays as it is, or uses a synthetic path through the grid.
 3. **Odometry noise.** Map views use the optimised map poses; real accumulated queries use odometry with drift.
-   Drift spreads the earlier views and lowers counts at the true place more than at wrong places, so the null of the
-   map views is not too light; this must be checked on the development runs of `ours_ua` (stored count and lead)
-   before a freeze, with leave-one-data-set-out as here.
+   The effect of the drift on the wrong-place counts is not measured. It must be checked on the development runs of
+   `ours_ua` (stored count and lead) before a freeze, with leave-one-data-set-out as here.
 4. **Cost.** About 7 times the landmarks per view: the map-only step costs about the time of an accumulation query
    per keyframe (35-256 ms on the development sets), for example 15 minutes for the NCLT map of 3,549 keyframes.
