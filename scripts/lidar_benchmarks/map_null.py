@@ -37,10 +37,30 @@ OWN = {'kitti': (41.75, 25.0), 'mulran': (43.375, 1.0), 'nclt': (27.75, 2.0), 's
 SPIRES_KEYS = {s: f'{s}-objects+topview@r03-v5sub' for s in ('christ-church', 'keble-college', 'observatory-quarter')}
 
 
-# ---- maps (keys of the place_bg files) -----------------------------------------------------------------------------
-def lc_keys(D, seq):
-    """[(block, key or None)] of a loop-closure run: the reuse rule of lc.block_map, with the place_bg file in place
-    of the built map (the block maps themselves are no longer on disk)."""
+# ---- maps (keys of the map-only files) -----------------------------------------------------------------------------
+SRC = OUT / 'src'    # map-only files of maps rebuilt here (test block maps, joint maps); same format as place_bg
+
+
+def src(data, key):
+    """The map-only file of a map: place_bg (development maps) or map_null/src (maps of the test and size runs)."""
+    for r in (BG, SRC):
+        if (r / data / f'{key}.npz').exists():
+            return r / data / f'{key}.npz'
+    return None
+
+
+_LCK = {}
+
+
+def lc_keys(D, seq, check=True):
+    if (D.name, seq, check) not in _LCK:
+        _LCK[(D.name, seq, check)] = _lc_keys(D, seq, check)
+    return _LCK[(D.name, seq, check)]
+
+
+def _lc_keys(D, seq, check=True):
+    """[(block, key or None)] of a loop-closure run: the reuse rule of lc.block_map, with the map-only file in place
+    of the built map (the block maps themselves are caches, not kept)."""
     import lc as L
     P = D.poses(seq)
     out, prev = [], None
@@ -54,38 +74,42 @@ def lc_keys(D, seq):
             out.append((b, prev[0]))
             continue
         k = f'ours_u_{seq}_b{b:03d}'
-        k = k if (BG / D.name / f'{k}.npz').exists() else None
+        k = k if (not check or src(D.name, k) is not None) else None
         prev = (k, nk)
         out.append((b, k))
     return out
 
 
 def last_key(D, seq):
-    import lc as L
-    return f'ours_u_{seq}_b{(D.n(seq) + L.BLOCK - 1) // L.BLOCK - 1:03d}'
+    return lc_keys(D, seq, check=False)[-1][1]
 
 
+@__import__("functools").lru_cache(maxsize=None)
 def groups(data):
     """Nested map groups (lists of keys; a block map holds the views of the earlier block maps of its group)."""
     if data in ('kitti', 'mulran'):
         import lc_eval as LE
         D = Dm.dataset(data)
         gs = []
-        for s in LE.dev_seqs(D):
+        for s in tuple(LE.dev_seqs(D)) + tuple(LE.test_seqs(D)):
             gs.append([k for _, k in lc_keys(D, s) if k is not None])
             if data == 'kitti':
                 gs.append([last_key(D, D.CONTROL[s])])
         if data == 'mulran':
             gs += [['ours_u_Riverside01'], ['ours_u_DCC01']]
+        if data == 'kitti':                              # global localisation maps (kitti_baselines, own map per seq)
+            gs += [[f'kgl_u_{s}'] for s in KGL_SEQS if src('kitti', f'kgl_u_{s}') is not None]
         out, seen = [], set()
         for g in sorted(gs, key=len, reverse=True):
             g = list(dict.fromkeys(g))
-            if not set(g) <= seen:
+            if g and not set(g) <= seen:
                 seen.update(g)
                 out.append(g)
         return out
     if data == 'nclt':
         return [['lm_test2'], ['control_kitti00_lm_test2']]
+    if data == 'mapsize':
+        return [[p.stem] for p in sorted((SRC / 'mapsize').glob('*.npz'))]
     return [[k] for k in SPIRES_KEYS.values()]
 
 
@@ -114,6 +138,19 @@ def file_rule(z, drop=DROP, top=TOP):
     return dict(best=np.array(best), lead=np.array(lead), dpick=np.array(dpick), self=np.array(selfc))
 
 
+def file_rule_cached(data, k, drop=DROP, top=TOP):
+    """file_rule of one map-only file, cached (block maps share the files of the earlier blocks)."""
+    c = OUT / 'rule' / data / f'{k}_d{int(drop)}_t{top}.npz'
+    if not c.exists():
+        z = np.load(src(data, k))
+        r = file_rule(z, drop, top)
+        r.update(n=z['n'].astype(float), K=np.full(len(z['n']), len(z['kf'])))
+        c.parent.mkdir(parents=True, exist_ok=True)
+        np.savez(c, **r)
+    z = np.load(c)
+    return {x: z[x] for x in z.files}
+
+
 def bg(data, key, drop=DROP, top=TOP):
     """Map-only background of map `key`: the rule simulated on the views of the map and of the earlier maps of its
     group (each view ran once, on the first map of the group that holds it). Arrays per view: best, lead, n, dpick,
@@ -127,9 +164,8 @@ def bg(data, key, drop=DROP, top=TOP):
         cache.parent.mkdir(parents=True, exist_ok=True)
         parts = []
         for j, k in enumerate(g[:g.index(key) + 1]):
-            z = np.load(BG / data / f'{k}.npz')
-            r = file_rule(z, drop, top)
-            r.update(n=z['n'].astype(float), K=np.full(len(z['n']), len(z['kf'])), last=np.full(len(z['n']), k == key))
+            r = dict(file_rule_cached(data, k, drop, top))
+            r['last'] = np.full(len(r['n']), k == key)
             parts.append(r)
         out = {c: np.concatenate([p[c] for p in parts]) for c in parts[0]}
         np.savez(cache, **out)
@@ -501,6 +537,316 @@ def cmd_levels(a):
     print(json.dumps(res, indent=1))
 
 
+def run_views(m, wd, out, start=0, sel=None, tag=''):
+    """The map-only step on the map in `wd` (loaded in m): views `start`.. (or the indices `sel`) as queries; writes
+    `out` in the place_bg format. Returns (views run, seconds)."""
+    import time
+    import place_bg as PB
+    from ellipse_recog.landmarks.base import Landmarks
+    z, V = PB.views(wd)
+    kind = 'objects_topview'
+    rows = []
+    t1 = time.perf_counter()
+    for j in (range(start, len(V)) if sel is None else sel):
+        idx, T = V[j]
+        if len(idx) < 10:
+            continue
+        x = (z['xyz'][idx].astype(np.float64) - T[:3, 3]) @ T[:3, :3]
+        tg = z['tag'][idx].astype(np.int8) if 'tag' in z.files else None
+        lm = Landmarks(x.astype(np.float32), z['saliency'][idx].astype(np.float32), z['size'][idx].astype(np.float32),
+                       {}, kind, 0.0, tg)
+        m._frame_uid = f'mn_{tag}_{wd.parent.name}_{j}'
+        d = m._localize_vote(x, lm, {}).debug
+        if 'lm_score' not in d:
+            continue
+        sc, t = np.asarray(d['lm_score'], float), np.asarray(d['lm_t'], float).reshape(-1, 3)
+        rows.append(dict(view=j, n=len(idx), pos=T[:3, 3].copy(), score=sc, t=t))
+    dt = time.perf_counter() - t1
+    k = 50
+    out.parent.mkdir(parents=True, exist_ok=True)
+    np.savez(out, n_views=len(V), view=np.array([r['view'] for r in rows], int),
+             n=np.array([r['n'] for r in rows], int), pos=np.array([r['pos'] for r in rows]).reshape(-1, 3),
+             score=np.array([np.pad(r['score'], (0, k - len(r['score'])), constant_values=np.nan)
+                             for r in rows]).reshape(-1, k),
+             t=np.array([np.pad(r['t'], ((0, k - len(r['t'])), (0, 0)), constant_values=np.nan)
+                         for r in rows]).reshape(-1, k, 3),
+             kf=z['keyframes'][:, :3, 3])
+    return len(rows), dt
+
+
+def cmd_kglstep(a):
+    """Map-only step on a KITTI global-localisation map (all views)."""
+    import time
+    import lc as L
+    wd = KGL_MAPS / f'u_{a.seq}' / 'map'
+    lcm = L.unified('ours_u', 'kitti')
+    lcm.m.lmrule['top'] = 50
+    out = SRC / 'kitti' / f'kgl_u_{a.seq}.npz'
+    if out.exists():
+        return
+    t0 = time.perf_counter()
+    lcm.load(wd)
+    nrun, dt = run_views(lcm.m, wd, out, tag='kgl')
+    print(f'kgl {a.seq}: {nrun} views in {dt:.1f} s (load {time.perf_counter() - t0 - dt:.1f} s)', flush=True)
+
+
+def cmd_mapstep(a):
+    """Loop closure (test): rebuild each block map of a drive, run the map-only step on its new views, delete the
+    block map and its engine cache again (the statistics files stay)."""
+    import shutil
+    import time
+    import lc as L
+    D = Dm.dataset(a.data)
+    root = OUT / 'lc_rebuild' / a.data
+    lcm = L.unified('ours_u', a.data)
+    lcm.m.lmrule['top'] = 50
+    log, prev, done = [], None, 0
+    for b in range((D.n(a.seq) + L.BLOCK - 1) // L.BLOCK):
+        key = f'ours_u_{a.seq}_b{b:03d}'
+        cost = []
+        wd, nkf = r = L.block_map(D, root, a.seq, b, lcm, cost, prev, 'ours_u')
+        if wd is None or (prev is not None and r == prev):
+            prev = r
+            continue
+        prev = r
+        f = SRC / a.data / f'{key}.npz'
+        if f.exists():
+            done = int(np.load(f)['n_views'])
+        else:
+            t0 = time.perf_counter()
+            lcm.load(wd)
+            nrun, dt = run_views(lcm.m, wd, f, done, tag=a.data)
+            log.append(dict(map=key, keyframes=nkf, run=nrun, build_s=cost[0]['build_s'] if cost else None,
+                            load_s=time.perf_counter() - t0 - dt, query_s=dt))
+            print(f'{key}: {nkf} keyframes, {nrun} views in {dt:.1f} s', flush=True)
+            done = nkf
+        for c in (root / 'maps' / 'demos' / 'boreas' / 'engine').glob(f'{wd.parent.name}-*'):
+            c.unlink()
+        shutil.rmtree(wd.parent)
+    p = OUT / f'mapstep_cost_{a.data}.json'
+    old = json.loads(p.read_text()) if p.exists() else []
+    p.write_text(json.dumps(old + log, indent=1))
+
+
+# ---- map-size study (docs/lidar_benchmarks.md part D) --------------------------------------------------------------
+MS = Dm.OUT.parent / 'mapsize'
+MS_DATA = {'kitti00': 'kitti', 'dcc02': 'mulran', 'nclt0204': 'nclt'}
+MS_SAMPLE, MS_CHUNK = 500, 250
+
+
+def ms_maps(qset, step):
+    own = MS / 'parts' / f'ours_u_{MS_DATA[qset]}' / f'ours_u_{MS_DATA[qset]}_own_{qset}' / 'map'
+    return own, (own if step == 'own' else MS / 'maps' / 'ours_u' / f'ours_u_{qset}_all_{step}' / 'map')
+
+
+def ms_sample(qset, seed):
+    """Views of the own part: sample 1 (seed 1) and sample 2 (seed 2, from the rest), 500 each (frozen rule)."""
+    own, _ = ms_maps(qset, 'own')
+    K = len(np.load(own / 'landmarks.npz')['keyframes'])
+    s1 = np.random.default_rng(1).choice(K, min(MS_SAMPLE, K), replace=False)
+    if seed == 1:
+        return np.sort(s1)
+    rest = np.setdiff1d(np.arange(K), s1)
+    return np.sort(np.random.default_rng(2).choice(rest, min(MS_SAMPLE, len(rest)), replace=False))
+
+
+def cmd_sizestep(a):
+    """Map-only step of a joint map of the size study: a chunk of one view sample of the own part. Step 'own':
+    all views of the own map (chunk of 250 views)."""
+    import lc as L
+    from ellipse_recog.methods.ours_engine import engine_cache_path
+    data = MS_DATA[a.qset]
+    own, wd = ms_maps(a.qset, a.step)
+    lcm = L.unified('ours_u', data)
+    lcm.m.lmrule['top'] = 50
+    if a.step != 'own' and not engine_cache_path(wd, lcm.m.ecfg, lcm.m._map_select()).exists():
+        raise SystemExit(f'no engine cache for {wd}: not built here')
+    K = len(np.load(own / 'landmarks.npz')['keyframes'])
+    jk = np.load(wd / 'landmarks.npz')['keyframes']
+    ok = np.load(own / 'landmarks.npz')['keyframes']
+    assert np.allclose(jk[:K], ok), 'the own part is not the first block of the joint map'
+    sel = np.arange(K) if a.step == 'own' else ms_sample(a.qset, a.seed)
+    sel = sel[a.chunk * MS_CHUNK:(a.chunk + 1) * MS_CHUNK]
+    out = SRC / 'mapsize_parts' / f'{a.qset}_{a.step}_s{a.seed}_c{a.chunk}.npz'
+    if out.exists() or not len(sel):
+        return
+    t0 = __import__('time').perf_counter()
+    lcm.load(wd)
+    t_load = __import__('time').perf_counter() - t0
+    nrun, dt = run_views(lcm.m, wd, out, sel=sel.tolist(), tag='ms')
+    print(f'{a.qset} {a.step} seed {a.seed} chunk {a.chunk}: {nrun} views in {dt:.1f} s (load {t_load:.1f} s)', flush=True)
+    p = OUT / 'sizestep_cost.json'
+    old = json.loads(p.read_text()) if p.exists() else []
+    p.write_text(json.dumps(old + [dict(qset=a.qset, step=a.step, seed=a.seed, chunk=a.chunk, views=nrun, query_s=dt,
+                                        load_s=t_load)], indent=1))
+
+
+MS_OWN = {'dcc02': ('mulran', 'ours_u_DCC01'), 'nclt0204': ('nclt', 'lm_test2')}   # same landmark maps (md5)
+
+
+def ms_rule(qset, step, seeds=(1, 2)):
+    """Simulated rule on the views of a joint map (pooled samples), from the chunk files. Own maps of DCC02 and
+    NCLT: the development map-only files (the same landmark maps)."""
+    if step == 'own' and qset in MS_OWN:
+        return bg(*MS_OWN[qset])
+    parts = []
+    for s in seeds:
+        for f in sorted((SRC / 'mapsize_parts').glob(f'{qset}_{step}_s{s}_c*.npz')):
+            parts.append(file_rule(np.load(f)))
+    out = {c: np.concatenate([p[c] for p in parts]) for c in parts[0]}
+    ok = np.isfinite(out['best'])
+    return {c: v[ok] for c, v in out.items()}
+
+
+def cmd_size(a):
+    """Map-null rule on the size study: found / near / wrong, answers in a distractor part, out-of-map answers."""
+    sys.path.insert(0, str(Dm.REPO / 'scripts' / 'mapsize'))
+    import mapsize as MZ
+    res = {}
+    for qset in MS_DATA:
+        data, qseq, mseq = MZ.QSETS[qset]
+        Dq = MZ.Pa.source(data)
+        Pq = Dq.poses(qseq)
+        plan = json.loads((MS / 'plan.json').read_text())[f'{qset}/all']
+        for step in ('own', '10', '30', '100'):
+            if not (step == 'own' and qset in MS_OWN) and \
+                    not list((SRC / 'mapsize_parts').glob(f'{qset}_{step}_s1_c*.npz')):
+                continue
+            seeds = (1,) if step == 'own' else (1, 2)
+            b = ms_rule(qset, step, seeds)
+            tb, tl = tail_model(b['best']), tail_model(b['lead'])
+            fit = dict(views=len(b['best']), u=tb['u'], sigma=tb['sigma'], m=tb['m'], theta=level(tb),
+                       lu=tl['u'], lsigma=tl['sigma'], delta=level(tl))
+            if step != 'own':
+                for s in (1, 2):
+                    bs = ms_rule(qset, step, (s,))
+                    t1, t2 = tail_model(bs['best']), tail_model(bs['lead'])
+                    fit[f'seed{s}'] = dict(views=len(bs['best']), u=t1['u'], sigma=t1['sigma'], theta=level(t1),
+                                           lu=t2['u'], lsigma=t2['sigma'], delta=level(t2))
+            r = dict(fit=fit)
+            for run in (step, f'x{step}') if step != 'own' else ('own',):
+                p = MS / 'runs' / f'{qset}_all' / run / 'ours_u.jsonl'
+                if not p.exists():
+                    continue
+                rows = [json.loads(x) for x in p.read_text().splitlines() if x.strip()]
+                s = np.array([(-np.inf if not isinstance(q.get('lm_score'), list) or q.get('lm_pick') is None
+                               else float(q['lm_score'][int(q['lm_pick'])])) for q in rows])
+                g = np.array([(-np.inf if q.get('lm_margin') is None else float(q['lm_margin'])) for q in rows])
+                est = [q['est'] for q in rows]
+                with np.errstate(all='ignore'):
+                    S = -np.log10(tail_p(s, tb))
+                    G = -np.log10(tail_p(g, tl))
+                acc = np.array([e is not None for e in est]) & (S >= 3) & (G >= 3)
+                # place of each answer: own map (distance to the truth) or a distractor part (beyond the own box)
+                found = near = wrong = dist = 0
+                for q, e, ac in zip(rows, est, acc):
+                    if not ac:
+                        continue
+                    T = np.asarray(e).reshape(4, 4)
+                    if run.startswith('x'):
+                        dist += 1
+                        continue
+                    te = float(np.linalg.norm(T[:3, 3] - Pq[q['frame']][:3, 3]))
+                    Tg = Pq[q['frame']]
+                    re = float(np.degrees(np.arccos(np.clip((np.trace(Tg[:3, :3].T @ T[:3, :3]) - 1) / 2, -1, 1))))
+                    in_part = te > 1000.0                   # parts are placed 5 km from the own map
+                    if in_part:
+                        dist += 1
+                    elif te <= 2.0 and re <= 5.0:
+                        found += 1
+                    elif te > 15.0:
+                        wrong += 1
+                    else:
+                        near += 1
+                key = 'out_of_map' if run.startswith('x') else 'in_map'
+                r[key] = dict(queries=len(rows), found=found, near=near, wrong_own=wrong, in_distractor=dist,
+                              answers=int(acc.sum()))
+            res[f'{qset}/{step}'] = r
+            print(qset, step, json.dumps(r, default=float), flush=True)
+    (OUT / 'size.json').write_text(json.dumps(res, indent=1, default=float))
+
+
+# ---- test sets (frozen map-null rule; offline on the stored test runs of U) ----------------------------------------
+KGL_SEQS = ('00', '02', '05', '06', '08')
+KGL_MAPS = Dm.OUT.parent / 'kitti_baselines' / 'sem' / 'maps' / 'ours_u'   # SemanticKITTI poses (2026-12-06 runs)
+TEST_DATA = {'kgl': 'kitti', 'klc': 'kitti', 'mlc': 'mulran', 'mxs': 'mulran', 'nclt': 'nclt'}
+
+
+def test_key(bench, kind, r):
+    """The map of one stored test query (key of its map-only file)."""
+    D = Dm.dataset(TEST_DATA[bench])
+    if bench == 'nclt':
+        return 'lm_test2' if kind == 'own' else 'control_kitti00_lm_test2'
+    if bench == 'kgl':
+        import kitti as K
+        return f"kgl_u_{r['seq'] if kind == 'own' else K.CONTROL[r['seq']]}"
+    if bench == 'mxs' or (bench == 'mlc' and kind == 'control'):
+        return f"ours_u_{r['map']}"
+    if bench in ('klc', 'mlc') and kind == 'own':
+        return dict(lc_keys(D, r['seq'])).get(int(r['block']))
+    if bench == 'klc':
+        return last_key(D, str(r['map']))
+    raise ValueError(bench)
+
+
+def test_table(d, acc, sc):
+    import u_test_eval as UT
+    own, pos = d['own'].to_numpy(bool), d['pos'].to_numpy(bool) & d['own'].to_numpy(bool)
+    te, re, R = d['te'].to_numpy(float), d['re'].to_numpy(float), d['R'].to_numpy(float)
+    pose = (te <= 2.0) & (re <= 5.0)
+    a = dict(positives=int(pos.sum()), place=int((acc & pos & (te <= R)).sum()), pose=int((acc & pos & pose).sum()),
+             answers=int((acc & pos).sum()), wrong=int((acc & pos & (te > R)).sum()))
+    b = dict(queries=int(own.sum()), found=int((acc & own & pose).sum()), wrong=int((acc & own & (te > 15.0)).sum()),
+             control=int((acc & ~own).sum()))
+    b['near'] = int((acc & own).sum()) - b['found'] - b['wrong']
+    ra = UT.r100((te <= R)[pos], (te > R)[pos], sc[pos], int(pos.sum()))
+    rb = UT.r100(own & pose, (own & (te > 15.0)) | ~own, sc, int(own.sum()))
+    return dict(a=a, b=b, r100_a=ra, r100_b=rb)
+
+
+def cmd_test(a):
+    import u_test_eval as UT
+    res = json.loads((OUT / 'test.json').read_text()) if (OUT / 'test.json').exists() else {}
+    for bench in a.bench.split(','):
+        data = TEST_DATA[bench]
+        fs = UT.frames(bench, 'ours_u')
+        d = pd.concat(fs, ignore_index=True)
+        d['s'] = [(-np.inf if not isinstance(sc, list) or p is None or (isinstance(p, float) and np.isnan(p))
+                   else float(sc[int(p)])) for sc, p in zip(d['lm_score'], d['lm_pick'])]
+        d['g'] = pd.to_numeric(d['lm_margin'], errors='coerce').fillna(-np.inf).to_numpy()
+        d['mkey'] = [test_key(bench, 'own' if o else 'control', r) for o, r in zip(d['own'], d.to_dict('records'))]
+        miss = int(pd.isna(d['mkey']).sum())
+        d.loc[pd.isna(d['mkey']), 'mkey'] = None
+        d = d.reset_index(drop=True)
+        S, G = np.zeros(len(d)), np.zeros(len(d))
+        for key, idx in d[d['mkey'].notna()].groupby('mkey').groups.items():
+            if src(data, key) is None:
+                raise FileNotFoundError(f'no map-only file for {data} {key}')
+            b = bg(data, key)
+            if len(b['best']) < MIN_VIEWS:
+                continue
+            ii = d.index.get_indexer(idx)
+            S[ii] = -np.log10(tail_p(d.loc[idx, 's'].to_numpy(float), tail_model(b['best'])))
+            G[ii] = -np.log10(tail_p(d.loc[idx, 'g'].to_numpy(float), tail_model(b['lead'])))
+        acc = d['est'].notna().to_numpy() & (S >= 3) & (G >= 3)
+        r = test_table(d, acc, np.where(d['est'].notna().to_numpy(), np.minimum(S, G), -np.inf))
+        r['maps'] = int(d['mkey'].nunique())
+        r['queries_without_map'] = miss
+        res[f'{bench}/map_null'] = r
+        UT.COMMON = False
+        res[f'{bench}/ours_u'] = {k: v for k, v in UT.table(bench, 'ours_u').items() if k != 'time'}
+        UT.COMMON = True
+        res[f'{bench}/ours_u_common'] = {k: v for k, v in UT.table(bench, 'ours_u').items() if k != 'time'}
+        UT.COMMON = False
+        try:
+            res[f'{bench}/bevplace'] = {k: v for k, v in UT.table(bench, 'bevplace').items() if k != 'time'}
+        except Exception as e:                       # noqa: BLE001
+            res[f'{bench}/bevplace'] = dict(error=str(e)[:200])
+        for k in ('map_null', 'ours_u', 'ours_u_common', 'bevplace'):
+            print(bench, k, json.dumps(res[f'{bench}/{k}']), flush=True)
+    (OUT / 'test.json').write_text(json.dumps(res, indent=1))
+
+
 def cmd_frames(a):
     fr = load_frames()
     for k, f in fr.items():
@@ -515,8 +861,21 @@ def main():
     sp.add_parser('report')
     sp.add_parser('diag')
     sp.add_parser('levels')
+    b = sp.add_parser('mapstep')
+    b.add_argument('--data', required=True, choices=('kitti', 'mulran'))
+    b.add_argument('--seq', required=True)
+    b = sp.add_parser('sizestep')
+    b.add_argument('--qset', required=True, choices=tuple(MS_DATA))
+    b.add_argument('--step', required=True, choices=('own', '10', '30', '100'))
+    b.add_argument('--seed', type=int, default=1)
+    b.add_argument('--chunk', type=int, default=0)
+    sp.add_parser('size')
+    b = sp.add_parser('kglstep')
+    b.add_argument('--seq', required=True)
+    b = sp.add_parser('test')
+    b.add_argument('--bench', required=True, help='kgl, klc, mlc, mxs, nclt (comma list)')
     a = ap.parse_args()
-    {'frames': cmd_frames, 'report': cmd_eval, 'diag': cmd_diag, 'levels': cmd_levels}[a.cmd](a)
+    {'frames': cmd_frames, 'report': cmd_eval, 'diag': cmd_diag, 'levels': cmd_levels, 'mapstep': cmd_mapstep, 'test': cmd_test, 'sizestep': cmd_sizestep, 'size': cmd_size, 'kglstep': cmd_kglstep}[a.cmd](a)
 
 
 if __name__ == '__main__':
