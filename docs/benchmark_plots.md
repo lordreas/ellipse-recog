@@ -112,12 +112,12 @@ controls = Bodleian queries on the 3 development maps and development queries on
 ### KITTI global localisation: pose file
 
 The U runs (`ours_u`, `ours_ua`) of KITTI global localisation are in `kitti_baselines/runs/` (the root): `run_kitti.py`
-writes there when `KITTI_POSES` is not `semantic`, so U ran with the OLD KITTI pose file (map and truth). The
-SemanticKITTI reruns (`kitti_baselines/sem/`) hold the baselines and the vote rule of ours, but **U and U with
-accumulation have no run with SemanticKITTI poses**. Two figure pairs:
+writes there when `KITTI_POSES` is not `semantic`, so the first U run used the OLD KITTI pose file. U and U with
+accumulation were run again with SemanticKITTI poses on 2026-12-06 (`kitti_baselines/sem/`, commit 860af32 of
+`nclt-diagnosis`); every method now has a SemanticKITTI run. Two figure pairs:
 
-- `u_pr_kgl_sem_*`: SemanticKITTI, every method that has a run (no U trace).
-- `u_pr_kgl_*`: old KITTI pose file, every method including U (all methods on the same pose file).
+- `u_pr_kgl_sem_*`: SemanticKITTI, every method (main figure).
+- `u_pr_kgl_*`: old KITTI pose file, every method (kept for reference).
 
 Corrected numbers, SemanticKITTI poses (form (a): TP by place / by pose (answers, wrong) of the positives; recall at
 100% precision %. Form (b): found / near / wrong, c = control answers, of all queries; recall at 100% precision %):
@@ -131,18 +131,19 @@ Corrected numbers, SemanticKITTI poses (form (a): TP by place / by pose (answers
 | BTC | 986 / 985 (987, 1) of 2,040; 45.5 | 1,013 / 2 / 13, c 2 of 7,135; 13.1 |
 | KISS-Matcher (every 5th query) | 2 / 2 (2, 0) of 409; 1.7 | 17 / 0 / 0, c 0 of 1,431; 1.9 |
 | Ours, vote rule | 1,674 / 1,674 (1,674, 0) of 2,040; 82.1 | 2,224 / 0 / 0, c 1 of 7,135; 29.4 |
-| Ours (U), U with accumulation | no run with SemanticKITTI poses | no run |
+| Ours (U) | 1,925 / 1,925 (1,925, 0) of 2,040; 94.4 | 2,477 / 0 / 0, c 0 of 7,135; 35.0 |
+| Ours, accumulation | 1,926 / 1,920 (1,927, 1) of 2,040; 94.2 | 2,753 / 6 / 1, c 0 of 7,135; 37.8 |
 
 With the old pose file BEVPlace++ has 23 wrong in form (a) and 1,701 found; with SemanticKITTI 0 wrong and 2,102
-found. The KITTI global-localisation column of docs/unified_method.md compares U (old pose file) with these old
-baseline rows; the comparison against BEVPlace++ on SemanticKITTI needs a U run with `KITTI_POSES=semantic`.
+found. On SemanticKITTI, BEVPlace++ has more true positives in the papers' rule (1,996 against 1,925); ours finds more
+over all queries (2,477 against 2,102).
 
 ### Recall at 100% precision (%), both rules
 
 | Method | KITTI GL, SemanticKITTI (a / b) | KITTI GL, old poses (a / b) | KITTI LC | MulRan LC | MulRan across | NCLT | Spires unseen |
 |---|---|---|---|---|---|---|---|
-| Ours (U) | - | 75.6 / 28.0 | 93.1 / 17.2 | 99.1 / 45.8 | 0.0 / 35.2 | 45.9 / 65.0 | 77.5 / 73.9 |
-| Ours, accumulation | - | 86.2 / 29.0 | 93.6 / 20.4 | 79.2 / 48.3 | 0.0 / 38.5 | 61.3 / 77.0 | 73.6 / 93.7 |
+| Ours (U) | 94.4 / 35.0 | 75.6 / 28.0 | 93.1 / 17.2 | 99.1 / 45.8 | 0.0 / 35.2 | 45.9 / 65.0 | 77.5 / 73.9 |
+| Ours, accumulation | 94.2 / 37.8 | 86.2 / 29.0 | 93.6 / 20.4 | 79.2 / 48.3 | 0.0 / 38.5 | 61.3 / 77.0 | 73.6 / 93.7 |
 | Ours, vote rule | 82.1 / 29.4 | 0.8 / 24.5 | 82.3 / 14.0 | 94.9 / 43.2 | 0.0 / 36.3 | 26.9 / 23.9 | - |
 | BEVPlace++ | 99.7 / 29.7 | 50.5 / 24.0 | 99.7 / 12.0 | 90.4 / 33.6 | 0.0 / 16.8 | 64.6 / 61.5 | 51.4 / 51.4 |
 | EgoNN | 95.0 / 20.3 | 89.6 / 18.0 | 94.0 / 4.2 | 93.7 / 34.2 | 0.6 / 8.1 | 10.8 / 9.2 | 15.9 / 12.0 |
@@ -158,3 +159,6 @@ Values per marker: `figures/u_r100_all.md`, `figures/u_r100_sem_kgl.md`. Spires:
 `mapsize_<set>_found` and `mapsize_<set>_time` for kitti00, dcc02, nclt0204: found answers and median time per query
 against map length (km, log axis; time log axis), row "all" of `data/work/demos/mapsize/report.md`, steps own and
 10-300 km; a run that hit the limit ends its trace. The out-of-map rows (x<km>) are not drawn.
+
+Markers, KITTI GL SemanticKITTI (right / false at the marker): ours (a) 1,925 / 0, (b) 2,477 / 0; accumulation (a)
+1,926 / 1, (b) 2,753 / 1; BEVPlace++ (a) 1,996 / 0, (b) 2,102 / 0 (`figures/u_r100_sem_kgl.md`).
