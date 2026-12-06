@@ -99,3 +99,8 @@ place_bg/bg/`), `place_bg.py report` (`place_bg/eval.json`). No change to the en
 3. Fix the NCLT landmark cache path of `u_eval.py nclt_data` (worktree checkout) and recompute the share rows of
    docs/unified_method.md.
 4. Combine M add with a per-data-set lead only, and test whether the level alone transfers.
+
+## Follow-up
+
+The tail model of docs/map_null.md (2026-12-06) replaces the map maximum and passes leave-one-data-set-out with one
+setting on the development sets.
