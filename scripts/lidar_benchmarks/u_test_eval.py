@@ -162,7 +162,8 @@ def table(bench, m):
 
 def main():
     res = {}
-    for bench in ('kgl', 'klc', 'mlc', 'mxs', 'nclt'):
+    kgl_only = bool(os.environ.get('KGL_ONLY'))         # KITTI global localisation alone (KITTI_POSES=semantic)
+    for bench in (('kgl',) if kgl_only else ('kgl', 'klc', 'mlc', 'mxs', 'nclt')):
         for m in (('ours_u', 'ours_ua') if COMMON else ('ours_u', 'ours_ua', 'ours') + BASE):
             try:
                 r = table(bench, m)
@@ -171,7 +172,8 @@ def main():
             if r:
                 res[f'{bench}/{m}'] = r
                 print(bench, m, json.dumps(r), flush=True)
-    (Dm.OUT / ('unified_test_common.json' if COMMON else 'unified_test.json')).write_text(json.dumps(res, indent=1))
+    name = ('unified_test_common' if COMMON else 'unified_test') + (f"_kgl_{os.environ.get('KITTI_POSES', 'kitti')}" if kgl_only else '')
+    (Dm.OUT / f'{name}.json').write_text(json.dumps(res, indent=1))
 
 
 if __name__ == '__main__':
