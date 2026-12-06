@@ -3,7 +3,11 @@
 Branch `baseline-scale` (from `nclt-diagnosis`), 2026-12-06. Code: [scripts/baseline_scale/](../scripts/baseline_scale/).
 Outputs: `data/work/demos/baseline_scale/` (plan, runs, `report.md`, `forest/forest.md`, logs).
 
-RESULTS_SUMMARY
+**Summary.** BEVPlace++ does not deteriorate up to the full joint map on disk (392-441 km, up to 153,849 entries):
+the same found / near / wrong as on its own map in all five query sets and both rows (one loss of 510 on KITTI 00), no
+answer in another data set, no out-of-map answer. Retrieval grows from 2.5 to 4 ms, the GPU table to 2.5 GB. Scan
+Context keeps its precision but loses up to 10 points of recall@1; EgoNN is flat to 300 km. In the forest BEVPlace++
+finds 41 of 5,583 Wild-Places queries (ours 5,534) and 227 of 1,243 DigiForests test queries (ours 413).
 
 ## 1. Task 1: the largest joint map
 
@@ -55,7 +59,121 @@ RESULTS_SUMMARY
 - Rules: BEVPlace++ under `mem_run.sh 24`, Scan Context and EgoNN under 10 GB; GPU jobs under the shared lock (other
   agents worked on the machine, so the times are indicative); 4 cores.
 
-TASK1_RESULTS
+### 1.4 BEVPlace++ results (own map against step full; every step in `report.md`)
+
+Form (b), all 1,000 queries: found / near / wrong; D = answers in a distractor part; X = out-of-map answers (the
+same step without the own map). R@1 = first candidate within 5 m, before the threshold, over the positives (an own
+entry within 5 m). Best distractor: highest inlier count of the best distractor candidate (step full, any query)
+against the median inlier count of the true candidate on the positives.
+
+| Query set | Row | km / entries at full | Own map: found / near / wrong | Full: found / near / wrong | D | X | R@1 own -> full | Best distractor inliers (true median) | Threshold |
+|---|---|---|---|---|---|---|---|---|---|
+| kitti00 | all | 441 / 153,849 | 510 / 0 / 0 | 509 / 0 / 0 | 0 | 0 | 100.0 -> 100.0 | 52 (184) | 66 |
+| kitti00 | car | 343 / 108,843 | 510 / 0 / 0 | 509 / 0 / 0 | 0 | 0 | 100.0 -> 100.0 | 52 (184) | 66 |
+| kitti05 | all | 441 / 152,766 | 346 / 0 / 0 | 346 / 0 / 0 | 0 | 0 | 97.5 -> 97.2 | 27 (196) | 66 |
+| kitti05 | car | 343 / 107,760 | 346 / 0 / 0 | 346 / 0 / 0 | 0 | 0 | 97.5 -> 97.2 | 27 (196) | 66 |
+| dcc02 | all | 432 / 152,279 | 202 / 492 / 0 | 202 / 492 / 0 | 0 | 0 | 71.3 -> 71.1 | 26 (192) | 58 |
+| dcc02 | car | 334 / 107,273 | 202 / 492 / 0 | 202 / 492 / 0 | 0 | 0 | 71.3 -> 71.2 | 26 (192) | 58 |
+| nclt0204 | all | 392 / 135,472 | 824 / 5 / 0 | 824 / 5 / 0 | 0 | 0 | 95.8 -> 95.8 | 14 (77) | 28 |
+| nclt0204 | car | 348 / 116,491 | 824 / 5 / 0 | 824 / 5 / 0 | 0 | 0 | 95.8 -> 95.8 | 14 (77) | 28 |
+| nclt0317 | all | 392 / 135,472 | 811 / 3 / 0 | 811 / 3 / 0 | 0 | 0 | 92.8 -> 92.8 | 15 (70) | 28 |
+| nclt0317 | car | 348 / 116,491 | 811 / 3 / 0 | 811 / 3 / 0 | 0 | 0 | 92.8 -> 92.8 | 15 (70) | 28 |
+
+- Form (a), papers' rule (positives: true by place / by pose (answers, wrong)): identical at the own map and at
+  full in every row: kitti00 507 / 507 (507, 0), kitti05 278 / 278 (278, 0), dcc02 547 / 202 (650, 103; the 103 are
+  answers 5-15 m off, the MulRan truth offset of part B), nclt0204 810 / 805 (810, 0), nclt0317 798 / 795 (798, 0).
+- The one loss (kitti00, 510 -> 509) is at step full. No answer of any step lies in a distractor part, and no
+  out-of-map run gives an answer (0 of 1,000 at every step, every query set, both rows).
+- Does a distractor win the retrieval? On the positives, the first candidate is a distractor for 0 (kitti00,
+  nclt0204), 3 (kitti05), 15 (dcc02) and 1 (nclt0317) of the queries at step full; on all queries for 455 / 527 / 42
+  / 0 / 1 (mostly queries without an own-map entry nearby). The pose check then rejects them: the best distractor
+  reaches at most 52 inliers (KITTI queries, from the other KITTI drives added at step full; at 300 km without KITTI
+  parts: 16), against a threshold of 66 and a median of 184 for the true candidate. The global similarity of the best
+  distractor also grows with the map (kitti00 median 0.39 at 10 km, 0.49 at full; true median 0.90).
+- Distractor sources with at least half the threshold score at full: KITTI drives for kitti00 (19 queries), MulRan
+  and DigiForests for NCLT (2-4 queries), none for kitti05 and dcc02.
+- float16 table: in 2-15 of 1,000 queries per step the float16 top-1 was not the float32 top-1; the re-rank corrects
+  them.
+
+**Time and memory against the map size** (median per query; shared GPU, other jobs running):
+
+| Stage | Own map (0.5k-6.7k entries) | 300 km (92k-124k) | Full (107k-154k) | Law |
+|---|---|---|---|---|
+| Descriptor (top view, network, local features) | 56-64 ms | same | same | constant |
+| Retrieval (float16 GEMV, top 32, float32 re-rank) | 2.4-2.6 ms | 3.3-3.6 ms | 3.5-4.0 ms | 2.4 ms + about 10 us per 1,000 entries (log-log slope 0.15-0.18 over 30 km .. full) |
+| Pose (RANSAC of the local features) | 14-17 ms | same | same | constant |
+| GPU table | - | - | 1.8-2.5 GB | 16.4 KB per entry (float16) |
+| Disk | - | - | 35-43 GB | 32.8 KB global (float32) + 247-281 KB local features per entry |
+
+The descriptor time is 56-64 ms here against 16.5 ms in part A (exclusive GPU); the difference is the shared GPU and
+CPU. The host peak (8-11 GB resident) counts the file pages of the memory maps; the heap of the process is small
+(load 3-7 s). Linear extrapolation: 1,000 km at the Boreas density (about 350,000 entries) needs 5.7 GB of GPU
+table and about 6 ms retrieval.
+
+### 1.5 Scan Context and EgoNN
+
+Scan Context (all steps to full; CPU, 9.8 KB per entry in memory):
+
+| Query set | Row | Own: found / near / wrong | Full: found / near / wrong | D / X | R@1 own -> full | Positives where a distractor wins | Best distractor similarity (true median) | Threshold |
+|---|---|---|---|---|---|---|---|---|
+| kitti00 | all | 361 / 0 / 0 | 361 / 0 / 0 | 0 / 0 | 98.0 -> 97.8 | 8 | 0.854 (0.916) | 0.886 |
+| kitti05 | all | 172 / 0 / 0 | 171 / 0 / 0 | 0 / 0 | 95.8 -> 85.6 | 31 | 0.794 (0.900) | 0.886 |
+| dcc02 | all | 140 / 437 / 0 | 130 / 435 / 0 | 0 / 0 | 72.2 -> 67.9 | 112 | 0.824 (0.898) | 0.840 |
+| dcc02 | car | 140 / 437 / 0 | 131 / 435 / 0 | 0 / 0 | 72.2 -> 68.0 | 111 | 0.824 (0.898) | 0.840 |
+| nclt0204 | all | 0 (threshold 1.0) | 0 | 0 / 0 | 72.1 -> 65.5 | 222 | 0.916 (0.807) | 1.0 |
+| nclt0317 | all | 0 (threshold 1.0) | 0 | 0 / 0 | 59.4 -> 52.1 | 299 | 0.914 (0.777) | 1.0 |
+
+The KITTI car rows equal the all rows (the distractors that matter are KITTI drives). Scan Context loses retrieval
+with the map size: R@1 falls by 4-10 points at full, and on NCLT the best distractor is more similar than the true
+place (0.92 against 0.81). At its frozen thresholds it still gives no false answer; the threshold of NCLT (1.0)
+gives no answer at all. Retrieval: brute force over the ring keys, 0.04-0.2 ms at the own map, 3-8 ms at full
+(log-log slope 0.74-1.19, linear in the entries).
+
+EgoNN (released weights, GPU; global descriptor 256 float32 in memory, local features memory-mapped). Its parts end
+at 300 km in the `all` rows and at 100 km in the `car` rows (section 1.6):
+
+| Query set | Row | Largest step: km / entries | Own: found / near / wrong | Largest step: found / near / wrong | D / X | R@1 own -> largest | Best distractor inliers (true median) | Threshold |
+|---|---|---|---|---|---|---|---|---|
+| kitti00 | all | 300 / 119,897 | 500 / 0 / 0 | 500 / 0 / 0 | 0 / 0 | 99.0 -> 99.0 | 39 (107) | 75 |
+| kitti00 | car | 100 / 41,944 | 500 / 0 / 0 | 500 / 0 / 0 | 0 / 0 | 99.0 -> 99.0 | 40 (107) | 75 |
+| kitti05 | all | 300 / 118,814 | 265 / 0 / 0 | 265 / 0 / 0 | 0 / 0 | 95.8 -> 95.8 | 30 (102) | 75 |
+| kitti05 | car | 100 / 40,861 | 265 / 0 / 0 | 265 / 0 / 0 | 0 / 0 | 95.8 -> 95.8 | 41 (102) | 75 |
+
+| dcc02 | all | 300 / 123,625 | 56 / 148 / 0 | 56 / 148 / 0 | 0 / 0 | 71.6 -> 71.6 | 25 (91) | 99 |
+
+The other EgoNN runs (dcc02 car, nclt0204, nclt0317) waited for the GPU lock behind exclusive jobs of other agents at
+the time of writing; `run_scale.sh` goes on and writes them into `report.md` when they end.
+EgoNN does not deteriorate either: on KITTI no distractor wins its retrieval on the positives; on DCC 02 a distractor
+wins it for 27 of 788 positives (the recall@1 over the positives is unchanged because those queries had no right
+first candidate before), and the best distractor stays below 55% of the threshold. Retrieval is a brute-force L2 on the processor: 0.1-0.2 ms at the own map, 8 ms at
+100 km and 24-28 ms at 300 km (linear in the entries, 1 KB per entry in memory). The descriptor took 110-600 ms per
+query in these runs (MinkowskiEngine on a loaded machine; part A: 18.8 ms).
+
+### 1.6 What did not run
+
+- EgoNN at step full: its descriptors of the two Boreas drives of 2025-08-13 (19,320 entries) cost about 0.25-0.6 s
+  per scan on the shared machine (2-3 h) and held the shared GPU lock against an exclusive job of another agent; the
+  job was stopped. EgoNN runs to the largest step whose parts exist (the study's cut part of 2025-08-13-07-54 gives
+  300 km in the `all` rows; the `car` rows end at 100 km). Its KITTI 12-21 and DigiForests parts were not computed.
+- EgoNN dcc02 car, nclt0204 and nclt0317: queued behind other agents' exclusive GPU jobs at the time of writing.
+- Scan Context and BEVPlace++ ran every step of every row.
+
+## Verdict
+
+BEVPlace++ does not deteriorate with the map size up to the full map on disk (392-441 km, 135,000-154,000 entries, five
+query sets, both rows): found, near and wrong stay the same (one loss of 510 on KITTI 00), no answer lands in another
+data set, and no out-of-map query gets an answer. The distractors come closer with the size (best distractor 52
+inliers against a threshold of 66 at full on KITTI, from the other KITTI drives), but the RANSAC check of the local
+features keeps a margin; retrieval time grows from 2.5 to 4 ms and the GPU table to 2.5 GB. For BEVPlace++ the
+cross-dataset localisation at this size is not a hard problem. Scan Context keeps its answers (precision) but loses
+recall@1 (up to 10 points); EgoNN (to 300 km) stays flat like BEVPlace++. If the baselines are to fail at scale, the
+map must grow well beyond 450 km or hold many more drives of the same city and sensor (the other KITTI drives were the
+closest distractors).
+
+In the forest the picture is the other way round: BEVPlace++ with its public weights finds 41 of 5,583 Wild-Places
+queries at a threshold without wrong answers (first candidate right for 24%), and 227 of 1,243 DigiForests test
+queries (ours 413). The forest is where our rows lead; on Wild-Places our rows use the tree observations of
+TreeLoc++, BEVPlace++ the raw submap.
 
 ## 2. Task 2: forests
 
