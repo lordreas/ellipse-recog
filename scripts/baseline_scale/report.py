@@ -183,6 +183,8 @@ def main():
                       f"threshold score, by data set: {res[last]['strong_d_src'] or 'none'}.", '']
                 laws.append(f'| {m} | {q} | {row} | {fit(xs, ys):+.2f} | {ys[-1]:.2f} | '
                             f"{', '.join(f'{v / n_full / 1e3:.1f}' for v in tb.values())} |")
+    L += ['Not run: EgoNN nclt0204 and nclt0317 (both rows), stopped by the lead on 2026-12-07 to free the GPU; '
+          'EgoNN ends at 300 km (all rows) and 100 km (car rows).', '']
     L += ['## Laws (retrieval ms against entries, log-log slope over 30 km .. full)', '',
           '| method | query set | row | slope of retrieval ms | retrieval ms at full | KB per entry (table parts) |',
           '|---|---|---|---|---|---|'] + laws

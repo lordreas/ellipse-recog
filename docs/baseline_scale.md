@@ -140,9 +140,11 @@ at 300 km in the `all` rows and at 100 km in the `car` rows (section 1.6):
 | kitti05 | car | 100 / 40,861 | 265 / 0 / 0 | 265 / 0 / 0 | 0 / 0 | 95.8 -> 95.8 | 41 (102) | 75 |
 
 | dcc02 | all | 300 / 123,625 | 56 / 148 / 0 | 56 / 148 / 0 | 0 / 0 | 71.6 -> 71.6 | 25 (91) | 99 |
+| dcc02 | car | 100 / 43,789 | 56 / 152 / 0 | 56 / 152 / 0 | 0 / 0 | 71.6 -> 71.6 | 25 (91) | 99 |
 
-The other EgoNN runs (dcc02 car, nclt0204, nclt0317) waited for the GPU lock behind exclusive jobs of other agents at
-the time of writing; `run_scale.sh` goes on and writes them into `report.md` when they end.
+(The own-map near count of dcc02 differs between the two rows, 148 against 152: the EgoNN pose step is not
+deterministic between runs.) EgoNN nclt0204 and nclt0317 (both rows) did not run: stopped by the lead on 2026-12-07
+to free the GPU.
 EgoNN does not deteriorate either: on KITTI no distractor wins its retrieval on the positives; on DCC 02 a distractor
 wins it for 27 of 788 positives (the recall@1 over the positives is unchanged because those queries had no right
 first candidate before), and the best distractor stays below 55% of the threshold. Retrieval is a brute-force L2 on the processor: 0.1-0.2 ms at the own map, 8 ms at
@@ -155,7 +157,7 @@ query in these runs (MinkowskiEngine on a loaded machine; part A: 18.8 ms).
   per scan on the shared machine (2-3 h) and held the shared GPU lock against an exclusive job of another agent; the
   job was stopped. EgoNN runs to the largest step whose parts exist (the study's cut part of 2025-08-13-07-54 gives
   300 km in the `all` rows; the `car` rows end at 100 km). Its KITTI 12-21 and DigiForests parts were not computed.
-- EgoNN dcc02 car, nclt0204 and nclt0317: queued behind other agents' exclusive GPU jobs at the time of writing.
+- EgoNN nclt0204 and nclt0317 (both rows): not run; stopped by the lead on 2026-12-07 to free the GPU.
 - Scan Context and BEVPlace++ ran every step of every row.
 
 ## Verdict
