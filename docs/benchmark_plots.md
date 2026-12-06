@@ -97,3 +97,64 @@ keyframes of frames 0-2999 (the map of ours). Separate figures of the same size:
 | `matrix_kitti00_sc` | Scan Context distance (exact `sc_distance`, all column shifts; stored `kitti_lc/desc/sc/00`) | Weaker contrast than BEVPlace++. |
 
 Note: our matrix is sparse by design (50 groups per query), the descriptor matrices are dense.
+
+## Part 3: unified method U against the baselines (2026-12-06)
+
+Script `scripts/lidar_benchmarks/plots_u.py` (stored results; the rows and rules of `u_test_eval.py`). Figures
+`u_pr_<bench>_papers` (papers' rule: over the queries with a positive, right = answer within R, false = answer beyond
+R) and `u_pr_<bench>_all` (all queries: right = pose within 2 m and 5 deg, false = answer beyond 15 m or any answer to
+a control query, recall over all own queries). Precision = right / (right + false). Traces: ours (U, single view; black,
+thick, whole score range), ours with accumulation (black, dashed), ours with the vote rule (grey, thin), BEVPlace++,
+EgoNN, Scan Context, STD, BTC; marker = frozen operating point. Benchmarks: kgl (KITTI global localisation), klc,
+mlc, mxs, nclt, spires (Bodleian unseen site: U = count rule row 3, 243 / 0 / 0; accumulation = row 4, 304 / 3 / 0;
+controls = Bodleian queries on the 3 development maps and development queries on the Bodleian map).
+
+### KITTI global localisation: pose file
+
+The U runs (`ours_u`, `ours_ua`) of KITTI global localisation are in `kitti_baselines/runs/` (the root): `run_kitti.py`
+writes there when `KITTI_POSES` is not `semantic`, so U ran with the OLD KITTI pose file (map and truth). The
+SemanticKITTI reruns (`kitti_baselines/sem/`) hold the baselines and the vote rule of ours, but **U and U with
+accumulation have no run with SemanticKITTI poses**. Two figure pairs:
+
+- `u_pr_kgl_sem_*`: SemanticKITTI, every method that has a run (no U trace).
+- `u_pr_kgl_*`: old KITTI pose file, every method including U (all methods on the same pose file).
+
+Corrected numbers, SemanticKITTI poses (form (a): TP by place / by pose (answers, wrong) of the positives; recall at
+100% precision %. Form (b): found / near / wrong, c = control answers, of all queries; recall at 100% precision %):
+
+| Method | (a) papers' rule | (b) all queries |
+|---|---|---|
+| BEVPlace++ | 1,996 / 1,983 (1,996, 0) of 2,040; 99.7 | 2,102 / 13 / 0, c 0 of 7,135; 29.7 |
+| EgoNN | 1,838 / 1,824 (1,838, 0) of 2,040; 95.0 | 1,831 / 14 / 18, c 0 of 7,135; 20.3 |
+| Scan Context | 1,373 / 1,343 (1,376, 3) of 2,040; 21.0 | 1,343 / 33 / 0, c 0 of 7,135; 19.4 |
+| STD | 1,204 / 1,182 (1,253, 49) of 2,040; 8.1 | 1,338 / 42 / 39, c 9 of 7,135; 9.9 |
+| BTC | 986 / 985 (987, 1) of 2,040; 45.5 | 1,013 / 2 / 13, c 2 of 7,135; 13.1 |
+| KISS-Matcher (every 5th query) | 2 / 2 (2, 0) of 409; 1.7 | 17 / 0 / 0, c 0 of 1,431; 1.9 |
+| Ours, vote rule | 1,674 / 1,674 (1,674, 0) of 2,040; 82.1 | 2,224 / 0 / 0, c 1 of 7,135; 29.4 |
+| Ours (U), U with accumulation | no run with SemanticKITTI poses | no run |
+
+With the old pose file BEVPlace++ has 23 wrong in form (a) and 1,701 found; with SemanticKITTI 0 wrong and 2,102
+found. The KITTI global-localisation column of docs/unified_method.md compares U (old pose file) with these old
+baseline rows; the comparison against BEVPlace++ on SemanticKITTI needs a U run with `KITTI_POSES=semantic`.
+
+### Recall at 100% precision (%), both rules
+
+| Method | KITTI GL, SemanticKITTI (a / b) | KITTI GL, old poses (a / b) | KITTI LC | MulRan LC | MulRan across | NCLT | Spires unseen |
+|---|---|---|---|---|---|---|---|
+| Ours (U) | - | 75.6 / 28.0 | 93.1 / 17.2 | 99.1 / 45.8 | 0.0 / 35.2 | 45.9 / 65.0 | 77.5 / 73.9 |
+| Ours, accumulation | - | 86.2 / 29.0 | 93.6 / 20.4 | 79.2 / 48.3 | 0.0 / 38.5 | 61.3 / 77.0 | 73.6 / 93.7 |
+| Ours, vote rule | 82.1 / 29.4 | 0.8 / 24.5 | 82.3 / 14.0 | 94.9 / 43.2 | 0.0 / 36.3 | 26.9 / 23.9 | - |
+| BEVPlace++ | 99.7 / 29.7 | 50.5 / 24.0 | 99.7 / 12.0 | 90.4 / 33.6 | 0.0 / 16.8 | 64.6 / 61.5 | 51.4 / 51.4 |
+| EgoNN | 95.0 / 20.3 | 89.6 / 18.0 | 94.0 / 4.2 | 93.7 / 34.2 | 0.6 / 8.1 | 10.8 / 9.2 | 15.9 / 12.0 |
+| Scan Context | 21.0 / 19.4 | 21.4 / 16.6 | 19.8 / 7.1 | 78.5 / 24.6 | 0.3 / 11.4 | 0.0 / 0.0 | 13.5 / 0.6 |
+| STD | 8.1 / 9.9 | 3.2 / 7.9 | 38.8 / 4.6 | 7.2 / 1.4 | 0.0 / 0.0 | 0.7 / 0.6 | 0.0 / 3.6 |
+| BTC | 45.5 / 13.1 | 22.8 / 11.7 | 37.9 / 3.6 | 70.9 / 3.3 | 0.5 / 0.4 | 0.3 / 1.8 | 37.5 / 37.2 |
+
+Values per marker: `figures/u_r100_all.md`, `figures/u_r100_sem_kgl.md`. Spires: public BEVPlace++ and EgoNN weights
+(the fine-tuned rows are in part 1); the vote rule of ours is not a row of the fair-test prep files.
+
+### Map size
+
+`mapsize_<set>_found` and `mapsize_<set>_time` for kitti00, dcc02, nclt0204: found answers and median time per query
+against map length (km, log axis; time log axis), row "all" of `data/work/demos/mapsize/report.md`, steps own and
+10-300 km; a run that hit the limit ends its trace. The out-of-map rows (x<km>) are not drawn.
