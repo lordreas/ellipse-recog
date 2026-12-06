@@ -188,6 +188,25 @@ Reading:
   per part, from the views of that part against the joint map (24 bytes per part). A sample of 1,000 views per part
   gives m = 100; at about 100 ms per view on a 300 km map this is about 2 minutes per part (estimate).
 
+## Freeze: the map-null rule (2026-12-06, before any test run; no change after it)
+
+One setting for all data sets. The sensor values, the engine, the vote, test2 and the 5 candidates of U stay.
+
+| Item | Frozen value |
+|---|---|
+| View | the map landmarks that one map keyframe observed (stored observations), in the keyframe frame; views with fewer than 10 landmarks are skipped |
+| Map-only query | engine, vote and test2 of U, list of 50 hypotheses; no query, no ground truth |
+| Exclusion radius | hypotheses within 30 m of the view are dropped |
+| Simulated rule | first 5 remaining hypotheses: b = best count; l = b minus the best other place more than 5 m from the pick (0 if none) |
+| Views of a map | own maps: all views. Loop closure: the views of the block map and of the earlier block maps of the drive, each view run once against the first block map that holds it. Joint maps (map-size study): a random sample of 1,000 views of the query data set's own part, run against the joint map (two samples of 500, seeds 1 and 2, pooled) |
+| Tail model | per statistic (b and l): u = 90% value, sigma = mean excess above u (at least 0.25), m = number of views above u (at least 1) |
+| Probability | P(x) = 0.1 (1 + (x - u) / (m sigma))^-m for x > u; for x <= u, P >= 0.1 (no answer) |
+| Decision | answer if P_b(s) <= 1e-3 and P_l(g) <= 1e-3 (a = b = 3 in -log10) |
+| Margin | 1e-3 lies a factor 2.2 below the largest development negative (KITTI, 10^-2.65). Leave-one-data-set-out needed a factor 2 above the largest negative of the other three sets |
+| Small maps | no extra rule: the predictive form raises the level when m is small. A map with fewer than 20 views gives no answer (no development map had fewer than 24) |
+| Stored per map | (u, sigma, m) for b and for l: 24 bytes; per part of a joint map |
+| Label | "map-null rule", third decision variant of ours on the test sets (first: vote rule; second: U with the per-data-set pairs) |
+
 ## 6. Limits
 
 - Development data only. The frozen pairs of U had 2-4 false answers on the test sets; this rule may also have some.

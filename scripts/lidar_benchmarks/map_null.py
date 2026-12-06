@@ -144,6 +144,7 @@ def bg(data, key, drop=DROP, top=TOP):
 # ---- the null model (map only) -------------------------------------------------------------------------------------
 Q_TAIL = 0.9         # tail model above this quantile of the map's wrong-place values
 SIG_MIN = 0.25       # floor of the tail scale (counts)
+MIN_VIEWS = 20       # a map with fewer views gives no answer (frozen rule)
 
 
 def tail_model(smp, q=Q_TAIL):
@@ -176,6 +177,8 @@ def null_scores(data, f, q=Q_TAIL, kind='lomax', drop=DROP):
     for key, idx in f.groupby('mkey').groups.items():
         b = bg(data, key, drop)
         ii = f.index.get_indexer(idx)
+        if len(b['best']) < MIN_VIEWS:
+            continue
         S[ii] = -np.log10(tail_p(f.loc[idx, 's'].to_numpy(float), tail_model(b['best'], q), kind))
         G[ii] = -np.log10(tail_p(f.loc[idx, 'g'].to_numpy(float), tail_model(b['lead'], q), kind))
     return S, G
