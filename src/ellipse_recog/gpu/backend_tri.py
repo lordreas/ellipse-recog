@@ -51,6 +51,10 @@ def _expand(t) -> torch.Tensor:
     return torch.sort(torch.repeat_interleave(t.keys[used], t.count[used].long())).values
 
 
+# statistics of the options of docs/scale_lookup.md (with engine.extra.scale_stats or any of the options)
+SCALE_STATS = ('examined', 'examined_all', 'kept_tuples', 'examined_obj', 'examined_cor', 'examined_mix', 'tuples_obj',
+               'tuples_cor', 'tuples_mix', 'cand_obj', 'cand_cor', 'cand_mix')
+
 LOOKUP_DEFAULTS = dict(kind='grid', sub=False, fmt='f32', proj=None, step=None, idx=32, objorder=None, cache=None)
 
 
@@ -124,6 +128,9 @@ class TripleBackend:
         # landmark attributes tested on the candidates (gpu/attr_filter.py, docs/tuple_selectivity.md; off by default):
         # ``attr`` = AttrFilter of the map (set_attr), ``query_attr`` = (types, codes) of the query, set per query
         self.attr, self.query_attr, self._mtup32 = None, None, None
+        # landmark type per query landmark (0 objects, > 0 top-view corners) for the type options of docs/scale_lookup.md
+        # (probe_keep); set per query by the method, None = all objects
+        self.lm_tag = None
 
     def set_directions(self, mdir: np.ndarray, tol_deg: float, period_deg: float = 180.0) -> None:
         """Switch on the direction test of the candidates (``run_compact`` only): after the lookup, before the
@@ -376,8 +383,12 @@ class TripleBackend:
         clock.mark('pool_s')
         h, good = self.descriptors(x, pool, ntup)
         clock.mark('desc_s')
+        good, sstat, cskip = self._scale_select(x, h, good, pool, ntup)
+        if sstat is not None:
+            clock.mark('select_s')
         cap = opt['max_candidates']
         cap = None if cap is None or int(cap) <= 0 else int(cap)          # 0 or None: no cap
+        ccap = int(opt['cell_cap'] or 0)
         directions = self.dir_tol > 0 and self.mdir is not None and self.qdir is not None
         keyed = self.akey is not None and (self.qdir if self.akey_dir else self.qattr) is not None
         if directions or keyed:                # options of the satellite work, as on its branch
@@ -412,7 +423,7 @@ class TripleBackend:
         else:
             if self.attr is not None and self.query_attr is not None:
                 # option attr_filter: all pairs of the lookup, the attribute test, then the cap on the kept ones
-                cand, n_all = self.grid.candidates(h, good, None, nper=6)
+                cand, n_all = self.grid.candidates(h, good, None, nper=6, ccap=ccap, radius=opt['test_radius'], cskip=cskip)
                 clock.mark('lookup_s')
                 qtag, qcode = self.query_attr
                 cand = self.attr.keep(cand, pool, self._mtup32, x, self.xm, qtag, qcode)
@@ -421,14 +432,17 @@ class TripleBackend:
                     cand = cand[:cap]
                 clock.mark('attr_s')
             else:
-                cand, n_all = self.grid.candidates(h, good, cap, nper=6)
-                clock.mark('lookup_s')
+                cand, n_all = self.grid.candidates(h, good, cap, nper=6, ccap=ccap, radius=opt['test_radius'], cskip=cskip)
         n = len(cand)
+        if self.attr is None or self.query_attr is None:
+            clock.mark('lookup_s')
         scal = KS.scal(ntup, qcap, good)
         res['candidates'] = n_all
         if not n:
             s = scal.cpu().numpy()
             res.update(tuples=int(s[0]), probes=int(s[1]), timing=clock.times())
+            if sstat is not None:
+                res.update({k: int(v) for k, v in zip(SCALE_STATS, sstat.cpu().numpy())})
             return res
         ok = torch.empty(n, dtype=torch.int32, device=x.device)
         nfits = torch.zeros(1, dtype=torch.int64, device=x.device)
@@ -465,9 +479,16 @@ class TripleBackend:
         gout, matches = KT.group_solve(pairs, bestq, bestm, ng, G, x, self.xm, self.objects, self.radii,
                                        float(cfg.final_radius or 0.0))
         clock.mark('group_s')
+        if sstat is not None:
+            sstat = torch.cat([sstat, self._cand_types(cand)])
+        nst = 0 if sstat is None else len(sstat)
         tr = torch.cat([cnt1.double(), cnt2.double(), scal.double(), nfits.double(), ng.double(), gvotes.double(),
-                        gout.reshape(-1), matches.double().reshape(-1)]).cpu().numpy()
+                        gout.reshape(-1), matches.double().reshape(-1)]
+                       + ([] if sstat is None else [sstat.double()])).cpu().numpy()
         clock.mark('transfer_s', sync=False)
+        if nst:
+            res.update({k: int(v) for k, v in zip(SCALE_STATS, tr[-nst:])})
+            tr = tr[:-nst]
         members = max(int(tr[0]), 3 * int(tr[1]))
         if members > 3 * mcap:                             # member tables too small: once more with room for all
             self.repeats += 1                              # (the counters count beyond the room: exact size)
@@ -489,6 +510,81 @@ class TripleBackend:
                    R=go[:g_n, 15:24].reshape(-1, 3, 3), t=go[:g_n, 24:27].copy(),
                    match_pose=pose, match_q=mq, match_m=mm, timing=clock.times())
         return res
+
+    # ---- options of docs/scale_lookup.md (all off by default; the path without them is unchanged) ----------------
+    def _scale_select(self, x, h, good, pool, ntup):
+        """Query triples kept for the lookup (compact pipeline). ``probe_keep`` = [objects, corners, mixed]: the share
+        of the query triples of each landmark type kept (a fixed low-discrepancy draw per triple slot; lever b).
+        ``probe_budget`` (map tuples read by the lookup per query): the triples in the order ``probe_order`` ('rare':
+        smallest number of map tuples in their lookup cells first; 'span': the pool order, largest span first;
+        'random': the fixed draw) until the budget is spent (lever a; triples that read nothing are always kept).
+        ``cell_skip`` (lever c, stop-list form): cells with more map tuples are not read; ``bucket_budget``: the
+        (probe, cell) buckets in the order of their map tuples, smallest first, until the budget (a skip threshold per
+        query; with ``cell_skip`` the smaller one). ``scale_stats``: the counts only. Returns (good, stats or None, skip
+        threshold); stats on the GPU = [map tuples read by the kept triples, by all triples, kept triples, read per type
+        (objects, corners, mixed), kept triples per type]."""
+        opt = self.opt
+        budget, keep_frac = opt['probe_budget'], opt['probe_keep']
+        cskip = int(opt['cell_skip'] or 0)
+        bbudget = opt['bucket_budget']
+        if budget is None and keep_frac is None and bbudget is None and not opt['scale_stats']:
+            return good, None, cskip
+        T = len(pool)
+        dev = good.device
+        live = torch.arange(T, device=dev) < ntup[0].long()
+        u = torch.remainder((torch.arange(T, device=dev, dtype=torch.float64) + 1) * 0.6180339887498949, 1.0)
+        keep = live.clone()
+        tag = self.lm_tag
+        if tag is None:
+            nc = torch.zeros(T, dtype=torch.int64, device=dev)
+        else:
+            nc = (tag[pool.long().clamp(0, len(tag) - 1)] > 0).sum(1)
+        typ = torch.where(nc == 0, 0, torch.where(nc == 3, 1, 2))          # objects, corners, mixed
+        self._typ = typ
+        if keep_frac is not None:
+            frac = torch.as_tensor([float(v) for v in keep_frac], dtype=torch.float64, device=dev)[typ]
+            keep &= u < frac
+        good = good * keep.repeat_interleave(6).to(good.dtype)
+        ccap = int(opt['cell_cap'] or 0)
+        if bbudget is not None:
+            # buckets (probe, cell) in the order of their map tuples, smallest first, until the budget: the largest
+            # occupancy read = the skip threshold of this query (one wait for the host)
+            occ = self.grid.occupancy(h, good, ccap, opt['test_radius'], cskip).reshape(-1)
+            o = torch.sort(occ[occ > 0]).values.long()
+            if len(o):
+                cum = torch.cumsum(o, 0)
+                k = int(torch.searchsorted(cum, torch.tensor([int(bbudget)], device=dev), right=True).item())
+                thr = int(o[k - 1].item()) if k > 0 else 1
+                if k < len(o):
+                    cskip = thr if cskip <= 0 else min(cskip, thr)
+        occ = self.grid.occupancy(h, good, ccap, opt['test_radius'], cskip)
+        e_t = occ.sum(1, dtype=torch.int64).view(T, 6).sum(1)
+        e_all = e_t.sum()
+        if budget is not None:
+            order = opt['probe_order'] or 'rare'
+            if order == 'rare':
+                key = torch.where(keep, e_t, torch.iinfo(torch.int64).max)
+            elif order == 'span':
+                key = torch.where(keep, torch.arange(T, device=dev), T)
+            elif order == 'random':
+                key = torch.where(keep, u, 2.0)
+            else:
+                raise ValueError(f'unknown probe_order {order!r}')
+            idx = torch.sort(key, stable=True).indices
+            cum = torch.cumsum(e_t[idx] * keep[idx], 0)
+            chosen = torch.zeros(T, dtype=torch.bool, device=dev)
+            chosen[idx] = (cum <= int(budget)) & keep[idx]
+            keep = chosen
+            good = good * keep.repeat_interleave(6).to(good.dtype)
+        e_kept = (e_t * keep).sum()
+        e_typ = torch.zeros(3, dtype=torch.int64, device=dev).index_add_(0, typ, e_t * keep)
+        n_typ = torch.zeros(3, dtype=torch.int64, device=dev).index_add_(0, typ, keep.long())
+        return good, torch.cat([torch.stack([e_kept, e_all, keep.sum()]), e_typ, n_typ]), cskip
+
+    def _cand_types(self, cand):
+        """Candidates per query triple type (objects, corners, mixed) (3,) int64 (statistics of docs/scale_lookup.md)."""
+        t = ((cand >> 32) & 0xffff) // 6
+        return torch.bincount(self._typ[t], minlength=3)[:3]
 
     def warmup(self, compact: bool = False) -> None:
         """One query on map objects around the first one (kernel compilation, allocator)."""

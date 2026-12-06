@@ -149,9 +149,20 @@ class OursGpu(Ours):
     def __init__(self, gpu: dict | None = None, vote: dict | None = None, engine: dict | None = None,
                  map_select: dict | None = None, vote3d: dict | None = None, tag_weight: float | None = None,
                  count_local: bool | None = None, count_center: list | None = None, lmrule: dict | None = None,
-                 live_frontend: dict | None = None, member_cap: int | None = None, attr_filter: dict | None = None,
-                 **params):
+                 live_frontend: dict | None = None, member_cap: int | None = None, scale_anytime: dict | None = None,
+                 attr_filter: dict | None = None, **params):
         super().__init__(**params)
+        # anytime form of the probe budget (docs/scale_lookup.md, lever a; off by default, only stored when set):
+        # {budgets = [b1, b2, ...], theta, delta}: the query runs with engine.extra.probe_budget = b1, b2, ... (a step may
+        # be a table {probe_budget, test_radius, cell_cap}: e.g. the two-pass radius form, lever d) and stops
+        # at the first run whose decision is reached (option lmrule: test2 score of the pick >= theta and lead >= delta;
+        # else an accepted group); the last run's answer is returned, times summed
+        self.anytime = None
+        if scale_anytime:
+            self.anytime = dict(scale_anytime)
+            if not self.anytime.get('budgets'):
+                raise ValueError('scale_anytime needs budgets')
+            self.params['scale_anytime'] = dict(scale_anytime)
         # landmark attributes tested on the lookup candidates (gpu/attr_filter.py, docs/tuple_selectivity.md; off by
         # default, only stored when set): {type: bool, code_sum: int (-1 off), banks: int, spread: int, map_codes: path of an npz
         # with ``code`` (uint32 per map landmark, map order)}; the query codes come from the frame's points
@@ -663,6 +674,45 @@ class OursGpu(Ours):
         return Estimate(T, float(pred['score']), timing, debug)
 
     def _localize_vote(self, x, lm, timing) -> Estimate:
+        """Vote-first decision; the outputs of ``ours_vote.localize`` (with ``scale_anytime``: the anytime loop)."""
+        if self.triple and getattr(self.backend, 'opt', None) is not None and (
+                self.backend.opt.get('probe_keep') is not None or self.backend.opt.get('scale_stats')):
+            import torch
+            tag = getattr(lm, 'tag', None)
+            self.backend.lm_tag = None if tag is None else torch.as_tensor(np.asarray(tag, np.int64), device='cuda')
+        if self.anytime is None:
+            return self._localize_vote_once(x, lm, timing)
+        a = self.anytime
+        sums, steps, est = {}, 0, None
+        keys = ('probe_budget', 'test_radius', 'cell_cap', 'cell_skip', 'bucket_budget')
+        saved = {k: self.backend.opt.get(k) for k in keys}
+        for b in a['budgets']:
+            if isinstance(b, dict):                 # a step with its own options (two-pass radius form)
+                for k in keys:
+                    self.backend.opt[k] = b.get(k)
+            else:
+                self.backend.opt['probe_budget'] = None if b is None or b <= 0 else int(b)
+            est = self._localize_vote_once(x, lm, dict(timing))
+            steps += 1
+            for k, v in est.timing.items():
+                if np.isscalar(v) and k not in timing:
+                    sums[k] = sums.get(k, 0.0) + float(v)
+            d = est.debug
+            if self.lmrule is not None and 'lm_score' in d:
+                sc = np.asarray(d['lm_score'])
+                done = bool(sc[int(d['lm_pick'])] >= a.get('theta', -np.inf) and
+                            float(d['lm_margin']) >= a.get('delta', -np.inf))
+            else:
+                done = est.T_map_lidar is not None
+            if done:
+                break
+        self.backend.opt.update(saved)
+        est.timing.update(sums)
+        est.debug['anytime_steps'] = np.array(steps)
+        est.debug['text'] = est.debug.get('text', '') + f' anytime_steps={steps}'
+        return est
+
+    def _localize_vote_once(self, x, lm, timing) -> Estimate:
         """Vote-first decision; the outputs of ``ours_vote.localize``."""
         self._mem_begin()
         Q = None
@@ -707,6 +757,8 @@ class OursGpu(Ours):
         stats = {k: int(res[k]) for k in ('tuples', 'probes', 'candidates', 'fits', 'groups')}
         # members of the groups (compact pipelines; triples: largest of the two stages), repeated query
         stats.update({k: int(res[k]) for k in ('members', 'repeated') if k in res})
+        from ..gpu.backend_tri import SCALE_STATS
+        stats.update({k: int(res[k]) for k in SCALE_STATS if k in res})
         stats.update({k: int(res[k]) for k in ('members_gated', 'candidates_kept') if k in res})
         debug = {'q_landmarks': lm.xyz, 'text': ' '.join(f'{k}={v}' for k, v in stats.items())}
         if Q is not None:

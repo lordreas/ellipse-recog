@@ -83,7 +83,10 @@ EXTRA = dict(max_candidates=400_000, lookup_chunk=512, fit_chunk=262_144, min_la
              map_tuple_cov=True, oom_attempts=6, regroup=None, vote_max_error=None, soft=None,
              max_tilt_deg=None, fit='full', scale_gate=None, kind_match=False, min_ratio=None, ratio_dist=5.0,
              ratio_angle=15.0, tuple='quad', feat_min_cos=None, nfa_eps=None, nfa_ratio=None, nfa_dist=None,
-             nfa_tests='views', nfa_local=False)
+             nfa_tests='views', nfa_local=False,
+             # options of docs/scale_lookup.md (triple kernels, compact pipeline; all off by default)
+             probe_budget=None, probe_order=None, probe_keep=None, cell_cap=None, test_radius=None, scale_stats=False,
+             cell_skip=None, bucket_budget=None)
 PROB_EXTRA = ('map_var_max', 'map_var_l2', 'reach_max', 'prior_in_map', 'tuple_density', 'density_radius', 'log_odds_slope',
               'p_found')                                     # read by core/uncertainty.py and core/decision.py
 MAP_FIELDS = ('dim', 'take', 'neighborhood_radius', 'min_span', 'max_span')   # the map tuples depend on these

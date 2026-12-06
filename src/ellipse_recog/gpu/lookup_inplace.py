@@ -47,7 +47,7 @@ MAX_WARPS = 170 * 64
 @functools.lru_cache(None)
 def _module(D: int, sub: int, fmt: int):
     import cupy as cp
-    names = [f'ip_count<{D}, {sub}, {fmt}>', f'ip_write<{D}, {sub}, {fmt}>']
+    names = [f'ip_count<{D}, {sub}, {fmt}>', f'ip_write<{D}, {sub}, {fmt}>', f'ip_occ<{D}>']
     m = cp.RawModule(code=_CODE, options=('--std=c++17', '--fmad=false'), name_expressions=names)
     return m, names
 
@@ -416,18 +416,52 @@ class InplaceGrid:
         if self.fn is None:
             m, names = _module(self.D, int(self.sub), FMTS[self.fmt])
             self.fn = (m.get_function(names[0]), m.get_function(names[1]))
+            self.occ_fn = m.get_function(names[2])
             self.cut = m.get_function('ip_cut')
             self.rowkey = m.get_function('ip_rowkey')
             self.rowkey4 = m.get_function('ip_rowkey4')
         return self.fn
 
-    def candidates(self, h: torch.Tensor, good: torch.Tensor, cap: int | None, nper: int = 0, aux: bool = False):
+    def _scal(self, radius: float | None):
+        """Scalars of the kernels; ``radius`` (docs/scale_lookup.md, lever d; None = the grid's radius): a smaller
+        test radius on the same cells (radius test and box pruning with it; the cells of 2 x the grid's radius)."""
+        if radius is None:
+            return self.scal
+        r = float(radius)
+        if not 0 < r <= self.radius:
+            raise ValueError(f'test radius {r} must lie in (0, {self.radius}]')
+        s = list(self.scal)
+        s[2] = np.float32(r * r)
+        s[5] = f64((r + MARGIN) ** 2)
+        return tuple(s)
+
+    def occupancy(self, h: torch.Tensor, good: torch.Tensor, ccap: int = 0, radius: float | None = None,
+                  cskip: int = 0) -> torch.Tensor:
+        """Map tuples the passes would read per bucket (P, 2^D) int32 (docs/scale_lookup.md, lever a): the size of
+        the reference cell of every (probe, cell offset) within the radius (at most ``ccap`` when > 0), 0 for a probe
+        that is not good. No radius test of the entries, so it costs one cell search per bucket."""
+        self._fns()
+        if self.sub:
+            raise ValueError('occupancy: SUB = 0 only')
+        P = len(good)
+        occ = torch.empty(P << self.D, dtype=torch.int32, device=h.device)
+        sc = self._scal(radius)
+        _launch(self.occ_fn, _blocks(P << self.D, 256), 256, h, i32(self.W if self.proj is not None else self.D), good,
+                i32(P), self.proj, self.ukeys, self.cstart, self.lo, *sc, i32(ccap), i32(cskip), occ)
+        return occ.view(P, 1 << self.D)
+
+    def candidates(self, h: torch.Tensor, good: torch.Tensor, cap: int | None, nper: int = 0, aux: bool = False,
+                   ccap: int = 0, radius: float | None = None, cskip: int = 0):
         """h (P, W) float64 probes, good (P,) uint8. Returns (candidate keys (n,) int64, number of all pairs).
         One wait for the host: the number of pairs. ``nper`` > 0 (orderings per query tuple, item S2): bits 48 and
         up of a key hold its twin mask (earlier orderings of the same tuple that hit the same map tuple); with
         ``aux`` (quads: 24 orderings) the masks go to a side array instead and the result is (keys, number of all
-        pairs, masks (n,) int32)."""
+        pairs, masks (n,) int32). Options of docs/scale_lookup.md (off by default): ``ccap`` > 0 reads at most
+        ``ccap`` map tuples of a cell (lever c, SUB = 0 only), ``cskip`` > 0 skips the cells with more than ``cskip`` map
+        tuples (SUB = 0 only), ``radius`` a smaller test radius (lever d)."""
         count_fn, write_fn = self._fns()
+        if (ccap or cskip) and self.sub:
+            raise ValueError('the cell cap and skip are for SUB = 0')
         P = len(good)
         dev = h.device
         nb = P << self.D
@@ -435,9 +469,9 @@ class InplaceGrid:
         counts = torch.empty(nb, dtype=torch.int32, device=dev)
         warps = min(max(nb, 1), MAX_WARPS)
         common = (h, i32(self.W if self.proj is not None else self.D), good, i32(P), self.proj, self.store,
-                  np.int64(self.M), self.dpar, self.ukeys, self.cstart, self.substart, self.lo, *self.scal,
+                  np.int64(self.M), self.dpar, self.ukeys, self.cstart, self.substart, self.lo, *self._scal(radius),
                   self.xm, *self.tup)
-        _launch(count_fn, _blocks(32 * warps, 256), 256, *common, counts)
+        _launch(count_fn, _blocks(32 * warps, 256), 256, *common, counts, i32(ccap), i32(cskip))
         cum = torch.cumsum(counts, 0, dtype=torch.int64)
         info = torch.tensor([0, -1, -1], dtype=torch.int64, device=dev)
         _launch(self.cut, _blocks(nb, 256), 256, counts, cum, np.int64(nb), np.int64(cap if cap is not None else -1),
@@ -450,7 +484,8 @@ class InplaceGrid:
         tw = torch.zeros(size, dtype=torch.int32, device=dev) if aux else None
         if size:
             limit = cap if over else 1 << 62
-            _launch(write_fn, _blocks(32 * warps, 256), 256, *common, counts, cum, np.int64(limit), out, i32(nper), tw)
+            _launch(write_fn, _blocks(32 * warps, 256), 256, *common, counts, cum, np.int64(limit), out, i32(nper), tw,
+                    i32(ccap), i32(cskip))
         if over:
             if self.sub and straddle:               # the straddling bucket in the reference row order
                 seg = out[start:end]

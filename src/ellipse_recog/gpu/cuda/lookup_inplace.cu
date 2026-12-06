@@ -192,13 +192,16 @@ __device__ __forceinline__ void put(i64* __restrict__ out, int* __restrict__ aux
 
 // One warp per bucket (probe p, reference cell offset o). WRITE = 0: counts[bucket] = number of pairs within the
 // radius. WRITE = 1: buckets with offset < limit write their pairs at their offset (offset = cum - count).
+// ccap > 0 (docs/scale_lookup.md, lever c; SUB = 0 only, 0 = off): a cell with n > ccap map tuples is read at the
+// ccap entries st + floor(i n / ccap), i < ccap (an even thinning of the crowded cell over its whole layout range).
+// cskip > 0 (SUB = 0 only, 0 = off): a cell with n > cskip map tuples is not read (a stop list at query time).
 template <int D, int SUB, int FMT, int WRITE>
 __device__ void ip_pass(const double* __restrict__ q, int W, const unsigned char* __restrict__ qgood, int P,
                         const float* __restrict__ proj, const void* __restrict__ store, i64 M,
                         const float* __restrict__ dpar, const i64* __restrict__ ukeys, const int* __restrict__ cstart,
                         const int* __restrict__ substart, Geo g, const double* __restrict__ xm,
                         const Tup tup, int* __restrict__ counts, const i64* __restrict__ cum, i64 limit,
-                        i64* __restrict__ out, int nper, int* __restrict__ aux)
+                        i64* __restrict__ out, int nper, int* __restrict__ aux, int ccap = 0, int cskip = 0)
 {
     constexpr int NO = 1 << D;
     const int lane = threadIdx.x & 31;
@@ -235,10 +238,12 @@ __device__ void ip_pass(const double* __restrict__ q, int W, const unsigned char
                         for (int d = 0; d < D; ++d) corner[d] = (float)((double)g.lo[d] + (double)cidx[d] * g.cell);
                         step = (float)(g.cell / 256.0);
                     }
-                    const int st = cstart[pos], n = cstart[pos + 1] - st;
+                    const int st = cstart[pos], n0 = cstart[pos + 1] - st;
+                    const int n = (cskip > 0 && n0 > cskip) ? 0 : (ccap > 0 && n0 > ccap) ? ccap : n0;
                     for (int e0 = 0; e0 < n; e0 += 32) {
-                        const int e = e0 + lane;
-                        const bool h = e < n && hit<D, FMT>(store, M, (i64)st + e, qf, dpar, corner, step, g.r2, xm,
+                        const int i = e0 + lane;
+                        const int e = (n == n0) ? i : (int)(((i64)i * n0) / n);
+                        const bool h = i < n && hit<D, FMT>(store, M, (i64)st + e, qf, dpar, corner, step, g.r2, xm,
                                                              tup, proj);
                         const unsigned msk = __ballot_sync(FULL, h);
                         if (WRITE && h) {
@@ -453,7 +458,7 @@ __global__ void ip_count(const double* __restrict__ q, int W, const unsigned cha
                          double cell, double half, double reach2, int bits, int ncells, int top_step,
                          const double* __restrict__ xm, const int* __restrict__ mtup, const int2* __restrict__ pk,
                          const int* __restrict__ n2o, const i64* __restrict__ exrow, const int* __restrict__ ext, int nexc,
-                         int* __restrict__ counts)
+                         int* __restrict__ counts, int ccap, int cskip)
 {
     const Geo g{lo, r, cinv, r2, cell, half, reach2, bits, ncells, top_step};
     const Tup tup{mtup, pk, n2o, exrow, ext, nexc};
@@ -461,7 +466,7 @@ __global__ void ip_count(const double* __restrict__ q, int W, const unsigned cha
         ip_pass_q<SUB, 0>(q, qgood, P, ukeys, cstart, substart, g, xm, tup, counts, nullptr, 0, nullptr, 0, nullptr);
     else
         ip_pass<D, SUB, FMT, 0>(q, W, qgood, P, proj, store, M, dpar, ukeys, cstart, substart, g, xm, tup, counts,
-                                nullptr, 0, nullptr, 0, nullptr);
+                                nullptr, 0, nullptr, 0, nullptr, ccap, cskip);
 }
 
 template <int D, int SUB, int FMT>
@@ -473,7 +478,7 @@ __global__ void ip_write(const double* __restrict__ q, int W, const unsigned cha
                          const double* __restrict__ xm, const int* __restrict__ mtup, const int2* __restrict__ pk,
                          const int* __restrict__ n2o, const i64* __restrict__ exrow, const int* __restrict__ ext, int nexc,
                          int* __restrict__ counts, const i64* __restrict__ cum, i64 limit, i64* __restrict__ out, int nper,
-                         int* __restrict__ aux)
+                         int* __restrict__ aux, int ccap, int cskip)
 {
     const Geo g{lo, r, cinv, r2, cell, half, reach2, bits, ncells, top_step};
     const Tup tup{mtup, pk, n2o, exrow, ext, nexc};
@@ -481,7 +486,41 @@ __global__ void ip_write(const double* __restrict__ q, int W, const unsigned cha
         ip_pass_q<SUB, 1>(q, qgood, P, ukeys, cstart, substart, g, xm, tup, counts, cum, limit, out, nper, aux);
     else
         ip_pass<D, SUB, FMT, 1>(q, W, qgood, P, proj, store, M, dpar, ukeys, cstart, substart, g, xm, tup, counts, cum,
-                                limit, out, nper, aux);
+                                limit, out, nper, aux, ccap, cskip);
+}
+
+// Occupancy of the buckets (docs/scale_lookup.md, lever a; no radius test): occ[bucket] = number of map tuples of the
+// reference cell of the bucket (probe p, cell offset o) that the passes above would read (0 for a probe that is not
+// good, a cell outside the grid, beyond the radius or empty; ccap > 0: at most ccap). One thread per bucket.
+template <int D>
+__global__ void ip_occ(const double* __restrict__ q, int W, const unsigned char* __restrict__ qgood, int P,
+                       const float* __restrict__ proj, const i64* __restrict__ ukeys, const int* __restrict__ cstart,
+                       const float* __restrict__ lo, float r, float cinv, float r2, double cell, double half,
+                       double reach2, int bits, int ncells, int top_step, int ccap, int cskip,
+                       int* __restrict__ occ)
+{
+    constexpr int NO = 1 << D;
+    const i64 item = blockIdx.x * (i64)blockDim.x + threadIdx.x;
+    if (item >= (i64)P * NO) return;
+    const int p = (int)(item >> D), o = (int)(item & (NO - 1));
+    int n = 0;
+    if (qgood[p]) {
+        const Geo g{lo, r, cinv, r2, cell, half, reach2, bits, ncells, top_step};
+        float qf[D];
+        load_probe<D>(q, W, proj, p, qf);
+        i64 key = 0, cidx[D];
+        bool in = true;
+        double box2 = 0.0;
+        bucket_cell<D>(qf, o, g, 1LL << g.bits, cidx, key, in, box2);
+        int pos = -1;
+        if (in && box2 <= g.reach2) find_cell(ukeys, g, key, pos);
+        if (pos >= 0) {
+            n = cstart[pos + 1] - cstart[pos];
+            if (cskip > 0 && n > cskip) n = 0;
+            else if (ccap > 0 && n > ccap) n = ccap;
+        }
+    }
+    occ[item] = n;
 }
 
 // After the scan: info = [all pairs, end of the bucket that straddles the cap, its start] (-1 if none).
