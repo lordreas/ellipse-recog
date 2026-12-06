@@ -110,6 +110,10 @@ def variant(name: str) -> dict:
             v['norule'] = True
         elif k == 'member':                     # member_cap of ours_gpu (room of the member tables; exact)
             v['member_cap'] = int(float(val))
+        elif k == 'code':                       # option attr_filter (docs/tuple_selectivity.md): shape code, summed <= K
+            v.setdefault('attr', {}).update(code_sum=int(val), spread=1)
+        elif k == 'type':                       # option attr_filter: the same landmark type in each pair
+            v.setdefault('attr', {})['type'] = True
         else:
             raise ValueError(f'unknown variant key {k!r} in {name!r}')
     return v
@@ -471,7 +475,7 @@ def cmd_run(a):
     qs = a.qset
     q = QSETS[qs]
     names = a.variants.split(',')
-    out_dir = OUT / 'runs' / qs / a.step
+    out_dir = Path(a.runs or OUT / 'runs') / qs / a.step
     todo = [v for v in names if not (out_dir / f'{fname(v)}{a.tag}.jsonl').exists()]
     if not todo:
         print('all done')
@@ -524,6 +528,14 @@ def cmd_run(a):
         be.member_cap = int(spec.get('member_cap', base_member))
         m.m.anytime = None
         m.m.lmrule = None if spec.get('norule') else base_rule
+        attr = spec.get('attr')
+        be.attr = None
+        if attr:                                   # option attr_filter: map codes of the step (selectivity study)
+            mcode = None
+            if attr.get('code_sum', -1) >= 0:
+                mcode = np.load(Path(a.codes) / f'{qs}_{a.step}.npz')['code']
+            mtag = m.m.lmap.tag if m.m.lmap.tag is not None else np.zeros(len(be.xm), np.int8)
+            be.set_attr(mtag, mcode, attr)
         if spec.get('anytime'):
             m.m.anytime = dict(budgets=spec['anytime'], theta=pair['theta'], delta=pair['delta'])
         torch.cuda.reset_peak_memory_stats()
@@ -546,8 +558,13 @@ def cmd_run(a):
                 lm2 = lm.take(np.flatnonzero(keep))
             x = lm2.xyz.astype(np.float64)
             m.m._frame_uid = str(i)
+            pts = source(qs).scan(q['qseq'], int(i)) if attr and attr.get('code_sum', -1) >= 0 else None
             t1 = time.perf_counter()
+            tm0 = {}
+            if attr:                               # query types and codes (front-end attribute, on the GPU)
+                m.m._set_query_attr(pts, lm2, tm0)
             est = m.m._localize_vote(x, lm2, {})
+            est.timing.update(tm0)
             wall = time.perf_counter() - t1
             d = est.debug
             res = captured.get('res', {})
@@ -628,7 +645,7 @@ def classify(qs, rows, out_map: bool):
 def cmd_eval(a):
     rows_out = []
     for qs in ([a.qset] if a.qset else QSETS):
-        d0 = OUT / 'runs' / qs
+        d0 = Path(a.runs or OUT / 'runs') / qs
         if not d0.exists():
             continue
         for sd in sorted(d0.iterdir(), key=lambda p: (p.name.startswith('x'), _km(p.name))):
@@ -643,7 +660,7 @@ def cmd_eval(a):
                                      ms_p90=float(np.percentile(t, 90)), cand_med=float(np.median(cand)),
                                      examined_med=float(np.median(ex)), gpu_peak_gb=meta.get('gpu_peak_gb'),
                                      host_peak_gb=meta.get('host_peak_gb'), triples=meta['map']['triples']))
-    (OUT / 'eval.json').write_text(json.dumps(rows_out, indent=1))
+    (Path(a.runs).parent if a.runs else OUT).joinpath('eval.json').write_text(json.dumps(rows_out, indent=1))
     print('| qset | step | variant | found | near | wrong | distractor | answers | pos: place/pose (wrong) | ms med | '
           'ms p90 | cand med | examined med | GPU GB |')
     print('|' + '---|' * 14)
@@ -670,6 +687,9 @@ def main():
     ap.add_argument('--tag', default='')
     ap.add_argument('--gpu-gb', type=float, default=0.0)
     ap.add_argument('--lookup', default='')
+    ap.add_argument('--runs', default='', help='folder of the runs (default OUT/runs)')
+    ap.add_argument('--codes', default=str(Dm.MAIN / 'data' / 'work' / 'demos' / 'selectivity' / 'bench_codes'),
+                    help='map codes of the option attr_filter, <qset>_<step>.npz')
     a = ap.parse_args()
     {'prep': cmd_prep, 'maps': cmd_maps, 'objmaps': cmd_objmaps, 'run': cmd_run, 'eval': cmd_eval}[a.cmd](a)
 

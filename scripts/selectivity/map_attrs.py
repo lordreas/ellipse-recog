@@ -126,6 +126,73 @@ def cmd_parts(a):
             print(_part_job(j), flush=True)
 
 
+def _sl():
+    sys.path.insert(0, str(C.REPO / 'scripts' / 'scale_lookup'))
+    import bench as SL
+    return SL
+
+
+def cmd_sl_own(a):
+    """Codes of the own map of a query set of the scale-lookup bench (scripts/scale_lookup/bench.py)."""
+    from ellipse_recog.landmarks.base import make_extractor
+    from ellipse_recog.landmarks.map import LandmarkMap
+    from ellipse_recog.landmarks.shape_code import codes_torch
+    SL = _sl()
+    qs = a.qset
+    q = SL.QSETS[qs]
+    D = SL.source(qs)
+    wd = SL.own_dir(qs)
+    lm = LandmarkMap.load(wd / 'landmarks.npz')
+    kf = C.Dm.keyframes(D.poses(q['mseq']), SL.map_frames(qs), 2.0)
+    assert len(kf) == len(lm.keyframes)
+    if q['data'] == 'nclt':
+        ex = make_extractor('objects_topview', objects=dict(C.NCLT_OBJECTS), topview={})
+    else:
+        ex = make_extractor('frontend_cuda', objects=dict(C.CAR_OBJECTS), topview={})
+    per_kf = np.bincount(lm.obs_kf, minlength=len(kf))
+    codes = []
+    for k, i in enumerate(kf):
+        pts = D.scan(q['mseq'], int(i))
+        x = np.asarray(ex.extract(C.frame('x', pts)).xyz, np.float64)
+        assert len(x) == per_kf[k], (k, len(x), per_kf[k])
+        T = lm.keyframes[k]
+        yw = float(np.arctan2(T[1, 0], T[0, 0]))
+        codes.append(codes_torch(pts, x, phis=[yw]).cpu().numpy()[:, 0].astype(np.uint32) if len(x)
+                     else np.zeros(0, np.uint32))
+    code = merge_codes(np.concatenate(codes), lm.obs_owner, len(lm.xyz))
+    MA.mkdir(parents=True, exist_ok=True)
+    np.savez(MA / f'sl_own_{qs}.npz', code=code, tag=np.zeros(len(code), np.int8) if lm.tag is None else lm.tag)
+    print(qs, len(code), f'non-zero {np.mean(code > 0):.2f}', flush=True)
+
+
+def cmd_sl_steps(a):
+    """Map codes of the joint maps of the scale-lookup bench: own map + the plan's parts in order (union2 order)."""
+    from ellipse_recog.landmarks.map import LandmarkMap
+    sys.path.insert(0, str(C.REPO / 'scripts' / 'mapsize'))
+    import mapsize as Ms
+    SL = _sl()
+    qs = a.qset
+    pre = 'ours_u_kitti' if SL.QSETS[qs]['data'] == 'kitti' else 'ours_u_nclt'
+    own = np.load(MA / f'sl_own_{qs}.npz')
+    pl = SL.plan(qs)
+    out = C.OUT / 'bench_codes'
+    out.mkdir(parents=True, exist_ok=True)
+    for st in a.steps.split(','):
+        codes, tags = [own['code']], [own['tag']]
+        if st != 'own':
+            for p in pl['steps'][st]:
+                kf = Ms.part_frames(p)
+                z = np.load(MA / f"{Ms.uname(pre, Ms.part_name(p, kf))}.npz")
+                codes.append(z['code'])
+                tags.append(z['tag'])
+        lm = LandmarkMap.load(SL.step_dir(qs, st) / 'landmarks.npz')
+        code, tag = np.concatenate(codes), np.concatenate(tags)
+        assert len(code) == len(lm.xyz), (st, len(code), len(lm.xyz))
+        assert np.array_equal(tag, lm.tag), st
+        np.savez(out / f'{qs}_{st}.npz', code=code)
+        print(qs, st, len(code), f'non-zero {np.mean(code > 0):.2f}', flush=True)
+
+
 def cmd_own(a):
     from ellipse_recog.landmarks.map import LandmarkMap
     MA.mkdir(parents=True, exist_ok=True)
@@ -144,8 +211,13 @@ def main():
     p.add_argument('--workers', type=int, default=4)
     p = sp.add_parser('own')
     p.add_argument('--set', required=True)
+    p = sp.add_parser('sl_own')
+    p.add_argument('--qset', required=True)
+    p = sp.add_parser('sl_steps')
+    p.add_argument('--qset', required=True)
+    p.add_argument('--steps', default='own,10,30,100')
     a = ap.parse_args()
-    {'parts': cmd_parts, 'own': cmd_own}[a.cmd](a)
+    {'parts': cmd_parts, 'own': cmd_own, 'sl_own': cmd_sl_own, 'sl_steps': cmd_sl_steps}[a.cmd](a)
 
 
 if __name__ == '__main__':

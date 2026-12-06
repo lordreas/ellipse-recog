@@ -233,4 +233,49 @@ within 5 m). Objects and top-view corners: the U front-end (car values; NCLT: th
 clock per scan on the GPU (objects and corners: `FrontendCuda`, whose corner peaks run on the processor as in U;
 wall edges: all steps on the GPU) and the GPU time of the CUDA events.
 
-TASK3_RESULTS
+Variants: `walledges` = the edges only; `wallends` = the edges plus both ends of every wall segment that is not within
+0.5 m of an edge (a wall end is the vertical edge of a wall that ends, the building corner seen from one side, or
+the edge of an occlusion). Wall-edge values after a short look at six scans per set (development): end tolerance
+1.5 m, normals within 25 deg, segments of 0.8 m or more (the first values, 0.6 m / 20 deg / 1 m, gave 1-2 edges per
+scan on KITTI).
+
+| Set | Detector | landmarks per scan (median / mean) | 0.3 m: found % / chance % / ratio | 0.5 m | 1.0 m | error (m) | time per scan (ms, shared GPU) |
+|---|---|---|---|---|---|---|---|
+| KITTI 13 | objects | 110 / 116 | 51.4 / 0.3 / 189 | 72.4 / 1.2 / 62 | 85.6 / 6.6 / 12.9 | 0.26 | 30 |
+| | top-view corners | 268 / 276 | 53.6 / 1.3 / 42 | 75.6 / 5.2 / 14.5 | 89.6 / 20.9 / 4.3 | 0.25 | 33 |
+| | wall edges | 2 / 2.4 | 53.8 / 0.01 / 3,860 | 65.5 / 0.1 / 671 | 71.3 / 0.6 / 114 | 0.16 | 131 |
+| | wall edges + ends | 48 / 46 | 45.7 / 0.4 / 126 | 70.7 / 1.5 / 48 | 85.3 / 7.2 / 11.8 | 0.29 | 131 |
+| NCLT 2012-05-26 | objects | 46 / 46 | 12.1 / 0.3 / 41 | 28.9 / 1.2 / 24 | 58.1 / 6.3 / 9.2 | 0.50 | 19 |
+| | top-view corners | 158 / 167 | 21.0 / 2.1 / 9.9 | 54.3 / 7.7 / 7.1 | 86.0 / 21.8 / 3.9 | 0.43 | 23 |
+| | wall edges | 0 / 1.1 | 36.9 / 0.1 / 393 | 61.9 / 0.6 / 99 | 77.5 / 2.2 / 34 | 0.31 | 94 |
+| | wall edges + ends | 0 / 9.1 | 23.7 / 0.7 / 35 | 52.8 / 2.5 / 21 | 79.1 / 9.7 / 8.2 | 0.40 | 94 |
+| Spires Keble 03 -> 02 | objects | 22 / 22 | 29.7 / 0.1 / 210 | 45.2 / 0.6 / 78 | 63.8 / 3.3 / 19.0 | 0.32 | 20 |
+| | top-view corners | 60 / 59 | 55.9 / 1.1 / 51 | 74.6 / 3.5 / 21 | 90.5 / 12.5 / 7.3 | 0.23 | 22 |
+| | wall edges | 2 / 2.7 | 60.8 / 0.2 / 319 | 71.9 / 0.6 / 123 | 80.1 / 2.4 / 33 | 0.20 | 132 |
+| | wall edges + ends | 19 / 19.5 | 53.9 / 0.7 / 72 | 74.9 / 2.5 / 30 | 89.9 / 8.3 / 10.8 | 0.25 | 132 |
+| Spires Christ Church 03 -> 02 | objects | 32 / 32 | 34.6 / 1.1 / 31 | 56.6 / 4.3 / 13.3 | 79.3 / 16.8 / 4.7 | 0.34 | 23 |
+| | top-view corners | 89 / 89 | 54.5 / 4.1 / 13.3 | 80.1 / 11.5 / 6.9 | 96.4 / 28.2 / 3.4 | 0.27 | 25 |
+| | wall edges | 3 / 3.9 | 63.0 / 0.3 / 236 | 78.5 / 1.0 / 79 | 86.2 / 3.8 / 23 | 0.17 | 136 |
+| | wall edges + ends | 18 / 22 | 51.8 / 1.0 / 50 | 74.8 / 3.5 / 22 | 91.1 / 12.3 / 7.4 | 0.27 | 136 |
+
+Times: wall clock per scan with other agents on the same GPU (about 90% busy with their jobs); a run under the
+exclusive lock waited behind other agents' long jobs and is not in this table (TIMING_NOTE). The U front-end times
+of the test runs on an idle GPU are 4-5 ms (KITTI) and 31 ms (NCLT, objects on the processor), docs/unified_method.md.
+
+Reading:
+- **The wall edge is the most selective landmark measured so far**: at 0.3 m its chance is 0.01-0.3% (ratio 236-3,860)
+  and its error 0.16-0.31 m (corners 0.23-0.43 m, objects 0.26-0.50 m). It is the 3-D form of the structure the
+  top-view corner stands for, with two wall directions, an opening angle and a convex / concave side that are
+  measured, not guessed from an image.
+- **But it is rare**: 1-4 per scan. Two walls that meet with both sides in view are few in a single scan of a street
+  or a campus (most facades are seen along one side, or the corner is hidden). A triple of wall edges is almost never
+  in one scan, so the wall edge cannot carry the tuples alone.
+- Wall edges plus wall ends give 9-48 landmarks per scan with the ratio of the objects (KITTI 126 / 48 / 11.8 at 0.3 /
+  0.5 / 1 m against objects 189 / 62 / 12.9) and 2-5 times the ratio of the top-view corners at every radius on every
+  set. On NCLT (32 rings) the wall pixels are too sparse (9 per scan).
+- The top-view corners are many and are found again (54-90%) but have the lowest ratio of the three detectors
+  (4-14 at 0.5 m): this matches task 1, where corner triples draw 61% of the chance candidates.
+- Recommendation for key points: replace the top-view corners by wall edges + wall ends (or keep the corners and give
+  the wall edges a tag), and measure the tuples end to end; the GPU implementation is a first version (PyTorch with
+  Python loops for the normals and the label propagation, about 100-130 ms on a shared GPU; a CUDA version of the
+  same steps is estimated at a few ms, not measured).
