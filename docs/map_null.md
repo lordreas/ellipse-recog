@@ -260,3 +260,23 @@ Reading:
 - Form (a), the papers' rule: answers on positives outside the radius are 0 on every set except MulRan across sessions
   (879; every method has hundreds there, docs/unified_method.md).
 - Recall at 100% precision on min(S, G): NCLT 82.8% in form (a) against 45.9% for the per-data-set pair score.
+
+## 9. Note for the lead: the accumulation row under the same rule (not built)
+
+The accumulation query (docs/unified_method.md section B) is the scan plus earlier views at every 10 m back to 60 m,
+moved by the scan-to-scan odometry, objects plus the 64 strongest corners of each earlier view, at most 2,000
+landmarks, voted together (`query_views`). Its counts are larger (own pairs KITTI (2.0, 40), MulRan (56.1, 25), NCLT
+(31.25, 20)), so the single-view statistics do not apply. What the same rule needs:
+
+1. **Accumulated views in the map-only step.** For keyframe j of the map: its landmarks plus those of the map
+   keyframes at 10, 20, ..., 60 m of path before j (the map drive is in the map: keyframe poses and observations),
+   with the same cap (64 corners per earlier view, 2,000 landmarks), in the frame of j, voted with `query_views`.
+   Then the same exclusion (30 m), 5 candidates, tail fit and eps. 24 more bytes per map.
+2. **A drive order of the map keyframes.** True for the car maps (KITTI, MulRan, NCLT). Not for the Spires TLS grid
+   (no drive): there the row stays as it is, or uses a synthetic path through the grid.
+3. **Odometry noise.** Map views use the optimised map poses; real accumulated queries use odometry with drift.
+   Drift spreads the earlier views and lowers counts at the true place more than at wrong places, so the null of the
+   map views is not too light; this must be checked on the development runs of `ours_ua` (stored count and lead)
+   before a freeze, with leave-one-data-set-out as here.
+4. **Cost.** About 7 times the landmarks per view: the map-only step costs about the time of an accumulation query
+   per keyframe (35-256 ms on the development sets), for example 15 minutes for the NCLT map of 3,549 keyframes.
