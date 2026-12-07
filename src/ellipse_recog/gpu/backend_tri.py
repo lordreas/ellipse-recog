@@ -527,7 +527,8 @@ class TripleBackend:
         budget, keep_frac = opt['probe_budget'], opt['probe_keep']
         cskip = int(opt['cell_skip'] or 0)
         bbudget = opt['bucket_budget']
-        if budget is None and keep_frac is None and bbudget is None and not opt['scale_stats']:
+        dtag = opt.get('drop_tag')
+        if budget is None and keep_frac is None and bbudget is None and not opt['scale_stats'] and dtag is None:
             return good, None, cskip
         T = len(pool)
         dev = good.device
@@ -544,6 +545,8 @@ class TripleBackend:
         if keep_frac is not None:
             frac = torch.as_tensor([float(v) for v in keep_frac], dtype=torch.float64, device=dev)[typ]
             keep &= u < frac
+        if dtag is not None and tag is not None:     # docs/wall_landmarks.md: no triple made of tag ``dtag`` only
+            keep &= ~(tag[pool.long().clamp(0, len(tag) - 1)] == int(dtag)).all(1)
         good = good * keep.repeat_interleave(6).to(good.dtype)
         ccap = int(opt['cell_cap'] or 0)
         if bbudget is not None:

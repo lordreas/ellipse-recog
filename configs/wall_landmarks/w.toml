@@ -1,0 +1,64 @@
+# Variant W of docs/wall_landmarks.md: method U (configs/lidar_benchmarks/unified.toml) with the top-view corners
+# replaced by wall landmarks (landmarks/objects_walls.py: wall edges + wall ends of landmarks/wall_edges.py). Objects,
+# engine, vote and count rule as U; the objects are read from U's landmark cache (base extractor = U's extractor).
+# W+ (ours_wp_*): objects + top-view corners + wall landmarks (tags 0, 1, 2). Development only; no frozen method.
+# Wall values: KITTI / MulRan (64 rings) the values of the key point bench of docs/tuple_selectivity.md task 3
+# (variant wallends); NCLT (32 rings): the wall-pixel rule without voxel normals (option wall_rule = 'span', task 1).
+
+[methods.ours_w_car]
+method = "ours_gpu"
+landmarks = "objects_walls"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+gpu = { decision = "vote", tuple = "triple_gravity", live_extraction = false, gpu_memory_gb = 4.0, lookup = "inplace:fmt=none", compact = true }
+engine = { take = 8, vote_dof = "gravity", decision = "nfa", accept_count = 24.0, accept_slope = 0.13, groups = 50, extra = { tuple = "triple_gravity", regroup = 1.5, max_candidates = 4000000, nfa_local = true } }
+landmark_params = { base = { kind = "frontend_cuda", objects = { max_footprint = 4.0, min_extent_z = 0.25, min_points = 6, max_range = 100.0 }, topview = {} }, walls = { end_tol = 1.5, max_turn = 25.0, min_length = 0.8 }, ends = true }
+spatial = { neighborhood_radius = 25.0, min_span = 4.0, max_span = 40.0, hash_radius = 0.8, fit_radius = 0.5, verification_radius = 0.8, min_fraction = 0.15, min_extra = 4 }
+map_select = { rule = "cap_random", drop = 0.2 }
+lmrule = { rule = "test2", pick = "b", radius = 0.3, theta = -1e9, margin = -1e9, types = ["objects", "walls"] }
+
+[methods.ours_w_nclt]
+method = "ours_gpu"
+landmarks = "objects_walls"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+gpu = { decision = "vote", tuple = "triple_gravity", live_extraction = false, gpu_memory_gb = 4.0, lookup = "inplace:fmt=none", compact = true }
+engine = { take = 8, vote_dof = "gravity", decision = "nfa", accept_count = 24.0, accept_slope = 0.13, groups = 50, extra = { tuple = "triple_gravity", regroup = 1.5, max_candidates = 4000000, nfa_local = true } }
+landmark_params = { base = { kind = "objects_topview", objects = { max_footprint = 4.0, min_extent_z = 0.25, min_points = 4, max_range = 100.0, link_slope = 0.04, ground_cell = 1.0 }, topview = {} }, walls = { end_tol = 1.5, max_turn = 25.0, min_length = 0.8, wall_rule = "span", min_span = 1.0 }, ends = true }
+spatial = { neighborhood_radius = 25.0, min_span = 4.0, max_span = 40.0, hash_radius = 0.8, fit_radius = 0.5, verification_radius = 0.8, min_fraction = 0.15, min_extra = 4 }
+map_select = { rule = "cap_random", drop = 0.2 }
+lmrule = { rule = "test2", pick = "b", radius = 0.3, theta = -1e9, margin = -1e9, types = ["objects", "walls"] }
+
+# W+ (task 4): objects (tag 0) + top-view corners (1) + wall landmarks (2); no triple made of corners only (map:
+# map_select.drop_tag, removed before the stop list; query: engine.extra.drop_tag)
+[methods.ours_wp_car]
+method = "ours_gpu"
+landmarks = "objects_walls"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+gpu = { decision = "vote", tuple = "triple_gravity", live_extraction = false, gpu_memory_gb = 4.0, lookup = "inplace:fmt=none", compact = true }
+engine = { take = 8, vote_dof = "gravity", decision = "nfa", accept_count = 24.0, accept_slope = 0.13, groups = 50, extra = { tuple = "triple_gravity", regroup = 1.5, max_candidates = 4000000, nfa_local = true, drop_tag = 1 } }
+landmark_params = { base = { kind = "frontend_cuda", objects = { max_footprint = 4.0, min_extent_z = 0.25, min_points = 6, max_range = 100.0 }, topview = {} }, walls = { end_tol = 1.5, max_turn = 25.0, min_length = 0.8 }, ends = true, keep_corners = true }
+spatial = { neighborhood_radius = 25.0, min_span = 4.0, max_span = 40.0, hash_radius = 0.8, fit_radius = 0.5, verification_radius = 0.8, min_fraction = 0.15, min_extra = 4 }
+map_select = { rule = "cap_random", drop = 0.2, drop_tag = 1 }
+lmrule = { rule = "test2", pick = "b", radius = 0.3, theta = -1e9, margin = -1e9, types = ["objects", "corners", "walls"] }
+
+[methods.ours_wp_nclt]
+method = "ours_gpu"
+landmarks = "objects_walls"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+gpu = { decision = "vote", tuple = "triple_gravity", live_extraction = false, gpu_memory_gb = 4.0, lookup = "inplace:fmt=none", compact = true }
+engine = { take = 8, vote_dof = "gravity", decision = "nfa", accept_count = 24.0, accept_slope = 0.13, groups = 50, extra = { tuple = "triple_gravity", regroup = 1.5, max_candidates = 4000000, nfa_local = true, drop_tag = 1 } }
+landmark_params = { base = { kind = "objects_topview", objects = { max_footprint = 4.0, min_extent_z = 0.25, min_points = 4, max_range = 100.0, link_slope = 0.04, ground_cell = 1.0 }, topview = {} }, walls = { end_tol = 1.5, max_turn = 25.0, min_length = 0.8, wall_rule = "span", min_span = 1.0 }, ends = true, keep_corners = true }
+spatial = { neighborhood_radius = 25.0, min_span = 4.0, max_span = 40.0, hash_radius = 0.8, fit_radius = 0.5, verification_radius = 0.8, min_fraction = 0.15, min_extra = 4 }
+map_select = { rule = "cap_random", drop = 0.2, drop_tag = 1 }
+lmrule = { rule = "test2", pick = "b", radius = 0.3, theta = -1e9, margin = -1e9, types = ["objects", "corners", "walls"] }

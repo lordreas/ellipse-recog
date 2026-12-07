@@ -100,11 +100,19 @@ def build_engine(workdir: Path, ecfg, map_select: dict | None = None, cache: boo
         else:
             tuples, hashes = map_tuples(m.x, m.views, ecfg)
         nv = map_tuple_views(m.x, m.views, ecfg, tuples) if map_select.get('rule') == 'min_views' else None
+        spec = dict(map_select)
+        dtag = spec.pop('drop_tag', None)
+        if dtag is not None:        # docs/wall_landmarks.md (W+, off by default): no map triple of tag ``dtag`` only
+            tag = np.zeros(len(lm.xyz), np.int8) if lm.tag is None else np.asarray(lm.tag)
+            keep = ~(tag[np.asarray(tuples, np.int64)] == int(dtag)).all(1)
+            log(f'  map tuples of tag {dtag} only: {int((~keep).sum())} of {len(tuples)} removed')
+            tuples, hashes = tuples[keep], hashes[keep]
+            nv = None if nv is None else nv[keep]
         tagged = None
         if float(map_select.get('weight', 1.0)) != 1.0:     # tag weight (docs/spires_e2e.md): tuples with a tagged object
             tag = np.zeros(len(lm.xyz), np.int8) if lm.tag is None else np.asarray(lm.tag)
             tagged = (tag[np.asarray(tuples, np.int64)] > 0).any(1)
-        rows, info = select_map_tuples(tuples, hashes, map_select, ecfg.hash_radius, nv, tagged)
+        rows, info = select_map_tuples(tuples, hashes, spec, ecfg.hash_radius, nv, tagged)
         log(f'  map tuple selection {map_select}: {info}')
         m.meta['map_select'] = info
         engine = (Engine(m, ecfg, tuples=tuples[rows], hashes=hashes[rows]) if gpu

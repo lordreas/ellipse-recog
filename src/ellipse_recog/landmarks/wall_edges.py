@@ -30,6 +30,14 @@ from .base import Extractor, Landmarks
 WALL_DEFAULTS = dict(voxel=0.15, normal_cell=0.3, pixel=0.3, ground_cell=2.0, min_range=1.0, max_range=40.0,
                      flat=0.15, max_nz=0.3, min_wall_height=0.5, max_turn=20.0, min_pixels=4, min_length=1.0,
                      max_width=0.3, min_angle=35.0, end_tol=0.8, z_above=1.25, nms=0.5)
+# option ``wall_rule = 'span'`` (docs/wall_landmarks.md, off by default; replaces steps 2-3 and needs no voxel normals,
+# for sparse scanners such as the 32 rings of NCLT): a top-view pixel is a wall pixel when its points span at least
+# ``min_span`` metres of height and fill at least ``min_levels`` distinct height bins of ``level`` metres; the pixel
+# direction is the principal axis of the wall pixels in the square window of half size ``dir_radius`` (top view), the
+# pixel normal its perpendicular turned toward the sensor; pixels whose window is not line-like (the smaller
+# eigenvalue above ``max_lin`` times the larger) are dropped. These keys are stored (and enter the cache key) only
+# with the option on.
+SPAN_DEFAULTS = dict(min_span=1.5, min_levels=3, level=0.15, dir_radius=0.75, max_lin=0.25)
 BIG = 2 ** 62
 
 
@@ -41,10 +49,17 @@ class WallEdges(Extractor):
     kind = 'wall_edges'
 
     def __init__(self, **params):
-        unknown = set(params) - set(WALL_DEFAULTS)
+        rule = params.pop('wall_rule', 'normals')
+        if rule not in ('normals', 'span'):
+            raise ValueError("wall_rule must be 'normals' or 'span'")
+        extra = SPAN_DEFAULTS if rule == 'span' else {}
+        unknown = set(params) - set(WALL_DEFAULTS) - set(extra)
         if unknown:
             raise ValueError(f'unknown parameters {sorted(unknown)}')
-        super().__init__(**{**WALL_DEFAULTS, **params})
+        full = {**WALL_DEFAULTS, **extra, **params}
+        if rule == 'span':
+            full['wall_rule'] = 'span'
+        super().__init__(**full)
 
     def run(self, points, timed: bool = False):
         """Edges of a levelled cloud: dict(xyz (M, 3), score (M,), arms (M, 2) rad, opening (M,), convex (M,),
@@ -88,6 +103,13 @@ class WallEdges(Extractor):
         p, h = p[keep], h[keep]
         if len(p) < 50:
             return empty
+        if P.get('wall_rule') == 'span':
+            sp = self._span_pixels(p, h, torch)
+            if sp is None:
+                return empty
+            isw, nn, po, W, H = sp
+            vs = P['pixel']
+            return self._segments(isw, nn, po, W, H, vs, o, gc, gw, gh, g, empty, torch)
         # 2. voxels and normals
         vs = P['voxel']
         ijk = torch.floor(p / vs).long()
@@ -151,10 +173,61 @@ class WallEdges(Extractor):
         self.dbg['wall_pixels'] = int(isw.sum())
         if isw.sum() < 6:
             return empty
+        return self._segments(isw, nn, po, W, H, vs, o, gc, gw, gh, g, empty, torch)
+
+    def _span_pixels(self, p, h, torch):
+        """Option ``wall_rule = 'span'``: wall pixels from the height span of the points (no voxel normals) and the
+        pixel normal from the top-view principal axis of the wall pixels around it; (isw, nn, po, W, H) or None."""
+        P = self.params
+        vs = P['pixel']
+        pij = torch.floor(p[:, :2] / vs).long()
+        po = pij.min(0).values - 1
+        pij = pij - po
+        W, H = (pij.max(0).values + 2).tolist()
+        lin = pij[:, 0] * H + pij[:, 1]
+        hmin = torch.full((W * H,), float('inf'), device=p.device).scatter_reduce_(0, lin, h, 'amin')
+        hmax = torch.full((W * H,), -float('inf'), device=p.device).scatter_reduce_(0, lin, h, 'amax')
+        lev = torch.floor(h / P['level']).long()
+        ul = torch.unique(lin * 1024 + lev.clamp(0, 1023))
+        nlev = torch.zeros(W * H, device=p.device).index_add_(0, ul // 1024, torch.ones(len(ul), device=p.device))
+        isw = (hmax - hmin >= P['min_span']) & (nlev >= P['min_levels']) & torch.isfinite(hmin)
+        self.dbg['span_pixels'] = int(isw.sum())
+        if isw.sum() < 6:
+            return None
+        # top-view principal axis of the wall pixels in the window (box sums by a convolution)
+        k = max(1, int(round(P['dir_radius'] / vs)))
+        f = isw.view(1, 1, W, H).float()
+        ii = torch.arange(W, device=p.device, dtype=torch.float32).view(1, 1, W, 1).expand(1, 1, W, H)
+        jj = torch.arange(H, device=p.device, dtype=torch.float32).view(1, 1, 1, H).expand(1, 1, W, H)
+        stack = torch.cat([f, f * ii, f * jj, f * ii * ii, f * jj * jj, f * ii * jj], 1)
+        box = torch.ones((6, 1, 2 * k + 1, 2 * k + 1), device=p.device)
+        S = torch.nn.functional.conv2d(stack, box, padding=k, groups=6)[0].view(6, -1)
+        n0 = S[0].clamp_min(1.0)
+        mx, my = S[1] / n0, S[2] / n0
+        sxx, syy, sxy = S[3] / n0 - mx * mx, S[4] / n0 - my * my, S[5] / n0 - mx * my
+        ang = 0.5 * torch.atan2(2 * sxy, sxx - syy)
+        tr, det = sxx + syy, sxx * syy - sxy ** 2
+        disc = torch.sqrt(((tr / 2) ** 2 - det).clamp_min(0))
+        l1, l2 = tr / 2 + disc, tr / 2 - disc
+        isw = isw & (S[0] >= 3) & (l2 <= P['max_lin'] * l1.clamp_min(1e-6))
+        self.dbg['wall_pixels'] = int(isw.sum())
+        if isw.sum() < 6:
+            return None
+        nrm = torch.stack([-torch.sin(ang), torch.cos(ang)], 1)
+        idx = torch.arange(W * H, device=p.device)
+        cxy = (torch.stack([idx // H, idx % H], 1).float() + po.float() + 0.5) * vs
+        flip = (nrm * (-cxy)).sum(1) < 0                                 # toward the sensor
+        nn = torch.where(flip[:, None], -nrm, nrm)
+        return isw, nn, po, W, H
+
+    def _segments(self, isw, nn, po, W, H, vs, o, gc, gw, gh, g, empty, torch):
+        """Steps 4-5 (and the wall ends) from the wall pixels ``isw`` (W * H) and their normals ``nn`` (W * H, 2)."""
+        P = self.params
+        dev = isw.device
         # 4. segments: connected components by label propagation with pointer jumping
         isw2 = isw.view(W, H)
         nn2 = nn.view(W, H, 2)
-        lab = torch.where(isw, torch.arange(W * H, device=p.device), torch.full((W * H,), BIG, device=p.device))
+        lab = torch.where(isw, torch.arange(W * H, device=dev), torch.full((W * H,), BIG, device=dev))
         lab2 = lab.view(W, H)
         cmin = math.cos(math.radians(P['max_turn']))
         shifts = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)]
@@ -178,21 +251,21 @@ class WallEdges(Extractor):
         comp, cinv = torch.unique(flat[wl], return_inverse=True)
         K = len(comp)
         xy = (torch.stack([wl // H, wl % H], 1).float() + po.float() + 0.5) * vs
-        one = torch.ones(len(wl), device=p.device)
-        cc = torch.zeros(K, device=p.device).index_add_(0, cinv, one)
-        m = torch.zeros((K, 2), device=p.device).index_add_(0, cinv, xy) / cc[:, None]
+        one = torch.ones(len(wl), device=dev)
+        cc = torch.zeros(K, device=dev).index_add_(0, cinv, one)
+        m = torch.zeros((K, 2), device=dev).index_add_(0, cinv, xy) / cc[:, None]
         dxy = xy - m[cinv]
-        sxx = torch.zeros(K, device=p.device).index_add_(0, cinv, dxy[:, 0] ** 2) / cc
-        syy = torch.zeros(K, device=p.device).index_add_(0, cinv, dxy[:, 1] ** 2) / cc
-        sxy = torch.zeros(K, device=p.device).index_add_(0, cinv, dxy[:, 0] * dxy[:, 1]) / cc
+        sxx = torch.zeros(K, device=dev).index_add_(0, cinv, dxy[:, 0] ** 2) / cc
+        syy = torch.zeros(K, device=dev).index_add_(0, cinv, dxy[:, 1] ** 2) / cc
+        sxy = torch.zeros(K, device=dev).index_add_(0, cinv, dxy[:, 0] * dxy[:, 1]) / cc
         ang = 0.5 * torch.atan2(2 * sxy, sxx - syy)
         d = torch.stack([torch.cos(ang), torch.sin(ang)], 1)
         tr, det = sxx + syy, sxx * syy - sxy ** 2
         lmin = tr / 2 - torch.sqrt((tr / 2) ** 2 - det).nan_to_num(0)
         s = (dxy * d[cinv]).sum(1)
-        smin = torch.full((K,), float('inf'), device=p.device).scatter_reduce_(0, cinv, s, 'amin')
-        smax = torch.full((K,), -float('inf'), device=p.device).scatter_reduce_(0, cinv, s, 'amax')
-        nseg = torch.zeros((K, 2), device=p.device).index_add_(0, cinv, nn[wl])
+        smin = torch.full((K,), float('inf'), device=dev).scatter_reduce_(0, cinv, s, 'amin')
+        smax = torch.full((K,), -float('inf'), device=dev).scatter_reduce_(0, cinv, s, 'amax')
+        nseg = torch.zeros((K, 2), device=dev).index_add_(0, cinv, nn[wl])
         L = smax - smin + vs
         good = (cc >= P['min_pixels']) & (L >= P['min_length']) & (lmin.clamp_min(0).sqrt() <= P['max_width'])
         self.dbg.update(components=K, comp6=int((cc >= 6).sum()), segments=int(good.sum()), iters=it)
@@ -202,7 +275,7 @@ class WallEdges(Extractor):
         nseg = nseg / nseg.norm(dim=1, keepdim=True).clamp_min(1e-6)
         S = len(m)
         # 5. edges: pairs of segments meeting near an end of each
-        i, j = torch.triu_indices(S, S, 1, device=p.device)
+        i, j = torch.triu_indices(S, S, 1, device=dev)
         di, dj = d[i], d[j]
         cr = di[:, 0] * dj[:, 1] - di[:, 1] * dj[:, 0]
         sa = math.sin(math.radians(P['min_angle']))
@@ -232,9 +305,9 @@ class WallEdges(Extractor):
         order = torch.argsort(-score)
         X, score, arms, opening, convex = X[order], score[order], arms[order], opening[order], convex[order]
         D = torch.cdist(X, X)
-        alive = torch.ones(len(X), dtype=torch.bool, device=p.device)
-        sup = (D < P['nms']) & (torch.arange(len(X), device=p.device)[None, :] >
-                                torch.arange(len(X), device=p.device)[:, None])
+        alive = torch.ones(len(X), dtype=torch.bool, device=dev)
+        sup = (D < P['nms']) & (torch.arange(len(X), device=dev)[None, :] >
+                                torch.arange(len(X), device=dev)[:, None])
         for k in range(len(X)):
             if alive[k]:
                 alive &= ~sup[k]

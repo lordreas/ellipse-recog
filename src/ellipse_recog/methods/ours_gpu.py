@@ -676,7 +676,8 @@ class OursGpu(Ours):
     def _localize_vote(self, x, lm, timing) -> Estimate:
         """Vote-first decision; the outputs of ``ours_vote.localize`` (with ``scale_anytime``: the anytime loop)."""
         if self.triple and getattr(self.backend, 'opt', None) is not None and (
-                self.backend.opt.get('probe_keep') is not None or self.backend.opt.get('scale_stats')):
+                self.backend.opt.get('probe_keep') is not None or self.backend.opt.get('scale_stats') or
+                self.backend.opt.get('drop_tag') is not None):
             import torch
             tag = getattr(lm, 'tag', None)
             self.backend.lm_tag = None if tag is None else torch.as_tensor(np.asarray(tag, np.int64), device='cuda')
