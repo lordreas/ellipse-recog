@@ -346,6 +346,8 @@ frozen KITTI pair (41.75, 25) applied in its evaluation.
 
 ### 4.1 Results (k13, 400 of the 1,000 queries evenly spaced, 155 of them within 5 m of the map; exclusive GPU lock)
 
+**Map codes of distractor parts without the placement yaw: chance side optimistic at 10-100 km and x100 for the rows with the code test; own-map rows stand; corrected rows in section 4.8.**
+
 Found / near / wrong on all 400 queries with the frozen pair; no variant gives a wrong place, a near answer or an
 answer in a distractor part, except one wrong answer of `type` on the own map. Candidates = pairs of the lookup
 (median); kept = after the test (median). Time = whole call, median (p90), ms; query codes = the GPU shape codes of the
@@ -393,6 +395,8 @@ Reading:
   never written; the examined pairs stay). Neither is built.
 
 ### 4.2 The bounded lookup with and without the test (request of the lead, 2026-12-07; all queries; exclusive GPU lock)
+
+**Map codes of distractor parts without the placement yaw: chance side optimistic at 10-100 km and x100 for the rows with the code test; own-map rows stand; corrected rows in section 4.8.**
 
 Bounded reference of `scale-lookup` (merged at 132609f): `member=65536+ccap=4096` on the 1.0 m grid
 (`--hash-radius 0.5`, run tag `_g05`). With the filter on, the lookup has no candidate cap; the cell cap bounds it
@@ -442,6 +446,8 @@ Reading:
 
 ### 4.3 The test with deeper or full reads (follow-up of the lead, 2026-12-07; all 1,000 queries; 1.0 m grid)
 
+**Map codes of distractor parts without the placement yaw: chance side optimistic at 10-100 km and x100 for the rows with the code test; own-map rows stand; corrected rows in section 4.8.**
+
 Question: with the candidate test on (no candidate cap) and deeper or full reads, how many first ranks come back? The
 ceiling of a finer table index plus the test. Shared GPU lock: the times of these rows include other agents' jobs
 (the query codes alone took 4-136 ms, against 4 ms with the exclusive lock), so only the counts are compared. The
@@ -480,6 +486,8 @@ Reading:
   (420 -> 426) through the decision, not through the first rank.
 
 ### 4.4 Design D2 with rule A (request of the lead, 2026-12-07; development; all 1,000 queries)
+
+**Map codes of distractor parts without the placement yaw: chance side optimistic at 10-100 km and x100 for the rows with the code test; own-map rows stand; corrected rows in section 4.8.**
 
 **D2** = U + member room 65,536 + 1.0 m grid (`--hash-radius 0.5`) + cell cap 16,384 + shape code <= 24 (best of 3
 banks; no type test). **Rule A** of docs/map_null.md section 10 (branch `map-null` merged at ee3a1ef, `scale-lookup` at
@@ -552,6 +560,8 @@ Reading:
 
 ### 4.6 Sub-cell index of `scale-lookup` with and without the test: designs S1-S5 (request of the lead, 2026-12-07)
 
+**Map codes of distractor parts without the placement yaw: chance side optimistic at 10-100 km and x100 for the rows with the code test; own-map rows stand; corrected rows in section 4.8.**
+
 Merged `scale-lookup` 65efce4 (sub-cell order of the lookup cells, `inplace:fmt=f32,sub=1`, cell cap per sub-cell
 K_s). **The option `attr_filter` needed no change on the sub-cell path**: the sub-cell layout keeps the map triples
 in layout order (`grid.mtup`) and the candidates carry layout rows, as the plain in-place lookup; the test reads both.
@@ -618,8 +628,15 @@ Size (ORACLE pairs of section 2, map codes turned exactly by k x 45 deg): the co
 7.4% of the chance candidates on NCLT with right codes and 5.7-6.6% with turned codes; MulRan 9.2% against 5.2-8.2%;
 KITTI 13 35.6% against 18.4-33.8%. So at a distractor part the test passed 1.1-1.9 times fewer chance candidates
 than it would with right codes: the kept counts and the false-answer margin at 10-100 km are optimistic by up to
-that factor. Fix: `map_attrs.py` now adds the placement yaw (folder `map_attrs_v2`). The k13 100 km codes in the joint-map frame and a rerun of S3 and S5 with them were started at 05:50
+that factor. Fix: `map_attrs.py` now adds the placement yaw (folder `map_attrs_v2`). Checked the same point for the rest: the own
+part of every joint map is placed with the identity (`union2` / `mapsize.union`: block `(own, np.eye(4))`), and the
+map views of the own-map statistics use the own map without placement, with query codes from their own keyframe scans:
+neither is affected. The k13 100 km codes in the joint-map frame and a rerun of S3 and S5 with them were started at 05:50
 (`run_s2.sh`); the NCLT parts need about 2.5 h of extraction and were not redone.
+
+### 4.8 Corrected rows (map codes in the joint-map frame)
+
+CORRECTED
 
 ## 5. Changes to the tuple hash and the engine (record)
 
