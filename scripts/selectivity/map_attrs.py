@@ -28,7 +28,7 @@ MA = C.OUT / 'map_attrs'
 def _part_job(args):
     import os
     os.environ.setdefault('OMP_NUM_THREADS', '1')
-    p, folder = args
+    p, folder, values = args
     sys.path.insert(0, str(C.REPO / 'scripts' / 'mapsize'))
     import mapsize as Ms
     import parts as Pa
@@ -43,9 +43,11 @@ def _part_job(args):
     kf = Ms.part_frames(p)
     if len(kf) != len(lm.keyframes):
         return str(out), f'keyframes {len(kf)} != {len(lm.keyframes)}'
-    ex = make_extractor('frontend_cuda', objects=dict(C.CAR_OBJECTS), topview={})
+    if values == 'nclt':
+        ex = make_extractor('objects_topview', objects=dict(C.NCLT_OBJECTS), topview={})
+    else:
+        ex = make_extractor('frontend_cuda', objects=dict(C.CAR_OBJECTS), topview={})
     per_kf = np.bincount(lm.obs_kf, minlength=len(kf))
-    P = D.poses(p['seq'])
     codes, yaws, tags = [], [], []
     t0 = time.perf_counter()
     for k, i in enumerate(kf):
@@ -109,12 +111,14 @@ def cmd_parts(a):
     sys.path.insert(0, str(C.REPO / 'scripts' / 'mapsize'))
     import mapsize as Ms
     MA.mkdir(parents=True, exist_ok=True)
-    plan = json.loads((C.MAPSIZE / 'plan.json').read_text())['kitti00/all']
+    plan = json.loads((C.MAPSIZE / 'plan.json').read_text())[a.plan]
+    values = 'nclt' if a.plan.startswith('nclt') else 'car'
+    pre = 'ours_u_nclt' if values == 'nclt' else 'ours_u_kitti'
     jobs = []
     for p in plan['steps'][a.step]:
         kf = Ms.part_frames(p)
-        base = C.MAPSIZE / 'parts' / 'ours_u_kitti' / Ms.uname('ours_u_kitti', Ms.part_name(p, kf)) / 'map'
-        jobs.append((p, base))
+        base = C.MAPSIZE / 'parts' / pre / Ms.uname(pre, Ms.part_name(p, kf)) / 'map'
+        jobs.append((p, base, values))
     print(f'{len(jobs)} parts', flush=True)
     if a.workers > 1:
         import multiprocessing as mp
@@ -209,6 +213,7 @@ def main():
     p = sp.add_parser('parts')
     p.add_argument('--step', default='100')
     p.add_argument('--workers', type=int, default=4)
+    p.add_argument('--plan', default='kitti00/all')
     p = sp.add_parser('own')
     p.add_argument('--set', required=True)
     p = sp.add_parser('sl_own')
