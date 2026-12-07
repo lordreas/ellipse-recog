@@ -84,6 +84,15 @@ measures of docs/tuple_selectivity.md section 3). All wall variants = edges + en
 | | s07L6 | 45 / 43.3 | 47.6 / 1.00 / 47.5 | 81.0 / 3.17 / 25.6 | 94.7 / 9.36 / 10.1 | 0.30 |
 | | s10p2 | 32 / 28.6 | 52.6 / 0.84 / 62.4 | 82.1 / 2.84 / 28.9 | 94.2 / 8.62 / 10.9 | 0.28 |
 | | s10L6l4 | 41 / 39.1 | 45.7 / 0.94 / 48.5 | 79.4 / 3.06 / 26.0 | 94.8 / 9.28 / 10.2 | 0.31 |
+| Spires Christ Church 03 -> 02 | objects | 32 / 32.4 | 34.6 / 1.10 / 31.4 | 56.6 / 4.25 / 13.3 | 79.3 / 16.77 / 4.7 | 0.34 |
+| | top-view corners | 89 / 88.9 | 54.5 / 4.09 / 13.3 | 80.1 / 11.55 / **6.9** | 96.4 / 28.17 / 3.4 | 0.27 |
+| | wallends (normals, used in W) | 18 / 22.2 | 51.8 / 1.05 / 49.6 | 74.8 / 3.46 / 21.6 | 91.1 / 12.32 / 7.4 | 0.27 |
+| | s10 | 29 / 29.0 | 43.9 / 1.10 / 40.0 | 72.6 / 3.65 / 19.9 | 92.2 / 12.52 / 7.4 | 0.31 |
+| | s15 | 24 / 22.3 | 42.4 / 0.88 / 48.1 | 71.9 / 2.97 / 24.2 | 91.8 / 10.37 / 8.9 | 0.32 |
+| | s10L6 | 35 / 35.9 | 43.9 / 1.32 / 33.3 | 73.3 / 4.26 / 17.2 | 92.7 / 13.80 / 6.7 | 0.31 |
+| | s07L6 | 40 / 40.6 | 42.2 / 1.46 / 28.9 | 71.5 / 4.75 / 15.1 | 89.8 / 14.97 / 6.0 | 0.31 |
+| | s10p2 | 28 / 28.5 | 46.0 / 1.12 / 41.0 | 74.6 / 3.68 / 20.3 | 92.7 / 12.21 / 7.6 | 0.30 |
+| | s10L6l4 | 30 / 32.7 | 36.1 / 1.20 / 30.1 | 64.6 / 4.03 / 16.0 | 87.7 / 13.63 / 6.4 | 0.35 |
 
 Reading:
 - **Target (30 or more per scan, ratio at 0.5 m at least 2 times the corners) not reached on NCLT.** The span rule
@@ -91,8 +100,9 @@ Reading:
   each other: s10 has 2.3 times the corner ratio with 15 per scan; s07L6 has 30 per scan with 1.85 times; s10L6l4 has
   54 per scan with 1.3 times. No variant has both.
 - KITTI 13: the target is met by the normals rule of task 3 (48 per scan, 3.3 times the corner ratio) and by s10,
-  s15, s10L6 and s10p2. Spires Keble: the span rule gives more landmarks than the normals rule (32-45 against 19) with
-  a ratio of 1.2-1.6 times the corners (single scans of the hand-held scanner).
+  s15, s10L6 and s10p2. Spires (single scans of the hand-held scanner): the span rule gives more landmarks than the
+  normals rule (Keble 32-45 against 19, Christ Church 24-40 against 18) at 1.2-1.6 (Keble) and 2.2-3.5 times
+  (Christ Church) the corner ratio; the target holds at Christ Church for s10L6 and s07L6, at Keble for none.
 - Speed was not measured (not a task tonight). In a short test on six scans on the shared GPU both rules took about
   10-70 ms per scan.
 - Edges alone stay rare with every rule (1-4 per scan); the count comes from the segment ends.
