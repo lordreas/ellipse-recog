@@ -164,12 +164,12 @@ class OursGpu(Ours):
                 raise ValueError('scale_anytime needs budgets')
             self.params['scale_anytime'] = dict(scale_anytime)
         # landmark attributes tested on the lookup candidates (gpu/attr_filter.py, docs/tuple_selectivity.md; off by
-        # default, only stored when set): {type: bool, code_sum: int (-1 off), banks: int, spread: int, map_codes: path of an npz
+        # default, only stored when set): {type: bool, code_sum: int (-1 off), banks: int, spread: int, kernel: bool (query codes in one CUDA kernel), map_codes: path of an npz
         # with ``code`` (uint32 per map landmark, map order)}; the query codes come from the frame's points
         # (landmarks/shape_code.codes_torch, on the GPU)
         self.attr_filter = None
         if attr_filter:
-            unknown = set(attr_filter) - {'type', 'code_sum', 'banks', 'spread', 'map_codes'}
+            unknown = set(attr_filter) - {'type', 'code_sum', 'banks', 'spread', 'map_codes', 'kernel'}
             if unknown:
                 raise ValueError(f'unknown attr_filter values {sorted(unknown)}')
             self.attr_filter = dict(attr_filter)
@@ -305,7 +305,8 @@ class OursGpu(Ours):
         qcode = None
         if int(a.get('code_sum', -1)) >= 0 and n:
             from ..landmarks.shape_code import codes_torch
-            qcode = codes_torch(points, np.asarray(lm.xyz, np.float64), int(a.get('banks', 36)))
+            qcode = codes_torch(points, np.asarray(lm.xyz, np.float64), int(a.get('banks', 36)),
+                                kernel=bool(a.get('kernel', False)))
         self.backend.query_attr = (qtag, qcode)
         torch.cuda.synchronize()
         timing['attr_codes_s'] = time.perf_counter() - t0

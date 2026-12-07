@@ -68,9 +68,11 @@ def codes_numpy(points: np.ndarray, x: np.ndarray, phis) -> np.ndarray:
     return out
 
 
-def codes_torch(points, x, banks: int = 36, device: str = 'cuda', phis=None):
+def codes_torch(points, x, banks: int = 36, device: str = 'cuda', phis=None, kernel: bool = False):
     """GPU version: codes (n, banks) int64 (values < 2^32) of the landmarks x (n, 3) at phi = 2 pi k / banks (or at
-    the angles ``phis``, then banks = len(phis)). ``points`` (N, 3) float32 levelled cloud (numpy or torch)."""
+    the angles ``phis``, then banks = len(phis)). ``points`` (N, 3) float32 levelled cloud (numpy or torch).
+    ``kernel``: the turned offsets, distinct pixels and cell counts in one CUDA kernel (``_codes_kernel``, one block per
+    landmark and bank, a hash set in shared memory) in place of the PyTorch expansion over the banks."""
     if phis is not None:
         phis = np.atleast_1d(np.asarray(phis, np.float64))
         banks = len(phis)
@@ -132,6 +134,8 @@ def codes_torch(points, x, banks: int = 36, device: str = 'cuda', phis=None):
     layer = (hh >= 2.0).long()
     phis = (2 * math.pi * torch.arange(banks, device=device, dtype=torch.float64) / banks if phis is None
             else torch.as_tensor(phis, device=device))
+    if kernel:
+        return _codes_kernel(li, d, layer * 2 + ring, n, phis)
     w = (torch.ones(32, dtype=torch.int64, device=device) << torch.arange(32, device=device))
     lc = (layer * 2 + ring)[None, :] * 8
     out = torch.empty((n, banks), dtype=torch.int64, device=device)
@@ -154,3 +158,74 @@ def codes_torch(points, x, banks: int = 36, device: str = 'cuda', phis=None):
         cnt = torch.bincount(key >> 40, minlength=n * k * 32).view(n, k, 32)
         out[:, b0:b0 + k] = ((cnt >= 2).long() * w).sum(-1)
     return out
+
+
+_KSRC = r"""
+extern "C" __global__ void shape_codes(const long long* __restrict__ start, const long long* __restrict__ count,
+        const double* __restrict__ dx, const double* __restrict__ dy, const long long* __restrict__ lr,
+        const double* __restrict__ phis, int banks, long long* __restrict__ out)
+{
+    // one block per (landmark, bank): the distinct (cell, pixel) keys of the turned offsets in a shared hash set
+    const int lm = blockIdx.x / banks, b = blockIdx.x % banks;
+    __shared__ int keys[4096];
+    __shared__ int cnt[32];
+    for (int i = threadIdx.x; i < 4096; i += blockDim.x) keys[i] = -1;
+    if (threadIdx.x < 32) cnt[threadIdx.x] = 0;
+    __syncthreads();
+    const double c = cos(phis[b]), s = sin(phis[b]);
+    const long long s0 = start[lm], n = count[lm];
+    for (long long i = threadIdx.x; i < n; i += blockDim.x) {
+        const double x = dx[s0 + i], y = dy[s0 + i];
+        const double ex = c * x - s * y, ey = s * x + c * y;
+        int sec = (int)floor((atan2(ey, ex) + 3.141592653589793) / (2 * 3.141592653589793) * 8) % 8;
+        const int cell = (int)lr[s0 + i] * 8 + sec;
+        const int px = (int)floor(ex / 0.15) + 64, py = (int)floor(ey / 0.15) + 64;
+        const int key = (cell << 16) | (px << 8) | py;
+        unsigned int h = ((unsigned int)key * 2654435761u) >> 20;          // 12 bits
+        while (true) {
+            const int old = atomicCAS(&keys[h], -1, key);
+            if (old == -1) { atomicAdd(&cnt[cell], 1); break; }
+            if (old == key) break;
+            h = (h + 1) & 4095;
+        }
+    }
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        long long code = 0;
+        for (int k = 0; k < 32; ++k)
+            if (cnt[k] >= 2) code |= 1LL << k;
+        out[(long long)lm * banks + b] = code;
+    }
+}
+"""
+
+
+def _codes_kernel(li, d, lr, n, phis):
+    """The bank part of ``codes_torch`` in one CUDA kernel (same rule: a bit is set when 2 or more distinct 0.15 m
+    pixels of the turned offsets fall into its cell)."""
+    import cupy as cp
+    import torch
+    banks = len(phis)
+    order = torch.argsort(li, stable=True)
+    li, d, lr = li[order], d[order], lr[order]
+    count = torch.bincount(li, minlength=n)
+    start = torch.cumsum(count, 0) - count
+    out = torch.zeros((n, banks), dtype=torch.int64, device=li.device)
+    if not len(li):
+        return out
+    fn = _kfn()
+    args = [cp.asarray(t.contiguous()) for t in (start, count, d[:, 0], d[:, 1], lr.long(), phis.double())]
+    stream = torch.cuda.current_stream()
+    with cp.cuda.Stream.from_external(stream):
+        fn((n * banks,), (128,), (*args, np.int32(banks), cp.asarray(out)))
+    return out
+
+
+_KFN = []
+
+
+def _kfn():
+    if not _KFN:
+        import cupy as cp
+        _KFN.append(cp.RawKernel(_KSRC, 'shape_codes'))
+    return _KFN[0]

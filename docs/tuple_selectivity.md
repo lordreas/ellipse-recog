@@ -479,6 +479,42 @@ Reading:
 - KITTI k13 at 100 km is close to its ceiling already (387-389 of 390 in every row); deeper reads add found answers
   (420 -> 426) through the decision, not through the first rank.
 
+### 4.4 Design D2 with rule A (request of the lead, 2026-12-07; development; all 1,000 queries)
+
+**D2** = U + member room 65,536 + 1.0 m grid (`--hash-radius 0.5`) + cell cap 16,384 + shape code <= 24 (best of 3
+banks; no type test). **Rule A** of docs/map_null.md section 10 (branch `map-null` merged at ee3a1ef, `scale-lookup` at
+06fe27f): the frozen tail model, level 1e-3 on the count and on the lead, statistics of the OWN map computed with D2
+(map-only step: every view of the own map as a query, hypotheses within 30 m dropped), never refitted on a joint map.
+Script `scripts/selectivity/d2.py` (the loop of `map_null.run_views` with the test). **Codes of a map view:** the view
+is the map landmarks seen by one keyframe, in its frame; their query codes are computed from the scan of that keyframe
+(the map builder holds it) at the positions of the map landmarks, at the 36 banks, as for a query. No extra map data.
+Levels (theta / delta in counts): k13 48.0 / 25.1 (509 views), NCLT 2012-01-15 30.9 / 17.3 (3,549 views). D1 under rule
+A: copied from docs/map_null.md section 10 (U + cell cap 4,096 + member room, radius 0.8; 0 false answers).
+
+| Query set | Step | D2, frozen pair: found / near / wrong / distractor | D2, rule A | D1, rule A: found (0 false) |
+|---|---|---|---|---|
+| k13 | own | 436 / 0 / 0 / 0 | 436 / 0 / 0 / 0 | 443 |
+| | 10 km | 433 / 0 / 0 / 0 | 433 / 0 / 0 / 0 | 426 |
+| | 30 km | 432 / 0 / 0 / 0 | 432 / 0 / 0 / 0 | 427 |
+| | 100 km | 420 / 0 / 0 / 0 | 420 / 0 / 0 / 0 | 416 |
+| | x100 (out of map) | 0 answers | 0 answers | - |
+| n0526 | own | 770 / 2 / **1** / 0 | 722 / 1 / 0 / 0 | 762 |
+| | 10 km | 766 / 2 / **1** / 0 | 718 / 1 / 0 / 0 | 749 |
+| | 30 km | 748 / 4 / 0 / 0 | 707 / 1 / 0 / 0 | 712 |
+| | 100 km | 739 / 2 / 0 / 0 | 695 / 2 / 0 / 0 | 639 |
+| | x100 (out of map) | **2** answers | 0 answers | - |
+
+Reading:
+- **D2 with rule A gives zero false answers on every development run** (no wrong place, no distractor answer, no
+  out-of-map answer on k13 and n0526 at own, 10, 30, 100 km and x100). The frozen pair gives 2 wrong places and 2
+  out-of-map answers on NCLT with D2.
+- **At 100 km D2 adds 56 found answers on NCLT** (695 against 639 for D1 under rule A) and 4 on KITTI (420 against
+  416). The fall from the own map to 100 km is 27 answers on NCLT (722 -> 695) against 123 for D1 (762 -> 639).
+- On the own map and at 10 km D2 finds fewer than D1 on NCLT (722 against 762, 718 against 749) and on KITTI (436
+  against 443): its own-map levels are higher (the test changes the scores of the count rule), and its first ranks on
+  the own map are no better (855 against 849 of 901). The crossing is between 30 and 100 km (707 against 712 at 30 km).
+- On KITTI rule A and the frozen pair accept the same queries with D2 (levels 48.0 / 25.1 against the pair 41.75 / 25).
+
 ## 5. Changes to the tuple hash and the engine (record)
 
 - Tuple hash (descriptor, radius, map triples, stop list): **no change**.

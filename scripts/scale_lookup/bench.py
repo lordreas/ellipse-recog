@@ -131,6 +131,8 @@ def variant(name: str) -> dict:
             v['member_cap'] = int(float(val))
         elif k == 'code':                       # option attr_filter (docs/tuple_selectivity.md): shape code, summed <= K
             v.setdefault('attr', {}).update(code_sum=int(val), spread=1)
+        elif k == 'ck':                         # option attr_filter: the query codes in one CUDA kernel
+            v.setdefault('attr', {})['kernel'] = True
         elif k == 'type':                       # option attr_filter: the same landmark type in each pair
             v.setdefault('attr', {})['type'] = True
         else:

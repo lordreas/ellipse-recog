@@ -39,8 +39,10 @@ def test_codes_torch_equal_numpy():
     phis = 2 * np.pi * np.arange(36) / 36
     a = codes_numpy(p, x, phis)
     b = codes_torch(p, x, 36).cpu().numpy().astype(np.uint32)
+    c = codes_torch(p, x, 36, kernel=True).cpu().numpy().astype(np.uint32)
     assert (a != 0).any()
     assert (a == b).mean() > 0.995           # float rounding at sector borders only
+    assert (a == c).mean() > 0.995           # the CUDA kernel of the bank part
 
 
 @pytest.fixture(scope='module')

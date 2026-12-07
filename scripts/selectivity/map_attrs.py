@@ -182,9 +182,10 @@ def cmd_sl_steps(a):
     out = C.OUT / 'bench_codes'
     out.mkdir(parents=True, exist_ok=True)
     for st in a.steps.split(','):
-        codes, tags = [own['code']], [own['tag']]
+        out_map = st.startswith('x')                   # out-of-map step: the distractor parts only
+        codes, tags = ([], []) if out_map else ([own['code']], [own['tag']])
         if st != 'own':
-            for p in pl['steps'][st]:
+            for p in pl['steps'][st.lstrip('x')]:
                 kf = Ms.part_frames(p)
                 z = np.load(MA / f"{Ms.uname(pre, Ms.part_name(p, kf))}.npz")
                 codes.append(z['code'])
