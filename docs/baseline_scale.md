@@ -237,3 +237,62 @@ on plot M2 (88 against 33). Scan Context gives almost no answer at a threshold w
 
 Outputs: `data/work/demos/baseline_scale/forest/` (per-query `wp_<pair>_<method>.jsonl`, `df_<session>_<method>.jsonl`,
 `forest.md`).
+
+## 3. Descriptor bits (2026-12-07; processor only, stored files read as memory maps, no new descriptor)
+
+Code: [bits.py](../scripts/baseline_scale/bits.py) (`run`, `table`). Output: `data/work/demos/baseline_scale/runs/bits_<set>_<method>.json`.
+
+### 3.1 Raw size per map entry
+
+| Method | Stored on disk | Held at the search |
+|---|---|---|
+| BEVPlace++ global | 8,192 float32: 32,768 B = 262,144 bit | float16 table on the GPU: 16,384 B = 131,072 bit (float32 rows re-read for the top 32) |
+| BEVPlace++ local features | 247-263 KB (about 950-1,010 key points x 260 B: 2 int16 + 128 float16) | memory map, read for the first candidate only |
+| Scan Context | 20 x 60 float32: 4,800 B = 38,400 bit | float64 descriptor + ring key: 9,760 B = 78,080 bit |
+| EgoNN global | 256 float32: 1,024 B = 8,192 bit | the same, in memory |
+| EgoNN local features | 67 KB (about 128 key points x 524 B: 3 + 128 float32) | memory map, read for the first candidate only |
+
+### 3.2 Effective bits of the retrieval similarity
+
+Chance distribution: probes = the entries of the query set's own map (KITTI 00: all 1,579; DCC 01 and NCLT
+2012-01-15: 2,000 random), against every entry of the other data sets' parts of the `all` joint map (the query's own
+data set left out: KITTI 01-21 for KITTI 00, the other MulRan places for DCC 02). Similarity as the retrieval:
+BEVPlace++ dot product of the unit global descriptors (float32); EgoNN minus the L2 distance. Bits of a stored answer =
+-log2 (share of chance pairs at or above the stored similarity of its first candidate, own-map step); above the
+start of the top 0.1% the tail is an exponential fit, and similarities above the largest chance value are
+extrapolated (column "extrapolated"). Labels of the answers as the evaluation (found / near / wrong / refused at the
+frozen threshold). Entries for 1 chance entry = 1 / share at the median (10%) similarity; km at 349 entries per km.
+
+| Method, query set | Chance pairs | Effective dimension (1 / variance) | Answers | Bits: median / 10% / 1% | Extrapolated | Entries (km) for 1 chance entry above the median | ... above the 10% value |
+|---|---|---|---|---|---|---|---|
+| BEVPlace++, KITTI 00 | 2.15e8 (1,579 x 136,441) | 152 | found 510 | 50.7 / 42.7 / 27.8 | 506 of 510 | 1.8e15 (5.2e12) | 7.0e12 (2.0e10) |
+| | | | refused 490 | 11.1 / 8.6 / 7.8 | 4 | 2.1e3 (6) | 400 (1.1) |
+| BEVPlace++, DCC 02 | 2.67e8 (2,000 x 133,287) | 70 | found 202 | 33.5 / 24.0 / 20.0 | 192 of 202 | 1.2e10 (3.6e7) | 1.7e7 (4.8e4) |
+| | | | near 492 | 41.1 / 28.1 / 18.1 | 475 | 2.3e12 (6.6e9) | 2.9e8 (8.2e5) |
+| | | | refused 306 | 17.5 / 11.5 / 7.1 | 66 | 1.9e5 (545) | 3.0e3 (9) |
+| BEVPlace++, NCLT 2012-02-04 | 2.57e8 (2,000 x 128,723) | 68 | found 824 | 27.1 / 20.9 / 14.3 | 501 of 824 | 1.4e8 (4.1e5) | 2.0e6 (5.7e3) |
+| | | | near 5 | 23.7 / 21.3 / 21.0 | 2 | 1.4e7 (4.0e4) | 2.7e6 (7.6e3) |
+| | | | refused 171 | 21.4 / 11.2 / 7.1 | 49 | 2.8e6 (8.1e3) | 2.3e3 (7) |
+| EgoNN, KITTI 00 | 1.81e8 (1,579 x 114,695) | n/a (not unit length) | found 500 | 41.4 / 36.8 / 31.1 | 500 of 500 | 2.9e12 (8.4e9) | 1.2e11 (3.5e8) |
+| | | | refused 500 | 27.1 / 25.1 / 23.6 | 500 | 1.4e8 (4.1e5) | 3.5e7 (1.0e5) |
+| EgoNN, DCC 02 | 2.07e8 (2,000 x 103,445) | n/a | found 56 | 40.8 / 36.0 / 34.5 | 56 of 56 | 2.0e12 (5.6e9) | 6.7e10 (1.9e8) |
+| | | | near 148 | 45.3 / 41.2 / 38.0 | 148 | 4.4e13 (1.3e11) | 2.6e12 (7.5e9) |
+| | | | refused 796 | 31.2 / 13.4 / 10.3 | 529 | 2.4e9 (7.0e6) | 1.0e4 (30) |
+
+- No stored answer of these runs is wrong (beyond 15 m), so there is no "wrong" row.
+- Chance tail: BEVPlace++ largest chance similarity 0.572 (KITTI probes), 0.734 (DCC), 0.816 (NCLT); tail start (top
+  0.1%) 0.415 / 0.625 / 0.591, exponential scale 0.017 / 0.014 / 0.020. The global descriptor of BEVPlace++ behaves
+  like a random unit vector in 68-152 dimensions, not in 8,192.
+- Reading: with chance places of other data sets, the median found answer lies at 27 bits (NCLT) to 51 bits (KITTI),
+  and the 10% value at 21-43 bits. On NCLT a map of about 2 million entries (5,700 km) would hold one chance entry
+  above the 10% value of the found similarities; on KITTI and DCC the numbers are far beyond any map. This agrees with
+  the flat map-size result (section 1).
+- Limits: (1) most found answers lie beyond the largest chance value (all of EgoNN, 506 of 510 BEVPlace++ on KITTI),
+  so their bits are extrapolated from an exponential tail; (2) the chance pairs come from other data sets only. Places of
+  the same data set and sensor are more alike: the refused KITTI 00 queries (mostly queries without a revisit) still
+  have their first candidate at 11 bits median. The same-data-set chance was not measured (it needs the pose of the map
+  entries to exclude the true place).
+- Scan Context: left out. Its retrieval similarity is the column-shift distance (60 shifts over 1,200 cells) on the 10
+  ring-key candidates; the chance distribution over 3e8 pairs is about 2e13 operations, more than 20 minutes on 3
+  processor threads. EgoNN ran on the parts it has (114,695 and 103,445 entries); NCLT has no EgoNN run.
+- Time: 10-20 s per measurement (3 threads, nice 19); no GPU was used.
