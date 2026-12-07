@@ -636,7 +636,70 @@ neither is affected. The k13 100 km codes in the joint-map frame and a rerun of 
 
 ### 4.8 Corrected rows (map codes in the joint-map frame)
 
-CORRECTED
+The part codes were extracted again with the placement yaw (`map_attrs.py`, folder `map_attrs_v2`; all parts of the
+kitti00/all and nclt0204/all plans up to 100 km), the joint-map codes rebuilt (`bench_codes_v2`) and every design with
+the code test run again on the same queries (tag `_v2`; S designs under the exclusive lock, the 1.0 m grid ceiling rows
+under the shared lock). Rule A with the own-map statistics of each design (unchanged: the own map is not placed). The
+full-read ceiling row has no own-map statistics (frozen pair only). Cells: found / near / wrong / distractor; first =
+ORACLE true place first among the positives; kept = median kept candidates.
+
+| query set | step | design | old: rule A; frozen pair; first; kept | corrected: rule A; frozen pair; first; kept | ratio corrected / old: kept; first; found |
+|---|---|---|---|---|---|
+| k13 | 100 | S3 | 422 / 0 / 0 / 0; 424 / 0 / 1 / 0; 388 of 390; 258,203 | 422 / 0 / 0 / 0; 424 / 0 / 1 / 0; 388 of 390; 291,370 | 1.13; 1.000; 1.000 |
+| k13 | 100 | S5 | 424 / 0 / 0 / 0; 424 / 0 / 0 / 0; 389 of 390; 485,264 | 423 / 0 / 0 / 0; 423 / 0 / 0 / 0; 388 of 390; 569,658 | 1.17; 0.997; 0.998 |
+| k13 | 30 | S3 | 429 / 0 / 0 / 0; 430 / 0 / 1 / 0; 389 of 390; 170,980 | 428 / 0 / 0 / 0; 428 / 0 / 1 / 0; 388 of 390; 199,536 | 1.17; 0.997; 0.998 |
+| k13 | 30 | S5 | 436 / 0 / 0 / 0; 436 / 0 / 0 / 0; 389 of 390; 268,918 | 433 / 0 / 0 / 0; 433 / 0 / 1 / 0; 388 of 390; 320,097 | 1.19; 0.997; 0.993 |
+| k13 | 10 | S3 | 438 / 0 / 0 / 0; 438 / 0 / 0 / 0; 389 of 390; 106,758 | 438 / 0 / 0 / 0; 438 / 0 / 0 / 0; 389 of 390; 124,634 | 1.17; 1.000; 1.000 |
+| k13 | 10 | S5 | 439 / 0 / 0 / 0; 440 / 0 / 0 / 0; 389 of 390; 134,616 | 439 / 0 / 0 / 0; 439 / 0 / 0 / 0; 388 of 390; 159,168 | 1.18; 0.997; 1.000 |
+| n0526 | 100 | S3 | 709 / 0 / 0 / 0; 733 / 1 / 0 / 0; 811 of 901; 157,573 | 705 / 0 / 0 / 0; 728 / 1 / 0 / 0; 801 of 901; 182,564 | 1.16; 0.988; 0.994 |
+| n0526 | 100 | S4 | 714 / 0 / 0 / 0; 756 / 1 / 0 / 0; 828 of 901; 260,510 | 707 / 0 / 0 / 0; 748 / 1 / 0 / 0; 818 of 901; 303,072 | 1.16; 0.988; 0.990 |
+| n0526 | 100 | S5 | 727 / 0 / 0 / 0; 770 / 1 / 0 / 0; 838 of 901; 408,714 | 723 / 0 / 0 / 0; 767 / 0 / 0 / 0; 835 of 901; 476,558 | 1.17; 0.996; 0.994 |
+| n0526 | 100 | 1.0 m grid, ccap 16,384 + code <= 24 (D2) | 695 / 2 / 0 / 0; 739 / 2 / 0 / 0; 821 of 901; 93,156 | 690 / 2 / 0 / 0; 734 / 3 / 0 / 0; 812 of 901; 112,130 | 1.20; 0.989; 0.993 |
+| n0526 | 100 | 1.0 m grid, full read + code <= 24 | -; 748 / 3 / 1 / 1; 829 of 901; 189,913 | -; 738 / 1 / 1 / 2; 814 of 901; 231,426 | 1.22; 0.982; 0.987 |
+| n0526 | 30 | S3 | 741 / 0 / 0 / 0; 777 / 0 / 0 / 0; 845 of 901; 129,074 | 738 / 0 / 0 / 0; 775 / 0 / 0 / 0; 841 of 901; 147,808 | 1.15; 0.995; 0.996 |
+| n0526 | 30 | S5 | 747 / 0 / 0 / 0; 793 / 1 / 0 / 0; 865 of 901; 276,613 | 742 / 0 / 0 / 0; 790 / 0 / 0 / 0; 858 of 901; 325,657 | 1.18; 0.992; 0.993 |
+| n0526 | 10 | S3 | 757 / 0 / 0 / 0; 796 / 1 / 0 / 0; 867 of 901; 100,938 | 755 / 0 / 0 / 0; 791 / 1 / 0 / 0; 861 of 901; 115,448 | 1.14; 0.993; 0.997 |
+| n0526 | 10 | S5 | 747 / 1 / 0 / 0; 792 / 2 / 0 / 0; 871 of 901; 173,420 | 749 / 0 / 0 / 0; 791 / 2 / 0 / 0; 862 of 901; 200,758 | 1.16; 0.990; 1.003 |
+
+Ratio corrected / old over these 15 rows: **kept candidates 1.13-1.22** (the test passes 13-22% more chance candidates
+with right codes), **ORACLE first rank 0.982-1.000**, **found 0.987-1.003**. Rule A stays at zero false answers in every
+corrected row (k13 and n0526, 10, 30, 100 km). The frozen pair keeps its single false answers (k13 30 km S3 and S5;
+full-read ceiling 1 wrong and 2 distractor answers).
+
+Corrected values that replace the old ones: n0526 at 100 km under rule A S3 705, S4 707, S5 723 (old 709, 714, 727),
+D2 690 (old 695); first ranks S5 835, full read + code 814 (old 838, 829). The ceiling of section 4.3 is 814 of 901
+(old 829): full reads plus the test bring back 61 of the 96 lost first ranks (old 76); the cell cap 16,384 row 812
+(old 821).
+
+S1 and S2 (no test, not affected) at 10 and 30 km, for the table of section 4.6 (rule A; frozen pair; first; reads;
+candidates; ms (p90); stages):
+
+| Design | Set | Step | rule A | frozen pair | first | reads | candidates / kept | ms median (p90) | codes / lookup / test / rest |
+|---|---|---|---|---|---|---|---|---|---|
+| S1 | k13 | 10 | 429 / 0 / 0 / 0 | 432 / 0 / 0 / 0 | 389 of 390 | 8 M | 0.51 M / - | 6.1 (7.6) | 0.0 / 0.6 / 0.0 / 5.5 |
+| S1 | k13 | 30 | 425 / 0 / 0 / 0 | 428 / 0 / 1 / 0 | 388 of 390 | 14 M | 0.85 M / - | 7.5 (9.0) | 0.0 / 0.8 / 0.0 / 6.7 |
+| S1 | n0526 | 10 | 758 / 0 / 0 / 0 | 770 / 1 / 0 / 0 | 839 of 901 | 18 M | 1.17 M / - | 8.3 (10.1) | 0.0 / 0.8 / 0.0 / 7.5 |
+| S1 | n0526 | 30 | 736 / 0 / 0 / 0 | 740 / 0 / 0 / 0 | 815 of 901 | 24 M | 1.48 M / - | 10.2 (12.3) | 0.0 / 1.5 / 0.0 / 8.7 |
+| S2 | k13 | 10 | 426 / 0 / 0 / 0 | 428 / 0 / 0 / 0 | 388 of 390 | 9 M | 0.65 M / - | 6.7 (9.2) | 0.0 / 0.7 / 0.0 / 6.0 |
+| S2 | k13 | 30 | 426 / 0 / 0 / 0 | 426 / 0 / 0 / 0 | 388 of 390 | 19 M | 1.22 M / - | 9.0 (11.9) | 0.0 / 1.0 / 0.0 / 7.9 |
+| S2 | n0526 | 10 | 763 / 0 / 0 / 0 | 788 / 1 / 0 / 0 | 842 of 901 | 26 M | 1.82 M / - | 10.6 (14.1) | 0.0 / 1.1 / 0.0 / 9.5 |
+| S2 | n0526 | 30 | 735 / 0 / 0 / 0 | 760 / 2 / 0 / 0 | 828 of 901 | 39 M | 2.55 M / - | 14.1 (18.5) | 0.0 / 2.1 / 0.0 / 12.1 |
+
+Summary of the S designs under rule A after the correction (found, own / 10 / 30 / 100 km; 0 false answers in every
+cell):
+
+| Design | k13 | n0526 | ms at own / 100 km (k13; n0526) |
+|---|---|---|---|
+| D1 (map_null.md 10) | 443 / 426 / 427 / 416 | 762 / 749 / 712 / 639 | 6.5 / 18.9; 14.2 / 22.6 |
+| D2 (corrected at 100 km) | 436 / 433 / 432 / 420 | 722 / 718 / 707 / 690 | 8.4 / 19.4; 9.5 / 33.4 |
+| S1 (K_s 256) | 444 / 429 / 425 / 418 | 778 / 758 / 736 / 691 | 4.8 / 9.4; 7.0 / 12.8 |
+| S2 (K_s 512) | 442 / 426 / 426 / 415 | 778 / 763 / 735 / 704 | 4.9 / 12.2; 8.0 / 19.2 |
+| S3 (K_s 512 + code, corrected) | 442 / 438 / 428 / 422 | 766 / 755 / 738 / 705 | 9.0 / 11.3; 8.2 / 12.8 |
+| S5 (K_s 2,048 + code, corrected) | 443 / 439 / 433 / 423 | 748 / 749 / 742 / 723 | 9.0 / 13.8; 8.6 / 18.8 |
+
+(D2 at 10 and 30 km and S3 / S5 times: from the old runs; the times do not depend on the code frame within the noise of
+the shared machine.) After the correction the reading of section 4.6 stands: S1 for small maps, S5 (or S3 at S1's time)
+for 100 km; S5 loses 30 answers on the NCLT own map against S1 and wins 32 at 100 km.
 
 ## 5. Changes to the tuple hash and the engine (record)
 

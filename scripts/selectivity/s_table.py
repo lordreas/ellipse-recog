@@ -28,7 +28,7 @@ for des in ('S1', 'S2', 'S3', 'S4', 'S5', 'D2'):
         ok = np.isfinite(r['best'])
         tb, tl = MN.tail_model(r['best'][ok]), MN.tail_model(r['lead'][ok])
         pair = frozen[B.QSETS[qs]['pair']]
-        for st in ('own', '100'):
+        for st in ('own', '10', '30', '100'):
             vv, tg = (d2.V, '_g05') if des == 'D2' else (d2.variant_of(des), '_s')
             f = C.OUT / 'sl_runs' / qs / st / f'{B.fname(vv)}{tg}.jsonl'
             if not f.exists():
