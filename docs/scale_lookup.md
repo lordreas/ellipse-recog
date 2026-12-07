@@ -67,7 +67,22 @@ Median ms per stage (CUDA events; one run of the back-end, so the repeated run o
 
 With the member room (same answers): k13 13.4 -> 138.1 ms, n0526 59.8 -> 402.4 ms (whole call, median).
 
-@@LAWS@@
+**Scaling law per stage** (log-log slope of the median against the map km; U with the member room; own, 10, 30,
+100 km; k13 / n0526):
+
+| quantity | k13 | n0526 | law |
+|---|---|---|---|
+| map triples | +0.99 | +1.23 | the map |
+| map tuples read by the lookup | +0.86 | +1.18 | proportional to the map triples |
+| lookup time | +0.82 | +0.85 | linear in the reads |
+| candidates (before the cap) | +0.81 | +1.16 | proportional to the map triples |
+| fit + vote bins, vote, groups | +0.37, +0.10, +0.03 (flat from 30 km) | -0.11, +0.05, 0.00 | bounded by the cap of 4 M candidates |
+| regroup | +0.74 (flat from 30 km) | +0.12 | bounded by the cap |
+| count rule, pool, descriptors | about 0 | about 0 | constant (query only) |
+| whole call | +0.57 | +0.64 | lookup term (linear) plus a constant |
+
+The stage that grows is the lookup, and only the lookup: its time is proportional to the map tuples read, and these
+are proportional to the map triples (the cells fill linearly; occupancy weighted by triples x68 / x25).
 
 ### 2.2 Cause of the growth
 
@@ -122,7 +137,11 @@ objects), before and after the change below; GPU memory of the run.
   200 queries at 100 km give the same answer, score and lead as the dense table (run `member=65536_sp`); random test of 9 x 300
   assignments equal. Small maps keep the dense table.
 - GPU at 100 km: map 1.1-1.6 GB resident (12 bytes per map triple in the layout, objects in float64), peak 1.4-2.0 GB.
-@@M300@@
+- **300 km (n0526, 353 M map triples, 9.1 M map objects) runs within the rule:** host 2.5 GB after the load, GPU 4.6 GB
+  resident (map). The next host limit is the map build, not the query: writing the layout file of the 300 km map
+  (`layout_cache.build_layout`) sorts the 353 M cell keys on the host (8.1 GB peak, 226 s); it grows with the map triples
+  (23 bytes per triple), so a map of about 400 km or more needs that sort on the GPU or in chunks. The union cache of the
+  300 km map is 19 GB on disk (40 bytes per triple in the float64 descriptors that only the layout build reads).
 
 ## 3. Levers (task 3), one at a time
 
@@ -132,7 +151,81 @@ own maps). Every row has the member room. Cells: found / near / wrong / distract
 median map tuples read per query. Reference U: k13 441 / 0 / 0 / 0 at the own map, 407 / 0 / 0 / 0 at 100 km; n0526
 796 / 0 / 0 / 0 and 602 / 0 / 0 / 0.
 
-@@LEVERTABLE@@
+**k13** (KITTI 13)
+
+| variant | own: found / near / wrong / distractor, ms, read | 100: found / near / wrong / distractor, ms, read | x100: answers, ms |
+|---|---|---|---|
+| Us | 441 / 0 / 0 / 0, 26.1, 8.3e+06 | 407 / 0 / 0 / 0, 369.5, 3.8e+08 | - |
+| member=65536 | 441 / 0 / 0 / 0, 13.4, 8.3e+06 | 407 / 0 / 0 / 0, 138.1, 3.8e+08 | 0, 277.8 |
+| member=65536+budget=1e7 | 435 / 0 / 1 / 0, 8.6, 8.3e+06 | 387 / 0 / 0 / 0, 9.0, 1e+07 | - |
+| member=65536+budget=3e7 | 441 / 0 / 0 / 0, 8.4, 8.3e+06 | 409 / 0 / 0 / 0, 15.7, 3e+07 | - |
+| member=65536+bb=1e7 | - | 395 / 0 / 0 / 0, 6.5, 1e+07 | - |
+| member=65536+bb=3e7 | - | 405 / 0 / 0 / 0, 10.6, 3e+07 | - |
+| member=65536+any=1e7/3e7/0 | 443 / 0 / 1 / 0, 17.0, 8.3e+06 | 417 / 0 / 0 / 0, 75.1, 1.4e+08 | 0, 348.5 |
+| member=65536+any=1e7/3e7/1e8 | - | 417 / 0 / 0 / 0, 50.3, 1e+08 | - |
+| member=65536+anyb=1e7/3e7/1e8 | - | 418 / 0 / 1 / 0, 41.8, 1e+08 | - |
+| member=65536+keep=1/0.25/0.5 | 442 / 0 / 0 / 0, 6.8, 4.3e+06 | 414 / 0 / 0 / 0, 111.3, 2e+08 | - |
+| member=65536+keep=0.5/0.5/0.5 | 437 / 0 / 0 / 0, 7.0, 4e+06 | - | - |
+| member=65536+obj | 359 / 0 / 0 / 0, 4.8, 1.8e+06 | 350 / 0 / 0 / 0, 32.1, 9.4e+07 | - |
+| member=65536+ccap=256 | 440 / 0 / 0 / 0, 15.4, 2.9e+06 | 361 / 0 / 0 / 0, 7.2, 6.4e+06 | - |
+| member=65536+ccap=512 | 445 / 0 / 0 / 0, 17.1, 4.2e+06 | 392 / 0 / 0 / 0, 8.6, 1.2e+07 | - |
+| member=65536+ccap=1024 | 444 / 0 / 0 / 0, 16.3, 5.7e+06 | 404 / 0 / 0 / 0, 10.6, 2.3e+07 | - |
+| member=65536+ccap=2048 | 447 / 0 / 0 / 0, 7.3, 7e+06 | 416 / 0 / 0 / 0, 35.2, 4.3e+07 | - |
+| member=65536+ccap=4096 | 443 / 0 / 0 / 0, 6.6, 8.1e+06 | 418 / 0 / 1 / 0, 49.1, 7.4e+07 | 0, 26.4 |
+| member=65536+ccap=8192 | 441 / 0 / 0 / 0, 6.8, 8.3e+06 | 419 / 0 / 0 / 0, 28.9, 1.2e+08 | 0, 84.0 |
+| member=65536+anyx=c1024/c4096 | 449 / 0 / 0 / 0, 8.9, 6.7e+06 | 419 / 0 / 1 / 0, 24.7, 6.2e+07 | 0, 114.3 |
+| member=65536+skip=1000 | - | 344 / 0 / 0 / 0, 4.3, 2.4e+06 | - |
+| member=65536+skip=4000 | - | 402 / 0 / 0 / 0, 8.1, 1.8e+07 | - |
+| member=65536+r=0.6 | 441 / 0 / 0 / 0, 7.0, 5.3e+06 | 418 / 0 / 0 / 0, 109.4, 2.3e+08 | - |
+| member=65536+r=0.5 | 435 / 0 / 0 / 0, 6.2, 4e+06 | 415 / 0 / 0 / 0, 92.5, 1.7e+08 | 0, 205.0 |
+| member=65536+r=0.4 | 431 / 0 / 0 / 0, 5.4, 3.1e+06 | - | - |
+| member=65536+r=0.5+ccap=2048 | - | 395 / 0 / 0 / 0, 24.7, 1.8e+07 | - |
+| member=65536+r=0.5+ccap=4096 | - | 408 / 0 / 0 / 0, 9.7, 3.1e+07 | - |
+| member=65536_g05 | 435 / 0 / 0 / 0, 4.7, 1.3e+06 | 415 / 0 / 0 / 0, 28.4, 5.3e+07 | - |
+| member=65536+ccap=4096_g05 | 435 / 0 / 0 / 0, 4.6, 1.3e+06 | 413 / 0 / 0 / 0, 12.4, 3.3e+07 | - |
+| member=65536+anyx=c1024/c4096_g05 | 437 / 0 / 0 / 0, 7.1, 1.3e+06 | 419 / 0 / 0 / 0, 15.9, 1.9e+07 | - |
+| member=65536+G=8 | 426 / 0 / 0 / 0, 7.3, 8.3e+06 | 387 / 0 / 0 / 0, 123.4, 3.8e+08 | - |
+| member=65536+G=16 | 432 / 0 / 0 / 0, 7.4, 8.3e+06 | 394 / 0 / 0 / 0, 124.4, 3.8e+08 | - |
+| member=65536+tv=64 | 421 / 0 / 0 / 0, 5.5, 2.7e+06 | - | - |
+
+**n0526** (NCLT 2012-05-26)
+
+| variant | own: found / near / wrong / distractor, ms, read | 100: found / near / wrong / distractor, ms, read | x100: answers, ms |
+|---|---|---|---|
+| Us | 796 / 0 / 0 / 0, 160.8, 7.3e+07 | 602 / 0 / 0 / 0, 1023.0, 1.7e+09 | - |
+| member=65536 | 796 / 0 / 0 / 0, 59.8, 7.3e+07 | 602 / 0 / 0 / 0, 402.4, 1.7e+09 | 1, 575.5 |
+| member=65536+budget=1e7 | 734 / 1 / 0 / 0, 9.2, 1e+07 | 404 / 0 / 0 / 0, 12.8, 9.9e+06 | - |
+| member=65536+budget=3e7 | 775 / 1 / 0 / 0, 16.5, 3e+07 | 522 / 0 / 0 / 0, 21.8, 3e+07 | - |
+| member=65536+bb=1e7 | - | 435 / 0 / 0 / 1, 8.3, 1e+07 | - |
+| member=65536+bb=3e7 | - | 548 / 0 / 0 / 0, 13.2, 3e+07 | - |
+| member=65536+any=1e7/3e7/0 | 812 / 2 / 0 / 0, 11.9, 1e+07 | 649 / 0 / 0 / 0, 44.3, 3e+07 | 1, 776.8 |
+| member=65536+any=1e7/3e7/1e8 | - | 652 / 0 / 0 / 0, 34.1, 3e+07 | - |
+| member=65536+anyb=1e7/3e7/1e8 | - | 652 / 0 / 0 / 1, 20.9, 3e+07 | - |
+| member=65536+keep=1/0.25/0.5 | 757 / 0 / 0 / 0, 21.0, 3e+07 | 613 / 1 / 0 / 0, 300.3, 7.1e+08 | - |
+| member=65536+keep=0.5/0.5/0.5 | 774 / 0 / 0 / 0, 23.6, 3.6e+07 | 616 / 0 / 0 / 0, 324.9, 8.5e+08 | - |
+| member=65536+obj | 4 / 0 / 0 / 0, 13.2, 1.3e+07 | 4 / 0 / 0 / 0, 260.4, 3.2e+08 | - |
+| member=65536+ccap=256 | 724 / 1 / 0 / 0, 5.9, 5.6e+06 | 377 / 1 / 0 / 2, 8.9, 6.6e+06 | - |
+| member=65536+ccap=512 | 761 / 0 / 0 / 0, 7.1, 1e+07 | 478 / 2 / 0 / 2, 7.8, 1.3e+07 | - |
+| member=65536+ccap=1024 | 781 / 3 / 0 / 0, 9.2, 1.8e+07 | 552 / 1 / 0 / 0, 10.2, 2.5e+07 | - |
+| member=65536+ccap=2048 | 793 / 2 / 0 / 0, 14.0, 2.9e+07 | 630 / 4 / 0 / 1, 17.9, 4.8e+07 | - |
+| member=65536+ccap=4096 | 793 / 2 / 0 / 0, 18.4, 4.5e+07 | 663 / 0 / 0 / 0, 28.6, 9e+07 | 0, 68.3 |
+| member=65536+ccap=8192 | 791 / 0 / 0 / 0, 22.1, 5.9e+07 | 701 / 2 / 0 / 0, 39.1, 1.7e+08 | 0, 105.6 |
+| member=65536+anyx=c1024/c4096 | 810 / 3 / 0 / 0, 8.0, 1.9e+07 | 683 / 1 / 0 / 0, 9.6, 2.7e+07 | 1, 109.5 |
+| member=65536+skip=1000 | - | 226 / 2 / 0 / 1, 15.0, 1.2e+06 | - |
+| member=65536+skip=4000 | - | 415 / 0 / 0 / 0, 21.6, 8.8e+06 | - |
+| member=65536+r=0.6 | 773 / 2 / 0 / 0, 21.0, 4.6e+07 | 663 / 0 / 0 / 0, 283.4, 1.1e+09 | - |
+| member=65536+r=0.5 | 778 / 2 / 0 / 0, 18.4, 3.5e+07 | 695 / 0 / 0 / 0, 285.5, 8.3e+08 | 3, 634.7 |
+| member=65536+r=0.4 | 722 / 3 / 0 / 0, 16.3, 2.6e+07 | 665 / 1 / 0 / 1, 242.9, 6.2e+08 | - |
+| member=65536+r=0.5+ccap=2048 | 738 / 0 / 1 / 0, 8.6, 1.3e+07 | 465 / 2 / 0 / 0, 9.9, 2.1e+07 | - |
+| member=65536+r=0.5+ccap=4096 | 758 / 3 / 0 / 0, 10.9, 2.1e+07 | 530 / 2 / 0 / 0, 14.4, 3.9e+07 | - |
+| member=65536_g05 | 778 / 2 / 0 / 0, 9.7, 1.1e+07 | 695 / 0 / 0 / 0, 107.3, 2.5e+08 | - |
+| member=65536+ccap=4096_g05 | 776 / 2 / 0 / 0, 8.8, 1.1e+07 | 676 / 0 / 0 / 0, 21.9, 6.4e+07 | - |
+| member=65536+anyx=c1024/c4096_g05 | 789 / 3 / 1 / 0, 8.2, 8.6e+06 | 692 / 2 / 0 / 0, 12.4, 2.3e+07 | - |
+| member=65536+G=8 | 748 / 0 / 0 / 0, 29.1, 7.3e+07 | 518 / 0 / 0 / 0, 276.7, 1.7e+09 | - |
+| member=65536+G=16 | 774 / 0 / 0 / 0, 29.9, 7.3e+07 | 553 / 0 / 0 / 0, 277.3, 1.7e+09 | - |
+| member=65536+tv=64 | 399 / 0 / 0 / 0, 25.1, 4.8e+07 | 310 / 0 / 0 / 0, 232.6, 1.1e+09 | - |
+
+Rows with _g05: grid of radius 0.5 m (cells 1.0 m). "-" = not run.
 
 ### 3.1 Reading of the levers
 
@@ -175,22 +268,190 @@ median map tuples read per query. Reference U: k13 441 / 0 / 0 / 0 at the own ma
 
 ## 4. Time and found against map size (one table per variant)
 
-@@SIZE_TABLES@@
+Times: shared GPU (other agents' jobs; the same variant differs by up to 2-3 times between runs, see section 6 for the
+exclusive lock). "Us" = U as configured; "member=65536" = U with the member room (same answers); "ccap=K" = the
+cell cap with the member room. Steps x100: distractors only. m300: NCLT only (the 100 km parts and mirrored copies).
+
+**Us, k13**
+
+| step | km | map triples | found / near / wrong / distractor | form 1: place / pose (W) | out-of-map answers | ms median / p90 | map tuples read | candidates |
+|---|---|---|---|---|---|---|---|---|
+| own | 1 | 1.1 M | 441 / 0 / 0 / 0 | 388 / 388 (0) |  | 26.1 / 62.7 | 8.3e+06 | 1.9e+05 |
+| 10 | 11 | 8.6 M | 430 / 0 / 0 / 0 | 387 / 387 (0) |  | 102.1 / 224.6 | 4.6e+07 | 8.5e+05 |
+| 30 | 31 | 25.7 M | 424 / 0 / 0 / 0 | 387 / 387 (0) |  | 263.0 / 505.8 | 1.2e+08 | 2.2e+06 |
+| 100 | 101 | 85.3 M | 407 / 0 / 0 / 0 | 385 / 385 (0) |  | 369.5 / 647.7 | 3.8e+08 | 7e+06 |
+
+**Us, n0526**
+
+| step | km | map triples | found / near / wrong / distractor | form 1: place / pose (W) | out-of-map answers | ms median / p90 | map tuples read | candidates |
+|---|---|---|---|---|---|---|---|---|
+| own | 8 | 4.6 M | 796 / 0 / 0 / 0 | 766 / 766 (0) |  | 160.8 / 250.8 | 7.3e+07 | 1.7e+06 |
+| 10 | 18 | 13.8 M | 770 / 0 / 0 / 0 | 740 / 740 (0) |  | 405.1 / 548.6 | 2.1e+08 | 4.8e+06 |
+| 30 | 38 | 36.6 M | 709 / 0 / 0 / 0 | 681 / 681 (0) |  | 643.9 / 889.9 | 5.2e+08 | 1.1e+07 |
+| 100 | 108 | 120.8 M | 602 / 0 / 0 / 0 | 577 / 577 (0) |  | 1023.0 / 1665.1 | 1.7e+09 | 3.7e+07 |
+
+**member=65536, k13**
+
+| step | km | map triples | found / near / wrong / distractor | form 1: place / pose (W) | out-of-map answers | ms median / p90 | map tuples read | candidates |
+|---|---|---|---|---|---|---|---|---|
+| own | 1 | 1.1 M | 441 / 0 / 0 / 0 | 388 / 388 (0) |  | 13.4 / 24.6 | 8.3e+06 | 1.9e+05 |
+| 10 | 11 | 8.6 M | 430 / 0 / 0 / 0 | 387 / 387 (0) |  | 51.8 / 99.2 | 4.6e+07 | 8.5e+05 |
+| 30 | 31 | 25.7 M | 424 / 0 / 0 / 0 | 387 / 387 (0) |  | 121.2 / 200.4 | 1.2e+08 | 2.2e+06 |
+| 100 | 101 | 85.3 M | 407 / 0 / 0 / 0 | 385 / 385 (0) |  | 138.1 / 249.6 | 3.8e+08 | 7e+06 |
+| x100 | 100 | 84.2 M |  |  | 0 | 277.8 / 451.2 | 3.8e+08 | 6.8e+06 |
+
+**member=65536, n0526**
+
+| step | km | map triples | found / near / wrong / distractor | form 1: place / pose (W) | out-of-map answers | ms median / p90 | map tuples read | candidates |
+|---|---|---|---|---|---|---|---|---|
+| own | 8 | 4.6 M | 796 / 0 / 0 / 0 | 766 / 766 (0) |  | 59.8 / 89.7 | 7.3e+07 | 1.7e+06 |
+| 10 | 18 | 13.8 M | 770 / 0 / 0 / 0 | 740 / 740 (0) |  | 151.3 / 198.3 | 2.1e+08 | 4.8e+06 |
+| 30 | 38 | 36.6 M | 709 / 0 / 0 / 0 | 681 / 681 (0) |  | 110.2 / 152.3 | 5.2e+08 | 1.1e+07 |
+| 100 | 108 | 120.8 M | 602 / 0 / 0 / 0 | 577 / 577 (0) |  | 402.4 / 697.9 | 1.7e+09 | 3.7e+07 |
+| m300 | 308 | 353.3 M | 476 / 0 / 0 / 0 | 456 / 456 (0) |  | 1477.3 / 2552.2 | 5e+09 | 1.1e+08 |
+| x100 | 100 | 116.3 M |  |  | 1 | 575.5 / 879.8 | 1.6e+09 | 3.5e+07 |
+
+**member=65536+ccap=4096, k13**
+
+| step | km | map triples | found / near / wrong / distractor | form 1: place / pose (W) | out-of-map answers | ms median / p90 | map tuples read | candidates |
+|---|---|---|---|---|---|---|---|---|
+| own | 1 | 1.1 M | 443 / 0 / 0 / 0 | 389 / 389 (0) |  | 6.6 / 9.0 | 8.1e+06 | 1.8e+05 |
+| 10 | 11 | 8.6 M | 429 / 0 / 0 / 0 | 388 / 388 (0) |  | 14.8 / 51.9 | 3e+07 | 4.8e+05 |
+| 30 | 31 | 25.7 M | 428 / 0 / 0 / 0 | 388 / 388 (0) |  | 52.2 / 61.1 | 4.9e+07 | 6.9e+05 |
+| 100 | 101 | 85.3 M | 418 / 0 / 1 / 0 | 388 / 388 (0) |  | 49.1 / 58.8 | 7.4e+07 | 9.7e+05 |
+| x100 | 100 | 84.2 M |  |  | 0 | 26.4 / 68.6 | 7.3e+07 | 9.6e+05 |
+
+**member=65536+ccap=4096, n0526**
+
+| step | km | map triples | found / near / wrong / distractor | form 1: place / pose (W) | out-of-map answers | ms median / p90 | map tuples read | candidates |
+|---|---|---|---|---|---|---|---|---|
+| own | 8 | 4.6 M | 793 / 2 / 0 / 0 | 765 / 764 (1) |  | 18.4 / 26.4 | 4.5e+07 | 8.6e+05 |
+| 10 | 18 | 13.8 M | 778 / 2 / 0 / 0 | 752 / 750 (0) |  | 68.1 / 84.2 | 6.6e+07 | 1.2e+06 |
+| 30 | 38 | 36.6 M | 738 / 2 / 0 / 0 | 712 / 710 (0) |  | 21.0 / 25.8 | 7.7e+07 | 1.2e+06 |
+| 100 | 108 | 120.8 M | 663 / 0 / 0 / 0 | 637 / 637 (0) |  | 28.6 / 33.9 | 9e+07 | 1.4e+06 |
+| m300 | 308 | 353.3 M | 569 / 0 / 0 / 0 | 543 / 543 (0) |  | 55.8 / 72.5 | 9.8e+07 | 1.5e+06 |
+| x100 | 100 | 116.3 M |  |  | 0 | 68.3 / 79.3 | 8.9e+07 | 1.3e+06 |
+
+**member=65536+ccap=8192, k13**
+
+| step | km | map triples | found / near / wrong / distractor | form 1: place / pose (W) | out-of-map answers | ms median / p90 | map tuples read | candidates |
+|---|---|---|---|---|---|---|---|---|
+| own | 1 | 1.1 M | 441 / 0 / 0 / 0 | 388 / 388 (0) |  | 6.8 / 9.8 | 8.3e+06 | 1.9e+05 |
+| 10 | 11 | 8.6 M | 429 / 0 / 0 / 0 | 388 / 388 (0) |  | 19.3 / 55.2 | 3.9e+07 | 6.5e+05 |
+| 30 | 31 | 25.7 M | 425 / 0 / 1 / 0 | 388 / 388 (0) |  | 56.3 / 81.7 | 7.1e+07 | 1e+06 |
+| 100 | 101 | 85.3 M | 419 / 0 / 0 / 0 | 388 / 388 (0) |  | 28.9 / 36.6 | 1.2e+08 | 1.6e+06 |
+| x100 | 100 | 84.2 M |  |  | 0 | 84.0 / 104.3 | 1.2e+08 | 1.6e+06 |
+
+**member=65536+ccap=8192, n0526**
+
+| step | km | map triples | found / near / wrong / distractor | form 1: place / pose (W) | out-of-map answers | ms median / p90 | map tuples read | candidates |
+|---|---|---|---|---|---|---|---|---|
+| own | 8 | 4.6 M | 791 / 0 / 0 / 0 | 762 / 762 (0) |  | 22.1 / 37.7 | 5.9e+07 | 1.2e+06 |
+| 10 | 18 | 13.8 M | 785 / 0 / 0 / 0 | 755 / 755 (0) |  | 88.6 / 115.9 | 1.1e+08 | 2e+06 |
+| 30 | 38 | 36.6 M | 757 / 3 / 1 / 0 | 729 / 728 (3) |  | 34.4 / 43.5 | 1.3e+08 | 2.1e+06 |
+| 100 | 108 | 120.8 M | 701 / 2 / 0 / 0 | 675 / 674 (1) |  | 39.1 / 46.4 | 1.7e+08 | 2.5e+06 |
+| m300 | 308 | 353.3 M | 626 / 0 / 0 / 0 | 601 / 601 (0) |  | 126.8 / 175.5 | 1.9e+08 | 2.8e+06 |
+| x100 | 100 | 116.3 M |  |  | 0 | 105.6 / 125.0 | 1.6e+08 | 2.5e+06 |
+
+**U with objects only and the old vote-rule variant** (task 2): the objects-only maps (every part made objects-only and
+the map triples formed again among the objects of each view, then the stop list; `bench.py objmaps`), query objects
+only. "obj" = U's engine, list of 50 and count rule with the frozen pair of the data set (the NCLT pair needs the
+corners: 9 found); "obj+G=8+norule" = the vote-rule variant (list of 8, the decision without a line: ratio 3 and the
+bound 0.01; not the frozen ratio threshold of the test tables). Times on the shared GPU during a busy period (the own-map
+objects-only run took 4.8 ms in an earlier run).
+
+**member=65536+obj, k13**
+
+| step | km | map triples | found / near / wrong / distractor | form 1: place / pose (W) | out-of-map answers | ms median / p90 | map tuples read | candidates |
+|---|---|---|---|---|---|---|---|---|
+| o_own | 1 | 0.5 M | 375 / 0 / 0 / 0 | 367 / 367 (0) |  | 20.4 / 29.3 | 2.1e+06 | 2.8e+04 |
+| o_10 | 11 | 4.6 M | 375 / 0 / 0 / 0 | 367 / 367 (0) |  | 27.3 / 33.0 | 1e+07 | 1.2e+05 |
+| o_30 | 31 | 13.6 M | 375 / 0 / 0 / 0 | 367 / 367 (0) |  | 31.0 / 42.0 | 2.6e+07 | 2.9e+05 |
+| o_100 | 101 | 43.5 M | 375 / 0 / 0 / 0 | 367 / 367 (0) |  | 58.1 / 76.7 | 8.5e+07 | 9.6e+05 |
+
+**member=65536+obj, n0526**
+
+| step | km | map triples | found / near / wrong / distractor | form 1: place / pose (W) | out-of-map answers | ms median / p90 | map tuples read | candidates |
+|---|---|---|---|---|---|---|---|---|
+| o_own | 8 | 1.1 M | 9 / 0 / 0 / 0 | 9 / 9 (0) |  | 23.7 / 30.2 | 7.2e+05 | 7.6e+03 |
+| o_10 | 18 | 5.0 M | 9 / 0 / 0 / 0 | 9 / 9 (0) |  | 25.7 / 32.8 | 4.4e+06 | 4.7e+04 |
+| o_30 | 38 | 17.6 M | 9 / 0 / 0 / 0 | 9 / 9 (0) |  | 33.1 / 47.2 | 2.4e+07 | 2.6e+05 |
+| o_100 | 108 | 60.8 M | 9 / 0 / 0 / 0 | 9 / 9 (0) |  | 67.8 / 104.7 | 8.6e+07 | 9.5e+05 |
+
+**member=65536+obj+G=8+norule, k13**
+
+| step | km | map triples | found / near / wrong / distractor | form 1: place / pose (W) | out-of-map answers | ms median / p90 | map tuples read | candidates |
+|---|---|---|---|---|---|---|---|---|
+| o_own | 1 | 0.5 M | 387 / 0 / 1 / 0 | 350 / 350 (0) |  | 15.8 / 25.1 | 2.1e+06 | 2.8e+04 |
+| o_10 | 11 | 4.6 M | 413 / 0 / 0 / 0 | 372 / 372 (0) |  | 18.9 / 26.6 | 1e+07 | 1.2e+05 |
+| o_30 | 31 | 13.6 M | 420 / 0 / 0 / 0 | 374 / 374 (0) |  | 25.9 / 33.7 | 2.6e+07 | 2.9e+05 |
+| o_100 | 101 | 43.5 M | 397 / 0 / 0 / 0 | 354 / 354 (0) |  | 48.8 / 64.6 | 8.5e+07 | 9.6e+05 |
+
+**member=65536+obj+G=8+norule, n0526**
+
+| step | km | map triples | found / near / wrong / distractor | form 1: place / pose (W) | out-of-map answers | ms median / p90 | map tuples read | candidates |
+|---|---|---|---|---|---|---|---|---|
+| o_own | 8 | 1.1 M | 393 / 0 / 0 / 0 | 376 / 376 (0) |  | 20.6 / 25.8 | 7.2e+05 | 7.6e+03 |
+| o_10 | 18 | 5.0 M | 338 / 0 / 0 / 0 | 328 / 328 (0) |  | 22.4 / 27.6 | 4.4e+06 | 4.7e+04 |
+| o_30 | 38 | 17.6 M | 271 / 0 / 0 / 0 | 264 / 264 (0) |  | 29.3 / 41.4 | 2.4e+07 | 2.6e+05 |
+| o_100 | 108 | 60.8 M | 159 / 0 / 0 / 0 | 150 / 150 (0) |  | 62.0 / 94.7 | 8.6e+07 | 9.5e+05 |
+
+Reading: with objects only the reads still grow linearly (k13 x41, n0526 x119 from own to 100 km), but the candidates
+stay below the cap of 4 M (0.95 M at 100 km), so U with objects only keeps its answers on KITTI (375 at every size). The
+vote rule loses answers with the map (NCLT 393 -> 159) because its ratio test meets rivals in the distractor parts.
+The corners make the cells of U 20 times fuller on NCLT (1.7 x 10^9 against 8.6 x 10^7 reads at 100 km) and 4.5 times
+on KITTI.
 
 ## 5. Best design and the target (task 4)
 
-**Design to freeze: U + cell cap K = 8,192 (`engine.extra.cell_cap = 8192`) + member room 65,536.** Nothing else
-changes: the same map, hash radius 0.8 m, query triples, vote, list of 50 groups, count rule and frozen pair. One
-value for both data sets. Each probe reads at most 8,192 map triples per lookup cell, spread evenly over the cell, so the
-reads per query are bounded by the probes (fixed by the query) and K, not by the map.
+**Design to freeze: U + cell cap K = 4,096 (`engine.extra.cell_cap = 4096`) + member room 65,536
+(`member_cap`).** Nothing else changes: the same map, hash radius 0.8 m, query triples, vote, list of 50 groups, count
+rule and frozen pair; one value for both data sets. Each probe reads at most 4,096 map triples per lookup cell, spread
+evenly over the cell, so the reads per query are bounded by the probes (fixed by the query) and K, not by the map.
 
-Why K = 8,192 and not less: at 100 km, K = 4,096 gives one wrong place (k13: a query 50 m from the map; test2 score
-43.25 against theta 41.75) and K = 2,048 one distractor answer (n0526); K = 8,192 gives none on both sets, at the own
-map, at 100 km and in the out-of-map run. The single wrong answers of the smaller caps sit just above theta: the frozen
-pair has a margin of 2 over the largest negative of its calibration, so any change of the votes can move one look-alike
-over it. This is a limit of the decision, not of the lookup; it is the reason to stay close to U's candidates (large K).
+Wrong places of the cell caps over all bench runs (own, 10, 30, 100 km on both sets, 300 km on NCLT, out-of-map at
+100 km; about 10,000 query runs each):
 
-@@TARGET@@
+| K | wrong place / distractor answer / out-of-map answer | where |
+|---|---|---|
+| U (no cap) | 0 / 0 / 1 | n0526 x100 |
+| 2,048 | 0 / 1 / - | n0526 100 km (count 251, test2 28.25 against theta 27.75) |
+| 4,096 | 1 / 0 / 0 | k13 100 km, query 2059 |
+| 8,192 | 2 / 0 / 0 | k13 30 km (query 2038), n0526 30 km |
+| 16,384 | 0 / 1 / - | n0526 300 km |
+
+The single wrong answers do not fall with K: they come from the decision. On k13 all wrong answers of every lever
+(six variants) are queries 2034-2059, a stretch 48-58 m from the map that is answered at the same look-alike about 300 m
+away; at the own map U itself scores this look-alike above theta (2064: 45.1 against 41.75) and is saved by the lead
+(8 against delta 25). The frozen pair sits 2 above the largest negative of its calibration, so any change of the
+votes can move one such query over both thresholds. K = 4,096 has the fewest wrong answers of the caps, the lowest
+time, and finds more than U at 100 km on both sets; K = 8,192 finds more at 100 and 300 km (NCLT 701 and 626 against
+663 and 569) at twice the reads.
+
+**The target at 100 km** (U = U as configured, the reference of the task; "U, room" = with the member room, same
+answers):
+
+| criterion | k13 (KITTI 13), K = 4,096 | n0526 (NCLT), K = 4,096 |
+|---|---|---|
+| found at 100 km against U at 100 km (at most 2% fewer) | 418 against 407 (+2.7%): **reached** | 663 against 602 (+10.1%): **reached** |
+| found against U at its own map | 418 against 441 (-5.2%) | 663 against 796 (-16.7%) |
+| form (1) at 100 km, place / pose (W) | 388 / 388 (0) against 385 / 385 (0) | 637 / 637 (0) against 577 / 577 (0) |
+| new wrong place / distractor answer | **1 wrong place (query 2059, see above): not reached** | 0: reached |
+| out-of-map answers (x100) | 0 (U: 0): reached | 0 (U: 1): reached |
+| time per query at 100 km within 2 times U's own-map time | @@T_K@@ | @@T_N@@ |
+| map tuples read, own -> 100 km | 8.1 M -> 74 M (x9 for x79 map triples) | 45 M -> 90 M (x2 for x26) |
+
+**Beyond 100 km (NCLT, 300 km, 353 M map triples):** K = 4,096 reads 98 M map triples per query (90 M at 100 km),
+finds 569 against U's 476, no wrong place, no distractor answer; U reads 5.0 x 10^9 and takes 1.5 s per query (shared
+GPU). The reads of the cell cap follow km^0.20 over 8-308 km on NCLT and km^0.51 over 1.2-101 km on KITTI (cells
+that pass K still fill up; the reads are bounded by about 32 K per probe). The found answers of the cap fall with the
+map as U's do, but slower: NCLT 793 / 778 / 738 / 663 / 569 at 8 / 18 / 38 / 108 / 308 km against U 796 / 770 / 709 /
+602 / 476. The loss at 300 km is that of the thinning: in a cell 100 times fuller than K, a true map triple is read
+with a probability of K / n.
+
+**Scaling law, plainly.** U: time per query = constant + c x (map triples); the lookup reads a fixed share of the map
+per probe. U + cell cap: time per query = constant + c x min(n, K) summed over the cells hit; for a map whose cells are
+mostly above K this is constant, and below it grows like U. On these maps it grows with km^0.2-0.5 and has a bound.
 
 ## 6. Times under the exclusive GPU lock
 

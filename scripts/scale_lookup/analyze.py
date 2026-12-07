@@ -206,6 +206,35 @@ def cmd_votes(a):
                   f'{np.percentile(fc, 90):.0f}')
 
 
+def cmd_size(a):
+    """One table per variant and query set: time and found against the map size (steps own, 10, 30, 100, m300, x100)."""
+    for v in a.variants.split(','):
+        for qs in ([a.qset] if a.qset else B.QSETS):
+            okm = own_km(qs)
+            rows = []
+            for st in (a.steps or 'own,10,30,100,m300,x100').split(','):
+                vv = v
+                if st.startswith('o_') is False and v.startswith('o:'):
+                    continue
+                s_ = summary(qs, st, vv)
+                if s_ is None:
+                    continue
+                rows.append((st, s_))
+            if not rows:
+                continue
+            print(f'\n**{v}, {qs}**\n')
+            print('| step | km | map triples | found / near / wrong / distractor | form 1: place / pose (W) | out-of-map '
+                  'answers | ms median / p90 | map tuples read | candidates |')
+            print('|---|---|---|---|---|---|---|---|---|')
+            for st, s_ in rows:
+                xo = st.lstrip('o_').startswith('x')
+                print(f"| {st} | {step_km(qs, st, okm):.0f} | {s_['triples'] / 1e6:.1f} M | "
+                      f"{'' if xo else f'''{s_['found']} / {s_['near']} / {s_['wrong']} / {s_['distractor']}'''} | "
+                      f"{'' if xo else f'''{s_['pos_place']} / {s_['pos_pose']} ({s_['pos_wrong']})'''} | "
+                      f"{s_['answers'] if xo else ''} | {s_['ms']:.1f} / {s_['ms_p90']:.1f} | {s_['exam']:.2g} | "
+                      f"{s_['cand']:.2g} |")
+
+
 def cmd_levers(a):
     """One row per variant: own map and 100 km (found / near / wrong / distractor, median ms, map tuples read) and the
     out-of-map answers at x100."""
@@ -233,7 +262,7 @@ def cmd_levers(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['table', 'stages', 'laws', 'votes', 'levers'])
+    ap.add_argument('cmd', choices=['table', 'stages', 'laws', 'votes', 'levers', 'size'])
     ap.add_argument('--qset', default='')
     ap.add_argument('--variants', default='')
     ap.add_argument('--variant', default='Us')
@@ -241,7 +270,7 @@ def main():
     a = ap.parse_args()
     if a.variants.startswith('@'):                 # a file with the variant list
         a.variants = Path(a.variants[1:]).read_text().strip()
-    {'table': cmd_table, 'stages': cmd_stages, 'laws': cmd_laws, 'votes': cmd_votes, 'levers': cmd_levers}[a.cmd](a)
+    {'table': cmd_table, 'stages': cmd_stages, 'laws': cmd_laws, 'votes': cmd_votes, 'levers': cmd_levers, 'size': cmd_size}[a.cmd](a)
 
 
 if __name__ == '__main__':
