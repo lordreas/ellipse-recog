@@ -660,7 +660,7 @@ unchanged; option off by default: lookup `inplace:fmt=none,sub=1` or `inplace:fm
   about 8 sub-cells per cell, so K_s = 512 bounds the reads per cell as D1's K = 4,096 does (8 x 512). K_s = 256 is the
   half budget, 1,024 and 2,048 the double and fourfold.
 
-Results (shared GPU for the times of this table; found / near / wrong / distractor with the frozen pair; oracle: true
+Results (the own-map, 100 km and x100 rows of the stored descriptors ran with a first form that read float32 copies of the engine cache's descriptors; the 300 km rows and all timing rows with the descriptors computed on the GPU; both gave the answers of the recomputed form; shared GPU for the times of this table; found / near / wrong / distractor with the frozen pair; oracle: true
 place is the first group, among the positives; reads = map triples read per query, median):
 
 **k13** (cells: found / near / wrong / distractor; reads; candidates; oracle true place first)
