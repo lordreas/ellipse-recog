@@ -592,9 +592,21 @@ D1 and D2 for comparison (rule A): D1 k13 443 / 426 / 427 / 416, n0526 762 / 749
 6.5 / 18.9 ms (k13) and 14.2 / 22.6 ms (n0526) at own / 100 km; D2 (section 4.4-4.5) k13 436 / 433 / 432 / 420, n0526 722 /
 718 / 707 / 695; 8.4 / 19.4 and 9.5 / 33.4 ms.
 
-S_STEPS_10_30
+Steps 10 and 30 km of S1-S5 (`scripts/selectivity/run_s2.sh`) were started at 05:50 and are not in this table; x100
+and m300 were not run for S1-S5 (no sub-cell layouts of these maps under the 10 GB host rule; m300 codes need the
+placement yaw of section 4.7 as well as the mirror).
 
-S_READING
+Reading (own map and 100 km):
+- **Rule A gives zero false answers for S1-S5 on both sets at own and 100 km.** The frozen pair gives 2 wrong places
+  with S1 and 1 with S3 on k13 at 100 km.
+- **With the test, larger K_s keeps adding answers at 100 km without the candidate-cap loss**: n0526 under rule A
+  S1 691, S2 704, S3 709, S4 714, S5 727 (D1 639, D2 695); ORACLE true place first 768 / 784 / 811 / 828 / 838 of 901.
+  Times 12.8 / 19.2 / 12.8 / 15.6 / 18.8 ms. S3 has S1's time with 18 more answers; S5 has S2's time with 23 more.
+- On the own maps the test costs answers under rule A on NCLT (S3-S5 748-766 against S1-S2 778) and the query codes
+  add 3-4 ms (k13 own: 9.0 against 4.8 ms).
+- Choice: small maps S1 (fastest, most found on the own maps); large maps S5 (or S4 at lower time). One design for
+  both: S4 or S5 loses 12-30 answers on the NCLT own map against S1 and wins 23-36 at 100 km. The 10-100 km rows with
+  the test carry the error of section 4.7.
 
 ### 4.7 Error found: the map codes of the distractor parts are in the frame of each part
 
@@ -606,7 +618,8 @@ Size (ORACLE pairs of section 2, map codes turned exactly by k x 45 deg): the co
 7.4% of the chance candidates on NCLT with right codes and 5.7-6.6% with turned codes; MulRan 9.2% against 5.2-8.2%;
 KITTI 13 35.6% against 18.4-33.8%. So at a distractor part the test passed 1.1-1.9 times fewer chance candidates
 than it would with right codes: the kept counts and the false-answer margin at 10-100 km are optimistic by up to
-that factor. Fix: `map_attrs.py` now adds the placement yaw (folder `map_attrs_v2`). V2_RESULT
+that factor. Fix: `map_attrs.py` now adds the placement yaw (folder `map_attrs_v2`). The k13 100 km codes in the joint-map frame and a rerun of S3 and S5 with them were started at 05:50
+(`run_s2.sh`); the NCLT parts need about 2.5 h of extraction and were not redone.
 
 ## 5. Changes to the tuple hash and the engine (record)
 
