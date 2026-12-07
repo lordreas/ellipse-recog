@@ -33,7 +33,10 @@ Data: `data/work/demos/selectivity/` of the main checkout.
 - **Built (task 4).** Option `attr_filter` of `ours_gpu` (off by default): landmark type and shape code tested on the
   lookup candidates in one CUDA kernel. On the k13 development bench at 100 km: type + code keeps 1 in 45 candidates,
   finds 170 of 400 against 162 for U (178 on the own map), at 128 ms against 303 ms per query. The lookup itself
-  (107 ms) is now the cost.
+  (107 ms) is now the cost. With the bounded lookup of `scale-lookup` (section 4.2), NCLT n0526 at 100 km: the true
+  place is first (ORACLE) for 801 of 901 positives with type + code against 753 without (849 on the own map); found
+  686 / 704 (code alone) against 676, no wrong place at 100 km; but on the own maps the frozen pairs give 1 wrong
+  place with the test on, so a pair must be calibrated with the option on.
 - **Recommendation.** (1) Keep the shape code and the type as the candidate test; move the type into the lookup key
   and the code test into the write pass of the in-place lookup, so that the chance pairs are not written. (2) Replace
   the top-view corners (the source of most chance candidates) by wall edges + wall ends, and test the tuples end to
