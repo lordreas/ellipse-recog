@@ -663,6 +663,79 @@ unchanged; option off by default: lookup `inplace:fmt=none,sub=1` or `inplace:fm
 Results (shared GPU for the times of this table; found / near / wrong / distractor with the frozen pair; oracle: true
 place is the first group, among the positives; reads = map triples read per query, median):
 
-@@SUBTABLE@@
+**k13** (cells: found / near / wrong / distractor; reads; candidates; oracle true place first)
 
-@@SUBREAD@@
+| variant | own | 100 | x100 |
+|---|---|---|---|
+| U, room (no cap) | 441 / 0 / 0 / 0; 8 M; 0.19 M; 388 | 407 / 0 / 0 / 0; 385 M; 7.03 M; 386 | 0 |
+| U, sub-cell order (no cap) | 441 / 0 / 0 / 0; 2 M; 0.19 M; 388 | 407 / 0 / 0 / 0; 93 M; 7.03 M; 386 | - |
+| D1: K = 4,096 per cell | 443 / 0 / 0 / 0; 8 M; 0.18 M; 389 | 418 / 0 / 1 / 0; 74 M; 0.97 M; 388 | 0 |
+| K = 8,192 per cell | 441 / 0 / 0 / 0; 8 M; 0.19 M; 388 | 419 / 0 / 0 / 0; 119 M; 1.64 M; 388 | 0 |
+| K = 16,384 per cell | - | - | - |
+| sub-cells, K_s = 256, stored descriptors | 444 / 0 / 0 / 0; 2 M; 0.16 M; 389 | 420 / 0 / 2 / 0; 22 M; 1.24 M; 388 | 0 |
+| sub-cells, K_s = 512, stored descriptors | 442 / 0 / 0 / 0; 2 M; 0.18 M; 389 | 417 / 0 / 0 / 0; 34 M; 1.98 M; 388 | 0 |
+| sub-cells, K_s = 1,024, stored descriptors | 441 / 0 / 0 / 0; 2 M; 0.19 M; 388 | 419 / 0 / 0 / 0; 48 M; 2.98 M; 388 | 0 |
+| sub-cells, K_s = 2,048, stored descriptors | 441 / 0 / 0 / 0; 2 M; 0.19 M; 388 | 417 / 0 / 0 / 0; 63 M; 4.13 M; 387 | - |
+
+**n0526** (cells: found / near / wrong / distractor; reads; candidates; oracle true place first)
+
+| variant | own | 100 | m300 | x100 |
+|---|---|---|---|---|
+| U, room (no cap) | 796 / 0 / 0 / 0; 73 M; 1.65 M; 857 | 602 / 0 / 0 / 0; 1702 M; 37.00 M; 666 | 476 / 0 / 0 / 0; 4960 M; 107.69 M; 549 | 1 |
+| U, sub-cell order (no cap) | 796 / 0 / 0 / 0; 18 M; 1.65 M; 857 | 602 / 0 / 0 / 0; 418 M; 37.00 M; 666 | - | - |
+| D1: K = 4,096 per cell | 793 / 2 / 0 / 0; 45 M; 0.86 M; 858 | 663 / 0 / 0 / 0; 90 M; 1.36 M; 749 | 569 / 0 / 0 / 0; 98 M; 1.46 M; 658 | 0 |
+| K = 8,192 per cell | 791 / 0 / 0 / 0; 59 M; 1.21 M; 862 | 701 / 2 / 0 / 0; 165 M; 2.55 M; 769 | 626 / 0 / 0 / 0; 186 M; 2.79 M; 704 | 0 |
+| K = 16,384 per cell | - | - | 642 / 0 / 0 / 1; 347 M; 5.27 M; 705 | - |
+| sub-cells, K_s = 256, stored descriptors | 790 / 2 / 0 / 0; 11 M; 0.80 M; 857 | 701 / 0 / 0 / 0; 28 M; 1.75 M; 768 | 621 / 0 / 0 / 0; 32 M; 1.91 M; 698 | 0 |
+| sub-cells, K_s = 512, stored descriptors | 795 / 1 / 0 / 0; 14 M; 1.09 M; 860 | 714 / 1 / 0 / 0; 51 M; 3.20 M; 784 | 658 / 1 / 0 / 1; 59 M; 3.62 M; 729 | 1 |
+| sub-cells, K_s = 1,024, stored descriptors | 794 / 1 / 0 / 0; 16 M; 1.34 M; 862 | 714 / 1 / 0 / 0; 89 M; 5.67 M; 781 | - | 0 |
+| sub-cells, K_s = 2,048, stored descriptors | 797 / 1 / 0 / 0; 18 M; 1.56 M; 860 | 683 / 1 / 0 / 0; 146 M; 9.59 M; 749 | - | - |
+
+Times under the exclusive GPU lock (400 queries evenly spread; median / p90 ms of the whole call; the sub-cell rows
+with the stored descriptors computed on the GPU at the load):
+
+| variant | k13 own | k13 100 km | n0526 own | n0526 100 km | n0526 300 km |
+|---|---|---|---|---|---|
+| U, room (no cap) | 6.8 / 9.8 | 112.1 / 188.9 | 25.3 / 40.6 | 284.7 / 432.0 | 937.7 / 1510.8 |
+| D1: K = 4,096 per cell | 6.5 / 9.0 | 18.9 / 21.7 | 14.2 / 19.5 | 22.6 / 25.9 | 37.5 / 42.1 |
+| K = 8,192 per cell | 6.8 / 9.6 | 29.0 / 36.2 | 18.5 / 28.1 | 39.2 / 46.3 | 69.0 / 79.7 |
+| sub-cells + stored descriptors, no cap (U's answers) | 4.9 / 6.1 | 24.2 / 28.0 | - | - | - |
+| sub-cells + stored descriptors, K_s = 256 | 4.8 / 5.5 | **9.4 / 11.0** | 6.9 / 8.6 | **12.8 / 15.1** | **15.3 / 18.0** |
+| sub-cells + stored descriptors, K_s = 512 | 4.8 / 5.7 | 12.3 / 15.8 | 8.0 / 10.9 | 19.3 / 23.8 | 24.3 / 27.7 |
+| sub-cells + stored descriptors, K_s = 1,024 | 4.9 / 6.0 | 16.0 / 21.0 | 9.0 / 13.2 | 23.1 / 25.2 | 27.3 / 30.3 |
+
+Reading:
+
+- **Reads without a cap fall 3.8-4.1 times at the same answers** (k13 100 km 385 -> 93 M, n0526 100 km 1,702 -> 418 M;
+  U's answers unchanged). With the stored descriptors U itself (no cap) takes 24.2 ms on k13 at 100 km against 112.1
+  ms.
+- **D1's answers at a third of the reads (K_s = 256):** n0526 701 found at 100 km (D1 663) with 28 M reads (D1 90 M),
+  12.8 ms (D1 22.6); at 300 km 621 (D1 569, K = 8,192 626) with 32 M reads (D1 98 M), 15.3 ms (D1 37.5). k13 at 100
+  km 420 (D1 418) with 22 M reads (D1 74 M), 9.4 ms (D1 18.9). Oracle "true place first": n0526 768 / 698 against D1
+  749 / 658 at 100 / 300 km.
+- **The answers of a 4 times larger cap at about D1's reads (K_s = 512):** n0526 714 at 100 km (K = 8,192: 701) and 658
+  at 300 km (K = 16,384: 642) with 51 M and 59 M reads (D1 90 M and 98 M), 19.3 and 24.3 ms (D1 22.6 and 37.5).
+- **Larger K_s hit U's candidate cap:** the reads inside the ball give more candidates per read (n0526 100 km: 3.2 M at
+  K_s = 512, 5.7 M at 1,024, 9.6 M at 2,048), so above K_s = 512 the 4 M cap of U drops candidates again (K_s = 2,048:
+  683 found).
+- **Per-read cost:** from 100 to 300 km the time of K_s = 256 rises 12.8 -> 15.3 ms (+20%) at 28 -> 32 M reads; D1
+  rises 22.6 -> 37.5 ms (+66%) at 90 -> 98 M reads. The stored descriptors remove most of the growth of the cost per
+  read (the gather of three map landmarks).
+- **False answers (frozen pair):** K_s = 256: k13 100 km 2 wrong places (queries 2064 and 2066, the look-alike stretch
+  48-58 m from the map of section 5; test2 42.6 and 46.9 against theta 41.75), n0526 none, x100 0 on both. K_s = 512:
+  k13 none; n0526 1 distractor answer at 300 km (count 28.25 against theta 27.75) and 1 out-of-map answer at x100 (the
+  same query as U's own out-of-map answer, count 28.25). These sit at the margin of the frozen pair as before; the NCLT
+  ones lie below the rule-A level of the own map (28.9, section 10), the k13 ones do not depend on the lookup structure.
+- **Memory and build:** GPU 16 bytes per map triple with the sub-cell order (U: 12), 36 with the stored descriptors
+  (n0526 300 km: 4.2 GB -> 12.7 GB resident; within the GPU but no longer small). Layout build of the 300 km map with
+  sub-cells: 130 s, host peak about 11 GB (the sort of 353 M combined keys on the host; at the 12 GB rule). A stored
+  float32 descriptor written into the layout file needed a random gather of the float64 descriptors of the engine cache
+  (14 GB) and was too slow at 300 km (stopped after 19 minutes); the descriptors are computed on the GPU at the load
+  instead (the operations of the radius test without stored descriptors, so the same values; unit test and 2,000 of
+  2,000 answers equal on k13).
+
+**Proposal (not frozen; the lead decides): D2 = U + sub-cell order + stored descriptors + K_s = 256 per sub-cell +
+member room.** Against D1 on development data: more answers at every step on NCLT (100 km +38, 300 km +52), equal on
+KITTI 13, a third of the reads and 0.4-0.6 times the time (exclusive lock); the cost is GPU memory (36 instead of 12
+bytes per map triple) and the 2 single wrong places of the KITTI 13 look-alike stretch at 100 km (a decision issue
+shared by every variant that changes the votes there). K_s = 512 is the alternative with the most answers.
