@@ -14,18 +14,26 @@ checkout).
   at 100 km the median query reads 46 times (KITTI 13) and 23 times (NCLT) more map triples than at its own map, and the
   lookup is 85-93% of the engine time. The later stages are bounded by the cap of 4 M candidates; that cap, not the
   chance votes, is what loses the answers of U at 100 km (it drops the candidates of the query triples late in the list).
-- **Lever that works: a cap of map triples per lookup cell, read evenly spread (K = 8,192).** It bounds the reads per
-  probe independently of the map. @@ANSWER_NUMBERS@@
-- **What did not reach the target:** fixed budgets (rarest first, subsampling, small caps) lose answers at every size;
-  the anytime form and the smaller caps add single wrong places because the frozen count-rule pair has a margin of 2;
-  a smaller radius alone is still linear on the 1.6 m cells.
+- **Lever that works: a cap of map triples per lookup cell, read evenly spread (K = 4,096; option `cell_cap`).** It
+  bounds the reads per probe independently of the map, and it keeps more answers than U at 100 km because the
+  candidates stay below U's cap. At 100 km: KITTI 13 418 found against U's 407, NCLT 663 against 602; map triples read
+  per query 74 M and 90 M against 385 M and 1,700 M; no out-of-map answer (U: 1 on NCLT); 18.9 and 22.6 ms per query against U's 303.5 and 766.6 ms (exclusive GPU; U at its own map 11.1 and 68.1 ms). At 300 km
+  (NCLT): 569 found against U's 476, 98 M reads against 5,000 M. Reads follow km^0.2 (NCLT, 8-308 km) to km^0.5 (KITTI,
+  1-101 km) with a bound of about 32 K per probe; U follows the map (km^0.9-1.2).
+- **Target not fully reached:** one new wrong place on KITTI 13 at 100 km (a query 50 m from the map, at a look-alike
+  that U itself scores above theta at the own map). Every cap value and every anytime form gives one or two such single
+  answers somewhere in the bench; they come from the margin of the frozen count-rule pair (2 above its largest
+  negative), not from the lookup.
+- **Levers that failed:** fixed budgets (rarest first, plain subsampling, small caps) lose answers at every size; the
+  anytime form adds single wrong places and keeps U's time for undecided queries; a smaller radius stays linear on the
+  1.6 m cells and gives 3 out-of-map answers (NCLT, 0.5 m); shorter lists and a corner cap lose answers.
 - **Memory:** the 300 km map exceeded 10 GB because the count-rule grid held a dense table over the bounding box of the
   joint map (+5.9 GB at 100 km). With occupied cells only (exact) the host peak at 100 km is 2.0 GB (was 7.4 GB).
 
 ## 1. Size bench (task 1)
 
 - **Query sets (development only).** `k13`: KITTI 13 in the stage-1 form of docs/kitti_baselines.md 1.1 (map = frames
-  0-1416 as 2 m keyframes, 1.4 km; queries = 1,000 frames evenly spread over 1617-3280; SemanticKITTI poses; 390
+  0-1416 as 2 m keyframes, 1.2 km of path; queries = 1,000 frames evenly spread over 1617-3280; SemanticKITTI poses; 390
   positives within 5 m of a map frame). `n0526`: NCLT 2012-05-26 (one query per 1 m, 1,000 evenly spread) against the
   2012-01-15 map (7.5 km of 2 m keyframes; 901 positives).
 - **Distractors.** The landmark parts of the map-size study (`mapsize/parts/ours_u_*`, built with the query data set's
@@ -60,7 +68,7 @@ Median ms per stage (CUDA events; one run of the back-end, so the repeated run o
 
 | query set, step | map triples | pool | lookup | fit + vote bins | vote | members | regroup | groups | count rule | whole call | query triples | probes | map tuples read | candidates (before the cap) | vote bins | repeated runs |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| k13, own (1.4 km) | 1.08 M | 0.29 | 4.15 | 1.57 | 0.43 | 0.07 | 0.40 | 0.29 | 1.54 | 25.1 | 1,024 | 1,515 | 8.3 M | 0.19 M | 0.18 M | 584 of 1,000 |
+| k13, own (1.2 km) | 1.08 M | 0.29 | 4.15 | 1.57 | 0.43 | 0.07 | 0.40 | 0.29 | 1.54 | 25.1 | 1,024 | 1,515 | 8.3 M | 0.19 M | 0.18 M | 584 of 1,000 |
 | k13, 100 km (101 km) | 85.3 M | 0.25 | 114.3 | 4.99 | 0.65 | 0.99 | 9.24 | 0.34 | 1.36 | 369.1 | 1,024 | 1,515 | 385 M | 7.0 M | 5.0 M | 914 |
 | n0526, own (7.5 km) | 4.56 M | 2.30 | 35.6 | 6.76 | 0.58 | 0.42 | 5.99 | 0.25 | 5.09 | 160.6 | 1,024 | 1,703 | 73 M | 1.65 M | 1.44 M | 1,000 |
 | n0526, 100 km (108 km) | 120.8 M | 0.30 | 351.5 | 5.51 | 0.67 | 1.00 | 10.25 | 0.26 | 1.21 | 1,022.5 | 1,024 | 1,703 | 1,700 M | 37 M | 5.4 M | 987 |
@@ -127,11 +135,13 @@ objects), before and after the change below; GPU memory of the run.
 
 - **Why 300 km exceeded 10 GB.** The count-rule grid of the option `lmrule` (U's decision) held a dense table of x, y cells
   of 1.5 m over the bounding box of the whole map (int64 counts on the host, int32 starts on the GPU). Its size grows
-  with the area of the box, not with the map: the parts of the study lie in rows 200 km wide with 5 km gaps, so the
-  box of the 100 km map is already about 2 x 10^8 cells (+5.9 GB at its peak). The 300 km maps have more rows, and the
-  study's runs `x300` (distractors only, all parts built) were killed in the load after 3 minutes; the runs `300` died
-  earlier, while one large part landmark map was built in the same process (building, not querying). The cell index
-  `a * ny + b` is also an int32 and would overflow beyond 2^31 cells.
+  with the area of the box, not with the map: the parts of the study lie in rows up to 200 km wide with 5 km gaps, so
+  the box of the NCLT 100 km map is 131 x 7.9 km = 4.6 x 10^8 cells (+5.9 GB at its peak). The 300 km maps have more
+  rows (about 2 x 10^9 cells, 16 GB and more; the mirrored 300 km map of this bench, 203 x 319 km, would need 2.9 x
+  10^10 cells). The study's runs `x300` (distractors only, all parts built) were killed after 3 minutes without a log
+  line, which fits this step of the load; the runs `300` died earlier, in the same process, while a large part map was
+  built (KITTI: a landmark map of more than 8,600 keyframes) or after the last part (NCLT). The cell index `a * ny + b`
+  is also an int32 and overflows beyond 2^31 cells.
 - **Change (exact):** `LmGrid` keeps only the occupied cells (sorted keys, binary search in a twin kernel
   `lm_near_sparse`) when the dense table would exceed 2^26 cells; same cells, same landmarks, same order. Check: 200 of
   200 queries at 100 km give the same answer, score and lead as the dense table (run `member=65536_sp`); random test of 9 x 300
@@ -245,7 +255,7 @@ Rows with _g05: grid of radius 0.5 m (cells 1.0 m). "-" = not run.
 - **c. Cap per lookup cell.** A cell with more than K map triples is read at K entries spread evenly over the cell
   (`cell_cap`, in the kernel; the map is not changed). It bounds the reads per probe by 32 K, independent of the map.
   It is the best lever at equal reads: n0526 100 km at 2.5 x 10^7 reads 552 found (budget at 3 x 10^7: 522). K = 4,096:
-  n0526 own 793 / 2 / 0 / 0, 100 km 663 / 0 / 0 / 0 (U: 602) at 28.6 ms against 402 ms. Small K gives distractor
+  n0526 own 793 / 2 / 0 / 0, 100 km 663 / 0 / 0 / 0 (U: 602) at 22.6 ms against 285 ms (exclusive). Small K gives distractor
   answers (n0526 100 km: K = 256 and 512: 2 each, K = 2,048: 1): a look-alike in a distractor part wins when the true
   group loses votes (one case: count 251, test2 score 28.25 against theta 27.75; U ranked it lower). The stop-list form
   (skip cells above S, `cell_skip`) is weaker than thinning (k13 100 km S = 4,000: 402; S = 1,000: 344).
@@ -254,8 +264,10 @@ Rows with _g05: grid of radius 0.5 m (cells 1.0 m). "-" = not run.
   695 at 0.5 m, k13 415), because the candidates fall below the cap. On the 0.8 m grid the reads fall only 2 times (the
   cells stay 1.6 m), so the time stays linear (285 ms). A grid of the radius (cells 1.0 m, layout file per radius,
   `--hash-radius 0.5`) reads 3.4 times less (107 ms, the same pairs). The radius with the cell cap on the 1.6 m grid
-  fails (n0526 100 km 465-530 found): the cap thins entries that lie mostly outside the smaller ball; on the 1.0 m grid
-  it works (below). Two-pass forms are the anytime rows of the 0.5 m grid (wrong place at the own map, see a).
+  fails (n0526 100 km 465-530 found): the cap thins entries that lie mostly outside the smaller ball. On the 1.0 m grid
+  the cap works (K = 4,096: n0526 676 and k13 413 found at 100 km, 0 wrong), but the radius of 0.5 m costs answers at the
+  own map (n0526 776 against 796) and gives 3 out-of-map answers at x100 on NCLT (U: 1). Two-pass forms are the anytime
+  rows of the 0.5 m grid (a wrong place at the own map, see a).
 - **e. List length and corner cap.** 8 or 16 groups save little time (the lookup dominates) and lose answers (n0526
   100 km 518 / 553 against 602; own 748 / 774 against 796). The count rule costs 1.2-5 ms per query at every size. The
   strongest 64 top-view corners per query lose half of the NCLT answers (399 against 796); the frozen pair needs the
@@ -410,7 +422,7 @@ rule and frozen pair; one value for both data sets. Each probe reads at most 4,0
 evenly over the cell, so the reads per query are bounded by the probes (fixed by the query) and K, not by the map.
 
 Wrong places of the cell caps over all bench runs (own, 10, 30, 100 km on both sets, 300 km on NCLT, out-of-map at
-100 km; about 10,000 query runs each):
+100 km; about 10,000 query runs for K = 4,096 and 8,192; K = 2,048 and 16,384 ran at fewer steps):
 
 | K | wrong place / distractor answer / out-of-map answer | where |
 |---|---|---|
@@ -438,24 +450,45 @@ answers):
 | form (1) at 100 km, place / pose (W) | 388 / 388 (0) against 385 / 385 (0) | 637 / 637 (0) against 577 / 577 (0) |
 | new wrong place / distractor answer | **1 wrong place (query 2059, see above): not reached** | 0: reached |
 | out-of-map answers (x100) | 0 (U: 0): reached | 0 (U: 1): reached |
-| time per query at 100 km within 2 times U's own-map time | @@T_K@@ | @@T_N@@ |
+| time per query at 100 km within 2 times U's own-map time | 18.9 ms against 2 x 11.1 ms (U): **reached**; against 2 x 6.8 ms (U with the room): not reached | 22.6 ms against 2 x 68.1 ms (U) and 2 x 25.3 ms (U with the room): **reached** |
 | map tuples read, own -> 100 km | 8.1 M -> 74 M (x9 for x79 map triples) | 45 M -> 90 M (x2 for x26) |
 
 **Beyond 100 km (NCLT, 300 km, 353 M map triples):** K = 4,096 reads 98 M map triples per query (90 M at 100 km),
-finds 569 against U's 476, no wrong place, no distractor answer; U reads 5.0 x 10^9 and takes 1.5 s per query (shared
-GPU). The reads of the cell cap follow km^0.20 over 8-308 km on NCLT and km^0.51 over 1.2-101 km on KITTI (cells
+finds 569 against U's 476, no wrong place, no distractor answer; U reads 5.0 x 10^9 and takes 0.94 s per query (exclusive
+GPU; the cap 37.5 ms). The reads of the cell cap follow km^0.20 over 8-308 km on NCLT and km^0.51 over 1.2-101 km on KITTI (cells
 that pass K still fill up; the reads are bounded by about 32 K per probe). The found answers of the cap fall with the
 map as U's do, but slower: NCLT 793 / 778 / 738 / 663 / 569 at 8 / 18 / 38 / 108 / 308 km against U 796 / 770 / 709 /
 602 / 476. The loss at 300 km is that of the thinning: in a cell 100 times fuller than K, a true map triple is read
 with a probability of K / n.
 
 **Scaling law, plainly.** U: time per query = constant + c x (map triples); the lookup reads a fixed share of the map
-per probe. U + cell cap: time per query = constant + c x min(n, K) summed over the cells hit; for a map whose cells are
-mostly above K this is constant, and below it grows like U. On these maps it grows with km^0.2-0.5 and has a bound.
+per probe (exclusive GPU: U with the room follows km^0.97 on NCLT over 8-308 km and km^0.63 on KITTI over 1-101 km).
+U + cell cap: reads per query = sum over the cells hit of min(n, K), bounded by about 32 K per probe; for a map whose
+cells are mostly above K the reads stop growing (NCLT: 90 M at 108 km, 98 M at 308 km). The time of K = 4,096 follows
+km^0.26 (NCLT, 8-308 km) and km^0.24 (KITTI, 1-101 km); from 100 to 300 km it still doubles (22.6 -> 37.5 ms) at
+nearly constant reads, because each read costs more in a larger map (section 6). Bounded reads, not yet constant time.
 
 ## 6. Times under the exclusive GPU lock
 
-@@EXCL@@
+Exclusive GPU lock (no other GPU job), 400 queries evenly spread over the 1,000, median engine + decision ms per
+query (whole call). "U" = U as configured (member tables of 2,048, repeated runs); "U, room" = the member room (same
+answers). The bench rows carry the statistics option (one extra kernel, 0.3 ms).
+
+| query set | step (km) | U | U, room | K = 4,096 | K = 8,192 | lookup of K = 4,096 (stage) | map tuples read, K = 4,096 |
+|---|---|---|---|---|---|---|---|
+| k13 | own (1.2) | 11.1 | 6.8 | 6.5 | 6.8 | 2.3 | 8.0 M |
+| k13 | 100 (101) | 303.5 | 112.1 | **18.9** | 29.0 | 11.7 | 74 M |
+| n0526 | own (7.5) | 68.1 | 25.3 | 14.2 | 18.5 | 7.8 | 45 M |
+| n0526 | 100 (108) | 766.6 | 284.7 | **22.6** | 39.2 | 14.3 | 90 M |
+| n0526 | 300 (308) | - | 937.7 | **37.5** | 69.0 | 28.7 | 98 M |
+
+- K = 4,096 at 100 km against U at its own map: k13 18.9 ms = 1.7 times U (11.1 ms; target reached) but 2.8 times U with
+  the room (6.8 ms; not reached); n0526 22.6 ms = 0.33 times U (68.1) and 0.89 times U with the room (25.3): reached.
+- U's lookup: n0526 16 -> 267 -> 920 ms at 8 / 108 / 308 km (linear in the map). K = 4,096: 7.8 -> 14.3 -> 28.7 ms.
+- From 100 to 300 km the reads of K = 4,096 rise by 9% but its lookup time doubles: the lookup recomputes each map
+  triple's descriptor from its three map objects (U's storage without descriptors), and these random reads of the map
+  objects (9.1 M objects, 220 MB) miss the GPU cache more often in a larger map. A stored descriptor (16 or 20 bytes
+  per triple, read in order) would remove this term; not tested here.
 
 ## 7. What failed, not done
 
@@ -495,6 +528,7 @@ crowded cells hitting the same map triple).
     $B prep --qset k13; $B prep --qset n0526                 # query frames, landmark caches, evaluation files
     $B maps --qset k13 --steps 10,30,100                      # own map of 13 and the joint maps (n0526: the study's)
     $B maps --qset n0526 --steps m300                         # 300 km: the 100 km parts and mirrored copies
+                                                              # (deleted after the runs: 70 s union, 226 s layout file at the first load)
     $B objmaps --qset k13 --steps 10,30,100                   # objects-only maps (also n0526)
     $B run --qset n0526 --step 100 --variants Us,member=65536,member=65536+ccap=4096
     $B run --qset n0526 --step 100 --variants member=65536+ccap=4096 --hash-radius 0.5 --tag _g05
