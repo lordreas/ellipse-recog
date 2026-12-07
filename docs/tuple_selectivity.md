@@ -440,6 +440,45 @@ Reading:
 - Fix made for these runs: the GPU codes of a query with many landmarks ran out of the 4 GB GPU budget on NCLT; the
   code computation now runs in chunks of banks (same codes; the tests pass).
 
+### 4.3 The test with deeper or full reads (follow-up of the lead, 2026-12-07; all 1,000 queries; 1.0 m grid)
+
+Question: with the candidate test on (no candidate cap) and deeper or full reads, how many first ranks come back? The
+ceiling of a finer table index plus the test. Shared GPU lock: the times of these rows include other agents' jobs
+(the query codes alone took 4-136 ms, against 4 ms with the exclusive lock), so only the counts are compared. The
+lookup without a cell cap and without a candidate cap fits in the GPU budget at 100 km (no memory failure).
+ORACLE votes = medians over the positives with the true group in the stored list.
+
+| Query set | Step | Variant | found / near / wrong / distractor | ORACLE true place first / in the 10 groups (of positives) | ORACLE votes: true / best other | map tuples read | candidates | kept |
+|---|---|---|---|---|---|---|---|---|
+| n0526 | 100 km | ccap 4,096 (bounded reference, 4.2) | 676 / 0 / 0 / 0 | 753 / 760 of 901 | 70 / 22 | 63.6 M | 874,546 | - |
+| | | ccap 4,096 + code <= 24 (4.2) | 704 / 1 / 0 / 0 | 796 / 813 | 56 / 14 | 63.6 M | 874,546 | 40,500 |
+| | | ccap 8,192 + code <= 24 | 722 / 1 / **1** / 0 | 808 / 824 | 75 / 18 | 101 M | 1,455,632 | 64,334 |
+| | | ccap 16,384 + code <= 24 | 739 / 2 / 0 / 0 | 821 / 833 | 94 / 23 | 143 M | 2,239,724 | 93,156 |
+| | | no cell cap + code <= 24 | 748 / 3 / **1** / **1** | 829 / 839 | 125 / 31 | 248 M | 5,057,439 | 189,913 |
+| | | no cell cap + type + code <= 21 | 736 / 0 / 0 / **1** | 820 / 835 | 78 / 18 | 248 M | 5,057,439 | 51,934 |
+| | own | ccap 4,096 (bounded reference, 4.2) | 776 / 2 / 0 / 0 | 849 / 856 | 139 / 41 | 10.8 M | 216,819 | - |
+| | | ccap 16,384 + code <= 24 | 770 / 2 / **1** / 0 | 855 / 868 | 120 / 26 | 11.0 M | 221,368 | 17,782 |
+| | | no cell cap + code <= 24 | 770 / 2 / **1** / 0 | 855 / 868 | 120 / 26 | 11.0 M | 221,368 | 17,782 |
+| k13 | 100 km | ccap 4,096 (bounded reference, 4.2) | 413 / 0 / 0 / 0 | 387 / 388 of 390 | 172 / 20 | 32.5 M | 441,733 | - |
+| | | ccap 16,384 + code <= 24 | 420 / 0 / 0 / 0 | 388 / 388 | 194 / 24 | 48.3 M | 756,018 | 88,904 |
+| | | no cell cap + code <= 24 | 426 / 0 / 0 / 0 | 387 / 387 | 199 / 28 | 52.9 M | 872,585 | 104,006 |
+
+Reading:
+- **Ceiling on NCLT at 100 km: 829 of 901 first ranks** with full reads and the code test (849-856 on the own map),
+  against 753 for the bounded reference and 796 for the bounded reference with the test. Of the 96 first ranks that
+  the bounded reference loses between the own map and 100 km, the test with full reads brings back 76 (to within 20-27
+  of the own map); the cell cap of 16,384 already brings back 68 (821).
+- The true votes come back with deeper reads (median 56 -> 94 -> 125 with the code test at ccap 4,096 / 16,384 / none),
+  while the best other group grows less (14 -> 23 -> 31): the test removes the diffuse chance floor faster than the
+  true votes.
+- On the own map the deeper read changes nothing (855 with ccap 16,384 or none; the own map needs no cap).
+- With full reads the test lets one wrong place (code <= 24) and one distractor answer through with the frozen NCLT
+  pair; type + code with full reads gives 0 wrong and 1 distractor. The frozen pair is not calibrated for the test
+  (as in 4.2): the found counts are a lower bound of what a recalibrated pair gives, and the false answers must be
+  checked again with a pair calibrated with the option on.
+- KITTI k13 at 100 km is close to its ceiling already (387-389 of 390 in every row); deeper reads add found answers
+  (420 -> 426) through the decision, not through the first rank.
+
 ## 5. Changes to the tuple hash and the engine (record)
 
 - Tuple hash (descriptor, radius, map triples, stop list): **no change**.
