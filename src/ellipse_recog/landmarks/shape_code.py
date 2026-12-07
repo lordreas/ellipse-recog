@@ -132,17 +132,25 @@ def codes_torch(points, x, banks: int = 36, device: str = 'cuda', phis=None):
     layer = (hh >= 2.0).long()
     phis = (2 * math.pi * torch.arange(banks, device=device, dtype=torch.float64) / banks if phis is None
             else torch.as_tensor(phis, device=device))
-    c, s = torch.cos(phis)[:, None], torch.sin(phis)[:, None]
-    ex = c * d[None, :, 0] - s * d[None, :, 1]
-    ey = s * d[None, :, 0] + c * d[None, :, 1]
-    sec = (torch.floor((torch.atan2(ey, ex) + math.pi) / (2 * math.pi) * 8).long()) % 8
-    cell = (layer * 2 + ring)[None, :] * 8 + sec                                  # (banks, m)
-    px = torch.floor(ex / PIX).long() + (1 << 19)
-    py = torch.floor(ey / PIX).long() + (1 << 19)
-    bank = torch.arange(banks, device=device)[:, None].expand_as(cell)
-    lid = li[None, :].expand_as(cell)
-    grp = (lid * banks + bank) * 32 + cell                                        # < 2^23 for n < 7,000
-    key = torch.unique(((grp << 40) | (px << 20) | py).reshape(-1))
-    cnt = torch.bincount(key >> 40, minlength=n * banks * 32).view(n, banks, 32)
     w = (torch.ones(32, dtype=torch.int64, device=device) << torch.arange(32, device=device))
-    return ((cnt >= 2).long() * w).sum(-1)
+    lc = (layer * 2 + ring)[None, :] * 8
+    out = torch.empty((n, banks), dtype=torch.int64, device=device)
+    step = max(1, int(4_000_000 // max(len(d), 1)))           # banks per chunk: at most about 4 M pair-banks at once
+    for b0 in range(0, banks, step):
+        ph = phis[b0:b0 + step]
+        k = len(ph)
+        c, s = torch.cos(ph)[:, None], torch.sin(ph)[:, None]
+        ex = c * d[None, :, 0] - s * d[None, :, 1]
+        ey = s * d[None, :, 0] + c * d[None, :, 1]
+        sec = (torch.floor((torch.atan2(ey, ex) + math.pi) / (2 * math.pi) * 8).long()) % 8
+        cell = lc + sec                                                           # (k, m)
+        px = torch.floor(ex / PIX).long() + (1 << 19)
+        py = torch.floor(ey / PIX).long() + (1 << 19)
+        del ex, ey, sec
+        bank = torch.arange(k, device=device)[:, None].expand_as(cell)
+        grp = (li[None, :] * k + bank) * 32 + cell
+        key = torch.unique(((grp << 40) | (px << 20) | py).reshape(-1))
+        del grp, px, py, cell, bank
+        cnt = torch.bincount(key >> 40, minlength=n * k * 32).view(n, k, 32)
+        out[:, b0:b0 + k] = ((cnt >= 2).long() * w).sum(-1)
+    return out

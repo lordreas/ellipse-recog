@@ -389,6 +389,46 @@ Reading:
   query landmark is known exactly), and the code test into the write pass of the in-place lookup (a failing pair is
   never written; the examined pairs stay). Neither is built.
 
+### 4.2 The bounded lookup with and without the test (request of the lead, 2026-12-07; all queries; exclusive GPU lock)
+
+Bounded reference of `scale-lookup` (merged at 132609f): `member=65536+ccap=4096` on the 1.0 m grid
+(`--hash-radius 0.5`, run tag `_g05`). With the filter on, the lookup has no candidate cap; the cell cap bounds it
+(checked: the run passes `ccap` and the test radius to the lookup in both paths; the member room is set per variant).
+Frozen pairs: NCLT (27.75, 2) for n0526, KITTI (41.75, 25) for k13. ORACLE = the first stored group lies within 5 m of
+the truth (the definition of `scale_lookup/analyze.py true_rank`), counted among the positives (map entry within 5 m).
+
+| Query set | Step | Variant | found / near / wrong / distractor | ORACLE true place first | candidates (median) | kept (median) | ms median (p90) | query codes ms |
+|---|---|---|---|---|---|---|---|---|
+| n0526 (1,000) | 100 km | bounded reference | 676 / 0 / 0 / 0 | 753 of 901 | 874,546 | - | 17.0 (21.3) | - |
+| | | + type + code <= 21 | 686 / 1 / 0 / 0 | 801 of 901 | 874,546 | 8,730 | 17.7 (22.7) | 4.0 |
+| | | + code <= 24 | 704 / 1 / 0 / 0 | 796 of 901 | 874,546 | 40,500 | 18.2 (23.2) | 4.0 |
+| | own | bounded reference | 776 / 2 / 0 / 0 | 849 of 901 | 216,819 | - | 7.0 (9.6) | - |
+| | | + type + code <= 21 | 756 / 0 / **1** / 0 | 851 of 901 | 216,819 | 5,488 | 9.8 (13.7) | 4.0 |
+| | | + code <= 24 | 770 / 3 / **1** / 0 | 856 of 901 | 216,819 | 17,466 | 10.0 (14.0) | 4.0 |
+| k13 (1,000) | 100 km | bounded reference | 413 / 0 / 0 / 0 | 387 of 390 | 441,733 | - | 11.3 (15.3) | - |
+| | | + type + code <= 21 | 420 / 0 / 0 / 0 | 389 of 390 | 441,733 | 11,656 | 16.8 (20.5) | 7.3 |
+| | own | bounded reference | 435 / 0 / 0 / 0 | 390 of 390 | 24,228 | - | 4.2 (5.0) | - |
+| | | + type + code <= 21 | 436 / 0 / **1** / 0 | 390 of 390 | 24,228 | 2,276 | 11.1 (12.5) | 7.3 |
+
+STEPS_30_10
+
+Reading:
+- **On NCLT at 100 km the test brings back about half of the lost true places**: ORACLE true place first 753 of 901
+  (bounded reference) against 849 on the own map; with type + code 801, with code alone 796. Found with the frozen pair:
+  676 -> 686 (type + code) and 704 (code). No wrong place and no distractor answer at 100 km.
+- On KITTI at 100 km the bounded reference loses only 3 true places; the test recovers 2 (389 of 390) and finds 7
+  more (420 against 413).
+- **The frozen pairs are not safe with the test on**: on the own maps, type + code gives 1 wrong place on n0526 and 1
+  on k13, code <= 24 one on n0526 (the bounded reference gives 0). The test changes the vote groups and so the scores of
+  the test2 rule; the pairs were calibrated without it. A pair calibrated with the option on is needed before any test
+  run.
+- Time: the back-end becomes faster (kept candidates 8,730 of 874,546 on NCLT at 100 km), but the query codes
+  (PyTorch, 4.0 ms on NCLT, 7.3 ms on KITTI) cost about as much as the back-end saves at these bounded sizes: whole
+  call 17.7 against 17.0 ms on NCLT at 100 km, 16.8 against 11.3 ms on KITTI. A CUDA kernel for the codes (estimate
+  below 1 ms, not built) would make the option about as fast as the reference or faster.
+- Fix made for these runs: the GPU codes of a query with many landmarks ran out of the 4 GB GPU budget on NCLT; the
+  code computation now runs in chunks of banks (same codes; the tests pass).
+
 ## 5. Changes to the tuple hash and the engine (record)
 
 - Tuple hash (descriptor, radius, map triples, stop list): **no change**.
