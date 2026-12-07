@@ -494,6 +494,22 @@ def link_dir(wd: Path, ecfg, sel) -> Path:
     return lw
 
 
+def cmd_runs(a):
+    """Several steps in one process ('x100+10+30': one GPU lock for all; each map loaded and released in turn)."""
+    import copy
+    import gc
+    for st in a.step.split('+'):
+        b = copy.copy(a)
+        b.step = st
+        cmd_run(b)
+        gc.collect()
+        try:
+            import torch
+            torch.cuda.empty_cache()
+        except Exception:                                               # noqa: BLE001
+            pass
+
+
 def cmd_run(a):
     import torch
     global SCALE_STATS
@@ -726,7 +742,7 @@ def main():
                     help='map codes of the option attr_filter, <qset>_<step>.npz')
     ap.add_argument('--hash-radius', type=float, default=0.0)
     a = ap.parse_args()
-    {'prep': cmd_prep, 'maps': cmd_maps, 'objmaps': cmd_objmaps, 'run': cmd_run, 'eval': cmd_eval}[a.cmd](a)
+    {'prep': cmd_prep, 'maps': cmd_maps, 'objmaps': cmd_objmaps, 'run': cmd_runs, 'eval': cmd_eval}[a.cmd](a)
 
 
 if __name__ == '__main__':

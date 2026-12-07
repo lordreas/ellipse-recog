@@ -7,7 +7,20 @@ Branch `scale-lookup` (from `nclt-diagnosis`). Development data only. Code: [ben
 [lmrule_kernels.py](../src/ellipse_recog/gpu/lmrule_kernels.py). Outputs: `data/work/demos/scale_lookup/` (main
 checkout).
 
-@@ANSWER@@
+## Answer
+
+- **Cause of the growth.** The in-place lookup reads every map triple in the 32 cells (1.6 m) around each probe. The
+  probes per query are fixed (1,024 query triples, about 1,600 good orderings), but the cells fill linearly with the map:
+  at 100 km the median query reads 46 times (KITTI 13) and 23 times (NCLT) more map triples than at its own map, and the
+  lookup is 85-93% of the engine time. The later stages are bounded by the cap of 4 M candidates; that cap, not the
+  chance votes, is what loses the answers of U at 100 km (it drops the candidates of the query triples late in the list).
+- **Lever that works: a cap of map triples per lookup cell, read evenly spread (K = 8,192).** It bounds the reads per
+  probe independently of the map. @@ANSWER_NUMBERS@@
+- **What did not reach the target:** fixed budgets (rarest first, subsampling, small caps) lose answers at every size;
+  the anytime form and the smaller caps add single wrong places because the frozen count-rule pair has a margin of 2;
+  a smaller radius alone is still linear on the 1.6 m cells.
+- **Memory:** the 300 km map exceeded 10 GB because the count-rule grid held a dense table over the bounding box of the
+  joint map (+5.9 GB at 100 km). With occupied cells only (exact) the host peak at 100 km is 2.0 GB (was 7.4 GB).
 
 ## 1. Size bench (task 1)
 
@@ -160,7 +173,43 @@ median map tuples read per query. Reference U: k13 441 / 0 / 0 / 0 at the own ma
 - **Other levers found.** (1) The member room (`member_cap`, existing): 2.4-2.7 times faster at every size, same answers.
   (2) The candidate cap of 4 M is what loses answers at 100 km (section 2.2). (3) The count-rule grid (section 2.3).
 
-@@REST@@
+## 4. Time and found against map size (one table per variant)
+
+@@SIZE_TABLES@@
+
+## 5. Best design and the target (task 4)
+
+**Design to freeze: U + cell cap K = 8,192 (`engine.extra.cell_cap = 8192`) + member room 65,536.** Nothing else
+changes: the same map, hash radius 0.8 m, query triples, vote, list of 50 groups, count rule and frozen pair. One
+value for both data sets. Each probe reads at most 8,192 map triples per lookup cell, spread evenly over the cell, so the
+reads per query are bounded by the probes (fixed by the query) and K, not by the map.
+
+Why K = 8,192 and not less: at 100 km, K = 4,096 gives one wrong place (k13: a query 50 m from the map; test2 score
+43.25 against theta 41.75) and K = 2,048 one distractor answer (n0526); K = 8,192 gives none on both sets, at the own
+map, at 100 km and in the out-of-map run. The single wrong answers of the smaller caps sit just above theta: the frozen
+pair has a margin of 2 over the largest negative of its calibration, so any change of the votes can move one look-alike
+over it. This is a limit of the decision, not of the lookup; it is the reason to stay close to U's candidates (large K).
+
+@@TARGET@@
+
+## 6. Times under the exclusive GPU lock
+
+@@EXCL@@
+
+## 7. What failed, not done
+
+- **Fixed budgets (a, b, small K) lose answers at every size**, also at the own map, and the loss grows with the map
+  (n0526 at 3 x 10^7 map tuples: 775 own, 522 at 100 km). The votes are not as redundant as assumed: the true group has
+  2-5 times the votes of the best false group, not hundreds of times.
+- **The anytime form** finds the most answers at a low median time, but it adds single wrong places (three of its forms,
+  one wrong each), and its slow tail is U's time for every query that is not decided (out-of-map queries: all of them).
+- **A smaller radius on the 1.6 m cells with a cell cap** fails (the cap thins entries outside the smaller ball).
+- **The strongest-N corner cap and a shorter list** cost answers and save little time.
+- **Two-level vote (f)** not built (it does not touch the lookup).
+- **Not done:** the out-of-map run at 300 km (the union cache of a distractor-only 300 km map needs 23 GB more disk; the
+  cache budget is 60 GB); 500 km and more (32 GB of union cache on disk for 500 km); the 0.5 m grid at 300 km; a decision
+  with a margin that depends on the chance level of the map (follow-up 1 of docs/unified_method.md), which would remove
+  the single wrong answers of the smaller caps and of the anytime form.
 
 ## 8. Changes to the engine and the lookup (all options off by default)
 
