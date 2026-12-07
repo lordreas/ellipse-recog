@@ -515,6 +515,41 @@ Reading:
   the own map are no better (855 against 849 of 901). The crossing is between 30 and 100 km (707 against 712 at 30 km).
 - On KITTI rule A and the frozen pair accept the same queries with D2 (levels 48.0 / 25.1 against the pair 41.75 / 25).
 
+### 4.5 Query codes in a CUDA kernel; times of D2 (exclusive GPU lock, 400 queries)
+
+`codes_torch(..., kernel=True)` (`landmarks/shape_code.py`; `ours_gpu` option `attr_filter.kernel`, off by default;
+bench key `ck`): one CUDA block per landmark and bank turns the offsets, puts the distinct (cell, pixel) keys into a
+hash set in shared memory and counts them per cell. The ground grid and the landmark-point pairs stay in PyTorch.
+Same codes as the PyTorch path within the tolerance of the test (>= 99.5% equal, `tests/test_attr_filter.py`).
+
+Stages (median ms): query codes, lookup, candidate test, rest (fits, votes, groups, count rule, transfer). D2 = member
+room + 1.0 m grid + cell cap 16,384 + code <= 24; bounded reference = member room + 1.0 m grid + cell cap 4,096 (no
+test).
+
+| Query set | Step | Variant | whole call median (p90) | query codes | lookup | test | rest | candidates | kept |
+|---|---|---|---|---|---|---|---|---|---|
+| n0526 | 100 km | D2, codes in the CUDA kernel | 33.4 (46.8) | 3.2 | 25.8 | 0.3 | 4.0 | 2,246,244 | 94,806 |
+| | | D2, codes in PyTorch | 34.9 (49.5) | 4.2 | 26.0 | 0.4 | 4.1 | 2,246,244 | 94,806 |
+| | | bounded reference | 17.3 (21.4) | - | 10.6 | - | 6.7 | 870,402 | - |
+| | own | D2, CUDA kernel | 9.5 (13.4) | 3.2 | 2.8 | 0.1 | 3.2 | 220,665 | 17,938 |
+| | | D2, PyTorch | 10.5 (15.7) | 4.1 | 2.8 | 0.1 | 3.2 | 220,665 | 17,938 |
+| | | bounded reference | 7.0 (9.6) | - | 2.6 | - | 4.3 | 215,192 | - |
+| k13 | 100 km | D2, CUDA kernel | 19.4 (28.9) | 4.4 | 10.7 | 0.2 | 4.2 | 756,018 | 88,008 |
+| | | D2, PyTorch | 22.8 (32.4) | 7.4 | 10.6 | 0.2 | 4.2 | 756,018 | 88,008 |
+| | | bounded reference | 11.3 (15.2) | - | 5.9 | - | 5.3 | 442,180 | - |
+| | own | D2, CUDA kernel | 8.4 (9.3) | 4.4 | 0.7 | 0.1 | 3.2 | 23,690 | 9,028 |
+| | | D2, PyTorch | 11.5 (12.8) | 7.4 | 0.8 | 0.1 | 3.1 | 23,690 | 9,028 |
+| | | bounded reference | 4.2 (5.0) | - | 0.7 | - | 3.4 | 23,690 | - |
+
+Reading:
+- The kernel takes 1-3 ms off the query codes (4.2 -> 3.2 ms on NCLT, 7.4 -> 4.4 ms on KITTI), not the 10 times of my
+  estimate: the rest of the 3-4 ms is the ground grid and the landmark-point pairs in PyTorch (nine searches, each with
+  a wait for the host). Moving these into the kernel is the next step (estimate: about 1 ms in all; not built).
+- The cost of D2 is the deeper read: the lookup of the cell cap 16,384 takes 25.8 ms against 10.6 ms at 4,096 on NCLT
+  at 100 km. The test itself costs 0.1-0.4 ms, and the rest falls (4.0 against 6.7 ms) because 1 in 24 candidates is
+  kept. D2 at 100 km: 33 ms on NCLT, 19 ms on KITTI, about twice the bounded reference, for 56 more found answers on
+  NCLT under rule A (section 4.4).
+
 ## 5. Changes to the tuple hash and the engine (record)
 
 - Tuple hash (descriptor, radius, map triples, stop list): **no change**.
@@ -534,7 +569,7 @@ Reading:
   chance.
 - The attribute factors of KITTI 13 are the smallest because its map is 0.6 km long (chance candidates at the same
   place); on the joint maps the measured code factor (13.8 at 100 km) is in the range of NCLT and MulRan.
-- Query codes are computed in PyTorch (10.7 ms per query); a CUDA kernel is estimated at about 1 ms (not built).
+- Query codes: PyTorch 4-11 ms per query, with the CUDA kernel of the bank part 3.2-4.4 ms (section 4.5).
 - The wall-edge GPU times (94-136 ms) were measured with other agents on the GPU, PyTorch with Python loops.
 - MulRan across sessions (Riverside01 -> 03) could not be labelled (the stored ground truth of the two sessions does
   not align); Riverside03 alone was used.
