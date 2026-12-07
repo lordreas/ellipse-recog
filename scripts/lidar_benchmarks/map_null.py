@@ -39,11 +39,16 @@ SPIRES_KEYS = {s: f'{s}-objects+topview@r03-v5sub' for s in ('christ-church', 'k
 
 # ---- maps (keys of the map-only files) -----------------------------------------------------------------------------
 SRC = OUT / 'src'    # map-only files of maps rebuilt here (test block maps, joint maps); same format as place_bg
+SRC_ACC = OUT / 'src_acc'   # map-only files with accumulated views (section 11)
+
+
+MODE = {'acc': False}   # True: the accumulated map-only step (section 11); own files and caches
 
 
 def src(data, key):
-    """The map-only file of a map: place_bg (development maps) or map_null/src (maps of the test and size runs)."""
-    for r in (BG, SRC):
+    """The map-only file of a map: place_bg (development maps) or map_null/src (maps of the test and size runs);
+    accumulated views: map_null/src_acc only."""
+    for r in ((SRC_ACC,) if MODE['acc'] else (BG, SRC)):
         if (r / data / f'{key}.npz').exists():
             return r / data / f'{key}.npz'
     return None
@@ -116,6 +121,12 @@ def groups(data):
 _BG = {}
 
 
+def set_acc(on=True):
+    MODE['acc'] = on
+    groups.cache_clear()
+    _LCK.clear()
+
+
 def file_rule(z, drop=DROP, top=TOP):
     """The rule on every view of one place_bg file, as on a query outside the map: the first `top` hypotheses farther
     than `drop` from the view. Returns best count, lead over the best other place (> 5 m from the pick), distance of
@@ -140,7 +151,7 @@ def file_rule(z, drop=DROP, top=TOP):
 
 def file_rule_cached(data, k, drop=DROP, top=TOP):
     """file_rule of one map-only file, cached (block maps share the files of the earlier blocks)."""
-    c = OUT / 'rule' / data / f'{k}_d{int(drop)}_t{top}.npz'
+    c = OUT / ('rule_acc' if MODE['acc'] else 'rule') / data / f'{k}_d{int(drop)}_t{top}.npz'
     if not c.exists():
         z = np.load(src(data, k))
         r = file_rule(z, drop, top)
@@ -155,10 +166,10 @@ def bg(data, key, drop=DROP, top=TOP):
     """Map-only background of map `key`: the rule simulated on the views of the map and of the earlier maps of its
     group (each view ran once, on the first map of the group that holds it). Arrays per view: best, lead, n, dpick,
     self (count at the view's own place), K (keyframes of the map the view ran on), last (view of this map)."""
-    ck = (data, key, drop, top)
+    ck = (data, key, drop, top, MODE['acc'])
     if ck in _BG:
         return _BG[ck]
-    cache = OUT / 'bg' / data / f'{key}_d{int(drop)}_t{top}.npz'
+    cache = OUT / ('bg_acc' if MODE['acc'] else 'bg') / data / f'{key}_d{int(drop)}_t{top}.npz'
     g = next(g for g in groups(data) if key in g)
     if not cache.exists():
         cache.parent.mkdir(parents=True, exist_ok=True)
@@ -272,6 +283,103 @@ def frames():
         f['n'] = f['n'].astype(float)
         f['mkey'] = [None if (k is None or isinstance(k, float)) else str(k) for k in f['mkey']]
     return out
+
+
+OWN_ACC = {'kitti': (2.0, 40.0), 'mulran_lc': (56.125, 25.0), 'mulran_xs': (118.25, 60.0), 'nclt': (31.25, 20.0)}
+
+
+def frames_acc():
+    """Development rows of the accumulation row (ours_ua) with the map key of every query (reads the ground truth)."""
+    import lc_eval as LE
+    import u_eval as U
+    import xs as X
+    import xs_eval as XE
+    import lc as L
+    out = {}
+    for name in ('kitti', 'mulran'):
+        D = Dm.dataset(name)
+        root = L.out_root(name)
+        parts = []
+        for s in LE.dev_seqs(D):
+            bk = dict(lc_keys(D, s, check=False))
+            d = LE.score_rows(D, LE.load(root, 'ours_ua', s, 'lc', 'main'))
+            f = U._frame_rows(d, LE.classes(d), 'lc', float(d['R'].iloc[0]))
+            f['mkey'] = [bk.get(int(b)) for b in d['block']]
+            f['seq'] = s
+            parts.append(f)
+            c = LE.score_rows(D, LE.control_run(D, root, 'ours_ua', s), 'main')
+            f = U._frame_rows(c, LE.classes(c), 'control')
+            f['mkey'] = [last_key(D, mq) for mq in c['map']] if name == 'kitti' else [f'ours_u_{mq}' for mq in c['map']]
+            f['seq'] = s
+            parts.append(f)
+        if name == 'mulran':
+            d = XE.score_rows(D, XE.load(X.out_root('mulran'), 'ours_ua', 'Riverside03', 'own'))
+            f = U._frame_rows(d, XE.classes(d, None), 'xs')
+            f['mkey'], f['seq'] = 'ours_u_Riverside01', 'Riverside03'
+            parts.append(f)
+        out[name] = pd.concat(parts, ignore_index=True)
+    D = Dm.dataset('nclt')
+    parts = []
+    for s in D.DEV:
+        for kind in ('own', 'control'):
+            d = XE.score_rows(D, XE.load(X.out_root('nclt'), 'ours_ua', s, kind))
+            f = U._frame_rows(d, XE.classes(d, None), 'xs' if kind == 'own' else 'control')
+            f['mkey'] = 'lm_test2' if kind == 'own' else 'control_kitti00_lm_test2'
+            f['seq'] = s
+            parts.append(f)
+    out['nclt'] = pd.concat(parts, ignore_index=True)
+    for f in out.values():
+        f['mkey'] = [None if (k is None or isinstance(k, float)) else str(k) for k in f['mkey']]
+    return out
+
+
+def acc_sets(fr):
+    """Development sets of the accumulation row: KITTI, MulRan loop closure (with control), MulRan across sessions
+    (with control), NCLT."""
+    m = fr['mulran']
+    return {'kitti': fr['kitti'], 'mulran_lc': m[m['part'] != 'xs'].reset_index(drop=True),
+            'mulran_xs': m[m['part'] != 'lc'].reset_index(drop=True), 'nclt': fr['nclt']}
+
+
+def cmd_accdev(a):
+    set_acc(True)
+    p = OUT / 'frames_acc.pkl'
+    if not p.exists():
+        pickle.dump(frames_acc(), open(p, 'wb'))
+    fr = pickle.load(open(p, 'rb'))
+    sets = acc_sets(fr)
+    res = dict(sets={}, lodo={})
+    data_of = {'kitti': 'kitti', 'mulran_lc': 'mulran', 'mulran_xs': 'mulran', 'nclt': 'nclt'}
+    for k, f in sets.items():
+        missing = sorted(set(f['mkey'].dropna()) - {x for g in groups(data_of[k]) for x in g})
+        res.setdefault('maps_without_file', {})[k] = missing          # block maps without tuples (.empty): no answer
+        f.loc[f['mkey'].isin(missing), 'mkey'] = None
+        f['S'], f['G'] = null_scores(data_of[k], f)
+        f['W'] = np.minimum(f['S'], f['G'])
+        neg = f['lab'].isin(['wrong', 'control'])
+        o = evaluate(f, 3.0, 3.0, 'S', 'G')
+        bad = f[neg & (f['S'] >= 3) & (f['G'] >= 3)]
+        res['sets'][k] = dict(map_rule=short(o), own_pair=OWN_ACC[k], own=short(evaluate(f, *OWN_ACC[k])),
+                              max_neg=round(float(f.loc[neg, 'W'].max()), 3),
+                              r100_map=r100(f, f['W'].to_numpy()),
+                              r100_own=r100(f, np.where(f['g'] >= OWN_ACC[k][1], f['s'], -np.inf)),
+                              failures=[dict(seq=str(r['seq']), part=r['part'], lab=r['lab'], te=float(r['te']),
+                                             s=float(r['s']), g=float(r['g']), S=float(r['S']), G=float(r['G']),
+                                             mkey=r['mkey']) for _, r in bad.iterrows()])
+        print(k, json.dumps(res['sets'][k], default=float), flush=True)
+    xs = sets['mulran_xs']
+    folds = {'KITTI': sets['kitti'], 'MulRan': pd.concat([sets['mulran_lc'], xs[xs['part'] == 'xs']], ignore_index=True),
+             'NCLT': sets['nclt']}
+    for k, f in folds.items():
+        rest = pd.concat([x for kk, x in folds.items() if kk != k], ignore_index=True)
+        a1 = cal_one(rest)
+        o = evaluate(f, a1, a1, 'S', 'G')
+        a0 = cal_one(rest, 1e-9)
+        o0 = evaluate(f, a0, a0, 'S', 'G')
+        res['lodo'][k] = dict(a=a1, result=short(o), passed=o['wrong'] == 0 and o['control'] == 0,
+                              a_nomargin=a0, result_nomargin=short(o0))
+        print('lodo', k, json.dumps(res['lodo'][k], default=float), flush=True)
+    (OUT / 'accdev.json').write_text(json.dumps(res, indent=1, default=float))
 
 
 def load_frames():
@@ -537,7 +645,24 @@ def cmd_levels(a):
     print(json.dumps(res, indent=1))
 
 
-def run_views(m, wd, out, start=0, sel=None, tag=''):
+ACC_STEP, ACC_LMAX, ACC_CAP, ACC_MAXQ = 10.0, 60.0, 64, 2000     # lc.Accum (docs/unified_method.md section B)
+
+
+def acc_views(kf_pos, j):
+    """Map keyframes at 10, 20, ..., 60 m of path before keyframe j (lc.Accum.views on the map keyframes)."""
+    path = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(kf_pos, axis=0), axis=1))]
+    out, mark = [], ACC_STEP
+    for k in range(j - 1, -1, -1):
+        d = path[j] - path[k]
+        if d > ACC_LMAX + 1e-9:
+            break
+        if d >= mark:
+            out.append(k)
+            mark += ACC_STEP
+    return out
+
+
+def run_views(m, wd, out, start=0, sel=None, tag='', accum=False):
     """The map-only step on the map in `wd` (loaded in m): views `start`.. (or the indices `sel`) as queries; writes
     `out` in the place_bg format. Returns (views run, seconds)."""
     import time
@@ -547,20 +672,40 @@ def run_views(m, wd, out, start=0, sel=None, tag=''):
     kind = 'objects_topview'
     rows = []
     t1 = time.perf_counter()
+    kfp = z['keyframes'][:, :3, 3]
     for j in (range(start, len(V)) if sel is None else sel):
         idx, T = V[j]
         if len(idx) < 10:
             continue
-        x = (z['xyz'][idx].astype(np.float64) - T[:3, 3]) @ T[:3, :3]
-        tg = z['tag'][idx].astype(np.int8) if 'tag' in z.files else None
-        lm = Landmarks(x.astype(np.float32), z['saliency'][idx].astype(np.float32), z['size'][idx].astype(np.float32),
-                       {}, kind, 0.0, tg)
+        parts = [idx]
+        if accum:                     # earlier views: objects and the 64 strongest corners; at most 2,000 landmarks
+            for k in acc_views(kfp, j):
+                ik = V[k][0]
+                if 'tag' in z.files:
+                    tk = z['tag'][ik]
+                    c = ik[tk == 1]
+                    c = c[np.argsort(-z['saliency'][c], kind='stable')[:ACC_CAP]]
+                    ik = np.sort(np.r_[ik[tk != 1], c])
+                if sum(len(q) for q in parts) + len(ik) > ACC_MAXQ:
+                    break
+                if len(ik):
+                    parts.append(ik)
+        allidx = np.concatenate(parts)
+        x = (z['xyz'][allidx].astype(np.float64) - T[:3, 3]) @ T[:3, :3]
+        tg = z['tag'][allidx].astype(np.int8) if 'tag' in z.files else None
+        lm = Landmarks(x.astype(np.float32), z['saliency'][allidx].astype(np.float32),
+                       z['size'][allidx].astype(np.float32), {}, kind, 0.0, tg)
         m._frame_uid = f'mn_{tag}_{wd.parent.name}_{j}'
-        d = m._localize_vote(x, lm, {}).debug
+        ends = np.cumsum([len(q) for q in parts])
+        m.query_views = [(int(e - len(q)), int(e)) for q, e in zip(parts, ends)] if len(parts) > 1 else None
+        try:
+            d = m._localize_vote(x, lm, {}).debug
+        finally:
+            m.query_views = None
         if 'lm_score' not in d:
             continue
         sc, t = np.asarray(d['lm_score'], float), np.asarray(d['lm_t'], float).reshape(-1, 3)
-        rows.append(dict(view=j, n=len(idx), pos=T[:3, 3].copy(), score=sc, t=t))
+        rows.append(dict(view=j, n=len(allidx), pos=T[:3, 3].copy(), score=sc, t=t))
     dt = time.perf_counter() - t1
     k = 50
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -769,6 +914,31 @@ def cmd_sizeA(a):
     (OUT / 'sizeA.json').write_text(json.dumps(res, indent=1))
 
 
+FIXED_MAPS = {
+    ('nclt', 'lm_test2'): Dm.OUT / 'nclt_diag' / 'lm_test2' / 'map',
+    ('nclt', 'control_kitti00_lm_test2'): Dm.OUT / 'nclt_diag' / 'lm_test2' / 'control_kitti00_lm_test2' / 'map',
+    ('mulran', 'ours_u_Riverside01'): Dm.OUT / 'mulran_xs' / 'maps' / 'ours_u' / 'ours_u_Riverside01' / 'map',
+    ('mulran', 'ours_u_DCC01'): Dm.OUT / 'mulran_xs' / 'maps' / 'ours_u' / 'ours_u_DCC01' / 'map',
+    **{('kitti', f'kgl_u_{q}'): Dm.OUT.parent / 'kitti_baselines' / 'sem' / 'maps' / 'ours_u' / f'u_{q}' / 'map'
+       for q in ('00', '02', '05', '06', '08')}}
+
+
+def cmd_accstep(a):
+    """Map-only step with accumulated views (section 11) on a map that exists (all views)."""
+    import time
+    import lc as L
+    wd = FIXED_MAPS[(a.data, a.key)]
+    out = SRC_ACC / a.data / f'{a.key}.npz'
+    if out.exists():
+        return
+    lcm = L.unified('ours_ua', a.data)
+    lcm.m.lmrule['top'] = 50
+    t0 = time.perf_counter()
+    lcm.load(wd)
+    nrun, dt = run_views(lcm.m, wd, out, tag='acc', accum=True)
+    print(f'acc {a.data} {a.key}: {nrun} views in {dt:.1f} s (load {time.perf_counter() - t0 - dt:.1f} s)', flush=True)
+
+
 def cmd_mapstep(a):
     """Loop closure (test): rebuild each block map of a drive, run the map-only step on its new views, delete the
     block map and its engine cache again (the statistics files stay)."""
@@ -779,6 +949,7 @@ def cmd_mapstep(a):
     root = OUT / 'lc_rebuild' / a.data
     lcm = L.unified('ours_u', a.data)
     lcm.m.lmrule['top'] = 50
+    dst = SRC_ACC if a.acc else SRC
     log, prev, done = [], None, 0
     for b in range((D.n(a.seq) + L.BLOCK - 1) // L.BLOCK):
         key = f'ours_u_{a.seq}_b{b:03d}'
@@ -788,13 +959,13 @@ def cmd_mapstep(a):
             prev = r
             continue
         prev = r
-        f = SRC / a.data / f'{key}.npz'
+        f = dst / a.data / f'{key}.npz'
         if f.exists():
             done = int(np.load(f)['n_views'])
         else:
             t0 = time.perf_counter()
             lcm.load(wd)
-            nrun, dt = run_views(lcm.m, wd, f, done, tag=a.data)
+            nrun, dt = run_views(lcm.m, wd, f, done, tag=a.data, accum=a.acc)
             log.append(dict(map=key, keyframes=nkf, run=nrun, build_s=cost[0]['build_s'] if cost else None,
                             load_s=time.perf_counter() - t0 - dt, query_s=dt))
             print(f'{key}: {nkf} keyframes, {nrun} views in {dt:.1f} s', flush=True)
@@ -802,7 +973,7 @@ def cmd_mapstep(a):
         for c in (root / 'maps' / 'demos' / 'boreas' / 'engine').glob(f'{wd.parent.name}-*'):
             c.unlink()
         shutil.rmtree(wd.parent)
-    p = OUT / f'mapstep_cost_{a.data}.json'
+    p = OUT / f'mapstep_cost_{a.data}{"_acc" if a.acc else ""}.json'
     old = json.loads(p.read_text()) if p.exists() else []
     p.write_text(json.dumps(old + log, indent=1))
 
@@ -1043,6 +1214,11 @@ def main():
     b = sp.add_parser('mapstep')
     b.add_argument('--data', required=True, choices=('kitti', 'mulran'))
     b.add_argument('--seq', required=True)
+    b.add_argument('--acc', action='store_true')
+    sp.add_parser('accdev')
+    b = sp.add_parser('accstep')
+    b.add_argument('--data', required=True)
+    b.add_argument('--key', required=True)
     b = sp.add_parser('sizestep')
     b.add_argument('--qset', required=True, choices=tuple(MS_DATA))
     b.add_argument('--step', required=True, choices=('own', '10', '30', '100'))
@@ -1062,7 +1238,7 @@ def main():
     b = sp.add_parser('test')
     b.add_argument('--bench', required=True, help='kgl, klc, mlc, mxs, nclt (comma list)')
     a = ap.parse_args()
-    {'frames': cmd_frames, 'report': cmd_eval, 'diag': cmd_diag, 'levels': cmd_levels, 'mapstep': cmd_mapstep, 'test': cmd_test, 'sizestep': cmd_sizestep, 'size': cmd_size, 'kglstep': cmd_kglstep, 'slstep': cmd_slstep, 'slrule': cmd_slrule, 'sizeA': cmd_sizeA}[a.cmd](a)
+    {'frames': cmd_frames, 'report': cmd_eval, 'diag': cmd_diag, 'levels': cmd_levels, 'mapstep': cmd_mapstep, 'test': cmd_test, 'sizestep': cmd_sizestep, 'size': cmd_size, 'kglstep': cmd_kglstep, 'slstep': cmd_slstep, 'slrule': cmd_slrule, 'sizeA': cmd_sizeA, 'accstep': cmd_accstep, 'accdev': cmd_accdev}[a.cmd](a)
 
 
 if __name__ == '__main__':

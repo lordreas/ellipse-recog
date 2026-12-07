@@ -405,3 +405,59 @@ pair has 1 wrong place there), 0 (r 0.5); n0526 -11 (U, -1.8%), -24 (bounded, -3
 KITTI 00 -4, DCC02 -1 found (+4 near), NCLT -7 (the pair has 1 distractor answer there). A case rule A does not
 cover: distractor parts of the same kind as the own map (the block maps of section 2 showed the level rising with
 the size of a map of one drive); there the own-map level can be too low, and rule B would be the safe form.
+
+## 11. Accumulation row under the map-null rule (2026-12-07; development only, stopped before the test sets)
+
+Step 1, map-only step with accumulated views (as section 9, no new free value): for map keyframe j, its map landmarks
+plus those of the map keyframes at 10, 20, ..., 60 m of path before j (`lc.Accum` rules on the map keyframes: objects
+and the 64 strongest corners of each earlier view, at most 2,000 landmarks, nearer views first), in the frame of j,
+voted with `query_views` (engine option of U). Then the frozen form unchanged: 30 m, first 5 hypotheses, tail model,
+1e-3 on count and on lead, fewer than 20 views = no answer. The same landmark of the map seen from two keyframes enters
+twice (as the same object detected in two scans of a real accumulated query). Code: `map_null.py accstep` (maps on
+disk), `mapstep --acc` (block maps rebuilt and deleted again), `accdev` (evaluation). Files: `map_null/src_acc/`.
+
+- Development maps: KITTI loop-closure block maps of 07, 09, 13, 15, 16, 18, 03, 04, 10 (rebuilt); MulRan Riverside03
+  block maps (rebuilt; block map b009 has no map tuples: no answer, as in the run); Riverside01 and DCC01; NCLT
+  2012-01-15 and the control map. Time (shared GPU): about 0.2-0.3 s per view (Riverside01 2,338 views in 661 s,
+  NCLT 3,549 views in 849 s); KITTI and Riverside03 block maps 66 minutes with the builds.
+- Oxford Spires is left out: its TLS map has no drive order, so the earlier views of a keyframe are not defined.
+- Judged on the stored development runs of `ours_ua` (count and lead of every query). Own pairs of the accumulation
+  row (frozen 2026-12-04): KITTI (2.0, 40), MulRan loop closure (56.125, 25), MulRan across sessions (118.25, 60),
+  NCLT (31.25, 20). MulRan sets include the Riverside03 control queries (DCC01 map).
+
+Form (1) "place / pose of positives (W)"; form (2) "found / near / wrong, c = control answers"; recall at 100%
+precision (a / b) %.
+
+| Rule | KITTI | MulRan loop closure | MulRan across sessions | NCLT |
+|---|---|---|---|---|
+| Accumulation, map-null rule (1e-3) | 1,331 / 1,331 (0); 1,931 / 0 / **1**, c 0; 99.9 / 14.0 | 1,662 / 1,659 (1); 1,861 / 4 / 0, c 0; 72.9 / 39.4 | 0 / 0 (46); 1,081 / 491 / 0, c 0; 0.0 / 31.5 | 8,332 / 8,176 (1); 8,512 / 167 / 0, c 0; 83.6 / 83.8 |
+| Accumulation, own pair | 1,331 / 1,331 (0); 1,949 / 0 / 0, c 0; 99.9 / 14.2 | 1,902 / 1,892 (11); 2,228 / 21 / 0, c **3**; 74.4 / 41.4 | 3 / 3 (72); 1,645 / 1,121 / 0, c 0; 0.0 / 31.5 | 9,044 / 8,830 (1); 9,297 / 234 / 0, c 0; 84.4 / 84.5 |
+| Largest min(S, G) of the negatives | 3.31 | 1.99 | 2.06 | 2.05 |
+
+**The case that stops the step.** KITTI 10 (a negative sequence: no revisit), block map b004, answer 294 m from the
+truth: count s = 52.1, lead g = 23.0, S = 3.57, G = 3.31 (level of that map: theta 46.0, delta 20.8; 95 views, m = 10).
+The level was not changed; no freeze commit was made for the accumulation row, and no test set was judged. The
+map-only steps of the test maps that had started were stopped (no test query was read).
+
+Leave-one-data-set-out of the level (margin 0.3, as section 4; MulRan = loop closure and across sessions together):
+
+| Fold | a from the other two | Result (form 2) |
+|---|---|---|
+| KITTI | 2.36 | 1,966 / 0 / **13**, c 0 (fail; 30 wrong without the margin) |
+| MulRan | 3.61 | 2,085 / 196 / 0, c 0 |
+| NCLT | 3.61 | 7,734 / 125 / 0, c 0 |
+
+Reading:
+- As for the single view (section 2), the KITTI negatives that come close to the level are in the small first block
+  maps: in maps with fewer than 100 views, 21 negatives have min(S, G) > 2 (of 2,216), against 4 of 4,805 in maps with
+  more than 300 views. The accumulated views of a small map give a lower lead level than the single views of the same
+  map (KITTI 10 b004: delta 20.8 against 27.8); the views have fewer landmarks than the queries (median 735 against
+  1,029), because a map view carries the merged map landmarks and a real accumulated query carries the detections of
+  every scan.
+- On MulRan and NCLT the map-null rule is safe at 1e-3 with a margin (largest negative 1.99-2.06), but finds fewer
+  than the own pairs: MulRan loop closure 1,861 against 2,228 (the pair has 3 control answers), across sessions 1,081
+  against 1,645, NCLT 8,512 against 9,297.
+- What would let the row pass is not decided here: a stricter level for all sets (KITTI needs a >= 3.31 on both, eps
+  about 5e-4), a minimum number of views per map higher than 20 for the accumulated statistics, or the single-view
+  statistics for the first block maps. Each of these is a new free value or a change of the frozen form; the lead
+  decides.
