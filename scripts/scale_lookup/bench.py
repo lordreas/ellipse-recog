@@ -515,26 +515,37 @@ def link_dir(wd: Path, ecfg, sel) -> Path:
 D1 = dict(cell_cap=4096)                      # design D1 (docs/scale_lookup.md section 5): with member_cap 65536
 
 
+# designs of the map-only step: name -> (cell cap, lookup option or None)
+NULL_DESIGNS = {'D1': (4096, None), 'sub256': (256, 'inplace:fmt=f32,sub=1'), 'sub512': (512, 'inplace:fmt=f32,sub=1')}
+
+
 def cmd_nullstat(a):
     """Map-only step of rule A (docs/map_null.md section 10: all views of the own map, 30 m exclusion in the rule) on the
-    own map of a query set with design D1; reuses map_null.run_views. Output: OUT/null/<qset>_D1.npz."""
+    own map of a query set with a design (`--design`: D1, or the sub-cell order with stored descriptors and the cap per
+    sub-cell, sub256 / sub512; member room 65,536); reuses map_null.run_views. Output: OUT/null/<qset>_<design>.npz."""
     import time
     sys.path.insert(0, str(REPO / 'scripts' / 'spires'))
     import map_null as MN
-    out = OUT / 'null' / f'{a.qset}_D1.npz'
+    ccap, lookup = NULL_DESIGNS[a.design]
+    out = OUT / 'null' / f'{a.qset}_{a.design}.npz'
     if out.exists():
         print(f'{out} exists')
         return
     m = method(a.qset)
     m.m.lmrule['top'] = 50
+    if lookup:
+        m.m.params['gpu']['lookup'] = lookup
     wd = own_dir(a.qset)
+    if lookup and MS in wd.parents:
+        wd = link_dir(wd, m.m.ecfg, m.m._map_select())
     t0 = time.perf_counter()
     m.load(wd)
     be = m.m.backend
     be.member_cap = 65536
-    be.opt.update(D1)
-    nrun, dt = MN.run_views(m.m, wd, out, tag='slD1')
-    print(f'{a.qset} D1 own map: {nrun} views in {dt:.1f} s (load {time.perf_counter() - t0 - dt:.1f} s)', flush=True)
+    be.opt.update(cell_cap=ccap)
+    nrun, dt = MN.run_views(m.m, wd, out, tag=f'sl{a.design}')
+    print(f'{a.qset} {a.design} own map: {nrun} views in {dt:.1f} s (load {time.perf_counter() - t0 - dt:.1f} s)',
+          flush=True)
 
 
 def cmd_runs(a):
@@ -784,6 +795,7 @@ def main():
     ap.add_argument('--codes', default=str(Dm.MAIN / 'data' / 'work' / 'demos' / 'selectivity' / 'bench_codes'),
                     help='map codes of the option attr_filter, <qset>_<step>.npz')
     ap.add_argument('--hash-radius', type=float, default=0.0)
+    ap.add_argument('--design', default='D1', help='nullstat: D1, sub256, sub512')
     a = ap.parse_args()
     {'prep': cmd_prep, 'maps': cmd_maps, 'objmaps': cmd_objmaps, 'run': cmd_runs, 'eval': cmd_eval, 'nullstat': cmd_nullstat}[a.cmd](a)
 

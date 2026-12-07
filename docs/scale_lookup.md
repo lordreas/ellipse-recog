@@ -739,3 +739,72 @@ member room.** Against D1 on development data: more answers at every step on NCL
 KITTI 13, a third of the reads and 0.4-0.6 times the time (exclusive lock); the cost is GPU memory (36 instead of 12
 bytes per map triple) and the 2 single wrong places of the KITTI 13 look-alike stretch at 100 km (a decision issue
 shared by every variant that changes the votes there). K_s = 512 is the alternative with the most answers.
+
+### 11.1 Rule A on D1 and the sub-cell designs (lead's closing task, 2026-12-07)
+
+Rule A (docs/map_null.md section 10): the frozen tail model, level 1e-3 on the count and on the lead, statistics of the
+OWN map computed with the design itself (map-only step, all views, 30 m exclusion), never refitted on a joint map;
+beside it the frozen pair of U. `bench.py nullstat --design D1 | sub256 | sub512` computes the statistics
+(`sub_ruleA.sh`); `sub_rule.py` applies both rules to the stored runs. Cells: found / near / wrong / distractor;
+x100: out-of-map answers. Exclusive times (400 queries) where they were measured; GPU memory of the map as loaded
+(resident, GB; the sub-cell rows hold the stored descriptors: 36 bytes per map triple against 12).
+
+| set | design | rule | own | 10 km | 30 km | 100 km | 300 km | x100 |
+|---|---|---|---|---|---|---|---|---|
+| k13 | D1 (K 4,096 per cell) | frozen pair | 443/0/0/0 | 429/0/0/0 | 428/0/0/0 | 418/0/1/0 | - | 0 out-of-map |
+| k13 | D1 (K 4,096 per cell) | rule A | 443/0/0/0 | 426/0/0/0 | 427/0/0/0 | 416/0/0/0 | - | 0 out-of-map |
+| k13 | D1 (K 4,096 per cell) | exclusive ms median / p90 | 6.5 / 9.0 | - | - | 18.9 / 21.7 | - | - |
+| k13 | D1 (K 4,096 per cell) | GPU map GB (resident) | 0.02 | 0.36 | 0.34 | 1.12 | - | 1.11 |
+| k13 | sub-cells K_s 256 | frozen pair | 444/0/0/0 | - | - | 420/0/2/0 | - | 0 out-of-map |
+| k13 | sub-cells K_s 256 | rule A | 444/0/0/0 | - | - | 418/0/0/0 | - | 0 out-of-map |
+| k13 | sub-cells K_s 256 | exclusive ms median / p90 | 4.8 / 5.5 | - | - | 9.4 / 11.0 | - | - |
+| k13 | sub-cells K_s 256 | GPU map GB (resident) | 0.05 | - | - | 3.20 | - | 3.16 |
+| k13 | sub-cells K_s 512 | frozen pair | 442/0/0/0 | - | - | 417/0/0/0 | - | 0 out-of-map |
+| k13 | sub-cells K_s 512 | rule A | 442/0/0/0 | - | - | 415/0/0/0 | - | 0 out-of-map |
+| k13 | sub-cells K_s 512 | exclusive ms median / p90 | 4.8 / 5.7 | - | - | 12.3 / 15.8 | - | - |
+| k13 | sub-cells K_s 512 | GPU map GB (resident) | 0.05 | - | - | 3.20 | - | 3.16 |
+| n0526 | D1 (K 4,096 per cell) | frozen pair | 793/2/0/0 | 778/2/0/0 | 738/2/0/0 | 663/0/0/0 | 569/0/0/0 | 0 out-of-map |
+| n0526 | D1 (K 4,096 per cell) | rule A | 762/0/0/0 | 749/1/0/0 | 712/2/0/0 | 639/0/0/0 | 549/0/0/0 | 0 out-of-map |
+| n0526 | D1 (K 4,096 per cell) | exclusive ms median / p90 | 14.2 / 19.5 | - | - | 22.6 / 25.9 | 37.5 / 42.1 | - |
+| n0526 | D1 (K 4,096 per cell) | GPU map GB (resident) | 0.06 | 0.83 | 0.48 | 1.58 | 4.60 | 1.52 |
+| n0526 | sub-cells K_s 256 | frozen pair | 790/2/0/0 | - | - | 701/0/0/0 | 621/0/0/0 | 0 out-of-map |
+| n0526 | sub-cells K_s 256 | rule A | 778/0/0/0 | - | - | 691/0/0/0 | 616/0/0/0 | 0 out-of-map |
+| n0526 | sub-cells K_s 256 | exclusive ms median / p90 | 6.9 / 8.6 | - | - | 12.8 / 15.1 | 15.3 / 18.0 | - |
+| n0526 | sub-cells K_s 256 | GPU map GB (resident) | 0.18 | - | - | 4.52 | 13.14 | 4.35 |
+| n0526 | sub-cells K_s 512 | frozen pair | 795/1/0/0 | - | - | 714/1/0/0 | 658/1/0/1 | 1 out-of-map |
+| n0526 | sub-cells K_s 512 | rule A | 778/1/0/0 | - | - | 704/0/0/0 | 642/1/0/0 | 0 out-of-map |
+| n0526 | sub-cells K_s 512 | exclusive ms median / p90 | 8.0 / 10.9 | - | - | 19.3 / 23.8 | 24.3 / 27.7 | - |
+| n0526 | sub-cells K_s 512 | GPU map GB (resident) | 0.18 | - | - | 4.52 | 13.14 | 4.35 |
+
+Statistics and levels (theta / delta in counts):
+
+- k13, D1 (K 4,096 per cell): theta / delta 55.35 / 33.25 (509 views) [statistics: map_null section 10, the same design]
+- k13, sub-cells K_s 256: theta / delta 53.94 / 28.97 (509 views) [statistics: descriptor agent]
+- k13, sub-cells K_s 512: theta / delta 53.02 / 32.27 (509 views) [statistics: descriptor agent]
+- n0526, D1 (K 4,096 per cell): theta / delta 28.93 / 16.75 (3549 views) [statistics: map_null section 10, the same design]
+- n0526, sub-cells K_s 256: theta / delta 27.03 / 16.11 (3549 views) [statistics: descriptor agent]
+- n0526, sub-cells K_s 512: theta / delta 27.90 / 16.21 (3549 views) [statistics: descriptor agent]
+
+Status and reading:
+
+- **Statistics.** The own-map statistics of this branch for K_s = 256 and 512 (`nullstat --design sub256 | sub512`) and
+  the 10 and 30 km steps of both caps were queued at 05:52 (`sub_ruleA.sh`) but had not received the GPU lock at 06:40:
+  another agent held it with a long shared job (map attributes of a 100 km plan) and its own exclusive request was
+  waiting. The rule-A rows of the sub-cell designs therefore use the descriptor agent's own-map statistics of the same
+  designs (its S1 = K_s 256 and S2 = K_s 512: sub-cell order, stored descriptors, hash radius 0.8 m, no code test;
+  `data/work/demos/selectivity/null/<set>_S1|S2.npz`, the same own maps and the same map-only step). They reproduce
+  its rule-A numbers at the own map and 100 km (k13 444 / 418, n0526 778 / 691). The comparison of the two files is
+  still open; when the queued job finishes, `sub_rule.py` uses this branch's files and prints both levels.
+- **Sub-cell K_s = 256 + rule A has zero false answers on every development run that exists:** no wrong place, no
+  distractor answer and no out-of-map answer on k13 (own, 100 km, x100) and n0526 (own, 100 km, 300 km, x100). The 10
+  and 30 km steps of the sub-cell designs are not run (queued). Under the frozen pair the same runs have 2 wrong places
+  (k13 100 km).
+- **Found with rule A, own map -> 100 km -> 300 km:** sub-cell K_s 256: k13 444 -> 418 (-5.9%); n0526 778 -> 691
+  (-11.2%) -> 616 (-20.8%). D1: k13 443 -> 416 (-6.1%); n0526 762 -> 639 (-16.1%) -> 549 (-28.0%). Sub-cell K_s 512:
+  k13 442 -> 415; n0526 778 -> 704 -> 642, with one near answer and no false answer under rule A (its pair answers at
+  count 28.25, one distractor and one out-of-map, are refused).
+- **Rule A against the pair:** rule A costs 0.5% of the found answers at 100 km on k13 and 1.4% on n0526 (300 km: 0.8% and 2.4% for K_s 256 and 512) and
+  refuses every false answer of the pair in these runs.
+- **GPU memory of the map:** sub-cell rows 3.2 GB (k13 100 km), 4.5 GB (n0526 100 km), 13.1 GB (n0526 300 km), against
+  1.1, 1.6 and 4.6 GB for D1 (stored descriptors: 36 against 12 bytes per map triple).
+
