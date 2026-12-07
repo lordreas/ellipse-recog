@@ -23,6 +23,7 @@ import common as C  # noqa: E402
 import attrs as A  # noqa: E402,I001
 
 MA = C.OUT / 'map_attrs'
+MA2 = C.OUT / 'map_attrs_v2'           # part codes in the joint-map frame (with the placement yaw)
 
 
 def _part_job(args):
@@ -35,7 +36,9 @@ def _part_job(args):
     from ellipse_recog.landmarks.base import make_extractor
     from ellipse_recog.landmarks.map import LandmarkMap
     from ellipse_recog.landmarks.shape_code import codes_torch
-    out = MA / f'{folder.parent.name}.npz'
+    # map codes in the JOINT-map frame: the part's placement turns it by p['yaw'] (mapsize.G_of / _place); the codes
+    # of the first extraction (folder map_attrs, 2026-12-06) lacked this yaw (docs/tuple_selectivity.md section 4.6)
+    out = MA2 / f'{folder.parent.name}.npz'
     if out.exists():
         return str(out), 'exists'
     lm = LandmarkMap.load(folder / 'landmarks.npz')
@@ -61,7 +64,7 @@ def _part_job(args):
         if len(x) != per_kf[k]:
             return str(out), f'keyframe {k}: {len(x)} landmarks, map has {per_kf[k]}'
         T = lm.keyframes[k]
-        yw = float(np.arctan2(T[1, 0], T[0, 0]))
+        yw = float(np.arctan2(T[1, 0], T[0, 0])) + float(p['yaw'])
         if len(x):
             codes.append(codes_torch(pts, x, phis=[yw]).cpu().numpy()[:, 0].astype(np.uint32))
         else:
@@ -110,7 +113,7 @@ def merge_codes(obs_code, owner, n):
 def cmd_parts(a):
     sys.path.insert(0, str(C.REPO / 'scripts' / 'mapsize'))
     import mapsize as Ms
-    MA.mkdir(parents=True, exist_ok=True)
+    MA2.mkdir(parents=True, exist_ok=True)
     plan = json.loads((C.MAPSIZE / 'plan.json').read_text())[a.plan]
     values = 'nclt' if a.plan.startswith('nclt') else 'car'
     pre = 'ours_u_nclt' if values == 'nclt' else 'ours_u_kitti'
@@ -179,7 +182,7 @@ def cmd_sl_steps(a):
     pre = 'ours_u_kitti' if SL.QSETS[qs]['data'] == 'kitti' else 'ours_u_nclt'
     own = np.load(MA / f'sl_own_{qs}.npz')
     pl = SL.plan(qs)
-    out = C.OUT / 'bench_codes'
+    out = C.OUT / a.out
     out.mkdir(parents=True, exist_ok=True)
     for st in a.steps.split(','):
         out_map = st.startswith('x')                   # out-of-map step: the distractor parts only
@@ -187,7 +190,8 @@ def cmd_sl_steps(a):
         if st != 'own':
             for p in pl['steps'][st.lstrip('x')]:
                 kf = Ms.part_frames(p)
-                z = np.load(MA / f"{Ms.uname(pre, Ms.part_name(p, kf))}.npz")
+                name = f"{Ms.uname(pre, Ms.part_name(p, kf))}.npz"
+                z = np.load(MA2 / name if (MA2 / name).exists() else MA / name)
                 codes.append(z['code'])
                 tags.append(z['tag'])
         lm = LandmarkMap.load(SL.step_dir(qs, st) / 'landmarks.npz')
@@ -222,6 +226,7 @@ def main():
     p = sp.add_parser('sl_steps')
     p.add_argument('--qset', required=True)
     p.add_argument('--steps', default='own,10,30,100')
+    p.add_argument('--out', default='bench_codes')
     a = ap.parse_args()
     {'parts': cmd_parts, 'own': cmd_own, 'sl_own': cmd_sl_own, 'sl_steps': cmd_sl_steps}[a.cmd](a)
 

@@ -30,6 +30,15 @@ import map_null as MN  # noqa: E402
 
 V = 'member=65536+ccap=16384+code=24'
 ATTR = dict(type=False, code_sum=24, spread=1, banks=36)
+# designs of section 4.6 (sub-cell index of scale-lookup, stored descriptors, hash radius 0.8): name -> (K_s, code test)
+SUB = 'inplace:fmt=f32,sub=1'
+DESIGNS = {'D2': (16384, True, 0.5, None), 'S1': (256, False, 0.8, SUB), 'S2': (512, False, 0.8, SUB),
+           'S3': (512, True, 0.8, SUB), 'S4': (1024, True, 0.8, SUB), 'S5': (2048, True, 0.8, SUB)}
+
+
+def variant_of(design):
+    ccap, code, _, _ = DESIGNS[design]
+    return f'member=65536+ccap={ccap}' + ('+code=24+ck' if code else '')
 NULL = C.OUT / 'null'
 # design D1 under rule A, docs/map_null.md section 10 (found at own, 10, 30, 100 km; 0 false answers)
 D1 = {'k13': (443, 426, 427, 416), 'n0526': (762, 749, 712, 639)}
@@ -40,13 +49,16 @@ def cmd_nullstat(a):
     from ellipse_recog.landmarks.base import Landmarks
     qs = a.qset
     q = B.QSETS[qs]
-    out = NULL / f'{qs}_D2.npz'
+    ccap, code, radius, lookup = DESIGNS[a.design]
+    out = NULL / f'{qs}_{a.design}.npz'
     if out.exists():
         print(f'{out} exists')
         return
     m = B.method(qs)
     m.m.lmrule['top'] = 50
-    m.m.ecfg.hash_radius = 0.5
+    m.m.ecfg.hash_radius = radius
+    if lookup:
+        m.m.params['gpu']['lookup'] = lookup
     wd = B.own_dir(qs)
     if B.MS in wd.parents:
         wd = B.link_dir(wd, m.m.ecfg, m.m._map_select())
@@ -54,11 +66,15 @@ def cmd_nullstat(a):
     m.load(wd)
     be = m.m.backend
     be.member_cap = 65536
-    be.opt.update(cell_cap=16384)
-    mcode = np.load(C.OUT / 'bench_codes' / f'{qs}_own.npz')['code']
-    mtag = m.m.lmap.tag if m.m.lmap.tag is not None else np.zeros(len(be.xm), np.int8)
-    be.set_attr(mtag, mcode, ATTR)
-    m.m.attr_filter = dict(ATTR)
+    be.opt.update(cell_cap=ccap)
+    if code:
+        mcode = np.load(C.OUT / 'bench_codes' / f'{qs}_own.npz')['code']
+        mtag = m.m.lmap.tag if m.m.lmap.tag is not None else np.zeros(len(be.xm), np.int8)
+        att = dict(ATTR, kernel=a.design != 'D2')
+        be.set_attr(mtag, mcode, att)
+        m.m.attr_filter = att
+    else:
+        be.attr, m.m.attr_filter = None, None
     D = B.source(qs)
     kf = C.Dm.keyframes(D.poses(q['mseq']), B.map_frames(qs), 2.0)
     z, views = PB.views(wd)
@@ -73,7 +89,8 @@ def cmd_nullstat(a):
         lm = Landmarks(x.astype(np.float32), z['saliency'][idx].astype(np.float32), z['size'][idx].astype(np.float32),
                        {}, 'objects_topview', 0.0, tg)
         m.m._frame_uid = f'mn_slD2_{wd.parent.name}_{j}'
-        m.m._set_query_attr(D.scan(q['mseq'], int(kf[j])), lm, {})
+        if code:
+            m.m._set_query_attr(D.scan(q['mseq'], int(kf[j])), lm, {})
         d = m.m._localize_vote(x, lm, {}).debug
         if 'lm_score' not in d:
             continue
@@ -90,7 +107,7 @@ def cmd_nullstat(a):
              t=np.array([np.pad(r['t'], ((0, k - len(r['t'])), (0, 0)), constant_values=np.nan)
                          for r in rows]).reshape(-1, k, 3),
              kf=z['keyframes'][:, :3, 3])
-    print(f'{qs} D2 own map: {len(rows)} views in {time.perf_counter() - t1:.0f} s (load {t1 - t0:.0f} s)', flush=True)
+    print(f'{qs} {a.design} own map: {len(rows)} views in {time.perf_counter() - t1:.0f} s (load {t1 - t0:.0f} s)', flush=True)
 
 
 def classify(qs, rows, acc):
@@ -120,7 +137,7 @@ def cmd_table(a):
     print('|---|---|---|---|---|---|')
     recs = []
     for qs in ('k13', 'n0526'):
-        nf = NULL / f'{qs}_D2.npz'
+        nf = NULL / f'{qs}_{a.design}.npz'
         if not nf.exists():
             continue
         r = MN.file_rule(np.load(nf))
@@ -130,7 +147,8 @@ def cmd_table(a):
         pair = frozen[B.QSETS[qs]['pair']]
         print(f'| {qs} | levels | rule A theta / delta (counts) | {lev[0]:.1f} / {lev[1]:.1f} ({int(ok.sum())} views) | | |')
         for i, st in enumerate(('own', '10', '30', '100', 'x100')):
-            f = C.OUT / 'sl_runs' / qs / st / f'{B.fname(V)}_g05.jsonl'
+            vv, tg = (V, '_g05') if a.design == 'D2' else (variant_of(a.design), '_s')
+            f = C.OUT / 'sl_runs' / qs / st / f'{B.fname(vv)}{tg}.jsonl'
             if not f.exists():
                 continue
             rows = [json.loads(x) for x in f.read_text().splitlines() if x.strip()]
@@ -146,7 +164,7 @@ def cmd_table(a):
                     f"{c['found']} / {c['near']} / {c['wrong']} / {c['distractor']} | -"
                 print(f'| {qs} | {st} | {rule} | {cells} | {d1} |')
                 recs.append(dict(qset=qs, step=st, rule=rule, **c))
-    (C.OUT / 'd2_table.json').write_text(json.dumps(recs, indent=1))
+    (C.OUT / f'{a.design.lower()}_table.json').write_text(json.dumps(recs, indent=1))
 
 
 def main():
@@ -154,7 +172,9 @@ def main():
     sp = ap.add_subparsers(dest='cmd', required=True)
     p = sp.add_parser('nullstat')
     p.add_argument('--qset', required=True)
-    sp.add_parser('table')
+    p.add_argument('--design', default='D2')
+    p = sp.add_parser('table')
+    p.add_argument('--design', default='D2')
     a = ap.parse_args()
     {'nullstat': cmd_nullstat, 'table': cmd_table}[a.cmd](a)
 

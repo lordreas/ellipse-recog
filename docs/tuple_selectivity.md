@@ -550,6 +550,64 @@ Reading:
   kept. D2 at 100 km: 33 ms on NCLT, 19 ms on KITTI, about twice the bounded reference, for 56 more found answers on
   NCLT under rule A (section 4.4).
 
+### 4.6 Sub-cell index of `scale-lookup` with and without the test: designs S1-S5 (request of the lead, 2026-12-07)
+
+Merged `scale-lookup` 65efce4 (sub-cell order of the lookup cells, `inplace:fmt=f32,sub=1`, cell cap per sub-cell
+K_s). **The option `attr_filter` needed no change on the sub-cell path**: the sub-cell layout keeps the map triples
+in layout order (`grid.mtup`) and the candidates carry layout rows, as the plain in-place lookup; the test reads both.
+One difference to state: with the filter on, the lookup runs without the candidate cap, so the reference-order sort
+of the bucket that straddles the cap (sub-cell mode) is not done; the cap then keeps the first kept candidates in the
+sub-cell order. No run here reached the 4 M cap after the test. Runs on n0526 at 100 km need a GPU budget of 8 GB
+(`--gpu-gb 8`; the stored descriptors of 113 M map triples take 2.25 GB).
+
+Designs (hash radius 0.8 m, member room 65,536, sub-cell index, stored descriptors): S1 = K_s 256; S2 = K_s 512;
+S3 = K_s 512 + code <= 24; S4 = K_s 1,024 + code <= 24; S5 = K_s 2,048 + code <= 24 (codes with the CUDA kernel).
+Rule A with the own-map statistics of each design (`d2.py nullstat --design`), never refitted. All 1,000 queries, each
+run under the exclusive GPU lock (times from the same runs: median / p90 of all 1,000 queries).
+
+| Design | Set | Step | rule A: found / near / wrong / distractor | frozen pair | ORACLE true place first | reads | candidates / kept | ms median (p90) | codes / lookup / test / rest |
+|---|---|---|---|---|---|---|---|---|---|
+| S1 | k13 | own | 444 / 0 / 0 / 0 | 444 / 0 / 0 / 0 | 389 of 390 | 2 M | 0.16 M / - | 4.8 (5.5) | 0.0 / 0.5 / 0.0 / 4.3 |
+| S1 | k13 | 100 | 418 / 0 / 0 / 0 | 420 / 0 / 2 / 0 | 388 of 390 | 22 M | 1.24 M / - | 9.4 (11.0) | 0.0 / 1.3 / 0.0 / 8.1 |
+| S1 | n0526 | own | 778 / 0 / 0 / 0 | 790 / 2 / 0 / 0 | 857 of 901 | 11 M | 0.80 M / - | 7.0 (8.6) | 0.0 / 0.7 / 0.0 / 6.3 |
+| S1 | n0526 | 100 | 691 / 0 / 0 / 0 | 701 / 0 / 0 / 0 | 768 of 901 | 28 M | 1.75 M / - | 12.8 (15.1) | 0.0 / 3.2 / 0.0 / 9.6 |
+| S2 | k13 | own | 442 / 0 / 0 / 0 | 442 / 0 / 0 / 0 | 389 of 390 | 2 M | 0.18 M / - | 4.9 (5.8) | 0.0 / 0.5 / 0.0 / 4.4 |
+| S2 | k13 | 100 | 415 / 0 / 0 / 0 | 417 / 0 / 0 / 0 | 388 of 390 | 34 M | 1.98 M / - | 12.2 (15.8) | 0.0 / 1.7 / 0.0 / 10.5 |
+| S2 | n0526 | own | 778 / 1 / 0 / 0 | 795 / 1 / 0 / 0 | 860 of 901 | 14 M | 1.09 M / - | 8.0 (10.9) | 0.0 / 0.8 / 0.0 / 7.2 |
+| S2 | n0526 | 100 | 704 / 0 / 0 / 0 | 714 / 1 / 0 / 0 | 784 of 901 | 51 M | 3.20 M / - | 19.2 (23.8) | 0.0 / 4.8 / 0.0 / 14.3 |
+| S3 | k13 | own | 442 / 0 / 0 / 0 | 443 / 0 / 0 / 0 | 389 of 390 | 2 M | 0.18 M / 64 k | 9.0 (9.6) | 4.4 / 0.5 / 0.1 / 4.0 |
+| S3 | k13 | 100 | 422 / 0 / 0 / 0 | 424 / 0 / 1 / 0 | 388 of 390 | 34 M | 1.98 M / 258 k | 11.3 (12.7) | 4.4 / 1.7 / 0.3 / 4.8 |
+| S3 | n0526 | own | 766 / 0 / 0 / 0 | 798 / 2 / 0 / 0 | 872 of 901 | 14 M | 1.09 M / 80 k | 8.2 (9.4) | 3.2 / 0.8 / 0.2 / 4.0 |
+| S3 | n0526 | 100 | 709 / 0 / 0 / 0 | 733 / 1 / 0 / 0 | 811 of 901 | 51 M | 3.20 M / 158 k | 12.8 (15.6) | 3.2 / 4.8 / 0.5 / 4.4 |
+| S4 | k13 | own | 443 / 0 / 0 / 0 | 444 / 0 / 0 / 0 | 389 of 390 | 2 M | 0.19 M / 68 k | 9.0 (9.7) | 4.4 / 0.5 / 0.1 / 4.1 |
+| S4 | k13 | 100 | 423 / 0 / 0 / 0 | 425 / 0 / 0 / 0 | 388 of 390 | 48 M | 2.98 M / 362 k | 12.3 (14.4) | 4.4 / 2.3 / 0.4 / 5.2 |
+| S4 | n0526 | own | 750 / 1 / 0 / 0 | 795 / 2 / 0 / 0 | 875 of 901 | 16 M | 1.34 M / 97 k | 8.4 (9.8) | 3.2 / 0.9 / 0.2 / 4.1 |
+| S4 | n0526 | 100 | 714 / 0 / 0 / 0 | 756 / 1 / 0 / 0 | 828 of 901 | 89 M | 5.67 M / 261 k | 15.6 (19.8) | 3.2 / 6.7 / 0.8 / 4.7 |
+| S5 | k13 | own | 443 / 0 / 0 / 0 | 444 / 0 / 0 / 0 | 389 of 390 | 2 M | 0.19 M / 68 k | 9.0 (9.7) | 4.4 / 0.5 / 0.1 / 4.1 |
+| S5 | k13 | 100 | 424 / 0 / 0 / 0 | 424 / 0 / 0 / 0 | 389 of 390 | 63 M | 4.13 M / 485 k | 13.8 (16.7) | 4.4 / 3.1 / 0.6 / 5.6 |
+| S5 | n0526 | own | 748 / 0 / 0 / 0 | 800 / 1 / 0 / 0 | 873 of 901 | 18 M | 1.56 M / 112 k | 8.6 (10.3) | 3.2 / 1.1 / 0.2 / 4.1 |
+| S5 | n0526 | 100 | 727 / 0 / 0 / 0 | 770 / 1 / 0 / 0 | 838 of 901 | 146 M | 9.59 M / 409 k | 18.8 (25.3) | 3.1 / 9.0 / 1.2 / 5.2 |
+
+D1 and D2 for comparison (rule A): D1 k13 443 / 426 / 427 / 416, n0526 762 / 749 / 712 / 639 at own / 10 / 30 / 100 km,
+6.5 / 18.9 ms (k13) and 14.2 / 22.6 ms (n0526) at own / 100 km; D2 (section 4.4-4.5) k13 436 / 433 / 432 / 420, n0526 722 /
+718 / 707 / 695; 8.4 / 19.4 and 9.5 / 33.4 ms.
+
+S_STEPS_10_30
+
+S_READING
+
+### 4.7 Error found: the map codes of the distractor parts are in the frame of each part
+
+The map codes of the distractor parts (`map_attrs.py parts`, 2026-12-06) were computed in the frame of each part. In
+the joint maps each part is turned by its placement yaw (`mapsize.G_of`), so a chance candidate at a distractor part
+reads a map code turned by that yaw. The own maps are not affected (no placement), so the true candidates and the
+own-map rows are right; the rows at 10, 30 and 100 km and x100 with the code test (sections 4.1-4.6) carry the error.
+Size (ORACLE pairs of section 2, map codes turned exactly by k x 45 deg): the code test (<= 24, best of 3 banks) passes
+7.4% of the chance candidates on NCLT with right codes and 5.7-6.6% with turned codes; MulRan 9.2% against 5.2-8.2%;
+KITTI 13 35.6% against 18.4-33.8%. So at a distractor part the test passed 1.1-1.9 times fewer chance candidates
+than it would with right codes: the kept counts and the false-answer margin at 10-100 km are optimistic by up to
+that factor. Fix: `map_attrs.py` now adds the placement yaw (folder `map_attrs_v2`). V2_RESULT
+
 ## 5. Changes to the tuple hash and the engine (record)
 
 - Tuple hash (descriptor, radius, map triples, stop list): **no change**.

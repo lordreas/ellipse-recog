@@ -81,9 +81,10 @@ def features(name):
     pm = np.arctan2(xm[:, 1, 1] - xm[:, 0, 1], xm[:, 1, 0] - xm[:, 0, 0])
     bab = np.round((pm - pq) / (2 * np.pi / A.BANKS)).astype(np.int64) % A.BANKS
     mc64 = F['code_m'].astype(np.uint64)
-    hb = []
+    hb, F['_cb'] = [], []
     for dbk in (-1, 0, 1):
         cb = Q['code_banks'][q, ((bab + dbk) % A.BANKS)[:, None].repeat(3, 1)]
+        F['_cb'].append(cb.astype(np.uint64))
         hb.append(A.popcount(np.bitwise_xor(cb.astype(np.uint64), mc64)))
     F['ham_ab'] = hb[1]
     F['ham_ab3'] = np.minimum(np.minimum(hb[0], hb[1]), hb[2])
