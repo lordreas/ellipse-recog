@@ -82,7 +82,14 @@ class TripleBackend:
         self.T = len(tuples)
         self.cap = int(cfg.query_cap)
         self.inplace = self.lk['kind'] == 'inplace'
-        if self.inplace and self.lk['cache'] is not None and self.lk['fmt'] == 'none' and not self.lk['sub'] \
+        if self.inplace and self.lk['cache'] is not None and self.lk['sub'] and self.lk['fmt'] in ('none', 'f32') \
+                and self.lk['proj'] is None and int(self.lk['idx']) == 32:
+            # sub-cell order from its layout file (docs/scale_lookup.md section 11; option lookup 'inplace:sub=1')
+            from .lookup_inplace import InplaceGrid
+            self.grid = InplaceGrid.from_cache_sub(self.lk['cache'], cfg.hash_radius, xm=self.xm,
+                                                   store=self.lk['fmt'] == 'f32', device=device)
+            self.mtup = self.grid.mtup
+        elif self.inplace and self.lk['cache'] is not None and self.lk['fmt'] == 'none' and not self.lk['sub'] \
                 and self.lk['proj'] is None and int(self.lk['idx']) == 32:
             # the layout file of the engine cache ``cache`` (gpu/layout_cache.py): the load is an upload
             from .lookup_inplace import InplaceGrid

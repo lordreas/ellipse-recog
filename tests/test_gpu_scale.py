@@ -177,3 +177,27 @@ def test_shift_counts_match_engine(scene):
         np.testing.assert_array_equal(shc, torch.bincount(ps, minlength=len(sh)).cpu().numpy())
         # a dense case: the shifted poses of a pose on a regular row of objects
         assert shc.max() >= 0
+
+
+@pytest.mark.parametrize('store', [False, True])
+@pytest.mark.parametrize('cap', [None, 300])
+def test_sub_layout_file_same_candidates(scene, tmp_path, store, cap):
+    """Sub-cell order written by layout_cache.build_layout_sub (docs/scale_lookup.md section 11), with and without the
+    stored float32 descriptors: the candidates of the plain lookup (as (slot, original row)) and the same result."""
+    cfg = _cfg(**({} if cap is None else dict(max_candidates=cap)))
+    eng, q = scene['eng'], scene['q']
+    cache = tmp_path / 'map.npz'
+    eng.save(cache)
+    ref = TripleBackend(scene['xyz'], eng.map_tuples, eng.map_hashes, cfg)
+    new = TripleBackend(scene['xyz'], eng.map_tuples, eng.map_hashes, cfg,
+                        lookup=dict(kind='inplace', sub=True, fmt='f32' if store else 'none', cache=cache))
+    assert new.grid.sub and new.grid.fmt == ('f32' if store else 'none')
+    T, pref = _pairs_ref(ref, q, cap if cap else 1 << 40)
+    cand, n_all = new.grid.candidates(T['h'], T['good'], cap if cap else 400_000)
+    orig = new.grid.orig.cpu().numpy()
+    got = set(zip((cand >> 32).tolist(), orig[(cand & 0xffffffff).cpu().numpy()].tolist()))
+    assert got == pref and len(cand) == len(pref)
+    a, b = ref.run(q), new.run_compact(q)
+    assert a['candidates'] == b['candidates'] and a['groups'] == b['groups']
+    for k in ('votes', 'count', 'pairs', 'R', 't'):
+        np.testing.assert_array_equal(a[k], b[k])

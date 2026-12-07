@@ -575,8 +575,8 @@ def cmd_run(a):
     wd = step_dir(qs, a.step)
     if a.hash_radius:                              # grid of another radius (layout file per radius, built at the load)
         m.m.ecfg.hash_radius = float(a.hash_radius)
-        if MS in wd.parents:                       # the study's maps: a linked folder here, so the layout file is ours
-            wd = link_dir(wd, m.m.ecfg, m.m._map_select())
+    if (a.hash_radius or 'sub=1' in a.lookup) and MS in wd.parents:
+        wd = link_dir(wd, m.m.ecfg, m.m._map_select())   # the study's maps: a linked folder, so the layout file is ours
     steps, saved = trace_load(m.m)
     r_start = rss_gb()
     t0 = time.perf_counter()

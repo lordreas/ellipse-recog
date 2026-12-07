@@ -47,7 +47,7 @@ MAX_WARPS = 170 * 64
 @functools.lru_cache(None)
 def _module(D: int, sub: int, fmt: int):
     import cupy as cp
-    names = [f'ip_count<{D}, {sub}, {fmt}>', f'ip_write<{D}, {sub}, {fmt}>', f'ip_occ<{D}>']
+    names = [f'ip_count<{D}, {sub}, {fmt}>', f'ip_write<{D}, {sub}, {fmt}>', f'ip_occ<{D}>', f'ip_occ_sub<{D}>']
     m = cp.RawModule(code=_CODE, options=('--std=c++17', '--fmad=false'), name_expressions=names)
     return m, names
 
@@ -270,7 +270,23 @@ class InplaceGrid:
         self.W, self.proj, self.D, self.sub, self.fmt = D, None, D, False, 'none'
         self.M, self.radius, self.width = M, r, W
         self.substart = self.layout = self.orig = self.fn = None
-        if form == 'plain':
+        if form in ('sub', 'subf32'):                 # sub-cell order (docs/scale_lookup.md section 11)
+            mm = npz_mmap(path, ('mtup', 'orig') + (('hstore',) if form == 'subf32' else ()))
+            self.mtup = upload_rows(mm['mtup'], device)
+            self.tup = (self.mtup, None, None, None, None, i32(0))
+            self.sub = True
+            self.substart = torch.as_tensor(z['substart'], device=device).contiguous()
+            self.orig = upload_rows(mm['orig'], device)
+            self.stable = True
+            if form == 'subf32':                      # descriptors (D, M) float32, filled in chunks of rows
+                hs = mm['hstore']
+                self.store = torch.empty((D, M), dtype=torch.float32, device=device)
+                from .mapload import CHUNK, read_rows
+                for a in range(0, M, CHUNK):
+                    part = torch.as_tensor(np.ascontiguousarray(read_rows(hs, a, a + CHUNK)), device=device)
+                    self.store[:, a:a + len(part)] = part.T
+                self.fmt = 'f32'
+        elif form == 'plain':
             self.mtup = upload_rows(npz_mmap(path, ('mtup',))['mtup'], device)
             self.tup = (self.mtup, None, None, None, None, i32(0))
         elif form == 'pack4':
@@ -288,7 +304,8 @@ class InplaceGrid:
             raise ValueError(f'{path}: unknown layout form {form!r}')
         self.form = form
         self.dpar = torch.zeros(D + 1, dtype=torch.float32, device=device)
-        self.store = torch.zeros(1, dtype=torch.float32, device=device)
+        if self.fmt != 'f32':
+            self.store = torch.zeros(1, dtype=torch.float32, device=device)
         self.xm = xm if torch.is_tensor(xm) else torch.as_tensor(np.asarray(xm, np.float64), device=device)
         self.ukeys = torch.as_tensor(z['ukeys'], device=device).contiguous()
         self.cstart = torch.as_tensor(z['cstart'], device=device).contiguous()
@@ -300,6 +317,17 @@ class InplaceGrid:
         self.scal = (f32(r), np.float32(1.0) / np.float32(2 * r), np.float32(r * r), f64(2 * half), f64(half),
                      f64((half + MARGIN) ** 2), i32(self.bits), i32(self.ncells), i32(self.top_step))
         return self
+
+    @classmethod
+    def from_cache_sub(cls, cache, radius: float, xm, store: bool = False, device: str = 'cuda',
+                       log=print) -> 'InplaceGrid':
+        """The sub-cell grid (``sub``, fmt 'none' or with ``store`` 'f32') of an engine cache through its layout file
+        (``layout_cache.build_layout_sub``; built if missing or out of date)."""
+        from .layout_cache import build_layout_sub, layout_path, valid
+        path = layout_path(cache, radius, 'subf32' if store else 'sub')
+        if not valid(path, cache, radius):
+            build_layout_sub(cache, radius, store, device=device, log=log)
+        return cls.from_layout(path, xm, device)
 
     @classmethod
     def from_cache(cls, cache, radius: float, xm, objorder=None, device: str = 'cuda', log=print) -> 'InplaceGrid':
@@ -417,6 +445,7 @@ class InplaceGrid:
             m, names = _module(self.D, int(self.sub), FMTS[self.fmt])
             self.fn = (m.get_function(names[0]), m.get_function(names[1]))
             self.occ_fn = m.get_function(names[2])
+            self.occ_sub_fn = m.get_function(names[3])
             self.cut = m.get_function('ip_cut')
             self.rowkey = m.get_function('ip_rowkey')
             self.rowkey4 = m.get_function('ip_rowkey4')
@@ -441,11 +470,13 @@ class InplaceGrid:
         the reference cell of every (probe, cell offset) within the radius (at most ``ccap`` when > 0), 0 for a probe
         that is not good. No radius test of the entries, so it costs one cell search per bucket."""
         self._fns()
-        if self.sub:
-            raise ValueError('occupancy: SUB = 0 only')
         P = len(good)
         occ = torch.empty(P << self.D, dtype=torch.int32, device=h.device)
         sc = self._scal(radius)
+        if self.sub:                                  # the sub-cells within the radius, at most ccap entries each
+            _launch(self.occ_sub_fn, _blocks(P << self.D, 256), 256, h, i32(self.W if self.proj is not None else self.D),
+                    good, i32(P), self.proj, self.ukeys, self.substart, self.lo, *sc, i32(ccap), i32(cskip), occ)
+            return occ.view(P, 1 << self.D)
         _launch(self.occ_fn, _blocks(P << self.D, 256), 256, h, i32(self.W if self.proj is not None else self.D), good,
                 i32(P), self.proj, self.ukeys, self.cstart, self.lo, *sc, i32(ccap), i32(cskip), occ)
         return occ.view(P, 1 << self.D)
@@ -460,8 +491,6 @@ class InplaceGrid:
         ``ccap`` map tuples of a cell (lever c, SUB = 0 only), ``cskip`` > 0 skips the cells with more than ``cskip`` map
         tuples (SUB = 0 only), ``radius`` a smaller test radius (lever d)."""
         count_fn, write_fn = self._fns()
-        if (ccap or cskip) and self.sub:
-            raise ValueError('the cell cap and skip are for SUB = 0')
         P = len(good)
         dev = h.device
         nb = P << self.D

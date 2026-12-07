@@ -280,7 +280,9 @@ __device__ void ip_pass(const double* __restrict__ q, int W, const unsigned char
                         while (todo) {
                             const int src = __ffs(todo) - 1;
                             todo &= todo - 1;
-                            const int st = __shfl_sync(FULL, sst, src), n = __shfl_sync(FULL, sn, src);
+                            const int st = __shfl_sync(FULL, sst, src), n0 = __shfl_sync(FULL, sn, src);
+                            // cap / skip per sub-cell (docs/scale_lookup.md section 11; 0 = off)
+                            const int n = (cskip > 0 && n0 > cskip) ? 0 : (ccap > 0 && n0 > ccap) ? ccap : n0;
                             if constexpr (FMT == 3) {
                                 const int ss = s0 + src;
 #pragma unroll
@@ -289,9 +291,10 @@ __device__ void ip_pass(const double* __restrict__ q, int W, const unsigned char
                                 step = (float)(g.half / 256.0);
                             }
                             for (int e0 = 0; e0 < n; e0 += 32) {
-                                const int e = e0 + lane;
-                                const bool h = e < n && hit<D, FMT>(store, M, (i64)st + e, qf, dpar, corner, step, g.r2,
-                                                                     xm, tup, proj);
+                                const int ei = e0 + lane;
+                                const int e = (n == n0) ? ei : (int)(((i64)ei * n0) / n);
+                                const bool h = ei < n && hit<D, FMT>(store, M, (i64)st + e, qf, dpar, corner, step, g.r2,
+                                                                      xm, tup, proj);
                                 const unsigned msk = __ballot_sync(FULL, h);
                                 if (WRITE && h) {
                                     const i64 at = base_out + n_hit + __popc(msk & lt);
@@ -521,6 +524,52 @@ __global__ void ip_occ(const double* __restrict__ q, int W, const unsigned char*
         }
     }
     occ[item] = n;
+}
+
+// Occupancy with sub-cells (SUB = 1): the entries of the sub-cells of the bucket's cell whose box lies within the
+// radius (at most ccap each; skipped above cskip). One thread per bucket.
+template <int D>
+__global__ void ip_occ_sub(const double* __restrict__ q, int W, const unsigned char* __restrict__ qgood, int P,
+                           const float* __restrict__ proj, const i64* __restrict__ ukeys, const int* __restrict__ substart,
+                           const float* __restrict__ lo, float r, float cinv, float r2, double cell, double half,
+                           double reach2, int bits, int ncells, int top_step, int ccap, int cskip,
+                           int* __restrict__ occ)
+{
+    constexpr int NO = 1 << D;
+    const i64 item = blockIdx.x * (i64)blockDim.x + threadIdx.x;
+    if (item >= (i64)P * NO) return;
+    const int p = (int)(item >> D), o = (int)(item & (NO - 1));
+    int tot = 0;
+    if (qgood[p]) {
+        const Geo g{lo, r, cinv, r2, cell, half, reach2, bits, ncells, top_step};
+        float qf[D];
+        load_probe<D>(q, W, proj, p, qf);
+        i64 key = 0, cidx[D];
+        bool in = true;
+        double box2 = 0.0;
+        bucket_cell<D>(qf, o, g, 1LL << g.bits, cidx, key, in, box2);
+        int pos = -1;
+        if (in && box2 <= g.reach2) find_cell(ukeys, g, key, pos);
+        if (pos >= 0) {
+            for (int s = 0; s < NO; ++s) {
+                double b2 = 0.0;
+                for (int d = 0; d < D; ++d) {
+                    const int sd = (s >> (D - 1 - d)) & 1;
+                    const double b0 = (double)g.lo[d] + (double)(2 * cidx[d] + sd) * g.half, b1 = b0 + g.half;
+                    const double qd = (double)qf[d];
+                    const double t = fmax(fmax(b0 - qd, qd - b1), 0.0);
+                    b2 += t * t;
+                }
+                if (b2 > g.reach2) continue;
+                const i64 k = (i64)pos * NO + s;
+                int n = substart[k + 1] - substart[k];
+                if (cskip > 0 && n > cskip) n = 0;
+                else if (ccap > 0 && n > ccap) n = ccap;
+                tot += n;
+            }
+        }
+    }
+    occ[item] = tot;
 }
 
 // After the scan: info = [all pairs, end of the bucket that straddles the cap, its start] (-1 if none).

@@ -169,3 +169,109 @@ def upload_rows(a: np.ndarray, device='cuda', dtype=None, chunk: int = CHUNK):
         part = read_rows(a, s, s + chunk)
         out[s:s + len(part)] = torch.as_tensor(np.ascontiguousarray(part), device=device)
     return out
+
+
+# ---- sub-cell order (docs/scale_lookup.md, section 11; off by default) ------------------------------------------------
+def build_layout_sub(cache: Path, radius: float, store: bool = False, device='cuda', chunk: int = CHUNK,
+                     log=print) -> Path:
+    """The layout of ``InplaceGrid(..., sub=True, fmt='none' | 'f32')`` written in chunks: the entries of every reference
+    cell (edge 2 r) sorted by their sub-cell (edge r, one bit per dimension: 2^D sub-cells per cell, the rule of
+    ``InplaceGrid.__init__``: bit d = float32 value >= cell centre in float64), then by map row; the sub-cell starts; the
+    original row of every entry (the reference order inside the bucket that straddles the candidate cap). ``store``:
+    also the float32 descriptors in the layout order (form 'subf32', 4 D bytes per tuple), so the radius test reads them
+    in order instead of recomputing them from three map objects."""
+    import time
+    import torch
+    cache = Path(cache)
+    t0 = time.perf_counter()
+    m = npz_mmap(cache, ('tuples', 'hashes'))
+    tuples, hashes = m['tuples'], m['hashes']
+    M, D = hashes.shape
+    W = tuples.shape[1]
+    if W != 3:
+        raise ValueError('sub-cell layout: triples only')
+    lo, bits, key = grid_keys(hashes, radius, device, chunk, host=True)
+    assert bits * D + D <= 62
+    half = float(radius)
+    mask = (1 << bits) - 1
+    lo64 = lo.double()
+    comb = np.empty(M, np.int64)
+    for a in range(0, M, chunk):                      # sub-cell code of every row (GPU, in chunks)
+        h = torch.as_tensor(read_rows(hashes, a, a + chunk), dtype=torch.float32, device=device).double()
+        k = torch.as_tensor(key[a:a + len(h)], device=device)
+        s = torch.zeros(len(h), dtype=torch.int64, device=device)
+        for d in range(D):
+            c = (k >> (bits * (D - 1 - d))) & mask
+            mid = lo64[d] + (2 * c + 1).double() * half
+            s = (s << 1) | (h[:, d] >= mid).long()
+        comb[a:a + len(h)] = ((k << D) | s).cpu().numpy()
+        del h, k, s
+    del key
+    order = np.argsort(comb, kind='stable')           # cell, then sub-cell, then map row
+    NS = 1 << D
+    uparts, sparts, prev = [], [], None
+    cnt = None
+    rank_base = 0
+    for a in range(0, M, chunk):
+        sc = comb[order[a:a + chunk]]
+        sk = sc >> D
+        first = np.ones(len(sk), bool)
+        first[1:] = sk[1:] != sk[:-1]
+        if prev is not None:
+            first[0] = sk[0] != prev
+        at = np.flatnonzero(first)
+        uparts.append(sk[at])
+        sparts.append(at.astype(np.int64) + a)
+        rank = rank_base + np.cumsum(first) - 1
+        rank_base = int(rank[-1]) + 1
+        sub_idx = rank * NS + (sc & (NS - 1))
+        bc = np.bincount(sub_idx)
+        if cnt is None:
+            cnt = bc
+        else:
+            if len(bc) > len(cnt):
+                cnt = np.pad(cnt, (0, len(bc) - len(cnt)))
+            cnt[:len(bc)] += bc
+        prev = sk[-1]
+    del comb
+    ukeys = np.concatenate(uparts)
+    starts = np.concatenate(sparts)
+    ncells = len(ukeys)
+    cnt = np.pad(cnt, (0, ncells * NS - len(cnt)))
+    substart = np.zeros(ncells * NS + 1, np.int64)
+    substart[1:] = np.cumsum(cnt)
+    assert substart[-1] == M and M < 2 ** 31
+    cstart = np.empty(ncells + 1, np.int32)
+    cstart[:-1] = starts
+    cstart[-1] = M
+    form = 'subf32' if store else 'sub'
+    path = layout_path(cache, radius, form)
+    tmp = path.with_name(path.stem + f'.tmp{os.getpid()}.npz')
+    w = NpzWriter(tmp)
+    try:
+        w.add('version', VERSION)
+        w.add('source', json.dumps(_source(cache)))
+        w.add('radius', float(radius))
+        w.add('form', form)
+        w.add('dim', int(D))
+        w.add('width', int(W))
+        w.add('M', int(M))
+        w.add('lo', lo.cpu().numpy().astype(np.float32))
+        w.add('bits', int(bits))
+        w.add('ukeys', ukeys)
+        w.add('cstart', cstart)
+        w.add('substart', substart.astype(np.int32))
+        w.stream('orig', (M,), np.int32, (order[a:a + chunk].astype(np.int32) for a in range(0, M, chunk)))
+        w.stream('mtup', (M, W), np.int32, (np.asarray(tuples)[order[a:a + chunk]].astype(np.int32)
+                                            for a in range(0, M, chunk)))
+        if store:
+            hv = np.asarray(hashes)
+            w.stream('hstore', (M, D), np.float32, (hv[order[a:a + chunk]].astype(np.float32)
+                                                    for a in range(0, M, chunk)))
+        w.close()
+        tmp.replace(path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+    log(f'layout {path.name}: {M} tuples, {ncells} cells, form {form}, {time.perf_counter() - t0:.1f} s')
+    return path
