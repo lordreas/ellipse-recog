@@ -413,12 +413,20 @@ the truth (the definition of `scale_lookup/analyze.py true_rank`), counted among
 | | own | bounded reference | 435 / 0 / 0 / 0 | 390 of 390 | 24,228 | - | 4.2 (5.0) | - |
 | | | + type + code <= 21 | 436 / 0 / **1** / 0 | 390 of 390 | 24,228 | 2,276 | 11.1 (12.5) | 7.3 |
 
-STEPS_30_10
+| n0526 (1,000) | 30 km | bounded reference | 736 / 3 / 0 / **2** | 810 of 901 | 639,572 | - | 13.0 (17.5) | - |
+| | | + type + code <= 21 | 724 / 2 / 0 / **1** | 839 of 901 | 639,572 | 8,002 | 14.6 (19.5) | 4.0 |
+| | 10 km | bounded reference | 762 / 1 / 0 / 0 | 831 of 901 | 485,034 | - | 10.2 (14.8) | - |
+| | | + type + code <= 21 | 738 / 0 / 0 / 0 | 848 of 901 | 485,034 | 7,492 | 12.2 (16.9) | 4.0 |
+
+(distractor = an answer in a distractor part: a false answer at another place.)
 
 Reading:
 - **On NCLT at 100 km the test brings back about half of the lost true places**: ORACLE true place first 753 of 901
   (bounded reference) against 849 on the own map; with type + code 801, with code alone 796. Found with the frozen pair:
   676 -> 686 (type + code) and 704 (code). No wrong place and no distractor answer at 100 km.
+- At 10 and 30 km the test also puts the true place first more often (848 against 831, 839 against 810), but the
+  frozen pair accepts fewer of them (found 738 against 762, 724 against 736): the test lowers the scores of the test2
+  rule. At 30 km the reference gives 2 answers in a distractor part, the test 1.
 - On KITTI at 100 km the bounded reference loses only 3 true places; the test recovers 2 (389 of 390) and finds 7
   more (420 against 413).
 - **The frozen pairs are not safe with the test on**: on the own maps, type + code gives 1 wrong place on n0526 and 1
