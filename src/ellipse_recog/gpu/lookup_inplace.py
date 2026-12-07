@@ -324,10 +324,24 @@ class InplaceGrid:
         """The sub-cell grid (``sub``, fmt 'none' or with ``store`` 'f32') of an engine cache through its layout file
         (``layout_cache.build_layout_sub``; built if missing or out of date)."""
         from .layout_cache import build_layout_sub, layout_path, valid
-        path = layout_path(cache, radius, 'subf32' if store else 'sub')
+        path = layout_path(cache, radius, 'sub')
         if not valid(path, cache, radius):
-            build_layout_sub(cache, radius, store, device=device, log=log)
-        return cls.from_layout(path, xm, device)
+            build_layout_sub(cache, radius, False, device=device, log=log)
+        g = cls.from_layout(path, xm, device)
+        if store:                                     # the descriptors in the layout order, computed on the GPU
+            g.compute_store()
+        return g
+
+    def compute_store(self) -> None:
+        """Store the float32 descriptor of every map triple in the layout order (fmt 'f32', 20 bytes per triple), computed
+        from the map objects by the operations of the radius test without stored descriptors (the same values)."""
+        import cupy as cp  # noqa: F401
+        m, names = _module(self.D, int(self.sub), FMTS['f32'])
+        fn = m.get_function('ip_store_desc')
+        self.store = torch.empty((self.D, self.M), dtype=torch.float32, device=self.mtup.device)
+        _launch(fn, _blocks(self.M, 256), 256, self.xm, self.mtup, np.int64(self.M), self.store)
+        self.fmt = 'f32'
+        self.fn = None
 
     @classmethod
     def from_cache(cls, cache, radius: float, xm, objorder=None, device: str = 'cuda', log=print) -> 'InplaceGrid':

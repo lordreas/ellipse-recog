@@ -634,3 +634,35 @@ Reading:
 - **False answers, rule A:** no wrong place and no distractor answer on any set and step; one out-of-map answer on NCLT
   at x30 (a look-alike in a distractor part with count 36.5 and lead 26.4: -log10 p = 4.1 and 4.6, above the level 3
   on both). The two other out-of-map answers of the pair (counts 28.0 and 28.25, leads 6.8 and 4.3) are refused.
+
+## 11. Sub-cell order of the lookup cells (development; lead's task of 2026-12-07)
+
+**Change of the lookup structure** (the layout of the hash table; the descriptor, the radius and the map triples are
+unchanged; option off by default: lookup `inplace:fmt=none,sub=1` or `inplace:fmt=f32,sub=1`; record in section 8).
+
+- **Layout.** At the map build (`layout_cache.build_layout_sub`, the layout file next to the engine cache), the entries
+  of every lookup cell (edge 2 r = 1.6 m) are sorted by their sub-cell (edge r: one bit per dimension, 2^5 = 32
+  sub-cells per cell), then by map row. The file holds the sub-cell starts (4 bytes per sub-cell), the original row of
+  every entry (4 bytes per triple: the reference order inside the bucket that straddles the candidate cap) and,
+  with `fmt=f32`, the 5 descriptor values in float32 in the layout order (20 bytes per triple). GPU memory per map
+  triple: plain 12 bytes; sub-cell order 16 bytes; with stored descriptors 36 bytes (n0526 100 km: 1.45 -> 1.93 ->
+  4.35 GB for 120.8 M triples, plus 4 bytes x 32 per cell).
+- **Lookup.** A probe visits the 32 cells as before but reads only the sub-cells whose box lies within the radius (plus
+  1 mm): per dimension at most 3 of the 4 sub-cells of the two cells. The kernel existed (`sub=1`, built in memory at
+  every load); it is now loaded from the layout file. With `fmt=f32` the radius test reads the descriptor in order
+  instead of fetching the three map landmarks.
+- **Exactness.** Without a cap the candidates are those of the plain lookup: unit test (synthetic map, with and without
+  stored descriptors, cap off and cap inside the candidates: the same (slot, original row) set and the same result), and
+  on real maps 1,000 of 1,000 queries give the same answer and scores (k13 own map and 100 km, plain against sub-cell
+  order; k13 own and 100 km, recomputed against stored descriptors, for every cap).
+- **Cap rule.** `cell_cap` K_s acts per sub-cell: a sub-cell with more than K_s entries is read at K_s entries spread
+  evenly over it. A probe touches about 3^5 / 4^5 of the volume it read before; over the 32 cells of a probe that is
+  about 8 sub-cells per cell, so K_s = 512 bounds the reads per cell as D1's K = 4,096 does (8 x 512). K_s = 256 is the
+  half budget, 1,024 and 2,048 the double and fourfold.
+
+Results (shared GPU for the times of this table; found / near / wrong / distractor with the frozen pair; oracle: true
+place is the first group, among the positives; reads = map triples read per query, median):
+
+@@SUBTABLE@@
+
+@@SUBREAD@@

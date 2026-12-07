@@ -572,6 +572,20 @@ __global__ void ip_occ_sub(const double* __restrict__ q, int W, const unsigned c
     occ[item] = tot;
 }
 
+// Stored descriptors of the sub-cell layout (docs/scale_lookup.md section 11): store (5, M) float32 = the descriptor of
+// every map triple as the radius test of FMT 4 computes it (tri_desc), so FMT 0 on it gives the same pairs.
+extern "C" __global__ void ip_store_desc(const double* __restrict__ xm, const int* __restrict__ mtup, i64 M,
+                                         float* __restrict__ store)
+{
+    const i64 e = blockIdx.x * (i64)blockDim.x + threadIdx.x;
+    if (e >= M) return;
+    const Tup tup{mtup, nullptr, nullptr, nullptr, nullptr, 0};
+    float v[5];
+    tri_desc(xm, tup, e, v);
+#pragma unroll
+    for (int d = 0; d < 5; ++d) store[(i64)d * M + e] = v[d];
+}
+
 // After the scan: info = [all pairs, end of the bucket that straddles the cap, its start] (-1 if none).
 extern "C" __global__ void ip_cut(const int* __restrict__ counts, const i64* __restrict__ cum, i64 nb, i64 cap,
                                   i64* __restrict__ info)
