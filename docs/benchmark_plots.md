@@ -162,3 +162,11 @@ against map length (km, log axis; time log axis), row "all" of `data/work/demos/
 
 Markers, KITTI GL SemanticKITTI (right / false at the marker): ours (a) 1,925 / 0, (b) 2,477 / 0; accumulation (a)
 1,926 / 1, (b) 2,753 / 1; BEVPlace++ (a) 1,996 / 0, (b) 2,102 / 0 (`figures/u_r100_sem_kgl.md`).
+
+## Part 4: threshold from the map (2026-12-07)
+
+`plots_u.py pr2 <set>` (KITTI global localisation with `KITTI_POSES=semantic`): figures `pr2_<set>_papers` and
+`pr2_<set>_all` for kgl, klc, mlc, mxs, nclt. Traces: ours, threshold from the map (score min(S, G), S and G as
+`map_null.cmd_test`, dot at S >= 3 and G >= 3); ours, one threshold pair per data set; ours with accumulation;
+BEVPlace++, EgoNN, Scan Context, STD, BTC. Rules as part 3. Values per dot: `figures/pr2_markers.md`. The dots of
+the map threshold give the counts of docs/map_null.md section 7 on every set.

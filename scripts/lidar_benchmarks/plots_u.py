@@ -221,12 +221,78 @@ def mapsize():
             print('wrote', FIG / f'mapsize_{qset}_{name}', flush=True)
 
 
+# ---- pr2: the map-null rule (docs/map_null.md section 7; S, G as map_null.cmd_test) ------------------------------
+def mapnull_item(bench):
+    import map_null as MN
+    d = pd.concat(U.frames(bench, 'ours_u'), ignore_index=True)
+    d['s'] = [(-np.inf if not isinstance(sc, list) or p is None or (isinstance(p, float) and np.isnan(p))
+               else float(sc[int(p)])) for sc, p in zip(d['lm_score'], d['lm_pick'])]
+    d['g'] = pd.to_numeric(d['lm_margin'], errors='coerce').fillna(-np.inf).to_numpy()
+    d['mkey'] = [MN.test_key(bench, 'own' if o else 'control', r) for o, r in zip(d['own'], d.to_dict('records'))]
+    d.loc[pd.isna(d['mkey']), 'mkey'] = None
+    d = d.reset_index(drop=True)
+    data = MN.TEST_DATA[bench]
+    S, G = np.zeros(len(d)), np.zeros(len(d))
+    for key, idx in d[d['mkey'].notna()].groupby('mkey').groups.items():
+        b = MN.bg(data, key)
+        if len(b['best']) < MN.MIN_VIEWS:
+            continue
+        ii = d.index.get_indexer(idx)
+        S[ii] = -np.log10(MN.tail_p(d.loc[idx, 's'].to_numpy(float), MN.tail_model(b['best'])))
+        G[ii] = -np.log10(MN.tail_p(d.loc[idx, 'g'].to_numpy(float), MN.tail_model(b['lead'])))
+    est = d['est'].notna().to_numpy()
+    d['acc'] = est & (S >= 3) & (G >= 3)
+    d['sc'] = np.where(est, np.minimum(S, G), -np.inf)
+    return rows_item('map_null', d)
+
+
+def rows_item(m, d):
+    own, acc = d['own'].to_numpy(bool), d['acc'].to_numpy(bool)
+    pos = d['pos'].to_numpy(bool) & own
+    te, re_, R = d['te'].to_numpy(float), d['re'].to_numpy(float), d['R'].to_numpy(float)
+    has = np.isfinite(te)
+    pose = (te <= 2.0) & (re_ <= 5.0)
+    return (m, d['sc'].to_numpy(float), acc, pos & (te <= R), pos & has & (te > R), int(pos.sum()),
+            own & pose, (own & (te > 15.0)) | (~own & has), int(own.sum()))
+
+
+PR2 = []
+
+
+def pr2(bench):
+    items = [it for it in bench_items(bench) if it[0] != 'ours'] + [mapnull_item(bench)]
+    fa, aa = plt.subplots(figsize=(5.5, 5))
+    fb, ab = plt.subplots(figsize=(5.5, 5))
+    for m, sc, acc, ra, fa_, na, rb, fb_, nb in items:
+        for ax, r, f, n, form in ((aa, ra, fa_, na, 'papers'), (ab, rb, fb_, nb, 'all')):
+            rec, prec, r100 = curve(sc, r, f, n)
+            tp, fp = int((acc & r).sum()), int((acc & f).sum())
+            p = tp / (tp + fp) if tp + fp else np.nan
+            draw(ax, m, rec, prec, tp / max(n, 1), p)
+            PR2.append((f'pr2_{bench}_{form}', STY[m]['label'], round(100 * r100, 1), round(100 * tp / max(n, 1), 1),
+                        '-' if not np.isfinite(p) else round(100 * p, 2), tp, fp))
+    t = TITLE[bench]
+    save(fa, aa, f'{t}, place within {3 if bench == "mlc" else 5} m', f'pr2_{bench}_papers')
+    save(fb, ab, f'{t}, all queries', f'pr2_{bench}_all')
+
+
 STY['ours_u']['label'] = 'ours'
 
 
 def main():
     if sys.argv[1] == 'mapsize':
         mapsize()
+        return
+    if sys.argv[1] == 'pr2':
+        STY['ours_u'].update(color='dimgray', lw=1.6, ls='-', label='ours, one threshold pair per data set')
+        STY['map_null'] = dict(color='black', lw=2.6, ls='-', label='ours, threshold from the map')
+        for b in sys.argv[2:]:
+            pr2(b)
+        out = ['| Figure | Method | Recall at 100% precision % | Recall at the dot % | Precision at the dot % | '
+               'Right at the dot | False at the dot |', '|---|---|---|---|---|---|---|']
+        out += [f'| {a} | {b} | {c} | {d} | {e} | {f:,} | {g:,} |' for a, b, c, d, e, f, g in PR2]
+        (FIG / f"pr2_markers_{'_'.join(sys.argv[2:])}.md").write_text('\n'.join(out) + '\n')
+        print('\n'.join(out))
         return
     for b in sys.argv[2:] or ['kgl', 'klc', 'mlc', 'mxs', 'nclt', 'spires']:
         items = spires_items() if b == 'spires' else bench_items(b)
