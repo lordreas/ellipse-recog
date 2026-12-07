@@ -42,6 +42,14 @@ QSETS = {
     'k13': dict(data='kitti', qseq='13', mseq='13', pair='ours_u/kitti', plan='kitti00/all', study='kitti00'),
     'n0526': dict(data='nclt', qseq='2012-05-26', mseq='2012-01-15', pair='ours_u/nclt', plan='nclt0204/all',
                   study='nclt0204'),
+    # TEST query sets of the map-size study (docs/lidar_benchmarks.md part D): the study's 1,000 queries, own maps and
+    # joint maps; one run of the frozen design D1 only (docs/scale_lookup.md, section 10), no tuning
+    't_kitti00': dict(data='kitti', qseq='00', mseq='00', pair='ours_u/kitti', plan='kitti00/all', study='kitti00',
+                      test=True),
+    't_dcc02': dict(data='mulran', qseq='DCC02', mseq='DCC01', pair='ours_u/mulran_xs', plan='dcc02/all',
+                    study='dcc02', test=True),
+    't_nclt0204': dict(data='nclt', qseq='2012-02-04', mseq='2012-01-15', pair='ours_u/nclt', plan='nclt0204/all',
+                       study='nclt0204', test=True),
 }
 
 # variants: engine.extra overrides (`extra`), list length (`groups`), query cap (`query_cap`), the strongest N top-view
@@ -138,6 +146,9 @@ def source(qs):
 def query_frames(qs, limit=0):
     q = QSETS[qs]
     D = source(qs)
+    if q.get('test'):                              # the study's queries (mapsize.queries)
+        import mapsize as Ms
+        return Ms.queries(q['study'], limit)
     if q['data'] == 'kitti':
         import kitti as K
         f = K.query_frames(q['qseq'])
@@ -150,6 +161,9 @@ def query_frames(qs, limit=0):
 def map_frames(qs):
     q = QSETS[qs]
     D = source(qs)
+    if q.get('test'):
+        import mapsize as Ms
+        return Ms.own_map_frames(q['study'])
     if q['data'] == 'kitti':
         import kitti as K
         return K.map_frames(q['mseq'])
@@ -186,7 +200,7 @@ def cmd_prep(a):
     kf = Dm.keyframes(D.poses(q['mseq']), map_frames(qs), 2.0)
     M = D.poses(q['mseq'])
     from scipy.spatial import cKDTree
-    if q['data'] == 'kitti':
+    if q['data'] == 'kitti' or q.get('test'):
         dist = cKDTree(M[map_frames(qs), :3, 3]).query(P[f, :3, 3])[0]        # every map frame (kitti_baselines 1.1)
     else:
         dist = cKDTree(M[kf, :3, 3]).query(P[f, :3, 3])[0]
@@ -224,6 +238,8 @@ def own_dir(qs):
     q = QSETS[qs]
     if qs == 'n0526':
         return MS / 'parts' / 'ours_u_nclt' / 'ours_u_nclt_own_nclt0204' / 'map'
+    if q.get('test'):
+        return MS / 'parts' / f'ours_u_{q["data"]}' / f'ours_u_{q["data"]}_own_{q["study"]}' / 'map'
     return OUT / 'parts' / f'ours_u_{q["data"]}' / f'ours_u_{q["data"]}_own_{qs}' / 'map'
 
 
@@ -296,7 +312,7 @@ def step_dir(qs, step):
         return own_dir(qs)
     if step.startswith('x') and step[1:] in ('10', '30', '100'):
         return MS / 'maps' / 'ours_u' / f'ours_u_{q["study"]}_all_{step}' / 'map'
-    if qs == 'n0526' and step in ('10', '30', '100'):
+    if (qs == 'n0526' or q.get('test')) and step in ('10', '30', '100'):
         return MS / 'maps' / 'ours_u' / f'ours_u_{q["study"]}_all_{step}' / 'map'
     return OUT / 'maps' / 'ours_u' / f'ours_u_{qs}_all_{step}' / 'map'
 
@@ -492,6 +508,31 @@ def link_dir(wd: Path, ecfg, sel) -> Path:
     if not dst.exists():
         dst.symlink_to(src)
     return lw
+
+
+D1 = dict(cell_cap=4096)                      # design D1 (docs/scale_lookup.md section 5): with member_cap 65536
+
+
+def cmd_nullstat(a):
+    """Map-only step of rule A (docs/map_null.md section 10: all views of the own map, 30 m exclusion in the rule) on the
+    own map of a query set with design D1; reuses map_null.run_views. Output: OUT/null/<qset>_D1.npz."""
+    import time
+    sys.path.insert(0, str(REPO / 'scripts' / 'spires'))
+    import map_null as MN
+    out = OUT / 'null' / f'{a.qset}_D1.npz'
+    if out.exists():
+        print(f'{out} exists')
+        return
+    m = method(a.qset)
+    m.m.lmrule['top'] = 50
+    wd = own_dir(a.qset)
+    t0 = time.perf_counter()
+    m.load(wd)
+    be = m.m.backend
+    be.member_cap = 65536
+    be.opt.update(D1)
+    nrun, dt = MN.run_views(m.m, wd, out, tag='slD1')
+    print(f'{a.qset} D1 own map: {nrun} views in {dt:.1f} s (load {time.perf_counter() - t0 - dt:.1f} s)', flush=True)
 
 
 def cmd_runs(a):
@@ -728,7 +769,7 @@ def _km(name):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['prep', 'maps', 'objmaps', 'run', 'eval'])
+    ap.add_argument('cmd', choices=['prep', 'maps', 'objmaps', 'run', 'eval', 'nullstat'])
     ap.add_argument('--qset', default='')
     ap.add_argument('--step', default='own')
     ap.add_argument('--steps', default='10,30,100')
@@ -742,7 +783,7 @@ def main():
                     help='map codes of the option attr_filter, <qset>_<step>.npz')
     ap.add_argument('--hash-radius', type=float, default=0.0)
     a = ap.parse_args()
-    {'prep': cmd_prep, 'maps': cmd_maps, 'objmaps': cmd_objmaps, 'run': cmd_runs, 'eval': cmd_eval}[a.cmd](a)
+    {'prep': cmd_prep, 'maps': cmd_maps, 'objmaps': cmd_objmaps, 'run': cmd_runs, 'eval': cmd_eval, 'nullstat': cmd_nullstat}[a.cmd](a)
 
 
 if __name__ == '__main__':

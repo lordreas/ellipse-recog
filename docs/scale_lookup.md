@@ -540,3 +540,96 @@ Variant names: `+`-joined keys: `member=N` (member room), `ccap=K`, `skip=S`, `b
 `bb=B` (bucket budget), `keep=o/c/m`, `r=R` (test radius), `G=N` (list), `qcap=N`, `tv=N` (strongest corners), `obj`
 (query objects only), `norule` (no count rule), `any=b1/b2/..`, `anyb=..`, `anyc=c@b/..`, `anyx=c1024r0.5/..` (anytime
 steps).
+
+## 10. Test query sets of the map-size study, design D1 (2026-12-07, one run)
+
+**Design D1** (frozen by the lead before this run): U + `cell_cap` 4,096 + `member_cap` 65,536; nothing else changed
+(hash radius 0.8 m, the study's maps, list of 50, count rule). No value was changed after a result of these runs; no
+step was repeated. The runs carry the statistics option (no change of an answer, 0.3 ms). These are test queries
+(KITTI 00, MulRan DCC02, NCLT 2012-02-04): no variant and no lever was run on them.
+
+- **Queries and maps:** the study's 1,000 queries per set (`mapsize.queries`) and the plans `kitti00/all`,
+  `dcc02/all`, `nclt0204/all`: own map, 10, 30, 100 km and the out-of-map steps x10, x30, x100 (the study's joint maps
+  and engine caches, read only). The query landmarks were computed by the method's extractor (the same values; the
+  study's query landmarks were not in the shared landmark cache). Bench query sets `t_kitti00`, `t_dcc02`,
+  `t_nclt0204` ([bench.py](../scripts/scale_lookup/bench.py)); job script
+  [test_d1.sh](../scripts/scale_lookup/test_d1.sh); evaluation [test_eval.py](../scripts/scale_lookup/test_eval.py).
+- **300 km not run:** the plan's 300 km step needs parts that were never built: the Boreas part 2025-07-18 (19,390
+  keyframes, 39 km) in all three plans, and Boreas 2025-08-13 and KITTI 11 in some. The study's build of these parts died
+  at the 10 GB rule (the landmark-map builder holds all observations of a part in memory); building them is outside the
+  memory rule and the time left.
+- **Decisions on the same runs:** (a) the frozen pair of U for the data set (KITTI 41.75 / 25, MulRan across sessions
+  43.125 / 40, NCLT 27.75 / 2), as in the study. (b) **Rule A** of docs/map_null.md section 10 (branch `map-null`
+  merged at 4f4af72): the frozen tail model and level 1e-3 on the count and on the lead, with the statistics of the
+  OWN map computed with D1 (map-only step, all views, 30 m exclusion; `bench.py nullstat`, reusing
+  `map_null.run_views`): KITTI 00 map 944 views (14 s), DCC01 map 2,044 views (33 s), NCLT 2012-01-15 map the existing
+  D1 file of section 10 (3,549 views). Levels (theta / delta in counts): KITTI 00 84.7 / 22.8, DCC01 51.8 / 29.6, NCLT
+  28.9 / 16.7. Never refitted on a joint map. **The form of rule A was chosen after a first look at these query sets
+  with U as it was (map_null.md section 8) and then confirmed on the development joint maps (section 10); D1 and
+  rule A were fixed before this run.**
+- **Times:** exclusive GPU lock, 400 queries evenly spread, median / p90 of the whole call (engine + decision), in-map
+  steps; out-of-map steps: the shared-lock run of all 1,000 queries. U (study) and BEVPlace++ (study): found and median ms
+  copied by code from the study's stored result files (`mapsize/runs/<set>_all/<step>/`) with the study's own
+  decisions (its runs ran under the exclusive lock); the stored baseline rows are unchanged.
+- Found = 2 m and 5 deg; wrong = beyond 15 m inside the own-map box; distractor = an answer in a distractor part; form 1
+  = the positives (an own-map frame within 5 m): right by place (5 m) / by pose (W = answers on positives beyond 5 m).
+  Output: `data/work/demos/scale_lookup/test_rerun.json` (one record per set, step and rule).
+
+| query set | step | km | map triples | rule | found / near / wrong / distractor | form 1: place / pose (W) of positives | out-of-map | ms median / p90 | map tuples read | U (study): found, ms | BEVPlace++ (study): found, ms |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| kitti00 | own | 2 | 1.7 M | pair | 578 / 0 / 0 / 0 | 507 / 507 (0) of 507 |  | 9.1 / 12.3 | 1.9e+07 | 575, 29.3 | 510, 17.2 |
+| kitti00 | own | 2 | 1.7 M | ruleA | 560 / 0 / 0 / 0 | 507 / 507 (0) of 507 |  | 9.1 / 12.3 | 1.9e+07 | 575, 29.3 | 510, 17.2 |
+| kitti00 | 10 | 12 | 9.2 M | pair | 566 / 0 / 0 / 0 | 507 / 507 (0) of 507 |  | 15.0 / 19.0 | 4.9e+07 | 570, 96.7 | 510, 17.1 |
+| kitti00 | 10 | 12 | 9.2 M | ruleA | 557 / 0 / 0 / 0 | 507 / 507 (0) of 507 |  | 15.0 / 19.0 | 4.9e+07 | 570, 96.7 | 510, 17.1 |
+| kitti00 | 30 | 32 | 26.3 M | pair | 562 / 0 / 0 / 0 | 507 / 507 (0) of 507 |  | 18.2 / 21.2 | 6.6e+07 | 560, 210.3 | 510, 17.6 |
+| kitti00 | 30 | 32 | 26.3 M | ruleA | 553 / 0 / 0 / 0 | 507 / 507 (0) of 507 |  | 18.2 / 21.2 | 6.6e+07 | 560, 210.3 | 510, 17.6 |
+| kitti00 | 100 | 102 | 85.9 M | pair | 558 / 0 / 0 / 0 | 507 / 507 (0) of 507 |  | 21.7 / 24.4 | 8.5e+07 | 539, 505.2 | 510, 18.3 |
+| kitti00 | 100 | 102 | 85.9 M | ruleA | 549 / 0 / 0 / 0 | 507 / 507 (0) of 507 |  | 21.7 / 24.4 | 8.5e+07 | 539, 505.2 | 510, 18.3 |
+| kitti00 | x10 | 10 | 7.5 M | pair |  |  | 0 | 14.6 / 18.6 | 4.5e+07 | 0 answers, 68.8 | 0 answers, 17.3 |
+| kitti00 | x10 | 10 | 7.5 M | ruleA |  |  | 0 | 14.6 / 18.6 | 4.5e+07 | 0 answers, 68.8 | 0 answers, 17.3 |
+| kitti00 | x30 | 30 | 24.6 M | pair |  |  | 0 | 19.0 / 24.3 | 6.4e+07 | 0 answers, 187.8 | 0 answers, 17.3 |
+| kitti00 | x30 | 30 | 24.6 M | ruleA |  |  | 0 | 19.0 / 24.3 | 6.4e+07 | 0 answers, 187.8 | 0 answers, 17.3 |
+| kitti00 | x100 | 100 | 84.2 M | pair |  |  | 0 | 23.4 / 38.8 | 8.5e+07 | 0 answers, 486.8 | 0 answers, 18.2 |
+| kitti00 | x100 | 100 | 84.2 M | ruleA |  |  | 0 | 23.4 / 38.8 | 8.5e+07 | 0 answers, 486.8 | 0 answers, 18.2 |
+| dcc02 | own | 5 | 4.7 M | pair | 215 / 668 / 0 / 0 | 624 / 214 (118) of 790 |  | 8.2 / 12.1 | 1.7e+07 | 211, 12.2 | 202, 13.4 |
+| dcc02 | own | 5 | 4.7 M | ruleA | 214 / 665 / 0 / 0 | 628 / 213 (116) of 790 |  | 8.2 / 12.1 | 1.7e+07 | 211, 12.2 | 202, 13.4 |
+| dcc02 | 10 | 15 | 11.4 M | pair | 215 / 667 / 0 / 0 | 630 / 215 (115) of 790 |  | 10.7 / 15.1 | 3.1e+07 | 209, 39.6 | 202, 13.5 |
+| dcc02 | 10 | 15 | 11.4 M | ruleA | 213 / 664 / 0 / 0 | 627 / 213 (113) of 790 |  | 10.7 / 15.1 | 3.1e+07 | 209, 39.6 | 202, 13.5 |
+| dcc02 | 30 | 35 | 27.6 M | pair | 214 / 658 / 0 / 0 | 623 / 214 (117) of 790 |  | 13.4 / 17.7 | 4.5e+07 | 208, 102.6 | 202, 13.6 |
+| dcc02 | 30 | 35 | 27.6 M | ruleA | 211 / 651 / 0 / 0 | 618 / 211 (115) of 790 |  | 13.4 / 17.7 | 4.5e+07 | 208, 102.6 | 202, 13.6 |
+| dcc02 | 100 | 105 | 81.3 M | pair | 213 / 636 / 0 / 0 | 612 / 213 (114) of 790 |  | 16.9 / 20.6 | 6.4e+07 | 199, 282.6 | 202, 14.1 |
+| dcc02 | 100 | 105 | 81.3 M | ruleA | 209 / 633 / 0 / 0 | 608 / 209 (111) of 790 |  | 16.9 / 20.6 | 6.4e+07 | 199, 282.6 | 202, 14.1 |
+| dcc02 | x10 | 10 | 6.7 M | pair |  |  | 0 | 9.8 / 29.8 | 2.3e+07 | 0 answers, 20.1 | 0 answers, 13.4 |
+| dcc02 | x10 | 10 | 6.7 M | ruleA |  |  | 0 | 9.8 / 29.8 | 2.3e+07 | 0 answers, 20.1 | 0 answers, 13.4 |
+| dcc02 | x30 | 30 | 22.9 M | pair |  |  | 0 | 12.6 / 16.8 | 4.1e+07 | 0 answers, 75.6 | 0 answers, 13.5 |
+| dcc02 | x30 | 30 | 22.9 M | ruleA |  |  | 0 | 12.6 / 16.8 | 4.1e+07 | 0 answers, 75.6 | 0 answers, 13.5 |
+| dcc02 | x100 | 100 | 76.6 M | pair |  |  | 0 | 17.9 / 40.2 | 6.3e+07 | 0 answers, 250.9 | 0 answers, 14.0 |
+| dcc02 | x100 | 100 | 76.6 M | ruleA |  |  | 0 | 17.9 / 40.2 | 6.3e+07 | 0 answers, 250.9 | 0 answers, 14.0 |
+| nclt0204 | own | 8 | 4.6 M | pair | 883 / 1 / 0 / 0 | 827 / 826 (0) of 927 |  | 13.2 / 20.3 | 4.1e+07 | 875, 60.5 | 824, 14.0 |
+| nclt0204 | own | 8 | 4.6 M | ruleA | 865 / 1 / 0 / 0 | 810 / 809 (0) of 927 |  | 13.2 / 20.3 | 4.1e+07 | 875, 60.5 | 824, 14.0 |
+| nclt0204 | 10 | 18 | 13.8 M | pair | 874 / 1 / 0 / 0 | 820 / 819 (0) of 927 |  | 17.3 / 24.3 | 6.2e+07 | 857, 153.9 | 824, 13.7 |
+| nclt0204 | 10 | 18 | 13.8 M | ruleA | 860 / 1 / 0 / 0 | 808 / 807 (0) of 927 |  | 17.3 / 24.3 | 6.2e+07 | 857, 153.9 | 824, 13.7 |
+| nclt0204 | 30 | 38 | 36.6 M | pair | 863 / 1 / 1 / 0 | 810 / 809 (1) of 927 |  | 19.2 / 24.1 | 7.4e+07 | 824, 274.5 | 824, 13.9 |
+| nclt0204 | 30 | 38 | 36.6 M | ruleA | 849 / 1 / 0 / 0 | 798 / 797 (0) of 927 |  | 19.2 / 24.1 | 7.4e+07 | 824, 274.5 | 824, 13.9 |
+| nclt0204 | 100 | 108 | 120.8 M | pair | 817 / 2 / 0 / 0 | 770 / 768 (0) of 927 |  | 22.1 / 26.3 | 8.8e+07 | 736, 709.8 | 824, 14.9 |
+| nclt0204 | 100 | 108 | 120.8 M | ruleA | 803 / 1 / 0 / 0 | 756 / 755 (0) of 927 |  | 22.1 / 26.3 | 8.8e+07 | 736, 709.8 | 824, 14.9 |
+| nclt0204 | x10 | 10 | 9.3 M | pair |  |  | 0 | 15.1 / 22.1 | 5.2e+07 | 1 answers, 92.4 | 0 answers, 13.6 |
+| nclt0204 | x10 | 10 | 9.3 M | ruleA |  |  | 0 | 15.1 / 22.1 | 5.2e+07 | 1 answers, 92.4 | 0 answers, 13.6 |
+| nclt0204 | x30 | 30 | 32.0 M | pair |  |  | 2 | 18.7 / 24.1 | 7.3e+07 | 0 answers, 228.3 | 0 answers, 13.8 |
+| nclt0204 | x30 | 30 | 32.0 M | ruleA |  |  | 1 | 18.7 / 24.1 | 7.3e+07 | 0 answers, 228.3 | 0 answers, 13.8 |
+| nclt0204 | x100 | 100 | 116.3 M | pair |  |  | 1 | 21.8 / 25.8 | 8.7e+07 | 1 answers, 632.9 | 0 answers, 14.5 |
+| nclt0204 | x100 | 100 | 116.3 M | ruleA |  |  | 0 | 21.8 / 25.8 | 8.7e+07 | 1 answers, 632.9 | 0 answers, 14.5 |
+
+Reading:
+
+- **Found:** D1 with the pair finds at least as much as U at every in-map step and more at 100 km: KITTI 00 558 against
+  539, DCC02 213 (+636 near) against 199 (+633), NCLT 817 against 736. BEVPlace++ at 100 km: 510, 202, 824. Rule A
+  costs 9 (KITTI 00), 4 (DCC02) and 14 (NCLT) answers against the pair at 100 km.
+- **Time at 100 km:** D1 21.7 / 16.9 / 22.1 ms (exclusive) against U's stored 505 / 283 / 710 ms; BEVPlace++ 18.3 /
+  14.1 / 14.9 ms. D1 at 100 km against U at its own map (29.3 / 12.2 / 60.5 ms): 0.74 / 1.39 / 0.37 times. From the own
+  map to 100 km the time of D1 grows 9.1 -> 21.7, 8.2 -> 16.9, 13.2 -> 22.1 ms.
+- **False answers, pair:** NCLT 1 wrong place at 30 km, out-of-map answers 2 (x30) and 1 (x100); KITTI 00 and DCC02
+  none. (U in the study, pair: NCLT 1 wrong at 10 km, 1 distractor answer at 100 km, out-of-map 1 at x10 and 1 at x100.)
+- **False answers, rule A:** no wrong place and no distractor answer on any set and step; one out-of-map answer on NCLT
+  at x30 (a look-alike in a distractor part with count 36.5 and lead 26.4: -log10 p = 4.1 and 4.6, above the level 3
+  on both). The two other out-of-map answers of the pair (counts 28.0 and 28.25, leads 6.8 and 4.3) are refused.
