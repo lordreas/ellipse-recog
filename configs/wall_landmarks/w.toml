@@ -62,3 +62,33 @@ landmark_params = { base = { kind = "objects_topview", objects = { max_footprint
 spatial = { neighborhood_radius = 25.0, min_span = 4.0, max_span = 40.0, hash_radius = 0.8, fit_radius = 0.5, verification_radius = 0.8, min_fraction = 0.15, min_extra = 4 }
 map_select = { rule = "cap_random", drop = 0.2, drop_tag = 1 }
 lmrule = { rule = "test2", pick = "b", radius = 0.3, theta = -1e9, margin = -1e9, types = ["objects", "corners", "walls"] }
+
+# W2: W with the NCLT wall values of task 1 variant s07L6 (span 0.7 m, segments 0.6 m or more, 3 pixels); car values
+# as W
+[methods.ours_w2_car]
+method = "ours_gpu"
+landmarks = "objects_walls"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+gpu = { decision = "vote", tuple = "triple_gravity", live_extraction = false, gpu_memory_gb = 4.0, lookup = "inplace:fmt=none", compact = true }
+engine = { take = 8, vote_dof = "gravity", decision = "nfa", accept_count = 24.0, accept_slope = 0.13, groups = 50, extra = { tuple = "triple_gravity", regroup = 1.5, max_candidates = 4000000, nfa_local = true } }
+landmark_params = { base = { kind = "frontend_cuda", objects = { max_footprint = 4.0, min_extent_z = 0.25, min_points = 6, max_range = 100.0 }, topview = {} }, walls = { end_tol = 1.5, max_turn = 25.0, min_length = 0.8 }, ends = true }
+spatial = { neighborhood_radius = 25.0, min_span = 4.0, max_span = 40.0, hash_radius = 0.8, fit_radius = 0.5, verification_radius = 0.8, min_fraction = 0.15, min_extra = 4 }
+map_select = { rule = "cap_random", drop = 0.2 }
+lmrule = { rule = "test2", pick = "b", radius = 0.3, theta = -1e9, margin = -1e9, types = ["objects", "walls"] }
+
+[methods.ours_w2_nclt]
+method = "ours_gpu"
+landmarks = "objects_walls"
+feature = "geom"
+record_bytes_per_point = 4000
+map_tuples = "keyframe"
+query_pool = "map_rule"
+gpu = { decision = "vote", tuple = "triple_gravity", live_extraction = false, gpu_memory_gb = 4.0, lookup = "inplace:fmt=none", compact = true }
+engine = { take = 8, vote_dof = "gravity", decision = "nfa", accept_count = 24.0, accept_slope = 0.13, groups = 50, extra = { tuple = "triple_gravity", regroup = 1.5, max_candidates = 4000000, nfa_local = true } }
+landmark_params = { base = { kind = "objects_topview", objects = { max_footprint = 4.0, min_extent_z = 0.25, min_points = 4, max_range = 100.0, link_slope = 0.04, ground_cell = 1.0 }, topview = {} }, walls = { end_tol = 1.5, max_turn = 25.0, min_length = 0.6, wall_rule = "span", min_span = 0.7, min_pixels = 3 }, ends = true }
+spatial = { neighborhood_radius = 25.0, min_span = 4.0, max_span = 40.0, hash_radius = 0.8, fit_radius = 0.5, verification_radius = 0.8, min_fraction = 0.15, min_extra = 4 }
+map_select = { rule = "cap_random", drop = 0.2 }
+lmrule = { rule = "test2", pick = "b", radius = 0.3, theta = -1e9, margin = -1e9, types = ["objects", "walls"] }

@@ -40,7 +40,7 @@ def method_of(m, qs):
     data = B.QSETS[qs]['data']
     if m == 'U':
         return _orig_method(qs)
-    name = {'W': 'ours_w', 'Wp': 'ours_wp'}[m] + ('_nclt' if data == 'nclt' else '_car')
+    name = {'W': 'ours_w', 'Wp': 'ours_wp', 'W2': 'ours_w2'}[m] + ('_nclt' if data == 'nclt' else '_car')
     return L.OursLC('cpu', WCONF, name)
 
 
@@ -313,7 +313,7 @@ def cmd_eval(a):
     frozen = json.loads((Dm.OUT / 'unified_frozen.json').read_text())
     res = []
     for qs in ('k13', 'n0526'):
-        for m in ('U', 'W', 'Wp'):
+        for m in ('U', 'W', 'Wp', 'W2'):
             R, Rc = rows_of(m, qs, 'own'), rows_of(m, qs, 'ctl')
             for v, rows in R.items():
                 if v not in Rc:
@@ -373,16 +373,80 @@ def cmd_eval(a):
     (WL / 'eval.json').write_text(json.dumps(res, indent=1))
 
 
+def cmd_tables(a):
+    """Markdown tables of docs/wall_landmarks.md from eval.json, spires/score.json and keypoints/*.json."""
+    E = json.loads((WL / 'eval.json').read_text())
+    own = [e for e in E if 'step' not in e]
+    print('| Set | Variant | landmarks per query (median) | map landmarks | landmark map bytes (13 B each) | + views (4 B per '
+          'observation) | map triples | candidates per query (median) | map tuples read per query (median) | ORACLE: '
+          'true place first / in top 10 | ORACLE: votes true / best false group (median) | engine + decision ms '
+          '(median, indicative) |')
+    print('|' + '---|' * 12)
+    for e in own:
+        mi = e['mapinfo']
+        print(f"| {e['qset']} | {e['m']} | {e['lm_med']:.0f} | {mi['landmarks']:,} | {mi['bytes_lm'] / 1e6:.2f} MB | "
+              f"{mi['bytes_views'] / 1e6:.2f} MB | {e['map'] / 1e6:.2f} M | {e['cand_med']:,.0f} | "
+              f"{e['examined_med'] / 1e6:.1f} M | {100 * e['oracle_first']:.1f}% / {100 * e['oracle_top10']:.1f}% | "
+              f"{e['v_true_med']:.0f} / {e['v_false_med']:.0f} | {e['ms_med']:.0f} |")
+    print()
+    print('| Set | Variant | pair (theta, delta) | (a) place / pose of positives (wrong) | (b) found / near / wrong, c '
+          '| recall at 100% precision (a) / (b) | U frozen pair: (b) found / near / wrong, c |')
+    print('|' + '---|' * 7)
+    for e in own:
+        c, f = e['cal'], e['frozen_u']
+        print(f"| {e['qset']} | {e['m']} | ({e['theta']:g}, {e['delta']:g}) | {c['pos_place']} / {c['pos_pose']} of "
+              f"{c['pos']} ({c['pos_wrong']}) | {c['found']} / {c['near']} / {c['wrong']}, c {c['control']} | "
+              f"{e['rec']['a']:.1f} / {e['rec']['b']:.1f} | ({f['theta']:g}, {f['delta']:g}): {f['found']} / "
+              f"{f['near']} / {f['wrong']}, c {f['control']} |")
+    print()
+    print('| Variant | map | map triples | map objects | candidates per query | map tuples read per query | ORACLE first / '
+          'top 10 | votes true / false | (b) own pair: found / near / wrong | ms (indicative) |')
+    print('|' + '---|' * 10)
+    for e in [e for e in E if 'step' in e]:
+        c = e['cal']
+        print(f"| {e['m']} | k13 + {e['step']} km | {e['map'] / 1e6:.2f} M | {e['map_objects']:,} | "
+              f"{e['cand_med']:,.0f} | {e['examined_med'] / 1e6:.1f} M | {100 * e['oracle_first']:.1f}% / "
+              f"{100 * e['oracle_top10']:.1f}% | {e['v_true_med']:.0f} / {e['v_false_med']:.0f} | {c['found']} / "
+              f"{c['near']} / {c['wrong']} | {e['ms_med']:.0f} |")
+    S = json.loads((WL / 'spires' / 'score.json').read_text())
+    print()
+    for m, s in S.items():
+        mp = s['maps']
+        o, f = s['res']['own'], s['res']['frozen_u']
+        print(f"Spires {m}: lm {s['lm_med']:.0f} (type 1/2: {s['wall_med']:.0f}); map landmarks "
+              f"{sum(v['landmarks'] for v in mp.values()):,}; bytes {sum(v['bytes_lm'] for v in mp.values()) / 1e6:.2f} MB; "
+              f"views {sum(4 * v['observations'] for v in mp.values()) / 1e6:.2f} MB; triples "
+              f"{sum(v['triples'] for v in mp.values()) / 1e6:.2f} M; cand {s['cand_med']:,.0f}; examined "
+              f"{s['examined_med']:,.0f}; oracle {100 * s['oracle_first']:.1f} / {100 * s['oracle_top10']:.1f}; votes "
+              f"{s['v_true_med']:.0f} / {s['v_false_med']:.0f}; ms {s['ms_med']:.0f}; own ({o['theta']:g}, {o['delta']:g}) "
+              f"{o['true']} / {o['near']} / {o['wrong']}, c {o['control']}; frozen (18.8, 5) {f['true']} / {f['near']} / "
+              f"{f['wrong']}, c {f['control']}; recall100 (b) {s['recall100_b']:.1f}")
+    print()
+    print('| Set | Detector | landmarks per scan (median / mean) | 0.3 m: found % / chance % / ratio | 0.5 m | 1.0 m | '
+          'error (m) |')
+    print('|' + '---|' * 7)
+    for name in ('nclt', 'kitti13', 'spires_keble', 'spires_cc'):
+        p = WL / 'keypoints' / f'{name}.json'
+        if not p.exists():
+            continue
+        s = json.loads(p.read_text())
+        for d, v in s.items():
+            if isinstance(v, dict) and 'found_0.3' in v:
+                print(f"| {name} | {d} | {v['per_scan_median']:.0f} / {v['per_scan_mean']:.1f} | " + ' | '.join(
+                    f"{100 * v[f'found_{r}']:.1f} / {100 * v[f'chance_{r}']:.2f} / {v[f'ratio_{r}']:.1f}"
+                    for r in (0.3, 0.5, 1.0)) + f" | {v['err_median']:.2f} |")
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['prep', 'maps', 'parts', 'run', 'score'])
+    ap.add_argument('cmd', choices=['prep', 'maps', 'parts', 'run', 'score', 'tables'])
     ap.add_argument('--qset', default='k13')
     ap.add_argument('--m', default='W')
     ap.add_argument('--step', default='own')
     ap.add_argument('--steps', default='')
     ap.add_argument('--variants', default='member=65536')
     a = ap.parse_args()
-    {'prep': cmd_prep, 'maps': cmd_maps, 'parts': cmd_parts, 'run': cmd_run, 'score': cmd_eval}[a.cmd](a)
+    {'prep': cmd_prep, 'maps': cmd_maps, 'parts': cmd_parts, 'run': cmd_run, 'score': cmd_eval, 'tables': cmd_tables}[a.cmd](a)
 
 
 if __name__ == '__main__':
