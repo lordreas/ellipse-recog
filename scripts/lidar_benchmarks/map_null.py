@@ -590,6 +590,185 @@ def cmd_kglstep(a):
     print(f'kgl {a.seq}: {nrun} views in {dt:.1f} s (load {time.perf_counter() - t0 - dt:.1f} s)', flush=True)
 
 
+SL = Dm.OUT.parent / 'scale_lookup'                      # size bench of branch scale-lookup (development query sets)
+SL_OWN = {'k13': ('kitti', SL / 'parts' / 'ours_u_kitti' / 'ours_u_kitti_own_k13' / 'map'),
+          'n0526': ('nclt', Dm.OUT.parent / 'mapsize' / 'parts' / 'ours_u_nclt' / 'ours_u_nclt_own_nclt0204' / 'map')}
+SL_VAR = {'U': {}, 'ccap4096': dict(cell_cap=4096)}
+
+
+def cmd_slstep(a):
+    """Map-only step (frozen: all views, 30 m) on the own map of a size-bench query set, with U as it was
+    (member_cap 65536) or the bounded lookup (cell_cap 4096). Joint maps: `--step 100 --seed s --chunk c`
+    (own-part views against the joint map)."""
+    import time
+    import lc as L
+    from ellipse_recog.methods.ours_engine import engine_cache_path
+    data, own = SL_OWN[a.qset]
+    wd = own
+    if a.step != 'own':
+        wd = (MS / 'maps' / 'ours_u' / f'ours_u_nclt0204_all_{a.step}' / 'map' if a.qset == 'n0526' else
+              SL / 'maps' / 'ours_u' / f'ours_u_{a.qset}_all_{a.step}' / 'map')
+    lcm = L.unified('ours_u', data)
+    lcm.m.lmrule['top'] = 50
+    if not engine_cache_path(wd, lcm.m.ecfg, lcm.m._map_select()).exists():
+        raise SystemExit(f'no engine cache for {wd}: not built here')
+    out = SRC / 'scale' / (f'{a.qset}_{a.variant}.npz' if a.step == 'own' else
+                           f'{a.qset}_{a.variant}_{a.step}_s{a.seed}_c{a.chunk}.npz')
+    if out.exists():
+        return
+    sel = None
+    if a.step != 'own':
+        K = len(np.load(own / 'landmarks.npz')['keyframes'])
+        assert np.allclose(np.load(wd / 'landmarks.npz')['keyframes'][:K], np.load(own / 'landmarks.npz')['keyframes'])
+        s1 = np.random.default_rng(1).choice(K, min(MS_SAMPLE, K), replace=False)
+        sel = np.sort(s1) if a.seed == 1 else np.sort(np.random.default_rng(2).choice(
+            np.setdiff1d(np.arange(K), s1), min(MS_SAMPLE, K - len(s1)), replace=False))
+        sel = sel[a.chunk * MS_CHUNK:(a.chunk + 1) * MS_CHUNK].tolist()
+    t0 = time.perf_counter()
+    lcm.load(wd)
+    be = lcm.m.backend
+    be.member_cap = 65536
+    be.opt.update(SL_VAR[a.variant])
+    nrun, dt = run_views(lcm.m, wd, out, sel=sel, tag=f'sl{a.variant}')
+    print(f'{a.qset} {a.variant} {a.step}: {nrun} views in {dt:.1f} s (load {time.perf_counter() - t0 - dt:.1f} s)',
+          flush=True)
+
+
+def sl_stats(qset, variant, step='own'):
+    """(best, lead) samples of a size-bench map: own map (all views) or a joint map (pooled own-part samples)."""
+    if step == 'own':
+        if qset == 'n0526' and variant == 'U':
+            b = bg('nclt', 'lm_test2')
+            return b['best'], b['lead']
+        fs = [SRC / 'scale' / f'{qset}_{variant}.npz']
+    else:
+        fs = sorted((SRC / 'scale').glob(f'{qset}_{variant}_{step}_s*_c*.npz'))
+        if not fs and qset == 'n0526' and variant == 'U':          # the study's map and own part (section 8 files)
+            fs = sorted((SRC / 'mapsize_parts').glob(f'nclt0204_{step}_s*_c*.npz'))
+    if not fs or not all(f.exists() for f in fs):
+        return None
+    r = [file_rule(np.load(f)) for f in fs]
+    best, lead = np.concatenate([x['best'] for x in r]), np.concatenate([x['lead'] for x in r])
+    ok = np.isfinite(best)
+    return best[ok], lead[ok]
+
+
+def sl_level(st):
+    tb, tl = tail_model(st[0]), tail_model(st[1])
+    return tb, tl
+
+
+def classify_rows(rows, acc, z, frames, out_map):
+    """found / near / wrong / distractor (answer outside the own-map box + 500 m), as bench.classify."""
+    T_true = {int(i): (z['T'][k], z['dist'][k]) for k, i in enumerate(frames)}
+    lo, hi = z['box'][0] - 500, z['box'][1] + 500
+    c = dict(found=0, near=0, wrong=0, distractor=0, answers=int(acc.sum()))
+    if out_map:
+        return c
+    for r, ok in zip(rows, acc):
+        if not ok:
+            continue
+        T = np.asarray(r['est']).reshape(4, 4)
+        Tg, _ = T_true[r['frame']]
+        if not ((T[:2, 3] >= lo).all() and (T[:2, 3] <= hi).all()):
+            c['distractor'] += 1
+            continue
+        te = np.linalg.norm(T[:3, 3] - Tg[:3, 3])
+        re = np.degrees(np.arccos(np.clip((np.trace(T[:3, :3].T @ Tg[:3, :3]) - 1) / 2, -1, 1)))
+        c['found' if te <= 2 and re <= 5 else 'wrong' if te > 15 else 'near'] += 1
+    return c
+
+
+def sg(rows):
+    s = np.array([(-np.inf if not isinstance(q.get('lm_score'), list) or q.get('lm_pick') is None
+                   else float(q['lm_score'][int(q['lm_pick'])])) for q in rows])
+    g = np.array([(-np.inf if q.get('lm_margin') is None else float(q['lm_margin'])) for q in rows])
+    has = np.array([q['est'] is not None for q in rows])
+    return s, g, has
+
+
+def cmd_slrule(a):
+    """Rule A (own-map statistics, not updated) and rule B (larger of own-map and 100 km joint-map level) on the
+    size bench of branch scale-lookup (development query sets k13, n0526); frozen pair of U beside them."""
+    frozen = json.loads((Dm.OUT / 'unified_frozen.json').read_text())
+    pairs = {'k13': frozen['ours_u/kitti'], 'n0526': frozen['ours_u/nclt']}
+    res = {}
+    for qset in ('k13', 'n0526'):
+        z = np.load(SL / 'queries' / f'{qset}_eval.npz')
+        frames = np.load(SL / 'queries' / f'{qset}_frames.npy')
+        for var, svar in (('member=65536', 'U'), ('member=65536+ccap=4096', 'ccap4096'), ('member=65536+r=0.5', 'U')):
+            own = sl_stats(qset, svar)
+            if own is None:
+                continue
+            tb, tl = sl_level(own)
+            j100 = sl_stats(qset, svar, '100')
+            jb, jl = sl_level(j100) if j100 is not None else (None, None)
+            for step in ('own', '10', '30', '100', 'm300', 'x100'):
+                p = SL / 'runs' / qset / step / f'{var}.jsonl'
+                if not p.exists():
+                    continue
+                rows = [json.loads(x) for x in p.read_text().splitlines() if x.strip()]
+                s, g, has = sg(rows)
+                with np.errstate(all='ignore'):
+                    S, G = -np.log10(tail_p(s, tb)), -np.log10(tail_p(g, tl))
+                accA = has & (S >= 3) & (G >= 3)
+                pr = pairs[qset]
+                accP = has & (s >= pr['theta']) & (g >= pr['delta'])
+                out = step.startswith('x')
+                r = dict(levels=dict(theta=level(tb), delta=level(tl), views=len(own[0])),
+                         A=classify_rows(rows, accA, z, frames, out), pair=classify_rows(rows, accP, z, frames, out))
+                if jb is not None and step in ('100', 'x100'):
+                    thB, deB = max(level(tb), level(jb)), max(level(tl), level(jl))
+                    accB = has & (s >= thB) & (g >= deB)
+                    r['B'] = classify_rows(rows, accB, z, frames, out)
+                    r['levels'].update(theta_joint100=level(jb), delta_joint100=level(jl), views_joint=len(j100[0]))
+                if out:
+                    r['A_passes'] = [dict(s=float(s[i]), g=float(g[i]), S=float(S[i]), G=float(G[i]))
+                                     for i in np.flatnonzero(accA)]
+                    r['pair_passes'] = [dict(s=float(s[i]), g=float(g[i])) for i in np.flatnonzero(accP)]
+                res[f'{qset}/{step}/{var}'] = r
+                print(qset, step, var, json.dumps(r, default=float), flush=True)
+    (OUT / 'slrule.json').write_text(json.dumps(res, indent=1, default=float))
+
+
+def cmd_sizeA(a):
+    """Rule A on the test size-study runs of section 8 (labelled: chosen after the look at that table)."""
+    sys.path.insert(0, str(Dm.REPO / 'scripts' / 'mapsize'))
+    import mapsize as MZ
+    frozen = json.loads((Dm.OUT / 'unified_frozen.json').read_text())
+    res = {}
+    for qset in MS_DATA:
+        data, qseq, _ = MZ.QSETS[qset]
+        Pq = MZ.Pa.source(data).poses(qseq)
+        pr = frozen[MZ.U_PAIR[qset]]
+        b = ms_rule(qset, 'own', (1,))
+        tb, tl = tail_model(b['best']), tail_model(b['lead'])
+        for run in ('own', '10', '30', '100', 'x10', 'x30', 'x100'):
+            p = MS / 'runs' / f'{qset}_all' / run / 'ours_u.jsonl'
+            if not p.exists():
+                continue
+            rows = [json.loads(x) for x in p.read_text().splitlines() if x.strip()]
+            s, g, has = sg(rows)
+            with np.errstate(all='ignore'):
+                S, G = -np.log10(tail_p(s, tb)), -np.log10(tail_p(g, tl))
+            r = {}
+            for name, acc in (('A', has & (S >= 3) & (G >= 3)), ('pair', has & (s >= pr['theta']) & (g >= pr['delta']))):
+                c = dict(found=0, near=0, wrong=0, distractor=0, answers=int(acc.sum()))
+                for q, ok in zip(rows, acc):
+                    if not ok or run.startswith('x'):
+                        continue
+                    T = np.asarray(q['est']).reshape(4, 4)
+                    Tg = Pq[q['frame']]
+                    te = float(np.linalg.norm(T[:3, 3] - Tg[:3, 3]))
+                    re = float(np.degrees(np.arccos(np.clip((np.trace(Tg[:3, :3].T @ T[:3, :3]) - 1) / 2, -1, 1))))
+                    c['distractor' if te > 1000 else 'found' if te <= 2 and re <= 5 else 'wrong' if te > 15
+                      else 'near'] += 1
+                r[name] = c
+            res[f'{qset}/{run}'] = r
+            print(qset, run, json.dumps(r), flush=True)
+    (OUT / 'sizeA.json').write_text(json.dumps(res, indent=1))
+
+
 def cmd_mapstep(a):
     """Loop closure (test): rebuild each block map of a drive, run the map-only step on its new views, delete the
     block map and its engine cache again (the statistics files stay)."""
@@ -870,12 +1049,20 @@ def main():
     b.add_argument('--seed', type=int, default=1)
     b.add_argument('--chunk', type=int, default=0)
     sp.add_parser('size')
+    b = sp.add_parser('slstep')
+    b.add_argument('--qset', required=True, choices=('k13', 'n0526'))
+    b.add_argument('--variant', default='U', choices=('U', 'ccap4096'))
+    b.add_argument('--step', default='own')
+    b.add_argument('--seed', type=int, default=1)
+    b.add_argument('--chunk', type=int, default=0)
+    sp.add_parser('slrule')
+    sp.add_parser('sizeA')
     b = sp.add_parser('kglstep')
     b.add_argument('--seq', required=True)
     b = sp.add_parser('test')
     b.add_argument('--bench', required=True, help='kgl, klc, mlc, mxs, nclt (comma list)')
     a = ap.parse_args()
-    {'frames': cmd_frames, 'report': cmd_eval, 'diag': cmd_diag, 'levels': cmd_levels, 'mapstep': cmd_mapstep, 'test': cmd_test, 'sizestep': cmd_sizestep, 'size': cmd_size, 'kglstep': cmd_kglstep}[a.cmd](a)
+    {'frames': cmd_frames, 'report': cmd_eval, 'diag': cmd_diag, 'levels': cmd_levels, 'mapstep': cmd_mapstep, 'test': cmd_test, 'sizestep': cmd_sizestep, 'size': cmd_size, 'kglstep': cmd_kglstep, 'slstep': cmd_slstep, 'slrule': cmd_slrule, 'sizeA': cmd_sizeA}[a.cmd](a)
 
 
 if __name__ == '__main__':

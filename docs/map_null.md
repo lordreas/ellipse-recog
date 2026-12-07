@@ -327,3 +327,81 @@ landmarks, voted together (`query_views`). Its counts are larger (own pairs KITT
    `ours_ua` (stored count and lead) before a freeze, with leave-one-data-set-out as here.
 4. **Cost.** About 7 times the landmarks per view: the map-only step costs about the time of an accumulation query
    per keyframe (35-256 ms on the development sets), for example 15 minutes for the NCLT map of 3,549 keyframes.
+
+## 10. Joint maps on development data: own-map statistics (rule A) against the joint-map level (2026-12-07)
+
+Question of the lead: section 8 showed, on test query sets, that the level fitted on a joint map falls when distractor
+parts fill the 5 candidates. Does this hold on development joint maps, and which rule keeps zero false answers there,
+also for the bounded lookup of the scaling work?
+
+- **Data** (not run again): the size bench of branch `scale-lookup` (`data/work/demos/scale_lookup/runs/<qset>/<step>/`),
+  query sets k13 (KITTI 13, map frames 0-1416, 1,000 queries from frames 1617-3280) and n0526 (NCLT 2012-05-26
+  against 2012-01-15), steps own, 10, 30, 100 km, m300 (n0526, bounded lookup only), x100 (distractor parts only:
+  every answer is false). Variants: `member=65536` (U as it was), `member=65536+ccap=4096` (bounded lookup, cell
+  cap), `member=65536+r=0.5` (radius 0.5 m). Each query line stores the test2 counts of the first 5 hypotheses
+  (`lm_score`), the pick (`lm_pick`) and the lead (`lm_margin`), computed by the engine as in U; this is enough for the
+  rule (`g_t`, `g_votes`, `g_count` are not needed).
+- **New map-only statistics** (frozen step: all views, 30 m), merge of scale-lookup head 132609f for the engine option
+  `cell_cap`: k13 own map with U (509 views, 11 s) and with the bounded lookup (10 s); n0526 own map with the bounded
+  lookup (3,549 views, 129 s; with U: the development file). Joint 100 km maps (own-part views): k13 509 views (the
+  own map has 509 keyframes: samples of 500 and 9) for both variants, 20-84 s per 250 views; n0526 with the bounded
+  lookup 2 x 500 views (80 ms per view); n0526 with U: the files of section 8 (the same joint map and own part).
+- **Rule A**: the frozen tail model and level (1e-3 on count and on lead) with the statistics of the own map, not
+  updated when distractor parts are added. **Rule B**: the larger of the own-map level and the level fitted on the
+  100 km joint map (for 100 and x100). **Joint-map rule**: the frozen form of section 8 (the joint-map level alone).
+  The r = 0.5 variant uses the U statistics (no map-only step with r = 0.5).
+
+Levels (theta / delta in counts):
+
+| Map | k13, U | k13, bounded | n0526, U | n0526, bounded |
+|---|---|---|---|---|
+| Own map | 54.4 / 33.9 | 55.4 / 33.2 | 28.8 / 17.1 | 28.9 / 16.7 |
+| 100 km joint map | 32.5 / 20.8 | 49.0 / 33.3 | 24.0 / 14.9 | 27.1 / 14.5 |
+
+The joint-map level falls on the development maps too, most with U (k13 54.4 to 32.5). The bounded lookup lowers the
+fall (k13 to 49.0, n0526 to 27.1). Rule B therefore equals rule A at 100 km in every case.
+
+Found / near / wrong / in a distractor part (answers); rule A against the frozen pair of U (k13: KITTI pair
+(41.75, 25); n0526: NCLT pair (27.75, 2)):
+
+| Query set, variant | own | 10 km | 30 km | 100 km | m300 | x100 answers (A / pair / joint-map rule) |
+|---|---|---|---|---|---|---|
+| k13, U: rule A | 441/0/0/0 | 430/0/0/0 | 424/0/0/0 | 407/0/0/0 | - | 0 / 0 / 0 |
+| k13, U: pair | 441/0/0/0 | 430/0/0/0 | 424/0/0/0 | 407/0/0/0 | - | |
+| k13, bounded: rule A | 443/0/0/0 | 426/0/0/0 | 427/0/0/0 | 416/0/0/0 | - | 0 / 0 / 0 |
+| k13, bounded: pair | 443/0/0/0 | 429/0/0/0 | 428/0/0/0 | 418/0/**1**/0 | - | |
+| k13, r 0.5: rule A | 434/0/0/0 | 431/0/0/0 | 424/0/0/0 | 415/0/0/0 | - | 0 / 0 / 0 |
+| k13, r 0.5: pair | 435/0/0/0 | 431/0/0/0 | 424/0/0/0 | 415/0/0/0 | - | |
+| n0526, U: rule A | 763/0/0/0 | 745/0/0/0 | 683/0/0/0 | 591/0/0/0 | - | 0 / **1** / **1** |
+| n0526, U: pair | 796/0/0/0 | 770/0/0/0 | 709/0/0/0 | 602/0/0/0 | - | |
+| n0526, bounded: rule A | 762/0/0/0 | 749/1/0/0 | 712/2/0/0 | 639/0/0/0 | 549/0/0/0 | 0 / 0 / 0 |
+| n0526, bounded: pair | 793/2/0/0 | 778/2/0/0 | 738/2/0/0 | 663/0/0/0 | 569/0/0/0 | |
+| n0526, r 0.5: rule A | 746/1/0/0 | 736/0/0/0 | 716/0/0/0 | 669/0/0/0 | - | 0 / **3** / **3** |
+| n0526, r 0.5: pair | 778/2/0/0 | 769/0/0/**1** | 750/0/0/0 | 695/0/0/0 | - | |
+
+Out-of-map answers that pass the pair: n0526 U one at count 28.4, lead 19.4; n0526 r 0.5 three at counts 28.5-29.4,
+leads 3.8-12.0. Rule A refuses all of them (the own-map level 28.8 / 17.1). Rule B gives the same answers as rule A
+at 100 km and x100 on all six runs.
+
+Rule A on the test size-study runs of section 8 (**rule chosen after the look at the test table of section 8**;
+found / near / wrong / distractor, answers):
+
+| Query set | Rule | own | 10 km | 30 km | 100 km | x10 / x30 / x100 answers |
+|---|---|---|---|---|---|---|
+| KITTI 00 | rule A | 560/0/0/0 | 558/0/0/0 | 553/0/0/0 | 535/0/0/0 | 0 / 0 / 0 |
+| KITTI 00 | frozen pair | 575/0/0/0 | 570/0/0/0 | 560/0/0/0 | 539/0/0/0 | 0 / 0 / 0 |
+| DCC02 | rule A | 213/677/0/0 | 210/670/0/0 | 208/658/0/0 | 198/637/0/0 | 0 / 0 / 0 |
+| DCC02 | frozen pair | 211/670/0/0 | 209/667/0/0 | 208/656/0/0 | 199/633/0/0 | 0 / 0 / 0 |
+| NCLT 2012-02-04 | rule A | 858/1/0/0 | 839/1/0/0 | 809/1/0/0 | 729/1/0/0 | 0 / 0 / 0 |
+| NCLT 2012-02-04 | frozen pair | 875/1/0/0 | 857/1/**1**/0 | 824/1/0/0 | 736/1/0/**1** | **1** / 0 / **1** |
+
+**Recommendation for joint maps: rule A** (the own-map statistics, computed once when the own map is built, never
+lowered when distractor parts are added). Reasons: (1) on the development joint maps the joint-map level falls with
+every variant, and the joint-map rule gives out-of-map answers on n0526 at 100 km (1 with U, 3 with r 0.5), as on the
+test sets; (2) rule A gives 0 wrong, 0 distractor and 0 out-of-map answers on all six development runs at every step,
+and on the test runs; (3) rule B adds a map-only step on every joint map and changed no answer here, because the
+joint-map level was always lower. Cost at 100 km against the frozen pairs: development k13 0 (U), -2 (bounded; the
+pair has 1 wrong place there), 0 (r 0.5); n0526 -11 (U, -1.8%), -24 (bounded, -3.6%), -26 (r 0.5, -3.7%); test
+KITTI 00 -4, DCC02 -1 found (+3 near), NCLT -7 (the pair has 1 distractor answer there). A case rule A does not
+cover: distractor parts of the same kind as the own map (the block maps of section 2 showed the level rising with
+the size of a map of one drive); there the own-map level can be too low, and rule B would be the safe form.
