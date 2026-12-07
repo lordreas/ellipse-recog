@@ -402,6 +402,6 @@ test sets; (2) rule A gives 0 wrong, 0 distractor and 0 out-of-map answers on al
 and on the test runs; (3) rule B adds a map-only step on every joint map and changed no answer here, because the
 joint-map level was always lower. Cost at 100 km against the frozen pairs: development k13 0 (U), -2 (bounded; the
 pair has 1 wrong place there), 0 (r 0.5); n0526 -11 (U, -1.8%), -24 (bounded, -3.6%), -26 (r 0.5, -3.7%); test
-KITTI 00 -4, DCC02 -1 found (+3 near), NCLT -7 (the pair has 1 distractor answer there). A case rule A does not
+KITTI 00 -4, DCC02 -1 found (+4 near), NCLT -7 (the pair has 1 distractor answer there). A case rule A does not
 cover: distractor parts of the same kind as the own map (the block maps of section 2 showed the level rising with
 the size of a map of one drive); there the own-map level can be too low, and rule B would be the safe form.
