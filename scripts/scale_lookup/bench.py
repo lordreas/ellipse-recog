@@ -20,6 +20,7 @@ import argparse
 import json
 import math
 import os
+import re
 import resource
 import sys
 import time
@@ -72,6 +73,16 @@ def variant(name: str) -> dict:
             v['extra']['probe_keep'] = [float(a) for a in val.split('/')]
         elif k == 'ccap':
             v['extra']['cell_cap'] = int(float(val))
+        elif k == 'anyx':                       # general steps: tokens c<cell cap> r<radius> b<probe budget>
+            keys = dict(c='cell_cap', r='test_radius', b='probe_budget', k='bucket_budget', s='cell_skip')
+            st = []
+            for b in val.split('/'):
+                d = {}
+                for tok in re.findall(r'[crbks][0-9.e]+', b):
+                    x = float(tok[1:])
+                    d[keys[tok[0]]] = x if tok[0] == 'r' else (int(x) or None)
+                st.append(d)
+            v['anytime'] = st
         elif k == 'skip':
             v['extra']['cell_skip'] = int(float(val))
         elif k == 'bb':
@@ -468,6 +479,21 @@ def trace_load(mm):
     return steps, saved
 
 
+def link_dir(wd: Path, ecfg, sel) -> Path:
+    """A folder under OUT with links to the landmark map and the engine cache of a map of the study (layout files of
+    other radii are then written here, not into the study's folders)."""
+    from ellipse_recog.methods.ours_engine import engine_cache_path
+    lw = OUT / 'maps' / 'link' / wd.parent.name / wd.name
+    lw.mkdir(parents=True, exist_ok=True)
+    if not (lw / 'landmarks.npz').exists():
+        (lw / 'landmarks.npz').symlink_to(wd / 'landmarks.npz')
+    src, dst = engine_cache_path(wd, ecfg, sel), engine_cache_path(lw, ecfg, sel)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if not dst.exists():
+        dst.symlink_to(src)
+    return lw
+
+
 def cmd_run(a):
     import torch
     global SCALE_STATS
@@ -487,8 +513,12 @@ def cmd_run(a):
         m.m.params['gpu']['gpu_memory_gb'] = a.gpu_gb
     if a.lookup:                                   # another storage of the lookup (e.g. inplace:fmt=f32; exact)
         m.m.params['gpu']['lookup'] = a.lookup
-    steps, saved = trace_load(m.m)
     wd = step_dir(qs, a.step)
+    if a.hash_radius:                              # grid of another radius (layout file per radius, built at the load)
+        m.m.ecfg.hash_radius = float(a.hash_radius)
+        if MS in wd.parents:                       # the study's maps: a linked folder here, so the layout file is ours
+            wd = link_dir(wd, m.m.ecfg, m.m._map_select())
+    steps, saved = trace_load(m.m)
     r_start = rss_gb()
     t0 = time.perf_counter()
     m.load(wd)
@@ -618,8 +648,11 @@ def classify(qs, rows, out_map: bool):
         pos = dist < 5.0
         c['pos'] += int(pos)
         sc, pk, g = r.get('lm_score'), r.get('lm_pick'), r.get('lm_margin')
-        ok = r['est'] is not None and isinstance(sc, list) and pk is not None and g is not None and \
-            sc[int(pk)] >= pair['theta'] and g >= pair['delta']
+        if sc is None:                          # no count rule (vote-rule rows): the method's own acceptance
+            ok = r['est'] is not None
+        else:
+            ok = r['est'] is not None and isinstance(sc, list) and pk is not None and g is not None and \
+                sc[int(pk)] >= pair['theta'] and g >= pair['delta']
         if not ok:
             continue
         c['answers'] += 1
@@ -691,6 +724,7 @@ def main():
     ap.add_argument('--runs', default='', help='folder of the runs (default OUT/runs)')
     ap.add_argument('--codes', default=str(Dm.MAIN / 'data' / 'work' / 'demos' / 'selectivity' / 'bench_codes'),
                     help='map codes of the option attr_filter, <qset>_<step>.npz')
+    ap.add_argument('--hash-radius', type=float, default=0.0)
     a = ap.parse_args()
     {'prep': cmd_prep, 'maps': cmd_maps, 'objmaps': cmd_objmaps, 'run': cmd_run, 'eval': cmd_eval}[a.cmd](a)
 

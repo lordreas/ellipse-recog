@@ -206,15 +206,42 @@ def cmd_votes(a):
                   f'{np.percentile(fc, 90):.0f}')
 
 
+def cmd_levers(a):
+    """One row per variant: own map and 100 km (found / near / wrong / distractor, median ms, map tuples read) and the
+    out-of-map answers at x100."""
+    for qs in ([a.qset] if a.qset else B.QSETS):
+        sts = (a.steps or 'own,100,x100').split(',')
+        names = a.variants.split(',')
+        print(f'\n### {qs}\n')
+        head = ' | '.join(f'{st}: found / near / wrong / distractor, ms, read' if not st.startswith('x') else
+                          f'{st}: answers, ms' for st in sts)
+        print(f'| variant | {head} |')
+        print('|' + '---|' * (len(sts) + 1))
+        for v in names:
+            cells = []
+            for st in sts:
+                s_ = summary(qs, st, v)
+                if s_ is None:
+                    cells.append('-')
+                elif st.startswith('x'):
+                    cells.append(f"{s_['answers']}, {s_['ms']:.1f}")
+                else:
+                    cells.append(f"{s_['found']} / {s_['near']} / {s_['wrong']} / {s_['distractor']}, {s_['ms']:.1f}, "
+                                 f"{s_['exam']:.2g}")
+            print(f'| {v} | ' + ' | '.join(cells) + ' |')
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['table', 'stages', 'laws', 'votes'])
+    ap.add_argument('cmd', choices=['table', 'stages', 'laws', 'votes', 'levers'])
     ap.add_argument('--qset', default='')
     ap.add_argument('--variants', default='')
     ap.add_argument('--variant', default='Us')
     ap.add_argument('--steps', default='')
     a = ap.parse_args()
-    {'table': cmd_table, 'stages': cmd_stages, 'laws': cmd_laws, 'votes': cmd_votes}[a.cmd](a)
+    if a.variants.startswith('@'):                 # a file with the variant list
+        a.variants = Path(a.variants[1:]).read_text().strip()
+    {'table': cmd_table, 'stages': cmd_stages, 'laws': cmd_laws, 'votes': cmd_votes, 'levers': cmd_levers}[a.cmd](a)
 
 
 if __name__ == '__main__':
