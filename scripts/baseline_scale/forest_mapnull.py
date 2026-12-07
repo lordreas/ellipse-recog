@@ -67,6 +67,58 @@ def wp_source(seq):
     return Src(f'wp{seq}', [f'fmnwp_{seq}_{i}' for i in S.index], P, [np.asarray(t, float) for t in S.trees]), S
 
 
+EXT = {   # row B: U's object extractor on the raw Wild-Places submaps. 'car' = the frozen values of U (ours_uo_car);
+          # 'trunks' = the sensor-level values of our DigiForests row (configs/forest/d2.toml), tried on development only
+    'car': dict(max_footprint=4.0, min_extent_z=0.25, min_points=6, max_range=100.0),
+    'trunks': dict(min_height=0.5, max_height=3.0, max_footprint=1.2, min_extent_z=1.0, min_points=8, max_range=40.0,
+                   voxel=0.1),
+    'stems': dict(max_footprint=1.5, min_extent_z=0.5, min_points=6, max_range=40.0),   # development try 2
+}
+
+
+def wp_raw_source(seq, ext):
+    """Row B: the raw submaps of the TreeLoc++ frames of session `seq`, levelled from their own ground
+    (forest/digiforests.level_transform, no pose), objects of U's extractor with the values EXT[ext]. Pose = the
+    Wild-Places submap pose (body -> world; map builder and evaluation only) times the inverse levelling."""
+    import treeloc_data as TD
+    from digiforests import level_transform
+    from scipy.spatial.transform import Rotation
+    from ellipse_recog.api import Frame
+    from ellipse_recog.landmarks.objects import Objects
+    TD.FOREST = FOREST
+    S = TD.load_session('rel', seq)
+    sub = np.loadtxt(Dm.MAIN / 'data' / 'datasets' / 'forest_other' / 'wild_places_treelocpp' / 'roots' /
+                     f'Wild_{seq}' / 'trajectory.txt')[:, 0].astype(int)[S.index]
+    root = Path('/media/leonard/T9/ellipse-recog/datasets/wild_places') / f'V-{seq[1:]}'
+    cache = OUT / 'rawlm' / f'{seq}_{ext}.npz'
+    raw = np.loadtxt(root / 'submap_poses.csv', delimiter=',', skiprows=1, dtype=str)
+    if not cache.exists():
+        ex = Objects(**EXT[ext])
+        sets, Ls, ts = [], [], []
+        for k in sub:
+            p = np.fromfile(root / 'Clouds_downsampled' / f'{raw[k, 0]}.bin', np.float32).reshape(-1, 4)[:, :3]
+            L, _ = level_transform(p.astype(np.float64))
+            pl = (p.astype(np.float64) @ L[:3, :3].T).astype(np.float32)
+            t0 = time.perf_counter()
+            lm = ex.extract(Frame('', pl, np.zeros(len(pl), np.float32), np.zeros(len(pl), np.uint8),
+                                  np.zeros((1, 1, 3), np.uint8), np.eye(3), np.eye(4)))
+            ts.append(time.perf_counter() - t0)
+            sets.append(np.asarray(lm.xyz, float))
+            Ls.append(L)
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        np.savez(cache, obj=np.concatenate(sets) if sets else np.zeros((0, 3)),
+                 off=np.r_[0, np.cumsum([len(s) for s in sets])], L=np.array(Ls), t=np.array(ts))
+    z = np.load(cache)
+    o, obj = z['off'], z['obj']                        # read once (each z[...] reads the whole array again)
+    sets = [obj[o[i]:o[i + 1]].copy() for i in range(len(o) - 1)]
+    v = raw[sub, 1:].astype(float)
+    T = np.tile(np.eye(4), (len(sub), 1, 1))
+    T[:, :3, :3] = Rotation.from_quat(v[:, 3:7]).as_matrix()
+    T[:, :3, 3] = v[:, :3]
+    P = np.einsum('kij,kjl->kil', T, np.linalg.inv(z['L']))
+    return Src(f'wpb{ext}{seq}', [f'fmnwpb{ext}_{seq}_{i}' for i in S.index], P, sets), S
+
+
 def df_source(plot, session):
     import d2_digiforests as D2
     D2.OUT, D2.DATA = FOREST / 'd2', Dm.MAIN / 'data' / 'datasets' / 'digiforests'
@@ -102,8 +154,12 @@ def build(m, src, wd):
 
 def pair_sources(pair):
     kind, p = pair.split(':')
-    if kind == 'wp':
-        (qs, Sq), (ms, Sm) = wp_source(f'V{p[1:3]}'), wp_source(f'V{p[5:7]}')
+    if kind.startswith('wp'):
+        if kind == 'wp':
+            (qs, Sq), (ms, Sm) = wp_source(f'V{p[1:3]}'), wp_source(f'V{p[5:7]}')
+        else:                                          # 'wpb-<ext>': row B
+            ext = kind.split('-')[1]
+            (qs, Sq), (ms, Sm) = wp_raw_source(f'V{p[1:3]}', ext), wp_raw_source(f'V{p[5:7]}', ext)
         import pandas as pd
         csv = pd.read_csv(FOREST / 'results' / f'rel_tuned_{p}.csv')
         rows = np.searchsorted(Sq.index, csv['query'].to_numpy(int))

@@ -12,6 +12,8 @@ than the stored rows: Wild-Places Venman 5,566 found (2 m, 5 deg) of 5,583 test 
 784 of 1,441 against 451. No value of the rule or of the count rule was changed (the 0.3 m count radius works in the
 forest). Under the 1 m limit of the stored rows, row A has 18 (Wild-Places) and 34 (DigiForests) answers outside the
 limit; all of them are at the right place (horizontal error at most 0.39 m and 0.50 m), the error is the height.
+Row B (U's own object extractor on the raw Wild-Places submaps instead of the TreeLoc++ trees) finds 487 and has 1
+wrong place at the edge of the rule: in this forest the tree observations are the landmark that works.
 
 ## 1. How the stored forest rows were made
 
@@ -62,6 +64,7 @@ Wild-Places Venman, 11 test pairs (5,583 queries, 5,520 positives):
 |---|---|---|---|---|
 | Ours, stored row | 5,507 / 5,491 (5,507, 0) | 5,552 / 16 / 0 | 5,534 | 99.8 / 99.4 |
 | **Ours, row A: U + map-null rule** | 5,519 / 5,503 (5,519, 0) | 5,566 / 16 / 0 | 5,564 | 100.0 / 99.7 |
+| Ours, row B: U extractor on raw submaps + map-null rule (section 4) | 488 / 487 (489, 1) | 487 / 1 / 1 | 467 | 8.8 / 8.7 |
 | BEVPlace++ | 41 / 41 (41, 0) | 41 / 0 / 0 | 41 | 20.8 / 14.4 |
 | Scan Context | 98 / 80 (124, 26) | 80 / 19 / 25 | 53 | 0.4 / 0.3 |
 | TreeLoc++ first answer | 5,263 / 5,237 (5,517, 254) | 5,290 / 35 / 258 | 5,278 | 93.8 / 92.7 |
@@ -93,6 +96,24 @@ V-02, V-03, V-04), every other pair all found (465, 465, 465, 558, 558, 558, 537
 - Time: median 39 ms per Venman query and 11 ms per DigiForests query (engine and test2; shared GPU); the map-only
   step took 130 s for the 2,409 views of V-03 and 9 s for C1 2023-03.
 
-## 4. Row B (U's own extractor on the raw scans)
+## 4. Row B: U's own extractor on the raw Wild-Places submaps
 
-Not run (time). The map-null rule and U's engine ran on the landmarks of the stored rows only.
+- Input: the raw submap of each TreeLoc++ frame (`Clouds_downsampled`, the frames of row A), levelled from its own
+  ground (`forest/digiforests.level_transform`, no pose), then U's object extractor (`landmarks/objects.py`). Map
+  keyframe pose = Wild-Places submap pose times the inverse levelling (map builder). Engine, count rule and map-null
+  rule as row A. Only Wild-Places: on DigiForests row A already uses this extractor (with the "trunks" values).
+- Extractor values, development pair q04_m03 only (labelled; no test pair was read before the choice):
+
+| Values | Objects per submap (median) | Pick within 5 m before the rule | Answers | Found / wrong |
+|---|---|---|---|---|
+| U car values (frozen: max_footprint 4.0, min_extent_z 0.25, min_points 6, max_range 100) | 65 | 113 of 537 | 60 | 60 / 0 |
+| "trunks" values of our DigiForests row (sensor level) | 2 | 0 | 0 (map below 20 views) | 0 / 0 |
+| "stems" (sensor level: max_footprint 1.5, min_extent_z 0.5, max_range 40) | 52 | 73 | 24 | 24 / 0 |
+
+  The frozen car values gave the most; the test pairs ran once with them.
+- Test, 11 pairs (5,583 queries, 5,520 positives): form (a) 488 / 487 (489, 1); form (b) 487 / 1 / **1**; found 1 m
+  467; R100 8.8 / 8.7%. Per pair 8-91 answers. The one wrong place: pair q03_m04, query 1169, 399 m from the truth,
+  count s = 9.25 against the map level theta = 9.24 (S = 3.004, G = 3.35): at the edge of the rule.
+- Reading: on raw submaps U's generic objects are a weak landmark (the first candidate is right for 21% of the
+  development queries against 100% with the tree observations), and the map-null rule then keeps few answers, with one
+  false answer at the boundary. The tree observations of TreeLoc++ (row A) are the landmark that works in this forest.

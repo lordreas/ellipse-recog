@@ -127,6 +127,8 @@ def row(name, ds):
 def table(pairs, title):
     rows = [row('Ours, stored row', [ours_stored(p) for p in pairs]),
             row('Ours, row A: U engine + map-null rule', [ours_a(p) for p in pairs]),
+            row('Ours, row B: U extractor (car values) on raw submaps + U + map-null rule',
+                [ours_a(p.replace('wp:', 'wpb-car:')) for p in pairs if p.startswith('wp:')]),
             row('BEVPlace++ (development threshold)', [baseline(p, 'bevplace') for p in pairs]),
             row('Scan Context (development threshold)', [baseline(p, 'sc') for p in pairs]),
             row('TreeLoc++ first answer', [treeloc(p) for p in pairs])]
@@ -149,7 +151,8 @@ def main():
     L += table(['df:c1_2023-10'], 'DigiForests, development session C1 2023-10')
     L += ['### Per pair, row A', '', '| Pair | views | theta / delta | answers | found / near / wrong | found 1 m |',
           '|---|---|---|---|---|---|']
-    for p in F.WP_PAIRS + F.DF_PAIRS:
+    for p in F.WP_PAIRS + F.DF_PAIRS + [x.replace('wp:', 'wpb-car:') for x in F.WP_PAIRS] + \
+            ['wpb-trunks:q04_m03', 'wpb-stems:q04_m03']:
         d = ours_a(p)
         mf = F.OUT / f'{p.replace(":", "_")}.meta.json'
         if d is None:
@@ -157,7 +160,7 @@ def main():
         mt = json.loads(mf.read_text())
         c = forms(d)
         th = f"{mt['theta']:.1f} / {mt['delta']:.1f}" if mt['theta'] else 'no answer (< 20 views)'
-        L.append(f"| {p}{' (dev)' if p in F.DEV else ''} | {mt['views']} | {th} | {int(d['answered'].sum())} | "
+        L.append(f"| {p}{' (dev)' if p in F.DEV or p.endswith(':q04_m03') else ''} | {mt['views']} | {th} | {int(d['answered'].sum())} | "
                  f"{c['found']} / {c['near']} / {c['wrong']} | {c['f1']} |")
     out = F.OUT / 'forest_map_rule.md'
     out.write_text('\n'.join(L) + '\n')
