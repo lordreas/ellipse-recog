@@ -186,7 +186,10 @@ def spires_items():
 
 
 # ---- map size ---------------------------------------------------------------------------------------------------------
-def mapsize():
+def mapsize(new=False):
+    """new: mapsize2 figures with the bounded table read of ours (scale_lookup/test_rerun.json, rules pair, ruleA)."""
+    rerun = json.loads((Dm.MAIN / 'data' / 'work' / 'demos' / 'scale_lookup' / 'test_rerun.json').read_text()) \
+        if new else []
     txt = (Dm.MAIN / 'data' / 'work' / 'demos' / 'mapsize' / 'report.md').read_text()
     for sec in re.split(r'^## ', txt, flags=re.M)[1:]:
         head = sec.splitlines()[0]
@@ -207,7 +210,18 @@ def mapsize():
             for m, v in rows.items():
                 v = np.asarray(sorted(v))
                 st = dict(STY.get(m, dict(color='tab:brown', lw=1.3, ls='-', label='KISS-Matcher')))
+                if new and m == 'ours_u':
+                    st.update(color='grey', lw=1.3, label='ours, as it was')
                 ax.plot(v[:, 0], v[:, col], marker='o', ms=4, **st)
+            if new:
+                traces = [('pair', 'ours, bounded table read', '-')]
+                if name == 'found':
+                    traces.append(('ruleA', 'ours, bounded table read, threshold from the map', '--'))
+                for rule, tlab, ls in traces:
+                    v = sorted((r['km'], r['found'], r['ms_median']) for r in rerun
+                               if r['qset'] == qset and r['rule'] == rule and not str(r['step']).startswith('x'))
+                    v = np.asarray(v, float)
+                    ax.plot(v[:, 0], v[:, col], marker='o', ms=4, color='black', lw=2.6, ls=ls, label=tlab, zorder=10)
             ax.set_xscale('log')
             if logy:
                 ax.set_yscale('log')
@@ -216,9 +230,9 @@ def mapsize():
             ax.set_title(f'Map size, {qset} queries')
             ax.legend(fontsize=8)
             for ext in ('png', 'pdf'):
-                fig.savefig(FIG / f'mapsize_{qset}_{name}.{ext}', dpi=200, bbox_inches='tight')
+                fig.savefig(FIG / f"{'mapsize2' if new else 'mapsize'}_{qset}_{name}.{ext}", dpi=200, bbox_inches='tight')
             plt.close(fig)
-            print('wrote', FIG / f'mapsize_{qset}_{name}', flush=True)
+            print('wrote', qset, name, flush=True)
 
 
 # ---- pr2: the map-null rule (docs/map_null.md section 7; S, G as map_null.cmd_test) ------------------------------
@@ -280,8 +294,8 @@ STY['ours_u']['label'] = 'ours'
 
 
 def main():
-    if sys.argv[1] == 'mapsize':
-        mapsize()
+    if sys.argv[1] in ('mapsize', 'mapsize2'):
+        mapsize(sys.argv[1] == 'mapsize2')
         return
     if sys.argv[1] == 'pr2':
         STY['ours_u'].update(color='dimgray', lw=1.6, ls='-', label='ours, one threshold pair per data set')
