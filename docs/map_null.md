@@ -10,6 +10,10 @@ three sets. When the exclusion radius and the tail quantile are also chosen on t
 gets 1 control answer with a margin of a factor 2, and 0 with a factor 3.2 (section 4). No test sequence, no Spires
 validation sequence and no locked site was used. The lead decides on a test run.
 
+Test sets (section 7, after the freeze): 1 false answer over five test sets (MulRan loop closure), against 8 for
+the per-data-set pairs. Map size (section 8): 0 false answers up to 30 km; 3 out-of-map answers on NCLT at 100 km,
+because the fitted level falls when distractor parts enter the map.
+
 ## 1. Setup
 
 - **Development sets** (as docs/unified_method.md): KITTI loop closure 07, 09, 13, 15, 16, 18, negatives 03, 04, 10,
@@ -179,7 +183,8 @@ Reading:
 - **Time of the map-only step** (shared GPU, 3 processor threads, place_background.md): KITTI 27 ms per view, MulRan
   47 ms, NCLT 89 ms (3,549 views of the NCLT map in 315 s), Spires 12 ms. The tail fit takes less than 1 ms per map.
   In loop closure each view runs once, against the first block map that holds it.
-- **Growth with distractor maps** (docs/lidar_benchmarks.md part D; not measured beyond the development maps). The
+- **Growth with distractor maps** (docs/lidar_benchmarks.md part D; estimate made before section 8, which measured the
+  opposite for distractors of other data sets: the level falls). The
   90% value of b rises by 1.25-1.89 counts per ln K (K = map keyframes; measured for K = 24 to 2,470). From an own map of
   3 km (about 1,500 keyframes) to 300 km (about 150,000), ln K grows by 4.6: u rises by about 6-9 counts, and theta_map
   by the same if sigma stays. Two consequences: (1) the stored values of the own map are too low for the joint map; the
@@ -260,6 +265,49 @@ Reading:
 - Form (a), the papers' rule: answers on positives outside the radius are 0 on every set except MulRan across sessions
   (879; every method has hundreds there, docs/unified_method.md).
 - Recall at 100% precision on min(S, G): NCLT 82.8% in form (a) against 45.9% for the per-data-set pair score.
+
+## 8. Map size (size study, docs/lidar_benchmarks.md part D; no retuning)
+
+Joint maps of the `all` rows (own map plus distractor parts of other data sets) at 10, 30 and 100 km; the stored runs
+of `ours_u` (1,000 queries per set, count and lead of every query) and the out-of-map runs `x<km>` (same queries,
+distractor parts only: every answer is false). Map-only statistics of each joint map: two random samples of 500 views
+of the own part (seeds 1 and 2; KITTI 00 has 944 own views, so its second sample has 444), run against the joint map,
+pooled. Own step: all views of the own map (DCC01 and NCLT 2012-01-15: the development files, same landmark maps).
+An out-of-map run is judged with the statistics of the joint map of its step. Time per view at 100 km: KITTI 1.1-1.4
+s, DCC 0.8-1.0 s, NCLT 1.4-1.9 s (shared GPU); 1,000 views per map took 4-30 minutes.
+
+| Query set | Map | Views | u / sigma (count) | Map theta (seed 1 / seed 2) | Map delta (seed 1 / seed 2) | In map: found / near / wrong / in a distractor part | Out-of-map answers |
+|---|---|---|---|---|---|---|---|
+| KITTI 00 | own | 944 | 40.6 / 9.88 | 87.2 | 25.7 | 560 / 0 / 0 / 0 | - |
+| KITTI 00 | 10 km | 944 | 37.3 / 11.73 | 92.7 (100.1 / 88.1) | 30.1 (29.0 / 32.1) | 555 / 0 / 0 / 0 | 0 |
+| KITTI 00 | 30 km | 944 | 31.4 / 13.60 | 95.6 (94.2 / 100.8) | 32.8 (31.5 / 34.4) | 551 / 0 / 0 / 0 | 0 |
+| KITTI 00 | 100 km | 944 | 15.1 / 6.87 | 47.5 (43.9 / 50.2) | 27.9 (25.5 / 32.7) | 539 / 0 / 0 / 0 | 0 |
+| DCC02 | own | 2,044 | 28.4 / 4.55 | 49.6 | 28.1 | 213 / 677 / 0 / 0 | - |
+| DCC02 | 10 km | 1,000 | 27.3 / 4.74 | 49.6 (48.2 / 48.9) | 28.2 (29.2 / 28.1) | 210 / 670 / 0 / 0 | 0 |
+| DCC02 | 30 km | 1,000 | 25.6 / 5.56 | 51.9 (52.8 / 49.9) | 27.5 (27.7 / 27.7) | 207 / 655 / 0 / 0 | 0 |
+| DCC02 | 100 km | 1,000 | 22.2 / 6.97 | 55.1 (56.4 / 55.5) | 26.3 (23.4 / 30.0) | 194 / 616 / 0 / 0 | 0 |
+| NCLT 2012-02-04 | own | 3,549 | 14.8 / 3.03 | 28.8 | 17.1 | 858 / 1 / 0 / 0 | - |
+| NCLT 2012-02-04 | 10 km | 1,000 | 14.2 / 2.99 | 28.3 (28.9 / 28.7) | 16.0 (15.9 / 17.1) | 848 / 1 / 0 / 0 | 0 |
+| NCLT 2012-02-04 | 30 km | 1,000 | 13.6 / 2.35 | 24.7 (26.0 / 24.0) | 12.5 (13.3 / 12.5) | 844 / 1 / 0 / 0 | 0 |
+| NCLT 2012-02-04 | 100 km | 1,000 | 13.0 / 2.33 | 24.0 (25.7 / 23.0) | 14.9 (15.0 / 15.7) | 758 / 1 / 0 / 0 | **3** |
+
+The per-data-set pairs on the same runs give 0 out-of-map answers except NCLT 10 km (1) and NCLT 100 km (1).
+
+Reading:
+- Up to 30 km the rule keeps zero false answers on all three query sets, without retuning. At 100 km NCLT gets 3
+  out-of-map answers (counts 26.1-27.5, leads 16.9-19.5; S 3.4-3.6, G 3.4-3.9).
+- **The fitted threshold does not grow with the map.** It falls for KITTI 00 (87 to 47.5 at 100 km) and NCLT (28.8 to
+  24.0); it rises for DCC02 (49.6 to 55.1). Cause: the simulated rule takes the first 5 hypotheses of the vote. In a
+  joint map, hypotheses in the distractor parts take places in that list; their test2 counts for a view of the own
+  part are low, and they push out the own-map look-alikes that set the tail on the own map. The 90% value u falls
+  (KITTI 40.6 to 15.1). The slope per ln K measured on block maps of one drive (section 2) does not hold for
+  distractors of other data sets.
+- With the statistics of the own map (no update after the distractors were added), the three NCLT out-of-map
+  queries are refused (0 answers at every step). A rule that never lowers the level when the map grows (the larger of
+  the own-map level and the joint-map level) would keep 0 here; it is not part of the frozen rule and was not tested
+  further.
+- Spread of the fitted level over the two samples of 500 views: DCC02 and NCLT at most 2.9 counts on theta and 6.6 on
+  delta; KITTI 00 up to 12.0 on theta (the two samples cover different halves of a 944-view map).
 
 ## 9. Note for the lead: the accumulation row under the same rule (not built)
 
