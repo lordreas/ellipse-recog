@@ -351,14 +351,15 @@ by default; with all options off every stored result is unchanged (tests pass). 
 
 ### 10.1 Answer
 
-- **Full chain, ours faster than BEVPlace++ on every development set**, single scan and with accumulation (table
-  10.5). Single scan 5.7-6.4 ms against 13.0-16.6 ms for BEVPlace++ (2.1-2.7 times faster). With accumulation
-  10.1-12.8 ms.
+- **Full chain, ours faster than BEVPlace++ on every development set**, single scan and with accumulation, at the
+  median (table 10.5a). Single scan 6.6-7.5 ms with the reference front-end (A), 5.8-6.1 ms all on the GPU (B),
+  against 12.9-16.5 ms for BEVPlace++ in the same lock window. With accumulation 10.3-13.6 ms (A) and 9.3-12.3 ms (B);
+  NCLT with (A) is close (13.57 against 13.84 ms; 90% value 14.95 against 14.79 ms).
 - **Two front-end variants.** (A) objects on the GPU, the corner step (blur, Harris, peaks, suppression) on the
   processor with OpenCV: the stored landmarks bit for bit on every data set, the stored answers unchanged. (B) all on
   the GPU (corner step `gpu_corners`): 0.5% of the corners move by one pixel; NCLT and KITTI pass the check, MulRan
   across sessions loses 1.3% of the found answers and Oxford Spires gets 1 new wrong place. B does not pass the
-  check; A is the reference. A costs 1.3-1.7 ms more per query than B and stays below BEVPlace++.
+  check; A is the reference. A costs 0.8-1.4 ms more per query than B.
 - **Why NCLT ran on the processor:** its extractor was `objects_topview` (processor objects) because the GPU objects
   had the link slope and the ground cell as constants. They are now values of `FrontendCuda`; NCLT objects on the GPU
   are bit-identical (24,160 of 24,160 objects in 500 scans) and the NCLT answers are unchanged.
@@ -422,14 +423,117 @@ wrong = beyond 15 m; theta / delta of `unified_frozen.json`. `nclt_check.py`, `c
 
 ### 10.5 Full-chain time per query (development, exclusive GPU lock)
 
-Interim (rounds _t1 and _t4 of `data/work/demos/runtime/runs/`; the final round _final replaces this table):
-median / p90 ms over 400 queries, all on the GPU (B), all options on.
+Workstation: RTX 5090, Ryzen 7 9800X3D. Sets (development): KITTI 13 in the stage-1 form (map: 2 m keyframes of frames
+0-1416; queries over frames 1617-3280), NCLT 2012-05-26 against the 2012-01-15 map, MulRan Riverside03 against the
+Riverside01 map; own maps only. 400 queries evenly spread per set; per query 1 warm-up run and 3 timed runs, the
+median per query; the table gives the median / 90% value over the queries. All rows of table 10.5a except Scan Context
+in one exclusive GPU lock (round `_final2`, 23:16-23:21): load average 2.0-4.1 of 16, GPU use 0-2% before each row;
+the only other GPU processes were the user's desktop programs and one idle process (no foreign compute job). Scan
+Context from round `_t1` (processor only; load average 2.1-3.1). Code: `chain.py`, `timing.sh`.
 
-| set | ours single scan | ours with accumulation | BEVPlace++ | Scan Context |
-|---|---|---|---|---|
-| KITTI 13 | 6.06 / 6.44 | 10.08 / 10.72 | 16.64 / 17.12 | 5.84 / 6.04 |
-| NCLT 2012-05-26 | 6.39 / 7.42 | 12.83 / 14.11 | 13.53 / 14.22 | 4.12 / 4.49 |
-| MulRan Riverside03 | 5.70 / 6.51 | 10.75 / 12.55 | 12.99 / 13.37 | 3.82 / 3.94 |
+Ours: U (objects + top-view corners, triples, list of 50, test 2 at 0.3 m with the frozen pair) on the finer index
+(sub-cells with 256 entries each, member room 65,536; docs/scale_lookup.md section 11), all options of 10.2 on
+(fast_nms, lmrule_only, lm_counts, regroup_f32, fit_once, views_one_wait; with (A) also the existing option overlap).
+The options give the same answers as the rows without them in 12 of 12 runs (400 of 400 queries each: pose, test-2
+scores, pick and lead).
+
+**What each number includes.**
+- Ours, single scan: from the levelled float32 scan in host memory (as the data loader gives it; the loader is not
+  counted) to the answer: upload of the scan, objects and top-view corners (front-end), the landmarks on the host,
+  query triples, lookup, fits and vote, groups (members, pooled fit, regroup, group fit and matches), result copy,
+  count check (test 2 on the GPU) and decision. Map load not counted.
+- Ours with accumulation: the same plus the assembly of the earlier views (one per 10 m back to 60 m, moved into the
+  query frame by the odometry). The landmarks of an earlier view are those the front-end gave when that scan was the
+  newest; they are not extracted again. The odometry is an input (not counted; scan-to-scan GICP costs 18.7 ms on 3
+  threads per scan, section 6, or comes from the robot).
+- BEVPlace++ (released weights, first candidate checked, as the stored runs): top-view image of the scan (processor,
+  NumPy) and FAST key points, network (GPU, with the wait), retrieval (dot products with all map descriptors, sort),
+  check of the first candidate with its local features (2-point RANSAC, 1,000 hypotheses, GPU). Same input scan.
+- Scan Context: descriptor, ring-key retrieval, alignment with the candidates (processor).
+- EgoNN: not run (it needs its own environment); the stored whole-call medians of the test runs are 17.9-24.6 ms
+  (docs/unified_method.md).
+
+**Table 10.5a. Full chain, ms per query, median / 90% value.** (A) = GPU objects, OpenCV corner step on the host
+(the stored landmarks; the reference). (B) = everything on the GPU (corner step `gpu_corners`; does not pass the check
+of 10.4).
+
+| set | ours single scan (A) | ours single scan (B) | ours with accumulation (A) | ours with accumulation (B) | BEVPlace++ | Scan Context |
+|---|---|---|---|---|---|---|
+| KITTI 13 | **6.57** / 7.15 | **5.79** / 6.16 | **10.31** / 11.38 | **9.32** / 9.85 | 16.51 / 16.99 | 5.84 / 6.04 |
+| NCLT 2012-05-26 | **7.45** / 8.19 | **6.09** / 6.88 | **13.57** / 14.95 | **12.29** / 13.42 | 13.84 / 14.79 | 4.12 / 4.49 |
+| MulRan Riverside03 | **6.65** / 7.39 | **5.77** / 6.61 | **11.75** / 13.29 | **10.82** / 12.62 | 12.94 / 13.29 | 3.82 / 3.94 |
+
+Ours single scan is 1.9-2.5 times faster than BEVPlace++ with (A), 2.2-2.9 times with (B). With accumulation ours is
+below BEVPlace++ on every set at the median; on NCLT with (A) the margin is small (13.57 against 13.84 ms) and the 90%
+value is above it (14.95 against 14.79 ms). Scan Context is faster than ours on every set (and finds the least,
+docs/unified_method.md).
+
+**Table 10.5b. Stages of ours, median ms** (each stage its own median, so the stages do not add up to the total
+exactly). Extraction = front-end wall time; the engine stages are CUDA-event intervals (GPU time line with the gaps
+between kernels); host = engine time after the last event (result unpacking); count check = test-2 kernel and rule.
+
+| set, row | extraction | triples | lookup | fits and vote | groups (members, pooled fit, regroup, group fit) | result copy | host | count check and decision | total |
+|---|---|---|---|---|---|---|---|---|---|
+| KITTI, single (A) | 2.98 | 0.14 | 0.48 | 0.76 | 1.28 | 0.05 | 0.13 | 0.60 | 6.57 |
+| KITTI, single (B) | 2.16 | 0.14 | 0.48 | 0.77 | 1.27 | 0.05 | 0.12 | 0.60 | 5.79 |
+| KITTI, accumulation (B) | 2.16 | 0.48 | 1.70 | 0.95 | 2.00 | 0.10 | 0.15 | 1.27 | 9.32 |
+| NCLT, single (A) | 2.85 | 0.15 | 0.69 | 1.13 | 1.61 | 0.04 | 0.12 | 0.67 | 7.45 |
+| NCLT, single (B) | 1.48 | 0.14 | 0.68 | 1.13 | 1.62 | 0.04 | 0.12 | 0.67 | 6.09 |
+| NCLT, accumulation (B) | 1.48 | 0.48 | 2.29 | 2.79 | 3.72 | 0.07 | 0.14 | 0.91 | 12.29 |
+| MulRan, single (A) | 2.52 | 0.15 | 0.62 | 0.96 | 1.42 | 0.05 | 0.13 | 0.60 | 6.65 |
+| MulRan, single (B) | 1.68 | 0.14 | 0.61 | 0.94 | 1.43 | 0.05 | 0.12 | 0.59 | 5.77 |
+| MulRan, accumulation (B) | 1.70 | 0.49 | 2.01 | 1.79 | 2.92 | 0.10 | 0.15 | 1.32 | 10.82 |
+
+BEVPlace++ stages (median ms; image, network, retrieval, check): KITTI 5.75 / 10.09 / 0.08 / 0.50; NCLT 2.68 / 10.38 /
+0.20 / 0.53; MulRan 2.16 / 10.14 / 0.15 / 0.50. Its network alone (10.1-10.4 ms) takes longer than our whole
+single-scan chain.
+
+**Effect of the options** (same answers; median total in ms, (B); rounds `_t1`, `_t1`, `_t3`, `_t4`, `_final2`; the
+rounds ran at different times, so differences below about 0.3 ms are not meaningful):
+
+| set, row | no option | + fast_nms, lmrule_only, lm_counts | + regroup_f32 | + fit_once | + views_one_wait, overlap |
+|---|---|---|---|---|---|
+| NCLT, single | 7.88 | 7.57 | 6.34 | 6.39 | 6.09 |
+| NCLT, accumulation | 19.30 | 18.65 | 14.35 | 12.83 | 12.29 |
+| MulRan, accumulation | 15.10 | 13.95 | 11.35 | 10.75 | 10.82 |
+| KITTI, accumulation | 11.28 | 10.17 | 9.49 | 10.08 | 9.32 |
+
+The largest stage of NCLT with accumulation was the regroup (6.7 ms in round `_t2`): every candidate tests up to 50
+group poses in float64, and float64 is slow on this GPU. `regroup_f32` tests in float32 first (regroup 1.6-1.7 ms).
+The fits of the vote ran twice per candidate (once per bin grid); `fit_once` fits once. A larger member room (option
+`mcap4` of the script, 262,144) removes the repeated back-end runs of 32 of 400 NCLT queries but makes every query
+slower (larger tables to clear and to scan): not used. `overlap` runs the OpenCV corner step of (A) in a host thread
+while the objects run on the GPU (NCLT single (A): 8.22 ms in round `_final`, 7.45 ms in `_final2`).
+
+**Copies between processor and GPU** (KITTI single scan, torch profiler with CUDA activity, 30 queries; `chain.py
+copies`). Per query without the options: 10 uploads, 18 downloads, 2 device copies, 69 fills, 209 kernel launches,
+21 stream waits; with fast_nms, lmrule_only and lm_counts: 7 uploads, 16 downloads, 17 waits. The copies move little
+data (0.06 ms upload and 0.02 ms download of device time per query); their cost is the wait at each download. The
+downloads left: the counts that size the next stage (voxels, clusters, corners, candidates, bins: 1 to 2 per stage),
+the object statistics and the corner peaks (the host computes the object features and the radius suppression), the
+result of the groups (one copy) and the 45 test-2 counts. The landmarks go up again once for the engine (n x 3 values)
+and once for the count check.
+
+**Answers of the timing runs** (400 queries, frozen pairs, found / near / wrong): the finer index is not the engine
+of the stored runs, so these differ from 10.4. Single scan (B) / (A): KITTI 179 / 0 / 0 and 178 / 0 / 0; NCLT
+312 / 0 / 0 and 316 / 0 / 0; MulRan 92 / 67 / 0 and 94 / 60 / 0. Accumulation: KITTI 199 / 0 / **1** (both
+front-ends), NCLT 365 / 7 / 0 and 365 / 6 / 0, MulRan 125 / 86 / 0 and 127 / 82 / 0. The one wrong place on KITTI
+with accumulation comes with the finer index and the frozen pair of U with accumulation (2.0 / 40); not analysed.
+
+### 10.6 Not done
+
+- The corner step on the GPU is not bit-identical to OpenCV (10.3); variant (B) fails the check on MulRan (found
+  -1.3%) and on Oxford Spires (1 new wrong place). Reproducing the operation order of OpenCV's own SIMD filters (blur,
+  Sobel, box sums; IPP does not change these corners) on the GPU would make (B) exact; not attempted.
+- The radius suppression of the corners and the object features stay on the host (a few hundred values per scan,
+  0.1-0.2 ms).
+- DigiForests: the levelling of each scan (RANSAC ground plane, 98 ms on the processor) is not ported; the objects
+  are.
+- Oxford Spires was not timed again (its chain was below BEVPlace++ in section 9.4: 6-15 ms against 15.3-24.5 ms).
+- EgoNN was not timed in this chain (own environment).
+- The repeated back-end runs of NCLT with accumulation (32 of 400 queries exceed the member room of 65,536) remain;
+  a repeat that redoes only the member stages would remove most of their cost.
+- With (A) and accumulation, NCLT is only 2% below BEVPlace++ at the median and 1% above it at the 90% value.
 
 ## Commands
 
@@ -453,3 +557,16 @@ median / p90 ms over 400 queries, all on the GPU (B), all options on.
     scripts/tools/gpu_lock.sh shared $R chain --cloud sub --variant C --groups 50 --lmrule r6_C --limit 0 --reps 0 --tag _eq
     scripts/tools/gpu_lock.sh exclusive $R chain --member-cap 65536 --cloud sub --variant D --groups 50 --lmrule r7_D \
         --limit 200 --reps 3                                        # and the other rows of 9.4
+    # section 10 (scripts/runtime/run.sh sets WORK_ROOT to the main checkout's data and takes the GPU lock)
+    scripts/runtime/run.sh shared fe_check_nclt scripts/runtime/fe_check.py --data nclt     # also kitti, mulran
+    scripts/runtime/run.sh shared fe_check_forest scripts/runtime/fe_check_forest.py
+    scripts/runtime/nclt_dev.sh; python scripts/runtime/nclt_check.py                     # NCLT, corner step on the GPU
+    C=scripts/runtime/chain.py
+    scripts/runtime/run.sh shared b scripts/runtime/chain.py build --set nclt --fe gpuh     # maps: kitti, mulran; gpu
+    scripts/runtime/run.sh shared d scripts/runtime/chain.py ours --set mulran --fe gpuh --engine U --tag _dev
+    python $C answers; python $C same --set nclt --runs <run A>,<run B>
+    scripts/runtime/spires_check.sh                                                         # variants C and Cg
+    OPTS=fast_nms,lmrule_only,lm_counts,regroup_f32,fit_once,overlap,views_one_wait \
+        scripts/runtime/timing.sh _final2 "nclt mulran kitti" "ours+:gpuh ours_acc+:gpuh ours+ ours_acc+ bev"
+    scripts/runtime/timing.sh _t1 "kitti nclt mulran" sc
+    scripts/runtime/run.sh shared c scripts/runtime/chain.py copies --set kitti --n 30 [--opts ...]
