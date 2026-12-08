@@ -26,6 +26,8 @@ if [ "$1" = dev ]; then
   run shared n0526_all run --qset n0526 --step own+10+30+100+m300+x10+x30+x100 --variants "$V" --tag _fin --lookup "$FORM"
   run exclusive k13_ex run --qset k13 --step own+10+30+100 --variants "$V" --tag _finex --limit 400 --frontend --lookup "$FORM"
   run exclusive n0526_ex run --qset n0526 --step own+10+30+100+m300 --variants "$V" --tag _finex --limit 400 --frontend --lookup "$FORM"
+elif [ "$1" = null ]; then    # rule-A statistics of the test sets (own maps only; no joint map needed)
+  for q in t_kitti00 t_dcc02 t_nclt0204; do run shared "null_$q" nullstat --qset "$q" --design q256; done
 elif [ "$1" = joint ]; then   # the joint maps only (part landmark maps extracted where missing); no query runs
   J="${2:-j10,j30,j100,j316}"
   X=$(echo "$J" | sed 's/j/xj/g')
@@ -38,9 +40,13 @@ else
   IN="own+${J//,/+}"
   OUTS="${X//,/+}"
   for q in t_kitti00 t_dcc02 t_nclt0204; do
-    run shared "null_$q" nullstat --qset "$q" --design q256
+    [ -f "$main/data/work/demos/scale_lookup/null/${q}_q256.npz" ] || run shared "null_$q" nullstat --qset "$q" --design q256
     run shared "joint_$q" joint --qset "$q" --steps "$J,$X" --plan "$main/data/work/demos/baseline_scale/plan_1000.json" --tmpdir /media/leonard/T9/ellipse-recog/scale_lookup_tmp
-    run shared "${q}_all" run --qset "$q" --step "$IN+$OUTS" --variants "$V" --tag _fin --lookup "$FORM"
+    for st in own ${J//,/ } ${X//,/ }; do      # one process per step; a run stopped by a full GPU is started once more
+      f="$main/data/work/demos/scale_lookup/runs/$q/$st/member=65536+ccap=256_fin.jsonl"
+      [ -f "$f" ] || run shared "${q}_$st" run --qset "$q" --step "$st" --variants "$V" --tag _fin --lookup "$FORM"
+      [ -f "$f" ] || run shared "${q}_$st" run --qset "$q" --step "$st" --variants "$V" --tag _fin --lookup "$FORM"
+    done
     run exclusive "${q}_ex" run --qset "$q" --step "$IN" --variants "$V" --tag _finex --limit 400 --frontend --lookup "$FORM"
   done
 fi
