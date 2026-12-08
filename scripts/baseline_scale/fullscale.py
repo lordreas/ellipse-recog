@@ -189,6 +189,11 @@ def derive(method, wd, b):
         np.save(wd / 'sc.npy', np.load(src / 'sc.npy', mmap_mode='r')[idx])
         return True
     np.save(wd / 'G.npy', np.load(src / 'G.npy', mmap_mode='r')[idx])
+    if method == 'bevplace':                     # local features: the rows of the full part (no copy)
+        np.save(wd / 'rows.npy', idx.astype(np.int64))
+        (wd / 'src.txt').write_text(name)
+        (wd / '.done').write_text('ok')
+        return True
     off = np.load(src / 'off.npy')
     sl = [np.arange(off[i], off[i + 1]) for i in idx]
     rows = np.concatenate(sl) if sl else np.zeros(0, int)
@@ -382,13 +387,21 @@ class BevScale:
             base += len(g)
         self.starts = np.asarray(self.starts)
         self.parts = []
+        local = 0
         for d, b0 in zip(dirs, self.starts):
-            self.parts.append((b0, np.load(d / 'off.npy'), np.load(d / 'kp.npy', mmap_mode='r'),
-                               np.load(d / 'desc.npy', mmap_mode='r')))
+            if (d / 'src.txt').exists():               # rows of a full part (derive)
+                sd = d.parent / (d / 'src.txt').read_text().strip()
+                off, rows = np.load(sd / 'off.npy'), np.load(d / 'rows.npy')
+                A, B = off[rows], off[rows + 1]
+            else:
+                sd = d
+                off = np.load(d / 'off.npy')
+                A, B = off[:-1], off[1:]
+            self.parts.append((b0, A, B, np.load(sd / 'kp.npy', mmap_mode='r'), np.load(sd / 'desc.npy', mmap_mode='r')))
+            local += int((B - A).sum()) * (2 * 2 + 128 * 2)
         self.bp.load_network(self.bp.WEIGHTS)
         self.table_bytes = dict(gpu_fp16=int(self.G16.numel() * 2), disk_global_fp32=int(n * G[0].shape[1] * 4),
-                                disk_local=int(sum(os.path.getsize(d / 'desc.npy') + os.path.getsize(d / 'kp.npy')
-                                                   for d in dirs)))
+                                disk_local=local)
         self.n = n
 
     def row(self, c):
@@ -420,8 +433,8 @@ class BevScale:
         import torch
         bp, P = self.bp, self.t.P
         j = int(np.searchsorted(self.starts, c, 'right') - 1)
-        base, off, kpm, dm = self.parts[j]
-        a, b = off[c - base], off[c - base + 1]
+        base, A, B, kpm, dm = self.parts[j]
+        a, b = A[c - base], B[c - base]
         od = getattr(self, 'ondemand', {}).get(j)
         if od is not None:                 # a part without stored local features (Argoverse 2): the on-demand cache
             f = ONDEMAND / od / f'{c - base}.npz'
