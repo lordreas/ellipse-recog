@@ -462,8 +462,12 @@ class TripleBackend:
         ok = torch.empty(n, dtype=torch.int32, device=x.device)
         nfits = torch.zeros(1, dtype=torch.int64, device=x.device)
         inv_cell, inv_ang = 1.0 / float(cfg.vote_cell), 1.0 / self.ang_step
-        grids = [KS.grid_votes(cand, ok, nfits, g, g == 1, pool, x, self.grid.tup, self.xm, float(cfg.fit_radius), inv_cell,
-                               inv_ang, self.n_ang) for g in (0, 1)]            # waits twice for the number of bins
+        if getattr(self, 'fit_once', False):            # option (docs/runtime_cuda.md 10): one fit for both grids
+            grids = KS.grid_votes2(cand, ok, nfits, pool, x, self.grid.tup, self.xm, float(cfg.fit_radius), inv_cell,
+                                   inv_ang, self.n_ang)
+        else:
+            grids = [KS.grid_votes(cand, ok, nfits, g, g == 1, pool, x, self.grid.tup, self.xm, float(cfg.fit_radius),
+                                   inv_cell, inv_ang, self.n_ang) for g in (0, 1)]   # waits twice for the number of bins
         clock.mark('fit_vote_s')
         (ub0, v0), (ub1, v1) = grids
         if not len(ub0):                                   # no candidate passed the residual gate

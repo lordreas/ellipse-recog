@@ -135,6 +135,46 @@ extern "C" __global__ void s2_bins(i64* __restrict__ cand, int n, const int* __r
     if (clear) cand[i] = c & LOW48;
 }
 
+// s2_bins for both grids from one fit per candidate (option fit_once of the triple back-end; docs/runtime_cuda.md
+// section 10): keys0 and keys1 are those of s2_bins with g = 0 and g = 1 (a twin ordering is fitted once and tested
+// against both keys), ok and the number of fits as g = 0, the twin masks cleared as g = 1 (clear).
+extern "C" __global__ void s2_bins2(i64* __restrict__ cand, int n, const int* __restrict__ pool,
+                                    const double* __restrict__ xq, TUP_ARGS,
+                                    const double* __restrict__ xm, double fit_radius, double inv_cell, double inv_ang,
+                                    int nang, i64* __restrict__ keys0, i64* __restrict__ keys1, int* __restrict__ ok,
+                                    unsigned long long* __restrict__ nfits)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    TUP_MAKE(tup);
+    const i64 c = cand[i];
+    const int slot = (int)((c >> 32) & 0xffff), mask = (int)((c >> 48) & 63);
+    const i64 row = c & 0xffffffffLL;
+    double tq[4];
+    const bool good = fit4(slot, row, pool, xq, tup, xm, tq) <= fit_radius;
+    ok[i] = good ? 0 : -1;
+    if (good) atomicAdd(nfits, 1ULL);
+    i64 k0 = S2_SENT, k1 = S2_SENT;
+    if (good) {
+        k0 = bin_key(tq, 0, inv_cell, inv_ang, nang);
+        k1 = bin_key(tq, 1, inv_cell, inv_ang, nang);
+        bool d0 = false, d1 = false;                 // a twin in the same bin found (the key becomes the sentinel)
+        for (int k = 0; k < 6 && mask && !(d0 && d1); ++k) {
+            if (!((mask >> k) & 1)) continue;
+            double t2[4];
+            if (fit4(slot - slot % 6 + k, row, pool, xq, tup, xm, t2) <= fit_radius) {
+                if (!d0 && bin_key(t2, 0, inv_cell, inv_ang, nang) == k0) d0 = true;
+                if (!d1 && bin_key(t2, 1, inv_cell, inv_ang, nang) == k1) d1 = true;
+            }
+        }
+        if (d0) k0 = S2_SENT;
+        if (d1) k1 = S2_SENT;
+    }
+    keys0[i] = k0;
+    keys1[i] = k1;
+    cand[i] = c & LOW48;
+}
+
 // run starts of the sorted keys (sentinels excluded); info[0] = number of keys before the first sentinel
 extern "C" __global__ void s2_runs(const i64* __restrict__ s, int n, int* __restrict__ flags, i64* __restrict__ info)
 {

@@ -89,7 +89,7 @@ def query_frames(s, n=0):
 
 
 # ---- ours -----------------------------------------------------------------------------------------------------------
-OPTS = ('fast_nms', 'lmrule_only', 'lm_counts', 'mcap4', 'regroup_f32')       # options of the chain (docs/runtime_cuda.md section 10; off by default)
+OPTS = ('fast_nms', 'lmrule_only', 'lm_counts', 'mcap4', 'regroup_f32', 'fit_once')       # options of the chain (docs/runtime_cuda.md section 10; off by default)
 
 
 def ours_params(s, fe='gpu', engine='U', opts=()):
@@ -119,6 +119,8 @@ def ours_params(s, fe='gpu', engine='U', opts=()):
         p['lm_counts'] = True
     if 'regroup_f32' in opts:                # regroup with a float32 test first (same members)
         p['regroup_f32'] = True
+    if 'fit_once' in opts:                   # one fit per candidate for both vote grids (same keys)
+        p['fit_once'] = True
     if 'mcap4' in opts:                      # member room 262,144 (no repeated back-end run; exact)
         p['member_cap'] = 262144
     return p

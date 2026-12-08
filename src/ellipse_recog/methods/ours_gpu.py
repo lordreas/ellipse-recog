@@ -151,7 +151,7 @@ class OursGpu(Ours):
                  count_local: bool | None = None, count_center: list | None = None, lmrule: dict | None = None,
                  live_frontend: dict | None = None, member_cap: int | None = None, scale_anytime: dict | None = None,
                  attr_filter: dict | None = None, lmrule_only: bool | None = None, lm_counts: bool | None = None,
-                 regroup_f32: bool | None = None, **params):
+                 regroup_f32: bool | None = None, fit_once: bool | None = None, **params):
         super().__init__(**params)
         # with the option lmrule, the decision of the vote (decide_nfa and its shift counts on the GPU) is replaced by the
         # rule; lmrule_only skips it (docs/runtime_cuda.md section 10; off by default, only stored when set): the same
@@ -169,6 +169,11 @@ class OursGpu(Ours):
         self.regroup_f32 = bool(regroup_f32)
         if regroup_f32:
             self.params['regroup_f32'] = True
+        # the vote keys of both bin grids from one fit per candidate (the same keys; docs/runtime_cuda.md section 10; off
+        # by default, only stored when set; compact pipeline)
+        self.fit_once = bool(fit_once)
+        if fit_once:
+            self.params['fit_once'] = True
         # anytime form of the probe budget (docs/scale_lookup.md, lever a; off by default, only stored when set):
         # {budgets = [b1, b2, ...], theta, delta}: the query runs with engine.extra.probe_budget = b1, b2, ... (a step may
         # be a table {probe_budget, test_radius, cell_cap}: e.g. the two-pass radius form, lever d) and stops
@@ -575,6 +580,7 @@ class OursGpu(Ours):
         if self.member_cap is not None:
             self.backend.member_cap = self.member_cap
         self.backend.regroup_f32 = self.regroup_f32
+        self.backend.fit_once = self.fit_once
         if self.attr_filter is not None:
             if not g['compact']:
                 raise ValueError('attr_filter needs the compact pipeline (gpu.compact)')
