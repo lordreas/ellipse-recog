@@ -34,8 +34,9 @@ already verified about the dataset.
 - No in-map label by distance: an answer within 2 m and 5 deg of the truth is
   found at every distance to the map; beyond 15 m it is a wrong place. Report the
   fall-off of recall with the distance to the map drive.
-- Commit on the branch `boreas-eval`; never push unless the user asks. The satellite place recognition work
-  (exploratory, from 2026-11-23) is on the branch `satellite-recog`.
+- Commit on the branch `devel`; never push unless the user asks. `devel` holds all work in one linear history
+  (made linear on 2026-12-08; no merge commits: rebase side work onto it). `main` stays as it is. Commit ids
+  written in the docs before that date: [docs/history_map_2026-12-08.tsv](docs/history_map_2026-12-08.tsv).
 - Commit messages carry no trailer lines (no `Co-Authored-By`, no session link): the user is the only author.
 - Data lives under `BOREAS_ROOT` (full sequences, no streaming) and
   `WORK_ROOT`; both are outside git. Check free disk space before downloads and
