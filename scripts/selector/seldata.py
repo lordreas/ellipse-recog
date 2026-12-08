@@ -26,6 +26,8 @@ from pathlib import Path
 
 import numpy as np
 
+# the shared caches of the main checkout (a job started from a worktree would write into the worktree)
+os.environ.setdefault('WORK_ROOT', os.environ.get('MAIN_CHECKOUT', '/home/leonard/git/ellipse-recog') + '/data/work')
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 for sub in ('scale_lookup', 'mapsize', 'lidar_benchmarks'):
@@ -245,5 +247,4 @@ def main():
 
 
 if __name__ == '__main__':
-    os.environ.setdefault('WORK_ROOT', str(Dm.MAIN / 'data' / 'work'))
     main()
