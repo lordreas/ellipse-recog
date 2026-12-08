@@ -428,9 +428,12 @@ class TripleBackend:
                 if cap is not None and len(cand) > cap:
                     cand = cand[:cap]
         else:
+            # options of the lookup, passed only when set: the grid wrappers of the hash levels and of the aerial
+            # engine keep the plain call (h, good, cap, nper)
+            lkw = {k: v for k, v in (('ccap', ccap), ('radius', opt['test_radius']), ('cskip', cskip)) if v}
             if self.attr is not None and self.query_attr is not None:
                 # option attr_filter: all pairs of the lookup, the attribute test, then the cap on the kept ones
-                cand, n_all = self.grid.candidates(h, good, None, nper=6, ccap=ccap, radius=opt['test_radius'], cskip=cskip)
+                cand, n_all = self.grid.candidates(h, good, None, nper=6, **lkw)
                 clock.mark('lookup_s')
                 qtag, qcode = self.query_attr
                 cand = self.attr.keep(cand, pool, self._mtup32, x, self.xm, qtag, qcode)
@@ -439,7 +442,7 @@ class TripleBackend:
                     cand = cand[:cap]
                 clock.mark('attr_s')
             else:
-                cand, n_all = self.grid.candidates(h, good, cap, nper=6, ccap=ccap, radius=opt['test_radius'], cskip=cskip)
+                cand, n_all = self.grid.candidates(h, good, cap, nper=6, **lkw)
         n = len(cand)
         if self.attr is None or self.query_attr is None:
             clock.mark('lookup_s')
