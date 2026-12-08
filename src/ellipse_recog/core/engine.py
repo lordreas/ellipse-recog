@@ -89,7 +89,10 @@ EXTRA = dict(max_candidates=400_000, lookup_chunk=512, fit_chunk=262_144, min_la
              cell_skip=None, bucket_budget=None,
              # option of docs/wall_landmarks.md (variant W+; off by default): query triples whose three landmarks all
              # carry this tag (Landmarks.tag) are not looked up
-             drop_tag=None)
+             drop_tag=None,
+             # option of docs/selector.md (triple kernels; off by default): the query triples chosen by a score,
+             # dict(rule='span' | 'rare' | 'model', model=<npz file>)
+             query_select=None)
 PROB_EXTRA = ('map_var_max', 'map_var_l2', 'reach_max', 'prior_in_map', 'tuple_density', 'density_radius', 'log_odds_slope',
               'p_found')                                     # read by core/uncertainty.py and core/decision.py
 MAP_FIELDS = ('dim', 'take', 'neighborhood_radius', 'min_span', 'max_span')   # the map tuples depend on these

@@ -216,6 +216,10 @@ class TripleBackend:
 
     # ---- stages (exposed for the stage-by-stage comparison) --------------------------------------
     def pool(self, x):
+        qsel = self.opt.get('query_select')
+        if qsel:                    # option (off by default; docs/selector.md): the query triples chosen by a score
+            from .select_tri import select
+            return select(self, x, qsel)
         qt = int(self.cfg.extra.get('query_take', 0) or 0)
         if (qt and qt != int(self.cfg.take)) or int(self.cfg.take) > 8:      # the kernel holds at most 8 neighbours
             return self._host_pool(x, qt or int(self.cfg.take))
