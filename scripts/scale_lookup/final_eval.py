@@ -59,8 +59,10 @@ def main():
             out = st.startswith('x')
             core = st.lstrip('xj')
             kinds = plan.get(q['plan'], {}).get('km_by_kind', {}).get(core) if st.lstrip('x').startswith('j') else None
-            if kinds:
-                kt = dict(total=sum(v for k, v in kinds.items()), **kinds)
+            if kinds:                                  # 'new' / 'mirrored_new' (plan kinds) count as unique / mirrored
+                kt = dict(total=sum(kinds.values()), unique=kinds.get('unique', 0) + kinds.get('new', 0),
+                          mirrored=kinds.get('mirrored', 0) + kinds.get('mirrored_new', 0),
+                          repeated=kinds.get('repeated', 0))
             elif core == 'm300':
                 kt = dict(total=300.0, unique=100.0, mirrored=200.0, repeated=0.0)
             elif core == 'own':
@@ -70,6 +72,9 @@ def main():
             if not out:
                 kt = {k: (v + okm if k in ('total', 'unique') else v) for k, v in kt.items()}
             fx = f.with_name(f'{B.fname(a.variant)}ex.jsonl')
+            mx = fx.with_suffix('.meta.json')
+            if mx.exists():                            # GPU memory of a run that loads the stored table (no build)
+                meta = dict(meta, map=dict(meta['map'], gpu_resident_gb=json.loads(mx.read_text())['map']['gpu_resident_gb']))
             if fx.exists():
                 rx = rows_of(fx)
                 ch = np.array([r.get('chain_s', r['wall_s']) for r in rx]) * 1e3
@@ -84,7 +89,7 @@ def main():
             for rule, acc in (('pair', has & (s >= pair['theta']) & (g >= pair['delta'])),
                               ('rule A', has & (S >= 3) & (G >= 3))):
                 c = TE.classify(qs, rows, acc, out)
-                rec = dict(set=q.get('study', qs), group=a.group, step=st, rule=rule, km=kt, map_triples=stored,
+                rec = dict(set=qs if a.group == 'dev' else q.get('study', qs), group=a.group, step=st, rule=rule, km=kt, map_triples=stored,
                            found=None if out else c['found'], near=None if out else c['near'],
                            wrong=None if out else c['wrong'], distractor=None if out else c['distractor'],
                            out_of_map=c['answers'] if out else None, pos_place=c['pos_place'], pos_pose=c['pos_pose'],
