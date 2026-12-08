@@ -1224,6 +1224,67 @@ def cmd_test(a):
     (OUT / 'test.json').write_text(json.dumps(res, indent=1))
 
 
+def rule_frame(bench, method, mode):
+    """The stored test rows of a method with the map-null decision (statistics of `mode`): DataFrame with acc and the
+    score min(S, G); reads the ground truth (evaluation)."""
+    import u_test_eval as UT
+    set_mode(mode)
+    data = TEST_DATA[bench]
+    d = pd.concat(UT.frames(bench, method), ignore_index=True)
+    d['s'] = [(-np.inf if not isinstance(sc, list) or p is None or (isinstance(p, float) and np.isnan(p))
+               else float(sc[int(p)])) for sc, p in zip(d['lm_score'], d['lm_pick'])]
+    d['g'] = pd.to_numeric(d['lm_margin'], errors='coerce').fillna(-np.inf).to_numpy()
+    d['mkey'] = [test_key(bench, 'own' if o else 'control', r) for o, r in zip(d['own'], d.to_dict('records'))]
+    d.loc[pd.isna(d['mkey']), 'mkey'] = None
+    S, G = np.zeros(len(d)), np.zeros(len(d))
+    for key, idx in d[d['mkey'].notna()].groupby('mkey').groups.items():
+        if src(data, key) is None:
+            raise FileNotFoundError(f'no map-only file for {data} {key} (mode {mode!r})')
+        b = bg(data, key)
+        if len(b['best']) < MIN_VIEWS:
+            continue
+        ii = d.index.get_indexer(idx)
+        S[ii] = -np.log10(tail_p(d.loc[idx, 's'].to_numpy(float), tail_model(b['best'])))
+        G[ii] = -np.log10(tail_p(d.loc[idx, 'g'].to_numpy(float), tail_model(b['lead'])))
+    d['S'], d['G'] = S, G
+    d['acc'] = d['est'].notna().to_numpy() & (S >= 3) & (G >= 3)
+    d['sc'] = np.where(d['est'].notna().to_numpy(), np.minimum(S, G), -np.inf)
+    return d
+
+
+def cmd_final(a):
+    """Task 1 tables (section 13): the final design with thresholds from the map against U with the map rule (section
+    7), the baselines (stored rows) and found lost / gained per query."""
+    import u_test_eval as UT
+    res = json.loads((OUT / 'final.json').read_text()) if (OUT / 'final.json').exists() else {}
+    for bench in a.bench.split(','):
+        f = rule_frame(bench, a.method, a.mode)
+        r = test_table(f, f['acc'].to_numpy(), f['sc'].to_numpy())
+        for k in ('wall_s', 't_desc', 't_pose'):
+            if k in f:
+                v = pd.to_numeric(f.loc[f['own'], k], errors='coerce')
+                r[f'{k}_median_ms'] = round(1e3 * float(v.median()), 1) if v.notna().any() else None
+        res[f'{bench}/{a.method}'] = r
+        u = rule_frame(bench, 'ours_u', '')
+        key = lambda x: list(zip(x['own'], x.get('seq', pd.Series([''] * len(x))).astype(str), x['frame']))   # noqa
+        pose = lambda x: x['acc'] & x['own'] & (x['te'] <= 2.0) & (x['re'] <= 5.0)                             # noqa
+        A = dict(zip(key(f), pose(f)))
+        B = dict(zip(key(u), pose(u)))
+        common = set(A) & set(B)
+        res[f'{bench}/vs_U_map_rule'] = dict(common=len(common), gained=int(sum(A[k] and not B[k] for k in common)),
+                                             lost=int(sum(B[k] and not A[k] for k in common)),
+                                             U_found=int(sum(B[k] for k in common)), final_found=int(sum(A[k] for k in common)))
+        set_mode('')
+        for m in ('bevplace', 'egonn', 'sc', 'std', 'btc', 'ours_u'):
+            try:
+                res[f'{bench}/{m}'] = UT.table(bench, m)
+            except Exception as e:                       # noqa: BLE001
+                res[f'{bench}/{m}'] = dict(error=f'{type(e).__name__}: {e}'[:200])
+        for k in [x for x in res if x.startswith(bench + '/')]:
+            print(k, json.dumps(res[k], default=float), flush=True)
+    (OUT / 'final.json').write_text(json.dumps(res, indent=1, default=float))
+
+
 def cmd_frames(a):
     fr = load_frames()
     for k, f in fr.items():
@@ -1265,10 +1326,14 @@ def main():
     sp.add_parser('sizeA')
     b = sp.add_parser('kglstep')
     b.add_argument('--seq', required=True)
+    b = sp.add_parser('final')
+    b.add_argument('--bench', required=True)
+    b.add_argument('--method', default='ours_uf')
+    b.add_argument('--mode', default='final')
     b = sp.add_parser('test')
     b.add_argument('--bench', required=True, help='kgl, klc, mlc, mxs, nclt (comma list)')
     a = ap.parse_args()
-    {'frames': cmd_frames, 'report': cmd_eval, 'diag': cmd_diag, 'levels': cmd_levels, 'mapstep': cmd_mapstep, 'test': cmd_test, 'sizestep': cmd_sizestep, 'size': cmd_size, 'kglstep': cmd_kglstep, 'slstep': cmd_slstep, 'slrule': cmd_slrule, 'sizeA': cmd_sizeA, 'accstep': cmd_accstep, 'accdev': cmd_accdev}[a.cmd](a)
+    {'frames': cmd_frames, 'report': cmd_eval, 'diag': cmd_diag, 'levels': cmd_levels, 'mapstep': cmd_mapstep, 'test': cmd_test, 'sizestep': cmd_sizestep, 'size': cmd_size, 'kglstep': cmd_kglstep, 'slstep': cmd_slstep, 'final': cmd_final, 'slrule': cmd_slrule, 'sizeA': cmd_sizeA, 'accstep': cmd_accstep, 'accdev': cmd_accdev}[a.cmd](a)
 
 
 if __name__ == '__main__':
