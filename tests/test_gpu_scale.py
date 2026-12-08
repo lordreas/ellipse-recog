@@ -258,3 +258,18 @@ def test_runtime_options_same_result(scene, cap, opt):
             np.testing.assert_array_equal(a[k], b[k])
     from ellipse_recog.gpu.kernels_scale import regroup_reach2
     assert regroup_reach2(1.5, 100.0, 1e4) > 1.5 ** 2 and regroup_reach2(1.5, 100.0, 1e4) < 1.6 ** 2
+
+
+def test_views_one_wait_same_result(scene):
+    """Option views_one_wait (docs/runtime_cuda.md section 10): the rolling-window pools with one wait give the same
+    result."""
+    eng, q = scene['eng'], scene['q']
+    ref = TripleBackend(scene['xyz'], eng.map_tuples, eng.map_hashes, _cfg(), lookup=dict(kind='inplace', sub=True))
+    new = TripleBackend(scene['xyz'], eng.map_tuples, eng.map_hashes, _cfg(), lookup=dict(kind='inplace', sub=True))
+    new.views_one_wait = True
+    k = len(q) // 3
+    for views in ([(0, k), (k, 2 * k), (2 * k, len(q))], [(0, len(q) - 2), (len(q) - 2, len(q))]):
+        a, b = ref.run_compact(q, views=views), new.run_compact(q, views=views)
+        assert a['groups'] == b['groups'] and a['tuples'] == b['tuples'] and a['groups'] > 0
+        for key in ('votes', 'count', 'pairs', 'R', 't', 'match_q', 'match_m'):
+            np.testing.assert_array_equal(a[key], b[key])

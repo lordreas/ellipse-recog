@@ -89,7 +89,7 @@ def query_frames(s, n=0):
 
 
 # ---- ours -----------------------------------------------------------------------------------------------------------
-OPTS = ('fast_nms', 'lmrule_only', 'lm_counts', 'mcap4', 'regroup_f32', 'fit_once')       # options of the chain (docs/runtime_cuda.md section 10; off by default)
+OPTS = ('fast_nms', 'lmrule_only', 'lm_counts', 'mcap4', 'regroup_f32', 'fit_once', 'overlap', 'views_one_wait')       # options of the chain (docs/runtime_cuda.md section 10; off by default)
 
 
 def ours_params(s, fe='gpu', engine='U', opts=()):
@@ -121,6 +121,10 @@ def ours_params(s, fe='gpu', engine='U', opts=()):
         p['regroup_f32'] = True
     if 'fit_once' in opts:                   # one fit per candidate for both vote grids (same keys)
         p['fit_once'] = True
+    if 'overlap' in opts:                    # OpenCV corner step in a host thread beside the object stages (same landmarks)
+        p['live_frontend']['overlap'] = True
+    if 'views_one_wait' in opts:             # accumulation: one wait for the triple counts of all views (same pools)
+        p['views_one_wait'] = True
     if 'mcap4' in opts:                      # member room 262,144 (no repeated back-end run; exact)
         p['member_cap'] = 262144
     return p

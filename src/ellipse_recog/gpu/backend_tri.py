@@ -353,7 +353,15 @@ class TripleBackend:
         view (``views``: (start, end) rows of ``x``), each view with its own cap; the pools are joined, so all later
         stages (lookup, fits, one vote table, groups, count with all landmarks) see one query."""
         rows, total = [], 0
-        for s, e in views:
+        one = getattr(self, 'views_one_wait', False)        # option (docs/runtime_cuda.md 10): one wait for all counts
+        if one:
+            pools = [self.pool(x[s:e]) for s, e in views]
+            nvs = torch.cat([nv.reshape(-1)[:1] for _, nv in pools]).cpu().numpy()
+            for (s, e), (p, _), nv in zip(views, pools, nvs):
+                k = min(int(nv), self.cap)
+                rows.append(p[:k] + s)
+                total += k
+        for s, e in (() if one else views):
             p, nv = self.pool(x[s:e])
             k = min(int(nv.item()), self.cap)              # the count is taken before the cap
             rows.append(p[:k] + s)
