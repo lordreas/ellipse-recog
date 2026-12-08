@@ -28,7 +28,7 @@ for s in $seqs; do
   "$main/scripts/tools/gpu_lock.sh" shared "$main/scripts/tools/mem_run.sh" 10 env -u PYTHONPATH WORK_ROOT=/home/leonard/git/ellipse-recog/data/work OMP_NUM_THREADS=1 \
     taskset -c 13 "$py" av2parts.py bev --seq "$s" >> "$logd/av2_parts.log" 2>&1
   for p in "${pids[@]}"; do wait "$p"; done
-  if run CUDA_VISIBLE_DEVICES= "$py" av2parts.py check --seq "$s" >> "$logd/av2_parts.log" 2>&1; then
+  if run "$py" av2parts.py check --seq "$s" >> "$logd/av2_parts.log" 2>&1; then
     run CUDA_VISIBLE_DEVICES= "$py" av2.py drop --seq "$s"
     echo "$(date '+%F %T') $s done" >> "$logd/av2_all.log"
   else

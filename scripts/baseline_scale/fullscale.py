@@ -569,7 +569,7 @@ def cmd_run(a):
             return False
         need = steps[st]['E'] - sum(full_sizes[1:k])
         return all(have[i] == full_sizes[i] for i in range(1, k)) and have[k] >= need
-    avail = [st for st in STEPS if available(st)]
+    avail = [st for st in STEPS if st in steps and available(st)]
     assert avail, 'own map part missing'
     blocks = blocks[:steps[avail[-1]]['parts'] + 1]
     dirs = dirs[:len(blocks)]
