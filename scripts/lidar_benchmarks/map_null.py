@@ -52,7 +52,7 @@ def srcdir(name=None):
 
 
 def set_mode(name):
-    MODE['name'], MODE['acc'] = name, name in ('acc', 'final_acc')
+    MODE['name'], MODE['acc'] = name, name in ('acc', 'final_acc', 'accu')
     groups.cache_clear()
     _LCK.clear()
 
@@ -696,6 +696,8 @@ def run_views(m, wd, out, start=0, sel=None, tag='', accum=False):
                     c = ik[tk == 1]
                     c = c[np.argsort(-z['saliency'][c], kind='stable')[:ACC_CAP]]
                     ik = np.sort(np.r_[ik[tk != 1], c])
+                if accum == 'dedup':      # every map landmark once per accumulated view (task 2 of 2026-12-08)
+                    ik = np.setdiff1d(ik, np.concatenate(parts))
                 if sum(len(q) for q in parts) + len(ik) > ACC_MAXQ:
                     break
                 if len(ik):
@@ -934,7 +936,8 @@ FIXED_MAPS = {
 
 
 
-MODE_METHOD = {'': ('ours_u', False), 'acc': ('ours_u', True), 'final': ('ours_uf', False), 'final_acc': ('ours_uf', True)}
+MODE_METHOD = {'': ('ours_u', False), 'acc': ('ours_u', True), 'final': ('ours_uf', False), 'final_acc': ('ours_uf', True),
+               'accu': ('ours_u', 'dedup')}
 
 def cmd_accstep(a):
     """Map-only step on a map that exists (all views), in a mode: accumulated views (section 11; default), final
@@ -955,42 +958,49 @@ def cmd_accstep(a):
 
 
 def cmd_mapstep(a):
-    """Loop closure (test): rebuild each block map of a drive, run the map-only step on its new views, delete the
-    block map and its engine cache again (the statistics files stay)."""
+    """Loop closure: build (or reuse, --lcroot) each block map of a drive, run the map-only step on its new views in one
+    or more modes (comma list), delete the block map and its engine cache again (the statistics files stay)."""
     import shutil
     import time
     import lc as L
     D = Dm.dataset(a.data)
-    mode = a.mode or ('acc' if a.acc else '')
-    meth, accum = MODE_METHOD[mode]
+    modes = (a.mode or ('acc' if a.acc else '')).split(',')
     root = L.out_root(a.data) if a.lcroot else OUT / 'lc_rebuild' / a.data      # lcroot: the maps of the query run
-    lcm = L.unified(meth, a.data)
-    lcm.m.lmrule['top'] = 50
-    dst = srcdir(mode) if mode else SRC
+    meths = {}
+    for mo in modes:
+        meth = MODE_METHOD[mo][0]
+        if meth not in meths:
+            meths[meth] = L.unified(meth, a.data)
+            meths[meth].m.lmrule['top'] = 50
+    builder = next(iter(meths.values()))
     log, prev, done = [], None, 0
     for b in range((D.n(a.seq) + L.BLOCK - 1) // L.BLOCK):
         key = f'ours_u_{a.seq}_b{b:03d}'
         cost = []
-        wd, nkf = r = L.block_map(D, root, a.seq, b, lcm, cost, prev, 'ours_u')
+        wd, nkf = r = L.block_map(D, root, a.seq, b, builder, cost, prev, 'ours_u')
         if wd is None or (prev is not None and r == prev):
             prev = r
             continue
         prev = r
-        f = dst / a.data / f'{key}.npz'
-        if f.exists():
-            done = int(np.load(f)['n_views'])
-        else:
+        for meth, lcm in meths.items():
+            todo = [mo for mo in modes if MODE_METHOD[mo][0] == meth
+                    and not ((srcdir(mo) if mo else SRC) / a.data / f'{key}.npz').exists()]
+            if not todo:
+                continue
             t0 = time.perf_counter()
             lcm.load(wd)
-            nrun, dt = run_views(lcm.m, wd, f, done, tag=a.data, accum=accum)
-            log.append(dict(map=key, keyframes=nkf, run=nrun, build_s=cost[0]['build_s'] if cost else None,
-                            load_s=time.perf_counter() - t0 - dt, query_s=dt))
-            print(f'{key}: {nkf} keyframes, {nrun} views in {dt:.1f} s', flush=True)
-            done = nkf
+            t_load = time.perf_counter() - t0
+            for mo in todo:
+                f = (srcdir(mo) if mo else SRC) / a.data / f'{key}.npz'
+                nrun, dt = run_views(lcm.m, wd, f, done, tag=a.data, accum=MODE_METHOD[mo][1])
+                log.append(dict(map=key, mode=mo, keyframes=nkf, run=nrun,
+                                build_s=cost[0]['build_s'] if cost else None, load_s=t_load, query_s=dt))
+                print(f'{key} {mo}: {nkf} keyframes, {nrun} views in {dt:.1f} s', flush=True)
+        done = nkf
         for c in (root / 'maps' / 'demos' / 'boreas' / 'engine').glob(f'{wd.parent.name}-*'):
             c.unlink()
         shutil.rmtree(wd.parent)
-    p = OUT / f'mapstep_cost_{a.data}{"_" + mode if mode else ""}.json'
+    p = OUT / f'mapstep_cost_{a.data}_{"+".join(m or "u" for m in modes)}.json'
     old = json.loads(p.read_text()) if p.exists() else []
     p.write_text(json.dumps(old + log, indent=1))
 
