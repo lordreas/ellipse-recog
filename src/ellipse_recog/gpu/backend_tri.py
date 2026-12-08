@@ -56,7 +56,7 @@ SCALE_STATS = ('examined', 'examined_all', 'kept_tuples', 'examined_obj', 'exami
                'tuples_cor', 'tuples_mix', 'cand_obj', 'cand_cor', 'cand_mix')
 
 LOOKUP_DEFAULTS = dict(kind='grid', sub=False, fmt='f32', proj=None, step=None, idx=32, objorder=None, cache=None,
-                       quota=None, qmode='even')
+                       quota=None, qmode='even', order=None)
 
 
 class TripleBackend:
@@ -90,7 +90,8 @@ class TripleBackend:
             self.grid = InplaceGrid.from_cache_sub(self.lk['cache'], cfg.hash_radius, xm=self.xm,
                                                    store=self.lk['fmt'] if self.lk['fmt'] != 'none' else False,
                                                    device=device,
-                                                   quota=self.lk['quota'], qmode=self.lk['qmode'])
+                                                   quota=self.lk['quota'], qmode=self.lk['qmode'],
+                                                   order=self.lk['order'])
             self.mtup = self.grid.mtup
             self.T = max(self.T, int(self.grid.M))    # a cache without its tuples (joint maps built from parts)
         elif self.inplace and self.lk['cache'] is not None and self.lk['fmt'] == 'none' and not self.lk['sub'] \

@@ -98,6 +98,8 @@ def parse_spec(spec: str) -> dict:
             out['quota'] = int(v)
         elif k == 'qmode':
             out['qmode'] = v
+        elif k == 'order':                            # sub-cell layout with a map-only order of the entries (off)
+            out['order'] = v
         else:
             raise ValueError(f'unknown in-place lookup option {k!r}')
     return out
@@ -324,11 +326,20 @@ class InplaceGrid:
 
     @classmethod
     def from_cache_sub(cls, cache, radius: float, xm, store: bool = False, device: str = 'cuda',
-                       log=print, quota: int | None = None, qmode: str = 'even') -> 'InplaceGrid':
+                       log=print, quota: int | None = None, qmode: str = 'even',
+                       order: str | None = None) -> 'InplaceGrid':
         """The sub-cell grid (``sub``, fmt 'none' or with ``store`` 'f32') of an engine cache through its layout file
-        (``layout_cache.build_layout_sub``; built if missing or out of date)."""
+        (``layout_cache.build_layout_sub``; built if missing or out of date). ``order``: the layout file whose entries
+        are placed inside each sub-cell by a map-only order (``layout_cache.reorder_layout_sub``, form name
+        'sub-<order>'; off by default; it must exist)."""
         from .layout_cache import build_layout_sub, layout_path, valid
-        if quota:                                     # fixed quota per sub-cell (docs/scale_lookup.md section 12)
+        if order and quota:
+            raise ValueError('lookup options order and quota cannot be used together')
+        if order:
+            path = layout_path(cache, radius, f'sub-{order}')
+            if not valid(path, cache, radius):
+                raise FileNotFoundError(f'{path}: no valid ordered layout (layout_cache.reorder_layout_sub)')
+        elif quota:                                   # fixed quota per sub-cell (docs/scale_lookup.md section 12)
             import json
             from .layout_cache import _source, build_layout_quota
             path = layout_path(cache, radius, f'subq{int(quota)}{qmode[0]}')

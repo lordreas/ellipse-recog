@@ -453,3 +453,81 @@ def build_layout_quota(blocks, path: Path, radius: float, quota: int, mode: str 
         f'{len(ukeys)} cells; s: grid {t1 - t0:.0f}, counts {t2 - t1:.0f}, select {t3 - t2:.0f}, '
         f'sort and write {t4 - t3:.0f}')
     return path
+
+
+# ---- map-only order of the entries inside a sub-cell (docs/tuple_selectivity.md section 5.1; off by default) ----------
+def read_slots(n0: np.ndarray, p: np.ndarray) -> np.ndarray:
+    """Read level of position ``p`` in a sub-cell of ``n0`` entries: the smallest j such that the capped read of
+    K = 2^j entries (``lookup_inplace.cu``: positions floor(i n0 / K), i < K) reads ``p``. The position sets are nested
+    (K = 2^j reads a subset of K = 2^(j+1)), so placing the best entries at the lowest levels makes every capped read
+    with a power of two K take the best K entries of the order, with the present kernel."""
+    n0 = np.asarray(n0, np.int64)
+    p = np.asarray(p, np.int64)
+    lev = np.full(len(p), 62, np.int64)
+    for j in range(0, 40):
+        K = np.int64(1) << np.int64(j)
+        # p is read iff some integer i has i n0 / K in [p, p + 1): ceil(p K / n0) n0 < (p + 1) K
+        c = -((-p * K) // n0)
+        hit = (c * n0 < (p + 1) * K) & (lev == 62)
+        lev[hit] = j
+        if (lev < 62).all():
+            break
+    return lev
+
+
+def reorder_layout_sub(base: Path, out: Path, score, chunk: int = 1 << 24, log=print) -> Path:
+    """A sub-cell layout (form 'sub') whose entries inside each sub-cell are placed by a map-only order: ``score(mtup, sid)``
+    -> (n,) float, higher = read first (ties: the old order); ``sid`` = sub-cell of each row (within the chunk). Rank r of a sub-cell goes to the r-th position by read
+    level (``read_slots``), so a read capped at K = 2^j takes the K best entries. Cells, sub-cells, ``substart`` and
+    the source stay those of ``base``; ``orig`` and ``mtup`` are permuted with the entries."""
+    import time
+    from .mapload import npz_mmap
+    t0 = time.perf_counter()
+    z = np.load(base, allow_pickle=False)
+    if str(z['form']) != 'sub':
+        raise ValueError('reorder: a sub-cell layout without stored descriptors (form sub) is needed')
+    ss = np.asarray(z['substart'], np.int64)
+    M = int(z['M'])
+    mm = npz_mmap(base, ('mtup', 'orig'))
+    tmp = out.with_name(out.stem + f'.tmp{os.getpid()}.npz')
+
+    def ranges():                                       # chunks of whole sub-cells
+        a = 0
+        while a < M:
+            b = int(ss[np.searchsorted(ss, min(a + chunk, M), 'right') - 1])
+            if b <= a:
+                b = int(ss[np.searchsorted(ss, a, 'right')])
+            yield a, b
+            a = b
+    perm_parts = []
+    for a, b in ranges():
+        t = np.asarray(read_rows(mm['mtup'], a, b))
+        i0 = np.searchsorted(ss, a, 'right') - 1
+        i1 = np.searchsorted(ss, b, 'left')
+        bounds = ss[i0:i1 + 1]
+        sid = np.repeat(np.arange(len(bounds) - 1), np.diff(bounds))
+        sc = np.asarray(score(t, sid), np.float64)
+        n0 = np.diff(bounds)[sid]
+        p = np.arange(b - a) - (bounds[:-1] - a)[sid]
+        rank_of_entry = np.lexsort((p, -sc, sid))      # entries by (sub-cell, score desc, old position)
+        slot_of_pos = np.lexsort((p, read_slots(n0, p), sid))   # positions by (sub-cell, read level, position)
+        perm = np.empty(b - a, np.int64)
+        perm[slot_of_pos] = rank_of_entry               # the r-th slot of a sub-cell takes its r-th best entry
+        perm_parts.append(perm + a)
+    perm = np.concatenate(perm_parts)
+    w = NpzWriter(tmp)
+    try:
+        for k in ('version', 'source', 'radius', 'form', 'dim', 'width', 'M', 'lo', 'bits', 'ukeys', 'cstart',
+                  'substart'):
+            w.add(k, z[k])
+        w.stream('orig', (M,), np.int32, (np.asarray(mm['orig'])[perm[a:a + chunk]].astype(np.int32)
+                                          for a in range(0, M, chunk)))
+        w.stream('mtup', (M, 3), np.int32, (np.asarray(mm['mtup'])[perm[a:a + chunk]].astype(np.int32)
+                                            for a in range(0, M, chunk)))
+        w.close()
+        tmp.replace(out)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+    log(f'ordered layout {out.name}: {M} tuples, {time.perf_counter() - t0:.1f} s')
+    return out

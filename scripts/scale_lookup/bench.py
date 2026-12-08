@@ -586,11 +586,11 @@ def trace_load(mm):
     return steps, saved
 
 
-def link_dir(wd: Path, ecfg, sel) -> Path:
-    """A folder under OUT with links to the landmark map and the engine cache of a map of the study (layout files of
-    other radii are then written here, not into the study's folders)."""
+def link_dir(wd: Path, ecfg, sel, root: Path | None = None) -> Path:
+    """A folder under OUT (or under ``root``) with links to the landmark map and the engine cache of a map of the study
+    (layout files of other radii or orders are then written there, not into the study's folders)."""
     from ellipse_recog.methods.ours_engine import engine_cache_path
-    lw = OUT / 'maps' / 'link' / wd.parent.name / wd.name
+    lw = (Path(root) if root else OUT / 'maps' / 'link') / wd.parent.name / wd.name
     lw.mkdir(parents=True, exist_ok=True)
     if not (lw / 'landmarks.npz').exists():
         (lw / 'landmarks.npz').symlink_to(wd / 'landmarks.npz')
@@ -679,6 +679,8 @@ def cmd_run(a):
         m.m.ecfg.hash_radius = float(a.hash_radius)
     if (a.hash_radius or 'sub=1' in a.lookup) and MS in wd.parents:
         wd = link_dir(wd, m.m.ecfg, m.m._map_select())   # the study's maps: a linked folder, so the layout file is ours
+    if a.maps_link:                                # ordered layouts of another study (docs/tuple_selectivity.md 5.1)
+        wd = link_dir(wd, m.m.ecfg, m.m._map_select(), root=Path(a.maps_link))
     steps, saved = trace_load(m.m)
     r_start = rss_gb()
     t0 = time.perf_counter()
@@ -902,6 +904,7 @@ def main():
     ap.add_argument('--gpu-gb', type=float, default=0.0)
     ap.add_argument('--lookup', default='')
     ap.add_argument('--runs', default='', help='folder of the runs (default OUT/runs)')
+    ap.add_argument('--maps-link', default='', help='folder of linked maps whose ordered layouts are read')
     ap.add_argument('--codes', default=str(Dm.MAIN / 'data' / 'work' / 'demos' / 'selectivity' / 'bench_codes'),
                     help='map codes of the option attr_filter, <qset>_<step>.npz')
     ap.add_argument('--hash-radius', type=float, default=0.0)
