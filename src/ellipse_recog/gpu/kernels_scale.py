@@ -120,17 +120,33 @@ def members(cand, ok, pool_, xq, tup, xm, inv_cell: float, inv_ang: float, nang:
     return t, cnt
 
 
-def regroup(cand, ok, pool_, xq, tup, xm, gpose, ng, radius: float, n_map_tuples: int, groups: int, capacity: int):
-    """``kernels_tri.regroup`` with the map triples read through ``tup``."""
+def regroup(cand, ok, pool_, xq, tup, xm, gpose, ng, radius: float, n_map_tuples: int, groups: int, capacity: int,
+            f32_bound: tuple | None = None):
+    """``kernels_tri.regroup`` with the map triples read through ``tup``. ``f32_bound`` = (largest |coordinate| of the
+    query, of the map) turns on the float32 test first (``s2_regroup_pf``; the same outputs)."""
     from .kernels_tri import HashTable
     n, dev = len(cand), cand.device
     t = HashTable(3 * capacity, dev)
     d = HashTable(capacity, dev, counts=False)
     gvotes = torch.zeros(groups, dtype=torch.int64, device=dev)
     cnt = torch.zeros(1, dtype=torch.int32, device=dev)
-    launch('s2_regroup', _blocks(n, 128), 128, cand, ok, i32(n), pool_, xq, *tup, xm, gpose, ng, f64(radius),
-           np.int64(n_map_tuples), t.keys, t.count, i32(t.bits), d.keys, i32(d.bits), gvotes, cnt, np.uint32(capacity))
+    args = (cand, ok, i32(n), pool_, xq, *tup, xm, gpose, ng, f64(radius), np.int64(n_map_tuples), t.keys, t.count,
+            i32(t.bits), d.keys, i32(d.bits), gvotes, cnt, np.uint32(capacity))
+    if f32_bound is None:
+        launch('s2_regroup', _blocks(n, 128), 128, *args)
+    else:
+        launch('s2_regroup_pf', _blocks(n, 128), 128, *args, np.float32(regroup_reach2(radius, *f32_bound)))
     return t, gvotes, cnt
+
+
+def regroup_reach2(radius: float, mq: float, mm: float) -> float:
+    """Squared float32 reach of ``s2_regroup_pf``: a point farther than this in float32 is beyond ``radius`` in
+    float64. Per component the float32 value of R p + t - q differs from the float64 one by at most about 10 units in
+    the last place of the sum of the magnitudes (|R| <= 1 per entry, |p| <= mq, |q| <= mm, |t| <= mm + sqrt(3) mq for
+    the pose of a fit); delta takes 3 times that, the reach adds 2 delta and a relative margin."""
+    delta = 3.0 * 10.0 * 2.0 ** -24 * (5.0 * mq + 2.0 * mm) + 1e-6
+    reach = (radius + 2.0 * delta) * (1.0 + 1e-5)
+    return reach * reach * (1.0 + 1e-5)
 
 
 def key_runs(keys):

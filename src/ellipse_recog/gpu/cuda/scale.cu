@@ -323,6 +323,79 @@ extern "C" __global__ void s2_regroup(const i64* __restrict__ cand, const int* _
         atomicAdd(gvotes + g, 1ULL);
 }
 
+// s2_regroup with a float32 test first (option regroup_f32 of the triple back-end; docs/runtime_cuda.md section 10): a
+// point whose float32 distance exceeds radius + delta is out of reach for certain (delta bounds the float32 error of
+// the distance from the magnitudes of the coordinates, set by the caller), so the float64 test runs only for the
+// points that may be within reach. The first point out of reach decides, as in s2_regroup: the same group for every
+// candidate, the same outputs. The group poses are read once per block into shared memory as float32.
+extern "C" __global__ void s2_regroup_pf(const i64* __restrict__ cand, const int* __restrict__ ok, int n,
+                                         const int* __restrict__ pool, const double* __restrict__ xq, TUP_ARGS,
+                                         const double* __restrict__ xm, const double* __restrict__ gpose,
+                                         const int* __restrict__ ngroups, double radius, i64 n_map_tuples,
+                                         unsigned long long* __restrict__ hkeys, unsigned int* __restrict__ hcount,
+                                         int tbits, unsigned long long* __restrict__ dkeys, int dbits,
+                                         unsigned long long* __restrict__ gvotes, unsigned int* __restrict__ cnt,
+                                         unsigned int capacity, float reach2)
+{
+    __shared__ float gf[64 * 13];
+    const int G = *ngroups;
+    for (int k = threadIdx.x; k < 13 * G; k += blockDim.x) gf[k] = (float)gpose[k];
+    __syncthreads();
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n || ok[i] < 0) return;
+    TUP_MAKE(tup);
+    const i64 c = cand[i];
+    const int slot = (int)(c >> 32), row = (int)(c & 0xffffffffLL), t = slot / 6, o = slot % 6;
+    int qv[3], mv[3];
+    tri_objs(tup, row, mv);
+    double P[3][3], Q[3][3];
+    float Pf[3][3], Qf[3][3];
+#pragma unroll
+    for (int k = 0; k < 3; ++k) {
+        qv[k] = pool[3 * t + PERM3[o][k]];
+#pragma unroll
+        for (int d = 0; d < 3; ++d) {
+            P[k][d] = xq[3 * qv[k] + d]; Q[k][d] = xm[3 * (i64)mv[k] + d];
+            Pf[k][d] = (float)P[k][d]; Qf[k][d] = (float)Q[k][d];
+        }
+    }
+    int gsel = -1;
+    for (int g = 0; g < G && gsel < 0; ++g) {
+        const float* pf = gf + 13 * g;
+        if (pf[0] < 3.f) continue;                   // the counts are small integers: exact in float32
+        const double* p = gpose + 13 * (i64)g;
+        bool all = true;
+        for (int k = 0; k < 3 && all; ++k) {
+            float f2 = 0.f;
+#pragma unroll
+            for (int d = 0; d < 3; ++d) {
+                const float e = pf[1 + 3 * d] * Pf[k][0] + pf[2 + 3 * d] * Pf[k][1] + pf[3 + 3 * d] * Pf[k][2] + pf[10 + d]
+                              - Qf[k][d];
+                f2 += e * e;
+            }
+            if (f2 > reach2) { all = false; break; }  // out of reach for certain
+            double e2 = 0.0;
+#pragma unroll
+            for (int d = 0; d < 3; ++d) {
+                const double e = p[1 + 3 * d] * P[k][0] + p[2 + 3 * d] * P[k][1] + p[3 + 3 * d] * P[k][2] + p[10 + d]
+                               - Q[k][d];
+                e2 += e * e;
+            }
+            all = sqrt(e2) <= radius;
+        }
+        if (all) gsel = g;
+    }
+    if (gsel < 0) return;
+    const unsigned int at = atomicAdd(cnt, 1u);
+    if (at >= capacity) return;
+    const i64 g = gsel;
+#pragma unroll
+    for (int a = 0; a < 3; ++a)
+        hash_insert(hkeys, hcount, tbits, (unsigned long long)((g << 56) | ((i64)qv[a] << 36) | (i64)mv[a]));
+    if (hash_insert(dkeys, nullptr, dbits, (unsigned long long)((g << RK_GSHIFT) | ((i64)t * n_map_tuples + row))))
+        atomicAdd(gvotes + g, 1ULL);
+}
+
 // [number of query triples (at most cap), number of good probes]
 extern "C" __global__ void s2_scal(const int* __restrict__ ntup, int cap, const unsigned char* __restrict__ good, int P,
                                    i64* __restrict__ out)

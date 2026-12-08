@@ -89,7 +89,7 @@ def query_frames(s, n=0):
 
 
 # ---- ours -----------------------------------------------------------------------------------------------------------
-OPTS = ('fast_nms', 'lmrule_only', 'lm_counts', 'mcap4')       # options of the chain (docs/runtime_cuda.md section 10; off by default)
+OPTS = ('fast_nms', 'lmrule_only', 'lm_counts', 'mcap4', 'regroup_f32')       # options of the chain (docs/runtime_cuda.md section 10; off by default)
 
 
 def ours_params(s, fe='gpu', engine='U', opts=()):
@@ -117,6 +117,8 @@ def ours_params(s, fe='gpu', engine='U', opts=()):
         p['lmrule_only'] = True
     if 'lm_counts' in opts:                  # test-2 counts on the GPU (same answers)
         p['lm_counts'] = True
+    if 'regroup_f32' in opts:                # regroup with a float32 test first (same members)
+        p['regroup_f32'] = True
     if 'mcap4' in opts:                      # member room 262,144 (no repeated back-end run; exact)
         p['member_cap'] = 262144
     return p

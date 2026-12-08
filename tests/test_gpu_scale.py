@@ -238,3 +238,21 @@ def test_quota_layout_same_candidates(scene, tmp_path, quota):
     first = TripleBackend(scene['xyz'], eng.map_tuples, eng.map_hashes, cfg,
                           lookup=dict(kind='inplace', sub=True, fmt='none', cache=cache, quota=quota, qmode='first'))
     assert first.grid.M == qb.grid.M
+
+
+@pytest.mark.parametrize('cap', [None, 300])
+def test_regroup_f32_same_result(scene, cap):
+    """Option regroup_f32 (docs/runtime_cuda.md section 10): the float32 test before the float64 one gives the same
+    members, groups and poses (map coordinates offset by kilometres, as a real map)."""
+    cfg = _cfg(**({} if cap is None else dict(max_candidates=cap)))
+    eng, q = scene['eng'], scene['q']
+    ref = TripleBackend(scene['xyz'], eng.map_tuples, eng.map_hashes, cfg, lookup=dict(kind='inplace', sub=True))
+    new = TripleBackend(scene['xyz'], eng.map_tuples, eng.map_hashes, cfg, lookup=dict(kind='inplace', sub=True))
+    new.regroup_f32 = True
+    for qq in (q, q[::2], q[: len(q) // 3]):
+        a, b = ref.run_compact(qq), new.run_compact(qq)
+        assert a['groups'] == b['groups'] and a.get('members') == b.get('members') and a['groups'] > 0
+        for k in ('votes', 'count', 'pairs', 'R', 't', 'R_pool', 't_pool', 'match_q', 'match_m'):
+            np.testing.assert_array_equal(a[k], b[k])
+    from ellipse_recog.gpu.kernels_scale import regroup_reach2
+    assert regroup_reach2(1.5, 100.0, 1e4) > 1.5 ** 2 and regroup_reach2(1.5, 100.0, 1e4) < 1.6 ** 2

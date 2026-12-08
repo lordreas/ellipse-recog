@@ -487,8 +487,13 @@ class TripleBackend:
         if opt['regroup']:
             gpose = KT.group_pool(pairs, bestq, bestm, ng, G, x, self.xm, self.radii)
             clock.mark('pooled_fit_s')
+            fb = None
+            if getattr(self, 'regroup_f32', False):   # option (docs/runtime_cuda.md 10): float32 test first, same members
+                if getattr(self, '_xm_absmax', None) is None:
+                    self._xm_absmax = float(self.xm.abs().max())
+                fb = (float(np.abs(x_np).max()) if N else 0.0, self._xm_absmax)
             pairs, gvotes, cnt2 = KS.regroup(cand, ok, pool, x, self.grid.tup, self.xm, gpose, ng,
-                                             float(opt['regroup']), self.T, G, mcap)
+                                             float(opt['regroup']), self.T, G, mcap, f32_bound=fb)
             bestq, bestm = KT.best(pairs, G, N, len(self.xm))
             clock.mark('regroup_s')
         gout, matches = KT.group_solve(pairs, bestq, bestm, ng, G, x, self.xm, self.objects, self.radii,
