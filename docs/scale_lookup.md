@@ -843,4 +843,17 @@ only, no union cache of the triples) and the quota table. Check: the 100 km map 
 
 ### 12.4 Table on disk or in host memory (task 4)
 
-@@T12_4@@
+Replay of the sub-cell ranges that 200 real queries read (n0526 at 100 km, quota table of 256 per sub-cell; the cell
+and sub-cell rule of the kernel; `scripts/scale_lookup/disk_replay.py`). A query touches 53,480 distinct sub-cells
+(median), that is 8.3 M stored entries or 266 MB when an entry is a 32-byte record (12 bytes of map triple, 20 bytes
+of descriptor); each sub-cell is read once per query (the GPU reads a sub-cell once per probe: 28.5 M entry reads).
+
+| where the table is | ms per query (median, 100 queries) |
+|---|---|
+| GPU memory (the lookup stage of the method, exclusive lock) | **3.2** (whole engine call 12.8) |
+| host memory (pinned), the touched ranges gathered on the processor and copied to the GPU | **264** |
+| NVMe file, O_DIRECT reads (no page cache), 1 / 8 / 32 parallel readers | 7,875 / 2,007 / **1,641** |
+
+The table on disk is about 500 times slower than in GPU memory, and in host memory about 80 times slower (the gather
+of 8.3 M scattered entries on the processor dominates; the copy of 266 MB takes about 10 ms). The touched sub-cells
+are spread over the whole table, so a cache of the table does not help a single query; only a smaller table does.
