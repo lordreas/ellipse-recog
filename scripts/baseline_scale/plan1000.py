@@ -250,11 +250,13 @@ def cmd_extend(a):
             np.savez(f, frames=z['frames'][sel], step_m=z['step_m'][sel])
             old[-1] = dict(last, frames_file=str(f), km=float(last['take_km']))
             old[-1].pop('take_km')
-        have = {(p['data'], p['seq'], p['mirror']) for p in old}
+        have = {(p['frames_file'], p['mirror']) for p in old}
+        have_seq = {(p['data'], p['seq']) for p in old if p['mirror']}
+        # mirror images of the unique parts (chunks included) that step 316 does not hold yet; a part whose mirror image
+        # was cut at 316 km keeps only that cut (the rest of it is not added)
         mir = [dict(p, mirror=True, kind='mirrored') for p in old if p['kind'] == 'unique'
-               and (p['data'], p['seq'], True) not in have]
-        mir = [dict(p, km=rows[(p['data'], p['seq'])]['unique_km'], frames_file=p['frames_file'].split('_cut')[0] + '.npz'
-                    if '_cut' in p['frames_file'] else p['frames_file']) for p in mir]
+               and (p['frames_file'], True) not in have
+               and not any(q['mirror'] and q['frames_file'].startswith(p['frames_file'][:-4] + '_cut') for q in old)]
         new = []
         for s_ in done:
             f = av2_frames_file(s_)

@@ -413,7 +413,7 @@ def cmd_ours_extract(a):
     blocks, _, _, _ = layout(a.qset, 'all')
     todo = []
     for b in blocks[1:]:
-        if b['mirror']:
+        if b['mirror'] or b['data'] == 'av2':      # Argoverse 2: cached with the NCLT values (av2parts.py)
             continue
         D = Pa.source(b['data'])
         todo += [(b['data'], b['seq'], int(i)) for i in b['frames'] if not ex.path(D.uid(b['seq'], int(i))).exists()]
