@@ -296,3 +296,73 @@ frozen threshold). Entries for 1 chance entry = 1 / share at the median (10%) si
   ring-key candidates; the chance distribution over 3e8 pairs is about 2e13 operations, more than 20 minutes on 3
   processor threads. EgoNN ran on the parts it has (114,695 and 103,445 entries); NCLT has no EgoNN run.
 - Time: 10-20 s per measurement (3 threads, nice 19); no GPU was used.
+
+## 4. Joint map to 1,000 km without repeated routes (2026-12-08)
+
+Code: [plan1000.py](../scripts/baseline_scale/plan1000.py) (unique routes, plan), [fullscale.py](../scripts/baseline_scale/fullscale.py)
+(`BS_PLAN=plan_1000.json`: parts and runs), [av2.py](../scripts/baseline_scale/av2.py),
+[av2parts.py](../scripts/baseline_scale/av2parts.py), [av2_all.sh](../scripts/baseline_scale/av2_all.sh) (Argoverse 2).
+Plan: `data/work/demos/baseline_scale/plan_1000.json`.
+
+### 4.1 Unique routes on disk
+
+Rule: the sequences of one site (one ground-truth frame) are taken in name order, their 2 m keyframes in time order; a
+keyframe is new road when no kept keyframe of the same site lies within 10 m in the horizontal plane (any heading;
+keyframes of the same sequence within the last 30 m of path do not count, so a loop of the same drive does). Unique km
+= path length of the new keyframes. Sites: MulRan one per place (DCC, KAIST, Riverside), NCLT one, Boreas one (one ENU
+frame), Wild-Places one per forest, Spires one per development site, DigiForests one per plot. **KITTI: each drive is
+its own site** (each has its own frame); overlaps between different KITTI drives are not seen, so the KITTI unique km is
+an upper bound.
+
+| Data set | Sequences | Total km | Unique km | Unique share |
+|---|---|---|---|---|
+| KITTI 00-21 (upper bound) | 22 | 44.3 | 40.4 | 91% |
+| MulRan | 9 | 53.2 | 11.8 | 22% |
+| NCLT | 10 | 55.4 | 5.7 | 10% |
+| Boreas | 13 | 251.0 | 120.7 | 48% |
+| Wild-Places | 8 | 32.7 | 9.4 | 29% |
+| Oxford Spires (development sites) | 9 | 4.5 | 1.2 | 28% |
+| DigiForests | 13 | 6.1 | 1.9 | 31% |
+| All | 84 | 447.1 | 191.0 | 43% |
+
+Answer to the user's question: the 441 km of section 1 held about 191 km of unique road; the rest are repeated
+sessions of the same routes (Boreas: 9 more drives of the 8 km route and the third 57 km drive of 2025; MulRan, NCLT,
+Wild-Places, DigiForests: several sessions per place). Boreas 2022-08-05 counts as 7.2 km of new road (its route does
+not meet the 2020-2021 route within 10 m). Per sequence: `data/work/demos/baseline_scale/runs/unique_routes.json`.
+
+### 4.2 Plan (plan_1000.json)
+
+- A query set gets no part of its own place: kitti00 no KITTI drive, dcc02 no DCC session, nclt0204 no NCLT session.
+- Parts: the unique keyframes of a sequence (kind `unique`; file of frames `unique/<data>_<seq>_unique.npz`), their
+  mirror image (`mirrored`: scans and poses mirrored y -> -y), the repeated keyframes of a sequence (`repeated`,
+  flagged), Argoverse 2 batches (`new`). Each part has its own yaw and place (shelf packing, 5 km gaps). Each step is
+  the step before plus more parts.
+- Steps 10, 30, 100 km: unique real roads only. Step 316 km: all unique real roads, then their mirror images, then
+  repeated drives where the plan needs more.
+
+| Query set | 10 / 30 / 100 km | 316 km: unique / mirrored / repeated km |
+|---|---|---|
+| kitti00 | unique only | 150.5 / 150.5 / 15.0 |
+| dcc02 | unique only | 188.4 / 127.6 / 0 |
+| nclt0204 | unique only | 185.2 / 130.8 / 0 |
+
+### 4.3 Argoverse 2 (new unique road)
+
+- Source: Argoverse 2 LiDAR dataset, open S3 bucket `s3://argoverse/datasets/av2/lidar/`, read by anonymous HTTPS GET
+  (plain client name, no registration). Licence: CC BY-NC-SA 4.0. 20,000 logs indexed (train, val, test; 0 failures).
+- Selection: logs in name order; per city (city frame) the 10 m rule against the kept keyframes of the other logs; a
+  log is taken when at least 80% of its 2 m keyframes are new road, and only its new keyframes are used. 2,253 logs,
+  350.1 km: PIT 61.7, MIA 85.1, DTW 64.5, ATX 64.7, WDC 32.9, PAO 41.1 km; 39 sequences of about 10 km
+  (`data/work/demos/baseline_scale/av2/select.json` holds the log list). Sweeps that the bucket does not hold (HTTP 404)
+  are dropped (`av2/dropped.txt`).
+- Scan: the sweep of both 32-beam scanners (ego frame) shifted to the up-lidar position of the log (translation only;
+  z up, origin at the sensor); points beyond 2 m. Measured ground height: -1.98 m (median over 20 sweeps of ATX-000 of
+  the most frequent z within 3-15 m; KITTI: -1.73 m).
+- Our front-end: U with the NCLT sensor values (`ours_u_nclt` of configs/lidar_benchmarks/unified.toml: objects with
+  min_points 4, link_slope 0.04, ground_cell 1.0, plus top-view corners). Reason: the NCLT values were set for a
+  32-beam scanner (HDL-32E); each Argoverse 2 scanner has 32 beams, and the car values (64 beams) need denser rings. No
+  value was set on Argoverse 2 data. The top view of this front-end runs on the GPU (shared lock).
+- Batches: per sequence, download the sweeps of its keyframes (48 streams, about 27 MB/s), write the parts (Scan
+  Context and BEVPlace++ global descriptors, each with its mirror image; our landmarks), check, delete the raw sweeps.
+- BEVPlace++ local features of the new parts are not stored (a full store needs about 96 MB per km); the run computes
+  them on demand for the entries that are a first candidate (the same answers as a full store).

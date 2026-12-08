@@ -15,7 +15,7 @@ for m in ${1:-bevplace sc}; do
   esac
   for q in ${2:-kitti00 dcc02 nclt0204}; do
     log="$logd/r1000_${q}_${m}.log"
-    cmd=("$main/scripts/tools/mem_run.sh" 10 env -u PYTHONPATH "${envs[@]}" taskset -c 0-2 "$py" fullscale.py run
+    cmd=("$main/scripts/tools/mem_run.sh" 10 env -u PYTHONPATH WORK_ROOT=/home/leonard/git/ellipse-recog/data/work "${envs[@]}" taskset -c 0-2 "$py" fullscale.py run
          --qset "$q" --row all --method "$m")
     if [ "$gpu" = 1 ]; then "$main/scripts/tools/gpu_lock.sh" exclusive "${cmd[@]}" > "$log" 2>&1; else "${cmd[@]}" > "$log" 2>&1; fi
     echo "$(date '+%F %T') $q $m exit $? $(tail -n 1 "$log" | cut -c1-200)" >> "$logd/r1000.log"

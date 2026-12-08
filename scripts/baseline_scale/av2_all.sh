@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Argoverse 2 batches (docs/baseline_scale.md section 4): per sequence fetch the sweeps (48 streams), write the parts
-# (Scan Context and BEVPlace++ global descriptors with mirror images; our landmarks in 4 processor processes), check,
+# (Scan Context and BEVPlace++ global descriptors with mirror images; our landmarks in 4 processes: the front-end of
+# U with the NCLT values uses the GPU for its top view, so they run under the shared lock), check,
 # delete the raw sweeps. The fetch of the next sequence runs beside the parts of the current one.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -8,7 +9,7 @@ main=/home/leonard/git/ellipse-recog
 logd="$main/data/work/demos/baseline_scale/logs"; mkdir -p "$logd"
 cd "$here"
 py="$main/.venv/bin/python"
-run() { nice -n 5 "$main/scripts/tools/mem_run.sh" 10 env -u PYTHONPATH OMP_NUM_THREADS=1 "$@"; }
+run() { nice -n 5 "$main/scripts/tools/mem_run.sh" 10 env -u PYTHONPATH WORK_ROOT=/home/leonard/git/ellipse-recog/data/work OMP_NUM_THREADS=1 "$@"; }
 seqs=$(ls "$main/data/work/demos/baseline_scale/av2/seq" | sed 's/.npz//')
 fetch() { run CUDA_VISIBLE_DEVICES= "$py" av2.py fetch --seq "$1" --threads 48 >> "$logd/av2_fetch.log" 2>&1; }
 prev=""
@@ -21,9 +22,10 @@ for s in $seqs; do
   pids=()
   run CUDA_VISIBLE_DEVICES= taskset -c 8 "$py" av2parts.py sc --seq "$s" >> "$logd/av2_parts.log" 2>&1 & pids+=($!)
   for k in 0 1 2 3; do
-    run CUDA_VISIBLE_DEVICES= taskset -c $((9 + k)) "$py" av2parts.py extract --seq "$s" --k $k --n 4 >> "$logd/av2_parts.log" 2>&1 & pids+=($!)
+    "$main/scripts/tools/gpu_lock.sh" shared "$main/scripts/tools/mem_run.sh" 10 env -u PYTHONPATH WORK_ROOT=/home/leonard/git/ellipse-recog/data/work OMP_NUM_THREADS=1 \
+      taskset -c $((9 + k)) "$py" av2parts.py extract --seq "$s" --k $k --n 4 >> "$logd/av2_parts.log" 2>&1 & pids+=($!)
   done
-  "$main/scripts/tools/gpu_lock.sh" shared "$main/scripts/tools/mem_run.sh" 10 env -u PYTHONPATH OMP_NUM_THREADS=1 \
+  "$main/scripts/tools/gpu_lock.sh" shared "$main/scripts/tools/mem_run.sh" 10 env -u PYTHONPATH WORK_ROOT=/home/leonard/git/ellipse-recog/data/work OMP_NUM_THREADS=1 \
     taskset -c 13 "$py" av2parts.py bev --seq "$s" >> "$logd/av2_parts.log" 2>&1
   for p in "${pids[@]}"; do wait "$p"; done
   if run CUDA_VISIBLE_DEVICES= "$py" av2parts.py check --seq "$s" >> "$logd/av2_parts.log" 2>&1; then
