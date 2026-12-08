@@ -545,3 +545,60 @@ against the stored baseline rows. Time per query: a second pass of 400 evenly sp
 exclusive GPU lock where the map is on disk (KITTI global localisation, MulRan across sessions, NCLT), whole call =
 landmark extraction + engine + decision; loop closure: the times of the shared-lock run, marked as such. Bytes of the
 map: landmark map, engine cache with the layout of the finer index, and the 24 bytes of the statistics.
+
+## 14. Thresholds from the map for the accumulation row (2026-12-08; development only, not frozen, no test run)
+
+Goal of the user: accumulation as the best row, zero false answers, no value per data set. Development sets as
+section 11 (KITTI loop closure with controls; MulRan loop closure Riverside03 and across sessions Riverside01 -> 03,
+with the control; NCLT 2012-05-26 and 2012-08-20 with the control), judged on the stored runs of the accumulation
+row of U (count and lead of every query). Oxford Spires is left out (no drive order in its map). The map-only
+statistics are those of U's engine (the final design of section 13 was not run on these development rows).
+Code: `map_null.py` (`mapstep`, `accstep` with the modes below; `raw_query`, `file_rule(window=...)`).
+
+Forms of the accumulated map view (all with the frozen tail model, 1e-3 on count and lead):
+
+- **Map views** (section 11): the map landmarks that each keyframe of the window observed.
+- **Every map landmark once**: the same, each map landmark only once per view.
+- **Raw views**: built like a real query: for map keyframe j the landmarks the extractor gave for that keyframe (all)
+  and for its earlier keyframes at 10-60 m of path (objects and the 64 strongest corners each, at most 2,000), every
+  keyframe's detections kept apart, moved into the frame of j with the map poses, voted with the query views. The
+  landmark counts are now those of real queries (median 1,267 / 1,078 / 757 on KITTI 13, Riverside01, NCLT against
+  735-955 for the map views).
+- **Window exclusion**: the place of an accumulated view is its whole window, so the hypotheses within 30 m of any
+  keyframe of the window are dropped (single view: of the view). Reason, measured: with the 30 m rule of the single
+  view, 72-84% of the top 10% of the accumulated map views on MulRan and KITTI 09 picked a place 30-60 m back along
+  the view's own path (Riverside01: 90% value 96.1 for these picks, 59.6 for picks beyond 100 m). A real query outside
+  the map has no map along its own window.
+- **Minimum of views**: no answer from a map with fewer than 100 views (the tail is then fitted on 10 views or more).
+
+Found / near / wrong, c = control answers (development):
+
+| Form | KITTI | MulRan loop closure | MulRan across sessions | NCLT |
+|---|---|---|---|---|
+| Map views (section 11) | 1,931 / 0 / **1**, c 0 | 1,861 / 4 / 0, c 0 | 1,081 / 491 / 0, c 0 | 8,512 / 167 / 0, c 0 |
+| Every map landmark once | 1,933 / 0 / **4**, c 0 | 1,890 / 6 / 0, c 0 | 1,085 / 493 / 0, c 0 | 8,405 / 160 / 0, c 0 |
+| Map views, window exclusion | 1,941 / 0 / **6**, c 0 | 2,036 / 11 / 0, c 0 | 1,256 / 708 / 0, c 0 | 8,855 / 187 / 0, c 0 |
+| Raw views | 1,873 / 0 / **3**, c 0 | 1,728 / 2 / 0, c 0 | 1,332 / 795 / 0, c 0 | 8,439 / 160 / 0, c 0 |
+| Raw views, window exclusion | 1,874 / 0 / **6**, c 0 | 2,001 / 6 / 0, c 0 | 1,475 / 959 / 0, c 0 | 8,619 / 177 / 0, c 0 |
+| **Raw views, window exclusion, at least 100 views** | 1,867 / 0 / 0, c 0 | 2,001 / 6 / 0, c 0 | 1,475 / 959 / 0, c 0 | 8,619 / 177 / 0, c 0 |
+| Same, at least 75 views | 1,867 / 0 / 0, c 0 | 2,001 / 6 / 0, c 0 | 1,475 / 959 / 0, c 0 | 8,619 / 177 / 0, c 0 |
+| Map views, at least 100 views | 1,927 / 0 / 0, c 0 | 1,861 / 4 / 0, c 0 | 1,081 / 491 / 0, c 0 | 8,512 / 167 / 0, c 0 |
+| Accumulation, own pairs (frozen 2026-12-04) | 1,949 / 0 / 0, c 0 | 2,228 / 21 / 0, c **3** | 1,645 / 1,121 / 0, c 0 | 9,297 / 234 / 0, c 0 |
+| Single scan, map rule (same queries) | 1,660 / 0 / 0, c 0 | 2,014 / 0 / 0, c 0 | 1,468 / 880 / **1**, c 0 | 7,918 / 6 / 0, c 0 |
+
+- The false answers of the raw views with window exclusion are all in the first block maps of KITTI 03 and 18 (25 and
+  56 views). With at least 100 views (or 75) they go; 7 right KITTI answers in these maps go too.
+- Leave-one-data-set-out of the level (largest negative of the other sets + 0.3; maps with at least 100 views): the
+  largest negatives are KITTI 2.49, MulRan loop closure 1.64, MulRan across sessions 2.50, NCLT 2.03; the levels 2.80
+  (KITTI fold), 2.79 (MulRan), 2.80 (NCLT) give 0 wrong and 0 control answers in every fold (KITTI 1,879, MulRan
+  2,044 + 1,561, NCLT 8,787 found).
+- **Against the single-scan row:** more found on KITTI (+207), MulRan across sessions (+7, and the single-scan row has
+  1 wrong place there), NCLT (+701); **13 fewer on MulRan loop closure** (2,001 against 2,014).
+- Taking the accumulated answer and else the single-scan answer of the same query gives KITTI 1,948 and MulRan loop
+  closure 2,086, but adds the single-scan wrong place on MulRan across sessions; it is not a zero-false form.
+
+**Result: no form met all three conditions** (zero false answers on every development set, more found than the
+single-scan row on every set). The best form, raw views + window exclusion + at least 100 views, has zero false
+answers and passes leave-one-data-set-out, but finds 13 fewer than the single-scan row on MulRan loop closure. It was
+not frozen and the test sets were not opened for it. New values in it against the frozen single-view rule: the window
+exclusion (a consequence of the window, no number) and the minimum of 100 views (instead of 20).
