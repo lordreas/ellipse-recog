@@ -2,7 +2,7 @@
 # Map-size run of the final design (docs/scale_lookup.md section 13): sub-cell quota table of 256 per sub-cell, rule A
 # with own-map statistics of the same engine variant. Group dev: k13, n0526 on the bench's maps; group test: the three
 # plan keys of plan_1000.json (joint maps built from the plan's parts), run once.
-#   final_run.sh dev|test [steps of the joint maps, e.g. j10,j30,j100,j316]
+#   final_run.sh dev|null|joint|test [steps of the joint maps, e.g. j10,j30,j100,j316] [test sets, comma]
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
@@ -39,7 +39,8 @@ else
   X=$(echo "$J" | sed 's/j/xj/g')
   IN="own+${J//,/+}"
   OUTS="${X//,/+}"
-  for q in t_kitti00 t_dcc02 t_nclt0204; do
+  SETS="${3:-t_kitti00,t_dcc02,t_nclt0204}"
+  for q in ${SETS//,/ }; do
     [ -f "$main/data/work/demos/scale_lookup/null/${q}_q256.npz" ] || run shared "null_$q" nullstat --qset "$q" --design q256
     run shared "joint_$q" joint --qset "$q" --steps "$J,$X" --plan "$main/data/work/demos/baseline_scale/plan_1000.json" --tmpdir /media/leonard/T9/ellipse-recog/scale_lookup_tmp
     for st in own ${J//,/ } ${X//,/ }; do      # one process per step; a run stopped by a full GPU is started once more
