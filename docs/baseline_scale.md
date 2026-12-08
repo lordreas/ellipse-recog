@@ -366,3 +366,26 @@ not meet the 2020-2021 route within 10 m). Per sequence: `data/work/demos/baseli
   Context and BEVPlace++ global descriptors, each with its mirror image; our landmarks), check, delete the raw sweeps.
 - BEVPlace++ local features of the new parts are not stored (a full store needs about 96 MB per km); the run computes
   them on demand for the entries that are a first candidate (the same answers as a full store).
+
+### 4.4 Results to 316 km (plan_1000; runs 2026-12-08 17:20-19:17)
+
+Same method of run as section 1.3 (`BS_PLAN=plan_1000.json`, outputs `runs1000/`, tables `report1000.md`). Steps own,
+10, 30, 100, 316 km; the steps 10-100 hold unique real roads only. BEVPlace++ runs under the exclusive GPU lock
+(times valid); Scan Context on the processor. Found / near / wrong at the frozen thresholds; D = answers in a
+distractor part; X = out-of-map answers (the step without the own map).
+
+| Method, query set | Own map: found / near / wrong | 316 km: found / near / wrong | D / X at every step | R@1 own -> 316 km | Best distractor score (true median) / threshold | Retrieval ms own -> 316 km |
+|---|---|---|---|---|---|---|
+| BEVPlace++, kitti00 | 510 / 0 / 0 | 510 / 0 / 0 | 0 / 0 | 100.0 -> 100.0 | 18 inliers (184) / 66 | 0.16 -> 1.15 |
+| BEVPlace++, dcc02 | 202 / 492 / 0 | 202 / 492 / 0 | 0 / 0 | 71.3 -> 71.2 | 30 (192) / 58 | 0.18 -> 1.21 |
+| BEVPlace++, nclt0204 | 824 / 5 / 0 | 824 / 5 / 0 | 0 / 0 | 95.8 -> 95.8 | 17 (77) / 28 | 0.21 -> 1.29 |
+| Scan Context, kitti00 | 361 / 0 / 0 | 361 / 0 / 0 | 0 / 0 | 98.0 -> 98.0 | 0.643 (0.916) / 0.886 | 0.08 -> 3.6 |
+| Scan Context, dcc02 | 140 / 437 / 0 | 131 / 437 / 0 | 0 / 0 | 72.2 -> 68.5 | 0.785 (0.898) / 0.840 | 0.14 -> 5.1 |
+| Scan Context, nclt0204 | 0 (threshold 1.0) | 0 | 0 / 0 | 72.1 -> 67.6 | 0.921 (0.807) / 1.0 | 0.25 -> 5.4 |
+
+- BEVPlace++ is flat on unique roads to 316 km as on the repeated 441 km map of section 1: the same answers, no
+  answer in a distractor part, no out-of-map answer; the best distractor stays at 26-61% of the threshold.
+- Scan Context keeps 0 wrong and 0 out-of-map answers at its frozen thresholds; its first candidate is a distractor
+  more often (dcc02: 91 positives at 316 km; nclt0204: 152).
+- Full chain per query (median, exclusive lock, BEVPlace++): descriptor 12.6-18.1 ms (top view, network, key points),
+  retrieval 1.2-1.3 ms at 316 km, pose (RANSAC of the local features) 0.7-0.8 ms.
