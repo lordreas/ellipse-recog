@@ -342,9 +342,9 @@ def cmd_ours_parts(a):
     plan = json.loads((OUT / PLAN).read_text())[f'{QSETS[a.qset][3]}/all']
     for st, use in plan['steps'].items():
         p = use[-1]
-        if p['take_km'] < p['km'] - 1e-9 and not p['mirror']:
+        if p['take_km'] < p['km'] - 1e-9:          # a mirrored cut uses the landmark part of its frames (union2 mirrors it)
             kf = MS.part_frames(p)
-            blocks.append(dict(data=p['data'], seq=p['seq'], frames=kf, name=MS.part_name(p, kf), mirror=False))
+            blocks.append(dict(data=p['data'], seq=p['seq'], frames=kf, name=MS.part_name(dict(p, mirror=False), kf), mirror=False))
     n = 0
     for b in blocks[1:]:
         if b['mirror'] or (a.only and a.only not in b['name']):
@@ -396,6 +396,31 @@ def cmd_ondemand(a):
         rp.unlink()
         k += 1
     print(f'on demand: {k} entries in {time.perf_counter() - t0:.0f} s', flush=True)
+
+
+def cmd_ours_extract(a):
+    """U's landmark cache for every frame of the non-mirrored parts of a plan key that is not cached yet; frames
+    k::n of that list (several processes beside each other). The map builds that follow only read the cache."""
+    sys.path.insert(0, str(HERE.parent / 'lidar_benchmarks'))
+    import lc as L
+    data_q = QSETS[a.qset][0]
+    m = L.unified('ours_u', data_q)
+    ex = m.m.extract
+    blocks, _, _, _ = layout(a.qset, 'all')
+    todo = []
+    for b in blocks[1:]:
+        if b['mirror']:
+            continue
+        D = Pa.source(b['data'])
+        todo += [(b['data'], b['seq'], int(i)) for i in b['frames'] if not ex.path(D.uid(b['seq'], int(i))).exists()]
+    mine = todo[a.k::a.n]
+    t0 = time.perf_counter()
+    for d, sq, i in mine:
+        D = Pa.source(d)
+        uid = D.uid(sq, i)
+        if not ex.path(uid).exists():
+            ex(L._frame(uid, D.scan(sq, i)))
+    print(f'extract {a.qset} {a.k}/{a.n}: {len(mine)} of {len(todo)} frames, {time.perf_counter() - t0:.0f} s', flush=True)
 
 
 # ---- methods: describe once, search on an entry range ----------------------------------------------------------
@@ -692,7 +717,9 @@ def cmd_run(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['plan', 'parts', 'run', 'report', 'ours_parts', 'ondemand'])
+    ap.add_argument('cmd', choices=['plan', 'parts', 'run', 'report', 'ours_parts', 'ondemand', 'ours_extract'])
+    ap.add_argument('--k', type=int, default=0)
+    ap.add_argument('--n', type=int, default=1)
     ap.add_argument('--need', default='')
     ap.add_argument('--qset', default='kitti00')
     ap.add_argument('--row', default='all')
@@ -709,7 +736,7 @@ def main():
         import report
         report.main()
         return
-    {'plan': cmd_plan, 'parts': cmd_parts, 'run': cmd_run, 'ours_parts': cmd_ours_parts, 'ondemand': cmd_ondemand}[a.cmd](a)
+    {'plan': cmd_plan, 'parts': cmd_parts, 'run': cmd_run, 'ours_parts': cmd_ours_parts, 'ondemand': cmd_ondemand, 'ours_extract': cmd_ours_extract}[a.cmd](a)
 
 
 if __name__ == '__main__':
