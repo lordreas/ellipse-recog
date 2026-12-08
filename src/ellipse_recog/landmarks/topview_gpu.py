@@ -149,7 +149,8 @@ def _gauss(sigma: float):
 CAP = 1 << 16
 
 
-def corners(img, ss: int, H: int, W: int, bands, counts, g, gs: int, go, o, P: dict, ref: float, boff: int | None = None):
+def corners(img, ss: int, H: int, W: int, bands, counts, g, gs: int, go, o, P: dict, ref: float, boff: int | None = None,
+            nms=None):
     """Corners of the two band images (uint8 on the device, band b at ``img[b * ss * ss:]``, rows of stride ``ss``):
     (xyz (M, 3), score (M,), band (M,)) on the host. ``g``: ground grid on the device (float64, NaN where unknown,
     row stride ``gs``, shape A x B), ``go`` its origin, ``o`` the image origin. One download for both bands."""

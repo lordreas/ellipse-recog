@@ -87,6 +87,32 @@ def radius_nms(x: np.ndarray, score: np.ndarray, radius: float) -> np.ndarray:
     return order[alive]
 
 
+def radius_nms_pairs(x: np.ndarray, score: np.ndarray, radius: float) -> np.ndarray:
+    """``radius_nms`` with one pair search instead of one ball search per point (docs/runtime_cuda.md section 10):
+    the same order (``np.argsort(-score)``), the same test (distance <= radius) and the same greedy rule (a point stays
+    if no earlier kept point lies within the radius), so the same indices; the loop runs only over the points that
+    have an earlier neighbour."""
+    order = np.argsort(-score)
+    n = len(order)
+    if n < 2:
+        return order
+    pairs = cKDTree(x[order]).query_pairs(radius, output_type='ndarray')
+    if not len(pairs):
+        return order
+    pairs.sort(axis=1)                                   # (earlier, later) in the order
+    pairs = pairs[np.lexsort((pairs[:, 0], pairs[:, 1]))]
+    later, starts = np.unique(pairs[:, 1], return_index=True)
+    ends = np.r_[starts[1:], len(pairs)]
+    alive = [True] * n
+    earlier = pairs[:, 0].tolist()
+    for j, a, b in zip(later.tolist(), starts.tolist(), ends.tolist()):
+        for i in earlier[a:b]:
+            if alive[i]:
+                alive[j] = False
+                break
+    return order[np.asarray(alive)]
+
+
 class TopviewCorners(Extractor):
     kind = 'topview_corners'
 

@@ -29,7 +29,7 @@ import numpy as np
 from ..api import Frame
 from .base import Extractor, Landmarks, normalise
 from .objects_gpu import LINK
-from .topview_corners import TOPVIEW_DEFAULTS, ground_at, ideal_corner, radius_nms
+from .topview_corners import TOPVIEW_DEFAULTS, ground_at, ideal_corner, radius_nms, radius_nms_pairs
 from .topview_gpu import corners
 
 INT_MAX, INT_MIN = 2 ** 31 - 1, -2 ** 31
@@ -308,7 +308,8 @@ class FrontendCuda:
             raise RuntimeError('topview_cuda: image too small')
         if P.get('gpu_corners'):                    # option: corner step on the GPU, no image download
             gd = g.reshape(tg, tg)[:A, :Bd]
-            out = corners(img, S, shape[0], shape[1], P['bands'], info[3:5], gd, tg, go, o, P, self.ref)
+            out = corners(img, S, shape[0], shape[1], P['bands'], info[3:5], gd, tg, go, o, P, self.ref,
+                          nms=radius_nms_pairs if getattr(self, 'fast_nms', False) else None)
             ev('tv_corners_gpu')
             return (lambda: out) if defer else out
         gh = g.reshape(tg, tg)[:A, :Bd].get()
@@ -346,7 +347,8 @@ class FrontendCuda:
             if P['max_range']:
                 ok &= np.hypot(xy[:, 0], xy[:, 1]) <= P['max_range']
             xy, sc, gz = xy[ok], sc[ok], gz[ok]
-            keep = radius_nms(xy, sc, P['nms']) if len(xy) else np.zeros(0, np.int64)
+            nms = radius_nms_pairs if getattr(self, 'fast_nms', False) else radius_nms
+            keep = nms(xy, sc, P['nms']) if len(xy) else np.zeros(0, np.int64)
             xs.append(np.c_[xy[keep], gz[keep] + (lo + hi) / 2])
             ss.append(sc[keep])
             ks.append(np.full(len(keep), b, np.int64))
@@ -417,16 +419,19 @@ class FrontendCudaExtractor(Extractor):
     kind = 'frontend_cuda'
 
     def __init__(self, objects: dict | None = None, topview: dict | None = None, topview_cap: int | None = None,
-                 overlap: bool = False, f32: bool = False):
+                 overlap: bool = False, f32: bool = False, fast_nms: bool = False):
         kw = {'overlap': True} if overlap else {}          # options (docs/jetson_bevplace.md), stored only when set
         if f32:
             kw['f32'] = True
+        if fast_nms:                                       # option (docs/runtime_cuda.md 10): the same corners
+            kw['fast_nms'] = True
         super().__init__(objects=objects, topview=topview, topview_cap=topview_cap, **kw)
         if objects is None and topview is None:
             raise ValueError('frontend_cuda: objects, topview or both')
         self.fe = FrontendCuda(objects=objects, topview=topview)
         self.fe.overlap = bool(overlap)
         self.fe.f32 = bool(f32)
+        self.fe.fast_nms = bool(fast_nms)
 
     def extract(self, frame: Frame) -> Landmarks:
         return self.extract_scans(_frame_points(frame))

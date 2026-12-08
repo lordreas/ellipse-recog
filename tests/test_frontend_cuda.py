@@ -97,6 +97,27 @@ def test_topview_as_processor(seed):
     assert np.array_equal(x, xg) and np.array_equal(s, sg) and np.array_equal(k, kg)
 
 
+def test_radius_nms_pairs_same_indices():
+    from ellipse_recog.landmarks.topview_corners import radius_nms, radius_nms_pairs
+    rng = np.random.default_rng(5)
+    for _ in range(300):
+        n = int(rng.integers(0, 300))
+        x = (np.floor(rng.uniform(-30, 30, (n, 2)) / 0.15) + 0.5) * 0.15      # pixel centres, as the corners
+        s = rng.choice(rng.uniform(0.1, 3, 15), n)                           # many equal scores
+        assert np.array_equal(radius_nms(x, s, 1.0), radius_nms_pairs(x, s, 1.0))
+
+
+@pytest.mark.parametrize('gpu_corners', [False, True])
+def test_fast_nms_same_corners(gpu_corners):
+    p = rooms(3)
+    tv = dict(TOPVIEW, gpu_corners=True) if gpu_corners else TOPVIEW
+    a = FrontendCuda(topview=tv).topview(cp.asarray(p))
+    fe = FrontendCuda(topview=tv)
+    fe.fast_nms = True
+    b = fe.topview(cp.asarray(p))
+    assert len(a[0]) > 10 and all(np.array_equal(u, v) for u, v in zip(a, b))
+
+
 def test_both_from_one_upload():
     p = rooms(2)
     R = Rotation.from_rotvec([0.02, 0.01, 0.0]).as_matrix()
