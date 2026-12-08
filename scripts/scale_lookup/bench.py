@@ -465,7 +465,7 @@ def cmd_joint(a):
     q = QSETS[qs]
     m = method(qs)
     ecfg, sel = m.m.ecfg, m.m._map_select()
-    plan = json.loads(Path(a.plan).read_text())[q['plan']]
+    jp = json.loads(Path(a.plan).read_text()).get(q.get('plan'))
     for st in a.steps.split(','):
         out_map = st.startswith('x')
         km = st.lstrip('xj')
@@ -477,13 +477,22 @@ def cmd_joint(a):
         own = own_dir(qs)
         blocks = [] if out_map else [(own, np.eye(4), False)]
         pre = f'ours_u_{q["data"]}'
-        n_built, t_enum = 0, 0.0
-        for p in plan['steps'][km]:
+        n_built, t_enum, n_ext, t_ext, km_ext = 0, 0.0, 0, 0.0, 0.0
+        # 'jm<km>' / 'xjm<km>': the bench's plan with mirrored copies beyond its parts (mirror_parts; a build and size test)
+        parts = mirror_parts(plan(qs), float(km[1:])) if km.startswith('m') else jp['steps'][km]
+        for p in parts:
             if p.get('ours_dir'):
                 base = Path(p['ours_dir'])
             else:
                 kf = Ms.part_frames(p)
                 base = MS / 'parts' / pre / Ms.uname(pre, Ms.part_name(dict(p, mirror=False), kf)) / 'map'
+                if not (base / 'landmarks.npz').exists():     # landmark map of the part (the method's front-end, GPU)
+                    t1 = time.perf_counter()
+                    m.build(Ms.Pa.source(p['data']), p['seq'], kf, base)
+                    t_ext += time.perf_counter() - t1
+                    n_ext += 1
+                    km_ext += float(p.get('take_km', p['km']))
+                    print(f'part {base.parent.name}: {len(kf)} frames, {time.perf_counter() - t1:.0f} s', flush=True)
             if not (base / 'landmarks.npz').exists():
                 raise SystemExit(f'part {base} has no landmark map')
             if not engine_cache_path(base, ecfg, sel).exists():
@@ -501,9 +510,9 @@ def cmd_joint(a):
                            a.quota, 'even', source=json.dumps(_source(cache)), log=lambda s: print(s, flush=True))
         t3 = time.perf_counter()
         info = dict(step=st, blocks=len(blocks), mirrored=int(sum(b[2] for b in blocks)),
-                    km=float(sum(p.get('take_km', p['km']) for p in plan['steps'][km])),
+                    km=float(sum(p.get('take_km', p['km']) for p in parts)),
                     triples=int(sum(len(b[1]) for b in lblocks)), parts_enumerated_here=n_built,
-                    enumerate_s=t_enum, landmarks_s=t2 - t1, layout_s=t3 - t2, total_s=t3 - t0)
+                    parts_extracted_here=n_ext, extract_s=t_ext, extract_km=km_ext, enumerate_s=t_enum, landmarks_s=t2 - t1, layout_s=t3 - t2, total_s=t3 - t0)
         (sw / 'build.json').write_text(json.dumps(info))
         (sw / '.built').write_text('ok')
         print(json.dumps(info), flush=True)

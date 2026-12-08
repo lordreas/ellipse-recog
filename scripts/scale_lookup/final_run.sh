@@ -26,6 +26,12 @@ if [ "$1" = dev ]; then
   run shared n0526_all run --qset n0526 --step own+10+30+100+m300+x10+x30+x100 --variants "$V" --tag _fin --lookup "$FORM"
   run exclusive k13_ex run --qset k13 --step own+10+30+100 --variants "$V" --tag _finex --limit 400 --frontend --lookup "$FORM"
   run exclusive n0526_ex run --qset n0526 --step own+10+30+100+m300 --variants "$V" --tag _finex --limit 400 --frontend --lookup "$FORM"
+elif [ "$1" = joint ]; then   # the joint maps only (part landmark maps extracted where missing); no query runs
+  J="${2:-j10,j30,j100,j316}"
+  X=$(echo "$J" | sed 's/j/xj/g')
+  for q in t_kitti00 t_dcc02 t_nclt0204; do
+    run shared "joint_$q" joint --qset "$q" --steps "$J,$X" --plan "$main/data/work/demos/baseline_scale/plan_1000.json"
+  done
 else
   J="${2:-j10,j30,j100,j316}"
   X=$(echo "$J" | sed 's/j/xj/g')
