@@ -595,7 +595,9 @@ D1 = dict(cell_cap=4096)                      # design D1 (docs/scale_lookup.md 
 
 
 # designs of the map-only step: name -> (cell cap, lookup option or None)
-NULL_DESIGNS = {'D1': (4096, None), 'sub256': (256, 'inplace:fmt=f32,sub=1'), 'sub512': (512, 'inplace:fmt=f32,sub=1')}
+NULL_DESIGNS = {'D1': (4096, None), 'sub256': (256, 'inplace:fmt=f32,sub=1'), 'sub512': (512, 'inplace:fmt=f32,sub=1'),
+                'q256': (256, 'inplace:fmt=f32,sub=1,quota=256'), 'q256n': (256, 'inplace:fmt=none,sub=1,quota=256'),
+                'q256h': (256, 'inplace:fmt=f16,sub=1,quota=256')}
 
 
 def cmd_nullstat(a):
@@ -686,6 +688,22 @@ def cmd_run(a):
     mapinfo.update(cell_occ_mean=float(occ.mean()), cell_occ_max=float(occ.max()),
                    cell_occ_weighted=float((occ * occ).sum() / occ.sum()))
     print(json.dumps({k: v for k, v in mapinfo.items() if k != 'load_steps'}), flush=True)
+    front = {}
+    if a.frontend:                                 # landmark extraction timed per query (scan read before the clock)
+        from lc import _frame
+        D = source(qs)
+        ex = m.m.extract.extractor
+        for i, lm in zip(frames, lms):
+            p = D.scan(q['qseq'], int(i))
+            fr = _frame(D.uid(q['qseq'], int(i)), p)
+            torch.cuda.synchronize()
+            t0 = time.perf_counter()
+            fresh = ex.extract(fr)
+            torch.cuda.synchronize()
+            front[int(i)] = time.perf_counter() - t0
+            if not np.array_equal(np.asarray(fresh.xyz), np.asarray(lm.xyz)):
+                raise SystemExit(f'query {i}: the extractor gives other landmarks than the cache')
+        print(f'front-end: median {1e3 * np.median(list(front.values())):.1f} ms', flush=True)
     captured = {}
     run_backend = m.m.run_backend
 
@@ -762,6 +780,9 @@ def cmd_run(a):
                        timing={k: float(z) for k, z in est.timing.items() if np.isscalar(z)},
                        counts={k: int(res[k]) for k in ('tuples', 'probes', 'candidates', 'fits', 'groups', 'members',
                                                         'bins', 'repeated', 'candidates_kept') + SCALE_STATS if k in res})
+            if front:
+                row['frontend_s'] = front[int(i)]
+                row['chain_s'] = front[int(i)] + wall
             if 'anytime_steps' in d:
                 row['anytime_steps'] = int(d['anytime_steps'])
             rows.append(row)
@@ -877,6 +898,7 @@ def main():
     ap.add_argument('--design', default='D1', help='nullstat: D1, sub256, sub512')
     ap.add_argument('--plan', default=str(MS / 'plan.json'))
     ap.add_argument('--quota', type=int, default=256)
+    ap.add_argument('--frontend', action='store_true', help='run: also time the landmark extraction of every query')
     a = ap.parse_args()
     {'prep': cmd_prep, 'maps': cmd_maps, 'objmaps': cmd_objmaps, 'run': cmd_runs, 'eval': cmd_eval, 'nullstat': cmd_nullstat,
      'joint': cmd_joint}[a.cmd](a)
