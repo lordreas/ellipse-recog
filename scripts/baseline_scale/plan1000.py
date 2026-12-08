@@ -299,11 +299,56 @@ def cmd_extend(a):
     (OUT / 'plan_1000.json').write_text(json.dumps(plan, indent=1))
 
 
+MAX_KF = 9000       # parts above this are split into chunks (the engine cache of ours must fit the 10 GB rule)
+
+
+def cmd_split(a):
+    """Parts with more than MAX_KF keyframes become chunks of at most MAX_KF consecutive keyframes (same kind, same
+    placement); the steps and their kinds are recomputed. The km of every step stay the same."""
+    plan = json.loads((OUT / 'plan_1000.json').read_text())
+    for key, pl in plan.items():
+        out = []
+        for p in pl['parts']:
+            if p['keyframes'] <= MAX_KF or not p.get('frames_file'):
+                out.append(p)
+                continue
+            z = np.load(p['frames_file'])
+            k = int(math.ceil(len(z['frames']) / MAX_KF))
+            cuts = np.array_split(np.arange(len(z['frames'])), k)
+            stem = Path(p['frames_file']).stem
+            for i, c in enumerate(cuts):
+                f = OUT / 'unique' / f'{stem}_c{i + 1}of{k}.npz'
+                if not f.exists():
+                    np.savez(f, frames=z['frames'][c], step_m=z['step_m'][c])
+                q = dict(p, frames_file=str(f), parent_frames_file=p['frames_file'],
+                         km=float(z['step_m'][c].sum() / 1e3), keyframes=int(len(c)))
+                out.append(q)
+        total = 0.0
+        for p in out:
+            p['start_km'] = total
+            total += p['km']
+        steps = {}
+        for st in pl['steps']:
+            lim = float(st)
+            use = []
+            for p in out:
+                if p['start_km'] >= lim - 1e-9:
+                    break
+                use.append(dict(p, take_km=min(p['km'], lim - p['start_km'])))
+            steps[st] = use
+        pl['parts'], pl['steps'] = out, steps
+        pl['km_by_kind'] = {st: {x: round(sum(p['take_km'] for p in u if p['kind'] == x), 3)
+                                 for x in ('unique', 'mirrored', 'new', 'mirrored_new', 'repeated')}
+                            for st, u in steps.items()}
+        print(key, len(out), 'parts;', {st: len(u) for st, u in steps.items()}, pl['km_by_kind'].get('316'), flush=True)
+    (OUT / 'plan_1000.json').write_text(json.dumps(plan, indent=1))
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['unique', 'plan', 'extend'])
+    ap.add_argument('cmd', choices=['unique', 'plan', 'extend', 'split'])
     a = ap.parse_args()
-    {'unique': cmd_unique, 'plan': cmd_plan, 'extend': cmd_extend}[a.cmd](a)
+    {'unique': cmd_unique, 'plan': cmd_plan, 'extend': cmd_extend, 'split': cmd_split}[a.cmd](a)
 
 
 if __name__ == '__main__':

@@ -146,9 +146,14 @@ def layout(q, row):
         kf = MS.part_frames(full) if p.get('frames_file') else kf2(p['data'], p['seq'])
         blocks.append(dict(data=p['data'], seq=p['seq'], frames=kf, G=MS._place(dict(G=MS.G_of(p), mirror=p['mirror'])),
                            name=MS.part_name(p, kf), km=p['km'], mirror=bool(p['mirror'])))
-        if p.get('frames_file'):                     # rows of the full part (study layout) that hold these frames
+        if p.get('frames_file') and p['data'] != 'av2':   # rows of the full part (study layout) that hold these frames
             kfull = kf2(p['data'], p['seq'])
             blocks[-1]['src'] = (MS.part_name(dict(p, kind_frames='', mirror=False), kfull), kfull)
+        if p.get('parent_frames_file'):              # a chunk: rows of the unsplit part of the same mirror flag
+            par = dict(p, frames_file=p['parent_frames_file'])
+            par.pop('take_km', None)
+            kpar = MS.part_frames(par)
+            blocks[-1]['src_chunk'] = (MS.part_name(par, kpar), kpar)
     n_own = len(blocks[0]['frames'])
     steps = {'own': dict(E=0, km=0.0, parts=0)}
     for st in STEPS[1:]:
@@ -207,7 +212,11 @@ def derive(method, wd, b):
         return True
     np.save(wd / 'G.npy', np.load(src / 'G.npy', mmap_mode='r')[idx])
     if method == 'bevplace':                     # local features: the rows of the full part (no copy)
-        np.save(wd / 'rows.npy', idx.astype(np.int64))
+        rows = idx.astype(np.int64)
+        if (src / 'src.txt').exists():           # the source is itself a reference: compose
+            rows = np.load(src / 'rows.npy')[rows]
+            name = (src / 'src.txt').read_text().strip()
+        np.save(wd / 'rows.npy', rows)
         (wd / 'src.txt').write_text(name)
         (wd / '.done').write_text('ok')
         return True
@@ -296,6 +305,9 @@ def cmd_parts(a):
             return
         k_done += 1
         t0 = time.perf_counter()
+        if b.get('src_chunk') and derive(a.method, wd, dict(b, src=b['src_chunk'])):
+            print(f'{k + 1}/{len(todo)} {b["name"]}: {len(b["frames"])} entries, rows of {b["src_chunk"][0]}', flush=True)
+            continue
         if b.get('src') and not b['mirror'] and derive(a.method, wd, b):
             print(f'{k + 1}/{len(todo)} {b["name"]}: {len(b["frames"])} entries, rows of {b["src"][0]}', flush=True)
             continue
