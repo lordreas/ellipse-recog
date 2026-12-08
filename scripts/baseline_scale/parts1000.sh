@@ -17,7 +17,7 @@ if [ "$mode" = derive ]; then
   exit 0
 fi
 for k in $(seq 1 200); do
-  cmd=("$main/scripts/tools/mem_run.sh" 10 env -u PYTHONPATH WORK_ROOT=/home/leonard/git/ellipse-recog/data/work "${envs[@]}" taskset -c 0-2 "$py" fullscale.py parts --method "$m" --max 3 ${SKIP:+--skip "$SKIP"})
+  cmd=("$main/scripts/tools/mem_run.sh" 10 env -u PYTHONPATH WORK_ROOT=/home/leonard/git/ellipse-recog/data/work "${envs[@]}" taskset -c 0-2 "$py" fullscale.py parts --method "$m" --max 3 ${SKIP:+--skip "$SKIP"} ${UPTO:+--upto "$UPTO"})
   if [ "$m" = sc ]; then "${cmd[@]}" >> "$logd/p1000_$m.log" 2>&1; else "$main/scripts/tools/gpu_lock.sh" shared "${cmd[@]}" >> "$logd/p1000_$m.log" 2>&1; fi
   rc=$?
   if [ "$rc" != 0 ]; then echo "exit $rc" >> "$logd/p1000_$m.log"; exit "$rc"; fi

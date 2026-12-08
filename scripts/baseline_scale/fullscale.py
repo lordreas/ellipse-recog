@@ -257,10 +257,17 @@ def cmd_parts(a):
                     todo.append(b)
     tm = None
     k_done = 0
+    upto = set()
+    if a.upto:                                   # only the parts of the steps up to this km (all plans)
+        for q in QSETS:
+            if QSETS[q][3] != q:
+                continue
+            bl, _, st, _ = layout(q, 'all')
+            upto |= {x['name'] for x in bl[:st[a.upto]['parts'] + 1]}
     for k, b in enumerate(todo):
         wd = MS.OUT / 'parts' / a.method / b['name']
         done = (wd / '.done').exists() if a.method != 'sc' else (wd / 'sc.npy').exists()
-        if done or (a.skip and a.skip in b['name']):
+        if done or (a.skip and a.skip in b['name']) or (a.upto and b['name'] not in upto):
             continue
         if a.max and k_done >= a.max:
             print('more parts left', flush=True)
@@ -312,6 +319,41 @@ def cmd_ours_parts(a):
             print('more parts left', flush=True)
             return
     print('ours parts done', pre, flush=True)
+
+
+ONDEMAND = MS.OUT / 'parts' / 'bevplace_ondemand'
+
+
+def cmd_ondemand(a):
+    """Local features of the on-demand entries listed by pass 1 (<run>.need.json): the sweep is fetched again, its
+    top view (mirrored for a mirror part) described by the network, the features at the FAST key points stored."""
+    import torch
+    import av2 as A
+    tm = MS.TableBEV()
+    D = Pa.source('av2')
+    need = json.loads(Path(a.need).read_text())
+    t0 = time.perf_counter()
+    k = 0
+    for name, row in need:
+        f = ONDEMAND / name / f'{row}.npz'
+        if f.exists():
+            continue
+        mirror = '_m_' in name
+        seq = name[len('av2_'):].rsplit('_', 2 if mirror else 1)[0]
+        fr = D.frames(seq)
+        log, st = str(fr['log'][row]), int(fr['stamp'][row])
+        rp = A.raw_path(seq, log, st)
+        if not rp.exists():
+            rp.parent.mkdir(parents=True, exist_ok=True)
+            rp.write_bytes(A.get(f'{log}sensors/lidar/{st}.feather'))
+        img, kp = tm.front(MS.scan_of(D, seq, row, mirror))
+        g, local = tm.bp.describe([img], tm.bp.WEIGHTS)
+        kk = torch.from_numpy(kp).cuda()
+        f.parent.mkdir(parents=True, exist_ok=True)
+        np.savez(f, kp=kp.astype(np.int16), desc=local[0][:, kk[:, 0], kk[:, 1]].T.half().cpu().numpy())
+        rp.unlink()
+        k += 1
+    print(f'on demand: {k} entries in {time.perf_counter() - t0:.0f} s', flush=True)
 
 
 # ---- methods: describe once, search on an entry range ----------------------------------------------------------
@@ -380,6 +422,14 @@ class BevScale:
         j = int(np.searchsorted(self.starts, c, 'right') - 1)
         base, off, kpm, dm = self.parts[j]
         a, b = off[c - base], off[c - base + 1]
+        od = getattr(self, 'ondemand', {}).get(j)
+        if od is not None:                 # a part without stored local features (Argoverse 2): the on-demand cache
+            f = ONDEMAND / od / f'{c - base}.npz'
+            if not f.exists():
+                self.need.add((od, int(c - base)))
+                return None, None
+            z = np.load(f)
+            kpm, dm, a, b = z['kp'], z['desc'], 0, len(z['kp'])
         T, n = None, 0
         if len(q['kp']) >= 2 and b > a:
             desc = torch.from_numpy(np.asarray(dm[a:b])).cuda().float()
@@ -526,6 +576,10 @@ def cmd_run(a):
     steps = {st: steps[st] for st in avail}
     poses = joint_poses(blocks)
     m.load(dirs, poses)
+    if a.method == 'bevplace':                 # parts without stored local features (on demand, two passes)
+        m.ondemand = {j: blocks[j]['name'] for j in range(len(blocks))
+                      if (MS.OUT / 'parts' / 'bevplace' / blocks[j]['name'] / 'ondemand').exists()}
+        m.need = set()
     assert m.n == len(poses), (m.n, len(poses))
     load_s = time.perf_counter() - t0
     q = queries(a.qset)
@@ -572,6 +626,12 @@ def cmd_run(a):
             info['gpu_peak_gb'] = torch.cuda.max_memory_allocated() / 1e9
         except Exception:                                           # noqa: BLE001
             pass
+    if a.method == 'bevplace' and m.need:      # pass 1: the first candidates of on-demand parts; no result written
+        nf = out.with_name(out.stem + '.need.json')
+        nf.write_text(json.dumps(sorted(m.need)))
+        print(f'{a.qset}: {len(m.need)} on-demand entries needed (pass 1), {nf}', flush=True)
+        return
+    info['ondemand_parts'] = len(getattr(m, 'ondemand', {}))
     with open(out, 'w') as f:
         for x in rows:
             f.write(json.dumps(x) + '\n')
@@ -582,7 +642,8 @@ def cmd_run(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['plan', 'parts', 'run', 'report', 'ours_parts'])
+    ap.add_argument('cmd', choices=['plan', 'parts', 'run', 'report', 'ours_parts', 'ondemand'])
+    ap.add_argument('--need', default='')
     ap.add_argument('--qset', default='kitti00')
     ap.add_argument('--row', default='all')
     ap.add_argument('--method', default='bevplace')
@@ -591,13 +652,14 @@ def main():
     ap.add_argument('--max', type=int, default=0)
     ap.add_argument('--skip', default='')
     ap.add_argument('--derive-only', action='store_true')
+    ap.add_argument('--upto', default='')
     ap.add_argument('--force', action='store_true')
     a = ap.parse_args()
     if a.cmd == 'report':
         import report
         report.main()
         return
-    {'plan': cmd_plan, 'parts': cmd_parts, 'run': cmd_run, 'ours_parts': cmd_ours_parts}[a.cmd](a)
+    {'plan': cmd_plan, 'parts': cmd_parts, 'run': cmd_run, 'ours_parts': cmd_ours_parts, 'ondemand': cmd_ondemand}[a.cmd](a)
 
 
 if __name__ == '__main__':
