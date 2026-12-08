@@ -30,7 +30,7 @@ elif [ "$1" = joint ]; then   # the joint maps only (part landmark maps extracte
   J="${2:-j10,j30,j100,j316}"
   X=$(echo "$J" | sed 's/j/xj/g')
   for q in t_kitti00 t_dcc02 t_nclt0204; do
-    run shared "joint_$q" joint --qset "$q" --steps "$J,$X" --plan "$main/data/work/demos/baseline_scale/plan_1000.json"
+    run shared "joint_$q" joint --qset "$q" --steps "$J,$X" --plan "$main/data/work/demos/baseline_scale/plan_1000.json" --tmpdir /media/leonard/T9/ellipse-recog/scale_lookup_tmp
   done
 else
   J="${2:-j10,j30,j100,j316}"
@@ -39,7 +39,7 @@ else
   OUTS="${X//,/+}"
   for q in t_kitti00 t_dcc02 t_nclt0204; do
     run shared "null_$q" nullstat --qset "$q" --design q256
-    run shared "joint_$q" joint --qset "$q" --steps "$J,$X" --plan "$main/data/work/demos/baseline_scale/plan_1000.json"
+    run shared "joint_$q" joint --qset "$q" --steps "$J,$X" --plan "$main/data/work/demos/baseline_scale/plan_1000.json" --tmpdir /media/leonard/T9/ellipse-recog/scale_lookup_tmp
     run shared "${q}_all" run --qset "$q" --step "$IN+$OUTS" --variants "$V" --tag _fin --lookup "$FORM"
     run exclusive "${q}_ex" run --qset "$q" --step "$IN" --variants "$V" --tag _finex --limit 400 --frontend --lookup "$FORM"
   done

@@ -486,7 +486,7 @@ def cmd_joint(a):
             else:
                 kf = Ms.part_frames(p)
                 base = MS / 'parts' / pre / Ms.uname(pre, Ms.part_name(dict(p, mirror=False), kf)) / 'map'
-                if not (base / 'landmarks.npz').exists():     # landmark map of the part (the method's front-end, GPU)
+                if a.extract and not (base / 'landmarks.npz').exists():   # landmark map of the part (front-end, GPU)
                     t1 = time.perf_counter()
                     m.build(Ms.Pa.source(p['data']), p['seq'], kf, base)
                     t_ext += time.perf_counter() - t1
@@ -507,7 +507,8 @@ def cmd_joint(a):
         t2 = time.perf_counter()
         cache = engine_cache_path(sw, ecfg, sel)
         build_layout_quota(lblocks, layout_path(cache, ecfg.hash_radius, f'subq{a.quota}e'), ecfg.hash_radius,
-                           a.quota, 'even', source=json.dumps(_source(cache)), log=lambda s: print(s, flush=True))
+                           a.quota, 'even', source=json.dumps(_source(cache)), tmpdir=a.tmpdir,
+                           log=lambda s: print(s, flush=True))
         t3 = time.perf_counter()
         info = dict(step=st, blocks=len(blocks), mirrored=int(sum(b[2] for b in blocks)),
                     km=float(sum(p.get('take_km', p['km']) for p in parts)),
@@ -907,6 +908,8 @@ def main():
     ap.add_argument('--design', default='D1', help='nullstat: D1, sub256, sub512')
     ap.add_argument('--plan', default=str(MS / 'plan.json'))
     ap.add_argument('--quota', type=int, default=256)
+    ap.add_argument('--extract', action='store_true', help='joint: extract the landmark maps of missing parts')
+    ap.add_argument('--tmpdir', default=None, help='joint: folder of the temporary file of the quota build')
     ap.add_argument('--frontend', action='store_true', help='run: also time the landmark extraction of every query')
     a = ap.parse_args()
     {'prep': cmd_prep, 'maps': cmd_maps, 'objmaps': cmd_objmaps, 'run': cmd_runs, 'eval': cmd_eval, 'nullstat': cmd_nullstat,
