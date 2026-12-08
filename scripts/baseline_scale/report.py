@@ -27,7 +27,7 @@ def rot_err(T, G):
 
 
 def load(q, row, m):
-    f = F.OUT / 'runs' / f'{q}_{row}_{m}.jsonl'
+    f = F.OUT / F.RUNS / f'{q}_{row}_{m}.jsonl'
     if not f.exists():
         return None, None
     rows = [json.loads(x) for x in f.read_text().splitlines() if x.strip()]
@@ -170,7 +170,7 @@ def main():
                              f"({c['A']}, {c['W']}) | {100 * c['r1'] / max(c['pos'], 1):.1f} | {c['dwin']} / "
                              f"{c['dwin_pos']} | {c['flips']} | {simtxt} | {dts} | {scotxt} | {dtc} | "
                              f"{c['ms_desc']:.1f} / {c['ms_retr']:.2f} / {c['ms_pose']:.1f} |")
-                    if st in ('30', '100', '300', 'full'):
+                    if st in ('30', '100', '300', 'full', '316', '1000'):
                         xs.append(c['entries'])
                         ys.append(c['ms_retr'])
                 tb = meta['table_bytes']
@@ -188,7 +188,7 @@ def main():
     L += ['## Laws (retrieval ms against entries, log-log slope over 30 km .. full)', '',
           '| method | query set | row | slope of retrieval ms | retrieval ms at full | KB per entry (table parts) |',
           '|---|---|---|---|---|---|'] + laws
-    (F.OUT / 'report.md').write_text('\n'.join(L) + '\n')
+    (F.OUT / ('report1000.md' if F.RUNS == 'runs1000' else 'report.md')).write_text('\n'.join(L) + '\n')
     print('\n'.join(L))
 
 

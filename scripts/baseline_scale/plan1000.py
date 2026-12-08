@@ -141,7 +141,7 @@ def place(parts, rng, start_y):
     """Shelf packing of the parts (mapsize.cmd_plan): own yaw per part, 5 km gaps, rows of 200 km."""
     cx, cy, row_h = 0.0, start_y, 0.0
     for p in parts:
-        D = Pa.source(p['data']) if p['data'] != 'av2' else None
+        D = Pa.source(p['data'])
         kf = MS.part_frames(p)
         xy = D.poses(p['seq'])[kf, :2, 3] * ([1, -1] if p['mirror'] else [1, 1])
         yaw = float(rng.uniform(0, 2 * math.pi))
@@ -221,11 +221,89 @@ def cmd_plan(a):
     (OUT / 'plan_1000.json').write_text(json.dumps(plan, indent=1))
 
 
+def av2_frames_file(seq):
+    f = OUT / 'unique' / f'av2_{seq}_new.npz'
+    z = np.load(Pa.source('av2').ROOT / 'seq' / f'{seq}.npz')
+    np.savez(f, frames=np.arange(len(z['stamp'])), step_m=z['step_m'])
+    return f
+
+
+def cmd_extend(a):
+    """Step 1,000 km: the parts of step 316 (the cut part of step 316 becomes a part of its own, so the earlier steps
+    keep their parts), then the mirror images not yet in, the Argoverse 2 sequences that are done (av2_all.log), their
+    mirror images, and repeated drives only if the plan is still short (flagged). New parts are placed in a new band."""
+    plan = json.loads((OUT / 'plan_1000.json').read_text())
+    done = [ln.split()[2] for ln in (OUT / 'logs' / 'av2_all.log').read_text().splitlines() if ln.endswith(' done')]
+    rows = {(r['data'], r['seq']): r for r in json.loads((OUT / 'runs' / 'unique_routes.json').read_text())}
+    rng = np.random.default_rng(20261209)
+    for key, pl in plan.items():
+        q = key.split('/')[0]
+        parts = pl['parts']
+        k316 = len(pl['steps']['316'])
+        last = pl['steps']['316'][-1]
+        old = parts[:k316]
+        if last['take_km'] < last['km'] - 1e-9:          # the cut part of step 316 as its own part
+            fr = MS.part_frames(last)
+            z = np.load(last['frames_file'])
+            sel = np.isin(z['frames'], fr)
+            f = Path(last['frames_file']).with_name(Path(last['frames_file']).stem + f'_cut{len(fr)}.npz')
+            np.savez(f, frames=z['frames'][sel], step_m=z['step_m'][sel])
+            old[-1] = dict(last, frames_file=str(f), km=float(last['take_km']))
+            old[-1].pop('take_km')
+        have = {(p['data'], p['seq'], p['mirror']) for p in old}
+        mir = [dict(p, mirror=True, kind='mirrored') for p in old if p['kind'] == 'unique'
+               and (p['data'], p['seq'], True) not in have]
+        mir = [dict(p, km=rows[(p['data'], p['seq'])]['unique_km'], frames_file=p['frames_file'].split('_cut')[0] + '.npz'
+                    if '_cut' in p['frames_file'] else p['frames_file']) for p in mir]
+        new = []
+        for s_ in done:
+            f = av2_frames_file(s_)
+            km = float(np.load(f)['step_m'].sum() / 1e3)
+            new.append(dict(data='av2', seq=s_, mirror=False, kind='new', kind_frames='', frames_file=str(f), km=km))
+        newm = [dict(p, mirror=True, kind='mirrored_new') for p in new]
+        total = sum(p['km'] for p in old)
+        add = []
+        for p in mir + new + newm:
+            p['start_km'] = total
+            add.append(p)
+            total += p['km']
+        if total < 1000.0:
+            for (d, sq), r in sorted(rows.items(), key=lambda x: -(x[1]['km'] - x[1]['unique_km'])):
+                if total >= 1000.0:
+                    break
+                if excluded(q, d, sq) or (d, sq, False) in {(p['data'], p['seq'], p['mirror']) for p in old if p['kind'] == 'repeated'}:
+                    continue
+                rkm = r['km'] - r['unique_km']
+                if rkm < MIN_KM:
+                    continue
+                p = dict(data=d, seq=sq, mirror=False, kind='repeated', kind_frames='repeated',
+                         frames_file=str(frames_file(d, sq, 'repeated')), km=rkm, start_km=total)
+                add.append(p)
+                total += rkm
+        y0 = max(pp['offset'][1] for pp in old) + 300_000.0
+        place(add, rng, y0)
+        for p in add:
+            p['keyframes'] = int(len(MS.part_frames(p)))
+        parts = old + add
+        use = []
+        for p in parts:
+            if p['start_km'] >= 1000.0:
+                break
+            use.append(dict(p, take_km=min(p['km'], 1000.0 - p['start_km'])))
+        pl['parts'] = parts
+        pl['steps']['1000'] = use
+        pl['km_by_kind']['1000'] = {x: round(sum(p['take_km'] for p in use if p['kind'] == x), 3)
+                                    for x in ('unique', 'mirrored', 'new', 'mirrored_new', 'repeated')}
+        print(key, len(use), 'parts at 1000 km:', pl['km_by_kind']['1000'], 'total available', round(total, 1),
+              flush=True)
+    (OUT / 'plan_1000.json').write_text(json.dumps(plan, indent=1))
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['unique', 'plan'])
+    ap.add_argument('cmd', choices=['unique', 'plan', 'extend'])
     a = ap.parse_args()
-    {'unique': cmd_unique, 'plan': cmd_plan}[a.cmd](a)
+    {'unique': cmd_unique, 'plan': cmd_plan, 'extend': cmd_extend}[a.cmd](a)
 
 
 if __name__ == '__main__':
