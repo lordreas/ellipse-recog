@@ -821,7 +821,24 @@ comparison of every answer, score, vote and count gave 0 differences on k13 own 
 km / 300 km / x100). The quota table keeps 91% (k13 own), 79% (n0526 own), 40% / 38% (100 km) and 28% (300 km) of the
 map triples.
 
-@@T12_1@@
+Both forms with float32 descriptors stored on the GPU (20 bytes per entry), so that only the table changes. "GPU" is
+the GPU memory of the loaded map (table, map objects, object grid). Load = the stored table from the file to the GPU
+(quota table without stored descriptors; the f32 form computes its descriptors at load, +4 to +11 s).
+
+| query set | step (km) | map triples | quota table: entries kept | GPU present form | GPU quota table | GPU bytes per km (quota) | load s (quota) | answers |
+|---|---|---|---|---|---|---|---|---|
+| k13 | own (1.2) | 1.08 M | 1.0 M (91%) | 0.05 GB | 0.04 GB | 35 MB | 0.2 | equal |
+| k13 | 100 (101) | 85.3 M | 34.5 M (40%) | 3.20 GB | 1.37 GB | 13.6 MB | 3.5 | equal |
+| k13 | x100 (100) | 84.2 M | 34.2 M (41%) | 3.16 GB | 1.36 GB | 13.6 MB | 2.8 | equal |
+| n0526 | own (7.5) | 4.56 M | 3.6 M (79%) | 0.18 GB | 0.15 GB | 20 MB | 0.9 | equal |
+| n0526 | 100 (108) | 120.8 M | 46.1 M (38%) | 4.52 GB | 1.83 GB | 17.0 MB | 7.6 | equal |
+| n0526 | 300 (308) | 353.3 M | 97.3 M (28%) | 13.14 GB | 3.92 GB | 12.7 MB | 12.3 | equal |
+| n0526 | x100 (100) | 116.3 M | 45.1 M (39%) | 4.35 GB | 1.79 GB | 17.9 MB | 6.9 | equal |
+
+"equal": every answer, score, vote and count of every query of the set is the same (out-of-map steps: the same 0
+answers). The entries kept fall with map size (91% to 28%): a large map has more full sub-cells, and
+the quota cuts each of them to 256. Unit test: `tests/test_gpu_scale.py::test_quota_layout_same_candidates` (quota 2
+and 5, chunks of 1,000 triples, the same candidates as the full table with the read cap).
 
 ### 12.2 Table build in chunks (task 2)
 
@@ -835,11 +852,73 @@ joint map is built from the parts directly (`bench.py joint`): the joint landmar
 only, no union cache of the triples) and the quota table. Check: the 100 km map built from its 24 parts gives 1,000 of
 1,000 answers equal to the map built from the union cache.
 
-@@T12_2@@
+Build of the quota table (256 per sub-cell) for maps of n0526, measured. The 1,000 km map is a build and memory test
+only: the own map, the 100 km plan parts and mirrored copies of them to 1,000 km (step `jm1000`; 231 blocks, 207
+mirrored). Copies of the same roads are not independent distractors, so its answers do not go into the map-size table.
+
+| stage (one job, 10 GB host limit) | own map (7.5 km) | 100 km (108) | 300 km (308) | 1,000 km (1,008) |
+|---|---|---|---|---|
+| map triples | 4.6 M | 120.8 M | 353.3 M | 1,167 M |
+| entries kept (quota 256) | 3.6 M | 46.1 M | 97.3 M | 209.7 M |
+| landmark extraction of the map scans (front-end, GPU) | about 19 s per km (see below) | | | |
+| triple enumeration and stop list (one processor thread) | 3.7 s per km (10 maps, 56 km) | | | |
+| joint landmark map from the parts | - | 2.4 s | - | 42.5 s |
+| quota table: grid / counts / selection / sort and write | 0 / 0 / 1 / 2 s | 17 / 13 / 28 / 28 s | 19 / 29 / 91 / 76 s | 20 / 80 / 162 / 99 s |
+| quota table, total | 3 s (0.4 s/km) | 86 s (0.80 s/km) | 215 s (0.70 s/km) | 362 s (0.36 s/km) |
+| load to the GPU (stored table, no stored descriptors) | 0.9 s | 7.6 s | 12.3 s | 172 s (cold disk cache) |
+| peak host memory of the build | - | - | - | 10.8 GB resident (see below) |
+| table file on disk (16 bytes per entry) | 0.07 GB | 0.79 GB | 1.6 GB | 3.4 GB |
+
+Full build per km of new map (stages that a new map needs once): landmark extraction about 19 s, enumeration 3.7 s,
+quota table 0.4 to 0.8 s, load 0.1 to 0.2 s: about 23 s per km on this workstation, or 6.4 hours for 1,000 km of new
+roads. Extraction and enumeration take 97% of it; both are per part and can run in parallel (the parts are independent).
+The table itself (all passes) takes 6 minutes at 1,000 km. Extraction time: one Boreas part of the plan (1,093 frames,
+2.7 km) in 53 s, scan reading included. The 1,000 km build ran in the 10 GB memory limit (`mem_run.sh 10`) without a
+kill; `time -v` reports 10.8 GB maximum resident size, which counts the file pages of the memory-mapped part caches.
+The largest array of the build is the joint landmark map (30 M objects with their observations, 3.1 GB on disk), not the
+table: the table passes hold one chunk of 4 M triples, the sub-cell counts and one sort bucket. The temporary file of the
+kept entries (24 bytes per entry, 5 GB at 1,000 km) goes to the T9 disk (`--tmpdir`).
 
 ### 12.3 Lower-memory forms (task 3)
 
-@@T12_3@@
+All forms read the same entries (except the quota of 128). Bytes per stored entry on the GPU: 12 (map triple) + 4
+(original row) + 20 (f32 descriptors), 10 (16-bit descriptors) or 0 (no stored descriptors: the descriptor is computed
+from the three map objects in the radius test, with the same float32 operations, so the answers do not change). Time =
+the engine call per query (lookup, fits, votes, decision; front-end not included), median / 90th percentile of 400
+queries under the exclusive GPU lock. Found / near / wrong / distractor: frozen pair (theta, delta) of the set. The
+1,000 km rows are the build and memory test map of 12.2 (400 queries; not a map-size result).
+
+| form | n0526 step (km) | found / near / wrong / distractor | GPU memory | GPU bytes per km | ms median / p90 |
+|---|---|---|---|---|---|
+| quota 256, f32 descriptors | 100 (108) | 701 / 0 / 0 / 0 | 1.83 GB | 17.0 MB | 10.8 / 12.4 |
+| quota 256, 16-bit descriptors | 100 (108) | 705 / 0 / 0 / 0 | 1.37 GB | 12.8 MB | 10.4 / 11.9 |
+| quota 256, no stored descriptors | 100 (108) | 701 / 0 / 0 / 0 | 0.91 GB | 8.5 MB | 16.2 / 18.3 |
+| quota 128, f32 descriptors | 100 (108) | 655 / 0 / 0 / 0 | 1.52 GB | 14.1 MB | 7.5 / 8.3 |
+| quota 256, f32 descriptors | 300 (308) | 621 / 0 / 0 / 0 | 3.92 GB | 12.7 MB | 11.4 / 12.9 |
+| quota 256, 16-bit descriptors | 300 (308) | 620 / 0 / 0 / 0 | 2.95 GB | 9.6 MB | 11.1 / 12.5 |
+| quota 256, no stored descriptors | 300 (308) | 621 / 0 / 0 / 0 | 1.97 GB | 6.4 MB | 19.8 / 21.8 |
+| quota 128, f32 descriptors | 300 (308) | 562 / 0 / 0 / 0 | 3.18 GB | 10.3 MB | 7.9 / 8.8 |
+| quota 256, f32 descriptors | 1,000 test (1,008) | 207 / 0 / 0 / 0 (of 400) | 8.78 GB | 8.7 MB | not run (no margin) |
+| quota 256, 16-bit descriptors | 1,000 test (1,008) | 208 / 0 / 0 / 0 (of 400) | 6.68 GB | 6.6 MB | 11.8 / 13.2 |
+| quota 256, no stored descriptors | 1,000 test (1,008) | 207 / 0 / 0 / 0 (of 400) | 4.59 GB | 4.6 MB | 24.6 / 26.6 |
+
+k13 at 100 km: f32 9.0 / 10.0 ms (1.37 GB), 16-bit 8.9 / 9.9 ms (1.03 GB), none 13.5 / 15.4 ms (0.68 GB), quota 128 7.3 /
+8.0 ms (1.15 GB); found 420 / 420 / 420 / 418, wrong 2 / 2 / 2 / 0 (frozen pair). The f32 and no-descriptor forms give
+equal answers at every step; the 16-bit form changes a few answers (n0526: +2 at own, +4 at 100 km, -1 at 300 km; no
+wrong answer); the quota of 128 loses 6% (100 km) to 10% (300 km) of the found answers on n0526.
+
+The GPU memory of the map grows slower than the map: per km it falls from 17 MB (100 km) to 4.6 MB (1,000 km, no stored
+descriptors), because the quota caps the full sub-cells. With 10 GB for the method: f32 needs 8.8 GB at 1,000 km (no
+margin); 16-bit 6.7 GB (3.3 GB margin); no stored descriptors 4.6 GB (5.4 GB margin).
+
+**Recommended form: quota table of 256 per sub-cell without stored descriptors** for the map-size run. It gives the
+answers of the f32 form (so the rule-A statistics of the frozen design stay valid), and it holds 1,000 km in 4.6 GB.
+Its cost is time: +50% engine time at 100 km and 24.6 ms per query at 1,000 km (11.8 ms with 16-bit descriptors). The
+16-bit form is the faster option when 6.7 GB at 1,000 km is acceptable; it changes a few answers, so it needs its own
+rule-A statistics before use. The quota of 128 is rejected (found answers lost).
+
+Times are valid in this sense: the exclusive lock kept the other agents' jobs off the GPU; `nvidia-smi` showed only
+two idle desktop processes (0.4 and 0.2 GB) and no CFD job when checked; it was not logged per run.
 
 ### 12.4 Table on disk or in host memory (task 4)
 

@@ -44,7 +44,7 @@ def excl(qs, st, v):
 
 
 def main():
-    for qs, steps in (('k13', ('own', '100', 'x100')), ('n0526', ('own', '100', 'm300', 'x100'))):
+    for qs, steps in (('k13', ('own', '100', 'x100')), ('n0526', ('own', '100', 'm300', 'x100', 'jm1000'))):
         okm = A.own_km(qs)
         print(f'\n**{qs}**\n')
         print('| form | step (km) | found / near / wrong / distractor or out-of-map | true place first (oracle) | map triples '
@@ -56,7 +56,7 @@ def main():
                 mt = meta(qs, st, v)
                 if s is None or mt is None:
                     continue
-                km = A.step_km(qs, st, okm)
+                km = okm + 1000.0 if st == 'jm1000' else A.step_km(qs, st, okm)
                 xo = st.startswith('x')
                 res = f"{s['answers']} out-of-map" if xo else f"{s['found']} / {s['near']} / {s['wrong']} / {s['distractor']}"
                 gb = mt['map']['gpu_resident_gb']
