@@ -124,3 +124,62 @@ Reading:
   -50% reads on k13 at the same found-again count). The rarity rule alone does not find more.
 - The cost term trades the two: at 1.0 the network keeps the reads of the present rule (k13 -10%, n0526 +10%) with
   +14% (k13) and +22% (n0526) found-again triples.
+
+## 3. Engine runs on the validation sets (1,000 queries each; rule A)
+
+Cells: found / near / wrong / distractor (found = 2 m and 5 deg; wrong = beyond 15 m in the own-map box; distractor =
+an answer in a distractor part); x100: answers against the distractor parts alone (every answer is false). Maps: own
+map (k13 1.1 M map triples, n0526 4.6 M), 100 km (85 M / 121 M), 300 km (n0526 only, 353 M).
+
+**k13 (KITTI 13)**
+
+| Budget | Rule | Own map | 100 km | x100 |
+|---|---|---|---|---|
+| 1,024 | present rule (span) | 444/0/0/0 | 418/0/0/0 | 0 |
+| 1,024 | rarity rule | 447/0/0/0 | 423/0/0/0 | 0 |
+| 1,024 | logistic regression | 453/0/0/0 | 403/0/0/0 | 0 |
+| 1,024 | MLP, geometry | 457/0/0/0 | 418/0/0/0 | 0 |
+| 1,024 | MLP, geometry + map reads | 458/0/0/0 | 425/0/0/0 | 0 |
+| 512 | present rule (span) | 417/0/0/0 | 407/0/0/0 | 0 |
+| 512 | rarity rule | 416/0/0/0 | 409/0/0/0 | 0 |
+| 512 | logistic regression | 447/0/0/0 | 360/0/0/0 | 0 |
+| 512 | MLP, geometry | 441/0/0/0 | 374/0/0/0 | 0 |
+| 512 | MLP, geometry + map reads | 447/0/0/0 | 404/0/0/0 | 0 |
+
+**n0526 (NCLT 2012-05-26)**
+
+| Budget | Rule | Own map | 100 km | 300 km | x100 |
+|---|---|---|---|---|---|
+| 1,024 | present rule (span) | 778/0/0/0 | 691/0/0/0 | 616/0/0/0 | 0 |
+| 1,024 | rarity rule | 774/0/0/0 | 662/0/0/0 | 554/0/0/0 | 1 |
+| 1,024 | logistic regression | 756/1/0/0 | 634/1/0/0 | 535/0/0/0 | 1 |
+| 1,024 | MLP, geometry | 766/0/0/0 | 647/0/0/0 | 533/1/0/1 | 1 |
+| 1,024 | MLP, geometry + map reads | 752/0/0/0 | 655/0/0/0 | 545/2/0/0 | 2 |
+| 512 | present rule (span) | 724/2/0/0 | 634/0/0/1 | 565/2/0/0 | 0 |
+| 512 | rarity rule | 731/1/0/0 | 612/0/0/1 | 500/1/0/0 | 2 |
+| 512 | logistic regression | 735/2/0/0 | 549/0/0/0 | 420/0/0/0 | 0 |
+| 512 | MLP, geometry | 757/1/0/0 | 587/0/0/0 | 452/2/0/1 | 0 |
+| 512 | MLP, geometry + map reads | 755/0/0/0 | 600/2/0/0 | 489/1/0/0 | 1 |
+
+Rule-A levels (theta / delta in counts, own map, same variant): k13 span 53.9 / 29.0, rarity 54.5 / 29.5, logistic
+regression 62.7 / 33.4, MLP geometry 59.6 / 29.6, MLP geometry + reads 59.4 / 27.3; n0526 span 27.0 / 16.1, rarity
+27.9 / 16.4, logistic regression 30.9 / 16.8, MLP geometry 30.3 / 17.3, MLP geometry + reads 31.0 / 18.4 (budget 512:
+k13 49.0 / 32.0 for span against 58.5-62.6 for the learned rules; n0526 23.6 / 14.1 against 27.3-29.1).
+
+True place among the 5 strongest vote groups (ORACLE, position within 2 m), map entries read and candidates per query
+(median, M):
+
+| Set, budget | Rule | Own map | 100 km | 300 km |
+|---|---|---|---|---|
+| k13, 1,024 | present rule (span) | 455; 1.9; 0.16 | 428; 21.8; 1.24 | - |
+| | MLP, geometry + map reads | 458; 12.2; 1.31 | 430; 35.5; 2.42 | - |
+| k13, 512 | present rule (span) | 439; 0.1; 0.01 | 425; 6.1; 0.33 | - |
+| | MLP, geometry + map reads | 449; 6.3; 0.70 | 410; 18.5; 1.27 | - |
+| n0526, 1,024 | present rule (span) | 909; 10.8; 0.80 | 815; 28.4; 1.75 | 740; 31.5; 1.91 |
+| | MLP, geometry + map reads | 915; 20.4; 1.80 | 808; 35.7; 2.63 | 718; 37.1; 2.74 |
+| n0526, 512 | present rule (span) | 845; 2.6; 0.19 | 747; 11.5; 0.68 | 684; 13.9; 0.80 |
+| | MLP, geometry + map reads | 893; 10.0; 0.89 | 738; 17.8; 1.28 | 650; 18.6; 1.34 |
+
+Frozen pair of U on the same runs (for the record): k13 1,024 present 444 / 420 (2 wrong at 100 km), MLP geometry +
+reads 458 / 426 (1 wrong); n0526 1,024 present 790 / 701 / 621, x100 0; MLP geometry + reads 808 / 703 / 595, x100 3.
+All rows: `data/work/demos/selector/eval.json`.
