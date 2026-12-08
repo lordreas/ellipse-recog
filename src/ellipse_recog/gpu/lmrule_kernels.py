@@ -184,8 +184,11 @@ class LmGrid:
             np.add.at(start, c + 1, 1)
             self.start = cp.asarray(np.cumsum(start).astype(np.int32))
 
-    def assign(self, P: np.ndarray, x: np.ndarray, qtag: np.ndarray, two_d: bool = True) -> dict:
-        """P (np, 3, 4) poses, x (n, 3) levelled query landmarks, qtag (n,) types; dict of (np, n) numpy arrays."""
+    def assign(self, P: np.ndarray, x: np.ndarray, qtag: np.ndarray, two_d: bool = True,
+               count_radius: float | None = None) -> dict:
+        """P (np, 3, 4) poses, x (n, 3) levelled query landmarks, qtag (n,) types; dict of (np, n) numpy arrays.
+        ``count_radius`` (test 2 only; docs/runtime_cuda.md section 10): only the number of assigned 3-D offsets within
+        the radius per pose, counted on the GPU, comes back: dict(c3=(np,) int)."""
         import cupy as cp
         near, uniq, near_sp = _kernels()
         npo, n = len(P), len(x)
@@ -207,6 +210,8 @@ class LmGrid:
                                                  self.start) + tail)
         a3 = cp.empty_like(d3)
         uniq((npo,), (128,), (np.int32(n), j3, d3, a3))
+        if count_radius is not None:                        # the test-2 counts only: npo numbers to the host
+            return dict(c3=cp.count_nonzero(a3 <= float(count_radius), axis=1).get())
         a2 = d2
         if two_d:                                           # the 2-D form needs its own one-to-one assignment
             a2 = cp.empty_like(d2)

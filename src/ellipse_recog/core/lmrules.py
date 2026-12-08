@@ -173,7 +173,10 @@ def decide(o: dict, t: np.ndarray, data: list, ty: np.ndarray, logH: float, look
     (candidates, with test2 also the moved copies in the order of :func:`poses`) dict(d3, d2, n3, n2)."""
     k = len(t)
     if o['rule'] == 'test2':
-        c = np.array([float(np.count_nonzero(dt['d3'] <= o['radius'])) for dt in data]).reshape(k, -1)
+        if isinstance(data, dict):          # the counts within the radius per pose, counted on the GPU (LmGrid.assign)
+            c = np.asarray(data['c3'], float).reshape(k, -1)
+        else:
+            c = np.array([float(np.count_nonzero(dt['d3'] <= o['radius'])) for dt in data]).reshape(k, -1)
         s = c[:, 0] - c[:, 1:].mean(1)
         i = 0 if o['pick'] == 'a' else int(np.argmax(s))
         far = np.hypot(*(t[:, :2] - t[i, :2]).T) > o['other_m']

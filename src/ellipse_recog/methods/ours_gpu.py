@@ -150,8 +150,20 @@ class OursGpu(Ours):
                  map_select: dict | None = None, vote3d: dict | None = None, tag_weight: float | None = None,
                  count_local: bool | None = None, count_center: list | None = None, lmrule: dict | None = None,
                  live_frontend: dict | None = None, member_cap: int | None = None, scale_anytime: dict | None = None,
-                 attr_filter: dict | None = None, **params):
+                 attr_filter: dict | None = None, lmrule_only: bool | None = None, lm_counts: bool | None = None,
+                 **params):
         super().__init__(**params)
+        # with the option lmrule, the decision of the vote (decide_nfa and its shift counts on the GPU) is replaced by the
+        # rule; lmrule_only skips it (docs/runtime_cuda.md section 10; off by default, only stored when set): the same
+        # answers, without the debug values chance_p, log10_nfa and count_far
+        self.lmrule_only = bool(lmrule_only)
+        if lmrule_only:
+            self.params['lmrule_only'] = True
+        # test 2 of lmrule: the counts within the radius per pose on the GPU, a few numbers to the host instead of the
+        # offsets of every query landmark (docs/runtime_cuda.md section 10; off by default, only stored when set)
+        self.lm_counts = bool(lm_counts)
+        if lm_counts:
+            self.params['lm_counts'] = True
         # anytime form of the probe budget (docs/scale_lookup.md, lever a; off by default, only stored when set):
         # {budgets = [b1, b2, ...], theta, delta}: the query runs with engine.extra.probe_budget = b1, b2, ... (a step may
         # be a table {probe_budget, test_radius, cell_cap}: e.g. the two-pass radius form, lever d) and stops
@@ -608,8 +620,11 @@ class OursGpu(Ours):
         order = np.lexsort((-res['votes'], -res['count']))[:o['top']]
         R, t = res['R'][order], res['t'][order]
         qt = np.zeros(len(x), np.int32) if getattr(lm, 'tag', None) is None else np.asarray(lm.tag, np.int32)
-        dat = self.lmgrid.assign(LR.poses(R, t, o['rule'] == 'test2'), x, qt, two_d=LR.needs_2d(o))
-        data = [{k: v[p] for k, v in dat.items()} for p in range(len(dat['d3']))]
+        if self.lm_counts and o['rule'] == 'test2':      # option: the counts only (the same decision)
+            data = self.lmgrid.assign(LR.poses(R, t, True), x, qt, two_d=False, count_radius=o['radius'])
+        else:
+            dat = self.lmgrid.assign(LR.poses(R, t, o['rule'] == 'test2'), x, qt, two_d=LR.needs_2d(o))
+            data = [{k: v[p] for k, v in dat.items()} for p in range(len(dat['d3']))]
         H = max(int(res.get('fits', 0)), int(self.n_views or 0))
         logH = LR.log_h(int(res['count'][order[0]]), len(x), float(chance_at(self.chance, res['t'][order[0]])), H)
         cells = LR.cell_keys(x, o['cells']) if o['cells'] else None
@@ -741,7 +756,12 @@ class OursGpu(Ours):
             if r2 is not None:                         # level 1 after level 2: the level-2 fits are tests too
                 res['fits'] = int(res.get('fits', 0)) + int(r2.get('fits', 0))
             self.backend.query_tag = None
-            best, score, det = self._decide(res, x)
+            t_d = time.perf_counter()
+            if self.lmrule_only and self.lmrule is not None:
+                best, score, det = None, -np.inf, {}  # option: the rule below decides alone
+            else:
+                best, score, det = self._decide(res, x)
+            timing['vote_decide_s'] = time.perf_counter() - t_d
         self.backend.query_tag = None
         self.backend.query_attr = None
         if r2 is not None:

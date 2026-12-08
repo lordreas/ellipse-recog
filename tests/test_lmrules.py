@@ -52,6 +52,15 @@ def test_assignment_as_kdtree():
         np.testing.assert_allclose(got['d3'][k], r['d3'], rtol=0, atol=1e-12)
         np.testing.assert_allclose(got['d2'][k], r['d2'], rtol=0, atol=1e-12)
         assert np.array_equal(got['n3'][k], r['n3']) and np.array_equal(got['n2'][k], r['n2'])
+    # option lm_counts: the test-2 counts on the GPU, and the same decision
+    c = g.assign(P, x, qtag, two_d=False, count_radius=0.3)['c3']
+    assert np.array_equal(c, [np.count_nonzero(r['d3'] <= 0.3) for r in ref])
+    o = LR.parse(dict(theta=-1e9, margin=-1e9))
+    t = np.array([[0.0, 0, 0], [1.0, -2.0, 0.1]])
+    data = [{k: v[p] for k, v in got.items()} for p in range(len(P))]
+    a = LR.decide(o, t, data, qtag, 0.0)
+    b = LR.decide(o, t, dict(c3=c), qtag, 0.0)
+    assert a[0] == b[0] and a[1] == b[1] and a[2] == b[2]
 
 
 def test_rules():
