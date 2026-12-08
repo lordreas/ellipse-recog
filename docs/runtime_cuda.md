@@ -340,6 +340,97 @@ Follow-ups (not started): fused engine with an own top-k in PyTorch's tie order;
 launch without a wait per view (0.8 ms); an adaptive member room (the largest member count of the last queries)
 instead of a fixed 65,536; Harris on the GPU; the rules on the Jetson.
 
+## 10. All landmark extraction on the GPU, full-chain times (request of 2026-12-08)
+
+Branch `work/runtime` (from `devel`). User: "all landmark extraction should run on the gpu. and runtimes should
+always report the full chain. We will not beat all of the baselines but we should beat bevplace++." Development data
+only; no test sequence, no Spires validation sequence, no locked site was read. Every new behaviour is an option, off
+by default; with all options off every stored result is unchanged (tests pass). Code: `scripts/runtime/` (`chain.py`,
+`timing.sh`, `fe_check.py`, `fe_check_forest.py`, `nclt_dev.sh`, `nclt_check.py`, `spires_check.sh`). Outputs:
+`data/work/demos/runtime/` (main checkout).
+
+### 10.1 Answer
+
+- **Full chain, ours faster than BEVPlace++ on every development set**, single scan and with accumulation (table
+  10.5). Single scan 5.7-6.4 ms against 13.0-16.6 ms for BEVPlace++ (2.1-2.7 times faster). With accumulation
+  10.1-12.8 ms.
+- **Two front-end variants.** (A) objects on the GPU, the corner step (blur, Harris, peaks, suppression) on the
+  processor with OpenCV: the stored landmarks bit for bit on every data set, the stored answers unchanged. (B) all on
+  the GPU (corner step `gpu_corners`): 0.5% of the corners move by one pixel; NCLT and KITTI pass the check, MulRan
+  across sessions loses 1.3% of the found answers and Oxford Spires gets 1 new wrong place. B does not pass the
+  check; A is the reference. A costs 1.3-1.7 ms more per query than B and stays below BEVPlace++.
+- **Why NCLT ran on the processor:** its extractor was `objects_topview` (processor objects) because the GPU objects
+  had the link slope and the ground cell as constants. They are now values of `FrontendCuda`; NCLT objects on the GPU
+  are bit-identical (24,160 of 24,160 objects in 500 scans) and the NCLT answers are unchanged.
+
+### 10.2 Changes (each off by default; with all off every stored result is unchanged)
+
+| change | file | effect |
+|---|---|---|
+| object sensor values `link_slope`, `ground_cell`, `min_range` in `FrontendCuda` | `landmarks/frontend_cuda.py` | NCLT objects on the GPU (same kernels, values instead of constants; defaults of `Objects`; not in the parameters of `objects_cuda`, so no cache key changes) |
+| `radius_nms_pairs`, option `fast_nms` of `frontend_cuda` | `landmarks/topview_corners.py`, `topview_gpu.py` | radius suppression of the corners with one pair search instead of one ball search per point: same indices (300 random sets with many equal scores, unit test), 15 times faster on the host (1.2 to 0.08 ms for 300 peaks) |
+| option `lmrule_only` of `ours_gpu` | `methods/ours_gpu.py` | with `lmrule`, the decision of the vote (decide_nfa and its shift counts: 3 uploads, 1 kernel, 1 wait) is skipped; the rule decides alone, as before. Same answers; the debug values chance_p, log10_nfa, count_far are not written |
+| option `lm_counts` of `ours_gpu` | `gpu/lmrule_kernels.py`, `core/lmrules.py` | test 2: the counts within 0.3 m per pose are taken on the GPU; 45 numbers go to the host instead of 2 x 45 x n offsets |
+| option `regroup_f32` of `ours_gpu` | `gpu/cuda/scale.cu` (`s2_regroup_pf`), `gpu/kernels_scale.py`, `gpu/backend_tri.py` | regroup: a float32 test first; the float64 test runs only for points that the float32 bound does not exclude (bound from the largest coordinates, about 3 x 10 units in the last place). Same members |
+| option `fit_once` of `ours_gpu` | `gpu/cuda/scale.cu` (`s2_bins2`), `gpu/kernels_scale.py`, `gpu/backend_tri.py` | the keys of both vote grids from one fit per candidate (the kernel fitted every candidate twice). Same keys |
+| `nclt_diag.py lmrun --kinds` | `scripts/lidar_benchmarks/nclt_diag.py` | own map only (the control map is KITTI 00, a test sequence) |
+| scripts | `scripts/runtime/` | checks and the full-chain timing |
+
+No change to the tuple hash, the vote, the decision rule or a threshold. Tests: `test_frontend_cuda.py` (sensor values,
+suppression), `test_lmrules.py` (counts on the GPU, same decision), `test_gpu_scale.py` (regroup_f32 and fit_once give
+the same groups, members, poses and matches; map offset by kilometres).
+
+### 10.3 Same landmarks (500 development scans per data set)
+
+Scans evenly spread over the development query sessions (NCLT 2012-05-26, 2012-08-20; KITTI 07, 09, 13, 15, 16, 18;
+MulRan Riverside03, Riverside01; DigiForests C1 2023-03, 2023-10). Reference: the processor detectors
+(`objects.Objects`, `topview_corners.TopviewCorners`) with U's values (NCLT: the scanner values; DigiForests: the
+frozen "trunks" values, each scan levelled from its own ground). `fe_check.py`, `fe_check_forest.py`.
+
+| data set | scans | objects processor / GPU | scans with equal object positions | corners | corner step on the host: scans equal | corner step on the GPU: corners, within 0.05 m |
+|---|---|---|---|---|---|---|
+| NCLT | 500 | 24,160 / 24,160 | 500 | 85,794 | 500 | 85,794, 99.51% |
+| KITTI | 499 | 45,824 / 45,824 | 499 | 130,184 | 499 | 130,184, 99.64% |
+| MulRan | 500 | 49,958 / 49,958 | 500 | 89,361 | 500 | 89,361, 99.49% |
+| DigiForests (objects only) | 300 | 14,018 / 14,018 | 300 | - | - | - |
+
+Why the GPU corners differ: the count is equal in every scan; 0.5% of the corners sit one pixel away (0.15 m, or
+0.21 m on the diagonal; 41 of 41 differing corners in 60 NCLT scans). At these peaks two neighbouring pixels have
+responses within 2e-6 of each other; the float32 sums of the blur, the Sobel products and the box sums run in another
+order than in OpenCV, and the other pixel wins the 3 x 3 maximum. OpenCV gives the same corners with and without IPP
+(40 of 40 NCLT scans), so the order is that of OpenCV's own SIMD code; it was not reproduced.
+
+### 10.4 Same answers (development, engine U as stored)
+
+Map and queries with the same front-end (maps rebuilt with it). Found = within 2 m and 5 deg, near = within 15 m,
+wrong = beyond 15 m; theta / delta of `unified_frozen.json`. `nclt_check.py`, `chain.py answers`, `spires_check.sh`.
+
+| set | queries | stored | (A) GPU objects, corner step on the host | (B) all on the GPU | B: answers changed, new wrong |
+|---|---|---|---|---|---|
+| NCLT 2012-05-26 -> 2012-01-15 (27.75 / 2) | 5,631 | 4,501 / 4 / 0 | 4,501 / 4 / 0 (0 changed) | 4,493 / 0 / 0 (found -0.18%) | 153, 0 |
+| KITTI 13, stage-1 form (41.75 / 25) | 1,000 | 441 / 0 / 0 | the stored extractor | 441 / 0 / 0 | 0, 0 |
+| MulRan Riverside01 -> 03 (43.125 / 40) | 5,301 | 1,352 / 804 / 0 | 1,352 / 804 / 0 (0 changed) | 1,335 / 807 / 0 (found -1.26%) | 331, 0 |
+| Oxford Spires tuning, 1 s submaps, rule r3_C | 1,294 (+ 2 x 1,294 control) | 953 / 1 / 0, control 0 | 953 / 1 / 0, control 0 (variant C) | 958 / 1 / **1**, control 0 (variant Cg) | -, **1** |
+
+- KITTI and MulRan stored U already used `frontend_cuda` with the corner step on the host, so (A) is their stored
+  extractor; the MulRan run of (A) reproduces the stored run (check of the harness).
+- The NCLT oracle top 1 (true place first in the vote) is 90.06% stored and 90.00% with (B).
+- Controls of NCLT and MulRan were not run again: their control maps are KITTI 00 and DCC01, test data.
+- DigiForests: the objects are bit-identical; the levelling of each scan (RANSAC ground plane,
+  `digiforests.level_transform`, 98 ms per scan) stays on the processor (not ported). The forest rows use stored
+  per-frame landmarks; no answer run. Wild-Places uses the trees of TreeLoc++ (no extractor of ours).
+
+### 10.5 Full-chain time per query (development, exclusive GPU lock)
+
+Interim (rounds _t1 and _t4 of `data/work/demos/runtime/runs/`; the final round _final replaces this table):
+median / p90 ms over 400 queries, all on the GPU (B), all options on.
+
+| set | ours single scan | ours with accumulation | BEVPlace++ | Scan Context |
+|---|---|---|---|---|
+| KITTI 13 | 6.06 / 6.44 | 10.08 / 10.72 | 16.64 / 17.12 | 5.84 / 6.04 |
+| NCLT 2012-05-26 | 6.39 / 7.42 | 12.83 / 14.11 | 13.53 / 14.22 | 4.12 / 4.49 |
+| MulRan Riverside03 | 5.70 / 6.51 | 10.75 / 12.55 | 12.99 / 13.37 | 3.82 / 3.94 |
+
 ## Commands
 
     # main checkout lock and data roots; worktree sources
