@@ -386,7 +386,7 @@ def lmrun(a):
             r.update(score=np.asarray(d['lm_score']).tolist(), pick=int(d['lm_pick']), margin=float(d['lm_margin']),
                      t=np.asarray(d['lm_t']).tolist())
         f.write(json.dumps(r) + '\n')
-    for kind in ('own', 'control'):
+    for kind in a.kinds.split(','):
         name = f'{"_".join(qs)}_{kind}.jsonl'
         if (out / name).exists():
             continue
@@ -414,6 +414,7 @@ def main():
     ap.add_argument('--set', default='')
     ap.add_argument('--submap', type=int, default=1)
     ap.add_argument('--qseqs', default='2012-05-26,2012-08-20')
+    ap.add_argument('--kinds', default='own,control', help='lmrun: own and / or control (control map: KITTI 00)')
     a = ap.parse_args()
     if a.cmd == 'metrics':
         print(json.dumps(metrics(Dm.dataset('nclt'), ROOT / a.tag)))
