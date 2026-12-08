@@ -461,3 +461,48 @@ Reading:
   about 5e-4), a minimum number of views per map higher than 20 for the accumulated statistics, or the single-view
   statistics for the first block maps. Each of these is a new free value or a change of the frozen form; the lead
   decides.
+
+## 12. Effective bits of our answers, single scan and accumulation (2026-12-08; processor only, stored runs)
+
+Code: [bits_ours.py](../scripts/lidar_benchmarks/bits_ours.py) (`table`, `pairs`, `size`). Output: `map_null/bits_ours.json`.
+Definition as for the baselines (branch `baseline-scale`, docs/baseline_scale.md section 3): bits of a right answer =
+-log2 (share of chance pairs at or above its value). The value is the count of the count check (the number the decision
+uses) or the vote count of the pose. Chance values: the queries whose answer is a wrong place (beyond 15 m) and the
+control queries. One chance query against a map of L km counts as 349 L pairs (349 entries per km as in the baseline
+maps), with one pair at or above the value at most. Tail: exponential fit on the top 1%, 2% and 5% of the chance
+queries (range given). Development sets only (KITTI block maps, median 0.6 km; MulRan loop closure, 2.2 km; NCLT
+2012-01-15 map 7.5 km and the control map 3.7 km). Right answers = label found (2 m, 5 deg), also below the threshold.
+
+Count check, bits: median / weakest 10% / weakest 1% of the right answers.
+
+| Data set | Mode | Right answers | Count 50 / 10 / 1% | Chance count 50 / 99% / max | Bits 50% | Bits 10% | Bits 1% | Above every chance value | Right with 18.4 bits or more |
+|---|---|---|---|---|---|---|---|---|---|
+| KITTI | single scan | 1,814 | 168.2 / 57.0 / 15.4 | 13.6 / 33.5 / 51.6 | 61-66 | 22.7-23.7 | 9.4 | 1,653 | 1,684 |
+| KITTI | accumulation | 2,033 | 314.4 / 102.5 / 28.6 | 24.5 / 65.8 / 89.9 | 56-79 | 20.9-24.1 | 9.4 | 1,868 | 1,897 |
+| MulRan loop closure | single scan | 2,462 | 140.0 / 34.9 / 13.8 | 8.9 / 33.9 / 46.0 | 45-51 | 16.6-16.8 | 12.0 | 2,140 | 2,178 |
+| MulRan loop closure | accumulation | 2,478 | 244.2 / 72.7 / 40.3 | 16.5 / 58.8 / 105.0 | 33-46 | 17.7-18.3 | 13.3 | 2,115 | 2,208 |
+| NCLT | single scan | 9,564 | 47.1 / 25.3 / 14.1 | 10.1 / 19.7 / 25.8 | 37-42 | 21.5-22.5 | 14.0 | 8,557 | 9,071 |
+| NCLT | accumulation | 9,766 | 83.0 / 47.2 / 25.6 | 14.2 / 28.6 / 38.0 | 42-46 | 25.8-27.2 | 16.0-16.1 | 9,272 | 9,540 |
+
+Vote count of the pose (NCLT single scan: not stored), bits 50 / 10 / 1%: KITTI single 27-31 / 13.0 / 8.6,
+accumulation 27-36 / 10.5 / 8.1; MulRan single 21-24 / 10.9 / 10.2, accumulation 24-27 / 11.3 / 10.4; NCLT
+accumulation 28-30 / 16.4 / 11.0.
+
+- Chance pairs 2.5-5.1 million: values up to 21.3-22.3 bits are counted; above this the bits come from the tail fit.
+  85-95% of the right answers lie above every chance value, so the median is an extrapolation (range 10 bits and more).
+- The same queries in both modes (`pairs`): KITTI right in both 1,694, single scan only 120, accumulation only 339;
+  MulRan loop closure 2,351 / 111 / 127. In both: count x 2.11 (KITTI) and x 1.86 (MulRan) with 3.3 and 3.6 times the
+  landmarks. Accumulation only: count of the single scan 15.9 and 13.9 (median, chance level), accumulated 134.0 and
+  55.1.
+- Reading: accumulation doubles the count of the right place and the chance count (99% value x 2.0 KITTI, x 1.7
+  MulRan, x 1.45 NCLT). Per answer the bits stay (KITTI, MulRan) or rise by 2-5 (NCLT). The gain is in the number of
+  answers.
+- Chance against the map size (`size`; single scan; query sets of the branch scale-lookup; other parts of the joint
+  map are other drives and data sets): the best count of a wrong pose among the 5 candidates of the count check does
+  not rise. NCLT 2012-05-26, finer index with 256 per sub-cell, 99% value at own map / 10 / 30 / 100 / 300 km: 21.1 /
+  21.6 / 20.4 / 21.6 / 22.1 (out-of-map at 100 km 20.5); KITTI 13: 41.2 / 38.5 / 37.8 / 29.4 (out-of-map 19.6). The
+  largest vote count of a wrong pose, 50% / 99%: NCLT 70 / 148 at the own map, 72 / 170 at 300 km; KITTI 13 117 / 191
+  and 120 / 219 at 100 km. The right pose among the 5 candidates: NCLT 909 / 888 / 866 / 817 / 741, KITTI 13 455 /
+  438 / 432 / 428. So the bits per map entry above hold for maps of the development size; on larger joint maps the
+  chance count stays and the loss is in the right poses that do not reach the candidates.
+- Not measured: accumulation on a large map (no stored run); the same-data-set chance of the baselines; test sets.
