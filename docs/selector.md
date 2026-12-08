@@ -1,0 +1,126 @@
+# A learned selector of the query triples (study, 2026-12-08; development data only)
+
+Branch `work/selector` (from `devel`). Question of the user: does a small learned selector of the query triples give
+more right answers than the present distance rule, at the same budget of 1,024 (and 512) triples, with one network for
+all data sets? Validation sets: k13 (KITTI 13) and n0526 (NCLT 2012-05-26) of the size bench
+(docs/scale_lookup.md); never trained on. No test sequence, no Spires validation sequence, no locked site was read.
+
+Code: [select_tri.py](../src/ellipse_recog/gpu/select_tri.py) (option of the engine),
+[scripts/selector/](../scripts/selector/) (data, training, runs, evaluation). Data: `data/work/demos/selector/` of the
+main checkout.
+
+## 1. Method
+
+**Pool.** The present rule forms every triple of a landmark with 2 of its 8 nearest (span 4-40 m, neighbourhood 25 m),
+ranks them by the largest side (span) and keeps the first 1,024. The option `query_select` (engine `extra`, off by
+default) forms the same whole pool, gives every triple a score and keeps the 1,024 (or 512) triples with the highest
+scores, in score order (ties: the present order). Only the choice of the query triples changes; descriptor, lookup,
+vote, groups, count check and decision are the engine's.
+
+**Rules.**
+
+| Rule | Score of a triple |
+|---|---|
+| present rule (span) | minus the position in the span order |
+| rarity rule (map only) | minus log(1 + map entries read): thinly filled cells of the map table first; a triple that reads nothing comes last |
+| logistic regression | 5 features (chosen greedily on held-out training queries): mean range from the sensor, mean height against the scan's median landmark height, smallest use count of its landmarks, number of orderings, pool size |
+| MLP, geometry | 29 features -> 64 -> 64 -> 1 (ReLU), 6,000 weights |
+| MLP, geometry + map reads | the 29 features and 2 more: log map entries read, minus the median of the scan's pool (so the map size drops out) |
+| MLP, geometry + map reads, cost term beta | the score above minus beta x log(1 + map entries read). beta = 1.0 chosen on held-out training queries (the largest found-again count at no more map reads than the present rule); beta = 0.5 as the middle point |
+
+**Features** (per triple, geometric, sensor-independent, no data-set identity): the three horizontal side lengths,
+shape (2 x area / longest side^2), height range and middle height step, mean and lowest height against the scan's
+median landmark height, number of top-view corners (one-hot 0-3), smallest / mean / largest horizontal range from the
+sensor, bearing of the centroid (cos, sin), local landmark density (landmarks within 3 m and 10 m), use count of each
+landmark in the pool (smallest, mean, largest), number of good orderings, position in the span order, and three
+numbers of the scan (landmarks, share of corners, pool size). All are computed on the GPU from the query landmarks.
+
+**Label (ORACLE, training and offline evaluation only).** A triple is *found again* when the lookup of the engine
+variant (finer index, 256 entries per sub-cell, radius 0.8 m) returns at least one map triple whose three landmarks
+lie within 1.0 m of the triple's landmarks moved by the true pose. Cost of a triple: the map entries the lookup reads
+(`reads`) and the candidates it returns (chance candidates but for the few true ones). Ground truth labels the
+training rows only; the model file holds weights only, and the engine never reads a pose.
+
+**Data (development only; one model for all data sets).** Each training set is one drive: map = 2 m keyframes of the
+frames more than 60 s (Riverside03: 90 s) before a split frame; queries = later frames, one per metre, within 5 m of a
+map keyframe, at most 400.
+
+| Set | Map keyframes | Queries | Pool triples per query (mean) | Found again (share of the pool) |
+|---|---|---|---|---|
+| KITTI 07 / 09 / 15 / 16 / 18 | 113 / 361 / 318 / 70 / 215 | 13 / 10 / 50 / 177 / 101 | 3,741 / 3,647 / 3,213 / 3,498 / 2,813 | 23 / 20 / 40 / 44 / 35% |
+| MulRan Riverside01 / Riverside03 | 988 / 1,157 | 400 / 400 | 2,336 / 2,593 | 19 / 19% |
+| NCLT 2012-08-20 | 1,673 | 393 | 2,282 | 13% |
+| Validation k13 (own map: KITTI 13, frames 0-1416) | 509 | 1,000 | 4,114 | 13.8% (569 per query) |
+| Validation n0526 (own map: NCLT 2012-01-15) | 3,549 | 1,000 | 2,158 | 10.3% (221 per query) |
+
+The NCLT training drive (2012-08-20) has its own map; the validation map (2012-01-15) is not used in training.
+
+Training: 1,324 queries (all positives, 3,000 negatives per query with weights, the same total weight for KITTI,
+MulRan and NCLT), 220 held out for the model choice (seed fixed). Weighted cross-entropy, AdamW, 12 epochs, processor,
+93 s for all models. No per-data-set fine-tuning; the validation sets were not used for any choice.
+
+Not included: Oxford Spires (its single-scan queries come from another pipeline against TLS maps; not reachable in the
+time) and the forest sets.
+
+**Engine variant of every run:** the finer index of the size bench, 256 entries per sub-cell
+(`member=65536+ccap=256`, lookup `inplace:fmt=f32,sub=1`, stored float32 descriptors; the 300 km step with
+`inplace:fmt=none,sub=1`, the same answers in less GPU memory, docs/scale_lookup.md section 11). Decision: rule A
+(docs/map_null.md section 10) with the own-map statistics of the same variant, selector included (map-only step on
+the own map, `bench.py nullstat --null-variant`); the frozen pair of U beside it. Check: the option with the rule
+`span` gives the stored answers of the size bench (1,000 of 1,000 equal: k13 own and 100 km, n0526 own, 100 km and
+300 km), and the rule-A levels of `span` equal the stored ones (k13 53.94 / 28.97, n0526 27.03 / 16.11).
+
+## 2. Offline: found-again triples and map entries read (ORACLE labels, own map)
+
+Sum over the 1,000 queries of each validation set, divided by 1,000 (per query). "Available" = all found-again
+triples of the pool, at most the budget. Reads and candidates: of the selected triples, own map.
+
+| Set, budget | Rule | Found-again triples per query | Share of the selected | Map entries read per query (M) | Candidates per query (M) |
+|---|---|---|---|---|---|
+| k13, 1,024 (available 436) | present rule (span) | 122.6 | 0.120 | 2.27 | 0.19 |
+| | rarity rule | 117.5 | 0.115 | 1.18 | 0.09 |
+| | logistic regression | 159.6 | 0.156 | 13.57 | 1.38 |
+| | MLP, geometry | 207.3 | 0.202 | 12.99 | 1.41 |
+| | MLP, geometry + map reads | 216.9 | 0.212 | 12.21 | 1.32 |
+| | same, cost term 0.5 | 173.6 | 0.170 | 4.85 | 0.53 |
+| | same, cost term 1.0 | 140.3 | 0.137 | 2.05 | 0.21 |
+| k13, 512 (available 240) | present rule (span) | 52.8 | 0.103 | 0.24 | 0.017 |
+| | rarity rule | 49.8 | 0.097 | 0.12 | 0.007 |
+| | logistic regression | 75.4 | 0.147 | 7.08 | 0.71 |
+| | MLP, geometry | 112.0 | 0.219 | 6.73 | 0.74 |
+| | MLP, geometry + map reads | 116.5 | 0.227 | 6.33 | 0.70 |
+| | same, cost term 0.5 | 81.6 | 0.159 | 1.56 | 0.17 |
+| | same, cost term 1.0 | 57.0 | 0.111 | 0.22 | 0.018 |
+| n0526, 1,024 (available 221) | present rule (span) | 108.1 | 0.108 | 11.22 | 0.86 |
+| | rarity rule | 97.5 | 0.098 | 8.40 | 0.66 |
+| | logistic regression | 139.0 | 0.139 | 18.21 | 1.57 |
+| | MLP, geometry | 148.1 | 0.148 | 19.84 | 1.80 |
+| | MLP, geometry + map reads | 150.7 | 0.151 | 19.40 | 1.73 |
+| | same, cost term 0.5 | 144.8 | 0.141 | 15.82 | 1.40 |
+| | same, cost term 1.0 | 131.5 | 0.128 | 12.34 | 1.08 |
+| n0526, 512 (available 212) | present rule (span) | 50.8 | 0.099 | 3.06 | 0.23 |
+| | rarity rule | 38.5 | 0.076 | 1.75 | 0.13 |
+| | logistic regression | 81.0 | 0.159 | 9.64 | 0.84 |
+| | MLP, geometry | 92.7 | 0.182 | 9.99 | 0.91 |
+| | MLP, geometry + map reads | 94.0 | 0.185 | 9.70 | 0.87 |
+| | same, cost term 0.5 | 87.6 | 0.171 | 6.96 | 0.62 |
+| | same, cost term 1.0 | 69.3 | 0.135 | 4.02 | 0.35 |
+
+Held-out training queries (220; KITTI / NCLT / MulRan), budget 1,024: present 39,863 found-again triples, rarity
+38,406, logistic regression 54,626, MLP geometry 69,764 (+75%), MLP geometry + reads 69,691. The gain holds on every
+family (KITTI +100%, NCLT +79%, MulRan +57%).
+
+Figures: `data/work/demos/selector/figures/budget_k13.png`, `budget_n0526.png` (found-again triples per query
+against the budget, every rule and the ORACLE order).
+
+Reading:
+- **The network finds what the present rule misses: 70% more found-again triples on KITTI 13, 37-39% more on NCLT
+  (1,024), 2.1 and 1.8 times as many at 512.** One network, no fine-tuning; the gain is larger on KITTI than on NCLT.
+- **It does so by choosing triples of near, compact landmark groups** (permutation check on held-out queries: the
+  relative map reads, the mean range, the bearing and the height steps matter most; the logistic regression chose mean
+  range first). These triples sit in crowded parts of the descriptor space: 5-6 times the map reads and 7 times the
+  candidates of the present rule on KITTI 13, 1.7-2.1 times on NCLT.
+- **The present rule is close to the cheapest rule already:** the long-span triples read few map entries (rarity rule
+  -50% reads on k13 at the same found-again count). The rarity rule alone does not find more.
+- The cost term trades the two: at 1.0 the network keeps the reads of the present rule (k13 -10%, n0526 +10%) with
+  +14% (k13) and +22% (n0526) found-again triples.
