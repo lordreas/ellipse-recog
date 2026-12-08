@@ -64,7 +64,7 @@ def main():
                           mirrored=kinds.get('mirrored', 0) + kinds.get('mirrored_new', 0),
                           repeated=kinds.get('repeated', 0))
             elif core == 'm300':
-                kt = dict(total=300.0, unique=100.0, mirrored=200.0, repeated=0.0)
+                kt = dict(total=300.0, unique=100.0, mirrored=100.0, repeated=100.0)   # mirrored copies twice
             elif core == 'own':
                 kt = dict(total=0.0, unique=0.0, mirrored=0.0, repeated=0.0)
             else:

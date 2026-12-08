@@ -936,3 +936,44 @@ of descriptor); each sub-cell is read once per query (the GPU reads a sub-cell o
 The table on disk is about 500 times slower than in GPU memory, and in host memory about 80 times slower (the gather
 of 8.3 M scattered entries on the processor dominates; the copy of 266 MB takes about 10 ms). The touched sub-cells
 are spread over the whole table, so a cache of the table does not help a single query; only a smaller table does.
+
+
+## 13. Map-size run of the final design (task 5)
+
+Final design: the sub-cell index (edge r = 0.8 m, 32 sub-cells per cell), the quota table of 256 entries per sub-cell
+without stored descriptors (section 12), the decision by rule A (tail model of the best count and of the lead from the
+map-only runs of the own map, `bench.py nullstat --design q256`; level 1e-3 on both). The frozen pair (theta, delta) of
+the set is printed beside it. Found = within 2 m and 5 deg; wrong = beyond 15 m; near = between. Form 1: answers on the
+positives (a map entry within 5 m), right by place (5 m) / by pose, (W) = wrong answers on positives. Chain time = landmark
+extraction of the query scan (front-end, GPU) + engine call (lookup, fits, votes, decision), median and 90th percentile
+of 400 queries under the exclusive GPU lock; the scan read from disk is not included. GPU = memory of the loaded map.
+
+### 13.1 Development query sets (k13, n0526; 1,000 queries each)
+
+The maps of the earlier sections: unique distractor km of the old study plan; the 300 km map is the 100 km map plus
+the mirrored copies of its parts, twice (100 km mirrored, 100 km repeated mirrored copies).
+
+| set | step | km total / unique / mirrored / repeated | entries stored | rule A: found / near / wrong / distractor | pair: found / near / wrong / distractor | form 1, rule A: place / pose (W) of positives | out-of-map answers (rule A / pair) | ms chain median / p90 (front-end + engine) | GPU GB |
+|---|---|---|---|---|---|---|---|---|---|
+| k13 | own | 1.2 / 1.2 / 0 / 0 | 1.0 M | 444 / 0 / 0 / 0 | 444 / 0 / 0 / 0 | 389 / 389 (0) of 390 | | 9.8 / 11.0 (4.1 + 5.8) | 0.02 |
+| k13 | 10 | 11 / 11 / 0 / 0 | 5.8 M | 429 / 0 / 0 / 0 | 432 / 0 / 0 / 0 | 389 / 389 (0) of 390 | | 12.4 / 14.4 (4.0 + 8.3) | 0.37 |
+| k13 | 30 | 31 / 31 / 0 / 0 | 14.3 M | 425 / 0 / 0 / 0 | 428 / 0 / 1 / 0 | 388 / 388 (0) of 390 | | 14.6 / 16.8 (4.0 + 10.7) | 0.28 |
+| k13 | 100 | 101 / 101 / 0 / 0 | 34.5 M | 418 / 0 / 0 / 0 | 420 / 0 / 2 / 0 | 387 / 387 (0) of 390 | | 17.1 / 18.9 (4.0 + 13.2) | 0.68 |
+| k13 | x10 / x30 / x100 | 10 / 30 / 100 unique | 5.3 / 13.9 / 34.2 M | | | | 0 / 0, 0 / 0, 0 / 0 | | |
+| n0526 | own | 7.5 / 7.5 / 0 / 0 | 3.6 M | 778 / 0 / 0 / 0 | 790 / 2 / 0 / 0 | 749 / 749 (0) of 901 | | 46.4 / 72.5 (36.0 + 9.9) | 0.08 |
+| n0526 | 10 | 18 / 18 / 0 / 0 | 8.9 M | 758 / 0 / 0 / 0 | 770 / 1 / 0 / 0 | 730 / 730 (0) of 901 | | 49.1 / 73.8 (37.3 + 12.1) | 0.82 |
+| n0526 | 30 | 38 / 38 / 0 / 0 | 19.8 M | 736 / 0 / 0 / 0 | 740 / 0 / 0 / 0 | 706 / 706 (0) of 901 | | 48.4 / 69.5 (34.0 + 14.2) | 0.39 |
+| n0526 | 100 | 108 / 108 / 0 / 0 | 46.1 M | 691 / 0 / 0 / 0 | 701 / 0 / 0 / 0 | 662 / 662 (0) of 901 | | 50.3 / 71.7 (34.0 + 15.9) | 0.91 |
+| n0526 | 300 | 308 / 108 / 100 / 100 | 97.3 M | 616 / 0 / 0 / 0 | 621 / 0 / 0 / 0 | 592 / 592 (0) of 901 | | 54.6 / 77.0 (34.5 + 19.7) | 1.97 |
+| n0526 | x10 / x30 / x100 | 10 / 30 / 100 unique | 6.5 / 18.2 / 45.1 M | | | | 0 / 1, 0 / 0, 0 / 0 | | |
+
+With rule A, no query of the development sets gives a wrong or near answer at any map size, and no out-of-map run gives
+an answer. The found answers fall from 444 to 418 (k13, own map to 101 km) and from 778 to 616 (n0526, own map to 308
+km). The engine time grows from 5.8 to 13.2 ms (k13) and from 9.9 to 19.7 ms (n0526); the front-end takes 4 ms per k13
+scan and 34 to 37 ms per n0526 scan. The frozen pair finds 0 to 12 more answers but gives 3
+wrong answers (k13, 30 and 100 km) and 1 out-of-map answer (n0526, x10). GPU memory of the map: at most 2 GB to 308 km.
+The 0.37 GB at k13 10 km (more than at 30 km) is as measured; the stored table there is 0.1 GB.
+
+### 13.2 Test query sets (kitti00, dcc02, nclt0204; one run)
+
+@@T13_2@@
