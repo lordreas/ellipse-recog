@@ -326,17 +326,17 @@ def frames_acc():
             d = LE.score_rows(D, LE.load(root, 'ours_ua', s, 'lc', 'main'))
             f = U._frame_rows(d, LE.classes(d), 'lc', float(d['R'].iloc[0]))
             f['mkey'] = [bk.get(int(b)) for b in d['block']]
-            f['seq'] = s
+            f['seq'], f['frame'] = s, list(d['frame'])
             parts.append(f)
             c = LE.score_rows(D, LE.control_run(D, root, 'ours_ua', s), 'main')
             f = U._frame_rows(c, LE.classes(c), 'control')
             f['mkey'] = [last_key(D, mq) for mq in c['map']] if name == 'kitti' else [f'ours_u_{mq}' for mq in c['map']]
-            f['seq'] = s
+            f['seq'], f['frame'] = s, list(c['frame'])
             parts.append(f)
         if name == 'mulran':
             d = XE.score_rows(D, XE.load(X.out_root('mulran'), 'ours_ua', 'Riverside03', 'own'))
             f = U._frame_rows(d, XE.classes(d, None), 'xs')
-            f['mkey'], f['seq'] = 'ours_u_Riverside01', 'Riverside03'
+            f['mkey'], f['seq'], f['frame'] = 'ours_u_Riverside01', 'Riverside03', list(d['frame'])
             parts.append(f)
         out[name] = pd.concat(parts, ignore_index=True)
     D = Dm.dataset('nclt')
@@ -346,7 +346,7 @@ def frames_acc():
             d = XE.score_rows(D, XE.load(X.out_root('nclt'), 'ours_ua', s, kind))
             f = U._frame_rows(d, XE.classes(d, None), 'xs' if kind == 'own' else 'control')
             f['mkey'] = 'lm_test2' if kind == 'own' else 'control_kitti00_lm_test2'
-            f['seq'] = s
+            f['seq'], f['frame'] = s, list(d['frame'])
             parts.append(f)
     out['nclt'] = pd.concat(parts, ignore_index=True)
     for f in out.values():
