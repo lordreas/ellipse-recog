@@ -20,7 +20,9 @@ BASE=member=65536+ccap=256
 variants() {   # all variants of the tokens at both budgets
   local out=() t
   IFS=',' read -ra toks <<< "$1"
-  for t in "${toks[@]}"; do out+=("$BASE+$t" "$BASE+$t+qcap=512"); done
+  for t in "${toks[@]}"; do
+    if [ "$t" = off ]; then out+=("$BASE" "$BASE+qcap=512"); else out+=("$BASE+$t" "$BASE+$t+qcap=512"); fi
+  done
   (IFS=','; echo "${out[*]}")
 }
 job() {   # lock mode, log name, bench arguments...

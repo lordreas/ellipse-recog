@@ -20,6 +20,7 @@ SEL = B.Dm.MAIN / 'data' / 'work' / 'demos' / 'selector'
 BASE = 'member=65536+ccap=256'
 RULES = [('present rule (span)', 'sel=span'), ('rarity rule', 'sel=rare'), ('logistic regression', 'sel=lr'),
          ('MLP, geometry', 'sel=mlp_g'), ('MLP, geometry + map reads', 'sel=mlp_gr'),
+         ('MLP, geometry + map reads, cost term 0.5', 'sel=mlp_gr@0.5'),
          ('MLP, geometry + map reads, cost term 1.0', 'sel=mlp_gr@1')]
 STEPS = {'k13': ('own', '100', 'x100'), 'n0526': ('own', '100', 'm300', 'x100')}
 KM = {'own': 'own map', '100': '100 km', 'm300': '300 km', 'x100': 'x100 (out of map)'}
@@ -136,6 +137,34 @@ def main():
     for r in recs:
         if 'ms_ex' in r:
             print(f"- {r['qset']} {r['step']} {r['variant']}: {r['ms_ex'][0]:.1f} / {r['ms_ex'][1]:.1f}")
+    print('\n### Recall and precision, rule A (recall = found / 1,000 queries; precision = found / answers; '
+          'change of found against the present rule at the same budget)\n')
+    for qs, steps in STEPS.items():
+        ins = [s for s in steps if not s.startswith('x')]
+        print(f'\n{qs}\n')
+        print('| budget | rule | ' + ' | '.join(f'{KM[s]}: recall, precision (found vs present)' for s in ins) +
+              ' | out-of-map answers (x100) |')
+        print('|' + '---|' * (3 + len(ins)))
+        for budget in (1024, 512):
+            base = {s: next((x for x in recs if x['qset'] == qs and x['step'] == s and x['budget'] == budget
+                             and x['rule'] == RULES[0][0] and 'ruleA' in x), None) for s in ins}
+            for rname, sel in RULES:
+                cells = []
+                for st in steps:
+                    r = next((x for x in recs if x['qset'] == qs and x['step'] == st and x['budget'] == budget
+                              and x['rule'] == rname and 'ruleA' in x), None)
+                    if r is None:
+                        cells.append('-')
+                        continue
+                    c = r['ruleA']
+                    if st.startswith('x'):
+                        cells.append(str(c['answers']))
+                        continue
+                    ans = c['found'] + c['near'] + c['wrong'] + c['distractor']
+                    b = base[st]['ruleA']['found'] if base.get(st) else None
+                    d = '' if b is None else f' ({c["found"] - b:+d})'
+                    cells.append(f"{c['found'] / r['n']:.3f}, {c['found'] / max(ans, 1):.3f}{d}")
+                print(f'| {budget} | {rname} | ' + ' | '.join(cells) + ' |')
 
 
 if __name__ == '__main__':
