@@ -516,6 +516,7 @@ answers). The bench rows carry the statistics option (one extra kernel, 0.3 ms).
 | `methods/ours_gpu.py` | `scale_anytime` (steps of the options, stop at theta / delta of the count rule); `lm_tag` per query for the type options. | not set: `_localize_vote` = the reference path |
 | `gpu/lmrule_kernels.py` | `LmGrid` keeps the occupied cells only (kernel `lm_near_sparse`) when the dense table would exceed 2^26 cells. | exact: the same results (checked); small maps keep the dense table |
 | `gpu/layout_cache.py`, `gpu/lookup_inplace.py`, `gpu/backend_tri.py` (section 11) | **Change of the lookup structure (layout of the hash table), not of the descriptor or the radius:** `build_layout_sub` writes the entries of every lookup cell sorted by sub-cell (edge r, 32 per cell), the sub-cell starts, the original row of every entry and, optionally, the float32 descriptors in the layout order (form `subf32`); `InplaceGrid.from_cache_sub` loads it; the triple back-end uses it for the lookup options `inplace:sub=1` (fmt `none` or `f32`) when a layout file can be written (before, `sub=1` built the same grid in memory at every load). In the kernel, `ccap` / `cskip` now also act per sub-cell when `sub=1`; new kernel `ip_occ_sub`. | not used unless the lookup option `sub=1` is set; candidates equal to the plain lookup without a cap (unit test `test_sub_layout_file_same_candidates`, and 1,000 of 1,000 answers on the k13 own map) |
+| `gpu/layout_cache.py` (`build_layout_quota`, `quota_keep`), `gpu/lookup_inplace.py`, `gpu/backend_tri.py` (section 12) | **Change of the lookup structure:** the sub-cell layout with a fixed quota per sub-cell (lookup options `quota=K`, `qmode=even|first`): only the entries that the kernel reads with `ccap = K` are stored ('even'), or the first K of the stored order ('first'); built in chunks from one engine cache or from the parts of a joint map (no whole table in memory); a thin engine cache (map objects only) for joint maps built from parts; the back-end takes the number of map triples from the layout when the cache holds none. Stored descriptors also in 16 bits (`fmt=f16`, the radius test changes), computed on the GPU in chunks. | not used unless `quota` / `fmt=f16` are set; the quota table gives the answers of the full sub-cell table read with `ccap = K` (unit test with many chunks; 1,000 of 1,000 queries equal on k13 own / 100 km / x100 and n0526 own / 100 km / 300 km / x100; joint map built from the parts equal to the union cache at 100 km) |
 
 The tuple hash itself (descriptor, ordering rule, map triples, stop list) is not changed. Known limit of `ccap`: the twin
 mask of an ordering (S2) tests an earlier ordering of the same query triple against the same map triple without the
@@ -808,3 +809,44 @@ Status and reading:
 - **GPU memory of the map:** sub-cell rows 3.2 GB (k13 100 km), 4.5 GB (n0526 100 km), 13.1 GB (n0526 300 km), against
   1.1, 1.6 and 4.6 GB for D1 (stored descriptors: 36 against 12 bytes per map triple).
 
+
+## 12. Fixed quota table, build in chunks, lower-memory forms, table on disk (2026-12-08; development query sets)
+
+Branch `work/scale` (from `devel`). First check: on `devel` the sub-cell design with 256 per sub-cell gives the stored
+answers and counts of section 11 (k13 and n0526 own maps: 1,000 of 1,000 queries equal in every answer, score and
+count).
+
+### 12.1 Fixed quota table (task 1)
+
+The bounded read takes the same entries of a sub-cell for every query: with `ccap = 256` the kernel reads the entries
+floor(i n / 256), i < 256, of a sub-cell with n > 256 entries. The quota table stores only these entries
+(`layout_cache.build_layout_quota`, lookup option `quota=256`); the lookup then reads every stored entry. The option
+`qmode=first` keeps the first 256 entries of the stored order instead (for an order by landmark stability; not run
+here). Result: the same candidates and answers as the present form at every step (table of 12.3: identical rows; the
+comparison of every answer, score, vote and count gave 0 differences on k13 own / 100 km / x100 and n0526 own / 100
+km / 300 km / x100). The quota table keeps 91% (k13 own), 79% (n0526 own), 40% / 38% (100 km) and 28% (300 km) of the
+map triples.
+
+@@T12_1@@
+
+### 12.2 Table build in chunks (task 2)
+
+`build_layout_quota` builds the table from a list of blocks (an engine cache, or the parts of a joint map with their
+object offsets and mirror flags) in four passes over chunks of 4 M triples: (1) minimum and maximum of the float32
+descriptors (the grid origin and key width), (2) entries per sub-cell, (3) the kept entries of each chunk (place in the
+sub-cell = entries of earlier chunks + rank in the chunk, so the selection is that of the whole table) to a temporary
+file, (4) the kept entries sorted by (sub-cell, map row) in buckets of about 16 M entries and written. The full table
+never exists: host memory is one chunk, the counts of the sub-cells (16 bytes per occupied sub-cell) and one bucket. A
+joint map is built from the parts directly (`bench.py joint`): the joint landmark map, a thin engine cache (map objects
+only, no union cache of the triples) and the quota table. Check: the 100 km map built from its 24 parts gives 1,000 of
+1,000 answers equal to the map built from the union cache.
+
+@@T12_2@@
+
+### 12.3 Lower-memory forms (task 3)
+
+@@T12_3@@
+
+### 12.4 Table on disk or in host memory (task 4)
+
+@@T12_4@@
