@@ -37,6 +37,7 @@ def cmd_sc(a):
     for name, mir in zip(names(a.seq)[:2], (False, True)):
         wd = MS.OUT / 'parts' / 'sc' / name
         if not (wd / 'sc.npy').exists():
+            F.on_t9(wd)
             t0 = time.perf_counter()
             tm.part(wd, D, a.seq, np.arange(D.n(a.seq)), mir, 'av2')
             print(f'sc {name}: {time.perf_counter() - t0:.0f} s', flush=True)
@@ -49,7 +50,7 @@ def cmd_bev(a):
         wd = MS.OUT / 'parts' / 'bevplace' / name
         if (wd / '.done').exists():
             continue
-        wd.mkdir(parents=True, exist_ok=True)
+        F.on_t9(wd)
         t0 = time.perf_counter()
         n = D.n(a.seq)
         G = np.lib.format.open_memmap(wd / 'G.tmp.npy', 'w+', np.float32, (n, 8192))

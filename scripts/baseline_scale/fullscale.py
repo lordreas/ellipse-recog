@@ -175,6 +175,23 @@ def joint_poses(blocks):
 
 
 # ---- parts -------------------------------------------------------------------------------------------------------
+T9 = Path('/media/leonard/T9/ellipse-recog/work/baseline_scale/parts')
+
+
+def on_t9(wd):
+    """A new part folder lives on the T9 drive (disk budget of 2026-12-08); the part path is a link to it."""
+    if wd.exists() or wd.is_symlink():
+        return wd
+    import shutil
+    free = shutil.disk_usage('/media/leonard/T9').free / 1e9
+    if free < 25:
+        raise SystemExit(f'T9 has {free:.0f} GB free (floor 20 GB): stop')
+    tgt = T9 / wd.parent.name / wd.name
+    tgt.mkdir(parents=True, exist_ok=True)
+    wd.parent.mkdir(parents=True, exist_ok=True)
+    wd.symlink_to(tgt, target_is_directory=True)
+    return wd
+
 def derive(method, wd, b):
     """A part of a subset of a sequence's 2 m keyframes, written from the rows of the full part (no new descriptor).
     False if the full part is not on disk."""
@@ -284,6 +301,7 @@ def cmd_parts(a):
             continue
         if a.derive_only:
             continue
+        on_t9(wd)
         tm = tm or MS.table_method(a.method)
         if a.method == 'bevplace' and len(b['frames']) > 4000:
             bev_part_stream(tm, wd, Pa.source(b['data']), b['seq'], b['frames'], b.get('mirror', False))

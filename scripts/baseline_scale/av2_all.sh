@@ -10,15 +10,16 @@ logd="$main/data/work/demos/baseline_scale/logs"; mkdir -p "$logd"
 cd "$here"
 py="$main/.venv/bin/python"
 run() { nice -n 5 "$main/scripts/tools/mem_run.sh" 10 env -u PYTHONPATH WORK_ROOT=/home/leonard/git/ellipse-recog/data/work OMP_NUM_THREADS=1 "$@"; }
-seqs=$(ls "$main/data/work/demos/baseline_scale/av2/seq" | sed 's/.npz//')
+seqs=$(ls "$main/data/work/demos/baseline_scale/av2/seq" | sed 's/.npz//' | while read x; do
+  grep -q " $x done$" "$logd/av2_all.log" 2>/dev/null || echo "$x"; done)          # sequences not done yet
 fetch() { run CUDA_VISIBLE_DEVICES= "$py" av2.py fetch --seq "$1" --threads 48 >> "$logd/av2_fetch.log" 2>&1; }
 prev=""
 for s in $seqs; do
   if [ -n "$prev" ]; then wait "$fpid"; else fetch "$s"; fi
   nxt=$(echo "$seqs" | grep -A1 -x "$s" | tail -n 1)
   if [ "$nxt" != "$s" ]; then fetch "$nxt" & fpid=$!; else fpid=""; fi
-  avail=$(df --output=avail -BG "$main/data" | tail -n 1 | tr -dc 0-9)
-  if [ "$avail" -lt 65 ]; then echo "$(date '+%F %T') stop: $avail GB free" >> "$logd/av2_all.log"; break; fi
+  avail=$(df --output=avail -BG /media/leonard/T9 | tail -n 1 | tr -dc 0-9); int=$(df --output=avail -BG "$main/data" | tail -n 1 | tr -dc 0-9)
+  if [ "$avail" -lt 30 ] || [ "$int" -lt 45 ]; then echo "$(date +%T) stop: T9 $avail GB, internal $int GB free" >> "$logd/av2_all.log"; break; fi
   pids=()
   run CUDA_VISIBLE_DEVICES= taskset -c 8 "$py" av2parts.py sc --seq "$s" >> "$logd/av2_parts.log" 2>&1 & pids+=($!)
   for k in 0 1 2 3; do
