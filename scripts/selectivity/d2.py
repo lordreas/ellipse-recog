@@ -36,6 +36,13 @@ DESIGNS = {'D2': (16384, True, 0.5, None), 'S1': (256, False, 0.8, SUB), 'S2': (
            'S3': (512, True, 0.8, SUB), 'S4': (1024, True, 0.8, SUB), 'S5': (2048, True, 0.8, SUB)}
 
 
+LINK = C.OUT / 'maps' / 'link'
+ORDERS = ('even', 'stabmin', 'stabsum', 'spread', 'objfirst')
+for _o in ORDERS:                                   # section 5.1: map-only orders of the sub-cell entries, no code
+    for _k in (128, 256):
+        DESIGNS[f'O_{_o}_{_k}'] = (_k, False, 0.8, SUB if _o == 'even' else f'{SUB},order={_o}')
+
+
 def variant_of(design):
     ccap, code, _, _ = DESIGNS[design]
     return f'member=65536+ccap={ccap}' + ('+code=24+ck' if code else '')
@@ -62,6 +69,8 @@ def cmd_nullstat(a):
     wd = B.own_dir(qs)
     if B.MS in wd.parents:
         wd = B.link_dir(wd, m.m.ecfg, m.m._map_select())
+    if lookup and 'order=' in lookup:              # the ordered layouts live in the linked folders of this study
+        wd = B.link_dir(wd, m.m.ecfg, m.m._map_select(), root=LINK)
     t0 = time.perf_counter()
     m.load(wd)
     be = m.m.backend
