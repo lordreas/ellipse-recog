@@ -37,17 +37,24 @@ elif [ "$1" = joint ]; then   # the joint maps only (part landmark maps extracte
 else
   J="${2:-j10,j30,j100,j316}"
   X=$(echo "$J" | sed 's/j/xj/g')
-  IN="own+${J//,/+}"
-  OUTS="${X//,/+}"
   SETS="${3:-t_kitti00,t_dcc02,t_nclt0204}"
   for q in ${SETS//,/ }; do
     [ -f "$main/data/work/demos/scale_lookup/null/${q}_q256.npz" ] || run shared "null_$q" nullstat --qset "$q" --design q256
-    run shared "joint_$q" joint --qset "$q" --steps "$J,$X" --plan "$main/data/work/demos/baseline_scale/plan_1000.json" --tmpdir /media/leonard/T9/ellipse-recog/scale_lookup_tmp
+    for st in ${J//,/ } ${X//,/ }; do      # one joint map per process (shared lock, a few minutes each)
+      run shared "joint_${q}_$st" joint --qset "$q" --steps "$st" --plan "$main/data/work/demos/baseline_scale/plan_1000.json" --tmpdir /media/leonard/T9/ellipse-recog/scale_lookup_tmp
+    done
     for st in own ${J//,/ } ${X//,/ }; do      # one process per step; a run stopped by a full GPU is started once more
       f="$main/data/work/demos/scale_lookup/runs/$q/$st/member=65536+ccap=256_fin.jsonl"
       [ -f "$f" ] || run shared "${q}_$st" run --qset "$q" --step "$st" --variants "$V" --tag _fin --lookup "$FORM"
       [ -f "$f" ] || run shared "${q}_$st" run --qset "$q" --step "$st" --variants "$V" --tag _fin --lookup "$FORM"
     done
-    run exclusive "${q}_ex" run --qset "$q" --step "$IN" --variants "$V" --tag _finex --limit 400 --frontend --lookup "$FORM"
+    for st in own ${J//,/ }; do              # timed runs: exclusive lock, one step each
+      f="$main/data/work/demos/scale_lookup/runs/$q/$st/member=65536+ccap=256_finex.jsonl"
+      [ -f "$f" ] || run exclusive "${q}_${st}_ex" run --qset "$q" --step "$st" --variants "$V" --tag _finex --limit 400 --frontend --lookup "$FORM"
+      case "$st" in j316|j1000)                # the same with stored f32 descriptors (equal answers; time against memory)
+        f="$main/data/work/demos/scale_lookup/runs/$q/$st/member=65536+ccap=256_finfex.jsonl"
+        [ -f "$f" ] || run exclusive "${q}_${st}_fex" run --qset "$q" --step "$st" --variants "$V" --tag _finfex --limit 400 --frontend --lookup "inplace:fmt=f32,sub=1,quota=256" ;;
+      esac
+    done
   done
 fi
