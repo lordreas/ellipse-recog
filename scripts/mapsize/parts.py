@@ -219,7 +219,48 @@ class DigiForests:
         return Dm.keyframes(self.poses(s), np.arange(self.n(s)), step)
 
 
-SRC = {'boreas': Boreas, 'wildplaces': WildPlaces, 'spires': Spires, 'digiforests': DigiForests}
+class Av2:
+    """Argoverse 2 LiDAR (docs/baseline_scale.md section 4; scripts/baseline_scale/av2.py): a sequence = a batch of
+    selected logs of one city (av2/seq/<seq>.npz: log, stamp, pose city <- sensor, step, up-lidar shift). The scan is
+    the sweep of both 32-beam scanners in the ego frame, shifted to the up-lidar origin (z up), points beyond 2 m;
+    the raw sweeps exist only while the parts of the batch are written (av2/raw/<seq>)."""
+    name = 'av2'
+    ROOT = Dm.MAIN / 'data' / 'work' / 'demos' / 'baseline_scale' / 'av2'
+
+    @property
+    def SEQS(self):
+        return tuple(sorted(p.stem for p in (self.ROOT / 'seq').glob('*.npz')))
+
+    @functools.lru_cache(maxsize=None)
+    def frames(self, s):
+        return dict(np.load(self.ROOT / 'seq' / f'{s}.npz'))
+
+    def n(self, s):
+        return len(self.frames(s)['stamp'])
+
+    def scan(self, s, i):
+        import pyarrow.feather as pf
+        f = self.frames(s)
+        log = str(f['log'][i]).rstrip('/').split('/')[-1]
+        t = pf.read_table(self.ROOT / 'raw' / s / f'{log}_{int(f["stamp"][i])}.feather', columns=['x', 'y', 'z'])
+        p = np.c_[t['x'].to_numpy(), t['y'].to_numpy(), t['z'].to_numpy()].astype(np.float64) - f['shift'][i]
+        return p[np.linalg.norm(p[:, :2], axis=1) > 2.0].astype(np.float32)
+
+    def uid(self, s, i):
+        f = self.frames(s)
+        return f'av2_{str(f["log"][i]).rstrip("/").split("/")[-1]}_{int(f["stamp"][i])}'
+
+    def poses(self, s):
+        return self.frames(s)['T']
+
+    def times(self, s):
+        return self.frames(s)['stamp'] / 1e9
+
+    def sampled(self, s, step=1.0):
+        return np.arange(self.n(s))
+
+
+SRC = {'boreas': Boreas, 'wildplaces': WildPlaces, 'spires': Spires, 'digiforests': DigiForests, 'av2': Av2}
 
 
 @functools.lru_cache(maxsize=None)
@@ -235,4 +276,4 @@ def sequences(name: str) -> tuple:
     if name == 'nclt':
         return ('2012-01-15', '2012-02-04', '2012-03-17', '2012-05-26', '2012-06-15', '2012-08-20', '2012-09-28',
                 '2012-11-16', '2013-02-23', '2013-04-05')
-    return SRC[name].SEQS
+    return SRC[name]().SEQS if name == 'av2' else SRC[name].SEQS

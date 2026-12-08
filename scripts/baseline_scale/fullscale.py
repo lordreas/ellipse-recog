@@ -51,7 +51,9 @@ QSETS = {'kitti00': ('kitti', '00', '00', 'kitti00', 'own_kitti00_1.0'),
          'nclt0204': ('nclt', '2012-02-04', '2012-01-15', 'nclt0204', 'own_nclt0204_1.0'),
          'nclt0317': ('nclt', '2012-03-17', '2012-01-15', 'nclt0204', 'own_nclt0204_1.0')}
 KSPLIT = {'kitti00': 3000, 'kitti05': 1000}
-STEPS = ('own', '10', '30', '100', '300', 'full')
+PLAN = os.environ.get('BS_PLAN', 'plan_full.json')     # plan_1000.json: docs/baseline_scale.md section 4
+STEPS = ('own', '10', '30', '100', '316', '1000') if PLAN == 'plan_1000.json' else ('own', '10', '30', '100', '300', 'full')
+RUNS = 'runs1000' if PLAN == 'plan_1000.json' else 'runs'
 THR_KEY = {'kitti00': 'kitti00', 'kitti05': 'kitti00', 'dcc02': 'dcc02', 'nclt0204': 'nclt0204', 'nclt0317': 'nclt0204'}
 N_Q = 1000
 
@@ -133,23 +135,32 @@ def cmd_plan(a):
 
 
 def layout(q, row):
-    """Blocks in entry order (own map first, then the parts of step full) and the entry count of every step."""
-    plan = json.loads((OUT / 'plan_full.json').read_text())[f'{QSETS[q][3]}/{row}']
+    """Blocks in entry order (own map first, then the parts of the largest step) and the entry count of every step.
+    A mirrored part (plan_1000) is computed from the mirrored scans; its poses are M P M, then placed."""
+    plan = json.loads((OUT / PLAN).read_text())[f'{QSETS[q][3]}/{row}']
     data, _, mseq = QSETS[q][:3]
-    blocks = [dict(data=data, seq=mseq, frames=own_frames(q), G=np.eye(4), name=QSETS[q][4], km=0.0)]
+    blocks = [dict(data=data, seq=mseq, frames=own_frames(q), G=np.eye(4), name=QSETS[q][4], km=0.0, mirror=False)]
     for p in plan['parts']:
-        kf = kf2(p['data'], p['seq'])
-        blocks.append(dict(data=p['data'], seq=p['seq'], frames=kf, G=MS._place(dict(G=MS.G_of(p), mirror=False)),
-                           name=MS.part_name(p, kf), km=p['km']))
+        full = dict(p)
+        full.pop('take_km', None)
+        kf = MS.part_frames(full) if p.get('frames_file') else kf2(p['data'], p['seq'])
+        blocks.append(dict(data=p['data'], seq=p['seq'], frames=kf, G=MS._place(dict(G=MS.G_of(p), mirror=p['mirror'])),
+                           name=MS.part_name(p, kf), km=p['km'], mirror=bool(p['mirror'])))
+        if p.get('frames_file'):                     # rows of the full part (study layout) that hold these frames
+            kfull = kf2(p['data'], p['seq'])
+            blocks[-1]['src'] = (MS.part_name(dict(p, kind_frames='', mirror=False), kfull), kfull)
     n_own = len(blocks[0]['frames'])
     steps = {'own': dict(E=0, km=0.0, parts=0)}
     for st in STEPS[1:]:
+        if st not in plan['steps']:
+            continue
         sp = plan['steps'][st]
         E = 0
         for k, p in enumerate(sp):
             assert p['seq'] == blocks[k + 1]['seq'] and p['data'] == blocks[k + 1]['data']
             E += len(MS.part_frames(p)) if p['take_km'] < p['km'] - 1e-9 else len(blocks[k + 1]['frames'])
-        steps[st] = dict(E=int(E), km=float(sum(p['take_km'] for p in sp)), parts=len(sp))
+        steps[st] = dict(E=int(E), km=float(sum(p['take_km'] for p in sp)), parts=len(sp),
+                         km_by_kind=plan.get('km_by_kind', {}).get(st))
     return blocks, n_own, steps, plan['own_box']
 
 
@@ -157,12 +168,43 @@ def joint_poses(blocks):
     out = []
     for b in blocks:
         P = Pa.source(b['data']).poses(b['seq'])[b['frames']]
+        if b.get('mirror'):
+            P = MS.MIRROR @ P @ MS.MIRROR
         out.append(np.einsum('ij,kjl->kil', b['G'], P))
     return np.concatenate(out)
 
 
 # ---- parts -------------------------------------------------------------------------------------------------------
-def bev_part_stream(tm, wd, D, s, frames):
+def derive(method, wd, b):
+    """A part of a subset of a sequence's 2 m keyframes, written from the rows of the full part (no new descriptor).
+    False if the full part is not on disk."""
+    name, kfull = b['src']
+    src = MS.OUT / 'parts' / method / name
+    if not ((src / 'sc.npy').exists() if method == 'sc' else (src / '.done').exists()):
+        return False
+    idx = np.searchsorted(kfull, b['frames'])
+    assert (kfull[idx] == b['frames']).all()
+    wd.mkdir(parents=True, exist_ok=True)
+    if method == 'sc':
+        np.save(wd / 'sc.npy', np.load(src / 'sc.npy', mmap_mode='r')[idx])
+        return True
+    np.save(wd / 'G.npy', np.load(src / 'G.npy', mmap_mode='r')[idx])
+    off = np.load(src / 'off.npy')
+    sl = [np.arange(off[i], off[i + 1]) for i in idx]
+    rows = np.concatenate(sl) if sl else np.zeros(0, int)
+    for f in ('kp', 'desc'):
+        a = np.load(src / f'{f}.npy', mmap_mode='r')
+        out = np.lib.format.open_memmap(wd / f'{f}.npy', 'w+', a.dtype, (len(rows),) + a.shape[1:])
+        for c0 in range(0, len(rows), 1 << 20):
+            out[c0:c0 + (1 << 20)] = a[rows[c0:c0 + (1 << 20)]]
+        out.flush()
+        del out
+    np.save(wd / 'off.npy', np.r_[0, np.cumsum([len(x) for x in sl])].astype(np.int64))
+    (wd / '.done').write_text('ok')
+    return True
+
+
+def bev_part_stream(tm, wd, D, s, frames, mirror=False):
     """The files of MS.TableBEV.part for a long part, written as they come (the study's version holds the whole part
     in memory: killed by the 10 GB rule at 19,390 entries). Same values, same file layout."""
     import torch
@@ -171,7 +213,7 @@ def bev_part_stream(tm, wd, D, s, frames):
     fk, fd = open(wd / 'kp.raw', 'wb'), open(wd / 'desc.raw', 'wb')
     off, pend, row = [0], [], 0
     for k, i in enumerate(frames):
-        pend.append(tm.front(D.scan(s, int(i))))
+        pend.append(tm.front(MS.scan_of(D, s, int(i), mirror)))
         if len(pend) == 4 or k == len(frames) - 1:
             g, local = tm.bp.describe([im for im, _ in pend], tm.bp.WEIGHTS)
             for j, (_, kp) in enumerate(pend):
@@ -202,10 +244,10 @@ def bev_part_stream(tm, wd, D, s, frames):
 
 
 def cmd_parts(a):
-    plans = json.loads((OUT / 'plan_full.json').read_text())
+    plans = json.loads((OUT / PLAN).read_text())
     todo, seen = [], set()
     for q in QSETS:
-        for row in ('all', 'car'):
+        for row in (('all',) if PLAN == 'plan_1000.json' else ('all', 'car')):
             if a.only and f'{QSETS[q][3]}/{row}' != a.only:
                 continue
             blocks, _, _, _ = layout(q, row)
@@ -213,7 +255,7 @@ def cmd_parts(a):
                 if b['name'] not in seen:
                     seen.add(b['name'])
                     todo.append(b)
-    tm = MS.table_method(a.method)
+    tm = None
     k_done = 0
     for k, b in enumerate(todo):
         wd = MS.OUT / 'parts' / a.method / b['name']
@@ -225,14 +267,51 @@ def cmd_parts(a):
             return
         k_done += 1
         t0 = time.perf_counter()
+        if b.get('src') and not b['mirror'] and derive(a.method, wd, b):
+            print(f'{k + 1}/{len(todo)} {b["name"]}: {len(b["frames"])} entries, rows of {b["src"][0]}', flush=True)
+            continue
+        if a.derive_only:
+            continue
+        tm = tm or MS.table_method(a.method)
         if a.method == 'bevplace' and len(b['frames']) > 4000:
-            bev_part_stream(tm, wd, Pa.source(b['data']), b['seq'], b['frames'])
+            bev_part_stream(tm, wd, Pa.source(b['data']), b['seq'], b['frames'], b.get('mirror', False))
         else:
-            tm.part(wd, Pa.source(b['data']), b['seq'], b['frames'], False, b['data'])
+            tm.part(wd, Pa.source(b['data']), b['seq'], b['frames'], b.get('mirror', False), b['data'])
         print(f'{k + 1}/{len(todo)} {b["name"]}: {len(b["frames"])} entries, {time.perf_counter() - t0:.0f} s',
               flush=True)
     print('parts done', a.method, len(todo), flush=True)
     del plans
+
+
+def cmd_ours_parts(a):
+    """Landmark parts of ours (U, the sensor values of the query's data set) for every non-mirrored part of the plan, in
+    the layout of the map-size study and the size bench (mapsize/parts/ours_u_<data>/<uname>/map with its engine cache).
+    Mirrored parts reuse them (scale_lookup union2). Extraction through U's landmark cache (cached frames are not
+    extracted again)."""
+    sys.path.insert(0, str(HERE.parent / 'lidar_benchmarks'))
+    import lc as L
+    from ellipse_recog.methods.ours_engine import build_engine, engine_cache_path
+    data_q = QSETS[a.qset][0]
+    pre = f'ours_u_{data_q}'
+    m = L.unified('ours_u', data_q)
+    ecfg, sel = m.m.ecfg, m.m._map_select()
+    blocks, _, _, _ = layout(a.qset, 'all')
+    n = 0
+    for b in blocks[1:]:
+        if b['mirror'] or (a.only and a.only not in b['name']):
+            continue
+        wd = MS.OUT / 'parts' / pre / MS.uname(pre, b['name']) / 'map'
+        t0 = time.perf_counter()
+        if not (wd / '.built').exists():
+            m.build(Pa.source(b['data']), b['seq'], b['frames'], wd)
+        if not engine_cache_path(wd, ecfg, sel).exists():
+            build_engine(wd, ecfg, sel, gpu=False)
+            n += 1
+            print(f'{pre} {b["name"]}: {len(b["frames"])} keyframes, {time.perf_counter() - t0:.0f} s', flush=True)
+        if a.max and n >= a.max:
+            print('more parts left', flush=True)
+            return
+    print('ours parts done', pre, flush=True)
 
 
 # ---- methods: describe once, search on an entry range ----------------------------------------------------------
@@ -398,7 +477,7 @@ def peak_host_gb():
 
 
 def cmd_run(a):
-    out = OUT / 'runs' / f'{a.qset}_{a.row}_{a.method}{"_dry" if a.limit else ""}.jsonl'
+    out = OUT / RUNS / f'{a.qset}_{a.row}_{a.method}{"_dry" if a.limit else ""}.jsonl'
     if out.exists() and not a.force:
         print(f'{out} exists')
         return
@@ -503,7 +582,7 @@ def cmd_run(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['plan', 'parts', 'run', 'report'])
+    ap.add_argument('cmd', choices=['plan', 'parts', 'run', 'report', 'ours_parts'])
     ap.add_argument('--qset', default='kitti00')
     ap.add_argument('--row', default='all')
     ap.add_argument('--method', default='bevplace')
@@ -511,13 +590,14 @@ def main():
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--max', type=int, default=0)
     ap.add_argument('--skip', default='')
+    ap.add_argument('--derive-only', action='store_true')
     ap.add_argument('--force', action='store_true')
     a = ap.parse_args()
     if a.cmd == 'report':
         import report
         report.main()
         return
-    {'plan': cmd_plan, 'parts': cmd_parts, 'run': cmd_run}[a.cmd](a)
+    {'plan': cmd_plan, 'parts': cmd_parts, 'run': cmd_run, 'ours_parts': cmd_ours_parts}[a.cmd](a)
 
 
 if __name__ == '__main__':
