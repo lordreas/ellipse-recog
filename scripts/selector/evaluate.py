@@ -19,7 +19,8 @@ B, MN = TE.B, TE.MN
 SEL = B.Dm.MAIN / 'data' / 'work' / 'demos' / 'selector'
 BASE = 'member=65536+ccap=256'
 RULES = [('present rule (span)', 'sel=span'), ('rarity rule', 'sel=rare'), ('logistic regression', 'sel=lr'),
-         ('MLP, geometry', 'sel=mlp_g'), ('MLP, geometry + map reads', 'sel=mlp_gr')]
+         ('MLP, geometry', 'sel=mlp_g'), ('MLP, geometry + map reads', 'sel=mlp_gr'),
+         ('MLP, geometry + map reads, cost term 1.0', 'sel=mlp_gr@1')]
 STEPS = {'k13': ('own', '100', 'x100'), 'n0526': ('own', '100', 'm300', 'x100')}
 KM = {'own': 'own map', '100': '100 km', 'm300': '300 km', 'x100': 'x100 (out of map)'}
 
