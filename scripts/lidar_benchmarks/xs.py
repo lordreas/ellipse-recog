@@ -239,6 +239,8 @@ def run(a):
         q = D.sampled(qseq)
         if a.control or a.method == 'kiss_cpp':          # KISS-Matcher: every 10th query (protocol)
             q = q[::10]
+        if a.sample:                                       # timing runs: evenly spread queries (off by default)
+            q = q[np.linspace(0, len(q) - 1, min(a.sample, len(q))).astype(int)]
         if a.method in ('std', 'btc'):
             qpaths[qseq] = dict(zip(q.tolist(), kf_clouds_at(D, kf_root(a.data), qseq, q)))
         load0 = os.getloadavg()
@@ -274,6 +276,7 @@ def main():
     ap.add_argument('--map', default='')
     ap.add_argument('--control', action='store_true')
     ap.add_argument('--tag', default='')
+    ap.add_argument('--sample', type=int, default=0, help='timing runs: this many evenly spread queries per sequence')
     run(ap.parse_args())
 
 
