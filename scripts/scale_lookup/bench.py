@@ -37,6 +37,10 @@ import parts as Pa  # noqa: E402
 
 MS = Dm.MAIN / 'data' / 'work' / 'demos' / 'mapsize'
 OUT = Dm.MAIN / 'data' / 'work' / 'demos' / 'scale_lookup'
+# folder of the linked maps of other studies (layout files of other radii or orders are written there); another study
+# can keep its own (docs/selector.md: SL_LINK_ROOT = the selector's folder)
+LINK = Path(os.environ.get('SL_LINK_ROOT', str(OUT / 'maps' / 'link')))
+SELMODELS = Dm.MAIN / 'data' / 'work' / 'demos' / 'selector' / 'models'    # option query_select (docs/selector.md)
 N_Q = 1000
 QSETS = {
     'k13': dict(data='kitti', qseq='13', mseq='13', pair='ours_u/kitti', plan='kitti00/all', study='kitti00'),
@@ -135,6 +139,9 @@ def variant(name: str) -> dict:
             v.setdefault('attr', {})['kernel'] = True
         elif k == 'type':                       # option attr_filter: the same landmark type in each pair
             v.setdefault('attr', {})['type'] = True
+        elif k == 'sel':                        # option query_select (docs/selector.md): span, rare or a model file
+            v['extra']['query_select'] = dict(rule=val) if val in ('span', 'rare') else \
+                dict(rule='model', model=str(SELMODELS / f'{val}.npz'))
         else:
             raise ValueError(f'unknown variant key {k!r} in {name!r}')
     return v
@@ -590,7 +597,7 @@ def link_dir(wd: Path, ecfg, sel, root: Path | None = None) -> Path:
     """A folder under OUT (or under ``root``) with links to the landmark map and the engine cache of a map of the study
     (layout files of other radii or orders are then written there, not into the study's folders)."""
     from ellipse_recog.methods.ours_engine import engine_cache_path
-    lw = (Path(root) if root else OUT / 'maps' / 'link') / wd.parent.name / wd.name
+    lw = (Path(root) if root else LINK) / wd.parent.name / wd.name
     lw.mkdir(parents=True, exist_ok=True)
     if not (lw / 'landmarks.npz').exists():
         (lw / 'landmarks.npz').symlink_to(wd / 'landmarks.npz')
@@ -618,7 +625,8 @@ def cmd_nullstat(a):
     sys.path.insert(0, str(REPO / 'scripts' / 'spires'))
     import map_null as MN
     ccap, lookup = NULL_DESIGNS[a.design]
-    out = OUT / 'null' / f'{a.qset}_{a.design}.npz'
+    spec = variant(a.null_variant) if a.null_variant else {}
+    out = Path(a.null_out or OUT / 'null') / f'{a.qset}_{a.design}{fname(a.null_variant) if a.null_variant else ""}.npz'
     if out.exists():
         print(f'{out} exists')
         return
@@ -634,6 +642,9 @@ def cmd_nullstat(a):
     be = m.m.backend
     be.member_cap = 65536
     be.opt.update(cell_cap=ccap)
+    if spec:                                       # a variant of the run grammar (docs/selector.md: query_select, qcap)
+        be.opt.update({k: v for k, v in spec.get('extra', {}).items() if k != 'scale_stats'})
+        be.cap = int(spec.get('query_cap', be.cap))
     nrun, dt = MN.run_views(m.m, wd, out, tag=f'sl{a.design}')
     print(f'{a.qset} {a.design} own map: {nrun} views in {dt:.1f} s (load {time.perf_counter() - t0 - dt:.1f} s)',
           flush=True)
@@ -914,6 +925,8 @@ def main():
     ap.add_argument('--extract', action='store_true', help='joint: extract the landmark maps of missing parts')
     ap.add_argument('--tmpdir', default=None, help='joint: folder of the temporary file of the quota build')
     ap.add_argument('--frontend', action='store_true', help='run: also time the landmark extraction of every query')
+    ap.add_argument('--null-variant', default='', help='nullstat: options of a run variant (e.g. sel=rare+qcap=512)')
+    ap.add_argument('--null-out', default='', help='nullstat: output folder (default OUT/null)')
     a = ap.parse_args()
     {'prep': cmd_prep, 'maps': cmd_maps, 'objmaps': cmd_objmaps, 'run': cmd_runs, 'eval': cmd_eval, 'nullstat': cmd_nullstat,
      'joint': cmd_joint}[a.cmd](a)
