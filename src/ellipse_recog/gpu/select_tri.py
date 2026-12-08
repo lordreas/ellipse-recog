@@ -9,7 +9,8 @@ order of the score (ties: the present order). Rules:
 - ``span``: score = minus the position in the present order (the present rule; same triples, same order);
 - ``rare``: fewest map entries read first (the map table's entries in the lookup cells of the triple's probes, with the
   cell cap of the lookup); a triple that reads nothing comes last (it can find nothing);
-- ``model``: a small linear model or MLP over geometric per-triple features (``features``), weights in an npz file.
+- ``model``: a small linear model or MLP over geometric per-triple features (``features``), weights in an npz file;
+  optional ``cost`` beta: score - beta * log(1 + map entries read) (fewer reads for the same score).
 
 The features are geometric and do not depend on the sensor or the data set: side lengths, shape, height differences,
 heights against the median landmark height of the scan, landmark types, range and bearing from the sensor, local
@@ -155,7 +156,8 @@ def select(backend, x: torch.Tensor, spec: dict):
     h, good = KT.descriptors(x, P, ntup, float(cfg.order_slack))
     m = load_model(str(spec['model']), str(dev)) if rule == 'model' else None
     reads = None
-    if rule == 'rare' or (m is not None and m['reads']):
+    beta = float(spec.get('cost', 0.0) or 0.0)      # cost term: score - beta * log(1 + map entries read)
+    if rule == 'rare' or (m is not None and m['reads']) or beta:
         opt = backend.opt
         reads = reads_of(backend.grid, h, good, T, int(opt['cell_cap'] or 0), opt['test_radius'],
                          int(opt['cell_skip'] or 0))
@@ -164,6 +166,8 @@ def select(backend, x: torch.Tensor, spec: dict):
     elif rule == 'model':
         F = features(x, backend.lm_tag, P, good, reads)
         score = model_score(m, F).double()
+        if beta:
+            score = score - beta * torch.log1p(reads.double())
     else:
         raise ValueError(f'unknown query_select rule {rule!r}')
     idx = torch.sort(-score, stable=True).indices[:cap]

@@ -140,8 +140,9 @@ def variant(name: str) -> dict:
         elif k == 'type':                       # option attr_filter: the same landmark type in each pair
             v.setdefault('attr', {})['type'] = True
         elif k == 'sel':                        # option query_select (docs/selector.md): span, rare or a model file
+            val, _, beta = val.partition('@')    # model@beta: with the cost term beta
             v['extra']['query_select'] = dict(rule=val) if val in ('span', 'rare') else \
-                dict(rule='model', model=str(SELMODELS / f'{val}.npz'))
+                dict(rule='model', model=str(SELMODELS / f'{val}.npz'), **({'cost': float(beta)} if beta else {}))
         else:
             raise ValueError(f'unknown variant key {k!r} in {name!r}')
     return v
