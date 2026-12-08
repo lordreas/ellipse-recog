@@ -29,7 +29,7 @@ job() {   # lock mode, log name, bench arguments...
   local mode="$1" name="$2"; shift 2
   echo "$(date '+%F %T') start $name" >> "$logs/runs.log"
   "$main/scripts/tools/mem_run.sh" 10 env -u PYTHONPATH OMP_NUM_THREADS=4 \
-    "$main/scripts/tools/gpu_lock.sh" "$mode" uv run python -u scripts/scale_lookup/bench.py "$@" --gpu-gb 9 \
+    "$main/scripts/tools/gpu_lock.sh" "$mode" uv run python -u scripts/selector/sel_bench.py "$@" --gpu-gb 9 \
     >> "$logs/$name.log" 2>&1
   echo "$(date '+%F %T') end $name: exit $?" >> "$logs/runs.log"
 }
