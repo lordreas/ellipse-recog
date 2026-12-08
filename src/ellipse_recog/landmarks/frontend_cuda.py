@@ -4,8 +4,9 @@ the cloud (docs/runtime_cuda.md, 2026-12-03). New extractor kinds, off by defaul
 
 Same rules and the same outputs as the processor detectors:
 
-- objects: ``objects.Objects`` (default ``position``, ``cluster``, ``ground``, ``min_range`` and ``link_slope``); the
-  kernels and the order of every step are those of ``objects_gpu.ObjectsGPU`` (voxels, clusters and float32
+- objects: ``objects.Objects`` (default ``position``, ``cluster`` and ``ground``; ``min_range``, ``link_slope`` and
+  ``ground_cell`` as values); the kernels and the order of every step are those of ``objects_gpu.ObjectsGPU`` (voxels,
+  clusters and float32
   positions bit-identical to the processor), with CuPy in place of PyTorch for the sorts (``cupy.argsort``, stable),
   the prefix sums and the compaction;
 - top-view corners: ``topview_corners.TopviewCorners``. The GPU does the range crop, the ground grid, the height
@@ -35,6 +36,10 @@ INT_MAX, INT_MIN = 2 ** 31 - 1, -2 ** 31
 BLOCK = 256
 OBJECT_DEFAULTS = dict(voxel=0.15, min_height=0.3, max_height=6.0, max_range=60.0, max_footprint=2.0, min_extent_z=0.5,
                        min_points=12)
+# sensor-level values of ``objects.Objects`` (docs/nclt_diagnosis.md, docs/runtime_cuda.md section 10): accepted by the
+# object detector of FrontendCuda with the defaults of ``Objects``; kept apart from OBJECT_DEFAULTS so that the
+# parameters (cache keys) of ``objects_cuda`` stay as they were
+OBJECT_SENSOR = dict(min_range=2.5, link_slope=LINK['slope'], ground_cell=2.0)
 i32, f64 = np.int32, np.float64
 
 
@@ -84,13 +89,16 @@ class FrontendCuda:
         import cupy as cp
         from ..gpu.frontend_kernels import kernels
         self.K, self.cp = kernels(), cp
-        self.po = None if objects is None else {**OBJECT_DEFAULTS, **objects}
+        self.po = None if objects is None else {**OBJECT_DEFAULTS, **OBJECT_SENSOR, **objects}
         if self.po is not None:
-            extra = set(self.po) - set(OBJECT_DEFAULTS)
+            extra = set(self.po) - set(OBJECT_DEFAULTS) - set(OBJECT_SENSOR)
             if extra:
                 raise NotImplementedError(f'objects_cuda: parameters {sorted(extra)} are not supported')
             P = self.po
-            self.gsize = (2 * math.ceil(P['max_range'] / 2.0) + 2) ** 2
+            for k in OBJECT_SENSOR:
+                P[k] = float(P[k])
+            # ground grid: cells of ground_cell inside the range limit (as objects_gpu with 2 m)
+            self.gsize = (2 * math.ceil(P['max_range'] / P['ground_cell']) + 2) ** 2
             self.bxy = math.ceil(math.log2(math.ceil(P['max_range'] / P['voxel']) + 2)) + 1
             self.wide = 2 * self.bxy + 9 > 31
             self.cell = LINK['cap'] * (1 + 1e-9)
@@ -188,8 +196,8 @@ class FrontendCuda:
         bounds = self._bounds0.copy()
         gk = cp.empty((n, 2), cp.int32)
         grid = cp.empty(self.gsize, cp.uint64)
-        K['range_cells'](blocks(n), (BLOCK,), (pts, i32(n), f64(2.5), f64(P['max_range']), f64(2.0), gk, bounds, grid,
-                                               i32(self.gsize)))
+        K['range_cells'](blocks(n), (BLOCK,), (pts, i32(n), f64(P['min_range']), f64(P['max_range']),
+                                               f64(P['ground_cell']), gk, bounds, grid, i32(self.gsize)))
         K['ground_min'](blocks(n), (BLOCK,), (pts, gk, i32(n), bounds, grid))
         key = self._voxel_keys(pts, gk, bounds, grid, self.wide)
         ev('obj_ground')
@@ -220,7 +228,7 @@ class FrontendCuda:
         ev('obj_grid')
         K['link_union'](blocks(5 * m), (BLOCK,), (vs, rs, vf, cks, perm2, off, i32(m), i32(self.gx), i32(self.gy),
                                                   i32(self.gz), i32(self.oxy), i32(self.oxy), i32(self.oz),
-                                                  f64(self.cell), f64(LINK['base']), f64(LINK['slope'] * 0.5),
+                                                  f64(self.cell), f64(LINK['base']), f64(P['link_slope'] * 0.5),
                                                   f64(LINK['cap']), parent))
         ev('obj_link_union')
         label = cp.empty(m, cp.int32)

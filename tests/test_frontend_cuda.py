@@ -68,6 +68,18 @@ def test_objects_as_processor(seed, plateau):
     np.testing.assert_allclose(a.features['geom'], b.features['geom'], rtol=0, atol=1e-6)
 
 
+@pytest.mark.parametrize('sensor', [dict(link_slope=0.04, ground_cell=1.0), dict(min_range=1.0, ground_cell=4.0)])
+def test_objects_sensor_values_as_processor(sensor):
+    """Sensor-level values of Objects (link slope, ground cell, minimum range) on the GPU (docs/runtime_cuda.md 10)."""
+    p = dict(PARAMS, min_points=4, **sensor)
+    frame = scene(1)
+    a = Objects(**p).extract(frame)
+    xo = FrontendCuda(objects=p).run([np.asarray(frame.points, np.float32)])['objects'][0]
+    assert len(a) > 20 and np.array_equal(a.xyz, xo)
+    b = Objects(**dict(PARAMS, min_points=4)).extract(frame)                # the values change the objects
+    assert len(b) != len(a) or not np.array_equal(b.xyz, a.xyz)
+
+
 def test_objects_wide_keys():
     p = dict(PARAMS, max_range=400.0)
     frame = scene(3)
