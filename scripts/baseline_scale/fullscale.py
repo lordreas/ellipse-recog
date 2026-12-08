@@ -352,7 +352,11 @@ def cmd_ours_parts(a):
         wd = MS.OUT / 'parts' / pre / MS.uname(pre, b['name']) / 'map'
         t0 = time.perf_counter()
         if not (wd / '.built').exists():
-            m.build(Pa.source(b['data']), b['seq'], b['frames'], wd)
+            if b['data'] == 'av2':                   # Argoverse 2: the NCLT sensor values (32-beam scanners), section 4.3
+                m_av2 = m_av2 if 'm_av2' in dir() else L.unified('ours_u', 'nclt')
+                m_av2.build(Pa.source(b['data']), b['seq'], b['frames'], wd)
+            else:
+                m.build(Pa.source(b['data']), b['seq'], b['frames'], wd)
         if not engine_cache_path(wd, ecfg, sel).exists():
             build_engine(wd, ecfg, sel, gpu=False)
             n += 1
