@@ -389,3 +389,15 @@ distractor part; X = out-of-map answers (the step without the own map).
   more often (dcc02: 91 positives at 316 km; nclt0204: 152).
 - Full chain per query (median, exclusive lock, BEVPlace++): descriptor 12.6-18.1 ms (top view, network, key points),
   retrieval 1.2-1.3 ms at 316 km, pose (RANSAC of the local features) 0.7-0.8 ms.
+
+EgoNN to 316 km (released weights; global descriptor search by brute-force L2 on the processor, local features on
+the GPU; exclusive lock):
+
+| Query set | Own map: found / near / wrong | 316 km: found / near / wrong | D / X at every step | R@1 own -> 316 km | Best distractor inliers (true median) / threshold | Retrieval ms own -> 316 km |
+|---|---|---|---|---|---|---|
+| kitti00 | 501 / 0 / 0 | 501 / 0 / 0 | 0 / 0 | 99.0 -> 99.0 | 38 (107) / 75 | 0.2 -> 18 |
+| dcc02 | 57 / 149 / 0 | 57 / 149 / 0 | 0 / 0 | 71.6 -> 71.6 | 26 (91) / 99 | 0.4 -> 75 |
+| nclt0204 | 358 / 5 / 0 | 358 / 5 / 0 | 0 / 0 | 93.1 -> 93.1 | 51 (73) / 77 | 0.8 -> 23 |
+
+EgoNN is flat too. On NCLT its best distractor (51 inliers, a Spires view) comes close to the median of the true
+candidate (73) but stays below the threshold. Its retrieval time grows linearly on the processor (18-75 ms at 316 km).
