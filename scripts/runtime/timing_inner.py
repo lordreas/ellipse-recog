@@ -1,6 +1,6 @@
-"""The timing rows of one set, one process per row, inside one exclusive GPU lock (called by timing.sh).
+"""The timing rows of one or more sets, one process per row, inside one exclusive GPU lock (called by timing.sh).
 
-  timing_inner.py <tag> <set> <row> [<row> ...]      rows: ours, ours_acc, bev, sc; a trailing '+' adds OPTS
+  timing_inner.py <tag> <set[,set...]> <row> [<row> ...]      rows: ours, ours_acc, bev, sc; a trailing '+' adds OPTS
 """
 from __future__ import annotations
 
@@ -14,10 +14,10 @@ HERE = Path(__file__).resolve().parent
 
 
 def main():
-    tag, s, rows = sys.argv[1], sys.argv[2], sys.argv[3:]
+    tag, sets, rows = sys.argv[1], sys.argv[2].split(','), sys.argv[3:]
     fe, opts = os.environ.get('FE', 'gpu'), os.environ.get('OPTS', '')
     n, reps = os.environ.get('N', '400'), os.environ.get('REPS', '3')
-    for r in rows:
+    for s, r in ((s, r) for s in sets for r in rows):
         base = r.rstrip('+')
         o = ['--opts', opts] if r.endswith('+') and opts else []
         a = {'ours': ['ours', '--fe', fe, '--engine', 'subf', *o],
