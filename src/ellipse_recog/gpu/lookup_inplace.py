@@ -343,18 +343,25 @@ class InplaceGrid:
                 build_layout_sub(cache, radius, False, device=device, log=log)
         g = cls.from_layout(path, xm, device)
         if store:                                     # the descriptors in the layout order, computed on the GPU
-            g.compute_store()
+            g.compute_store('f16' if store == 'f16' else 'f32')
         return g
 
-    def compute_store(self) -> None:
+    def compute_store(self, fmt: str = 'f32') -> None:
         """Store the float32 descriptor of every map triple in the layout order (fmt 'f32', 20 bytes per triple), computed
         from the map objects by the operations of the radius test without stored descriptors (the same values)."""
         import cupy as cp  # noqa: F401
         m, names = _module(self.D, int(self.sub), FMTS['f32'])
         fn = m.get_function('ip_store_desc')
-        self.store = torch.empty((self.D, self.M), dtype=torch.float32, device=self.mtup.device)
-        _launch(fn, _blocks(self.M, 256), 256, self.xm, self.mtup, np.int64(self.M), self.store)
-        self.fmt = 'f32'
+        dt = torch.float16 if fmt == 'f16' else torch.float32
+        self.store = torch.empty((self.D, self.M), dtype=dt, device=self.mtup.device)
+        step = 1 << 24                                # rows per chunk (the float32 scratch of one chunk)
+        for a in range(0, self.M, step):
+            n = min(step, self.M - a)
+            tmp = torch.empty((self.D, n), dtype=torch.float32, device=self.mtup.device)
+            _launch(fn, _blocks(n, 256), 256, self.xm, self.mtup[a:a + n], np.int64(n), tmp)
+            self.store[:, a:a + n] = tmp              # 16 bits: the radius test changes (10 bytes per triple)
+            del tmp
+        self.fmt = fmt
         self.fn = None
 
     @classmethod

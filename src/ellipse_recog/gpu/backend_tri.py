@@ -83,12 +83,13 @@ class TripleBackend:
         self.T = len(tuples)
         self.cap = int(cfg.query_cap)
         self.inplace = self.lk['kind'] == 'inplace'
-        if self.inplace and self.lk['cache'] is not None and self.lk['sub'] and self.lk['fmt'] in ('none', 'f32') \
+        if self.inplace and self.lk['cache'] is not None and self.lk['sub'] and self.lk['fmt'] in ('none', 'f32', 'f16') \
                 and self.lk['proj'] is None and int(self.lk['idx']) == 32:
             # sub-cell order from its layout file (docs/scale_lookup.md section 11; option lookup 'inplace:sub=1')
             from .lookup_inplace import InplaceGrid
             self.grid = InplaceGrid.from_cache_sub(self.lk['cache'], cfg.hash_radius, xm=self.xm,
-                                                   store=self.lk['fmt'] == 'f32', device=device,
+                                                   store=self.lk['fmt'] if self.lk['fmt'] != 'none' else False,
+                                                   device=device,
                                                    quota=self.lk['quota'], qmode=self.lk['qmode'])
             self.mtup = self.grid.mtup
             self.T = max(self.T, int(self.grid.M))    # a cache without its tuples (joint maps built from parts)
