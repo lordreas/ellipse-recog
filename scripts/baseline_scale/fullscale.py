@@ -338,6 +338,13 @@ def cmd_ours_parts(a):
     m = L.unified('ours_u', data_q)
     ecfg, sel = m.m.ecfg, m.m._map_select()
     blocks, _, _, _ = layout(a.qset, 'all')
+    # the cut last part of every step (take_km < km) as a part of its own: the map of its first keyframes
+    plan = json.loads((OUT / PLAN).read_text())[f'{QSETS[a.qset][3]}/all']
+    for st, use in plan['steps'].items():
+        p = use[-1]
+        if p['take_km'] < p['km'] - 1e-9 and not p['mirror']:
+            kf = MS.part_frames(p)
+            blocks.append(dict(data=p['data'], seq=p['seq'], frames=kf, name=MS.part_name(p, kf), mirror=False))
     n = 0
     for b in blocks[1:]:
         if b['mirror'] or (a.only and a.only not in b['name']):
