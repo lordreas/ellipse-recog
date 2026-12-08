@@ -167,7 +167,15 @@ def G_of(p):
 
 
 def part_frames(p, step=2.0):
-    """Frames of a part (2 m keyframes), cut at take_km."""
+    """Frames of a part (2 m keyframes), cut at take_km. A part with ``frames_file`` (plan_1000.json: the unique or the
+    repeated keyframes of a sequence, docs/baseline_scale.md section 4) takes the frames of that file, cut where the
+    sum of their steps reaches take_km."""
+    if p.get('frames_file'):
+        z = np.load(p['frames_file'])
+        kf, d = z['frames'], np.cumsum(z['step_m']) / 1e3
+        if 'take_km' in p and p['take_km'] < p['km'] - 1e-9:
+            kf = kf[d <= p['take_km'] + 1e-9]
+        return kf
     D = Pa.source(p['data'])
     kf = Dm.keyframes(D.poses(p['seq']), np.arange(D.n(p['seq'])), step)
     if 'take_km' in p and p['take_km'] < p['km'] - 1e-9:
@@ -177,7 +185,8 @@ def part_frames(p, step=2.0):
 
 
 def part_name(p, kf):
-    return f"{p['data']}_{p['seq']}{'_m' if p['mirror'] else ''}_{len(kf)}"
+    kind = {'unique': '_u', 'repeated': '_r'}.get(p.get('kind_frames', ''), '')
+    return f"{p['data']}_{p['seq']}{'_m' if p['mirror'] else ''}{kind}_{len(kf)}"
 
 
 def scan_of(D, s, i, mirror):
