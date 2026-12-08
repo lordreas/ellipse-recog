@@ -701,6 +701,136 @@ cell):
 the shared machine.) After the correction the reading of section 4.6 stands: S1 for small maps, S5 (or S3 at S1's time)
 for 100 km; S5 loses 30 answers on the NCLT own map against S1 and wins 32 at 100 km.
 
+## 7. Night of 2026-12-08 (branch work/selectivity on devel)
+
+Check of devel first: n0526 own map, finer index 256 per sub-cell, and 512 per sub-cell + code <= 24, rerun into a new
+folder: all 1,000 answers, test2 scores, picks, leads, group lists and counts equal to the stored runs
+(`scripts/selectivity/compare_runs.py`).
+
+### 7.1 Which entries of a full sub-cell to keep: map-only orders (task 1)
+
+**What was built** (off by default): lookup option `order=<name>` of the sub-cell index (`inplace:...,sub=1,order=...`)
+reads a layout file whose entries are placed inside each sub-cell by a map-only order
+(`layout_cache.reorder_layout_sub`, built from the plain sub-cell layout; `scripts/selectivity/sub_order.py`). The
+kernel is unchanged: a read capped at K takes the positions floor(i n0 / K); these position sets are nested for K = 2^j,
+so placing the r-th best entry at the r-th position by read level (`layout_cache.read_slots`) makes every capped read
+with a power of two K take exactly the K best entries of the order (unit test `tests/test_sub_order.py`). Without a cap
+the ordered layout gives the answers of the plain layout (n0526 own map, 1,000 answers equal). The order is a separate
+function of the score, so it joins the fixed-quota table of the scaling agent ("the first K of the stored order") by
+placing the ranks at the front instead of at the read levels. No change of the tuple hash.
+
+Orders (map only; higher is read first): `stabmin` = the triple's weakest landmark by the number of map keyframes that
+observed it (ties: the sum); `stabsum` = the sum; `spread` = places in turn (the 30 m cell of the triple's centroid),
+the most stable first inside a place, so the kept K cover as many places as they can; `objfirst` = fewer top-view
+corners first, then `stabmin`. `even` = the present even selection. Design: hash radius 0.8, member room, sub-cell index
+with stored descriptors, no code. Rule A with the own-map statistics of the same order and K. Right pose among the
+candidates (ORACLE) = one of the 5 candidates of the count check within 2 m. All 1,000 queries, exclusive GPU lock.
+
+| query set | step | order | K | right pose among the candidates | rule A: found / near / wrong / distractor | frozen pair | reads | ms median (p90) |
+|---|---|---|---|---|---|---|---|---|
+| n0526 | own | even | 256 | 909 | 778 / 0 / 0 / 0 | 790 / 2 / 0 / 0 | 11 M | 8.1 (10.1) |
+| n0526 | own | even | 128 | 910 | 785 / 0 / 0 / 0 | 787 / 0 / 0 / 0 | 8 M | 7.0 (8.2) |
+| n0526 | own | stabmin | 256 | 886 | 763 / 1 / 0 / 0 | 778 / 1 / 0 / 0 | 11 M | 8.1 (10.2) |
+| n0526 | own | stabmin | 128 | 875 | 755 / 0 / 0 / 0 | 772 / 0 / 0 / 0 | 8 M | 7.0 (8.1) |
+| n0526 | own | spread | 256 | 915 | 782 / 0 / 0 / 0 | 794 / 1 / 0 / 0 | 11 M | 7.4 (9.1) |
+| n0526 | own | spread | 128 | 917 | 772 / 0 / 0 / 0 | 789 / 1 / 0 / 0 | 8 M | 6.4 (7.4) |
+| n0526 | own | objfirst | 256 | 879 | 764 / 0 / 0 / 0 | 779 / 1 / 0 / 0 | 11 M | 7.6 (9.5) |
+| n0526 | own | objfirst | 128 | 864 | 762 / 0 / 0 / 0 | 751 / 1 / 0 / 0 | 8 M | 6.6 (7.5) |
+| n0526 | 10 | even | 256 | 888 | 758 / 0 / 0 / 0 | 770 / 1 / 0 / 0 | 18 M | 9.7 (11.8) |
+| n0526 | 10 | even | 128 | 879 | 763 / 1 / 0 / 0 | 765 / 1 / 0 / 0 | 11 M | 7.7 (8.9) |
+| n0526 | 10 | stabmin | 256 | 843 | 724 / 0 / 0 / 0 | 737 / 0 / 0 / 0 | 18 M | 9.7 (11.8) |
+| n0526 | 10 | stabmin | 128 | 816 | 705 / 0 / 0 / 0 | 720 / 0 / 0 / 0 | 11 M | 7.5 (8.7) |
+| n0526 | 10 | spread | 256 | 883 | 763 / 0 / 0 / 0 | 775 / 0 / 0 / 0 | 18 M | 8.6 (10.5) |
+| n0526 | 10 | spread | 128 | 864 | 737 / 0 / 0 / 0 | 750 / 0 / 0 / 0 | 11 M | 6.8 (8.0) |
+| n0526 | 10 | objfirst | 256 | 847 | 721 / 0 / 0 / 0 | 734 / 0 / 0 / 0 | 18 M | 9.1 (10.9) |
+| n0526 | 10 | objfirst | 128 | 829 | 723 / 0 / 0 / 0 | 720 / 0 / 0 / 0 | 11 M | 7.1 (8.0) |
+| n0526 | 30 | even | 256 | 866 | 736 / 0 / 0 / 0 | 740 / 0 / 0 / 0 | 24 M | 11.6 (14.0) |
+| n0526 | 30 | even | 128 | 843 | 719 / 1 / 0 / 0 | 726 / 1 / 0 / 0 | 13 M | 8.7 (10.0) |
+| n0526 | 30 | stabmin | 256 | 798 | 686 / 0 / 0 / 0 | 700 / 0 / 0 / 0 | 24 M | 11.7 (14.3) |
+| n0526 | 30 | stabmin | 128 | 769 | 654 / 0 / 0 / 1 | 668 / 0 / 0 / 2 | 13 M | 8.7 (10.0) |
+| n0526 | 30 | spread | 256 | 840 | 720 / 0 / 0 / 0 | 730 / 0 / 0 / 0 | 24 M | 10.7 (12.9) |
+| n0526 | 30 | spread | 128 | 805 | 683 / 0 / 0 / 0 | 698 / 0 / 0 / 1 | 13 M | 7.9 (9.2) |
+| n0526 | 30 | objfirst | 256 | 769 | 643 / 0 / 0 / 0 | 645 / 0 / 0 / 0 | 24 M | 10.8 (12.6) |
+| n0526 | 30 | objfirst | 128 | 697 | 579 / 0 / 0 / 0 | 570 / 0 / 0 / 0 | 13 M | 8.0 (8.8) |
+| n0526 | 100 | even | 256 | 817 | 691 / 0 / 0 / 0 | 701 / 0 / 0 / 0 | 28 M | 14.1 (16.6) |
+| n0526 | 100 | even | 128 | 796 | 647 / 0 / 0 / 0 | 655 / 0 / 0 / 0 | 15 M | 9.4 (10.8) |
+| n0526 | 100 | stabmin | 256 | 712 | 606 / 0 / 0 / 0 | 615 / 0 / 0 / 2 | 28 M | 14.6 (17.4) |
+| n0526 | 100 | stabmin | 128 | 675 | 576 / 0 / 0 / 1 | 574 / 0 / 0 / 3 | 15 M | 10.1 (11.6) |
+| n0526 | 100 | spread | 256 | 762 | 657 / 0 / 0 / 2 | 663 / 0 / 0 / 2 | 28 M | 13.3 (15.9) |
+| n0526 | 100 | spread | 128 | 721 | 601 / 1 / 0 / 0 | 609 / 1 / 0 / 0 | 15 M | 9.2 (10.6) |
+| n0526 | 100 | objfirst | 256 | 601 | 479 / 0 / 0 / 0 | 483 / 0 / 0 / 0 | 28 M | 13.3 (15.2) |
+| n0526 | 100 | objfirst | 128 | 490 | 388 / 2 / 0 / 0 | 374 / 2 / 0 / 0 | 15 M | 9.2 (10.3) |
+| k13 | own | even | 256 | 455 | 444 / 0 / 0 / 0 | 444 / 0 / 0 / 0 | 2 M | 4.8 (5.4) |
+| k13 | own | even | 128 | 457 | 444 / 0 / 0 / 0 | 445 / 0 / 1 / 0 | 2 M | 4.6 (5.1) |
+| k13 | own | stabmin | 256 | 449 | 438 / 0 / 0 / 0 | 439 / 0 / 0 / 0 | 2 M | 4.8 (5.4) |
+| k13 | own | stabmin | 128 | 454 | 439 / 0 / 0 / 0 | 440 / 0 / 1 / 0 | 2 M | 4.6 (5.1) |
+| k13 | own | spread | 256 | 460 | 447 / 0 / 0 / 0 | 448 / 0 / 0 / 0 | 2 M | 4.7 (5.4) |
+| k13 | own | spread | 128 | 459 | 446 / 0 / 0 / 0 | 447 / 0 / 0 / 0 | 2 M | 4.6 (5.1) |
+| k13 | 10 | even | 256 | 438 | 429 / 0 / 0 / 0 | 432 / 0 / 0 / 0 | 8 M | 6.1 (7.5) |
+| k13 | 10 | even | 128 | 438 | 425 / 0 / 0 / 0 | 429 / 0 / 0 / 0 | 6 M | 5.6 (6.3) |
+| k13 | 10 | stabmin | 256 | 433 | 423 / 0 / 0 / 0 | 424 / 0 / 0 / 0 | 8 M | 6.2 (7.7) |
+| k13 | 10 | stabmin | 128 | 433 | 426 / 0 / 0 / 0 | 427 / 0 / 0 / 0 | 6 M | 5.6 (6.4) |
+| k13 | 10 | spread | 256 | 440 | 433 / 0 / 0 / 0 | 434 / 0 / 0 / 0 | 8 M | 6.1 (7.5) |
+| k13 | 10 | spread | 128 | 443 | 433 / 0 / 0 / 0 | 436 / 0 / 0 / 0 | 6 M | 5.6 (6.3) |
+| k13 | 30 | even | 256 | 432 | 425 / 0 / 0 / 0 | 428 / 0 / 1 / 0 | 14 M | 7.5 (9.1) |
+| k13 | 30 | even | 128 | 434 | 421 / 0 / 0 / 0 | 425 / 0 / 1 / 0 | 9 M | 6.3 (7.0) |
+| k13 | 30 | stabmin | 256 | 427 | 418 / 0 / 0 / 0 | 419 / 0 / 0 / 0 | 14 M | 7.6 (9.3) |
+| k13 | 30 | stabmin | 128 | 424 | 412 / 0 / 0 / 0 | 416 / 0 / 1 / 0 | 9 M | 6.5 (7.3) |
+| k13 | 30 | spread | 256 | 435 | 426 / 0 / 0 / 0 | 428 / 0 / 1 / 0 | 14 M | 7.5 (9.1) |
+| k13 | 30 | spread | 128 | 432 | 424 / 0 / 0 / 0 | 426 / 0 / 2 / 0 | 9 M | 6.4 (7.1) |
+| k13 | 100 | even | 256 | 428 | 418 / 0 / 0 / 0 | 420 / 0 / 2 / 0 | 22 M | 9.4 (11.0) |
+| k13 | 100 | even | 128 | 429 | 418 / 0 / 0 / 0 | 418 / 0 / 0 / 0 | 13 M | 7.4 (8.1) |
+| k13 | 100 | stabmin | 256 | 414 | 408 / 0 / 0 / 0 | 408 / 0 / 1 / 0 | 22 M | 9.5 (11.3) |
+| k13 | 100 | stabmin | 128 | 409 | 400 / 0 / 0 / 0 | 402 / 0 / 0 / 0 | 13 M | 7.4 (8.3) |
+| k13 | 100 | spread | 256 | 421 | 414 / 0 / 0 / 0 | 414 / 0 / 0 / 0 | 22 M | 9.5 (11.3) |
+| k13 | 100 | spread | 128 | 419 | 406 / 0 / 0 / 0 | 407 / 0 / 1 / 0 | 13 M | 7.4 (8.2) |
+
+ORDERS_MORE
+
+Reading:
+- **Every map-only order loses against the even selection, and the loss grows with the map.** NCLT at 100 km, K 256:
+  right pose among the candidates even 817, spread 762, stabmin 712, objfirst 601; found under rule A 691 / 657 / 606 /
+  479. KITTI 13 at 100 km: even 428, spread 421, stabmin 414. On the own maps the spread order is level with the even
+  selection (NCLT 915 against 909; KITTI 460 against 455) and the others are below.
+- The orders also let false answers through rule A at 30 and 100 km (stabmin 1 distractor at 30 km K 128 and at 100
+  km K 128; spread 2 at 100 km K 256); the even selection gives none.
+- Why: a map-only score is the same for every query, so a capped read keeps the same few entries of a crowded sub-cell
+  for every probe; these come from the places that the map saw most often (stability) or from the object triples.
+  The even selection keeps an unbiased sample, so the true triple of any place is kept with the same chance K / n.
+  Spreading over places removes part of the bias but chooses the most stable triple inside each place.
+- **Recommendation: leave it.** Keep the even selection (or, in the fixed-quota form, a stored order that is a random
+  or even sample of the sub-cell).
+
+### 7.2 The shape code on large maps (task 2; codes in the joint-map frame)
+
+S1 = 256 per sub-cell, S2 = 512 (no code); S3 = 512 + code <= 24, S5 = 2,048 + code <= 24 (codes with the CUDA kernel).
+Hash radius 0.8, member room, sub-cell index with stored descriptors. Rule A with the own-map statistics of each
+design. Times: whole call (query codes, lookup, test, fits, votes, groups, count rule, transfer; the front-end of the
+landmarks is not included), median (p90), exclusive GPU lock, all 1,000 queries. GPU peak = the run's peak of the
+method's allocator. Stored MB per km: map triples x 36 B (12 B triple, 4 B original row, 20 B stored descriptor) +
+landmarks x 24 B (+ 4 B code), over the nominal km of the step.
+
+CODE_TABLE
+
+CODE_MORE
+
+Reading:
+- **At the same time per query the code adds answers from 30 km on (NCLT) and from 10 km on (KITTI).** NCLT at 100 km:
+  S3 705 against S1 691 (13.0 against 12.8 ms), S5 723 against S2 704 (19.2 ms both). At 30 km S5 742 against S2 735
+  and faster (12.8 against 14.1 ms). KITTI 13 at 100 km: S3 422 against S1 418 (+2.1 ms), S5 423 against S2 415 (+1.9
+  ms); at 10 km +9 and +13.
+- **On the small NCLT maps the code costs answers** (own map S3 766 / S5 748 against 778; 10 km 755 / 749 against 758 /
+  763): with the test the own-map statistics give higher levels of rule A. KITTI is level on its own map but pays
+  4 ms for the query codes.
+- Memory: no difference on the GPU (NCLT 100 km 4.58 against 4.58 GB with stored descriptors); the code adds 4 B per
+  landmark, 0.12 MB per km (31 k landmarks per km), 0.3% of the 44 MB per km of the map.
+- **Recommendation: take it for maps of 30 km and more** (S5 at the time of S2, or S3 at the time of S1); leave it off
+  for a single drive's own map. The 4 bytes per landmark cost nothing that matters; the time cost is the query codes
+  (3.2 ms NCLT, 4.4 ms KITTI, half of them the PyTorch ground grid and pair search).
+- Fixed quota of 256 per sub-cell without stored descriptors (the scaling agent's final form, about 50% more engine
+  time, 1,000 km in 4.59 GB): the code test does not depend on the stored descriptors (it reads the map triples and
+  the codes), so the same answers are expected with that table; not measured here.
+
 ## 5. Changes to the tuple hash and the engine (record)
 
 - Tuple hash (descriptor, radius, map triples, stop list): **no change**.
