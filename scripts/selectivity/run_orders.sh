@@ -16,13 +16,11 @@ for o in $ORDERS; do
 done
 for o in $ORDERS; do
   if [ "$o" = even ]; then lk="inplace:fmt=f32,sub=1"; link=""; else lk="inplace:fmt=f32,sub=1,order=$o"; link="--maps-link $sd/maps/link"; fi
-  for qs in n0526 k13; do
-    steps="own 10 30 100"; [ "$qs" = n0526 ] && steps="own 10 30 100 m300"
-    for st in $steps; do
-      ./job.sh "ord_${qs}_${st}_$o" gpux scale_lookup/bench.py run --qset "$qs" --step "$st" \
-        --variants "member=65536+ccap=256,member=65536+ccap=128" --lookup "$lk" $link --tag "_o$o" --gpu-gb 8 \
-        --runs "$sd/sl_runs" || echo "failed $qs $st $o"
-    done
+  for qs in n0526 k13; do                      # all steps in one process: one exclusive lock per order and query set
+    steps="own+10+30+100"; [ "$qs" = n0526 ] && steps="own+10+30+100+m300"
+    ./job.sh "ord_${qs}_$o" gpux scale_lookup/bench.py run --qset "$qs" --step "$steps" \
+      --variants "member=65536+ccap=256,member=65536+ccap=128" --lookup "$lk" $link --tag "_o$o" --gpu-gb 8 \
+      --runs "$sd/sl_runs" || echo "failed $qs $o"
   done
 done
 echo orders done
