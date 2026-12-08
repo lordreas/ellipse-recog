@@ -305,6 +305,8 @@ def step_dir(qs, step):
     """Map folder of a step: own, <km>, x<km> (distractors only: the study's maps), m<km> (more than the plan holds:
     the plan's parts and mirrored copies of them, see ``mirror_parts``)."""
     q = QSETS[qs]
+    if step.startswith('j') or step.startswith('xj'):  # joint maps built from the parts of a plan (cmd_joint)
+        return joint_dir(qs, step)
     if step.startswith('o_'):                      # objects-only maps (cmd_objmaps)
         st = step[2:]
         if st == 'own':
@@ -359,11 +361,13 @@ def cmd_maps(a):
         print(f'{st}: {len(blocks)} blocks, union {time.perf_counter() - t0:.0f} s', flush=True)
 
 
-def union2(blocks, sw, ecfg, sel):
+def union2(blocks, sw, ecfg, sel, thin: bool = False):
     """``mapsize.union`` with mirrored blocks (wd, G, mirror): a mirrored copy (y -> -y in its own frame, then G) keeps the
     map triples of its source and their descriptors with the across-component negated (the triple descriptor [L,
     along, across, dzB, dzC] of core/triples changes only the sign of 'across' under y -> -y), so no engine cache is
-    rebuilt. The tuples of every block keep their order; the stop list of each source stays (as the study's union)."""
+    rebuilt. The tuples of every block keep their order; the stop list of each source stays (as the study's union).
+    ``thin``: the engine cache holds the map objects only (no tuples, descriptors or views; the lookup reads the quota
+    layout built from the blocks by ``layout_cache.build_layout_quota``); returns the blocks of that builder."""
     import json as _json
     from ellipse_recog.core.engine import config_to_dict
     from ellipse_recog.gpu.mapload import CHUNK, NpzWriter, npz_mmap, read_rows
@@ -412,6 +416,20 @@ def union2(blocks, sw, ecfg, sel):
     path = engine_cache_path(sw, ecfg, sel)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.stem + '.tmp.npz')
+    if thin:
+        w = NpzWriter(tmp)
+        w.add('x', jm.xyz)
+        w.add('scale_sigma', 0.0)
+        w.add('has_views', False)
+        w.add('tuples', np.zeros((0, wt), np.int32))
+        w.add('hashes', np.zeros((0, wh), np.float64))
+        w.add('cfg', _json.dumps(config_to_dict(ecfg), default=str))
+        w.add('meta', _json.dumps(dict(source=str(sw), union=len(srcs), thin=True, tuples=total,
+                                       mirrored=int(sum(b[2] for b in blocks)))))
+        w.add('version', 1)
+        w.close()
+        tmp.replace(path)
+        return [(t, h, off, mir) for off, t, h, mir in srcs]
     views = boreas_views(jm)
     w = NpzWriter(tmp)
     w.add('x', jm.xyz)
@@ -428,6 +446,67 @@ def union2(blocks, sw, ecfg, sel):
     w.add('version', 1)
     w.close()
     tmp.replace(path)
+
+
+def joint_dir(qs, step):
+    """Joint maps built from the parts of a plan (cmd_joint): step 'j<km>' (own map + parts) or 'xj<km>' (parts only)."""
+    return OUT / 'maps' / 'joint' / f'ours_u_{qs}_{step}' / 'map'
+
+
+def cmd_joint(a):
+    """The joint map of a step of a plan (``--plan``, e.g. data/work/demos/baseline_scale/plan_1000.json) built from the
+    parts' landmark maps and engine caches, without a union engine cache: the joint landmark map, a thin engine cache (map
+    objects only) and the sub-cell layout with a quota of ``--quota`` per sub-cell, built in chunks
+    (docs/scale_lookup.md section 12). Steps 'j<km>' and 'xj<km>' (without the own map). Times per stage to build.json."""
+    import mapsize as Ms
+    from ellipse_recog.gpu.layout_cache import _source, build_layout_quota, layout_path
+    from ellipse_recog.methods.ours_engine import build_engine, engine_cache_path
+    qs = a.qset
+    q = QSETS[qs]
+    m = method(qs)
+    ecfg, sel = m.m.ecfg, m.m._map_select()
+    plan = json.loads(Path(a.plan).read_text())[q['plan']]
+    for st in a.steps.split(','):
+        out_map = st.startswith('x')
+        km = st.lstrip('xj')
+        sw = joint_dir(qs, st)
+        if (sw / '.built').exists():
+            print(f'{st}: {sw} exists', flush=True)
+            continue
+        t0 = time.perf_counter()
+        own = own_dir(qs)
+        blocks = [] if out_map else [(own, np.eye(4), False)]
+        pre = f'ours_u_{q["data"]}'
+        n_built, t_enum = 0, 0.0
+        for p in plan['steps'][km]:
+            if p.get('ours_dir'):
+                base = Path(p['ours_dir'])
+            else:
+                kf = Ms.part_frames(p)
+                base = MS / 'parts' / pre / Ms.uname(pre, Ms.part_name(dict(p, mirror=False), kf)) / 'map'
+            if not (base / 'landmarks.npz').exists():
+                raise SystemExit(f'part {base} has no landmark map')
+            if not engine_cache_path(base, ecfg, sel).exists():
+                t1 = time.perf_counter()
+                build_engine(base, ecfg, sel, gpu=False)
+                t_enum += time.perf_counter() - t1
+                n_built += 1
+            blocks.append((base, Ms._place(dict(G=Ms.G_of(p), mirror=p['mirror'])), bool(p['mirror'])))
+        t1 = time.perf_counter()
+        sw.mkdir(parents=True, exist_ok=True)
+        lblocks = union2(blocks, sw, ecfg, sel, thin=True)
+        t2 = time.perf_counter()
+        cache = engine_cache_path(sw, ecfg, sel)
+        build_layout_quota(lblocks, layout_path(cache, ecfg.hash_radius, f'subq{a.quota}e'), ecfg.hash_radius,
+                           a.quota, 'even', source=json.dumps(_source(cache)), log=lambda s: print(s, flush=True))
+        t3 = time.perf_counter()
+        info = dict(step=st, blocks=len(blocks), mirrored=int(sum(b[2] for b in blocks)),
+                    km=float(sum(p.get('take_km', p['km']) for p in plan['steps'][km])),
+                    triples=int(sum(len(b[1]) for b in lblocks)), parts_enumerated_here=n_built,
+                    enumerate_s=t_enum, landmarks_s=t2 - t1, layout_s=t3 - t2, total_s=t3 - t0)
+        (sw / 'build.json').write_text(json.dumps(info))
+        (sw / '.built').write_text('ok')
+        print(json.dumps(info), flush=True)
 
 
 def mirror_parts(pl, km):
@@ -782,7 +861,7 @@ def _km(name):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['prep', 'maps', 'objmaps', 'run', 'eval', 'nullstat'])
+    ap.add_argument('cmd', choices=['prep', 'maps', 'objmaps', 'run', 'eval', 'nullstat', 'joint'])
     ap.add_argument('--qset', default='')
     ap.add_argument('--step', default='own')
     ap.add_argument('--steps', default='10,30,100')
@@ -796,8 +875,11 @@ def main():
                     help='map codes of the option attr_filter, <qset>_<step>.npz')
     ap.add_argument('--hash-radius', type=float, default=0.0)
     ap.add_argument('--design', default='D1', help='nullstat: D1, sub256, sub512')
+    ap.add_argument('--plan', default=str(MS / 'plan.json'))
+    ap.add_argument('--quota', type=int, default=256)
     a = ap.parse_args()
-    {'prep': cmd_prep, 'maps': cmd_maps, 'objmaps': cmd_objmaps, 'run': cmd_runs, 'eval': cmd_eval, 'nullstat': cmd_nullstat}[a.cmd](a)
+    {'prep': cmd_prep, 'maps': cmd_maps, 'objmaps': cmd_objmaps, 'run': cmd_runs, 'eval': cmd_eval, 'nullstat': cmd_nullstat,
+     'joint': cmd_joint}[a.cmd](a)
 
 
 if __name__ == '__main__':
