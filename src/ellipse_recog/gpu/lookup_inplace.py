@@ -94,6 +94,10 @@ def parse_spec(spec: str) -> dict:
             out['step'] = float(v)
         elif k == 'idx':
             out['idx'] = int(v)
+        elif k == 'quota':                            # sub-cell layout with a fixed quota (section 12)
+            out['quota'] = int(v)
+        elif k == 'qmode':
+            out['qmode'] = v
         else:
             raise ValueError(f'unknown in-place lookup option {k!r}')
     return out
@@ -320,13 +324,23 @@ class InplaceGrid:
 
     @classmethod
     def from_cache_sub(cls, cache, radius: float, xm, store: bool = False, device: str = 'cuda',
-                       log=print) -> 'InplaceGrid':
+                       log=print, quota: int | None = None, qmode: str = 'even') -> 'InplaceGrid':
         """The sub-cell grid (``sub``, fmt 'none' or with ``store`` 'f32') of an engine cache through its layout file
         (``layout_cache.build_layout_sub``; built if missing or out of date)."""
         from .layout_cache import build_layout_sub, layout_path, valid
-        path = layout_path(cache, radius, 'sub')
-        if not valid(path, cache, radius):
-            build_layout_sub(cache, radius, False, device=device, log=log)
+        if quota:                                     # fixed quota per sub-cell (docs/scale_lookup.md section 12)
+            import json
+            from .layout_cache import _source, build_layout_quota
+            path = layout_path(cache, radius, f'subq{int(quota)}{qmode[0]}')
+            if not valid(path, cache, radius):
+                from .mapload import npz_mmap
+                m = npz_mmap(cache, ('tuples', 'hashes'))
+                build_layout_quota([(m['tuples'], m['hashes'], 0, False)], path, radius, int(quota), qmode,
+                                   source=json.dumps(_source(cache)), device=device, log=log)
+        else:
+            path = layout_path(cache, radius, 'sub')
+            if not valid(path, cache, radius):
+                build_layout_sub(cache, radius, False, device=device, log=log)
         g = cls.from_layout(path, xm, device)
         if store:                                     # the descriptors in the layout order, computed on the GPU
             g.compute_store()

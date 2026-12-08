@@ -275,3 +275,181 @@ def build_layout_sub(cache: Path, radius: float, store: bool = False, device='cu
             tmp.unlink()
     log(f'layout {path.name}: {M} tuples, {ncells} cells, form {form}, {time.perf_counter() - t0:.1f} s')
     return path
+
+
+# ---- sub-cell layout with a fixed quota per sub-cell, built in chunks (docs/scale_lookup.md section 12) ----------------
+QMODES = ('even', 'first')
+
+
+def quota_keep(pos: np.ndarray, n0: np.ndarray, quota: int, mode: str) -> np.ndarray:
+    """Which entries of a sub-cell are kept: ``pos`` = place of the entry in the sub-cell's order (map row order, or a
+    stored order), ``n0`` = entries of the sub-cell. 'even': the entries floor(i n0 / quota), i < quota (the entries the
+    kernel reads with ``ccap = quota``); 'first': the first ``quota`` entries. Sub-cells with n0 <= quota keep all."""
+    if mode == 'first':
+        return (n0 <= quota) | (pos < quota)
+    i = (pos * quota + n0 - 1) // n0                  # the smallest i with floor(i n0 / quota) >= pos
+    return (n0 <= quota) | ((i < quota) & ((i * n0) // quota == pos))
+
+
+def _sub_comb(h, lo, lo64, bits, D, half, c, mask, torch, device):
+    """(cell key << D | sub-cell code) of float32 descriptor rows ``h`` (GPU), the operations of grid_keys and
+    build_layout_sub."""
+    idx = torch.floor((h - lo) / c).long()
+    k = torch.zeros(len(h), dtype=torch.long, device=device)
+    for d in range(D):
+        k = (k << bits) | idx[:, d]
+    hd = h.double()
+    s = torch.zeros(len(h), dtype=torch.int64, device=device)
+    for d in range(D):
+        cc = (k >> (bits * (D - 1 - d))) & mask
+        s = (s << 1) | (hd[:, d] >= lo64[d] + (2 * cc + 1).double() * half).long()
+    return (k << D) | s
+
+
+def build_layout_quota(blocks, path: Path, radius: float, quota: int, mode: str = 'even', source: str = '',
+                       tmpdir: Path | None = None, device='cuda', chunk: int = CHUNK, log=print) -> Path:
+    """The layout file of ``build_layout_sub`` with at most ``quota`` entries per sub-cell, built in chunks so that the
+    whole table never exists (host memory: one chunk plus the counts of the sub-cells and the kept entries of one bucket).
+
+    ``blocks``: list of (tuples (M, 3), hashes (M, 5) float64 (memory maps), object offset, mirror) in map-row order
+    (a union cache is one block; the parts of a joint map are many: object indices shifted, the across-component of the
+    descriptor negated for a mirrored part, as ``bench.union2``). Global map rows run over the blocks in order.
+    The kept entries are those the kernel reads with ``ccap = quota`` on the full sub-cell layout ('even'), or the first
+    ``quota`` of the map-row order ('first'), so the lookup gives the same candidates (with ``ccap = quota`` or none).
+    Passes over the blocks: (1) minimum and maximum of the float32 descriptors (grid origin and key width), (2) entries per
+    sub-cell, (3) the kept entries of every chunk (place in the sub-cell = entries of earlier chunks + rank in the chunk)
+    to a temporary file, (4) the kept entries sorted by (sub-cell, map row) in buckets of sub-cells, written to the
+    layout file."""
+    import tempfile
+    import time
+    import torch
+    if mode not in QMODES:
+        raise ValueError(f'quota mode must be one of {QMODES}')
+    t0 = time.perf_counter()
+    path = Path(path)
+    D = blocks[0][1].shape[1]
+    c, half = 2.0 * float(radius), float(radius)
+
+    def chunks():
+        base = 0
+        for t, h, off, mir in blocks:
+            for a in range(0, len(h), chunk):
+                hh = torch.as_tensor(read_rows(h, a, a + chunk), dtype=torch.float32, device=device)
+                if mir:
+                    hh[:, 2] = -hh[:, 2]
+                yield base + a, t, a, off, hh
+            base += len(h)
+    M = int(sum(len(b[1]) for b in blocks))
+    assert M < 2 ** 31
+    # (1) grid origin and key width (grid_keys: lo = min - c; bits from the largest cell index, monotonic in the value)
+    lo = hi = None
+    for _, _, _, _, hh in chunks():
+        mn, mx = hh.min(0).values, hh.max(0).values
+        lo = mn if lo is None else torch.minimum(lo, mn)
+        hi = mx if hi is None else torch.maximum(hi, mx)
+    lo = lo - c
+    imax = int(torch.floor((hi.reshape(1, -1) - lo) / c).long().max().item())
+    bits = int(imax + 2).bit_length()
+    assert bits * D + D <= 62
+    mask = (1 << bits) - 1
+    lo64 = lo.double()
+    t1 = time.perf_counter()
+    # (2) entries per sub-cell
+    gk, gn = np.zeros(0, np.int64), np.zeros(0, np.int64)
+    for _, _, _, _, hh in chunks():
+        u, n = torch.unique(_sub_comb(hh, lo, lo64, bits, D, half, c, mask, torch, device), return_counts=True)
+        k2 = np.concatenate([gk, u.cpu().numpy()])
+        n2 = np.concatenate([gn, n.cpu().numpy()])
+        gk, inv = np.unique(k2, return_inverse=True)
+        gn = np.bincount(inv, weights=n2, minlength=len(gk)).astype(np.int64)
+    kept_n = np.minimum(gn, quota)
+    K = int(kept_n.sum())
+    t2 = time.perf_counter()
+    # (3) kept entries of every chunk: comb, map row, tuple (object indices shifted) to a temporary file
+    tmpdir = Path(tmpdir or path.parent)
+    tmp = tempfile.NamedTemporaryFile(dir=tmpdir, prefix='quota_', suffix='.bin', delete=False)
+    rec = np.dtype([('comb', '<i8'), ('row', '<i4'), ('tup', '<i4', (3,))])
+    seen = np.zeros(len(gk), np.int64)
+    written = 0
+    try:
+        with open(tmp.name, 'wb') as f:
+            for row0, t, a, off, hh in chunks():
+                comb = _sub_comb(hh, lo, lo64, bits, D, half, c, mask, torch, device).cpu().numpy()
+                o = np.argsort(comb, kind='stable')
+                sc = comb[o]
+                first = np.r_[True, sc[1:] != sc[:-1]]
+                gstart = np.flatnonzero(first)
+                rank = np.arange(len(sc)) - np.repeat(gstart, np.diff(np.r_[gstart, len(sc)]))
+                gi = np.searchsorted(gk, sc)
+                pos = seen[gi] + rank
+                keep = quota_keep(pos, gn[gi], quota, mode)
+                np.add.at(seen, gi[gstart], np.diff(np.r_[gstart, len(sc)]))
+                sel = o[keep]
+                r = np.empty(len(sel), rec)
+                r['comb'] = comb[sel]
+                r['row'] = row0 + sel
+                r['tup'] = np.asarray(read_rows(t, a, a + chunk))[sel].astype(np.int64) + off
+                f.write(r.tobytes())
+                written += len(sel)
+        assert written == K, (written, K)
+        t3 = time.perf_counter()
+        # (4) sort in buckets of sub-cells (at most about `chunk` kept entries each) and write
+        kept = np.memmap(tmp.name, dtype=rec, mode='r', shape=(K,))
+        cum = np.cumsum(kept_n)
+        nb = max(1, int(np.ceil(K / (4 * chunk))))       # buckets of about 4 chunks of kept entries
+        edges = np.searchsorted(cum, np.linspace(0, K, nb + 1)[1:-1])
+        bounds = np.r_[gk[0] - 1 if len(gk) else 0, gk[edges], np.iinfo(np.int64).max]
+
+        def bucket(j, field):
+            lo_k, hi_k = bounds[j], bounds[j + 1]
+            out = []
+            for a in range(0, K, 4 * chunk):
+                part = np.asarray(kept[a:a + 4 * chunk])
+                m = (part['comb'] > lo_k) & (part['comb'] <= hi_k)
+                out.append(part[m])
+            b = np.concatenate(out) if out else np.zeros(0, rec)
+            b = b[np.lexsort((b['row'], b['comb']))]
+            return b[field]
+        cells = gk >> D
+        first = np.r_[True, cells[1:] != cells[:-1]]
+        ukeys = cells[first]
+        crank = np.cumsum(first) - 1
+        NS = 1 << D
+        sub_n = np.zeros(len(ukeys) * NS, np.int64)
+        sub_n[crank * NS + (gk & (NS - 1))] = kept_n
+        substart = np.zeros(len(sub_n) + 1, np.int64)
+        substart[1:] = np.cumsum(sub_n)
+        cstart = np.r_[substart[::NS][:len(ukeys)], K].astype(np.int64)
+        assert substart[-1] == K
+        tmpw = path.with_name(path.stem + f'.tmp{os.getpid()}.npz')
+        w = NpzWriter(tmpw)
+        try:
+            w.add('version', VERSION)
+            w.add('source', source)
+            w.add('radius', float(radius))
+            w.add('form', 'sub')
+            w.add('dim', int(D))
+            w.add('width', 3)
+            w.add('M', int(K))
+            w.add('lo', lo.cpu().numpy().astype(np.float32))
+            w.add('bits', int(bits))
+            w.add('ukeys', ukeys)
+            w.add('cstart', cstart.astype(np.int32))
+            w.add('substart', substart.astype(np.int32))
+            w.add('quota', int(quota))
+            w.add('quota_mode', mode)
+            w.add('M_full', int(M))
+            w.stream('orig', (K,), np.int32, (bucket(j, 'row') for j in range(len(bounds) - 1)))
+            w.stream('mtup', (K, 3), np.int32, (bucket(j, 'tup') for j in range(len(bounds) - 1)))
+            w.close()
+            tmpw.replace(path)
+        finally:
+            if tmpw.exists():
+                tmpw.unlink()
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
+    t4 = time.perf_counter()
+    log(f'layout {path.name}: {M} triples, kept {K} ({100 * K / max(M, 1):.1f}%, quota {quota} {mode}), '
+        f'{len(ukeys)} cells; s: grid {t1 - t0:.0f}, counts {t2 - t1:.0f}, select {t3 - t2:.0f}, '
+        f'sort and write {t4 - t3:.0f}')
+    return path

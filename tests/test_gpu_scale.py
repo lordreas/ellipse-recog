@@ -201,3 +201,40 @@ def test_sub_layout_file_same_candidates(scene, tmp_path, store, cap):
     assert a['candidates'] == b['candidates'] and a['groups'] == b['groups']
     for k in ('votes', 'count', 'pairs', 'R', 't'):
         np.testing.assert_array_equal(a[k], b[k])
+
+
+@pytest.mark.parametrize('quota', [2, 5])
+def test_quota_layout_same_candidates(scene, tmp_path, quota):
+    """Sub-cell layout with a fixed quota (docs/scale_lookup.md section 12), built in small chunks: the candidates of the
+    full sub-cell layout read with ccap = quota, as (slot, original row), and the same result."""
+    import ellipse_recog.gpu.layout_cache as LC
+    cfg = _cfg()
+    eng, q = scene['eng'], scene['q']
+    cache = tmp_path / 'map.npz'
+    eng.save(cache)
+    import json
+    full = TripleBackend(scene['xyz'], eng.map_tuples, eng.map_hashes, cfg,
+                         lookup=dict(kind='inplace', sub=True, fmt='f32', cache=cache))
+    # the quota layout built in many chunks and buckets (chunk of 1,000 rows on the small map), then loaded
+    LC.build_layout_quota([(eng.map_tuples, eng.map_hashes, 0, False)],
+                          LC.layout_path(cache, cfg.hash_radius, f'subq{quota}e'), cfg.hash_radius, quota,
+                          source=json.dumps(LC._source(cache)), chunk=1000, log=lambda s: None)
+    qb = TripleBackend(scene['xyz'], eng.map_tuples, eng.map_hashes, cfg,
+                       lookup=dict(kind='inplace', sub=True, fmt='f32', cache=cache, quota=quota))
+    assert qb.grid.M < full.grid.M
+    pool, ntup = full.pool(full.upload(q))
+    h, good = full.descriptors(full.upload(q), pool, ntup)
+    a, _ = full.grid.candidates(h, good, None, ccap=quota)
+    b, _ = qb.grid.candidates(h, good, None)
+    oa, ob = full.grid.orig.cpu().numpy(), qb.grid.orig.cpu().numpy()
+    sa = set(zip((a >> 32).tolist(), oa[(a & 0xffffffff).cpu().numpy()].tolist()))
+    sb = set(zip((b >> 32).tolist(), ob[(b & 0xffffffff).cpu().numpy()].tolist()))
+    assert sa == sb and len(a) == len(b)
+    full.opt['cell_cap'] = quota
+    r1, r2 = full.run_compact(q), qb.run_compact(q)
+    assert r1['candidates'] == r2['candidates'] and r1['groups'] == r2['groups']
+    for k in ('votes', 'count', 'pairs', 'R', 't'):
+        np.testing.assert_array_equal(r1[k], r2[k])
+    first = TripleBackend(scene['xyz'], eng.map_tuples, eng.map_hashes, cfg,
+                          lookup=dict(kind='inplace', sub=True, fmt='none', cache=cache, quota=quota, qmode='first'))
+    assert first.grid.M == qb.grid.M

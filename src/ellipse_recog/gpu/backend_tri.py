@@ -55,7 +55,8 @@ def _expand(t) -> torch.Tensor:
 SCALE_STATS = ('examined', 'examined_all', 'kept_tuples', 'examined_obj', 'examined_cor', 'examined_mix', 'tuples_obj',
                'tuples_cor', 'tuples_mix', 'cand_obj', 'cand_cor', 'cand_mix')
 
-LOOKUP_DEFAULTS = dict(kind='grid', sub=False, fmt='f32', proj=None, step=None, idx=32, objorder=None, cache=None)
+LOOKUP_DEFAULTS = dict(kind='grid', sub=False, fmt='f32', proj=None, step=None, idx=32, objorder=None, cache=None,
+                       quota=None, qmode='even')
 
 
 class TripleBackend:
@@ -87,8 +88,10 @@ class TripleBackend:
             # sub-cell order from its layout file (docs/scale_lookup.md section 11; option lookup 'inplace:sub=1')
             from .lookup_inplace import InplaceGrid
             self.grid = InplaceGrid.from_cache_sub(self.lk['cache'], cfg.hash_radius, xm=self.xm,
-                                                   store=self.lk['fmt'] == 'f32', device=device)
+                                                   store=self.lk['fmt'] == 'f32', device=device,
+                                                   quota=self.lk['quota'], qmode=self.lk['qmode'])
             self.mtup = self.grid.mtup
+            self.T = max(self.T, int(self.grid.M))    # a cache without its tuples (joint maps built from parts)
         elif self.inplace and self.lk['cache'] is not None and self.lk['fmt'] == 'none' and not self.lk['sub'] \
                 and self.lk['proj'] is None and int(self.lk['idx']) == 32:
             # the layout file of the engine cache ``cache`` (gpu/layout_cache.py): the load is an upload
