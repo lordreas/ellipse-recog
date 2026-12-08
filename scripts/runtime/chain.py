@@ -17,7 +17,8 @@ scan as the data loader gives it (levelled, z up, float32, in memory; the loader
 Ours = U (configs/lidar_benchmarks/unified.toml; NCLT: the scanner values). ``--fe gpu``: extractor frontend_cuda
 with the object sensor values and the corner step on the GPU (gpu_corners), as query front-end (live, no cache) and
 as map extractor; ``--fe ref``: the stored extractor (KITTI, MulRan: frontend_cuda with the OpenCV corner step on the
-host; NCLT: objects_topview, processor objects). ``--engine subf``: the finer index (lookup inplace:fmt=f32,sub=1,
+host; NCLT: objects_topview, processor objects); ``--fe gpuh``: frontend_cuda with the object sensor values and the
+OpenCV corner step on the host (the landmarks of ``ref``, bit for bit). ``--engine subf``: the finer index (lookup inplace:fmt=f32,sub=1,
 256 entries per sub-cell, member room 65,536; docs/scale_lookup.md section 11); ``U``: the stored engine. Decision:
 the test2 count check of U; theta and delta of unified_frozen.json are applied in ``eval`` (the run stores score and
 lead). ``--acc``: ours with accumulation (lc.Accum: one view every 10 m back to 60 m, odometry of the stored GICP
@@ -94,9 +95,10 @@ OPTS = ('fast_nms', 'lmrule_only', 'lm_counts')       # options of the chain (do
 def ours_params(s, fe='gpu', engine='U', opts=()):
     p = copy.deepcopy(tomllib.loads(UNIFIED.read_text())['methods'][SETS[s]['cfg']])
     lp = p['landmark_params']
-    if fe == 'gpu':
+    if fe in ('gpu', 'gpuh'):                 # gpuh: the OpenCV corner step on the host (the stored corners)
         p['landmarks'] = 'frontend_cuda'
-        p['landmark_params'] = dict(objects=dict(lp['objects']), topview={**lp.get('topview', {}), 'gpu_corners': True})
+        tv = {**lp.get('topview', {}), **({'gpu_corners': True} if fe == 'gpu' else {})}
+        p['landmark_params'] = dict(objects=dict(lp['objects']), topview=tv)
     elif fe != 'ref':
         raise ValueError(fe)
     p['live_frontend'] = dict(kind=p['landmarks'], **copy.deepcopy(p['landmark_params']))
@@ -535,6 +537,11 @@ def cmd_answers(a):
                     a_ = [classify(s, r['frame'], r['est'], decide(r, pair)) for r in rows]
                     b_ = [classify(s, x['frame'], x['est'], decide(x, pair)) for x in same]
                     e['changed'] = int(sum(x != y for x, y in zip(a_, b_)))
+                    tr = {}
+                    for x, y in zip(b_, a_):
+                        if x != y:
+                            tr[f'{x}->{y}'] = tr.get(f'{x}->{y}', 0) + 1
+                    e['changes'] = tr
                     e['new_wrong'] = int(sum(x == 'wrong' and y != 'wrong' for x, y in zip(a_, b_)))
             res[f'{s}/{f.stem}'] = e
     for k, v in res.items():
@@ -589,7 +596,7 @@ def main():
     ap.add_argument('cmd', choices=['build', 'ours', 'bev', 'sc', 'copies', 'answers', 'same',
                                         'table'])
     ap.add_argument('--set', default='')
-    ap.add_argument('--fe', default='gpu', choices=['gpu', 'ref'])
+    ap.add_argument('--fe', default='gpu', choices=['gpu', 'gpuh', 'ref'])
     ap.add_argument('--engine', default='subf', choices=['U', 'subf'])
     ap.add_argument('--n', type=int, default=0)
     ap.add_argument('--reps', type=int, default=0)
