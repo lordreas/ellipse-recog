@@ -42,13 +42,25 @@ SRC = OUT / 'src'    # map-only files of maps rebuilt here (test block maps, joi
 SRC_ACC = OUT / 'src_acc'   # map-only files with accumulated views (section 11)
 
 
-MODE = {'acc': False}   # True: the accumulated map-only step (section 11); own files and caches
+MODE = {'acc': False, 'name': ''}   # map-only files and caches: '' (U), 'acc' (section 11), 'final', 'final_acc'
+
+
+def srcdir(name=None):
+    """Folder of the map-only files of a mode (other than U: one folder each)."""
+    name = MODE['name'] if name is None else name
+    return OUT / f'src_{name}'
+
+
+def set_mode(name):
+    MODE['name'], MODE['acc'] = name, name in ('acc', 'final_acc')
+    groups.cache_clear()
+    _LCK.clear()
 
 
 def src(data, key):
     """The map-only file of a map: place_bg (development maps) or map_null/src (maps of the test and size runs);
     accumulated views: map_null/src_acc only."""
-    for r in ((SRC_ACC,) if MODE['acc'] else (BG, SRC)):
+    for r in ((srcdir(),) if MODE['name'] else (BG, SRC)):
         if (r / data / f'{key}.npz').exists():
             return r / data / f'{key}.npz'
     return None
@@ -122,9 +134,7 @@ _BG = {}
 
 
 def set_acc(on=True):
-    MODE['acc'] = on
-    groups.cache_clear()
-    _LCK.clear()
+    set_mode('acc' if on else '')
 
 
 def file_rule(z, drop=DROP, top=TOP):
@@ -151,7 +161,7 @@ def file_rule(z, drop=DROP, top=TOP):
 
 def file_rule_cached(data, k, drop=DROP, top=TOP):
     """file_rule of one map-only file, cached (block maps share the files of the earlier blocks)."""
-    c = OUT / ('rule_acc' if MODE['acc'] else 'rule') / data / f'{k}_d{int(drop)}_t{top}.npz'
+    c = OUT / (f"rule_{MODE['name']}" if MODE['name'] else 'rule') / data / f'{k}_d{int(drop)}_t{top}.npz'
     if not c.exists():
         z = np.load(src(data, k))
         r = file_rule(z, drop, top)
@@ -166,10 +176,10 @@ def bg(data, key, drop=DROP, top=TOP):
     """Map-only background of map `key`: the rule simulated on the views of the map and of the earlier maps of its
     group (each view ran once, on the first map of the group that holds it). Arrays per view: best, lead, n, dpick,
     self (count at the view's own place), K (keyframes of the map the view ran on), last (view of this map)."""
-    ck = (data, key, drop, top, MODE['acc'])
+    ck = (data, key, drop, top, MODE['name'])
     if ck in _BG:
         return _BG[ck]
-    cache = OUT / ('bg_acc' if MODE['acc'] else 'bg') / data / f'{key}_d{int(drop)}_t{top}.npz'
+    cache = OUT / (f"bg_{MODE['name']}" if MODE['name'] else 'bg') / data / f'{key}_d{int(drop)}_t{top}.npz'
     g = next(g for g in groups(data) if key in g)
     if not cache.exists():
         cache.parent.mkdir(parents=True, exist_ok=True)
@@ -923,20 +933,25 @@ FIXED_MAPS = {
        for q in ('00', '02', '05', '06', '08')}}
 
 
+
+MODE_METHOD = {'': ('ours_u', False), 'acc': ('ours_u', True), 'final': ('ours_uf', False), 'final_acc': ('ours_uf', True)}
+
 def cmd_accstep(a):
-    """Map-only step with accumulated views (section 11) on a map that exists (all views)."""
+    """Map-only step on a map that exists (all views), in a mode: accumulated views (section 11; default), final
+    design (section 13: 'final', 'final_acc')."""
     import time
     import lc as L
+    meth, accum = MODE_METHOD[a.mode]
     wd = FIXED_MAPS[(a.data, a.key)]
-    out = SRC_ACC / a.data / f'{a.key}.npz'
+    out = srcdir(a.mode) / a.data / f'{a.key}.npz'
     if out.exists():
         return
-    lcm = L.unified('ours_ua', a.data)
+    lcm = L.unified(meth, a.data)
     lcm.m.lmrule['top'] = 50
     t0 = time.perf_counter()
     lcm.load(wd)
-    nrun, dt = run_views(lcm.m, wd, out, tag='acc', accum=True)
-    print(f'acc {a.data} {a.key}: {nrun} views in {dt:.1f} s (load {time.perf_counter() - t0 - dt:.1f} s)', flush=True)
+    nrun, dt = run_views(lcm.m, wd, out, tag=a.mode, accum=accum)
+    print(f'{a.mode} {a.data} {a.key}: {nrun} views in {dt:.1f} s (load {time.perf_counter() - t0 - dt:.1f} s)', flush=True)
 
 
 def cmd_mapstep(a):
@@ -946,10 +961,12 @@ def cmd_mapstep(a):
     import time
     import lc as L
     D = Dm.dataset(a.data)
-    root = OUT / 'lc_rebuild' / a.data
-    lcm = L.unified('ours_u', a.data)
+    mode = a.mode or ('acc' if a.acc else '')
+    meth, accum = MODE_METHOD[mode]
+    root = L.out_root(a.data) if a.lcroot else OUT / 'lc_rebuild' / a.data      # lcroot: the maps of the query run
+    lcm = L.unified(meth, a.data)
     lcm.m.lmrule['top'] = 50
-    dst = SRC_ACC if a.acc else SRC
+    dst = srcdir(mode) if mode else SRC
     log, prev, done = [], None, 0
     for b in range((D.n(a.seq) + L.BLOCK - 1) // L.BLOCK):
         key = f'ours_u_{a.seq}_b{b:03d}'
@@ -965,7 +982,7 @@ def cmd_mapstep(a):
         else:
             t0 = time.perf_counter()
             lcm.load(wd)
-            nrun, dt = run_views(lcm.m, wd, f, done, tag=a.data, accum=a.acc)
+            nrun, dt = run_views(lcm.m, wd, f, done, tag=a.data, accum=accum)
             log.append(dict(map=key, keyframes=nkf, run=nrun, build_s=cost[0]['build_s'] if cost else None,
                             load_s=time.perf_counter() - t0 - dt, query_s=dt))
             print(f'{key}: {nkf} keyframes, {nrun} views in {dt:.1f} s', flush=True)
@@ -973,7 +990,7 @@ def cmd_mapstep(a):
         for c in (root / 'maps' / 'demos' / 'boreas' / 'engine').glob(f'{wd.parent.name}-*'):
             c.unlink()
         shutil.rmtree(wd.parent)
-    p = OUT / f'mapstep_cost_{a.data}{"_acc" if a.acc else ""}.json'
+    p = OUT / f'mapstep_cost_{a.data}{"_" + mode if mode else ""}.json'
     old = json.loads(p.read_text()) if p.exists() else []
     p.write_text(json.dumps(old + log, indent=1))
 
@@ -1215,10 +1232,13 @@ def main():
     b.add_argument('--data', required=True, choices=('kitti', 'mulran'))
     b.add_argument('--seq', required=True)
     b.add_argument('--acc', action='store_true')
+    b.add_argument('--mode', default='')
+    b.add_argument('--lcroot', action='store_true', help='the block maps of the query runs (built there), deleted after')
     sp.add_parser('accdev')
     b = sp.add_parser('accstep')
     b.add_argument('--data', required=True)
     b.add_argument('--key', required=True)
+    b.add_argument('--mode', default='acc')
     b = sp.add_parser('sizestep')
     b.add_argument('--qset', required=True, choices=tuple(MS_DATA))
     b.add_argument('--step', required=True, choices=('own', '10', '30', '100'))

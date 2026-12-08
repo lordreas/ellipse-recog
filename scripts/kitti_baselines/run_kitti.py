@@ -161,7 +161,7 @@ class OursU(Ours):
         from ellipse_recog.api import make_method
         self.name = name
         cfg = HERE.parents[1] / 'configs' / 'lidar_benchmarks' / 'unified.toml'
-        p = dict(tomllib.loads(cfg.read_text())['methods']['ours_u_car'])
+        p = dict(tomllib.loads(cfg.read_text())['methods']['ours_uf_car' if name in ('ours_uf', 'ours_ufa') else 'ours_u_car'])
         self.m = make_method(p.pop('method'), p)
         self.acc = None
 
@@ -170,7 +170,7 @@ class OursU(Ours):
         return r
 
     def query_frame(self, seq, i, p, uid):
-        if self.name == 'ours_ua':
+        if self.name in ('ours_ua', 'ours_ufa'):
             if self.acc is None or self.acc.seq != seq:
                 sys.path.insert(0, str(HERE.parent / 'lidar_benchmarks'))
                 import data as Dm
@@ -202,7 +202,7 @@ class _Wrap:
 
 
 def make(name):
-    if name in ('ours_u', 'ours_ua'):
+    if name in ('ours_u', 'ours_ua', 'ours_uf', 'ours_ufa'):
         return OursU(name)
     return Ours() if name == 'ours' else Base(name)
 
@@ -227,7 +227,7 @@ def main():
     out.parent.mkdir(parents=True, exist_ok=True)
     m = make(a.method)
     wd = K.OUT / 'maps' / a.method / mseq
-    if a.method in ('ours_u', 'ours_ua'):        # the single-scan maps of U (one folder per map)
+    if a.method in ('ours_u', 'ours_ua', 'ours_uf', 'ours_ufa'):   # the single-scan maps of U (one folder per map)
         wd = K.OUT / 'maps' / 'ours_u' / f'u_{mseq}' / 'map'
     elif a.method == 'ours':      # one folder per map: the landmark-map and engine caches are keyed by the parent folder
         wd = wd / 'map'
@@ -249,7 +249,7 @@ def main():
         p = K.scan(a.seq, int(i))
         t1 = time.perf_counter()
         try:
-            if a.method in ('ours_u', 'ours_ua'):
+            if a.method in ('ours_u', 'ours_ua', 'ours_uf', 'ours_ufa'):
                 r, status = m.query_frame(a.seq, int(i), p, f'kitti{a.seq}_{int(i)}'), 'ok'
             else:
                 r, status = m.query(p, f'kitti{a.seq}_{int(i)}') if a.method == 'ours' else m.query(p, None), 'ok'

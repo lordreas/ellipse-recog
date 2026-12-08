@@ -136,9 +136,13 @@ def landmarks(x):
     return Landmarks(x, np.ones(len(x), np.float32), np.full(len(x), 0.3, np.float32), {}, 'objects')
 
 
+CONFIG = {'name': 'ours_uo_car'}      # --config ours_ufo_car: the final design (docs/map_null.md section 13)
+MAPS = OUT / 'maps'                    # the maps of row A (U's map builder; also used by the final design)
+
+
 def method():
     import lc as L
-    return L.OursLC('cpu', L.UNIFIED, 'ours_uo_car')
+    return L.OursLC('cpu', L.UNIFIED, CONFIG['name'])
 
 
 def build(m, src, wd):
@@ -176,6 +180,10 @@ def pair_sources(pair):
 
 
 def cmd_run(a):
+    global OUT
+    CONFIG['name'] = a.config
+    if a.out:
+        OUT = OUT.parent / a.out
     pair = a.pair
     f = OUT / f'{pair.replace(":", "_")}.jsonl'
     if f.exists():
@@ -184,7 +192,7 @@ def cmd_run(a):
     OUT.mkdir(parents=True, exist_ok=True)
     qs, ms, rows, qids, inm, off = pair_sources(pair)
     m = method()
-    wd = OUT / 'maps' / ms.name / 'map'
+    wd = MAPS / ms.name / 'map'
     t0 = time.perf_counter()
     tb = build(m, ms, wd)
     m.load(wd)
@@ -240,6 +248,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('cmd', choices=['run', 'table'])
     ap.add_argument('--pair', default=DEV[0])
+    ap.add_argument('--config', default='ours_uo_car', help='ours_ufo_car: the final design')
+    ap.add_argument('--out', default='', help='output folder next to forest_mapnull (final design: forest_final)')
     a = ap.parse_args()
     if a.cmd == 'run':
         cmd_run(a)

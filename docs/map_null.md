@@ -506,3 +506,42 @@ accumulation 28-30 / 16.4 / 11.0.
   438 / 432 / 428. So the bits per map entry above hold for maps of the development size; on larger joint maps the
   chance count stays and the loss is in the right poses that do not reach the candidates.
 - Not measured: accumulation on a large map (no stored run); the same-data-set chance of the baselines; test sets.
+
+## 13. Final design, one test run (freeze of 2026-12-08, before any query of this design on a test set)
+
+**Design (one setting for all data sets).** The unified method U (landmarks = objects + top-view corners; in the
+forests objects only, the tree detections of docs/forest_map_rule.md; triples, gravity vote, list of 50, count check
+test2 at 0.3 m, pick among 5 candidates) with the finer index of the lookup (docs/scale_lookup.md section 11: entries
+of every lookup cell in sub-cell order, stored float32 descriptors, at most 256 entries read per sub-cell; member room
+65,536; engine variant "member=65536+ccap=256_subf"), and the thresholds from the map: the frozen map-null rule
+(section "Freeze") with the own-map statistics of this same engine (map-only step: all views of the map, list of 50,
+hypotheses within 30 m dropped, first 5, tail above the 90% value, predictive tail; answer if the probability is at
+most 1e-3 for the count and for the lead; fewer than 20 views = no answer; 24 bytes per map; never refitted on a joint
+map). Nothing else changes: maps, map builder, landmark values per sensor (car, NCLT scanner, forest trees), hash,
+vote and count check are those of U.
+
+- Configs: `configs/lidar_benchmarks/unified.toml` `ours_uf_car`, `ours_uf_nclt`, `ours_ufo_car` (forest) = `ours_u_car`,
+  `ours_u_nclt`, `ours_uo_car` with `gpu.lookup = "inplace:fmt=f32,sub=1"`, `engine.extra.cell_cap = 256`,
+  `member_cap = 65536`. Runners: method `ours_uf` in `lc.py`, `xs.py`, `kitti_baselines/run_kitti.py` (U's map
+  folders); forest: `forest_mapnull.py --config ours_ufo_car --out forest_final` (row A's maps).
+- Map-only statistics: `map_null.py accstep --mode final` (maps on disk: KITTI global-localisation maps, DCC01,
+  Riverside01, NCLT 2012-01-15 and its control map) and `map_null.py mapstep --mode final --lcroot` (the block maps
+  that the loop-closure query runs build; deleted after the step). Files `map_null/src_final/`.
+
+**Runs (each once; test sets of docs/unified_method.md and docs/forest_map_rule.md):**
+
+| Set | Queries and maps | Runner |
+|---|---|---|
+| KITTI global localisation | 00, 02, 05, 06, 08: own map and control map (SemanticKITTI poses) | `run_kitti.py --method ours_uf --kind own|control` |
+| KITTI loop closure | 00, 02, 05, 06, 08 and their control runs (block maps) | `lc.py run --data kitti --method ours_uf [--kind control]` |
+| MulRan loop closure | KAIST01-03, DCC03, Riverside02 (block maps); control: `xs.py --control` of the query sequences | `lc.py run --data mulran --method ours_uf`, `xs.py run --control` |
+| MulRan across sessions | DCC01 -> DCC02, Riverside01 -> Riverside02; control: DCC02, Riverside02 | `xs.py run --data mulran --method ours_uf --map ... [--control]` |
+| NCLT | 2012-02-04, 03-17, 06-15, 09-28, 11-16, 2013-02-23 against 2012-01-15; control against KITTI 00 | `xs.py run --data nclt --method ours_uf [--control]` |
+| Wild-Places Venman | the 11 test pairs of docs/forest_map_rule.md (development pair q04_m03 first, pipeline check) | `forest_mapnull.py run --config ours_ufo_car --out forest_final` |
+| DigiForests | C1 2024-07, D2 2023-10, D2 2024-07, M2 2023-10, M2 2024-07 against 2023-03 (development C1 2023-10 first) | as above |
+
+Evaluation as section 7 (both count forms, control answers, recall at 100% precision with the score min(S, G)),
+against the stored baseline rows. Time per query: a second pass of 400 evenly spread queries per set under the
+exclusive GPU lock where the map is on disk (KITTI global localisation, MulRan across sessions, NCLT), whole call =
+landmark extraction + engine + decision; loop closure: the times of the shared-lock run, marked as such. Bytes of the
+map: landmark map, engine cache with the layout of the finer index, and the 24 bytes of the statistics.

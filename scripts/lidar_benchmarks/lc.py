@@ -422,6 +422,8 @@ UNIFIED = Dm.REPO / 'configs' / 'lidar_benchmarks' / 'unified.toml'
 def unified(method, data):
     """Unified method U (docs/unified_method.md): ours_u = objects + top-view corners, ours_uo = objects only; the
     sensor values of the data set (car: KITTI, MulRan)."""
+    if method in ('ours_uf', 'ours_ufa'):          # final design (docs/map_null.md section 13): U + finer index
+        return OursLC('cpu', UNIFIED, f'ours_uf_{"nclt" if data == "nclt" else "car"}')
     if data == 'nclt':
         return OursLC('cpu', UNIFIED, 'ours_u_nclt')
     return OursLC('cpu', UNIFIED, f'{"ours_u" if method == "ours_ua" else method}_car')
@@ -535,8 +537,8 @@ def run_ours(a, D, root):
     sys.path.insert(0, str(Dm.REPO / 'scripts' / 'kitti_baselines'))
     m = OursLC(a.frontend) if a.method == 'ours' else unified(a.method, D.name)
     n = D.n(a.seq)
-    acc = Accum(m, D, a.seq, odometry(D, root, a.seq)) if a.method == 'ours_ua' else None
-    mapm = 'ours_u' if a.method == 'ours_ua' else a.method          # accumulation: the single-scan maps of U
+    acc = Accum(m, D, a.seq, odometry(D, root, a.seq)) if a.method in ('ours_ua', 'ours_ufa') else None
+    mapm = 'ours_u' if a.method in ('ours_ua', 'ours_uf', 'ours_ufa') else a.method    # the single-scan maps of U
     rows, cost = [], []
     if a.kind == 'lc':
         nb = (n + BLOCK - 1) // BLOCK
@@ -596,7 +598,7 @@ def main():
     load0 = os.getloadavg()
     t0 = time.perf_counter()
     cost = None
-    if a.method in ('ours', 'ours_u', 'ours_uo', 'ours_ua'):
+    if a.method in ('ours', 'ours_u', 'ours_uo', 'ours_ua', 'ours_uf', 'ours_ufa'):
         rows, cost = run_ours(a, D, root)
     elif a.method in ('std', 'btc'):
         rows = run_native(a, D, root)
