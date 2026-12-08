@@ -183,3 +183,55 @@ True place among the 5 strongest vote groups (ORACLE, position within 2 m), map 
 Frozen pair of U on the same runs (for the record): k13 1,024 present 444 / 420 (2 wrong at 100 km), MLP geometry +
 reads 458 / 426 (1 wrong); n0526 1,024 present 790 / 701 / 621, x100 0; MLP geometry + reads 808 / 703 / 595, x100 3.
 All rows: `data/work/demos/selector/eval.json`.
+
+**Cost-term network (MLP geometry + map reads, score - beta log(1 + reads)).** k13 under rule A (own-map statistics
+of the same variant): budget 1,024, beta 1.0: 454/0/0/0 own, 432/0/0/0 at 100 km, x100 0 (present 444 / 418 / 0);
+beta 0.5: 452 / 428 / 0. Budget 512, beta 1.0: 429 / 407 / 0; beta 0.5: 440 / 408 / 0 (present 417 / 407 / 0).
+n0526 under the frozen pair only (its rule-A statistics were still queued at the stop): 1,024, beta 1.0: 806/1/0/0
+own, 705/1/0/0 at 100 km, x100 2 (present 790 / 701 / 0); beta 0.5: 813 / 702 (1 distractor) / x100 2. 512, beta 1.0:
+753 / 623 / x100 0; beta 0.5: 774 / 631 / 0 (present 709 / 614 / 1). Reads and candidates per query (median) at 100
+km, 1,024, beta 1.0: k13 26.4 M / 1.79 M (present 21.8 / 1.24); n0526 32.1 M / 2.35 M (present 28.4 / 1.75).
+
+## 4. Verdict
+
+- **The network does what it was trained for, and that is the wrong target.** One network for KITTI, MulRan and NCLT
+  selects 70% (KITTI 13) and 39% (NCLT) more found-again triples at 1,024, about twice as many at 512. These are
+  triples of near, compact landmark groups in crowded parts of the descriptor space: 1.7-7 times the map reads and
+  candidates, more chance votes at wrong places. Under rule A with the statistics of the same variant the levels rise
+  (k13 theta 54 -> 59, n0526 27 -> 31) and the right answers do not follow the found-again count:
+  - k13, 1,024: +14 own map, +7 at 100 km (MLP geometry + reads); 512: +30 own map, -3 at 100 km.
+  - n0526, 1,024: -26 own map, -36 at 100 km, -71 at 300 km, out-of-map 2 against 0; 512: +31 own map, -34 / -76.
+- **The span rule is a good selector already.** Long-span triples are rare in the descriptor space; their votes carry
+  more bits per read. The rarity rule (map only) halves the reads at the same found-again count but loses answers on
+  NCLT at 100 / 300 km (-29 / -62) and gives out-of-map answers; it does not give most of the gain, there is no gain
+  to give.
+- **With a cost term (beta = 1.0) the network gives a small, uneven gain:** k13 +10 own, +14 at 100 km (rule A, 0
+  false answers); n0526 +16 own, +4 at 100 km under the frozen pair with 2 out-of-map answers (present: 0); rule A
+  and 300 km not measured. The gain is not the same on KITTI and NCLT.
+- **Recall and precision against the present rule** (rule A, budget 1,024): k13 recall 0.444 -> 0.458 own (MLP
+  geometry + reads), 0.418 -> 0.432 at 100 km (cost 1.0); precision 1.000 in every k13 row. n0526 recall 0.778 ->
+  0.752-0.774 own, 0.691 -> 0.634-0.662 at 100 km, 0.616 -> 0.533-0.554 at 300 km for every non-cost rule; precision
+  0.996-1.000; out-of-map answers 1-2 for every new rule against 0.
+- **Recommendation:** keep the span rule. A selector would have to be trained on the contribution of a triple to the
+  vote margin at the joint map (true votes against chance votes), not on found-again; that is a different study.
+
+## 5. Not done
+
+- n0526 rule-A statistics, 300 km and x100 of the cost variants (the 300 km map's engine cache and layout were deleted
+  by the size bench after its runs; a rebuild needs about 19 GB of disk and more than 10 GB of host memory).
+- Exclusive timing runs (queued, not reached). Shared-GPU medians are in eval.json; the selection forms the whole pool,
+  its descriptors, map reads and features (under 1 ms of GPU work per query by its size, not measured exclusively).
+- Oxford Spires and the forest sets in the training mix.
+- No test sequence was read.
+
+## 6. Changes (option off by default)
+
+| File | Change | With the option off |
+|---|---|---|
+| `gpu/select_tri.py` | new: whole pool, features, rarity rule, linear / MLP score, cost term, top-cap selection | - |
+| `gpu/backend_tri.py` | `pool()`: `extra['query_select']` calls `select_tri.select` | unchanged path |
+| `core/engine.py` | `EXTRA['query_select'] = None` | - |
+| `methods/ours_gpu.py` | sets the landmark types per query when `query_select` is set | unchanged |
+| `scripts/scale_lookup/bench.py` | token `sel=`, link root `SL_LINK_ROOT`, nullstat `--null-variant`, `--null-out` | defaults as before |
+
+The tuple hash (descriptor, map triples, radius) is not changed. Rule `span` = the stored answers (1,000 of 1,000).
