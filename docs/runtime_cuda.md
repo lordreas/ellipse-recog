@@ -13,6 +13,9 @@ iterative closest point; p90 = 90th percentile; IPP = Intel Integrated Performan
 
 ## Summary
 
+- **2026-12-08 (section 10):** every data set's landmark extraction on the GPU (NCLT objects moved; the corner step
+  on the GPU is not bit-identical and stays an option); full-chain times (scan to answer) of ours below BEVPlace++ on
+  KITTI, NCLT and MulRan, single scan and with accumulation.
 - **Front-end + engine is now below BEVPlace++ on every row** (median per query, exclusive GPU lock):
 
   | row | ours before (reports) | ours now (front-end + engine) | BEVPlace++ |
@@ -374,6 +377,7 @@ by default; with all options off every stored result is unchanged (tests pass). 
 | option `lm_counts` of `ours_gpu` | `gpu/lmrule_kernels.py`, `core/lmrules.py` | test 2: the counts within 0.3 m per pose are taken on the GPU; 45 numbers go to the host instead of 2 x 45 x n offsets |
 | option `regroup_f32` of `ours_gpu` | `gpu/cuda/scale.cu` (`s2_regroup_pf`), `gpu/kernels_scale.py`, `gpu/backend_tri.py` | regroup: a float32 test first; the float64 test runs only for points that the float32 bound does not exclude (bound from the largest coordinates, about 3 x 10 units in the last place). Same members |
 | option `fit_once` of `ours_gpu` | `gpu/cuda/scale.cu` (`s2_bins2`), `gpu/kernels_scale.py`, `gpu/backend_tri.py` | the keys of both vote grids from one fit per candidate (the kernel fitted every candidate twice). Same keys |
+| option `views_one_wait` of `ours_gpu` | `gpu/backend_tri.py` (`_pool_views`) | accumulation: the triples of all views are formed, then their counts come to the host with one wait (was one wait per view). Same pools |
 | `nclt_diag.py lmrun --kinds` | `scripts/lidar_benchmarks/nclt_diag.py` | own map only (the control map is KITTI 00, a test sequence) |
 | scripts | `scripts/runtime/` | checks and the full-chain timing |
 
