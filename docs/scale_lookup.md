@@ -976,4 +976,7 @@ The 0.37 GB at k13 10 km (more than at 30 km) is as measured; the stored table t
 
 ### 13.2 Test query sets (kitti00, dcc02, nclt0204; one run)
 
-@@T13_2@@
+Not run yet. The rule-A statistics of the three sets are computed (`null/t_<set>_q256.npz`, 2026-12-08 20:19). The
+joint maps wait for the ours landmark parts of plan_1000.json (after the split of 18:20); the baseline agent builds them,
+including each step's cut last part as a real part. Command, once per set when its parts are complete:
+`scripts/scale_lookup/final_run.sh test j10,j30,j100,j316 t_<set>`, then `final_eval.py --group test`.
