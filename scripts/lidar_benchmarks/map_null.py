@@ -45,14 +45,17 @@ SRC_ACC = OUT / 'src_acc'   # map-only files with accumulated views (section 11)
 MODE = {'acc': False, 'name': ''}   # map-only files and caches: '' (U), 'acc' (section 11), 'final', 'final_acc'
 
 
+WINDOW_MODES = {'accw': 'acc', 'accuw': 'accu', 'final_accw': 'final_acc', 'accrw': 'accr', 'final_accrw': 'final_accr'}   # same files, window exclusion
+
+
 def srcdir(name=None):
     """Folder of the map-only files of a mode (other than U: one folder each)."""
     name = MODE['name'] if name is None else name
-    return OUT / f'src_{name}'
+    return OUT / f'src_{WINDOW_MODES.get(name, name)}'
 
 
 def set_mode(name):
-    MODE['name'], MODE['acc'] = name, name in ('acc', 'final_acc', 'accu')
+    MODE['name'], MODE['acc'] = name, name in ('acc', 'final_acc', 'accu', 'accr', 'final_accr')
     groups.cache_clear()
     _LCK.clear()
 
@@ -137,17 +140,25 @@ def set_acc(on=True):
     set_mode('acc' if on else '')
 
 
-def file_rule(z, drop=DROP, top=TOP):
+def file_rule(z, drop=DROP, top=TOP, window=False):
     """The rule on every view of one place_bg file, as on a query outside the map: the first `top` hypotheses farther
     than `drop` from the view. Returns best count, lead over the best other place (> 5 m from the pick), distance of
-    the pick from the view, and the count of the best hypothesis within 2 m of the view (the view's own place)."""
+    the pick from the view, and the count of the best hypothesis within 2 m of the view (the view's own place).
+    window: accumulated views; the place of a view is its whole window (the keyframe and its earlier views at 10-60 m
+    of path), so the hypotheses within `drop` of any keyframe of the window are dropped."""
     best, lead, dpick, selfc = [], [], [], []
-    for sc, t, p in zip(z['score'], z['t'], z['pos']):
+    kfp = z['kf'] if window else None
+    for j, sc, t, p in zip(z['view'], z['score'], z['t'], z['pos']):
         d = np.hypot(*(t[:, :2] - p[:2]).T)
+        if window:
+            w = kfp[[int(j)] + acc_views(kfp, int(j))][:, :2]
+            dw = np.min(np.hypot(t[:, None, 0] - w[None, :, 0], t[:, None, 1] - w[None, :, 1]), axis=1)
+        else:
+            dw = d
         fin = np.isfinite(sc)
         own = fin & (d <= 2.0)
         selfc.append(sc[own].max() if own.any() else np.nan)
-        ok = fin & (d > drop)
+        ok = fin & (dw > drop)
         s, tt, dd = sc[ok][:top], t[ok][:top], d[ok][:top]
         if not len(s):
             best.append(np.nan), lead.append(np.nan), dpick.append(np.nan)
@@ -164,7 +175,7 @@ def file_rule_cached(data, k, drop=DROP, top=TOP):
     c = OUT / (f"rule_{MODE['name']}" if MODE['name'] else 'rule') / data / f'{k}_d{int(drop)}_t{top}.npz'
     if not c.exists():
         z = np.load(src(data, k))
-        r = file_rule(z, drop, top)
+        r = file_rule(z, drop, top, window=MODE['name'] in WINDOW_MODES)
         r.update(n=z['n'].astype(float), K=np.full(len(z['n']), len(z['kf'])))
         c.parent.mkdir(parents=True, exist_ok=True)
         np.savez(c, **r)
@@ -672,9 +683,40 @@ def acc_views(kf_pos, j):
     return out
 
 
-def run_views(m, wd, out, start=0, sel=None, tag='', accum=False):
+def raw_query(raw, T, j, kposes, kfp):
+    """Accumulated view built like a real query (task 2): the landmarks the extractor gave for map keyframe j (all) and
+    for its earlier keyframes at 10-60 m of path (objects and the 64 strongest corners each, at most 2,000), each
+    keyframe's detections kept apart, moved into the frame of j with the map poses. Returns xyz, saliency, size, tag,
+    the view ranges."""
+    parts = [raw(j)]
+    Ti = np.linalg.inv(T)
+    for k in acc_views(kfp, j):
+        lk = raw(k)
+        kk = np.arange(len(lk.xyz))
+        if lk.tag is not None:
+            c = kk[np.asarray(lk.tag) == 1]
+            c = c[np.argsort(-np.asarray(lk.saliency)[c], kind='stable')[:ACC_CAP]]
+            kk = np.sort(np.r_[kk[np.asarray(lk.tag) != 1], c])
+        if sum(len(q.xyz) for q in parts) + len(kk) > ACC_MAXQ:
+            break
+        if not len(kk):
+            continue
+        R = Ti @ kposes[k]
+        parts.append(lk.take(kk))
+        parts[-1].xyz = (np.asarray(parts[-1].xyz, np.float64) @ R[:3, :3].T + R[:3, 3]).astype(np.float32)
+    parts = [q for q in parts if len(q.xyz)]
+    xyz = np.concatenate([np.asarray(q.xyz, np.float64) for q in parts])
+    sal = np.concatenate([np.asarray(q.saliency, np.float32) for q in parts])
+    size = np.concatenate([np.asarray(q.size, np.float32) for q in parts])
+    tag = None if parts[0].tag is None else np.concatenate([np.asarray(q.tag, np.int8) for q in parts])
+    ends = np.cumsum([len(q.xyz) for q in parts])
+    return xyz, sal, size, tag, [(int(e - len(q.xyz)), int(e)) for q, e in zip(parts, ends)]
+
+
+def run_views(m, wd, out, start=0, sel=None, tag='', accum=False, raw=None):
     """The map-only step on the map in `wd` (loaded in m): views `start`.. (or the indices `sel`) as queries; writes
-    `out` in the place_bg format. Returns (views run, seconds)."""
+    `out` in the place_bg format. Returns (views run, seconds). accum: True (map landmarks of the window), 'dedup'
+    (every map landmark once), 'raw' (the extractor's landmarks of every keyframe, `raw(j)` -> Landmarks)."""
     import time
     import place_bg as PB
     from ellipse_recog.landmarks.base import Landmarks
@@ -686,6 +728,19 @@ def run_views(m, wd, out, start=0, sel=None, tag='', accum=False):
     for j in (range(start, len(V)) if sel is None else sel):
         idx, T = V[j]
         if len(idx) < 10:
+            continue
+        if accum == 'raw':
+            x, sal, size, tg, views = raw_query(raw, T, j, z['keyframes'], kfp)
+            lm = Landmarks(x.astype(np.float32), sal, size, {}, kind, 0.0, tg)
+            m._frame_uid = f'mn_{tag}_{wd.parent.name}_{j}'
+            m.query_views = views if len(views) > 1 else None
+            try:
+                d = m._localize_vote(x, lm, {}).debug
+            finally:
+                m.query_views = None
+            if 'lm_score' in d:
+                sc, t = np.asarray(d['lm_score'], float), np.asarray(d['lm_t'], float).reshape(-1, 3)
+                rows.append(dict(view=j, n=len(x), pos=T[:3, 3].copy(), score=sc, t=t))
             continue
         parts = [idx]
         if accum:                     # earlier views: objects and the 64 strongest corners; at most 2,000 landmarks
@@ -937,7 +992,27 @@ FIXED_MAPS = {
 
 
 MODE_METHOD = {'': ('ours_u', False), 'acc': ('ours_u', True), 'final': ('ours_uf', False), 'final_acc': ('ours_uf', True),
-               'accu': ('ours_u', 'dedup')}
+               'accu': ('ours_u', 'dedup'), 'accr': ('ours_u', 'raw'), 'final_accr': ('ours_uf', 'raw')}
+
+FIXED_SRC = {('nclt', 'lm_test2'): ('nclt', '2012-01-15'), ('nclt', 'control_kitti00_lm_test2'): ('kitti', '00'),
+             ('mulran', 'ours_u_Riverside01'): ('mulran', 'Riverside01'), ('mulran', 'ours_u_DCC01'): ('mulran', 'DCC01')}
+
+
+def raw_fn(lcm, D, seq, kf_idx, wd):
+    """raw(j): the extractor's landmarks of map keyframe j (its cache), after a check of the keyframe poses."""
+    from ellipse_recog.landmarks.base import Landmarks
+    K = np.load(wd / 'landmarks.npz')['keyframes']
+    if len(K) != len(kf_idx) or not np.allclose(D.poses(seq)[kf_idx], K, atol=1e-6):
+        raise ValueError(f'keyframes of {wd} are not the 2 m keyframes of {seq}')
+    ex = lcm.m.extract
+
+    def raw(j):
+        uid = D.uid(seq, int(kf_idx[j]))
+        if ex.path(uid).exists():
+            return Landmarks.load(ex.path(uid))
+        import lc as L                       # not in the cache: the extractor on the scan (written to the cache)
+        return ex(L._frame(uid, D.scan(seq, int(kf_idx[j]))))
+    return raw
 
 def cmd_accstep(a):
     """Map-only step on a map that exists (all views), in a mode: accumulated views (section 11; default), final
@@ -953,7 +1028,12 @@ def cmd_accstep(a):
     lcm.m.lmrule['top'] = 50
     t0 = time.perf_counter()
     lcm.load(wd)
-    nrun, dt = run_views(lcm.m, wd, out, tag=a.mode, accum=accum)
+    raw = None
+    if accum == 'raw':
+        dn, seq = FIXED_SRC[(a.data, a.key)]
+        D = Dm.dataset(dn)
+        raw = raw_fn(lcm, D, seq, Dm.keyframes(D.poses(seq), np.arange(D.n(seq)), 2.0), wd)
+    nrun, dt = run_views(lcm.m, wd, out, tag=a.mode, accum=accum, raw=raw)
     print(f'{a.mode} {a.data} {a.key}: {nrun} views in {dt:.1f} s (load {time.perf_counter() - t0 - dt:.1f} s)', flush=True)
 
 
@@ -992,7 +1072,10 @@ def cmd_mapstep(a):
             t_load = time.perf_counter() - t0
             for mo in todo:
                 f = (srcdir(mo) if mo else SRC) / a.data / f'{key}.npz'
-                nrun, dt = run_views(lcm.m, wd, f, done, tag=a.data, accum=MODE_METHOD[mo][1])
+                raw = None
+                if MODE_METHOD[mo][1] == 'raw':
+                    raw = raw_fn(lcm, D, a.seq, Dm.keyframes(D.poses(a.seq), np.arange(L.block_limit(D, a.seq, b))), wd)
+                nrun, dt = run_views(lcm.m, wd, f, done, tag=a.data, accum=MODE_METHOD[mo][1], raw=raw)
                 log.append(dict(map=key, mode=mo, keyframes=nkf, run=nrun,
                                 build_s=cost[0]['build_s'] if cost else None, load_s=t_load, query_s=dt))
                 print(f'{key} {mo}: {nkf} keyframes, {nrun} views in {dt:.1f} s', flush=True)
