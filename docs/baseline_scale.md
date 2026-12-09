@@ -401,3 +401,55 @@ the GPU; exclusive lock):
 
 EgoNN is flat too. On NCLT its best distractor (51 inliers, a Spires view) comes close to the median of the true
 candidate (73) but stays below the threshold. Its retrieval time grows linearly on the processor (18-75 ms at 316 km).
+
+### 4.5 Results at 1,000 km (runs 2026-12-09 01:33-02:45)
+
+Composition of the step (km; `plan_1000.json`, `km_by_kind`):
+
+| Query set | Unique on disk | Mirrored (disk) | Argoverse 2 new | Argoverse 2 mirrored | Repeated (flagged) | Entries |
+|---|---|---|---|---|---|---|
+| kitti00 | 150.5 | 150.5 | 353.9 | 330.1 | 15.0 | 384,174 |
+| dcc02 | 188.4 | 183.4 | 353.9 | 274.3 | 0 | 390,504 |
+| nclt0204 | 185.2 | 161.6 | 353.9 | 299.3 | 0 | 397,749 |
+
+Real roads are 504-542 km of each step (unique on disk + Argoverse 2); the rest are their mirror images. Only kitti00
+holds repeated drives (15.0 km of Boreas, the same cut as at 316 km).
+
+| Method, query set | Own map: found / near / wrong | 1,000 km: found / near / wrong | D / X | R@1 own -> 1,000 km | Best distractor (true median) / threshold | Retrieval ms own -> 1,000 km |
+|---|---|---|---|---|---|---|
+| BEVPlace++, kitti00 | 510 / 0 / 0 | 510 / 0 / 0 | 0 / 0 | 100.0 -> 100.0 | 22 inliers (184) / 66 | 0.16 -> 4.3 |
+| BEVPlace++, dcc02 | 202 / 492 / 0 | 202 / 492 / 0 | 0 / 0 | 71.3 -> 71.2 | 30 (192) / 58 | 0.18 -> 4.0 |
+| BEVPlace++, nclt0204 | 824 / 5 / 0 | 823 / 5 / 0 | 0 / 0 | 95.8 -> 95.8 | 15 (77) / 28 | 0.22 -> 4.1 |
+| Scan Context, kitti00 | 361 / 0 / 0 | 361 / 0 / 0 | 0 / 0 | 98.0 -> 98.0 | 0.710 (0.916) / 0.886 | 0.07 -> 17 |
+| Scan Context, dcc02 | 140 / 437 / 0 | 130 / 434 / 0 | 0 / 0 | 72.2 -> 66.1 | 0.773 (0.898) / 0.840 | 0.13 -> 22 |
+| Scan Context, nclt0204 | 0 (threshold 1.0) | 0 | 0 / 0 | 72.1 -> 59.7 | 0.921 (0.807) / 1.0 | 0.21 -> 21 |
+| EgoNN (to 316 km only) | section 4.4 | | | | | |
+
+- **BEVPlace++ does not deteriorate up to 1,000 km**: the same found / near / wrong as on its own map (one loss of
+  824 on NCLT), no answer in a distractor part and no out-of-map answer at any step; the first candidate is a
+  distractor for 0-7 positives. The best distractor reaches 15-30 inliers against thresholds of 28-66. Its first
+  candidates in Argoverse 2 parts needed the local features of 446 (kitti00), 95 (dcc02) and the nclt0204 entries,
+  computed on demand from the sweeps (same answers as a full store).
+- Scan Context keeps 0 wrong and 0 out-of-map answers; its first-candidate recall falls by 6-12 points at 1,000 km
+  (the best distractor of NCLT is more similar than the true place, 0.92 against 0.81), and DCC loses 10 answers.
+- Full chain per query, BEVPlace++ (median, exclusive lock): descriptor 12.6-16.6 ms, retrieval 4.0-4.3 ms at 1,000
+  km (float16 GEMV over about 390,000 entries, then the float32 re-rank of 32), pose 0.7-0.8 ms. GPU table 6.3-6.6
+  GB; peak GPU memory 6.6-6.9 GB.
+- Host memory: the table is read by chunks with the page cache dropped after each chunk (commit ffbffd1); the
+  nclt0204 run peaks at 5.4 GB (process memory, 10 GB rule). The first kitti00 and dcc02 runs (old loader) counted
+  the page cache of the table (12.1 and 16.7 GB resident) and were run again with the chunked loader.
+
+### 4.6 Storage of the map (dcc02 plan; bytes of the stored parts, `storage.py`)
+
+| Method, what is stored | 100 km | 316 km | 1,000 km |
+|---|---|---|---|
+| Ours: landmarks (13 B) + observations (4 B) + map-null thresholds (24 B per map) | 0.12 GB | 0.31 GB | 1.24 GB |
+| BEVPlace++ global descriptors, float32 on disk | 1.34 GB | 3.61 GB | 12.8 GB |
+| BEVPlace++ table on the GPU, float16 | 0.67 GB | 1.81 GB | 6.40 GB |
+| BEVPlace++ local features (key points, float16 descriptors) | 10.7 GB | 28.8 GB | 102 GB (full store; 32.5 GB stored, Argoverse 2 on demand) |
+| Scan Context, float32 on disk / float64 and ring key in memory | 0.20 / 0.40 GB | 0.53 / 1.08 GB | 1.87 / 3.81 GB |
+| EgoNN global / local features (float32) | 0.04 / 2.75 GB | 0.11 / 7.39 GB | 0.40 / 26.2 GB (not built) |
+
+Entries per km: about 390 at 1,000 km (one per 2 m of road, own map one per 1 m). BEVPlace++ needs about 96-103 MB per
+km in full (global 33 KB and local features about 260-300 KB per entry); ours needs about 1.2 MB per km. The GPU
+table of ours at 1,000 km (quota 256, no stored descriptors): 4.6 GB (scaling agent, docs/scale_lookup.md section 13).
