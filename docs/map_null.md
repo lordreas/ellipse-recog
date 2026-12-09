@@ -735,3 +735,46 @@ section 14 with this engine; statistics of this engine; found / near / wrong, c 
   sessions, NCLT (own and control); map-only step `final_accr` on every test map. Times: exclusive lock, about 400
   evenly spread queries per set (loop closure: KITTI 00 and MulRan KAIST01, maps built before the timed run), for the
   accumulation row and for the single-scan final design on the two loop-closure sets.
+
+### 15.1 Test results of the accumulation row (2026-12-09; frozen form of commit e09f162; each test set run once)
+
+The map-only step of the KITTI global-localisation maps failed in the first pass (the SemanticKITTI pose file was not
+selected for its keyframe check) and was run again with it; no value changed. Form (a): TP by place / by pose (answers
+on positives, of them beyond the radius); R100 = recall at 100% precision (a) / (b) %.
+
+**Form (a)**
+
+| Row | KITTI global loc. (2,040 pos.) | KITTI loop closure (2,181) | MulRan loop closure (7,648) | MulRan across sessions (6,520) | NCLT (24,168) |
+|---|---|---|---|---|---|
+| **Ours, accumulation, final design + map rule** | 1,958 / 1,944 (1,958, 0); 96.1 | 2,050 / 2,035 (2,050, 0); 94.2 | 7,325 / 7,276 (7,340, 15); 61.0 | 4,467 / 2,710 (5,353, 886); 0.0 | 21,889 / 20,488 (21,909, 20); 45.8 |
+| Ours, single scan, final design (section 13.1) | 1,963 / 1,963 (1,963, 0); 96.3 | 2,056 / 2,056 (2,056, 0); 94.7 | 7,379 / 7,352 (7,379, 0); 99.4 | 4,532 / 2,779 (5,403, 871); 0.0 | 19,812 / 19,565 (19,812, 0); 82.5 |
+| BEVPlace++ | 1,996 / 1,983 (1,996, 0); 99.7 | 2,135 / 2,119 (2,135, 0); 99.7 | 6,736 / 6,732 (6,736, 0); 90.4 | 4,265 / 2,821 (4,992, 727); 0.0 | 19,742 / 19,405 (19,760, 18); 64.6 |
+
+**Form (b)** (found / near / wrong, c = control answers; R100 %)
+
+| Row | KITTI global loc. | KITTI loop closure | MulRan loop closure | MulRan across sessions | NCLT | False answers |
+|---|---|---|---|---|---|---|
+| **Ours, accumulation, final design + map rule** | 2,709 / 14 / 0, c 0; 38.7 | 3,282 / 15 / **1**, c 0; 18.3 | 10,057 / 121 / 0, c 0; 48.1 | 2,861 / 3,488 / 0, c 0; 39.9 | 22,105 / 1,567 / 0, c 0; 82.7 | **1** |
+| Ours, single scan, final design | 2,466 / 0 / 0, c 0; 34.7 | 2,958 / 0 / 0, c 0; 17.7 | 9,890 / 27 / 1, c 0; 45.9 | 2,886 / 3,422 / 0, c 0; 41.7 | 20,858 / 268 / 0, c 0; 76.8 | 1 |
+| Ours, accumulation of U, own pairs (docs/unified_method.md) | 2,753 / 6 / 1, c 0 | 3,603 / 4 / 3, c 0 | 10,401 / 144 / 0, c 2 | 2,890 / 3,439 / 0, c 0 | 23,140 / 1,174 / 3, c 0 | 10 |
+| BEVPlace++ | 2,102 / 13 / 0, c 0; 29.7 | 2,242 / 16 / 2, c 0; 12.0 | 6,963 / 4 / 0, c 0; 33.6 | 2,823 / 2,586 / 47, c 0; 16.8 | 19,872 / 355 / 9, c 0; 61.5 | 58 |
+
+**Time per query** (exclusive GPU lock, about 400 evenly spread test queries per set; whole call = landmark
+extraction of the scan and of the earlier scans (cached, as on the robot) + engine + decision; median / 90% ms):
+accumulation KITTI global localisation 23.9 / 35.6, KITTI loop closure (sequence 00) 14.1 / 18.7, MulRan loop
+closure (KAIST01) 25.3 / 29.5, MulRan across sessions 28.0 / 34.6, NCLT 34.6 / 40.4; engine and decision alone
+9.5-18.9. Single scan, final design, the two loop-closure sets (missing in section 13.1): KITTI 00 5.0 / 6.6
+(front-end 4.9, engine 4.6), MulRan KAIST01 4.5 / 5.5 (5.2 / 4.1). For comparison: BEVPlace++ 12.9-17.6 ms, U's
+accumulation row 35-256 ms (docs/unified_method.md).
+
+Reading:
+- One false answer over the five test sets: KITTI 08 loop closure, frame 913, 68 m from the truth, block map b009
+  (289 views): count 64.75 against the map level 55.8 (S = 3.61), lead 44.75 against 32.9 (G = 3.95). The next
+  negatives of that set have min(S, G) 2.77-2.95. KITTI 08 drives the earlier roads in the opposite direction.
+- Against the single-scan final design, per query: KITTI global localisation +330 / -87 (2,466 -> 2,709), KITTI loop
+  closure +518 / -194 (2,958 -> 3,282), MulRan loop closure +451 / -284 (9,890 -> 10,057), MulRan across sessions
+  +277 / -302 (2,886 -> 2,861), NCLT +2,999 / -1,752 (20,858 -> 22,105). More near answers (5-15 m): NCLT 1,567
+  against 268; in form (a) 15 (MulRan) and 20 (NCLT) answers on positives lie beyond the radius (none beyond 15 m).
+- Against U's accumulation row with its own pairs: fewer found on every set (KITTI loop closure 3,282 against 3,603,
+  NCLT 22,105 against 23,140) and 1 false answer against 10.
+- Against BEVPlace++: more found in form (b) on every set; in form (a) BEVPlace++ is ahead on KITTI.
