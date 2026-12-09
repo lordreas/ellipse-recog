@@ -37,6 +37,8 @@ DESIGNS = {'D2': (16384, True, 0.5, None), 'S0': (256, True, 0.8, SUB), 'S1': (2
 
 
 LINK = C.OUT / 'maps' / 'link'
+SUBN = 'inplace:fmt=none,sub=1'
+DESIGNS.update({'T512': (512, False, 0.8, SUBN), 'T1024': (1024, False, 0.8, SUBN), 'T2048': (2048, False, 0.8, SUBN)})
 ORDERS = ('even', 'stabmin', 'stabsum', 'spread', 'objfirst')
 for _o in ORDERS:                                   # section 5.1: map-only orders of the sub-cell entries, no code
     for _k in (128, 256):
