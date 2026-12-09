@@ -1057,3 +1057,102 @@ map to 1,000 km: with rule A no wrong answer, no distractor answer and no out-of
 (dcc02): joint landmark map 22 s, quota table 335 s (1,103 M triples, 211.5 M kept); host memory within the 10 GB limit.
 The map load needed one change for the 10 GB limit: the number of map views is counted without building the views
 (`ours_engine.n_boreas_views`, equal value; section 8 change record).
+
+
+## 14. 16-bit table form with an exact test near the radius (2026-12-09; development query sets)
+
+Branch `next/table16` (from `devel` at f05dadb). Goal: the speed of the stored float32 descriptors with clearly less
+than 9.3 GB of GPU memory at 1,000 km.
+
+### 14.1 Why the plain 16-bit form changes answers
+
+The form `f16` of section 12.3 stores each descriptor number as a half float: 11 significant bits, so the coding
+error grows with the value. The descriptor numbers reach 21 to 37 m (lengths and offsets of the triples); a half float
+has steps of 16 mm between 16 and 32 m and 31 mm between 32 and 64 m, so a stored number is off by up to 8 to 16 mm.
+Every map triple whose float32 distance to a probe lies within about 1 cm of the radius (0.8 m) can then fall on the
+other side of the radius test. The candidate set changes, so votes and counts change in every query (1,000 of 1,000
+rows differ from the f32 form), and a few answers change (n0526: 792 / 705 found against 790 / 701 at the own map /
+100 km, frozen pair).
+
+### 14.2 The form `x16`
+
+Lookup option `fmt=x16` (sub-cell layout of triples; off by default; `gpu/lookup_inplace.py` `_store_x16`, kernel FMT 5
+in `gpu/cuda/lookup_inplace.cu`):
+- Store: each of the five numbers as int16 fixed point, value = mid + code x step per dimension (step = largest range /
+  65,000; 0.64 to 1.13 mm on these maps). 10 bytes per stored entry instead of 20. The codes come from the float32
+  descriptors that the form without stored descriptors computes (`ip_store_desc`), in two passes over chunks of 16 M
+  entries (range, then codes), so no full float32 copy is held on the GPU.
+- Coding error: measured at the store on every entry with the float32 operations of the kernel; the largest error of
+  each dimension (0.32 to 0.57 mm) x 1.01 + 1e-7 m is the bound e_d.
+- Radius test: from the 16-bit value v and the probe q, per dimension a = |v - q|; the squared distance lies between
+  sum(max(a - e_d, 0)^2) and sum((a + e_d)^2). If the upper bound x (1 + 1e-4) is below r^2, the pair is in; if the
+  lower bound x (1 - 1e-4) is above r^2, it is out (the factor covers the float32 rounding of the bounds and of the
+  exact test, below 1e-6). Otherwise the pair is tested exactly: the descriptor is computed from the three map objects
+  and tested as in the form without stored descriptors (the float32 values of the f32 form).
+So the pairs are those of the f32 form by construction; the map thresholds (rule A statistics) stay valid. Option
+`fmt=x16c` is the same test and counts the tested entries and the exact tests (measurement only).
+
+### 14.3 Equal answers (development queries)
+
+Every row (answer pose, scores, pick, lead, top groups, votes, counts) of the x16 run against the stored f32 run
+(`_q256`) and the run without stored descriptors (`_fin`) of the same step; 1,000 queries per step. The 1,000 km step of
+n0526 runs on the stored joint map of the test set nclt0204 (`ours_u_t_nclt0204_j1000`; own map NCLT 2012-01-15, the
+map of n0526; step name `tj1000`). The 300 km map (`jm300`) is the map of section 12 built again from its parts (the
+union cache was deleted); its f32 and none runs were made again on it.
+
+| set | step (km) | rows differing: x16 / f32 | x16 / none | found / near / wrong / distractor, rule A (f32 = x16) | frozen pair (f32 = x16) | entries tested exactly (x16c, 400 queries) |
+|---|---|---|---|---|---|---|
+| k13 | own (1.2) | 0 of 1,000 | 0 of 1,000 | 444 / 0 / 0 / 0 | 444 / 0 / 0 / 0 | - |
+| k13 | 100 (101) | 0 of 1,000 | 0 of 1,000 | 418 / 0 / 0 / 0 | 420 / 0 / 2 / 0 | 0.052% (8.4 M of 16.3 G) |
+| k13 | x100 (100) | 0 of 1,000 | 0 of 1,000 | 0 out-of-map | 0 out-of-map | - |
+| n0526 | own (7.5) | 0 of 1,000 | 0 of 1,000 | 778 / 0 / 0 / 0 | 790 / 2 / 0 / 0 | - |
+| n0526 | 100 (108) | 0 of 1,000 | 0 of 1,000 | 691 / 0 / 0 / 0 | 701 / 0 / 0 / 0 | 0.060% (12.8 M of 21.3 G) |
+| n0526 | 300 (308) | 0 of 1,000 | 0 of 1,000 | 616 / 0 / 0 / 0 | 621 / 0 / 0 / 0 | 0.060% (14.0 M of 23.6 G) |
+| n0526 | x100 (100) | 0 of 1,000 | 0 of 1,000 | 0 out-of-map | 0 out-of-map | - |
+| n0526 | 1,000 (1,008) | 0 of 1,000 | 0 of 1,000 | 525 / 0 / 0 / 0 | 524 / 0 / 0 / 0 | 0.083% (21.2 M of 25.6 G) |
+
+About 0.05 to 0.08% of the entry tests need the exact test (21,000 to 53,000 per query). Unit test:
+`tests/test_gpu_scale.py::test_x16_same_candidates` (the same candidates and result as f32 on the test scene).
+
+### 14.4 Time and memory, full chain (joined code)
+
+`scripts/runtime/scale_chain.py` (docs/runtime_cuda.md section 11: GPU front-end (A), speed options `fast_nms`,
+`lmrule_only`, `lm_counts`, `regroup_f32`, `fit_once`, `overlap`, `views_one_wait`; rule A), 400 development queries,
+1 warm-up and 3 timed runs per query, median per query; median / 90% value over the queries. Time from the scan in
+host memory to the decision (front-end, triples, lookup, fits and vote, groups, count check, rule A); not the scan read
+nor the map load. One exclusive GPU lock request per set and step (2026-12-09 13:18-13:27); before each run the only
+other GPU processes were two idle desktop programs (0.4 and 0.2 GB), GPU use 0%. In all 18 runs the live landmarks and
+every answer equal the stored run (400 of 400). GPU GB = GPU memory allocated by the map load.
+
+| set | step (km) | table form | front-end ms | engine ms | total ms | GPU GB |
+|---|---|---|---|---|---|---|
+| k13 | own (1.2) | f32 | 3.5 / 4.5 | 3.8 / 4.3 | **7.3** / 8.4 | 0.04 |
+| k13 | own (1.2) | x16 | 3.4 / 4.3 | 3.9 / 4.3 | **7.3** / 8.2 | 0.03 |
+| k13 | own (1.2) | none | 3.4 / 4.2 | 4.8 / 5.6 | **8.1** / 9.1 | 0.02 |
+| k13 | 100 (101) | f32 | 3.5 / 4.6 | 5.9 / 6.4 | **9.3** / 10.6 | 1.37 |
+| k13 | 100 (101) | x16 | 3.2 / 3.9 | 5.9 / 6.4 | **9.1** / 9.9 | 1.03 |
+| k13 | 100 (101) | none | 3.4 / 4.4 | 10.1 / 11.4 | **13.4** / 14.9 | 0.68 |
+| n0526 | own (7.5) | f32 | 3.0 / 3.8 | 4.8 / 5.5 | **7.8** / 8.8 | 0.15 |
+| n0526 | own (7.5) | x16 | 3.0 / 3.5 | 4.8 / 5.6 | **7.8** / 8.7 | 0.11 |
+| n0526 | own (7.5) | none | 3.0 / 3.6 | 7.4 / 9.3 | **10.5** / 12.2 | 0.08 |
+| n0526 | 100 (108) | f32 | 3.0 / 3.6 | 6.4 / 7.0 | **9.3** / 10.3 | 1.83 |
+| n0526 | 100 (108) | x16 | 3.0 / 3.7 | 6.6 / 7.3 | **9.6** / 10.5 | 1.37 |
+| n0526 | 100 (108) | none | 3.0 / 4.0 | 11.9 / 13.5 | **15.0** / 16.8 | 0.91 |
+| n0526 | 300 (308) | f32 | 2.9 / 3.7 | 6.8 / 7.4 | **9.7** / 10.7 | 3.92 |
+| n0526 | 300 (308) | x16 | 2.9 / 3.7 | 6.9 / 7.6 | **9.9** / 10.7 | 2.95 |
+| n0526 | 300 (308) | none | 3.2 / 4.1 | 15.2 / 16.7 | **18.5** / 19.8 | 1.97 |
+| n0526 | 1,000 (1,008) | f32 | 3.0 / 3.5 | 7.0 / 7.5 | **9.9** / 10.8 | 9.38 |
+| n0526 | 1,000 (1,008) | x16 | 3.1 / 4.0 | 7.3 / 7.9 | **10.4** / 11.6 | 7.17 |
+| n0526 | 1,000 (1,008) | none | 3.1 / 3.9 | 20.2 / 21.4 | **23.3** / 24.7 | 4.97 |
+
+At 1,000 km the x16 form costs 0.5 ms (5%) more than f32 and saves 2.2 GB (7.17 against 9.38 GB; 2.8 GB margin to
+the 10 GB of the method); the form without stored descriptors needs 2.2 GB less again but takes 2.2 times as long.
+
+### 14.5 Recommendation
+
+**The form for the paper: x16** (quota table of 256 per sub-cell, 16-bit fixed-point descriptors with the exact test
+near the radius). It gives the answers of the float32 form for every query (so the rule-A statistics and every result
+of section 13 hold for it unchanged), runs within 5% of the float32 form (10.4 against 9.9 ms at 1,000 km, full chain),
+and holds a 1,000 km map in 7.2 GB. Storage per kept triple on the GPU: 12 (triple) + 4 (row) + 10 (descriptor) = 26
+bytes. A further step, not done: 8-bit codes relative to the sub-cell (the `rel8` storage) with the same exact test,
+about 5.6 GB at 1,000 km, at the cost of more exact tests.
