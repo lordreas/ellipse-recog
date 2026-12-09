@@ -116,7 +116,7 @@ def groups(data):
             if data == 'kitti':
                 gs.append([last_key(D, D.CONTROL[s])])
         if data == 'mulran':
-            gs += [['ours_u_Riverside01'], ['ours_u_DCC01']]
+            gs += [['ours_u_Riverside01'], ['ours_u_DCC01'], ['ours_u_Sejong01']]
         if data == 'kitti':                              # global localisation maps (kitti_baselines, own map per seq)
             gs += [[f'kgl_u_{s}'] for s in KGL_SEQS if src('kitti', f'kgl_u_{s}') is not None]
         out, seen = [], set()
