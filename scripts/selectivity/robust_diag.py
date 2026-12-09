@@ -79,9 +79,9 @@ def cmd_run(a):
     stash = {}
     orig = be.run_compact
 
-    def run_keep(x, **kw):
+    def run_keep(x, *args, **kw):
         kw['keep'] = True
-        r = orig(x, **kw)
+        r = orig(x, *args, **kw)
         stash['t'] = r.get('_t')
         stash['ntup'] = int(r.get('tuples', 0))
         return r
