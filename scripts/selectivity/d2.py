@@ -32,7 +32,7 @@ V = 'member=65536+ccap=16384+code=24'
 ATTR = dict(type=False, code_sum=24, spread=1, banks=36)
 # designs of section 4.6 (sub-cell index of scale-lookup, stored descriptors, hash radius 0.8): name -> (K_s, code test)
 SUB = 'inplace:fmt=f32,sub=1'
-DESIGNS = {'D2': (16384, True, 0.5, None), 'S1': (256, False, 0.8, SUB), 'S2': (512, False, 0.8, SUB),
+DESIGNS = {'D2': (16384, True, 0.5, None), 'S0': (256, True, 0.8, SUB), 'S1': (256, False, 0.8, SUB), 'S2': (512, False, 0.8, SUB),
            'S3': (512, True, 0.8, SUB), 'S4': (1024, True, 0.8, SUB), 'S5': (2048, True, 0.8, SUB)}
 
 
