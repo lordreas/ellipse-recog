@@ -436,8 +436,9 @@ holds repeated drives (15.0 km of Boreas, the same cut as at 316 km).
   km (float16 GEMV over about 390,000 entries, then the float32 re-rank of 32), pose 0.7-0.8 ms. GPU table 6.3-6.6
   GB; peak GPU memory 6.6-6.9 GB.
 - Host memory: the table is read by chunks with the page cache dropped after each chunk (commit ffbffd1); the
-  nclt0204 run peaks at 5.4 GB (process memory, 10 GB rule). The first kitti00 and dcc02 runs (old loader) counted
-  the page cache of the table (12.1 and 16.7 GB resident) and were run again with the chunked loader.
+  runs peak at 4.9 / 4.6 / 5.4 GB host memory (kitti00 / dcc02 / nclt0204; 10 GB rule). The first kitti00 and dcc02
+  runs (old loader) counted the page cache of the table (12.1 and 16.7 GB resident); the runs again with the chunked
+  loader give the same answers in every query (tables above).
 
 ### 4.6 Storage of the map (dcc02 plan; bytes of the stored parts, `storage.py`)
 
