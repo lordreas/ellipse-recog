@@ -693,3 +693,45 @@ single-scan row on every set). The best form, raw views + window exclusion + at 
 answers and passes leave-one-data-set-out, but finds 13 fewer than the single-scan row on MulRan loop closure. It was
 not frozen and the test sets were not opened for it. New values in it against the frozen single-view rule: the window
 exclusion (a consequence of the window, no number) and the minimum of 100 views (instead of 20).
+
+## 15. Accumulation row with the final design: development check and freeze (2026-12-09, before its test run)
+
+Lead's condition for the freeze (2026-12-09): zero wrong places and zero control answers on every development set,
+leave-one-data-set-out passes, and more found than the single-scan row in the sum over the development sets.
+
+**Form (frozen here).** The accumulation query of docs/unified_method.md section B (the scan plus earlier scans at
+every 10 m of path back to 60 m, moved by the scan-to-scan odometry; objects and the 64 strongest corners of each
+earlier scan; at most 2,000 landmarks; voted with the query views) with the engine of the final design (section 13:
+finer index, 256 entries per sub-cell, stored descriptors, member room 65,536; method `ours_ufa`). Decision: the
+frozen map rule (tail above the 90% value, predictive tail, 1e-3 on count and lead) with the map-only statistics of
+accumulated map views of this same engine:
+
+1. **Map view built like a real query:** for map keyframe j the landmarks the extractor gave for that keyframe and
+   for its earlier keyframes at 10-60 m of path (same caps), every keyframe's landmarks kept apart, moved into the
+   frame of j with the map poses (`map_null.raw_query`).
+2. **Window exclusion:** hypotheses within 30 m of any keyframe of the view's window are dropped (the 30 m of the
+   single-view rule, applied to every keyframe of the window). No new number: the window is that of the query.
+3. **At least 100 views** per map, else no answer (single view: 20). Not a per-data-set value: one number for all
+   maps, so that the tail is fitted on at least 10 views above the 90% value.
+- Statistics per map: 24 bytes (as single view); mode `final_accrw` of `map_null.py`; map-only step `--mode
+  final_accr` (`accstep` for maps on disk, `mapstep --lcroot` for the block maps of the loop-closure runs).
+
+**Development check with the final engine** (queries `ours_ufa` and `ours_uf` run on the development sets of
+section 14 with this engine; statistics of this engine; found / near / wrong, c = control answers; R100 (a) / (b) %):
+
+| Row | KITTI | MulRan loop closure | MulRan across sessions | NCLT | Sum found |
+|---|---|---|---|---|---|
+| **Accumulation, map rule (form above)** | 1,852 / 0 / 0, c 0; 100.0 / 13.8 | 1,982 / 7 / 0, c 0; 73.1 / 41.0 | 1,387 / 884 / 0, c 0; 0.0 / 36.8 | 8,947 / 362 / 0, c 0; 92.2 / 82.9 | **14,168** |
+| Single scan, final design | 1,660 / 0 / 0, c 0; 99.5 / 12.2 | 2,014 / 0 / 0, c 0; 89.3 / 39.7 | 1,530 / 969 / 0, c 0; 0.0 / 29.5 | 8,127 / 7 / 0, c 0; 79.6 / 79.3 | 13,331 |
+| Largest negative min(S, G), accumulation | 2.65 | 1.41 | 1.76 | 2.71 | |
+
+- Zero wrong places and zero control answers on every development set.
+- Leave-one-data-set-out (largest negative of the other sets + 0.3): levels 3.01 (KITTI fold), 3.01 (MulRan), 2.95
+  (NCLT); 0 wrong and 0 control answers in every fold (KITTI 1,851, MulRan 1,982 + 1,387, NCLT 8,998 found).
+- Sum of found 14,168 against 13,331 (+837). Per set: KITTI +192, NCLT +820; **MulRan loop closure -32 and MulRan
+  across sessions -143** (with U's engine in section 14: -13 and +7). Reported as they are.
+- The condition holds; the form is frozen with this commit. **Test runs (each once):** `ours_ufa` on KITTI global
+  localisation (own and control), KITTI loop closure (and control), MulRan loop closure (and control), MulRan across
+  sessions, NCLT (own and control); map-only step `final_accr` on every test map. Times: exclusive lock, about 400
+  evenly spread queries per set (loop closure: KITTI 00 and MulRan KAIST01, maps built before the timed run), for the
+  accumulation row and for the single-scan final design on the two loop-closure sets.
