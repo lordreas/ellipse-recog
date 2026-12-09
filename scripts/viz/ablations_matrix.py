@@ -4,7 +4,8 @@ descriptor (BEVPlace++, EgoNN, Scan Context). Same rows and columns as scripts/l
 rows = the queries (frames 3200 to the end), columns = the 2 m map keyframes of frames 0-2999. Ours: the votes of a
 pose group are drawn at every map keyframe within 5 m of the group's position (the rule of the ground-truth panel;
 the nearest keyframe when none is within 5 m), the largest value where groups overlap. Every panel: linear grey scale
-from the smallest to the largest value of the matrix.
+from the smallest to the largest value of the matrix; ours also with a logarithmic scale (matrix_ours_log), which shows
+the chance votes at other places (20-80 votes against 500-1,200 at the true place).
 
   ablations_matrix.py groups   the frozen final design (method ours_uf, config ours_uf_car, stored map of the test run,
                                no value changed) run once more on the queries to store the list of 50 pose groups
@@ -57,12 +58,17 @@ def cmd_groups():
     print('wrote', GROUPS)
 
 
-def panel(M, name, title, label, vmin=None, vmax=None, cmap='Greys'):
+def panel(M, name, title, label, vmin=None, vmax=None, cmap='Greys', log=False):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     fig, ax = plt.subplots(figsize=(4.6, 4.3))
-    im = ax.imshow(M, aspect='auto', interpolation='nearest', cmap=cmap, vmin=vmin, vmax=vmax)
+    if log:                                   # cells without a pose group (0) stay white
+        from matplotlib.colors import LogNorm
+        im = ax.imshow(np.where(M > 0, M, np.nan), aspect='auto', interpolation='nearest', cmap=cmap,
+                       norm=LogNorm(vmin=1, vmax=max(M.max(), 2)))
+    else:
+        im = ax.imshow(M, aspect='auto', interpolation='nearest', cmap=cmap, vmin=vmin, vmax=vmax)
     ax.set_xlabel('map keyframe')
     ax.set_ylabel('query')
     ax.set_title(title, fontsize=11)
@@ -96,6 +102,7 @@ def cmd_plot():
         print('ours: nonzero share', float((V > 0).mean()), 'max', V.max(), 'quantiles of nonzero',
               np.quantile(V[V > 0], [0.5, 0.9, 0.99, 0.999]).round(1))
         panel(V, 'matrix_ours', 'Ours, single scan', 'votes of the pose group')
+        panel(V, 'matrix_ours_log', 'Ours, single scan, logarithmic scale', 'votes of the pose group', log=True)
 
     root = Dm.OUT / 'kitti_lc' / 'desc'
     for m, lab in (('bevplace', 'BEVPlace++'), ('egonn', 'EgoNN')):
