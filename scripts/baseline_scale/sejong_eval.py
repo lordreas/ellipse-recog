@@ -84,6 +84,49 @@ def r100(score, right, false, denom):
     return 100.0 * right[o][:k].sum() / max(denom, 1)
 
 
+def frame(m):
+    """Rows of a method with the conventions of the result tables of the other test sets (u_test_eval.frames,
+    map_null.test_table): the own rows (Sejong02 against Sejong01) and the control rows (Sejong02 against DCC01; every
+    10th DCC02 query against Sejong01). Columns own, seq, frame, te, re, R, pos, acc, sc. None without own rows."""
+    import pandas as pd
+    import overlap as O
+    import xs as X
+    import xs_eval as XE
+    spec = dict(data='mulran', kind='xs', seqs=['Sejong02'], maps={'Sejong02': 'Sejong01'})
+    d = O.generic_rows(spec, m)
+    if not d['own'].any():
+        return None
+    D = Dm.dataset('mulran')
+    c = XE.load(X.out_root('mulran'), m, 'DCC02', 'own', '_ctlSejong01')
+    cols = ['own', 'seq', 'frame', 'te', 're', 'R', 'pos', 'acc', 'sc']
+    d['R'] = 5.0
+    if c is not None:
+        c = XE.score_rows(D, c).assign(own=False, pos=False, R=5.0)
+        if m in MODE:
+            dec = decide(m, rows(m, 'DCC02_own_ctlSejong01'), 'ours_u_Sejong01')
+            c['acc'], c['sc'] = [a for a, _ in dec], [v for _, v in dec]
+        else:
+            thr = json.loads((Dm.OUT / 'mulran_xs' / 'thresholds.json').read_text())[m]['threshold']
+            c['acc'] = c['acc'] & (c['sc'] > thr)
+        d = pd.concat([d[cols], c[cols]], ignore_index=True)
+    d['sc'] = pd.to_numeric(d['sc'], errors='coerce').fillna(-np.inf)
+    return d[cols]
+
+
+def page():
+    """Counts and recall at 100% precision with the conventions of the other test sets (control rows are false answers
+    in the sweep; map_null.test_table)."""
+    import map_null as MN
+    out = {}
+    for m in METHODS:
+        d = frame(m)
+        if d is None:
+            continue
+        out[m] = MN.test_table(d, d['acc'].to_numpy(bool), d['sc'].to_numpy(float))
+        print(m, out[m], flush=True)
+    return out
+
+
 def main():
     D = Dm.dataset('mulran')
     OUT.mkdir(parents=True, exist_ok=True)
@@ -140,28 +183,34 @@ def main():
             n += any(t[j] < t[i] - 90 for j in nb)
         rev[s] = (n, len(q))
     (OUT / 'sejong.json').write_text(json.dumps(dict(res={k: {a: b for a, b in v.items() if a != 'qpos'}
-                                                          for k, v in res.items()}, landmarks=lm, revisits=rev),
-                                                indent=1, default=float))
+                                                          for k, v in res.items()}, landmarks=lm, revisits=rev,
+                                                     page=page()), indent=1, default=float))
     # figure: route coloured by label, one panel per method
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     ms = list(labels)
-    fig, axs = plt.subplots(1, len(ms), figsize=(3.2 * len(ms), 3.6), sharex=True, sharey=True)
+    fig, axs = plt.subplots(2, 3, figsize=(9.6, 7.4), sharex=True, sharey=True)
     cols = ['tab:green', 'tab:orange', 'tab:red', 'lightgray']
     names = ['found', 'near', 'wrong', 'no answer']
-    for ax, m in zip(np.atleast_1d(axs), ms):
+    for ax in axs.ravel()[len(ms):]:
+        ax.set_visible(False)
+    for ax, m in zip(axs.ravel(), ms):
         xy = np.asarray(res[m]['qpos'])
-        for k in (3, 1, 2, 0):
+        for k in (3, 0, 1, 2):                       # wrong answers drawn last, on top
             s = labels[m] == k
-            ax.scatter(xy[s, 0], xy[s, 1], s=1, c=cols[k], label=names[k])
-        ax.set_title(NAMES[m].split(' (')[0], fontsize=9)
+            ax.scatter(xy[s, 0], xy[s, 1], s=2, c=cols[k], label=names[k])
+        ax.set_title(NAMES[m].split(' (')[0], fontsize=10)
         ax.set_aspect('equal')
+    for ax in axs[-1]:
         ax.set_xlabel('x (m)')
-    np.atleast_1d(axs)[0].set_ylabel('y (m)')
-    np.atleast_1d(axs)[0].legend(markerscale=6, fontsize=7, loc='best')
-    fig.suptitle('MulRan Sejong02 against the Sejong01 map')
-    fig.tight_layout()
+    for ax in axs[:, 0]:
+        ax.set_ylabel('y (m)')
+    h, lab = axs[0, 0].get_legend_handles_labels()
+    order = [lab.index(n) for n in names]
+    fig.suptitle('MulRan Sejong02 against the Sejong01 map: result of each query along the route')
+    fig.tight_layout(rect=(0, 0.05, 1, 1), h_pad=2.0)
+    fig.legend([h[k] for k in order], names, markerscale=6, fontsize=9, loc='lower center', ncol=4, frameon=False)
     fig.savefig(OUT / 'sejong_route.png', dpi=130)
     print(json.dumps(dict(res={k: {a: b for a, b in v.items() if a != 'qpos'} for k, v in res.items()},
                           landmarks=lm, revisits=rev), indent=1, default=float))

@@ -487,19 +487,31 @@ R100 (b) %. Time: median full chain per query (scan to answer), 400 evenly sprea
 | Scan Context | 7,727 / 7,085 (7,910, 183) | 0.1 | 7,085 / 1,538 / **157** | 0 of 2,146 | 0.3 | 4.8 |
 | EgoNN (trained on Sejong) | 2,292 / 2,014 (2,308, 16) | 1.0 | 2,014 / 655 / **4** | 0 of 2,146 | 2.5 | 50.9 |
 | BTC (key frames) | 2,234 / 1,929 (2,292, 58) | 0.2 | 1,929 / 821 / **31** | 0 of 2,146 | 0.1 | 211 |
-| STD (key frames) | not run: the Sejong01 map does not fit the 10 GB rule (killed with 17,536 key frames at 1 m and again with 8,768 at 2 m; the control run against DCC01 ran: 1,444 answers of 1,824, all control answers) | | | | | |
+| STD (key frames) | not run: the Sejong01 map does not fit the 10 GB rule (killed with 17,536 key frames at 1 m and again with 8,768 at 2 m; the control run against DCC01 ran: 1,444 pose estimates of 1,824 queries, none above its frozen threshold 0.829, largest score 0.696: 0 control answers) | | | | | |
 
 - False answers (wrong places + control answers): ours 0 (both forms), BEVPlace++ 464, Scan Context 157, BTC 31,
-  EgoNN 4. STD's control run alone gives 1,444 control answers at its frozen threshold.
+  EgoNN 4. (Corrected 2026-12-09: an earlier version of this line counted the 1,444 pose estimates of STD's control
+  run as control answers; none of them is above STD's frozen threshold.)
 - Ours finds the most (accumulation 10,413, single scan 9,579 against 9,561 for BEVPlace++) and is the only method
   without a false answer. R100 (a) is low for every method: answers 5-15 m off (the "near" answers, as on DCC and
   Riverside, docs/unified_method.md) count as false in form (a).
 - **Degeneracy, in numbers.** Landmarks per scan of ours (median, 10% / 90%): Sejong02 216 (88 / 329), DCC02 400 (279 /
   549), Riverside02 312 (73 / 430). Sejong has about half the landmarks of DCC. The route figure shows where each
   method answers: the open arc in the north (x about 1,800-2,800 m, y about 7,000 m) gives no answer for ours and
-  for most baselines; BEVPlace++ answers on part of it with a few wrong places, and most of its wrong places lie on
-  the eastern straight (x about 5,000 m, y 4,000-4,600 m). The near answers of every method cluster on the western
-  straight (x about -1,300 m, y 4,000-5,300 m: pose error along the road). EgoNN, Scan Context and BTC leave long
+  for most baselines; BEVPlace++ answers on part of it with a few wrong places. Its wrong places: 278 on the eastern
+  straight (x about 5,000 m, y 3,300-5,600 m), 164 on the south-western straight (x below 0, y below 1,300 m), 22
+  elsewhere; Scan Context 108 / 48 / 1, BTC 7 / 24 / 0, EgoNN 4 / 0 / 0. Ours gives no answer on most of these two
+  straights. The near answers of every method cluster on the western section (x below -800 m, y 1,900-5,600 m:
+  ours 1,421 of 1,942, accumulation 1,555 of 2,107, BEVPlace++ 1,235 of 2,124), with a median pose error of 4.4-5.7 m
+  for every method (as on DCC and Riverside; the cause was not examined). EgoNN, Scan Context and BTC leave long
   parts of the route without an answer.
 
 ![Sejong02 route by result](figures/sejong_route.png)
+
+**With the conventions of the other test sets** (docs/map_null.md section 13.1: both control sets count as false
+answers in the sweep, ties form one step; `sejong_eval.py`, key `page` of sejong.json; the row frame is
+`sejong_eval.frame`, used by `scripts/viz/ablations_pr.py sejong`): R100 (b) accumulation 75.1, single scan 78.5,
+BEVPlace++ 11.9, EgoNN 2.3, Scan Context 0.3, BTC 0.1; R100 (a) 5.2 / 1.8 / 1.1 / 0.9 / 0.1 / 0.2. The counts do not
+change. The accumulation row finds more at its own thresholds (10,413 against 9,579) and has the lower R100 (b):
+its first false answer in the sweep comes earlier. Sejong is not part of `Mulran.XS_TEST`: the stored tables of
+MulRan across sessions (DCC, Riverside) do not change.

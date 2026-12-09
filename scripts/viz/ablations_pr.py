@@ -1,6 +1,6 @@
 """Precision-recall figures of the Notion page "LiDAR place recognition ablations": the final design (single scan,
-method ours_uf; accumulation, method ours_ufa) with the thresholds from the map against the baselines, five car test
-sets, both count forms. Stored test rows only (runs no method); reads the ground truth (evaluation).
+method ours_uf; accumulation, method ours_ufa) with the thresholds from the map against the baselines, the car test
+sets (the five of docs/map_null.md and MulRan Sejong), both count forms. Stored test rows only (runs no method); reads the ground truth (evaluation).
 
 Count forms (scripts/lidar_benchmarks/u_test_eval.py, map_null.test_table):
   papers   queries with a map scan within R (5 m; 3 m MulRan loop closure): right = answer within R, false = beyond R;
@@ -33,7 +33,7 @@ import data as Dm  # noqa: E402
 
 OUT = Dm.OUT.parent / '_viz' / 'ablations'
 BENCH = {'kgl': 'KITTI global localisation', 'klc': 'KITTI loop closure', 'mlc': 'MulRan loop closure',
-         'mxs': 'MulRan across sessions', 'nclt': 'NCLT'}
+         'mxs': 'MulRan across sessions', 'nclt': 'NCLT', 'sejong': 'MulRan Sejong'}
 FORM = {'papers': 'rule of the papers', 'all': 'all queries'}
 # (key, label, colour, line style, line width, z order); ours drawn last
 METHODS = [('btc', 'BTC', 'tab:purple', '-', 1.4), ('std', 'STD', 'tab:red', '-', 1.4),
@@ -47,7 +47,13 @@ def rows(bench, m):
     c = OUT / 'cache' / f'{bench}_{m}.pkl'
     if c.exists():
         return pickle.load(open(c, 'rb'))
-    if m in ('ours_uf', 'ours_ufa'):
+    if bench == 'sejong':                 # its own test set (docs/baseline_scale.md section 5)
+        sys.path.insert(0, str(S / 'baseline_scale'))
+        import sejong_eval as SE
+        d = SE.frame(m)
+        if d is None:
+            return None
+    elif m in ('ours_uf', 'ours_ufa'):
         if os.environ.get('KITTI_POSES') is None and bench == 'kgl':
             raise RuntimeError('KITTI global localisation needs KITTI_POSES=semantic')
         import map_null as MN
