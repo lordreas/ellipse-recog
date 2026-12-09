@@ -444,10 +444,19 @@ class BevScale:
         n = sum(len(g) for g in G)
         self.G16 = torch.empty((n, G[0].shape[1]), dtype=torch.float16, device='cuda')
         self.Gmm, self.starts, base = [], [], 0
-        for g in G:
-            for c0 in range(0, len(g), 8192):
-                blk = np.ascontiguousarray(g[c0:c0 + 8192])
-                self.G16[base + c0:base + c0 + len(blk)] = torch.from_numpy(blk).cuda().half()
+        for d, g in zip(dirs, G):                 # read by chunks; the page cache of each chunk is dropped again, so
+            fn = str(d / 'G.npy')                 # the 10 GB rule holds at 1,000 km (cgroup counts the page cache)
+            with open(fn, 'rb') as fh:
+                np.lib.format.read_magic(fh)
+                np.lib.format.read_array_header_1_0(fh)
+                off0, fd = fh.tell(), fh.fileno()
+                row = g.shape[1] * 4
+                for c0 in range(0, len(g), 8192):
+                    nr = min(8192, len(g) - c0)
+                    buf = os.pread(fd, nr * row, off0 + c0 * row)
+                    blk = np.frombuffer(buf, np.float32).reshape(nr, g.shape[1])
+                    self.G16[base + c0:base + c0 + nr] = torch.from_numpy(blk.copy()).cuda().half()
+                    os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
             self.Gmm.append(g)
             self.starts.append(base)
             base += len(g)
