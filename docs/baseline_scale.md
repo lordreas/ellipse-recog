@@ -500,8 +500,10 @@ R100 (b) %. Time: median full chain per query (scan to answer), 400 evenly sprea
   method answers: the open arc in the north (x about 1,800-2,800 m, y about 7,000 m) gives no answer for ours and
   for most baselines; BEVPlace++ answers on part of it with a few wrong places. Its wrong places: 278 on the eastern
   straight (x about 5,000 m, y 3,300-5,600 m), 164 on the south-western straight (x below 0, y below 1,300 m), 22
-  elsewhere; Scan Context 108 / 48 / 1, BTC 7 / 24 / 0, EgoNN 4 / 0 / 0. Ours gives no answer on most of these two
-  straights. The near answers of every method cluster on the western section (x below -800 m, y 1,900-5,600 m:
+  elsewhere; Scan Context 108 / 48 / 1, BTC 7 / 24 / 0, EgoNN 4 / 0 / 0. On the stretches of these two
+  straights with BEVPlace++'s wrong places (eastern: 1,019 queries; south-western: 507) ours answers 333 and 26
+  queries with a single scan (322 and 26 found, 0 wrong; accumulation 440 and 78 answers, 0 wrong), BEVPlace++ 998
+  and 484 (484 and 282 found, 278 and 161 wrong). The near answers of every method cluster on the western section (x below -800 m, y 1,900-5,600 m:
   ours 1,421 of 1,942, accumulation 1,555 of 2,107, BEVPlace++ 1,235 of 2,124), with a median pose error of 4.4-5.7 m
   for every method (as on DCC and Riverside; the cause was not examined). EgoNN, Scan Context and BTC leave long
   parts of the route without an answer.
