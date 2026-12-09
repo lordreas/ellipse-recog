@@ -30,7 +30,8 @@
 // near the radius (triples, no projection): the test bounds the distance from the 16-bit values and the largest
 // coding error of each dimension (dpar[D + 1 + d], measured at the store); a pair whose bounds do not decide the
 // test is tested as FMT 4 (descriptor from the three map objects), so the pairs are those of FMT 0 and 4; 6 = 5 and
-// counts the tested entries and the exact tests in ip_x16_count (measurement only).
+// counts the tested entries and the exact tests in ip_x16_count (measurement only); 7 uint8 relative to the entry's
+// (sub-)cell as 3 with the exact test of 5, 8 = 7 with the counts of 6.
 // PROJ: probes are projected by a (D x W) matrix before the lookup (4-number variants of the triples, W = 5).
 
 typedef long long i64;
@@ -137,7 +138,7 @@ __device__ __forceinline__ bool hit(const void* __restrict__ store, i64 M, i64 e
                 s[d] = __fmul_rn(df, df);
             }
         }
-    } else if constexpr (FMT == 5 || FMT == 6) {
+    } else if constexpr (FMT == 5 || FMT == 6 || FMT == 7 || FMT == 8) {
         // bounds of the squared distance from the 16-bit values; X16_REL covers the float32 rounding of the exact
         // test and of the bounds (relative error below 1e-6 for five terms)
         float lo2[D], hi2[D];
@@ -149,11 +150,11 @@ __device__ __forceinline__ bool hit(const void* __restrict__ store, i64 M, i64 e
             lo2[d] = __fmul_rn(l, l);
             hi2[d] = __fmul_rn(h, h);
         }
-        if constexpr (FMT == 6) atomicAdd(&ip_x16_count[0], 1ULL);
+        if constexpr (FMT == 6 || FMT == 8) atomicAdd(&ip_x16_count[0], 1ULL);
         const float X16_REL = 1e-4f;
         if (__fmul_rn(dsum<D>(hi2), 1.f + X16_REL) < r2) return true;
         if (__fmul_rn(dsum<D>(lo2), 1.f - X16_REL) > r2) return false;
-        if constexpr (FMT == 6) atomicAdd(&ip_x16_count[1], 1ULL);
+        if constexpr (FMT == 6 || FMT == 8) atomicAdd(&ip_x16_count[1], 1ULL);
         return hit<D, 4>(store, M, e, qf, dpar, corner, step, r2, xm, tup, proj);
     } else {
 #pragma unroll
@@ -257,7 +258,7 @@ __device__ void ip_pass(const double* __restrict__ q, int W, const unsigned char
                 float corner[D];
                 float step = 0.f;
                 if constexpr (SUB == 0) {
-                    if constexpr (FMT == 3) {
+                    if constexpr (FMT == 3 || FMT == 7 || FMT == 8) {
 #pragma unroll
                         for (int d = 0; d < D; ++d) corner[d] = (float)((double)g.lo[d] + (double)cidx[d] * g.cell);
                         step = (float)(g.cell / 256.0);
@@ -307,7 +308,7 @@ __device__ void ip_pass(const double* __restrict__ q, int W, const unsigned char
                             const int st = __shfl_sync(FULL, sst, src), n0 = __shfl_sync(FULL, sn, src);
                             // cap / skip per sub-cell (docs/scale_lookup.md section 11; 0 = off)
                             const int n = (cskip > 0 && n0 > cskip) ? 0 : (ccap > 0 && n0 > ccap) ? ccap : n0;
-                            if constexpr (FMT == 3) {
+                            if constexpr (FMT == 3 || FMT == 7 || FMT == 8) {
                                 const int ss = s0 + src;
 #pragma unroll
                                 for (int d = 0; d < D; ++d)

@@ -2,6 +2,7 @@
 # 16-bit table form with the exact test near the radius (docs/scale_lookup.md section 14), development queries only.
 #   table16.sh runs    identity runs (shared lock, one process per set and step): x16 against the stored f32 / none
 #                      runs; references f32 and none where missing; counting form x16c (400 queries)
+#   table16.sh runs8 / timing8: the same for the 8-bit form x8
 #   table16.sh timing  full chain (scripts/runtime/scale_chain.py, GPU front-end, speed options): f32, x16, none;
 #                      one exclusive lock request per set and step
 set -uo pipefail
@@ -36,6 +37,21 @@ if [ "$1" = runs ]; then
   for st in jm300 tj1000; do one n0526 "$st" _q256 f32; one n0526 "$st" _fin none; done
   for st in 100 jm300 tj1000; do one n0526 "$st" _x16c x16c 400; done
   one k13 100 _x16c x16c 400
+elif [ "$1" = runs8 ]; then                    # the 8-bit form (section 14.6)
+  for st in own 100 x100; do one k13 "$st" _x8 x8; done
+  for st in own 100 jm300 x100 tj1000; do one n0526 "$st" _x8 x8; done
+  for st in own 100; do one k13 "$st" _x8c x8c 400; done
+  for st in own 100 jm300 tj1000; do one n0526 "$st" _x8c x8c 400; done
+  one k13 own _x16c x16c 400; one n0526 own _x16c x16c 400
+elif [ "$1" = timing8 ]; then
+  for qs_st in "k13 own" "k13 100" "n0526 own" "n0526 100" "n0526 jm300" "n0526 tj1000"; do
+    set -- $qs_st
+    echo "$(date '+%F %T') start chain8 $1 $2" >> "$logs/table16.log"
+    $L exclusive $M 10 env -u PYTHONPATH OMP_NUM_THREADS=4 uv run python -u scripts/runtime/scale_chain.py --qset $1 \
+      --step $2 --form x8 --out $OUT/chain16 >> "$logs/t16_chain8_$1_$2.log" 2>&1
+    rc=$?
+    echo "$(date '+%F %T') end chain8 $1 $2: rc $rc" >> "$logs/table16.log"
+  done
 elif [ "$1" = timing ]; then
   for qs_st in "k13 own" "k13 100" "n0526 own" "n0526 100" "n0526 jm300" "n0526 tj1000"; do
     set -- $qs_st

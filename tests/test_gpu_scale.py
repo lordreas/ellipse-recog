@@ -253,17 +253,18 @@ def test_x16_same_candidates(scene, tmp_path):
     pool, ntup = ref.pool(ref.upload(q))
     h, good = ref.descriptors(ref.upload(q), pool, ntup)
     a, _ = ref.grid.candidates(h, good, None)
-    for fmt in ('x16', 'x16c'):
+    for fmt in ('x16', 'x16c', 'x8', 'x8c'):
         new = TripleBackend(scene['xyz'], eng.map_tuples, eng.map_hashes, cfg,
                             lookup=dict(kind='inplace', sub=True, fmt=fmt, cache=cache))
-        assert new.grid.store.dtype == torch.int16 and float(new.grid.x16_err.max()) > 0
+        dt = torch.int16 if fmt.startswith('x16') else torch.uint8
+        assert new.grid.store.dtype == dt and float(new.grid.x16_err.max()) > 0
         b, _ = new.grid.candidates(h, good, None)
         assert torch.equal(torch.sort(a).values, torch.sort(b).values)
         r1, r2 = ref.run_compact(q), new.run_compact(q)
         assert r1['candidates'] == r2['candidates'] and r1['groups'] == r2['groups']
         for k in ('votes', 'count', 'pairs', 'R', 't'):
             np.testing.assert_array_equal(r1[k], r2[k])
-        if fmt == 'x16c':
+        if fmt in ('x16c', 'x8c'):
             tested, exact = new.grid.x16_counts()
             assert tested > 0 and 0 <= exact < tested
 

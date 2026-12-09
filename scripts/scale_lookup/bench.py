@@ -818,10 +818,10 @@ def cmd_run(a):
                     gpu_peak_gb=torch.cuda.max_memory_allocated() / 1e9, host_peak_gb=peak_gb(), map=mapinfo,
                     repeats=int(be.repeats))
         grid = getattr(be, 'grid', None)
-        if getattr(grid, 'fmt', None) in ('x16', 'x16c'):         # 16-bit table form (section 14): coding errors
+        if getattr(grid, 'fmt', None) in ('x16', 'x16c', 'x8', 'x8c'):         # 16-bit table form (section 14): coding errors
             meta['x16_err'] = [float(e) for e in grid.x16_err]
             meta['x16_step'] = float(grid.step)
-            if grid.fmt == 'x16c':                                  # entries tested, entries tested exactly
+            if grid.fmt in ('x16c', 'x8c'):                                  # entries tested, entries tested exactly
                 meta['x16_tested'], meta['x16_exact'] = grid.x16_counts()
         with open(out_dir / f'{fname(v)}{a.tag}.jsonl', 'w') as f:
             for r in rows:

@@ -17,7 +17,8 @@ tuple array of the caller, so a candidate's layout row indexes them directly. Op
   ``rel8`` (8 bits relative to the (sub-)cell: step = cell / 256), ``none`` (recomputed at lookup time from the
   three map objects of a triple or the four of a quad, exact; docs/scale_quads.md for the quads), ``x16`` (sub-cell
   layout of triples, ``compute_store``: 16-bit fixed point with an exact test of the pairs near the radius, the pairs
-  of ``f32``; ``x16c`` counts the exact tests; docs/scale_lookup.md section 14);
+  of ``f32``; ``x16c`` counts the exact tests; docs/scale_lookup.md section 14), ``x8`` (the same with 8 bits
+  relative to the entry's sub-cell, step = edge / 256; ``x8c`` counts);
 - ``idx=16`` (``pack``): 8-byte map triples (anchor and two 16-bit offsets in an order of the objects along the
   drive, decoded to the original indices) and 8-byte map quads (25-bit anchor, three 13-bit offsets, ``pack4``);
   compact pipeline only;
@@ -41,8 +42,8 @@ SRC = Path(__file__).with_name('cuda') / 'lookup_inplace.cu'
 # with the CPU engine
 _CODE = (SRC.with_name('item_math.cuh').read_text() + SRC.with_name('tup.cuh').read_text() + SRC.read_text())
 MARGIN = 1e-3                    # metres added to the radius for the box pruning (float rounding)
-FMTS = {'f32': 0, 'f16': 1, 'fx16': 2, 'rel8': 3, 'none': 4, 'x16': 5, 'x16c': 6}
-BYTES = {'f32': 4, 'f16': 2, 'fx16': 2, 'rel8': 1, 'none': 0, 'x16': 2, 'x16c': 2}
+FMTS = {'f32': 0, 'f16': 1, 'fx16': 2, 'rel8': 3, 'none': 4, 'x16': 5, 'x16c': 6, 'x8': 7, 'x8c': 8}
+BYTES = {'f32': 4, 'f16': 2, 'fx16': 2, 'rel8': 1, 'none': 0, 'x16': 2, 'x16c': 2, 'x8': 1, 'x8c': 1}
 MAX_WARPS = 170 * 64
 
 
@@ -367,6 +368,8 @@ class InplaceGrid:
         fn = m.get_function('ip_store_desc')
         if fmt in ('x16', 'x16c'):
             return self._store_x16(fn, fmt)
+        if fmt in ('x8', 'x8c'):
+            return self._store_x8(fn, fmt)
         dt = torch.float16 if fmt == 'f16' else torch.float32
         self.store = torch.empty((self.D, self.M), dtype=dt, device=self.mtup.device)
         step = 1 << 24                                # rows per chunk (the float32 scratch of one chunk)
@@ -421,8 +424,46 @@ class InplaceGrid:
         self.fmt = fmt
         self.fn = None
 
+    def _store_x8(self, fn, fmt: str, step: int = 1 << 24) -> None:
+        """8 bits per number relative to the corner of the entry's sub-cell (value = corner + (code + 0.5) x edge / 256,
+        the decoding of FMT 3 with the corner as the kernel computes it) and the largest coding error of each dimension,
+        measured on every entry with the float32 operations of the kernel (dpar[D + 1 + d], as x16). One pass over
+        chunks."""
+        if self.D != 5 or self.proj is not None or self.width != 3 or not self.sub:
+            raise ValueError("fmt 'x8' is for triples in the sub-cell layout without projection")
+        dev = self.mtup.device
+        D = self.D
+        half = float(self.radius)
+        stp32 = torch.tensor(half / 256.0, dtype=torch.float32, device=dev)
+        mask = (1 << self.bits) - 1
+        sub = self.substart.long()
+        self.store = torch.empty((D, self.M), dtype=torch.uint8, device=dev)
+        err = torch.zeros(D, dtype=torch.float32, device=dev)
+        for a in range(0, self.M, step):
+            n = min(step, self.M - a)
+            t = torch.empty((D, n), dtype=torch.float32, device=dev)
+            _launch(fn, _blocks(n, 256), 256, self.xm, self.mtup[a:a + n], np.int64(n), t)
+            j = torch.searchsorted(sub, torch.arange(a, a + n, device=dev), right=True) - 1    # sub-cell of the entry
+            key = self.ukeys.long()[j >> D]
+            s = j & ((1 << D) - 1)
+            for d in range(D):
+                c = (key >> (self.bits * (D - 1 - d))) & mask
+                corner = (self.lo[d].double() + (2 * c + ((s >> (D - 1 - d)) & 1)).double() * half).float()
+                code = torch.floor((t[d].double() - corner.double()) / (half / 256.0)).clamp(0, 255)
+                dec = (code.float() + 0.5) * stp32 + corner            # the kernel: corner + (code + 0.5) * step
+                err[d] = torch.maximum(err[d], (dec - t[d]).abs().max())
+                self.store[d, a:a + n] = code.to(torch.uint8)
+                del c, corner, code, dec
+            del t, j, key, s
+        self.dpar = torch.zeros(2 * D + 1, dtype=torch.float32, device=dev)
+        self.dpar[D + 1:] = err * 1.01 + 1e-7
+        self.step = half / 256.0
+        self.x16_err = err.cpu().numpy()
+        self.fmt = fmt
+        self.fn = None
+
     def x16_counts(self, reset: bool = True) -> tuple[int, int]:
-        """fmt 'x16c': (entries tested, entries tested exactly) since the last reset."""
+        """fmt 'x16c' / 'x8c': (entries tested, entries tested exactly) since the last reset."""
         import cupy as cp
         m, _ = _module(self.D, int(self.sub), FMTS[self.fmt])
         ptr = m.get_global('ip_x16_count')
