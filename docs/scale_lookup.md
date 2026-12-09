@@ -1029,7 +1029,8 @@ memory at 316 km; at 1,000 km (section 12.3) the difference is 4.6 against 8.8 G
 ### 13.3 Test query sets at 1,000 km (plan step '1000', added 2026-12-09 00:27)
 
 Composition (without the own map), km: dcc02 188.4 unique + 183.4 mirrored + 353.9 Argoverse 2 + 274.3 Argoverse 2
-mirrored; nclt0204 185.2 unique + 161.6 mirrored + 353.9 Argoverse 2 + 299.3 Argoverse 2 mirrored. Below, "unique"
+mirrored; nclt0204 185.2 unique + 161.6 mirrored + 353.9 Argoverse 2 + 299.3 Argoverse 2 mirrored; kitti00 150.5
+unique + 150.5 mirrored + 353.9 Argoverse 2 + 330.1 Argoverse 2 mirrored + 15.0 repeated. Below, "unique"
 counts the Argoverse 2 km with the unique km, "mirrored" both mirrored kinds. Same design, same rule-A statistics,
 one run.
 
@@ -1039,7 +1040,8 @@ one run.
 | dcc02 | x1,000 | 1000.0 / 542.3 / 457.7 / 0 | 211.2 M | | | | 0 / 0 | | 4.79 |
 | nclt0204 | 1,000 | 1007.6 / 546.7 / 460.9 / 0 | 220.2 M | 721 / 2 / 0 / 0 | 715 / 1 / 0 / 0 | 686 / 684 (0) of 927 | | 56.9 / 83.8 (32.2 + 25.2) | 4.97 |
 | nclt0204 | x1,000 | 1000.0 / 539.1 / 460.9 / 0 | 219.9 M | | | | 0 / 0 | | 4.97 |
-| kitti00 | 1,000 | @@K1000@@ | | | | | | | |
+| kitti00 | 1,000 | 1002.3 / 506.7 / 480.6 / 15.0 | 217.2 M | 529 / 0 / 0 / 0 | 536 / 0 / 0 / 0 | 507 / 507 (0) of 507 | | 28.5 / 29.8 (3.9 + 24.6) | 4.92 |
+| kitti00 | x1,000 | 1000.0 / 504.4 / 480.6 / 15.0 | 217.1 M | | | | 0 / 0 | | 4.92 |
 
 Time against memory at 1,000 km (400 queries, exclusive lock; equal answers for every query in both forms):
 
@@ -1047,9 +1049,11 @@ Time against memory at 1,000 km (400 queries, exclusive lock; equal answers for 
 |---|---|---|
 | dcc02 | 27.3 / 30.1 (3.9 + 23.5), 4.80 | 15.5 / 17.0 (3.8 + 11.7), 9.03 |
 | nclt0204 | 56.9 / 83.8 (32.2 + 25.2), 4.97 | 42.8 / 69.7 (31.6 + 11.6), 9.38 |
+| kitti00 | 28.5 / 29.8 (3.9 + 24.6), 4.92 | 15.5 / 16.4 (3.8 + 11.7), 9.26 |
 
 At 1,000 km the f32 form saves 12 to 14 ms of engine time (half the engine) but needs 9.0 to 9.4 GB of the 10 GB of
-the method; the form without stored descriptors needs 4.8 to 5.0 GB. Build of the 1,000 km tables from the parts
+the method; the form without stored descriptors needs 4.8 to 5.0 GB. Result over the three test sets from the own
+map to 1,000 km: with rule A no wrong answer, no distractor answer and no out-of-map answer at any step. Build of the 1,000 km tables from the parts
 (dcc02): joint landmark map 22 s, quota table 335 s (1,103 M triples, 211.5 M kept); host memory within the 10 GB limit.
 The map load needed one change for the 10 GB limit: the number of map views is counted without building the views
 (`ours_engine.n_boreas_views`, equal value; section 8 change record).
