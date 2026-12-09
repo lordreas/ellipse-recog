@@ -157,7 +157,10 @@ class Mulran:
     CALIB = (1.7042, -0.021, 1.8047, 0.0001, 0.0003, 179.6654)
     LC_TEST = ('KAIST01', 'KAIST02', 'KAIST03', 'DCC03', 'Riverside02')
     LC_DEV = ('Riverside03',)
-    XS_TEST = (('DCC01', 'DCC02'), ('Riverside01', 'Riverside02'), ('Sejong01', 'Sejong02'))
+    XS_TEST = (('DCC01', 'DCC02'), ('Riverside01', 'Riverside02'))    # the across-sessions set of every stored table
+    # Sejong is a test set of its own (docs/baseline_scale.md section 5, sejong_eval.py): its runs of ours and of
+    # BEVPlace++ are stored in query chunks, so the readers of XS_TEST would take it for some methods only.
+    XS_SEJONG = (('Sejong01', 'Sejong02'),)
     XS_DEV = (('Riverside01', 'Riverside03'),)
     SKIPPED = ()                  # Sejong01 / 02 on disk since 2026-12-09 (docs/benchmark_datasets.md)
 
