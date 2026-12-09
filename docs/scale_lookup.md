@@ -519,6 +519,7 @@ answers). The bench rows carry the statistics option (one extra kernel, 0.3 ms).
 | `gpu/layout_cache.py` (`build_layout_quota`, `quota_keep`), `gpu/lookup_inplace.py`, `gpu/backend_tri.py` (section 12) | **Change of the lookup structure:** the sub-cell layout with a fixed quota per sub-cell (lookup options `quota=K`, `qmode=even|first`): only the entries that the kernel reads with `ccap = K` are stored ('even'), or the first K of the stored order ('first'); built in chunks from one engine cache or from the parts of a joint map (no whole table in memory); a thin engine cache (map objects only) for joint maps built from parts; the back-end takes the number of map triples from the layout when the cache holds none. Stored descriptors also in 16 bits (`fmt=f16`, the radius test changes), computed on the GPU in chunks. | not used unless `quota` / `fmt=f16` are set; the quota table gives the answers of the full sub-cell table read with `ccap = K` (unit test with many chunks; 1,000 of 1,000 queries equal on k13 own / 100 km / x100 and n0526 own / 100 km / 300 km / x100; joint map built from the parts equal to the union cache at 100 km) |
 | `methods/ours_engine.py` (`n_boreas_views`), `methods/ours_gpu.py` (`_prepare_accept`) (section 13.3) | The number of map views for the chance table is counted from the keyframe counts of the observations instead of building one object list per view: the same number; the load of a 1,000 km map peaks at 8.2 GB host memory instead of a kill at the 10 GB limit. Not an option (no change of any result). |
 | `gpu/lookup_inplace.py` (`_store_x16`, `x16_counts`, FMTS x16 / x16c), `gpu/cuda/lookup_inplace.cu` (FMT 5 / 6, `ip_x16_count`), `gpu/backend_tri.py` (section 14) | Option `fmt=x16`: 16-bit fixed-point descriptors in the sub-cell layout with the exact test of the pairs near the radius; the pairs of `f32`. Off by default. |
+| `gpu/lookup_inplace.py` (`_store_x8`, FMTS x8 / x8c), `gpu/cuda/lookup_inplace.cu` (FMT 7 / 8: corner of the sub-cell as FMT 3, test of FMT 5), `gpu/backend_tri.py` (section 14.6) | Option `fmt=x8`: 8-bit offsets inside the sub-cell with the exact test of the pairs near the radius; the pairs of `f32`. Off by default. |
 
 The tuple hash itself (descriptor, ordering rule, map triples, stop list) is not changed. Known limit of `ccap`: the twin
 mask of an ordering (S2) tests an earlier ordering of the same query triple against the same map triple without the
@@ -1150,7 +1151,7 @@ every answer equal the stored run (400 of 400). GPU GB = GPU memory allocated by
 At 1,000 km the x16 form costs 0.5 ms (5%) more than f32 and saves 2.2 GB (7.17 against 9.38 GB; 2.8 GB margin to
 the 10 GB of the method); the form without stored descriptors needs 2.2 GB less again but takes 2.2 times as long.
 
-### 14.5 Recommendation
+### 14.5 Recommendation (before the 8-bit form; see 14.6)
 
 **The form for the paper: x16** (quota table of 256 per sub-cell, 16-bit fixed-point descriptors with the exact test
 near the radius). It gives the answers of the float32 form for every query (so the rule-A statistics and every result
@@ -1158,3 +1159,52 @@ of section 13 hold for it unchanged), runs within 5% of the float32 form (10.4 a
 and holds a 1,000 km map in 7.2 GB. Storage per kept triple on the GPU: 12 (triple) + 4 (row) + 10 (descriptor) = 26
 bytes. A further step, not done: 8-bit codes relative to the sub-cell (the `rel8` storage) with the same exact test,
 about 5.6 GB at 1,000 km, at the cost of more exact tests.
+
+
+### 14.6 8-bit form `x8` (user request of 2026-12-09)
+
+Lookup option `fmt=x8` (off by default; `gpu/lookup_inplace.py` `_store_x8`, kernel FMT 7, counting form `x8c` = FMT 8).
+Form built: **8-bit offset inside the sub-cell** for all five numbers. The sub-cell key fixes each number to an interval
+of one edge (0.8 m); the code is the position in that interval in 256 steps of 3.1 mm, value = corner + (code + 0.5) x
+0.8 m / 256 (the decoding of the earlier `rel8` storage, with the corner as the kernel computes it). A plain 8-bit code
+of the absolute value was not built: with ranges of 42 to 74 m its step would be 16 to 29 cm, so most pairs would need
+the exact test. Coding error measured at the store: at most 1.56 to 1.57 mm per number (x16: 0.32 to 0.57 mm). The
+radius test is that of x16 (bounds from the code and the measured error; the exact test from the three map objects
+for the pairs that the bounds do not decide), so the pairs are those of the f32 form by construction. One pass over
+chunks of 16 M entries at the load.
+
+Equal answers, development queries (1,000 per step; every row: pose, scores, pick, lead, top groups, votes, counts):
+
+| set | step (km) | x8 rows differing from f32 / from none | rule A, found / near / wrong / distractor (f32 = x8) | frozen pair (f32 = x8) | entries tested exactly, x16 / x8 (400 queries) | GPU GB, x16 / x8 |
+|---|---|---|---|---|---|---|
+| k13 | own (1.2) | 0 / 0 of 1,000 | 444 / 0 / 0 / 0 | 444 / 0 / 0 / 0 | 0.063% / 0.289% | 0.03 / 0.03 |
+| k13 | 100 (101) | 0 / 0 of 1,000 | 418 / 0 / 0 / 0 | 420 / 0 / 2 / 0 | 0.052% / 0.218% | 1.03 / 0.86 |
+| k13 | x100 (100) | 0 / 0 of 1,000 | 0 out-of-map | 0 out-of-map | - | 1.02 / 0.85 |
+| n0526 | own (7.5) | 0 / 0 of 1,000 | 778 / 0 / 0 / 0 | 790 / 2 / 0 / 0 | 0.063% / 0.267% | 0.11 / 0.10 |
+| n0526 | 100 (108) | 0 / 0 of 1,000 | 691 / 0 / 0 / 0 | 701 / 0 / 0 / 0 | 0.060% / 0.231% | 1.37 / 1.14 |
+| n0526 | 300 (308) | 0 / 0 of 1,000 | 616 / 0 / 0 / 0 | 621 / 0 / 0 / 0 | 0.060% / 0.229% | 2.95 / 2.46 |
+| n0526 | x100 (100) | 0 / 0 of 1,000 | 0 out-of-map | 0 out-of-map | - | 1.34 / 1.12 |
+| n0526 | 1,000 (1,008) | 0 / 0 of 1,000 | 525 / 0 / 0 / 0 | 524 / 0 / 0 / 0 | 0.083% / 0.223% | 7.17 / 6.07 |
+
+Full chain of x8 (as 14.4: 400 queries, exclusive lock, 2026-12-09 16:15-16:19; before each run only the two idle
+desktop programs on the GPU, GPU use 0%; answers and landmarks equal to the stored run, 400 of 400 in all six runs),
+with the rows of 14.4 for comparison (measured 13:18-13:27):
+
+| set | step (km) | f32 | x16 | x8 | none |
+|---|---|---|---|---|---|
+| k13 | own (1.2) | 7.3 ms, 0.04 GB | 7.3 ms, 0.03 GB | 7.4 / 8.3 ms, 0.03 GB | 8.1 ms, 0.02 GB |
+| k13 | 100 (101) | 9.3 ms, 1.37 GB | 9.1 ms, 1.03 GB | 9.6 / 10.4 ms, 0.86 GB | 13.4 ms, 0.68 GB |
+| n0526 | own (7.5) | 7.8 ms, 0.15 GB | 7.8 ms, 0.11 GB | 8.1 / 9.0 ms, 0.10 GB | 10.5 ms, 0.08 GB |
+| n0526 | 100 (108) | 9.3 ms, 1.83 GB | 9.6 ms, 1.37 GB | 10.0 / 10.9 ms, 1.14 GB | 15.0 ms, 0.91 GB |
+| n0526 | 300 (308) | 9.7 ms, 3.92 GB | 9.9 ms, 2.95 GB | 10.5 / 11.5 ms, 2.46 GB | 18.5 ms, 1.97 GB |
+| n0526 | 1,000 (1,008) | 9.9 ms, 9.38 GB | 10.4 ms, 7.17 GB | **10.8** / 11.7 ms, **6.07 GB** | 23.3 ms, 4.97 GB |
+
+(x8: median / 90% value; the others: median, 90% values in 14.4.) Front-end 2.9 to 3.4 ms in every form.
+
+GPU bytes per kept triple: f32 36 (12 triple + 4 row + 20), x16 26, x8 21, none 16. At 1,000 km x8 needs 1.1 GB
+less than x16 and 3.3 GB less than f32, for 0.4 ms more than x16 and 0.9 ms (9%) more than f32: about four times as
+many pairs need the exact test (0.22 to 0.29% of the entry tests), and the corner of each sub-cell is computed.
+
+**Verdict: 8 bits are enough.** x8 gives the f32 answers for every query and holds 1,000 km in 6.1 GB at 10.8 ms.
+**Recommendation for the paper: x8** (21 bytes per kept triple); x16 is the choice only when 0.4 ms matters more than
+1.1 GB.
