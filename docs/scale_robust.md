@@ -76,8 +76,8 @@ Single scan in the same harness at x1000 (`accum_run.py run --step x1000 --singl
   1,000 km, 0 wrong and 0 out-of-map answers at both sizes. The loss from the own map to 1,000 km is 24% (single scan
   33%).
 - Near answers: 36 on the own map, 8 and 6 on the large maps (single scan 0).
-- Cost: the table of the large maps holds no descriptors (`fmt=none`); the accumulated query reads about 5 times the
-  entries of a single scan and takes 93-98 ms at 1,000 km in this harness (single scan 26 ms). The times of the own
+- Cost: the table of the large maps holds no descriptors (`fmt=none`); the accumulated query has several times
+  the landmarks of a single scan (MulRan Sejong: median 990 against 218) and takes 93-98 ms at 1,000 km in this harness (single scan 26 ms). The times of the own
   map and of 100 km ran beside other jobs. No run with stored descriptors (x8) was made.
 
 ### 2b. A deeper second pass for the queries without an answer
@@ -104,7 +104,7 @@ is made offline (`tier_table.py`).
 - A deeper read alone is not better than the first pass (512: 704 against 691 at 100 km; 2,048: 667): more chance
   entries are read with the right ones.
 - Not run at 1,000 km: the plain sub-cell layout of that map (1.14 billion triples) does not fit the 10 GB rule; a
-  quota table of 512 would have to be built (about twice the kept triples of the 256 table, 220 million).
+  quota table of 512 would have to be built (up to twice the kept triples of the 256 table, 220 million).
 - Engine time per pass at 100 km (shared lock, no stored descriptors): 17.0 ms at 256, 27.2 at 512, 37.6 at 1,024,
   46.2 at 2,048.
 
