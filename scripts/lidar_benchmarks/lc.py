@@ -543,11 +543,16 @@ def run_ours(a, D, root):
     if a.kind == 'lc':
         nb = (n + BLOCK - 1) // BLOCK
         qset = None if D.name == 'kitti' else set(D.sampled(a.seq).tolist())     # MulRan: queries every 1 m
+        if getattr(a, 'sample', 0):                    # timing runs: evenly spread queries (off by default)
+            allq = np.arange(n) if qset is None else np.asarray(sorted(qset), int)
+            qset = set(allq[np.linspace(0, len(allq) - 1, min(a.sample, len(allq))).astype(int)].tolist())
         prev, loaded = None, None
         for b in range(nb):
             frames = np.arange(BLOCK * b, min(n, BLOCK * (b + 1)))
             if qset is not None:
                 frames = np.asarray([i for i in frames if int(i) in qset], int)
+                if getattr(a, 'sample', 0) and not len(frames):
+                    continue
             wd, nkf = prev = block_map(D, root, a.seq, b, m, cost, prev, mapm)
             if wd is not None and wd != loaded:
                 t_load = m.load(wd)
@@ -586,6 +591,7 @@ def main():
     ap.add_argument('--rule', default='main', choices=['main', 'paper'])
     ap.add_argument('--frontend', default='cuda', choices=['cpu', 'cuda'])
     ap.add_argument('--tag', default='')
+    ap.add_argument('--sample', type=int, default=0, help='timing runs: this many evenly spread queries (off by default)')
     a = ap.parse_args()
     D = Dm.dataset(a.data)
     root = out_root(a.data)

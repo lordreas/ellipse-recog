@@ -309,8 +309,9 @@ def frames():
 OWN_ACC = {'kitti': (2.0, 40.0), 'mulran_lc': (56.125, 25.0), 'mulran_xs': (118.25, 60.0), 'nclt': (31.25, 20.0)}
 
 
-def frames_acc():
-    """Development rows of the accumulation row (ours_ua) with the map key of every query (reads the ground truth)."""
+def frames_acc(method='ours_ua'):
+    """Development rows of a method run by lc.py / xs.py (accumulation row ours_ua by default; also ours_uf, ours_ufa)
+    with the map key of every query (reads the ground truth)."""
     import lc_eval as LE
     import u_eval as U
     import xs as X
@@ -323,18 +324,18 @@ def frames_acc():
         parts = []
         for s in LE.dev_seqs(D):
             bk = dict(lc_keys(D, s, check=False))
-            d = LE.score_rows(D, LE.load(root, 'ours_ua', s, 'lc', 'main'))
+            d = LE.score_rows(D, LE.load(root, method, s, 'lc', 'main'))
             f = U._frame_rows(d, LE.classes(d), 'lc', float(d['R'].iloc[0]))
             f['mkey'] = [bk.get(int(b)) for b in d['block']]
             f['seq'], f['frame'] = s, list(d['frame'])
             parts.append(f)
-            c = LE.score_rows(D, LE.control_run(D, root, 'ours_ua', s), 'main')
+            c = LE.score_rows(D, LE.control_run(D, root, method, s), 'main')
             f = U._frame_rows(c, LE.classes(c), 'control')
             f['mkey'] = [last_key(D, mq) for mq in c['map']] if name == 'kitti' else [f'ours_u_{mq}' for mq in c['map']]
             f['seq'], f['frame'] = s, list(c['frame'])
             parts.append(f)
         if name == 'mulran':
-            d = XE.score_rows(D, XE.load(X.out_root('mulran'), 'ours_ua', 'Riverside03', 'own'))
+            d = XE.score_rows(D, XE.load(X.out_root('mulran'), method, 'Riverside03', 'own'))
             f = U._frame_rows(d, XE.classes(d, None), 'xs')
             f['mkey'], f['seq'], f['frame'] = 'ours_u_Riverside01', 'Riverside03', list(d['frame'])
             parts.append(f)
@@ -343,7 +344,7 @@ def frames_acc():
     parts = []
     for s in D.DEV:
         for kind in ('own', 'control'):
-            d = XE.score_rows(D, XE.load(X.out_root('nclt'), 'ours_ua', s, kind))
+            d = XE.score_rows(D, XE.load(X.out_root('nclt'), method, s, kind))
             f = U._frame_rows(d, XE.classes(d, None), 'xs' if kind == 'own' else 'control')
             f['mkey'] = 'lm_test2' if kind == 'own' else 'control_kitti00_lm_test2'
             f['seq'], f['frame'] = s, list(d['frame'])
@@ -401,6 +402,68 @@ def cmd_accdev(a):
                               a_nomargin=a0, result_nomargin=short(o0))
         print('lodo', k, json.dumps(res['lodo'][k], default=float), flush=True)
     (OUT / 'accdev.json').write_text(json.dumps(res, indent=1, default=float))
+
+
+ACC_FORM = dict(mode='final_accrw', min_views=100)   # accumulation row (section 15): raw views, window, 100 views
+
+
+def scored(data, f, mode, min_views):
+    """S, G of rows f (column mkey) against the statistics of `mode`; maps with fewer than min_views: no answer."""
+    set_mode(mode)
+    keys = {x for g in groups(data) for x in g}
+    g = f.copy()
+    miss = sorted(set(g['mkey'].dropna()) - keys)
+    g.loc[~g['mkey'].isin(keys), 'mkey'] = None
+    S, G, V = np.zeros(len(g)), np.zeros(len(g)), np.zeros(len(g))
+    for key, idx in g[g['mkey'].notna()].groupby('mkey').groups.items():
+        b = bg(data, key)
+        ii = g.index.get_indexer(idx)
+        V[ii] = len(b['best'])
+        if len(b['best']) < min_views:
+            continue
+        S[ii] = -np.log10(tail_p(g.loc[idx, 's'].to_numpy(float), tail_model(b['best'])))
+        G[ii] = -np.log10(tail_p(g.loc[idx, 'g'].to_numpy(float), tail_model(b['lead'])))
+    return S, G, V, miss
+
+
+def cmd_accdev2(a):
+    """Section 15: development check of the accumulation row with the final-design engine (queries ours_ufa and
+    statistics of the raw accumulated views with window exclusion, at least 100 views), beside the single-scan final
+    design (ours_uf, its own statistics); both count forms; leave-one-data-set-out of the level."""
+    data_of = {'kitti': 'kitti', 'mulran_lc': 'mulran', 'mulran_xs': 'mulran', 'nclt': 'nclt'}
+    res = {}
+    rows = {}
+    for meth, mode, mv in (('ours_ufa', ACC_FORM['mode'], ACC_FORM['min_views']), ('ours_uf', 'final', MIN_VIEWS)):
+        fr = frames_acc(meth)
+        sets = acc_sets(fr)
+        for k, f in sets.items():
+            f = f.reset_index(drop=True)
+            f['S'], f['G'], f['V'], miss = scored(data_of[k], f, mode, mv)
+            f['W'] = np.minimum(f['S'], f['G'])
+            o = evaluate(f, 3.0, 3.0, 'S', 'G')
+            neg = f['lab'].isin(['wrong', 'control'])
+            bad = f[neg & (f['S'] >= 3) & (f['G'] >= 3)]
+            res[f'{meth}/{k}'] = dict(result=short(o), true=o['true'], wrong=o['wrong'], control=o['control'],
+                                      max_neg=float(f.loc[neg, 'W'].max()), r100=r100(f, f['W'].to_numpy()),
+                                      maps_without_file=miss[:20],
+                                      failures=[dict(seq=str(r['seq']), lab=r['lab'], te=float(r['te']), s=float(r['s']),
+                                                     g=float(r['g']), S=float(r['S']), G=float(r['G']), V=float(r['V']),
+                                                     mkey=r['mkey']) for _, r in bad.iterrows()])
+            rows[(meth, k)] = f
+            print(meth, k, json.dumps(res[f'{meth}/{k}'], default=float), flush=True)
+    folds = {'KITTI': ['kitti'], 'MulRan': ['mulran_lc', 'mulran_xs'], 'NCLT': ['nclt']}
+    for fk, ks in folds.items():
+        lvl = max(res[f'ours_ufa/{k}']['max_neg'] for k in data_of if k not in ks) + MARGIN_LOG
+        out = {}
+        for k in ks:
+            o = evaluate(rows[('ours_ufa', k)], lvl, lvl, 'S', 'G')
+            out[k] = short(o)
+            out[k + '_pass'] = o['wrong'] == 0 and o['control'] == 0
+        res[f'lodo/{fk}'] = dict(level=lvl, **out)
+        print('lodo', fk, json.dumps(res[f'lodo/{fk}'], default=float), flush=True)
+    res['sum_true'] = {m: sum(res[f'{m}/{k}']['true'] for k in data_of) for m in ('ours_ufa', 'ours_uf')}
+    print('sum of found', res['sum_true'])
+    (OUT / 'accdev2.json').write_text(json.dumps(res, indent=1, default=float))
 
 
 def load_frames():
@@ -1029,7 +1092,13 @@ def cmd_accstep(a):
     t0 = time.perf_counter()
     lcm.load(wd)
     raw = None
-    if accum == 'raw':
+    if accum == 'raw' and a.key.startswith('kgl_u_'):          # KITTI global localisation maps (kitti_baselines)
+        sys.path.insert(0, str(HERE.parent / 'kitti_baselines'))
+        import kitti as K
+        q = a.key[len('kgl_u_'):]
+        D = Dm.dataset('kitti')
+        raw = raw_fn(lcm, D, q, K.map_frames(q)[K.keyframes_2m(q)], wd)
+    elif accum == 'raw':
         dn, seq = FIXED_SRC[(a.data, a.key)]
         D = Dm.dataset(dn)
         raw = raw_fn(lcm, D, seq, Dm.keyframes(D.poses(seq), np.arange(D.n(seq)), 2.0), wd)
@@ -1307,7 +1376,7 @@ def cmd_test(a):
     (OUT / 'test.json').write_text(json.dumps(res, indent=1))
 
 
-def rule_frame(bench, method, mode):
+def rule_frame(bench, method, mode, min_views=None):
     """The stored test rows of a method with the map-null decision (statistics of `mode`): DataFrame with acc and the
     score min(S, G); reads the ground truth (evaluation)."""
     import u_test_eval as UT
@@ -1324,7 +1393,7 @@ def rule_frame(bench, method, mode):
         if src(data, key) is None:
             raise FileNotFoundError(f'no map-only file for {data} {key} (mode {mode!r})')
         b = bg(data, key)
-        if len(b['best']) < MIN_VIEWS:
+        if len(b['best']) < (min_views or MIN_VIEWS):
             continue
         ii = d.index.get_indexer(idx)
         S[ii] = -np.log10(tail_p(d.loc[idx, 's'].to_numpy(float), tail_model(b['best'])))
@@ -1389,6 +1458,7 @@ def main():
     b.add_argument('--mode', default='')
     b.add_argument('--lcroot', action='store_true', help='the block maps of the query runs (built there), deleted after')
     sp.add_parser('accdev')
+    sp.add_parser('accdev2')
     b = sp.add_parser('accstep')
     b.add_argument('--data', required=True)
     b.add_argument('--key', required=True)
@@ -1416,7 +1486,7 @@ def main():
     b = sp.add_parser('test')
     b.add_argument('--bench', required=True, help='kgl, klc, mlc, mxs, nclt (comma list)')
     a = ap.parse_args()
-    {'frames': cmd_frames, 'report': cmd_eval, 'diag': cmd_diag, 'levels': cmd_levels, 'mapstep': cmd_mapstep, 'test': cmd_test, 'sizestep': cmd_sizestep, 'size': cmd_size, 'kglstep': cmd_kglstep, 'slstep': cmd_slstep, 'final': cmd_final, 'slrule': cmd_slrule, 'sizeA': cmd_sizeA, 'accstep': cmd_accstep, 'accdev': cmd_accdev}[a.cmd](a)
+    {'frames': cmd_frames, 'report': cmd_eval, 'diag': cmd_diag, 'levels': cmd_levels, 'mapstep': cmd_mapstep, 'test': cmd_test, 'sizestep': cmd_sizestep, 'size': cmd_size, 'kglstep': cmd_kglstep, 'slstep': cmd_slstep, 'final': cmd_final, 'slrule': cmd_slrule, 'sizeA': cmd_sizeA, 'accstep': cmd_accstep, 'accdev': cmd_accdev, 'accdev2': cmd_accdev2}[a.cmd](a)
 
 
 if __name__ == '__main__':
