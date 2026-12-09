@@ -454,3 +454,52 @@ holds repeated drives (15.0 km of Boreas, the same cut as at 316 km).
 Entries per km: about 390 at 1,000 km (one per 2 m of road, own map one per 1 m). BEVPlace++ needs about 96-103 MB per
 km in full (global 33 KB and local features about 260-300 KB per entry); ours needs about 1.2 MB per km. The GPU
 table of ours at 1,000 km (quota 256, no stored descriptors): 4.6 GB (scaling agent, docs/scale_lookup.md section 13).
+
+## 5. MulRan Sejong as a test set (2026-12-09; each design run once, nothing tuned)
+
+Data and protocol: docs/benchmark_datasets.md (update 2026-12-09). Map Sejong01, queries Sejong02 (MulRan across
+sessions, the pair of EgoNN, BEVPlace++ and Scan Context++), one query per 1 m of travel: 18,235 queries, 16,899 of
+them with a Sejong01 map entry within 5 m. Control: every 10th Sejong02 query against the control map DCC01 (1,824
+queries) and every 10th DCC02 query against the Sejong01 map (322 queries); every answer there is a control answer.
+Runner `xs.py` (runs in `data/work/demos/lidar_benchmarks/mulran_xs/runs/<method>/Sejong02_own*.jsonl`, the standard
+layout; ours in 4 query chunks `_c<i>of4`). Scripts: `scripts/baseline_scale/sejong_runs.sh`, `sejong_rerun.sh`,
+`sejong_eval.py`; results `data/work/demos/baseline_scale/sejong/sejong.json`.
+
+- Ours: the final design (docs/map_null.md section 13, `ours_uf`, finer index with 256 entries per sub-cell) and the
+  accumulation form (section 15, `ours_ufa`), MulRan (car) sensor values; thresholds from the map: map-only
+  statistics of the Sejong01 map with the same engine (`map_null.py accstep --mode final`, `final_accr`; single scan
+  20 views minimum, accumulation 100 views and window exclusion). Control against DCC01: the DCC01 statistics.
+- Baselines: frozen MulRan multi-session thresholds (`mulran_xs/thresholds.json`: BEVPlace++ 58 inliers, EgoNN 99,
+  Scan Context 0.840, BTC 0.778). **EgoNN's released weights were trained on Sejong** (all of it except the test
+  region); its numbers are not a held-out test. STD: not run (below).
+- Loop closure inside the sequences: not a useful test. Only 255 of 17,536 (Sejong01) and 253 of 18,235 (Sejong02)
+  queries have an earlier pass more than 90 s before within 3 m; the drives do not revisit.
+
+**Form (a)**, papers' rule (16,899 positives): true by place (5 m) / by pose (2 m, 5 deg) (answers on positives, of
+them beyond 5 m); R100 (a) %. **Form (b)**, all 18,235 queries: found / near / wrong (beyond 15 m), control answers;
+R100 (b) %. Time: median full chain per query (scan to answer), 400 evenly spread queries, exclusive GPU lock.
+
+| Method | Form (a) | R100 (a) | Form (b) found / near / wrong | Control answers | R100 (b) | ms per query |
+|---|---|---|---|---|---|---|
+| **Ours, accumulation (final design + map rule)** | 11,366 / 10,406 (11,473, 107) | 5.2 | **10,413** / 2,107 / **0** | 0 of 2,146 | 75.1 | 29.4 |
+| Ours, single scan (final design + map rule) | 10,419 / 9,577 (10,544, 125) | 1.8 | 9,579 / 1,942 / **0** | 0 of 2,146 | 78.6 | 6.4 |
+| BEVPlace++ | 10,418 / 9,561 (11,036, 618) | 1.1 | 9,561 / 2,124 / **464** | 0 of 2,146 | 12.1 | 13.5 |
+| Scan Context | 7,727 / 7,085 (7,910, 183) | 0.1 | 7,085 / 1,538 / **157** | 0 of 2,146 | 0.3 | 4.8 |
+| EgoNN (trained on Sejong) | 2,292 / 2,014 (2,308, 16) | 1.0 | 2,014 / 655 / **4** | 0 of 2,146 | 2.5 | 50.9 |
+| BTC (key frames) | 2,234 / 1,929 (2,292, 58) | 0.2 | 1,929 / 821 / **31** | 0 of 2,146 | 0.1 | 211 |
+| STD (key frames) | not run: the Sejong01 map does not fit the 10 GB rule (killed with 17,536 key frames at 1 m and again with 8,768 at 2 m; the control run against DCC01 ran: 1,444 answers of 1,824, all control answers) | | | | | |
+
+- False answers (wrong places + control answers): ours 0 (both forms), BEVPlace++ 464, Scan Context 157, BTC 31,
+  EgoNN 4. STD's control run alone gives 1,444 control answers at its frozen threshold.
+- Ours finds the most (accumulation 10,413, single scan 9,579 against 9,561 for BEVPlace++) and is the only method
+  without a false answer. R100 (a) is low for every method: answers 5-15 m off (the "near" answers, as on DCC and
+  Riverside, docs/unified_method.md) count as false in form (a).
+- **Degeneracy, in numbers.** Landmarks per scan of ours (median, 10% / 90%): Sejong02 216 (88 / 329), DCC02 400 (279 /
+  549), Riverside02 312 (73 / 430). Sejong has about half the landmarks of DCC. The route figure shows where each
+  method answers: the open arc in the north (x about 1,800-2,800 m, y about 7,000 m) gives no answer for ours and
+  for most baselines; BEVPlace++ answers on part of it with a few wrong places, and most of its wrong places lie on
+  the eastern straight (x about 5,000 m, y 4,000-4,600 m). The near answers of every method cluster on the western
+  straight (x about -1,300 m, y 4,000-5,300 m: pose error along the road). EgoNN, Scan Context and BTC leave long
+  parts of the route without an answer.
+
+![Sejong02 route by result](figures/sejong_route.png)

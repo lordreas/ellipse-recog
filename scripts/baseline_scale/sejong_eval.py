@@ -141,7 +141,7 @@ def main():
         rev[s] = (n, len(q))
     (OUT / 'sejong.json').write_text(json.dumps(dict(res={k: {a: b for a, b in v.items() if a != 'qpos'}
                                                           for k, v in res.items()}, landmarks=lm, revisits=rev),
-                                                indent=1))
+                                                indent=1, default=float))
     # figure: route coloured by label, one panel per method
     import matplotlib
     matplotlib.use('Agg')
@@ -164,7 +164,7 @@ def main():
     fig.tight_layout()
     fig.savefig(OUT / 'sejong_route.png', dpi=130)
     print(json.dumps(dict(res={k: {a: b for a, b in v.items() if a != 'qpos'} for k, v in res.items()},
-                          landmarks=lm, revisits=rev), indent=1))
+                          landmarks=lm, revisits=rev), indent=1, default=float))
 
 
 if __name__ == '__main__':
