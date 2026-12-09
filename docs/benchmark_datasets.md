@@ -13,6 +13,28 @@ All numbers in sections 1-2 come from the papers (arXiv HTML or PDF) and the off
 Sources are listed per method. The BTC paper (T-RO 2024) has no arXiv version; it was read on 2026-12-03 from the
 IEEE PDF the user supplied (section 1.4).
 
+**Update 2026-12-09 (MulRan Sejong):** the user downloaded Sejong 01-03 (stamps, poses, GPS, IMU; Ouster scans of
+01, 02, 03). They were sorted from `/home/leonard/Downloads` (read only) to the T9 `datasets/mulran/Sejong0x/` in the
+layout of DCC01 (`Ouster/<stamp ns>.bin`, `global_pose.csv`, `ouster_front_stamp.csv`, ...). The scanner archives
+carry no sequence name; the first scan stamp of each against `ouster_front_stamp.csv` gives: `Ouster-003 (3).tar.gz`
+= Sejong01, `Ouster-002 (3).tar.gz` = Sejong02, `Ouster-003 (2).tar.gz` = Sejong03 (script
+`scripts/baseline_scale/sejong_extract.sh`).
+
+| Sequence | Scans extracted (stamp file) | Scans with a pose (within 50 ms, reader rule) | Route km | Duration | On disk |
+|---|---|---|---|---|---|
+| Sejong01 | 28,779 (28,779) | 28,400 | 23.2 | 47 min | yes, 29 GB |
+| Sejong02 | 27,494 (27,494) | 27,411 | 23.2 | 46 min | yes, 27 GB |
+| Sejong03 | not extracted (27,215 in the stamp file) | | | | no: about 30 GB needed, 20 GB free on the T9 (floor 15 GB) |
+
+- **MulRan is complete for the published protocols** (DCC, KAIST, Riverside 01-03; Sejong 01-02, the
+  multi-session pair of EgoNN, BEVPlace++ and Scan Context++). Missing on disk: the Ouster scans of Sejong03 (the
+  archive is in the downloads; about 30 GB). Radar and SICK files are not used.
+- **Calibration:** the base-to-Ouster extrinsic of the MulRan download page (x 1.7042 m, y -0.021 m, z 1.8047 m, roll
+  0.0001 deg, pitch 0.0003 deg, yaw 179.6654 deg; `scripts/lidar_benchmarks/data.py`, class `Mulran`) is the same for
+  all MulRan sequences; Sejong uses it as the other places.
+- **EgoNN note:** the released EgoNN weights were trained on MulRan Sejong (training part: all of Sejong except the
+  test region of DB Sejong01 / query Sejong02); its Sejong numbers are not a held-out test.
+
 **Update 2026-12-03** (user decisions and data state): MulRan DCC 01-03, KAIST 01-03 and Riverside 01-03 are on
 the T9 under `datasets/mulran/` (Sejong 01, 02 and the calibration not yet). PointNetVLAD Oxford is dropped from
 the benchmark. HeLiPR will be downloaded by the user later. Apollo-SouthBay is not available. Oxford Spires:
