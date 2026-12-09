@@ -782,3 +782,64 @@ Reading:
 - Against U's accumulation row with its own pairs: fewer found on every set (KITTI loop closure 3,282 against 3,603,
   NCLT 22,105 against 23,140) and 1 false answer against 9.
 - Against BEVPlace++: more found in form (b) on every set; in form (a) BEVPlace++ is ahead on KITTI.
+
+## 16. Failure modes of the two false answers of the test runs (2026-12-09; oracle diagnosis, reads the ground truth)
+
+No rule and no value of any method was changed. The block map of each query was built again with U's builder, the
+query was run again with the final design (the stored answer was reproduced: the same five counts, pick and lead),
+and the query landmarks were moved into the map with the answer pose and with the true pose; a query landmark is
+"matched" if a map landmark lies within 0.3 m (the radius of the count check; the count check itself subtracts the
+matches of shifted copies, so its value is lower). Code: `scripts/lidar_benchmarks/fail_diag.py`; outputs and
+figures: `data/work/demos/lidar_benchmarks/map_null/fail_diag/`.
+
+| | Case 1: single scan, MulRan DCC03 frame 2,795 | Case 2: accumulation, KITTI 08 frame 913 |
+|---|---|---|
+| Map at query time | block map b027, 535 keyframes | block map b009, 289 keyframes |
+| Query to the nearest map keyframe | **80.2 m: the place is not in the map** (a first visit) | **66.1 m: the place is not in the map** |
+| True place among the 50 pose groups / 5 candidates | no (no group within 5 m) | no |
+| Answer | 197 m from the truth, 0.9 m from a map keyframe, heading 5 deg from the query's | 68 m from the truth, 1.2 m from a map keyframe, heading **179.5 deg** from the query's |
+| Kind of place | a road with dense roadside vegetation and clutter on both sides; the map is dense there | a straight street with two regular building fronts 15 m apart, driven by the map in the opposite direction |
+| Query landmarks | 599 (269 objects, 330 top-view corners) | 1,084 in 6 views (459 objects, 625 corners) |
+| Matched at the answer (0.3 m) | 54: 14 objects, 40 corners; 53 distinct map landmarks | 118: 27 objects, 91 corners; 107 distinct map landmarks; per view 51 / 17 / 12 / 12 / 15 / 11 |
+| Spread of the matched landmarks (sd along / across the main axis) | 16.5 / 12.6 m: two clusters on both road sides | 25.5 / 6.5 m: two lines along the street |
+| Count check / lead (stored) | 34.25 / 20.1 | 64.75 / 44.75 |
+| Map statistics (views; 90% value u, sigma, m; level theta / delta) | 535 views; u 16.0, sigma 3.13, m 53; 31.1 / 18.4 | 289 views; u 29.4, sigma 5.30, m 29; 55.8 / 32.9 |
+| Largest count / lead of any map view | 27.4 / 19.9 (99% value 23.0) | 44.4 / 25.5 (99% value 41.3) |
+| S / G of the case | 3.40 / 3.25 | 3.61 / 3.95 |
+| 10 queries before and after, same row | none answered; S 0.7-2.7, G 0.0-2.5; picks 174-343 m away (no common place) | none answered; 15 of 20 pick the same look-alike (66-72 m), S 1.4-3.2, G 0.1-1.7 |
+| Same frame, other row | accumulation: no answer (pick 191 m, S 0.7, G 0.1) | single scan: no answer (pick 69 m, the same look-alike; S 1.5, G 1.2) |
+| Same frame and neighbours, BEVPlace++ | no answer (its first candidate 177-199 m away) | no answer (its first candidate 69-89 m away: the same street) |
+
+Figures (top view, map landmarks grey, query landmarks in colour, matched ones outlined; objects and top-view corners
+apart): case 1 `fail_diag/dcc03_wrong.png` (answer) and `fail_diag/dcc03_true.png` (true pose); case 2
+`fail_diag/kitti08_wrong.png` and `fail_diag/kitti08_true.png`.
+
+Development sets, the highest-scoring negatives of the final design (min(S, G); none above 3):
+
+| Row | KITTI | MulRan loop closure | MulRan across sessions | NCLT |
+|---|---|---|---|---|
+| Single scan | 2.65 (KITTI 03, 109 m, heading 31 deg, map of 56 views) | 1.98 (a control query, Riverside03 against DCC01) | 2.81 (Riverside03, 38 m, **heading 180 deg**: S 4.22, G 2.81) | 2.21 (426 m, heading 176 deg) |
+| Accumulation | 2.65 (KITTI 15, 237 m, heading 90 deg: S 4.29, G 2.65) | 1.41 (a control query) | 1.76 (Riverside03, 38 m, **heading 180 deg**) | 2.71 (20.8 m, S 4.56, G 2.71) |
+
+**Case 1, failure mode.** The query is a first visit: the map at that time has no keyframe within 80 m. In a dense
+roadside environment (vegetation edges, many top-view corners) one single scan found 54 chance matches at a place
+197 m away, mostly corners in two clusters on both road sides. The count (34.25) lies above every one of the 535 map
+views (largest 27.4) and the lead (20.1) just above the largest view lead (19.9). It is one frame: the 10 queries
+before and after pick unrelated places with S below 2.7, the accumulation row and BEVPlace++ do not answer. The
+development sets hold this kind (a query with no true place, chance in a dense map) only far below the level (control
+queries of MulRan at 1.98). Evidence that would have ruled it out: the frames around it (a second look at the same
+place does not confirm it: no neighbour picks the same place); the composition of the matches (74% corners, few
+objects); a test of the answer against the next frames' answers. None of these is part of the rule.
+
+**Case 2, failure mode.** Also a first visit (66 m to the map). The query drives a straight street with two regular
+building fronts; the map holds a street of the same kind 68 m away, driven in the opposite direction. Turned by 180 deg, the accumulated window (60 m of path) lies on the two facade lines of that street: 118
+matches in two long lines along it (sd 25.5 m along, 6.5 m across), in every view of the window. This is a
+streak: 15 of the 20 neighbour queries and the single-scan row pick the same look-alike, but only frame 913 passes
+both levels (S 3.61, G 3.95); BEVPlace++ also ranks the same street first. The development sets hold the same kind:
+on MulRan across sessions the highest negatives of both rows are opposite-direction answers 38-77 m away on the same
+road (S up to 4.95), refused only by the lead (G 2.76-2.81). So this mode is present in development but sat just
+below the level there. Evidence that would have ruled it out: the heading (the answer drives the mapped street against
+the direction of every map keyframe there); the shape of the matches (two lines
+along one direction leave the pose free to slide along the street; a spread test would flag it); the number of
+look-alikes in the list (several candidates on the same street within a few metres). None of these is part of the
+rule; the user decides.
