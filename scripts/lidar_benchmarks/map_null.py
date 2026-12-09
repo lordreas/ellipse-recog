@@ -1049,6 +1049,7 @@ FIXED_MAPS = {
     ('nclt', 'control_kitti00_lm_test2'): Dm.OUT / 'nclt_diag' / 'lm_test2' / 'control_kitti00_lm_test2' / 'map',
     ('mulran', 'ours_u_Riverside01'): Dm.OUT / 'mulran_xs' / 'maps' / 'ours_u' / 'ours_u_Riverside01' / 'map',
     ('mulran', 'ours_u_DCC01'): Dm.OUT / 'mulran_xs' / 'maps' / 'ours_u' / 'ours_u_DCC01' / 'map',
+    ('mulran', 'ours_u_Sejong01'): Dm.OUT / 'mulran_xs' / 'maps' / 'ours_u' / 'ours_u_Sejong01' / 'map',
     **{('kitti', f'kgl_u_{q}'): Dm.OUT.parent / 'kitti_baselines' / 'sem' / 'maps' / 'ours_u' / f'u_{q}' / 'map'
        for q in ('00', '02', '05', '06', '08')}}
 
@@ -1058,7 +1059,8 @@ MODE_METHOD = {'': ('ours_u', False), 'acc': ('ours_u', True), 'final': ('ours_u
                'accu': ('ours_u', 'dedup'), 'accr': ('ours_u', 'raw'), 'final_accr': ('ours_uf', 'raw')}
 
 FIXED_SRC = {('nclt', 'lm_test2'): ('nclt', '2012-01-15'), ('nclt', 'control_kitti00_lm_test2'): ('kitti', '00'),
-             ('mulran', 'ours_u_Riverside01'): ('mulran', 'Riverside01'), ('mulran', 'ours_u_DCC01'): ('mulran', 'DCC01')}
+             ('mulran', 'ours_u_Riverside01'): ('mulran', 'Riverside01'), ('mulran', 'ours_u_DCC01'): ('mulran', 'DCC01'),
+             ('mulran', 'ours_u_Sejong01'): ('mulran', 'Sejong01')}
 
 
 def raw_fn(lcm, D, seq, kf_idx, wd):

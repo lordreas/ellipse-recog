@@ -157,16 +157,16 @@ class Mulran:
     CALIB = (1.7042, -0.021, 1.8047, 0.0001, 0.0003, 179.6654)
     LC_TEST = ('KAIST01', 'KAIST02', 'KAIST03', 'DCC03', 'Riverside02')
     LC_DEV = ('Riverside03',)
-    XS_TEST = (('DCC01', 'DCC02'), ('Riverside01', 'Riverside02'))
+    XS_TEST = (('DCC01', 'DCC02'), ('Riverside01', 'Riverside02'), ('Sejong01', 'Sejong02'))
     XS_DEV = (('Riverside01', 'Riverside03'),)
-    SKIPPED = ('Sejong01 -> Sejong02: not downloaded',)
+    SKIPPED = ()                  # Sejong01 / 02 on disk since 2026-12-09 (docs/benchmark_datasets.md)
 
     @staticmethod
     def place(s: str) -> str:
         return s.rstrip('0123456789')
 
     def control_map(self, s: str):
-        return ('mulran', {'KAIST': 'DCC01', 'DCC': 'Riverside01', 'Riverside': 'DCC01'}[self.place(s)])
+        return ('mulran', {'KAIST': 'DCC01', 'DCC': 'Riverside01', 'Riverside': 'DCC01', 'Sejong': 'DCC01'}[self.place(s)])
 
     @functools.cached_property
     def T_base_ouster(self) -> np.ndarray:

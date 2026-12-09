@@ -125,7 +125,8 @@ def run(a):
     mroot = (L.out_root(mdata) if mdata == 'kitti' else out_root(mdata))
     kind = 'control' if a.control else 'own'
     qseqs = [s for s in a.qseqs.split(',') if s]
-    outs = {s: root / 'runs' / a.method / f'{s}_{kind}{a.tag}.jsonl' for s in qseqs}
+    ctag = f'_c{a.chunk.replace("/", "of")}' if a.chunk else ''
+    outs = {s: root / 'runs' / a.method / f'{s}_{kind}{a.tag}{ctag}.jsonl' for s in qseqs}
     qseqs = [s for s in qseqs if not outs[s].exists()]
     if not qseqs:
         print('all exist', flush=True)
@@ -239,6 +240,11 @@ def run(a):
         q = D.sampled(qseq)
         if a.control or a.method == 'kiss_cpp':          # KISS-Matcher: every 10th query (protocol)
             q = q[::10]
+        elif a.qstride > 1:                               # control queries of another place against --map
+            q = q[::a.qstride]
+        if a.chunk:                                       # part i of n of the queries (short GPU-lock holds)
+            ci, cn = (int(v) for v in a.chunk.split('/'))
+            q = np.array_split(q, cn)[ci]
         if a.sample:                                       # timing runs: evenly spread queries (off by default)
             q = q[np.linspace(0, len(q) - 1, min(a.sample, len(q))).astype(int)]
         if a.method in ('std', 'btc'):
@@ -276,6 +282,9 @@ def main():
     ap.add_argument('--map', default='')
     ap.add_argument('--control', action='store_true')
     ap.add_argument('--tag', default='')
+    ap.add_argument('--chunk', default='', help='i/n: part i of n of the queries (output tag _c<i>of<n>)')
+    ap.add_argument('--qstride', type=int, default=1, help='every n-th query (control queries of another place '
+                    'against --map; use with --tag)')
     ap.add_argument('--sample', type=int, default=0, help='timing runs: this many evenly spread queries per sequence')
     run(ap.parse_args())
 
