@@ -29,6 +29,7 @@ import xs as X  # noqa: E402
 OUTD = C.OUT / 'robust'
 SEQ = '2012-05-26'
 J1000 = B.OUT / 'maps' / 'joint' / 'ours_u_t_nclt0204_j1000' / 'map'
+XJ1000 = B.OUT / 'maps' / 'joint' / 'ours_u_t_nclt0204_xj1000' / 'map'   # the same parts without the own map
 ACCSTAT = B.Dm.OUT / 'map_null' / 'bg_final_accrw' / 'nclt' / 'lm_test2_d30_t5.npz'
 
 
@@ -37,6 +38,8 @@ def map_of(step):
     at the read (the same entries, docs/scale_lookup.md section 12)."""
     if step == '1000':
         return J1000, 'inplace:fmt=none,sub=1,quota=256'
+    if step == 'x1000':
+        return XJ1000, 'inplace:fmt=none,sub=1,quota=256'
     if step == 'x100':
         return C.OUT / 'maps' / 'link' / 'ours_u_nclt0204_all_x100' / 'map', 'inplace:fmt=none,sub=1'
     wd = B.step_dir('n0526', step)
@@ -45,7 +48,7 @@ def map_of(step):
 
 def cmd_run(a):
     import torch
-    out = OUTD / f'acc_{a.step}.jsonl'
+    out = OUTD / f'{"single" if a.single else "acc"}_{a.step}.jsonl'
     OUTD.mkdir(parents=True, exist_ok=True)
     D = B.source('n0526')
     frames = np.load(B.OUT / 'queries' / 'n0526_frames.npy')
@@ -68,7 +71,7 @@ def cmd_run(a):
         for i in frames:
             p = D.scan(SEQ, int(i))
             t1 = time.perf_counter()
-            r = acc.query(int(i), p, D.uid(SEQ, i))
+            r = m.query(p, D.uid(SEQ, i)) if a.single else acc.query(int(i), p, D.uid(SEQ, i))
             wall = time.perf_counter() - t1
             T = r.get('T')
             f.write(json.dumps(dict(frame=int(i), est=None if T is None else np.asarray(T).ravel().tolist(),
@@ -85,7 +88,7 @@ def cmd_table(a):
     print(f'accumulated statistics: {int(ok.sum())} views, levels {MN.level(tb):.1f} / {MN.level(tl):.1f}')
     print('| step | found / near / wrong / distractor (rule A) | out-of-map answers | ms median (p90) | GPU resident GB |')
     print('|---|---|---|---|---|')
-    for st in ('own', '100', '1000', 'x100'):
+    for st in ('own', '100', '1000', 'x100', 'x1000'):
         f = OUTD / f'acc_{st}.jsonl'
         if not f.exists():
             continue
@@ -113,6 +116,7 @@ def main():
     p.add_argument('--step', required=True)
     p.add_argument('--limit', type=int, default=0)
     p.add_argument('--gpu-gb', type=float, default=10.0)
+    p.add_argument('--single', action='store_true', help='the single scan (no accumulation), same harness')
     sp.add_parser('table')
     a = ap.parse_args()
     {'run': cmd_run, 'table': cmd_table}[a.cmd](a)
