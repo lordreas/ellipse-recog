@@ -422,9 +422,9 @@ class OursGpu(Ours):
             return
         from ..boreas.paths import work_root
         from ..core.decision import chance_table
-        from .ours_engine import boreas_views
+        from .ours_engine import n_boreas_views
         radius = float(self.ecfg.count_radius) if self.triple else float(self.cfg.verification_radius)
-        self.n_views = len(boreas_views(self.lmap))
+        self.n_views = n_boreas_views(self.lmap)
         six = self.vote3d is not None and self.vote3d.decision6      # 6-DoF chance table (variant, gpu/vote3d.py)
         cache = work_root() / 'demos' / 'scale' / 'kernels' / 'chance' / \
             f'{workdir.parent.name}-{workdir.name}-r{radius}{"-6dof" if six else ""}.npz'

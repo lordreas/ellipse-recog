@@ -50,6 +50,13 @@ def boreas_views(lm) -> list[np.ndarray]:
     return [np.unique(v) for v in np.split(owner, start[1:])]
 
 
+def n_boreas_views(lm) -> int:
+    """``len(boreas_views(lm))`` without the views: the number of map keyframes that saw a merged object (memory: one
+    keyframe count array instead of the sorted observation lists; equal value)."""
+    kf = lm.obs_kf[lm.obs_owner >= 0]
+    return int(np.count_nonzero(np.bincount(kf))) if len(kf) else 0
+
+
 def engine_cache_path(workdir: Path, ecfg, map_select: dict | None = None) -> Path:
     """Cache file of the engine map tuples: ``<work>/demos/boreas/engine/<map folder>-<key>.npz``. The key is
     ``core.engine.map_key``; a map tuple selection (``map_select``, scale plan S4) is part of the key only when

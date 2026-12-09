@@ -32,7 +32,7 @@ elif [ "$1" = joint ]; then   # the joint maps only (part landmark maps extracte
   J="${2:-j10,j30,j100,j316}"
   X=$(echo "$J" | sed 's/j/xj/g')
   for q in t_kitti00 t_dcc02 t_nclt0204; do
-    run shared "joint_$q" joint --qset "$q" --steps "$J,$X" --plan "$main/data/work/demos/baseline_scale/plan_1000.json" --tmpdir /media/leonard/T9/ellipse-recog/scale_lookup_tmp
+    run shared "joint_$q" joint --qset "$q" --steps "$J,$X" --plan "$main/data/work/demos/baseline_scale/plan_1000.json"
   done
 else
   J="${2:-j10,j30,j100,j316}"
@@ -41,7 +41,7 @@ else
   for q in ${SETS//,/ }; do
     [ -f "$main/data/work/demos/scale_lookup/null/${q}_q256.npz" ] || run shared "null_$q" nullstat --qset "$q" --design q256
     for st in ${J//,/ } ${X//,/ }; do      # one joint map per process (shared lock, a few minutes each)
-      run shared "joint_${q}_$st" joint --qset "$q" --steps "$st" --plan "$main/data/work/demos/baseline_scale/plan_1000.json" --tmpdir /media/leonard/T9/ellipse-recog/scale_lookup_tmp
+      run shared "joint_${q}_$st" joint --qset "$q" --steps "$st" --plan "$main/data/work/demos/baseline_scale/plan_1000.json"
     done
     for st in own ${J//,/ } ${X//,/ }; do      # one process per step; a run stopped by a full GPU is started once more
       f="$main/data/work/demos/scale_lookup/runs/$q/$st/member=65536+ccap=256_fin.jsonl"
