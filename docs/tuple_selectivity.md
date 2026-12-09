@@ -908,6 +908,49 @@ Reading:
   time, 1,000 km in 4.59 GB): the code test does not depend on the stored descriptors (it reads the map triples and
   the codes), so the same answers are expected with that table; not measured here.
 
+### 4b.3 Why the shape code added an out-of-map answer (task A, 2026-12-09; n0526, development)
+
+The two answers on n0526 x100 (`scripts/selectivity/taskA.py`; codes in the joint-map frame):
+
+| Query | Design | count / lead of the answer | rule A levels (count / lead) | same query, no code (256 / 512): count / lead |
+|---|---|---|---|---|
+| frame 22668 | 512 + code <= 24 | 30.0 / 21.1 | 29.5 / 16.4 | 12.5 / 2.6 and 9.6 / 0.9 (levels 27.0 / 16.1 and 27.9 / 16.2) |
+| frame 21092 | 2,048 + code <= 24 | 30.4 / 22.5 | 30.2 / 17.3 | 6.5 / 0.4 and 4.6 / 0.6 |
+
+Both answers lie at one distractor place (joint-map x about 70.5-71.3 km, y 6.3 km). The answering place is the first
+stored group of the code design and is not among the 10 stored groups of any design without the code (frame 22668: not in
+256, 512 or 2,048 + code; frame 21092: not in 256, 512 or 512 + code).
+
+Test of the causes: "256 per sub-cell + code <= 24" reads the same sub-cell entries as the design without the code
+and keeps a subset of its candidates.
+
+| Design (n0526) | statistics of rule A (levels) | own: found / near / wrong / distractor | 100 km | x100: out-of-map answers |
+|---|---|---|---|---|
+| 256, no code | own (27.0 / 16.1) | 778 / 0 / 0 / 0 | 691 / 0 / 0 / 0 | 0 |
+| 256 + code | own (29.1 / 16.0) | 759 / 0 / 0 / 0 | 669 / 2 / 0 / 0 | **2** |
+| 256 + code | of 256 without code (27.0 / 16.1) | 782 / 1 / 0 / 0 | 684 / 3 / 0 / 0 | **3** |
+| 256 + code | the larger of both levels | 759 / 0 / 0 / 0 | 669 / 2 / 0 / 0 | **2** |
+| 512 + code | own; larger of own and of 512 | 766 / 0 / 0 / 0 | 705 / 0 / 0 / 0 | **1** |
+| 2,048 + code | own; larger of own and of 512 | 748 / 0 / 0 / 0 | 723 / 0 / 0 / 0 | **1** |
+| 256 + code, level 1e-4 | own (36.6 / 21.6) | 657 / 0 / 0 / 0 | 579 / 0 / 0 / 0 | 0 |
+| 512 + code, level 1e-4 | own (37.1 / 22.0) | 661 / 0 / 0 / 0 | 604 / 0 / 0 / 0 | 0 |
+| 2,048 + code, level 1e-4 | own (37.8 / 23.3) | 647 / 0 / 0 / 0 | 616 / 0 / 0 / 0 | 0 |
+| 256, no code, level 1e-4 | own (33.5 / 21.7) | 707 / 0 / 0 / 0 | 630 / 0 / 0 / 0 | 0 |
+
+- Cause (1), lower thresholds, is refuted: the levels with the code are higher (29.1-30.2 against 27.0-27.9).
+- Cause (2), more entries read, is refuted: the subset design (256 + code) gives the out-of-map answers too (2).
+- Cause (3) holds: with fewer candidates another pose enters the 5 candidates of the count check.
+
+How the code can add an answer: the code test removes chance votes, so the vote list is no longer filled by random
+poses, and a look-alike place whose triples agree in geometry and in shape rises into the 5 candidates of the count
+check. The count check does not use the code; it counts the landmarks at the pose, and a look-alike place has as many
+as a weak true place (30.0 against a level of 29.5). The own-map statistics of rule A cannot see look-alike places of
+other maps, so the code lets the count check meet places it was not calibrated for.
+
+Simplest safe forms tested: the larger of the two levels does not help (the code levels are already the larger). A
+level of 1e-4 removes the out-of-map answers but costs more answers than the code brings (2,048 + code 616 at 100 km
+against 691 for 256 without code at 1e-3). **Verdict: the code does not enter the design.**
+
 ## 5. Changes to the tuple hash and the engine (record)
 
 - Tuple hash (descriptor, radius, map triples, stop list): **no change**.

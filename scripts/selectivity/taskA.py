@@ -29,14 +29,19 @@ def model(des):
 
 def rows_of(step, v, tag):
     f = C.OUT / 'sl_runs' / 'n0526' / step / f'{B.fname(v)}{tag}.jsonl'
+    if not f.exists():                                # own map: the run before the code-frame correction (unaffected)
+        f = f.with_name(f'{B.fname(v)}_s.jsonl')
     return [json.loads(x) for x in f.read_text().splitlines() if x.strip()]
+
+
+LEVEL = 3.0
 
 
 def accept(rows, tb, tl):
     s, g, has = MN.sg(rows)
     with np.errstate(all='ignore'):
         S, G = -np.log10(MN.tail_p(s, tb)), -np.log10(MN.tail_p(g, tl))
-    return has & (S >= 3) & (G >= 3), s, g
+    return has & (S >= LEVEL) & (G >= LEVEL), s, g
 
 
 def cmd_who(a):
@@ -72,6 +77,8 @@ def cmd_who(a):
 
 
 def cmd_judge(a):
+    global LEVEL
+    LEVEL = a.level
     tb, tl, th, de = model(a.null)
     if a.null2:
         tb2, tl2, th2, de2 = model(a.null2)
@@ -87,7 +94,9 @@ def cmd_judge(a):
         else:
             c = d2.classify('n0526', rows, acc)
             out.append(f"{st}: {c['found']} / {c['near']} / {c['wrong']} / {c['distractor']}")
-    lv = f'levels {th:.1f} / {de:.1f}' + (f' and {th2:.1f} / {de2:.1f}' if a.null2 else '')
+    if a.level != 3.0:
+        th, de = float(MN.level(tb, eps=10 ** -a.level)), float(MN.level(tl, eps=10 ** -a.level))
+    lv = f'level 1e-{a.level:g}: {th:.1f} / {de:.1f}' + (f' and {th2:.1f} / {de2:.1f}' if a.null2 else '')
     print(f'{a.variant}{a.tag} with {a.null}' + (f' + {a.null2}' if a.null2 else '') + f' ({lv}): ' + '; '.join(out))
 
 
@@ -101,6 +110,7 @@ def main():
     p.add_argument('--null', required=True)
     p.add_argument('--null2', default='')
     p.add_argument('--steps', default='own,100,x100')
+    p.add_argument('--level', type=float, default=3.0, help='-log10 of the tail level (rule A: 3)')
     a = ap.parse_args()
     {'who': cmd_who, 'judge': cmd_judge}[a.cmd](a)
 
