@@ -13,6 +13,9 @@ iterative closest point; p90 = 90th percentile; IPP = Intel Integrated Performan
 
 ## Summary
 
+- **2026-12-09 (section 11):** full chain (scan in host memory to decision) of the final design with the GPU
+  front-end and all speed options, on the test sets at 1,000 km: 10.0-10.5 ms with f32 descriptors (9.0-9.4 GB of GPU
+  memory), 21.9-23.8 ms without stored descriptors (4.8-5.0 GB); answers equal to the stored runs.
 - **2026-12-08 (section 10):** every data set's landmark extraction on the GPU (NCLT objects moved; the corner step
   on the GPU is not bit-identical and stays an option); full-chain times (scan to answer) of ours below BEVPlace++ on
   KITTI, NCLT and MulRan, single scan and with accumulation.
@@ -539,6 +542,80 @@ with accumulation comes with the finer index and the frozen pair of U with accum
   a repeat that redoes only the member stages would remove most of their cost.
 - With (A) and accumulation, NCLT is only 2% below BEVPlace++ at the median and 1% above it at the 90% value.
 
+## 11. Full chain of the final design at map size (branch `integrate`, 2026-12-09)
+
+Branch `integrate` (from `devel` at 912a4bf): the commits of `work/baselines`, `work/scale`, `work/selectivity`,
+`work/runtime` and `work/selector` in one linear history (cherry-picks, no merge commit). All new behaviour is behind
+options that are off by default.
+
+### 11.1 Same results after the join
+
+Every check compares every row of a new run (new folder `data/work/demos/integrate/`) with the stored run: answer
+pose, test-2 scores, pick, lead, top groups and, for the size bench, all counts.
+
+| check | queries | equal |
+|---|---|---|
+| test suite (`pytest`) | 545 passed, 8 skipped | - |
+| size bench k13, own map: finer index (256 per sub-cell), quota table f32, quota table without descriptors | 3 x 1,000 | 3 x 1,000 |
+| size bench n0526, own map: the same three forms | 3 x 1,000 | 3 x 1,000 |
+| speed options of section 10 on against off, (A), finer index: KITTI, NCLT, MulRan, single scan and accumulation | 6 x 400 | 6 x 400 (and equal to the stored rows `_final2`) |
+| NCLT front-end (A), engine U, against the stored development run `ours_gpuh_U_dev` | 5,631 | 5,631 |
+| NCLT landmarks, (A) against the processor detectors (`fe_check.py`) | 500 scans | 500 (24,160 objects, 85,794 corners) |
+| option `order=stabmin` of `work/selectivity`, k13 own map (ordered layout built again in the new folder) | 1,000 | 1,000 |
+| option `query_select` of `work/selector` (`sel=rare`, `sel=mlp_gr@0.5`), k13 own map | 2 x 1,000 | 2 x 1,000 |
+
+### 11.2 Full chain at map size (test query sets, timing run)
+
+Design: U of the set (NCLT: the scanner values); front-end (A) (`frontend_cuda` with the object sensor values, the
+OpenCV corner step on the host) with `fast_nms` and `overlap`; finer index (edge 0.8 m, 32 sub-cells per cell), quota
+table of 256 entries per sub-cell, member room 65,536; options `lmrule_only`, `lm_counts`, `regroup_f32`, `fit_once`,
+`views_one_wait`; count check (test 2) and rule A (own-map tail model, level 1e-3 on count and lead). Two table forms:
+"none" = no stored descriptors, "f32" = float32 descriptors stored on the GPU. Maps: the stored own maps and the
+1,000 km joint maps of docs/scale_lookup.md section 13.3 (not built again).
+
+**What the time includes.** From the levelled float32 scan in host memory to the decision: upload of the scan,
+landmark extraction (objects on the GPU, corner step on the host), query triples, lookup, fits and vote, groups,
+result copy, count check (test 2 on the GPU) and the rule-A decision. Not included: reading the scan from disk, the
+map load. Per query 1 warm-up run and 3 timed runs, the median per query; the table gives median / 90% value over 400
+queries (the queries of the stored timed runs). Front-end = wall time of the extraction; engine = total minus
+front-end. One exclusive GPU lock request per set and step (2026-12-09, 05:00-05:38); before each run the only other
+GPU processes were two idle desktop programs (0.4 and 0.2 GB), GPU use 0-1%, load average 1.6-2.6 of 16.
+GPU GB = GPU memory allocated by the map load (table, map objects, object grid, engine and front-end buffers).
+
+| set | step (km) | table form | front-end ms | engine ms | total ms | GPU GB |
+|---|---|---|---|---|---|---|
+| kitti00 | own (2.3) | none | 3.0 / 3.6 | 5.8 / 7.2 | **8.9** / 10.0 | 0.03 |
+| kitti00 | own (2.3) | f32 | 2.9 / 3.5 | 4.0 / 4.6 | **7.0** / 7.6 | 0.06 |
+| kitti00 | 1,000 (1,002) | none | 3.1 / 3.8 | 20.7 / 21.7 | **23.8** / 24.9 | 4.92 |
+| kitti00 | 1,000 (1,002) | f32 | 3.0 / 3.6 | 7.5 / 7.9 | **10.5** / 11.2 | 9.26 |
+| dcc02 | own (4.9) | none | 2.9 / 3.2 | 5.9 / 7.4 | **8.8** / 10.4 | 0.08 |
+| dcc02 | own (4.9) | f32 | 2.8 / 3.1 | 4.3 / 4.9 | **7.1** / 7.9 | 0.16 |
+| dcc02 | 1,000 (1,005) | none | 2.9 / 3.3 | 18.9 / 20.6 | **21.9** / 23.6 | 4.80 |
+| dcc02 | 1,000 (1,005) | f32 | 2.9 / 3.2 | 7.1 / 7.6 | **10.0** / 10.5 | 9.03 |
+| nclt0204 | own (7.6) | none | 2.7 / 3.2 | 7.7 / 10.3 | **10.5** / 12.6 | 0.08 |
+| nclt0204 | own (7.6) | f32 | 2.6 / 3.1 | 4.9 / 6.1 | **7.6** / 8.4 | 0.15 |
+| nclt0204 | 1,000 (1,008) | none | 2.8 / 3.4 | 20.7 / 22.1 | **23.5** / 25.0 | 4.97 |
+| nclt0204 | 1,000 (1,008) | f32 | 2.7 / 3.2 | 7.5 / 8.0 | **10.1** / 10.9 | 9.38 |
+
+Step 316 km: not run; the joint maps `ours_u_t_<set>_j316` and their quota tables are no longer on disk (only the
+1,000 km maps are), and no map was built again.
+
+Same answers: in all 12 runs the live landmarks equal the stored landmark cache of each query (400 of 400; positions
+and types) and every answer, score, pick, lead and top group equals the stored run of docs/scale_lookup.md section 13
+(`member=65536+ccap=256_fin`, 400 of 400). Rule A on these 400 queries, found / near / wrong / distractor, equal to the
+stored rows: kitti00 own 224 / 0 / 0 / 0, 1,000 km 211 / 0 / 0 / 0; dcc02 own 85 / 262 / 0 / 0, 1,000 km
+78 / 216 / 0 / 0; nclt0204 own 358 / 0 / 0 / 0, 1,000 km 295 / 0 / 0 / 0.
+
+Against the earlier chain times of docs/scale_lookup.md section 13 (stored processor front-end for NCLT, no speed
+options): NCLT at 1,000 km falls from 56.9 to 23.5 ms (none) and from 42.8 to 10.1 ms (f32), because the front-end
+falls from 32 ms to 2.8 ms; KITTI and MulRan fall by 4.7 to 5.4 ms (from 28.5 / 27.3 to 23.8 / 21.9 ms, none), from
+the front-end (3.9 to 3.0 ms) and the engine options (23.5-24.6 to 18.9-20.7 ms). With f32 descriptors the full chain
+is 10.0-10.5 ms at 1,000 km on all three sets, at 9.0-9.4 GB of GPU memory (peak 9.43 GB); without stored descriptors
+21.9-23.8 ms at 4.8-5.0 GB.
+
+Code: `scripts/runtime/scale_chain.py` (one set, step and form), `scripts/runtime/scale_chain.sh` (exclusive lock per
+set and step). Outputs: `data/work/demos/runtime/scale_chain/<set>/<step>/<form>_integ.jsonl` (main checkout).
+
 ## Commands
 
     # main checkout lock and data roots; worktree sources
@@ -574,3 +651,5 @@ with accumulation comes with the finer index and the frozen pair of U with accum
         scripts/runtime/timing.sh _final2 "nclt mulran kitti" "ours+:gpuh ours_acc+:gpuh ours+ ours_acc+ bev"
     scripts/runtime/timing.sh _t1 "kitti nclt mulran" sc
     scripts/runtime/run.sh shared c scripts/runtime/chain.py copies --set kitti --n 30 [--opts ...]
+    # section 11 (exclusive lock per set and step; both table forms)
+    scripts/runtime/scale_chain.sh "t_kitti00 t_dcc02 t_nclt0204" "own j1000" _integ
