@@ -546,6 +546,70 @@ exclusive GPU lock where the map is on disk (KITTI global localisation, MulRan a
 landmark extraction + engine + decision; loop closure: the times of the shared-lock run, marked as such. Bytes of the
 map: landmark map, engine cache with the layout of the finer index, and the 24 bytes of the statistics.
 
+### 13.1 Test results of the final design (2026-12-09; each test set run once)
+
+All runs of the list above ran once with the frozen design (commit b07e34c; code fixes after it only in the runners'
+options, no change of a value). Map-only statistics: 1,542-3,549 views per map on disk, every block map of the
+loop-closure runs (KITTI 00, 02, 05, 06, 08; MulRan KAIST01-03, DCC03, Riverside02), forests every map. Development
+check before the test runs: the joined engine of branch `devel` gave the stored answers of U on all 3,281 queries of
+KITTI 13 loop closure (every pose, count, pick and lead equal). Forest pipeline check on the development pairs: Venman
+q04_m03 537 / 0 / 0, DigiForests C1 2023-10 325 / 3 / 0 (as row A).
+
+Form (a), the papers' rule: TP by place / by pose (answers on positives, of them beyond the radius); form (b), all
+queries: found / near / wrong, c = control answers; R100 = recall at 100% precision (a) / (b) %. Our score for R100:
+min(S, G) of the map rule. Baselines: the stored rows of docs/unified_method.md (their development thresholds).
+
+**Form (a)**
+
+| Method | KITTI global loc. (2,040 pos.) | KITTI loop closure (2,181) | MulRan loop closure (7,648) | MulRan across sessions (6,520) | NCLT (24,168) |
+|---|---|---|---|---|---|
+| **Ours, final design** | 1,963 / 1,963 (1,963, 0); 96.3 | 2,056 / 2,056 (2,056, 0); 94.7 | 7,379 / 7,352 (7,379, 0); 99.4 | 4,532 / 2,779 (5,403, 871); 0.0 | 19,812 / 19,565 (19,812, 0); 82.5 |
+| Ours, U + map rule (section 7) | 1,924 / 1,924 (1,924, 0); 94.4 | 2,027 / 2,027 (2,027, 0); 93.2 | 7,372 / 7,346 (7,372, 0); 99.2 | 4,525 / 2,763 (5,404, 879); 0.0 | 19,326 / 19,093 (19,326, 0); 82.8 |
+| BEVPlace++ | 1,996 / 1,983 (1,996, 0); 99.7 | 2,135 / 2,119 (2,135, 0); 99.7 | 6,736 / 6,732 (6,736, 0); 90.4 | 4,265 / 2,821 (4,992, 727); 0.0 | 19,742 / 19,405 (19,760, 18); 64.6 |
+| EgoNN | 1,838 / 1,824 (1,838, 0); 95.0 | 1,770 / 1,755 (1,770, 0); 94.0 | 6,880 / 6,880 (6,880, 0); 93.7 | 1,148 / 593 (1,210, 62); 0.6 | 5,274 / 5,202 (5,283, 9); 10.8 |
+| Scan Context | 1,373 / 1,343 (1,376, 3); 21.0 | 1,410 / 1,380 (1,413, 3); 19.8 | 3,991 / 3,988 (3,991, 0); 78.5 | 2,819 / 1,457 (3,339, 520); 0.3 | 0 / 0 (0, 0); 0.0 |
+| STD | 1,204 / 1,182 (1,253, 49); 8.1 | 80 / 79 (82, 2); 38.8 | 3 / 3 (3, 0); 7.2 | 55 / 40 (72, 17); 0.0 | 66 / 64 (66, 0); 0.7 |
+| BTC | 986 / 985 (987, 1); 45.5 | 78 / 77 (78, 0); 37.9 | 32 / 32 (32, 0); 70.9 | 361 / 200 (371, 10); 0.5 | 230 / 226 (231, 1); 0.3 |
+
+**Form (b)**
+
+| Method | KITTI global loc. (7,135 queries) | KITTI loop closure (17,135) | MulRan loop closure (21,421) | MulRan across sessions (8,140) | NCLT (27,970) | False answers, all five |
+|---|---|---|---|---|---|---|
+| **Ours, final design** | 2,466 / 0 / 0, c 0; 34.7 | 2,958 / 0 / 0, c 0; 17.7 | 9,890 / 27 / **1**, c 0; 45.9 | 2,886 / 3,422 / 0, c 0; 41.7 | 20,858 / 268 / 0, c 0; 76.8 | **1** |
+| Ours, U + map rule (section 7) | 2,436 / 0 / 0, c 0; 34.2 | 2,933 / 0 / 0, c 0; 17.4 | 9,884 / 26 / 1, c 0; 46.0 | 2,858 / 3,451 / 0, c 0; 37.1 | 20,306 / 249 / 0, c 0; 75.4 | 1 |
+| Ours, U + per-data-set pairs | 2,477 / 0 / 0, c 0; 35.0 | 3,025 / 0 / 2, c 0; 17.2 | 9,872 / 26 / 0, c 2; 45.8 | 2,865 / 3,438 / 0, c 0; 35.2 | 21,053 / 279 / 3, c 1; 65.0 | 8 |
+| BEVPlace++ | 2,102 / 13 / 0, c 0; 29.7 | 2,242 / 16 / 2, c 0; 12.0 | 6,963 / 4 / 0, c 0; 33.6 | 2,823 / 2,586 / 47, c 0; 16.8 | 19,872 / 355 / 9, c 0; 61.5 | 58 |
+| EgoNN | 1,831 / 14 / 18, c 0; 20.3 | 1,755 / 15 / 20, c 0; 4.2 | 6,973 / 0 / 0, c 0; 34.2 | 593 / 644 / 0, c 0; 8.1 | 5,202 / 79 / 2, c 0; 9.2 | 40 |
+| Scan Context | 1,343 / 33 / 0, c 0; 19.4 | 1,380 / 33 / 13, c 0; 7.1 | 3,988 / 3 / 0, c 0; 24.6 | 1,457 / 1,869 / 137, c 0; 11.4 | 0 / 0 / 0, c 0; 0.0 | 150 |
+| STD | 1,338 / 42 / 39, c 9; 9.9 | 112 / 4 / 21, c 0; 4.6 | 3 / 0 / 0, c 0; 1.4 | 41 / 18 / 21, c 0; 0.0 | 64 / 2 / 0, c 0; 0.6 | 90 |
+| BTC | 1,013 / 2 / 13, c 2; 13.1 | 95 / 2 / 11, c 1; 3.6 | 32 / 0 / 0, c 0; 3.3 | 202 / 162 / 12, c 0; 0.4 | 228 / 5 / 0, c 0; 1.8 | 39 |
+
+**Forests** (form (a) place / pose (answers, beyond 5 m); form (b) found / near / wrong; R100 (a) / (b) %; the stored
+rows and the split of docs/forest_map_rule.md):
+
+| Method | Wild-Places Venman, 11 test pairs (5,583 queries, 5,520 pos.) | DigiForests, 5 test sessions (1,441 queries, 1,243 pos.) |
+|---|---|---|
+| **Ours, final design** | 5,520 / 5,504 (5,520, 0); 5,567 / 16 / 0; 100.0 / 99.7 | 708 / 699 (708, 0); 784 / 9 / 0; 79.7 / 74.0 |
+| Ours, U + map rule (row A of docs/forest_map_rule.md) | 5,519 / 5,503 (5,519, 0); 5,566 / 16 / 0; 100.0 / 99.7 | 708 / 699 (708, 0); 784 / 9 / 0; 79.7 / 74.0 |
+| TreeLoc++ first answer | 5,263 / 5,237 (5,517, 254); 5,290 / 35 / **258**; 93.8 / 92.7 | - |
+| BEVPlace++ | 41 / 41 (41, 0); 41 / 0 / 0; 20.8 / 14.4 | 253 / 227 (253, 0); 227 / 26 / 0; 38.1 / 27.6 |
+| Scan Context | 98 / 80 (124, 26); 80 / 19 / **25**; 0.4 / 0.3 | 2 / 2 (2, 0); 2 / 0 / 0; 1.3 / 1.0 |
+
+**Against the earlier test run of U with full table reads (section 7, the same map rule), per query (found = 2 m and
+5 deg):** KITTI global localisation +44 / -14 (2,436 -> 2,466), KITTI loop closure +48 / -23 (2,933 -> 2,958),
+MulRan loop closure +34 / -28 (9,884 -> 9,890), MulRan across sessions +51 / -23 (2,858 -> 2,886), NCLT +889 / -337
+(20,306 -> 20,858); Venman +1 (5,566 -> 5,567), DigiForests equal (784). The one false answer is the same query as in
+section 7: MulRan DCC03 frame 2,795, 197 m from the truth, block map b027 (535 views): count 34.25 against the map
+level 31.1 (S = 3.40), lead 20.1 against 18.4 (G = 3.25). The next negatives of that set have min(S, G) 2.39-2.52.
+
+**Bytes of the map** (disk, maps on disk; the robot needs the landmark map and the 24 bytes; the engine cache and the
+layout of the finer index are built from it at the load): NCLT 2012-01-15 (7.5 km) landmarks 12.1 MB, engine cache
+299.5 MB, layout 84.3 MB; MulRan DCC01 (4.9 km) 13.1 / 310.4 / 88.5 MB; Riverside01 (6.4 km) 9.6 / 214.6 / 63.3 MB;
+KITTI global-localisation maps (0.7-3.6 km) 1.5-7.6 / 35.6-151.8 / 11.2-42.2 MB. Landmark map 1.6-2.7 MB per km; all
+three together 45-87 MB per km. GPU memory as loaded: 36 bytes per map triple (docs/scale_lookup.md section 11).
+
+TIMES_PENDING
+
 ## 14. Thresholds from the map for the accumulation row (2026-12-08; development only, not frozen, no test run)
 
 Goal of the user: accumulation as the best row, zero false answers, no value per data set. Development sets as
