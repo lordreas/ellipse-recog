@@ -40,6 +40,8 @@ B = 21
 OFF = 1 << (B - 1)
 NB = np.array([0, 1, -1, 1 << B, -(1 << B), 1 << (2 * B), -(1 << (2 * B))], np.int64)
 THRESH = (0.1, 0.2, 0.3, 0.5)
+PLAIN = {'kgl': 'KITTI global localisation', 'klc': 'KITTI loop closure', 'mlc': 'MulRan loop closure',
+         'mxs': 'MulRan across sessions', 'nclt': 'NCLT'}
 SETS_FILE = OUT / 'sets.json'
 BASE = {'kgl': ('kitti', 'kgl', ('00', '02', '05', '06', '08'), None),
         'klc': ('kitti', 'lc', ('00', '02', '05', '06', '08'), None),
@@ -332,7 +334,7 @@ def cmd_table(a):
     fig, ax = plt.subplots(figsize=(7, 4))
     bins = np.linspace(0, 1, 21)
     for name, h in hist:
-        ax.hist(h, bins=bins, histtype='step', label=f'{name} ({len(h)})')
+        ax.hist(h, bins=bins, histtype='step', label=f'{PLAIN.get(name, name)} ({len(h)} queries)')
     ax.set_title('Overlap of the queries found by ours that are not positives under the papers\' rule')
     ax.set_xlabel('scan overlap with the map (share of occupied cells)')
     ax.set_ylabel('queries')
