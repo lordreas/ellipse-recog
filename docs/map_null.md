@@ -756,7 +756,7 @@ on positives, of them beyond the radius); R100 = recall at 100% precision (a) / 
 |---|---|---|---|---|---|---|
 | **Ours, accumulation, final design + map rule** | 2,709 / 14 / 0, c 0; 38.7 | 3,282 / 15 / **1**, c 0; 18.3 | 10,057 / 121 / 0, c 0; 48.1 | 2,861 / 3,488 / 0, c 0; 39.9 | 22,105 / 1,567 / 0, c 0; 82.7 | **1** |
 | Ours, single scan, final design | 2,466 / 0 / 0, c 0; 34.7 | 2,958 / 0 / 0, c 0; 17.7 | 9,890 / 27 / 1, c 0; 45.9 | 2,886 / 3,422 / 0, c 0; 41.7 | 20,858 / 268 / 0, c 0; 76.8 | 1 |
-| Ours, accumulation of U, own pairs (docs/unified_method.md) | 2,753 / 6 / 1, c 0 | 3,603 / 4 / 3, c 0 | 10,401 / 144 / 0, c 2 | 2,890 / 3,439 / 0, c 0 | 23,140 / 1,174 / 3, c 0 | 10 |
+| Ours, accumulation of U, own pairs (docs/unified_method.md) | 2,753 / 6 / 1, c 0 | 3,603 / 4 / 3, c 0 | 10,401 / 144 / 0, c 2 | 2,890 / 3,439 / 0, c 0 | 23,140 / 1,174 / 3, c 0 | 9 |
 | BEVPlace++ | 2,102 / 13 / 0, c 0; 29.7 | 2,242 / 16 / 2, c 0; 12.0 | 6,963 / 4 / 0, c 0; 33.6 | 2,823 / 2,586 / 47, c 0; 16.8 | 19,872 / 355 / 9, c 0; 61.5 | 58 |
 
 **Time per query** (exclusive GPU lock, about 400 evenly spread test queries per set; whole call = landmark
@@ -776,5 +776,5 @@ Reading:
   +277 / -302 (2,886 -> 2,861), NCLT +2,999 / -1,752 (20,858 -> 22,105). More near answers (5-15 m): NCLT 1,567
   against 268; in form (a) 15 (MulRan) and 20 (NCLT) answers on positives lie beyond the radius (none beyond 15 m).
 - Against U's accumulation row with its own pairs: fewer found on every set (KITTI loop closure 3,282 against 3,603,
-  NCLT 22,105 against 23,140) and 1 false answer against 10.
+  NCLT 22,105 against 23,140) and 1 false answer against 9.
 - Against BEVPlace++: more found in form (b) on every set; in form (a) BEVPlace++ is ahead on KITTI.
