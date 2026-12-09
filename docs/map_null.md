@@ -575,7 +575,7 @@ min(S, G) of the map rule. Baselines: the stored rows of docs/unified_method.md 
 
 | Method | KITTI global loc. (7,135 queries) | KITTI loop closure (17,135) | MulRan loop closure (21,421) | MulRan across sessions (8,140) | NCLT (27,970) | False answers, all five |
 |---|---|---|---|---|---|---|
-| **Ours, final design** | 2,466 / 0 / 0, c 0; 34.7 | 2,958 / 0 / 0, c 0; 17.7 | 9,890 / 27 / **1**, c 0; 45.9 | 2,886 / 3,422 / 0, c 0; 41.7 | 20,858 / 268 / 0, c 0; 76.8 | **1** |
+| **Ours, final design** | 2,466 / 0 / 0, c 0; 34.7 | 2,958 / 0 / 0, c 0; 17.7 | 9,890 / 27 / **1**, c 0; 45.9 | 2,886 / 3,422 / 0, c 0; 38.3 | 20,858 / 268 / 0, c 0; 76.8 | **1** |
 | Ours, U + map rule (section 7) | 2,436 / 0 / 0, c 0; 34.2 | 2,933 / 0 / 0, c 0; 17.4 | 9,884 / 26 / 1, c 0; 46.0 | 2,858 / 3,451 / 0, c 0; 37.1 | 20,306 / 249 / 0, c 0; 75.4 | 1 |
 | Ours, U + per-data-set pairs | 2,477 / 0 / 0, c 0; 35.0 | 3,025 / 0 / 2, c 0; 17.2 | 9,872 / 26 / 0, c 2; 45.8 | 2,865 / 3,438 / 0, c 0; 35.2 | 21,053 / 279 / 3, c 1; 65.0 | 8 |
 | BEVPlace++ | 2,102 / 13 / 0, c 0; 29.7 | 2,242 / 16 / 2, c 0; 12.0 | 6,963 / 4 / 0, c 0; 33.6 | 2,823 / 2,586 / 47, c 0; 16.8 | 19,872 / 355 / 9, c 0; 61.5 | 58 |
@@ -583,6 +583,10 @@ min(S, G) of the map rule. Baselines: the stored rows of docs/unified_method.md 
 | Scan Context | 1,343 / 33 / 0, c 0; 19.4 | 1,380 / 33 / 13, c 0; 7.1 | 3,988 / 3 / 0, c 0; 24.6 | 1,457 / 1,869 / 137, c 0; 11.4 | 0 / 0 / 0, c 0; 0.0 | 150 |
 | STD | 1,338 / 42 / 39, c 9; 9.9 | 112 / 4 / 21, c 0; 4.6 | 3 / 0 / 0, c 0; 1.4 | 41 / 18 / 21, c 0; 0.0 | 64 / 2 / 0, c 0; 0.6 | 90 |
 | BTC | 1,013 / 2 / 13, c 2; 13.1 | 95 / 2 / 11, c 1; 3.6 | 32 / 0 / 0, c 0; 3.3 | 202 / 162 / 12, c 0; 0.4 | 228 / 5 / 0, c 0; 1.8 | 39 |
+
+Correction of 2026-12-09: R100 (b) of the final design on MulRan across sessions is 38.3 (the first value, 41.7, was
+computed before the control rows of Riverside02 were complete; recomputed from the stored rows with `rule_frame` and
+`test_table`, all counts unchanged; highest control score: Riverside02 frame 252 on the DCC01 map, min(S, G) = 1.95).
 
 **Forests** (form (a) place / pose (answers, beyond 5 m); form (b) found / near / wrong; R100 (a) / (b) %; the stored
 rows and the split of docs/forest_map_rule.md):
@@ -755,7 +759,7 @@ on positives, of them beyond the radius); R100 = recall at 100% precision (a) / 
 | Row | KITTI global loc. | KITTI loop closure | MulRan loop closure | MulRan across sessions | NCLT | False answers |
 |---|---|---|---|---|---|---|
 | **Ours, accumulation, final design + map rule** | 2,709 / 14 / 0, c 0; 38.7 | 3,282 / 15 / **1**, c 0; 18.3 | 10,057 / 121 / 0, c 0; 48.1 | 2,861 / 3,488 / 0, c 0; 39.9 | 22,105 / 1,567 / 0, c 0; 82.7 | **1** |
-| Ours, single scan, final design | 2,466 / 0 / 0, c 0; 34.7 | 2,958 / 0 / 0, c 0; 17.7 | 9,890 / 27 / 1, c 0; 45.9 | 2,886 / 3,422 / 0, c 0; 41.7 | 20,858 / 268 / 0, c 0; 76.8 | 1 |
+| Ours, single scan, final design | 2,466 / 0 / 0, c 0; 34.7 | 2,958 / 0 / 0, c 0; 17.7 | 9,890 / 27 / 1, c 0; 45.9 | 2,886 / 3,422 / 0, c 0; 38.3 | 20,858 / 268 / 0, c 0; 76.8 | 1 |
 | Ours, accumulation of U, own pairs (docs/unified_method.md) | 2,753 / 6 / 1, c 0 | 3,603 / 4 / 3, c 0 | 10,401 / 144 / 0, c 2 | 2,890 / 3,439 / 0, c 0 | 23,140 / 1,174 / 3, c 0 | 9 |
 | BEVPlace++ | 2,102 / 13 / 0, c 0; 29.7 | 2,242 / 16 / 2, c 0; 12.0 | 6,963 / 4 / 0, c 0; 33.6 | 2,823 / 2,586 / 47, c 0; 16.8 | 19,872 / 355 / 9, c 0; 61.5 | 58 |
 
