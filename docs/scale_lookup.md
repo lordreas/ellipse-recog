@@ -976,7 +976,53 @@ The 0.37 GB at k13 10 km (more than at 30 km) is as measured; the stored table t
 
 ### 13.2 Test query sets (kitti00, dcc02, nclt0204; one run)
 
-Not run yet. The rule-A statistics of the three sets are computed (`null/t_<set>_q256.npz`, 2026-12-08 20:19). The
-joint maps wait for the ours landmark parts of plan_1000.json (after the split of 18:20); the baseline agent builds them,
-including each step's cut last part as a real part. Command, once per set when its parts are complete:
-`scripts/scale_lookup/final_run.sh test j10,j30,j100,j316 t_<set>`, then `final_eval.py --group test`.
+One run, 2026-12-08 22:00 to 2026-12-09 02:30; nothing was changed after the look. Rule-A statistics: map-only runs on
+the own map of each set (`null/t_<set>_q256.npz`). Joint maps: the parts of `baseline_scale/plan_1000.json` after the
+split of 18:20, in its order (landmark parts built by the baseline agent, each step's cut last part as a real part;
+mirrored parts reuse the landmark part, y -> -y). Km: own map + plan step (unique / mirrored / repeated of the plan's
+`km_by_kind`). 1,000 queries per set.
+
+| set | step | km total / unique / mirrored / repeated | entries stored | rule A: found / near / wrong / distractor | pair: found / near / wrong / distractor | form 1, rule A: place / pose (W) of positives | out-of-map answers (rule A / pair) | ms chain median / p90 (front-end + engine) | GPU GB |
+|---|---|---|---|---|---|---|---|---|---|
+| kitti00 | own | 2.3 / 2.3 / 0 / 0 | 1.3 M | 560 / 0 / 0 / 0 | 575 / 0 / 0 / 0 | 507 / 507 (0) of 507 | | 11.4 / 13.3 (4.0 + 7.4) | 0.03 |
+| kitti00 | 10 | 12 / 12 / 0 / 0 | 6.4 M | 556 / 0 / 0 / 0 | 566 / 0 / 0 / 0 | 507 / 507 (0) of 507 | | 14.6 / 17.0 (3.8 + 10.7) | 0.73 |
+| kitti00 | 30 | 32 / 32 / 0 / 0 | 12.6 M | 553 / 0 / 0 / 0 | 563 / 0 / 0 / 0 | 507 / 507 (0) of 507 | | 16.4 / 18.5 (4.0 + 12.4) | 0.26 |
+| kitti00 | 100 | 102 / 102 / 0 / 0 | 35.1 M | 548 / 0 / 0 / 0 | 556 / 0 / 0 / 0 | 507 / 507 (0) of 507 | | 18.9 / 20.7 (3.8 + 15.1) | 0.73 |
+| kitti00 | 316 | 318.3 / 152.8 / 150.5 / 15.0 | 70.4 M | 542 / 0 / 0 / 0 | 547 / 0 / 0 / 0 | 507 / 507 (0) of 507 | | 21.9 / 23.7 (3.9 + 17.9) | 1.52 |
+| kitti00 | x10 / x30 / x100 / x316 | 10 / 30 / 100 / 316 | 5.7 / 12.1 / 34.8 / 70.2 M | | | | 0 / 0 at every step | | |
+| dcc02 | own | 4.9 / 4.9 / 0 / 0 | 3.8 M | 208 / 668 / 0 / 0 | 211 / 670 / 0 / 0 | 622 / 207 (116) of 790 | | 10.4 / 12.5 (3.8 + 6.6) | 0.08 |
+| dcc02 | 10 | 15 / 15 / 0 / 0 | 7.0 M | 211 / 663 / 0 / 0 | 212 / 667 / 0 / 0 | 627 / 211 (114) of 790 | | 13.1 / 15.8 (4.2 + 8.5) | 0.62 |
+| dcc02 | 30 | 35 / 35 / 0 / 0 | 13.0 M | 209 / 654 / 0 / 0 | 213 / 659 / 0 / 0 | 622 / 209 (115) of 790 | | 14.4 / 16.9 (4.2 + 9.9) | 0.26 |
+| dcc02 | 100 | 105 / 105 / 0 / 0 | 34.4 M | 208 / 643 / 0 / 0 | 213 / 657 / 0 / 0 | 618 / 208 (112) of 790 | | 15.7 / 18.1 (3.8 + 11.8) | 0.72 |
+| dcc02 | 316 | 320.9 / 193.3 / 127.6 / 0 | 71.0 M | 206 / 618 / 0 / 0 | 209 / 629 / 0 / 0 | 600 / 206 (113) of 790 | | 18.7 / 21.8 (4.0 + 14.5) | 1.53 |
+| dcc02 | x10 / x30 / x100 / x316 | 10 / 30 / 100 / 316 | 4.4 / 11.1 / 33.0 / 70.1 M | | | | 0 / 0 at every step | | |
+| nclt0204 | own | 7.6 / 7.6 / 0 / 0 | 3.6 M | 874 / 1 / 0 / 0 | 879 / 1 / 0 / 0 | 819 / 818 (0) of 927 | | 40.4 / 66.3 (31.3 + 9.0) | 0.08 |
+| nclt0204 | 10 | 18 / 18 / 0 / 0 | 9.4 M | 873 / 1 / 0 / 0 | 870 / 1 / 0 / 0 | 819 / 818 (0) of 927 | | 42.6 / 69.1 (31.1 + 11.5) | 0.19 |
+| nclt0204 | 30 | 38 / 38 / 0 / 0 | 16.7 M | 863 / 1 / 0 / 0 | 865 / 1 / 0 / 0 | 809 / 808 (0) of 927 | | 46.7 / 73.7 (31.4 + 15.2) | 0.34 |
+| nclt0204 | 100 | 108 / 108 / 0 / 0 | 42.6 M | 851 / 1 / 0 / 0 | 851 / 1 / 0 / 0 | 795 / 794 (0) of 927 | | 48.2 / 73.9 (31.1 + 17.1) | 0.87 |
+| nclt0204 | 316 | 323.6 / 192.8 / 130.8 / 0 | 83.5 M | 816 / 1 / 0 / 0 | 814 / 1 / 0 / 0 | 768 / 767 (0) of 927 | | 49.5 / 77.5 (31.7 + 18.0) | 1.76 |
+| nclt0204 | x10 / x30 / x100 / x316 | 10 / 30 / 100 / 316 | 7.2 / 15.1 / 41.4 / 82.8 M | | | | 0 / 0 at every step | | |
+
+Plan composition at 316 km (without the own map): kitti00 150.5 unique + 150.5 mirrored + 15.0 repeated; dcc02 188.4
+unique + 127.6 mirrored; nclt0204 185.2 unique + 130.8 mirrored.
+
+Result: with rule A, no wrong answer, no distractor answer and no out-of-map answer on the three test sets at any map
+size to 316 km. Found answers from the own map to 316 km: kitti00 560 to 542 (-3%), dcc02 208 to 206 (near 668 to 618),
+nclt0204 874 to 816 (-7%). The dcc02 answers are mostly near (right place, pose error above 2 m or 5 deg), as with D1
+(section 10). The frozen pair finds 0 to 15 more answers and gives no false answer here. Full chain at 316 km: 22 ms
+(kitti00), 19 ms (dcc02), 50 ms (nclt0204, of which 32 ms front-end on the NCLT scans); GPU memory of the map at most
+1.8 GB.
+
+**Time against memory at 316 km** (same 400 queries, exclusive lock; the answers of the two forms are equal for every
+query, all fields, on all three sets):
+
+| set | no stored descriptors: ms chain median / p90 (front-end + engine), GPU GB | f32 descriptors stored: ms chain, GPU GB |
+|---|---|---|
+| kitti00 | 21.9 / 23.7 (3.9 + 17.9), 1.52 | 14.8 / 16.0 (3.8 + 11.0), 2.92 |
+| dcc02 | 18.7 / 21.8 (4.0 + 14.5), 1.53 | 14.0 / 15.7 (4.2 + 9.5), 2.95 |
+| nclt0204 | 49.5 / 77.5 (31.7 + 18.0), 1.76 | 42.8 / 68.4 (31.9 + 10.9), 3.43 |
+
+The stored descriptors save 5 to 7 ms of engine time per query (35 to 40% of the engine) for 1.4 to 1.7 GB more GPU
+memory at 316 km; at 1,000 km (section 12.3) the difference is 4.6 against 8.8 GB.
+
+Not run: the 1,000 km step (not yet in plan_1000.json when this section was written).
