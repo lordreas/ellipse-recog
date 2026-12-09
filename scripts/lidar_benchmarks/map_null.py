@@ -1410,20 +1410,21 @@ def cmd_final(a):
     import u_test_eval as UT
     res = json.loads((OUT / 'final.json').read_text()) if (OUT / 'final.json').exists() else {}
     for bench in a.bench.split(','):
-        f = rule_frame(bench, a.method, a.mode)
+        f = rule_frame(bench, a.method, a.mode, a.min_views)
         r = test_table(f, f['acc'].to_numpy(), f['sc'].to_numpy())
         for k in ('wall_s', 't_desc', 't_pose'):
             if k in f:
                 v = pd.to_numeric(f.loc[f['own'], k], errors='coerce')
                 r[f'{k}_median_ms'] = round(1e3 * float(v.median()), 1) if v.notna().any() else None
         res[f'{bench}/{a.method}'] = r
-        u = rule_frame(bench, 'ours_u', '')
+        cm, cmode = a.compare.split(':')
+        u = rule_frame(bench, cm, cmode)
         key = lambda x: list(zip(x['own'], x.get('seq', pd.Series([''] * len(x))).astype(str), x['frame']))   # noqa
         pose = lambda x: x['acc'] & x['own'] & (x['te'] <= 2.0) & (x['re'] <= 5.0)                             # noqa
         A = dict(zip(key(f), pose(f)))
         B = dict(zip(key(u), pose(u)))
         common = set(A) & set(B)
-        res[f'{bench}/vs_U_map_rule'] = dict(common=len(common), gained=int(sum(A[k] and not B[k] for k in common)),
+        res[f'{bench}/{a.method}_vs_{cm}'] = dict(common=len(common), gained=int(sum(A[k] and not B[k] for k in common)),
                                              lost=int(sum(B[k] and not A[k] for k in common)),
                                              U_found=int(sum(B[k] for k in common)), final_found=int(sum(A[k] for k in common)))
         set_mode('')
@@ -1483,6 +1484,8 @@ def main():
     b.add_argument('--bench', required=True)
     b.add_argument('--method', default='ours_uf')
     b.add_argument('--mode', default='final')
+    b.add_argument('--min-views', type=int, default=0)
+    b.add_argument('--compare', default='ours_u:', help='method:mode of the per-query comparison')
     b = sp.add_parser('test')
     b.add_argument('--bench', required=True, help='kgl, klc, mlc, mxs, nclt (comma list)')
     a = ap.parse_args()
