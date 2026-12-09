@@ -608,7 +608,33 @@ layout of the finer index are built from it at the load): NCLT 2012-01-15 (7.5 k
 KITTI global-localisation maps (0.7-3.6 km) 1.5-7.6 / 35.6-151.8 / 11.2-42.2 MB. Landmark map 1.6-2.7 MB per km; all
 three together 45-87 MB per km. GPU memory as loaded: 36 bytes per map triple (docs/scale_lookup.md section 11).
 
-TIMES_PENDING
+**Time per query** (median ms: whole call; front-end (landmark extraction) / engine and decision, each a separate
+median as in docs/unified_method.md). Final design: about 400 evenly spread test queries per set under the exclusive
+GPU lock (answers of these timing runs not used); loop closure and forests: the shared-lock runs, marked (not valid
+as times: other agents' GPU jobs ran). Baselines and U: the stored exclusive-lock times of docs/unified_method.md.
+
+| Method | KITTI global loc. | KITTI loop closure | MulRan loop closure | MulRan across sessions | NCLT |
+|---|---|---|---|---|---|
+| **Ours, final design** | 5.1 (5.9 / 4.5) | 9.5 (6.4 / 5.3), shared lock | 6.5 (4.0 / 4.1), shared lock | 6.0 (4.5 / 4.8) | 37.2 (31.2 / 6.1) |
+| Ours, U (section 7 rows) | 9.4 (4.7 / 8.8) | 15.7 (4.6 / 14.5) | 12.3 (4.1 / 7.2) | 22.5 (3.7 / 20.1) | 63.2 (31.1 / 62.3) |
+| BEVPlace++ | 17.6 (16.5 / 0.5) | 17.1 (16.5 / 0.5) | 12.9 (12.3 / 0.5) | 13.0 (12.3 / 0.5) | 13.4 (12.6 / 0.5) |
+| EgoNN | 22.2 (18.5 / 3.2) | 22.2 (18.8 / 3.2) | 18.3 (15.8 / 3.3) | 17.9 (15.8 / 0.9) | 24.6 (17.1 / 3.7) |
+| Scan Context | 6.2 (2.9 / 2.9) | 6.1 (3.2 / 2.8) | 3.8 (0.9 / 2.8) | 3.9 (0.9 / 2.8) | 4.1 (1.1 / 2.8) |
+| STD | 28.9 | 23.8 | 82.0 | 173.2 | 89.2 |
+| BTC | 21.1 | 16.1 | 43.8 | 125.4 | 33.8 |
+
+Forests (engine and decision only; the tree detections are given, their time is not included; shared lock): final
+design 6.4 ms (Venman) and 2.2 ms (DigiForests) median, U (row A) 38.5 and 11.1 ms. The NCLT front-end (31 ms, the
+processor extractor with the scanner values) dominates the NCLT time; the engine and decision take 6.1 ms.
+
+Reading:
+- The final design keeps the false answers at 1 over the five car test sets (the same MulRan DCC03 query as U with the
+  map rule) and 0 in both forests; the per-data-set pairs of U had 8, BEVPlace++ 58, EgoNN 40.
+- It finds more than U with the map rule on every set (+25 to +552 per set) and more than BEVPlace++ in form (b) on
+  every set (KITTI global localisation 2,466 against 2,102; NCLT 20,858 against 19,872); in form (a) BEVPlace++ finds
+  more on KITTI (1,996 against 1,963 and 2,135 against 2,056).
+- Time: 5.1-6.5 ms per KITTI and MulRan query, below every baseline except Scan Context on MulRan; NCLT 37.2 ms,
+  of which 31 ms are the landmark extraction.
 
 ## 14. Thresholds from the map for the accumulation row (2026-12-08; development only, not frozen, no test run)
 
