@@ -313,6 +313,8 @@ def step_dir(qs, step):
     """Map folder of a step: own, <km>, x<km> (distractors only: the study's maps), m<km> (more than the plan holds:
     the plan's parts and mirrored copies of them, see ``mirror_parts``)."""
     q = QSETS[qs]
+    if qs == 'n0526' and step.lstrip('x').startswith('tj'):   # the stored joint maps of the test set nclt0204: the
+        return joint_dir('t_nclt0204', step.replace('tj', 'j'))  # same own map (NCLT 2012-01-15) as n0526
     if step.startswith('j') or step.startswith('xj'):  # joint maps built from the parts of a plan (cmd_joint)
         return joint_dir(qs, step)
     if step.startswith('o_'):                      # objects-only maps (cmd_objmaps)

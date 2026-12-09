@@ -26,7 +26,11 @@
 //
 // FMT (storage of the map descriptors, structure-of-arrays (D, M)): 0 float32 (exact), 1 float16, 2 int16 fixed
 // point (value = mid + code * step), 3 uint8 relative to its (sub-)cell (value = corner + (code + 0.5) * cell / 256),
-// 4 none: recomputed from the three map objects (triples only, D = 5).
+// 4 none: recomputed from the three map objects (triples only, D = 5), 5 int16 fixed point as 2 with an exact test
+// near the radius (triples, no projection): the test bounds the distance from the 16-bit values and the largest
+// coding error of each dimension (dpar[D + 1 + d], measured at the store); a pair whose bounds do not decide the
+// test is tested as FMT 4 (descriptor from the three map objects), so the pairs are those of FMT 0 and 4; 6 = 5 and
+// counts the tested entries and the exact tests in ip_x16_count (measurement only).
 // PROJ: probes are projected by a (D x W) matrix before the lookup (4-number variants of the triples, W = 5).
 
 typedef long long i64;
@@ -34,6 +38,8 @@ typedef unsigned long long u64;
 #define FULL 0xffffffffu
 
 #include <cuda_fp16.h>
+
+__device__ unsigned long long ip_x16_count[2];    // FMT 6: entries tested, entries tested exactly
 
 // The radius test of a map tuple, the cells of a bucket and the descriptors recomputed from the map objects (dsum,
 // Geo, bucket_cell, find_cell, tri_desc_m, edot, quad_hit, quad_pre) are in item_math.cuh, shared with the CPU engine.
@@ -92,7 +98,7 @@ __device__ __forceinline__ float load_d(const void* __restrict__ store, i64 M, i
         return ((const float*)store)[(i64)d * M + e];
     } else if constexpr (FMT == 1) {
         return __half2float(((const __half*)store)[(i64)d * M + e]);
-    } else if constexpr (FMT == 2) {
+    } else if constexpr (FMT == 2 || FMT == 5 || FMT == 6) {
         const short c = ((const short*)store)[(i64)d * M + e];
         return __fadd_rn(dpar[d], __fmul_rn((float)c, dpar[D]));
     } else {
@@ -131,6 +137,24 @@ __device__ __forceinline__ bool hit(const void* __restrict__ store, i64 M, i64 e
                 s[d] = __fmul_rn(df, df);
             }
         }
+    } else if constexpr (FMT == 5 || FMT == 6) {
+        // bounds of the squared distance from the 16-bit values; X16_REL covers the float32 rounding of the exact
+        // test and of the bounds (relative error below 1e-6 for five terms)
+        float lo2[D], hi2[D];
+#pragma unroll
+        for (int d = 0; d < D; ++d) {
+            const float a = fabsf(__fsub_rn(load_d<D, FMT>(store, M, d, e, dpar, corner[d], step), qf[d]));
+            const float er = dpar[D + 1 + d];
+            const float l = fmaxf(__fsub_rn(a, er), 0.f), h = __fadd_rn(a, er);
+            lo2[d] = __fmul_rn(l, l);
+            hi2[d] = __fmul_rn(h, h);
+        }
+        if constexpr (FMT == 6) atomicAdd(&ip_x16_count[0], 1ULL);
+        const float X16_REL = 1e-4f;
+        if (__fmul_rn(dsum<D>(hi2), 1.f + X16_REL) < r2) return true;
+        if (__fmul_rn(dsum<D>(lo2), 1.f - X16_REL) > r2) return false;
+        if constexpr (FMT == 6) atomicAdd(&ip_x16_count[1], 1ULL);
+        return hit<D, 4>(store, M, e, qf, dpar, corner, step, r2, xm, tup, proj);
     } else {
 #pragma unroll
         for (int d = 0; d < D; ++d) {

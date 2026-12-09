@@ -83,7 +83,7 @@ class TripleBackend:
         self.T = len(tuples)
         self.cap = int(cfg.query_cap)
         self.inplace = self.lk['kind'] == 'inplace'
-        if self.inplace and self.lk['cache'] is not None and self.lk['sub'] and self.lk['fmt'] in ('none', 'f32', 'f16') \
+        if self.inplace and self.lk['cache'] is not None and self.lk['sub'] and self.lk['fmt'] in ('none', 'f32', 'f16', 'x16', 'x16c') \
                 and self.lk['proj'] is None and int(self.lk['idx']) == 32:
             # sub-cell order from its layout file (docs/scale_lookup.md section 11; option lookup 'inplace:sub=1')
             from .lookup_inplace import InplaceGrid

@@ -15,7 +15,9 @@ tuple array of the caller, so a candidate's layout row indexes them directly. Op
 - ``sub``: cells of 1 x radius inside the reference cells (2^D sub-cells, only those within the radius are read);
 - ``fmt``: storage of the map descriptors: ``f32`` (exact), ``f16``, ``fx16`` (16-bit fixed point, ``step``),
   ``rel8`` (8 bits relative to the (sub-)cell: step = cell / 256), ``none`` (recomputed at lookup time from the
-  three map objects of a triple or the four of a quad, exact; docs/scale_quads.md for the quads);
+  three map objects of a triple or the four of a quad, exact; docs/scale_quads.md for the quads), ``x16`` (sub-cell
+  layout of triples, ``compute_store``: 16-bit fixed point with an exact test of the pairs near the radius, the pairs
+  of ``f32``; ``x16c`` counts the exact tests; docs/scale_lookup.md section 14);
 - ``idx=16`` (``pack``): 8-byte map triples (anchor and two 16-bit offsets in an order of the objects along the
   drive, decoded to the original indices) and 8-byte map quads (25-bit anchor, three 13-bit offsets, ``pack4``);
   compact pipeline only;
@@ -39,8 +41,8 @@ SRC = Path(__file__).with_name('cuda') / 'lookup_inplace.cu'
 # with the CPU engine
 _CODE = (SRC.with_name('item_math.cuh').read_text() + SRC.with_name('tup.cuh').read_text() + SRC.read_text())
 MARGIN = 1e-3                    # metres added to the radius for the box pruning (float rounding)
-FMTS = {'f32': 0, 'f16': 1, 'fx16': 2, 'rel8': 3, 'none': 4}
-BYTES = {'f32': 4, 'f16': 2, 'fx16': 2, 'rel8': 1, 'none': 0}
+FMTS = {'f32': 0, 'f16': 1, 'fx16': 2, 'rel8': 3, 'none': 4, 'x16': 5, 'x16c': 6}
+BYTES = {'f32': 4, 'f16': 2, 'fx16': 2, 'rel8': 1, 'none': 0, 'x16': 2, 'x16c': 2}
 MAX_WARPS = 170 * 64
 
 
@@ -354,7 +356,7 @@ class InplaceGrid:
                 build_layout_sub(cache, radius, False, device=device, log=log)
         g = cls.from_layout(path, xm, device)
         if store:                                     # the descriptors in the layout order, computed on the GPU
-            g.compute_store('f16' if store == 'f16' else 'f32')
+            g.compute_store(store if isinstance(store, str) else 'f32')
         return g
 
     def compute_store(self, fmt: str = 'f32') -> None:
@@ -363,6 +365,8 @@ class InplaceGrid:
         import cupy as cp  # noqa: F401
         m, names = _module(self.D, int(self.sub), FMTS['f32'])
         fn = m.get_function('ip_store_desc')
+        if fmt in ('x16', 'x16c'):
+            return self._store_x16(fn, fmt)
         dt = torch.float16 if fmt == 'f16' else torch.float32
         self.store = torch.empty((self.D, self.M), dtype=dt, device=self.mtup.device)
         step = 1 << 24                                # rows per chunk (the float32 scratch of one chunk)
@@ -374,6 +378,59 @@ class InplaceGrid:
             del tmp
         self.fmt = fmt
         self.fn = None
+
+    def _store_x16(self, fn, fmt: str, step: int = 1 << 24) -> None:
+        """16-bit fixed point of the float32 descriptors (value = mid + code * stp per dimension, as FMT 2) and the
+        largest coding error of each dimension, measured on every entry with the float32 operations of the kernel
+        (dpar[D + 1 + d] = 1.01 x that error + 1e-7). Two passes over chunks: range, then codes and errors."""
+        if self.D != 5 or self.proj is not None or self.width != 3:
+            raise ValueError("fmt 'x16' is for triples without projection")
+        dev = self.mtup.device
+        D = self.D
+        lo = torch.full((D,), float('inf'), dtype=torch.float64, device=dev)
+        hi = torch.full((D,), float('-inf'), dtype=torch.float64, device=dev)
+
+        def chunk(a, n):
+            tmp = torch.empty((D, n), dtype=torch.float32, device=dev)
+            _launch(fn, _blocks(n, 256), 256, self.xm, self.mtup[a:a + n], np.int64(n), tmp)
+            return tmp
+        for a in range(0, self.M, step):
+            t = chunk(a, min(step, self.M - a)).double()
+            lo = torch.minimum(lo, t.min(1).values)
+            hi = torch.maximum(hi, t.max(1).values)
+            del t
+        mid = ((lo + hi) / 2).float()
+        stp = float((hi - lo).max()) / 65000.0
+        stp32 = torch.tensor(stp, dtype=torch.float32, device=dev)
+        self.store = torch.empty((D, self.M), dtype=torch.int16, device=dev)
+        err = torch.zeros(D, dtype=torch.float32, device=dev)
+        for a in range(0, self.M, step):
+            n = min(step, self.M - a)
+            t = chunk(a, n)
+            code = torch.round((t.double() - mid.double()[:, None]) / stp).clamp(-32767, 32767)
+            dec = mid[:, None] + code.float() * stp32           # the kernel: __fadd_rn(mid, __fmul_rn(code, stp))
+            err = torch.maximum(err, (dec - t).abs().max(1).values)
+            self.store[:, a:a + n] = code.short()
+            del t, code, dec
+        self.dpar = torch.zeros(2 * D + 1, dtype=torch.float32, device=dev)
+        self.dpar[:D] = mid
+        self.dpar[D] = stp32
+        self.dpar[D + 1:] = err * 1.01 + 1e-7
+        self.step = stp
+        self.x16_err = err.cpu().numpy()
+        self.fmt = fmt
+        self.fn = None
+
+    def x16_counts(self, reset: bool = True) -> tuple[int, int]:
+        """fmt 'x16c': (entries tested, entries tested exactly) since the last reset."""
+        import cupy as cp
+        m, _ = _module(self.D, int(self.sub), FMTS[self.fmt])
+        ptr = m.get_global('ip_x16_count')
+        arr = cp.ndarray((2,), dtype=cp.uint64, memptr=ptr)
+        out = tuple(int(v) for v in arr.get())
+        if reset:
+            arr[:] = 0
+        return out
 
     @classmethod
     def from_cache(cls, cache, radius: float, xm, objorder=None, device: str = 'cuda', log=print) -> 'InplaceGrid':

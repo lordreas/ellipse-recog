@@ -1,6 +1,7 @@
 """Scale work (docs/scale_plan.md): the lookup that tests in place (S1) against the frozen triple kernels and the
 PyTorch engine, on a synthetic levelled map; same candidates at the cap, same results."""
 import numpy as np
+import torch
 import pytest
 
 torch = pytest.importorskip('torch')
@@ -238,6 +239,33 @@ def test_quota_layout_same_candidates(scene, tmp_path, quota):
     first = TripleBackend(scene['xyz'], eng.map_tuples, eng.map_hashes, cfg,
                           lookup=dict(kind='inplace', sub=True, fmt='none', cache=cache, quota=quota, qmode='first'))
     assert first.grid.M == qb.grid.M
+
+
+def test_x16_same_candidates(scene, tmp_path):
+    """16-bit descriptors with the exact test near the radius (fmt x16, docs/scale_lookup.md section 14): the pairs and
+    the result of the float32 descriptors; the counting form x16c sees exact tests, plain f16 is not checked here."""
+    cfg = _cfg()
+    eng, q = scene['eng'], scene['q']
+    cache = tmp_path / 'map.npz'
+    eng.save(cache)
+    ref = TripleBackend(scene['xyz'], eng.map_tuples, eng.map_hashes, cfg,
+                        lookup=dict(kind='inplace', sub=True, fmt='f32', cache=cache))
+    pool, ntup = ref.pool(ref.upload(q))
+    h, good = ref.descriptors(ref.upload(q), pool, ntup)
+    a, _ = ref.grid.candidates(h, good, None)
+    for fmt in ('x16', 'x16c'):
+        new = TripleBackend(scene['xyz'], eng.map_tuples, eng.map_hashes, cfg,
+                            lookup=dict(kind='inplace', sub=True, fmt=fmt, cache=cache))
+        assert new.grid.store.dtype == torch.int16 and float(new.grid.x16_err.max()) > 0
+        b, _ = new.grid.candidates(h, good, None)
+        assert torch.equal(torch.sort(a).values, torch.sort(b).values)
+        r1, r2 = ref.run_compact(q), new.run_compact(q)
+        assert r1['candidates'] == r2['candidates'] and r1['groups'] == r2['groups']
+        for k in ('votes', 'count', 'pairs', 'R', 't'):
+            np.testing.assert_array_equal(r1[k], r2[k])
+        if fmt == 'x16c':
+            tested, exact = new.grid.x16_counts()
+            assert tested > 0 and 0 <= exact < tested
 
 
 @pytest.mark.parametrize('opt', ['regroup_f32', 'fit_once'])

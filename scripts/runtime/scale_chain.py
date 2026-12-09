@@ -91,7 +91,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--qset', required=True)
     ap.add_argument('--step', required=True)
-    ap.add_argument('--form', required=True, choices=('none', 'f32'))
+    ap.add_argument('--form', required=True, choices=('none', 'f32', 'x16', 'f16'))
     ap.add_argument('--n', type=int, default=400)
     ap.add_argument('--reps', type=int, default=3)
     ap.add_argument('--out', default=str(B.Dm.MAIN / 'data' / 'work' / 'demos' / 'runtime' / 'scale_chain'))
