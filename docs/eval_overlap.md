@@ -99,3 +99,38 @@ Reading:
 - The threshold moves the recall a lot on KITTI loop closure (51.6% at 10%, 88.1% at 50% for ours): many queries
   there see the map from 5-30 m away with partial overlap, and these are the hard ones.
 - MulRan across sessions is not a good set for this form: its ground truth makes the overlap of right answers low.
+
+## 4. MulRan Sejong and recall at 100% precision by a full sweep (2026-12-09)
+
+**Sejong** (map Sejong01, queries Sejong02, docs/baseline_scale.md section 5; `overlap.py add --name sejong --data mulran
+--kind xs --map Sejong01 --seqs Sejong02`, 18,235 queries, 1,766 s). Counted queries at 10 / 20 / 30 / 50% overlap:
+16,242 / 15,493 / 15,144 / 14,227 (positives of the papers' rule: 16,899). 6 of the 15,493 have no map scan within 5 m.
+
+**Full sweep** (`overlap.py sweep`, `overlap_sweep.json`): the R100 of section 3 keeps the threshold of the method and
+moves it only above its highest false answer. The other tables of the project (docs/map_null.md, `u_test_eval.r100`)
+sweep the score over all rows. With that definition under the overlap rule: right = found answer of a counted query,
+false = an answer beyond 15 m or to a control query (all queries), total = counted queries. Check: with every own query
+counted, the sweep gives the all-queries values of docs/map_null.md for every method and set (38.7 / 18.3 / 48.1 / 39.9
+/ 82.7 for the accumulation row).
+
+R100 (%) by the full sweep, 20% overlap:
+
+| Method | KITTI global (2,983) | KITTI loop (4,363) | MulRan loop (11,033) | MulRan sessions (5,341) | NCLT (26,768) | MulRan Sejong (15,493) |
+|---|---|---|---|---|---|---|
+| Ours, accumulation | **88.7** | 69.5 | **92.1** | **60.5** | **86.3** | 87.1 |
+| Ours, single scan | 82.8 | **69.6** | 89.2 | 58.3 | 80.2 | **91.0** |
+| BEVPlace++ | 70.6 | 46.8 | 65.3 | 25.6 | 64.3 | 13.7 |
+| EgoNN | 48.3 | 16.3 | 66.4 | 12.4 | 9.6 | 2.6 |
+| Scan Context | 46.0 | 27.5 | 47.8 | 17.4 | 0.0 | 0.3 |
+| STD | 23.7 | 18.1 | 2.7 | 0.1 | 0.6 | not run |
+| BTC | 31.4 | 14.0 | 6.4 | 0.5 | 1.9 | 0.2 |
+
+At 10, 30 and 50% overlap both rows of ours are above every baseline on every set (`overlap_sweep.json`).
+
+Recall (%) at the fixed setting of each method (found / counted, section 3) on Sejong at 20%: accumulation 66.1,
+single scan 60.7, BEVPlace++ 60.9 (410 wrong answers among the counted queries), Scan Context 45.0, EgoNN 12.7, BTC
+12.2. At 10 / 30 / 50%: single scan 58.9 / 60.7 / 61.9, BEVPlace++ 58.8 / 61.0 / 62.3, accumulation 64.0 / 66.3 / 67.6.
+
+The Notion page showed the fixed-setting recall of section 3 under a heading "recall at 100% precision" for a few
+hours on 2026-12-09; the table there now holds the full-sweep values above, and the fixed-setting recall is a second
+table.

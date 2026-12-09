@@ -41,7 +41,7 @@ OFF = 1 << (B - 1)
 NB = np.array([0, 1, -1, 1 << B, -(1 << B), 1 << (2 * B), -(1 << (2 * B))], np.int64)
 THRESH = (0.1, 0.2, 0.3, 0.5)
 PLAIN = {'kgl': 'KITTI global localisation', 'klc': 'KITTI loop closure', 'mlc': 'MulRan loop closure',
-         'mxs': 'MulRan across sessions', 'nclt': 'NCLT'}
+         'mxs': 'MulRan across sessions', 'nclt': 'NCLT', 'sejong': 'MulRan Sejong'}
 SETS_FILE = OUT / 'sets.json'
 BASE = {'kgl': ('kitti', 'kgl', ('00', '02', '05', '06', '08'), None),
         'klc': ('kitti', 'lc', ('00', '02', '05', '06', '08'), None),
@@ -342,6 +342,47 @@ def cmd_table(a):
     fig.savefig(OUT / 'overlap_found_not_positive.png', dpi=130, bbox_inches='tight')
 
 
+def cmd_sweep(a):
+    """Recall at 100% precision under the overlap rule by a full sweep of the score, the definition of the other
+    tables (u_test_eval.r100, map_null.test_table): right = found answer of a counted query, false = an answer beyond
+    15 m or an answer to a control query (all queries), total = counted queries. Column 'all': every own query counted
+    (must reproduce the all-queries values of docs/map_null.md). Sejong: the rows of sejong_eval.frame (both control
+    sets). Output OUT/overlap_sweep.json."""
+    import u_test_eval as UT
+    res = {}
+    for name, spec in sets().items():
+        files = sorted(OUT.glob(f'{name}_*.parquet'))
+        if not files:
+            continue
+        ov = pd.concat([pd.read_parquet(f) for f in files], ignore_index=True)
+        ov['seq'] = ov['seq'].astype(str)
+        if name == 'sejong':
+            sys.path.insert(0, str(HERE.parent / 'baseline_scale'))
+            import sejong_eval as SE
+            rows = {}
+            for m in METHODS:
+                d = SE.frame(m)
+                if d is not None:
+                    rows[m] = d.assign(seq=d['seq'].astype(str))
+        else:
+            rows = method_rows(name, spec)
+        for m, d in rows.items():
+            d = d.merge(ov[['seq', 'frame', 'ov_a']].drop_duplicates(['seq', 'frame']), on=['seq', 'frame'], how='left')
+            own = d['own'].to_numpy(bool)
+            te, re = d['te'].to_numpy(float), d['re'].to_numpy(float)
+            sc = d['sc'].to_numpy(float)
+            sc = np.where(np.isfinite(sc), sc, -np.inf)
+            pose = (te <= 2.0) & (re <= 5.0)
+            false = (own & (te > 15.0)) | ~own
+            r = dict(all=UT.r100(own & pose, false, sc, int(own.sum())))
+            for t in THRESH:
+                ans = own & (d['ov_a'].fillna(0).to_numpy() >= t)
+                r[f'a{int(t * 100)}'] = dict(counted=int(ans.sum()), r100=UT.r100(ans & pose, false, sc, int(ans.sum())))
+            res[f'{name}/{m}'] = r
+            print(name, m, json.dumps(r), flush=True)
+    (OUT / 'overlap_sweep.json').write_text(json.dumps(res, indent=1))
+
+
 def cmd_add(a):
     s = json.loads(SETS_FILE.read_text()) if SETS_FILE.exists() else {}
     seqs = a.seqs.split(',')
@@ -365,8 +406,9 @@ def main():
     b.add_argument('--seqs', required=True)
     b.add_argument('--map', default='')
     sp.add_parser('table')
+    sp.add_parser('sweep')
     a = ap.parse_args()
-    {'compute': cmd_compute, 'add': cmd_add, 'table': cmd_table}[a.cmd](a)
+    {'compute': cmd_compute, 'add': cmd_add, 'table': cmd_table, 'sweep': cmd_sweep}[a.cmd](a)
 
 
 if __name__ == '__main__':
