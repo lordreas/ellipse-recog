@@ -197,6 +197,8 @@ def run(a):
     elif a.method in ('std', 'btc'):
         if mdata == 'nclt':      # 10 GB rule: 6,749 key frames at 1 m need more (KITTI 00: 0.75 GB for 454); 2 m
             entries = DM.sampled(mseq, 2.0)
+        if mdata == 'mulran' and mseq.startswith('Sejong') and a.method == 'std':   # the same rule on Sejong01
+            entries = DM.sampled(mseq, 2.0)     # (17,536 key frames at 1 m: STD killed at 10 GB, 2026-12-09)
         if mdata == 'kitti':
             mpaths = L.keyframe_clouds(DM, mroot, mseq)
         else:
