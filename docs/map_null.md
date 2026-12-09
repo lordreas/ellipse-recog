@@ -630,10 +630,11 @@ processor extractor with the scanner values) dominates the NCLT time; the engine
 Reading:
 - The final design keeps the false answers at 1 over the five car test sets (the same MulRan DCC03 query as U with the
   map rule) and 0 in both forests; the per-data-set pairs of U had 8, BEVPlace++ 58, EgoNN 40.
-- It finds more than U with the map rule on every set (+25 to +552 per set) and more than BEVPlace++ in form (b) on
+- It finds more than U with the map rule on every set (+6 to +552 per set) and more than BEVPlace++ in form (b) on
   every set (KITTI global localisation 2,466 against 2,102; NCLT 20,858 against 19,872); in form (a) BEVPlace++ finds
   more on KITTI (1,996 against 1,963 and 2,135 against 2,056).
-- Time: 5.1-6.5 ms per KITTI and MulRan query, below every baseline except Scan Context on MulRan; NCLT 37.2 ms,
+- Time: 5.1-9.5 ms per KITTI and MulRan query, below BEVPlace++, EgoNN, STD and BTC on these sets; Scan Context is
+  faster on KITTI loop closure and MulRan (3.8-6.1 ms; our loop-closure times are shared-lock times). NCLT 37.2 ms,
   of which 31 ms are the landmark extraction.
 
 ## 14. Thresholds from the map for the accumulation row (2026-12-08; development only, not frozen, no test run)
