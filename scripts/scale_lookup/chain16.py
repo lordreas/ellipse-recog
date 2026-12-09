@@ -10,7 +10,7 @@ print('| set | step (km) | table form | front-end ms | engine ms | total ms | GP
       'stored run | landmarks equal |')
 print('|' + '---|' * 10)
 for (qs, st), km in KM.items():
-    for form in ('f32', 'x16', 'none'):
+    for form in ('f32', 'x16', 'x8', 'none'):
         f = R / qs / st / f'{form}.meta.json'
         if not f.exists():
             print(f'| {qs} | {st} ({km}) | {form} | missing |')
