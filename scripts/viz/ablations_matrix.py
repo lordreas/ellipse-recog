@@ -113,6 +113,11 @@ def cmd_plot():
         panel(G[q] @ G[kf].T, f'matrix_{m}', lab, 'cosine similarity of the descriptors')
     sc = np.load(root / 'sc' / SEQ / 'sc.npy')
     panel(1.0 - PM.sc_matrix(sc[q], sc[kf]), 'matrix_sc', 'Scan Context', '1 - Scan Context distance')
+    # UniLGL (docs/baseline_unilgl.md): its descriptor table of every frame of the sequence, when it exists
+    for f in sorted((Dm.OUT.parent / 'unilgl' / 'desc' / 'release').glob(f'kitti_{SEQ}_s*.npz'))[:1]:
+        G = np.load(f)['G'].astype(np.float32)
+        G /= np.linalg.norm(G, axis=1, keepdims=True)
+        panel(G[q] @ G[kf].T, 'matrix_unilgl', 'UniLGL', 'cosine similarity of the descriptors')
 
 
 if __name__ == '__main__':

@@ -1,0 +1,366 @@
+"""Evaluation of the UniLGL runs (docs/baseline_unilgl.md); reads the ground truth. Runs in the repository environment
+(main checkout's .venv), with the readers of the stored baselines.
+
+  eval_unilgl.py choice --root choice_<tag> [--root ...]   intensity factor: top-1 found and recall@1 on development data
+  eval_unilgl.py devscore                                  both scores (descriptor similarity, GNC inliers) on every
+                                                           development set: threshold by the stored rule, found / near /
+                                                           wrong at it; the score with more found answers in total
+  eval_unilgl.py rescore --field inliers|sim               the 'score' field of the development rows = that field
+  eval_unilgl.py thresholds                                one threshold per task by the stored rule, written under
+                                                           'unilgl' into each task's thresholds.json (others untouched)
+  eval_unilgl.py tables [--methods ...]                    three count forms on the six test sets beside the stored rows
+                                                           of ours and BEVPlace++, recall at 100% precision by the full
+                                                           sweep; data/work/demos/unilgl/tables.{json,md}, counts_b.json
+
+Count forms (as docs/map_null.md section 13.1, docs/eval_overlap.md, docs/baseline_scale.md section 5):
+  (a) papers' rule: queries with a map entry within R (5 m; MulRan loop closure 3 m); TP by place / by pose (answers on
+      positives, of them beyond R); R100 (a) = recall at 100% precision over the positives, right = within R.
+  (b) all queries: found (2 m, 5 deg) / near / wrong (beyond 15 m), control answers; R100 (b): right = found, false =
+      wrong place or control answer, over all own queries.
+  (c) queries whose scan overlap with the map is at least 20% (overlap.py): found / near / wrong among them, recall;
+      R100 (c) by the full sweep (overlap.py sweep: false answers over all queries).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+os.environ.setdefault('WORK_ROOT', '/home/leonard/git/ellipse-recog/data/work')
+os.environ.setdefault('KITTI_POSES', 'semantic')        # stage 1: the pose file of the stored runs
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+for sub in ('lidar_benchmarks', 'kitti_baselines', 'spires_baselines', 'baseline_scale'):
+    sys.path.insert(0, str(REPO / 'scripts' / sub))
+import data as Dm  # noqa: E402
+import eval_kitti as EK  # noqa: E402
+import kitti as K  # noqa: E402
+import lc as L  # noqa: E402
+import lc_eval as LE  # noqa: E402
+import xs as X  # noqa: E402
+import xs_eval as XE  # noqa: E402
+
+M = 'unilgl'
+OWN = Dm.OUT.parent / 'unilgl'
+FROZEN = REPO / 'configs' / 'lidar_benchmarks' / 'unilgl_frozen.json'
+SETS = ('kgl', 'klc', 'mlc', 'mxs', 'nclt', 'sejong')
+PLAIN = {'kgl': 'KITTI global localisation', 'klc': 'KITTI loop closure', 'mlc': 'MulRan loop closure',
+         'mxs': 'MulRan across sessions', 'nclt': 'NCLT', 'sejong': 'MulRan Sejong'}
+ROWS = {'ours_ufa': 'Ours, accumulation (final design)', 'ours_uf': 'Ours, single scan (final design)',
+        'bevplace': 'BEVPlace++', 'unilgl': 'UniLGL'}
+
+
+# ---- development runs of each task (the files of the stored layout) ------------------------------------------------
+def dev_runs(task, root=None):
+    """[(kind, scored rows, classes function)] of the development data of a task (scores not applied)."""
+    out = []
+    if task == 'kgl':
+        for s in K.DEV:
+            for kind in ('own', 'control'):
+                d = EK.load(M, s, kind)
+                if d is not None:
+                    out.append(('own' if kind == 'own' else 'control', EK.score_rows(d), EK.classes))
+        for s in K.NEG:
+            d = EK.load(M, s, 'neg')
+            if d is not None:
+                out.append(('control', EK.score_rows(d), EK.classes))
+    elif task in ('klc', 'mlc'):
+        D = Dm.dataset('kitti' if task == 'klc' else 'mulran')
+        r = L.out_root(D.name)
+        for s in LE.dev_seqs(D):
+            d = LE.load(r, M, s, 'lc', 'main')
+            if d is not None:
+                out.append(('own', LE.score_rows(D, d), LE.classes))
+            c = LE.control_run(D, r, M, s)
+            if c is not None:
+                out.append(('control', LE.score_rows(D, c, 'main'), LE.classes))
+    else:
+        D = Dm.dataset('mulran' if task == 'mxs' else 'nclt')
+        for _, s in XE.dev_pairs(D):
+            for kind in ('own', 'control'):
+                d = XE.load(X.out_root(D.name), M, s, kind)
+                if d is not None:
+                    out.append(('own' if kind == 'own' else 'control', XE.score_rows(D, d), LE.classes))
+    return out
+
+
+def with_score(d, field):
+    d = d.copy()
+    d['sc'] = pd.to_numeric(d[field], errors='coerce') if field in d else np.nan
+    d['acc'] = d['est'].notna() & d['sc'].notna()
+    return d
+
+
+def rule(runs, field):
+    """Stored rule (eval_kitti / lc_eval / xs_eval cmd_thresholds): threshold = the largest score of a wrong place
+    (beyond 15 m) or of a control / negative answer; accept above it. Found / near / wrong of the own queries."""
+    rs = [(k, with_score(d, field), cl) for k, d, cl in runs]
+    bad = pd.concat([d.loc[d['acc'] & ((k != 'own') | (d['te'] > LE.WRONG_M)), 'sc'] for k, d, _ in rs])
+    thr = float(bad.max()) if len(bad) else -np.inf
+    c = pd.concat([cl(d, thr) for k, d, cl in rs if k == 'own'])
+    ctl = sum(int((cl(d, thr) == 'wrong').sum()) for k, d, cl in rs if k != 'own')
+    return dict(threshold=thr, found=int((c == 'found').sum()), near=int((c == 'near').sum()),
+                wrong=int((c == 'wrong').sum()), control=ctl, queries=int(len(c)))
+
+
+def cmd_devscore(a):
+    res = {}
+    for task in ('kgl', 'klc', 'mlc', 'mxs', 'nclt'):
+        runs = dev_runs(task)
+        if not runs:
+            print(task, 'no development runs', flush=True)
+            continue
+        res[task] = {f: rule(runs, f) for f in ('inliers', 'sim')}
+        print(task, json.dumps(res[task]), flush=True)
+    tot = {f: sum(v[f]['found'] for v in res.values()) for f in ('inliers', 'sim')}
+    res['total_found'] = tot
+    res['choice'] = max(tot, key=lambda f: (tot[f], f == 'inliers'))
+    (OWN / 'devscore.json').write_text(json.dumps(res, indent=1))
+    print('total found', tot, 'choice', res['choice'], flush=True)
+
+
+def dev_files():
+    """The development files of UniLGL in the stored layout."""
+    fs = []
+    for s in K.DEV:
+        fs += [K.OUT / 'runs' / M / f'{s}_{k}.jsonl' for k in ('own', 'control')]
+    fs += [K.OUT / 'runs' / M / f'{s}_neg.jsonl' for s in K.NEG]
+    kit, mul, ncl = (Dm.dataset(n) for n in ('kitti', 'mulran', 'nclt'))
+    fs += [L.out_root('kitti') / 'runs' / M / f'{s}_lc_main.jsonl' for s in kit.DEV + kit.NEG]
+    fs += [L.out_root('kitti') / 'runs' / M / f'{s}_control_main.jsonl' for s in kit.DEV]
+    fs += [L.out_root('mulran') / 'runs' / M / f'{s}_lc_main.jsonl' for s in mul.LC_DEV]
+    fs += [X.out_root('mulran') / 'runs' / M / f'{s}_{k}.jsonl' for _, s in mul.XS_DEV for k in ('own', 'control')]
+    fs += [X.out_root('nclt') / 'runs' / M / f'{s}_{k}.jsonl' for s in ncl.DEV for k in ('own', 'control')]
+    return fs
+
+
+def cmd_rescore(a):
+    for f in dev_files():
+        if not f.exists():
+            print('missing', f, flush=True)
+            continue
+        rows = [json.loads(x) for x in f.read_text().splitlines() if x.strip()]
+        for r in rows:
+            r['score'] = r.get(a.field)
+        f.write_text(''.join(json.dumps(r) + '\n' for r in rows))
+        print(f'{f}: score = {a.field} ({len(rows)} rows)', flush=True)
+
+
+def cmd_thresholds(a):
+    """kgl: the rule of eval_kitti.cmd_thresholds on the SemanticKITTI development runs, only the key 'unilgl' of
+    kitti_baselines/sem/thresholds.json; klc, mlc: lc_eval thresholds; mxs, nclt: xs_eval thresholds (both update
+    only the listed method)."""
+    out = {}
+    runs = dev_runs('kgl')
+    if runs:
+        r = rule(runs, 'score')
+        old = json.loads(EK.THR.read_text()) if EK.THR.exists() else {}
+        old[M] = dict(threshold=r['threshold'], dev=f"{r['found']} / {r['near']} / {r['wrong']}",
+                      dev_queries=r['queries'], dev_control_neg_answers=r['control'])
+        EK.THR.write_text(json.dumps(old, indent=1))
+        out['kgl'] = old[M]
+    ns = argparse.Namespace(methods=M)
+    for data in ('kitti', 'mulran'):
+        LE.cmd_thresholds(argparse.Namespace(data=data, methods=M))
+        out['klc' if data == 'kitti' else 'mlc'] = json.loads(LE.thr_file(L.out_root(data)).read_text()).get(M)
+    for data in ('mulran', 'nclt'):
+        XE.cmd_thresholds(argparse.Namespace(data=data, methods=M))
+        out['mxs' if data == 'mulran' else 'nclt'] = json.loads(XE.thr_file(X.out_root(data)).read_text()).get(M)
+    _ = ns
+    (OWN / 'thresholds_unilgl.json').write_text(json.dumps(out, indent=1, default=float))
+    print(json.dumps(out, indent=1, default=float), flush=True)
+
+
+# ---- choice of the intensity factor ---------------------------------------------------------------------------------
+def cmd_choice(a):
+    """Top-1 answer without a threshold on the development queries of the choice runs: found (2 m, 5 deg), recall@1
+    at 5 m over the queries with a map entry within 5 m."""
+    res = {}
+    for root in a.root:
+        base = OWN / root
+        rows = []
+        for s in K.DEV:
+            p = base / K.OUT.relative_to(Dm.OUT.parent) / 'runs' / M / f'{s}_own.jsonl'
+            if p.exists():
+                d = EK.score_rows(pd.DataFrame([json.loads(x) for x in p.read_text().splitlines() if x.strip()]))
+                rows.append(('kitti', d))
+        p = base / X.out_root('mulran').relative_to(Dm.OUT.parent) / 'runs' / M / 'Riverside03_own.jsonl'
+        if p.exists():
+            d = XE.score_rows(Dm.dataset('mulran'), pd.DataFrame([json.loads(x) for x in p.read_text().splitlines()]))
+            d['pos'], d['r1'] = d['pos5'], d['r1_5']
+            rows.append(('mulran', d))
+        for data in ('kitti', 'mulran'):
+            ds = [d for k, d in rows if k == data]
+            if not ds:
+                continue
+            d = pd.concat(ds, ignore_index=True)
+            found = int((d['est'].notna() & (d['te'] <= 2.0) & (d['re'] <= 5.0)).sum())
+            res[f'{root}/{data}'] = dict(queries=int(len(d)), found_top1=found, positives=int(d['pos'].sum()),
+                                         recall1=round(100.0 * float(d.loc[d['pos'].astype(bool), 'r1'].mean()), 2))
+            print(root, data, res[f'{root}/{data}'], flush=True)
+    (OWN / 'choice.json').write_text(json.dumps(res, indent=1))
+
+
+# ---- test tables ------------------------------------------------------------------------------------------------------
+def frame(bench, m):
+    """Stored rows of a method on a test set with its decision (acc) and score (sc): the readers of the stored
+    tables (map_null.rule_frame for ours, u_test_eval.frames for the baselines, sejong_eval.frame for Sejong)."""
+    import map_null as MN
+    import u_test_eval as UT
+    if bench == 'sejong':
+        import sejong_eval as SE
+        d = SE.frame(m)
+        MN.set_mode('')
+        return d
+    if m == 'ours_uf':
+        d = MN.rule_frame(bench, 'ours_uf', 'final')
+    elif m == 'ours_ufa':
+        d = MN.rule_frame(bench, 'ours_ufa', 'final_accrw', 100)
+    else:
+        MN.set_mode('')
+        fs = UT.frames(bench, m)
+        d = pd.concat(fs, ignore_index=True) if fs else None
+    MN.set_mode('')
+    if d is not None:
+        d = d.copy()
+        d['seq'] = d['seq'].astype(str)
+        d['sc'] = pd.to_numeric(d['sc'], errors='coerce').fillna(-np.inf)
+    return d
+
+
+def overlap_form(bench, d, t=0.2):
+    """Form (c): overlap.cmd_table counts and overlap.cmd_sweep R100 at overlap t."""
+    import overlap as O
+    import u_test_eval as UT
+    files = sorted(O.OUT.glob(f'{bench}_*.parquet'))
+    if not files:
+        return None
+    ov = pd.concat([pd.read_parquet(f) for f in files], ignore_index=True)
+    ov['seq'] = ov['seq'].astype(str)
+    d = d.merge(ov[['seq', 'frame', 'ov_a']].drop_duplicates(['seq', 'frame']), on=['seq', 'frame'], how='left')
+    own, acc = d['own'].to_numpy(bool), d['acc'].to_numpy(bool)
+    te, re = d['te'].to_numpy(float), d['re'].to_numpy(float)
+    pose = (te <= 2.0) & (re <= 5.0)
+    ans = own & (d['ov_a'].fillna(0).to_numpy() >= t)
+    found = acc & ans & pose
+    wrong = acc & ans & (te > 15.0)
+    near = acc & ans & (te > 2.0) & (te <= 15.0) & ~found          # overlap.cmd_table: 2-15 m (not the rotation misses)
+    sc = np.where(np.isfinite(d['sc'].to_numpy(float)), d['sc'].to_numpy(float), -np.inf)
+    false = (own & (te > 15.0)) | ~own
+    return dict(counted=int(ans.sum()), found=int(found.sum()), near=int(near.sum()), wrong=int(wrong.sum()),
+                recall=round(100.0 * found.sum() / max(int(ans.sum()), 1), 1),
+                false_all=int((acc & false).sum()), r100=UT.r100(ans & pose, false, sc, int(ans.sum())))
+
+
+def cmd_tables(a):
+    import map_null as MN
+    res = {}
+    for bench in SETS:
+        for m in a.methods.split(','):
+            try:
+                d = frame(bench, m)
+            except Exception as e:                                       # noqa: BLE001  (no rows of a method)
+                print(bench, m, 'no rows:', type(e).__name__, str(e)[:100], flush=True)
+                continue
+            if d is None or not d['own'].any():
+                print(bench, m, 'no rows', flush=True)
+                continue
+            r = MN.test_table(d, d['acc'].to_numpy(bool), d['sc'].to_numpy(float))
+            r['c'] = overlap_form(bench, d)
+            w = pd.to_numeric(d.loc[d['own'], 'wall_s'], errors='coerce') if 'wall_s' in d else pd.Series(dtype=float)
+            r['ms_bulk_median'] = round(1e3 * float(w.median()), 1) if w.notna().any() else None
+            res[f'{bench}/{m}'] = r
+            print(bench, m, json.dumps(r), flush=True)
+    OWN.mkdir(parents=True, exist_ok=True)
+    tag = a.tag
+    (OWN / f'tables{tag}.json').write_text(json.dumps(res, indent=1, default=float))
+    (OWN / f'tables{tag}.md').write_text(markdown(res, a.methods.split(',')))
+    if M in a.methods.split(',') and all(f'{b}/{M}' in res for b in SETS):
+        cb = [[res[f'{b}/{M}']['b'][k] for k in ('found', 'near', 'wrong', 'control')] for b in SETS]
+        (OWN / 'counts_b.json').write_text(json.dumps(cb))
+    print((OWN / f'tables{tag}.md').read_text(), flush=True)
+
+
+def fmt(v):
+    return '-' if v is None else f'{v:,}' if isinstance(v, int) else f'{v}'
+
+
+def markdown(res, methods):
+    out = []
+    head = '| Method | ' + ' | '.join(PLAIN[b] for b in SETS) + ' |'
+    sep = '|---' * (len(SETS) + 1) + '|'
+    out += ['### Form (a), papers\' rule: TP by place / by pose (answers on positives, of them beyond R); R100 (a) %',
+            '', head, sep]
+    for m in methods:
+        cells = []
+        for b in SETS:
+            r = res.get(f'{b}/{m}')
+            cells.append('-' if r is None else f"{fmt(r['a']['place'])} / {fmt(r['a']['pose'])} ({fmt(r['a']['answers'])}, "
+                         f"{fmt(r['a']['wrong'])}); {r['r100_a']}")
+        out.append(f'| {ROWS.get(m, m)} | ' + ' | '.join(cells) + ' |')
+    out += ['', '### Form (b), all queries: found / near / wrong, c = control answers; R100 (b) %', '', head, sep]
+    for m in methods:
+        cells = []
+        for b in SETS:
+            r = res.get(f'{b}/{m}')
+            cells.append('-' if r is None else f"{fmt(r['b']['found'])} / {fmt(r['b']['near'])} / {fmt(r['b']['wrong'])}, "
+                         f"c {fmt(r['b']['control'])}; {r['r100_b']}")
+        out.append(f'| {ROWS.get(m, m)} | ' + ' | '.join(cells) + ' |')
+    out += ['', '### Form (c), scan overlap of at least 20%: found / near / wrong among the counted queries; recall %; '
+            'false answers over all queries; R100 by the full sweep %', '', head, sep]
+    for m in methods:
+        cells = []
+        for b in SETS:
+            r = res.get(f'{b}/{m}')
+            c = None if r is None else r.get('c')
+            cells.append('-' if c is None else f"{fmt(c['found'])} / {fmt(c['near'])} / {fmt(c['wrong'])}; {c['recall']}; "
+                         f"{fmt(c['false_all'])}; {c['r100']}")
+        out.append(f'| {ROWS.get(m, m)} | ' + ' | '.join(cells) + ' |')
+    return '\n'.join(out) + '\n'
+
+
+def cmd_freeze(a):
+    """configs/lidar_benchmarks/unilgl_frozen.json: the intensity factors (after ``choice``), then the score and the
+    thresholds of every task (after ``devscore``, ``rescore``, ``thresholds``); commit it before the first test run."""
+    import hashlib
+    import datetime
+    z = json.loads(FROZEN.read_text()) if FROZEN.exists() else {}
+    sys.path.insert(0, str(HERE))
+    import unilgl_adapter as UA
+    z.update(method=M, code=f'github.com/shenhm516/UniLGL@{UA.COMMIT}', checkpoint=UA.CKPT.name)
+    if UA.CKPT.exists():
+        z['checkpoint_md5'] = hashlib.md5(UA.CKPT.read_bytes()).hexdigest()
+    if a.intensity:
+        z['intensity'] = {k: float(v) for k, v in (kv.split('=') for kv in a.intensity.split(','))}
+    if a.score:
+        z['score'] = a.score
+    f = OWN / 'thresholds_unilgl.json'
+    if a.with_thresholds and f.exists():
+        z['thresholds'] = {k: (v or {}).get('threshold') for k, v in json.loads(f.read_text()).items()}
+    z['written'] = datetime.date.today().isoformat()
+    FROZEN.write_text(json.dumps(z, indent=1) + '\n')
+    print(FROZEN.read_text(), flush=True)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('cmd', choices=['choice', 'devscore', 'rescore', 'thresholds', 'tables', 'freeze'])
+    ap.add_argument('--intensity', default='', help='freeze: kitti=255,mulran=1,nclt=1')
+    ap.add_argument('--score', default='', help='freeze: inliers or sim')
+    ap.add_argument('--with-thresholds', action='store_true')
+    ap.add_argument('--root', action='append', default=[])
+    ap.add_argument('--field', default='inliers')
+    ap.add_argument('--methods', default='ours_ufa,ours_uf,bevplace,unilgl')
+    ap.add_argument('--tag', default='')
+    a = ap.parse_args()
+    {'choice': cmd_choice, 'devscore': cmd_devscore, 'rescore': cmd_rescore, 'thresholds': cmd_thresholds,
+     'tables': cmd_tables, 'freeze': cmd_freeze}[a.cmd](a)
+
+
+if __name__ == '__main__':
+    main()

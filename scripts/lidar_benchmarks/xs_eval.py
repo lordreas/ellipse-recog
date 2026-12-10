@@ -25,7 +25,7 @@ import data as Dm  # noqa: E402
 import xs as X  # noqa: E402
 from lc_eval import NAMES, classes, fnw, rot_deg, WRONG_M  # noqa: E402
 
-METHODS = ('ours', 'ours_scanner', 'bevplace', 'egonn', 'sc', 'std', 'btc', 'kiss_cpp', 'imlpr')
+METHODS = ('ours', 'ours_scanner', 'bevplace', 'egonn', 'sc', 'std', 'btc', 'kiss_cpp', 'imlpr', 'unilgl')
 NAMES = dict(NAMES, kiss_cpp='KISS-Matcher (C++)', ours='ours (objects, triples)')
 
 

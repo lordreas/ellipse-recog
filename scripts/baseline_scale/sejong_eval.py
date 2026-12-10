@@ -23,10 +23,11 @@ import data as Dm  # noqa: E402
 
 RUNS = Dm.OUT / 'mulran_xs' / 'runs'
 OUT = Dm.MAIN / 'data' / 'work' / 'demos' / 'baseline_scale' / 'sejong'
-METHODS = ('ours_uf', 'ours_ufa', 'bevplace', 'egonn', 'sc', 'std', 'btc', 'imlpr')
+METHODS = ('ours_uf', 'ours_ufa', 'bevplace', 'egonn', 'sc', 'std', 'btc', 'imlpr', 'unilgl')
 NAMES = {'ours_uf': 'Ours, single scan (final design)', 'ours_ufa': 'Ours, accumulation (final design)',
          'bevplace': 'BEVPlace++', 'egonn': 'EgoNN (released weights trained on MulRan Sejong)',
-         'sc': 'Scan Context', 'std': 'STD (key frames)', 'btc': 'BTC (key frames)', 'imlpr': 'ImLPR'}
+         'sc': 'Scan Context', 'std': 'STD (key frames)', 'btc': 'BTC (key frames)', 'imlpr': 'ImLPR',
+         'unilgl': 'UniLGL'}
 MODE = {'ours_uf': ('final', 20), 'ours_ufa': ('final_accrw', 100)}
 
 
@@ -93,7 +94,10 @@ def frame(m):
     import xs as X
     import xs_eval as XE
     spec = dict(data='mulran', kind='xs', seqs=['Sejong02'], maps={'Sejong02': 'Sejong01'})
-    d = O.generic_rows(spec, m)
+    try:
+        d = O.generic_rows(spec, m)
+    except FileNotFoundError:                       # no run of this method on Sejong (UniLGL before its test runs)
+        return None
     if not d['own'].any():
         return None
     D = Dm.dataset('mulran')
@@ -190,7 +194,7 @@ def main():
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     ms = list(labels)
-    nr = (len(ms) + 2) // 3                          # 2 rows for six methods, 3 with ImLPR
+    nr = max(2, -(-len(ms) // 3))                   # 2 rows for six methods; 3 with ImLPR and UniLGL
     fig, axs = plt.subplots(nr, 3, figsize=(9.6, 3.7 * nr), sharex=True, sharey=True)
     cols = ['tab:green', 'tab:orange', 'tab:red', 'lightgray']
     names = ['found', 'near', 'wrong', 'no answer']

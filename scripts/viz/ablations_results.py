@@ -46,6 +46,12 @@ ROWS = {
 }
 
 
+_UNILGL = Path('/home/leonard/git/ellipse-recog/data/work/demos/unilgl/counts_b.json')    # docs/baseline_unilgl.md
+if _UNILGL.exists():                 # UniLGL: (found, near, wrong, control) per set, written by scripts/unilgl/eval_unilgl.py
+    import json
+    ROWS['unilgl'] = ('UniLGL', 'tab:cyan', [None if x is None else tuple(x) for x in json.loads(_UNILGL.read_text())])
+
+
 def table():
     """Rows of the false-answer table: false answers per set, total, given answers, share (%)."""
     out = []

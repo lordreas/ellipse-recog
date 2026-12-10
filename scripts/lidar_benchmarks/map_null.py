@@ -1430,7 +1430,7 @@ def cmd_final(a):
                                              lost=int(sum(B[k] and not A[k] for k in common)),
                                              U_found=int(sum(B[k] for k in common)), final_found=int(sum(A[k] for k in common)))
         set_mode('')
-        for m in ('bevplace', 'egonn', 'sc', 'std', 'btc', 'imlpr', 'ours_u'):
+        for m in ('bevplace', 'egonn', 'sc', 'std', 'btc', 'imlpr', 'ours_u', 'unilgl'):
             try:
                 res[f'{bench}/{m}'] = UT.table(bench, m)
             except Exception as e:                       # noqa: BLE001

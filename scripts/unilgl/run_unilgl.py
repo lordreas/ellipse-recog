@@ -1,0 +1,592 @@
+"""UniLGL runs on the LiDAR test sets of the paper, with the protocol of the stored baselines (docs/baseline_unilgl.md).
+Runs in the environment data/work/envs/unilgl/venv; writes per-query rows in the layout of the stored runs, method name
+``unilgl``, so the readers of the stored baselines read them.
+
+  run_unilgl.py desc --data D --seq S                          descriptor table of a map sequence (resumable pieces)
+  run_unilgl.py run  --task T --seq S [--kind K] [--map M] [--tag X] [--qstride k] [--chunk i/n]
+  run_unilgl.py merge --task T --seq S [--kind K] [--tag X] --chunks n
+  run_unilgl.py plan --phase choice|dev|test                    one job per line (scripts/unilgl/chain.sh runs them)
+  run_unilgl.py time --set kitti|nclt|mulran [--n 400] [--reps 3]   full chain per query (exclusive GPU lock)
+  run_unilgl.py check                                           readers, LAZ emulation, a few queries (no output)
+  run_unilgl.py size [--n 200]                                  stored map bytes per entry and per km (processor)
+
+Tasks and their stored runners (the same queries, map entries, exclusion, control maps and row fields):
+  kgl  KITTI global localisation, stage 1 (scripts/kitti_baselines/run_kitti.py; SemanticKITTI poses, KITTI_POSES =
+       semantic): queries kitti.query_frames(S), map = the map frames of S (own), of kitti.CONTROL[S] (control) or of
+       kitti.NEG_MAP (neg); rows OUT/kitti_baselines/sem/runs/unilgl/<S>_<kind>.jsonl, 25 ranked map frames.
+  klc  KITTI loop closure, part A (lc.py run_table): every frame queries the frames j < i - 100 of its own sequence
+       (lc) or every 10th frame queries all frames of data.Kitti.CONTROL[S] (control); rows
+       OUT/lidar_benchmarks/kitti_lc/runs/unilgl/<S>_<kind>_main.jsonl.
+  mlc  MulRan loop closure, part B (lc.py run_table): queries and entries one per 1 m; entries older than 90 s;
+       rows mulran_lc/runs/unilgl/<S>_lc_main.jsonl.
+  xs   multi-session (xs.py): MulRan (--data mulran --map M; control: every 10th query against D.control_map) and
+       NCLT (map 2012-01-15; control: every 10th query against all frames of KITTI 00); MulRan Sejong (map Sejong01;
+       control Sejong02 against DCC01; every 10th DCC02 query against Sejong01 with --tag _ctlSejong01 --qstride 10);
+       rows <data>_xs/runs/unilgl/<qseq>_<own|control><tag>.jsonl.
+Ground truth: map poses only (the pose of an entry); the evaluators read the rest.
+
+Scale of the intensity per sensor and the score: configs/lidar_benchmarks/unilgl_frozen.json (after the development
+choice); before it the options --iscale and --score. ``--dry``: random weights, outputs under
+data/work/demos/unilgl/dry/ (a test of the pipeline; no result of the method).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+os.environ.setdefault('KITTI_POSES', 'semantic')        # stage 1: SemanticKITTI poses (docs/kitti_baselines.md 2R)
+import numpy as np  # noqa: E402
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+for sub in ('lidar_benchmarks', 'kitti_baselines'):
+    sys.path.insert(0, str(REPO / 'scripts' / sub))
+sys.path.insert(0, str(HERE))
+import data as Dm  # noqa: E402
+import kitti as K  # noqa: E402
+import lc as L  # noqa: E402
+import xs as X  # noqa: E402
+import readers as RD  # noqa: E402
+import unilgl_adapter as UA  # noqa: E402
+
+METHOD = 'unilgl'
+WORK = Dm.MAIN / 'data' / 'work' / 'demos'
+OWN = WORK / 'unilgl'
+FROZEN = REPO / 'configs' / 'lidar_benchmarks' / 'unilgl_frozen.json'
+N_CAND_KGL = 25                       # run_kitti.N_CAND
+PIECE = 6000                          # descriptor entries per process (one GPU-lock hold of a few minutes)
+
+
+def frozen() -> dict:
+    return json.loads(FROZEN.read_text()) if FROZEN.exists() else {}
+
+
+def opts_scale(a) -> dict:
+    s = dict(frozen().get('intensity', {}))
+    for kv in (a.iscale or '').split(','):
+        if kv:
+            k, v = kv.split('=')
+            s[k] = float(v)
+    return s
+
+
+def score_field(a) -> str:
+    return a.score or frozen().get('score') or 'inliers'
+
+
+def weights(a) -> str:
+    return 'random' if a.dry else 'release'
+
+
+def redirect(p: Path, a) -> Path:
+    """Dry runs and choice runs write under data/work/demos/unilgl/{dry,choice_<tag>}/ in the same layout."""
+    if a.dry or a.root:
+        return OWN / (a.root or 'dry') / p.relative_to(WORK)
+    return p
+
+
+# ---- map entries and descriptor tables ----------------------------------------------------------------------------
+def entries(D, seq) -> np.ndarray:
+    """Map entries of a sequence: KITTI every frame (the tables of lc.py / run_kitti.py), MulRan and NCLT one per 1 m."""
+    return np.arange(D.n(seq)) if D.name == 'kitti' else np.asarray(D.sampled(seq), int)
+
+
+def table_path(a, data, seq, scale) -> Path:
+    return OWN / 'desc' / weights(a) / f'{data}_{seq}_s{scale:g}.npz'
+
+
+def cmd_desc(a):
+    """Global descriptors of every entry of a map sequence; pieces of PIECE entries per call (exit 3: more to do)."""
+    D = Dm.dataset(a.data)
+    sc = opts_scale(a)[a.data]
+    f = table_path(a, a.data, a.seq, sc)
+    if f.exists():
+        print(f'{f} exists', flush=True)
+        return
+    ent = entries(D, a.seq)
+    parts = f.parent / f'{f.stem}.parts'
+    parts.mkdir(parents=True, exist_ok=True)
+    m = UA.UniLGL(sc, weights(a))
+    UA.load_network(weights(a))
+    t_end = time.perf_counter() + a.budget
+    for k in range(0, len(ent), PIECE):
+        pf = parts / f'{k:07d}.npz'
+        if pf.exists():
+            continue
+        if time.perf_counter() > t_end:
+            print(f'{f.name}: piece {k} left for the next call', flush=True)
+            sys.exit(3)
+        fr = ent[k:k + PIECE]
+        t0 = time.perf_counter()
+        G = m.embed((RD.scan4(D, a.seq, i) for i in fr))
+        np.savez(pf, G=G, frames=fr, s=time.perf_counter() - t0)
+        print(f'{f.name}: entries {k}-{k + len(fr) - 1} in {time.perf_counter() - t0:.0f} s', flush=True)
+    ps = sorted(parts.glob('*.npz'))
+    z = [np.load(p) for p in ps]
+    G = np.concatenate([x['G'] for x in z])
+    fr = np.concatenate([x['frames'] for x in z])
+    assert np.array_equal(fr, ent), 'pieces do not cover the entries'
+    np.savez(f, G=G.astype(np.float32), frames=fr, build_s=float(sum(float(x['s']) for x in z)), scale=sc,
+             weights=weights(a), entries=len(fr))
+    for p in ps:
+        p.unlink()
+    parts.rmdir()
+    print(f'{f}: {len(fr)} entries', flush=True)
+
+
+def load_table(a, data, seq):
+    D = Dm.dataset(data)
+    sc = opts_scale(a)[data]
+    f = table_path(a, data, seq, sc)
+    if not f.exists():
+        raise FileNotFoundError(f'{f}: run desc --data {data} --seq {seq} first')
+    z = np.load(f)
+    return D, z['G'], z['frames'], sc
+
+
+# ---- query runs ------------------------------------------------------------------------------------------------------
+def spec(a):
+    """(output file, query data set, query frames, map data set, map sequence, n_map rule, row builder, log_top)."""
+    D = Dm.dataset('kitti' if a.task in ('kgl', 'klc') else 'mulran' if a.task == 'mlc' else a.data)
+    if a.task == 'kgl':
+        mseq = a.seq if a.kind == 'own' else K.CONTROL[a.seq] if a.kind == 'control' else K.NEG_MAP
+        out = K.OUT / 'runs' / METHOD / f'{a.seq}_{a.kind}{a.tag}.jsonl'
+        q = K.query_frames(a.seq)
+        return out, D, q, 'kitti', mseq, (lambda i: int(K.split(mseq))), 'kgl', N_CAND_KGL
+    if a.task == 'klc':
+        mseq = a.seq if a.kind == 'lc' else D.CONTROL[a.seq]
+        out = L.out_root('kitti') / 'runs' / METHOD / f'{a.seq}_{a.kind}_main.jsonl'
+        q = np.arange(D.n(a.seq)) if a.kind == 'lc' else np.arange(0, D.n(a.seq), 10)
+        nm = D.n(mseq)
+        rule = (lambda i: max(0, int(i) - L.EXCL['main'])) if a.kind == 'lc' else (lambda i: nm)
+        return out, D, q, 'kitti', mseq, rule, 'lc', L.N_CAND
+    if a.task == 'mlc':
+        out = L.out_root('mulran') / 'runs' / METHOD / f'{a.seq}_lc_main.jsonl'
+        ent = D.sampled(a.seq)
+        t = D.times(a.seq)
+        te = t[ent]
+        return out, D, ent, 'mulran', a.seq, (lambda i: int(np.searchsorted(te, t[i] - L.EXCL_S, 'left'))), 'lc', L.N_CAND
+    if a.task == 'xs':
+        kind = 'control' if a.kind == 'control' else 'own'
+        if kind == 'control':
+            mdata, mseq = X.control_map(D, a.seq)
+        else:
+            mdata, mseq = a.data, a.map or D.MAP
+        out = X.out_root(a.data) / 'runs' / METHOD / f'{a.seq}_{kind}{a.tag}.jsonl'
+        q = D.sampled(a.seq)
+        if kind == 'control':
+            q = q[::10]
+        elif a.qstride > 1:
+            q = q[::a.qstride]
+        nm = len(entries(Dm.dataset(mdata), mseq))
+        return out, D, q, mdata, mseq, (lambda i: nm), 'xs', L.N_CAND
+    raise ValueError(a.task)
+
+
+def make_row(kindrow, a, D, mdata, mseq, frame, r, wall, n, ent, t_load):
+    T = r.pop('T', None)
+    cand = [int(ent[c]) for c in (r.pop('cand', None) or [])]
+    r['score'] = r.get(score_field(a))
+    est = None if T is None else [float(v) for v in np.asarray(T).ravel()]
+    if kindrow == 'kgl':
+        return dict(method=METHOD, seq=a.seq, kind=a.kind, map=mseq, frame=int(frame), status=r.pop('status', 'ok'),
+                    est=est, cand=cand[:N_CAND_KGL], wall_s=wall, map_load_s=t_load, **r)
+    if kindrow == 'lc':
+        ns = SimpleNamespace(method=METHOD, data=D.name, seq=a.seq, kind=a.kind if a.task == 'klc' else 'lc', rule='main')
+        return L._row(ns, mseq, int(frame), dict(r, T=T, cand=cand), wall, n_map=int(n))
+    ns = SimpleNamespace(method=METHOD, data=a.data)
+    kind = 'control' if a.kind == 'control' else 'own'
+    return X.Row(ns, a.seq, mdata, mseq, kind)(frame, dict(r, T=T, cand=cand), wall, map_load_s=t_load,
+                                               map_entries=len(ent))
+
+
+def cmd_run(a):
+    out, D, q, mdata, mseq, nrule, kindrow, log_top = spec(a)
+    out = redirect(out, a)
+    ci, cn = (int(v) for v in a.chunk.split('/')) if a.chunk else (0, 1)
+    part = out.parent / 'parts' / f'{out.stem}.part{ci}of{cn}.jsonl' if cn > 1 else out
+    if out.exists() or part.exists():
+        print(f'{part} exists', flush=True)
+        return
+    q = np.array_split(np.asarray(q), cn)[ci]
+    if a.limit:
+        q = q[np.linspace(0, len(q) - 1, min(a.limit, len(q))).astype(int)]
+    DM, G, ent, msc = load_table(a, mdata, mseq)
+    PM = DM.poses(mseq)[ent]
+    qsc = opts_scale(a)[D.name]
+    m = UA.UniLGL(qsc, weights(a), log_top=log_top, entry_scale=msc)
+    t0 = time.perf_counter()
+    m.load(G, PM, lambda c: RD.scan4(DM, mseq, ent[c]))
+    t_load = time.perf_counter() - t0
+    load0 = os.getloadavg()
+    rows, t_run = [], time.perf_counter()
+    import torch
+    torch.cuda.reset_peak_memory_stats()
+    for k, i in enumerate(q):
+        p = RD.scan4(D, a.seq, int(i))
+        n = nrule(int(i))
+        t1 = time.perf_counter()
+        try:
+            r = m.query(p, n)
+            r['status'] = 'ok'
+        except Exception as e:                                          # recorded per query
+            r = dict(T=None, cand=[], sim=None, inliers=None, status='error', error=f'{type(e).__name__}: {e}'[-300:])
+        wall = time.perf_counter() - t1
+        if kindrow != 'kgl':
+            r.pop('status', None)
+        rows.append(make_row(kindrow, a, D, mdata, mseq, i, r, wall, n, ent, t_load))
+        if (k + 1) % 500 == 0:
+            print(f'{k + 1} / {len(q)} queries, {time.perf_counter() - t_run:.0f} s', flush=True)
+    meta = dict(load_start=load0, load_end=os.getloadavg(), queries=len(rows), run_s=time.perf_counter() - t_run,
+                gpu_peak_gb=torch.cuda.max_memory_allocated() / 1e9, chunk=a.chunk, weights=weights(a),
+                intensity=dict(query=qsc, map=msc), score=score_field(a), map=f'{mdata}/{mseq}', entries=int(len(ent)))
+    part.parent.mkdir(parents=True, exist_ok=True)
+    with open(part, 'w') as f:
+        for row in rows:
+            f.write(json.dumps(row, default=L._js) + '\n')
+    part.with_suffix('.meta.json').write_text(json.dumps(meta))
+    ans = sum(r['est'] is not None for r in rows)
+    print(f'{part.name}: {len(rows)} queries, {ans} answers, median {1e3 * np.median([r["wall_s"] for r in rows]):.1f} ms, '
+          f'GPU peak {meta["gpu_peak_gb"]:.2f} GB', flush=True)
+
+
+def cmd_merge(a):
+    out = redirect(spec(a)[0], a)
+    if out.exists():
+        print(f'{out} exists', flush=True)
+        return
+    parts = [out.parent / 'parts' / f'{out.stem}.part{i}of{a.chunks}.jsonl' for i in range(a.chunks)]
+    miss = [p.name for p in parts if not p.exists()]
+    if miss:
+        raise SystemExit(f'missing parts: {miss}')
+    metas = [json.loads(p.with_suffix('.meta.json').read_text()) for p in parts]
+    with open(out, 'w') as f:
+        for p in parts:
+            f.write(p.read_text())
+    meta = dict(metas[0], load_end=metas[-1]['load_end'], queries=sum(m['queries'] for m in metas),
+                run_s=sum(m['run_s'] for m in metas), gpu_peak_gb=max(m['gpu_peak_gb'] for m in metas),
+                chunk=None, chunks=a.chunks)
+    out.with_suffix('.meta.json').write_text(json.dumps(meta))
+    for p in parts:
+        p.unlink()
+        p.with_suffix('.meta.json').unlink()
+    print(f'{out}: {meta["queries"]} rows from {a.chunks} parts', flush=True)
+
+
+# ---- job plans -------------------------------------------------------------------------------------------------------
+CHUNK_Q = 3000                      # queries per GPU-lock hold (about 0.1 s each: 5-6 minutes)
+
+
+def plan_jobs(phase: str) -> list[str]:
+    """One job per line: 'desc ...' or 'run ...' / 'merge ...' (arguments of this script)."""
+    kit, mul, ncl = Dm.dataset('kitti'), Dm.dataset('mulran'), Dm.dataset('nclt')
+    jobs, tables = [], []
+
+    def table(data, seq):
+        if (data, seq) not in tables:
+            tables.append((data, seq))
+            jobs.append(f'desc --data {data} --seq {seq}')
+
+    def queries(args):
+        a = parser().parse_args(['run'] + args.split())
+        return len(spec(a)[2])
+
+    def run(args):
+        n = max(1, -(-queries(args) // CHUNK_Q))
+        if n == 1:
+            jobs.append(f'run {args}')
+        else:
+            jobs.extend(f'run {args} --chunk {i}/{n}' for i in range(n))
+            jobs.append(f'merge {args} --chunks {n}')
+    if phase == 'dry':                         # every task form once on development data (with --dry --limit N)
+        for s in ('07', '09', '13'):
+            table('kitti', s)
+        run('--task kgl --seq 07 --kind own')
+        run('--task kgl --seq 07 --kind control')
+        run('--task kgl --seq 03 --kind neg')
+        run('--task klc --seq 07 --kind lc')
+        run('--task klc --seq 07 --kind control')
+        for s in ('Riverside03', 'Riverside01', 'DCC01'):
+            table('mulran', s)
+        run('--task mlc --seq Riverside03')
+        run('--task xs --data mulran --map Riverside01 --seq Riverside03')
+        run('--task xs --data mulran --seq Riverside03 --kind control')
+        table('nclt', ncl.MAP)
+        table('kitti', '00')
+        run('--task xs --data nclt --seq 2012-05-26')
+        run('--task xs --data nclt --seq 2012-05-26 --kind control')
+        return jobs
+    if phase == 'choice':                      # intensity factor per sensor (development data only)
+        for s in K.DEV:
+            table('kitti', s)
+        for s in K.DEV:
+            run(f'--task kgl --seq {s} --kind own')
+        table('mulran', 'Riverside01')
+        run('--task xs --data mulran --map Riverside01 --seq Riverside03')
+        return jobs
+    if phase == 'dev':
+        for s in K.DEV + K.NEG:
+            table('kitti', s)
+        for s in K.DEV:
+            run(f'--task kgl --seq {s} --kind own')
+            run(f'--task kgl --seq {s} --kind control')
+        for s in K.NEG:
+            run(f'--task kgl --seq {s} --kind neg')
+        for s in kit.DEV + kit.NEG:
+            run(f'--task klc --seq {s} --kind lc')
+        for s in kit.DEV:
+            run(f'--task klc --seq {s} --kind control')
+        for s in mul.LC_DEV:
+            table('mulran', s)
+            run(f'--task mlc --seq {s}')
+        table('mulran', 'DCC01')
+        for mseq, s in mul.XS_DEV:
+            table('mulran', mseq)
+            run(f'--task xs --data mulran --map {mseq} --seq {s}')
+        for s in mul.LC_DEV:
+            run(f'--task xs --data mulran --seq {s} --kind control')
+        table('nclt', ncl.MAP)
+        table('kitti', '00')
+        for s in ncl.DEV:
+            run(f'--task xs --data nclt --seq {s}')
+            run(f'--task xs --data nclt --seq {s} --kind control')
+        return jobs
+    if phase == 'test':
+        for s in kit.TEST:
+            table('kitti', s)
+        for s in K.TEST:
+            run(f'--task kgl --seq {s} --kind own')
+            run(f'--task kgl --seq {s} --kind control')
+        for s in kit.TEST:
+            run(f'--task klc --seq {s} --kind lc')
+            run(f'--task klc --seq {s} --kind control')
+        for s in mul.LC_TEST:
+            table('mulran', s)
+            run(f'--task mlc --seq {s}')
+        for s in ('DCC01', 'Riverside01'):
+            table('mulran', s)
+        for mseq, s in mul.XS_TEST:
+            run(f'--task xs --data mulran --map {mseq} --seq {s}')
+        for s in ('KAIST01', 'KAIST02', 'KAIST03', 'DCC02', 'DCC03', 'Riverside02'):
+            run(f'--task xs --data mulran --seq {s} --kind control')
+        table('nclt', ncl.MAP)
+        for s in ncl.TEST:
+            run(f'--task xs --data nclt --seq {s}')
+            run(f'--task xs --data nclt --seq {s} --kind control')
+        table('mulran', 'Sejong01')
+        run('--task xs --data mulran --map Sejong01 --seq Sejong02')
+        run('--task xs --data mulran --seq Sejong02 --kind control')
+        run('--task xs --data mulran --map Sejong01 --seq DCC02 --tag _ctlSejong01 --qstride 10')
+        return jobs
+    raise ValueError(phase)
+
+
+def cmd_plan(a):
+    for j in plan_jobs(a.phase):
+        print(j)
+
+
+# ---- full chain per query (run time) ---------------------------------------------------------------------------------
+TIME_SETS = {    # the development sets of docs/runtime_cuda.md section 10.5 (scripts/runtime/chain.py)
+    'kitti': dict(data='kitti', qseq='13', mseq='13'),
+    'nclt': dict(data='nclt', qseq='2012-05-26', mseq='2012-01-15'),
+    'mulran': dict(data='mulran', qseq='Riverside03', mseq='Riverside01'),
+}
+
+
+def laz_bytes(cloud: np.ndarray) -> int:
+    """Bytes of the authors' stored cloud (laz_utils.save_pcd_laz to a .laz stream)."""
+    import io
+    import laspy
+    h = laspy.LasHeader(point_format=3, version='1.2')
+    h.scales = np.array([UA.LAZ_SCALE] * 3)
+    h.offsets = np.min(cloud[:, :3], axis=0)
+    las = laspy.LasData(h)
+    las.x, las.y, las.z = cloud[:, 0], cloud[:, 1], cloud[:, 2]
+    las.intensity = cloud[:, 3].astype(np.uint16)
+    buf = io.BytesIO()
+    las.write(buf, do_compress=True)
+    return len(buf.getvalue())
+
+
+def cmd_time(a):
+    """Full chain per query from the raw scan in host memory to the answer: images (processor), network of the query
+    (GPU), retrieval (GPU), the first candidate's stored images and cloud (host memory), network of the candidate,
+    matching (GPU), 3-D matches and GNC-TLS (processor). One warm-up and ``reps`` timed runs per query, the median per
+    query. Stored map form of the candidates: made before the timed pass (not timed; it is the map)."""
+    import torch
+    s = TIME_SETS[a.set]
+    D = Dm.dataset(s['data'])
+    if s['data'] == 'kitti':
+        q = K.query_frames(s['qseq'])
+        nmap = int(K.split(s['mseq']))
+    else:
+        q = D.sampled(s['qseq'])
+        nmap = None
+    q = q[np.linspace(0, len(q) - 1, min(a.n, len(q))).astype(int)]
+    _, G, ent, msc = load_table(a, s['data'], s['mseq'])
+    if nmap is not None:
+        G, ent = G[:nmap], ent[:nmap]
+    PM = D.poses(s['mseq'])[ent]
+    sc = opts_scale(a)[s['data']]
+    scans = {int(i): RD.scan4(D, s['qseq'], int(i)) for i in q}          # raw scans in host memory (not timed)
+    store = {}
+    m = UA.UniLGL(sc, weights(a))
+    m.load(G, PM, None, lambda c: store[c])
+    # stored map form of every entry a query retrieves (pre-pass: retrieval only)
+    for i in q:
+        x = UA.net_input(UA.prep(m.scaled(scans[int(i)]))[0][None])
+        g, _ = UA.describe(x, weights(a))
+        c = int(torch.argmax(m.G @ g[0]))
+        if c not in store:
+            store[c] = UA.prep(m.scaled(RD.scan4(D, s['mseq'], int(ent[c]))))
+    sample = sorted(store)[:200]
+    size = dict(descriptor=4 * G.shape[1], images=int(store[sample[0]][0].nbytes),
+                cloud_laz_mean=float(np.mean([laz_bytes(store[c][1]) for c in sample])),
+                cloud_points_mean=float(np.mean([len(store[c][1]) for c in sample])), sample=len(sample))
+    torch.cuda.synchronize()
+    torch.cuda.reset_peak_memory_stats()
+    rows = []
+    t_run = time.perf_counter()
+    for i in q:
+        ts = []
+        for rep in range(a.reps + 1):
+            torch.cuda.synchronize()
+            r = m.query(scans[int(i)])
+            if rep or not a.reps:
+                ts.append(r['t'])
+        T = r['T']
+        rows.append(dict(frame=int(i), est=None if T is None else [float(v) for v in np.asarray(T).ravel()],
+                         sim=r['sim'], inliers=r['inliers'],
+                         t={k: float(np.median([x[k] for x in ts])) for k in ts[0]}))
+    path = (OWN / 'runtime' / f'{a.set}{a.tag}.jsonl') if not a.dry else (OWN / 'dry' / 'runtime' / f'{a.set}{a.tag}.jsonl')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, 'w') as f:
+        for r in rows:
+            f.write(json.dumps(r) + '\n')
+    st = {k: (round(1e3 * float(np.median([r['t'][k] for r in rows])), 2),
+              round(1e3 * float(np.quantile([r['t'][k] for r in rows], .9)), 2)) for k in rows[0]['t']}
+    km = float(np.sum(np.linalg.norm(np.diff(PM[:, :3, 3], axis=0), axis=1))) / 1e3
+    meta = dict(set=a.set, queries=len(rows), reps=a.reps, entries=int(len(ent)), map_km=km,
+                gpu_peak_gb=torch.cuda.max_memory_allocated() / 1e9, gpu=gpu_state(), load=os.getloadavg(),
+                run_s=time.perf_counter() - t_run, ms_median_p90=st, size=size, weights=weights(a), intensity=sc)
+    path.with_suffix('.meta.json').write_text(json.dumps(meta, indent=1))
+    print(json.dumps(meta, indent=1), flush=True)
+
+
+def cmd_size(a):
+    """Stored map per entry in the authors' form (processor only, no weights needed): global descriptor (384 float32),
+    the two top-view images (uint8) and the 0.1 m cloud as a LAZ stream (laz_utils.save_pcd_laz); n entries evenly
+    spread over the map of each timing set; entries per km of map path."""
+    out = {}
+    for name, s in TIME_SETS.items():
+        D = Dm.dataset(s['data'])
+        ent = np.arange(int(K.split(s['mseq']))) if s['data'] == 'kitti' else entries(D, s['mseq'])
+        P = D.poses(s['mseq'])[ent]
+        km = float(np.sum(np.linalg.norm(np.diff(P[:, :3, 3], axis=0), axis=1))) / 1e3
+        sc = opts_scale(a)[s['data']]
+        pick = ent[np.linspace(0, len(ent) - 1, min(a.n, len(ent))).astype(int)]
+        laz, npts = [], []
+        for i in pick:
+            p = RD.scan4(D, s['mseq'], int(i))
+            p[:, 3] *= sc
+            imgs, cloud = UA.prep(p)
+            laz.append(laz_bytes(cloud))
+            npts.append(len(cloud))
+        per = 1536 + 2 * 201 * 201 + float(np.mean(laz))
+        out[name] = dict(map=f"{s['data']}/{s['mseq']}", entries=int(len(ent)), map_km=round(km, 3),
+                         entries_per_km=round(len(ent) / km, 1), sample=int(len(pick)), descriptor_bytes=1536,
+                         images_bytes=2 * 201 * 201, cloud_laz_bytes_mean=round(float(np.mean(laz))),
+                         cloud_points_mean=round(float(np.mean(npts))), bytes_per_entry=round(per),
+                         mb_per_km=round(per * len(ent) / km / 1e6, 1),
+                         descriptor_only_mb_per_km=round(1536 * len(ent) / km / 1e6, 3))
+        print(name, out[name], flush=True)
+    f = OWN / 'map_size.json'
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(out, indent=1))
+
+
+def gpu_state():
+    import subprocess
+    try:
+        out = subprocess.run(['nvidia-smi', '--query-compute-apps=pid,process_name,used_memory', '--format=csv,noheader'],
+                             capture_output=True, text=True, timeout=10).stdout.strip().splitlines()
+        util = subprocess.run(['nvidia-smi', '--query-gpu=utilization.gpu', '--format=csv,noheader'],
+                              capture_output=True, text=True, timeout=10).stdout.strip()
+    except Exception as e:                                                  # noqa: BLE001
+        return dict(error=str(e))
+    return dict(util=util, others=[x for x in out if not x.startswith(str(os.getpid()) + ',')])
+
+
+# ---- checks ----------------------------------------------------------------------------------------------------------
+def cmd_check(a):
+    """Readers against data.py; LAZ emulation against laspy; the top-view images of one scan."""
+    import io
+    import laspy
+    print('readers (x, y, z equal to D.scan):', RD.check(), flush=True)
+    D = Dm.dataset('kitti')
+    p = RD.scan4(D, '13', 100)
+    p[:, 3] *= 255.0
+    pts = UA.crop(p)
+    from pcd_utils import voxel_filter
+    ds = np.ascontiguousarray(voxel_filter(pts, UA.PCD_VOXEL), np.float32)
+    h = laspy.LasHeader(point_format=3, version='1.2')
+    h.scales = np.array([UA.LAZ_SCALE] * 3)
+    h.offsets = np.min(ds[:, :3], axis=0)
+    las = laspy.LasData(h)
+    las.x, las.y, las.z = ds[:, 0], ds[:, 1], ds[:, 2]
+    las.intensity = ds[:, 3].astype(np.uint16)
+    buf = io.BytesIO()
+    las.write(buf, do_compress=True)
+    nbytes = len(buf.getvalue())
+    buf.seek(0)
+    r = laspy.read(buf)
+    ref = np.column_stack((np.vstack((r.x, r.y, r.z)).T.astype(np.float32), r.intensity.astype(np.float32)))
+    emu = UA.laz_roundtrip(ds)
+    print(f'LAZ emulation: {len(ds)} points, equal to laspy {np.array_equal(ref, emu)}, max diff '
+          f'{np.abs(ref - emu).max():.2e}, LAZ bytes {nbytes}', flush=True)
+    imgs, cloud = UA.prep(p)
+    print(f'images {imgs.shape} {imgs.dtype}: count image pixels > 0 {(imgs[0] > 0).sum()}, intensity image pixels > 0 '
+          f'{(imgs[1] > 0).sum()}; cloud {cloud.shape}', flush=True)
+
+
+def parser():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('cmd', choices=['desc', 'run', 'merge', 'plan', 'time', 'check', 'size'])
+    ap.add_argument('--task', default='')
+    ap.add_argument('--data', default='kitti')
+    ap.add_argument('--seq', default='')
+    ap.add_argument('--kind', default='own')
+    ap.add_argument('--map', default='')
+    ap.add_argument('--tag', default='')
+    ap.add_argument('--qstride', type=int, default=1)
+    ap.add_argument('--chunk', default='')
+    ap.add_argument('--chunks', type=int, default=1)
+    ap.add_argument('--limit', type=int, default=0, help='evenly spread queries of the chunk (dry runs)')
+    ap.add_argument('--phase', default='dev')
+    ap.add_argument('--set', default='kitti')
+    ap.add_argument('--n', type=int, default=400)
+    ap.add_argument('--reps', type=int, default=3)
+    ap.add_argument('--budget', type=float, default=600.0, help='desc: seconds per call before a new piece starts')
+    ap.add_argument('--iscale', default='', help='intensity factor per data set, e.g. kitti=255,mulran=1,nclt=1')
+    ap.add_argument('--score', default='', help='score field before the freeze: inliers or sim')
+    ap.add_argument('--dry', action='store_true', help='random weights, outputs under data/work/demos/unilgl/dry')
+    ap.add_argument('--root', default='', help='outputs under data/work/demos/unilgl/<root> (choice runs)')
+    return ap
+
+
+def main():
+    a = parser().parse_args()
+    if a.cmd == 'run' and a.task == 'klc' and a.kind == 'own':
+        a.kind = 'lc'
+    {'desc': cmd_desc, 'run': cmd_run, 'merge': cmd_merge, 'plan': cmd_plan, 'time': cmd_time, 'check': cmd_check,
+     'size': cmd_size}[a.cmd](a)
+
+
+if __name__ == '__main__':
+    main()
