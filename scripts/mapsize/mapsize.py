@@ -273,10 +273,11 @@ class TableBEV:
     """BEVPlace++ (methods/bevplace.py functions, upstream values): global descriptors of all entries on the GPU, the
     local features of each part on disk (memory map), read for the first candidate only."""
 
-    def __init__(self):
+    def __init__(self, weights=None):
         from ellipse_recog.methods import bevplace as bp
         bp.UPSTREAM = Dm.MAIN / 'external' / 'bevplace2'
         self.bp = bp
+        self.W = str(weights) if weights else bp.WEIGHTS     # other weights: an absolute path (forest retraining)
         self.P = dict(crop=40.0, res=0.4, scale=30.0, fast_threshold=10, ransac_iters=1000, ransac_thr=0.5,
                       pixel_centre=True, seed=0)
 
@@ -294,7 +295,7 @@ class TableBEV:
         pend = []
 
         def flush():
-            g, local = self.bp.describe([im for im, _ in pend], self.bp.WEIGHTS)
+            g, local = self.bp.describe([im for im, _ in pend], self.W)
             for j, (_, kp) in enumerate(pend):
                 k = torch.from_numpy(kp).cuda()
                 descs.append(local[j][:, k[:, 0], k[:, 1]].T.half().cpu().numpy())
@@ -326,14 +327,14 @@ class TableBEV:
             base += len(off) - 1
         self.starts = np.array([p[0] for p in self.parts])
         self.poses = poses
-        self.bp.load_network(self.bp.WEIGHTS)
+        self.bp.load_network(self.W)
 
     def query(self, p, data):
         import torch
         bp, P = self.bp, self.P
         t0 = time.perf_counter()
         img, kp = self.front(p)
-        g, local = bp.describe([img], bp.WEIGHTS)
+        g, local = bp.describe([img], self.W)
         k = torch.from_numpy(kp).cuda()
         dq = local[0][:, k[:, 0], k[:, 1]].T.contiguous()
         xq = torch.from_numpy(bp.metric_xy(kp, P['crop'], P['res'], P['pixel_centre'])).cuda()

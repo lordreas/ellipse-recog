@@ -58,12 +58,27 @@ def yaw_err(R, G):
     return float(np.degrees(abs((a + np.pi) % (2 * np.pi) - np.pi)))
 
 
-def table(method):
+RT_METHODS = ('bevplace_rt', 'bevplace_map')        # BEVPlace++ trained on forest data (bev_forest_train.py)
+FROZEN = Dm.MAIN / 'data' / 'work' / 'models' / 'bevplace_forest' / 'frozen.json'
+
+
+def weights_of(method, data, ms):
+    """Frozen forest weights: bevplace_rt = stage 1 of the data set (trained on other forest places), bevplace_map =
+    trained on the map session ms. The checksum of the frozen commit is checked."""
+    import hashlib
+    e = json.loads(FROZEN.read_text())[f'rt_{data}' if method == 'bevplace_rt' else f'map_{ms}']
+    assert hashlib.sha256(Path(e['weights']).read_bytes()).hexdigest() == e['sha256'], e['weights']
+    return e['weights']
+
+
+def table(method, data=None, ms=None):
+    if method in RT_METHODS:
+        return MS.TableBEV(weights=weights_of(method, data, ms))
     return MS.table_method(method)
 
 
 def build_map(method, name, D, s, frames):
-    tm = table(method)
+    tm = table(method, D.name, s)
     wd = OUT / 'parts' / method / name
     f = tm.part(wd, D, s, frames, False, D.name)
     tm.load([f], D.poses(s)[frames])
@@ -192,7 +207,7 @@ def counts(rows, t):
 def cmd_table(a):
     import pandas as pd
     L = ['# Forest bench of the baselines (written by scripts/baseline_scale/forest.py table)', '']
-    for m in ('bevplace', 'sc'):
+    for m in ('bevplace', 'sc') + RT_METHODS:
         fs = {p: OUT / f'wp_{p}_{m}.jsonl' for p in WP_PAIRS}
         if all(f.exists() for f in fs.values()):
             t = dev_threshold(load(fs[WP_DEV]))
@@ -243,7 +258,7 @@ def cmd_table(a):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('cmd', choices=['wp', 'df', 'table'])
-    ap.add_argument('--method', default='bevplace')
+    ap.add_argument('--method', default='bevplace')       # also bevplace_rt, bevplace_map (RT_METHODS)
     a = ap.parse_args()
     {'wp': cmd_wp, 'df': cmd_df, 'table': cmd_table}[a.cmd](a)
 
