@@ -550,6 +550,7 @@ def cmd_freeze(a):
                      config=json.loads((rd / 'config.json').read_text()),
                      val=[x for x in read_log(rd) if x['epoch'] == a.epoch][0]['val'])
     fz.write_text(json.dumps(d, indent=1))
+    (HERE.parent.parent / 'configs' / 'forest' / 'bevplace_frozen.json').write_text(json.dumps(d, indent=1) + '\n')
     print(json.dumps(d[a.name]), flush=True)
 
 
