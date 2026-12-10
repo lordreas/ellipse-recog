@@ -27,9 +27,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import kitti as K  # noqa: E402
 
-METHODS = ('ours', 'kiss_cpp', 'bevplace', 'egonn', 'sc', 'std', 'btc')
+METHODS = ('ours', 'kiss_cpp', 'bevplace', 'egonn', 'sc', 'std', 'btc', 'imlpr')
 NAMES = {'ours': 'ours (objects, triples)', 'kiss_cpp': 'KISS-Matcher (C++)', 'bevplace': 'BEVPlace++', 'egonn': 'EgoNN',
-         'sc': 'Scan Context', 'std': 'STD', 'btc': 'BTC'}
+         'sc': 'Scan Context', 'std': 'STD', 'btc': 'BTC', 'imlpr': 'ImLPR'}
 THR = K.OUT / 'thresholds.json'
 FOUND_M, FOUND_DEG, WRONG_M, POS_M = 2.0, 5.0, 15.0, 5.0
 

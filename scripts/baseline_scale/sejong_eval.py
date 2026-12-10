@@ -23,10 +23,10 @@ import data as Dm  # noqa: E402
 
 RUNS = Dm.OUT / 'mulran_xs' / 'runs'
 OUT = Dm.MAIN / 'data' / 'work' / 'demos' / 'baseline_scale' / 'sejong'
-METHODS = ('ours_uf', 'ours_ufa', 'bevplace', 'egonn', 'sc', 'std', 'btc')
+METHODS = ('ours_uf', 'ours_ufa', 'bevplace', 'egonn', 'sc', 'std', 'btc', 'imlpr')
 NAMES = {'ours_uf': 'Ours, single scan (final design)', 'ours_ufa': 'Ours, accumulation (final design)',
          'bevplace': 'BEVPlace++', 'egonn': 'EgoNN (released weights trained on MulRan Sejong)',
-         'sc': 'Scan Context', 'std': 'STD (key frames)', 'btc': 'BTC (key frames)'}
+         'sc': 'Scan Context', 'std': 'STD (key frames)', 'btc': 'BTC (key frames)', 'imlpr': 'ImLPR'}
 MODE = {'ours_uf': ('final', 20), 'ours_ufa': ('final_accrw', 100)}
 
 
@@ -190,7 +190,8 @@ def main():
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     ms = list(labels)
-    fig, axs = plt.subplots(2, 3, figsize=(9.6, 7.4), sharex=True, sharey=True)
+    nr = (len(ms) + 2) // 3                          # 2 rows for six methods, 3 with ImLPR
+    fig, axs = plt.subplots(nr, 3, figsize=(9.6, 3.7 * nr), sharex=True, sharey=True)
     cols = ['tab:green', 'tab:orange', 'tab:red', 'lightgray']
     names = ['found', 'near', 'wrong', 'no answer']
     for ax in axs.ravel()[len(ms):]:

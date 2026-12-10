@@ -105,7 +105,9 @@ def cmd_plot():
         panel(V, 'matrix_ours_log', 'Ours, single scan, logarithmic scale', 'votes of the pose group', log=True)
 
     root = Dm.OUT / 'kitti_lc' / 'desc'
-    for m, lab in (('bevplace', 'BEVPlace++'), ('egonn', 'EgoNN')):
+    for m, lab in (('bevplace', 'BEVPlace++'), ('egonn', 'EgoNN'), ('imlpr', 'ImLPR')):
+        if not (root / m / SEQ / f'{m}.npz').exists():
+            continue
         G = np.load(root / m / SEQ / f'{m}.npz')['G'].astype(np.float32)
         G /= np.linalg.norm(G, axis=1, keepdims=True)
         panel(G[q] @ G[kf].T, f'matrix_{m}', lab, 'cosine similarity of the descriptors')

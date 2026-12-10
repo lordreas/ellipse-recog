@@ -20,7 +20,7 @@ import lc_eval as LE  # noqa: E402
 import xs as X  # noqa: E402
 import xs_eval as XE  # noqa: E402
 
-BASE = ('bevplace', 'egonn', 'sc', 'std', 'btc')
+BASE = ('bevplace', 'egonn', 'sc', 'std', 'btc', 'imlpr')
 SETS = {'KITTI loop closure': ('kitti', 'lc'), 'MulRan loop closure': ('mulran', 'lc'),
         'MulRan multi-session': ('mulran', 'xs'), 'NCLT': ('nclt', 'xs')}
 

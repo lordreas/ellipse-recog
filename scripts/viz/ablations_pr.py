@@ -38,7 +38,7 @@ FORM = {'papers': 'rule of the papers', 'all': 'all queries'}
 # (key, label, colour, line style, line width, z order); ours drawn last
 METHODS = [('btc', 'BTC', 'tab:purple', '-', 1.4), ('std', 'STD', 'tab:red', '-', 1.4),
            ('sc', 'Scan Context', 'tab:green', '-', 1.4), ('egonn', 'EgoNN', 'tab:orange', '-', 1.4),
-           ('bevplace', 'BEVPlace++', 'tab:blue', '-', 1.6),
+           ('imlpr', 'ImLPR', 'tab:brown', '-', 1.4), ('bevplace', 'BEVPlace++', 'tab:blue', '-', 1.6),
            ('ours_ufa', 'ours, accumulation', 'black', '--', 2.0), ('ours_uf', 'ours, single scan', 'black', '-', 2.4)]
 
 
