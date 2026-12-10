@@ -137,7 +137,8 @@ def accept(est, tb, tl):
 # ---- inputs ---------------------------------------------------------------------------------------------------------
 def load_set(name):
     meta = json.loads((IN / f'{name}.json').read_text())
-    z = np.load(IN / f'{name}.npz', allow_pickle=False)
+    with np.load(IN / f'{name}.npz', allow_pickle=False) as f:     # every array read once (an NpzFile reads the
+        z = {k: f[k] for k in f.files}                               # whole array again at each access)
     return meta, z
 
 
@@ -382,7 +383,7 @@ def cmd_ours(a):
     p = ours_params(meta, a.fe, a.form, off)
     m = make_method(p.pop('method'), p)
     tb = tl = None
-    if 'ra_best' in z.files:
+    if 'ra_best' in z:
         tb, tl = tail_model(z['ra_best']), tail_model(z['ra_lead'])
     a0 = torch.cuda.memory_allocated()
     t0 = time.perf_counter()

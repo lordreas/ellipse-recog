@@ -180,10 +180,48 @@ def fmt(v):
     return '-' if v is None else f'{v[0]:.1f} / {v[1]:.1f}'
 
 
+def ws_check():
+    """The workstation reference rows against the stored workstation rows: block 1 ours against the rows of table 10.5a
+    (finer index with the read cap of 256 instead of the quota table; the same candidates, docs/scale_lookup.md 12.1),
+    BEVPlace++ and Scan Context against their stored rows, block 2 against the stored rows of 14.4 / 14.6 (chain16)."""
+    out = {}
+    for f in sorted((CH / 'ws').glob('*.jsonl')):
+        meta = json.loads(f.with_suffix('.meta.json').read_text())
+        x = rows(f)
+        name = f.stem
+        if name.startswith('b1_'):
+            s = name.split('_')[1]
+            kind = 'bev' if name.endswith('_bev') else 'sc' if name.endswith('_sc') else 'ours'
+            ref = stored_ws(f'b1_{s}', kind, meta.get('fe', 'gpuh'), bool(meta.get('acc')))
+            if kind == 'ours':
+                r = same_answers(x, rows(ref), ('est', 'lm_score', 'lm_pick', 'lm_margin', 'top_t'))
+            else:
+                y = {o['frame']: o for o in rows(ref)}
+                eq = sum(1 for o in x if o['frame'] in y and (o['est'] is None) == (y[o['frame']]['est'] is None) and
+                         (o['est'] is None or np.allclose(o['est'], y[o['frame']]['est'], rtol=0, atol=1e-6)))
+                r = dict(compared=sum(o['frame'] in y for o in x), equal=eq)
+            r['reference'] = str(ref.relative_to(WORK))
+        else:
+            st = '100' if meta['step'] == 'j100' else meta['step']
+            ref = C16 / meta['set'].split('_', 1)[1] / st / f'{meta["form"]}.jsonl'
+            r = dict(same_answers(x, rows(ref), CB.FIELDS), reference=str(ref.relative_to(WORK)))
+            r['rule_a_equal'] = sum(o['rule_a'] == y['rule_a'] for o, y in zip(
+                x, (dict((q['frame'], q) for q in rows(ref))[o['frame']] for o in x)))
+        r.update(landmarks_equal_stored=meta.get('landmarks_equal_stored'), landmarks_stored=meta.get('landmarks_stored'),
+                 rule_a_answers=meta.get('rule_a_answers'))
+        out[name] = r
+        print(name, json.dumps(r), flush=True)
+    (CH / 'ws_check.json').write_text(json.dumps(out, indent=1))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--tag', default='jetson')
+    ap.add_argument('--ws-check', action='store_true', help='the workstation reference rows against the stored rows')
     a = ap.parse_args()
+    if a.ws_check:
+        ws_check()
+        return
     out = CH / a.tag
     ts, ev = tegra(out), marks(out)
     summ = {}

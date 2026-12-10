@@ -128,23 +128,46 @@ def line(a: Namespace, est_s: float, extra: str = '', fallback: dict | None = No
     return f'{name}\t{need_gb(name, fallback or {})}\t{int(est_s)}\t{" ".join(args)}'
 
 
+def npz_bytes(path: Path, keys=None) -> int:
+    """Bytes of the arrays of an .npz file (from the array headers, nothing loaded)."""
+    import zipfile
+
+    import numpy as np
+    from numpy.lib import format as F
+    n = 0
+    with zipfile.ZipFile(path) as z:
+        for name in z.namelist():
+            if keys and name[:-4] not in keys:
+                continue
+            with z.open(name) as f:
+                v = F.read_magic(f)
+                sh, _, dt = (F.read_array_header_1_0 if v == (1, 0) else F.read_array_header_2_0)(f)
+                n += int(np.prod(sh)) * dt.itemsize
+    return n
+
+
+def host_arrays(meta, key) -> float:
+    """GB of the map arrays the load keeps in host memory: the landmark map and the map objects of the engine cache."""
+    lm, cache = map_files(meta, key)[:2]
+    return (npz_bytes(lm) + npz_bytes(cache, ('x',))) / 2 ** 30
+
+
 def fallback_needs():
-    """Rows without a workstation run: the stored GPU peak (scale_lookup chain16 meta) + host of the x8 row of the
-    largest map with a workstation run, scaled by the landmark map size, + 1.0 GB."""
+    """Rows without a workstation run (n0526 at 300 km f32 and at 1,000 km): the stored GPU peak (scale_lookup chain16
+    meta) + the host memory of the workstation run of the 300 km x8 row with the map arrays of the row's map in place of
+    those of the 300 km map + 1.0 GB."""
     out = {}
     ref = CH / 'ws' / 'b2_n0526_jm300_gpuh_x8.meta.json'
     if not ref.exists():
         return out
     r = json.loads(ref.read_text())
-    lm_ref = os.path.getsize(WORK / 'demos/scale_lookup/maps/joint/ours_u_n0526_jm300/map/landmarks.npz')
-    lm = os.path.getsize(WORK / 'demos/scale_lookup/maps/joint/ours_u_t_nclt0204_j1000/map/landmarks.npz')
-    host = r['proc_after_run']['VmHWM'] * lm / lm_ref
+    meta = json.loads((IN / 'b2_n0526.json').read_text())
+    base = r['proc_after_run']['VmHWM'] - host_arrays(meta, 'jm300')
     for form in FORMS2:
-        for step, f in (('tj1000', 'tj1000'), ('jm300', 'jm300')):
-            st = WORK / 'demos/scale_lookup/chain16/n0526' / f / f'{form}.meta.json'
+        for step in ('tj1000', 'jm300'):
+            st = WORK / 'demos/scale_lookup/chain16/n0526' / step / f'{form}.meta.json'
             g = json.loads(st.read_text())['gpu_peak_gb'] if st.exists() else 10.0
-            h = host if step == 'tj1000' else r['proc_after_run']['VmHWM']
-            out[CB.row_name(ns(set='b2_n0526', step=step, form=form))] = round(h + g + 1.0, 2)
+            out[CB.row_name(ns(set='b2_n0526', step=step, form=form))] = round(base + host_arrays(meta, step) + g + 1.0, 2)
     return out
 
 
