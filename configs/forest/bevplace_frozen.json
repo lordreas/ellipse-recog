@@ -39,6 +39,22 @@
     "set": "2026-12-10 16:17",
     "note": "development pair q04_m03 ran alone; committed before the 11 report pairs"
    }
+  },
+  "bevplace_map": {
+   "wp": {
+    "value": 174.0,
+    "development_file": "wp_q04_m03_bevplace_map.jsonl",
+    "sha256_development_file": "f2ef76a25ed3f1988a3eca55dd336955ec17e873662a913ec2786469c0f918f4",
+    "set": "2026-12-10 23:22",
+    "note": "development pair q04_m03 with the V-03 map weights, run alone; used for all four Venman maps; committed before the report pairs"
+   },
+   "df": {
+    "value": 70.0,
+    "development_file": "df_c1_2023-10_exp11-c1_bevplace_map.jsonl",
+    "sha256_development_file": "715d9591265fc01231b1d59aeddcf8c238a68a58df0d94483290295c0d8839a1",
+    "set": "2026-12-10 23:22",
+    "note": "development session C1 2023-10 with the C1 2023-03 map weights, run alone; used for all three DigiForests maps; committed before the report sessions"
+   }
   }
  },
  "rt_wildplaces": {
