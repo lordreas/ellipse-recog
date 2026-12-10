@@ -46,6 +46,11 @@ print(sys.version.split()[0], numpy.__version__, torch.__version__, torch.versio
         $SSH jetson "du -sh $RB/work_chain; df -h ~ | tail -1" ;;
     plans)
         rsync -a -e "$SSH" "$CH"/plan_*.tsv "jetson:$RB/work_chain/demos/jetson/chain/" ;;
+    bev)  # BEVPlace++ upstream (REIN.py, licence, released weights) where the earlier bench left none
+        cd "$MAIN/external/bevplace2"
+        rsync -a -R --ignore-existing -e "$SSH" REIN.py LICENSE runs/Aug08_10-17-29/model_best.pth.tar \
+            "jetson:$RB/bevplace2/"
+        $SSH jetson "ls -la $RB/bevplace2 $RB/bevplace2/runs/Aug08_10-17-29; sha256sum $RB/bevplace2/runs/Aug08_10-17-29/model_best.pth.tar" ;;
     start)
         st=${1:?stage}
         $SSH jetson "cd $RB && (setsid nohup bash repo_chain/scripts/jetson/chain_jetson.sh \
