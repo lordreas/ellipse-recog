@@ -26,6 +26,17 @@ case "$1" in
     "$here/chain.sh" choice --root choice_a --iscale kitti=255,mulran=1,nclt=1
     "$here/chain.sh" choice --root choice_b --iscale kitti=1,mulran=0.125,nclt=1
     "$main/scripts/tools/mem_run.sh" 10 "${E[@]}" "$pym" "$here/eval_unilgl.py" choice --root choice_a --root choice_b ;;
+  sanity)                                 # KITTI 07: single scan and the ORACLE input (development data only)
+    need_ckpt
+    "$main/scripts/tools/gpu_lock.sh" shared "$main/scripts/tools/mem_run.sh" 10 "${E[@]}" nice -n 10 "$py" \
+      "$here/run_unilgl.py" sanity --seq 07 >> "$main/data/work/demos/unilgl/logs/sanity.log" 2>&1
+    "$main/scripts/tools/mem_run.sh" 10 "${E[@]}" "$pym" "$here/eval_unilgl.py" sanity --seq 07 ;;
+  sanity_mulran)                          # Riverside01 -> 03: ORACLE input on 1,500 evenly spread queries
+    need_ckpt
+    "$main/scripts/tools/gpu_lock.sh" shared "$main/scripts/tools/mem_run.sh" 10 "${E[@]}" nice -n 10 "$py" \
+      "$here/run_unilgl.py" sanity --data mulran --map Riverside01 --seq Riverside03 --limit 1500 \
+      >> "$main/data/work/demos/unilgl/logs/sanity.log" 2>&1
+    "$main/scripts/tools/mem_run.sh" 10 "${E[@]}" "$pym" "$here/eval_unilgl.py" sanity_mulran ;;
   dev) need_ckpt; "$here/chain.sh" dev
     "$main/scripts/tools/mem_run.sh" 10 "${E[@]}" "$pym" "$here/eval_unilgl.py" devscore ;;
   test) need_ckpt; "$here/chain.sh" test ;;

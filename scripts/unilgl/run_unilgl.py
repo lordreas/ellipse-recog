@@ -34,6 +34,7 @@ data/work/demos/unilgl/dry/ (a test of the pipeline; no result of the method).
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import sys
@@ -394,14 +395,19 @@ def cmd_plan(a):
 
 
 # ---- full chain per query (run time) ---------------------------------------------------------------------------------
-def joined(seq, i, P, n=10):
+@functools.lru_cache(maxsize=64)
+def _scan_cached(data, seq, j):
+    return RD.scan4(Dm.dataset(data), seq, j)
+
+
+def joined(seq, i, P, n=10, data='kitti'):
     """ORACLE input (the authors' data form, gen_bev.sh --bach_size=10): scans i-9 .. i joined in the frame of scan i
-    with the ground-truth poses P (SemanticKITTI). Never a query of a test set; no choice uses it."""
-    D = Dm.dataset('kitti')
+    with the ground-truth poses P (SemanticKITTI; MulRan: global_pose.csv). Never a query of a test set; no choice
+    uses it."""
     Ti = np.linalg.inv(P[i])
     parts = []
     for j in range(max(0, i - n + 1), i + 1):
-        p = RD.scan4(D, seq, j)
+        p = _scan_cached(data, seq, j)
         T = Ti @ P[j]
         parts.append(np.column_stack([(p[:, :3].astype(np.float64) @ T[:3, :3].T + T[:3, 3]).astype(np.float32),
                                       p[:, 3]]))
@@ -414,34 +420,49 @@ def cmd_sanity(a):
     'oracle input'). Rows OWN/sanity/<seq>_<form>.jsonl (stage-1 row fields); eval_unilgl.py sanity scores them."""
     import torch
     seq = a.seq or '07'
-    if seq in K.TEST:
+    if seq in K.TEST or seq in ('KAIST01', 'KAIST02', 'KAIST03', 'DCC02', 'DCC03', 'Riverside02', 'Sejong02'):
         raise SystemExit('development sequences only')
-    D = Dm.dataset('kitti')
-    P = K.poses(seq)
-    mf, q = K.map_frames(seq), K.query_frames(seq)
-    sc = opts_scale(a)['kitti']
+    data = 'mulran' if a.data == 'mulran' else 'kitti'
+    D = Dm.dataset(data)
+    if data == 'kitti':                         # stage-1 form of the sequence
+        mseq = seq
+        mf, q = K.map_frames(seq), K.query_frames(seq)
+    else:                                       # MulRan across sessions (xs.py): entries and queries one per 1 m
+        mseq = a.map or 'Riverside01'
+        mf, q = np.asarray(D.sampled(mseq)), np.asarray(D.sampled(seq))
+        if a.limit:                             # evenly spread queries (one GPU-lock hold)
+            q = q[np.linspace(0, len(q) - 1, min(a.limit, len(q))).astype(int)]
+    P, PM = D.poses(seq), D.poses(mseq)
+    sc = opts_scale(a)[data]
     out = OWN / 'sanity'
     out.mkdir(parents=True, exist_ok=True)
-    for form in ('single', 'oracle'):
-        f = out / f'{seq}_{form}.jsonl'
+    tag = seq if data == 'kitti' else f'{mseq}_{seq}'
+    for form in ('single', 'oracle') if data == 'kitti' else ('oracle',):    # MulRan single scan: the development run
+        f = out / f'{tag}_{form}.jsonl'
         if f.exists():
             print(f'{f} exists', flush=True)
             continue
-        get = (lambda i: RD.scan4(D, seq, int(i))) if form == 'single' else (lambda i: joined(seq, int(i), P))
+        if form == 'single':
+            getq = lambda i: RD.scan4(D, seq, int(i))                      # noqa: E731
+            getm = lambda i: RD.scan4(D, mseq, int(i))                     # noqa: E731
+        else:
+            getq = lambda i: joined(seq, int(i), P, data=data)             # noqa: E731
+            getm = lambda i: joined(mseq, int(i), PM, data=data)           # noqa: E731
         m = UA.UniLGL(sc, weights(a), log_top=N_CAND_KGL)
         t0 = time.perf_counter()
-        G = m.embed((get(i) for i in mf))
+        G = m.embed((getm(i) for i in mf))
         t_map = time.perf_counter() - t0
-        m.load(G, P[mf], lambda c: get(mf[c]))
+        m.load(G, PM[mf], lambda c: getm(mf[c]))
         rows = []
         for i in q:
-            p = get(i)
+            p = getq(i)
             t1 = time.perf_counter()
             r = m.query(p)
             wall = time.perf_counter() - t1
             T = r.pop('T')
             r.pop('t', None)
-            rows.append(dict(method=METHOD + ('_oracle_input' if form == 'oracle' else ''), seq=seq, kind='own', map=seq,
+            r.pop('score', None)
+            rows.append(dict(method=METHOD + ('_oracle_input' if form == 'oracle' else ''), seq=seq, kind='own', map=mseq,
                              frame=int(i), est=None if T is None else [float(v) for v in np.asarray(T).ravel()],
                              cand=[int(mf[c]) for c in r.pop('cand')], wall_s=wall, score=r.get('inliers'), **r))
         f.write_text(''.join(json.dumps(x, default=L._js) + '\n' for x in rows))

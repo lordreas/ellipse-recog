@@ -9,5 +9,15 @@
   "nclt": 1.0
  },
  "written": "2026-12-10",
- "intensity_choice": "development data, top-1 answers within 2 m and 5 deg without a threshold: KITTI stage-1 07-18 (3,019 queries) factor 255: 1,167 (recall@1 90.0%), factor 1: 1,165 (89.4%); MulRan Riverside01 -> 03 (5,301 queries, 113 with a map entry within 5 m) factor 1: 6 (1.8%), factor 1/8: 12 (7.1%); NCLT: one candidate (1)"
+ "intensity_choice": "development data, top-1 answers within 2 m and 5 deg without a threshold: KITTI stage-1 07-18 (3,019 queries) factor 255: 1,167 (recall@1 90.0%), factor 1: 1,165 (89.4%); MulRan Riverside01 -> 03 (5,301 queries, 113 with a map entry within 5 m) factor 1: 6 (1.8%), factor 1/8: 12 (7.1%); NCLT: one candidate (1)",
+ "score": "inliers",
+ "thresholds": {
+  "kgl": 674.0,
+  "klc": 846.0,
+  "mlc": 1044.0,
+  "mxs": 508.0,
+  "nclt": 195.0
+ },
+ "score_choice": "development, found at 0 wrong places and 0 control answers by the stored rule per set (kgl / klc / mlc / mxs / nclt): inlier count 625 / 523 / 773 / 0 / 2,292 (sum 4,213), descriptor similarity 400 / 421 / 162 / 0 / 252 (1,235)",
+ "thresholds_note": "accept if inliers > threshold; MulRan Sejong uses mxs; written under \"unilgl\" in kitti_baselines/sem, lidar_benchmarks/{kitti_lc,mulran_lc,mulran_xs,nclt_xs}/thresholds.json"
 }

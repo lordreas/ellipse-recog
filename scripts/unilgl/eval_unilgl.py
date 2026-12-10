@@ -373,6 +373,35 @@ def cmd_sanity(a):
     (OWN / f'sanity_{seq}.json').write_text(json.dumps(res, indent=1))
 
 
+def cmd_sanity_mulran(a):
+    """MulRan Riverside01 -> Riverside03 (development pair): the queries of the ORACLE run (10 scans joined with the
+    ground truth) and the same queries of the single-scan development run and of the stored BEVPlace++ row; recall@1 at
+    5 m and 20 m (xs_eval: positives = a map entry within 5 / 20 m), top-1 found (2 m, 5 deg) over all, within 15 m."""
+    D = Dm.dataset('mulran')
+    f_or = OWN / 'sanity' / 'Riverside01_Riverside03_oracle.jsonl'
+    load = lambda p: pd.DataFrame([json.loads(x) for x in Path(p).read_text().splitlines() if x.strip()])   # noqa: E731
+    o = load(f_or)
+    q = set(o['frame'].astype(int))
+    files = {'UniLGL, single scan (development run)': X.out_root('mulran') / 'runs' / M / 'Riverside03_own.jsonl',
+             'UniLGL, ORACLE input (10 scans joined with the ground truth)': f_or,
+             'BEVPlace++ (stored row)': X.out_root('mulran') / 'runs' / 'bevplace' / 'Riverside03_own.jsonl'}
+    res = {}
+    for name, f in files.items():
+        if not Path(f).exists():
+            continue
+        d = load(f)
+        d = d[d['frame'].astype(int).isin(q)].reset_index(drop=True)
+        s = XE.score_rows(D, d)
+        found = s['est'].notna() & (s['te'] <= 2.0) & (s['re'] <= 5.0)
+        res[name] = dict(queries=int(len(s)), pos5=int(s['pos5'].sum()), pos20=int(s['pos20'].sum()),
+                         recall1_5=round(100 * float(s.loc[s['pos5'], 'r1_5'].mean()), 1),
+                         recall1_20=round(100 * float(s.loc[s['pos20'], 'r1_20'].mean()), 1),
+                         found_top1=int(found.sum()), within15=int((s['te'] <= 15.0).sum()),
+                         rot_err_median_within15=round(float(s.loc[s['te'] <= 15.0, 're'].median()), 1))
+        print(name, res[name], flush=True)
+    (OWN / 'sanity_Riverside01_Riverside03.json').write_text(json.dumps(res, indent=1))
+
+
 def cmd_drycheck(a):
     """The readers of the stored runs on the rows of the dry run (random weights, data/work/demos/unilgl/dry): the
     output roots are pointed at the dry folder; scoring, labels and the threshold rule of every task run on them
@@ -426,7 +455,7 @@ def cmd_freeze(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['choice', 'devscore', 'rescore', 'thresholds', 'tables', 'freeze', 'drycheck', 'sanity'])
+    ap.add_argument('cmd', choices=['choice', 'devscore', 'rescore', 'thresholds', 'tables', 'freeze', 'drycheck', 'sanity', 'sanity_mulran'])
     ap.add_argument('--intensity', default='', help='freeze: kitti=255,mulran=1,nclt=1')
     ap.add_argument('--score', default='', help='freeze: inliers or sim')
     ap.add_argument('--with-thresholds', action='store_true')
@@ -438,7 +467,7 @@ def main():
     a = ap.parse_args()
     {'choice': cmd_choice, 'devscore': cmd_devscore, 'rescore': cmd_rescore, 'thresholds': cmd_thresholds,
      'tables': cmd_tables, 'freeze': cmd_freeze, 'drycheck': cmd_drycheck,
-     'sanity': cmd_sanity}[a.cmd](a)
+     'sanity': cmd_sanity, 'sanity_mulran': cmd_sanity_mulran}[a.cmd](a)
 
 
 if __name__ == '__main__':
