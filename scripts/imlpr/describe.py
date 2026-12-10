@@ -1,4 +1,4 @@
-"""ImLPR descriptors of the scans listed by ``run.py plan``, in the ImLPR environment (data/work/envs/imlpr).
+"""ImLPR descriptors of the scans listed by ``rows.py plan``, in the ImLPR environment (data/work/envs/imlpr).
 
   describe.py run --data mulran --seqs DCC01,DCC02 [--variant inv] [--minutes 12] [--part 250] [--workers 4]
 

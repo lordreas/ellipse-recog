@@ -1,14 +1,14 @@
 """ImLPR as a baseline row (docs/baseline_imlpr.md): frame lists for the ImLPR environment and the per-query result files
 in the layout of the stored baselines. Main repository environment; the descriptors come as files from describe.py.
 
-  run.py plan                                   frame lists OUT/plan/<data>_<seq>.npz (frames, raw scan paths)
-  run.py kgl --phase dev|test                   KITTI global localisation (stage 1, scripts/kitti_baselines)
-  run.py klc --phase dev|test                   KITTI loop closure (part A, lc.py layout)
-  run.py mlc --phase dev|test                   MulRan loop closure (part B) and its control runs (xs.py layout)
-  run.py mxs --phase dev|test                   MulRan across sessions (part B)
-  run.py nclt --phase dev|test [--variant inv]  NCLT (part C) and its control runs
-  run.py sejong                                 MulRan Sejong01 -> Sejong02 and its two control sets
-  run.py timeplan [--variant inv]               query and map lists of the timed runs (timing.py)
+  rows.py plan                                   frame lists OUT/plan/<data>_<seq>.npz (frames, raw scan paths)
+  rows.py kgl --phase dev|test                   KITTI global localisation (stage 1, scripts/kitti_baselines)
+  rows.py klc --phase dev|test                   KITTI loop closure (part A, lc.py layout)
+  rows.py mlc --phase dev|test                   MulRan loop closure (part B) and its control runs (xs.py layout)
+  rows.py mxs --phase dev|test                   MulRan across sessions (part B)
+  rows.py nclt --phase dev|test [--variant inv]  NCLT (part C) and its control runs
+  rows.py sejong                                 MulRan Sejong01 -> Sejong02 and its two control sets
+  rows.py timeplan [--variant inv]               query and map lists of the timed runs (timing.py)
 
 The method: one descriptor per scan (describe.py); the answer of a query is the stored pose of the map entry with the
 largest descriptor similarity (dot product of unit vectors; the order of the authors' L2 search); score = that

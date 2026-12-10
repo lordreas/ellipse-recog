@@ -43,7 +43,7 @@ ROWS = {'imlpr': 'ImLPR', 'ours_uf': 'Ours, single scan', 'ours_ufa': 'Ours, acc
 
 # ---- sanity check: the paper's protocol on MulRan DCC -------------------------------------------------------------
 def load_desc(data, seq, variant=''):
-    import run as R
+    import rows as R
     return R.Store(data, seq, variant)
 
 
@@ -53,7 +53,7 @@ def cmd_sanity(a):
     queries at least 90 s after the first frame, database entries older than the query by more than 60 s, true
     neighbours within 10 m (x, y), the 200 nearest descriptors (L2) filtered to the older entries; recall@1 over the
     queries with a true neighbour; maximum F1 over 1,000 distance thresholds in [0, 1] (first neighbour)."""
-    from sklearn.neighbors import KDTree
+    from scipy.spatial import cKDTree
     D = Dm.dataset('mulran')
     res = {}
     for seq in ('DCC01', 'DCC02', 'DCC03'):
@@ -70,7 +70,8 @@ def cmd_sanity(a):
         G = st.G[st.rows(fr)]
         ts = D.times(seq)[fr]
         xy = Tb[fr, :2, 3]
-        tree_xy, tree_g = KDTree(xy), KDTree(G)
+        tree_xy = cKDTree(xy)
+        sq = (G ** 2).sum(1)
         t0 = ts.min()
         hits, n_eval, skipped = 0, 0, 0
         thr = np.linspace(0, 1, 1000)
@@ -78,12 +79,14 @@ def cmd_sanity(a):
         for q in range(len(fr)):
             if ts[q] - t0 < 90:
                 continue
-            true = [j for j in tree_xy.query_radius(xy[q:q + 1], r=10.0)[0] if ts[j] < ts[q] - 60]
+            true = [j for j in tree_xy.query_ball_point(xy[q], r=10.0) if ts[j] < ts[q] - 60]
             if not true:
                 continue
-            dist, idx = tree_g.query(G[q:q + 1], k=min(200, len(fr)))
-            ok = ts[idx[0]] < ts[q] - 60
-            idx, dist = idx[0][ok], dist[0][ok]
+            d2 = np.maximum(sq + sq[q] - 2.0 * (G @ G[q]), 0.0)        # exact L2 search (the authors' KDTree)
+            idx = np.argsort(d2, kind='stable')[:min(200, len(fr))]
+            dist = np.sqrt(d2[idx])
+            ok = ts[idx] < ts[q] - 60
+            idx, dist = idx[ok], dist[ok]
             if not len(idx):
                 skipped += 1
                 continue

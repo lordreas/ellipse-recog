@@ -1,7 +1,7 @@
 """Full-chain run time of ImLPR per query (docs/baseline_imlpr.md section 7), in the ImLPR environment, under the
 exclusive GPU lock (scripts/tools/gpu_lock.sh exclusive). The sets of docs/runtime_cuda.md section 10.5 (development
 data): KITTI 13 in the stage-1 form, NCLT 2012-05-26 against the 2012-01-15 map, MulRan Riverside03 against the
-Riverside01 map; 400 evenly spread queries (run.py timeplan).
+Riverside01 map; 400 evenly spread queries (rows.py timeplan).
 
   timing.py --set kitti13|nclt0526|mulran_r03 [--threads 5] [--reps 3]
 

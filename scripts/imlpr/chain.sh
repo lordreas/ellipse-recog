@@ -4,7 +4,7 @@
 # (4 image workers of one thread and the network process).
 #   scripts/imlpr/chain.sh weights            fetch the checkpoint; retried once per hour, at most RETRIES times
 #   scripts/imlpr/chain.sh desc <data> <seq,seq> [variant]   descriptors (describe.py), all pieces
-#   scripts/imlpr/chain.sh rows <run.py args...>              result rows (run.py, GPU search), shared lock
+#   scripts/imlpr/chain.sh rows <rows.py args...>              result rows (rows.py, GPU search), shared lock
 # Several steps in one call: chain.sh steps "weights" "desc mulran DCC01,DCC02,DCC03" ...
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -40,7 +40,7 @@ desc() {   # data seqs [variant]
 
 rows() {
   "$main/scripts/tools/gpu_lock.sh" shared "$main/scripts/tools/mem_run.sh" 10 "${E[@]}" OMP_NUM_THREADS=4 \
-    "$PY_MAIN" "$here/run.py" "$@" >> "$logd/rows.log" 2>&1
+    "$PY_MAIN" "$here/rows.py" "$@" >> "$logd/rows.log" 2>&1
   local rc=$?; log "rows $* exit $rc"; return "$rc"
 }
 
