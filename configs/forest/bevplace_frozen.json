@@ -33,5 +33,29 @@
     "note": "development session C1 2023-10 ran alone first (2026-12-10 10:26, threshold written to the progress file); the report sessions ran before this commit; the value follows from the development file alone"
    }
   }
+ },
+ "rt_wildplaces": {
+  "weights": "/home/leonard/git/ellipse-recog/data/work/models/bevplace_forest/rt_wildplaces.pth.tar",
+  "sha256": "992d63410c59a010a3c898310db4f95f159e13bc4a538b0a98f21135bfe06498",
+  "run": "wp_kitti_1e-4",
+  "epoch": 39,
+  "config": {
+   "set": "wp",
+   "start": "kitti",
+   "lr": 0.0001,
+   "epochs": 40,
+   "batch": 4,
+   "pass_anchors": 2,
+   "epoch_anchors": 3000,
+   "pos_m": 5.0,
+   "neg_m": 7.0,
+   "n_neg": 10,
+   "margin": 0.3,
+   "seed": 1024,
+   "cross_session": 1,
+   "pool": 10402,
+   "anchors": 10402
+  },
+  "val": 0.937966842776462
  }
 }
