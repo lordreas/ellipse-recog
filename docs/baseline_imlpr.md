@@ -94,7 +94,7 @@ recall@1 of the papers' rule (first candidate within 5 m, over the queries with 
 
 Thresholds: the largest similarity of a wrong place (beyond 15 m) or a control answer on development. The rule
 answers if the score is above it, the rule of the stored baselines. The values are written to each task's
-`thresholds.json` under `imlpr`. Frozen with the two choices in commit 2161ef2
+`thresholds.json` under `imlpr`. Frozen with the two choices in commit bd00145
 (`configs/lidar_benchmarks/imlpr_frozen.json`) before the first test run.
 
 | Task | Threshold (cosine similarity) | Development at the threshold: found / near / wrong; control answers | Without a threshold: found / within 2 m | Median similarity of the found answers |
@@ -258,7 +258,7 @@ One float32 descriptor of 8,448 values per map entry: 33,792 bytes (the pose apa
     scripts/imlpr/setup.sh all            # code, environment, checkpoint
     scripts/imlpr/all.sh sanity           # DCC descriptors, the paper's protocol (check of the port only)
     scripts/imlpr/all.sh dev              # development descriptors, input choices, rows, thresholds, timing lists
-    cp data/work/demos/imlpr/frozen.json configs/lidar_benchmarks/imlpr_frozen.json   # commit (done: 2161ef2)
+    cp data/work/demos/imlpr/frozen.json configs/lidar_benchmarks/imlpr_frozen.json   # commit (done: bd00145)
     scripts/imlpr/all.sh test             # each test sequence once; eval.py tables and mapsize
     scripts/imlpr/all.sh time             # full-chain timed runs (exclusive lock)
     env KITTI_POSES=semantic python scripts/imlpr/recall.py      # recall@1 without a threshold
