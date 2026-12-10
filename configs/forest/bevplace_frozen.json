@@ -31,6 +31,13 @@
     "sha256_development_file": "236fe2093f467783e23f68b47bf77de36ab2939c77a27234e936403044e573bd",
     "set": "2026-12-10 15:49",
     "note": "development session C1 2023-10 ran alone first (2026-12-10 10:26, threshold written to the progress file); the report sessions ran before this commit; the value follows from the development file alone"
+   },
+   "wp": {
+    "value": 186.0,
+    "development_file": "wp_q04_m03_bevplace_rt.jsonl",
+    "sha256_development_file": "698275adfd9dbe07b8c1f1c49e0fd226bd6ad684e4fdbd3d445949281ef131e7",
+    "set": "2026-12-10 16:17",
+    "note": "development pair q04_m03 ran alone; committed before the 11 report pairs"
    }
   }
  },
