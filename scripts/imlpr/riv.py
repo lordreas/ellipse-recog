@@ -45,6 +45,20 @@ SENSORS = {
     'kitti': dict(H0=64, mode='angle', fov_up=2.0, fov_down=24.8, max_range=120.0, k=25, max_nb=15.0),
     'nclt': dict(H0=32, mode='ring', max_range=100.0, k=25, max_nb=15.0),
 }
+# KITTI rows, the two forms of the development choice (lead, 2026-12-10): '' = linear rows over the data sheet field
+# (+2 to -24.8 deg); 'beam' = the nearest beam of the nominal HDL-64E table (32 beams from +2 to -8.33 deg at 1/3 deg,
+# 32 beams from -8.83 to -24.33 deg at 1/2 deg; row 0 = highest beam)
+KITTI_BEAMS = np.r_[2.0 - np.arange(32) / 3.0, -8.83 - 0.5 * np.arange(32)]
+VARIANTS = {'kitti': ('', 'beam'), 'nclt': ('', 'inv'), 'mulran': ('',)}
+
+
+def settings(data, variant=''):
+    """(image settings, NCLT intensity form) of a data set and a development variant."""
+    assert variant in VARIANTS[data], (data, variant)
+    s = dict(SENSORS[data])
+    if data == 'kitti' and variant == 'beam':
+        s.update(mode='beam')
+    return s, ('inv' if data == 'nclt' and variant == 'inv' else 'raw')
 
 # ---- raw scans with intensity and ring ----------------------------------------------------------------------------
 KITTI_ROOT = Path(os.environ.get('KITTI_ROOT', '/media/leonard/T9/ellipse-recog/datasets/kitti_odometry/dataset'))
@@ -161,6 +175,13 @@ def _uv(points, ring, H0, W, mode, fov_up, fov_down):
     u = (az / (2 * np.pi) * (W - 1)).astype(np.int32)
     if mode == 'ring':
         v = np.clip(ring, 0, H0 - 1).astype(np.int32)
+    elif mode == 'beam':                                             # nearest nominal beam (KITTI_BEAMS, descending)
+        x, y, z = points[:, 0], points[:, 1], points[:, 2]
+        el = np.degrees(np.arctan2(z, np.sqrt(x ** 2 + y ** 2))).astype(np.float64)
+        asc = KITTI_BEAMS[::-1]
+        j = np.clip(np.searchsorted(asc, el), 1, len(asc) - 1)
+        j = np.where(np.abs(asc[j - 1] - el) <= np.abs(asc[j] - el), j - 1, j)
+        v = np.clip(len(asc) - 1 - j, 0, H0 - 1).astype(np.int32)
     else:
         x, y, z = points[:, 0], points[:, 1], points[:, 2]
         el = np.degrees(np.arctan2(z, np.sqrt(x ** 2 + y ** 2)))
@@ -200,9 +221,9 @@ def net_input(img):
     return img.transpose(2, 0, 1).astype(np.float32) / 255.0
 
 
-def image(data, path, settings=None, nclt_intensity='raw', workers=1, svd=True):
-    s = dict(SENSORS[data], **(settings or {}))
-    p, refl, ring = read(data, path, nclt_intensity)
+def image(data, path, variant='', workers=1, svd=True):
+    s, inten = settings(data, variant)
+    p, refl, ring = read(data, path, inten)
     return net_input(riv(p, refl, ring, workers=workers, svd=svd, **s))
 
 

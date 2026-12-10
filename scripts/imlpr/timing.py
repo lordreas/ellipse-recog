@@ -57,12 +57,12 @@ def main():
     G = torch.from_numpy(np.ascontiguousarray(Gm[mrows])).cuda()
     net = riv.load_model()
     raws = [riv.load_raw(data, str(p)) for p in plan['query_paths']]
-    s = riv.SENSORS[data]
+    s, inten = riv.settings(data, variant)
     load0 = os.getloadavg()
 
     def chain(raw):
         t = [time.perf_counter()]
-        pts, refl, ring = riv.parse(data, raw, variant or 'raw')
+        pts, refl, ring = riv.parse(data, raw, inten)
         t.append(time.perf_counter())
         img = riv.riv(pts, refl, ring, workers=a.threads, **s)
         t.append(time.perf_counter())

@@ -6,9 +6,12 @@ in the layout of the stored baselines. Main repository environment; the descript
   rows.py klc --phase dev|test                   KITTI loop closure (part A, lc.py layout)
   rows.py mlc --phase dev|test                   MulRan loop closure (part B) and its control runs (xs.py layout)
   rows.py mxs --phase dev|test                   MulRan across sessions (part B)
-  rows.py nclt --phase dev|test [--variant inv]  NCLT (part C) and its control runs
+  rows.py nclt --phase dev|test                  NCLT (part C) and its control runs
   rows.py sejong                                 MulRan Sejong01 -> Sejong02 and its two control sets
-  rows.py timeplan [--variant inv]               query and map lists of the timed runs (timing.py)
+  rows.py timeplan                               query and map lists of the timed runs (timing.py)
+
+The input variants (KITTI rows, NCLT intensity) are those chosen on development data: OUT/variants.json (eval.py
+kitti_variant, nclt_variant); frozen in configs/lidar_benchmarks/imlpr_frozen.json before the test runs.
 
 The method: one descriptor per scan (describe.py); the answer of a query is the stored pose of the map entry with the
 largest descriptor similarity (dot product of unit vectors; the order of the authors' L2 search); score = that
@@ -75,10 +78,21 @@ def cmd_plan(a):
 
 
 # ---- descriptors ----------------------------------------------------------------------------------------------------
+def chosen(data):
+    """The input variant of a data set chosen on development data ('' when none was chosen: MulRan)."""
+    if data == 'mulran':
+        return ''
+    f = OUT / 'variants.json'
+    if not f.exists():
+        raise FileNotFoundError(f'{f}: the development choice of the {data} input is missing')
+    return json.loads(f.read_text())[data]
+
+
 class Store:
     """Descriptors of one sequence (all parts of describe.py), indexed by frame."""
 
-    def __init__(self, data, seq, variant=''):
+    def __init__(self, data, seq, variant=None):
+        variant = chosen(data) if variant is None else variant
         d = DESC / (data + (f'_{variant}' if variant else '')) / seq
         parts = sorted(d.glob('part_*.npz'))
         if not parts:
@@ -220,7 +234,7 @@ def xs_rows(D, qdata, qseq, qframes, qstore, mdata, mseq, mstore, entries, kind)
     return rows
 
 
-def run_lc(data, seqs, variant=''):
+def run_lc(data, seqs, variant=None):
     import lc as L
     D = Dm.dataset(data)
     for seq in seqs:
@@ -255,7 +269,7 @@ def run_kitti_control(seqs):
         _write(out, rows, _meta(t0, load0, dict(queries=len(rows))))
 
 
-def run_xs(data, mseq, qseqs, kind='own', stride=1, tag='', mdata=None, variant=''):
+def run_xs(data, mseq, qseqs, kind='own', stride=1, tag='', mdata=None):
     """xs.py: queries of qseqs (one per 1 m; control: every 10th) against the map entries of mseq (one per 1 m; KITTI:
     every frame)."""
     import xs as X
@@ -270,11 +284,11 @@ def run_xs(data, mseq, qseqs, kind='own', stride=1, tag='', mdata=None, variant=
             print(out, 'exists', flush=True)
             continue
         t0, load0 = time.perf_counter(), os.getloadavg()
-        mstore = mstore or Store(mdata, mseq, variant if mdata == 'nclt' else '')
+        mstore = mstore or Store(mdata, mseq)
         q = D.sampled(qseq)
         if kind == 'control' or stride > 1:
             q = q[::10]
-        rows = xs_rows(D, data, qseq, q, Store(data, qseq, variant), mdata, mseq, mstore, entries,
+        rows = xs_rows(D, data, qseq, q, Store(data, qseq), mdata, mseq, mstore, entries,
                        'own' if tag else kind)
         _write(out, rows, _meta(t0, load0, dict(queries=len(rows), server_peak_mb=None)))
 
@@ -310,17 +324,17 @@ def cmd_mxs(a):
 def cmd_nclt(a):
     D = Dm.dataset('nclt')
     qs = list(D.DEV if a.phase == 'dev' else D.TEST)
-    run_xs('nclt', D.MAP, qs, variant=a.variant)
-    run_xs('nclt', D.CONTROL_MAP[1], qs, 'control', mdata=D.CONTROL_MAP[0], variant=a.variant)
+    run_xs('nclt', D.MAP, qs)
+    run_xs('nclt', D.CONTROL_MAP[1], qs, 'control', mdata=D.CONTROL_MAP[0])
 
 
 def cmd_timeplan(a):
     """The query and map lists of the timed runs (timing.py): the development sets of docs/runtime_cuda.md section
     10.5, 400 evenly spread queries each."""
     import kitti as K
-    sets = {'kitti13': ('kitti', '13', K.map_frames('13'), '13', K.query_frames('13'), ''),
+    sets = {'kitti13': ('kitti', '13', K.map_frames('13'), '13', K.query_frames('13'), chosen('kitti')),
             'nclt0526': ('nclt', '2012-01-15', Dm.dataset('nclt').sampled('2012-01-15'), '2012-05-26',
-                         Dm.dataset('nclt').sampled('2012-05-26'), a.variant),
+                         Dm.dataset('nclt').sampled('2012-05-26'), chosen('nclt')),
             'mulran_r03': ('mulran', 'Riverside01', Dm.dataset('mulran').sampled('Riverside01'), 'Riverside03',
                            Dm.dataset('mulran').sampled('Riverside03'), '')}
     for name, (data, mseq, mf, qseq, qf, var) in sets.items():
@@ -354,7 +368,6 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('cmd', choices=['plan', 'timeplan', 'kgl', 'klc', 'mlc', 'mxs', 'nclt', 'sejong'])
     ap.add_argument('--phase', default='dev', choices=['dev', 'test'])
-    ap.add_argument('--variant', default='', help="NCLT intensity variant of describe.py ('' or 'inv')")
     a = ap.parse_args()
     {'plan': cmd_plan, 'timeplan': cmd_timeplan, 'kgl': cmd_kgl, 'klc': cmd_klc, 'mlc': cmd_mlc, 'mxs': cmd_mxs, 'nclt': cmd_nclt,
      'sejong': cmd_sejong}[a.cmd](a)

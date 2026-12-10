@@ -2,6 +2,9 @@
 
   eval.py sanity                      the paper's MulRan DCC protocol (intra-session, 3 m sampling, 10 m, 60 s / 90 s)
   eval.py nclt_variant                NCLT intensity as stored or inverted: recall@1 at 5 m on the development sessions
+  eval.py kitti_variant               KITTI rows linear over the data sheet field or from the nominal beam table: recall@1
+                                      of the papers' rule on the KITTI development sequences (both KITTI tasks)
+                                      (both write the choice to OUT/variants.json)
   eval.py thresholds --task kgl|klc|mlc|mxs|nclt   frozen threshold of a task from its development runs (written to the
                                       task's thresholds.json under 'imlpr' and to OUT/frozen.json); kgl without
                                       KITTI_POSES (the default pose file of the stored development runs), it is copied to
@@ -138,6 +141,70 @@ def cmd_nclt_variant(a):
         print(var or 'raw', r, flush=True)
     res['choice'] = max(('raw', 'inv'), key=lambda v: res[v]['both'])
     (OUT / 'nclt_variant.json').write_text(json.dumps(res, indent=1))
+    _variant('nclt', '' if res['choice'] == 'raw' else res['choice'])
+    print('choice', res['choice'])
+
+
+def _variant(data, v):
+    f = OUT / 'variants.json'
+    z = json.loads(f.read_text()) if f.exists() else {}
+    z[data] = v
+    f.write_text(json.dumps(z, indent=1))
+    _frozen_update(f'input_{data}', dict(kitti={'': 'linear rows over the data sheet field +2 to -24.8 deg',
+                                               'beam': 'nearest beam of the nominal HDL-64E table'},
+                                        nclt={'': 'intensity as stored', 'inv': 'intensity 255 - i'})[data][v]
+                   + f" (describe.py --variant '{v}')")
+
+
+def cmd_kitti_variant(a):
+    """Recall@1 of the papers' rule per KITTI row form ('' linear rows over +2 to -24.8 deg, 'beam' nearest nominal beam)
+    on the development sequences of both KITTI tasks: global localisation (07, 09, 13, 15, 16, 18; map and queries of
+    the split, positives: a map frame within 5 m, the default pose file of the stored development runs) and loop closure
+    (07, 09, 13, 15, 16, 18, 03, 04, 10; every frame, entries j < i - 100, positives: an entry within 5 m, SemanticKITTI
+    poses). Hit: the first candidate within 5 m. The pooled recall decides (lead's rule of 2026-12-10)."""
+    import kitti as K
+    if K.POSES == 'semantic':
+        raise SystemExit('kitti_variant: run without KITTI_POSES (the pose file of the development runs)')
+    D = Dm.dataset('kitti')
+    res = {}
+    for var in ('', 'beam'):
+        r = dict(kgl={}, klc={})
+        for s in K.DEV:
+            st = load_desc('kitti', s, var)
+            P = K.poses(s)[:, :3, 3]
+            mf, qf = K.map_frames(s), K.query_frames(s)
+            Gm = st.G[st.rows(mf)]
+            top = mf[np.argmax(st.G[st.rows(qf)] @ Gm.T, axis=1)]
+            dmin = np.min(np.linalg.norm(P[qf][:, None] - P[mf][None], axis=2), axis=1)
+            pos = dmin <= 5.0
+            hit = np.linalg.norm(P[top] - P[qf], axis=1) <= 5.0
+            r['kgl'][s] = dict(positives=int(pos.sum()), hits=int((hit & pos).sum()))
+        for s in tuple(D.DEV) + tuple(D.NEG):
+            st = load_desc('kitti', s, var)
+            n = D.n(s)
+            P = D.poses(s)[:, :3, 3]
+            Gn = st.G[st.rows(np.arange(n))]
+            pos_n, hit_n = 0, 0
+            for i in range(101, n):
+                m = i - 100
+                d = np.linalg.norm(P[:m] - P[i], axis=1)
+                if d.min() > 5.0:
+                    continue
+                pos_n += 1
+                j = int(np.argmax(Gn[:m] @ Gn[i]))
+                hit_n += d[j] <= 5.0
+            r['klc'][s] = dict(positives=pos_n, hits=int(hit_n))
+        for t in ('kgl', 'klc'):
+            hp = sum(v['hits'] for v in r[t].values()), sum(v['positives'] for v in r[t].values())
+            r[t + '_r1'] = round(100 * hp[0] / max(hp[1], 1), 2)
+        tot = [sum(v['hits'] for t in ('kgl', 'klc') for v in r[t].values()),
+               sum(v['positives'] for t in ('kgl', 'klc') for v in r[t].values())]
+        r['pooled_r1'] = round(100 * tot[0] / max(tot[1], 1), 2)
+        res[var or 'linear'] = r
+        print(var or 'linear', {k: v for k, v in r.items() if k.endswith('r1')}, flush=True)
+    res['choice'] = max(('linear', 'beam'), key=lambda v: res[v]['pooled_r1'])
+    (OUT / 'kitti_variant.json').write_text(json.dumps(res, indent=1))
+    _variant('kitti', '' if res['choice'] == 'linear' else 'beam')
     print('choice', res['choice'])
 
 
@@ -352,12 +419,13 @@ def cmd_mapsize(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['sanity', 'nclt_variant', 'thresholds', 'tables', 'mapsize'])
+    ap.add_argument('cmd', choices=['sanity', 'nclt_variant', 'kitti_variant', 'thresholds', 'tables', 'mapsize'])
     ap.add_argument('--task', default='')
     ap.add_argument('--bench', default=','.join(BENCH))
     ap.add_argument('--methods', default=','.join(ROWS))
     a = ap.parse_args()
-    {'sanity': cmd_sanity, 'nclt_variant': cmd_nclt_variant, 'thresholds': cmd_thresholds, 'tables': cmd_tables,
+    {'sanity': cmd_sanity, 'nclt_variant': cmd_nclt_variant, 'kitti_variant': cmd_kitti_variant,
+     'thresholds': cmd_thresholds, 'tables': cmd_tables,
      'mapsize': cmd_mapsize}[a.cmd](a)
 
 

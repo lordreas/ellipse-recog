@@ -1,6 +1,6 @@
 """ImLPR descriptors of the scans listed by ``rows.py plan``, in the ImLPR environment (data/work/envs/imlpr).
 
-  describe.py run --data mulran --seqs DCC01,DCC02 [--variant inv] [--minutes 12] [--part 250] [--workers 4]
+  describe.py run --data mulran --seqs DCC01,DCC02 [--variant beam|inv] [--minutes 12] [--part 250] [--workers 4]
 
 Reads OUT/plan/<data>_<seq>.npz (frames, paths of the raw scans), writes OUT/desc/<data>[_<variant>]/<seq>/part_<k>.npz
 (frames, G = descriptors float32 (n, 8448), t_img = time from the file content in memory to the network input on one
@@ -36,9 +36,10 @@ def _image(path):
     """Network input of one scan and the time from the file content in memory (the file read not counted)."""
     data = _SET['data']
     a = riv.load_raw(data, path)
+    s, inten = riv.settings(data, _SET['variant'])
     t0 = time.perf_counter()
-    p, refl, ring = riv.parse(data, a, _SET['variant'] or 'raw')
-    x = riv.net_input(riv.riv(p, refl, ring, workers=1, **riv.SENSORS[data]))
+    p, refl, ring = riv.parse(data, a, inten)
+    x = riv.net_input(riv.riv(p, refl, ring, workers=1, **s))
     return x, time.perf_counter() - t0
 
 
@@ -94,7 +95,8 @@ def main():
     ap.add_argument('cmd', choices=['run'])
     ap.add_argument('--data', required=True)
     ap.add_argument('--seqs', required=True)
-    ap.add_argument('--variant', default='', help="NCLT intensity: '' (as stored) or 'inv' (255 - i)")
+    ap.add_argument('--variant', default='', help="development variant (riv.VARIANTS): KITTI '' or 'beam' (rows), NCLT '' or "
+                    "'inv' (intensity 255 - i)")
     ap.add_argument('--minutes', type=float, default=12.0)
     ap.add_argument('--part', type=int, default=250)
     ap.add_argument('--workers', type=int, default=4)
