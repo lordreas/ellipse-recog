@@ -44,15 +44,16 @@ non-convexity with a truncated least-squares cost, GNC-TLS) gives a pose with 6 
 - DINO weights (`dino_deitsmall8_pretrain.pth`) are not needed: `eval.py` loads them and then replaces every parameter
   with the checkpoint (`strict=True`).
 
-### 1.3 Weights: blocker
+### 1.3 Weights
 
 The README links one data repository for the data, the DINO weights and the checkpoint
 (`researchdata.ntu.edu.sg/privateurl.xhtml?token=...`). The dataset page lists `checkpoint_epoch_19.pth.tar` (TAR
-archive, 249.0 MB, MD5 `8290e35f6a6d854e5cd2396fe23e7650`, "File Access: Public") and states: "Upon downloading files
-the guestbook asks for the following information ... Account Information". The guestbook is a web form (name, e-mail,
-institution); rule 10 excludes it, and the brief forbids another copy. Nothing was downloaded from the data
-repository. **The user fetches the file and puts it at `data/work/envs/unilgl/ckpt/checkpoint_epoch_19.pth.tar`**;
-`setup_env.sh` then prints its MD5 for the check against the value above.
+archive, 249.0 MB, MD5 `8290e35f6a6d854e5cd2396fe23e7650`) behind a guestbook (a web form: name, e-mail,
+institution). By rule 10 the agent did not fetch it; the user fetched it through the form on 2026-12-10 and put it at
+`data/work/envs/unilgl/ckpt/checkpoint_epoch_19.pth.tar`: 261,129,559 bytes, MD5
+`8290e35f6a6d854e5cd2396fe23e7650` (equal to the repository page), SHA-256
+`97892fcc4065b4a5ee2d5b839732548ac2a1ee3eb58a2b969e753b8e3b324adc`; epoch 19; it loads into `LDModel_CLS` with
+`strict=True` (21.7 million parameters).
 
 ## 2. Input per sensor
 

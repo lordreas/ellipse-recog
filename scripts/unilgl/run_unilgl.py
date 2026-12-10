@@ -9,6 +9,8 @@ Runs in the environment data/work/envs/unilgl/venv; writes per-query rows in the
   run_unilgl.py time --set kitti|nclt|mulran [--n 400] [--reps 3]   full chain per query (exclusive GPU lock)
   run_unilgl.py check                                           readers, LAZ emulation, a few queries (no output)
   run_unilgl.py size [--n 200]                                  stored map bytes per entry and per km (processor)
+  run_unilgl.py sanity --seq 07                                 single scan and ORACLE input (10 scans joined with the
+                                                                ground truth) on a KITTI development sequence
 
 Tasks and their stored runners (the same queries, map entries, exclusion, control maps and row fields):
   kgl  KITTI global localisation, stage 1 (scripts/kitti_baselines/run_kitti.py; SemanticKITTI poses, KITTI_POSES =
@@ -392,6 +394,62 @@ def cmd_plan(a):
 
 
 # ---- full chain per query (run time) ---------------------------------------------------------------------------------
+def joined(seq, i, P, n=10):
+    """ORACLE input (the authors' data form, gen_bev.sh --bach_size=10): scans i-9 .. i joined in the frame of scan i
+    with the ground-truth poses P (SemanticKITTI). Never a query of a test set; no choice uses it."""
+    D = Dm.dataset('kitti')
+    Ti = np.linalg.inv(P[i])
+    parts = []
+    for j in range(max(0, i - n + 1), i + 1):
+        p = RD.scan4(D, seq, j)
+        T = Ti @ P[j]
+        parts.append(np.column_stack([(p[:, :3].astype(np.float64) @ T[:3, :3].T + T[:3, 3]).astype(np.float32),
+                                      p[:, 3]]))
+    return np.ascontiguousarray(np.concatenate(parts))
+
+
+def cmd_sanity(a):
+    """Sanity check on one KITTI development sequence (stage-1 form: map = frames [0, split), queries = the later
+    pass): the single scan (the main row) and the authors' input form (10 scans joined with the ground-truth poses,
+    'oracle input'). Rows OWN/sanity/<seq>_<form>.jsonl (stage-1 row fields); eval_unilgl.py sanity scores them."""
+    import torch
+    seq = a.seq or '07'
+    if seq in K.TEST:
+        raise SystemExit('development sequences only')
+    D = Dm.dataset('kitti')
+    P = K.poses(seq)
+    mf, q = K.map_frames(seq), K.query_frames(seq)
+    sc = opts_scale(a)['kitti']
+    out = OWN / 'sanity'
+    out.mkdir(parents=True, exist_ok=True)
+    for form in ('single', 'oracle'):
+        f = out / f'{seq}_{form}.jsonl'
+        if f.exists():
+            print(f'{f} exists', flush=True)
+            continue
+        get = (lambda i: RD.scan4(D, seq, int(i))) if form == 'single' else (lambda i: joined(seq, int(i), P))
+        m = UA.UniLGL(sc, weights(a), log_top=N_CAND_KGL)
+        t0 = time.perf_counter()
+        G = m.embed((get(i) for i in mf))
+        t_map = time.perf_counter() - t0
+        m.load(G, P[mf], lambda c: get(mf[c]))
+        rows = []
+        for i in q:
+            p = get(i)
+            t1 = time.perf_counter()
+            r = m.query(p)
+            wall = time.perf_counter() - t1
+            T = r.pop('T')
+            r.pop('t', None)
+            rows.append(dict(method=METHOD + ('_oracle_input' if form == 'oracle' else ''), seq=seq, kind='own', map=seq,
+                             frame=int(i), est=None if T is None else [float(v) for v in np.asarray(T).ravel()],
+                             cand=[int(mf[c]) for c in r.pop('cand')], wall_s=wall, score=r.get('inliers'), **r))
+        f.write_text(''.join(json.dumps(x, default=L._js) + '\n' for x in rows))
+        f.with_suffix('.meta.json').write_text(json.dumps(dict(map_entries=len(mf), queries=len(rows), map_s=t_map,
+                                                               intensity=sc, gpu_peak_gb=torch.cuda.max_memory_allocated() / 1e9)))
+        print(f'{f.name}: {len(rows)} queries, map {len(mf)} entries in {t_map:.0f} s', flush=True)
+
+
 TIME_SETS = {    # the development sets of docs/runtime_cuda.md section 10.5 (scripts/runtime/chain.py)
     'kitti': dict(data='kitti', qseq='13', mseq='13'),
     'nclt': dict(data='nclt', qseq='2012-05-26', mseq='2012-01-15'),
@@ -557,7 +615,7 @@ def cmd_check(a):
 
 def parser():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['desc', 'run', 'merge', 'plan', 'time', 'check', 'size'])
+    ap.add_argument('cmd', choices=['desc', 'run', 'merge', 'plan', 'time', 'check', 'size', 'sanity'])
     ap.add_argument('--task', default='')
     ap.add_argument('--data', default='kitti')
     ap.add_argument('--seq', default='')
@@ -585,7 +643,7 @@ def main():
     if a.cmd == 'run' and a.task == 'klc' and a.kind == 'own':
         a.kind = 'lc'
     {'desc': cmd_desc, 'run': cmd_run, 'merge': cmd_merge, 'plan': cmd_plan, 'time': cmd_time, 'check': cmd_check,
-     'size': cmd_size}[a.cmd](a)
+     'size': cmd_size, 'sanity': cmd_sanity}[a.cmd](a)
 
 
 if __name__ == '__main__':

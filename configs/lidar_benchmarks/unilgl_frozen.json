@@ -1,0 +1,13 @@
+{
+ "method": "unilgl",
+ "code": "github.com/shenhm516/UniLGL@5ef85a8c3ec028edf3eca28d8e48c146c70df48a",
+ "checkpoint": "checkpoint_epoch_19.pth.tar",
+ "checkpoint_md5": "8290e35f6a6d854e5cd2396fe23e7650",
+ "intensity": {
+  "kitti": 255.0,
+  "mulran": 0.125,
+  "nclt": 1.0
+ },
+ "written": "2026-12-10",
+ "intensity_choice": "development data, top-1 answers within 2 m and 5 deg without a threshold: KITTI stage-1 07-18 (3,019 queries) factor 255: 1,167 (recall@1 90.0%), factor 1: 1,165 (89.4%); MulRan Riverside01 -> 03 (5,301 queries, 113 with a map entry within 5 m) factor 1: 6 (1.8%), factor 1/8: 12 (7.1%); NCLT: one candidate (1)"
+}

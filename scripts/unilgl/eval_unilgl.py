@@ -8,6 +8,7 @@
   eval_unilgl.py rescore --field inliers|sim               the 'score' field of the development rows = that field
   eval_unilgl.py thresholds                                one threshold per task by the stored rule, written under
                                                            'unilgl' into each task's thresholds.json (others untouched)
+  eval_unilgl.py sanity --seq 07                           single scan, ORACLE input, BEVPlace++ on a KITTI dev sequence
   eval_unilgl.py drycheck                                  the readers on the rows of the dry run (code path only)
   eval_unilgl.py tables [--methods ...]                    three count forms on the six test sets beside the stored rows
                                                            of ours and BEVPlace++, recall at 100% precision by the full
@@ -326,6 +327,52 @@ def markdown(res, methods):
     return '\n'.join(out) + '\n'
 
 
+def cmd_sanity(a):
+    """KITTI development sequence, stage-1 form, SemanticKITTI poses: recall@1 at 5 m and success (top-1 pose within
+    2 m and 5 deg) over the queries with a map frame within 5 m, found over all queries, median error of the found;
+    UniLGL single scan, UniLGL with the ORACLE input (10 scans joined with the ground truth) and the stored BEVPlace++
+    row (its map was built with the KITTI poses: answers re-anchored to the SemanticKITTI poses as section 2R)."""
+    seq = a.seq or '07'
+    S, A = K.poses(seq, 'semantic'), K.poses(seq, 'kitti')
+    mf = K.map_frames(seq)
+    from scipy.spatial import cKDTree
+    tree_s, tree_a = cKDTree(S[mf, :3, 3]), cKDTree(A[mf, :3, 3])
+    files = {'UniLGL, single scan': OWN / 'sanity' / f'{seq}_single.jsonl',
+             'UniLGL, ORACLE input (10 scans joined with the ground truth)': OWN / 'sanity' / f'{seq}_oracle.jsonl',
+             'BEVPlace++ (stored row)': Dm.OUT.parent / 'kitti_baselines' / 'runs' / 'bevplace' / f'{seq}_own.jsonl'}
+    res = {}
+    for name, f in files.items():
+        if not f.exists():
+            continue
+        rows = [json.loads(x) for x in f.read_text().splitlines() if x.strip()]
+        reanchor = name.startswith('BEVPlace')
+        te, re_, pos, r1 = [], [], [], []
+        for r in rows:
+            Tg = S[r['frame']]
+            pos.append(tree_s.query(Tg[:3, 3])[0] <= 5.0)
+            c = r.get('cand') or []
+            r1.append(bool(c) and np.linalg.norm(S[c[0], :3, 3] - Tg[:3, 3]) <= 5.0)
+            if r.get('est') is None:
+                te.append(np.inf)
+                re_.append(np.inf)
+                continue
+            T = np.asarray(r['est']).reshape(4, 4)
+            if reanchor:
+                m = mf[tree_a.query(T[:3, 3])[1]]
+                T = S[m] @ np.linalg.inv(A[m]) @ T
+            te.append(float(np.linalg.norm(T[:3, 3] - Tg[:3, 3])))
+            re_.append(LE.rot_deg(T[:3, :3].T @ Tg[:3, :3]))
+        te, re_, pos, r1 = map(np.asarray, (te, re_, pos, r1))
+        found = (te <= 2.0) & (re_ <= 5.0)
+        res[name] = dict(queries=len(rows), positives=int(pos.sum()), recall1=round(100 * float(r1[pos].mean()), 1),
+                         success=round(100 * float(found[pos].mean()), 1), found_all=int(found.sum()),
+                         median_err_m=round(float(np.median(te[found])), 2) if found.any() else None,
+                         median_err_deg=round(float(np.median(re_[found])), 2) if found.any() else None,
+                         ms_median=round(1e3 * float(np.median([r['wall_s'] for r in rows])), 1))
+        print(name, res[name], flush=True)
+    (OWN / f'sanity_{seq}.json').write_text(json.dumps(res, indent=1))
+
+
 def cmd_drycheck(a):
     """The readers of the stored runs on the rows of the dry run (random weights, data/work/demos/unilgl/dry): the
     output roots are pointed at the dry folder; scoring, labels and the threshold rule of every task run on them
@@ -379,7 +426,7 @@ def cmd_freeze(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['choice', 'devscore', 'rescore', 'thresholds', 'tables', 'freeze', 'drycheck'])
+    ap.add_argument('cmd', choices=['choice', 'devscore', 'rescore', 'thresholds', 'tables', 'freeze', 'drycheck', 'sanity'])
     ap.add_argument('--intensity', default='', help='freeze: kitti=255,mulran=1,nclt=1')
     ap.add_argument('--score', default='', help='freeze: inliers or sim')
     ap.add_argument('--with-thresholds', action='store_true')
@@ -387,9 +434,11 @@ def main():
     ap.add_argument('--field', default='inliers')
     ap.add_argument('--methods', default='ours_ufa,ours_uf,bevplace,unilgl')
     ap.add_argument('--tag', default='')
+    ap.add_argument('--seq', default='07')
     a = ap.parse_args()
     {'choice': cmd_choice, 'devscore': cmd_devscore, 'rescore': cmd_rescore, 'thresholds': cmd_thresholds,
-     'tables': cmd_tables, 'freeze': cmd_freeze, 'drycheck': cmd_drycheck}[a.cmd](a)
+     'tables': cmd_tables, 'freeze': cmd_freeze, 'drycheck': cmd_drycheck,
+     'sanity': cmd_sanity}[a.cmd](a)
 
 
 if __name__ == '__main__':
