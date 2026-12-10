@@ -41,7 +41,7 @@ Our readers (`scripts/lidar_benchmarks/data.py`, `kitti.py`) drop the intensity 
 ## 3. State on 2026-12-10: no result, the checkpoint could not be fetched
 
 The released checkpoint is only on Google Drive (README link, file id `1GQ6acDDXuKtLAEIY8kwoNvEwAcKK0xv8`; the data
-folder of the README holds the same file id). Every request from 08:24 to 15:43 (ten attempts, eight of them hourly by
+folder of the README holds the same file id). Every request from 08:24 to 15:43 (14 requests, eight of them hourly by
 `scripts/imlpr/chain.sh weights`) was answered with "Google Drive - Quota exceeded" ("too many users have viewed or
 downloaded this file recently ... up to 24 hours"). No mirror and no login were used (rule 10). Therefore no descriptor
 was computed with the released weights, no development or test sequence was evaluated, and sections 4 to 8 are empty.
