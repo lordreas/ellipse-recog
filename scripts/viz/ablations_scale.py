@@ -17,9 +17,10 @@ from matplotlib.colors import to_rgb  # noqa: E402
 from matplotlib.patches import Patch  # noqa: E402
 
 OUT = Path(__file__).resolve().parents[2] / 'data' / 'work' / 'demos' / '_viz' / 'ablations'
-COL = {'ours': 'black', 'ours_acc': 'dimgray', 'bevplace': 'tab:blue', 'egonn': 'tab:orange', 'sc': 'tab:green'}
+COL = {'ours': 'black', 'ours_acc': 'dimgray', 'bevplace': 'tab:blue', 'egonn': 'tab:orange', 'sc': 'tab:green',
+       'unilgl': 'tab:cyan'}
 LAB = {'ours': 'ours, single scan', 'ours_acc': 'ours, accumulation', 'bevplace': 'BEVPlace++', 'egonn': 'EgoNN',
-       'sc': 'Scan Context'}
+       'sc': 'Scan Context', 'unilgl': 'UniLGL'}
 plt.rcParams.update({'font.size': 9, 'axes.spines.top': False, 'axes.spines.right': False, 'axes.grid': True,
                      'grid.color': '0.9', 'grid.linewidth': 0.6, 'axes.axisbelow': True, 'legend.frameon': False})
 
@@ -38,17 +39,20 @@ def save(fig, name):
 
 def runtime_own():
     """docs/runtime_cuda.md table 10.5a / 10.5b (front-end (A)) and the BEVPlace++ stages: development sets, own maps,
-    one exclusive GPU lock. (total, extraction); extraction None = no split stored."""
+    exclusive GPU lock. (total, extraction); extraction None = no split stored. UniLGL: docs/baseline_unilgl.md (run of
+    2026-12-10 23:42, extraction = images + network of the query). ImLPR (136.2 / 60.3 / 50.2 ms, docs/baseline_imlpr.md)
+    is not drawn: it is outside the axis; the page gives it in the table."""
     sets = ['KITTI 13', 'NCLT 2012-05-26', 'MulRan Riverside03']
     D = {'ours': [(6.57, 2.98), (7.45, 2.85), (6.65, 2.52)],
          'ours_acc': [(10.31, 2.98), (13.57, 2.85), (11.75, 2.52)],      # the extraction of the newest scan only
          'bevplace': [(16.51, 5.75 + 10.09), (13.84, 2.68 + 10.38), (12.94, 2.16 + 10.14)],
+         'unilgl': [(27.48, 7.90 + 4.98), (22.99, 4.89 + 5.37), (24.25, 6.00 + 5.37)],
          'sc': [(5.84, None), (4.12, None), (3.82, None)]}
     fig, ax = plt.subplots(figsize=(5.4, 3.6))
-    w = 0.19
+    w = 0.15
     for k, m in enumerate(D):
         for i, (tot, ext) in enumerate(D[m]):
-            x = i + (k - 1.5) * (w + 0.02)
+            x = i + (k - (len(D) - 1) / 2) * (w + 0.02)
             if ext is None:
                 ax.bar(x, tot, w, color=tint(COL[m], 0.3), edgecolor='white', linewidth=0.8)
             else:
@@ -60,8 +64,8 @@ def runtime_own():
     ax.grid(axis='x', visible=False)
     h = [Patch(color=COL[m], label=LAB[m]) for m in D]
     h += [Patch(color='0.25', label='extraction'), Patch(color=tint('0.25'), label='lookup to decision')]
-    ax.legend(handles=h, ncol=2, fontsize=8, loc='upper right')
-    ax.set_ylim(0, 22)
+    ax.legend(handles=h, ncol=4, fontsize=8, loc='upper center', bbox_to_anchor=(0.5, -0.1), frameon=False)
+    ax.set_ylim(0, 30)
     save(fig, 'runtime_own')
 
 

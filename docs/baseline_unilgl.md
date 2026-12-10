@@ -345,15 +345,16 @@ median / 90% value over the queries, ms). The time runs from the raw scan in hos
 of the query (processor, C++ of the authors), network of the query (GPU), retrieval (GPU, all map descriptors), the
 first candidate's stored images and 0.1 m cloud (host memory, the authors' stored map form, read from memory: about 0
 ms), network of the candidate (GPU), feature upsampling and pixel matching (GPU), 3-D matches and GNC-TLS (processor,
-C++ of the authors). Not included: reading the scan from disk, the map load. 2026-12-10 19:07-19:32; GPU: RTX 5090,
-only two idle desktop programs besides the run; load average 6.7-12.5 of 16 (other agents' processor jobs; the
-BEVPlace++ and ours times of section 10.5 were measured at 2.0-4.1).
+C++ of the authors). Not included: reading the scan from disk, the map load. 2026-12-10 23:42-23:45; GPU: RTX 5090,
+only two idle desktop programs besides the run; no other job on the machine (processor 92% idle outside the run; the
+load average of 7-8 comes from blocked kernel threads of a network mount). A first round at 19:07-19:32, while other
+agents' processor jobs ran, gave 28.2 / 23.3 / 24.1 ms (`data/work/demos/unilgl/runtime_under_load/`).
 
 | Set (map) | Total | Images | Network, query | Retrieval | Network, candidate | Matching | 3-D matches and GNC-TLS | GPU peak |
 |---|---|---|---|---|---|---|---|---|
-| KITTI 13 (1,417 entries) | **28.2** / 34.7 | 8.0 | 5.4 | 0.08 | 5.3 | 4.0 | 4.4 | 0.90 GB |
-| NCLT 2012-05-26 -> 2012-01-15 (6,749) | **23.3** / 28.0 | 4.9 | 5.4 | 0.08 | 5.3 | 4.1 | 3.2 | 0.73 GB |
-| MulRan Riverside03 -> Riverside01 (4,547) | **24.1** / 27.3 | 6.0 | 5.4 | 0.08 | 5.3 | 4.4 | 3.3 | 0.84 GB |
+| KITTI 13 (1,417 entries) | **27.5** / 35.3 | 7.9 | 5.0 | 0.08 | 4.8 | 3.9 | 4.4 | 0.90 GB |
+| NCLT 2012-05-26 -> 2012-01-15 (6,749) | **23.0** / 28.0 | 4.9 | 5.4 | 0.08 | 5.3 | 4.0 | 3.3 | 0.73 GB |
+| MulRan Riverside03 -> Riverside01 (4,547) | **24.3** / 28.0 | 6.0 | 5.4 | 0.08 | 5.3 | 4.5 | 3.3 | 0.84 GB |
 
 Same sets in docs/runtime_cuda.md table 10.5a: BEVPlace++ 16.5 / 13.8 / 12.9 ms, ours single scan (A) 6.6 / 7.5 /
 6.7 ms. The bulk test runs took 67-80 ms per query (median), because there the first candidate's images and cloud were

@@ -23,8 +23,8 @@ descriptor per scan (8,448 values, unit length). The method gives no pose. Code:
   only 913 queries remain found. Recall at 100% precision (full sweep, form (b)) is 0.1-29.6%.
 - **No pose.** The answer is the pose of the retrieved map entry. Many right places therefore land 2-15 m off (near)
   or fail the 5-degree check (NCLT: 1,261 within 2 m, 913 within 2 m and 5 deg).
-- **Run time** (full chain, median, development sets): KITTI 135.8 ms, NCLT 59.4 ms, MulRan 50.2 ms. The range image on
-  the processor takes 44-130 ms of it, the network 5.1-5.2 ms. BEVPlace++ needs 12.9-16.5 ms and ours (single scan)
+- **Run time** (full chain, median, development sets): KITTI 136.2 ms, NCLT 60.3 ms, MulRan 50.2 ms. The range image on
+  the processor takes 44-130 ms of it, the network 5.0-5.2 ms. BEVPlace++ needs 12.9-16.5 ms and ours (single scan)
   6.6-7.5 ms on the same sets.
 - **Map size**: 33,792 bytes per map entry, 23-47 MB per km of map path.
 - **Sanity check** (the paper's MulRan DCC protocol): recall@1 0.892 on average against the paper's 0.865.
@@ -215,18 +215,19 @@ Full chain per query, from the scan file's content in host memory to the answer 
 
 Not included: reading the file, loading the map. Development sets of docs/runtime_cuda.md section 10.5, 400 evenly
 spread queries each, 1 warm-up and 3 timed runs per query, the median per query. The table gives median / 90% value
-over the queries. Exclusive GPU lock, 2026-12-10 21:44-22:07, RTX 5090 and Ryzen 7 9800X3D. Load average 6.5-10.4 of
-16: other agents' processor jobs ran; the exclusive lock holds off only GPU jobs. The timed descriptors equal the
-stored ones (largest difference 0.0).
+over the queries. Exclusive GPU lock, 2026-12-10 23:33-23:42, RTX 5090 and Ryzen 7 9800X3D, no other job on the
+machine (processor 92% idle outside the run; the load average of 7-8 comes from blocked kernel threads of a network
+mount). A first round at 21:44-22:07, while other agents' processor jobs ran, gave 135.8 / 59.4 / 50.2 ms
+(`data/work/demos/imlpr/timing_under_load/`). The timed descriptors equal the stored ones (largest difference 0.0).
 
 | Set (map entries) | Total | Parse | Range image | Network input | Network | Search | GPU memory (peak; map descriptors) |
 |---|---|---|---|---|---|---|---|
-| KITTI 13, stage-1 form (1,417) | **135.8** / 153.6 | 0.36 | 129.5 / 147.9 | 0.66 | 5.22 | 0.09 | 0.22 GB; 0.05 GB |
-| NCLT 2012-05-26 -> 2012-01-15 (6,749) | **59.4** / 82.0 | 1.36 | 52.6 / 73.9 | 0.18 | 5.12 | 0.20 | 0.40 GB; 0.23 GB |
-| MulRan Riverside03 -> Riverside01 (4,547) | **50.2** / 57.2 | 0.39 | 44.2 / 50.9 | 0.57 | 5.06 | 0.16 | 0.33 GB; 0.15 GB |
+| KITTI 13, stage-1 form (1,417) | **136.2** / 151.9 | 0.35 | 129.9 / 146.1 | 0.66 | 5.23 | 0.09 | 0.22 GB; 0.05 GB |
+| NCLT 2012-05-26 -> 2012-01-15 (6,749) | **60.3** / 79.8 | 1.36 | 53.4 / 72.4 | 0.19 | 5.18 | 0.20 | 0.40 GB; 0.23 GB |
+| MulRan Riverside03 -> Riverside01 (4,547) | **50.2** / 57.3 | 0.39 | 44.0 / 51.0 | 0.61 | 4.99 | 0.16 | 0.33 GB; 0.15 GB |
 
 Same sets, docs/runtime_cuda.md table 10.5a (median): BEVPlace++ 16.51 / 13.84 / 12.94 ms; ours single scan (A)
-6.57 / 7.45 / 6.65 ms. The network of ImLPR alone (5.1-5.2 ms) is faster than that of BEVPlace++ (10.1-10.4 ms); the
+6.57 / 7.45 / 6.65 ms. The network of ImLPR alone (5.0-5.2 ms) is faster than that of BEVPlace++ (10.1-10.4 ms); the
 range image step, the authors' normal ratio with k = 25 neighbours per point, makes the chain 3-8 times slower than
 BEVPlace++. The test rows store per-query times from the descriptor jobs: range image on one thread, network under
 shared GPU use. Their medians (wall_s 155-595 ms) are not the run time of this section.
