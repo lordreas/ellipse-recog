@@ -1,0 +1,26 @@
+{
+ "rt_digiforests": {
+  "weights": "/home/leonard/git/ellipse-recog/data/work/models/bevplace_forest/rt_digiforests.pth.tar",
+  "sha256": "4a3dbd91c83bd0ac3708fda3f072e4e6b1d42cadbef851486299443f55ecd334",
+  "run": "df_kitti_1e-4",
+  "epoch": 20,
+  "config": {
+   "set": "df",
+   "start": "kitti",
+   "lr": 0.0001,
+   "epochs": 40,
+   "batch": 4,
+   "pass_anchors": 2,
+   "epoch_anchors": 3000,
+   "pos_m": 5.0,
+   "neg_m": 7.0,
+   "n_neg": 10,
+   "margin": 0.3,
+   "seed": 1024,
+   "cross_session": 0,
+   "pool": 1092,
+   "anchors": 1092
+  },
+  "val": 0.9617486338797814
+ }
+}
