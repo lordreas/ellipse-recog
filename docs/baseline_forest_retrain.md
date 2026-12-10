@@ -16,7 +16,7 @@ sessions, 1,243 in-map queries). At the threshold of the stored rule (developmen
 5 deg) it accepts 311 of 5,583 Venman queries (public weights 41; ours 5,565) and 313 of the 1,243 in-map DigiForests
 queries (public 227; ours 677). It has 17 and 30 answers outside 1 m and 5 deg, all at the right place (0 wrong places
 beyond 15 m). Recall at 100% precision over all queries (found 2 m and 5 deg; false = beyond 15 m): 60.1% and 55.0%
-(public 14.4% and 27.6%; ours 99.7% and 74.0%). The accepted answers are limited by the pose, not by the retrieval:
+(public 14.4% and 27.6%; ours 99.7% and 74.0%). The pose step limits the accepted answers:
 BEVPlace++ estimates x, y and yaw, and many right places are tilted by 5-10 deg in 3D. Training on the map session
 (stage 2) does not do better (96 / 4 and 248 / 26). Graphics processor (GPU) time: 7.7 h (stage 1) and 6.8 h
 (stage 2).
