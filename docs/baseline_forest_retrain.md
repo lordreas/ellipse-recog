@@ -120,7 +120,7 @@ the start (for "kitti" the public weights).
 - DigiForests: both starts from the public weights saturate after a few epochs (170-176 of 183, a spread of about
   3 queries between epochs); the choice of epoch 20 is within that spread. The held-out task (revisits within one
   walk) does not separate the settings well; it is the only held-out data without the test plots.
-- Frozen (commits `83e1d46` DigiForests, `5767a2f` Wild-Places; record in `configs/forest/bevplace_frozen.json`,
+- Frozen (commits `7ad582b` DigiForests, `dea44fc` Wild-Places; record in `configs/forest/bevplace_frozen.json`,
   validation table in `configs/forest/bevplace_validation.md`):
 
 | Name | Weights file (`data/work/models/bevplace_forest/`) | Run, epoch | SHA-256 |
@@ -129,7 +129,7 @@ the start (for "kitti" the public weights).
 | `rt_digiforests` | `rt_digiforests.pth.tar` | df_kitti_1e-4, 20 | `4a3dbd91c83bd0ac3708fda3f072e4e6b1d42cadbef851486299443f55ecd334` |
 
 - Thresholds (inliers of the random sample consensus (RANSAC) of the local features; the stored rule on the development pair):
-  Wild-Places 186 (commit `9622a61`, before the report pairs; public weights 144), DigiForests 74 (public 53).
+  Wild-Places 186 (commit `274c018`, before the report pairs; public weights 144), DigiForests 74 (public 53).
 
 ## 5. Results, stage 1: retrained on other forest places
 
@@ -196,9 +196,9 @@ DigiForests). The reason is the pose, not the retrieval: section 8.
 For each map session (Venman V-01..V-04: one image per 1 m, 2,013-3,465 images; DigiForests 2023-03 of C1, D2, M2:
 477 / 256 / 784 scans) one training on that session only, with the settings frozen in stage 1 (start from the public
 weights, learning rate 1e-4, 39 epochs for Wild-Places and 20 for DigiForests, the weights of the last epoch; no
-search). Pairs within the session only. Weights frozen in commit `daf5774` (checksums in
+search). Pairs within the session only. Weights frozen in commit `129f3d3` (checksums in
 `configs/forest/bevplace_frozen.json`). One threshold per data set from its development pair with the weights of its
-map (Venman q04_m03 with V-03: 174 inliers; DigiForests C1 2023-10 with C1: 70), committed in `661d057` before the
+map (Venman q04_m03 with V-03: 174 inliers; DigiForests C1 2023-10 with C1: 70), committed in `70f25fd` before the
 report pairs; it holds for all maps of the data set.
 
 | Data (report set) | Row | Threshold | Found 1 m / answered outside 1 m, 5 deg | R@1 5 m | (a) place / pose (A, W) | (b) found / near / wrong place | R100 (a) / (b) % | ms per query |
