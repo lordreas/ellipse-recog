@@ -502,19 +502,30 @@ def cmd_summary(a):
     L = ['# Validation of the BEVPlace++ forest trainings (written by bev_forest_train.py summary)', '',
          '| run | set | start | lr | epochs done | epoch 0 | best epoch | best recall@1 | last | GPU min |',
          '|---|---|---|---|---|---|---|---|---|---|']
+    best = {}
     for rd in sorted((OUT / 'runs').glob('*')):
         if not (rd / 'log.jsonl').exists() or not (rd / 'config.json').exists():
             continue
         c = json.loads((rd / 'config.json').read_text())
         lg = read_log(rd)
-        v = [(x['val'] if x['val'] is not None else -1, -x['epoch']) for x in lg]
-        b = max(v)
         gpu = sum(json.loads(x)['s'] for x in (rd / 'pieces.jsonl').read_text().splitlines()) / 60 \
             if (rd / 'pieces.jsonl').exists() else 0
-        L.append(f"| {rd.name} | {c['set']} | {c['start']} | {c['lr']:g} | {lg[-1]['epoch']} | "
-                 f"{lg[0]['val'] if lg[0]['val'] is None else round(100 * lg[0]['val'], 2)} | {-b[1]} | "
-                 f"{round(100 * b[0], 2)} | {round(100 * lg[-1]['val'], 2) if lg[-1]['val'] is not None else '-'} | "
-                 f"{gpu:.0f} |")
+
+        def pc(x):
+            return '-' if x is None else f'{100 * x:.2f}'
+        if lg[0]['val'] is None:                 # stage 2: no validation
+            L.append(f"| {rd.name} | {c['set']} | {c['start']} | {c['lr']:g} | {lg[-1]['epoch']} | - | - | - | - | "
+                     f"{gpu:.0f} |")
+            continue
+        h, n = sum(v[0] for v in lg[0]['per'].values()), sum(v[1] for v in lg[0]['per'].values())
+        b = max(lg, key=lambda x: (x['val'], -x['epoch']))
+        L.append(f"| {rd.name} | {c['set']} | {c['start']} | {c['lr']:g} | {lg[-1]['epoch']} | {pc(lg[0]['val'])} "
+                 f"({h} of {n}) | {b['epoch']} | {pc(b['val'])} | {pc(lg[-1]['val'])} | {gpu:.0f} |")
+        best.setdefault(c['set'], []).append((b['val'], -b['epoch'], rd.name))
+    L += ['', 'Choice per set (highest recall@1; a tie goes to the earlier epoch, then to the run name in order):', '']
+    for s, v in best.items():
+        r = max(v, key=lambda x: (x[0], x[1], [-ord(ch) for ch in x[2]]))
+        L.append(f'- {s}: run {r[2]}, epoch {-r[1]}, recall@1 {100 * r[0]:.2f}')
     (OUT / 'validation.md').write_text('\n'.join(L) + '\n')
     print('\n'.join(L))
 

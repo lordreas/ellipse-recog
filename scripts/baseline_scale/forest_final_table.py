@@ -35,6 +35,14 @@ def ms(pairs, folder):
     return round(float(np.median(v)), 1) if v else None
 
 
+def row_if(name, pairs, m):
+    """A baseline row that may not exist yet (the BEVPlace++ rows trained on forest data): all pairs or none."""
+    try:
+        return T.row(name, [T.baseline(p, m) for p in pairs])
+    except (FileNotFoundError, StopIteration):
+        return None
+
+
 def main():
     res = {}
     for name, pairs in (('Wild-Places Venman, 11 test pairs', T.WP_TEST), ('DigiForests, 5 test sessions', T.DF_TEST),
@@ -43,6 +51,8 @@ def main():
         rows = [T.row('Ours, final design (map rule, own-map statistics of the finer index)', [ours(p, FINAL) for p in pairs]),
                 T.row('Ours, row A: U engine + map rule (2026-12-07)', [ours(p, A_DIR) for p in pairs]),
                 T.row('BEVPlace++ (development threshold)', [T.baseline(p, 'bevplace') for p in pairs]),
+                row_if('BEVPlace++ retrained on other forest places (development threshold)', pairs, 'bevplace_rt'),
+                row_if('BEVPlace++ trained on the map session (development threshold)', pairs, 'bevplace_map'),
                 T.row('Scan Context (development threshold)', [T.baseline(p, 'sc') for p in pairs]),
                 T.row('TreeLoc++ first answer', [T.treeloc(p) for p in pairs])]
         rows = [r for r in rows if r]

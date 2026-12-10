@@ -106,7 +106,7 @@ def cmd_wp(a):
     D = Pa.source('wildplaces')
     OUT.mkdir(parents=True, exist_ok=True)
     maps = {}
-    for pair in WP_PAIRS:
+    for pair in [p for p in WP_PAIRS if not a.only or p in a.only.split(',')]:
         f = OUT / f'wp_{pair}_{a.method}.jsonl'
         if f.exists():
             continue
@@ -152,7 +152,7 @@ def cmd_df(a):
         mfr = np.arange(D.n(ms))
         tm = None
         for qs in seqs:
-            if qs == ms:
+            if qs == ms or (a.only and not any(qs.startswith(x) for x in a.only.split(','))):
                 continue
             f = OUT / f'df_{qs}_{a.method}.jsonl'
             if f.exists():
@@ -259,6 +259,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('cmd', choices=['wp', 'df', 'table'])
     ap.add_argument('--method', default='bevplace')       # also bevplace_rt, bevplace_map (RT_METHODS)
+    ap.add_argument('--only', default='')                 # comma list: wp pairs (q04_m03) or df sessions (c1_2023-10)
     a = ap.parse_args()
     {'wp': cmd_wp, 'df': cmd_df, 'table': cmd_table}[a.cmd](a)
 
