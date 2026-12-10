@@ -7,7 +7,7 @@ Outputs: `data/work/demos/unilgl/` and the stored layout of the baselines (metho
 **Summary.** UniLGL ran with the released weights (fetched by the user through the data repository's form) on the
 six test sets, each test sequence once, with the protocol, the count forms and the run-time rules of the stored
 baselines; score, thresholds and input factors were frozen on development data before the first test run (commit
-8dd7c04). With a single scan per query and per map entry (the main row of every stored method) UniLGL finds 1,175 /
+e667717). With a single scan per query and per map entry (the main row of every stored method) UniLGL finds 1,175 /
 1,020 / 3,278 / 962 / 7,692 / 1,500 queries (KITTI global localisation / KITTI loop closure / MulRan loop closure /
 MulRan across sessions / NCLT / MulRan Sejong; all queries, within 2 m and 5 deg), with 1 / 0 / 0 / 1 / 26 / 99 false
 answers. That is 16-56% of the found answers of BEVPlace++ and 16-48% of our single-scan row, on every set. Its retrieval works better than
@@ -93,7 +93,7 @@ chosen per sensor on development data by the number of top-1 answers within 2 m 
 | | 1/8 | 12 | 7.1% | **1/8** |
 | NCLT | 1 | - | - | **1** |
 
-Frozen in `configs/lidar_benchmarks/unilgl_frozen.json` (commit 7554846). With the SemanticKITTI poses the split rule
+Frozen in `configs/lidar_benchmarks/unilgl_frozen.json` (commit 701c20e). With the SemanticKITTI poses the split rule
 of the development sequence 09 gives map frames 0-1371 and 19 queries (the stored stage-1 rows of the other baselines:
 KITTI poses, 0-1372 and 18 queries); the other development splits are equal.
 
@@ -212,7 +212,7 @@ test data; the stored stage-1 thresholds of the other baselines came from develo
 | NCLT 2012-05-26, 2012-08-20 (+ control) | 11,012 | 195; 2,292 / 313 / 0 | 0.9629; 252 / 54 / 0 |
 | Sum of found | | **4,213** | 1,235 |
 
-Frozen (commit 8dd7c04, before the first test run): score = GNC inlier count; accept if the count is above the
+Frozen (commit e667717, before the first test run): score = GNC inlier count; accept if the count is above the
 threshold of the task: stage 1 674, KITTI loop closure 846, MulRan loop closure 1,044, MulRan across sessions 508
 (also MulRan Sejong), NCLT 195. The highest-scoring false answers on development data: stage-1 control queries of KITTI
 13 frames 1676-1680 against the map of 15 (642-674 inliers); KITTI 15 loop closure frames 431-441 (626-846 inliers,
