@@ -9,7 +9,16 @@ Branch `next/bevforest` (from `devel` at `3881f61`), 2026-12-10. Code:
 in `data/work/demos/baseline_scale/forest/`. Weights: `data/work/models/bevplace_forest/` (checksums in section 4 and
 in [configs/forest/bevplace_frozen.json](../configs/forest/bevplace_frozen.json)).
 
-**Summary.** (pending)
+**Summary.** BEVPlace++ trained with the authors' code on other forest places (Wild-Places: Karawatha; DigiForests:
+plots m1, m3, m4) retrieves the right place much more often than with its public KITTI weights: recall@1 at 5 m 96.4%
+against 24.1% on Venman (11 report pairs, 5,520 in-map queries) and 68.6% against 35.1% on DigiForests (5 test
+sessions, 1,243 in-map queries). At the threshold of the stored rule (development pair, no answer outside 1 m and
+5 deg) it accepts 311 of 5,583 Venman queries (public weights 41; ours 5,565) and 313 of the 1,243 in-map DigiForests
+queries (public 227; ours 677). It has 17 and 30 answers outside 1 m and 5 deg, all at the right place (0 wrong places
+beyond 15 m). Recall at 100% precision over all queries (found 2 m and 5 deg; false = beyond 15 m): 60.1% and 55.0%
+(public 14.4% and 27.6%; ours 99.7% and 74.0%). The accepted answers are limited by the pose, not by the retrieval:
+BEVPlace++ estimates x, y and yaw, and many right places are tilted by 5-10 deg in 3D. Training on the map session
+(stage 2) does not do better (96 / 4 and 248 / 26). GPU time: 7.7 h (stage 1) and 6.8 h (stage 2).
 
 ## 1. Task
 
@@ -182,16 +191,103 @@ DigiForests). The reason is the pose, not the retrieval: section 8.
 
 ## 6. Results, stage 2: trained on the map session
 
-(pending)
+For each map session (Venman V-01..V-04: one image per 1 m, 2,013-3,465 images; DigiForests 2023-03 of C1, D2, M2:
+477 / 256 / 784 scans) one training on that session only, with the settings frozen in stage 1 (start from the public
+weights, learning rate 1e-4, 39 epochs for Wild-Places and 20 for DigiForests, the weights of the last epoch; no
+search). Pairs within the session only. Weights frozen in commit `daf5774` (checksums in
+`configs/forest/bevplace_frozen.json`). One threshold per data set from its development pair with the weights of its
+map (Venman q04_m03 with V-03: 174 inliers; DigiForests C1 2023-10 with C1: 70), committed in `661d057` before the
+report pairs; it holds for all maps of the data set.
+
+| Data (report set) | Row | Threshold | Found 1 m / answered outside 1 m, 5 deg | R@1 5 m | (a) place / pose (A, W) | (b) found / near / wrong place | R100 (a) / (b) % | ms per query |
+|---|---|---|---|---|---|---|---|---|
+| Venman, 11 pairs | public KITTI weights | 144 | 41 / 0 | 24.1% (1,331) | 41 / 41 (41, 0) | 41 / 0 / 0 | 20.8 / 14.4 | 69 |
+| Venman, 11 pairs | retrained on other forest places | 186 | 311 / 17 | 96.4% (5,320) | 328 / 311 (328, 0) | 311 / 17 / 0 | 95.7 / 60.1 | 20 |
+| Venman, 11 pairs | **trained on the map session** | 174 | **96 / 4** | **95.7% (5,282)** | 100 / 100 (100, 0) | 100 / 0 / 0 | 90.7 / 56.2 | 20 |
+| DigiForests, 5 sessions (in map) | public KITTI weights | 53 | 227 / 26 | 35.1% (436) | 253 / 227 (253, 0) | 227 / 26 / 0 | 38.1 / 27.6 | 110 |
+| DigiForests, 5 sessions (in map) | retrained on other forest places | 74 | 313 / 30 | 68.6% (853) | 343 / 315 (343, 0) | 315 / 28 / 0 | 67.7 / 55.0 | 89 |
+| DigiForests, 5 sessions (in map) | **trained on the map session** | 70 | **248 / 26** | **63.2% (785)** | 274 / 248 (274, 0) | 248 / 26 / 0 | 55.8 / 45.7 | 40 |
+
+Per pair, trained on the map session (found 1 m / answered outside 1 m, 5 deg; R@1 5 m): Venman q01_m02 15 / 0
+(98.8%), q01_m03 21 / 1 (99.8%), q01_m04 10 / 0 (96.5%), q02_m01 8 / 0 (98.7%), q02_m03 3 / 3 (96.1%), q02_m04 0 / 0
+(92.7%), q03_m01 13 / 0 (97.2%), q03_m02 0 / 0 (91.5%), q03_m04 17 / 0 (96.1%), q04_m01 9 / 0 (97.2%), q04_m02 0 / 0
+(88.9%); development q04_m03 16 / 0 (97.6%). DigiForests C1 2024-07 2 / 0 (60.7%), D2 2023-10 115 / 0 (65.0%), D2
+2024-07 9 / 2 (34.3%), M2 2023-10 98 / 19 (85.4%), M2 2024-07 24 / 5 (78.6%); development C1 2023-10 76 / 0 (70.8%).
+No answer lies beyond 15 m.
+
+Reading: training on the map session is not an upper bound here. It gives about the same retrieval as the weights of
+stage 1 (R@1 95.7% against 96.4% on Venman, 63.2% against 68.6% on DigiForests) and fewer accepted answers (96 against
+311; 248 against 313). A map session has no pairs across sessions (stage 1 on Karawatha had 66% of its positives from
+other sessions), and the accepted answers are again limited by the pose (section 8): without a threshold 2,792 of the
+5,583 Venman first answers are within 1 m and 5 deg in 3D, 3,948 in 2D (oracle diagnosis); the development threshold
+174 is set by an answer at 0.81 m, 6.2 deg in 3D and 0.2 deg of yaw. The times per query differ between runs because
+the GPU was shared (the stage-1 DigiForests run ran beside a training).
 
 ## 7. Training time
 
-(pending)
+Sum of the wall times of the training pieces (one GPU, 32 GB, shared with the jobs of two other agents; about 8.4 GB of
+GPU memory per piece; 97% utilisation when alone). An epoch of 3,000 anchors takes 2.9-3.3 minutes.
+
+| Stage | Runs | GPU minutes |
+|---|---|---|
+| 1, Wild-Places | kitti 1e-5 / kitti 1e-4 / random 1e-4, 40 epochs each | 117 / 117 / 116 = 350 |
+| 1, DigiForests | kitti 1e-5 / kitti 1e-4 / random 1e-4, 40 epochs each | 39 / 37 / 37 = 113 |
+| 2, Wild-Places maps | V-01 / V-02 / V-03 / V-04, 39 epochs each | 87 / 91 / 114 / 88 = 380 |
+| 2, DigiForests maps | C1 / D2 / M2 2023-03, 20 epochs each | 8 / 4 / 13 = 25 |
+| Sum | | 868 (14.5 h; budgets 10 h and 8 h) |
+
+The image caches (8-bit, 201 x 201) take 0.74 GB (Wild-Places stage 1), 0.06 GB (DigiForests) and 0.46 GB (stage 2);
+the weights 5.5 MB per file. The map parts of the test runs (global descriptors and local features) take 2.3 GB per
+row, the per-epoch weights of all runs 2.7 GB (`bevforest/runs`).
 
 ## 8. What did not work
 
-(pending)
+- **The pose limits the row, not the retrieval.** On Venman the retrained first candidate is within 5 m for 96.4% of the
+  in-map queries, but the accepted answers are 311 of 5,583. Diagnosis (oracle: it reads the ground truth), the first
+  answers of the 11 report pairs without a threshold: 3,075 within 1 m and 5 deg in 3D, 4,376 within 1 m and 5 deg of
+  yaw; 1,301 are right in 2D and tilted by 5-10 deg in 3D (BEVPlace++ estimates x, y and yaw; roll and pitch come from
+  the query levelled from its own ground and from the map keyframe; on the slopes of Venman the ground plane is not
+  horizontal). The development threshold is set by such answers: the highest-scoring answer outside the limits of
+  q04_m03 has 186 inliers, 0.79 m, 6.2 deg in 3D and 0.3 deg of yaw. With a yaw-only check on the development pair the
+  threshold would be 146 and the report pairs would give 1,176 found in 2D, 42 answers outside the 2D limits and none
+  beyond 15 m (diagnosis only, not a row: the stored protocol counts in 3D for every row). The public-weights row has
+  the same limit (its development threshold 144 is set by an answer at 0.86 m, 5.8 deg in 3D, 0.8 deg of yaw).
+- On DigiForests the development threshold (74) is set by an answer at 1.14 m; without a threshold 197 of the 1,243
+  in-map first answers of the report sessions lie beyond 15 m, so the threshold must stay high. Session C1 2024-07
+  gets no answer (R@1 39.6%).
+- The start from random weights (no ImageNet weights on disk) stays below the start from the public weights on both
+  forests (Wild-Places 87.6% against 93.8%; DigiForests 88.5% against 96.2%) and is still rising after 40 epochs.
+- The held-out part of DigiForests (revisits within one walk of plot m5) saturates (170-176 of 183 for both starts from
+  the public weights), so it separates the settings and epochs only weakly.
+- The first version of the session-pose check kept an ICP sample only if more than half of its points lay within
+  0.3 m after alignment; the sparse submaps rarely reach that, also within a session (9 of 40). The criterion was
+  replaced by every ICP with at least 50 correspondences before any training ran.
 
 ## 9. Commands
 
-(pending)
+From the repository root; every job under `scripts/tools/mem_run.sh` (at most 10 GB), GPU jobs under
+`scripts/tools/gpu_lock.sh shared`.
+
+```bash
+bash scripts/baseline_scale/bev_forest_prep.sh                       # image caches wp, df; Karawatha pose check
+bash scripts/baseline_scale/bev_forest_chain.sh 0 df_kitti_1e-5:df:kitti:1e-5:40 df_kitti_1e-4:df:kitti:1e-4:40 \
+     df_random_1e-4:df:random:1e-4:40
+bash scripts/baseline_scale/bev_forest_chain.sh 1 wp_kitti_1e-5:wp:kitti:1e-5:40 wp_kitti_1e-4:wp:kitti:1e-4:40 \
+     wp_random_1e-4:wp:random:1e-4:40
+uv run python scripts/baseline_scale/bev_forest_train.py summary     # validation.md and the choice
+uv run python scripts/baseline_scale/bev_forest_train.py freeze --name rt_digiforests --run df_kitti_1e-4 --epoch 20
+uv run python scripts/baseline_scale/bev_forest_train.py freeze --name rt_wildplaces --run wp_kitti_1e-4 --epoch 39
+uv run python scripts/baseline_scale/forest.py wp --method bevplace_rt --only q04_m03      # development pair alone
+uv run python scripts/baseline_scale/bev_forest_train.py threshold --method bevplace_rt --data wp   # then commit
+uv run python scripts/baseline_scale/forest.py wp --method bevplace_rt                    # report pairs once
+uv run python scripts/baseline_scale/forest.py df --method bevplace_rt --only c1_2023-10
+uv run python scripts/baseline_scale/bev_forest_train.py threshold --method bevplace_rt --data df
+uv run python scripts/baseline_scale/forest.py df --method bevplace_rt
+bash scripts/baseline_scale/bev_forest_stage2.sh                     # stage 2: caches and the seven trainings
+bash scripts/baseline_scale/bev_forest_freeze2.sh
+# then the same development / threshold / report sequence with --method bevplace_map
+uv run python scripts/baseline_scale/bev_forest_table.py             # tables.md (all rows, both count forms)
+uv run python scripts/baseline_scale/forest.py table                 # forest.md (per pair, every method)
+```
+
+(`uv run` stands for `env -u PYTHONPATH uv run`; `export WORK_ROOT=... BOREAS_ROOT=...` as in the rules.)

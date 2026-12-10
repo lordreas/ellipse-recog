@@ -238,6 +238,10 @@ on plot M2 (88 against 33). Scan Context gives almost no answer at a threshold w
 Outputs: `data/work/demos/baseline_scale/forest/` (per-query `wp_<pair>_<method>.jsonl`, `df_<session>_<method>.jsonl`,
 `forest.md`).
 
+BEVPlace++ trained on forest data (rows `bevplace_rt`, `bevplace_map`): [baseline_forest_retrain.md](baseline_forest_retrain.md).
+Retrained on other forest places: Venman 311 found / 17 outside 1 m, 5 deg / 0 wrong places (R@1 96.4%), DigiForests
+313 / 30 / 0 in map (R@1 68.6%); trained on the map session: 96 / 4 / 0 and 248 / 26 / 0.
+
 ## 3. Descriptor bits (2026-12-07; processor only, stored files read as memory maps, no new descriptor)
 
 Code: [bits.py](../scripts/baseline_scale/bits.py) (`run`, `table`). Output: `data/work/demos/baseline_scale/runs/bits_<set>_<method>.json`.
