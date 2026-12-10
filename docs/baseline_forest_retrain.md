@@ -18,7 +18,8 @@ queries (public 227; ours 677). It has 17 and 30 answers outside 1 m and 5 deg, 
 beyond 15 m). Recall at 100% precision over all queries (found 2 m and 5 deg; false = beyond 15 m): 60.1% and 55.0%
 (public 14.4% and 27.6%; ours 99.7% and 74.0%). The accepted answers are limited by the pose, not by the retrieval:
 BEVPlace++ estimates x, y and yaw, and many right places are tilted by 5-10 deg in 3D. Training on the map session
-(stage 2) does not do better (96 / 4 and 248 / 26). GPU time: 7.7 h (stage 1) and 6.8 h (stage 2).
+(stage 2) does not do better (96 / 4 and 248 / 26). Graphics processor (GPU) time: 7.7 h (stage 1) and 6.8 h
+(stage 2).
 
 ## 1. Task
 
@@ -29,8 +30,8 @@ training code and values, and the stored forest protocol runs once more with the
 
 - `bevplace_rt`, "retrained on other forest places" (stage 1, the main row): Wild-Places weights trained on Karawatha,
   DigiForests weights trained on the plots that are not test plots. No test scan is used for training or for a choice.
-- `bevplace_map`, "trained on the map session" (stage 2, an upper bound for the baseline; the variant "retrained on the
-  map" of BEV-SLD): for each map session, weights trained on the scans of that session only, with the settings frozen
+- `bevplace_map`, "trained on the map session" (stage 2, meant as an upper bound for the baseline; the variant
+  "retrained on the map" of BEV-SLD): for each map session, weights trained on the scans of that session only, with the settings frozen
   in stage 1. The queries come from other sessions, so no query scan is seen in training; the places are.
 
 The test protocol is unchanged (section 2.1 of baseline_scale.md): Wild-Places Venman, the 12 session pairs of
@@ -51,17 +52,18 @@ the development file alone, so the counts do not depend on the order.
 | Weights | Data | Images | Training pool | Held-out part (model selection) |
 |---|---|---|---|---|
 | Wild-Places | Karawatha K-01..K-04 (submaps of `Clouds_downsampled`) | one per 1 m of travel: 15,688 | 10,402 images more than 30 m outside every Karawatha test region (K-01 2,664, K-02 2,981, K-03 3,436, K-04 1,321) | 3,949 images inside the test regions (973 / 987 / 1,290 / 699); queries of session a against the map of session b, all 12 ordered pairs, 10,978 queries with a map image within 5 m |
-| DigiForests | plots m1, m3, m4, m5 (one session each, 2023-03; SLAM poses) | every scan: 1,307 | m1 330, m3 408, m4 354 = 1,092 | plot m5 (215 scans): a scan against the scans of m5 more than 60 s apart in time; 183 queries with such a scan within 5 m |
+| DigiForests | plots m1, m3, m4, m5 (one session each, 2023-03; poses of the simultaneous localisation and mapping of the data set) | every scan: 1,307 | m1 330, m3 408, m4 354 = 1,092 | plot m5 (215 scans): a scan against the scans of m5 more than 60 s apart in time; 183 queries with such a scan within 5 m |
 
 - **Test data is never read in stage 1**: no Venman scan, no scan of the plots C1, D2, M2. The held-out regions of
   Karawatha are the Wild-Places test regions (the polygons of TreeLoc++ `eval.cpp`, `treeloc_data.WILD_K_POLYGONS`); the
-  30 m margin keeps the training submaps (radius about 30 m) out of the validation places.
+  30 m margin keeps the training submaps (radius about 30 m) out of the validation places (the 1,337 images in the
+  margin are not used).
 - **Positives and negatives** (upstream values): positives within 5 m (3D), negatives beyond 7 m. Every Wild-Places
   anchor has a positive (median 27; 66% from another session); every DigiForests anchor has one (median 14, same plot
   only: each plot has its own frame, so a scan of another plot is always a negative).
 - **Session poses of Karawatha** (needed for pairs across sessions): for each pair of sessions, 40 submaps of the
-  training region and the nearest submap of the other session (within 2 m) were aligned by a point-to-point ICP in the
-  world frame (a check of the training labels only; no method uses it). The constant offset between two sessions (the
+  training region and the nearest submap of the other session (within 2 m) were aligned by a point-to-point iterative closest
+  point (ICP) alignment in the world frame (a check of the training labels only; no method uses it). The constant offset between two sessions (the
   component-wise median of the corrections) is 0.10-0.23 m for the 6 session pairs (within a session: 0.002-0.006 m;
   median correction of a single pair 0.20-0.60 m). The rule set before the check (offset below 1 m, a fifth of the 5 m
   positive radius) holds, so pairs across sessions are used. The Venman offsets of our rows (measured on the trees) are
@@ -126,7 +128,7 @@ the start (for "kitti" the public weights).
 | `rt_wildplaces` | `rt_wildplaces.pth.tar` | wp_kitti_1e-4, 39 | `992d63410c59a010a3c898310db4f95f159e13bc4a538b0a98f21135bfe06498` |
 | `rt_digiforests` | `rt_digiforests.pth.tar` | df_kitti_1e-4, 20 | `4a3dbd91c83bd0ac3708fda3f072e4e6b1d42cadbef851486299443f55ecd334` |
 
-- Thresholds (inliers of the RANSAC of the local features; the stored rule on the development pair):
+- Thresholds (inliers of the random sample consensus (RANSAC) of the local features; the stored rule on the development pair):
   Wild-Places 186 (commit `9622a61`, before the report pairs; public weights 144), DigiForests 74 (public 53).
 
 ## 5. Results, stage 1: retrained on other forest places
