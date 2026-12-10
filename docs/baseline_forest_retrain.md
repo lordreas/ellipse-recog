@@ -91,11 +91,94 @@ the earlier epoch).
 
 ## 4. Validation and the frozen choice
 
-(pending)
+Recall@1 at 5 m (horizontal) on the held-out parts of the training forests (section 2), before any test run. Epoch 0 is
+the start (for "kitti" the public weights).
+
+| Weights | Run (start, learning rate) | Epoch 0 | Epoch 10 | Epoch 20 | Epoch 40 | Best (epoch) | Range of epochs 31-40 |
+|---|---|---|---|---|---|---|---|
+| Wild-Places (10,978 queries) | kitti, 1e-5 | 3,966 (36.1%) | 8,637 | 9,490 | 9,444 | 9,828 = 89.5% (39) | 9,357-9,828 |
+| Wild-Places | **kitti, 1e-4** | 3,966 (36.1%) | 9,528 | 10,091 | 10,184 | **10,297 = 93.8% (39)** | 9,971-10,297 |
+| Wild-Places | random, 1e-4 | 2,715 (24.7%) | 3,607 | 7,269 | 9,305 | 9,612 = 87.6% (39) | 6,495-9,612 |
+| DigiForests (183 queries) | kitti, 1e-5 | 151 (82.5%) | 174 | 171 | 171 | 174 = 95.1% (6) | 169-173 |
+| DigiForests | **kitti, 1e-4** | 151 (82.5%) | 173 | 176 | 172 | **176 = 96.2% (20)** | 171-174 |
+| DigiForests | random, 1e-4 | 145 (79.2%) | 128 | 141 | 162 | 162 = 88.5% (39) | 155-162 |
+
+- Wild-Places: the start from the public weights with the upstream learning rate is best at every epoch after the
+  first; per session pair the frozen epoch reaches 88.5-98.2% (public weights 18.5-56.9%). The random start (no
+  ImageNet weights) is still rising at epoch 40 and stays below.
+- DigiForests: both starts from the public weights saturate after a few epochs (170-176 of 183, a spread of about
+  3 queries between epochs); the choice of epoch 20 is within that spread. The held-out task (revisits within one
+  walk) does not separate the settings well; it is the only held-out data without the test plots.
+- Frozen (commits `83e1d46` DigiForests, `5767a2f` Wild-Places; record in `configs/forest/bevplace_frozen.json`,
+  validation table in `configs/forest/bevplace_validation.md`):
+
+| Name | Weights file (`data/work/models/bevplace_forest/`) | Run, epoch | SHA-256 |
+|---|---|---|---|
+| `rt_wildplaces` | `rt_wildplaces.pth.tar` | wp_kitti_1e-4, 39 | `992d63410c59a010a3c898310db4f95f159e13bc4a538b0a98f21135bfe06498` |
+| `rt_digiforests` | `rt_digiforests.pth.tar` | df_kitti_1e-4, 20 | `4a3dbd91c83bd0ac3708fda3f072e4e6b1d42cadbef851486299443f55ecd334` |
+
+- Thresholds (inliers of the RANSAC of the local features; the stored rule on the development pair):
+  Wild-Places 186 (commit `9622a61`, before the report pairs; public weights 144), DigiForests 74 (public 53).
 
 ## 5. Results, stage 1: retrained on other forest places
 
-(pending)
+Wild-Places Venman, 11 report pairs, 5,583 queries (5,520 in map). Columns: found within 1 m and 5 deg in 3D /
+answered outside 1 m and 5 deg (all queries); R@1 = first candidate within 5 m, before the threshold, over the
+in-map queries; form (a), the papers' rule: place 5 m / pose 2 m and 5 deg over the in-map queries (A = answers,
+W = answers beyond 5 m); form (b), all queries: found 2 m and 5 deg / near / wrong place beyond 15 m; R100 = recall at
+100% precision by a full sweep of the score.
+
+| Row | Threshold | Found 1 m / answered outside 1 m, 5 deg | R@1 5 m | (a) place / pose (A, W) | (b) found / near / wrong place | R100 (a) / (b) % | ms per query |
+|---|---|---|---|---|---|---|---|
+| Ours, final design | - | 5,565 / 18 | - | 5,520 / 5,504 (5,520, 0) | 5,567 / 16 / 0 | 100.0 / 99.7 | - |
+| Ours, stored row | - | 5,534 / 34 | - | 5,507 / 5,491 (5,507, 0) | 5,552 / 16 / 0 | 99.8 / 99.4 | - |
+| TreeLoc++ first answer | - | 5,278 / 305 | - | 5,263 / 5,237 (5,517, 254) | 5,290 / 35 / 258 | 93.8 / 92.7 | - |
+| BEVPlace++, public KITTI weights | 144 | 41 / 0 | 24.1% (1,331) | 41 / 41 (41, 0) | 41 / 0 / 0 | 20.8 / 14.4 | 69 |
+| **BEVPlace++, retrained on other forest places** | 186 | **311 / 17** | **96.4% (5,320)** | 328 / 311 (328, 0) | 311 / 17 / 0 | 95.7 / 60.1 | 20 |
+| Scan Context | 0.971 | 53 / 71 | 26.4% (1,460) | 98 / 80 (124, 26) | 80 / 19 / 25 | 0.4 / 0.3 | 10 |
+
+DigiForests across sessions, 5 test sessions, 1,441 queries (1,243 in map). Found / answered outside 1 m and 5 deg
+over the in-map queries (in brackets: found in 2D, 1 m and 5 deg of yaw):
+
+| Row | Threshold | Found 1 m / answered outside 1 m, 5 deg (2D found) | R@1 5 m | (a) place / pose (A, W) | (b) found / near / wrong place | R100 (a) / (b) % | ms per query |
+|---|---|---|---|---|---|---|---|
+| Ours, final design | - | 677 / 31 | - | 708 / 699 (708, 0) | 784 / 9 / 0 | 79.7 / 74.0 | - |
+| Ours, stored row | - | 413 / 14 | - | 427 / 425 (427, 0) | 451 / 2 / 0 | 24.9 / 26.0 | - |
+| BEVPlace++, public KITTI weights | 53 | 227 / 26 (253) | 35.1% (436) | 253 / 227 (253, 0) | 227 / 26 / 0 | 38.1 / 27.6 | 110 |
+| **BEVPlace++, retrained on other forest places** | 74 | **313 / 30 (341)** | **68.6% (853)** | 343 / 315 (343, 0) | 315 / 28 / 0 | 67.7 / 55.0 | 89 |
+| Scan Context | 0.869 | 0 / 2 (0) | 21.1% (262) | 2 / 2 (2, 0) | 2 / 0 / 0 | 1.3 / 1.0 | 31 |
+
+No answer of the retrained row lies beyond 15 m (0 wrong places in both data sets); its answers outside 1 m and 5 deg
+are at the right place (DigiForests: 28 within 2-15 m, 2 within 2 m).
+
+Per pair (Wild-Places) and session (DigiForests), retrained row, at the frozen threshold:
+
+| Pair / session | Queries | In map | Answered | Found 1 m | Answered outside 1 m, 5 deg | Wrong place (> 15 m) | R@1 5 m % |
+|---|---|---|---|---|---|---|---|
+| q01_m02 | 480 | 480 | 112 | 101 | 11 | 0 | 100.0 |
+| q01_m03 | 480 | 480 | 24 | 23 | 1 | 0 | 96.9 |
+| q01_m04 | 480 | 480 | 29 | 29 | 0 | 0 | 97.9 |
+| q02_m01 | 465 | 465 | 98 | 95 | 3 | 0 | 99.8 |
+| q02_m03 | 465 | 465 | 11 | 11 | 0 | 0 | 91.6 |
+| q02_m04 | 465 | 465 | 3 | 3 | 0 | 0 | 97.0 |
+| q03_m01 | 558 | 541 | 21 | 21 | 0 | 0 | 95.2 |
+| q03_m02 | 558 | 541 | 6 | 6 | 0 | 0 | 94.1 |
+| q03_m04 | 558 | 543 | 7 | 5 | 2 | 0 | 95.0 |
+| q04_m01 | 537 | 529 | 16 | 16 | 0 | 0 | 97.7 |
+| q04_m02 | 537 | 531 | 1 | 1 | 0 | 0 | 95.5 |
+| q04_m03 (development) | 537 | 537 | 18 | 18 | 0 | 0 | 94.0 |
+| C1 2024-07 | 294 | 280 | 0 | 0 | 0 | 0 | 39.6 |
+| D2 2023-10 | 404 | 343 | 151 | 146 | 5 | 0 | 72.0 |
+| D2 2024-07 | 302 | 248 | 39 | 37 | 2 | 0 | 71.0 |
+| M2 2023-10 | 249 | 213 | 118 | 100 | 18 | 0 | 84.5 |
+| M2 2024-07 | 192 | 159 | 35 | 30 | 5 | 0 | 87.4 |
+| C1 2023-10 (development) | 545 | 449 | 55 | 55 | 0 | 0 | 61.5 |
+
+Reading: training on other forest places makes the retrieval of BEVPlace++ work in the forest. On Venman its first
+candidate is within 5 m for 96.4% of the in-map queries (public weights 24.1%), on DigiForests for 68.6% (35.1%). The
+accepted answers grow from 41 to 311 (Venman) and from 227 to 313 (DigiForests), with no wrong place. At the thresholds
+of the stored rule it still finds far fewer places than ours (311 against 5,565 on Venman; 313 against 677 on
+DigiForests). The reason is the pose, not the retrieval: section 8.
 
 ## 6. Results, stage 2: trained on the map session
 
