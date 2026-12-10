@@ -273,6 +273,8 @@ class UniLGL:
         t4 = time.perf_counter()
         xd = net_input(di[None])
         _, ld = describe(xd, self.weights, local=True)
+        torch.cuda.synchronize()
+        t4b = time.perf_counter()
         feat = interpolate(torch.cat((lq, ld), 0).flatten(0, 1)).permute(0, 2, 3, 1)
         m_l = match_pixels(xq[0, 0], xd[0, 0], feat[0], feat[2])
         m_i = match_pixels(xq[0, 3], xd[0, 3], feat[1], feat[3])
@@ -284,5 +286,5 @@ class UniLGL:
         return dict(T=T, score=None, cand=[int(x) for x in order], sim=sim, inliers=int(ninl), inlier_ratio=ratio,
                     n_match_lidar=int(len(m_l[0])), n_match_int=int(len(m_i[0])),
                     t_desc=t2 - t0, t_retr=t3 - t2, t_pose=t6 - t3,
-                    t=dict(images=t1 - t0, network=t2 - t1, retrieval=t3 - t2, entry=t4 - t3, match=t5 - t4,
-                           solver=t6 - t5, total=t6 - t0))
+                    t=dict(images=t1 - t0, network=t2 - t1, retrieval=t3 - t2, entry=t4 - t3, network_entry=t4b - t4,
+                           match=t5 - t4b, solver=t6 - t5, total=t6 - t0))

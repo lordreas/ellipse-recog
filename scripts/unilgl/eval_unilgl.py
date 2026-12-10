@@ -8,6 +8,7 @@
   eval_unilgl.py rescore --field inliers|sim               the 'score' field of the development rows = that field
   eval_unilgl.py thresholds                                one threshold per task by the stored rule, written under
                                                            'unilgl' into each task's thresholds.json (others untouched)
+  eval_unilgl.py drycheck                                  the readers on the rows of the dry run (code path only)
   eval_unilgl.py tables [--methods ...]                    three count forms on the six test sets beside the stored rows
                                                            of ours and BEVPlace++, recall at 100% precision by the full
                                                            sweep; data/work/demos/unilgl/tables.{json,md}, counts_b.json
@@ -17,8 +18,9 @@ Count forms (as docs/map_null.md section 13.1, docs/eval_overlap.md, docs/baseli
       positives, of them beyond R); R100 (a) = recall at 100% precision over the positives, right = within R.
   (b) all queries: found (2 m, 5 deg) / near / wrong (beyond 15 m), control answers; R100 (b): right = found, false =
       wrong place or control answer, over all own queries.
-  (c) queries whose scan overlap with the map is at least 20% (overlap.py): found / near / wrong among them, recall;
-      R100 (c) by the full sweep (overlap.py sweep: false answers over all queries).
+  (c) queries whose scan overlap with the map is at least 20% (overlap.py): found / near (2-15 m, as overlap.cmd_table)
+      / wrong among them, recall; R100 (c) by the full sweep (overlap.py sweep: false answers over all queries).
+      Form (b) counts as near every answer within 15 m that is not found (also within 2 m with more than 5 deg).
 """
 from __future__ import annotations
 
@@ -311,8 +313,8 @@ def markdown(res, methods):
             cells.append('-' if r is None else f"{fmt(r['b']['found'])} / {fmt(r['b']['near'])} / {fmt(r['b']['wrong'])}, "
                          f"c {fmt(r['b']['control'])}; {r['r100_b']}")
         out.append(f'| {ROWS.get(m, m)} | ' + ' | '.join(cells) + ' |')
-    out += ['', '### Form (c), scan overlap of at least 20%: found / near / wrong among the counted queries; recall %; '
-            'false answers over all queries; R100 by the full sweep %', '', head, sep]
+    out += ['', '### Form (c), scan overlap of at least 20%: found / near (2-15 m) / wrong among the counted queries; '
+            'recall %; false answers over all queries; R100 by the full sweep %', '', head, sep]
     for m in methods:
         cells = []
         for b in SETS:
@@ -322,6 +324,34 @@ def markdown(res, methods):
                          f"{fmt(c['false_all'])}; {c['r100']}")
         out.append(f'| {ROWS.get(m, m)} | ' + ' | '.join(cells) + ' |')
     return '\n'.join(out) + '\n'
+
+
+def cmd_drycheck(a):
+    """The readers of the stored runs on the rows of the dry run (random weights, data/work/demos/unilgl/dry): the
+    output roots are pointed at the dry folder; scoring, labels and the threshold rule of every task run on them
+    (thresholds.json files of the dry folder only). A test of the code path, not a result."""
+    import u_test_eval as UT
+    dry = OWN / 'dry'
+    K.OUT = dry / K.OUT.relative_to(Dm.OUT.parent)
+    EK.THR = K.OUT / 'thresholds.json'
+    L.out_root = lambda data: dry / 'lidar_benchmarks' / f'{data}_lc'
+    X.out_root = lambda data: dry / 'lidar_benchmarks' / f'{data}_xs'
+    for task in ('kgl', 'klc', 'mlc', 'mxs', 'nclt'):
+        runs = dev_runs(task)
+        print(task, [(k, len(d)) for k, d, _ in runs], {f: rule(runs, f) for f in ('inliers', 'sim')}, flush=True)
+    for data in ('kitti', 'mulran'):
+        LE.cmd_thresholds(argparse.Namespace(data=data, methods=M))
+    for data in ('mulran', 'nclt'):
+        XE.cmd_thresholds(argparse.Namespace(data=data, methods=M))
+    # a test-set reader on the dry rows: the development sequences taken as the test list of each reader
+    LE.test_seqs = LE.dev_seqs
+    XE.test_pairs = XE.dev_pairs
+    for bench in ('klc', 'mlc', 'mxs', 'nclt'):
+        fs = UT.frames(bench, M)
+        d = pd.concat(fs, ignore_index=True)
+        import map_null as MN
+        print(bench, 'u_test_eval.frames rows', len(d), 'test_table', MN.test_table(d, d['acc'].to_numpy(bool),
+                                                                              d['sc'].to_numpy(float)), flush=True)
 
 
 def cmd_freeze(a):
@@ -349,7 +379,7 @@ def cmd_freeze(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['choice', 'devscore', 'rescore', 'thresholds', 'tables', 'freeze'])
+    ap.add_argument('cmd', choices=['choice', 'devscore', 'rescore', 'thresholds', 'tables', 'freeze', 'drycheck'])
     ap.add_argument('--intensity', default='', help='freeze: kitti=255,mulran=1,nclt=1')
     ap.add_argument('--score', default='', help='freeze: inliers or sim')
     ap.add_argument('--with-thresholds', action='store_true')
@@ -359,7 +389,7 @@ def main():
     ap.add_argument('--tag', default='')
     a = ap.parse_args()
     {'choice': cmd_choice, 'devscore': cmd_devscore, 'rescore': cmd_rescore, 'thresholds': cmd_thresholds,
-     'tables': cmd_tables, 'freeze': cmd_freeze}[a.cmd](a)
+     'tables': cmd_tables, 'freeze': cmd_freeze, 'drycheck': cmd_drycheck}[a.cmd](a)
 
 
 if __name__ == '__main__':
