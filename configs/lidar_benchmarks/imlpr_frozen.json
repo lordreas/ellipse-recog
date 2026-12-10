@@ -1,0 +1,44 @@
+{
+ "input_kitti": "linear rows over the data sheet field +2 to -24.8 deg (describe.py --variant '')",
+ "input_nclt": "intensity 255 - i (describe.py --variant 'inv')",
+ "kgl": {
+  "threshold": 0.927926778793335,
+  "dev": "963 / 71 / 0",
+  "dev_queries": 3018,
+  "dev_positives": 1308,
+  "dev_control_neg_answers": 0,
+  "note": "development runs with the default pose file (as the stored baselines); copied to sem/"
+ },
+ "klc": {
+  "threshold": 0.9376808404922485,
+  "note": "",
+  "dev": "969 / 49 / 0",
+  "dev_queries": 13679,
+  "dev_positives": 1332,
+  "dev_control_answers": 0,
+  "runs": 15
+ },
+ "mlc": {
+  "threshold": 0.9641240835189819,
+  "note": "",
+  "dev": "1110 / 6 / 0",
+  "dev_queries": 5301,
+  "dev_positives": 2269,
+  "dev_control_answers": 0,
+  "runs": 2
+ },
+ "mxs": {
+  "threshold": 0.9146394729614258,
+  "dev": "0 / 0 / 0",
+  "dev_queries": 5301,
+  "dev_control_answers": 0,
+  "bad_without_ratio": false
+ },
+ "nclt": {
+  "threshold": 0.9361534714698792,
+  "dev": "59 / 67 / 0",
+  "dev_queries": 11012,
+  "dev_control_answers": 0,
+  "bad_without_ratio": false
+ }
+}
