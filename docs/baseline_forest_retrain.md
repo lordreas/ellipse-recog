@@ -27,7 +27,15 @@ training code and values, and the stored forest protocol runs once more with the
 The test protocol is unchanged (section 2.1 of baseline_scale.md): Wild-Places Venman, the 12 session pairs of
 TreeLoc++ (development pair q04_m03, 11 report pairs); DigiForests plots C1, D2, M2 (map 2023-03, queries 2023-10 and
 2024-07; development session C1 2023-10). Threshold of each row: the lowest score with no wrong answer on its
-development pair. Limits: found = within 1 m and 5 deg in 3D.
+development pair. Limits: found = within 1 m and 5 deg in 3D. In the tables of this document "answered, outside
+1 m and 5 deg" is the wrong count of that form (an answer near the right place counts there); the wrong places
+(beyond 15 m) are given beside it.
+
+Thresholds are frozen like the weights: the development pair runs alone, its threshold (the stored rule, from the
+development file alone) goes into `configs/forest/bevplace_frozen.json` and is committed, then the report pairs run
+once. Exception: the DigiForests stage-1 threshold (74) was committed after the report sessions had run (the
+development session ran alone first and its value was written into the progress file before them); it follows from
+the development file alone, so the counts do not depend on the order.
 
 ## 2. Training data and the held-out parts
 

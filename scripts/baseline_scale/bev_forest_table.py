@@ -43,7 +43,12 @@ def jsonl(pair, m):
 
 
 def threshold(kind, m):
-    return FB.dev_threshold(FB.load(jsonl('wp:q04_m03' if kind == 'wp' else 'df:c1_2023-10', m)))
+    """The stored rule on the development file; for the forest-trained rows it must equal the committed value."""
+    t = FB.dev_threshold(FB.load(jsonl('wp:q04_m03' if kind == 'wp' else 'df:c1_2023-10', m)))
+    if m in FB.RT_METHODS:
+        fz = json.loads(FB.FROZEN.read_text()).get('thresholds', {}).get(m, {}).get(kind)
+        assert fz is not None and fz['value'] == t, (m, kind, t, fz)
+    return t
 
 
 def have(pairs, m):

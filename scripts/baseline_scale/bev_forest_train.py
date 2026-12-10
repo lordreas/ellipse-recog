@@ -549,14 +549,40 @@ def cmd_freeze(a):
     d[a.name] = dict(weights=str(dst), sha256=sha256(dst), run=a.run, epoch=a.epoch,
                      config=json.loads((rd / 'config.json').read_text()),
                      val=[x for x in read_log(rd) if x['epoch'] == a.epoch][0]['val'])
-    fz.write_text(json.dumps(d, indent=1))
-    (HERE.parent.parent / 'configs' / 'forest' / 'bevplace_frozen.json').write_text(json.dumps(d, indent=1) + '\n')
+    write_frozen(d)
     print(json.dumps(d[a.name]), flush=True)
+
+
+def write_frozen(d):
+    (MODELS / 'frozen.json').write_text(json.dumps(d, indent=1))
+    (HERE.parent.parent / 'configs' / 'forest' / 'bevplace_frozen.json').write_text(json.dumps(d, indent=1) + '\n')
+
+
+def cmd_threshold(a):
+    """The accept threshold of a row from its development pair alone (the stored rule of forest.py: the lowest score
+    with no answer outside 1 m and 5 deg in 3D), written into the frozen record before the report pairs run.
+    One threshold per row and data set: bevplace_rt with the stage-1 weights; bevplace_map with the weights of the
+    development pair's map (V-03; C1 2023-03), used for all maps of that data set."""
+    if a.data == 'wp':
+        f = FB.OUT / f'wp_{FB.WP_DEV}_{a.method}.jsonl'
+    else:
+        s = next(x for x in Pa.source('digiforests').SEQS if x.startswith(f'{FB.DF_DEV[0]}_{FB.DF_DEV[1]}'))
+        f = FB.OUT / f'df_{s}_{a.method}.jsonl'
+    t = FB.dev_threshold(FB.load(f))
+    d = json.loads((MODELS / 'frozen.json').read_text())
+    d.setdefault('thresholds', {}).setdefault(a.method, {})[a.data] = dict(
+        value=t, development_file=f.name, sha256_development_file=sha256(f), set=time.strftime('%Y-%m-%d %H:%M'),
+        note=a.note)
+    write_frozen(d)
+    print(a.method, a.data, t, flush=True)
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['images', 'posecheck', 'train', 'summary', 'freeze'])
+    ap.add_argument('cmd', choices=['images', 'posecheck', 'train', 'summary', 'freeze', 'threshold'])
+    ap.add_argument('--method', default='bevplace_rt')
+    ap.add_argument('--data', choices=['wp', 'df'])
+    ap.add_argument('--note', default='')
     ap.add_argument('--set', default='wp')
     ap.add_argument('--workers', type=int, default=4)
     ap.add_argument('--run')
@@ -569,7 +595,7 @@ def main():
     ap.add_argument('--epoch', type=int)
     a = ap.parse_args()
     {'images': cmd_images, 'posecheck': cmd_posecheck, 'train': cmd_train, 'summary': cmd_summary,
-     'freeze': cmd_freeze}[a.cmd](a)
+     'freeze': cmd_freeze, 'threshold': cmd_threshold}[a.cmd](a)
 
 
 if __name__ == '__main__':

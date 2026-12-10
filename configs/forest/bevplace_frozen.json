@@ -22,5 +22,16 @@
    "anchors": 1092
   },
   "val": 0.9617486338797814
+ },
+ "thresholds": {
+  "bevplace_rt": {
+   "df": {
+    "value": 74.0,
+    "development_file": "df_c1_2023-10_exp11-c1_bevplace_rt.jsonl",
+    "sha256_development_file": "236fe2093f467783e23f68b47bf77de36ab2939c77a27234e936403044e573bd",
+    "set": "2026-12-10 15:49",
+    "note": "development session C1 2023-10 ran alone first (2026-12-10 10:26, threshold written to the progress file); the report sessions ran before this commit; the value follows from the development file alone"
+   }
+  }
  }
 }
