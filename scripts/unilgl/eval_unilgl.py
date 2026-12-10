@@ -402,6 +402,49 @@ def cmd_sanity_mulran(a):
     (OWN / 'sanity_Riverside01_Riverside03.json').write_text(json.dumps(res, indent=1))
 
 
+def cmd_perseq(a):
+    """Per test sequence, method UniLGL at its frozen threshold: queries, found / near / wrong (form b), control answers
+    of the sequence's control run, and the retrieval recall@1 of the first candidate over the queries with a map entry
+    within R (no threshold; the papers' retrieval metric). data/work/demos/unilgl/perseq.json."""
+    out = {}
+    for bench in SETS:
+        d = frame(bench, M)
+        if d is None:
+            continue
+        own = d[d['own']]
+        for s, g in own.groupby('seq'):
+            pose = (g['te'] <= 2.0) & (g['re'] <= 5.0)
+            acc = g['acc'].astype(bool)
+            r = dict(queries=int(len(g)), found=int((acc & pose).sum()), wrong=int((acc & (g['te'] > 15.0)).sum()))
+            r['near'] = int(acc.sum()) - r['found'] - r['wrong']
+            r['found_top1_no_threshold'] = int((np.isfinite(g['te'].to_numpy(float)) & pose).sum())
+            out[f'{bench}/{s}'] = r
+        ctl = d[~d['own']]
+        out[f'{bench}/control'] = dict(queries=int(len(ctl)), answers=int(ctl['acc'].astype(bool).sum()))
+    # retrieval recall@1 (first candidate within R of the query; over the queries with an entry within R)
+    D = Dm.dataset('kitti')
+    for s in K.TEST:
+        z = EK.load(M, s, 'own')
+        if z is not None:
+            z = EK.score_rows(z)
+            out[f'kgl/{s}']['recall1_5m'] = round(100 * float(z.loc[z['pos'], 'r1'].mean()), 1)
+    for name, data in (('mxs', 'mulran'), ('nclt', 'nclt')):
+        Dx = Dm.dataset(data)
+        for _, s in XE.test_pairs(Dx):
+            z = XE.load(X.out_root(data), M, s, 'own')
+            if z is not None:
+                z = XE.score_rows(Dx, z)
+                out[f'{name}/{s}']['recall1_5m'] = round(100 * float(z.loc[z['pos5'], 'r1_5'].mean()), 1)
+    z = XE.load(X.out_root('mulran'), M, 'Sejong02', 'own')
+    if z is not None:
+        z = XE.score_rows(Dm.dataset('mulran'), z)
+        out['sejong/Sejong02']['recall1_5m'] = round(100 * float(z.loc[z['pos5'], 'r1_5'].mean()), 1)
+    for k, v in out.items():
+        print(k, v, flush=True)
+    (OWN / 'perseq.json').write_text(json.dumps(out, indent=1))
+    _ = D
+
+
 def cmd_drycheck(a):
     """The readers of the stored runs on the rows of the dry run (random weights, data/work/demos/unilgl/dry): the
     output roots are pointed at the dry folder; scoring, labels and the threshold rule of every task run on them
@@ -455,7 +498,7 @@ def cmd_freeze(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['choice', 'devscore', 'rescore', 'thresholds', 'tables', 'freeze', 'drycheck', 'sanity', 'sanity_mulran'])
+    ap.add_argument('cmd', choices=['choice', 'devscore', 'rescore', 'thresholds', 'tables', 'freeze', 'drycheck', 'sanity', 'sanity_mulran', 'perseq'])
     ap.add_argument('--intensity', default='', help='freeze: kitti=255,mulran=1,nclt=1')
     ap.add_argument('--score', default='', help='freeze: inliers or sim')
     ap.add_argument('--with-thresholds', action='store_true')
@@ -467,7 +510,8 @@ def main():
     a = ap.parse_args()
     {'choice': cmd_choice, 'devscore': cmd_devscore, 'rescore': cmd_rescore, 'thresholds': cmd_thresholds,
      'tables': cmd_tables, 'freeze': cmd_freeze, 'drycheck': cmd_drycheck,
-     'sanity': cmd_sanity, 'sanity_mulran': cmd_sanity_mulran}[a.cmd](a)
+     'sanity': cmd_sanity, 'sanity_mulran': cmd_sanity_mulran,
+     'perseq': cmd_perseq}[a.cmd](a)
 
 
 if __name__ == '__main__':
