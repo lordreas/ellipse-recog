@@ -101,12 +101,15 @@ def per_pair(m):
             continue
         t = threshold(kind, m)
         L += [f'#### {BASE[m]}, {"Wild-Places Venman" if kind == "wp" else "DigiForests"} (threshold {t:g})', '',
-              '| Pair | queries | in map | answered | found 1 m (in map) | wrong (in map) | found 2D (in map) | R@1 5 m % | ms |',
-              '|---|---|---|---|---|---|---|---|---|']
+              '| Pair | queries | in map | answered | found 1 m (in map) | answered outside 1 m, 5 deg (in map) | '
+              'wrong place, beyond 15 m | found 2D (in map) | R@1 5 m % | ms |',
+              '|---|---|---|---|---|---|---|---|---|---|']
         for p in pairs:
-            c = FB.counts(FB.load(jsonl(p, m)), t)
+            raw = FB.load(jsonl(p, m))
+            c = FB.counts(raw, t)
+            w15 = sum(r['score'] is not None and r['score'] > t and 'te' in r and r['te'] > 15.0 for r in raw)
             L.append(f"| {p[3:]}{' (dev)' if p in T.F.DEV else ''} | {c['n']} | {c['in_map']} | {c['answered']} | "
-                     f"{c['found']} ({c['found_im']}) | {c['wrong']} ({c['wrong_im']}) | {c['found2d_im']} | "
+                     f"{c['found']} ({c['found_im']}) | {c['wrong']} ({c['wrong_im']}) | {w15} | {c['found2d_im']} | "
                      f"{100 * c['r1_im'] / max(c['in_map'], 1):.1f} | {c['ms']:.0f} |")
         L.append('')
     return L
@@ -119,7 +122,8 @@ def main():
         rows = rows_of(pairs)
         res[title] = rows
         kind = pairs[0][:2]
-        lim = 'found / wrong, 1 m (all queries)' if kind == 'wp' else 'found / wrong, 1 m (in-map queries; 2D found)'
+        lim = ('found 1 m / answered outside 1 m, 5 deg (all queries)' if kind == 'wp' else
+               'found 1 m / answered outside 1 m, 5 deg (in-map queries; found in 2D)')
         L += [f'### {title} ({rows[0]["n"]:,} queries, {rows[0]["pos"]:,} in map)', '',
               f'| Row | threshold | {lim} | R@1 5 m % | (a) place / pose (A, W) | (b) found / near / wrong | '
               'R100 (a) / (b) % | ms |', '|---|---|---|---|---|---|---|---|']
