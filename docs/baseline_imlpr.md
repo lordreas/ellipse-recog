@@ -192,7 +192,7 @@ localisation) and finds none.
 - ImLPR finds fewer queries than BEVPlace++ and ours on all six sets, in every count form. Its false answers (365 over
   the six sets: 55 / 56 / 0 / 60 / 5 / 189 wrong places, 0 control answers) are fewer than those of BEVPlace++ (522).
   Ours has 1 (single scan) and 1 (accumulation).
-- The cause is the decision, not the retrieval. Without a threshold, ImLPR ranks the right place first more often than
+- The decision step limits the row. Without a threshold, ImLPR ranks the right place first more often than
   BEVPlace++ on the three MulRan sets (94.8 / 83.0 / 83.4% against 91.6 / 73.8 / 77.9%). This agrees with the paper's
   MulRan claim. Its only score, the descriptor similarity, does not separate right from wrong places. Wrong places reach
   0.91-0.96 on development, against a median of 0.87-0.98 for the found answers. BEVPlace++ verifies the first
