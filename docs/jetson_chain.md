@@ -3,7 +3,8 @@
 Request (brief "jetson", 2026-12-10): time the final design of our method on an NVIDIA Jetson Orin NX 16 GB, full chain
 per query with a stage split, single scan and accumulation, beside BEVPlace++ on the same board, and against map size
 and table form. Results (found, wrong) are not reported from the board; the board's answers are only checked for
-identity with the workstation. Development data only. Branch `next/jetson` (from `devel` at `3881f61`). Code:
+identity with the workstation. Development data only. Branch `next/jetson` (from `devel` at `3881f61`); on `devel` from
+`6d10e9d`. Code:
 `scripts/jetson/chain_*.py`, `chain_*.sh`. Outputs: `data/work/demos/jetson/chain/` (main checkout): `in/` (exported
 inputs), `ws/` (workstation reference runs), `jetson/` (board runs), `logs/`, `tables_jetson.md`, `summary_jetson.json`.
 
@@ -11,8 +12,10 @@ inputs), `ws/` (workstation reference runs), `jetson/` (board runs), `logs/`, `t
 
 - **No board run.** The Jetson did not answer during the whole time window: 56 tests (`ssh jetson true`, one per 10
   minutes, 2026-12-10 17:56 to 2026-12-11 03:09), every one "connect to host 10.160.72.189 port 22: No route to host"
-  (`logs/wait.log`). No other address arrived. So there is no Jetson time in this document; the tables of section 4
-  hold the stored workstation values beside which the board values go.
+  (`logs/wait.log`). No other address arrived. The workstation is on the same subnet (10.160.72.136) and the address
+  resolution of the board failed (`ip neigh`: FAILED), so the board was off, off this network or at another address.
+  So there is no Jetson time in this document; the tables of section 4 hold the stored workstation values beside
+  which the board values go.
 - **Prepared and checked on the workstation:** the inputs of 5 query sets (400 queries each), the copy lists (22.4 GiB
   in 5 stages), the bench script that runs unchanged on both machines, the board chain script with the rules J3, J4 and
   J7 built in, 78 board rows in 8 plan files (about 4.6 hours), and 49 workstation reference runs. Every reference run
@@ -214,6 +217,7 @@ data-set loaders); an export of the assembled table for the board was not built 
     scripts/jetson/chain_board.sh data base; scripts/jetson/chain_board.sh plans
     ssh -o BatchMode=yes -o ConnectTimeout=10 jetson 'cd ~/ellipse-recog-bench && . venv/bin/activate &&
         WORK_ROOT=$PWD/work_chain python repo_chain/scripts/jetson/chain_bench.py probe --fix'
+    export CHAIN_DEADLINE="YYYY-MM-DD HH:MM"                               # end of the board window (rows that would end later are skipped)
     scripts/jetson/chain_board.sh start warm                               # prints the pid of the chain
     scripts/jetson/chain_board.sh wait <pid>; scripts/jetson/chain_board.sh fetch
     scripts/jetson/chain_board.sh start b1; ...; start b2                  # then per large map:

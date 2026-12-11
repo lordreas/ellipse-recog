@@ -6,7 +6,8 @@
 #   chain_board.sh code                  src, configs, scripts/jetson -> ~/ellipse-recog-bench/repo_chain
 #   chain_board.sh data <stage>          files of copy_<stage>.txt (chain_plan.py copy) -> ~/ellipse-recog-bench/work_chain
 #   chain_board.sh plans                 plan_*.tsv -> the board
-#   chain_board.sh start <stage>         chain_jetson.sh on plan_<stage>.tsv, detached (setsid nohup); prints its pid
+#   chain_board.sh start <stage>         chain_jetson.sh on plan_<stage>.tsv, detached (setsid nohup); prints its pid;
+#                                        end of the board window in CHAIN_DEADLINE ("YYYY-MM-DD HH:MM", default 2026-12-11 07:00)
 #   chain_board.sh wait <pid>            returns when that process has ended (tail --pid on the board)
 #   chain_board.sh fetch                 results (jetson/, warm/, marks, tegrastats) -> WORK_ROOT/demos/jetson/chain
 #   chain_board.sh clean <stage>         deletes the files of copy_<stage>.txt on the board (large maps, rule J5)
@@ -53,7 +54,7 @@ print(sys.version.split()[0], numpy.__version__, torch.__version__, torch.versio
         $SSH jetson "ls -la $RB/bevplace2 $RB/bevplace2/runs/Aug08_10-17-29; sha256sum $RB/bevplace2/runs/Aug08_10-17-29/model_best.pth.tar" ;;
     start)
         st=${1:?stage}
-        $SSH jetson "cd $RB && (setsid nohup bash repo_chain/scripts/jetson/chain_jetson.sh \
+        $SSH jetson "cd $RB && (CHAIN_DEADLINE='${CHAIN_DEADLINE:-2026-12-11 07:00}' setsid nohup bash repo_chain/scripts/jetson/chain_jetson.sh \
             work_chain/demos/jetson/chain/plan_$st.tsv > chain_$st.log 2>&1 < /dev/null & echo \$!)" ;;
     wait)
         pid=${1:?pid}

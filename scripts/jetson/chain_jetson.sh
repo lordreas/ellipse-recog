@@ -19,7 +19,7 @@ cd $B/repo_chain
 OUT=$WORK_ROOT/demos/jetson/chain/jetson
 mkdir -p "$OUT"
 PLAN=${1:?plan file}
-DEADLINE=$(date -d '2026-12-11 07:00' +%s)
+DEADLINE=$(date -d "${CHAIN_DEADLINE:-2026-12-11 07:00}" +%s)     # end of the board window; a past time skips every row
 TSLOG=$OUT/tegrastats_$(date +%Y%m%d_%H%M%S).log
 tegrastats --interval 500 --logfile "$TSLOG" &
 TS=$!
