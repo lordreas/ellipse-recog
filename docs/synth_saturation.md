@@ -260,6 +260,14 @@ Folder `OUT/figs/` (plain matplotlib; one title, axis labels, legend or colour b
 6. **Repeat** (`OUT/checks/repeat_pilot_main.json`): the pilot and the full run give equal answers at the 36 levels both
    hold (18,000 queries, 0 differ).
 
+7. **Recount by the lead session** (`scripts/synth_saturation/recount.py`, independent of `evaluate.py`): own pose
+   errors from the stored answers and the stored query poses, own count form and threshold. All 252 cells give the
+   same found / near / wrong counts, threshold and found answers at 100% precision as `OUT/cells.json`. Also checked
+   from the stored files: every query landmark, moved to the world by the true pose, lies on a map landmark (largest
+   distance 6e-14 m) and a query holds every map landmark within 100 m; no control landmark lies on a map landmark; the
+   landmarks of each map are the landmarks of the larger map inside its square (maps of 10,209 to 464,832 landmarks);
+   the run values differ from the config entry in the three changes of section 1 only.
+
 ## 7. Commands
 
 ```
