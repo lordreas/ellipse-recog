@@ -554,8 +554,15 @@ def cmd_build(a):
     cache, path = C.cache_path(wd), C.layout_file(wd)
     path.parent.mkdir(parents=True, exist_ok=True)
     source = json.dumps({}) if a.table_only else json.dumps(_source(cache))     # table only: no engine cache
-    write_layout(sel, path, lo, bits, gk, gn, ecfg.hash_radius, source, C.OUT / 'tmp',
+    # SYNTH_TABLE_DIR: the table and its temporary buckets on another disk, linked next to the engine cache
+    tdir = Path(os.environ['SYNTH_TABLE_DIR']) if os.environ.get('SYNTH_TABLE_DIR') else None
+    real = tdir / path.name if tdir else path
+    if path.is_symlink():
+        path.unlink()
+    write_layout(sel, real, lo, bits, gk, gn, ecfg.hash_radius, source, (tdir if tdir else C.OUT) / 'tmp',
                  orig=a.orig, log=lambda s: print(s, flush=True))
+    if tdir:
+        path.symlink_to(real)
     t4 = time.perf_counter()
     p = B.chance_value(a)
     B.write_chance(wd, a.R, p)
