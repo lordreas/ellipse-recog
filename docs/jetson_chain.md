@@ -70,8 +70,9 @@ the landmark check.
 **Memory.** Before each row the chain script on the board reads `MemAvailable`; a row runs only if it exceeds the
 expected need of the row by 3 GB (rule J4); a watchdog thread in every row ends the row when `MemAvailable` falls below
 1.5 GB. Expected need = host memory (peak resident) + GPU memory (torch and CuPy) of the workstation reference run of
-the same row + 1.0 GB (CUDA context and libraries); rows without a workstation reference run: the stored GPU peak of the
-row + the host arrays of the map (sizes from the array headers) + 1.0 GB. "Map load memory" in the tables = drop of
+the same row + 1.0 GB (CUDA context and libraries); n0526 at 300 km f32 and at 1,000 km (no workstation run): the
+stored GPU peak of the row + the host memory of the 300 km x8 run with the map arrays of the row's map in place of the
+300 km arrays (sizes from the array headers) + 1.0 GB; option rows of block 3: 6.0 GB. "Map load memory" = drop of
 `MemAvailable` from after the CUDA start to after the map load (host and GPU share the memory on the board).
 
 ## 2. Workstation reference runs (the identity check of the board)
