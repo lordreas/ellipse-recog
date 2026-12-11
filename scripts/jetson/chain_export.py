@@ -374,7 +374,8 @@ def export_b6(name):
     with np.load(IN / f'{base}.npz', allow_pickle=False) as f:
         z = {k: f[k] for k in f.files}
     meta = json.loads((IN / f'{base}.json').read_text())
-    maps = {st: relw(QA.link(qs, st)) for st in ('own', '100', '300', '1000')}
+    maps = {st: relw(QA.link(qs, st)) for st in ('own', '100', '300', '1000')
+            if (QA.stored_dir(qs, st) / 'landmarks.npz').exists()}            # k13 has no 1,000 km map
     for q in QA.QUOTAS:
         r = MN.file_rule(np.load(QA.null_file(qs, q)))
         ok = np.isfinite(r['best'])

@@ -177,6 +177,84 @@ def cmd_links(a):
                 print(f'{qs} {st} q{q}: {"link to " + str(src) if src else "missing"}', flush=True)
 
 
+def derive_half(src: Path, dst: Path, quota: int, step: int = 1 << 22) -> int:
+    """A quota table of ``quota`` from a stored table of a larger quota Q (Q = 2 quota): the even selection keeps the
+    entries floor(i n / quota) of a sub-cell of n entries, which are entries floor(2 i n / Q) of the larger table, i.e.
+    its entries j = floor(i c / quota) with c its count in that sub-cell (c = Q: the even ones; c < Q: all n = c entries
+    were kept). layout_cache.quota_keep gives exactly this rule. Grid origin, key width, cells and source stay. The
+    source is read by memory map and the entry arrays are written in chunks (10 GB rule at 1,000 km)."""
+    from ellipse_recog.gpu.layout_cache import quota_keep
+    from ellipse_recog.gpu.mapload import NpzWriter, npz_mmap
+    z = np.load(src)
+    Q = int(z['quota'])
+    assert Q == 2 * quota and str(z['quota_mode']) == 'even', (Q, quota)
+    mm = npz_mmap(src, ('orig', 'mtup'))
+    sub = z['substart'].astype(np.int64)
+    n = np.diff(sub)
+    keep_n = np.minimum(n, quota)                       # quota_keep keeps min(n0, quota) entries of a sub-cell
+    K = int(keep_n.sum())
+    ranges, s0 = [], 0
+    while s0 < len(n):                                   # sub-cell ranges of about `step` entries
+        s1 = min(max(int(np.searchsorted(sub, sub[s0] + step, 'right')) - 1, s0 + 1), len(n))
+        ranges.append((s0, s1))
+        s0 = s1
+
+    def chunks(name):
+        for s0, s1 in ranges:
+            nn = n[s0:s1]
+            a, b = int(sub[s0]), int(sub[s1])
+            sid = np.repeat(np.arange(s1 - s0), nn)
+            j = np.arange(b - a) - np.repeat(sub[s0:s1] - a, nn)
+            k = quota_keep(j, nn[sid], quota, 'even')
+            assert int(k.sum()) == int(keep_n[s0:s1].sum())
+            yield np.asarray(mm[name][a:b])[k]
+    substart = np.zeros(len(n) + 1, np.int64)
+    substart[1:] = np.cumsum(keep_n)
+    NS = 1 << int(z['dim'])
+    cstart = np.r_[substart[::NS][:len(z['ukeys'])], K].astype(np.int64)
+    tmp = dst.with_name(dst.stem + '.tmp.npz')
+    w = NpzWriter(tmp)
+    for key in ('version', 'source', 'radius', 'form', 'dim', 'width'):
+        w.add(key, z[key].item() if z[key].shape == () else z[key])
+    w.add('M', K)
+    for key in ('lo', 'bits', 'ukeys'):
+        w.add(key, z[key] if z[key].shape != () else z[key].item())
+    w.add('cstart', cstart.astype(np.int32))
+    w.add('substart', substart.astype(np.int32))
+    w.add('quota', int(quota))
+    w.add('quota_mode', 'even')
+    w.add('M_full', int(z['M_full']))
+    w.stream('orig', (K,), np.int32, chunks('orig'))
+    w.stream('mtup', (K, 3), np.int32, chunks('mtup'))
+    w.close()
+    tmp.replace(dst)
+    return K
+
+
+def cmd_derive(a):
+    """Quota table of 128 derived from the table of 256 of a step (``--check``: into a check file, compared with the table
+    built from the blocks)."""
+    from ellipse_recog.gpu.layout_cache import layout_path, valid
+    from ellipse_recog.methods.ours_engine import engine_cache_path
+    m = method(a.qset)
+    ecfg, sel = m.m.ecfg, m.m._map_select()
+    cache = engine_cache_path(link(a.qset, a.step), ecfg, sel)
+    src = layout_path(cache, ecfg.hash_radius, 'subq256e')
+    dst = layout_path(cache, ecfg.hash_radius, 'subq128e')
+    if a.check:
+        dst = dst.with_name(dst.stem + '.derived.npz')
+    elif dst.exists():
+        print(f'{dst} exists', flush=True)
+        return
+    K = derive_half(src, dst, 128)
+    print(f'{a.qset} {a.step}: quota 128 derived from 256, {K} entries kept; valid {valid(dst, cache, ecfg.hash_radius)}',
+          flush=True)
+    if a.check:
+        ref = layout_path(cache, ecfg.hash_radius, 'subq128e')
+        print(f'check: equal to the table built from the blocks: {B_layout_equal(dst, ref)}', flush=True)
+        dst.unlink()
+
+
 def B_layout_equal(a: Path, b: Path) -> bool:
     za, zb = np.load(a), np.load(b)
     ka = sorted(k for k in za.files if k != 'source')
@@ -331,7 +409,7 @@ def cmd_diag(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['maps', 'tables', 'links', 'nullstat', 'run', 'diag', 'table'])
+    ap.add_argument('cmd', choices=['maps', 'tables', 'links', 'derive', 'nullstat', 'run', 'diag', 'table'])
     ap.add_argument('--qset', default='k13')
     ap.add_argument('--step', default='own')
     ap.add_argument('--steps', default='jm300,j1000')
