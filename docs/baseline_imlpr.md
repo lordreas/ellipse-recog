@@ -254,6 +254,35 @@ One float32 descriptor of 8,448 values per map entry: 33,792 bytes (the pose apa
   against 95.61%). Ring indices from the KITTI point order are not reliable (115 azimuth wraps in 00 against 64 in
   05, 07, 13) and were not tried.
 
+## 9a. First answer of every method without a threshold (user request of 2026-12-11)
+
+Share of the positives of the papers' rule (a map scan within 5 m; 3 m for the MulRan loop closure) whose first answer
+lies within that distance, with no acceptance threshold. The answer is what the method gives: the pose of ours, of
+BEVPlace++ (after its pose step), UniLGL, EgoNN, Scan Context, STD and BTC, and the pose of the retrieved map scan for
+ImLPR. Lead recount from the stored test rows with the loader of the stored tables
+([first_answer_table.py](../scripts/lidar_benchmarks/first_answer_table.py)); at the thresholds the same script gives
+the stored counts of the papers' rule table. Values in % (count).
+
+| Method | KITTI global (2,040) | KITTI loop (2,181) | MulRan loop (7,648) | MulRan sessions (6,520) | NCLT (24,168) | MulRan Sejong (16,899) |
+|---|---|---|---|---|---|---|
+| Ours, accumulation | 96.3 (1,964) | 94.7 (2,065) | 98.6 (7,543) | 81.3 (5,300) | **98.5** (23,805) | **97.1** (16,415) |
+| Ours, single scan | 96.4 (1,966) | 94.7 (2,066) | **99.7** (7,623) | **83.1** (5,415) | 93.5 (22,587) | 96.5 (16,303) |
+| BEVPlace++ | **99.7** (2,034) | **99.7** (2,175) | 96.3 (7,366) | 73.2 (4,773) | 95.4 (23,056) | 79.3 (13,402) |
+| UniLGL | 95.6 (1,950) | 95.5 (2,083) | 90.0 (6,884) | 65.0 (4,240) | 80.6 (19,470) | 56.1 (9,472) |
+| ImLPR | 94.2 (1,921) | 92.6 (2,020) | 94.8 (7,250) | 83.0 (5,414) | 76.2 (18,405) | 83.4 (14,101) |
+| EgoNN | 96.8 (1,975) | 95.8 (2,090) | 97.4 (7,451) | 80.0 (5,214) | 84.1 (20,321) | 96.0 (16,231) |
+| Scan Context | 94.9 (1,935) | 94.1 (2,052) | 93.2 (7,128) | 68.2 (4,449) | 61.6 (14,883) | 72.3 (12,219) |
+| STD | 76.9 (1,569) | 67.0 (138 of 206) | 56.1 (4,288) | 21.6 (1,410) | 10.3 (2,492) | not run |
+| BTC | 48.3 (986) | 37.9 (78 of 206) | 72.3 (5,531) | 64.6 (4,214) | 6.9 (1,663) | 57.2 (9,664) |
+
+STD and BTC answer only for key frames in the KITTI loop closure set (206 positives). BEVPlace++: the first retrieved
+map scan alone (before the pose step) is within the distance for 99.4 / 99.4 / 91.6 / 73.8 / 92.2 / 77.9% (section 5).
+The same first answers within 2 m and 5 deg, % of the positives: ours with accumulation 95.5 / 93.9 / 97.6 / 51.9 /
+91.3 / 89.4; ours single scan 96.4 / 94.7 / 99.3 / 55.6 / 92.0 / 90.1; BEVPlace++ 99.0 / 98.9 / 95.6 / 47.8 / 91.7 /
+70.9; UniLGL 87.1 / 87.5 / 86.3 / 31.3 / 56.3 / 36.1; EgoNN 96.1 / 95.1 / 97.0 / 56.7 / 81.9 / 89.5; Scan Context
+86.1 / 85.5 / 88.2 / 32.3 / 49.0 / 56.3; ImLPR 67.6 / 66.1 / 84.5 / 30.5 / 25.5 / 54.8 (the pose of its retrieved map
+scan).
+
 ## 10. Commands
 
     scripts/imlpr/setup.sh all            # code, environment, checkpoint

@@ -265,6 +265,30 @@ row, the per-epoch weights of all runs 2.7 GB (`bevforest/runs`).
   0.3 m after alignment; the sparse submaps rarely reach that, also within a session (9 of 40). The criterion was
   replaced by every ICP with at least 50 correspondences before any training ran.
 
+## 8a. Row checked on x, y and yaw (user request of 2026-12-11)
+
+BEVPlace++ estimates x, y and yaw; roll and pitch of its answer come from the levelled scans (section 8). This row
+checks its answers on these three numbers only: position error = horizontal distance, rotation error = yaw error. The
+threshold comes from the development pair by the stored rule with the same check (no answer outside 1 m and 5 deg of
+yaw). Counts of the report pairs, form (b): found within 2 m and 5 deg of yaw / near / wrong place beyond 15 m; R100 =
+recall at 100% precision by a full sweep of the score, all queries. Script:
+[bev_forest_se2.py](../scripts/baseline_scale/bev_forest_se2.py) (lead recount from the stored per-query files; its
+3D lines reproduce the rows of sections 5 and 6). The rows of ours are checked in 3D.
+
+| Row | Venman threshold | Venman (b) found / near / wrong | Venman R100 (b) % | DigiForests threshold | DigiForests (b) found / near / wrong | DigiForests R100 (b) % |
+|---|---|---|---|---|---|---|
+| Ours, final design (3D check) | - | 5,567 / 16 / 0 | 99.7 | - | 784 / 9 / 0 | 74.0 |
+| BEVPlace++, retrained on other forest places, 3D check | 186 | 311 / 17 / 0 | 60.1 | 74 | 315 / 28 / 0 | 55.0 |
+| **BEVPlace++, retrained on other forest places, x, y, yaw** | 146 | 1,218 / 0 / 0 | 93.5 | 74 | 343 / 0 / 0 | 61.7 |
+| BEVPlace++, trained on the map session, 3D check | 174 | 100 / 0 / 0 | 56.2 | 70 | 248 / 26 / 0 | 45.7 |
+| BEVPlace++, trained on the map session, x, y, yaw | 162 | 179 / 0 / 0 | 87.1 | 70 | 274 / 0 / 0 | 52.0 |
+| BEVPlace++, public KITTI weights, 3D check | 144 | 41 / 0 / 0 | 14.4 | 53 | 227 / 26 / 0 | 27.6 |
+| BEVPlace++, public KITTI weights, x, y, yaw | 135 | 59 / 0 / 0 | 20.2 | 53 | 253 / 0 / 0 | 32.3 |
+
+Without a threshold, the first answers of the retrained row within 2 m and 5 deg of yaw: 5,264 of 5,583 (Venman) and
+941 of 1,441 (DigiForests); beyond 15 m: 200 and 321. The fixed threshold of the row is set by one development answer,
+so the accepted answers (1,218) stay far below the answers that a full sweep of the score reaches (93.5% of 5,583).
+
 ## 9. Commands
 
 From the repository root; every job under `scripts/tools/mem_run.sh` (at most 10 GB), GPU jobs under
@@ -290,6 +314,7 @@ bash scripts/baseline_scale/bev_forest_freeze2.sh
 # then the same development / threshold / report sequence with --method bevplace_map
 uv run python scripts/baseline_scale/bev_forest_table.py             # tables.md (all rows, both count forms)
 uv run python scripts/baseline_scale/forest.py table                 # forest.md (per pair, every method)
+uv run python scripts/baseline_scale/bev_forest_se2.py               # section 8a: rows checked on x, y and yaw
 ```
 
 (`uv run` stands for `env -u PYTHONPATH uv run`; `export WORK_ROOT=... BOREAS_ROOT=...` as in the rules.)
