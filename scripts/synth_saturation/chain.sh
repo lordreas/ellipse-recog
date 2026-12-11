@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Saturation study (docs/synth_saturation.md): every step in order, resumable (a step whose output exists is skipped).
-#   scripts/synth_saturation/chain.sh [stage ...]     stages: prep checks pilot build runs eval (default: all)
+#   scripts/synth_saturation/chain.sh [stage ...]     stages: prep checks pilot build runs probe report (default: all)
 # Every Python job runs under the 10 GB memory limit, every GPU job under the shared GPU lock.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -76,7 +76,7 @@ stage_probe() {                   # load test of the 101 M landmark map (R 900) 
   py $S/build.py probe --R 900 --remove
 }
 
-stage_eval() {
+stage_report() {
   py $S/checks.py zero --R 9 --tag main
   py $S/checks.py zplane --tag main
   py $S/checks.py control --tag main
@@ -84,7 +84,7 @@ stage_eval() {
 }
 
 stages=("$@")
-[ ${#stages[@]} -eq 0 ] && stages=(prep checks pilot build runs probe eval)
+[ ${#stages[@]} -eq 0 ] && stages=(prep checks pilot build runs probe report)
 for st in "${stages[@]}"; do
   echo "=== stage $st $(date '+%F %T')"
   "stage_$st"
