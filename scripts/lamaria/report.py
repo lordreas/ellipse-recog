@@ -104,7 +104,7 @@ def figures(methods: list[str], split: str) -> None:
         ax.set_xlabel('recall')
         ax.set_ylabel('precision')
         ax.set_title(f'LaMAria, {"inside a run" if kind == "within" else "across runs"} ({split})')
-        ax.legend(loc='upper right', fontsize=8)
+        ax.legend(loc='lower right', fontsize=8)
         for ext in ('png', 'pdf'):
             fig.savefig(figdir / f'pr_{kind}_{split}.{ext}', dpi=200, bbox_inches='tight')
         plt.close(fig)

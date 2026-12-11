@@ -24,6 +24,12 @@ detect loops"); the end-to-end replacement of the OKVIS loop closure is a design
   the first development diagnostics of ours (variants d0-d8, `units_vio/`). OKVIS2-X is not repeatable: two runs of
   the main checkout's binary on R_01_easy differ by up to 0.49 m (keyframe flags differ); the build with the log
   option off differs by 0.53 m, inside that spread, so a bit-identical check of the option is not possible.
+- Runs of the report sequences: R_01_easy, R_10_hard, sequence_1_20, R_13_15cp log runs; sequence_3_17 a plain VIO
+  run (no log: memory and time, lead's decision; no OKVIS2-X row inside that run); sequence_4_10: the log run lost
+  tracking in about 76% of the frames, made nearly every frame a keyframe and was stopped by the memory watchdog
+  at about 1,180 of 1,420 s (not rerun; units with sequence_4_10 not run); sequence_4_11: the log run lost tracking
+  in about 54% of the frames and the odometry diverged (chord scale 3e5, rigid ATE 9e7 m); it is used only as a
+  false-positive test (0 positives) and the unit across sequence_3_17 / sequence_4_11 is not run.
 - Split (fixed by the brief): development sequence_2_11, R_05_medium, sequence_1_19, R_11_5cp, R_12_10cp; report
   R_10_hard, R_13_15cp, sequence_1_20, R_01_easy, sequence_4_10, sequence_3_17, sequence_4_11. Report sequences
   were locked until the freeze commit.
@@ -143,7 +149,7 @@ positives): 16.5% only.
 | d3 | + thinning 0.3 m | 18 / 0 / 0 | 0 / 0 / 0 | true loop first group in 23 of 26, S to 3.7, G at most 2.1 |
 | d4 | thinning 0.5 m | 1 / 0 / 0 | 0 / 0 / 0 | too few landmarks |
 | d5 | d3 + 16 copies | 17 / 0 / 0 | 0 / 0 / 0 | the chosen values (v1) |
-| d6 | d5, radius 0.1 m | 42 / 2 / 0 | not run | |
+| d6 | d5, radius 0.1 m | 42 / 2 / 0 | not evaluated | |
 | d7 | thinning 0.2 m, at most 300 landmarks | 16 / 1 / 0 | 1 / 0 / 0 | the sequence rule gets 9 false loops inside sequence_2_11 (m = 2) |
 
 The single-query decision (map-null rule A) stays the weak part: the second place among the first 5 groups is at
@@ -188,7 +194,116 @@ m = 4, m = 3 and the single-query rule A. The report units run once.
 
 ## 7. Tables
 
-(filled below)
+All numbers from the per-query files `data/work/demos/lamaria/eval/<method>/<unit>.jsonl` (`report.py tables`,
+`doc_tables.py`; full tables `eval/tables_dev.json`, `eval/tables_report.json`). Methods: `okvis` = OKVIS2-X with
+native gates and drift budget (main baseline row), `okvis_native` = native gates only; ours: `ours_v1_*`
+(development) and `ours_final_*` (report; the same frozen configuration), suffix `_seq5` = the frozen decision,
+`_seq4`, `_seq3` = sequence rule with m = 4, 3, no suffix = single-query rule A. Fixed setting = the decision of the
+method; strict precision counts near answers as false; "near on neither side" drops them. Sweep scores: OKVIS2-X
+RANSAC inliers of the best candidate that passes the budget (DBoW score as second curve); ours the number of agreeing
+earlier answers + 0.1 x those agreeing within 0.25 m and 1 deg (all sequence decisions share this score, so their
+recall at 100% precision is the same); rule A min(S, G). Figures: `data/work/demos/lamaria/figs/pr_{within,across}_{dev,report}.png`.
+The report runs of ours: 5,291 queries inside the runs (with sequence_3_17 and sequence_4_11 as false-positive
+tests; OKVIS2-X has no row for sequence_3_17), the pooled OKVIS rows cover 3,871 queries; both pools hold the same 86
+positives.
+
+#### Inside a run, pooled (dev)
+
+| Method | Queries | Positives | Answers | Found | Near | Wrong (place error > 2 m) | Right loop outside 2 m | Recall | Precision (strict) | Recall at 100% precision (strict / near on neither side) | Pose error of found: m, deg (median / 90%) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| OKVIS2-X (native gates + drift budget) | 3158 | 82 | 32 | 22 | 7 | 0 (0) | 3 | 26.8% | 75.9% | 13.4% / 28.0% | 0.172 / 0.193, 0.67 / 1.12 |
+| OKVIS2-X, native gates only | 3158 | 82 | 33 | 22 | 7 | 1 (1) | 3 | 26.8% | 73.3% | 13.4% / 28.0% | 0.172 / 0.193, 0.67 / 1.12 |
+| ours, sequence rule m = 5 | 3158 | 82 | 18 | 18 | 0 | 0 (0) | 0 | 21.9% | 100.0% | 24.4% / 24.4% | 0.101 / 0.132, 1.32 / 1.95 |
+| ours, sequence rule m = 4 | 3158 | 82 | 19 | 19 | 0 | 0 (0) | 0 | 23.2% | 100.0% | 24.4% / 24.4% | 0.104 / 0.144, 1.29 / 1.95 |
+| ours, sequence rule m = 3 | 3158 | 82 | 21 | 20 | 0 | 1 (1) | 0 | 24.4% | 95.2% | 24.4% / 24.4% | 0.106 / 0.153, 1.24 / 1.95 |
+| ours, single query (rule A) | 3158 | 82 | 13 | 0 | 0 | 13 (13) | 0 | 0.0% | 0.0% | 0.0% / 0.0% | - |
+
+#### Per run, inside a run (dev): found / near / wrong at the fixed setting
+
+| Run | Positives | OKVIS2-X (native gates + drift budget) | OKVIS2-X, native gates only | ours, sequence rule m = 5 | ours, sequence rule m = 4 | ours, sequence rule m = 3 | ours, single query (rule A) |
+|---|---|---|---|---|---|---|---|
+| R_05_medium | 56 | 9 / 4 / 0 (+3 outside) | 9 / 4 / 0 (+3 outside) | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 1 |
+| R_11_5cp | 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 1 | 0 / 0 / 0 |
+| R_12_10cp | 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 3 |
+| sequence_1_19 | 0 | 0 / 0 / 0 | 0 / 0 / 1 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 8 |
+| sequence_2_11 | 26 | 13 / 3 / 0 | 13 / 3 / 0 | 18 / 0 / 0 | 19 / 0 / 0 | 20 / 0 / 0 | 0 / 0 / 1 |
+
+#### Controls and across runs, pooled (dev; ours only)
+
+| Method | Controls: queries, answers | Across: positives, found / near / wrong | Across: recall at 100% precision (strict) | Across: same direction found / positives | other direction |
+|---|---|---|---|---|---|
+| ours, sequence rule m = 5 | 3158, 0 | 918, 73 / 3 / 0 | 0.0% | 72 / 471 | 1 / 447 |
+| ours, sequence rule m = 4 | 3158, 0 | 918, 112 / 4 / 0 | 0.0% | 110 / 471 | 2 / 447 |
+| ours, sequence rule m = 3 | 3158, 1 | 918, 136 / 5 / 1 | 0.0% | 133 / 471 | 3 / 447 |
+| ours, single query (rule A) | 3158, 0 | 918, 44 / 1 / 7 | 2.4% | 42 / 471 | 2 / 447 |
+
+#### Inside a run, pooled (report)
+
+| Method | Queries | Positives | Answers | Found | Near | Wrong (place error > 2 m) | Right loop outside 2 m | Recall | Precision (strict) | Recall at 100% precision (strict / near on neither side) | Pose error of found: m, deg (median / 90%) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| OKVIS2-X (native gates + drift budget) | 3871 | 86 | 24 | 12 | 8 | 0 (0) | 4 | 14.0% | 60.0% | 8.1% / 12.8% | 0.059 / 0.26, 0.33 / 1.05 |
+| OKVIS2-X, native gates only | 3871 | 86 | 46 | 14 | 10 | 18 (18) | 4 | 16.3% | 33.3% | 8.1% / 12.8% | 0.059 / 0.239, 0.36 / 1.17 |
+| ours, sequence rule m = 5 | 5291 | 86 | 1 | 1 | 0 | 0 (0) | 0 | 1.2% | 100.0% | 3.5% / 7.0% | 0.01 / 0.01, 1.65 / 1.65 |
+| ours, sequence rule m = 4 | 5291 | 86 | 3 | 3 | 0 | 0 (0) | 0 | 3.5% | 100.0% | 3.5% / 7.0% | 0.01 / 0.07, 1.61 / 1.64 |
+| ours, sequence rule m = 3 | 5291 | 86 | 7 | 6 | 1 | 0 (0) | 0 | 7.0% | 85.7% | 3.5% / 7.0% | 0.035 / 0.183, 1.14 / 1.63 |
+| ours, single query (rule A) | 5291 | 86 | 7 | 3 | 2 | 2 (2) | 0 | 3.5% | 42.9% | 3.5% / 3.5% | 0.176 / 0.26, 1.69 / 1.78 |
+
+#### Per run, inside a run (report): found / near / wrong at the fixed setting
+
+| Run | Positives | OKVIS2-X (native gates + drift budget) | OKVIS2-X, native gates only | ours, sequence rule m = 5 | ours, sequence rule m = 4 | ours, sequence rule m = 3 | ours, single query (rule A) |
+|---|---|---|---|---|---|---|---|
+| R_01_easy | 17 | 12 / 0 / 0 (+4 outside) | 12 / 0 / 1 (+4 outside) | 1 / 0 / 0 | 3 / 0 / 0 | 5 / 0 / 0 | 0 / 0 / 0 |
+| R_10_hard | 37 | 0 / 0 / 0 | 0 / 0 / 17 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 2 |
+| R_13_15cp | 11 | 0 / 6 / 0 | 0 / 6 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
+| sequence_1_20 | 21 | 0 / 2 / 0 | 2 / 4 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 1 / 1 / 0 | 3 / 2 / 0 |
+| sequence_3_17 | 0 | not run | not run | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
+| sequence_4_11 | 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
+
+#### Controls and across runs, pooled (report; ours only)
+
+| Method | Controls: queries, answers | Across: positives, found / near / wrong | Across: recall at 100% precision (strict) | Across: same direction found / positives | other direction |
+|---|---|---|---|---|---|
+| ours, sequence rule m = 5 | 4170, 0 | 657, 0 / 0 / 0 | 0.6% | 0 / 406 | 0 / 251 |
+| ours, sequence rule m = 4 | 4170, 0 | 657, 0 / 0 / 0 | 0.6% | 0 / 406 | 0 / 251 |
+| ours, sequence rule m = 3 | 4170, 1 | 657, 4 / 1 / 1 | 0.6% | 3 / 406 | 1 / 251 |
+| ours, single query (rule A) | 4170, 1 | 657, 5 / 0 / 0 | 0.8% | 5 / 406 | 0 / 251 |
+
+#### Retrieval level (ORACLE diagnosis, `retrieval.py`): positives with the true loop among what each method proposes
+
+| Run | Positives | Ours: first group found | Ours: pick of the count check found | Ours: found among the first 5 groups | OKVIS2-X: a true candidate verified (log gates) | OKVIS2-X: a true candidate at the native gates |
+|---|---|---|---|---|---|---|
+| sequence_2_11 (dev) | 26 | 23 | 23 | 23 | 20 | 16 |
+| R_05_medium (dev) | 56 | 0 | 0 | 0 | 18 | 10 |
+| R_01_easy (report) | 17 | 11 | 10 | 12 | 14 | 12 |
+| R_10_hard (report) | 37 | 0 | 0 | 0 | 0 | 0 |
+| sequence_1_20 (report) | 21 | 3 | 3 | 4 | 6 | 3 |
+| R_13_15cp (report) | 11 | 6 | 5 | 6 | 7 | 6 |
+
+### 7.1 Reading
+
+- **False answers.** Ours at the frozen setting (sequence rule, m = 5) gives no false answer in any run, control or
+  pair: development 18 answers, all found; report 1 answer, found; 0 answers in 7,328 control queries. OKVIS2-X with
+  its drift budget gives no answer at a wrong place either, but 7 (development) and 8 (report) near answers (the
+  pose 2-10 deg or 0.5-2 m off; strict precision 76% and 60%). Without the budget OKVIS2-X gives 1 (development) and
+  18 (report) loops at a wrong place (R_10_hard: 17 answers 68-101 m off, matched to keyframes at the start of the
+  run). The single-query decision of ours (rule A) is not safe: 13 wrong answers on development runs, 2 wrong and 1
+  control answer on report runs.
+- **Recall.** Inside a run ours finds 18 of 82 development positives (OKVIS2-X 22 of 82) but only 1 of 86 report
+  positives (OKVIS2-X 12 of 86). The development loop (sequence_2_11) is one long revisit of 26 consecutive queries;
+  the report loops are short or seen from the opposite direction: R_10_hard revisits only from the opposite
+  direction (ours and OKVIS2-X 0), in R_01_easy the first answer of ours is right for 10 of 17 positives but the
+  revisits are too short for five agreeing answers in a row (m = 3: 5 found, m = 4: 3). Ours does not see places
+  from the opposite direction at all (R_05_medium and R_10_hard: 0 of 93; OKVIS2-X 9 found on R_05_medium).
+- **Across runs** (curves and analysis only): development (R_11 / R_12 and sequence_2_11 / sequence_1_19, both
+  directions, 918 positives) 73 found / 3 near / 0 wrong at m = 5, 72 of them seen in the same direction;
+  report R_13_15cp / sequence_3_17 (both directions): 0 of 657. The two runs of the report pair have local scales 1.11
+  and 0.98 (relative 13%), which breaks the metric triples (as found for LiDAR in item L5); the true pose is among
+  the groups for 29 of 295 and 18 of 341 positives (with a group list) only.
+- **Pose error** of found answers: ours 0.10 m and 1.3 deg (median, development), OKVIS2-X 0.17 m and 0.7 deg; the
+  near answers of OKVIS2-X on development runs are 2.3-4.5 deg or up to 1.7 m off.
+- **ORACLE bound**: within 5 m 75-84% of the stable landmarks are found again within 0.2 m at the true pose (same
+  direction), 16.5% on R_05_medium (opposite direction); a pose shifted by 1 m and 10 deg still finds 10-20% of all
+  landmarks, which is why a single query does not separate.
 
 ## 8. What did not run, deviations
 
@@ -209,6 +324,10 @@ Deviations from the brief:
   of `core/lmrules.py`. No change to the tuple hash.
 - Labels: every answer is labelled by its pose error (lead's rule); right loops outside the 2 m positive radius are
   on neither side.
+- The decision of the OKVIS2-X row changed after report files of the baseline existed (lead's request): the drift
+  budget of attemptLoopClosure was added as the main row (section 5), because without it the baseline answers where
+  the real system would not; the change can only remove answers of the baseline. Nothing of ours changed after the
+  freeze 379989c. The uncertainty test of attemptLoopClosure is not modelled.
 - Log runs of the report sequences ran pinned to two processor cores outside the shared lock (a run of a
   20-minute sequence takes about 90 minutes, longer than a lock hold may last; the brief's lock rule covers jobs with
   more than 2 threads). Three such runs ran in parallel for about an hour.
@@ -259,3 +378,18 @@ stays OKVIS.
   visits of a place after closure (revisit pairs of `traj_check.py`), and the run time per keyframe of the engine
   call. A false closure is the failure that matters (user: no false positives): any closure at a wrong place is
   reported on its own.
+
+## 10. Commands
+
+All Python through `scripts/lamaria/py.sh` (in a worktree without an environment: the main checkout's environment with
+this checkout's `src` first). Data and outputs live in the main checkout (`MAIN_CHECKOUT`).
+
+- OKVIS2-X log run (VIO and the loop-closure log; the odometry state of both methods), pinned to two cores:
+  `scripts/lamaria/chain_pin.sh <log> <cores> <sequence> ...` (`run_okvis.sh <seq> log`); build of the binary with the
+  option: `scripts/lamaria/build_okvis.sh`; repeatability check: `det_chain.sh`, `same_traj.py`.
+- Compact landmark files: `prep.py <seq> --mode log`; units: `units.py build [unit ...]`; ORACLE: `oracle.py [unit ...]`.
+- Ours: `ours.py run --variant final [unit ...]` (configuration `configs/lamaria/ours.toml`; report units need the
+  marker `data/work/demos/lamaria/FROZEN`); the sequence rule on a stored run: `ours.py seqrule --variant <v>`.
+- Labels and tables: `evaluate.py label okvis [unit ...]` (writes `eval/okvis` and `eval/okvis_native`),
+  `devtable.py --variants final --decisions seq5 seq4 seq3 A`, `report.py tables|figures --ours ... --split dev|report`,
+  `doc_tables.py`; diagnoses: `dev_diag.py`, `retrieval.py`, `budget_check.py`, `lc_check.py`, `traj_check.py`.
