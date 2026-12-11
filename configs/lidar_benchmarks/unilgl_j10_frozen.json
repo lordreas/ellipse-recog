@@ -1,0 +1,27 @@
+{
+ "method": "unilgl_j10",
+ "base": {
+  "code": "github.com/shenhm516/UniLGL@5ef85a8c3ec028edf3eca28d8e48c146c70df48a",
+  "checkpoint_md5": "8290e35f6a6d854e5cd2396fe23e7650",
+  "intensity": {
+   "kitti": 255.0,
+   "mulran": 0.125,
+   "nclt": 1.0
+  },
+  "score": "inliers"
+ },
+ "input": "10 consecutive scans (i-9 .. i; fewer at the start of a drive) joined in the frame of scan i; query side: the stored scan-to-scan GICP odometry of the accumulation rows; map side: the map poses of the protocol; then the authors' single-scan values (crop 40 m, voxel 0.1 m and 0.4 m, getBEV), as gen_bev.py with --bach_size=10",
+ "odometry": {
+  "KITTI (stage 1, loop closure)": "lidar_benchmarks/kitti_lc/kf/<seq>/rel.npy",
+  "MulRan loop closure": "lidar_benchmarks/mulran_lc/kf/<seq>/rel.npy",
+  "MulRan across sessions, Sejong, NCLT, xs.py controls": "lidar_benchmarks/<data>_xs/kf/<seq>/rel.npz"
+ },
+ "thresholds": {
+  "kgl": 939.0,
+  "klc": 1196.0,
+  "mlc": 1330.0,
+  "mxs": 1079.0,
+  "nclt": 589.0
+ },
+ "written": "2026-12-11"
+}
