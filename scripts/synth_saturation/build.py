@@ -37,6 +37,8 @@ import common as C  # noqa: E402
 import world as W  # noqa: E402
 
 COUNTS = C.BASE / 'world' / 'tile_counts_R900.npy'      # the tile counts are those of every world (first draw)
+R_BIG = 2830                                              # the largest map of part 2 (1.0e9 landmarks)
+COUNTS_BIG = C.BASE / 'world' / f'tile_counts_R{R_BIG}.npy'      # the maps above R = 900 (centre: COUNTS)
 WINDOW_SIGMAS = 10.0
 _E = None                    # (ecfg, sel) of a worker
 
@@ -61,7 +63,7 @@ def cell_size(ecfg, sel) -> float:
 # ---- workers (one block each) ----------------------------------------------------------------------------------------
 def layout_of(R: int, c=None) -> W.MapLayout:
     """Ids of the map of radius R in the world of SYNTH_WORLD (heights world.HEIGHT)."""
-    return W.MapLayout(R, np.asarray(counts() if c is None else c), height=W.HEIGHT)
+    return W.MapLayout(R, np.asarray(counts(R) if c is None else c), height=W.HEIGHT)
 
 
 def dz_mismatch(task, t, h) -> int:
@@ -336,8 +338,17 @@ def layout_stats(path: Path) -> dict:
                 subcells_at_quota_share=float((occ >= q).mean()) if len(occ) else 0.0, table_cells=int(len(z['ukeys'])))
 
 
-def counts() -> np.ndarray:
-    return np.load(COUNTS, mmap_mode='r')
+def counts(R: int | None = None) -> np.ndarray:
+    """Tile counts of the largest map that holds R (R None: the map of R = 900)."""
+    return np.load(COUNTS_BIG if R is not None and R > 900 else COUNTS, mmap_mode='r')
+
+
+def _count_rows(R: int, j0: int, j1: int) -> np.ndarray:
+    out = np.zeros((j1 - j0, 2 * R), np.int32)
+    for jr in range(j0, j1):
+        for ir in range(2 * R):
+            out[jr - j0, ir] = W.tile_count(W.SEED_WORLD, ir - R, jr - R)
+    return out
 
 
 # ---- commands ------------------------------------------------------------------------------------------------------
@@ -357,6 +368,24 @@ def cmd_counts(a):
     COUNTS.parent.mkdir(parents=True, exist_ok=True)
     np.save(COUNTS, c.astype(np.int32))
     print(f'tile counts of R {R}: {c.sum()} landmarks, {time.perf_counter() - t0:.0f} s')
+
+
+def cmd_counts_big(a):
+    """Tile counts of the map of R_BIG (32 M tiles), in row pieces; its centre equals the counts of R = 900."""
+    if COUNTS_BIG.exists():
+        print(f'{COUNTS_BIG} exists')
+        return
+    R = R_BIG
+    t0 = time.perf_counter()
+    with pool_of(a.workers) as pool:
+        parts = pool.starmap(_count_rows, [(R, j, min(j + 20, 2 * R)) for j in range(0, 2 * R, 20)])
+    c = np.concatenate(parts)
+    small = np.load(COUNTS)
+    k = (len(c) - len(small)) // 2
+    assert np.array_equal(c[k:k + len(small), k:k + len(small)], small), 'centre differs from the counts of R 900'
+    np.save(COUNTS_BIG.with_suffix('.tmp.npy'), c)
+    COUNTS_BIG.with_suffix('.tmp.npy').replace(COUNTS_BIG)
+    print(f'tile counts of R {R}: {int(c.sum())} landmarks, {time.perf_counter() - t0:.0f} s')
 
 
 def cmd_select(a):
@@ -527,7 +556,7 @@ def cmd_probe(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['counts', 'select', 'table', 'stock', 'nested', 'probe'])
+    ap.add_argument('cmd', choices=['counts', 'counts_big', 'select', 'table', 'stock', 'nested', 'probe'])
     ap.add_argument('--R', type=int, default=9)
     ap.add_argument('--R2', type=int, default=13)
     ap.add_argument('--workers', type=int, default=9)
