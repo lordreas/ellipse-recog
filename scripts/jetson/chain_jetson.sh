@@ -14,11 +14,11 @@
 set -uo pipefail
 B=~/ellipse-recog-bench
 export WORK_ROOT=$B/work_chain CUPY_CACHE_DIR=$B/cupy_cache BEVPLACE_UPSTREAM=$B/bevplace2 OMP_NUM_THREADS=8
+PLAN=$(readlink -f "${1:?plan file}")     # relative to the folder of the start, resolved before the cd
 . $B/venv/bin/activate
 cd $B/repo_chain
 OUT=$WORK_ROOT/demos/jetson/chain/jetson
 mkdir -p "$OUT"
-PLAN=${1:?plan file}
 DEADLINE=$(date -d "${CHAIN_DEADLINE:-2026-12-11 07:00}" +%s)     # end of the board window; a past time skips every row
 TSLOG=$OUT/tegrastats_$(date +%Y%m%d_%H%M%S).log
 tegrastats --interval 500 --logfile "$TSLOG" &
