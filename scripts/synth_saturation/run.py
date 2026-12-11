@@ -193,6 +193,45 @@ def cmd_map(a):
     C.write_json(lf, (old if isinstance(old, list) else [old]) + [load])
 
 
+GB = 1e9
+SHARED_GPU, BIG_GPU = 9.0, 29.0          # GPU GB a run may need under the shared lock (limit 10) and the exclusive lock
+
+
+def plan(R: int, kind: str = 's') -> dict:
+    """Table form and lock of a map run: the GPU memory of the map part (the plane world's measured load of the same
+    map less its table, else 102 bytes per landmark), plus the table (bytes per entry: f32 36, x8 21; 140 per lookup cell)
+    and 0.5 GB of load scratch. f32 when it fits (shared lock up to SHARED_GPU, else the exclusive lock up to BIG_GPU),
+    else x8. Host need: the plane world's measured load peak of the same map plus 0.5 GB, else 190 bytes per landmark
+    plus 4 GB; above 10 GB the exclusive lock (at most 28 GB)."""
+    b = json.loads((C.map_dir(R, kind).parent / 'build.json').read_text())
+    pf = C.BASE / 'runs' / 'main' / f's{R:03d}' / 'load.json'
+    pb = C.BASE / 'maps' / f'synth_s{R:03d}' / 'build.json'
+    if pf.exists() and pb.exists():
+        ld = json.loads(pf.read_text())
+        ld = ld if isinstance(ld, list) else [ld]
+        bb = json.loads(pb.read_text())
+        base = max(x['gpu_after_load']['total_gb'] for x in ld) * GB - bb['table_entries'] * 36 - bb['table_cells'] * 140
+        host_need = max(x['rss_after_load'].get('VmHWM', 0.0) for x in ld) + 0.5          # GiB (mem_run.sh limits)
+    else:
+        base = 102.0 * b['landmarks']
+        host_need = 190 * b['landmarks'] / 2 ** 30 + 4
+    need = {f: (base + b['table_entries'] * per + b['table_cells'] * 140 + 0.5 * GB) / GB
+            for f, per in (('f32', 36), ('x8', 21))}
+    host = min(28, max(10, int(math.ceil(host_need))))
+    for f in ('f32', 'x8'):
+        if need[f] <= SHARED_GPU and host <= 10:
+            return dict(R=R, form=f, lock='shared', host_gb=10, gpu_gb=10, need_gb=need)
+        if need[f] <= BIG_GPU:
+            return dict(R=R, form=f, lock='exclusive', host_gb=host, gpu_gb=30, need_gb=need)
+    return dict(R=R, form='none', lock='none', host_gb=host, gpu_gb=30, need_gb=need)
+
+
+def cmd_plan(a):
+    p = plan(a.R, a.kind)
+    print(f"{p['lock']} {p['form']} {p['host_gb']} {p['gpu_gb']}")
+    print(json.dumps(p), file=sys.stderr)
+
+
 def cmd_loadprobe(a):
     """Memory of the method's map load on the probe folder of build.py probe (no query): host peak and GPU after load."""
     import torch
@@ -249,7 +288,7 @@ def cmd_loadtrace(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['queries', 'map', 'loadprobe', 'loadtrace'])
+    ap.add_argument('cmd', choices=['queries', 'map', 'loadprobe', 'loadtrace', 'plan'])
     ap.add_argument('--R', type=int, default=9)
     ap.add_argument('--kind', default='s', choices=['s', 'stock'])
     ap.add_argument('--sigmas', default='')

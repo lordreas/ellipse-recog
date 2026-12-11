@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Saturation study (docs/synth_saturation.md): every step in order, resumable (a step whose output exists is skipped).
-#   scripts/synth_saturation/chain.sh [stage ...]     stages: prep checks pilot build runs probe report (default: all)
-# Every Python job runs under the 10 GB memory limit, every GPU job under the shared GPU lock.
+#   scripts/synth_saturation/chain.sh [stage ...]     stages of part 1: prep checks pilot build runs probe report
+#                                                     (default: all of part 1)
+#   SYNTH_WORLD=h1 scripts/synth_saturation/chain.sh hprep hbuild hruns hreport     part 2, a world with heights
+# Every Python job runs under the 10 GB memory limit, every GPU job (and every job with more than 2 threads) under the
+# shared GPU lock; a large-memory job runs through big.sh (exclusive lock, raised limits).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export WORK_ROOT=/home/leonard/git/ellipse-recog/data/work BOREAS_ROOT=/home/leonard/git/ellipse-recog/data/boreas
@@ -21,8 +24,8 @@ OUT=/home/leonard/git/ellipse-recog/data/work/demos/synth_saturation
 py()  { $MEM 10 $PY "$@"; }
 gpu() { $GPU $MEM 10 $PY "$@"; }
 
-build_map() {                     # select (processor) and table (GPU) of one map
-  py $S/build.py select --R "$1"
+build_map() {                     # select (processor, 9 workers) and table (GPU), each under the shared lock
+  gpu $S/build.py select --R "$1"
   gpu $S/build.py table --R "$1"
 }
 
@@ -83,6 +86,49 @@ stage_report() {
   py $S/checks.py control --tag main
   py $S/checks.py repeat
   py $S/evaluate.py --tag main --figs
+}
+
+# ---- part 2: worlds with heights (SYNTH_WORLD = h1 | h2), outputs in OUT/<world>/ -----------------------------------
+run_auto() {                      # one map: table form and lock from run.py plan; resumable pieces
+  local R=$1 tag=$2 sig=$3 lock form host gmem
+  read -r lock form host gmem < <(py $S/run.py plan --R "$R")
+  echo "run R $R: lock $lock, form $form, host $host GB, GPU $gmem GB"
+  for _ in 1 2 3 4 5 6; do
+    if [ "$lock" = shared ]; then
+      gpu $S/run.py map --R "$R" --sigmas "$sig" --control --tag "$tag" --form "$form" --stop-min 25
+    else
+      $S/big.sh "$host" "$gmem" $PY $S/run.py map --R "$R" --sigmas "$sig" --control --tag "$tag" --form "$form" \
+        --stop-min 55
+    fi
+  done
+}
+
+stage_hprep() {                   # queries, smallest map, check 2 (smallest map), checks 1 and 4
+  py $S/run.py queries
+  build_map 9
+  py $S/build.py stock --R 9
+  gpu $S/run.py map --R 9 --sigmas 0,0.1,0.3 --control --tag check
+  gpu $S/run.py map --R 9 --kind stock --no-opts --sigmas 0,0.1,0.3 --control --tag check
+  py $S/checks.py identity --R 9 --tag check
+  py $S/checks.py zero --R 9 --tag check
+  py $S/build.py nested --R 9 --R2 13
+  py $S/build.py nested --R 13 --R2 42
+}
+
+stage_hbuild() {
+  for R in $RS; do build_map $R; done
+}
+
+stage_hruns() {
+  for R in $RS; do run_auto $R main "$SIGMAS"; done
+}
+
+stage_hreport() {
+  py $S/checks.py zero --R 9 --tag main
+  py $S/checks.py zplane --tag main
+  py $S/checks.py control --tag main
+  py $S/evaluate.py --tag main --figs
+  py $S/recount.py --world "$SYNTH_WORLD"
 }
 
 stages=("$@")
