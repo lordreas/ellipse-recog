@@ -161,10 +161,12 @@ def stored_lm(z, k):
     return z['st_xyz'][o[k]:o[k + 1]], z['st_tag'][o[k]:o[k + 1]]
 
 
-def ours_params(meta, fe, form, off=()):
-    """The method values of the export with the table form and the options of the row (``off``: options turned off)."""
+def ours_params(meta, fe, form, off=(), quota=256):
+    """The method values of the export with the table form and the options of the row (``off``: options turned off);
+    ``quota``: entries kept per sub-cell of the lookup table and the read cap per sub-cell (the same value)."""
     p = copy.deepcopy(meta['params'][fe])
-    p['gpu']['lookup'] = f'inplace:fmt={form},sub=1,quota=256'
+    p['gpu']['lookup'] = f'inplace:fmt={form},sub=1,quota={int(quota)}'
+    p['engine']['extra']['cell_cap'] = int(quota)
     for o in off:
         if o not in OPTS:
             raise ValueError(f'unknown option {o}')
@@ -358,7 +360,8 @@ def row_name(a):
         return f'{a.set}_{a.cmd}'
     off = sorted(o for o in a.off.split(',') if o)
     return (f'{a.set}_{a.step + "_" if a.step else ""}{a.fe}_{a.form}{"_acc" if a.acc else ""}'
-            f'{"_off-" + "+".join(off) if off else ""}{"_s" + str(a.sched) if a.sched is not None else ""}')
+            f'{"_off-" + "+".join(off) if off else ""}{"_s" + str(a.sched) if a.sched is not None else ""}'
+            f'{"_q" + str(a.quota) if getattr(a, "quota", 256) != 256 else ""}')
 
 
 def cmd_ours(a):
@@ -380,12 +383,12 @@ def cmd_ours(a):
     cp.zeros(1)
     torch.cuda.synchronize()
     m1 = meminfo()
-    p = ours_params(meta, a.fe, a.form, off)
+    p = ours_params(meta, a.fe, a.form, off, a.quota)
     m = make_method(p.pop('method'), p)
     # rule A: the statistics of accumulated map views for the accumulation, of single views for the single scan; none
     # where the map has no such map-only runs (the count check then ends the chain; rule A costs about 0.05 ms)
     tb = tl = None
-    pre = 'ra_acc' if a.acc else 'ra'
+    pre = 'ra_acc' if a.acc else ('ra' if a.quota == 256 else f'ra_q{a.quota}')
     if f'{pre}_best' in z:
         tb, tl = tail_model(z[f'{pre}_best']), tail_model(z[f'{pre}_lead'])
     a0 = torch.cuda.memory_allocated()
@@ -445,7 +448,7 @@ def cmd_ours(a):
                     rule_a=meta.get('rule_a_acc' if a.acc else 'rule_a') if tb is not None else None, rule_a_answers=sum(bool(r['rule_a']) for r in rows),
                     repeats=int(getattr(m.backend, 'repeats', 0)), ms=summary(rows, keys),
                     run_s=time.perf_counter() - t_run, load_before=load0, load_after=os.getloadavg(),
-                    versions=versions(), params=ours_params(meta, a.fe, a.form, off), start=t_run)
+                    versions=versions(), params=ours_params(meta, a.fe, a.form, off, a.quota), quota=a.quota, start=t_run)
     save(out, rows, meta_out, lms)
 
 
@@ -617,6 +620,7 @@ def main():
     ap.add_argument('--sets', default='b1_kitti,b1_nclt,b1_mulran,b2_k13,b2_n0526')
     ap.add_argument('--fe', default='gpuh', choices=['gpuh', 'gpu'])
     ap.add_argument('--form', default='x8', choices=['x8', 'f32', 'x16', 'none'])
+    ap.add_argument('--quota', type=int, default=256, help='entries per sub-cell of the table and read cap (design 256)')
     ap.add_argument('--step', default='', help='block 2: map step (own, 100, j100, jm300, tj1000)')
     ap.add_argument('--acc', action='store_true')
     ap.add_argument('--off', default='', help=f'options turned off ({", ".join(OPTS)})')

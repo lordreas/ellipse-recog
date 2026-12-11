@@ -38,6 +38,15 @@ rows_of() {   # row name | chain_bench arguments
         n0526b)
             echo "b5_n0526a_1000_gpuh_x8_acc|ours --set b5_n0526a --step 1000 --form x8 --acc"
             echo "b5_n0526a_1000_gpuh_f32_acc|ours --set b5_n0526a --step 1000 --form f32 --acc" ;;
+        q_*)      # quota ablation (docs/scale_lookup.md section 15): q_<qset>_<step>; x8 always, f32 at own and 100 km
+            qs=${1#q_}; st=${qs#*_}; qs=${qs%%_*}
+            for f in x8 f32; do
+                [ $f = f32 ] && [ "$st" != own ] && [ "$st" != 100 ] && continue
+                for k in 128 256 512; do
+                    sfx=""; [ $k != 256 ] && sfx="_q$k"
+                    echo "b6_${qs}q_${st}_gpuh_${f}${sfx}|ours --set b6_${qs}q --step $st --form $f --quota $k"
+                done
+            done ;;
         *) echo "unknown window $1" >&2 ;;
     esac
 }
@@ -52,6 +61,8 @@ wait_idle() { # wait_idle <seconds>: until the processor is idle or the time is 
 
 inner() {     # the rows of one window, inside the exclusive lock
     w=$1; t0=$(date +%s)
+    tag=acc8; [[ $w == q_* ]] && tag=quota
+    OUT=$CH/$tag; mkdir -p "$OUT"
     echo "$(date '+%F %T') window $w: lock held" >> "$LOG"
     rows_of "$w" | while IFS='|' read -r name args; do
         [ -f "$OUT/$name.jsonl" ] && continue
@@ -64,7 +75,7 @@ inner() {     # the rows of one window, inside the exclusive lock
         vp=$!
         # shellcheck disable=SC2086
         "$MAIN/scripts/tools/mem_run.sh" 10 env -u PYTHONPATH uv run python -u scripts/jetson/chain_bench.py $args \
-            --reps 3 --tag acc8 < /dev/null >> "$CH/logs/acc8_rows.log" 2>&1
+            --reps 3 --tag $tag < /dev/null >> "$CH/logs/${tag}_rows.log" 2>&1
         rc=$?
         kill $vp 2>/dev/null
         echo "$(date '+%F %T') $name: exit $rc" >> "$LOG"

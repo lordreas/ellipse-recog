@@ -360,6 +360,32 @@ def export_b5(name):
     return z, meta
 
 
+B6 = {'b6_k13q': ('k13', 'b2_k13'), 'b6_n0526q': ('n0526', 'b2_n0526')}
+
+
+def export_b6(name):
+    """Quota ablation (docs/scale_lookup.md section 15): the 400 timing queries of block 2 (arrays of its export), the maps
+    own / 100 / 300 / 1,000 km through the link folders of scripts/scale_lookup/quota.py (all quota tables there), and
+    the rule-A samples of every quota (256: q256; 512: sub512, the same entries; 128: the study's map-only runs)."""
+    import map_null as MN
+    qs, base = B6[name]
+    sys.path.insert(0, str(REPO / 'scripts' / 'scale_lookup'))
+    import quota as QA
+    with np.load(IN / f'{base}.npz', allow_pickle=False) as f:
+        z = {k: f[k] for k in f.files}
+    meta = json.loads((IN / f'{base}.json').read_text())
+    maps = {st: relw(QA.link(qs, st)) for st in ('own', '100', '300', '1000')}
+    for q in QA.QUOTAS:
+        r = MN.file_rule(np.load(QA.null_file(qs, q)))
+        ok = np.isfinite(r['best'])
+        z[f'ra_q{q}_best'], z[f'ra_q{q}_lead'] = np.asarray(r['best'][ok], float), np.asarray(r['lead'][ok], float)
+        check_tail({'ra_best': z[f'ra_q{q}_best'], 'ra_lead': z[f'ra_q{q}_lead']})
+    assert np.array_equal(z['ra_q256_best'], z['ra_best'])
+    meta.update(name=name, maps=maps, rule_a_quota={q: str(QA.null_file(qs, q)) for q in QA.QUOTAS},
+                stored_runs={}, notes={})
+    return z, meta
+
+
 def add_rule(name):
     """Adds the rule-A samples of STATS to an existing export (block 1), the other arrays unchanged."""
     with np.load(IN / f'{name}.npz', allow_pickle=False) as f:
@@ -382,7 +408,7 @@ def main():
             add_rule(name)
             continue
         z, meta = {**{k: export_b1 for k in B1}, **{k: export_b2 for k in B2}, **{k: export_b4 for k in B4},
-                   **{k: export_b5 for k in B5}}[name](name)
+                   **{k: export_b5 for k in B5}, **{k: export_b6 for k in B6}}[name](name)
         np.savez(IN / f'{name}.npz', **z)
         (IN / f'{name}.json').write_text(json.dumps(meta, indent=1, default=str))
         print(f'{name}: {meta["queries"]} queries, {len(z["pts"])} points, stored landmarks {meta["stored_landmarks"]}, '
