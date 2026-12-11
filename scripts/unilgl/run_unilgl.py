@@ -58,11 +58,14 @@ import readers as RD  # noqa: E402
 import unilgl_adapter as UA  # noqa: E402
 
 METHOD = 'unilgl'
+METHOD_J10 = 'unilgl_j10'               # second row: 10 joined scans (docs/baseline_unilgl.md section 13)
+JOIN_N = 10                              # gen_bev.sh --bach_size=10
 WORK = Dm.MAIN / 'data' / 'work' / 'demos'
 OWN = WORK / 'unilgl'
 FROZEN = REPO / 'configs' / 'lidar_benchmarks' / 'unilgl_frozen.json'
 N_CAND_KGL = 25                       # run_kitti.N_CAND
 PIECE = 6000                          # descriptor entries per process (one GPU-lock hold of a few minutes)
+PIECE_J10 = 2000                      # 10 joined scans per entry: about 0.1-0.2 s each
 
 
 def frozen() -> dict:
@@ -86,11 +89,101 @@ def weights(a) -> str:
     return 'random' if a.dry else 'release'
 
 
+def method(a) -> str:
+    """Row name: 'unilgl' (single scan) or 'unilgl_j10' (10 joined scans; the ORACLE form j10gt writes elsewhere)."""
+    return METHOD if getattr(a, 'form', 'single') == 'single' else METHOD_J10
+
+
 def redirect(p: Path, a) -> Path:
-    """Dry runs and choice runs write under data/work/demos/unilgl/{dry,choice_<tag>}/ in the same layout."""
-    if a.dry or a.root:
-        return OWN / (a.root or 'dry') / p.relative_to(WORK)
+    """Dry runs and choice runs write under data/work/demos/unilgl/{dry,choice_<tag>}/ in the same layout; the ORACLE
+    form j10gt (ground-truth poses on the query side) under data/work/demos/unilgl/j10_oracle/, never in the stored
+    layout."""
+    root = a.root or ('j10_oracle' if getattr(a, 'form', 'single') == 'j10gt' else '')
+    if a.dry or root:
+        return OWN / (root or 'dry') / p.relative_to(WORK)
     return p
+
+
+# ---- 10 joined scans (second row) ------------------------------------------------------------------------------------
+@functools.lru_cache(maxsize=128)
+def scan_cached(data: str, seq: str, j: int) -> np.ndarray:
+    return RD.scan4(Dm.dataset(data), seq, int(j))
+
+
+def join_scans(data: str, seq: str, i: int, T_i_j) -> np.ndarray:
+    """Scans max(0, i-9) .. i of a drive joined in the frame of scan i (the scans that exist near the start of a drive);
+    ``T_i_j(j)`` = the 4 x 4 pose of scan j in the frame of scan i. Scan i is kept as read. The authors' generator
+    (gen_bev.py, --bach_size=10) joins 10 scans in the same way and then crops and filters the joined cloud with the
+    single-scan values (crop 40 m, voxel 0.1 m, voxel 0.4 m, getBEV); no other value is involved."""
+    parts = []
+    for j in range(max(0, int(i) - JOIN_N + 1), int(i) + 1):
+        p = scan_cached(data, seq, j)
+        if j == int(i):
+            parts.append(p)
+            continue
+        T = T_i_j(j)
+        parts.append(np.column_stack([(p[:, :3].astype(np.float64) @ T[:3, :3].T + T[:3, 3]).astype(np.float32),
+                                      p[:, 3]]))
+    return np.ascontiguousarray(np.concatenate(parts), np.float32)
+
+
+def gt_transform(P):
+    """Map side (and the ORACLE query side): T_{i <- j} = P[i]^-1 P[j] from the poses P of the protocol."""
+    return lambda i: (lambda j: np.linalg.inv(P[i]) @ P[j])
+
+
+def odometry_file(task: str, data: str, seq: str) -> Path:
+    """The scan-to-scan GICP odometry the accumulation rows of ours read for the same run (rel[j] = T_{j <- j-1}):
+    KITTI (stage 1 and loop closure): kitti_lc/kf/<seq>/rel.npy (lc.odometry); MulRan loop closure:
+    mulran_lc/kf/<seq>/rel.npy (lc.odometry); MulRan across sessions, Sejong, NCLT and every xs.py control run:
+    <data>_xs/kf/<seq>/rel.npz (xs.odometry_at; frames in 'done')."""
+    if data == 'kitti':
+        return L.out_root('kitti') / 'kf' / seq / 'rel.npy'
+    if task == 'mlc':
+        return L.out_root(data) / 'kf' / seq / 'rel.npy'
+    return X.out_root(data) / 'kf' / seq / 'rel.npz'
+
+
+@functools.lru_cache(maxsize=None)
+def odometry(task: str, data: str, seq: str):
+    f = odometry_file(task, data, seq)
+    if f.suffix == '.npy':
+        rel = np.load(f)
+        return rel, np.ones(len(rel), bool), str(f)
+    z = np.load(f)
+    done = np.zeros(len(z['rel']), bool)
+    done[z['done']] = True
+    return z['rel'], done, str(f)
+
+
+def odo_transform(task: str, data: str, seq: str):
+    """Query side: T_{i <- j} = rel[i] rel[i-1] ... rel[j+1] (no ground truth)."""
+    rel, done, f = odometry(task, data, seq)
+
+    def at(i):
+        def T(j):
+            if not done[j + 1:i + 1].all():
+                raise KeyError(f'{f}: no odometry for frames {j + 1}-{i}')
+            M = np.eye(4)
+            for k in range(i, j, -1):
+                M = M @ rel[k]
+            return M
+        return T
+    return at
+
+
+def getter(a, task, data, seq, side):
+    """Point cloud of frame i: one scan (single), or 10 joined scans: map side with the protocol's poses, query side
+    with the stored odometry (j10) or with the ground-truth poses (j10gt, ORACLE)."""
+    form = getattr(a, 'form', 'single')
+    D = Dm.dataset(data)
+    if form == 'single':
+        return lambda i: RD.scan4(D, seq, int(i))
+    if side == 'map' or form == 'j10gt':
+        tf = gt_transform(D.poses(seq))
+    else:
+        tf = odo_transform(task, data, seq)
+    return lambda i: join_scans(data, seq, int(i), tf(int(i)))
 
 
 # ---- map entries and descriptor tables ----------------------------------------------------------------------------
@@ -100,7 +193,8 @@ def entries(D, seq) -> np.ndarray:
 
 
 def table_path(a, data, seq, scale) -> Path:
-    return OWN / 'desc' / weights(a) / f'{data}_{seq}_s{scale:g}.npz'
+    j = '' if getattr(a, 'form', 'single') == 'single' else '_j10'      # map side joined with the map poses
+    return OWN / 'desc' / weights(a) / f'{data}_{seq}_s{scale:g}{j}.npz'
 
 
 def cmd_desc(a):
@@ -116,17 +210,19 @@ def cmd_desc(a):
     parts.mkdir(parents=True, exist_ok=True)
     m = UA.UniLGL(sc, weights(a))
     UA.load_network(weights(a))
-    t_end = time.perf_counter() + a.budget
-    for k in range(0, len(ent), PIECE):
+    piece = PIECE if a.form == 'single' else PIECE_J10
+    t_end = time.perf_counter() + (a.budget if a.form == 'single' else min(a.budget, 300.0))
+    for k in range(0, len(ent), piece):
         pf = parts / f'{k:07d}.npz'
         if pf.exists():
             continue
         if time.perf_counter() > t_end:
             print(f'{f.name}: piece {k} left for the next call', flush=True)
             sys.exit(3)
-        fr = ent[k:k + PIECE]
+        fr = ent[k:k + piece]
         t0 = time.perf_counter()
-        G = m.embed((RD.scan4(D, a.seq, i) for i in fr))
+        get = getter(a, 'map', a.data, a.seq, 'map')
+        G = m.embed((get(i) for i in fr))
         np.savez(pf, G=G, frames=fr, s=time.perf_counter() - t0)
         print(f'{f.name}: entries {k}-{k + len(fr) - 1} in {time.perf_counter() - t0:.0f} s', flush=True)
     ps = sorted(parts.glob('*.npz'))
@@ -158,18 +254,18 @@ def spec(a):
     D = Dm.dataset('kitti' if a.task in ('kgl', 'klc') else 'mulran' if a.task == 'mlc' else a.data)
     if a.task == 'kgl':
         mseq = a.seq if a.kind == 'own' else K.CONTROL[a.seq] if a.kind == 'control' else K.NEG_MAP
-        out = K.OUT / 'runs' / METHOD / f'{a.seq}_{a.kind}{a.tag}.jsonl'
+        out = K.OUT / 'runs' / method(a) / f'{a.seq}_{a.kind}{a.tag}.jsonl'
         q = K.query_frames(a.seq)
         return out, D, q, 'kitti', mseq, (lambda i: int(K.split(mseq))), 'kgl', N_CAND_KGL
     if a.task == 'klc':
         mseq = a.seq if a.kind == 'lc' else D.CONTROL[a.seq]
-        out = L.out_root('kitti') / 'runs' / METHOD / f'{a.seq}_{a.kind}_main.jsonl'
+        out = L.out_root('kitti') / 'runs' / method(a) / f'{a.seq}_{a.kind}_main.jsonl'
         q = np.arange(D.n(a.seq)) if a.kind == 'lc' else np.arange(0, D.n(a.seq), 10)
         nm = D.n(mseq)
         rule = (lambda i: max(0, int(i) - L.EXCL['main'])) if a.kind == 'lc' else (lambda i: nm)
         return out, D, q, 'kitti', mseq, rule, 'lc', L.N_CAND
     if a.task == 'mlc':
-        out = L.out_root('mulran') / 'runs' / METHOD / f'{a.seq}_lc_main.jsonl'
+        out = L.out_root('mulran') / 'runs' / method(a) / f'{a.seq}_lc_main.jsonl'
         ent = D.sampled(a.seq)
         t = D.times(a.seq)
         te = t[ent]
@@ -180,7 +276,7 @@ def spec(a):
             mdata, mseq = X.control_map(D, a.seq)
         else:
             mdata, mseq = a.data, a.map or D.MAP
-        out = X.out_root(a.data) / 'runs' / METHOD / f'{a.seq}_{kind}{a.tag}.jsonl'
+        out = X.out_root(a.data) / 'runs' / method(a) / f'{a.seq}_{kind}{a.tag}.jsonl'
         q = D.sampled(a.seq)
         if kind == 'control':
             q = q[::10]
@@ -197,12 +293,12 @@ def make_row(kindrow, a, D, mdata, mseq, frame, r, wall, n, ent, t_load):
     r['score'] = r.get(score_field(a))
     est = None if T is None else [float(v) for v in np.asarray(T).ravel()]
     if kindrow == 'kgl':
-        return dict(method=METHOD, seq=a.seq, kind=a.kind, map=mseq, frame=int(frame), status=r.pop('status', 'ok'),
+        return dict(method=method(a), seq=a.seq, kind=a.kind, map=mseq, frame=int(frame), status=r.pop('status', 'ok'),
                     est=est, cand=cand[:N_CAND_KGL], wall_s=wall, map_load_s=t_load, **r)
     if kindrow == 'lc':
-        ns = SimpleNamespace(method=METHOD, data=D.name, seq=a.seq, kind=a.kind if a.task == 'klc' else 'lc', rule='main')
+        ns = SimpleNamespace(method=method(a), data=D.name, seq=a.seq, kind=a.kind if a.task == 'klc' else 'lc', rule='main')
         return L._row(ns, mseq, int(frame), dict(r, T=T, cand=cand), wall, n_map=int(n))
-    ns = SimpleNamespace(method=METHOD, data=a.data)
+    ns = SimpleNamespace(method=method(a), data=a.data)
     kind = 'control' if a.kind == 'control' else 'own'
     return X.Row(ns, a.seq, mdata, mseq, kind)(frame, dict(r, T=T, cand=cand), wall, map_load_s=t_load,
                                                map_entries=len(ent))
@@ -224,17 +320,28 @@ def cmd_run(a):
     qsc = opts_scale(a)[D.name]
     m = UA.UniLGL(qsc, weights(a), log_top=log_top, entry_scale=msc)
     t0 = time.perf_counter()
-    m.load(G, PM, lambda c: RD.scan4(DM, mseq, ent[c]))
+    getq = getter(a, a.task, D.name, a.seq, 'query')
+    if getattr(a, 'form', 'single') == 'single':
+        m.load(G, PM, lambda c: RD.scan4(DM, mseq, ent[c]))
+    else:                                    # joined map entries: images and cloud kept for repeated candidates
+        getm = getter(a, a.task, mdata, mseq, 'map')
+        m.load(G, PM, None, functools.lru_cache(maxsize=200)(lambda c: UA.prep(m.scaled(getm(ent[c]), msc))))
     t_load = time.perf_counter() - t0
     load0 = os.getloadavg()
     rows, t_run = [], time.perf_counter()
     import torch
     torch.cuda.reset_peak_memory_stats()
     for k, i in enumerate(q):
-        p = RD.scan4(D, a.seq, int(i))
+        try:
+            p = getq(int(i))
+        except KeyError as e:                                           # no odometry for the window: recorded
+            p = None
+            err = str(e)
         n = nrule(int(i))
         t1 = time.perf_counter()
         try:
+            if p is None:
+                raise KeyError(err)
             r = m.query(p, n)
             r['status'] = 'ok'
         except Exception as e:                                          # recorded per query
@@ -247,7 +354,9 @@ def cmd_run(a):
             print(f'{k + 1} / {len(q)} queries, {time.perf_counter() - t_run:.0f} s', flush=True)
     meta = dict(load_start=load0, load_end=os.getloadavg(), queries=len(rows), run_s=time.perf_counter() - t_run,
                 gpu_peak_gb=torch.cuda.max_memory_allocated() / 1e9, chunk=a.chunk, weights=weights(a),
-                intensity=dict(query=qsc, map=msc), score=score_field(a), map=f'{mdata}/{mseq}', entries=int(len(ent)))
+                intensity=dict(query=qsc, map=msc), score=score_field(a), map=f'{mdata}/{mseq}', entries=int(len(ent)),
+                form=getattr(a, 'form', 'single'),
+                odometry=odometry_file(a.task, D.name, a.seq).as_posix() if getattr(a, 'form', 'single') == 'j10' else None)
     part.parent.mkdir(parents=True, exist_ok=True)
     with open(part, 'w') as f:
         for row in rows:
@@ -283,12 +392,14 @@ def cmd_merge(a):
 
 # ---- job plans -------------------------------------------------------------------------------------------------------
 CHUNK_Q = 3000                      # queries per GPU-lock hold (about 0.1 s each: 5-6 minutes)
+CHUNK_Q_J10 = 1500                  # 10 joined scans: about 0.2-0.3 s per query
 
 
-def plan_jobs(phase: str) -> list[str]:
+def plan_jobs(phase: str, form: str = 'single') -> list[str]:
     """One job per line: 'desc ...' or 'run ...' / 'merge ...' (arguments of this script)."""
     kit, mul, ncl = Dm.dataset('kitti'), Dm.dataset('mulran'), Dm.dataset('nclt')
     jobs, tables = [], []
+    chunk = CHUNK_Q if form == 'single' else CHUNK_Q_J10
 
     def table(data, seq):
         if (data, seq) not in tables:
@@ -300,7 +411,7 @@ def plan_jobs(phase: str) -> list[str]:
         return len(spec(a)[2])
 
     def run(args):
-        n = max(1, -(-queries(args) // CHUNK_Q))
+        n = max(1, -(-queries(args) // chunk))
         if n == 1:
             jobs.append(f'run {args}')
         else:
@@ -323,6 +434,19 @@ def plan_jobs(phase: str) -> list[str]:
         table('kitti', '00')
         run('--task xs --data nclt --seq 2012-05-26')
         run('--task xs --data nclt --seq 2012-05-26 --kind control')
+        return jobs
+    if phase == 'oracle':                      # ORACLE diagnosis of the joined row (development own queries only)
+        for s in K.DEV:
+            table('kitti', s)
+            run(f'--task kgl --seq {s} --kind own')
+        for s in mul.LC_DEV:
+            table('mulran', s)
+            run(f'--task mlc --seq {s}')
+        for mseq, s in mul.XS_DEV:
+            table('mulran', mseq)
+            run(f'--task xs --data mulran --map {mseq} --seq {s}')
+        table('nclt', ncl.MAP)
+        run(f'--task xs --data nclt --seq {ncl.DEV[0]}')
         return jobs
     if phase == 'choice':                      # intensity factor per sensor (development data only)
         for s in K.DEV:
@@ -390,8 +514,36 @@ def plan_jobs(phase: str) -> list[str]:
 
 
 def cmd_plan(a):
-    for j in plan_jobs(a.phase):
+    for j in plan_jobs(a.phase, a.form):
         print(j)
+
+
+def cmd_odocheck(a):
+    """Every query window of a phase (frames i-9 .. i) against the odometry file of its run: missing steps counted."""
+    seen = set()
+    for job in plan_jobs(a.phase, 'j10'):
+        tok = job.split()
+        if tok[0] != 'run':
+            continue
+        if '--chunk' in tok:
+            k = tok.index('--chunk')
+            tok = tok[:k] + tok[k + 2:]
+        b = parser().parse_args(tok)
+        b.form = 'j10'
+        if b.task == 'klc' and b.kind == 'own':
+            b.kind = 'lc'
+        _, D, q, *_ = spec(b)
+        key = (b.task, D.name, b.seq, b.kind, b.tag)
+        if key in seen:
+            continue
+        seen.add(key)
+        f = odometry_file(b.task, D.name, b.seq)
+        if not f.exists():
+            print(f'{key}: {f} MISSING', flush=True)
+            continue
+        rel, done, _ = odometry(b.task, D.name, b.seq)
+        bad = [int(i) for i in q if not done[max(1, int(i) - JOIN_N + 2):int(i) + 1].all()]
+        print(f'{key}: {len(q)} queries, {len(bad)} windows without odometry {bad[:5]}; {f.parent.parent.parent.name}', flush=True)
 
 
 # ---- full chain per query (run time) ---------------------------------------------------------------------------------
@@ -493,14 +645,34 @@ def laz_bytes(cloud: np.ndarray) -> int:
     return len(buf.getvalue())
 
 
+def window(D, seq, i, tf, form):
+    """The raw scans of a query with their transforms into the frame of scan i: [(scan, T or None)]."""
+    if form == 'single':
+        return [(RD.scan4(D, seq, int(i)), None)]
+    T = tf(int(i))
+    return [(RD.scan4(D, seq, j), None if j == int(i) else T(j)) for j in range(max(0, int(i) - JOIN_N + 1), int(i) + 1)]
+
+
+def join_window(lst):
+    """join_scans on scans already in host memory (the timed joining of the 10-scan row)."""
+    if len(lst) == 1:
+        return lst[0][0]
+    parts = [p if T is None else np.column_stack([(p[:, :3].astype(np.float64) @ T[:3, :3].T + T[:3, 3]).astype(np.float32),
+                                                  p[:, 3]]) for p, T in lst]
+    return np.ascontiguousarray(np.concatenate(parts), np.float32)
+
+
 def cmd_time(a):
-    """Full chain per query from the raw scan in host memory to the answer: images (processor), network of the query
-    (GPU), retrieval (GPU), the first candidate's stored images and cloud (host memory), network of the candidate,
-    matching (GPU), 3-D matches and GNC-TLS (processor). One warm-up and ``reps`` timed runs per query, the median per
-    query. Stored map form of the candidates: made before the timed pass (not timed; it is the map)."""
+    """Full chain per query from the raw scan(s) in host memory to the answer: (10 joined scans: the joining of the
+    scans with the stored odometry, processor), images (processor), network of the query (GPU), retrieval (GPU), the
+    first candidate's stored images and cloud (host memory), network of the candidate, matching (GPU), 3-D matches and
+    GNC-TLS (processor). One warm-up and ``reps`` timed runs per query, the median per query. Stored map form of the
+    candidates: made before the timed pass (not timed; it is the map). The odometry is an input (not timed). Queries in
+    batches of 50 (the raw scans of a batch are read before its timed pass)."""
     import torch
     s = TIME_SETS[a.set]
     D = Dm.dataset(s['data'])
+    form = a.form
     if s['data'] == 'kitti':
         q = K.query_frames(s['qseq'])
         nmap = int(K.split(s['mseq']))
@@ -513,37 +685,50 @@ def cmd_time(a):
         G, ent = G[:nmap], ent[:nmap]
     PM = D.poses(s['mseq'])[ent]
     sc = opts_scale(a)[s['data']]
-    scans = {int(i): RD.scan4(D, s['qseq'], int(i)) for i in q}          # raw scans in host memory (not timed)
+    task = 'kgl' if s['data'] == 'kitti' else 'xs'
+    tf = None if form == 'single' else odo_transform(task, s['data'], s['qseq'])
+    getm = getter(a, task, s['data'], s['mseq'], 'map')
     store = {}
     m = UA.UniLGL(sc, weights(a))
     m.load(G, PM, None, lambda c: store[c])
-    # stored map form of every entry a query retrieves (pre-pass: retrieval only)
-    for i in q:
-        x = UA.net_input(UA.prep(m.scaled(scans[int(i)]))[0][None])
-        g, _ = UA.describe(x, weights(a))
-        c = int(torch.argmax(m.G @ g[0]))
-        if c not in store:
-            store[c] = UA.prep(m.scaled(RD.scan4(D, s['mseq'], int(ent[c]))))
+    rows = []
+    run_s = 0.0
+    torch.cuda.reset_peak_memory_stats()
+    for b in range(0, len(q), 50):
+        batch = {int(i): window(D, s['qseq'], i, tf, form) for i in q[b:b + 50]}       # host memory (not timed)
+        for i, lst in batch.items():                     # stored map form of the retrieved entries (pre-pass)
+            x = UA.net_input(UA.prep(m.scaled(join_window(lst)))[0][None])
+            g, _ = UA.describe(x, weights(a))
+            c = int(torch.argmax(m.G @ g[0]))
+            if c not in store:
+                store[c] = UA.prep(m.scaled(getm(int(ent[c]))))
+        torch.cuda.synchronize()
+        t_run = time.perf_counter()
+        for i, lst in batch.items():
+            ts = []
+            for rep in range(a.reps + 1):
+                torch.cuda.synchronize()
+                t0 = time.perf_counter()
+                p = join_window(lst)
+                t1 = time.perf_counter()
+                r = m.query(p)
+                if rep or not a.reps:
+                    t = dict(r['t'])
+                    t['join'] = t1 - t0
+                    t['total'] = t['total'] + t['join']
+                    ts.append(t)
+            T = r['T']
+            rows.append(dict(frame=int(i), est=None if T is None else [float(v) for v in np.asarray(T).ravel()],
+                             sim=r['sim'], inliers=r['inliers'], n_points=int(len(p)),
+                             t={k: float(np.median([x[k] for x in ts])) for k in ts[0]}))
+        run_s += time.perf_counter() - t_run
+        del batch
     sample = sorted(store)[:200]
     size = dict(descriptor=4 * G.shape[1], images=int(store[sample[0]][0].nbytes),
                 cloud_laz_mean=float(np.mean([laz_bytes(store[c][1]) for c in sample])),
                 cloud_points_mean=float(np.mean([len(store[c][1]) for c in sample])), sample=len(sample))
-    torch.cuda.synchronize()
-    torch.cuda.reset_peak_memory_stats()
-    rows = []
-    t_run = time.perf_counter()
-    for i in q:
-        ts = []
-        for rep in range(a.reps + 1):
-            torch.cuda.synchronize()
-            r = m.query(scans[int(i)])
-            if rep or not a.reps:
-                ts.append(r['t'])
-        T = r['T']
-        rows.append(dict(frame=int(i), est=None if T is None else [float(v) for v in np.asarray(T).ravel()],
-                         sim=r['sim'], inliers=r['inliers'],
-                         t={k: float(np.median([x[k] for x in ts])) for k in ts[0]}))
-    path = (OWN / 'runtime' / f'{a.set}{a.tag}.jsonl') if not a.dry else (OWN / 'dry' / 'runtime' / f'{a.set}{a.tag}.jsonl')
+    tag = a.tag + ('' if form == 'single' else f'_{form}')
+    path = (OWN / 'runtime' / f'{a.set}{tag}.jsonl') if not a.dry else (OWN / 'dry' / 'runtime' / f'{a.set}{tag}.jsonl')
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, 'w') as f:
         for r in rows:
@@ -551,9 +736,11 @@ def cmd_time(a):
     st = {k: (round(1e3 * float(np.median([r['t'][k] for r in rows])), 2),
               round(1e3 * float(np.quantile([r['t'][k] for r in rows], .9)), 2)) for k in rows[0]['t']}
     km = float(np.sum(np.linalg.norm(np.diff(PM[:, :3, 3], axis=0), axis=1))) / 1e3
-    meta = dict(set=a.set, queries=len(rows), reps=a.reps, entries=int(len(ent)), map_km=km,
+    meta = dict(set=a.set, form=form, queries=len(rows), reps=a.reps, entries=int(len(ent)), map_km=km,
                 gpu_peak_gb=torch.cuda.max_memory_allocated() / 1e9, gpu=gpu_state(), load=os.getloadavg(),
-                run_s=time.perf_counter() - t_run, ms_median_p90=st, size=size, weights=weights(a), intensity=sc)
+                run_s=run_s, ms_median_p90=st, size=size, weights=weights(a), intensity=sc,
+                query_points_median=float(np.median([r['n_points'] for r in rows])),
+                odometry=None if form == 'single' else odometry_file(task, s['data'], s['qseq']).as_posix())
     path.with_suffix('.meta.json').write_text(json.dumps(meta, indent=1))
     print(json.dumps(meta, indent=1), flush=True)
 
@@ -571,8 +758,9 @@ def cmd_size(a):
         sc = opts_scale(a)[s['data']]
         pick = ent[np.linspace(0, len(ent) - 1, min(a.n, len(ent))).astype(int)]
         laz, npts = [], []
+        getm = getter(a, 'kgl' if s['data'] == 'kitti' else 'xs', s['data'], s['mseq'], 'map')
         for i in pick:
-            p = RD.scan4(D, s['mseq'], int(i))
+            p = np.array(getm(int(i)), np.float32, copy=True)
             p[:, 3] *= sc
             imgs, cloud = UA.prep(p)
             laz.append(laz_bytes(cloud))
@@ -585,7 +773,7 @@ def cmd_size(a):
                          mb_per_km=round(per * len(ent) / km / 1e6, 1),
                          descriptor_only_mb_per_km=round(1536 * len(ent) / km / 1e6, 3))
         print(name, out[name], flush=True)
-    f = OWN / 'map_size.json'
+    f = OWN / ('map_size.json' if a.form == 'single' else f'map_size_{a.form}.json')
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps(out, indent=1))
 
@@ -636,7 +824,7 @@ def cmd_check(a):
 
 def parser():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['desc', 'run', 'merge', 'plan', 'time', 'check', 'size', 'sanity'])
+    ap.add_argument('cmd', choices=['desc', 'run', 'merge', 'plan', 'time', 'check', 'size', 'sanity', 'odocheck'])
     ap.add_argument('--task', default='')
     ap.add_argument('--data', default='kitti')
     ap.add_argument('--seq', default='')
@@ -656,6 +844,9 @@ def parser():
     ap.add_argument('--score', default='', help='score field before the freeze: inliers or sim')
     ap.add_argument('--dry', action='store_true', help='random weights, outputs under data/work/demos/unilgl/dry')
     ap.add_argument('--root', default='', help='outputs under data/work/demos/unilgl/<root> (choice runs)')
+    ap.add_argument('--form', default='single', choices=('single', 'j10', 'j10gt'),
+                    help='input: one scan (row unilgl), 10 joined scans with the stored odometry on the query side (row '
+                    'unilgl_j10), or with the ground-truth poses on the query side (ORACLE diagnosis, j10_oracle/)')
     return ap
 
 
@@ -664,7 +855,7 @@ def main():
     if a.cmd == 'run' and a.task == 'klc' and a.kind == 'own':
         a.kind = 'lc'
     {'desc': cmd_desc, 'run': cmd_run, 'merge': cmd_merge, 'plan': cmd_plan, 'time': cmd_time, 'check': cmd_check,
-     'size': cmd_size, 'sanity': cmd_sanity}[a.cmd](a)
+     'size': cmd_size, 'sanity': cmd_sanity, 'odocheck': cmd_odocheck}[a.cmd](a)
 
 
 if __name__ == '__main__':

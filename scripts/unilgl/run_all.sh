@@ -14,7 +14,7 @@
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 main="${MAIN_CHECKOUT:-/home/leonard/git/ellipse-recog}"
-E=(env -u PYTHONPATH WORK_ROOT="$main/data/work" OMP_NUM_THREADS=5 MKL_NUM_THREADS=5)
+E=(env -u PYTHONPATH WORK_ROOT="$main/data/work" OMP_NUM_THREADS=4 MKL_NUM_THREADS=4)
 py="$main/data/work/envs/unilgl/venv/bin/python"
 pym="$main/.venv/bin/python"
 ckpt="$main/data/work/envs/unilgl/ckpt/checkpoint_epoch_19.pth.tar"
@@ -47,5 +47,16 @@ case "$1" in
         "$here/run_unilgl.py" time --set "$s" --n 400 --reps 3 >> "$main/data/work/demos/unilgl/logs/time.log" 2>&1
     done ;;
   tables) "$main/scripts/tools/mem_run.sh" 10 "${E[@]}" "$pym" "$here/eval_unilgl.py" tables ;;
-  *) echo "usage: run_all.sh setup|choice|dev|test|time|tables"; exit 2 ;;
+  # second row, 10 joined scans (docs/baseline_unilgl.md section 13); intensity factors and score as frozen
+  dev_j10) need_ckpt; "$here/chain.sh" dev --form j10
+    "$here/chain.sh" oracle --form j10gt                  # ORACLE diagnosis: ground-truth poses on the query side
+    "$main/scripts/tools/mem_run.sh" 10 "${E[@]}" "$pym" "$here/eval_unilgl.py" devj10 ;;
+  test_j10) need_ckpt; "$here/chain.sh" test --form j10 ;;
+  time_j10)
+    need_ckpt
+    for s in kitti nclt mulran; do
+      "$main/scripts/tools/gpu_lock.sh" exclusive "$main/scripts/tools/mem_run.sh" 10 "${E[@]}" "$py" \
+        "$here/run_unilgl.py" time --set "$s" --n 400 --reps 3 --form j10 >> "$main/data/work/demos/unilgl/logs/time_j10.log" 2>&1
+    done ;;
+  *) echo "usage: run_all.sh setup|choice|dev|test|time|tables|dev_j10|test_j10|time_j10"; exit 2 ;;
 esac

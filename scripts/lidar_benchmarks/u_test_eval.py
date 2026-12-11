@@ -28,7 +28,7 @@ import xs_eval as XE  # noqa: E402
 FROZEN = json.loads((Dm.OUT / 'unified_frozen.json').read_text())
 import os  # noqa: E402
 COMMON = bool(os.environ.get('U_COMMON'))
-BASE = ('bevplace', 'egonn', 'sc', 'std', 'btc', 'kiss_cpp', 'imlpr', 'unilgl')
+BASE = ('bevplace', 'egonn', 'sc', 'std', 'btc', 'kiss_cpp', 'imlpr', 'unilgl', 'unilgl_j10')
 KEY = {'kgl': 'kitti', 'klc': 'kitti', 'mlc': 'mulran_lc', 'mxs': 'mulran_xs', 'nclt': 'nclt'}
 
 

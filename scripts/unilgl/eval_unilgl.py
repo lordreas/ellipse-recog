@@ -55,7 +55,8 @@ SETS = ('kgl', 'klc', 'mlc', 'mxs', 'nclt', 'sejong')
 PLAIN = {'kgl': 'KITTI global localisation', 'klc': 'KITTI loop closure', 'mlc': 'MulRan loop closure',
          'mxs': 'MulRan across sessions', 'nclt': 'NCLT', 'sejong': 'MulRan Sejong'}
 ROWS = {'ours_ufa': 'Ours, accumulation (final design)', 'ours_uf': 'Ours, single scan (final design)',
-        'bevplace': 'BEVPlace++', 'unilgl': 'UniLGL'}
+        'bevplace': 'BEVPlace++', 'unilgl': 'UniLGL', 'unilgl_j10': 'UniLGL, 10 joined scans'}
+FROZEN_J10 = REPO / 'configs' / 'lidar_benchmarks' / 'unilgl_j10_frozen.json'
 
 
 # ---- development runs of each task (the files of the stored layout) ------------------------------------------------
@@ -175,7 +176,7 @@ def cmd_thresholds(a):
         XE.cmd_thresholds(argparse.Namespace(data=data, methods=M))
         out['mxs' if data == 'mulran' else 'nclt'] = json.loads(XE.thr_file(X.out_root(data)).read_text()).get(M)
     _ = ns
-    (OWN / 'thresholds_unilgl.json').write_text(json.dumps(out, indent=1, default=float))
+    (OWN / f'thresholds_{M}.json').write_text(json.dumps(out, indent=1, default=float))
     print(json.dumps(out, indent=1, default=float), flush=True)
 
 
@@ -283,9 +284,10 @@ def cmd_tables(a):
     tag = a.tag
     (OWN / f'tables{tag}.json').write_text(json.dumps(res, indent=1, default=float))
     (OWN / f'tables{tag}.md').write_text(markdown(res, a.methods.split(',')))
-    if M in a.methods.split(',') and all(f'{b}/{M}' in res for b in SETS):
-        cb = [[res[f'{b}/{M}']['b'][k] for k in ('found', 'near', 'wrong', 'control')] for b in SETS]
-        (OWN / 'counts_b.json').write_text(json.dumps(cb))
+    for m, name in (('unilgl', 'counts_b.json'), ('unilgl_j10', 'counts_b_j10.json')):
+        if m in a.methods.split(',') and all(f'{b}/{m}' in res for b in SETS):
+            cb = [[res[f'{b}/{m}']['b'][k] for k in ('found', 'near', 'wrong', 'control')] for b in SETS]
+            (OWN / name).write_text(json.dumps(cb))
     print((OWN / f'tables{tag}.md').read_text(), flush=True)
 
 
@@ -496,22 +498,115 @@ def cmd_freeze(a):
     print(FROZEN.read_text(), flush=True)
 
 
+# ---- second row: 10 joined scans ---------------------------------------------------------------------------------------
+ORACLE_SETS = [('kgl', s) for s in K.DEV] + [('mlc', 'Riverside03'), ('mxs', 'Riverside03'), ('nclt', '2012-05-26')]
+
+
+def _scored(task, seq, root=None):
+    """Rows of the joined row (stored layout) or of the ORACLE run (root = data/work/demos/unilgl/j10_oracle)."""
+    base = Dm.OUT.parent
+    if task == 'kgl':
+        f = K.OUT / 'runs' / M / f'{seq}_own.jsonl'
+    elif task == 'mlc':
+        f = L.out_root('mulran') / 'runs' / M / f'{seq}_lc_main.jsonl'
+    else:
+        f = X.out_root('mulran' if task == 'mxs' else 'nclt') / 'runs' / M / f'{seq}_own.jsonl'
+    if root is not None:
+        f = root / f.relative_to(base)
+    if not f.exists():
+        return None
+    d = pd.DataFrame([json.loads(x) for x in f.read_text().splitlines() if x.strip()])
+    if task == 'kgl':
+        d = EK.score_rows(d)
+        d['r1x'] = d['r1']
+    elif task == 'mlc':
+        D = Dm.dataset('mulran')
+        d = LE.score_rows(D, d)
+        P = D.poses(seq)
+        c0 = d['cand'].map(lambda c: c[0] if isinstance(c, list) and c else -1).to_numpy()
+        d['r1x'] = [c >= 0 and np.linalg.norm(P[c, :3, 3] - P[fr, :3, 3]) <= 3.0 for c, fr in zip(c0, d['frame'])]
+    else:
+        d = XE.score_rows(Dm.dataset('mulran' if task == 'mxs' else 'nclt'), d)
+        d['pos'], d['r1x'] = d['pos5'], d['r1_5']
+    return d
+
+
+def cmd_devj10(a):
+    """Development of the joined row: the threshold of every task by the stored rule (inlier count, the frozen score)
+    and the ORACLE diagnosis (ground-truth poses on the query side) on the development own queries."""
+    global M
+    M = 'unilgl_j10'
+    res = {}
+    for task in ('kgl', 'klc', 'mlc', 'mxs', 'nclt'):
+        runs = dev_runs(task)
+        if runs:
+            res[task] = rule(runs, 'inliers')
+            print(task, json.dumps(res[task]), flush=True)
+    thr = {'kgl': 'kgl', 'mlc': 'mlc', 'mxs': 'mxs', 'nclt': 'nclt'}
+    orc = {}
+    for task, seq in ORACLE_SETS:
+        t = res.get(thr[task], {}).get('threshold')
+        for form, root in (('odometry', None), ('oracle', OWN / 'j10_oracle')):
+            d = _scored(task, seq, root)
+            if d is None:
+                continue
+            pose = d['est'].notna() & (d['te'] <= 2.0) & (d['re'] <= 5.0)
+            acc = d['est'].notna() & (pd.to_numeric(d['inliers'], errors='coerce') > (t if t is not None else -np.inf))
+            o = orc.setdefault(f'{task}/{form}', dict(queries=0, positives=0, recall1=0, top1_found=0, found=0,
+                                                      wrong=0))
+            o['queries'] += int(len(d))
+            o['positives'] += int(d['pos'].astype(bool).sum())
+            o['recall1'] += int(d.loc[d['pos'].astype(bool), 'r1x'].astype(bool).sum())
+            o['top1_found'] += int(pose.sum())
+            o['found'] += int((acc & pose).sum())
+            o['wrong'] += int((acc & (d['te'] > 15.0)).sum())
+    for k, o in orc.items():
+        o['recall1_pct'] = round(100.0 * o['recall1'] / max(o['positives'], 1), 1)
+        print('ORACLE diagnosis', k, o, flush=True)
+    (OWN / 'devj10.json').write_text(json.dumps(dict(rule=res, oracle=orc), indent=1, default=float))
+
+
+def cmd_freezej10(a):
+    """configs/lidar_benchmarks/unilgl_j10_frozen.json: input form, odometry files, thresholds of the joined row (after
+    devj10 and thresholds --method unilgl_j10); commit before the test runs."""
+    import datetime
+    z = json.loads((REPO / 'configs' / 'lidar_benchmarks' / 'unilgl_frozen.json').read_text())
+    t = json.loads((OWN / 'thresholds_unilgl_j10.json').read_text())
+    out = dict(method='unilgl_j10', base=dict(code=z['code'], checkpoint_md5=z.get('checkpoint_md5'),
+                                              intensity=z['intensity'], score=z['score']),
+               input=('10 consecutive scans (i-9 .. i; fewer at the start of a drive) joined in the frame of scan i; '
+                      'query side: the stored scan-to-scan GICP odometry of the accumulation rows; map side: the map '
+                      'poses of the protocol; then the authors\' single-scan values (crop 40 m, voxel 0.1 m and 0.4 m, '
+                      'getBEV), as gen_bev.py with --bach_size=10'),
+               odometry={'KITTI (stage 1, loop closure)': 'lidar_benchmarks/kitti_lc/kf/<seq>/rel.npy',
+                         'MulRan loop closure': 'lidar_benchmarks/mulran_lc/kf/<seq>/rel.npy',
+                         'MulRan across sessions, Sejong, NCLT, xs.py controls': 'lidar_benchmarks/<data>_xs/kf/<seq>/rel.npz'},
+               thresholds={k: (v or {}).get('threshold') for k, v in t.items()},
+               written=datetime.date.today().isoformat())
+    FROZEN_J10.write_text(json.dumps(out, indent=1) + '\n')
+    print(FROZEN_J10.read_text(), flush=True)
+
+
 def main():
+    global M
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['choice', 'devscore', 'rescore', 'thresholds', 'tables', 'freeze', 'drycheck', 'sanity', 'sanity_mulran', 'perseq'])
+    ap.add_argument('cmd', choices=['choice', 'devscore', 'rescore', 'thresholds', 'tables', 'freeze', 'drycheck', 'sanity',
+                                    'sanity_mulran', 'perseq', 'devj10', 'freezej10'])
+    ap.add_argument('--method', default='unilgl', help='unilgl (single scan) or unilgl_j10 (10 joined scans)')
     ap.add_argument('--intensity', default='', help='freeze: kitti=255,mulran=1,nclt=1')
     ap.add_argument('--score', default='', help='freeze: inliers or sim')
     ap.add_argument('--with-thresholds', action='store_true')
     ap.add_argument('--root', action='append', default=[])
     ap.add_argument('--field', default='inliers')
-    ap.add_argument('--methods', default='ours_ufa,ours_uf,bevplace,unilgl')
+    ap.add_argument('--methods', default='ours_ufa,ours_uf,bevplace,unilgl,unilgl_j10')
     ap.add_argument('--tag', default='')
     ap.add_argument('--seq', default='07')
     a = ap.parse_args()
+    M = a.method
     {'choice': cmd_choice, 'devscore': cmd_devscore, 'rescore': cmd_rescore, 'thresholds': cmd_thresholds,
      'tables': cmd_tables, 'freeze': cmd_freeze, 'drycheck': cmd_drycheck,
      'sanity': cmd_sanity, 'sanity_mulran': cmd_sanity_mulran,
-     'perseq': cmd_perseq}[a.cmd](a)
+     'perseq': cmd_perseq, 'devj10': cmd_devj10, 'freezej10': cmd_freezej10}[a.cmd](a)
 
 
 if __name__ == '__main__':

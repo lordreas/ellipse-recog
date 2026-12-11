@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # UniLGL jobs of one phase, one after the other (docs/baseline_unilgl.md section 8). Every job: GPU lock of the main
-# checkout (shared; one hold is one descriptor piece or one query chunk of a few minutes), 10 GB memory limit, 5
-# threads, nice 10. Jobs whose output exists are skipped (the chain can be started again after a fault).
+# checkout (shared; one hold is one descriptor piece or one query chunk of a few minutes), 10 GB memory limit, 4
+# threads (2026-12-11; 5 before), nice 10. Jobs whose output exists are skipped (the chain can be started again after a fault).
 #   scripts/unilgl/chain.sh choice|dev|test [options of run_unilgl.py, e.g. --dry --limit 20 or --root choice_k255
 #                                            --iscale kitti=255,mulran=1,nclt=1 --score inliers]
 # Log: data/work/demos/unilgl/logs/chain_<phase><tag>.log (start, end and exit code of every job).
@@ -14,7 +14,7 @@ extra=("$@")
 logd="$main/data/work/demos/unilgl/logs"; mkdir -p "$logd"
 tag="$(printf '%s' "${extra[*]:-}" | tr -c 'A-Za-z0-9=,._' '_' | cut -c1-60)"
 log="$logd/chain_${phase}${tag:+_$tag}.log"
-E=(env -u PYTHONPATH WORK_ROOT="$main/data/work" BOREAS_ROOT="$main/data/boreas" OMP_NUM_THREADS=5 MKL_NUM_THREADS=5)
+E=(env -u PYTHONPATH WORK_ROOT="$main/data/work" BOREAS_ROOT="$main/data/boreas" OMP_NUM_THREADS=4 MKL_NUM_THREADS=4)
 plan="$(mktemp)"
 "$main/scripts/tools/mem_run.sh" 4 "${E[@]}" "$py" "$here/run_unilgl.py" plan --phase "$phase" "${extra[@]}" > "$plan" \
   || { echo "$(date '+%F %T') plan failed" >> "$log"; exit 1; }
