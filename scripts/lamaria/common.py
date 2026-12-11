@@ -33,7 +33,7 @@ SNAP_DTYPE = np.dtype([('id', '<u8'), ('x', '<f8', 3), ('quality', '<f8'), ('las
 
 
 def T_of(p: np.ndarray, q: np.ndarray) -> np.ndarray:
-    p, q = np.atleast_2d(p), np.atleast_2d(q)
+    p, q = np.atleast_2d(np.array(p, float)), np.atleast_2d(np.array(q, float))     # copies (pandas arrays are read-only)
     T = np.tile(np.eye(4), (len(p), 1, 1))
     T[:, :3, :3] = Rotation.from_quat(q).as_matrix()
     T[:, :3, 3] = p

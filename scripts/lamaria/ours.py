@@ -123,7 +123,8 @@ def select(off: np.ndarray, n_kf: np.ndarray, fe: dict) -> np.ndarray:
     """The landmark selection of the front-end (the same rule for a query and a map view), on offsets from the
     device in W (z up): range at most ``max_range`` (and at least ``min_range``); optional ``ground_below``: drop the
     landmarks more than this below the device; optional ``thin_m``: non-maximum suppression, a landmark is kept when
-    no kept landmark with more observing keyframes lies within ``thin_m`` (ties: lower index). Returns indices."""
+    no kept landmark with more observing keyframes lies within ``thin_m`` (ties: lower index); optional
+    ``max_landmarks``: at most this many, the nearest ones. Returns indices."""
     d = np.linalg.norm(off, axis=1)
     keep = np.flatnonzero((d <= fe['max_range']) & (d >= fe.get('min_range', 0.0)))
     if fe.get('ground_below'):
@@ -140,6 +141,8 @@ def select(off: np.ndarray, n_kf: np.ndarray, fe: dict) -> np.ndarray:
             taken[a] = True
             blocked[nb] = True
         keep = np.sort(order[taken])
+    if fe.get('max_landmarks') and len(keep) > int(fe['max_landmarks']):     # the nearest ones (precise)
+        keep = np.sort(keep[np.argsort(d[keep], kind='stable')[:int(fe['max_landmarks'])]])
     return keep
 
 
@@ -353,6 +356,30 @@ def run_within(name: str, info: dict, cfg: dict, ecfg, out: Path) -> dict:
     return dict(recs=recs, meta=dict(blocks=blocks))
 
 
+def seq_rule(recs: list[dict], R: Run, cfg: dict) -> None:
+    """The decision by agreement of consecutive answers (core/sequence_rule.py; section [sequence] of the config):
+    per query the number of the K previous queries whose answer agrees within (max_t, max_deg) and within the finer
+    (fine_t, fine_deg); fields agree, agree_fine, accepted_seq (agree >= m). The answer of a query is the pose T of
+    the count check's pick, without any threshold. Queries in time order; only earlier answers are used."""
+    from ellipse_recog.core.sequence_rule import agreement
+    sq = cfg.get('sequence', {})
+    K, m = int(sq.get('K', 5)), int(sq.get('m', 2))
+    recs.sort(key=lambda r: r['t_ns'])
+    ans = []
+    for r in recs:
+        if 'T' in r:
+            A = np.eye(4)
+            A[:3] = np.asarray(r['T'])
+            ans.append(A)
+        else:
+            ans.append(None)
+    odo = np.stack([R.T_WS[int(r['kf'])] for r in recs])
+    a = agreement(ans, odo, K, float(sq.get('max_t', 0.5)), float(sq.get('max_deg', 2.0)))
+    af = agreement(ans, odo, K, float(sq.get('fine_t', 0.25)), float(sq.get('fine_deg', 1.0)))
+    for r, x, xf in zip(recs, a, af):
+        r.update(agree=int(x), agree_fine=int(xf), accepted_seq=bool(x >= m), seq_K=K, seq_m=m)
+
+
 def js(v):
     if isinstance(v, np.integer):
         return int(v)
@@ -365,7 +392,7 @@ def js(v):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['run'])
+    ap.add_argument('cmd', choices=['run', 'seqrule'])
     ap.add_argument('units', nargs='*')
     ap.add_argument('--variant', required=True)
     ap.add_argument('--config', default=str(CONFIG))
@@ -374,6 +401,18 @@ def main():
     ap.add_argument('--split', default='dev', help='units of this split when no unit is named (dev | report)')
     ap.add_argument('--force', action='store_true')
     a = ap.parse_intermixed_args()
+    if a.cmd == 'seqrule':           # the rule on a stored run (no engine): rewrites the jsonl with the fields
+        out = C.LAM / 'ours' / a.variant
+        cfg = load_config(Path(a.config), a.set)
+        for f in sorted(out.glob('*.jsonl')) if not a.units else [out / f'{n}.jsonl' for n in a.units]:
+            recs = [json.loads(x) for x in open(f)]
+            info = U.unit(f.stem)
+            seq_rule(recs, Run(info['query']), cfg)
+            with open(f, 'w') as fh:
+                for rec in recs:
+                    fh.write(json.dumps(rec, default=js) + '\n')
+            print(f.stem, 'accepted by the sequence rule', sum(r['accepted_seq'] for r in recs), flush=True)
+        return
     from ellipse_recog.core.engine import limit_gpu_memory
     limit_gpu_memory(a.gpu_gb)
     cfg = load_config(Path(a.config), a.set)
@@ -399,6 +438,7 @@ def main():
         t0 = time.perf_counter()
         r = (run_within if info['kind'] == 'within' else
              lambda *x: run_whole(*x, cache))(name, info, cfg, ecfg, out)
+        seq_rule(r['recs'], Run(info['query']), cfg)
         with open(f, 'w') as fh:
             for rec in r['recs']:
                 fh.write(json.dumps(dict(unit=name, **rec), default=js) + '\n')

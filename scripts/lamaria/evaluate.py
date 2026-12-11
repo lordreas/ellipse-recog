@@ -39,6 +39,7 @@ import common as C  # noqa: E402
 import units as U  # noqa: E402
 
 FOUND = (0.5, 2.0)
+ERR_M = 5.0           # the error of every answer is measured against the map keyframes within this distance
 NEAR = (2.0, 10.0)
 EVAL = C.LAM / 'eval'
 
@@ -84,14 +85,25 @@ class Ctx:
         mk = np.flatnonzero(self.M['truth'])
         self.mk = mk
         self.tree = cKDTree(self.M['T_WS'][mk, :3, 3])
+        self.tree_g = cKDTree(self.M['T_GS'][mk, :3, 3])
 
     def refs(self, i: int) -> np.ndarray:
         return self.u['ref'][self.u['ref_ptr'][i]:self.u['ref_ptr'][i + 1]]
 
-    def expected(self, i: int, scaled: bool) -> np.ndarray:
-        """Expected answers (IMU pose in map W) of the references of query i."""
+    def refs5(self, i: int) -> np.ndarray:
+        """Map keyframes with truth within 5 m of the query's truth position (within a run: at least 60 s older, same
+        segment): the poses against which the error of an answer is measured (the positive flag stays 2 m)."""
         k = int(self.u['q_kf'][i])
-        r = self.refs(i)
+        near = np.asarray(self.tree_g.query_ball_point(self.Q['T_GS'][k, :3, 3], ERR_M), np.int64)
+        r = self.mk[near] if len(near) else np.zeros(0, np.int64)
+        if self.within and len(r):
+            r = r[((self.Q['t_ns'][k] - self.M['t_ns'][r]) * 1e-9 >= U.GAP_S) & (self.M['seg'][r] == self.Q['seg'][k])]
+        return np.sort(r)
+
+    def expected(self, i: int, scaled: bool, r: np.ndarray | None = None) -> np.ndarray:
+        """Expected answers (IMU pose in map W) of the references r (default: the references) of query i."""
+        k = int(self.u['q_kf'][i])
+        r = self.refs(i) if r is None else r
         rel = np.einsum('kij,jl->kil', C.inv(self.M['T_GS'][r]), self.Q['T_GS'][k])
         if scaled:
             rel[:, :3, 3] *= self.s_m
@@ -122,21 +134,49 @@ class Ctx:
         return out
 
 
+def label_answer(te, re, positive: bool) -> str:
+    """Label of an answer with a pose error: found (positive query) or found_outside (right loop outside the positive
+    radius: on neither side of precision and recall), near, wrong; no error = wrong."""
+    if te is None or not np.isfinite(te):
+        return 'wrong'
+    lab = label_of(te, re)
+    return 'found_outside' if lab == 'found' and not positive else lab
+
+
 def label_pose(ctx: Ctx, i: int, T: np.ndarray, out: dict, prefix: str = '') -> None:
-    """Labels of an answer pose T (IMU in map W) of query i into ``out``."""
-    if ctx.u['positive'][i]:
-        te, re = best_error(T, ctx.expected(i, False))
-        tes, res = best_error(T, ctx.expected(i, True))
+    """Labels of an answer pose T (IMU in map W) of query i into ``out``: the pose error against the expected answers
+    of the map keyframes within 5 m of the query (truth; within a run at least 60 s older), for every answer."""
+    pos = bool(ctx.u['positive'][i])
+    r5 = ctx.refs5(i)
+    if len(r5):
+        te, re = best_error(T, ctx.expected(i, False, r5))
+        tes, res = best_error(T, ctx.expected(i, True, r5))
         tes /= ctx.s_m
-        out.update({f'{prefix}te': te, f'{prefix}re': re, f'{prefix}label': label_of(te, re),
-                    f'{prefix}te_s': tes, f'{prefix}re_s': res, f'{prefix}label_s': label_of(tes, res)})
+        out.update({f'{prefix}te': te, f'{prefix}re': re, f'{prefix}label': label_answer(te, re, pos),
+                    f'{prefix}te_s': tes, f'{prefix}re_s': res, f'{prefix}label_s': label_answer(tes, res, pos)})
     else:
         out.update({f'{prefix}te': None, f'{prefix}re': None, f'{prefix}label': 'wrong', f'{prefix}label_s': 'wrong'})
     pe, dm = ctx.place_error(i, T)
     out.update({f'{prefix}place_err_m': pe, f'{prefix}answer_to_map': dm})
 
 
-def label_ours(variant: str, name: str) -> list[dict]:
+def decide_ours(r: dict, decision: str):
+    """(fixed, score) of a stored query of ours under a decision: 'A' (map-null rule A: S >= 3 and G >= 3; score
+    min(S, G)), 'seqM' (agreement of consecutive answers, core/sequence_rule.py: at least M of the K previous answers
+    agree within 0.5 m and 2 deg; score = agreeing answers + 0.1 x those agreeing within 0.25 m and 1 deg), 'A|seqM'
+    (either; score: the sequence score, answers of rule A placed first with 10)."""
+    a = bool(r.get('accepted'))
+    sq = r.get('agree', 0) + 0.1 * r.get('agree_fine', 0)
+    if decision == 'A':
+        return a, float(min(r['S'], r['G']))
+    m = int(decision.split('seq')[1])
+    q = r.get('agree', 0) >= m
+    if decision.startswith('A|'):
+        return a or q, float(sq + (10.0 if a else 0.0))
+    return q, float(sq)
+
+
+def label_ours(variant: str, name: str, decision: str = 'A') -> list[dict]:
     ctx = Ctx(name)
     rows = []
     for line in open(C.LAM / 'ours' / variant / f'{name}.jsonl'):
@@ -148,7 +188,9 @@ def label_ours(variant: str, name: str) -> list[dict]:
             T = np.eye(4)
             T[:3] = np.asarray(r['T'])
             S, G = r['S'], r['G']
-            out.update(answer=True, fixed=bool(r['accepted']), score=float(min(S, G)), score2=float(r['s']), S=S, G=G,
+            fixed, score = decide_ours(r, decision)
+            out.update(answer=True, fixed=bool(fixed), score=score, score2=float(r['s']), S=S, G=G, accepted_A=bool(r['accepted']),
+                       agree=r.get('agree'), agree_fine=r.get('agree_fine'),
                        s=r['s'], g=r['g'], theta=r.get('theta'), delta=r.get('delta'), null_views=r.get('null_views'),
                        T=np.round(T[:3], 5).tolist())
             label_pose(ctx, i, T, out)
@@ -213,15 +255,16 @@ def label_okvis(name: str) -> list[dict]:
             out.update({f'{prefix}frame_t_ns': int(row['t_ns']), f'{prefix}old_t_ns': int(row['old_t_ns']),
                         f'{prefix}inliers': int(row['ransac_inliers']), f'{prefix}dbow': float(row['dbow']),
                         f'{prefix}rel': np.round(rel[j][:3], 5).tolist()})
-            if ctx.u['positive'][i] and ok_new[j] and ok_old[j]:
+            if ok_new[j] and ok_old[j]:
                 E = C.inv(T_old[j][None])[0] @ T_new[j]
                 te = float(np.linalg.norm(rel[j][:3, 3] - E[:3, 3]))
                 re = float(rot_deg(E[:3, :3].T @ rel[j][:3, :3]))
                 Es = E.copy()
                 Es[:3, 3] *= ctx.s_m
                 tes = float(np.linalg.norm(rel[j][:3, 3] - Es[:3, 3])) / ctx.s_m
-                out.update({f'{prefix}te': te, f'{prefix}re': re, f'{prefix}label': label_of(te, re),
-                            f'{prefix}te_s': tes, f'{prefix}label_s': label_of(tes, re)})
+                pos = bool(ctx.u['positive'][i])
+                out.update({f'{prefix}te': te, f'{prefix}re': re, f'{prefix}label': label_answer(te, re, pos),
+                            f'{prefix}te_s': tes, f'{prefix}label_s': label_answer(tes, re, pos)})
             else:
                 out.update({f'{prefix}te': None, f'{prefix}re': None, f'{prefix}label': 'wrong',
                             f'{prefix}label_s': 'wrong'})
@@ -264,7 +307,8 @@ def r100(right: np.ndarray, false: np.ndarray, sc: np.ndarray, total: int):
 
 def pr_curve(d: pd.DataFrame, score: str = 'score', strict: bool = True):
     """(recall, precision) of the sweep: answers ordered by score; false = near + wrong (strict) or wrong only."""
-    a = d[d['answer'] & d[score].notna()].sort_values(score, ascending=False, kind='stable')
+    a = d[d['answer'] & d[score].notna() & (d['label'] != 'found_outside')].sort_values(score, ascending=False,
+                                                                                         kind='stable')
     found = (a['label'] == 'found').to_numpy()
     false = (a['label'].isin(['near', 'wrong']) if strict else (a['label'] == 'wrong')).to_numpy()
     pos = int(d['positive'].sum())
@@ -279,23 +323,37 @@ def summary(d: pd.DataFrame) -> dict:
     fx = d[d['fixed']]
     lab = fx.get('fixed_label', fx['label']) if 'fixed_label' in fx else fx['label']
     f, n, w = int((lab == 'found').sum()), int((lab == 'near').sum()), int((lab == 'wrong').sum())
+    fo = int((lab == 'found_outside').sum())
     sc = pd.to_numeric(d['score'], errors='coerce').fillna(-np.inf).to_numpy()
     lab_s = d['label'].fillna('none').to_numpy()
     rs = r100(lab_s == 'found', np.isin(lab_s, ['near', 'wrong']), sc, pos) if pos else None
     rw = r100(lab_s == 'found', lab_s == 'wrong', sc, pos) if pos else None
+    pe = pd.to_numeric(fx['fixed_place_err_m'], errors='coerce') if 'fixed_place_err_m' in fx else \
+        pd.Series(np.nan, index=fx.index)
     out = dict(queries=int(len(d)), positives=pos, answers_fixed=int(len(fx)), found=f, near=n, wrong=w,
-               false_strict=n + w, wrong_place=w,
+               false_strict=n + w, wrong_place=w, found_outside_positive_radius=fo,
+               # diagnosis: the place the answer implies, through the map keyframe nearest to it (truth)
+               wrong_place_err_over_2m=int(((lab == 'wrong') & ~(pe <= 2.0)).sum()),
+               wrong_negative_right_place=int(((lab == 'wrong') & (pe <= 2.0)).sum()),
                recall_fixed=round(f / pos, 4) if pos else None,
-               precision_fixed_strict=round(f / len(fx), 4) if len(fx) else None,
+               precision_fixed_strict=round(f / (f + n + w), 4) if f + n + w else None,
                precision_fixed_near_neither=round(f / (f + w), 4) if f + w else None,
                recall_at_100p_strict=None if rs is None else round(rs, 4),
                recall_at_100p_near_neither=None if rw is None else round(rw, 4))
     for name, g in (('found', lab == 'found'), ('near', lab == 'near')):
-        te = pd.to_numeric(fx.loc[g, 'fixed_te' if 'fixed_te' in fx else 'te'], errors='coerce').dropna()
-        re = pd.to_numeric(fx.loc[g, 'fixed_re' if 'fixed_re' in fx else 're'], errors='coerce').dropna()
+        ct, cr = ('fixed_te', 'fixed_re') if 'fixed_te' in fx else ('te', 're')
+        if ct not in fx or cr not in fx:
+            continue
+        te = pd.to_numeric(fx.loc[g, ct], errors='coerce').dropna()
+        re = pd.to_numeric(fx.loc[g, cr], errors='coerce').dropna()
         if len(te):
             out[f'{name}_te_m_median_p90'] = [round(float(te.median()), 3), round(float(te.quantile(0.9)), 3)]
             out[f'{name}_re_deg_median_p90'] = [round(float(re.median()), 2), round(float(re.quantile(0.9)), 2)]
+    if 'agree' in d:                 # chance level of the sequence rule: agreeing earlier answers of queries without a reference
+        neg = d[~d['positive'] & d['answer']]
+        ag = pd.to_numeric(neg['agree'], errors='coerce').fillna(0)
+        out.update({f'negatives_agree_ge{m}': int((ag >= m).sum()) for m in (1, 2, 3)})
+        out['negatives_with_answer'] = int(len(neg))
     if pos and 'direction' in d:
         for dirn in ('same', 'other'):
             g = d['positive'] & (d['direction'] == dirn)
@@ -303,6 +361,10 @@ def summary(d: pd.DataFrame) -> dict:
                 out[f'positives_{dirn}'] = int(g.sum())
                 out[f'found_{dirn}'] = int((g & d['fixed'] & (lab.reindex(d.index) == 'found')).sum())
     return out
+
+
+def method_name(variant: str, decision: str = 'A') -> str:
+    return 'ours_' + variant + ('' if decision == 'A' else '_' + decision.replace('|', 'or'))
 
 
 def write(method: str, name: str, rows: list[dict]) -> None:
@@ -318,6 +380,7 @@ def load(method: str, name: str) -> pd.DataFrame:
     if 'fixed_label' not in d and 'label' in d:      # ours: the fixed answer is the sweep answer when accepted
         d['fixed_label'] = d['label']
         d['fixed_te'], d['fixed_re'] = d.get('te'), d.get('re')
+        d['fixed_place_err_m'] = d.get('place_err_m')
     return d
 
 
@@ -333,11 +396,13 @@ def main():
     if a.cmd == 'label':
         for name in names:
             if a.method.startswith('ours/'):
-                src = C.LAM / 'ours' / a.method.split('/', 1)[1] / f'{name}.jsonl'
+                spec = a.method.split('/', 1)[1]
+                variant, decision = (spec.split(':') + ['A'])[:2]
+                src = C.LAM / 'ours' / variant / f'{name}.jsonl'
                 if not src.exists():
                     continue
-                rows = label_ours(a.method.split('/', 1)[1], name)
-                write('ours_' + a.method.split('/', 1)[1], name, rows)
+                rows = label_ours(variant, name, decision)
+                write(method_name(variant, decision), name, rows)
             else:
                 info = U.load(name)['info']
                 if not (C.WORK / info['query'] / 'log' / 'raw' / 'lc_log.csv').exists():

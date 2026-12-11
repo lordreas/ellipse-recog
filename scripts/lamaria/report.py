@@ -41,8 +41,9 @@ def pooled(fr: dict[str, pd.DataFrame], kind: str, only_pos: bool = False) -> pd
     return pd.concat(ds, ignore_index=True) if ds else None
 
 
-COLS = ('queries', 'positives', 'answers_fixed', 'found', 'near', 'wrong', 'recall_fixed', 'precision_fixed_strict',
-        'recall_at_100p_strict', 'recall_at_100p_near_neither')
+COLS = ('queries', 'positives', 'answers_fixed', 'found', 'near', 'wrong', 'wrong_place_err_over_2m',
+        'found_outside_positive_radius', 'recall_fixed', 'precision_fixed_strict', 'recall_at_100p_strict',
+        'recall_at_100p_near_neither')
 
 
 def table(methods: list[str], split: str) -> list[dict]:
@@ -105,11 +106,12 @@ def figures(methods: list[str], split: str) -> None:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('cmd', choices=['tables', 'figures'])
-    ap.add_argument('--ours', required=True)
+    ap.add_argument('--ours', required=True, nargs='+', help='eval folders of ours, e.g. ours_v1 ours_v1_seq2')
     ap.add_argument('--split', default='dev')
     a = ap.parse_args()
-    methods = ['okvis', a.ours]
-    METHODS[a.ours] = 'ours'
+    methods = ['okvis'] + list(a.ours)
+    for m in a.ours:
+        METHODS[m] = m.replace('ours_', 'ours ').replace('_seq', ', sequence rule m=').replace('_Aorseq', ', rule A or sequence rule m=')
     if a.cmd == 'tables':
         rows = table(methods, a.split)
         (E.EVAL / f'tables_{a.split}.json').write_text(json.dumps(rows, indent=1))
