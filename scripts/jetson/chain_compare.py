@@ -240,6 +240,17 @@ def idle(check: Path) -> dict:
                 gpu_processes=others)
 
 
+def idle_during(path: Path):
+    """Mean idle share (%) and largest run queue of the vmstat samples taken during the row (first sample dropped)."""
+    if not path.exists():
+        return None
+    v = [list(map(int, x.split())) for x in path.read_text().splitlines()[3:] if x.split() and x.split()[0].isdigit()]
+    if not v:
+        return None
+    v = np.asarray(v)
+    return dict(id=float(v[:, 14].mean()), id_min=int(v[:, 14].min()), r_max=int(v[:, 0].max()), samples=len(v))
+
+
 def acc8_reference(name):
     """(stored rows, fields) of a row of the x8 accumulation timing."""
     f5 = ('est', 'lm_score', 'lm_pick', 'lm_margin')
@@ -278,6 +289,8 @@ def acc8(tag='acc8'):
                  torch_after_load_gb=g.get('torch_alloc_gb'), cupy_pool_gb=g.get('cupy_total_gb'),
                  load_s=meta.get('load_s'), repeats=meta.get('repeats'), landmarks_equal_stored=meta.get('landmarks_equal_stored'),
                  rule_a=meta.get('rule_a'), idle=idle(f.with_suffix('.check.txt')), start=meta.get('start'),
+                 idle_during=idle_during(f.with_suffix('.vmstat.txt')), gpu_after_load=g,
+                 gpu_after_run=meta.get('gpu_after_run'),
                  views=float(np.median([r.get('views', 1) for r in x])) if x and 'views' in x[0] else None,
                  n_lm=float(np.median([r['n_lm'] for r in x])) if x and 'n_lm' in x[0] else None)
         if name.startswith(('b4_', 'b5_')) and y:              # the stored time of the same queries (whole call)
@@ -291,14 +304,15 @@ def acc8(tag='acc8'):
             e['stored_total_ms'] = stat(y, 'total')
         out[name] = e
     (CH / f'{tag}_summary.json').write_text(json.dumps(out, indent=1, default=str))
-    L = ['| row | ms median / 90% | equal of compared | map GPU GB | GPU after load GB | load s | idle % (vmstat) | stored ms |',
-         '|---|---|---|---|---|---|---|---|']
+    L = ['| row | ms median / 90% | equal of compared | map GPU GB | GPU after load GB | load s | idle % before (vmstat) | idle % during | stored ms |',
+         '|---|---|---|---|---|---|---|---|---|']
     for n, e in out.items():
         t = (e['ms'] or {}).get('total')
         st = e.get('stored_total_ms') or e.get('stored_wall_ms')
         L.append(f'| {n} | {fmt(t)} | {e["same"].get("equal")} of {e["same"].get("compared")} | '
                  f'{e["map_gpu_gb"] or 0:.2f} | {e["gpu_after_load_gb"]:.2f} | {e["load_s"] or 0:.1f} | '
-                 f'{e["idle"].get("id", float("nan")):.0f} (r {e["idle"].get("r_max", "-")}) | {fmt(st)} |')
+                 f'{e["idle"].get("id", float("nan")):.0f} (r {e["idle"].get("r_max", "-")}) | '
+                 f'{(e["idle_during"] or {}).get("id", float("nan")):.0f} (min {(e["idle_during"] or {}).get("id_min", "-")}) | {fmt(st)} |')
     L += ['', '| row | ' + ' | '.join(STG) + ' |', '|---|' + '---|' * len(STG)]
     for n, e in out.items():
         m = e['ms'] or {}

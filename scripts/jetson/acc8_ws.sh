@@ -42,19 +42,32 @@ rows_of() {   # row name | chain_bench arguments
     esac
 }
 
+idle_now() {  # 0 when the mean idle share of 3 one-second vmstat samples (after the first) is at least 75%
+    vmstat 1 4 | awk 'NR > 3 {s += $15; n++} END {exit !(n && s / n >= 75)}'
+}
+wait_idle() { # wait_idle <seconds>: until the processor is idle or the time is over (returns 1 then)
+    local t0=$(date +%s)
+    until idle_now; do [ $(( $(date +%s) - t0 )) -ge "$1" ] && return 1; sleep 20; done
+}
+
 inner() {     # the rows of one window, inside the exclusive lock
     w=$1; t0=$(date +%s)
     echo "$(date '+%F %T') window $w: lock held" >> "$LOG"
     rows_of "$w" | while IFS='|' read -r name args; do
         [ -f "$OUT/$name.jsonl" ] && continue
         if [ $(( $(date +%s) - t0 )) -gt 480 ]; then echo "$(date '+%F %T') $name: not started (window time)" >> "$LOG"; continue; fi
+        wait_idle 60 || echo "$(date '+%F %T') $name: processor not idle after 60 s, row runs (see check file)" >> "$LOG"
         { echo "== $(date '+%F %T') $name"; vmstat 1 5; echo "-- GPU"; nvidia-smi --query-gpu=utilization.gpu,memory.used \
             --format=csv,noheader; nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv,noheader;
           echo "-- busiest processes"; ps -eo pid,user,pcpu,etime,comm --sort=-pcpu | head -8; } > "$OUT/$name.check.txt" 2>&1
+        vmstat 1 > "$OUT/$name.vmstat.txt" &                      # processor use during the row
+        vp=$!
         # shellcheck disable=SC2086
         "$MAIN/scripts/tools/mem_run.sh" 10 env -u PYTHONPATH uv run python -u scripts/jetson/chain_bench.py $args \
             --reps 3 --tag acc8 < /dev/null >> "$CH/logs/acc8_rows.log" 2>&1
-        echo "$(date '+%F %T') $name: exit $?" >> "$LOG"
+        rc=$?
+        kill $vp 2>/dev/null
+        echo "$(date '+%F %T') $name: exit $rc" >> "$LOG"
     done
     echo "$(date '+%F %T') window $w: done after $(( $(date +%s) - t0 )) s" >> "$LOG"
 }
@@ -73,7 +86,8 @@ if [ "${1:-}" = --pre ]; then  # shared lock, 20 queries, one run each: quota ta
     exit 0
 fi
 for w in ${*:-kitti nclt mulran sejong n0526a n0526b}; do
-    echo "$(date '+%F %T') window $w: waiting for the exclusive lock" >> "$LOG"
+    echo "$(date '+%F %T') window $w: waiting for an idle processor (at most 30 min), then the exclusive lock" >> "$LOG"
+    wait_idle 1800 || echo "$(date '+%F %T') window $w: processor not idle after 30 min" >> "$LOG"
     "$MAIN/scripts/tools/gpu_lock.sh" exclusive bash "$HERE/scripts/jetson/acc8_ws.sh" --inner "$w"
 done
 echo ACC8_DONE
