@@ -69,15 +69,37 @@ def pose_diff(a, b):
     return dt, float(np.degrees(np.arccos(c)))
 
 
+FLOAT_FIELDS = ('est', 'top_t')                     # poses: equal within 1e-6 (GPU fits round differently)
+
+
+def _eq(r, o, f):
+    a, b = r.get(f), o.get(f)
+    if f in FLOAT_FIELDS and a is not None and b is not None:
+        return bool(np.allclose(a, b, rtol=0, atol=1e-6))
+    return a == b
+
+
 def same_answers(x, y, fields):
+    """Queries with every field equal (poses within 1e-6 m, the rest exact), the largest pose difference of the others;
+    and the decision of rule A: queries with the same acceptance, and the largest pose difference of the queries
+    accepted on both machines."""
     yd = {r['frame']: r for r in y}
     eq, n, worst, state = 0, 0, (0.0, 0.0), 0
+    acc_same = acc_both = acc_n = 0
+    worst_acc = (0.0, 0.0)
     for r in x:
         o = yd.get(r['frame'])
         if o is None:
             continue
         n += 1
-        if all(r.get(f) == o.get(f) for f in fields if f in o):
+        if 'rule_a' in r and 'rule_a' in o and r['rule_a'] is not None and o['rule_a'] is not None:
+            acc_n += 1
+            acc_same += bool(r['rule_a']) == bool(o['rule_a'])
+            if r['rule_a'] and o['rule_a']:
+                acc_both += 1
+                d = pose_diff(r['est'], o['est'])
+                worst_acc = (max(worst_acc[0], d[0]), max(worst_acc[1], d[1]))
+        if all(_eq(r, o, f) for f in fields if f in o):
             eq += 1
             continue
         if (r['est'] is None) != (o['est'] is None):
@@ -85,7 +107,11 @@ def same_answers(x, y, fields):
         elif r['est'] is not None:
             d = pose_diff(r['est'], o['est'])
             worst = (max(worst[0], d[0]), max(worst[1], d[1]))
-    return dict(compared=n, equal=eq, other_state=state, max_dt_m=worst[0], max_drot_deg=worst[1])
+    out = dict(compared=n, equal=eq, other_state=state, max_dt_m=worst[0], max_drot_deg=worst[1])
+    if acc_n:
+        out.update(rule_a_compared=acc_n, rule_a_same=acc_same, accepted_both=acc_both, max_dt_m_accepted=worst_acc[0],
+                   max_drot_deg_accepted=worst_acc[1])
+    return out
 
 
 def same_landmarks(a: Path, b: Path):
@@ -108,9 +134,44 @@ def same_landmarks(a: Path, b: Path):
     return dict(scans=n, equal=eq, other_count=cnt, max_dist_m=worst)
 
 
+def same_given_landmarks(x, y, la: Path, lb: Path, fields):
+    """Answers equal among the queries whose live landmarks are equal on both machines (the engine alone), and among the
+    others; the largest pose difference of the queries with equal landmarks and other answers."""
+    if not (la.exists() and lb.exists()):
+        return None
+    za, zb = np.load(la), np.load(lb)
+    oa, ob = za['off'], zb['off']
+    yd = {r['frame']: r for r in y}
+    eq_lm = eq_lm_ans = ne_lm = ne_lm_ans = 0
+    worst = (0.0, 0.0)
+    for k, r in enumerate(x):
+        o = yd.get(r['frame'])
+        if o is None or k + 1 >= len(oa) or k + 1 >= len(ob):
+            continue
+        same_lm = np.array_equal(za['xyz'][oa[k]:oa[k + 1]], zb['xyz'][ob[k]:ob[k + 1]]) and \
+            np.array_equal(za['tag'][oa[k]:oa[k + 1]], zb['tag'][ob[k]:ob[k + 1]])
+        same = all(_eq(r, o, f) for f in fields if f in o)
+        if same_lm:
+            eq_lm += 1
+            eq_lm_ans += same
+            if not same and r['est'] is not None and o['est'] is not None:
+                d = pose_diff(r['est'], o['est'])
+                worst = (max(worst[0], d[0]), max(worst[1], d[1]))
+        else:
+            ne_lm += 1
+            ne_lm_ans += same
+    return dict(landmarks_equal=eq_lm, answers_equal_there=eq_lm_ans, landmarks_other=ne_lm,
+                answers_equal_other=ne_lm_ans, max_dt_m_equal_landmarks=worst[0], max_drot_deg_equal_landmarks=worst[1])
+
+
 def reference(name, meta):
     """Reference rows of a board row: the workstation row of the same name, the all-options row (block 3), or the
-    stored row of chain16 (block 2 without a workstation run)."""
+    stored row of chain16 (block 2 without a workstation run). The workstation timing rows of 2026-12-11 (acc8: the code
+    of the board, rule A of accumulated views) come first; the 100 km accumulation rows run on the joint map, whose
+    workstation rows are in ws (acc8 ran on the union map with the same table)."""
+    a8 = CH / 'acc8' / f'{name}.jsonl'
+    if a8.exists() and not name.startswith('b5_n0526a_100_'):
+        return a8, 'ws (acc8)'
     ws = CH / 'ws' / f'{name}.jsonl'
     if ws.exists():
         return ws, 'ws'
@@ -409,6 +470,8 @@ def main():
                 e['identity'] = dict(reference=kind, **same_answers(rs, rows(ref), CB.FIELDS))
                 if kind.startswith('ws'):
                     e['landmarks_vs_ws'] = same_landmarks(f.with_suffix('.lm.npz'), ref.with_suffix('.lm.npz'))
+                    e['identity_split'] = same_given_landmarks(rs, rows(ref), f.with_suffix('.lm.npz'),
+                                                               ref.with_suffix('.lm.npz'), CB.FIELDS)
         tot = (e['ms'] or {}).get('total')
         if tot and 'run_power_w' in e['power']:
             e['power']['energy_per_query_j'] = e['power']['run_power_w'] * tot[0] / 1e3
