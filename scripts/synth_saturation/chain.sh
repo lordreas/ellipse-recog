@@ -66,6 +66,7 @@ stage_runs() {
 }
 
 stage_probe() {                   # load test of the 101 M landmark map (R 900) under the 10 GB host limit; files removed
+  [ -f $OUT/checks/load_trace_R613.json ] || gpu $S/run.py loadtrace --R 613      # host memory per load step
   py $S/build.py probe --R 900
   set +e
   gpu $S/run.py loadprobe --R 900
@@ -80,6 +81,7 @@ stage_report() {
   py $S/checks.py zero --R 9 --tag main
   py $S/checks.py zplane --tag main
   py $S/checks.py control --tag main
+  py $S/checks.py repeat
   py $S/evaluate.py --tag main --figs
 }
 

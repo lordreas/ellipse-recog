@@ -209,9 +209,47 @@ def cmd_loadprobe(a):
     print(json.dumps(out), flush=True)
 
 
+def cmd_loadtrace(a):
+    """Host memory (resident and peak, GB) after each step of the method's map load (as scale_lookup/bench.py
+    trace_load): where the load of a larger map meets the 10 GB limit."""
+    import torch
+    import ellipse_recog.methods.ours_gpu as og
+    from ellipse_recog.api import make_method
+    from ellipse_recog.gpu import backend_tri, kernels, lmrule_kernels
+    from ellipse_recog.landmarks import map as lmap
+    steps = []
+
+    def wrap(obj, name, label):
+        f = getattr(obj, name)
+
+        def g(*args, **kw):
+            r0 = rss_gb()
+            t0 = time.perf_counter()
+            out = f(*args, **kw)
+            r1 = rss_gb()
+            steps.append(dict(step=label, rss_before=r0.get('VmRSS'), rss_after=r1.get('VmRSS'), peak=r1.get('VmHWM'),
+                              s=time.perf_counter() - t0))
+            return out
+        setattr(obj, name, g)
+    wrap(lmap.LandmarkMap, 'load', 'landmark map (LandmarkMap.load)')
+    wrap(og, 'engine_map', 'engine cache objects (ours_gpu.engine_map)')
+    wrap(kernels, 'count_grid', 'count grid (kernels.count_grid)')
+    wrap(backend_tri.TripleBackend, '__init__', 'back-end with table and count grid (TripleBackend.__init__)')
+    wrap(backend_tri.TripleBackend, 'warmup', 'warm-up')
+    wrap(og.OursGpu, '_prepare_accept', 'chance table, map views (_prepare_accept)')
+    wrap(lmrule_kernels.LmGrid, '__init__', 'count-check grid (LmGrid.__init__)')
+    p = C.params()
+    m = make_method(p.pop('method'), p)
+    torch.zeros(1, device='cuda')
+    m.load_map(C.map_dir(a.R))
+    out = dict(R=a.R, landmarks=int(len(m.lmap.xyz)), steps=steps, gpu_after_load=gpu_mem(), rss=rss_gb())
+    C.write_json(C.OUT / 'checks' / f'load_trace_R{a.R}.json', out)
+    print(json.dumps(out), flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['queries', 'map', 'loadprobe'])
+    ap.add_argument('cmd', choices=['queries', 'map', 'loadprobe', 'loadtrace'])
     ap.add_argument('--R', type=int, default=9)
     ap.add_argument('--kind', default='s', choices=['s', 'stock'])
     ap.add_argument('--sigmas', default='')

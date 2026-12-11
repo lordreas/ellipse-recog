@@ -152,12 +152,11 @@ def figs(cells, maps, tag):
         ax.set_xscale('log')
         ax.set_xlabel('map size (landmarks)')
         ax.set_ylabel('landmark noise sigma (m)')
-        ax.set_title('Recall at 100% precision (SE2, 500 queries per cell)')
+        ax.set_title('Recall at 100% precision, SE2')
         cb = fig.colorbar(pc, ax=ax)
         cb.set_label('recall at 100% precision (%)')
         if line and drop:
-            ax.axvline(drop[0]['landmarks'], color='#eb6834', ls='--', lw=2,
-                       label=f"table first drops triples ({drop[0]['landmarks']:,} landmarks)")
+            ax.axvline(drop[0]['landmarks'], color='#eb6834', ls='--', lw=2, label='table first drops triples')
             ax.legend(loc='upper right', fontsize=8, framealpha=0.9)
         fig.tight_layout()
         fig.savefig(fd / name, dpi=150)
@@ -195,23 +194,28 @@ def figs(cells, maps, tag):
     fig.tight_layout()
     fig.savefig(fd / 'saturation_table.png', dpi=150)
     plt.close(fig)
+    from matplotlib.lines import Line2D
     colors = cm.Blues(np.linspace(0.4, 1.0, len(VOTE_SIGMAS)))
-    fig, ax = plt.subplots(figsize=(7.0, 4.6))
+    fig, ax = plt.subplots(figsize=(8.4, 4.6))
+    hs = []
     for s, col in zip(VOTE_SIGMAS, colors):
         if not any(abs(s - x) < 1e-9 for x in sig):
             continue
         s0 = min(sig, key=lambda x: abs(x - s))
-        ov = [max(by[(R, s0)]['oracle_votes_median'], 0.5) for R in Rs]
-        fv = [max(by[(R, s0)]['oracle_far_votes_median'], 0.5) for R in Rs]
-        ax.plot(N, ov, '-o', color=col, lw=2, ms=5, label=f'true pose, sigma {s:.1f} m')
-        ax.plot(N, fv, '--x', color=col, lw=2, ms=6, label=f'best beyond 15 m, sigma {s:.1f} m')
+        ov = [by[(R, s0)]['oracle_votes_median'] or np.nan for R in Rs]       # a median of 0: no point (log axis)
+        fv = [by[(R, s0)]['oracle_far_votes_median'] or np.nan for R in Rs]
+        ax.plot(N, ov, '-o', color=col, lw=2, ms=5)
+        ax.plot(N, fv, '--x', color=col, lw=2, ms=6)
+        hs.append(Line2D([], [], color=col, lw=3, label=f'sigma {s:.1f} m'))
+    hs += [Line2D([], [], color='0.2', ls='-', marker='o', lw=2, label='group at the true pose'),
+           Line2D([], [], color='0.2', ls='--', marker='x', lw=2, label='best group beyond 15 m')]
     ax.set_xscale('log')
     ax.set_yscale('log')
     ax.set_xlabel('map size (landmarks)')
     ax.set_ylabel('votes of the group (median, oracle)')
     ax.set_title('Votes at the true pose and at the best wrong place')
     ax.grid(alpha=0.3, which='both')
-    ax.legend(fontsize=7, ncol=2)
+    ax.legend(handles=hs, fontsize=8, loc='upper left', bbox_to_anchor=(1.01, 1.0))
     fig.tight_layout()
     fig.savefig(fd / 'saturation_votes.png', dpi=150)
     plt.close(fig)

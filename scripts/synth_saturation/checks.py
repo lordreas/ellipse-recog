@@ -137,9 +137,25 @@ def cmd_control(a):
     print(json.dumps({k: {kk: v[kk] for kk in ('answers', 'max', 'q99', 'median')} for k, v in out.items()}))
 
 
+def cmd_repeat(a):
+    """The pilot runs against the main runs at the levels both hold (same maps, same queries): equal answers."""
+    out = {}
+    for d in sorted((C.OUT / 'runs' / 'pilot').glob('s[0-9]*')):
+        m = C.OUT / 'runs' / 'main' / d.name
+        for f in sorted(d.glob('*.jsonl')):
+            if (m / f.name).exists():
+                ra, rb = rows(f), rows(m / f.name)
+                diff = [x['q'] for x, y in zip(ra, rb) if any(x.get(k) != y.get(k) for k in FIELDS)]
+                out[f'{d.name}/{f.stem}'] = dict(queries=len(ra), differ=len(diff))
+    res = dict(levels=len(out), queries=sum(v['queries'] for v in out.values()),
+               differ=sum(v['differ'] for v in out.values()), per_level=out)
+    C.write_json(C.OUT / 'checks' / 'repeat_pilot_main.json', res)
+    print(json.dumps({k: v for k, v in res.items() if k != 'per_level'}))
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['identity', 'zero', 'zplane', 'control'])
+    ap.add_argument('cmd', choices=['identity', 'zero', 'zplane', 'control', 'repeat'])
     ap.add_argument('--R', type=int, default=W.R_LIST[0])
     ap.add_argument('--tag', default='main')
     a = ap.parse_args()
