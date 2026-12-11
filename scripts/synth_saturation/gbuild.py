@@ -573,9 +573,13 @@ def cmd_qtable(a):
         raise ValueError('qtable is for a quota other than the design quota (build makes that table)')
     wd = C.map_dir(a.R, a.kind)
     info_f = wd.parent / f'table_q{C.QUOTA}.json'
-    if info_f.exists():
-        print(f'{info_f} exists')
+    path = C.layout_file(wd)
+    if info_f.exists() and path.exists():
+        print(f'{info_f} and {path.name} exist')
         return
+    # SYNTH_TABLE_DIR: the table (and the temporary buckets) on another disk, linked next to the engine cache
+    tdir = Path(os.environ['SYNTH_TABLE_DIR']) if os.environ.get('SYNTH_TABLE_DIR') else None
+    real = tdir / path.name if tdir else path
     torch.set_num_threads(1)
     L = B.layout_of(a.R)
     ecfg, _ = B._ecfg()
@@ -586,12 +590,15 @@ def cmd_qtable(a):
     sel = Selected(L, st, a.workers)
     gk, gn = subcell_counts(sel, lo, bits, ecfg.hash_radius, log=lambda s: print(s, flush=True))
     t1 = time.perf_counter()
-    path = C.layout_file(wd)
-    write_layout(sel, path, lo, bits, gk, gn, ecfg.hash_radius, json.dumps(_source(C.cache_path(wd))), C.OUT / 'tmp',
-                 orig='row', log=lambda s: print(s, flush=True))
+    if path.is_symlink():
+        path.unlink()
+    write_layout(sel, real, lo, bits, gk, gn, ecfg.hash_radius, json.dumps(_source(C.cache_path(wd))),
+                 (tdir if tdir else C.OUT) / 'tmp', orig='row', log=lambda s: print(s, flush=True))
+    if tdir:
+        path.symlink_to(real)
     t2 = time.perf_counter()
     info = dict(R=a.R, quota=C.QUOTA, **B.layout_stats(path), pass3_s=t1 - t0, pass4_s=t2 - t1, table_s=t2 - t0,
-                world=C.WORLD, workers=a.workers)
+                world=C.WORLD, workers=a.workers, table_file_bytes=int(real.stat().st_size), table_file=str(real))
     C.write_json(info_f, info)
     print(json.dumps(info), flush=True)
 
@@ -661,6 +668,8 @@ def main():
     ap.add_argument('--stage', default='all', choices=['all', 'select'], help='select: passes 1 and 2 only (pieces)')
     a = ap.parse_args()
     os.environ.setdefault('WORK_ROOT', str(C.MAIN / 'data' / 'work'))
+    # at most 10 GB of GPU memory (shared lock; the caching allocator otherwise keeps what the passes reserved)
+    torch.cuda.set_per_process_memory_fraction(min(1.0, 10 * 2 ** 30 / torch.cuda.get_device_properties(0).total_memory))
     globals()[f'cmd_{a.cmd}'](a)
 
 

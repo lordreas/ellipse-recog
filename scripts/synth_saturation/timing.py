@@ -58,7 +58,7 @@ def plan_all(R: int, quotas) -> dict:
         need[f] = max((base + table_of(R, q)['table_entries'] * per + table_of(R, q)['table_cells'] * 140 + 0.5 * GB) / GB
                       for q in quotas)
     form = 'f32' if need['f32'] <= RN.BIG_GPU else 'x8'
-    return dict(R=R, form=form, host_gb=max(10, p['host_gb']), gpu_gb=30, need_gb=need)
+    return dict(R=R, form=form, host_gb=max(10, p['host_gb']), gpu_gb=min(30, int(np.ceil(need[form])) + 3), need_gb=need)
 
 
 def cmd_plan(a):

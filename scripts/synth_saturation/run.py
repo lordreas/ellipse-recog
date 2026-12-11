@@ -222,7 +222,8 @@ def plan(R: int, kind: str = 's') -> dict:
         if need[f] <= SHARED_GPU and host <= 10:
             return dict(R=R, form=f, lock='shared', host_gb=10, gpu_gb=10, need_gb=need)
         if need[f] <= BIG_GPU:
-            return dict(R=R, form=f, lock='exclusive', host_gb=host, gpu_gb=30, need_gb=need)
+            return dict(R=R, form=f, lock='exclusive', host_gb=host, gpu_gb=min(30, int(math.ceil(need[f])) + 3),
+                        need_gb=need)
     return dict(R=R, form='none', lock='none', host_gb=host, gpu_gb=30, need_gb=need)
 
 

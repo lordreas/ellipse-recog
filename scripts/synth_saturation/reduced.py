@@ -209,7 +209,9 @@ def run_cell(a, R, kind, sigma, out: Path, world: World, ids_a, xyz_a, layout, p
                                        missing_tiles=int(len(missing)), load_s=t1 - t0, queries_s=t2 - t1))
         log(f'R {R} {kind} sigma {sigma}: iteration {it}, {len(ids)} landmarks, {len(covered)} tiles, '
             f'{len(missing)} tiles missing, load {t1 - t0:.0f} s, queries {t2 - t1:.0f} s')
-        del m
+        del m, est
+        import gc
+        gc.collect()                                                   # the method's GPU arrays go with it
         torch.cuda.empty_cache()
         try:
             import cupy as cp
@@ -263,6 +265,16 @@ def cmd_run(a):
                 print('stop time reached', flush=True)
                 return
             run_cell(a, R, kind, s, out, world, ids_a, xyz_a, layout, p_chance, log=lambda t: print(t, flush=True))
+    remove_map(R)                                                      # every cell done: the temporary map files
+
+
+def remove_map(R: int) -> None:
+    """The files of the reduced set of map R (written again for every run)."""
+    import shutil
+    wd = C.OUT / 'maps' / f'synth_{C.PREFIX}red{R:03d}' / 'map'
+    for f in (C.layout_file(wd), C.cache_path(wd), C.chance_file(wd)):
+        f.unlink(missing_ok=True)
+    shutil.rmtree(wd.parent, ignore_errors=True)
 
 
 def cmd_compare(a):
