@@ -1208,3 +1208,113 @@ many pairs need the exact test (0.22 to 0.29% of the entry tests), and the corne
 **Verdict: 8 bits are enough.** x8 gives the f32 answers for every query and holds 1,000 km in 6.1 GB at 10.8 ms.
 **Recommendation for the paper: x8** (21 bytes per kept triple); x16 is the choice only when 0.4 ms matters more than
 1.1 GB.
+
+
+## 15. Quota of the lookup table (user request of 2026-12-11)
+
+User: "We should also have an ablation on the per-cell triplet count. So try with 512 as well. And measure runtime on
+all of these lookups." Branch `next/acc8`. Development query sets only (k13, n0526); no test sequence was read.
+Nothing in `src/` changed. Code `scripts/scale_lookup/quota.py`, `quota_build.sh`, `quota_gpu.sh`; timing rows with
+`scripts/jetson/chain_bench.py` (`--quota`). Outputs `data/work/demos/quota/` (maps, tables, null, runs, diag,
+`eval.json`, `table_answers.md`) and `data/work/demos/jetson/chain/quota/` (timing rows, `tables_quota.md`).
+
+**What changes.** Only the quota Q (entries kept per sub-cell; design value 256): the table is built with the lookup
+option `quota=Q` (`inplace:fmt=<form>,sub=1,quota=Q`) and the read cap per sub-cell is the same value (engine
+`cell_cap = Q`, run variant `member=65536+ccap=Q`), so the lookup reads every stored entry. Everything else is the
+frozen final design (U of the set, finer index with edge 0.8 m and 32 sub-cells, member room 65,536, count check,
+rule A). Rule A of each quota: the map-only runs of the own map with the same quota and read cap: 256 the stored
+`null/<set>_q256.npz`; 512 the stored `null/<set>_sub512.npz` (plain sub-cell layout with the read cap 512: it reads
+exactly the entries the quota table of 512 keeps, section 12.1); 128 new (`quota/null/<set>_q128.npz`; 509 views of
+the k13 map, 3,549 of the n0526 map).
+
+**Maps.** k13: own, 100 km and x100 (the 100 km distractors without the own map) of sections 11-13, and 300 km built
+here like n0526's (own map and the 100 km parts of the plan with mirrored copies, `bench.py joint` step `jm300`; 64
+blocks, 253.8 M map triples). n0526: own, 100 km, x100, 300 km (`ours_u_n0526_jm300`) and 1,000 km (the joint map of
+nclt0204, `ours_u_t_nclt0204_j1000`; own map NCLT 2012-01-15, the map of n0526). Tables: those of 128 and 256 of own,
+100 km and x100 are the stored tables (linked); 512 was built at the first load; the tables of the joint maps were
+built from their blocks (check: the table of 256 built so for n0526 at 300 km equals the stored one in every array).
+At 1,000 km the parts' engine caches are no longer on disk, so the table of 128 was derived from the stored table of
+256: the even selection keeps the entries floor(i n / 128) of a sub-cell of n entries, which are the entries j =
+floor(i c / 128) of the table of 256 with c its count there (`quota.py derive`); checked: the derived tables of 128 of
+n0526 300 km (76.7 M entries) and k13 300 km (58.7 M) equal the tables built from the blocks in every array.
+
+**Not run.**
+- k13 at 1,000 km: no map. Its 162 parts (plan_1000, kitti00/all) have no engine caches on disk; the build wrote 62
+  of them (20.8 GB, 0.2-1.0 GB each) before I stopped it and deleted them; all would need about 55 GB of the shared
+  disk (78-93 GB free while other agents ran).
+- n0526 at 1,000 km with quota 512: the table needs the same part caches (it cannot be derived from the table of
+  256). Memory need, estimated (not measured): at 300 km the table of 512 keeps 1.24 times the entries of 256; with
+  the same ratio about 274 M entries x 21 bytes (x8) + 1.45 GB of the other map arrays = 7.2 GB, plus 1.24 GB of CuPy
+  arrays: it would fit in 10 GB with x8. The blocker is the build, not the GPU memory.
+
+**Table 15.1. Answers, all 1,000 queries per set** (rule A of the quota; found = 2 m and 5 deg, wrong = beyond 15 m,
+distractor = answer outside the own-map box; out-of-map answers = answers on the x100 map, all false). Entries kept:
+the quota table and its share of all map triples. Candidates: median per query. Right entries read (ORACLE, the
+diagnosis of docs/scale_robust.md section 1, `robust_diag.py` with the quota; positives only): pooled share of the
+right map entries that the lookup reads, and the medians read / in the map. Source "stored": the rows of sections
+12-14 with the same quota and read cap (f32 or none: the same answers as x8 by construction); "this study": run here
+with x8; where a stored row of the plain sub-cell layout with the read cap of 512 exists, it was compared.
+
+| set | step | quota 128 / 256 / 512: found / near / wrong / distractor | out-of-map answers | entries kept | candidates per query | right entries read (ORACLE) | source |
+|---|---|---|---|---|---|---|---|
+| k13 | own | 444/0/0/0; 444/0/0/0; 442/0/0/0 | - | 0.9 / 1.0 / 1.0 M (82 / 91 / 96%) | 0.13 / 0.16 / 0.18 M | 0.941 / 0.970 / 0.990 (152 / 157 / 159 of 160) | stored / stored / this study (1,000 of 1,000 equal to the read-cap row) |
+| k13 | 100 | 418/0/0/0; 418/0/0/0; 415/0/0/0 | - | 28.3 / 34.5 / 41.2 M (33 / 40 / 48%) | 0.73 / 1.24 / 1.98 M | 0.499 / 0.612 / 0.713 (82 / 100 / 118 of 160) | stored / stored / this study (1,000 of 1,000 equal) |
+| k13 | 300 | 409/0/0/0; 416/0/0/0; 415/0/0/0 | - | 58.7 / 74.6 / 92.1 M (23 / 29 / 36%) | 0.85 / 1.56 / 2.74 M | 0.335 / 0.438 / 0.549 (54 / 72 / 91 of 160) | this study |
+| k13 | x100 | - | 0 / 0 / 0 | 28.1 / 34.2 / 40.8 M | 0.72 / 1.23 / 1.97 M | - | stored / stored / this study (1,000 of 1,000 equal) |
+| n0526 | own | 785/0/0/0; 778/0/0/0; 778/1/0/0 | - | 3.1 / 3.6 / 4.0 M (68 / 79 / 88%) | 0.53 / 0.80 / 1.09 M | 0.578 / 0.726 / 0.854 (14 / 18 / 22 of 26) | stored / stored / this study (1,000 of 1,000 equal) |
+| n0526 | 100 | 647/0/0/0; 691/0/0/0; 704/0/0/0 | - | 37.3 / 46.1 / 56.2 M (31 / 38 / 46%) | 0.93 / 1.75 / 3.20 M | 0.155 / 0.226 / 0.320 (2 / 4 / 6 of 26) | stored / stored / this study (1,000 of 1,000 equal) |
+| n0526 | 300 | 561/0/0/0; 616/0/0/0; 642/1/0/0 | - | 76.7 / 97.3 / 121.0 M (22 / 28 / 34%) | 1.00 / 1.91 / 3.62 M | 0.088 / 0.129 / 0.186 (1 / 2 / 3 of 26) | this study / stored / this study |
+| n0526 | 1,000 | 464/0/0/0; 525/0/0/0; not run | - | 161.1 / 220.2 / - M (14 / 19 / - %) | 1.03 / 2.01 / - M | 0.051 / 0.065 / - (0 / 1 of 26) | this study (derived table) / stored / - |
+| n0526 | x100 | - | 0 / 0 / 0 | 36.7 / 45.1 / 54.9 M | 0.93 / 1.73 / 3.17 M | - | stored / stored / this study (1,000 of 1,000 equal) |
+
+**Table 15.2. Full chain per query, ms, median / 90% value, 400 queries** (the queries of the stored timing rows of
+14.4 / 14.6; front-end (A) with the speed options; protocol of docs/runtime_cuda.md table 10.5a; one exclusive lock
+window per set and step, 2026-12-11 16:49-17:16; processor 82-92% idle before and 76-85% during every row; front-end
+2.7-2.9 ms in every row). Lookup = the lookup stage (CUDA events), median. GPU = map memory (torch) after the load,
+GB; CuPy arrays beside it: own maps 0.02, 100 km 0.09-0.12, 300 km 0.27-0.34, 1,000 km 1.24 GB. Every row: 400 of 400
+answers equal to the 1,000-query row of the same set, step and quota (table 15.1).
+
+| set | step | form | quota 128: total (lookup), GPU GB | quota 256 | quota 512 |
+|---|---|---|---|---|---|
+| k13 | own | x8 | 6.9 / 7.7 (0.8), 0.03 | 7.2 / 7.9 (0.9), 0.03 | 7.2 / 7.9 (1.0), 0.03 |
+| k13 | own | f32 | 6.6 / 7.2 (0.5), 0.04 | 6.4 / 7.0 (0.5), 0.04 | 6.6 / 7.2 (0.5), 0.04 |
+| k13 | 100 | x8 | 8.1 / 8.6 (1.2), 0.72 | 9.2 / 10.0 (1.6), 0.86 | 10.8 / 12.0 (2.2), 0.99 |
+| k13 | 100 | f32 | 7.6 / 8.1 (0.6), 1.15 | 8.4 / 9.0 (0.9), 1.37 | 9.8 / 11.1 (1.2), 1.61 |
+| k13 | 300 | x8 | 8.3 / 9.0 (1.3), 1.55 | 9.9 / 10.6 (1.8), 1.89 | 12.2 / 13.3 (2.7), 2.26 |
+| n0526 | own | x8 | 7.5 / 8.0 (1.1), 0.08 | 8.0 / 8.8 (1.2), 0.10 | 8.7 / 10.0 (1.5), 0.10 |
+| n0526 | own | f32 | 7.0 / 7.5 (0.6), 0.13 | 7.4 / 8.0 (0.7), 0.15 | 7.9 / 8.9 (0.8), 0.16 |
+| n0526 | 100 | x8 | 8.4 / 8.9 (1.3), 0.96 | 10.4 / 11.4 (1.9), 1.14 | 13.8 / 15.3 (3.1), 1.35 |
+| n0526 | 100 | f32 | 8.2 / 8.7 (0.8), 1.52 | 9.7 / 10.4 (1.1), 1.83 | 12.5 / 13.8 (1.7), 2.20 |
+| n0526 | 300 | x8 | 9.1 / 9.7 (1.5), 2.03 | 11.2 / 12.0 (2.2), 2.46 | 15.1 / 16.2 (3.5), 2.96 |
+| n0526 | 1,000 | x8 | 8.7 / 9.2 (1.4), 4.83 | 10.6 / 11.2 (2.0), 6.07 | not run (no table) |
+
+The x8 rows of 256 are within 0.7 ms of the stored values of 14.6 (n0526 1,000 km 10.6 against 10.8 ms; 300 km 11.2
+against 10.5 ms).
+
+**Reading.**
+- **n0526 (few right entries per query, median 26 in the map):** the larger quota finds more at map size and the
+  smaller one less: at 100 km 647 / 691 / 704 found (128 / 256 / 512), at 300 km 561 / 616 / 642, at 1,000 km 464 /
+  525 / -. The share of right entries read follows the quota (100 km: 0.155 / 0.226 / 0.320). On the own map the
+  smaller quota finds slightly more (785 / 778 / 778).
+- **k13 (many right entries, median 160):** the quota hardly changes the answers: 444 / 444 / 442 own, 418 / 418 /
+  415 at 100 km, 409 / 416 / 415 at 300 km.
+- **False answers:** 0 wrong and 0 distractor answers in every row; 0 out-of-map answers on x100 for every quota; one
+  near answer with quota 512 (n0526 own and 300 km).
+- **Cost:** time and memory grow with the quota. x8 at 300 km (n0526): 9.1 / 11.2 / 15.1 ms and 2.03 / 2.46 / 2.96
+  GB. 512 costs 3.4-3.9 ms more than 256 on n0526 at 100-300 km and 1.6-2.3 ms on k13; 128 saves 1.1-2.1 ms at
+  100-1,000 km and 0.1-1.2 GB. The time goes into the lookup and the stages after it (candidates per query 1.0 /
+  1.9 / 3.6 M at 300 km). The f32 rows show the same order (the form does not change the picture); f32 is 0.2-1.3 ms
+  faster than x8 at 100 km and takes 0.4-0.85 GB more.
+
+**Commands** (worktree of `next/acc8`; data of the main checkout; `$Q` = `env -u PYTHONPATH uv run python
+scripts/scale_lookup/quota.py` under `mem_run.sh 10`)
+
+    scripts/scale_lookup/quota_build.sh; scripts/scale_lookup/quota_build.sh rest   # k13 300 km map, tables, links
+    $Q derive --qset n0526 --step 300 --check; $Q derive --qset k13 --step 300 --check; $Q derive --qset n0526 --step 1000
+    scripts/scale_lookup/quota_gpu.sh null           # rule-A statistics of quota 128 (shared lock)
+    scripts/scale_lookup/quota_gpu.sh shared1; scripts/scale_lookup/quota_gpu.sh shared2; scripts/scale_lookup/quota_gpu.sh exclusive
+    scripts/scale_lookup/quota_gpu.sh diag-shared; scripts/scale_lookup/quota_gpu.sh diag-exclusive
+    $Q table                                         # table 15.1 (quota/eval.json, quota/table_answers.md)
+    scripts/jetson/chain_ws.sh export3 chain_export.py --sets b6_k13q,b6_n0526q
+    scripts/jetson/acc8_ws.sh q_n0526_own q_n0526_100 q_n0526_300 q_n0526_1000 q_k13_own q_k13_100 q_k13_300
+    WORK_ROOT=<main checkout>/data/work uv run python scripts/jetson/chain_compare.py --quota    # table 15.2

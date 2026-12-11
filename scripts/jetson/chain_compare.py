@@ -346,7 +346,7 @@ def quota_rows():
     for n, e in sorted(out.items(), key=lambda kv: (kv[1]['qset'], STEP_ORDER.get(kv[1]['step'], 9), kv[1]['form'],
                                                       kv[1]['quota'])):
         m = e['ms'] or {}
-        L.append(f'| {e["qset"]} | {e["step"]} | {e["quota"]} | {e["form"]} | {fmt(m.get("frontend"))} | '
+        L.append(f'| {e["qset"]} | {e["step"]} | {e["quota"]} | {e["form"]} | {fmt(m.get("extraction"))} | '
                  f'{fmt(m.get("lookup"))} | {fmt(m.get("engine_total"))} | {fmt(m.get("total"))} | '
                  f'{e["map_gpu_gb"] or 0:.2f} (+{e["cupy_gb"] or 0:.2f}) | {e["load_s"] or 0:.1f} | '
                  f'{e["same"].get("equal", "-")} of {e["same"].get("compared", "-")} | '
@@ -473,9 +473,9 @@ def tables(summ, tag):
         w = json.loads(sm.read_text())['ms']['total'] if sm.exists() else None
         j = m.get('total')
         idn = e.get('identity', {})
-        L.append(f'| {mt["set"]} | {mt["step"]} | {mt["form"]} | {fmt(m.get("frontend"))} | {fmt(m.get("engine_total"))} '
+        L.append(f'| {mt["set"]} | {mt["step"]} | {mt["form"]} | {fmt(m.get("extraction"))} | {fmt(m.get("engine_total"))} '
                  f'| {fmt(j)} | {fmt(w)} | {j[0] / w[0]:.1f} |' if j and w else
-                 f'| {mt["set"]} | {mt["step"]} | {mt["form"]} | {fmt(m.get("frontend"))} | {fmt(m.get("engine_total"))} '
+                 f'| {mt["set"]} | {mt["step"]} | {mt["form"]} | {fmt(m.get("extraction"))} | {fmt(m.get("engine_total"))} '
                  f'| {fmt(j)} | {fmt(w)} | - |')
         L[-1] += (f' {mt.get("map_load_mem_drop_gb") or 0:.2f} | {mt.get("map_gpu_gb") or 0:.2f} | {mt.get("load_s") or 0:.1f} |'
                   f' {idn.get("equal", "-")} of {idn.get("compared", "-")} ({idn.get("reference", "-")}) |')
