@@ -47,8 +47,12 @@ def errs(rows, truth=True):
 
 cells = {(c['R'], round(c['sigma'], 3)): c for c in json.load(open(O / 'cells.json'))}
 out, bad = {}, 0
-for d in sorted((O / 'runs' / 'main').glob('s[0-9]*')):
-    R = int(d.name[1:])
+dirs = {}
+for tag in ('main', 'red'):                     # red: the runs on the reduced landmark set (maps above R = 900)
+    for d in sorted((O / 'runs' / tag).glob('s[0-9]*')):
+        if (d / 'control.jsonl').exists():
+            dirs.setdefault(int(d.name[1:]), d)
+for R, d in sorted(dirs.items()):
     crs = load(d / 'control.jsonl')
     assert len(crs) == 500 and sorted(r['q'] for r in crs) == list(range(500))
     csc = np.array([-np.inf if r['score'] is None else r['score'] for r in crs])

@@ -534,6 +534,9 @@ def cmd_build(a):
         sf.parent.mkdir(parents=True, exist_ok=True)
         np.savez(sf.with_suffix('.tmp.npz'), **_state_np(st))
         sf.with_suffix('.tmp.npz').replace(sf)
+    if a.stage == 'select':                      # resumable pieces: the selection state is kept in select.npz
+        print(f'select R {a.R}: {int(st["N"])} landmarks, {int(st["T"])} -> {int(st["M"])} triples', flush=True)
+        return
     t2 = time.perf_counter()
     lo, bits = grid_of(st, ecfg.hash_radius)
     sel = Selected(L, st, a.workers)
@@ -576,16 +579,21 @@ def cmd_stats(a):
         st = dict(np.load(sf))
     else:
         st, _ = select_state(L, a.workers, keep_xyz=False, log=lambda s: print(s, flush=True))
+        st['select_s'] = time.perf_counter() - t0
         sf.parent.mkdir(parents=True, exist_ok=True)
         np.savez(sf.with_suffix('.tmp.npz'), **_state_np(st))
         sf.with_suffix('.tmp.npz').replace(sf)
+    if a.stage == 'select':
+        print(f'select R {a.R}: {int(st["N"])} landmarks, {int(st["T"])} -> {int(st["M"])} triples', flush=True)
+        return
     t1 = time.perf_counter()
     lo, bits = grid_of(st, ecfg.hash_radius)
     gk, gn = subcell_counts(Selected(L, st, a.workers), lo, bits, ecfg.hash_radius, log=lambda s: print(s, flush=True))
     t2 = time.perf_counter()
     res = dict(R=a.R, world=C.WORLD, landmarks=int(st['N']), area_km2=W.area_km2(a.R), map_triples=int(st['T']),
                selected=int(st['M']), select_cap=int(st['K']), **table_stats(st, gk, gn),
-               select_s=t1 - t0, pass3_s=t2 - t1, z_nan=int(st['z_nan']), z_dz_mismatch=int(st['z_dzbad']))
+               select_s=float(st['select_s']), pass1_s=float(st['pass1_s']), pass2_s=float(st['pass2_s']),
+               pass3_s=t2 - t1, z_nan=int(st['z_nan']), z_dz_mismatch=int(st['z_dzbad']), workers=a.workers)
     C.write_json(out_f, res)
     print(json.dumps(res), flush=True)
 
@@ -618,6 +626,7 @@ def main():
     ap.add_argument('--workers', type=int, default=4)
     ap.add_argument('--orig', default='row', choices=['row', 'rank'])
     ap.add_argument('--table-only', action='store_true', help='no landmarks.npz and engine cache (reduced runs)')
+    ap.add_argument('--stage', default='all', choices=['all', 'select'], help='select: passes 1 and 2 only (pieces)')
     a = ap.parse_args()
     os.environ.setdefault('WORK_ROOT', str(C.MAIN / 'data' / 'work'))
     globals()[f'cmd_{a.cmd}'](a)

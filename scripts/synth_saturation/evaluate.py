@@ -62,10 +62,18 @@ def med(v):
     return float(np.median(v)) if len(v) else None
 
 
-def cells_of(tag: str):
-    root = C.OUT / 'runs' / tag
+def cells_of(tag: str, extra: tuple = ()):
+    """Cells and maps of the runs of ``tag``; maps without a run there are taken from the tags ``extra`` (the runs on
+    the reduced landmark set, tag 'red')."""
     cells, maps = [], []
-    for d in sorted(root.glob('s[0-9]*')):
+    seen = set()
+    dirs = []
+    for tg in (tag,) + tuple(extra):
+        for d in sorted((C.OUT / 'runs' / tg).glob('s[0-9]*')):
+            if int(d.name[1:]) not in seen and (d / 'control.jsonl').exists():
+                seen.add(int(d.name[1:]))
+                dirs.append((tg, d))
+    for tg, d in sorted(dirs, key=lambda v: int(v[1].name[1:])):
         R = int(d.name[1:])
         cf = d / 'control.jsonl'
         if not cf.exists():
@@ -102,6 +110,17 @@ def cells_of(tag: str):
                 oracle_checked=int(sum(bool(r['oracle_checked']) for r in rs)),
                 engine_ms_median=1e3 * med([r['t_engine'] for r in rs])))
             times += [r['t_engine'] for r in rs]
+        if not (d / 'load.json').exists():                       # reduced landmark set: no load of the whole map
+            maps.append(dict(R=R, landmarks=b['landmarks'], area_km2=b['area_km2'], map_triples=b['map_triples'],
+                             selected=b['selected'], select_cap=b['select_cap'], table_entries=b['table_entries'],
+                             table_share_of_selected=b['table_entries'] / b['selected'],
+                             table_share_of_map=b['table_entries'] / b['map_triples'], subcells=b['subcells'],
+                             subcells_at_quota=b['subcells_at_quota'],
+                             subcells_at_quota_share=b['subcells_at_quota_share'], build_s=b['build_s'],
+                             select_s=b['select_s'], table_s=b['table_s'], gpu_map_gb=None, host_rss_after_load_gb=None,
+                             load_s=None, engine_ms_median=1e3 * med(times), queries_run=len(times), form=['f32'],
+                             path='reduced', run_tag=tg))
+            continue
         loads = json.loads((d / 'load.json').read_text())
         loads = loads if isinstance(loads, list) else [loads]
         gpu = max(x['gpu_after_load']['total_gb'] for x in loads)
@@ -117,7 +136,8 @@ def cells_of(tag: str):
                          load_s=loads[-1]['load_s'], engine_ms_median=1e3 * med(times), queries_run=len(times),
                          form=sorted({x.get('form', x['params']['gpu']['lookup'].split('fmt=')[1].split(',')[0])
                                       for x in loads}),
-                         gpu_memory_gb=max(x['params']['gpu']['gpu_memory_gb'] for x in loads)))
+                         gpu_memory_gb=max(x['params']['gpu']['gpu_memory_gb'] for x in loads), path='whole map',
+                         run_tag=tg))
     return cells, maps
 
 
@@ -225,12 +245,87 @@ def figs(cells, maps, tag):
     plt.close(fig)
 
 
+def table_points(world: str) -> list[dict]:
+    """Table statistics of every map of a world: build.json of the built maps (whole map or table only) and the count
+    passes of gbuild.py stats (OUT/stats)."""
+    out = {}
+    o = C.out_of(world)
+    pre = '' if world == 'plane' else f'{world}_'
+    for f in sorted((o / 'maps').glob(f'synth_{pre}s[0-9]*/build.json')):
+        b = json.loads(f.read_text())
+        out[b['R']] = dict(R=b['R'], landmarks=b['landmarks'], map_triples=b['map_triples'], selected=b['selected'],
+                           table_entries=b['table_entries'], subcells=b['subcells'],
+                           subcells_at_quota_share=b['subcells_at_quota_share'], source='build')
+    for f in sorted((o / 'stats').glob('stats_R*.json')):
+        b = json.loads(f.read_text())
+        if b['R'] not in out:
+            out[b['R']] = dict(R=b['R'], landmarks=b['landmarks'], map_triples=b['map_triples'], selected=b['selected'],
+                               table_entries=b['table_entries'], subcells=b['subcells'],
+                               subcells_at_quota_share=b['subcells_at_quota_share'], source='count passes')
+    return [out[R] for R in sorted(out)]
+
+
+COLORS = {'plane': '#2a78d6', 'h1': '#eb6834', 'h2': '#3a9b4a'}
+
+
+def compare_figs():
+    """The two figures across the worlds: share of the selected map triples kept in the table, and recall at 100%
+    precision at sigma 0.3 and 0.6 m, against map size."""
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    fd = C.BASE / 'figs'
+    fd.mkdir(parents=True, exist_ok=True)
+    fig, ax = plt.subplots(figsize=(7.0, 4.6))
+    for w in C.WORLDS:
+        pts = table_points(w)
+        if pts:
+            ax.plot([p['landmarks'] for p in pts], [100 * p['table_entries'] / p['selected'] for p in pts], '-o',
+                    color=COLORS[w], lw=2, ms=5, label=TITLE[w])
+    ax.set_xscale('log')
+    ax.set_ylim(0, 102)
+    ax.set_xlabel('map size (landmarks)')
+    ax.set_ylabel('selected map triples kept in the table (%)')
+    ax.set_title('Quota table against map size, three worlds')
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize=8)
+    fig.tight_layout()
+    fig.savefig(fd / 'compare_table_share.png', dpi=150)
+    plt.close(fig)
+    fig, ax = plt.subplots(figsize=(7.0, 4.6))
+    for w in C.WORLDS:
+        f = C.out_of(w) / 'cells.json'
+        if not f.exists():
+            continue
+        cl = json.loads(f.read_text())
+        for s, ls in ((0.3, '-'), (0.6, '--')):
+            pts = sorted((c['landmarks'], c['recall100']) for c in cl if abs(c['sigma'] - s) < 1e-9)
+            if pts:
+                ax.plot([p[0] for p in pts], [p[1] for p in pts], ls, marker='o', color=COLORS[w], lw=2, ms=4,
+                        label=f'{TITLE[w]}, sigma {s:.1f} m')
+    ax.set_xscale('log')
+    ax.set_ylim(0, 102)
+    ax.set_xlabel('map size (landmarks)')
+    ax.set_ylabel('recall at 100% precision (%)')
+    ax.set_title('Recall at 100% precision against map size, three worlds')
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize=8)
+    fig.tight_layout()
+    fig.savefig(fd / 'compare_recall.png', dpi=150)
+    plt.close(fig)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--tag', default='main')
+    ap.add_argument('--extra', default='red', help='run tags for maps without a run of --tag (comma list)')
     ap.add_argument('--figs', action='store_true')
+    ap.add_argument('--compare', action='store_true', help='only the two figures across the worlds')
     a = ap.parse_args()
-    cells, maps = cells_of(a.tag)
+    if a.compare:
+        compare_figs()
+        return
+    cells, maps = cells_of(a.tag, tuple(t for t in a.extra.split(',') if t) if a.tag == 'main' else ())
     sfx = '' if a.tag == 'main' else f'_{a.tag}'
     C.write_json(C.OUT / f'cells{sfx}.json', cells)
     C.write_json(C.OUT / f'maps{sfx}.json', maps)
