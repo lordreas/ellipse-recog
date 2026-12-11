@@ -214,11 +214,109 @@ def ws_check():
     (CH / 'ws_check.json').write_text(json.dumps(out, indent=1))
 
 
+XS = WORK / 'demos' / 'lidar_benchmarks' / 'mulran_xs' / 'runs'
+ROBUST = WORK / 'demos' / 'selectivity' / 'robust'
+STG = ('extraction', 'assemble', 'triples', 'lookup', 'vote', 'fit', 'transfer', 'engine_host', 'count_decision',
+       'rule_a', 'total')
+
+
+def idle(check: Path) -> dict:
+    """vmstat 1 5 before the row: mean user / system / idle % and the largest run queue of the 4 one-second samples."""
+    if not check.exists():
+        return {}
+    lines = check.read_text().splitlines()
+    head = next((i for i, x in enumerate(lines) if x.split()[:2] == ['r', 'b']), None)
+    if head is None:
+        return {}
+    cols = lines[head].split()
+    vals = [list(map(int, x.split())) for x in lines[head + 2:head + 6] if x.split() and x.split()[0].isdigit()]
+    if not vals:
+        return {}
+    v = np.asarray(vals)
+    gpu = lines[lines.index('-- GPU') + 1] if '-- GPU' in lines else ''
+    others = [x for x in lines[lines.index('-- GPU') + 2:lines.index('-- busiest processes')]] if '-- GPU' in lines else []
+    return dict(us=float(v[:, cols.index('us')].mean()), sy=float(v[:, cols.index('sy')].mean()),
+                id=float(v[:, cols.index('id')].mean()), r_max=int(v[:, cols.index('r')].max()), gpu=gpu,
+                gpu_processes=others)
+
+
+def acc8_reference(name):
+    """(stored rows, fields) of a row of the x8 accumulation timing."""
+    f5 = ('est', 'lm_score', 'lm_pick', 'lm_margin')
+    if name.startswith('b1_'):
+        s = '_'.join(name.split('_')[:2])
+        if name.endswith('_bev'):
+            return stored_ws(s, 'bev'), None
+        fe = 'gpu' if '_gpu_' in name else 'gpuh'
+        return stored_ws(s, 'ours', fe, name.endswith('_acc')), f5 + ('top_t',)
+    if name.startswith('b4_'):
+        return (XS / 'ours_ufa' / 'Sejong02_own.jsonl' if name.endswith('_acc') else
+                XS / 'ours_uf' / 'Sejong02_own.jsonl'), f5 + ('top_t',)
+    if name.startswith('b5_'):
+        return ROBUST / f'acc_{name.split("_")[2]}.jsonl', f5 + ('views',)
+    return None, None
+
+
+def acc8(tag='acc8'):
+    out, d = {}, CH / tag
+    for f in sorted(d.glob('*.jsonl')):
+        name = f.stem
+        meta = json.loads(f.with_suffix('.meta.json').read_text())
+        x = rows(f)
+        ref, fields = acc8_reference(name)
+        y = [r for r in rows(ref) if 'frame' in r] if ref is not None else []
+        if fields is None:                                     # BEVPlace++: pose within 1e-6
+            yd = {r['frame']: r for r in y}
+            eq = sum(1 for r in x if r['frame'] in yd and (r['est'] is None) == (yd[r['frame']]['est'] is None) and
+                     (r['est'] is None or np.allclose(r['est'], yd[r['frame']]['est'], rtol=0, atol=1e-6)))
+            same = dict(compared=sum(r['frame'] in yd for r in x), equal=eq)
+        else:
+            same = same_answers(x, y, fields)
+        g = meta.get('gpu_after_load') or {}
+        e = dict(ms=meta.get('ms'), same=same, reference=str(ref.relative_to(WORK)) if ref else None,
+                 map_gpu_gb=meta.get('map_gpu_gb'), gpu_after_load_gb=g.get('torch_alloc_gb', 0) + g.get('cupy_total_gb', 0),
+                 torch_after_load_gb=g.get('torch_alloc_gb'), cupy_pool_gb=g.get('cupy_total_gb'),
+                 load_s=meta.get('load_s'), repeats=meta.get('repeats'), landmarks_equal_stored=meta.get('landmarks_equal_stored'),
+                 rule_a=meta.get('rule_a'), idle=idle(f.with_suffix('.check.txt')), start=meta.get('start'),
+                 views=float(np.median([r.get('views', 1) for r in x])) if x and 'views' in x[0] else None,
+                 n_lm=float(np.median([r['n_lm'] for r in x])) if x and 'n_lm' in x[0] else None)
+        if name.startswith(('b4_', 'b5_')) and y:              # the stored time of the same queries (whole call)
+            yd = {r['frame']: r for r in y}
+            w = [1e3 * yd[r['frame']]['wall_s'] for r in x if r['frame'] in yd and 'wall_s' in yd[r['frame']]]
+            b = [1e3 * yd[r['frame']]['timing']['backend_s'] for r in x if r['frame'] in yd and 'timing' in yd[r['frame']]
+                 and 'backend_s' in yd[r['frame']]['timing']]
+            e['stored_wall_ms'] = (float(np.median(w)), float(np.quantile(w, .9))) if w else None
+            e['stored_backend_ms'] = (float(np.median(b)), float(np.quantile(b, .9))) if b else None
+        if name.startswith('b1_'):
+            e['stored_total_ms'] = stat(y, 'total')
+        out[name] = e
+    (CH / f'{tag}_summary.json').write_text(json.dumps(out, indent=1, default=str))
+    L = ['| row | ms median / 90% | equal of compared | map GPU GB | GPU after load GB | load s | idle % (vmstat) | stored ms |',
+         '|---|---|---|---|---|---|---|---|']
+    for n, e in out.items():
+        t = (e['ms'] or {}).get('total')
+        st = e.get('stored_total_ms') or e.get('stored_wall_ms')
+        L.append(f'| {n} | {fmt(t)} | {e["same"].get("equal")} of {e["same"].get("compared")} | '
+                 f'{e["map_gpu_gb"] or 0:.2f} | {e["gpu_after_load_gb"]:.2f} | {e["load_s"] or 0:.1f} | '
+                 f'{e["idle"].get("id", float("nan")):.0f} (r {e["idle"].get("r_max", "-")}) | {fmt(st)} |')
+    L += ['', '| row | ' + ' | '.join(STG) + ' |', '|---|' + '---|' * len(STG)]
+    for n, e in out.items():
+        m = e['ms'] or {}
+        if '_bev' not in n:
+            L.append(f'| {n} | ' + ' | '.join(f'{m[k][0]:.2f}' if k in m else '-' for k in STG) + ' |')
+    (CH / f'tables_{tag}.md').write_text('\n'.join(L) + '\n')
+    print('\n'.join(L))
+
+
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument('--acc8', action='store_true', help='the x8 accumulation timing (tag acc8)')
     ap.add_argument('--tag', default='jetson')
     ap.add_argument('--ws-check', action='store_true', help='the workstation reference rows against the stored rows')
     a = ap.parse_args()
+    if a.acc8:
+        acc8(a.tag if a.tag != 'jetson' else 'acc8')
+        return
     if a.ws_check:
         ws_check()
         return

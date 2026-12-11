@@ -236,13 +236,153 @@ def export_b2(name):
     return z, meta
 
 
+# ---- accumulation sets of the x8 timing (lead's task of 2026-12-11) --------------------------------------------------
+# rule A of each map (docs/map_null.md sections 13 and 15): single-scan statistics ('final') and the statistics of
+# accumulated map views ('final_accrw', window exclusion); both already reduced to the best count and the lead per view
+MN_OUT = Path('demos') / 'lidar_benchmarks' / 'map_null'
+STATS = {'b1_kitti': (None, None),                  # no map-only runs of accumulated views of the stage-1 map of KITTI 13
+         'b1_nclt': (None, 'bg_final_accrw/nclt/lm_test2_d30_t5.npz'),
+         'b1_mulran': ('bg_final/mulran/ours_u_Riverside01_d30_t5.npz',
+                       'bg_final_accrw/mulran/ours_u_Riverside01_d30_t5.npz'),
+         'b4_sejong': ('bg_final/mulran/ours_u_Sejong01_d30_t5.npz', 'bg_final_accrw/mulran/ours_u_Sejong01_d30_t5.npz'),
+         'b5_n0526a': (None, 'bg_final_accrw/nclt/lm_test2_d30_t5.npz')}
+B4 = ('b4_sejong',)
+B5 = ('b5_n0526a',)
+
+
+def reduced_stats(rel_path: str, prefix: str) -> dict:
+    """The samples of rule A from a map-only file that holds 'best' and 'lead' per view (as accum_run.py reads it)."""
+    z = np.load(WORK / MN_OUT / rel_path)
+    ok = np.isfinite(z['best'])
+    out = {f'{prefix}_best': np.asarray(z['best'][ok], float), f'{prefix}_lead': np.asarray(z['lead'][ok], float)}
+    check_tail({'ra_best': out[f'{prefix}_best'], 'ra_lead': out[f'{prefix}_lead']})
+    return out
+
+
+def add_stats(name, z, meta):
+    """Rule-A samples of the set: single scan (ra_*; kept where the export already has them) and accumulation (ra_acc_*)."""
+    single, acc = STATS.get(name, (None, None))
+    if single and 'ra_best' not in z:
+        z.update(reduced_stats(single, 'ra'))
+        meta['rule_a'] = str(MN_OUT / single)
+    if acc:
+        z.update(reduced_stats(acc, 'ra_acc'))
+        meta['rule_a_acc'] = str(MN_OUT / acc)
+
+
+def acc_views(z, A, D, seq, frames, specs: dict, uid):
+    """Odometry poses, path and the earlier views of every query with their landmarks per front-end (``specs``: front-end
+    name -> live_frontend values); the views' landmarks of the front-end on this workstation."""
+    from lc import _frame
+    from ellipse_recog.landmarks.base import make_extractor
+    views = sorted({j for i in frames for j in A.views(int(i))})
+    z.update(acc_P=A.P, acc_path=A.path, acc_step=np.float64(A.STEP), acc_lmax=np.float64(A.LMAX),
+             acc_cap=np.int64(A.CAP), acc_maxq=np.int64(A.MAXQ), acc_views=np.asarray(views, np.int64))
+    for fe, spec in specs.items():
+        spec = copy.deepcopy(spec)
+        ex = make_extractor(spec.pop('kind'), **spec)
+        xyz, sal, size, tag, kinds = [], [], [], [], set()
+        for j in views:
+            lm = ex.extract(_frame(uid(j), D.scan(seq, int(j))))
+            assert lm.tag is not None, 'U landmarks carry their types'
+            xyz.append(np.asarray(lm.xyz))
+            sal.append(np.asarray(lm.saliency))
+            size.append(np.asarray(lm.size))
+            tag.append(np.asarray(lm.tag))
+            kinds.add(lm.kind)
+        x, off = pack(xyz)
+        z.update({f'v_{fe}_xyz': x, f'v_{fe}_off': off, f'v_{fe}_sal': np.concatenate(sal),
+                  f'v_{fe}_size': np.concatenate(size), f'v_{fe}_tag': np.concatenate(tag),
+                  f'v_{fe}_kind': np.array(sorted(kinds)[0] if kinds else '')})
+        print(f'{fe}: {len(views)} earlier views, {len(x)} landmarks', flush=True)
+
+
+def export_b4(name):
+    """MulRan Sejong: map Sejong01, the 400 queries of Sejong02 of the stored timing run (ours_ufa, ``--sample 400``)."""
+    import chain as C
+    import data as Dm
+    import lc as L
+    import xs as X
+    from ellipse_recog.api import make_method
+    D, qseq, mseq = Dm.dataset('mulran'), 'Sejong02', 'Sejong01'
+    stored = Dm.OUT / 'mulran_xs' / 'runs' / 'ours_ufa' / f'{qseq}_own_time.jsonl'
+    frames = np.asarray([json.loads(x)['frame'] for x in stored.read_text().splitlines()], np.int64)
+    z = dict(frames=frames, uids=np.array([D.uid(qseq, int(i)) for i in frames]))
+    z.update(scans(D, qseq, frames))
+    z.update(stored_landmarks(L.unified('ours_ufa', 'mulran').m.extract, D, qseq, frames))
+    C.SETS['sejong'] = dict(cfg='ours_u_car')
+    p = C.ours_params('sejong', 'gpuh', 'subf', OPTS)
+    p['gpu']['gpu_memory_gb'] = 10.0
+    m = make_method(p['method'], {k: v for k, v in p.items() if k != 'method'})
+    wd = X.out_root('mulran') / 'maps' / 'ours_u' / f'ours_u_{mseq}' / 'map'      # xs.py: the map of ours_uf / ours_ufa
+    maps = {'gpuh': relw(link_map(wd, m.ecfg, m._map_select()))}
+    rel = X.odometry_at(D, X.out_root('mulran'), qseq, L.Accum.need(D, qseq, D.sampled(qseq), D.n(qseq)))  # as xs.py
+    acc_views(z, L.Accum(None, D, qseq, rel), D, qseq, frames, {'gpuh': p['live_frontend']},
+              lambda j: D.uid(qseq, int(j)))
+    meta = dict(name=name, block=1, set='sejong', qseq=qseq, mseq=mseq, queries=len(frames), params={'gpuh': p},
+                maps=maps, rule_a=None, opts=OPTS, stored_landmarks=int(z['st_has'].sum()),
+                stored_runs=dict(acc=str(stored.relative_to(WORK)),
+                                 acc_all=str((stored.parent / f'{qseq}_own.jsonl').relative_to(WORK)),
+                                 single_all=str((stored.parent.parent / 'ours_uf' / f'{qseq}_own.jsonl').relative_to(WORK))))
+    add_stats(name, z, meta)
+    return z, meta
+
+
+def export_b5(name):
+    """n0526 with accumulation at map size (docs/scale_robust.md 2c, scripts/selectivity/accum_run.py): the 400 queries of
+    block 2 (a subset of the 1,000 of accum_run.py), maps own, 100 km, 1,000 km as accum_run.py loads them."""
+    import bench as B
+    import lc as L
+    import scale_chain as SC
+    import xs as X
+    from ellipse_recog.api import make_method
+    qs, seq = 'n0526', '2012-05-26'
+    D = B.source(qs)
+    all_frames = np.load(B.OUT / 'queries' / f'{qs}_frames.npy')
+    frames = np.asarray(all_frames[np.linspace(0, len(all_frames) - 1, N).astype(int)], np.int64)
+    z = dict(frames=frames, uids=np.array([str(int(i)) for i in frames]))
+    z.update(scans(D, seq, frames))
+    z.update(stored_landmarks(B.method(qs).m.extract, D, seq, frames))
+    p = SC.params(qs, 'x8')
+    m = make_method(p['method'], {k: v for k, v in p.items() if k != 'method'})
+    maps = {}
+    for st, wd in (('own', B.step_dir(qs, 'own')), ('100', B.step_dir(qs, '100')),
+                   ('1000', B.OUT / 'maps' / 'joint' / 'ours_u_t_nclt0204_j1000' / 'map')):
+        if B.MS in wd.parents:
+            wd = B.link_dir(wd, m.ecfg, m._map_select())                 # accum_run.py: the bench's link folder
+        maps[st] = relw(wd)
+    rel = X.odometry_at(D, X.out_root('nclt'), seq, L.Accum.need(D, seq, all_frames, D.n(seq)))   # as accum_run.py
+    acc_views(z, L.Accum(None, D, seq, rel), D, seq, frames, {'gpuh': p['live_frontend']}, lambda j: D.uid(seq, int(j)))
+    meta = dict(name=name, block=2, set=qs, qseq=seq, mseq='2012-01-15', queries=len(frames), params={'gpuh': p},
+                maps=maps, rule_a=None, opts=OPTS, stored_landmarks=int(z['st_has'].sum()),
+                stored_runs={st: f'demos/selectivity/robust/acc_{st}.jsonl' for st in maps})
+    add_stats(name, z, meta)
+    return z, meta
+
+
+def add_rule(name):
+    """Adds the rule-A samples of STATS to an existing export (block 1), the other arrays unchanged."""
+    with np.load(IN / f'{name}.npz', allow_pickle=False) as f:
+        z = {k: f[k] for k in f.files}
+    meta = json.loads((IN / f'{name}.json').read_text())
+    add_stats(name, z, meta)
+    np.savez(IN / f'{name}.npz', **z)
+    (IN / f'{name}.json').write_text(json.dumps(meta, indent=1, default=str))
+    print(f'{name}: rule A single {meta.get("rule_a")}, accumulation {meta.get("rule_a_acc")}', flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--sets', default=','.join([*B1, *B2]))
+    ap.add_argument('--add-rule', action='store_true', help='block 1: add the rule-A samples of STATS to the exports')
     a = ap.parse_args()
     IN.mkdir(parents=True, exist_ok=True)
     for name in a.sets.split(','):
-        z, meta = (export_b1 if name in B1 else export_b2)(name)
+        if a.add_rule:
+            add_rule(name)
+            continue
+        z, meta = {**{k: export_b1 for k in B1}, **{k: export_b2 for k in B2}, **{k: export_b4 for k in B4},
+                   **{k: export_b5 for k in B5}}[name](name)
         np.savez(IN / f'{name}.npz', **z)
         (IN / f'{name}.json').write_text(json.dumps(meta, indent=1, default=str))
         print(f'{name}: {meta["queries"]} queries, {len(z["pts"])} points, stored landmarks {meta["stored_landmarks"]}, '

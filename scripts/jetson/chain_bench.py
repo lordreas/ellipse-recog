@@ -382,9 +382,12 @@ def cmd_ours(a):
     m1 = meminfo()
     p = ours_params(meta, a.fe, a.form, off)
     m = make_method(p.pop('method'), p)
+    # rule A: the statistics of accumulated map views for the accumulation, of single views for the single scan; none
+    # where the map has no such map-only runs (the count check then ends the chain; rule A costs about 0.05 ms)
     tb = tl = None
-    if 'ra_best' in z:
-        tb, tl = tail_model(z['ra_best']), tail_model(z['ra_lead'])
+    pre = 'ra_acc' if a.acc else 'ra'
+    if f'{pre}_best' in z:
+        tb, tl = tail_model(z[f'{pre}_best']), tail_model(z[f'{pre}_lead'])
     a0 = torch.cuda.memory_allocated()
     t0 = time.perf_counter()
     m.load_map(wd)
@@ -439,7 +442,7 @@ def cmd_ours(a):
                     map_load_mem_drop_gb=m1['MemAvailable'] - m2['MemAvailable'],
                     process_mem_drop_gb=m0['MemAvailable'] - m2['MemAvailable'],
                     landmarks_equal_stored=n_lm_eq, landmarks_stored=n_lm_st,
-                    rule_a=meta.get('rule_a'), rule_a_answers=sum(bool(r['rule_a']) for r in rows),
+                    rule_a=meta.get('rule_a_acc' if a.acc else 'rule_a') if tb is not None else None, rule_a_answers=sum(bool(r['rule_a']) for r in rows),
                     repeats=int(getattr(m.backend, 'repeats', 0)), ms=summary(rows, keys),
                     run_s=time.perf_counter() - t_run, load_before=load0, load_after=os.getloadavg(),
                     versions=versions(), params=ours_params(meta, a.fe, a.form, off), start=t_run)
