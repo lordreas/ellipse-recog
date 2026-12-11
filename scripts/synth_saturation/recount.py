@@ -1,12 +1,13 @@
 """Recount of the saturation study from the per-query files, independent of evaluate.py (docs/synth_saturation.md,
 check 7).
 
-  recount.py [out.json]
+  recount.py [--world plane|h1|h2] [out.json]
 
-Own pose errors from the stored answer and the query poses of OUT/world/queries_map.npz (position: distance to the
-true centre; rotation: yaw difference), own count form (found within 2 m and 5 deg, wrong beyond 15 m), own threshold
-(largest score of a wrong answer of the cell or of a control answer of the map) and found answers above it. Prints
-every cell that differs from OUT/cells.json, then the recall table.
+Own pose errors from the stored answer and the query poses of OUT/world/queries_map.npz (position: 3-D distance to the
+true pose, whose z is 0; rotation: angle of R_est^T R_true, the true rotation a turn about z by the query heading), own
+count form (found within 2 m and 5 deg, wrong beyond 15 m), own threshold (largest score of a wrong answer of the cell or
+of a control answer of the map) and found answers above it. Prints every cell that differs from OUT/cells.json, then
+the recall table. OUT: the folder of the world (plane: the base folder; h1, h2: base/h1, base/h2).
 """
 import json
 import math
@@ -15,7 +16,13 @@ import sys
 from pathlib import Path
 import numpy as np
 
-O = Path(os.environ.get('SYNTH_OUT', '/home/leonard/git/ellipse-recog/data/work/demos/synth_saturation'))
+args = sys.argv[1:]
+world = 'plane'
+if args and args[0] == '--world':
+    world, args = args[1], args[2:]
+assert world in ('plane', 'h1', 'h2'), world
+B = Path(os.environ.get('SYNTH_OUT', '/home/leonard/git/ellipse-recog/data/work/demos/synth_saturation'))
+O = B if world == 'plane' else B / world
 Q = np.load(O / 'world' / 'queries_map.npz')
 cen, yaw = Q['centre'], Q['yaw']
 assert len(yaw) == 500
@@ -33,9 +40,9 @@ def errs(rows, truth=True):
         k = r['q']
         dx = E[0, 3] - cen[k, 0]; dy = E[1, 3] - cen[k, 1]; dz = E[2, 3]
         te.append(math.sqrt(dx * dx + dy * dy + dz * dz))
-        ye = math.atan2(E[1, 0], E[0, 0])
-        d = (math.degrees(ye - yaw[k]) + 180.0) % 360.0 - 180.0
-        re.append(abs(d))
+        c, s_ = math.cos(yaw[k]), math.sin(yaw[k])
+        Rt = np.array([[c, -s_, 0.0], [s_, c, 0.0], [0.0, 0.0, 1.0]])
+        re.append(math.degrees(math.acos(max(-1.0, min(1.0, (np.trace(E[:3, :3].T @ Rt) - 1) / 2)))))
     return np.array(te), np.array(re), np.array(sc)
 
 cells = {(c['R'], round(c['sigma'], 3)): c for c in json.load(open(O / 'cells.json'))}
@@ -60,7 +67,8 @@ for d in sorted((O / 'runs' / 'main').glob('s[0-9]*')):
         thr = max(cmax, sc[wrong].max() if wrong.any() else -np.inf)
         f100 = int((found & (sc > thr)).sum())
         # stored errors against my errors
-        dte = max(abs(r['te'] - t) for r, t in zip(rs, te) if r['te'] is not None)
+        dte = max([abs(r['te'] - t) for r, t in zip(rs, te) if r['te'] is not None]
+                  + [abs(r['re'] - q) for r, q in zip(rs, re) if r['re'] is not None])
         c = cells[(R, sig)]
         mine = (f100, int(found.sum()), int(near.sum()), int(wrong.sum()))
         theirs = (c['found100'], c['found'], c['near'], c['wrong'])
@@ -83,6 +91,6 @@ for s in (0.0, 0.25, 0.5, 0.75, 1.0):
 print('median oracle votes / far votes')
 for s in (0.0, 0.3, 0.6, 0.9):
     print(f'{s:4.2f} ' + ' '.join(f"{out[(R, s)]['ov']:4.0f}/{out[(R, s)]['far']:.0f}" for R in Rs))
-if len(sys.argv) > 1:
-    json.dump({f'{k[0]}_{k[1]}': v for k, v in out.items()}, open(sys.argv[1], 'w'))
+if args:
+    json.dump({f'{k[0]}_{k[1]}': v for k, v in out.items()}, open(args[0], 'w'))
 sys.exit(1 if bad else 0)

@@ -4,6 +4,7 @@
   checks.py zero --R 9 [--tag main]           check 1: zero noise on the smallest map
   checks.py zplane [--tag main]               check 3: z = 0 inputs (map descriptors, answers, vote z)
   checks.py control [--tag main]              check 5: score distribution of the control answers per map
+  checks.py forms --R R [--tag main --tag2 x8] table forms f32 and x8: equal answers on one map
 """
 from __future__ import annotations
 
@@ -45,6 +46,29 @@ def cmd_identity(a):
     out['all_equal'] = all(out['layout_equal'].values()) and all(v['equal'] for v in out['levels'].values())
     C.write_json(C.OUT / 'checks' / f'identity_R{a.R}.json', out)
     print(json.dumps(out))
+
+
+def compare_dirs(da: Path, db: Path) -> dict:
+    """Every per-query file present in both run folders: rows with any field of FIELDS different."""
+    out = {}
+    for f in sorted(da.glob('*.jsonl')):
+        if not (db / f.name).exists():
+            continue
+        ra, rb = rows(f), rows(db / f.name)
+        diff = [x['q'] for x, y in zip(ra, rb) if any(x.get(k) != y.get(k) for k in FIELDS)]
+        out[f.stem] = dict(queries=len(ra), equal=len(ra) == len(rb) and not diff, differ=len(diff), first=diff[:5])
+    return out
+
+
+def cmd_forms(a):
+    """Table forms f32 and x8 on one map: every answer, score, pick, group votes and counts equal (all levels and the
+    control queries that both runs hold)."""
+    lv = compare_dirs(C.OUT / 'runs' / a.tag / f's{a.R:03d}', C.OUT / 'runs' / a.tag2 / f's{a.R:03d}')
+    out = dict(world=C.WORLD, R=a.R, runs=[a.tag, a.tag2], levels=lv, files=len(lv),
+               queries=sum(v['queries'] for v in lv.values()), differ=sum(v['differ'] for v in lv.values()))
+    out['all_equal'] = bool(lv) and out['differ'] == 0 and all(v['equal'] for v in lv.values())
+    C.write_json(C.OUT / 'checks' / f'forms_R{a.R}.json', out)
+    print(json.dumps({k: v for k, v in out.items() if k != 'levels'}))
 
 
 def cmd_zero(a):
@@ -98,6 +122,11 @@ def query_triples_in_map(R: int) -> dict:
 
 
 def cmd_zplane(a):
+    """Check 3. Plane world: z = 0 inputs (map descriptors, answers, vote z). World with heights: no NaN, and the dz
+    entries of the map descriptors are the height differences of their landmarks (build.json z_dz_mismatch, counted in
+    selection pass 1 over every map triple)."""
+    if C.WORLD != 'plane':
+        return zheights(a)
     out = dict(maps={})
     for d in sorted((C.OUT / 'runs' / a.tag).glob('s[0-9]*')):
         R = int(d.name[1:])
@@ -119,6 +148,36 @@ def cmd_zplane(a):
     out['query_z_nonzero'] = int(np.count_nonzero(Q['x'][:, 2]))
     out['query_nan'] = int(np.count_nonzero(~np.isfinite(Q['x'])) + np.count_nonzero(~np.isfinite(Q['e'])))
     C.write_json(C.OUT / 'checks' / 'zplane.json', out)
+    print(json.dumps(out))
+
+
+def zheights(a):
+    out = dict(world=C.WORLD, maps={})
+    for d in sorted((C.OUT / 'runs' / a.tag).glob('s[0-9]*')):
+        R = int(d.name[1:])
+        bf = C.map_dir(R).parent / 'build.json'
+        b = json.loads(bf.read_text()) if bf.exists() else {}
+        nan = n = 0
+        zmin, zmax = np.inf, -np.inf
+        for f in d.glob('*.jsonl'):
+            for x in rows(f):
+                n += 1
+                nan += bool(x['nan'])
+                if x['est'] is not None:
+                    zmin, zmax = min(zmin, x['est'][11]), max(zmax, x['est'][11])
+        out['maps'][R] = dict(answers=n, nan_answers=nan, est_z_min=zmin, est_z_max=zmax,
+                              map_triples=b.get('map_triples'), map_descriptor_nan=b.get('z_nan'),
+                              map_descriptor_dz_mismatch=b.get('z_dz_mismatch'),
+                              map_descriptor_dz_nonzero=b.get('z_dz_nonzero'), map_landmark_z_nonzero=b.get('z_x_nonzero'))
+    for kind in ('map', 'control'):
+        Q = np.load(C.OUT / 'world' / f'queries_{kind}.npz')
+        out[f'query_{kind}_nan'] = int(np.count_nonzero(~np.isfinite(Q['x'])) + np.count_nonzero(~np.isfinite(Q['e'])))
+        out[f'query_{kind}_z_min'], out[f'query_{kind}_z_max'] = float(Q['x'][:, 2].min()), float(Q['x'][:, 2].max())
+        out[f'query_{kind}_noise_axes'] = int(Q['e'].shape[1])
+    out['all_ok'] = bool(all(v['nan_answers'] == 0 and v['map_descriptor_nan'] == 0 and
+                             v['map_descriptor_dz_mismatch'] == 0 for v in out['maps'].values())
+                         and out['query_map_nan'] == 0 and out['query_control_nan'] == 0)
+    C.write_json(C.OUT / 'checks' / 'zheights.json', out)
     print(json.dumps(out))
 
 
@@ -155,9 +214,10 @@ def cmd_repeat(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['identity', 'zero', 'zplane', 'control', 'repeat'])
+    ap.add_argument('cmd', choices=['identity', 'zero', 'zplane', 'control', 'repeat', 'forms'])
     ap.add_argument('--R', type=int, default=W.R_LIST[0])
     ap.add_argument('--tag', default='main')
+    ap.add_argument('--tag2', default='x8')
     a = ap.parse_args()
     globals()[f'cmd_{a.cmd}'](a)
 

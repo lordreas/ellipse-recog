@@ -36,7 +36,7 @@ sys.path.insert(0, str(HERE))
 import common as C  # noqa: E402
 import world as W  # noqa: E402
 
-COUNTS = C.OUT / 'world' / 'tile_counts_R900.npy'
+COUNTS = C.BASE / 'world' / 'tile_counts_R900.npy'      # the tile counts are those of every world (first draw)
 WINDOW_SIGMAS = 10.0
 _E = None                    # (ecfg, sel) of a worker
 
@@ -59,6 +59,19 @@ def cell_size(ecfg, sel) -> float:
 
 
 # ---- workers (one block each) ----------------------------------------------------------------------------------------
+def layout_of(R: int, c=None) -> W.MapLayout:
+    """Ids of the map of radius R in the world of SYNTH_WORLD (heights world.HEIGHT)."""
+    return W.MapLayout(R, np.asarray(counts() if c is None else c), height=W.HEIGHT)
+
+
+def dz_mismatch(task, t, h) -> int:
+    """Check 3 (worlds with heights): descriptor entries dz_B, dz_C that differ from z_B - z_A, z_C - z_A of the
+    landmarks of the triple in canonical order (count of entries; 0 expected)."""
+    x, g = W.block_points(task)
+    P = x[np.searchsorted(g, t)]
+    return int(np.count_nonzero(h[:, 3] != P[:, 1, 2] - P[:, 0, 2]) + np.count_nonzero(h[:, 4] != P[:, 2, 2] - P[:, 0, 2]))
+
+
 def w_count(task):
     """Pass 1: map triples of the block, counts per selection cell, the block's landmarks, z checks."""
     ecfg, sel = _ecfg()
@@ -67,7 +80,8 @@ def w_count(task):
     u, n = np.unique(key, return_counts=True)
     x, _ = W.block_points(task, own_only=True)
     return dict(T=len(t), u=u, n=n.astype(np.int64), x=x, dz=int(np.count_nonzero(h[:, 3:])),
-                nan=int(np.count_nonzero(~np.isfinite(h))), xz=int(np.count_nonzero(x[:, 2])))
+                nan=int(np.count_nonzero(~np.isfinite(h))), xz=int(np.count_nonzero(x[:, 2])),
+                dzbad=dz_mismatch(task, t, h))
 
 
 def _over_rows(t, h, over, ecfg, sel):
@@ -134,7 +148,7 @@ def select_state(L: W.MapLayout, imap=map, log=print) -> tuple[dict, np.ndarray]
     xyz = np.empty((L.N, 3))
     T_b = np.zeros(nb, np.int64)
     us, ns = [], []
-    z_checks = dict(dz=0, nan=0, xz=0)
+    z_checks = dict(dz=0, nan=0, xz=0, dzbad=0)
     for k, r in enumerate(imap(w_count, tasks)):
         a = tasks[k]['lo']
         xyz[a:a + len(r['x'])] = r['x']
@@ -351,7 +365,7 @@ def cmd_select(a):
     if out.exists():
         print(f'{out} exists')
         return
-    L = W.MapLayout(a.R, np.asarray(counts()))
+    L = layout_of(a.R)
     t0 = time.perf_counter()
     with pool_of(a.workers) as pool:
         st, xyz = select_state(L, lambda f, it: pool.imap(f, it, chunksize=1), log=lambda s: print(s, flush=True))
@@ -391,7 +405,7 @@ def cmd_table(a):
         print(f'{info_f} exists')
         return
     st = dict(np.load(wd.parent / 'select.npz'))
-    L = W.MapLayout(a.R, np.asarray(counts()))
+    L = layout_of(a.R)
     ecfg, _ = _ecfg()
     cache, path = C.cache_path(wd), C.layout_file(wd)
     tasks = select_tasks(L, st)
@@ -415,7 +429,8 @@ def cmd_table(a):
                 occupancy_median=float(st['occupancy_median']), **layout_stats(path),
                 select_s=float(st['select_s']), files_s=float(st['files_s']), table_s=t1 - t0,
                 build_s=float(st['select_s']) + float(st['files_s']) + t1 - t0, table_log=lines, blocks=len(tasks),
-                blocks_made=feed.made, z_dz_nonzero=int(st['z_dz']), z_nan=int(st['z_nan']), z_x_nonzero=int(st['z_xz']),
+                blocks_made=feed.made, z_dz_nonzero=int(st["z_dz"]), z_nan=int(st["z_nan"]), z_x_nonzero=int(st["z_xz"]),
+                z_dz_mismatch=int(st.get("z_dzbad", -1)), world=C.WORLD,
                 chance_p=p, workers=a.workers)
     C.write_json(info_f, info)
     print(json.dumps({k: v for k, v in info.items() if k != 'table_log'}), flush=True)
@@ -434,7 +449,7 @@ def cmd_stock(a):
         print(f'{wd} exists')
         return
     ecfg, sel = _ecfg()
-    L = W.MapLayout(a.R, np.asarray(counts()))
+    L = layout_of(a.R)
     x = stock_xyz(L)
     t0 = time.perf_counter()
     tuples, hashes = map_tuples(x, None, ecfg)
@@ -468,8 +483,8 @@ def inner_triples(L: W.MapLayout, Rin: int, ecfg) -> np.ndarray:
 def cmd_nested(a):
     ecfg, _ = _ecfg()
     c = np.asarray(counts())
-    A = inner_triples(W.MapLayout(a.R, c), a.R, ecfg)
-    B = inner_triples(W.MapLayout(a.R2, c), a.R, ecfg)
+    A = inner_triples(layout_of(a.R, c), a.R, ecfg)
+    B = inner_triples(layout_of(a.R2, c), a.R, ecfg)
     res = dict(R=a.R, R2=a.R2, triples_small=len(A), triples_large=len(B), equal=bool(A.shape == B.shape and
                                                                                          np.array_equal(A, B)))
     C.write_json(C.OUT / 'checks' / f'nested_R{a.R}_R{a.R2}.json', res)
@@ -494,7 +509,7 @@ def cmd_probe(a):
         print(f'{wd.parent} removed')
         return
     ecfg, _ = _ecfg()
-    L = W.MapLayout(a.R, np.asarray(counts()))
+    L = layout_of(a.R)
     tasks = [L.task(bj, bi) for bj, bi in L.blocks()]
     xyz = np.empty((L.N, 3))
     with pool_of(a.workers) as pool:

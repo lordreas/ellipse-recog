@@ -40,7 +40,7 @@ def cmd_queries(a):
         if f.exists():
             print(f'{f} exists')
             continue
-        Q = W.make_queries(*args)
+        Q = W.make_queries(*args, height=W.HEIGHT)
         f.parent.mkdir(parents=True, exist_ok=True)
         np.savez(f, **{k: np.asarray(v) for k, v in Q.items()})
         n = np.diff(Q['off'])
@@ -167,7 +167,7 @@ def cmd_map(a):
     if not todo and (not a.control or (od / 'control.jsonl').exists()):
         print(f'{od}: all levels exist')
         return
-    p = C.params(opts=not a.no_opts)
+    p = C.params(opts=not a.no_opts, gpu_gb=a.gpu_gb, form=a.form)
     m = make_method(p.pop('method'), p)
     torch.zeros(1, device='cuda')
     r0 = rss_gb()
@@ -175,7 +175,7 @@ def cmd_map(a):
     m.load_map(wd)
     torch.cuda.synchronize()
     load = dict(load_s=time.perf_counter() - t0, gpu_after_load=gpu_mem(), rss_after_load=rss_gb(), rss_before=r0,
-                params=C.params(opts=not a.no_opts), wd=str(wd), engine=json.loads(json.dumps(m.params['engine'])),
+                params=C.params(opts=not a.no_opts, gpu_gb=a.gpu_gb, form=a.form), form=a.form, world=C.WORLD, wd=str(wd), engine=json.loads(json.dumps(m.params['engine'])),
                 time=time.strftime('%F %T'))
     lf = od / 'load.json'
     old = json.loads(lf.read_text()) if lf.exists() else []
@@ -257,6 +257,8 @@ def main():
     ap.add_argument('--tag', default='main')
     ap.add_argument('--no-opts', action='store_true')
     ap.add_argument('--stop-min', type=float, default=55.0)
+    ap.add_argument('--form', default=C.FORM, choices=C.FORMS)
+    ap.add_argument('--gpu-gb', type=float, default=10.0)
     a = ap.parse_args()
     os.environ.setdefault('WORK_ROOT', str(C.MAIN / 'data' / 'work'))
     globals()[f'cmd_{a.cmd}'](a)

@@ -24,6 +24,7 @@ import common as C  # noqa: E402
 import world as W  # noqa: E402
 
 N_Q = W.N_QUERIES
+TITLE = {'plane': 'plane world (SE2)', 'h1': 'heights H1', 'h2': 'heights H2'}
 LINE_SIGMAS = (0.0, 0.2, 0.4, 0.6, 0.8, 1.0)
 VOTE_SIGMAS = (0.0, 0.3, 0.6, 0.9)
 
@@ -113,7 +114,10 @@ def cells_of(tag: str):
                          gpu_map_gb=gpu, gpu_torch_alloc_gb=max(x['gpu_after_load']['torch_alloc_gb'] for x in loads),
                          gpu_cupy_gb=max(x['gpu_after_load'].get('cupy_used_gb', 0.0) for x in loads),
                          host_rss_after_load_gb=max(x['rss_after_load'].get('VmHWM', 0.0) for x in loads),
-                         load_s=loads[-1]['load_s'], engine_ms_median=1e3 * med(times), queries_run=len(times)))
+                         load_s=loads[-1]['load_s'], engine_ms_median=1e3 * med(times), queries_run=len(times),
+                         form=sorted({x.get('form', x['params']['gpu']['lookup'].split('fmt=')[1].split(',')[0])
+                                      for x in loads}),
+                         gpu_memory_gb=max(x['params']['gpu']['gpu_memory_gb'] for x in loads)))
     return cells, maps
 
 
@@ -152,7 +156,7 @@ def figs(cells, maps, tag):
         ax.set_xscale('log')
         ax.set_xlabel('map size (landmarks)')
         ax.set_ylabel('landmark noise sigma (m)')
-        ax.set_title('Recall at 100% precision, SE2')
+        ax.set_title(f'Recall at 100% precision, {TITLE[C.WORLD]}')
         cb = fig.colorbar(pc, ax=ax)
         cb.set_label('recall at 100% precision (%)')
         if line and drop:
@@ -172,7 +176,7 @@ def figs(cells, maps, tag):
     ax.set_ylim(0, 102)
     ax.set_xlabel('map size (landmarks)')
     ax.set_ylabel('recall at 100% precision (%)')
-    ax.set_title('Recall at 100% precision against map size')
+    ax.set_title(f'Recall at 100% precision against map size, {TITLE[C.WORLD]}')
     ax.grid(alpha=0.3)
     ax.legend(fontsize=8)
     fig.tight_layout()
@@ -188,7 +192,7 @@ def figs(cells, maps, tag):
     ax.set_ylim(0, 102)
     ax.set_xlabel('map size (landmarks)')
     ax.set_ylabel('share (%)')
-    ax.set_title('Quota table against map size')
+    ax.set_title(f'Quota table against map size, {TITLE[C.WORLD]}')
     ax.grid(alpha=0.3)
     ax.legend(fontsize=8)
     fig.tight_layout()
@@ -213,7 +217,7 @@ def figs(cells, maps, tag):
     ax.set_yscale('log')
     ax.set_xlabel('map size (landmarks)')
     ax.set_ylabel('votes of the group (median, oracle)')
-    ax.set_title('Votes at the true pose and at the best wrong place')
+    ax.set_title(f'Votes at the true pose and at the best wrong place, {TITLE[C.WORLD]}')
     ax.grid(alpha=0.3, which='both')
     ax.legend(handles=hs, fontsize=8, loc='upper left', bbox_to_anchor=(1.01, 1.0))
     fig.tight_layout()

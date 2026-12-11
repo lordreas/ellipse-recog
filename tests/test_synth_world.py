@@ -1,5 +1,6 @@
 """Generator of the saturation study (scripts/synth_saturation, docs/synth_saturation.md): tiles, nested maps, the map
-triples per block and the streamed selection against the stock path, the query crop. Processor only, a few seconds."""
+triples per block and the streamed selection against the stock path, the query crop; the worlds with heights (x and y
+of the plane world, cut gamma heights, the z noise as a third draw). Processor only, a few seconds."""
 import importlib.util
 import pathlib
 import sys
@@ -25,8 +26,8 @@ W = _load('world')
 B = _load('build')
 
 
-def _layout(R, block=4, Rmax=6):
-    return W.MapLayout(R, W.tile_counts(W.SEED_WORLD, Rmax), block=block)
+def _layout(R, block=4, Rmax=6, height=None):
+    return W.MapLayout(R, W.tile_counts(W.SEED_WORLD, Rmax), block=block, height=height)
 
 
 def _xyz(L):
@@ -94,3 +95,64 @@ def test_query_crop_and_noise(world):
         a, b = Q['off'][k], Q['off'][k + 1]
         np.testing.assert_allclose(d[:, :2], 0.3 * Q['e'][a:b], atol=1e-12)
         assert (d[:, 2] == 0).all()
+
+
+@pytest.mark.parametrize('world', ['h1', 'h2'])
+def test_heights_keep_xy(world):
+    from scipy.special import gammainc
+    h = W.HEIGHTS[world]
+    zs = []
+    for i in range(-6, 6):
+        for j in range(-6, 6):
+            a = W.tile_points(W.SEED_WORLD, i, j)
+            b = W.tile_points(W.SEED_WORLD, i, j, height=h)
+            assert np.array_equal(a[:, :2], b[:, :2])                   # x and y of the plane world
+            assert np.array_equal(b, W.tile_points(W.SEED_WORLD, i, j, height=h))
+            zs.append(b[:, 2])
+    z = np.concatenate(zs)
+    assert len(z) > 4000 and z.min() >= 0 and z.max() <= h[2]
+    k, theta, zmax = h
+    share = gammainc(k, 2.0 / theta) / gammainc(k, zmax / theta)       # share in [0, 2] m of the cut distribution
+    assert abs((z <= 2.0).mean() - share) < 0.03
+    u = np.array([0.0, 0.25, 0.5, 0.999999])
+    assert np.allclose(gammainc(k, W.height_ppf(u, h) / theta) / gammainc(k, zmax / theta), u, atol=1e-9)
+
+
+@pytest.mark.parametrize('world', ['h1', 'h2'])
+def test_query_noise_third_draw(world):
+    h = W.HEIGHTS[world]
+    P = W.make_queries(W.SEED_WORLD, 7, 8, n=3)
+    Q = W.make_queries(W.SEED_WORLD, 7, 8, n=3, height=h)
+    assert P['e'].shape[1] == 2 and Q['e'].shape[1] == 3
+    assert np.array_equal(P['e'], Q['e'][:, :2]) and np.array_equal(P['x'][:, :2], Q['x'][:, :2])
+    assert np.array_equal(P['off'], Q['off']) and np.array_equal(P['centre'], Q['centre'])
+    for k in range(3):
+        a, b = Q['off'][k], Q['off'][k + 1]
+        q0, q1 = W.query_landmarks(Q, k, 0.0), W.query_landmarks(Q, k, 0.4)
+        np.testing.assert_allclose(q1 - q0, 0.4 * Q['e'][a:b], atol=1e-12)    # same sigma on x, y and z
+        np.testing.assert_allclose(q1[:, :2], W.query_landmarks(P, k, 0.4)[:, :2], atol=0)
+        T = W.truth(Q, k)
+        assert T[2, 3] == 0 and (q0[:, 2] >= 0).all()                     # pose z = 0: the query z are the heights
+        p0 = W.query_landmarks(P, k, 0.0)
+        assert (p0[:, 2] == 0).all() and (W.query_landmarks(P, k, 0.4)[:, 2] == 0).all()
+
+
+@pytest.mark.parametrize('world', ['h1', 'h2'])
+def test_block_triples_heights_equal_stock(world):
+    from ellipse_recog.core.tuples import map_tuples, select_map_tuples
+    ecfg, sel = B._ecfg()
+    L = _layout(6, height=W.HEIGHTS[world])
+    x = _xyz(L)
+    assert (x[:, 2] > 0).all()
+    ts, hs = map_tuples(x, None, ecfg)
+    parts = [W.block_triples(L.task(bj, bi), ecfg) for bj, bi in L.blocks()]
+    assert np.array_equal(np.concatenate([p[0] for p in parts]), ts)
+    assert np.array_equal(np.concatenate([p[1] for p in parts]), hs)
+    assert np.array_equal(hs[:, 3], x[ts[:, 1], 2] - x[ts[:, 0], 2])       # dz entries = height differences
+    assert np.array_equal(hs[:, 4], x[ts[:, 2], 2] - x[ts[:, 0], 2])
+    assert sum(B.dz_mismatch(L.task(bj, bi), *p) for (bj, bi), p in zip(L.blocks(), parts)) == 0
+    rows, info = select_map_tuples(ts, hs, sel, ecfg.hash_radius)
+    st, xyz = B.select_state(L, map, log=lambda s: None)
+    assert np.array_equal(xyz, x) and st['K'] == info['limit'] and st['M'] == len(rows)
+    got = [B.w_select(t) for t in B.select_tasks(L, st)]
+    assert np.array_equal(np.concatenate([g[0] for g in got]), ts[rows])
