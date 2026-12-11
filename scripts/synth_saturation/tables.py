@@ -12,7 +12,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import common as C  # noqa: E402
 
-NAMES = {'plane': 'plane world', 'h1': 'heights H1', 'h2': 'heights H2'}
+NAMES = {'plane': 'plane world', 'h1': 'heights up to 10 m, most below 2 m', 'h2': 'heights up to 10 m, wider spread'}
 
 
 def load(p: Path):
@@ -78,6 +78,24 @@ def counts_table(world: str) -> str:
     return '\n'.join(rows)
 
 
+def votes_table(R: int = 9, step: float = 0.1) -> str:
+    """Median votes of the group at the true pose (oracle; 0 when no group lies there) and found at 100% precision per
+    noise level on the smallest map, the three worlds side by side."""
+    by = {}
+    for w in C.WORLDS:
+        for c in load(C.out_of(w) / 'cells.json') or []:
+            if c['R'] == R:
+                by[(w, round(c['sigma'], 3))] = c
+    sig = sorted({s for (_, s) in by if abs(round(s / step) * step - s) < 1e-9})
+    rows = ['| sigma (m) | ' + ' | '.join(f'{NAMES[w]}: votes / found' for w in C.WORLDS) + ' |',
+            '|---|' + '---|' * len(C.WORLDS)]
+    for s in sig:
+        rows.append(f'| {s:.1f} | ' + ' | '.join(
+            f"{by[(w, s)]['oracle_votes_median']:.0f} / {by[(w, s)]['found100']}" if (w, s) in by else '' for w in C.WORLDS)
+            + ' |')
+    return '\n'.join(rows)
+
+
 def heights_table() -> str:
     d = load(C.BASE / 'checks' / 'real_heights.json')
     rows = ['| map | landmarks | z std (m) | dz std, 8 nearest in x, y (m) | median abs dz (m) | dz std, 8 nearest in 3-D '
@@ -138,6 +156,8 @@ def main():
     if what in ('counts', 'all'):
         for w in C.WORLDS:
             print(f'\n### counts, {NAMES[w]}\n\n' + counts_table(w))
+    if what in ('votes', 'all'):
+        print('\n### votes at the true pose, smallest map\n\n' + votes_table())
     if what in ('heights', 'all'):
         print('\n### heights\n\n' + heights_table())
     if what in ('stats', 'all'):

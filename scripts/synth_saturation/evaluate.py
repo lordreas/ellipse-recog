@@ -24,7 +24,7 @@ import common as C  # noqa: E402
 import world as W  # noqa: E402
 
 N_Q = W.N_QUERIES
-TITLE = {'plane': 'plane world (SE2)', 'h1': 'heights H1', 'h2': 'heights H2'}
+TITLE = {'plane': 'plane world', 'h1': 'heights up to 10 m, most below 2 m', 'h2': 'heights up to 10 m, wider spread'}
 QT = '' if C.QUOTA == C.DESIGN_QUOTA else f', quota {C.QUOTA}'
 LINE_SIGMAS = (0.0, 0.2, 0.4, 0.6, 0.8, 1.0)
 VOTE_SIGMAS = (0.0, 0.3, 0.6, 0.9)
