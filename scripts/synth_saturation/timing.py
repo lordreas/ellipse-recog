@@ -121,6 +121,7 @@ def cmd_run(a):
                                                                    if s in est.timing},
                              **{s: int(st[s]) for s in ('tuples', 'probes', 'candidates', 'fits', 'groups') if s in st}))
         res = dict(world=C.WORLD, R=a.R, quota=q, form=a.form, sigma=SIGMA, queries=len(rows), load_s=load_s,
+                   rss_peak_gib=RN.rss_gb().get('VmHWM'),
                    gpu_after_load=gpu, vmstat=vm, gpu_processes=others, time=time.strftime('%F %T'),
                    same_as_warmup=int(sum(r['same_as_warmup'] for r in rows)), rows=rows)
         for name in ('backend_s',) + STAGES:

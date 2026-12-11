@@ -3,7 +3,8 @@
 # Resumable (a step whose output exists is skipped). The world comes from SYNTH_WORLD (plane | h1 | h2).
 #   SYNTH_WORLD=h1 scripts/synth_saturation/chain2.sh hprep hbuild hruns hreport    task A (also h2)
 #   SYNTH_WORLD=h1 scripts/synth_saturation/chain2.sh b1                            R = 900 on the whole map (also plane, h2)
-#   scripts/synth_saturation/chain2.sh b3prep b3proof b3runs                        plane world above R = 900
+#   scripts/synth_saturation/chain2.sh b3prep b3proof b3runs                        plane world from R = 900 (reduced set)
+#   scripts/synth_saturation/chain2.sh r900                                         R = 900 on the whole map, three worlds
 #   SYNTH_WORLD=h1 scripts/synth_saturation/chain2.sh b4                            table statistics above R = 900
 #   scripts/synth_saturation/chain2.sh report                                       tables, figures, recount (all worlds)
 # Every Python job runs under mem_run.sh; every job with a GPU or with more than 2 threads under the shared GPU lock, in
@@ -43,7 +44,7 @@ run_auto() {                      # one map: table form and lock from run.py pla
       gpu $S/run.py map --R "$R" --sigmas "$sig" --control --tag "$tag" --form "$form" --stop-min 25
     else
       $S/big.sh "$host" "$gmem" $PY $S/run.py map --R "$R" --sigmas "$sig" --control --tag "$tag" --form "$form" \
-        --stop-min 55
+        --stop-min 9
     fi
   done
 }
@@ -103,15 +104,23 @@ reduced_map() {
   done
 }
 
-stage_b3proof() {                 # the reduced landmark set against the whole map (part 1 and b1)
-  for R in 613 900; do
+stage_b3proof() {                 # the reduced landmark set against the whole map (part 1; R 900 does not load whole)
+  for R in 613 418; do
     reduced_map $R
     py $S/reduced.py compare --R $R --tag red --ref main
   done
 }
 
-stage_b3runs() {
-  for R in $BIG; do reduced_map "$R"; done
+stage_b3runs() {                  # plane world from R 900 on the reduced set
+  for R in 900 $BIG; do reduced_map "$R"; done
+}
+
+stage_r900() {                    # R 900 on the whole map in the three worlds (needs about 20 GB of host memory per
+  local w                         # process: stops in big.sh while the machine limits a process to 16 GB)
+  for w in plane h1 h2; do
+    SYNTH_WORLD=$w build_gpu 900
+    SYNTH_WORLD=$w run_auto 900 main "$SIGMAS"
+  done
 }
 
 stage_b4() {                      # table statistics of the larger maps of a world with heights (count passes only)

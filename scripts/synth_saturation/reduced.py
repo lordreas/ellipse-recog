@@ -228,6 +228,7 @@ def run_cell(a, R, kind, sigma, out: Path, world: World, ids_a, xyz_a, layout, p
         for r in rows:
             f.write(json.dumps(r) + '\n')
     tmp.replace(out)
+    info['rss_peak_gib'] = RN.rss_gb().get('VmHWM')                    # peak of this process so far (GiB)
     C.write_json(out.with_suffix('.cover.json'), info)
 
 

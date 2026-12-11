@@ -53,6 +53,14 @@ SR1, SR2 = 0x9E3779B97F4A7C15 - (1 << 64), 0xBF58476D1CE4E5B9 - (1 << 64)
 BUCKET = 1 << 24                 # kept entries per bucket of sub-cells (pass 4)
 
 
+def peak_gib() -> float:
+    """Peak resident memory of this process (VmHWM, GiB); the worker processes of the block points are small."""
+    for ln in Path('/proc/self/status').read_text().splitlines():
+        if ln.startswith('VmHWM'):
+            return int(ln.split()[1]) / 2 ** 20
+    return float('nan')
+
+
 # ---- block points ahead, in block order -----------------------------------------------------------------------------
 def _points(task):
     return W.block_points(task)
@@ -559,7 +567,8 @@ def cmd_build(a):
                 pass4_s=t4 - t3, build_s=float(st['select_s']) + float(st['files_s']) + t4 - t2, blocks=len(sel.tasks),
                 z_dz_nonzero=int(st['z_dz']), z_nan=int(st['z_nan']), z_x_nonzero=int(st['z_xz']),
                 z_dz_mismatch=int(st['z_dzbad']), z_min=float(st['z_min']), z_max=float(st['z_max']), world=C.WORLD,
-                chance_p=p, workers=a.workers, stream='gpu', orig_rule=a.orig, table_only=bool(a.table_only))
+                chance_p=p, workers=a.workers, stream='gpu', orig_rule=a.orig, table_only=bool(a.table_only),
+                rss_peak_gib=peak_gib())
     C.write_json(info_f, info)
     print(json.dumps(info), flush=True)
 
@@ -598,7 +607,8 @@ def cmd_qtable(a):
         path.symlink_to(real)
     t2 = time.perf_counter()
     info = dict(R=a.R, quota=C.QUOTA, **B.layout_stats(path), pass3_s=t1 - t0, pass4_s=t2 - t1, table_s=t2 - t0,
-                world=C.WORLD, workers=a.workers, table_file_bytes=int(real.stat().st_size), table_file=str(real))
+                world=C.WORLD, workers=a.workers, table_file_bytes=int(real.stat().st_size), table_file=str(real),
+                rss_peak_gib=peak_gib())
     C.write_json(info_f, info)
     print(json.dumps(info), flush=True)
 
@@ -632,7 +642,8 @@ def cmd_stats(a):
     res = dict(R=a.R, world=C.WORLD, landmarks=int(st['N']), area_km2=W.area_km2(a.R), map_triples=int(st['T']),
                selected=int(st['M']), select_cap=int(st['K']), **table_stats(st, gk, gn),
                select_s=float(st['select_s']), pass1_s=float(st['pass1_s']), pass2_s=float(st['pass2_s']),
-               pass3_s=t2 - t1, z_nan=int(st['z_nan']), z_dz_mismatch=int(st['z_dzbad']), workers=a.workers)
+               pass3_s=t2 - t1, z_nan=int(st['z_nan']), z_dz_mismatch=int(st['z_dzbad']), workers=a.workers,
+               rss_peak_gib=peak_gib())
     C.write_json(out_f, res)
     print(json.dumps(res), flush=True)
 
