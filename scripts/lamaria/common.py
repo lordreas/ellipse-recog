@@ -24,6 +24,10 @@ DATA = MAIN / 'data' / 'datasets' / 'lamaria' / 'training'
 LAM = MAIN / 'data' / 'work' / 'demos' / 'lamaria'
 WORK = LAM / 'okvis'
 T9_WORK = Path('/media/leonard/T9/ellipse-recog/work/lamaria')    # large outputs of new runs (linked under WORK)
+# the OKVIS2-X run that is the odometry state of both methods: 'log' = VIO with the loop-closure log of the front-end
+# (the baseline's candidates come from the same run); 'vio' = the first VIO runs (development diagnostics d0-d2)
+STATE = os.environ.get('LAMARIA_STATE', 'log')
+UNITS = LAM / ('units' if STATE == 'log' else f'units_{STATE}')
 SNAP_DTYPE = np.dtype([('id', '<u8'), ('x', '<f8', 3), ('quality', '<f8'), ('last_obs_state', '<u8'),
                        ('last_obs_t', '<u8'), ('in_estimator', 'u1'), ('n_frames', '<u4'), ('n_keyframes', '<u4')])
 

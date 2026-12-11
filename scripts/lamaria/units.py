@@ -77,13 +77,14 @@ def unit(name: str) -> dict:
     return next(u for u in all_units() if u['name'] == name)
 
 
-def run_ready(seq: str, mode: str = 'vio') -> bool:
+def run_ready(seq: str, mode: str | None = None) -> bool:
     return (P.out_dir(seq, mode) / 'snaps.npz').exists()
 
 
 @lru_cache(maxsize=16)
-def run(seq: str, mode: str = 'vio') -> dict:
+def run(seq: str, mode: str | None = None) -> dict:
     """Keyframes of a run with their causal poses, the selected keyframes and the truth (evaluation only)."""
+    mode = mode or C.STATE
     d = P.out_dir(seq, mode)
     kf = dict(np.load(d / 'keyframes.npz'))
     traj = C.okvis_trajectory(seq, mode)
@@ -142,7 +143,7 @@ def build(u: dict) -> dict:
     ctl_dist = None
     if u['kind'] == 'control' and not (is_local(u['query']) or is_local(u['map'])):
         ctl_dist = float(cKDTree(pm).query(pq)[0].min())
-    out = Path(C.LAM / 'units')
+    out = C.UNITS
     out.mkdir(parents=True, exist_ok=True)
     np.savez(out / f"{u['name']}.npz", q_kf=qk, t_ns=Q['t_ns'][qk], positive=pos, ref_ptr=ptr, ref=ref, ref_dist=dmin,
              ref_turn_deg=amin, ref_gap_s=gap)
@@ -159,8 +160,8 @@ def build(u: dict) -> dict:
 
 
 def load(name: str) -> dict:
-    z = np.load(C.LAM / 'units' / f'{name}.npz')
-    return {k: z[k] for k in z.files} | dict(info=json.loads((C.LAM / 'units' / f'{name}.json').read_text()))
+    z = np.load(C.UNITS / f'{name}.npz')
+    return {k: z[k] for k in z.files} | dict(info=json.loads((C.UNITS / f'{name}.json').read_text()))
 
 
 def main():

@@ -71,9 +71,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('units', nargs='*')
     ap.add_argument('--seed', type=int, default=0)
+    ap.add_argument('--radii', default=None, help='diagnosis: other radii, e.g. 0.05,0.1,0.2 (output name gets --tag)')
+    ap.add_argument('--tag', default='')
     a = ap.parse_args()
-    names = a.units or [p.stem for p in sorted((C.LAM / 'units').glob('*.json'))]
-    out = C.LAM / 'oracle'
+    global RADII
+    if a.radii:
+        RADII = tuple(float(v) for v in a.radii.split(','))
+    names = a.units or [p.stem for p in sorted(C.UNITS.glob('*.json'))]
+    out = C.LAM / ('oracle' if C.STATE == 'log' else f'oracle_{C.STATE}')
     out.mkdir(parents=True, exist_ok=True)
     for name in names:
         u = U.load(name)
@@ -156,7 +161,7 @@ def main():
                 row.update({f'chance_count_{r}': int((d <= rr).sum()) for r, rr in radii})
             rows.append(row)
         d = pd.DataFrame(rows)
-        d.to_csv(out / f'{name}.csv', index=False)
+        d.to_csv(out / f'{name}{a.tag}.csv', index=False)
         summ = dict(unit=name, kind=info['kind'], split=info['split'], positives=int(u['positive'].sum()),
                     evaluated=int(len(d)), scale_query=round(s_q, 4), scale_map=round(s_m, 4),
                     kf3_landmarks_median=float(d['n_kf3'].median()), near_median=float(d['n_near'].median()),
@@ -180,7 +185,7 @@ def main():
                 if col in d:
                     bound[f'{form}_{n}_within_{r}'] = round(100 * float((d[col] >= n).mean()), 1)
         summ['bound_percent_of_positives'] = bound
-        (out / f'{name}.json').write_text(json.dumps(summ, indent=1))
+        (out / f'{name}{a.tag}.json').write_text(json.dumps(summ, indent=1))
         print(json.dumps(summ))
 
 

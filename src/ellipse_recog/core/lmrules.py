@@ -48,6 +48,9 @@ DEFAULTS = dict(
     eps=1e-4, cells=0.0,
     stats={'objects': dict(sigma=0.295, p_d=0.46, two_d=False), 'corners': dict(sigma=0.208, p_d=0.34, two_d=True)},
     lookalike_file='lookalike.json',
+    # option of 2026-12-11 (LaMAria, docs/lamaria_loop_closure.md; off by default = PERTURB): the moved copies of
+    # test2 as a list of (dx, dy, turn in deg), e.g. small moves that keep a near-range query on the same surfaces
+    perturb=None,
 )
 
 
@@ -66,6 +69,10 @@ def parse(opts: dict) -> dict:
     for k in ('other_m', 'gate', 'density_radius', 'radius', 'theta', 'margin', 'eps', 'cells'):
         o[k] = float(o[k])
     o['top'] = int(o['top'])
+    if o['perturb'] is not None:
+        o['perturb'] = tuple(tuple(float(v) for v in p) for p in o['perturb'])
+        if not o['perturb'] or any(len(p) != 3 for p in o['perturb']):
+            raise ValueError('lmrule.perturb: a list of (dx, dy, turn_deg)')
     if o['rule'] == 'lookalike' and any(s['two_d'] for s in o['stats'].values()):
         raise ValueError('lmrule lookalike: 3-D statistics only')
     return o
@@ -81,14 +88,15 @@ def needs_2d(o: dict) -> bool:
     return o['rule'] == 'llr' and any(s['two_d'] for s in o['stats'].values())
 
 
-def poses(R: np.ndarray, t: np.ndarray, moved: bool):
+def poses(R: np.ndarray, t: np.ndarray, moved: bool, perturb=None):
     """Pose matrices (P, 3, 4) of the candidates and, with ``moved``, their 8 moved copies (candidate k: rows
-    9 k + 1 ... 9 k + 8 after the candidate itself at row 9 k)."""
+    9 k + 1 ... 9 k + 8 after the candidate itself at row 9 k). ``perturb`` (option, default PERTURB): other moved
+    copies (dx, dy, turn_deg); candidate k then has len(perturb) copies after it."""
     out = []
     for Rk, tk in zip(R, t):
         out.append(np.c_[Rk, tk])
         if moved:
-            for dx, dy, da in PERTURB:
+            for dx, dy, da in (PERTURB if perturb is None else perturb):
                 cz, sz = np.cos(np.radians(da)), np.sin(np.radians(da))
                 Rz = np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]])
                 out.append(np.c_[Rz @ Rk, tk + np.array([dx, dy, 0.0])])

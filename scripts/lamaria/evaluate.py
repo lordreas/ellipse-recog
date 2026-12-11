@@ -242,8 +242,9 @@ def r100(right: np.ndarray, false: np.ndarray, sc: np.ndarray, total: int):
         from u_test_eval import r100 as R
     except Exception:              # the module reads files of the LiDAR benchmark at import; the same function
         R = None
-    if R is not None:
-        return R(right, false, sc, total)
+    if R is not None:                # u_test_eval.r100 gives percent (one decimal)
+        v = R(right, false, sc, total)
+        return None if v is None else v / 100.0
     if total == 0:
         return None
     o = np.argsort(-sc, kind='stable')
@@ -328,7 +329,7 @@ def main():
     ap.add_argument('--split', default=None)
     ap.add_argument('--kind', default=None)
     a = ap.parse_args()
-    names = a.units or [p.stem for p in sorted((C.LAM / 'units').glob('*.json'))]
+    names = a.units or [p.stem for p in sorted(C.UNITS.glob('*.json'))]
     if a.cmd == 'label':
         for name in names:
             if a.method.startswith('ours/'):
@@ -353,7 +354,7 @@ def main():
     rows = []
     for name in names:
         f = EVAL / a.method / f'{name}.jsonl'
-        info = json.loads((C.LAM / 'units' / f'{name}.json').read_text())
+        info = json.loads((C.UNITS / f'{name}.json').read_text())
         if not f.exists() or (a.split and info['split'] != a.split) or (a.kind and info['kind'] != a.kind):
             continue
         d = load(a.method, name)

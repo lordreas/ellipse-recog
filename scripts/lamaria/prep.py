@@ -35,7 +35,8 @@ SEL_S = 1.0            # at most one selected keyframe per second
 MIN_KF = 2             # rows kept in snaps.npz: observed by at least this many keyframes at the snapshot time
 
 
-def out_dir(seq: str, mode: str = 'vio') -> Path:
+def out_dir(seq: str, mode: str | None = None) -> Path:
+    mode = mode or C.STATE
     return C.LAM / 'prep' / seq / mode
 
 
@@ -51,7 +52,7 @@ def select(t_ns: np.ndarray, step_s: float = SEL_S) -> np.ndarray:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('seq')
-    ap.add_argument('--mode', default='vio')
+    ap.add_argument('--mode', default=C.STATE)
     a = ap.parse_args()
     t0 = time.perf_counter()
     si, data, ptr = C.snapshots(a.seq, a.mode)

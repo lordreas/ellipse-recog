@@ -103,21 +103,44 @@ class Run:
         t, T = self.t[k], self.T_WS[k]
         m = (self.sn['n_kf'][r] >= fe['min_kf']) & (self.sn['last_obs_t'][r] >= t - fe['window_s'] * 1e9)
         off = self.sn['x'][r][m] - T[:3, 3]
-        off = off[np.linalg.norm(off, axis=1) <= fe['max_range']]
+        keep = select(off, self.sn['n_kf'][r][m], fe)
         Rz = rotz(self.heading(k))
         T_W_lev = np.eye(4)
         T_W_lev[:3, :3], T_W_lev[:3, 3] = Rz, T[:3, 3]
-        return off @ Rz, T_W_lev
+        return off[keep] @ Rz, T_W_lev
 
     def view(self, s: int, fe: dict, stable: np.ndarray) -> np.ndarray:
         """Map landmark indices of the view of selected snapshot s (``stable``: landmarks allowed in the map)."""
         r = self.rows(s)
         k = int(self.sel[s])
         t, p = self.t[k], self.T_WS[k, :3, 3]
-        lm = self.sn['lm'][r][self.sn['last_obs_t'][r] >= t - fe['window_s'] * 1e9]
+        lm = np.unique(self.sn['lm'][r][self.sn['last_obs_t'][r] >= t - fe['window_s'] * 1e9])
         lm = lm[stable[lm]]
-        lm = lm[np.linalg.norm(self.lm['x'][lm] - p, axis=1) <= fe['max_range']]
-        return np.unique(lm)
+        return lm[select(self.lm['x'][lm] - p, self.lm['n_kf'][lm], fe)]
+
+
+def select(off: np.ndarray, n_kf: np.ndarray, fe: dict) -> np.ndarray:
+    """The landmark selection of the front-end (the same rule for a query and a map view), on offsets from the
+    device in W (z up): range at most ``max_range`` (and at least ``min_range``); optional ``ground_below``: drop the
+    landmarks more than this below the device; optional ``thin_m``: non-maximum suppression, a landmark is kept when
+    no kept landmark with more observing keyframes lies within ``thin_m`` (ties: lower index). Returns indices."""
+    d = np.linalg.norm(off, axis=1)
+    keep = np.flatnonzero((d <= fe['max_range']) & (d >= fe.get('min_range', 0.0)))
+    if fe.get('ground_below'):
+        keep = keep[off[keep, 2] >= -float(fe['ground_below'])]
+    if fe.get('thin_m') and len(keep) > 1:
+        from scipy.spatial import cKDTree
+        order = keep[np.lexsort((keep, -n_kf[keep]))]
+        tree = cKDTree(off[order])
+        taken = np.zeros(len(order), bool)
+        blocked = np.zeros(len(order), bool)
+        for a, nb in enumerate(tree.query_ball_point(off[order], float(fe['thin_m']))):
+            if blocked[a]:
+                continue
+            taken[a] = True
+            blocked[nb] = True
+        keep = np.sort(order[taken])
+    return keep
 
 
 class MapState:
@@ -157,7 +180,8 @@ def lm_options(cfg: dict) -> dict:
     from ellipse_recog.core import lmrules as LR
     t2 = cfg['test2']
     return LR.parse(dict(rule='test2', pick='b', top=t2['top'], other_m=t2['other_m'], gate=t2['gate'],
-                         density_radius=t2['density_radius'], radius=t2['radius'], theta=-1e9, margin=-1e9))
+                         density_radius=t2['density_radius'], radius=t2['radius'], theta=-1e9, margin=-1e9,
+                         perturb=t2.get('perturb')))
 
 
 def localize(ms: MapState, x: np.ndarray, o: dict, top: int) -> dict:
@@ -177,13 +201,15 @@ def localize(ms: MapState, x: np.ndarray, o: dict, top: int) -> dict:
         return out
     k = min(top, len(g['count']))
     R, t = g['R'][:k], g['t'][:k]
-    c3 = ms.grid.assign(LR.poses(R, t, True), x, np.zeros(len(x), np.int32), two_d=False,
+    c3 = ms.grid.assign(LR.poses(R, t, True, o['perturb']), x, np.zeros(len(x), np.int32), two_d=False,
                         count_radius=o['radius'])['c3']
     _, lead, det = LR.decide(dict(o, top=k), t, {'c3': c3}, None, 0.0)
     out.update(score=[float(v) for v in det['score']], pick=int(det['pick']), lead=float(lead),
-               top_t=np.round(t, 4).tolist(), top_yaw=np.round(np.arctan2(R[:, 1, 0], R[:, 0, 0]), 5).tolist(),
-               top_count=[int(v) for v in g['count'][:k]], top_votes=[float(v) for v in g['votes'][:k]],
-               R_pick=R[det['pick']].tolist(), t_pick=t[det['pick']].tolist())
+               top_t=np.round(t, 4).tolist(), R_pick=R[det['pick']].tolist(), t_pick=t[det['pick']].tolist())
+    if top <= 8:                                   # queries: every group of the list (diagnosis of the vote)
+        out.update(grp_t=np.round(g['t'], 3).tolist(),
+                   grp_yaw=np.round(np.arctan2(g['R'][:, 1, 0], g['R'][:, 0, 0]), 4).tolist(),
+                   grp_count=[int(v) for v in g['count']], grp_votes=[float(v) for v in g['votes']])
     out['ms'] = 1e3 * (time.perf_counter() - t0)
     return out
 
@@ -227,6 +253,7 @@ def null_scores(nm, s: float, g: float) -> tuple[float, float]:
 
 def query_record(R: Run, k: int, T_W_lev: np.ndarray, r: dict, nm, cfg: dict) -> dict:
     rec = dict(kf=int(k), t_ns=int(R.t[k]), **{a: r[a] for a in r if a not in ('R_pick', 't_pick')})
+    rec['T_lev_S'] = np.round((C.inv(T_W_lev[None])[0] @ R.T_WS[k])[:3], 7).tolist()   # IMU in the levelled frame
     if 'score' in r:
         s, g = r['score'][r['pick']], r['lead']
         S, G = null_scores(nm, s, g)
@@ -346,7 +373,7 @@ def main():
     ap.add_argument('--gpu-gb', type=float, default=10.0)
     ap.add_argument('--split', default='dev', help='units of this split when no unit is named (dev | report)')
     ap.add_argument('--force', action='store_true')
-    a = ap.parse_args()
+    a = ap.parse_intermixed_args()
     from ellipse_recog.core.engine import limit_gpu_memory
     limit_gpu_memory(a.gpu_gb)
     cfg = load_config(Path(a.config), a.set)
@@ -355,7 +382,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     (out / 'config.json').write_text(json.dumps(dict(config=a.config, sets=a.set, cfg=cfg), indent=1, default=str))
     names = a.units or [n['name'] for n in U.all_units() if n['split'] == a.split
-                        and (C.LAM / 'units' / f"{n['name']}.json").exists()]
+                        and (C.UNITS / f"{n['name']}.json").exists()]
     if a.split == 'report' or any(U.unit(n)['split'] == 'report' for n in names):
         lock = C.LAM / 'FROZEN'
         if not lock.exists():
