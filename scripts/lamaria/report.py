@@ -22,7 +22,7 @@ sys.path.insert(0, str(HERE))
 import common as C  # noqa: E402
 import evaluate as E  # noqa: E402
 
-METHODS = {'okvis': 'OKVIS2-X loop closure'}
+METHODS = {'okvis': 'OKVIS2-X loop closure (native gates and drift budget)', 'okvis_native': 'OKVIS2-X, native gates only'}
 
 
 def frames(method: str, split: str) -> dict[str, pd.DataFrame]:
@@ -77,7 +77,7 @@ def figures(methods: list[str], split: str) -> None:
     import matplotlib.pyplot as plt
     figdir = C.LAM / 'figs'
     figdir.mkdir(parents=True, exist_ok=True)
-    style = {'okvis': ('tab:blue', 1.6)}
+    style = {'okvis': ('tab:blue', 1.6), 'okvis_native': ('tab:cyan', 1.2)}
     greys = ['black', 'tab:gray', 'tab:green', 'tab:orange']
     k = 0
     for m in methods:
@@ -117,7 +117,7 @@ def main():
     ap.add_argument('--ours', required=True, nargs='+', help='eval folders of ours, e.g. ours_v1 ours_v1_seq2')
     ap.add_argument('--split', default='dev')
     a = ap.parse_args()
-    methods = ['okvis'] + list(a.ours)
+    methods = ['okvis', 'okvis_native'] + list(a.ours)
     for m in a.ours:
         METHODS[m] = ('ours, sequence rule m = ' + m.split('_seq')[1]) if '_seq' in m else 'ours, single query (rule A)'
     if a.cmd == 'tables':

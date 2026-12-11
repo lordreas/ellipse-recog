@@ -213,7 +213,59 @@ def okvis_log(seq: str) -> tuple[pd.DataFrame, list[str]]:
     return lg, comps
 
 
-def label_okvis(name: str) -> list[dict]:
+DRIFT_PCT = 5.0     # drift_percentage_heuristic of okvis_config.py
+
+
+def drift_budget(seq: str, lg: pd.DataFrame) -> np.ndarray:
+    """The heuristic consistency test of ViSlamBackend::attemptLoopClosure (okvis_ceres/src/ViSlamBackend.cpp, about
+    lines 2489-2612) offline, for VIO mode (no earlier closure, so every state is its own step), per log row:
+    states = the old keyframe, the keyframes of the run between it and the new frame, the new frame (the pose-graph
+    states of the real-time graph; the few non-keyframe states of the real-time window before the new frame are not
+    in the outputs and are left out), at their causal estimates (causal_trajectory.csv of the log run). numSteps =
+    states - 1; path = sum of the step lengths; T_WSj_new = T_WS(old) T_Sold_Snew; the rotation of
+    T_WSj_new T_WSj_old^-1 is spread evenly over the steps and the chain is propagated; pass when
+    |T_WSj_new.r - propagated.r| / path <= 5%/100 + 0.02 |sum of steps| / path + 0.08 / sqrt(numSteps) and
+    angle(T_WSj_new.q, T_WSj_old.q) / numSteps <= 0.0004 + 0.004 / sqrt(numSteps). The test on the uncertainty of
+    the relative pose (3 sigma from the information matrix H) is not modelled: the log does not hold H."""
+    from scipy.spatial.transform import Rotation as Rot
+    tr = pd.read_csv(C.WORK / seq / 'log' / 'raw' / 'causal_trajectory.csv').drop_duplicates('state_id', keep='last')
+    tr = tr.sort_values('state_id').reset_index(drop=True)
+    sid = tr['state_id'].to_numpy(np.int64)
+    P = C.T_of(tr[['px', 'py', 'pz']].to_numpy(float), tr[['qx', 'qy', 'qz', 'qw']].to_numpy(float))
+    kf = np.flatnonzero(tr['is_keyframe'].to_numpy() == 1)
+    rel = C.T_of(lg[['px', 'py', 'pz']].to_numpy(float), lg[['qx', 'qy', 'qz', 'qw']].to_numpy(float))
+    out = np.zeros(len(lg), bool)
+    for r, (o, n) in enumerate(zip(lg['old_id'].to_numpy(np.int64), lg['frame_id'].to_numpy(np.int64))):
+        io, inew = np.searchsorted(sid, o), np.searchsorted(sid, n)
+        if io >= len(sid) or inew >= len(sid) or sid[io] != o or sid[inew] != n:
+            continue
+        chain = np.r_[io, kf[(kf > io) & (kf < inew)], inew]
+        Ts = P[chain]
+        steps = len(chain) - 1
+        if steps < 1:
+            continue
+        dist2 = float(np.linalg.norm(np.diff(Ts[:, :3, 3], axis=0), axis=1).sum())
+        vec = Ts[-1, :3, 3] - Ts[0, :3, 3]
+        T_new = Ts[0] @ rel[r]
+        R_ww = Rot.from_rotvec(Rot.from_matrix(T_new[:3, :3] @ Ts[-1, :3, :3].T).as_rotvec() / steps).as_matrix()
+        R, t = Ts[0, :3, :3].copy(), Ts[0, :3, 3].copy()
+        for k in range(1, len(chain)):           # T_WS = T_WW * T_WS * T_SS, T_SS = T_prev^-1 T_k
+            R_ss = Ts[k - 1, :3, :3].T @ Ts[k, :3, :3]
+            t_ss = Ts[k - 1, :3, :3].T @ (Ts[k, :3, 3] - Ts[k - 1, :3, 3])
+            t = R_ww @ (R @ t_ss + t)
+            R = R_ww @ R @ R_ss
+        rel_pos = float(np.linalg.norm(T_new[:3, 3] - t)) / max(dist2, 1e-12)
+        rel_ori = float(Rot.from_matrix(T_new[:3, :3].T @ Ts[-1, :3, :3]).magnitude()) / steps
+        out[r] = (rel_pos <= DRIFT_PCT / 100 + 0.02 * float(np.linalg.norm(vec)) / max(dist2, 1e-12) + 0.08 / np.sqrt(steps)
+                  and rel_ori <= 0.0004 + 0.004 / np.sqrt(steps))
+    return out
+
+
+def label_okvis(name: str, budget: bool = True) -> list[dict]:
+    """OKVIS2-X answers of a unit. budget (main row): only candidates that also pass the drift budget of
+    attemptLoopClosure (drift_budget) are answers, and the fixed answer of a frame is the first candidate of the
+    native order that passes the native gates and the budget (the native code tries the next candidate after an
+    unsuccessful attemptLoopClosure). budget = False: native gates only (second row)."""
     ctx = Ctx(name)
     info = ctx.info
     lg, comps = okvis_log(info['query'])
@@ -224,6 +276,9 @@ def label_okvis(name: str) -> list[dict]:
             raise ValueError(f"{name}: no component {info['map']} in the log run of {info['query']}")
         lg = lg[(lg['kind'] == 1) & (lg['component'] == comps.index(info['map']))]
     lg = lg[lg['stage'] == 5].sort_values(['t_ns'], kind='stable').reset_index(drop=True)
+    if budget:
+        ok = drift_budget(info['query'], lg)
+        lg = lg[ok].reset_index(drop=True)
     t = lg['t_ns'].to_numpy(np.int64)
     # truth of the new frames (query run) and of the old keyframes (map run)
     T_new, ok_new = U.truth_at(ctx.Q, t)
@@ -408,7 +463,8 @@ def main():
                 if not (C.WORK / info['query'] / 'log' / 'raw' / 'lc_log.csv').exists():
                     continue
                 try:
-                    rows = label_okvis(name)
+                    write('okvis_native', name, label_okvis(name, budget=False))     # native gates only
+                    rows = label_okvis(name, budget=True)                            # main row: + drift budget
                 except ValueError as e:
                     print(e)
                     continue
