@@ -1,7 +1,7 @@
 """Recount of the saturation study from the per-query files, independent of evaluate.py (docs/synth_saturation.md,
 check 7).
 
-  recount.py [--world plane|h1|h2] [out.json]
+  recount.py [--world plane|h1|h2] [--quota 128|256|512] [out.json]
 
 Own pose errors from the stored answer and the query poses of OUT/world/queries_map.npz (position: 3-D distance to the
 true pose, whose z is 0; rotation: angle of R_est^T R_true, the true rotation a turn about z by the query heading), own
@@ -17,13 +17,18 @@ from pathlib import Path
 import numpy as np
 
 args = sys.argv[1:]
-world = 'plane'
-if args and args[0] == '--world':
-    world, args = args[1], args[2:]
-assert world in ('plane', 'h1', 'h2'), world
+world, quota = 'plane', 256
+while args and args[0] in ('--world', '--quota'):
+    if args[0] == '--world':
+        world = args[1]
+    else:
+        quota = int(args[1])
+    args = args[2:]
+assert world in ('plane', 'h1', 'h2') and quota in (128, 256, 512), (world, quota)
 B = Path(os.environ.get('SYNTH_OUT', '/home/leonard/git/ellipse-recog/data/work/demos/synth_saturation'))
-O = B if world == 'plane' else B / world
-Q = np.load(O / 'world' / 'queries_map.npz')
+WO = B if world == 'plane' else B / world                  # maps and query sets of the world
+O = WO if quota == 256 else WO / f'q{quota}'               # runs and cells of the quota (design quota 256: WO)
+Q = np.load(WO / 'world' / 'queries_map.npz')
 cen, yaw = Q['centre'], Q['yaw']
 assert len(yaw) == 500
 

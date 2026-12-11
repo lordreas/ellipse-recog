@@ -25,6 +25,7 @@ import world as W  # noqa: E402
 
 N_Q = W.N_QUERIES
 TITLE = {'plane': 'plane world (SE2)', 'h1': 'heights H1', 'h2': 'heights H2'}
+QT = '' if C.QUOTA == C.DESIGN_QUOTA else f', quota {C.QUOTA}'
 LINE_SIGMAS = (0.0, 0.2, 0.4, 0.6, 0.8, 1.0)
 VOTE_SIGMAS = (0.0, 0.3, 0.6, 0.9)
 
@@ -81,7 +82,7 @@ def cells_of(tag: str, extra: tuple = ()):
         crs = rows(cf)
         _, _, csc, cans = arrays(crs)
         ctrl_max = float(csc[cans].max()) if cans.any() else -np.inf
-        b = json.loads((C.map_dir(R).parent / 'build.json').read_text())
+        b = C.build_info(R)
         times = [r['t_engine'] for r in crs]
         for f in sorted(d.glob('s[0-9]*.jsonl')):
             rs = rows(f)
@@ -176,7 +177,7 @@ def figs(cells, maps, tag):
         ax.set_xscale('log')
         ax.set_xlabel('map size (landmarks)')
         ax.set_ylabel('landmark noise sigma (m)')
-        ax.set_title(f'Recall at 100% precision, {TITLE[C.WORLD]}')
+        ax.set_title(f'Recall at 100% precision, {TITLE[C.WORLD]}{QT}')
         cb = fig.colorbar(pc, ax=ax)
         cb.set_label('recall at 100% precision (%)')
         if line and drop:
@@ -196,7 +197,7 @@ def figs(cells, maps, tag):
     ax.set_ylim(0, 102)
     ax.set_xlabel('map size (landmarks)')
     ax.set_ylabel('recall at 100% precision (%)')
-    ax.set_title(f'Recall at 100% precision against map size, {TITLE[C.WORLD]}')
+    ax.set_title(f'Recall at 100% precision against map size, {TITLE[C.WORLD]}{QT}')
     ax.grid(alpha=0.3)
     ax.legend(fontsize=8)
     fig.tight_layout()
@@ -207,12 +208,12 @@ def figs(cells, maps, tag):
     ax.plot([m['landmarks'] for m in ms], [100 * m['table_share_of_selected'] for m in ms], '-o', color='#2a78d6', lw=2,
             ms=5, label='selected map triples kept in the table')
     ax.plot([m['landmarks'] for m in ms], [100 * m['subcells_at_quota_share'] for m in ms], '-s', color='#eb6834', lw=2,
-            ms=5, label='occupied sub-cells at the quota (256)')
+            ms=5, label=f'occupied sub-cells at the quota ({C.QUOTA})')
     ax.set_xscale('log')
     ax.set_ylim(0, 102)
     ax.set_xlabel('map size (landmarks)')
     ax.set_ylabel('share (%)')
-    ax.set_title(f'Quota table against map size, {TITLE[C.WORLD]}')
+    ax.set_title(f'Quota table against map size, {TITLE[C.WORLD]}{QT}')
     ax.grid(alpha=0.3)
     ax.legend(fontsize=8)
     fig.tight_layout()
@@ -237,7 +238,7 @@ def figs(cells, maps, tag):
     ax.set_yscale('log')
     ax.set_xlabel('map size (landmarks)')
     ax.set_ylabel('votes of the group (median, oracle)')
-    ax.set_title(f'Votes at the true pose and at the best wrong place, {TITLE[C.WORLD]}')
+    ax.set_title(f'Votes at the true pose and at the best wrong place, {TITLE[C.WORLD]}{QT}')
     ax.grid(alpha=0.3, which='both')
     ax.legend(handles=hs, fontsize=8, loc='upper left', bbox_to_anchor=(1.01, 1.0))
     fig.tight_layout()
@@ -315,15 +316,92 @@ def compare_figs():
     plt.close(fig)
 
 
+QCOL = {128: '#9ec5f0', 256: '#2a78d6', 512: '#0b2e6b'}
+
+
+def quota_figs():
+    """Figures of the quota ablation: per world recall at 100% precision against map size at sigma 0.3 and 0.6 m (one
+    line per quota); share of the selected map triples kept in the table against map size (one panel per world, one line
+    per quota); time per query (median of the method's call, sigma 0.3 m, exclusive lock) against map size (one panel per
+    world, one line per quota)."""
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    fd = C.BASE / 'figs'
+    fd.mkdir(parents=True, exist_ok=True)
+    for w in C.WORLDS:
+        fig, ax = plt.subplots(figsize=(7.0, 4.6))
+        for q in C.QUOTAS:
+            f = C.out_of(w, q) / 'cells.json'
+            if not f.exists():
+                continue
+            cl = json.loads(f.read_text())
+            for sg, ls in ((0.3, '-'), (0.6, '--')):
+                pts = sorted((c['landmarks'], c['recall100']) for c in cl if abs(c['sigma'] - sg) < 1e-9)
+                if pts:
+                    ax.plot([p[0] for p in pts], [p[1] for p in pts], ls, marker='o', color=QCOL[q], lw=2, ms=4,
+                            label=f'quota {q}, sigma {sg:.1f} m')
+        ax.set_xscale('log')
+        ax.set_ylim(0, 102)
+        ax.set_xlabel('map size (landmarks)')
+        ax.set_ylabel('recall at 100% precision (%)')
+        ax.set_title(f'Recall at 100% precision per quota, {TITLE[w]}')
+        ax.grid(alpha=0.3)
+        ax.legend(fontsize=8)
+        fig.tight_layout()
+        fig.savefig(fd / f'quota_recall_{w}.png', dpi=150)
+        plt.close(fig)
+    for name, ylab, title in (('share', 'selected map triples kept in the table (%)', 'Quota table against map size'),
+                              ('time', 'time per query, median (ms)', 'Time per query against map size')):
+        fig, axs = plt.subplots(1, 3, figsize=(13.0, 4.2), sharey=True)
+        for ax, w in zip(axs, C.WORLDS):
+            for q in C.QUOTAS:
+                pts = []
+                for d in sorted((C.out_of(w) / 'maps').glob(f"synth_{'' if w == 'plane' else w + '_'}s[0-9]*")):
+                    bf = d / ('build.json' if q == C.DESIGN_QUOTA else f'table_q{q}.json')
+                    if not bf.exists() or not (d / 'build.json').exists():
+                        continue
+                    b = json.loads((d / 'build.json').read_text())
+                    t = json.loads(bf.read_text())
+                    if name == 'share':
+                        pts.append((b['landmarks'], 100.0 * t['table_entries'] / b['selected']))
+                    else:
+                        tf = C.out_of(w) / 'timing' / f"R{b['R']}_q{q}.json"
+                        if tf.exists():
+                            pts.append((b['landmarks'], 1e3 * json.loads(tf.read_text())['backend_s_median']))
+                pts.sort()
+                if pts:
+                    ax.plot([p[0] for p in pts], [p[1] for p in pts], '-o', color=QCOL[q], lw=2, ms=4,
+                            label=f'quota {q}')
+            ax.set_xscale('log')
+            ax.set_xlabel('map size (landmarks)')
+            ax.set_title(TITLE[w])
+            ax.grid(alpha=0.3)
+        axs[0].set_ylabel(ylab)
+        if name == 'share':
+            axs[0].set_ylim(0, 102)
+        else:
+            axs[0].set_ylim(bottom=0)
+        axs[-1].legend(fontsize=8)
+        fig.suptitle(f'{title}, per quota')
+        fig.tight_layout()
+        fig.savefig(fd / f'quota_{name}.png', dpi=150)
+        plt.close(fig)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--tag', default='main')
     ap.add_argument('--extra', default='red', help='run tags for maps without a run of --tag (comma list)')
     ap.add_argument('--figs', action='store_true')
     ap.add_argument('--compare', action='store_true', help='only the two figures across the worlds')
+    ap.add_argument('--quota-figs', action='store_true', help='only the figures of the quota ablation')
     a = ap.parse_args()
     if a.compare:
         compare_figs()
+        return
+    if a.quota_figs:
+        quota_figs()
         return
     cells, maps = cells_of(a.tag, tuple(t for t in a.extra.split(',') if t) if a.tag == 'main' else ())
     sfx = '' if a.tag == 'main' else f'_{a.tag}'

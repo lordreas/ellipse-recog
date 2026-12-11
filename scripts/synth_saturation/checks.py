@@ -104,7 +104,7 @@ def query_triples_in_map(R: int) -> dict:
     kf = np.sort(key(full))
     ks = np.sort(key(sel)) if sel is not None else None
     tree = cKDTree(xm[:, :2])
-    Q = np.load(C.OUT / 'world' / 'queries_map.npz')
+    Q = np.load(C.WOUT / 'world' / 'queries_map.npz')
     share_full, share_sel, n_tri = [], [], []
     for k in range(len(Q['yaw'])):
         x = W.query_landmarks(Q, k, 0.0)
@@ -144,7 +144,7 @@ def cmd_zplane(a):
         out['maps'][R] = dict(answers=n, nan_answers=nan, est_z_abs_max=zest, group_z_abs_max=zv,
                               map_descriptor_dz_nonzero=b.get('z_dz_nonzero'), map_descriptor_nan=b.get('z_nan'),
                               map_landmark_z_nonzero=b.get('z_x_nonzero'))
-    Q = np.load(C.OUT / 'world' / 'queries_map.npz')
+    Q = np.load(C.WOUT / 'world' / 'queries_map.npz')
     out['query_z_nonzero'] = int(np.count_nonzero(Q['x'][:, 2]))
     out['query_nan'] = int(np.count_nonzero(~np.isfinite(Q['x'])) + np.count_nonzero(~np.isfinite(Q['e'])))
     C.write_json(C.OUT / 'checks' / 'zplane.json', out)
@@ -170,7 +170,7 @@ def zheights(a):
                               map_descriptor_dz_mismatch=b.get('z_dz_mismatch'),
                               map_descriptor_dz_nonzero=b.get('z_dz_nonzero'), map_landmark_z_nonzero=b.get('z_x_nonzero'))
     for kind in ('map', 'control'):
-        Q = np.load(C.OUT / 'world' / f'queries_{kind}.npz')
+        Q = np.load(C.WOUT / 'world' / f'queries_{kind}.npz')
         out[f'query_{kind}_nan'] = int(np.count_nonzero(~np.isfinite(Q['x'])) + np.count_nonzero(~np.isfinite(Q['e'])))
         out[f'query_{kind}_z_min'], out[f'query_{kind}_z_max'] = float(Q['x'][:, 2].min()), float(Q['x'][:, 2].max())
         out[f'query_{kind}_noise_axes'] = int(Q['e'].shape[1])

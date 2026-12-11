@@ -411,7 +411,7 @@ def cmd_select(a):
 
 def chance_value(a) -> float:
     """The median chance of the stock table of the smallest map (core.decision.chance_table), computed once."""
-    f = C.OUT / 'world' / 'chance_const.json'
+    f = C.WOUT / 'world' / 'chance_const.json'
     if f.exists():
         return float(json.loads(f.read_text())['p'])
     from ellipse_recog.core.decision import chance_table

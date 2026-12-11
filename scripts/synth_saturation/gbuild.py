@@ -564,6 +564,38 @@ def cmd_build(a):
     print(json.dumps(info), flush=True)
 
 
+def cmd_qtable(a):
+    """The table of the quota SYNTH_QUOTA for a built map: passes 3 and 4 on the selection of the map (select.npz), with
+    the grid origin and key width of the design table (they depend only on the selected triples); the layout file
+    ``...layout-subq<Q>e-...`` next to the map's engine cache and the table statistics in table_q<Q>.json."""
+    from ellipse_recog.gpu.layout_cache import _source
+    if C.QUOTA == C.DESIGN_QUOTA:
+        raise ValueError('qtable is for a quota other than the design quota (build makes that table)')
+    wd = C.map_dir(a.R, a.kind)
+    info_f = wd.parent / f'table_q{C.QUOTA}.json'
+    if info_f.exists():
+        print(f'{info_f} exists')
+        return
+    torch.set_num_threads(1)
+    L = B.layout_of(a.R)
+    ecfg, _ = B._ecfg()
+    st = dict(np.load(wd.parent / 'select.npz'))
+    with np.load(C.layout_file(wd, C.DESIGN_QUOTA)) as z:
+        lo, bits = torch.as_tensor(z['lo'], device=DEV), int(z['bits'])
+    t0 = time.perf_counter()
+    sel = Selected(L, st, a.workers)
+    gk, gn = subcell_counts(sel, lo, bits, ecfg.hash_radius, log=lambda s: print(s, flush=True))
+    t1 = time.perf_counter()
+    path = C.layout_file(wd)
+    write_layout(sel, path, lo, bits, gk, gn, ecfg.hash_radius, json.dumps(_source(C.cache_path(wd))), C.OUT / 'tmp',
+                 orig='row', log=lambda s: print(s, flush=True))
+    t2 = time.perf_counter()
+    info = dict(R=a.R, quota=C.QUOTA, **B.layout_stats(path), pass3_s=t1 - t0, pass4_s=t2 - t1, table_s=t2 - t0,
+                world=C.WORLD, workers=a.workers)
+    C.write_json(info_f, info)
+    print(json.dumps(info), flush=True)
+
+
 def cmd_stats(a):
     """Passes 1 to 3: map triples, selected, table entries, share kept, sub-cells, share at the quota (no files)."""
     out_f = C.OUT / 'stats' / f'stats_R{a.R}.json'
@@ -620,7 +652,7 @@ def cmd_compare(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['build', 'stats', 'compare'])
+    ap.add_argument('cmd', choices=['build', 'stats', 'compare', 'qtable'])
     ap.add_argument('--R', type=int, required=True)
     ap.add_argument('--kind', default='s')
     ap.add_argument('--workers', type=int, default=4)

@@ -28,7 +28,7 @@ sys.path.insert(0, str(HERE))
 import common as C  # noqa: E402
 import world as W  # noqa: E402
 
-QFILES = dict(map=C.OUT / 'world' / 'queries_map.npz', control=C.OUT / 'world' / 'queries_control.npz')
+QFILES = dict(map=C.WOUT / 'world' / 'queries_map.npz', control=C.WOUT / 'world' / 'queries_control.npz')
 CONTROL_SIGMA = 0.1
 STATS = ('tuples', 'probes', 'candidates', 'fits', 'groups', 'members', 'repeated')
 
@@ -203,7 +203,7 @@ def plan(R: int, kind: str = 's') -> dict:
     and 0.5 GB of load scratch. f32 when it fits (shared lock up to SHARED_GPU, else the exclusive lock up to BIG_GPU),
     else x8. Host need: the plane world's measured load peak of the same map plus 0.5 GB, else 190 bytes per landmark
     plus 4 GB; above 10 GB the exclusive lock (at most 28 GB)."""
-    b = json.loads((C.map_dir(R, kind).parent / 'build.json').read_text())
+    b = C.build_info(R, kind)
     pf = C.BASE / 'runs' / 'main' / f's{R:03d}' / 'load.json'
     pb = C.BASE / 'maps' / f'synth_s{R:03d}' / 'build.json'
     if pf.exists() and pb.exists():
