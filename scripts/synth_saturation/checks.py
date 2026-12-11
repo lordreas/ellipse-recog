@@ -59,8 +59,42 @@ def cmd_zero(a):
                oracle_votes_over_triples_median=float(np.median(ov / np.maximum(tu, 1))),
                oracle_votes_min=int(ov.min()), oracle_rank_max=int(max(x['oracle_rank'] for x in r)),
                not_found=[dict(q=x['q'], te=x['te'], re=x['re'], score=x['score']) for x, f in zip(r, found) if not f])
+    out.update(query_triples_in_map(a.R))
     C.write_json(C.OUT / 'checks' / f'zero_R{a.R}.json', out)
     print(json.dumps(out))
+
+
+def query_triples_in_map(R: int) -> dict:
+    """Oracle diagnosis of check 1: the query triples of the query rule (core.tuples.query_pool: the map rule on the
+    query landmarks, largest span first, at most query_cap) at zero noise, found among the map triples before and after
+    the selection (ids by position through the true pose)."""
+    from scipy.spatial import cKDTree
+    from ellipse_recog.core.tuples import map_tuples, query_pool
+    from ellipse_recog.methods.ours_engine import engine_cache_path  # noqa: F401
+    ecfg, _ = C.ecfg_sel()
+    xm = np.load(C.map_dir(R) / 'landmarks.npz')['xyz']
+    full, _ = map_tuples(xm, None, ecfg)
+    sel = np.load(C.cache_path(C.map_dir(R, 'stock')))['tuples'] if C.cache_path(C.map_dir(R, 'stock')).exists() else None
+    B = np.int64(len(xm))
+    key = lambda t: (lambda s: (s[:, 0] * B + s[:, 1]) * B + s[:, 2])(np.sort(np.asarray(t, np.int64), axis=1))  # noqa
+    kf = np.sort(key(full))
+    ks = np.sort(key(sel)) if sel is not None else None
+    tree = cKDTree(xm[:, :2])
+    Q = np.load(C.OUT / 'world' / 'queries_map.npz')
+    share_full, share_sel, n_tri = [], [], []
+    for k in range(len(Q['yaw'])):
+        x = W.query_landmarks(Q, k, 0.0)
+        T = W.truth(Q, k)
+        d, ids = tree.query((x @ T[:3, :3].T + T[:3, 3])[:, :2])
+        assert d.max() < 1e-6
+        qp = query_pool(x, ecfg)
+        qk = key(ids[qp])
+        n_tri.append(len(qp))
+        share_full.append(np.isin(qk, kf).mean())
+        if ks is not None:
+            share_sel.append(np.isin(qk, ks).mean())
+    return dict(query_pool_median=float(np.median(n_tri)), query_triples_in_map_median=float(np.median(share_full)),
+                query_triples_in_selected_median=float(np.median(share_sel)) if share_sel else None)
 
 
 def cmd_zplane(a):
