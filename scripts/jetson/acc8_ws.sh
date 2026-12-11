@@ -43,6 +43,7 @@ rows_of() {   # row name | chain_bench arguments
             for f in x8 f32; do
                 [ $f = f32 ] && [ "$st" != own ] && [ "$st" != 100 ] && continue
                 for k in 128 256 512; do
+                    [ "$st" = 1000 ] && [ $k = 512 ] && continue      # no table of 512 at 1,000 km (section 15)
                     sfx=""; [ $k != 256 ] && sfx="_q$k"
                     echo "b6_${qs}q_${st}_gpuh_${f}${sfx}|ours --set b6_${qs}q --step $st --form $f --quota $k"
                 done
@@ -97,8 +98,8 @@ if [ "${1:-}" = --pre ]; then  # shared lock, 20 queries, one run each: quota ta
     exit 0
 fi
 for w in ${*:-kitti nclt mulran sejong n0526a n0526b}; do
-    echo "$(date '+%F %T') window $w: waiting for an idle processor (at most 30 min), then the exclusive lock" >> "$LOG"
-    wait_idle 1800 || echo "$(date '+%F %T') window $w: processor not idle after 30 min" >> "$LOG"
+    # the exclusive lock first (it stops new pieces of the jobs under the shared lock), then the idle wait of each row
+    echo "$(date '+%F %T') window $w: waiting for the exclusive lock" >> "$LOG"
     "$MAIN/scripts/tools/gpu_lock.sh" exclusive bash "$HERE/scripts/jetson/acc8_ws.sh" --inner "$w"
 done
 echo ACC8_DONE

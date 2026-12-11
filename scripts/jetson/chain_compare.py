@@ -322,12 +322,52 @@ def acc8(tag='acc8'):
     print('\n'.join(L))
 
 
+def quota_rows():
+    """Timing rows of the quota ablation (tag quota): answers against the answer rows of the same (set, step, quota) in
+    data/work/demos/quota/eval.json (1,000 queries; stored or this study), stages, memory, idle checks."""
+    ev = json.loads((WORK / 'demos' / 'quota' / 'eval.json').read_text())
+    ref = {(e['qset'], e['step'], e['quota']): WORK.parent.parent / e['file'] for e in ev}
+    out, d = {}, CH / 'quota'
+    for f in sorted(d.glob('*.jsonl')):
+        meta = json.loads(f.with_suffix('.meta.json').read_text())
+        qs = meta['set'].split('_')[1].rstrip('q')
+        q = int(meta.get('quota') or 256)
+        y = rows(ref[(qs, meta['step'], q)]) if (qs, meta['step'], q) in ref else []
+        same = same_answers(rows(f), y, CB.FIELDS) if y else {}
+        g = meta.get('gpu_after_load') or {}
+        out[f.stem] = dict(qset=qs, step=meta['step'], quota=q, form=meta['form'], ms=meta.get('ms'), same=same,
+                           reference=str(ref.get((qs, meta['step'], q), '')), map_gpu_gb=meta.get('map_gpu_gb'),
+                           cupy_gb=g.get('cupy_total_gb'), load_s=meta.get('load_s'), repeats=meta.get('repeats'),
+                           landmarks_equal_stored=meta.get('landmarks_equal_stored'),
+                           idle=idle(f.with_suffix('.check.txt')), idle_during=idle_during(f.with_suffix('.vmstat.txt')))
+    (CH / 'quota_summary.json').write_text(json.dumps(out, indent=1, default=str))
+    L = ['| set | step | quota | form | front-end | lookup | engine | total | map GPU GB (+ CuPy) | load s | equal | idle % before / during |',
+         '|---|---|---|---|---|---|---|---|---|---|---|---|']
+    for n, e in sorted(out.items(), key=lambda kv: (kv[1]['qset'], STEP_ORDER.get(kv[1]['step'], 9), kv[1]['form'],
+                                                      kv[1]['quota'])):
+        m = e['ms'] or {}
+        L.append(f'| {e["qset"]} | {e["step"]} | {e["quota"]} | {e["form"]} | {fmt(m.get("frontend"))} | '
+                 f'{fmt(m.get("lookup"))} | {fmt(m.get("engine_total"))} | {fmt(m.get("total"))} | '
+                 f'{e["map_gpu_gb"] or 0:.2f} (+{e["cupy_gb"] or 0:.2f}) | {e["load_s"] or 0:.1f} | '
+                 f'{e["same"].get("equal", "-")} of {e["same"].get("compared", "-")} | '
+                 f'{e["idle"].get("id", float("nan")):.0f} / {(e["idle_during"] or {}).get("id", float("nan")):.0f} |')
+    (CH / 'tables_quota.md').write_text('\n'.join(L) + '\n')
+    print('\n'.join(L))
+
+
+STEP_ORDER = {'own': 0, '100': 1, '300': 2, '1000': 3}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--acc8', action='store_true', help='the x8 accumulation timing (tag acc8)')
+    ap.add_argument('--quota', action='store_true', help='the timing rows of the quota ablation (tag quota)')
     ap.add_argument('--tag', default='jetson')
     ap.add_argument('--ws-check', action='store_true', help='the workstation reference rows against the stored rows')
     a = ap.parse_args()
+    if a.quota:
+        quota_rows()
+        return
     if a.acc8:
         acc8(a.tag if a.tag != 'jetson' else 'acc8')
         return

@@ -353,8 +353,9 @@ def cmd_table(a):
                 lay = layout_path(engine_cache_path(LINK / stored_dir(qs, st).parent.name / 'map', ecfg, sel),
                                   ecfg.hash_radius, f'subq{q}e')
                 if lay.exists():
-                    e['kept'] = int(np.load(lay)['M'])
-                    e['triples_map'] = (meta.get('map') or {}).get('triples')
+                    zl = np.load(lay)
+                    e['kept'] = int(zl['M'])
+                    e['triples_map'] = int(zl['M_full'])                       # all map triples (before the quota)
                 if src == 'this study' and stored:                    # the same queries in the stored rows
                     y = {r['frame']: r for r in map(json.loads, stored[0].read_text().splitlines())}
                     e['equal_stored'] = sum(all(r.get(k) == y[r['frame']].get(k) for k in FIELDS if k in y[r['frame']])
@@ -374,6 +375,27 @@ def cmd_table(a):
                 out.append(e)
                 print(json.dumps(e), flush=True)
     (QROOT / 'eval.json').write_text(json.dumps(out, indent=1))
+    L = ['| set | step | quota | found / near / wrong / distractor (rule A) | out-of-map answers | entries kept (share of '
+         'the map triples) | candidates per query (median) | right entries read, ORACLE: share (median read / in the '
+         'map) | source |', '|---|---|---|---|---|---|---|---|---|']
+    for e in out:
+        x = e['step'].startswith('x')
+        res = '-' if x or 'found' not in e else f"{e['found']} / {e['near']} / {e['wrong']} / {e['distractor']}"
+        oom = str(e.get('answers', '-')) if x else '-'
+        kept = '-'
+        if e.get('kept'):
+            kept = f"{e['kept'] / 1e6:.1f} M" + (f" ({100 * e['kept'] / e['triples_map']:.0f}%)" if e.get('triples_map')
+                                                 else '')
+        dg = e.get('diag')
+        dcell = f"{dg['share_read']:.3f} ({dg['right_read_med']:.0f} / {dg['right_map_med']:.0f})" if dg else '-'
+        src = 'stored'
+        if e['source'] != 'stored':
+            src = 'this study' + (f", {e['equal_stored']} of 1,000 equal to the stored read-cap row"
+                                  if 'equal_stored' in e else '')
+        L.append(f"| {e['qset']} | {e['step']} | {e['quota']} | {res} | {oom} | {kept} | {e['cand_med'] / 1e6:.2f} M | "
+                 f"{dcell} | {src} |")
+    (QROOT / 'table_answers.md').write_text('\n'.join(L) + '\n')
+    print('\n'.join(L))
 
 
 def cmd_run(a):

@@ -40,7 +40,9 @@ case ${1:?phase} in
         # n0526 1,000 km: quota 128 only (the table of 128 derived from the stored table of 256, quota.py derive; the
         # table of 512 needs the engine caches of the plan's parts, which are not on disk)
         group "run --qset n0526 --step 1000 --quota 128" ;;
-    diag-shared)   # own, 100 and 300 km (quota 512 at 300 km: exclusive)
+    diag-one)      # diag-one <qset> <step> <quota> (shared lock)
+        job shared diag --qset "$2" --step "$3" --quota "$4" ;;
+    diag-shared)   # own, 100 and 300 km
         for q in k13 n0526; do
             for st in own 100; do for k in 128 512; do job shared diag --qset $q --step $st --quota $k; done; done
             job shared diag --qset $q --step 300 --quota 128
