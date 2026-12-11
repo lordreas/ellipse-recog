@@ -36,7 +36,7 @@ MIN_KF = 2             # rows kept in snaps.npz: observed by at least this many 
 
 
 def out_dir(seq: str, mode: str | None = None) -> Path:
-    mode = mode or C.STATE
+    mode = mode or C.state_of(seq)
     return C.LAM / 'prep' / seq / mode
 
 

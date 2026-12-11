@@ -84,7 +84,7 @@ def run_ready(seq: str, mode: str | None = None) -> bool:
 @lru_cache(maxsize=16)
 def run(seq: str, mode: str | None = None) -> dict:
     """Keyframes of a run with their causal poses, the selected keyframes and the truth (evaluation only)."""
-    mode = mode or C.STATE
+    mode = mode or C.state_of(seq)
     d = P.out_dir(seq, mode)
     kf = dict(np.load(d / 'keyframes.npz'))
     traj = C.okvis_trajectory(seq, mode)
