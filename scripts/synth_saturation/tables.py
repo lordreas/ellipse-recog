@@ -1,0 +1,150 @@
+"""Markdown tables of docs/synth_saturation.md from the outputs (cells.json, maps.json, build.json, stats, checks).
+
+  tables.py [maps|recall|counts|heights|stats|reduced|all]
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import common as C  # noqa: E402
+
+NAMES = {'plane': 'plane world', 'h1': 'heights H1', 'h2': 'heights H2'}
+
+
+def load(p: Path):
+    return json.loads(p.read_text()) if p.exists() else None
+
+
+def n_short(n: int) -> str:
+    if n >= 1e9:
+        return f'{n / 1e9:.2f} G'
+    if n >= 1e6:
+        return f'{n / 1e6:.3g} M'
+    if n >= 1e3:
+        return f'{n / 1e3:.3g} k'
+    return str(n)
+
+
+def maps_table(world: str) -> str:
+    o = C.out_of(world)
+    maps = {m['R']: m for m in (load(o / 'maps.json') or [])}
+    pre = '' if world == 'plane' else f'{world}_'
+    rows = ['| landmarks | area (km2) | map triples | after selection (K) | table entries | kept of selected | '
+            'sub-cells (at quota) | build (s) | table form | GPU map (GB) | host peak (GB) | engine (ms) |',
+            '|---|---|---|---|---|---|---|---|---|---|---|---|']
+    for f in sorted((o / 'maps').glob(f'synth_{pre}s[0-9]*/build.json'), key=lambda p: json.loads(p.read_text())['R']):
+        b = json.loads(f.read_text())
+        m = maps.get(b['R'], {})
+        form = ', '.join(m.get('form', [])) if m else '-'
+        if m.get('path') == 'reduced':
+            form += ' (reduced set)'
+        gpu = f"{m['gpu_map_gb']:.2f}" if m.get('gpu_map_gb') is not None else '-'
+        host = f"{m['host_rss_after_load_gb']:.2f}" if m.get('host_rss_after_load_gb') is not None else '-'
+        eng = f"{m['engine_ms_median']:.1f}" if m.get('engine_ms_median') is not None else '-'
+        rows.append(f"| {b['landmarks']:,} | {b['area_km2']:,.2f} | {b['map_triples']:,} | {b['selected']:,} "
+                    f"({b['select_cap']:,}) | {b['table_entries']:,} | {100 * b['table_entries'] / b['selected']:.1f}% | "
+                    f"{b['subcells']:,} ({100 * b['subcells_at_quota_share']:.1f}%) | {b['build_s']:,.0f} | {form} | "
+                    f"{gpu} | {host} | {eng} |")
+    return '\n'.join(rows)
+
+
+def recall_table(world: str, step: float = 0.05) -> str:
+    cells = load(C.out_of(world) / 'cells.json') or []
+    Rs = sorted({c['R'] for c in cells})
+    lm = {c['R']: c['landmarks'] for c in cells}
+    sig = sorted({round(c['sigma'], 3) for c in cells})
+    sig = [s for s in sig if abs(round(s / step) * step - s) < 1e-9]
+    by = {(c['R'], round(c['sigma'], 3)): c for c in cells}
+    rows = ['| sigma (m) | ' + ' | '.join(n_short(lm[R]) for R in Rs) + ' |', '|---|' + '---|' * len(Rs)]
+    for s in sig:
+        rows.append(f'| {s:.2f} | ' + ' | '.join(str(by[(R, s)]['found100']) if (R, s) in by else '' for R in Rs) + ' |')
+    return '\n'.join(rows)
+
+
+def counts_table(world: str) -> str:
+    cells = load(C.out_of(world) / 'cells.json') or []
+    by = {(c['R'], round(c['sigma'], 3)): c for c in cells}
+    Rs = sorted({c['R'] for c in cells})
+    rows = ['| landmarks | sigma 0: found / near / wrong | sigma 0.5 | sigma 1.0 | largest control score |',
+            '|---|---|---|---|---|']
+    for R in Rs:
+        f = lambda s: (lambda c: f"{c['found']} / {c['near']} / {c['wrong']}" if c else '')(by.get((R, s)))  # noqa
+        c0 = by.get((R, 0.0))
+        rows.append(f"| {c0['landmarks']:,} | {f(0.0)} | {f(0.5)} | {f(1.0)} | {c0['control_score_max']:.2f} |")
+    return '\n'.join(rows)
+
+
+def heights_table() -> str:
+    d = load(C.BASE / 'checks' / 'real_heights.json')
+    rows = ['| map | landmarks | z std (m) | dz std, 8 nearest in x, y (m) | median abs dz (m) | dz std, 8 nearest in 3-D '
+            '(m) | median abs dz (m) | map triples (table input) | occupied sub-cells | sub-cells per 1,000 triples |',
+            '|---|---|---|---|---|---|---|---|---|---|']
+    for name, r in d['real'].items():
+        t = r.get('table_selected_triples', {})
+        rows.append(f"| {name} | {r['landmarks']:,} | {r['z_std']:.2f} | {r['2d']['dz_std']:.2f} | "
+                    f"{r['2d']['dz_abs_median']:.2f} | {r['3d']['dz_std']:.2f} | {r['3d']['dz_abs_median']:.2f} | "
+                    f"{t.get('triples', 0):,} | {t.get('subcells', 0):,} | {1000 * t.get('subcells', 0) / max(t.get('triples', 1), 1):.0f} |")
+    for w, r in d['synthetic'].items():
+        pre = '' if w == 'plane' else f'{w}_'
+        for R in (28, 42):                                  # built maps of a size near the real maps (selected triples)
+            b = load(C.out_of(w) / 'maps' / f'synth_{pre}s{R:03d}' / 'build.json')
+            if b is None:
+                continue
+            dz = r if R == r['R_dz'] else None
+            rows.append(f"| {NAMES[w]}, map R {R} | {b['landmarks']:,} | "
+                        + (f"{r['z_std']:.2f} | {r['2d']['dz_std']:.2f} | {r['2d']['dz_abs_median']:.2f} | "
+                           f"{r['3d']['dz_std']:.2f} | {r['3d']['dz_abs_median']:.2f}" if dz else ' | '.join(['-'] * 5)) +
+                        f" | {b['selected']:,} | {b['subcells']:,} | {1000 * b['subcells'] / b['selected']:.0f} |")
+    return '\n'.join(rows)
+
+
+def stats_table() -> str:
+    rows = ['| world | landmarks | map triples | selected | table entries | kept of selected | sub-cells | at quota | from |',
+            '|---|---|---|---|---|---|---|---|---|']
+    sys.path.insert(0, str(HERE))
+    import evaluate as E
+    for w in C.WORLDS:
+        for p in E.table_points(w):
+            rows.append(f"| {NAMES[w]} | {p['landmarks']:,} | {p['map_triples']:,} | {p['selected']:,} | "
+                        f"{p['table_entries']:,} | {100 * p['table_entries'] / p['selected']:.1f}% | {p['subcells']:,} | "
+                        f"{100 * p['subcells_at_quota_share']:.1f}% | {p['source']} |")
+    return '\n'.join(rows)
+
+
+def reduced_table() -> str:
+    rows = ['| map (landmarks) | cell | iterations | landmarks of the last set | of which table entries | tiles | '
+            'largest rho (m) |', '|---|---|---|---|---|---|---|']
+    for d in sorted((C.BASE / 'runs' / 'red').glob('s[0-9]*')):
+        for f in sorted(d.glob('*.cover.json')):
+            c = json.loads(f.read_text())
+            it = c['iterations']
+            rows.append(f"| R {c['R']} | {c['kind']} {c['sigma']:.2f} | {len(it)} | {it[-1]['landmarks']:,} | "
+                        f"{it[-1]['table_landmarks']:,} | {it[-1]['tiles']:,} | {c['rho_max']:.1f} |")
+    return '\n'.join(rows)
+
+
+def main():
+    what = sys.argv[1] if len(sys.argv) > 1 else 'all'
+    if what in ('maps', 'all'):
+        for w in C.WORLDS:
+            print(f'\n### maps, {NAMES[w]}\n\n' + maps_table(w))
+    if what in ('recall', 'all'):
+        for w in C.WORLDS:
+            print(f'\n### recall, {NAMES[w]}\n\n' + recall_table(w))
+    if what in ('counts', 'all'):
+        for w in C.WORLDS:
+            print(f'\n### counts, {NAMES[w]}\n\n' + counts_table(w))
+    if what in ('heights', 'all'):
+        print('\n### heights\n\n' + heights_table())
+    if what in ('stats', 'all'):
+        print('\n### table statistics\n\n' + stats_table())
+    if what in ('reduced', 'all'):
+        print('\n### reduced set\n\n' + reduced_table())
+
+
+if __name__ == '__main__':
+    main()

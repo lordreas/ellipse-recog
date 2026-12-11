@@ -123,8 +123,11 @@ class World:
         i, j = tile_ij(keys)
         pts = self.pool.map(_tile, [(self.L.seed, int(a), int(b), self.L.height) for a, b in zip(i, j)], chunksize=256)
         ids = [self.L.tile_off[b + self.R, a + self.R] + np.arange(len(p), dtype=np.int64) for a, b, p in zip(i, j, pts)]
-        return (np.concatenate(ids) if ids else np.zeros(0, np.int64),
-                np.concatenate(pts) if pts else np.zeros((0, 3)))
+        if not ids:
+            return np.zeros(0, np.int64), np.zeros((0, 3))
+        ids, pts = np.concatenate(ids), np.concatenate(pts)
+        o = np.argsort(ids, kind='stable')                             # id order (tiles are not in id order)
+        return ids[o], pts[o]
 
     def id_xyz(self, ids: np.ndarray) -> np.ndarray:
         """Positions of the landmarks ``ids`` (sorted unique)."""

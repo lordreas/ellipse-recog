@@ -110,7 +110,7 @@ class Counter:
 
     def add(self, keys: torch.Tensor):
         u, n = torch.unique(keys, return_counts=True)
-        self.buf.append((u, n))
+        self.buf.append((u.clone(), n.clone()))          # unique's outputs keep the storage of the whole input
         self.size += len(u)
         if self.size > (1 << 25):
             self.flush()
