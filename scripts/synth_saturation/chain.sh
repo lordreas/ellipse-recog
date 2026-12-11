@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Saturation study (docs/synth_saturation.md): every step in order, resumable (a step whose output exists is skipped).
+#   scripts/synth_saturation/chain.sh [stage ...]     stages: prep checks pilot build runs eval (default: all)
+# Every Python job runs under the 10 GB memory limit, every GPU job under the shared GPU lock.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+export WORK_ROOT=/home/leonard/git/ellipse-recog/data/work BOREAS_ROOT=/home/leonard/git/ellipse-recog/data/boreas
+export OMP_NUM_THREADS=1
+MEM=/home/leonard/git/ellipse-recog/scripts/tools/mem_run.sh
+GPU="/home/leonard/git/ellipse-recog/scripts/tools/gpu_lock.sh shared"
+PY="env -u PYTHONPATH uv run python"
+S=scripts/synth_saturation
+RS="9 13 19 28 42 61 90 132 194 285 418 613 900"          # world.R_LIST
+PILOT_RS="9 61 418"
+PILOT_SIGMAS=0,0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1.0
+# noise grid of the full run (fixed after the pilot; docs/synth_saturation.md section 2)
+SIGMAS=$(python3 -c "print(','.join(f'{0.025 * i:.3f}' for i in range(21)))")
+
+py()  { $MEM 10 $PY "$@"; }
+gpu() { $GPU $MEM 10 $PY "$@"; }
+
+build_map() {                     # select (processor) and table (GPU) of one map
+  py $S/build.py select --R "$1"
+  gpu $S/build.py table --R "$1"
+}
+
+run_map() {                       # resumable pieces of at most 55 minutes per GPU hold
+  local R=$1 tag=$2 sig=$3
+  for _ in 1 2 3 4; do
+    gpu $S/run.py map --R "$R" --sigmas "$sig" --control --tag "$tag" --stop-min 55
+  done
+}
+
+stage_prep() {
+  py $S/build.py counts
+  py $S/run.py queries
+  build_map 9
+}
+
+stage_checks() {                  # checks 2 (smallest map and one map with the quota acting), 1, 4
+  for R in 9 42; do
+    build_map $R
+    py $S/build.py stock --R $R
+    gpu $S/run.py map --R $R --sigmas 0,0.1,0.3 --control --tag check
+    gpu $S/run.py map --R $R --kind stock --no-opts --sigmas 0,0.1,0.3 --control --tag check
+    py $S/checks.py identity --R $R --tag check
+  done
+  py $S/checks.py zero --R 9 --tag check
+  py $S/build.py nested --R 9 --R2 13
+  py $S/build.py nested --R 13 --R2 42
+}
+
+stage_pilot() {
+  for R in $PILOT_RS; do build_map $R; run_map $R pilot $PILOT_SIGMAS; done
+  py $S/evaluate.py --tag pilot
+}
+
+stage_build() {
+  for R in $RS; do build_map $R; done
+}
+
+stage_runs() {
+  for R in $RS; do run_map $R main "$SIGMAS"; done
+}
+
+stage_eval() {
+  py $S/checks.py zero --R 9 --tag main
+  py $S/checks.py zplane --tag main
+  py $S/checks.py control --tag main
+  py $S/evaluate.py --tag main --figs
+}
+
+stages=("$@")
+[ ${#stages[@]} -eq 0 ] && stages=(prep checks pilot build runs eval)
+for st in "${stages[@]}"; do
+  echo "=== stage $st $(date '+%F %T')"
+  "stage_$st"
+done
+echo "=== done $(date '+%F %T')"

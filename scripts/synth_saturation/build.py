@@ -483,6 +483,7 @@ def main():
     ap.add_argument('--R2', type=int, default=13)
     ap.add_argument('--workers', type=int, default=9)
     a = ap.parse_args()
+    os.environ.setdefault('WORK_ROOT', str(C.MAIN / 'data' / 'work'))
     globals()[f'cmd_{a.cmd}'](a)
 
 

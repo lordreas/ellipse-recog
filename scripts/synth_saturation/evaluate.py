@@ -1,0 +1,237 @@
+"""Tables and figures of the saturation study (docs/synth_saturation.md).
+
+  evaluate.py --tag main [--figs]
+
+Count form: found = answer within 2 m and 5 deg of the true pose; wrong = beyond 15 m; near = between. Score = the
+test-2 score of the picked candidate. Recall at 100% precision of a cell (map, sigma): the score is swept from the top
+over the 500 answers of the cell and the 500 control answers of that map (every control answer is a false answer); the
+found answers before the first score group that holds a wrong or control answer count (scripts/lidar_benchmarks/
+u_test_eval.py r100: a group = the answers at one score), divided by 500. Output: OUT/cells_<tag>.json,
+OUT/maps_<tag>.json (tag main: cells.json, maps.json), figures in OUT/figs/ (--figs).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import common as C  # noqa: E402
+import world as W  # noqa: E402
+
+N_Q = W.N_QUERIES
+LINE_SIGMAS = (0.0, 0.1, 0.2, 0.3, 0.4, 0.5)
+VOTE_SIGMAS = (0.0, 0.1, 0.2, 0.3)
+
+
+def rows(path: Path) -> list[dict]:
+    return [json.loads(s) for s in path.read_text().splitlines()]
+
+
+def r100_count(right, false, sc):
+    """Found answers before the first score group with a false answer (u_test_eval.r100, as a count)."""
+    o = np.argsort(-sc, kind='stable')
+    sc, right, false = sc[o], right[o], false[o]
+    tp, i = 0, 0
+    while i < len(sc) and np.isfinite(sc[i]):
+        j = i
+        while j < len(sc) and sc[j] == sc[i]:
+            j += 1
+        if false[i:j].any():
+            break
+        tp += int(right[i:j].sum())
+        i = j
+    return tp
+
+
+def arrays(rs):
+    te = np.array([np.inf if r['te'] is None else r['te'] for r in rs])
+    re = np.array([np.inf if r['re'] is None else r['re'] for r in rs])
+    sc = np.array([-np.inf if r['score'] is None else r['score'] for r in rs])
+    ans = np.isfinite(te)
+    return te, re, sc, ans
+
+
+def med(v):
+    v = np.asarray(v, float)
+    return float(np.median(v)) if len(v) else None
+
+
+def cells_of(tag: str):
+    root = C.OUT / 'runs' / tag
+    cells, maps = [], []
+    for d in sorted(root.glob('s[0-9]*')):
+        R = int(d.name[1:])
+        cf = d / 'control.jsonl'
+        if not cf.exists():
+            continue
+        crs = rows(cf)
+        _, _, csc, cans = arrays(crs)
+        ctrl_max = float(csc[cans].max()) if cans.any() else -np.inf
+        b = json.loads((C.map_dir(R).parent / 'build.json').read_text())
+        times = [r['t_engine'] for r in crs]
+        for f in sorted(d.glob('s[0-9]*.jsonl')):
+            rs = rows(f)
+            assert len(rs) == N_Q, f
+            sigma = float(rs[0]['sigma'])
+            te, re, sc, ans = arrays(rs)
+            found = ans & (te <= 2.0) & (re <= 5.0)
+            wrong = ans & (te > 15.0)
+            near = ans & ~found & ~wrong
+            right = np.r_[found, np.zeros(len(crs), bool)]
+            false = np.r_[wrong, cans]
+            tp = r100_count(right, false, np.r_[sc, csc])
+            wmax = float(sc[wrong].max()) if wrong.any() else -np.inf
+            ov = [r['oracle_votes'] for r in rs]
+            orank = [r['oracle_rank'] for r in rs if r['oracle_rank'] >= 0]
+            cells.append(dict(
+                R=R, landmarks=b['landmarks'], sigma=sigma, recall100=100.0 * tp / N_Q, found100=tp,
+                found=int(found.sum()), near=int(near.sum()), wrong=int(wrong.sum()), answers=int(ans.sum()),
+                threshold=max(wmax, ctrl_max), wrong_score_max=wmax, control_score_max=ctrl_max,
+                score_found_median=med(sc[found]), lead_found_median=med([r['lead'] for r, f in zip(rs, found) if f]),
+                best_votes_median=med([r['best_votes'] or 0 for r in rs]),
+                candidates_median=med([r.get('candidates', 0) for r in rs]),
+                probes_median=med([r.get('probes', 0) for r in rs]),
+                oracle_votes_median=med(ov), oracle_far_votes_median=med([r['oracle_far_votes'] for r in rs]),
+                oracle_rank_median=med(orank), oracle_present=int(sum(v > 0 for v in ov)),
+                oracle_checked=int(sum(bool(r['oracle_checked']) for r in rs)),
+                engine_ms_median=1e3 * med([r['t_engine'] for r in rs])))
+            times += [r['t_engine'] for r in rs]
+        loads = json.loads((d / 'load.json').read_text())
+        loads = loads if isinstance(loads, list) else [loads]
+        gpu = max(x['gpu_after_load']['total_gb'] for x in loads)
+        maps.append(dict(R=R, landmarks=b['landmarks'], area_km2=b['area_km2'], map_triples=b['map_triples'],
+                         selected=b['selected'], select_cap=b['select_cap'], table_entries=b['table_entries'],
+                         table_share_of_selected=b['table_entries'] / b['selected'],
+                         table_share_of_map=b['table_entries'] / b['map_triples'], subcells=b['subcells'],
+                         subcells_at_quota=b['subcells_at_quota'], subcells_at_quota_share=b['subcells_at_quota_share'],
+                         build_s=b['build_s'], select_s=b['select_s'], table_s=b['table_s'],
+                         gpu_map_gb=gpu, gpu_torch_alloc_gb=max(x['gpu_after_load']['torch_alloc_gb'] for x in loads),
+                         gpu_cupy_gb=max(x['gpu_after_load'].get('cupy_used_gb', 0.0) for x in loads),
+                         host_rss_after_load_gb=max(x['rss_after_load'].get('VmHWM', 0.0) for x in loads),
+                         load_s=loads[-1]['load_s'], engine_ms_median=1e3 * med(times), queries_run=len(times)))
+    return cells, maps
+
+
+def table_text(cells, maps):
+    sig = sorted({c['sigma'] for c in cells})
+    Rs = sorted({c['R'] for c in cells})
+    by = {(c['R'], c['sigma']): c for c in cells}
+    lines = ['| sigma (m) | ' + ' | '.join(f"{next(m['landmarks'] for m in maps if m['R'] == R):,}" for R in Rs) + ' |',
+             '|---|' + '---|' * len(Rs)]
+    for s in sig:
+        lines.append(f'| {s:.3f} | ' + ' | '.join(f"{by[(R, s)]['found100']}" if (R, s) in by else '' for R in Rs)
+                     + ' |')
+    return '\n'.join(lines)
+
+
+def figs(cells, maps, tag):
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    from matplotlib import cm
+    fd = C.OUT / 'figs'
+    fd.mkdir(parents=True, exist_ok=True)
+    Rs = sorted({c['R'] for c in cells})
+    sig = sorted({c['sigma'] for c in cells})
+    N = np.array([next(m['landmarks'] for m in maps if m['R'] == R) for R in Rs], float)
+    by = {(c['R'], c['sigma']): c for c in cells}
+    Z = np.array([[by[(R, s)]['recall100'] if (R, s) in by else np.nan for R in Rs] for s in sig])
+    lx = np.log10(N)
+    xe = 10 ** np.r_[lx[0] - (lx[1] - lx[0]) / 2, (lx[1:] + lx[:-1]) / 2, lx[-1] + (lx[-1] - lx[-2]) / 2]
+    st = sig[1] - sig[0]
+    ye = np.r_[np.array(sig) - st / 2, sig[-1] + st / 2]
+    drop = [m for m in sorted(maps, key=lambda m: m['R']) if m['table_entries'] < m['selected']]
+    for name, line in (('saturation_heat.png', False), ('saturation_heat_line.png', True)):
+        fig, ax = plt.subplots(figsize=(7.0, 4.6))
+        pc = ax.pcolormesh(xe, ye, Z, cmap='Blues', vmin=0, vmax=100, shading='flat')
+        ax.set_xscale('log')
+        ax.set_xlabel('map size (landmarks)')
+        ax.set_ylabel('landmark noise sigma (m)')
+        ax.set_title('Recall at 100% precision (SE2, 500 queries per cell)')
+        cb = fig.colorbar(pc, ax=ax)
+        cb.set_label('recall at 100% precision (%)')
+        if line and drop:
+            ax.axvline(drop[0]['landmarks'], color='#eb6834', ls='--', lw=2,
+                       label=f"table first drops triples ({drop[0]['landmarks']:,} landmarks)")
+            ax.legend(loc='upper right', fontsize=8, framealpha=0.9)
+        fig.tight_layout()
+        fig.savefig(fd / name, dpi=150)
+        plt.close(fig)
+    colors = cm.Blues(np.linspace(0.35, 1.0, len(LINE_SIGMAS)))
+    fig, ax = plt.subplots(figsize=(7.0, 4.6))
+    for s, col in zip(LINE_SIGMAS, colors):
+        if not any(abs(s - x) < 1e-9 for x in sig):
+            continue
+        s0 = min(sig, key=lambda x: abs(x - s))
+        ax.plot(N, [by[(R, s0)]['recall100'] for R in Rs], '-o', color=col, lw=2, ms=5, label=f'sigma {s:.1f} m')
+    ax.set_xscale('log')
+    ax.set_ylim(0, 102)
+    ax.set_xlabel('map size (landmarks)')
+    ax.set_ylabel('recall at 100% precision (%)')
+    ax.set_title('Recall at 100% precision against map size')
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize=8)
+    fig.tight_layout()
+    fig.savefig(fd / 'saturation_lines.png', dpi=150)
+    plt.close(fig)
+    ms = sorted(maps, key=lambda m: m['R'])
+    fig, ax = plt.subplots(figsize=(7.0, 4.6))
+    ax.plot([m['landmarks'] for m in ms], [100 * m['table_share_of_selected'] for m in ms], '-o', color='#2a78d6', lw=2,
+            ms=5, label='selected map triples kept in the table')
+    ax.plot([m['landmarks'] for m in ms], [100 * m['subcells_at_quota_share'] for m in ms], '-s', color='#eb6834', lw=2,
+            ms=5, label='occupied sub-cells at the quota (256)')
+    ax.set_xscale('log')
+    ax.set_ylim(0, 102)
+    ax.set_xlabel('map size (landmarks)')
+    ax.set_ylabel('share (%)')
+    ax.set_title('Quota table against map size')
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize=8)
+    fig.tight_layout()
+    fig.savefig(fd / 'saturation_table.png', dpi=150)
+    plt.close(fig)
+    colors = cm.Blues(np.linspace(0.4, 1.0, len(VOTE_SIGMAS)))
+    fig, ax = plt.subplots(figsize=(7.0, 4.6))
+    for s, col in zip(VOTE_SIGMAS, colors):
+        if not any(abs(s - x) < 1e-9 for x in sig):
+            continue
+        s0 = min(sig, key=lambda x: abs(x - s))
+        ov = [max(by[(R, s0)]['oracle_votes_median'], 0.5) for R in Rs]
+        fv = [max(by[(R, s0)]['oracle_far_votes_median'], 0.5) for R in Rs]
+        ax.plot(N, ov, '-o', color=col, lw=2, ms=5, label=f'true pose, sigma {s:.1f} m')
+        ax.plot(N, fv, '--x', color=col, lw=2, ms=6, label=f'best beyond 15 m, sigma {s:.1f} m')
+    ax.set_xscale('log')
+    ax.set_yscale('log')
+    ax.set_xlabel('map size (landmarks)')
+    ax.set_ylabel('votes of the group (median, oracle)')
+    ax.set_title('Votes at the true pose and at the best wrong place')
+    ax.grid(alpha=0.3, which='both')
+    ax.legend(fontsize=7, ncol=2)
+    fig.tight_layout()
+    fig.savefig(fd / 'saturation_votes.png', dpi=150)
+    plt.close(fig)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--tag', default='main')
+    ap.add_argument('--figs', action='store_true')
+    a = ap.parse_args()
+    cells, maps = cells_of(a.tag)
+    sfx = '' if a.tag == 'main' else f'_{a.tag}'
+    C.write_json(C.OUT / f'cells{sfx}.json', cells)
+    C.write_json(C.OUT / f'maps{sfx}.json', maps)
+    print(table_text(cells, maps))
+    for m in maps:
+        print(json.dumps({k: (round(v, 4) if isinstance(v, float) else v) for k, v in m.items()}))
+    if a.figs:
+        figs(cells, maps, a.tag)
+
+
+if __name__ == '__main__':
+    main()
