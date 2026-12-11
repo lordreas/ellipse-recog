@@ -86,7 +86,10 @@ positives): 16.5% only.
   least 60 s older. The DBoW score floor 0.375 of `getFilteredDBoWResult` became a parameter (default unchanged).
 - **Drift budget** (lead's request after the first report files of the baseline existed; it removes answers that the
   real system rejects, so it can only help the baseline): `attemptLoopClosure` (`okvis_ceres/src/ViSlamBackend.cpp`,
-  about lines 2489-2612) accepts a verified candidate only when the implied jump fits the drift budget (relative
+  about lines 2489-2612) accepts a verified candidate only when the implied jump fits the drift budget, applied here
+  offline and unchanged (user, 2026-12-11: no change of the OKVIS drift budget): drift_percentage_heuristic 5.0 of
+  the stock outdoor configuration `config/tumvi/okvis2-outdoors.yaml` (the value `okvis_config.py` writes) and the
+  fixed constants of the code, no other value, no change of the OKVIS code (relative
   position error <= 5%/100 + 0.02 |sum of steps| / path + 0.08 / sqrt(steps), relative orientation error <= 0.0004 +
   0.004 / sqrt(steps) per step). Computed offline from the log (`evaluate.drift_budget`): VIO mode, every state is
   its own step; states = the old keyframe, the keyframes between, the new frame, at their causal estimates of the
