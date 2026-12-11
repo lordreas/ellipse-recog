@@ -38,7 +38,8 @@ CB = _load('chain_bench', HERE / 'chain_bench.py')
 WORK, CH, IN = CB.WORK, CB.CH, CB.IN
 B1 = ('b1_nclt', 'b1_kitti', 'b1_mulran')
 BIG = {('b2_k13', '100'): 'k13_100', ('b2_n0526', 'j100'): 'n0526_j100', ('b2_n0526', 'jm300'): 'n0526_jm300',
-       ('b2_n0526', 'tj1000'): 'n0526_tj1000'}
+       ('b2_n0526', 'tj1000'): 'n0526_tj1000', ('b5_n0526a', '100'): 'n0526_j100', ('b5_n0526a', '1000'): 'n0526_tj1000'}
+ACC = ('b4_sejong', 'b5_n0526a')                         # accumulation with x8 beside f32 (docs/runtime_cuda.md section 12)
 FORMS2 = ('none', 'x8', 'x16', 'f32')                  # block 2: small forms first (rule J4)
 CODE = ('src', 'configs', 'scripts/jetson')
 
@@ -66,7 +67,7 @@ def rel(p: Path) -> str:
 
 def cmd_copy(a):
     stages = {'base': set()}
-    for name in (*B1, 'b2_k13', 'b2_n0526'):
+    for name in (*B1, 'b2_k13', 'b2_n0526', *ACC):
         meta = json.loads((IN / f'{name}.json').read_text())
         stages['base'] |= {f'demos/jetson/chain/in/{name}.npz', f'demos/jetson/chain/in/{name}.json'}
         for key in meta['maps']:
@@ -96,6 +97,8 @@ def cmd_copy(a):
 def need_gb(row: str, fallback: dict) -> float:
     """Expected need on the board (GB): the workstation reference meta of the row, else ``fallback``."""
     f = CH / 'ws' / f'{row}.meta.json'
+    if not f.exists():
+        f = CH / 'acc8' / f'{row}.meta.json'              # the timed workstation rows of the accumulation with x8
     if f.exists():
         m = json.loads(f.read_text())
         g = m.get('gpu_after_run', m.get('gpu_after_load', {}))
@@ -211,9 +214,16 @@ def cmd_plan(a):
         b3.append(line(ns(off=o, acc=True), n * 4 * 0.15 + 60))
     b3.append(line(ns(sched=4, acc=True), n * 4 * 0.15 + 60))
     plans['b3'] = b3
+    acc = [line(ns(set='b4_sejong', form=f, acc=True), n * 4 * 0.12 + 60) for f in ('x8', 'f32')]
+    acc.append(line(ns(set='b4_sejong'), n * 4 * 0.06 + 60))
+    acc += [line(ns(set='b5_n0526a', step=st, form=f, acc=True), n * 4 * 0.15 + 90) for st in ('own', '100')
+            for f in ('x8', 'f32')]
+    plans['acc8'] = acc
+    plans['n0526_tj1000'] += [line(ns(set='b5_n0526a', step='1000', form=f, acc=True), n * 4 * 0.15 + 400)
+                              for f in ('x8', 'f32')]
     # all stages in one plan (when the board's disk holds every copy stage at once): blocks in the order of the brief
-    plans['all'] = [r for st in ('warm', 'b1', 'b2', 'n0526_j100', 'k13_100', 'n0526_jm300', 'n0526_tj1000', 'b3')
-                    for r in plans[st]]
+    plans['all'] = [r for st in ('warm', 'b1', 'b2', 'n0526_j100', 'k13_100', 'n0526_jm300', 'b3', 'acc8',
+                                 'n0526_tj1000') for r in plans[st]]
     for st, rows in plans.items():
         (CH / f'plan_{st}.tsv').write_text('\n'.join(rows) + '\n')
         est = sum(int(r.split('\t')[2]) for r in rows)
