@@ -659,8 +659,10 @@ read cap, measured 2026-12-08).
 
 - x8 costs 1.3 (KITTI), 2.2 (NCLT) and 2.7 ms (MulRan) more than f32 with accumulation, against 0.1-0.3 ms with a
   single scan (section 14.6 of docs/scale_lookup.md). The whole difference is the lookup stage (table 12.2: 2.9-4.4
-  ms against 1.7-2.3 ms): the accumulated query has about six times the probes, and with x8 every probe computes the
-  corner of its sub-cell and about four times as many pairs need the exact test.
+  ms against 1.7-2.3 ms). The accumulated query has several times the landmarks of a single scan (Sejong: median 990
+  against 218, docs/scale_robust.md 2c), so the lookup runs on several times the probes, and with x8 each probe pays
+  the costs of section 14.6 of docs/scale_lookup.md (the corner of the sub-cell, about four times as many exact tests).
+  Probe counts were not recorded in these rows.
 - Against BEVPlace++ in the same window: accumulation (A) x8 is faster on KITTI (11.3 against 16.7 ms) and slower on
   NCLT (15.9 against 13.6) and MulRan (14.6 against 13.2); with f32 it is faster on KITTI and MulRan (11.9 against
   13.2) and equal on NCLT (13.7 against 13.6). (B) x8 is faster than BEVPlace++ on KITTI and MulRan, slower on NCLT.
