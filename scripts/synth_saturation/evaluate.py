@@ -24,8 +24,8 @@ import common as C  # noqa: E402
 import world as W  # noqa: E402
 
 N_Q = W.N_QUERIES
-LINE_SIGMAS = (0.0, 0.1, 0.2, 0.3, 0.4, 0.5)
-VOTE_SIGMAS = (0.0, 0.1, 0.2, 0.3)
+LINE_SIGMAS = (0.0, 0.2, 0.4, 0.6, 0.8, 1.0)
+VOTE_SIGMAS = (0.0, 0.3, 0.6, 0.9)
 
 
 def rows(path: Path) -> list[dict]:

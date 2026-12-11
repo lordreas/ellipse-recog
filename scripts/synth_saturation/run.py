@@ -193,9 +193,25 @@ def cmd_map(a):
     C.write_json(lf, (old if isinstance(old, list) else [old]) + [load])
 
 
+def cmd_loadprobe(a):
+    """Memory of the method's map load on the probe folder of build.py probe (no query): host peak and GPU after load."""
+    import torch
+    from ellipse_recog.api import make_method
+    p = C.params()
+    m = make_method(p.pop('method'), p)
+    torch.zeros(1, device='cuda')
+    t0 = time.perf_counter()
+    m.load_map(C.map_dir(a.R, 'probe'))
+    torch.cuda.synchronize()
+    out = dict(R=a.R, landmarks=int(len(m.lmap.xyz)), load_s=time.perf_counter() - t0, gpu_after_load=gpu_mem(),
+               rss=rss_gb())
+    C.write_json(C.OUT / 'checks' / f'load_probe_R{a.R}.json', out)
+    print(json.dumps(out), flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['queries', 'map'])
+    ap.add_argument('cmd', choices=['queries', 'map', 'loadprobe'])
     ap.add_argument('--R', type=int, default=9)
     ap.add_argument('--kind', default='s', choices=['s', 'stock'])
     ap.add_argument('--sigmas', default='')

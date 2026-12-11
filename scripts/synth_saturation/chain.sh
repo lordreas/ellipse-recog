@@ -10,11 +10,13 @@ MEM=/home/leonard/git/ellipse-recog/scripts/tools/mem_run.sh
 GPU="/home/leonard/git/ellipse-recog/scripts/tools/gpu_lock.sh shared"
 PY="env -u PYTHONPATH uv run python"
 S=scripts/synth_saturation
-RS="9 13 19 28 42 61 90 132 194 285 418 613 900"          # world.R_LIST
+# world.R_LIST without 900: the map load of R 900 (101 M landmarks) does not fit the 10 GB limits (stage probe)
+RS="9 13 19 28 42 61 90 132 194 285 418 613"
 PILOT_RS="9 61 418"
 PILOT_SIGMAS=0,0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1.0
-# noise grid of the full run (fixed after the pilot; docs/synth_saturation.md section 2)
-SIGMAS=$(python3 -c "print(','.join(f'{0.025 * i:.3f}' for i in range(21)))")
+# noise grid of the full run, fixed after the pilot (docs/synth_saturation.md section 2): 0 to 1.0 m in steps of 0.05 m
+SIGMAS=$(python3 -c "print(','.join(f'{0.05 * i:.2f}' for i in range(21)))")
+OUT=/home/leonard/git/ellipse-recog/data/work/demos/synth_saturation
 
 py()  { $MEM 10 $PY "$@"; }
 gpu() { $GPU $MEM 10 $PY "$@"; }
@@ -63,6 +65,17 @@ stage_runs() {
   for R in $RS; do run_map $R main "$SIGMAS"; done
 }
 
+stage_probe() {                   # load test of the 101 M landmark map (R 900) under the 10 GB host limit; files removed
+  py $S/build.py probe --R 900
+  set +e
+  gpu $S/run.py loadprobe --R 900
+  rc=$?
+  set -e
+  mkdir -p $OUT/checks
+  echo "{\"R\": 900, \"exit_code\": $rc}" > $OUT/checks/load_probe_R900_exit.json
+  py $S/build.py probe --R 900 --remove
+}
+
 stage_eval() {
   py $S/checks.py zero --R 9 --tag main
   py $S/checks.py zplane --tag main
@@ -71,7 +84,7 @@ stage_eval() {
 }
 
 stages=("$@")
-[ ${#stages[@]} -eq 0 ] && stages=(prep checks pilot build runs eval)
+[ ${#stages[@]} -eq 0 ] && stages=(prep checks pilot build runs probe eval)
 for st in "${stages[@]}"; do
   echo "=== stage $st $(date '+%F %T')"
   "stage_$st"

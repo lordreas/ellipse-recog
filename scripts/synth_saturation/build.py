@@ -476,12 +476,47 @@ def cmd_nested(a):
     print(json.dumps(res), flush=True)
 
 
+def w_points(task):
+    return W.block_points(task, own_only=True)[0]
+
+
+def cmd_probe(a):
+    """Map folder for the load test of a map that is not built (memory of ``load_map`` only, no query is run): the
+    landmarks and the thin engine cache of the map, a quota table of the first block's map triples (not the map's
+    table). ``--remove`` deletes the folder and its engine cache, layout and chance files."""
+    import shutil
+    from ellipse_recog.gpu.layout_cache import _source, build_layout_quota
+    wd = C.map_dir(a.R, 'probe')
+    if a.remove:
+        for f in (C.layout_file(wd), C.cache_path(wd), C.chance_file(wd)):
+            f.unlink(missing_ok=True)
+        shutil.rmtree(wd.parent, ignore_errors=True)
+        print(f'{wd.parent} removed')
+        return
+    ecfg, _ = _ecfg()
+    L = W.MapLayout(a.R, np.asarray(counts()))
+    tasks = [L.task(bj, bi) for bj, bi in L.blocks()]
+    xyz = np.empty((L.N, 3))
+    with pool_of(a.workers) as pool:
+        for task, x in zip(tasks, pool.imap(w_points, tasks, chunksize=4)):
+            xyz[task['lo']:task['hi']] = x
+    write_landmarks(wd, xyz)
+    cache = write_thin_cache(wd, xyz, 0)
+    del xyz
+    t, h = W.block_triples(tasks[0], ecfg)
+    build_layout_quota([(t, h, 0, False)], C.layout_file(wd), ecfg.hash_radius, C.QUOTA, 'even',
+                       source=json.dumps(_source(cache)), device='cpu', log=print)
+    write_chance(wd, a.R, chance_value(a))
+    print(f'probe map R {a.R}: {L.N} landmarks', flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['counts', 'select', 'table', 'stock', 'nested'])
+    ap.add_argument('cmd', choices=['counts', 'select', 'table', 'stock', 'nested', 'probe'])
     ap.add_argument('--R', type=int, default=9)
     ap.add_argument('--R2', type=int, default=13)
     ap.add_argument('--workers', type=int, default=9)
+    ap.add_argument('--remove', action='store_true')
     a = ap.parse_args()
     os.environ.setdefault('WORK_ROOT', str(C.MAIN / 'data' / 'work'))
     globals()[f'cmd_{a.cmd}'](a)
