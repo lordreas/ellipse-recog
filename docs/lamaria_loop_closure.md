@@ -203,6 +203,13 @@ stays OKVIS.
   on the chosen old keyframe with our pose as the start (its RANSAC is replaced by our pose; its refinement and H
   are kept). Form (b) is the smaller change but needs BRISK matches at the old keyframe; form (a) uses only the
   geometry and is the true replacement.
+- **Variant "ours proposes, OKVIS verifies"** (lead's item, design only, not measured): ours replaces only the DBoW
+  candidate list: the old keyframe of the accepted answer (rule above) is handed to `verifyRecognisedPlace` with
+  the native gates, and its T_Sold_Snew and H go to `attemptLoopClosure` as today. Retrieval numbers that bound it
+  (section 7.4): inside sequence_2_11 the first answer of ours is the true loop for 23 of 26 positives, OKVIS
+  verifies a true candidate (log gates) for 20; on R_05_medium (places revisited from the opposite direction) ours
+  0, OKVIS 18. With the log option this variant can be measured offline by verifying the proposed keyframe in a
+  second log run (a candidate list read from a file); not done.
 - **Landmark merge.** The count-check pairs are pairs of OKVIS landmark ids (query landmark, map landmark): they can
   be given to `addLoopClosureFrame` / `matchToMap` as the matches, instead of the re-matching by projection.
 - **What to measure** (on the same sequences, same configuration; within a run only): number of closures applied,

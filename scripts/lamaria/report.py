@@ -70,33 +70,41 @@ def md(rows: list[dict]) -> str:
 
 
 def figures(methods: list[str], split: str) -> None:
+    """One figure per kind (inside a run, across runs): OKVIS2-X (RANSAC inliers; DBoW score dotted), ours with the
+    sequence rule (number of agreeing earlier answers), ours with rule A (min(S, G)); a dot at each fixed setting."""
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     figdir = C.LAM / 'figs'
     figdir.mkdir(parents=True, exist_ok=True)
-    col = {'okvis': 'tab:blue'}
+    style = {'okvis': ('tab:blue', 1.6)}
+    greys = ['black', 'tab:gray', 'tab:green', 'tab:orange']
+    k = 0
+    for m in methods:
+        if m not in style:
+            style[m] = (greys[k % len(greys)], 2.4 if k == 0 else 1.6)
+            k += 1
     for kind in ('within', 'across'):
         fig, ax = plt.subplots(figsize=(5.5, 5))
         for m in methods:
             d = pooled(frames(m, split), kind)
             if d is None or not d['positive'].any():
                 continue
-            c = col.get(m, 'black')
-            for score, ls, lab in (('score', '-', ''), ('score2', ':', ', second score')):
+            c, lw = style[m]
+            curves = [('score', '-', '')] + ([('score2', ':', ', DBoW score')] if m == 'okvis' else [])
+            for score, ls, lab in curves:
                 rec, prec, _ = E.pr_curve(d, score)
                 if len(rec):
-                    ax.plot(np.r_[0, rec], np.r_[prec[0], prec], color=c, ls=ls, lw=2.4 if m != 'okvis' else 1.4,
-                            label=METHODS.get(m, 'ours') + lab)
+                    ax.plot(np.r_[0, rec], np.r_[prec[0], prec], color=c, ls=ls, lw=lw, label=METHODS.get(m, m) + lab)
             s = E.summary(d)
-            if s['answers_fixed']:
+            if s['answers_fixed'] and s['precision_fixed_strict'] is not None:
                 ax.plot([s['recall_fixed']], [s['precision_fixed_strict']], marker='o', ms=7, color=c, ls='none')
         ax.set_xlim(0, 1)
         ax.set_ylim(0, 1.02)
         ax.set_xlabel('recall')
         ax.set_ylabel('precision')
         ax.set_title(f'LaMAria, {"inside a run" if kind == "within" else "across runs"} ({split})')
-        ax.legend(loc='lower left', fontsize=8)
+        ax.legend(loc='upper right', fontsize=8)
         for ext in ('png', 'pdf'):
             fig.savefig(figdir / f'pr_{kind}_{split}.{ext}', dpi=200, bbox_inches='tight')
         plt.close(fig)
@@ -111,7 +119,7 @@ def main():
     a = ap.parse_args()
     methods = ['okvis'] + list(a.ours)
     for m in a.ours:
-        METHODS[m] = m.replace('ours_', 'ours ').replace('_seq', ', sequence rule m=').replace('_Aorseq', ', rule A or sequence rule m=')
+        METHODS[m] = ('ours, sequence rule m = ' + m.split('_seq')[1]) if '_seq' in m else 'ours, single query (rule A)'
     if a.cmd == 'tables':
         rows = table(methods, a.split)
         (E.EVAL / f'tables_{a.split}.json').write_text(json.dumps(rows, indent=1))
