@@ -616,6 +616,114 @@ is 10.0-10.5 ms at 1,000 km on all three sets, at 9.0-9.4 GB of GPU memory (peak
 Code: `scripts/runtime/scale_chain.py` (one set, step and form), `scripts/runtime/scale_chain.sh` (exclusive lock per
 set and step). Outputs: `data/work/demos/runtime/scale_chain/<set>/<step>/<form>_integ.jsonl` (main checkout).
 
+## 12. Accumulation with the 8-bit table form (user request of 2026-12-11)
+
+Branch `next/acc8` (from `devel` at 2b31575). User: "you can retime accumulation with the 8 bit table, too".
+Development data only (KITTI 13, NCLT 2012-05-26, MulRan Riverside03 and Sejong02). Nothing in `src/` changed.
+
+**Design and protocol.** The final design of section 11 (front-end (A) with `fast_nms` and `overlap`; finer index,
+quota table of 256 per sub-cell, member room 65,536; `lmrule_only`, `lm_counts`, `regroup_f32`, `fit_once`,
+`views_one_wait`; count check and rule A) with the table form x8 or f32; (B) = corner step on the GPU (timed only, as
+in section 10). Accumulation as in section 10.5: one earlier view per 10 m back to 60 m, moved by the stored odometry;
+the earlier views' landmarks are those the same front-end gave for them (exported, not extracted again in the clock).
+Rule A: the map-only statistics of accumulated map views (`map_null/bg_final_accrw`, window exclusion) for the
+accumulation rows and of single views for the single-scan rows; no such statistics exist for the stage-1 map of
+KITTI 13 with accumulation, so these rows end with the count check (rule A costs 0.02-0.03 ms elsewhere). Time as
+table 10.5a: from the levelled float32 scan in host memory to the decision; per query 1 warm-up and 3 timed runs, the
+median per query; median / 90% value over 400 queries. Harness: `scripts/jetson/chain_bench.py` (the full-chain bench
+of docs/jetson_chain.md) on the exported inputs (`chain_export.py`), 4 processor threads (as 10.5a). Each window of
+rows in one `gpu_lock.sh exclusive` hold of at most 3 minutes (2026-12-11 14:40-15:55); x8 and f32 of the same set
+in the same window. Before every row `vmstat 1 5` (idle share of the processor 80-92% in every row; the desktop and
+VS Code took 1-1.5 cores); the GPU held only one idle desktop process (0.4 GB). The first KITTI window (14:40) was
+disturbed: at 14:42 another agent started 9 processor workers (outside the GPU lock) and the processor idle share fell
+to 25-35% before the BEVPlace++ row; the whole KITTI window was run again at 15:52 (idle 81-92% before and 81-84%
+during the rows; the disturbed rows are kept in `acc8/disturbed_1442/`, not reported).
+
+**Same answers.** Every row against the stored answers of the same queries (pose, test-2 scores, pick, lead, top pose;
+map-size rows also the number of views): 27 of 27 rows give 400 of 400 equal answers. References: table 10.5a rows
+(`runtime/runs/<set>/*_final2`, finer index with the read cap of 256: the same entries as the quota table), BEVPlace++
+`bev_final2` (pose within 1e-6), Sejong `mulran_xs/runs/ours_ufa/Sejong02_own.jsonl` and its timing run
+`Sejong02_own_time.jsonl` (both 400 of 400), single scan `ours_uf/Sejong02_own.jsonl`, map size
+`selectivity/robust/acc_<step>.jsonl` (`accum_run.py`, form without stored descriptors). The live landmarks of (A)
+equal the stored landmark cache in 400 of 400 queries of every set.
+
+**Table 12.1. Own maps, ms per query, median / 90% value** (same window per set; stored = table 10.5a, f32 with the
+read cap, measured 2026-12-08).
+
+| set | ours accumulation (A) x8 | (A) f32 | (B) x8 | (B) f32 | ours single scan (A) x8 | BEVPlace++ |
+|---|---|---|---|---|---|---|
+| KITTI 13 | **11.3** / 12.3 | 10.0 / 10.9 | 10.2 / 11.0 | 9.0 / 9.6 | 6.8 / 7.4 | 16.7 / 17.4 |
+| NCLT 2012-05-26 | **15.9** / 17.8 | 13.7 / 15.1 | 14.7 / 16.1 | 12.4 / 13.5 | 8.1 / 9.0 | 13.6 / 14.3 |
+| MulRan Riverside03 | **14.6** / 17.0 | 11.9 / 13.6 | 12.7 / 15.0 | 11.0 / 12.8 | 7.2 / 8.0 | 13.2 / 13.7 |
+| stored 10.5a (f32), KITTI / NCLT / MulRan | 10.3 / 13.6 / 11.8 (A) | | 9.3 / 12.3 / 10.8 (B) | | 6.6 / 7.5 / 6.6 | 16.5 / 13.8 / 12.9 |
+
+- x8 costs 1.3 (KITTI), 2.2 (NCLT) and 2.7 ms (MulRan) more than f32 with accumulation, against 0.1-0.3 ms with a
+  single scan (section 14.6 of docs/scale_lookup.md). The whole difference is the lookup stage (table 12.2: 2.9-4.4
+  ms against 1.7-2.3 ms): the accumulated query has about six times the probes, and with x8 every probe computes the
+  corner of its sub-cell and about four times as many pairs need the exact test.
+- Against BEVPlace++ in the same window: accumulation (A) x8 is faster on KITTI (11.3 against 16.7 ms) and slower on
+  NCLT (15.9 against 13.6) and MulRan (14.6 against 13.2); with f32 it is faster on KITTI and MulRan (11.9 against
+  13.2) and equal on NCLT (13.7 against 13.6). (B) x8 is faster than BEVPlace++ on KITTI and MulRan, slower on NCLT.
+  The single scan with x8 is 1.7-2.5 times faster than BEVPlace++ on every set.
+- The f32 rows reproduce the stored values of 10.5a within 0.3 ms.
+
+**Table 12.2. Stages, median ms** (each stage its own median; extraction = front-end wall time; assembly = earlier
+views moved into the query frame; the engine stages are CUDA-event intervals).
+
+| row | extraction | assembly | triples | lookup | fits and vote | groups | result copy | host | count check | total |
+|---|---|---|---|---|---|---|---|---|---|---|
+| KITTI, accumulation (A) x8 | 2.80 | 0.17 | 0.50 | **2.93** | 0.96 | 2.02 | 0.10 | 0.16 | 1.27 | 11.31 |
+| KITTI, accumulation (A) f32 | 2.80 | 0.17 | 0.49 | 1.71 | 0.95 | 2.01 | 0.10 | 0.16 | 1.27 | 10.04 |
+| NCLT, accumulation (A) x8 | 3.01 | 0.19 | 0.51 | **4.39** | 2.81 | 3.73 | 0.07 | 0.16 | 0.94 | 15.90 |
+| NCLT, accumulation (A) f32 | 2.94 | 0.18 | 0.50 | 2.25 | 2.83 | 3.77 | 0.07 | 0.15 | 0.93 | 13.71 |
+| MulRan, accumulation (A) x8 | 2.85 | 0.21 | 0.56 | **3.77** | 1.84 | 2.92 | 0.11 | 0.19 | 1.41 | 14.60 |
+| MulRan, accumulation (A) f32 | 2.62 | 0.17 | 0.50 | 2.01 | 1.78 | 2.92 | 0.10 | 0.16 | 1.34 | 11.95 |
+| Sejong, accumulation (A) x8 | 2.79 | 0.16 | 0.50 | **4.14** | 2.30 | 3.39 | 0.09 | 0.15 | 1.02 | 14.95 |
+| Sejong, accumulation (A) f32 | 2.78 | 0.16 | 0.49 | 2.11 | 2.28 | 3.38 | 0.09 | 0.15 | 1.00 | 12.78 |
+| n0526 1,000 km, accumulation x8 | 2.95 | 0.18 | 0.50 | **5.67** | 3.52 | 4.19 | 0.08 | 0.15 | 1.06 | 18.71 |
+| n0526 1,000 km, accumulation f32 | 2.95 | 0.18 | 0.50 | 3.40 | 3.54 | 4.15 | 0.08 | 0.15 | 1.06 | 16.36 |
+
+(B) rows: extraction 1.5-1.9 ms, the other stages as (A). NCLT with accumulation: 28 (A) and 32 (B) of 400 queries
+exceed the member room and repeat the back-end (as 10.6).
+
+**Table 12.3. MulRan Sejong** (map Sejong01, the 400 queries of Sejong02 of the stored timing run, docs/baseline_scale.md
+section 5; one exclusive window).
+
+| row | ms median / 90% | engine (total - front-end) | equal answers | map GPU GB (+ CuPy) |
+|---|---|---|---|---|
+| accumulation (A) x8 | **15.0** / 17.1 | 12.2 | 400 of 400 | 0.57 (+0.12) |
+| accumulation (A) f32 | 12.8 / 14.5 | 10.0 | 400 of 400 | 0.71 (+0.12) |
+| single scan (A) x8 | 7.4 / 8.3 | 4.7 | 400 of 400 | 0.57 (+0.12) |
+| stored: accumulation, whole call of `xs.py` (2026-12-09) | 29.4 / 36.4 | back-end 16.9 | - | - |
+
+The largest stage with x8 is the lookup (4.1 ms), then the groups (3.4 ms), the front-end (2.8 ms) and the fits and
+vote (2.3 ms). The stored 29.4 ms was the whole call of the study runner: besides the back-end (16.9 ms; regroup in
+float64 6.1 ms, no speed options) it read the scans and landmark caches of the six earlier views from disk inside the
+clock (`lc.Accum.query`), and it used the cached landmarks of the query (no front-end). The stored note "16.9 ms for
+lookup, vote and decision" is that back-end; the same stages take 12.2 ms now with x8 (10.0 ms with f32).
+
+**Table 12.4. NCLT 2012-05-26 with accumulation at map size** (maps of `scripts/selectivity/accum_run.py`; own map,
+100 km, 1,000 km = the joint map of nclt0204; the 400 timing queries = every 2.5th of its 1,000).
+
+| step | x8: ms median / 90% | f32: ms median / 90% | map GPU GB x8 / f32 (CuPy beside) | map load s x8 / f32 | equal answers x8 / f32 | stored (accum_run, form none, whole call, shared lock) |
+|---|---|---|---|---|---|---|
+| own (7.5 km) | **16.1** / 17.6 | 13.9 / 15.5 | 0.10 / 0.15 (0.02) | 0.3 / 0.2 | 400 / 400 of 400 | 69.6 / 92.0 |
+| 100 km | **18.0** / 18.9 | 15.9 / 16.8 | 1.14 / 1.83 (0.12) | 3.0 / 3.2 | 400 / 400 of 400 | 60.7 / 79.8 |
+| 1,000 km | **18.7** / 19.9 | 16.4 / 17.7 | 6.07 / 9.38 (1.24) | 43.6 / 41.8 | 400 / 400 of 400 | 98.0 / 156.1 |
+
+- Accumulation with x8 at 1,000 km: 18.7 ms full chain, 6.1 GB for the map. From the own map to 1,000 km the time
+  grows by 2.6 ms (x8) and 2.5 ms (f32), all of it in the lookup (4.4 to 5.7 ms) and the groups.
+- f32 at 1,000 km ran, but the process holds 10.6 GB of GPU memory after the load: 9.38 GB of map (torch; load peak
+  10.23 GB) and 1.24 GB of CuPy arrays (present in every 1,000 km row, x8 too: 7.3 GB in all). So f32 at 1,000 km does
+  not stay within 10 GB; x8 does.
+- The stored times of `accum_run.py` (60-98 ms) are not comparable: whole call with disk reads of the earlier views,
+  no speed options, the form without stored descriptors, shared lock beside other jobs.
+
+Code: `scripts/jetson/chain_export.py` (sets `b4_sejong`, `b5_n0526a`, rule-A samples `--add-rule`),
+`chain_bench.py` (rule A of accumulated views), `acc8_ws.sh` (windows, idle checks), `chain_compare.py --acc8`.
+Outputs: `data/work/demos/jetson/chain/acc8/` (per row `.jsonl`, `.meta.json`, `.check.txt` (vmstat before),
+`.vmstat.txt` (during, repeated KITTI window only)), `chain/acc8_summary.json`, `chain/tables_acc8.md`.
+
 ## Commands
 
     # main checkout lock and data roots; worktree sources
@@ -653,3 +761,9 @@ set and step). Outputs: `data/work/demos/runtime/scale_chain/<set>/<step>/<form>
     scripts/runtime/run.sh shared c scripts/runtime/chain.py copies --set kitti --n 30 [--opts ...]
     # section 11 (exclusive lock per set and step; both table forms)
     scripts/runtime/scale_chain.sh "t_kitti00 t_dcc02 t_nclt0204" "own j1000" _integ
+    # section 12 (worktree of next/acc8; data of the main checkout)
+    scripts/jetson/chain_ws.sh export chain_export.py --sets b1_nclt,b1_mulran --add-rule
+    scripts/jetson/chain_ws.sh export chain_export.py --sets b4_sejong,b5_n0526a
+    scripts/jetson/acc8_ws.sh --pre sejong n0526a nclt                  # shared lock, 20 queries: tables, kernels, check
+    scripts/jetson/acc8_ws.sh kitti nclt mulran sejong n0526a n0526b    # exclusive windows, 400 queries
+    WORK_ROOT=<main checkout>/data/work uv run python scripts/jetson/chain_compare.py --acc8
