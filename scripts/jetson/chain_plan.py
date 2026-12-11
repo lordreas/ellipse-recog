@@ -211,6 +211,9 @@ def cmd_plan(a):
         b3.append(line(ns(off=o, acc=True), n * 4 * 0.15 + 60))
     b3.append(line(ns(sched=4, acc=True), n * 4 * 0.15 + 60))
     plans['b3'] = b3
+    # all stages in one plan (when the board's disk holds every copy stage at once): blocks in the order of the brief
+    plans['all'] = [r for st in ('warm', 'b1', 'b2', 'n0526_j100', 'k13_100', 'n0526_jm300', 'n0526_tj1000', 'b3')
+                    for r in plans[st]]
     for st, rows in plans.items():
         (CH / f'plan_{st}.tsv').write_text('\n'.join(rows) + '\n')
         est = sum(int(r.split('\t')[2]) for r in rows)

@@ -591,6 +591,15 @@ def cmd_probe(a):
             cache = engine_cache_path(wd, m.ecfg, m._map_select())
             lay = layout_path(cache, m.ecfg.hash_radius, 'subq256e')
             ok = valid(lay, cache, m.ecfg.hash_radius) if lay.exists() and cache.exists() else False
+            if not ok and a.fix and lay.exists() and cache.exists():
+                # the copy kept name and size but not the modification time of the engine cache (the quota table
+                # records all three): set it from the table's record (board copy only, never the workstation data)
+                if str(WORK.resolve()).startswith('/home/leonard/git/'):
+                    raise SystemExit('--fix is for the board copy only')
+                src, st = json.loads(str(np.load(lay)['source'])), cache.stat()
+                if src['name'] == cache.name and int(src['size']) == st.st_size:
+                    os.utime(cache, ns=(st.st_atime_ns, int(src['mtime_ns'])))
+                    ok = valid(lay, cache, m.ecfg.hash_radius)
             print(f'{name} {key}: landmarks {(wd / "landmarks.npz").exists()}, engine cache {cache.exists()}, '
                   f'quota table {lay.exists()} valid {ok}', flush=True)
         for k in ('bev', 'sc'):
@@ -614,6 +623,7 @@ def main():
     ap.add_argument('--tag', default='ws')
     ap.add_argument('--deadline', type=float, default=0.0, help='epoch seconds; a row stops after it')
     ap.add_argument('--mem-floor', type=float, default=1.5, help='GB of MemAvailable below which the row ends itself')
+    ap.add_argument('--fix', action='store_true', help='probe: set the engine caches\' times from the quota tables')
     a = ap.parse_args()
     if a.sched is not None:
         set_sched(a.sched)
