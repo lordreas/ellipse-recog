@@ -18,8 +18,12 @@ detect loops"); the end-to-end replacement of the OKVIS loop closure is a design
 - Sequences (LaMAria training split, pinhole ASL form): two grayscale global-shutter cameras, 20 Hz, optical axes
   75 deg apart; right IMU = body frame S. Pseudo ground truth: poses of camera 0, turned into IMU poses by
   `common.truth_imu`. City sequences and R_11-R_13 share one survey frame; R_01-R_10 have local frames.
-- Odometry state: OKVIS2-X in mode `vio` (no loop closure), configuration of `okvis_config.py` (tumvi outdoor values),
-  the same state for both methods.
+- Odometry state of both methods: one OKVIS2-X run per sequence in the log mode (VIO, no loop closure, with the
+  loop-closure log of section 5; nothing is applied), configuration of `okvis_config.py` (tumvi outdoor values).
+  Ours reads its causal snapshots (`prep.py --mode log`), the baseline its log. The first `vio` runs served only
+  the first development diagnostics of ours (variants d0-d8, `units_vio/`). OKVIS2-X is not repeatable: two runs of
+  the main checkout's binary on R_01_easy differ by up to 0.49 m (keyframe flags differ); the build with the log
+  option off differs by 0.53 m, inside that spread, so a bit-identical check of the option is not possible.
 - Split (fixed by the brief): development sequence_2_11, R_05_medium, sequence_1_19, R_11_5cp, R_12_10cp; report
   R_10_hard, R_13_15cp, sequence_1_20, R_01_easy, sequence_4_10, sequence_3_17, sequence_4_11. Report sequences
   were locked until the freeze commit.
@@ -34,24 +38,136 @@ detect loops"); the end-to-end replacement of the OKVIS loop closure is a design
 - Across runs (curves and analysis only): map = the whole run of the other sequence; references = its keyframes
   within 2 m.
 - Control: every query run against the whole run of a sequence of another area (every answer is false).
-- Labels: found = within 0.5 m and 2 deg of the expected answer of at least one reference; near = not found and
-  within 2 m and 10 deg of one; wrong = every other answer, also every answer to a negative. Strict false answers =
-  near + wrong; answers at a wrong place = wrong.
+- Labels (lead's rule of 2026-12-11): the pose error of EVERY answer is measured, independent of the positive
+  flag: ours against the expected answers of the map keyframes within 5 m of the query's truth position (within a
+  run at least 60 s older), OKVIS2-X against the truth relative pose of its two frames (at its own frame time).
+  found = within 0.5 m and 2 deg and the query is a positive; found outside the positive radius = within 0.5 m and
+  2 deg but no reference within 2 m (a right loop; on neither side of precision and recall, listed apart); near =
+  within 2 m and 10 deg; wrong = every other answer (no map keyframe within 5 m, or beyond the near limits).
+  Strict false answers = near + wrong; answers at a wrong place = wrong; a place error (truth distance between the
+  place the answer implies and the query) splits the wrong answers into "beyond 2 m" and "right place".
 - Expected answer of reference j (ours): T_WS^map(t_j) T_GS^map(t_j)^-1 T_GS^q(t_i), the IMU pose in the map frame.
   OKVIS2-X: its relative pose T_Sold_Snew against T_GS^map(t_old)^-1 T_GS^q(t_new). No scale correction; a
   truth-scaled diagnosis is labelled ORACLE.
 
 ## 4. ORACLE found-again (stage B)
 
-(filled below)
+`scripts/lamaria/oracle.py` (extension of `found_again.py` to the units): query landmarks = the snapshot of the query
+keyframe (last seen within 10 s, observed by at least 3 keyframes: "kf3"), map = the protocol's map (kf3, last causal
+estimate), moved with the true relative pose through the nearest reference; a query landmark is found again when a
+map landmark lies within the radius. Median share per positive query (log state; files `oracle/<unit>.json`):
+
+| Unit | Positives | Scale q / map | kf3 within 5 m, 0.2 m | all kf3, 0.2 m | all, 0.5 m | shifted 1 m, 10 deg (all, 0.2 m) | queries with >= 10 within 0.2 m: true / chance pose |
+|---|---|---|---|---|---|---|---|
+| sequence_2_11 (within) | 26 | 1.02 | 81.9% | 32.7% | 41.8% | 19.9% | 88.5% / 15.4% |
+| R_05_medium (within) | 56 | 1.05 | 16.5% | 4.2% | 19.8% | 1.0% | 76.8% / 21.4% |
+| R_11_5cp in R_12_10cp | 259 | 1.13 / 1.12 | 83.7% | 31.8% | 43.5% | 12.6% | 68.7% / 6.9% |
+| R_12_10cp in R_11_5cp | 270 | 1.12 / 1.13 | 75.4% | 34.6% | 46.4% | 10.2% | 65.2% / 17.4% |
+
+VIO state (first runs, `oracle_vio/`): sequence_2_11 80.1% (kf3 within 5 m, 0.2 m); across sequence_2_11 /
+sequence_1_19 (another day, relative scale 1.13): 10.5% and 25.0% only. By range (R_11 in R_12): 0-5 m 90.9% within
+0.2 m, 5-10 m 10.3%, 10-20 m 1.4%, beyond 20 m 0.1%. Reading: only the landmarks within 5 m are precise; they are
+found again at the right place, but a pose shifted by 1 m and 10 deg still finds 12-20% of all landmarks within
+0.2 m (dense ground texture). R_05_medium revisits its places mostly from the opposite direction (52 of 56
+positives): 16.5% only.
 
 ## 5. Baseline: the loop closure of OKVIS2-X (stage C)
 
-(filled below)
+- **Log-only option** (patch `scripts/lamaria/okvis_lc_log.patch` of `okvis_frontend` only; environment variable
+  `OKVIS_LC_LOG`, off by default; active only with loop closures off, so the state is the VIO state). At every frame
+  the DBoW query and `verifyRecognisedPlace` run against the past as in the loop-closure mode; one line per verified
+  candidate (frame and old keyframe ids and times, DBoW score, matches, RANSAC inliers and ratio, distinctiveness,
+  final inliers and ratio, T_Sold_Snew, the stage reached, whether it passes the native gates); nothing is applied.
+  Candidates: the native set (DBoW score above p_dbow 0.4, oldest first, the native attempt budget max(10, database
+  size / 20); every candidate of the set is verified, no stop at the first success) and, at keyframes, the 10 best
+  DBoW scores of the rest (score floor 0.05). Lowered gates of the log: at least 6 inliers, ratio 0.5, no
+  distinctiveness rejection (each at most the native gate, so every native pass is computed fully). Old keyframes at
+  least 60 s older. The DBoW score floor 0.375 of `getFilteredDBoWResult` became a parameter (default unchanged).
+- **Answer of a query**: among the candidates of the frames in the query's second (t_i - 1 s, t_i] that pass the log
+  gates, the one with the most RANSAC inliers (score of the sweep; the DBoW score as second curve). Fixed setting:
+  per frame the first candidate of the native order that passes the native gates (inliers >= 10, ratio 0.7 before
+  and after the refinement, distinctiveness), the latest such frame of the second. Evaluated at its own frame time.
+- **Findings**: DBoW scores on these images lie between 0.24 and 0.64 for every candidate, so p_dbow 0.4 passes
+  nearly all; a log run takes about 3 times the VIO run. Across runs the multi-session recognition cannot work with
+  these runs: the saved maps (`final_map.g2o`) of runs without a final bundle adjustment hold only about 500
+  landmarks (R_11 against the R_12 map: 479,049 candidates, at most 2 descriptor matches). The OKVIS across and
+  control rows are therefore not measured (section 8).
+- **Real loop-closure run** (`lc`, closures applied, drift budget 5%, sequence_2_11; `lc_check.py`): 175 frames with
+  a recognised place in 56 events; 3 events have a keyframe at least 60 s older within 2 m (the one real loop,
+  closed at 776 s with a jump of 8.05 m); 49 events have none within 15 m (closures against keyframes 5-60 s old,
+  at stops). ATE of the final trajectory 8.15 m against 6.13 m for VIO; distance between the two visits at the
+  revisit pairs (final trajectory): median 0.80 m, largest 2.42 m (VIO: 1.12 m, 8.22 m).
 
 ## 6. Ours (stage D)
 
-(filled below)
+### 6.1 Front-end and engine
+
+- Front-end (`scripts/lamaria/ours.py`, no matching logic): query = landmarks of the causal snapshot of the keyframe,
+  last seen within 10 s, observed by at least 3 keyframes, within 5 m of the device, thinned by non-maximum
+  suppression (a landmark is kept when no kept landmark with more observing keyframes lies within 0.3 m), in a
+  levelled frame at the IMU (z up from the gravity-aligned OKVIS world, heading of the most horizontal IMU axis).
+  Map views = the same selection at every selected map keyframe, at the landmarks' last causal estimates; map =
+  union of the views. Inside a run the map is rebuilt every 30 s with the landmarks last seen at least 60 s before
+  the block start.
+- Engine (`core/engine.py`, values in `configs/lamaria/ours.toml`): triples with the known vertical, 8 nearest,
+  spans 1-8 m, neighbourhood 4 m, hash radius 0.25, fit radius 0.2 m, gravity fits, votes over x, y, z, yaw
+  (1 m, 10 deg cells), 50 groups, regroup 0.5 m, count radius 0.2 m.
+- Count check: test2 of `core/lmrules.py` on the first 5 groups, radius 0.15 m, with local moved copies (new option
+  `perturb` of `core/lmrules.py`, off by default: 16 copies at 1 and 2 m and 10 and 20 deg instead of the LiDAR
+  copies at 6 m and 90 deg). The pick of test2 is the answer of the query (the "first answer").
+
+### 6.2 Development path (VIO state, units `units_vio/`; R_11 in R_12 and inside sequence_2_11)
+
+| Variant | Change | R_11 in R_12, rule A: found / near / wrong | inside sequence_2_11, rule A | Reading |
+|---|---|---|---|---|
+| d0 | 10 m range, radii 0.3 m, LiDAR copies | 0 / 0 / 0 | not run | map-null level 563: wrong places 90-560 m away reach test2 350-535 |
+| d1 | 5 m range, radii 0.2 m | 0 / 0 / 0 | 0 / 0 / 1 | queries hold up to 3,000 landmarks within 5 m (dense ground texture) |
+| d2 | + local moved copies | 27 / 1 / 0 | 0 / 0 / 1 | the excess separates; it grows with the landmark count |
+| d3 | + thinning 0.3 m | 18 / 0 / 0 | 0 / 0 / 0 | true loop first group in 23 of 26, S to 3.7, G at most 2.1 |
+| d4 | thinning 0.5 m | 1 / 0 / 0 | 0 / 0 / 0 | too few landmarks |
+| d5 | d3 + 16 copies | 17 / 0 / 0 | 0 / 0 / 0 | the chosen values (v1) |
+| d6 | d5, radius 0.1 m | 42 / 2 / 0 | not run | |
+| d7 | thinning 0.2 m, at most 300 landmarks | 16 / 1 / 0 | 1 / 0 / 0 | the sequence rule gets 9 false loops inside sequence_2_11 (m = 2) |
+
+The single-query decision (map-null rule A) stays the weak part: the second place among the first 5 groups is at
+chance level (test2 10-20) against 28-37 at the true loop, so the lead G never reaches 3 inside a run.
+
+### 6.3 Decision by agreement of consecutive answers (lead's analysis of 2026-12-11)
+
+`core/sequence_rule.py` (new, used by the LaMAria runner only): the answer A_i of query i implies the correction
+C_i = A_i T_WS(t_i)^-1 of the odometry frame; it agrees with an earlier query k when C_k T_WS(t_i) lies within 0.5 m
+and 2 deg of A_i. Query i is accepted when at least m of the K = 5 previous queries agree (causal). Score of the
+sweep: agreeing answers + 0.1 x those agreeing within 0.25 m and 1 deg.
+
+Agreement of the answers of all 14 development units (log state, v1; 8,318 answers; per-query files
+`eval/ours_v1_seq2/`):
+
+| Agreeing earlier answers | 0 | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|---|
+| found | 19 | 18 | 15 | 25 | 40 | 91 |
+| near | 23 | 1 | 0 | 1 | 1 | 3 |
+| wrong | 7,689 | 355 | 34 | 3 | 0 | 0 |
+
+Consecutive queries share most of their landmarks (10 s window, 1 s apart), so a wrong answer can repeat: m = 2
+gives false loops in every run (R_11 5, R_12 6, control of sequence_2_11 7). Pooled development numbers, inside a
+run (5 runs, 3,158 queries, 82 positives) / across (4 units, 918 positives) / controls (5 units, 3,158 queries):
+
+| Decision | Inside a run: answers, found / near / wrong | Across: found / near / wrong | Controls: answers |
+|---|---|---|---|
+| rule A (single query) | 13: 0 / 0 / 13 | 44 / 1 / 7 | 0 |
+| sequence rule m = 3 | 21: 20 / 0 / 1 | 136 / 5 / 1 | 1 |
+| sequence rule m = 4 | 19: 19 / 0 / 0 | 112 / 4 / 0 | 0 |
+| sequence rule m = 5 | 18: 18 / 0 / 0 | 73 / 3 / 0 | 0 |
+
+### 6.4 Freeze (2026-12-11, before any method output of a report unit)
+
+Fixed setting of ours = `configs/lamaria/ours.toml` as committed with this section: the front-end and engine values
+of 6.1 (variant v1), the count check of 6.1, and the sequence rule with K = 5, 0.5 m, 2 deg, **m = 5** (all five
+previous answers agree). Reason for m = 5: the largest agreement of a wrong answer on development data is 3; the
+counts fall by about a factor 10 per step (355, 34, 3), so m = 4 has an expected chance level of a few tenths of a
+false loop on a data set of the report size, m = 5 about ten times less; inside a run m = 5 costs 1 of 19 found
+loops on development data. Rows reported as well (computed from the same runs, not chosen after the report run):
+m = 4, m = 3 and the single-query rule A. The report units run once.
 
 ## 7. Tables
 

@@ -1,8 +1,9 @@
 # LaMAria loop closure (docs/lamaria_loop_closure.md): ours = the one engine on the stable OKVIS2-X landmarks.
 # Front-end (scripts/lamaria/ours.py): landmarks of the causal snapshot of a keyframe; engine: triples with the known
-# vertical, vote over x, y, z and yaw, count check test2 on the best poses (core/lmrules.py), decision = the map-null
-# rule A of scripts/lidar_benchmarks/map_null.py (thresholds from the map's own views). Values chosen on development
-# data only; status of each value: see the document.
+# vertical, vote over x, y, z and yaw, count check test2 on the best poses (core/lmrules.py). Decision (fixed setting):
+# agreement of consecutive answers ([sequence], core/sequence_rule.py); the single-query map-null rule A of
+# scripts/lidar_benchmarks/map_null.py ([null]) is computed and reported as its own row. Values chosen on development
+# data only. FROZEN on 2026-12-11 (docs/lamaria_loop_closure.md section 6.4) before any method output of a report unit.
 
 [frontend]
 window_s = 10.0        # query: landmarks last seen within this many seconds of the keyframe (the snapshot window)
@@ -61,7 +62,7 @@ min_views = 20
 
 [sequence]             # decision by agreement of consecutive answers (core/sequence_rule.py; lead's analysis)
 K = 5                  # previous queries compared
-m = 2                  # accept with at least m agreeing earlier answers
+m = 5                  # accept when all K previous answers agree (frozen 2026-12-11; m = 3, 4 reported as rows)
 max_t = 0.5
 max_deg = 2.0
 fine_t = 0.25          # second limit, only for the score of the sweep (agree + 0.1 agree_fine)
