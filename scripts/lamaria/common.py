@@ -11,15 +11,19 @@ camera 0) and returns the truth as IMU poses T_GS.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from scipy.spatial.transform import Rotation, Slerp
 
-REPO = Path(__file__).resolve().parents[2]
-DATA = REPO / 'data' / 'datasets' / 'lamaria' / 'training'
-WORK = REPO / 'data' / 'work' / 'demos' / 'lamaria' / 'okvis'
+REPO = Path(__file__).resolve().parents[2]                       # code (a worktree or the main checkout)
+MAIN = Path(os.environ.get('MAIN_CHECKOUT', '/home/leonard/git/ellipse-recog'))   # data and outputs
+DATA = MAIN / 'data' / 'datasets' / 'lamaria' / 'training'
+LAM = MAIN / 'data' / 'work' / 'demos' / 'lamaria'
+WORK = LAM / 'okvis'
+T9_WORK = Path('/media/leonard/T9/ellipse-recog/work/lamaria')    # large outputs of new runs (linked under WORK)
 SNAP_DTYPE = np.dtype([('id', '<u8'), ('x', '<f8', 3), ('quality', '<f8'), ('last_obs_state', '<u8'),
                        ('last_obs_t', '<u8'), ('in_estimator', 'u1'), ('n_frames', '<u4'), ('n_keyframes', '<u4')])
 
@@ -112,6 +116,6 @@ def snapshots(seq: str, mode: str):
     """(index frame, records, ptr): the causal landmark snapshots of the export app."""
     raw = WORK / seq / mode / 'raw'
     si = pd.read_csv(raw / 'causal_snapshots_index.csv')
-    data = np.fromfile(raw / 'causal_snapshots.bin', dtype=SNAP_DTYPE)
+    data = np.memmap(raw / 'causal_snapshots.bin', dtype=SNAP_DTYPE, mode='r')   # several GB: not read at once
     assert len(data) == int(si['count'].sum()), (len(data), int(si['count'].sum()))
     return si, data, np.r_[0, np.cumsum(si['count'].to_numpy())].astype(np.int64)

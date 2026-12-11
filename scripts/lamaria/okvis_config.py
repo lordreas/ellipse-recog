@@ -19,14 +19,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-REPO = Path(__file__).resolve().parents[2]
-DATA = REPO / 'data' / 'datasets' / 'lamaria'
-WORK = REPO / 'data' / 'work' / 'demos' / 'lamaria'
+MAIN = Path(os.environ.get('MAIN_CHECKOUT', '/home/leonard/git/ellipse-recog'))   # data and outputs
+DATA = MAIN / 'data' / 'datasets' / 'lamaria'
+WORK = MAIN / 'data' / 'work' / 'demos' / 'lamaria'
 
 
 def seq_dir(seq: str, split: str = 'training') -> Path:

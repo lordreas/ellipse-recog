@@ -1,0 +1,366 @@
+"""Evaluation of ours and of the OKVIS2-X loop closure on the LaMAria units (reads the pseudo ground truth).
+
+  evaluate.py label ours/<variant> [unit ...]     per-query files eval/ours_<variant>/<unit>.jsonl
+  evaluate.py label okvis [unit ...]              per-query files eval/okvis/<unit>.jsonl (from the log runs)
+  evaluate.py table <method> [--split dev|report] [--kind within|across|control] [--units ...]
+
+Labels (docs/lamaria_loop_closure.md): the answer of a query is found when it is within 0.5 m and 2 deg of the
+expected answer of at least one reference, near when not found and within 2 m and 10 deg of one, wrong otherwise
+(every answer to a query without a reference is wrong). Strict false answers = near + wrong; "wrong place" = wrong.
+- ours: the answer is the IMU pose T in the map frame W; the expected answer of reference j is
+  T_WS^map(t_j) T_GS^map(t_j)^-1 T_GS^q(t_i) (errors in map units, no scale correction);
+- OKVIS2-X: the answer is the relative pose T_Sold_Snew of its candidate; the expected one is
+  T_GS^map(t_old)^-1 T_GS^q(t_new) (the brief's form; the old keyframe need not be a reference).
+Truth-scaled diagnosis (ORACLE, labelled): the truth translation in the expected answer times the local scale of the
+map run (median chord ratio OKVIS / truth), the errors divided by it (columns te_s, re_s, label_s).
+Place error (diagnosis of answers to queries without a reference): distance between the truth position the answer
+implies (through the map keyframe nearest to the answer in W) and the query's truth position.
+
+Per query: ``score`` = the score of the full sweep (ours: min(S, G) of the map-null rule; OKVIS: RANSAC inliers of its
+best candidate), ``score2`` (ours: the test2 count s; OKVIS: DBoW score of the best-inlier candidate), ``fixed`` =
+answer at the fixed setting of the method (ours: S >= 3 and G >= 3; OKVIS: its native gates), label of the sweep
+answer and label of the fixed answer.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from scipy.spatial import cKDTree
+from scipy.spatial.transform import Rotation
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import common as C  # noqa: E402
+import units as U  # noqa: E402
+
+FOUND = (0.5, 2.0)
+NEAR = (2.0, 10.0)
+EVAL = C.LAM / 'eval'
+
+
+def rot_deg(R: np.ndarray) -> np.ndarray:
+    return np.degrees(Rotation.from_matrix(R).magnitude())
+
+
+def run_scale(R: dict) -> float:
+    ok = R['truth']
+    s, _ = C.chord_scale(R['T_WS'][ok, :3, 3], R['T_GS'][ok, :3, 3], R['t_ns'][ok] * 1e-9, 10.0)
+    return float(s)
+
+
+def label_of(te: float, re: float) -> str:
+    if not np.isfinite(te):
+        return 'wrong'
+    if te <= FOUND[0] and re <= FOUND[1]:
+        return 'found'
+    if te <= NEAR[0] and re <= NEAR[1]:
+        return 'near'
+    return 'wrong'
+
+
+def best_error(T: np.ndarray, E: np.ndarray):
+    """(te, re) of the expected answer E (k, 4, 4) that gives the best label, then the smallest translation error."""
+    te = np.linalg.norm(E[:, :3, 3] - T[:3, 3], axis=1)
+    re = rot_deg(np.einsum('kji,jl->kil', E[:, :3, :3], T[:3, :3]))
+    rank = np.where((te <= FOUND[0]) & (re <= FOUND[1]), 0, np.where((te <= NEAR[0]) & (re <= NEAR[1]), 1, 2))
+    i = np.lexsort((te, rank))[0]
+    return float(te[i]), float(re[i])
+
+
+class Ctx:
+    """Unit, query run and map run with truth (evaluation only)."""
+
+    def __init__(self, name: str):
+        self.u = U.load(name)
+        self.info = self.u['info']
+        self.Q, self.M = U.run(self.info['query']), U.run(self.info['map'])
+        self.s_m = run_scale(self.M)
+        self.within = self.info['kind'] == 'within'
+        mk = np.flatnonzero(self.M['truth'])
+        self.mk = mk
+        self.tree = cKDTree(self.M['T_WS'][mk, :3, 3])
+
+    def refs(self, i: int) -> np.ndarray:
+        return self.u['ref'][self.u['ref_ptr'][i]:self.u['ref_ptr'][i + 1]]
+
+    def expected(self, i: int, scaled: bool) -> np.ndarray:
+        """Expected answers (IMU pose in map W) of the references of query i."""
+        k = int(self.u['q_kf'][i])
+        r = self.refs(i)
+        rel = np.einsum('kij,jl->kil', C.inv(self.M['T_GS'][r]), self.Q['T_GS'][k])
+        if scaled:
+            rel[:, :3, 3] *= self.s_m
+        return np.einsum('kij,kjl->kil', self.M['T_WS'][r], rel)
+
+    def place_error(self, i: int, T: np.ndarray) -> tuple[float, float]:
+        """Truth distance between the place the answer implies and the query; distance of the answer to that map
+        keyframe (map units)."""
+        k = int(self.u['q_kf'][i])
+        cand = self.mk
+        if self.within:
+            cand = cand[(self.Q['t_ns'][k] - self.M['t_ns'][cand]) * 1e-9 >= U.GAP_S]
+        if not len(cand):
+            return float('nan'), float('nan')
+        d = np.linalg.norm(self.M['T_WS'][cand, :3, 3] - T[:3, 3], axis=1)
+        j = cand[int(np.argmin(d))]
+        p_rel = self.M['T_WS'][j, :3, :3].T @ (T[:3, 3] - self.M['T_WS'][j, :3, 3]) / self.s_m
+        implied = self.M['T_GS'][j, :3, :3] @ p_rel + self.M['T_GS'][j, :3, 3]
+        return float(np.linalg.norm(implied - self.Q['T_GS'][k, :3, 3])), float(d.min())
+
+    def query_info(self, i: int) -> dict:
+        pos = bool(self.u['positive'][i])
+        out = dict(query=int(i), t_ns=int(self.u['t_ns'][i]), positive=pos)
+        if pos:
+            out.update(ref_dist_m=float(self.u['ref_dist'][i]), ref_turn_deg=float(self.u['ref_turn_deg'][i]),
+                       ref_gap_s=float(self.u['ref_gap_s'][i]),
+                       direction='same' if self.u['ref_turn_deg'][i] < U.SAME_DEG else 'other')
+        return out
+
+
+def label_pose(ctx: Ctx, i: int, T: np.ndarray, out: dict, prefix: str = '') -> None:
+    """Labels of an answer pose T (IMU in map W) of query i into ``out``."""
+    if ctx.u['positive'][i]:
+        te, re = best_error(T, ctx.expected(i, False))
+        tes, res = best_error(T, ctx.expected(i, True))
+        tes /= ctx.s_m
+        out.update({f'{prefix}te': te, f'{prefix}re': re, f'{prefix}label': label_of(te, re),
+                    f'{prefix}te_s': tes, f'{prefix}re_s': res, f'{prefix}label_s': label_of(tes, res)})
+    else:
+        out.update({f'{prefix}te': None, f'{prefix}re': None, f'{prefix}label': 'wrong', f'{prefix}label_s': 'wrong'})
+    pe, dm = ctx.place_error(i, T)
+    out.update({f'{prefix}place_err_m': pe, f'{prefix}answer_to_map': dm})
+
+
+def label_ours(variant: str, name: str) -> list[dict]:
+    ctx = Ctx(name)
+    rows = []
+    for line in open(C.LAM / 'ours' / variant / f'{name}.jsonl'):
+        r = json.loads(line)
+        i = int(r['query'])
+        out = ctx.query_info(i)
+        out.update(n=r.get('n', 0), block=r.get('block'))
+        if 'T' in r:
+            T = np.eye(4)
+            T[:3] = np.asarray(r['T'])
+            S, G = r['S'], r['G']
+            out.update(answer=True, fixed=bool(r['accepted']), score=float(min(S, G)), score2=float(r['s']), S=S, G=G,
+                       s=r['s'], g=r['g'], theta=r.get('theta'), delta=r.get('delta'), null_views=r.get('null_views'),
+                       T=np.round(T[:3], 5).tolist())
+            label_pose(ctx, i, T, out)
+        else:
+            out.update(answer=False, fixed=False, score=None, score2=None, label=None)
+        rows.append(out)
+    return rows
+
+
+# ---- OKVIS2-X: the loop-closure log of the log runs -------------------------------------------------------------
+LOG_COLS = ['kind', 'component', 'frame_id', 't_ns', 'is_keyframe', 'old_id', 'old_t_ns', 'dbow', 'native_set', 'matches',
+            'points', 'correspondences', 'ransac_inliers', 'ransac_ratio', 'distinctiveness', 'final_inliers',
+            'final_ratio', 'stage', 'pass_fixed', 'px', 'py', 'pz', 'qx', 'qy', 'qz', 'qw']
+
+
+def okvis_log(seq: str) -> tuple[pd.DataFrame, list[str]]:
+    d = C.WORK / seq / 'log' / 'raw'
+    lg = pd.read_csv(d / 'lc_log.csv')
+    comps = (d / 'lc_log_info.txt').read_text().split('components:')[1].split()
+    return lg, comps
+
+
+def label_okvis(name: str) -> list[dict]:
+    ctx = Ctx(name)
+    info = ctx.info
+    lg, comps = okvis_log(info['query'])
+    if info['kind'] == 'within':
+        lg = lg[lg['kind'] == 0]
+    else:
+        if info['map'] not in comps:
+            raise ValueError(f"{name}: no component {info['map']} in the log run of {info['query']}")
+        lg = lg[(lg['kind'] == 1) & (lg['component'] == comps.index(info['map']))]
+    lg = lg[lg['stage'] == 5].sort_values(['t_ns'], kind='stable').reset_index(drop=True)
+    t = lg['t_ns'].to_numpy(np.int64)
+    # truth of the new frames (query run) and of the old keyframes (map run)
+    T_new, ok_new = U.truth_at(ctx.Q, t)
+    T_old, ok_old = U.truth_at(ctx.M, lg['old_t_ns'].to_numpy(np.int64))
+    rel = C.T_of(lg[['px', 'py', 'pz']].to_numpy(float), lg[['qx', 'qy', 'qz', 'qw']].to_numpy(float))
+    # the map run's causal pose of the old keyframe (reference form, diagnosis)
+    kt = {int(v): j for j, v in enumerate(ctx.M['t_ns'])}
+    rows = []
+    for i in range(len(ctx.u['q_kf'])):
+        ti = int(ctx.u['t_ns'][i])
+        a, b = np.searchsorted(t, ti - 1_000_000_000, side='right'), np.searchsorted(t, ti, side='right')
+        out = ctx.query_info(i)
+        if a == b:
+            out.update(answer=False, fixed=False, score=None, score2=None, label=None)
+            rows.append(out)
+            continue
+        w = lg.iloc[a:b]
+        best = a + int(np.lexsort((-w['dbow'].to_numpy(), -w['ransac_inliers'].to_numpy()))[0])
+        fx = np.flatnonzero(w['pass_fixed'].to_numpy() == 1)
+        out.update(answer=True, score=float(lg.at[best, 'ransac_inliers']), score2=float(lg.at[best, 'dbow']),
+                   fixed=bool(len(fx)), candidates=int(b - a))
+        sel = {'': best}
+        if len(fx):
+            # the native answer: per frame the first passing candidate of the native order; the latest such frame
+            last_t = w['t_ns'].to_numpy()[fx].max()
+            sel['fixed_'] = a + int(fx[w['t_ns'].to_numpy()[fx] == last_t][0])
+        for prefix, j in sel.items():
+            row = lg.loc[j]
+            out.update({f'{prefix}frame_t_ns': int(row['t_ns']), f'{prefix}old_t_ns': int(row['old_t_ns']),
+                        f'{prefix}inliers': int(row['ransac_inliers']), f'{prefix}dbow': float(row['dbow']),
+                        f'{prefix}rel': np.round(rel[j][:3], 5).tolist()})
+            if ctx.u['positive'][i] and ok_new[j] and ok_old[j]:
+                E = C.inv(T_old[j][None])[0] @ T_new[j]
+                te = float(np.linalg.norm(rel[j][:3, 3] - E[:3, 3]))
+                re = float(rot_deg(E[:3, :3].T @ rel[j][:3, :3]))
+                Es = E.copy()
+                Es[:3, 3] *= ctx.s_m
+                tes = float(np.linalg.norm(rel[j][:3, 3] - Es[:3, 3])) / ctx.s_m
+                out.update({f'{prefix}te': te, f'{prefix}re': re, f'{prefix}label': label_of(te, re),
+                            f'{prefix}te_s': tes, f'{prefix}label_s': label_of(tes, re)})
+            else:
+                out.update({f'{prefix}te': None, f'{prefix}re': None, f'{prefix}label': 'wrong',
+                            f'{prefix}label_s': 'wrong'})
+            # place error of the answer: the map run's causal pose of the old keyframe times the relative pose
+            jo = kt.get(int(row['old_t_ns']))
+            if jo is not None:
+                pe, _ = ctx.place_error(i, ctx.M['T_WS'][jo] @ rel[j])
+                out[f'{prefix}place_err_m'] = pe
+        rows.append(out)
+    return rows
+
+
+# ---- tables ---------------------------------------------------------------------------------------------------
+def r100(right: np.ndarray, false: np.ndarray, sc: np.ndarray, total: int):
+    """Recall at 100% precision with the score swept (scripts/lidar_benchmarks/u_test_eval.r100)."""
+    sys.path.insert(0, str(HERE.parents[0] / 'lidar_benchmarks'))
+    try:
+        from u_test_eval import r100 as R
+    except Exception:              # the module reads files of the LiDAR benchmark at import; the same function
+        R = None
+    if R is not None:
+        return R(right, false, sc, total)
+    if total == 0:
+        return None
+    o = np.argsort(-sc, kind='stable')
+    sc, right, false = sc[o], right[o], false[o]
+    best, tp, i = 0, 0, 0
+    while i < len(sc) and np.isfinite(sc[i]):
+        j = i
+        while j < len(sc) and sc[j] == sc[i]:
+            j += 1
+        if false[i:j].any():
+            break
+        tp += int(right[i:j].sum())
+        best = tp
+        i = j
+    return best / total
+
+
+def pr_curve(d: pd.DataFrame, score: str = 'score', strict: bool = True):
+    """(recall, precision) of the sweep: answers ordered by score; false = near + wrong (strict) or wrong only."""
+    a = d[d['answer'] & d[score].notna()].sort_values(score, ascending=False, kind='stable')
+    found = (a['label'] == 'found').to_numpy()
+    false = (a['label'].isin(['near', 'wrong']) if strict else (a['label'] == 'wrong')).to_numpy()
+    pos = int(d['positive'].sum())
+    tp, fp = np.cumsum(found), np.cumsum(false)
+    rec = tp / max(pos, 1)
+    prec = np.where(tp + fp > 0, tp / np.maximum(tp + fp, 1), 1.0)
+    return rec, prec, a[score].to_numpy()
+
+
+def summary(d: pd.DataFrame) -> dict:
+    pos = int(d['positive'].sum())
+    fx = d[d['fixed']]
+    lab = fx.get('fixed_label', fx['label']) if 'fixed_label' in fx else fx['label']
+    f, n, w = int((lab == 'found').sum()), int((lab == 'near').sum()), int((lab == 'wrong').sum())
+    sc = pd.to_numeric(d['score'], errors='coerce').fillna(-np.inf).to_numpy()
+    lab_s = d['label'].fillna('none').to_numpy()
+    rs = r100(lab_s == 'found', np.isin(lab_s, ['near', 'wrong']), sc, pos) if pos else None
+    rw = r100(lab_s == 'found', lab_s == 'wrong', sc, pos) if pos else None
+    out = dict(queries=int(len(d)), positives=pos, answers_fixed=int(len(fx)), found=f, near=n, wrong=w,
+               false_strict=n + w, wrong_place=w,
+               recall_fixed=round(f / pos, 4) if pos else None,
+               precision_fixed_strict=round(f / len(fx), 4) if len(fx) else None,
+               precision_fixed_near_neither=round(f / (f + w), 4) if f + w else None,
+               recall_at_100p_strict=None if rs is None else round(rs, 4),
+               recall_at_100p_near_neither=None if rw is None else round(rw, 4))
+    for name, g in (('found', lab == 'found'), ('near', lab == 'near')):
+        te = pd.to_numeric(fx.loc[g, 'fixed_te' if 'fixed_te' in fx else 'te'], errors='coerce').dropna()
+        re = pd.to_numeric(fx.loc[g, 'fixed_re' if 'fixed_re' in fx else 're'], errors='coerce').dropna()
+        if len(te):
+            out[f'{name}_te_m_median_p90'] = [round(float(te.median()), 3), round(float(te.quantile(0.9)), 3)]
+            out[f'{name}_re_deg_median_p90'] = [round(float(re.median()), 2), round(float(re.quantile(0.9)), 2)]
+    if pos and 'direction' in d:
+        for dirn in ('same', 'other'):
+            g = d['positive'] & (d['direction'] == dirn)
+            if g.any():
+                out[f'positives_{dirn}'] = int(g.sum())
+                out[f'found_{dirn}'] = int((g & d['fixed'] & (lab.reindex(d.index) == 'found')).sum())
+    return out
+
+
+def write(method: str, name: str, rows: list[dict]) -> None:
+    od = EVAL / method
+    od.mkdir(parents=True, exist_ok=True)
+    with open(od / f'{name}.jsonl', 'w') as f:
+        for r in rows:
+            f.write(json.dumps(r, default=lambda v: float(v) if isinstance(v, np.floating) else int(v)) + '\n')
+
+
+def load(method: str, name: str) -> pd.DataFrame:
+    d = pd.read_json(EVAL / method / f'{name}.jsonl', lines=True)
+    if 'fixed_label' not in d and 'label' in d:      # ours: the fixed answer is the sweep answer when accepted
+        d['fixed_label'] = d['label']
+        d['fixed_te'], d['fixed_re'] = d.get('te'), d.get('re')
+    return d
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('cmd', choices=['label', 'table'])
+    ap.add_argument('method')
+    ap.add_argument('units', nargs='*')
+    ap.add_argument('--split', default=None)
+    ap.add_argument('--kind', default=None)
+    a = ap.parse_args()
+    names = a.units or [p.stem for p in sorted((C.LAM / 'units').glob('*.json'))]
+    if a.cmd == 'label':
+        for name in names:
+            if a.method.startswith('ours/'):
+                src = C.LAM / 'ours' / a.method.split('/', 1)[1] / f'{name}.jsonl'
+                if not src.exists():
+                    continue
+                rows = label_ours(a.method.split('/', 1)[1], name)
+                write('ours_' + a.method.split('/', 1)[1], name, rows)
+            else:
+                info = U.load(name)['info']
+                if not (C.WORK / info['query'] / 'log' / 'raw' / 'lc_log.csv').exists():
+                    continue
+                try:
+                    rows = label_okvis(name)
+                except ValueError as e:
+                    print(e)
+                    continue
+                write('okvis', name, rows)
+            print(name, json.dumps(summary(pd.DataFrame(rows).assign(
+                fixed_label=lambda x: x.get('fixed_label', x['label']))) if rows else {}))
+        return
+    rows = []
+    for name in names:
+        f = EVAL / a.method / f'{name}.jsonl'
+        info = json.loads((C.LAM / 'units' / f'{name}.json').read_text())
+        if not f.exists() or (a.split and info['split'] != a.split) or (a.kind and info['kind'] != a.kind):
+            continue
+        d = load(a.method, name)
+        s = summary(d)
+        rows.append(dict(unit=name, kind=info['kind'], split=info['split'], **s))
+        print(json.dumps(rows[-1]))
+
+
+if __name__ == '__main__':
+    main()

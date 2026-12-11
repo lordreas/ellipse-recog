@@ -1,0 +1,402 @@
+--- a/okvis_frontend/include/okvis/Frontend.hpp
++++ b/okvis_frontend/include/okvis/Frontend.hpp
+@@ -20,6 +20,7 @@
+ #ifndef INCLUDE_OKVIS_FRONTEND_HPP_
+ #define INCLUDE_OKVIS_FRONTEND_HPP_
+ 
++#include <fstream>
+ #include <mutex>
+ 
+ #include <okvis/Component.hpp>
+@@ -351,7 +352,50 @@
+    */
+   int getFilteredDBoWResult(const std::unique_ptr<DBoW> &dBow,
+                             const std::vector<std::vector<uchar>> &features,
+-                            std::vector<std::pair<StateId, double>> &stateIds) const;
++                            std::vector<std::pair<StateId, double>> &stateIds,
++                            double scoreFloor = 0.375) const;
++
++  /// \brief Numbers of one place verification (loop-closure log only; see lcLog_).
++  struct VerifyStats {
++    int matches = 0;              ///< descriptor matches of old-frame landmarks to current keypoints
++    int points = 0;               ///< distinct old landmarks among them
++    int correspondences = 0;      ///< 3D-2D correspondences given to RANSAC
++    int ransacInliers = 0;        ///< RANSAC inliers
++    double ransacRatio = 0.0;     ///< RANSAC inliers / correspondences
++    double distinctiveness = -1;  ///< mean descriptor spread of the inliers (-1: not reached)
++    int finalInliers = 0;         ///< inliers after the pose refinement
++    double finalRatio = 0.0;      ///< final inliers / correspondences
++    int stage = 0;  ///< 0 matches, 1 correspondences, 2 RANSAC gate, 3 distinctiveness, 4 final gate, 5 verified
++  };
++
++  /**
++   * @brief Loop-closure log (off by default): enabled by the environment variable OKVIS_LC_LOG
++   *        (output CSV file), and only when loop closures are off (VIO mode), so the state is
++   *        the VIO state. The DBoW query and verifyRecognisedPlace run against the past as in the
++   *        loop-closure mode, one line per verified candidate is written, nothing is applied.
++   *        The gates of the log are in Frontend.cpp (logLoopClosures).
++   */
++  bool lcLog_ = false;
++  std::ofstream lcLogFile_;       ///< the log
++  double lcLogFloor_ = 0.05;      ///< DBoW score floor of the extra candidates (OKVIS_LC_LOG_FLOOR)
++  int lcLogMinInliers_ = 6;       ///< lowered inlier gate (OKVIS_LC_LOG_MIN_INLIERS)
++  double lcLogMinRatio_ = 0.5;    ///< lowered inlier-ratio gate (OKVIS_LC_LOG_MIN_RATIO)
++  double lcLogMinAgeS_ = 60.0;    ///< loop candidates at least this much older (OKVIS_LC_LOG_MIN_AGE_S)
++  int lcLogExtra_ = 10;           ///< extra candidates per keyframe, best DBoW scores (OKVIS_LC_LOG_EXTRA)
++
++  /// \brief The loop-closure log of one frame against the own past (DBoW query, verification, one
++  ///        line per candidate); logComponent: the same against a loaded component (multi-session).
++  void logLoopClosures(const Estimator &estimator, const okvis::ViParameters &params,
++                       std::shared_ptr<okvis::MultiFrame> framesInOut,
++                       const std::vector<std::vector<uchar>> &features, bool isKeyframe);
++  void logComponent(Estimator &estimator, const okvis::ViParameters &params,
++                    std::shared_ptr<okvis::MultiFrame> framesInOut,
++                    const std::vector<std::vector<uchar>> &features, bool isKeyframe, uint64_t c);
++
++  /// \brief Write one line of the loop-closure log.
++  void writeLcLog(int kind, int component, const MultiFrame &newFrame, bool isKeyframe,
++                  uint64_t oldId, uint64_t oldTimeNs, double p, bool nativeSet,
++                  const VerifyStats &st, bool passFixed, const kinematics::Transformation &T);
+ 
+   /**
+    * @brief Verifies a recognised place with 3D2D matching, ransac, and nonlinear pose refinement.
+@@ -369,7 +413,10 @@
+                              const std::shared_ptr<const MultiFrame> oldFrame,
+                              kinematics::Transformation &T_Sold_Snew,
+                              Eigen::Matrix<double, 6, 6>& H,
+-                             int minInliers = 10);
++                             int minInliers = 10,
++                             double minInlierRatio = 0.7,
++                             bool distinctivenessTest = true,
++                             VerifyStats *stats = nullptr);
+ 
+   /**
+    * @brief Perform 3D/2D RANSAC.
+--- a/okvis_frontend/src/Frontend.cpp
++++ b/okvis_frontend/src/Frontend.cpp
+@@ -18,6 +18,10 @@
+  */
+ 
+ #include "okvis/assert_macros.hpp"
++#include <algorithm>
++#include <cstdlib>
++#include <iomanip>
++#include <set>
+ #include <opencv2/imgcodecs.hpp>
+ #include <pthread.h>
+ #include <sched.h>
+@@ -135,6 +139,28 @@
+   trackingLost_ = false;
+   initialiseBriskFeatureDetectors();
+ 
++  // loop-closure log (off by default): see Frontend.hpp, lcLog_
++  if (const char *logFile = std::getenv("OKVIS_LC_LOG")) {
++    auto envDouble = [](const char *name, double value) {
++      const char *v = std::getenv(name);
++      return v ? std::atof(v) : value;
++    };
++    lcLogFloor_ = envDouble("OKVIS_LC_LOG_FLOOR", lcLogFloor_);
++    lcLogMinInliers_ = int(envDouble("OKVIS_LC_LOG_MIN_INLIERS", lcLogMinInliers_));
++    lcLogMinRatio_ = envDouble("OKVIS_LC_LOG_MIN_RATIO", lcLogMinRatio_);
++    lcLogMinAgeS_ = envDouble("OKVIS_LC_LOG_MIN_AGE_S", lcLogMinAgeS_);
++    lcLogExtra_ = int(envDouble("OKVIS_LC_LOG_EXTRA", lcLogExtra_));
++    lcLogFile_.open(logFile, std::ios::out);
++    OKVIS_ASSERT_TRUE(Exception, lcLogFile_.good(), "cannot open loop-closure log " << logFile)
++    lcLogFile_ << "kind,component,frame_id,t_ns,is_keyframe,old_id,old_t_ns,dbow,native_set,matches,points,"
++                  "correspondences,ransac_inliers,ransac_ratio,distinctiveness,final_inliers,final_ratio,"
++                  "stage,pass_fixed,px,py,pz,qx,qy,qz,qw\n";
++    lcLog_ = true;
++    LOG(WARNING) << "loop-closure log " << logFile << ": DBoW floor " << lcLogFloor_ << ", min inliers "
++                 << lcLogMinInliers_ << ", min inlier ratio " << lcLogMinRatio_ << ", min age "
++                 << lcLogMinAgeS_ << " s, extra candidates per keyframe " << lcLogExtra_;
++  }
++
+ #ifdef OKVIS_USE_NN
+   // Deserialize the ScriptModule from a file using torch::jit::load().
+   networks_.resize(numCameras);
+@@ -261,8 +287,14 @@
+                                      const std::shared_ptr<const MultiFrame> oldFrame,
+                                      kinematics::Transformation &T_Sold_Snew,
+                                      Eigen::Matrix<double, 6, 6>& H,
+-                                     int minInliers)
++                                     int minInliers,
++                                     double minInlierRatio,
++                                     bool distinctivenessTest,
++                                     VerifyStats *stats)
+ {
++  VerifyStats unused;
++  VerifyStats &st = stats ? *stats : unused;
++  st = VerifyStats();
+   // geometric verification:
+   cameras::NCameraSystem::DistortionType distortionType = params.nCameraSystem.distortionType(0);
+   std::map<LandmarkId, std::vector<const uchar *>> descriptors;
+@@ -346,7 +378,10 @@
+ 
+   loopClosureDescriptorMatchingTimer.stop();
+ 
++  st.matches = ctr;
++  st.points = int(points.size());
+   if (ctr < minInliers || points.size() < 8) {
++    st.stage = 0;
+     return false;
+   }
+ 
+@@ -367,7 +402,9 @@
+   ransac.max_iterations_ = 50;
+   // initial guess not needed...
+   // run the ransac
++  st.correspondences = int(adapter.getNumberCorrespondences());
+   if (adapter.getNumberCorrespondences() < 7) {
++    st.stage = 1;
+     return false;
+   }
+   TimerSwitchable ransacLoopClosureTimer("2.05 loop closure ransacking");
+@@ -377,7 +414,10 @@
+                              / double(adapter.getNumberCorrespondences());
+ 
+   ransacLoopClosureTimer.stop();
+-  if (numInliers < minInliers || inlierRatio < 0.7) {
++  st.ransacInliers = numInliers;
++  st.ransacRatio = inlierRatio;
++  if (numInliers < minInliers || inlierRatio < minInlierRatio) {
++    st.stage = 2;
+     return false;
+   }
+   // remember inliers
+@@ -425,9 +465,11 @@
+   }
+ 
+   const float avg = sum / float(ransac.inliers_.size());
+-  if (avg < 182.0 && ransac.inliers_.size() < 20) {
++  st.distinctiveness = avg;
++  if (distinctivenessTest && avg < 182.0 && ransac.inliers_.size() < 20) {
+     LOG(INFO) << framesInOut->id() << "->" << oldFrame->id() << " : "
+               << "Rejecting loop closure due to indistincive descriptors (" << avg << ")";
++    st.stage = 3;
+     return false;
+   }
+ 
+@@ -593,18 +635,23 @@
+   const int numFinalInliers = int(ransac.inliers_.size())-additionalOutliers;
+   const double finalInlierRatio = double(numFinalInliers)
+                              / double(adapter.getNumberCorrespondences());
+-  if (numFinalInliers < minInliers || finalInlierRatio < 0.7) {
++  st.finalInliers = numFinalInliers;
++  st.finalRatio = finalInlierRatio;
++  if (numFinalInliers < minInliers || finalInlierRatio < minInlierRatio) {
++    st.stage = 4;
+     return false;
+   }
+ 
+   loopClosureRefinementTimer.stop();
++  st.stage = 5;
+   return true;
+ }
+ 
+ // filtered DBoW query result
+ int Frontend::getFilteredDBoWResult(const std::unique_ptr<DBoW> &dBow,
+                                     const std::vector<std::vector<uchar>> &features,
+-                                    std::vector<std::pair<StateId, double>> &stateIds) const
++                                    std::vector<std::pair<StateId, double>> &stateIds,
++                                    double scoreFloor) const
+ {
+   DBoW2::QueryResults dBoWResult;
+   dBow->database.query(features, dBoWResult, -1); // get all matches
+@@ -624,7 +671,7 @@
+     const uint64_t id = dBoWResultOrig[f].Id;
+     if (id >= dBoWResult.size())
+       continue;
+-    if (score < 0.375) {
++    if (score < scoreFloor) {
+       break;
+     }
+     // check suppressed:
+@@ -670,6 +717,158 @@
+   return stateIds.size();
+ }
+ 
++// ---- loop-closure log (off by default; Frontend.hpp, lcLog_) ----------------------------------------------
++//
++// Native set: the candidates that the loop-closure mode verifies at this frame (DBoW score above p_dbow,
++// 0.4 for components, oldest first, the attempt budget max(10, database size / 20)). Every candidate of the
++// native set is verified (no stop at the first success). Extra candidates (keyframes only): the lcLogExtra_
++// best DBoW scores (at least lcLogFloor_) among the other candidates. Loop candidates must be at least
++// lcLogMinAgeS_ older than the frame. Verification with the lowered gates (lcLogMinInliers_, lcLogMinRatio_,
++// no distinctiveness rejection; each at most the native gate), so every native-gate pass is computed fully;
++// pass_fixed = the candidate is in the native set and passes the native gates (inliers >= 10 for loop
++// closures, >= 40 for components, ratio 0.7 before and after refinement, distinctiveness).
++
++namespace {
++bool nativeGates(int stage, int matches, int points, int correspondences, int ransacInliers, double ransacRatio,
++                 double distinctiveness, int finalInliers, double finalRatio, int minInliers) {
++  return stage == 5 && matches >= minInliers && points >= 8 && correspondences >= 7
++         && ransacInliers >= minInliers && ransacRatio >= 0.7
++         && !(distinctiveness < 182.0 && ransacInliers < 20)
++         && finalInliers >= minInliers && finalRatio >= 0.7;
++}
++}  // namespace
++
++void Frontend::writeLcLog(int kind, int component, const MultiFrame &newFrame, bool isKeyframe,
++                          uint64_t oldId, uint64_t oldTimeNs, double p, bool nativeSet,
++                          const VerifyStats &st, bool passFixed, const kinematics::Transformation &T) {
++  const Eigen::Vector3d r = T.r();
++  const Eigen::Quaterniond q = T.q();
++  lcLogFile_ << kind << "," << component << "," << newFrame.id() << "," << newFrame.timestamp().toNSec() << ","
++             << int(isKeyframe) << "," << oldId << "," << oldTimeNs << "," << std::setprecision(6) << p << ","
++             << int(nativeSet) << "," << st.matches << "," << st.points << "," << st.correspondences << ","
++             << st.ransacInliers << "," << st.ransacRatio << "," << st.distinctiveness << ","
++             << st.finalInliers << "," << st.finalRatio << "," << st.stage << "," << int(passFixed) << ","
++             << std::setprecision(10) << r[0] << "," << r[1] << "," << r[2] << "," << q.x() << "," << q.y()
++             << "," << q.z() << "," << q.w() << "\n";
++}
++
++void Frontend::logLoopClosures(const Estimator &estimator, const okvis::ViParameters &params,
++                               std::shared_ptr<okvis::MultiFrame> framesInOut,
++                               const std::vector<std::vector<uchar>> &features, bool isKeyframe) {
++  TimerSwitchable logTimer("2.10 loop closure log");
++  std::vector<std::pair<StateId, double>> stateIds;
++  getFilteredDBoWResult(dBow_, features, stateIds, lcLogFloor_);
++  const double tNew = double(framesInOut->timestamp().toNSec());
++  struct Cand {
++    StateId id;
++    double p;
++    std::shared_ptr<const MultiFrame> frame;
++  };
++  std::vector<Cand> usable;  // oldest first, as the loop-closure mode
++  for (const auto &id : stateIds) {
++    std::shared_ptr<const MultiFrame> oldFrame = estimator.multiFrame(id.first);
++    if (!oldFrame || !estimator.isPoseGraphFrame(id.first) || estimator.isLoopClosureFrame(id.first)
++        || estimator.isRecentLoopClosureFrame(id.first) || !estimator.isPlaceRecognitionFrame(id.first)) {
++      continue;
++    }
++    if (tNew - double(oldFrame->timestamp().toNSec()) < lcLogMinAgeS_ * 1.0e9) {
++      continue;
++    }
++    usable.push_back(Cand{id.first, id.second, oldFrame});
++  }
++  auto verify = [&](const Cand &c, bool nativeSet) {
++    kinematics::Transformation T_Sold_Snew;
++    Eigen::Matrix<double, 6, 6> H;
++    VerifyStats st;
++    verifyRecognisedPlace(estimator, params, framesInOut, c.frame, T_Sold_Snew, H, lcLogMinInliers_,
++                          lcLogMinRatio_, false, &st);
++    const bool pass = nativeSet && c.p > params.estimator.p_dbow
++                      && nativeGates(st.stage, st.matches, st.points, st.correspondences, st.ransacInliers,
++                                     st.ransacRatio, st.distinctiveness, st.finalInliers, st.finalRatio, 10);
++    writeLcLog(0, -1, *framesInOut, isKeyframe, c.id.value(), c.frame->timestamp().toNSec(), c.p, nativeSet,
++               st, pass, T_Sold_Snew);
++  };
++  std::set<uint64_t> done;
++  const size_t budget = std::max(size_t(10), dBow_->poseIds.size() / 20);
++  size_t attempts = 0;
++  for (const auto &c : usable) {
++    if (attempts > budget) {
++      break;
++    }
++    if (c.p > params.estimator.p_dbow) {
++      verify(c, true);
++      attempts++;
++      done.insert(c.id.value());
++    }
++  }
++  if (isKeyframe && lcLogExtra_ > 0) {
++    std::vector<Cand> rest;
++    for (const auto &c : usable) {
++      if (!done.count(c.id.value())) {
++        rest.push_back(c);
++      }
++    }
++    std::stable_sort(rest.begin(), rest.end(), [](const Cand &a, const Cand &b) { return a.p > b.p; });
++    for (size_t k = 0; k < rest.size() && k < size_t(lcLogExtra_); ++k) {
++      verify(rest[k], false);
++    }
++  }
++}
++
++void Frontend::logComponent(Estimator &estimator, const okvis::ViParameters &params,
++                            std::shared_ptr<okvis::MultiFrame> framesInOut,
++                            const std::vector<std::vector<uchar>> &features, bool isKeyframe, uint64_t c) {
++  TimerSwitchable logTimer("2.11 multi-session log");
++  std::vector<std::pair<StateId, double>> stateIds;
++  getFilteredDBoWResult(componentDBows_.at(c), features, stateIds, lcLogFloor_);
++  bool recognised = false;
++  auto verify = [&](const std::pair<StateId, double> &id, bool nativeSet) {
++    MultiFramePtr oldMultiFrame = components_.at(c).multiFrames_.at(id.first);
++    kinematics::Transformation T_Sold_Snew;
++    Eigen::Matrix<double, 6, 6> H;
++    VerifyStats st;
++    verifyRecognisedPlace(estimator, params, framesInOut, oldMultiFrame, T_Sold_Snew, H, lcLogMinInliers_,
++                          lcLogMinRatio_, false, &st);
++    const bool pass = nativeSet && id.second > 0.4
++                      && nativeGates(st.stage, st.matches, st.points, st.correspondences, st.ransacInliers,
++                                     st.ransacRatio, st.distinctiveness, st.finalInliers, st.finalRatio, 40);
++    if (pass && !recognised) {  // the native output (first success in the native order)
++      estimator.T_AiS_[StateId(framesInOut->id())][c] =
++        components_.at(c).fullGraph_->pose(id.first) * T_Sold_Snew;
++      recognised = true;
++    }
++    writeLcLog(1, int(c), *framesInOut, isKeyframe, id.first.value(), oldMultiFrame->timestamp().toNSec(),
++               id.second, nativeSet, st, pass, T_Sold_Snew);
++  };
++  std::set<uint64_t> done;
++  int attempts = 0;
++  for (const auto &id : stateIds) {  // oldest first, as the multi-session mode
++    if (attempts > std::max(10, int(componentDBows_.at(c)->poseIds.size() / 20))) {
++      break;
++    }
++    if (id.second > 0.4) {
++      verify(id, true);
++      attempts++;
++      done.insert(id.first.value());
++    }
++  }
++  if (isKeyframe && lcLogExtra_ > 0) {
++    std::vector<std::pair<StateId, double>> rest;
++    for (const auto &id : stateIds) {
++      if (!done.count(id.first.value())) {
++        rest.push_back(id);
++      }
++    }
++    std::stable_sort(rest.begin(), rest.end(),
++                     [](const std::pair<StateId, double> &a, const std::pair<StateId, double> &b) {
++                       return a.second > b.second;
++                     });
++    for (size_t k = 0; k < rest.size() && k < size_t(lcLogExtra_); ++k) {
++      verify(rest[k], false);
++    }
++  }
++}
++
+ // Matching as well as initialization of landmarks and state.
+ bool Frontend::dataAssociationAndInitialization(
+     Estimator &estimator, const okvis::ViParameters& params,
+@@ -805,6 +1004,10 @@
+   if (!estimator.isLoopClosing() && !estimator.isLoopClosureAvailable()
+       && !estimator.needsFullGraphOptimisation() && isInitialized_) {
+     for (uint64_t c = 0; c < componentDBows_.size(); ++c) {
++      if (lcLog_) {  // loop-closure log: the same recognition, every candidate written (Frontend.hpp)
++        logComponent(estimator, params, framesInOut, features, *asKeyframe, c);
++        continue;
++      }
+       TimerSwitchable matchDBoWTimer0("2.3.0 multi-session and multi-agent place recognition");
+       std::vector<std::pair<StateId, double>> stateIds;
+       getFilteredDBoWResult(componentDBows_.at(c), features, stateIds);
+@@ -969,6 +1172,18 @@
+     if(*asKeyframe && !kfPrior) {
+       dBow_->database.add(features);
+       dBow_->poseIds.push_back(framesInOut->id());
++    }
++  }
++
++  /*LOOP-CLOSURE LOG (off by default; VIO mode only: nothing is applied, see Frontend.hpp)*/
++  if(lcLog_ && !params.estimator.do_loop_closures && !estimator.isLoopClosing()
++      && !estimator.isLoopClosureAvailable()
++      && !estimator.needsFullGraphOptimisation() && isInitialized_) {
++    logLoopClosures(estimator, params, framesInOut, features, *asKeyframe);
++    // as the loop-closure mode: keyframes enter the place-recognition database after the query
++    if(*asKeyframe && !kfPrior) {
++      dBow_->database.add(features);
++      dBow_->poseIds.push_back(framesInOut->id());
+     }
+   }
+ 

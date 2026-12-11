@@ -1,0 +1,60 @@
+# LaMAria loop closure (docs/lamaria_loop_closure.md): ours = the one engine on the stable OKVIS2-X landmarks.
+# Front-end (scripts/lamaria/ours.py): landmarks of the causal snapshot of a keyframe; engine: triples with the known
+# vertical, vote over x, y, z and yaw, count check test2 on the best poses (core/lmrules.py), decision = the map-null
+# rule A of scripts/lidar_benchmarks/map_null.py (thresholds from the map's own views). Values chosen on development
+# data only; status of each value: see the document.
+
+[frontend]
+window_s = 10.0        # query: landmarks last seen within this many seconds of the keyframe (the snapshot window)
+min_kf = 3             # query: observed by at least this many keyframes at the snapshot time
+map_min_kf = 3         # map: observed by at least this many keyframes (last causal record)
+max_range = 10.0       # query and map views: landmarks within this distance of the device [m, OKVIS units]
+
+[engine]
+dim = 3
+take = 8
+neighborhood_radius = 5.0
+min_span = 1.0
+max_span = 10.0
+query_cap = 8192
+order_slack = 0.3
+gate = 'radius'
+hash_radius = 0.3
+fit_radius = 0.25
+vote_weight = 'count'
+vote_cell = 1.0
+vote_angle_deg = 10.0
+vote_dof = 'gravity'
+groups = 50
+pool_radii = [1.0, 0.4, 0.3]
+count_radius = 0.3
+final_radius = 0.2
+decision = 'line'      # accept-all line (0, 0): the engine only orders the groups; test2 and the map-null rule decide
+accept_count = 0.0
+accept_slope = 0.0
+
+[engine.extra]
+tuple = 'triple_gravity'
+fit = 'gravity'
+regroup = 0.5
+max_candidates = 2000000
+min_landmarks = 8
+
+[test2]                # count check of core/lmrules.py (rule test2, pick b)
+top = 5
+radius = 0.3
+gate = 1.5
+density_radius = 3.0
+other_m = 5.0
+
+[null]                 # map-null rule A, frozen form of docs/map_null.md (scripts/lidar_benchmarks/map_null.py)
+drop_m = 30.0
+top = 5
+list = 50
+quantile = 0.9
+eps = 1e-3
+min_views = 20
+
+[blocks]               # loop closure inside a run: the map is rebuilt at the start of every block
+block_s = 30.0
+gap_s = 60.0
