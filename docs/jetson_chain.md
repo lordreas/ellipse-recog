@@ -337,8 +337,9 @@ the energy per query of the single scan is below BEVPlace++ on KITTI and MulRan 
 - The landmarks differ because the OpenCV corner step (Harris response and 3 x 3 maxima, front-end (A)) runs on the
   board's Arm cores with another order of float operations: 1-3 corners per scan move by one pixel (0.15 m, 0.21 m on
   the diagonal); the objects are equal. (B) computes the corners on the GPU; its corners also differ from the
-  workstation's in some scans (189 of 400 NCLT scans equal). The live landmarks of the board against the stored
-  landmark cache: equal in the same scans as against the workstation.
+  workstation's in some scans (189 of 400 NCLT scans equal). The live (A) landmarks of the board against the stored
+  landmark cache (which the workstation's (A) reproduces): equal in the same scans (KITTI 85, NCLT 155, MulRan 146, k13
+  76, n0526 152, Sejong 210 of 400).
 - With other landmarks the top pose of a query can change, mostly for queries without an accepted answer; the answers
   accepted on both machines agree within 0.03 m on KITTI and Sejong, 0.22 m on MulRan and 1.46 m / 5.0 deg on NCLT.
 - BEVPlace++: 365-374 of 400 poses within 1e-6 m (its network and RANSAC on another GPU; not examined further).
