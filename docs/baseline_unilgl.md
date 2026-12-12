@@ -554,6 +554,17 @@ the processor in that window (the single-scan row was timed again on an idle mac
 | NCLT 2012-05-26 -> 2012-01-15 (6,749) | **79.8** / 106.4 | 5.4 | 39.4 | 5.9 | 0.15 | 5.4 | 9.1 | 12.3 | 1.67 GB | 0.48 M |
 | MulRan Riverside03 -> Riverside01 (4,547) | **81.4** / 101.3 | 4.2 | 45.5 | 5.9 | 0.15 | 5.4 | 8.6 | 10.7 | 1.58 GB | 0.37 M |
 
+**Timed again without the other load** (2026-12-12 09:12-09:28, the same command `run_all.sh time_j10`, exclusive lock;
+the agents that loaded the processor in the first round had ended; load average 7.0-8.2, the offset of this machine).
+The rows of the first round are kept under `data/work/demos/unilgl/runtime_under_load/*_j10.*`; the tables of the
+results page use this second round.
+
+| Set | Total, median / 90% value | Joining | Images | Network, query | Network, candidate | Matching | 3-D matches and GNC-TLS |
+|---|---|---|---|---|---|---|---|
+| KITTI 13 | **91.8** / 111.2 | 11.2 | 51.3 | 5.8 | 5.3 | 5.9 | 9.4 |
+| NCLT 2012-05-26 -> 2012-01-15 | **76.5** / 98.3 | 5.3 | 37.3 | 5.8 | 5.3 | 9.0 | 11.9 |
+| MulRan Riverside03 -> Riverside01 | **77.4** / 91.5 | 4.1 | 42.7 | 5.8 | 5.3 | 8.5 | 10.5 |
+
 Single scan on the same sets: 23-28 ms (section 9). The images of the joined cloud (two voxel filters of 0.4-1.2 million
 points) take most of the time.
 
