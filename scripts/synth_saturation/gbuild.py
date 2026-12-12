@@ -242,9 +242,10 @@ def select_state(L: W.MapLayout, workers: int, keep_xyz: bool = True, log=print)
     below_c = torch.zeros(len(over), dtype=torch.long, device=DEV)
     below_b = np.zeros(nb, np.int64)
     nonover_b = np.zeros(nb, np.int64)
-    wcs, wzs, wrs, whs = [], [], [], []
+    wcs, wzs, wrs = [], [], []
     hmin = torch.full((5,), float('inf'), dtype=torch.float32, device=DEV)
     hmax = torch.full((5,), float('-inf'), dtype=torch.float32, device=DEV)
+    wmin, wmax = hmin.clone(), hmax.clone()                       # range of all window rows (kept or not)
 
     def mm(hf):
         nonlocal hmin, hmax
@@ -272,16 +273,20 @@ def select_state(L: W.MapLayout, workers: int, keep_xyz: bool = True, log=print)
         wcs.append(c[win].int().cpu().numpy())
         wzs.append(z[win].cpu().numpy())
         wrs.append(int(row_off[k]) + rows[win].cpu().numpy())
-        whs.append(h[rows[win]].float().cpu().numpy())
+        if bool(win.any()):
+            hw = h[rows[win]].float()
+            wmin = torch.minimum(wmin, hw.min(0).values)
+            wmax = torch.maximum(wmax, hw.max(0).values)
         if k % 2000 == 0:
             log(f'  pass 2: block {k} of {nb}, {time.perf_counter() - t0:.0f} s')
     pts.close()
     t2 = time.perf_counter()
     below_c = below_c.cpu().numpy()
-    wc, wz, wr, wh = np.concatenate(wcs), np.concatenate(wzs), np.concatenate(wrs), np.concatenate(whs)
-    del wcs, wzs, wrs, whs
+    wc, wz, wr = np.concatenate(wcs), np.concatenate(wzs), np.concatenate(wrs)
+    del wcs, wzs, wrs
     o = np.lexsort((wr, wz, wc))                                  # wz: signed order of the uint64 numbers
-    wc, wz, wr, wh = wc[o], wz[o], wr[o], wh[o]
+    wc, wz, wr = wc[o], wz[o], wr[o]
+    del o
     cid = np.arange(len(over))
     st, en = np.searchsorted(wc, cid, 'left'), np.searchsorted(wc, cid, 'right')
     idx = K - 1 - below_c
@@ -289,9 +294,9 @@ def select_state(L: W.MapLayout, workers: int, keep_xyz: bool = True, log=print)
         raise RuntimeError('the K-th triple of a cell lies outside its window: widen WINDOW_SIGMAS')
     thr_s, thr_r = wz[st + idx], wr[st + idx]
     kw = (wz < thr_s[wc]) | ((wz == thr_s[wc]) & (wr <= thr_r[wc]))
-    if kw.any():
-        hmin = torch.minimum(hmin, torch.as_tensor(wh[kw].min(0), device=DEV))
-        hmax = torch.maximum(hmax, torch.as_tensor(wh[kw].max(0), device=DEV))
+    # the kept window rows lie inside the range of all window rows: if that range lies inside the range of the rows
+    # kept for sure, the range of the selected rows is the latter; else one more pass (minmax_pass = 1)
+    inside = bool(((wmin >= hmin) & (wmax <= hmax)).all())
     blk = np.searchsorted(row_off, wr, 'right') - 1
     win_b = np.bincount(blk[kw], minlength=nb).astype(np.int64)
     kept_b = nonover_b + below_b + win_b
@@ -303,7 +308,17 @@ def select_state(L: W.MapLayout, workers: int, keep_xyz: bool = True, log=print)
                  kept_b=kept_b, row_off=row_off, removed_share=1 - M / T,
                  occupancy_mean=float((n_all.astype(float) ** 2).sum() / T), occupancy_median=B.weighted_median(n_all),
                  pass1_s=t1 - t0, pass2_s=t2 - t1, hmin=hmin.cpu().numpy(), hmax=hmax.cpu().numpy(),
+                 window_entries=int(len(wz)), minmax_pass=0,
                  z_min=zmin, z_max=zmax, **{f'z_{k}': v for k, v in zc.items()})
+    if not inside:                                                # the selected rows once more (rare)
+        lo_, hi_ = None, None
+        for _, _, hf, _ in Selected(L, state, workers):
+            if len(hf):
+                a_, b_ = hf.min(0).values, hf.max(0).values
+                lo_ = a_ if lo_ is None else torch.minimum(lo_, a_)
+                hi_ = b_ if hi_ is None else torch.maximum(hi_, b_)
+        state.update(hmin=lo_.cpu().numpy(), hmax=hi_.cpu().numpy(), minmax_pass=1)
+        log(f'minimum and maximum of the selected rows: one more pass, {time.perf_counter() - t2:.0f} s')
     return state, xyz
 
 

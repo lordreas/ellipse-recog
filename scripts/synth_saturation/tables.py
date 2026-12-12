@@ -19,6 +19,11 @@ def load(p: Path):
     return json.loads(p.read_text()) if p.exists() else None
 
 
+def pct(a: float, b: float) -> str:
+    v = 100.0 * a / b
+    return f'{v:.1f}%' if v >= 0.95 or v == 0 else f'{v:.2f}%' if v >= 0.095 else f'{v:.3f}%'
+
+
 def n_short(n: int) -> str:
     if n >= 1e9:
         return f'{n / 1e9:.2f} G'
@@ -45,7 +50,7 @@ def maps_table(world: str) -> str:
         gpu = f"{m['gpu_map_gb']:.2f}" if m.get('gpu_map_gb') is not None else '-'
         host = f"{m['host_rss_after_load_gb']:.2f}" if m.get('host_rss_after_load_gb') is not None else '-'
         rows.append(f"| {b['landmarks']:,} | {b['area_km2']:,.2f} | {b['map_triples']:,} | {b['selected']:,} "
-                    f"({b['select_cap']:,}) | {b['table_entries']:,} | {100 * b['table_entries'] / b['selected']:.1f}% | "
+                    f"({b['select_cap']:,}) | {b['table_entries']:,} | {pct(b['table_entries'], b['selected'])} | "
                     f"{b['subcells']:,} ({100 * b['subcells_at_quota_share']:.1f}%) | {b['build_s']:,.0f} | {form} | "
                     f"{gpu} | {host} |")
     return '\n'.join(rows)
@@ -131,11 +136,11 @@ def first_drop(world: str) -> str:
 
 
 def timing_table(world: str) -> str:
-    """Time per query (median / 90% value, ms) of the method's call, stage split (median, ms), candidates and probes
-    (median), per map and quota; sigma 0.3 m, exclusive lock."""
+    """Time per query (median / 90% value, ms) of the method's call, stage split (median, ms), candidates (median) and GPU
+    memory of the map, per map and quota; sigma 0.3 m, exclusive lock. Form f32 unless marked x8."""
     d = C.out_of(world) / 'timing'
-    rows = ['| landmarks | quota | form | call (median / 90%) | lookup | fits and votes | groups | count check | '
-            'candidates | probes | GPU (GB) | idle % (vmstat) |', '|---|---|---|---|---|---|---|---|---|---|---|---|']
+    rows = ['| landmarks | quota | call, median / 90% | lookup | fits and votes | groups | count check | candidates | '
+            'GPU (GB) |', '|---|---|---|---|---|---|---|---|---|']
     lm = {}
     for f in (C.out_of(world) / 'maps').glob('*/build.json'):
         b = json.loads(f.read_text())
@@ -143,10 +148,11 @@ def timing_table(world: str) -> str:
     for f in sorted(d.glob('R*_q*.json'), key=lambda p: (int(p.stem[1:].split('_')[0]), int(p.stem.split('q')[-1]))):
         t = json.loads(f.read_text())
         ms = lambda k: f"{1e3 * t[k]:.2f}"  # noqa: E731
-        rows.append(f"| {lm.get(t['R'], t['R']):,} | {t['quota']} | {t['form']} | {ms('backend_s_median')} / "
-                    f"{ms('backend_s_p90')} | {ms('lookup_median')} | {ms('fits_votes_median')} | {ms('groups_median')} | "
-                    f"{ms('count_check_median')} | {t['candidates_median']:,.0f} | {t['probes_median']:,.0f} | "
-                    f"{t['gpu_after_load']['total_gb']:.2f} | {min(t['vmstat']['idle_percent'])} |")
+        x8 = ' (x8)' if t['form'] == 'x8' else ''
+        rows.append(f"| {lm.get(t['R'], t['R']):,} | {t['quota']} | {ms('backend_s_median')} / {ms('backend_s_p90')} | "
+                    f"{ms('lookup_median')} | {ms('fits_votes_median')} | {ms('groups_median')} | "
+                    f"{ms('count_check_median')} | {t['candidates_median']:,.0f} | "
+                    f"{t['gpu_after_load']['total_gb']:.2f}{x8} |")
     return '\n'.join(rows)
 
 
@@ -200,7 +206,7 @@ def stats_table() -> str:
     for w in C.WORLDS:
         for p in E.table_points(w):
             rows.append(f"| {NAMES[w]} | {p['landmarks']:,} | {p['map_triples']:,} | {p['selected']:,} | "
-                        f"{p['table_entries']:,} | {100 * p['table_entries'] / p['selected']:.1f}% | {p['subcells']:,} | "
+                        f"{p['table_entries']:,} | {pct(p['table_entries'], p['selected'])} | {p['subcells']:,} | "
                         f"{100 * p['subcells_at_quota_share']:.1f}% | {p['source']} |")
     return '\n'.join(rows)
 

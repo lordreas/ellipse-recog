@@ -289,7 +289,7 @@ def compare_figs():
     ax.set_ylabel('selected map triples kept in the table (%)')
     ax.set_title('Quota table against map size, three worlds')
     ax.grid(alpha=0.3)
-    ax.legend(fontsize=8)
+    ax.legend(fontsize=8, loc='upper right')
     fig.tight_layout()
     fig.savefig(fd / 'compare_table_share.png', dpi=150)
     plt.close(fig)
@@ -351,41 +351,55 @@ def quota_figs():
         fig.tight_layout()
         fig.savefig(fd / f'quota_recall_{w}.png', dpi=150)
         plt.close(fig)
-    for name, ylab, title in (('share', 'selected map triples kept in the table (%)', 'Quota table against map size'),
-                              ('time', 'time per query, median (ms)', 'Time per query against map size')):
-        fig, axs = plt.subplots(1, 3, figsize=(13.0, 4.2), sharey=True)
-        for ax, w in zip(axs, C.WORLDS):
-            for q in C.QUOTAS:
-                pts = []
-                for d in sorted((C.out_of(w) / 'maps').glob(f"synth_{'' if w == 'plane' else w + '_'}s[0-9]*")):
-                    bf = d / ('build.json' if q == C.DESIGN_QUOTA else f'table_q{q}.json')
-                    if not bf.exists() or not (d / 'build.json').exists():
-                        continue
-                    b = json.loads((d / 'build.json').read_text())
-                    t = json.loads(bf.read_text())
-                    if name == 'share':
-                        pts.append((b['landmarks'], 100.0 * t['table_entries'] / b['selected']))
-                    else:
-                        tf = C.out_of(w) / 'timing' / f"R{b['R']}_q{q}.json"
-                        if tf.exists():
-                            pts.append((b['landmarks'], 1e3 * json.loads(tf.read_text())['backend_s_median']))
-                pts.sort()
-                if pts:
-                    ax.plot([p[0] for p in pts], [p[1] for p in pts], '-o', color=QCOL[q], lw=2, ms=4,
-                            label=f'quota {q}')
-            ax.set_xscale('log')
-            ax.set_xlabel('map size (landmarks)')
-            ax.set_title(TITLE[w])
-            ax.grid(alpha=0.3)
-        axs[0].set_ylabel(ylab)
-        if name == 'share':
-            axs[0].set_ylim(0, 102)
-        else:
-            axs[0].set_ylim(bottom=0)
-        axs[-1].legend(fontsize=8)
-        fig.suptitle(f'{title}, per quota')
+    def points(w, q, name):
+        pts = []
+        for d in sorted((C.out_of(w) / 'maps').glob(f"synth_{'' if w == 'plane' else w + '_'}s[0-9]*")):
+            bf = d / ('build.json' if q == C.DESIGN_QUOTA else f'table_q{q}.json')
+            if not bf.exists() or not (d / 'build.json').exists():
+                continue
+            b = json.loads((d / 'build.json').read_text())
+            t = json.loads(bf.read_text())
+            if name == 'share':
+                pts.append((b['landmarks'], 100.0 * t['table_entries'] / b['selected']))
+            else:
+                tf = C.out_of(w) / 'timing' / f"R{b['R']}_q{q}.json"
+                if tf.exists():
+                    pts.append((b['landmarks'], 1e3 * json.loads(tf.read_text())['backend_s_median']))
+        return sorted(pts)
+    # share kept: one figure, colour = world, line style = quota
+    fig, ax = plt.subplots(figsize=(10.0, 4.8))
+    for w in C.WORLDS:
+        for q, ls in ((128, ':'), (256, '-'), (512, '--')):
+            pts = points(w, q, 'share')
+            if pts:
+                ax.plot([p[0] for p in pts], [p[1] for p in pts], ls, marker='o', color=COLORS[w], lw=2, ms=3,
+                        label=f'{TITLE[w]}, quota {q}')
+    ax.set_xscale('log')
+    ax.set_ylim(0, 102)
+    ax.set_xlabel('map size (landmarks)')
+    ax.set_ylabel('selected map triples kept in the table (%)')
+    ax.set_title('Quota table against map size, per quota and world')
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize=7, loc='upper left', bbox_to_anchor=(1.01, 1.0))
+    fig.tight_layout()
+    fig.savefig(fd / 'quota_share.png', dpi=150)
+    plt.close(fig)
+    # time per query: one figure per world, one line per quota
+    for w in C.WORLDS:
+        fig, ax = plt.subplots(figsize=(7.0, 4.6))
+        for q in C.QUOTAS:
+            pts = points(w, q, 'time')
+            if pts:
+                ax.plot([p[0] for p in pts], [p[1] for p in pts], '-o', color=QCOL[q], lw=2, ms=4, label=f'quota {q}')
+        ax.set_xscale('log')
+        ax.set_ylim(bottom=0)
+        ax.set_xlabel('map size (landmarks)')
+        ax.set_ylabel('time per query, median (ms)')
+        ax.set_title(f'Time per query against map size, {TITLE[w]}')
+        ax.grid(alpha=0.3)
+        ax.legend(fontsize=8)
         fig.tight_layout()
-        fig.savefig(fd / f'quota_{name}.png', dpi=150)
+        fig.savefig(fd / f'quota_time_{w}.png', dpi=150)
         plt.close(fig)
 
 
