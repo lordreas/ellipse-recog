@@ -78,6 +78,79 @@ def counts_table(world: str) -> str:
     return '\n'.join(rows)
 
 
+def quota_recall_table(world: str, sigmas=(0.0, 0.3, 0.6)) -> str:
+    """Found at 100% precision (of 500) per map size for the three quotas at a few noise levels."""
+    by, lm = {}, {}
+    for q in C.QUOTAS:
+        for c in load(C.out_of(world, q) / 'cells.json') or []:
+            by[(q, c['R'], round(c['sigma'], 3))] = c
+            lm[c['R']] = c['landmarks']
+    Rs = sorted(lm)
+    rows = ['| sigma (m) | quota | ' + ' | '.join(n_short(lm[R]) for R in Rs) + ' |', '|---|---|' + '---|' * len(Rs)]
+    for s in sigmas:
+        for q in C.QUOTAS:
+            rows.append(f'| {s:.1f} | {q} | ' + ' | '.join(str(by[(q, R, s)]['found100']) if (q, R, s) in by else ''
+                                                           for R in Rs) + ' |')
+    return '\n'.join(rows)
+
+
+def quota_table_stats(world: str) -> str:
+    """Table entries, share of the selected triples kept, sub-cells at the quota, per quota and map."""
+    o = C.out_of(world)
+    pre = '' if world == 'plane' else f'{world}_'
+    rows = ['| landmarks | selected | entries 128 | entries 256 | entries 512 | kept 128 / 256 / 512 | '
+            'sub-cells at quota 128 / 256 / 512 |', '|---|---|---|---|---|---|---|']
+    for f in sorted((o / 'maps').glob(f'synth_{pre}s[0-9]*/build.json'), key=lambda p: json.loads(p.read_text())['R']):
+        b = json.loads(f.read_text())
+        t = {256: b}
+        for q in (128, 512):
+            t[q] = load(f.parent / f'table_q{q}.json')
+        if t[128] is None or t[512] is None:
+            continue
+        rows.append(f"| {b['landmarks']:,} | {b['selected']:,} | {t[128]['table_entries']:,} | {b['table_entries']:,} | "
+                    f"{t[512]['table_entries']:,} | " + ' / '.join(f"{100 * t[q]['table_entries'] / b['selected']:.1f}%"
+                                                                  for q in (128, 256, 512)) + ' | ' +
+                    ' / '.join(f"{100 * t[q]['subcells_at_quota_share']:.1f}%" for q in (128, 256, 512)) + ' |')
+    return '\n'.join(rows)
+
+
+def first_drop(world: str) -> str:
+    """Map size at which the table first drops selected triples, per quota."""
+    o = C.out_of(world)
+    pre = '' if world == 'plane' else f'{world}_'
+    out = []
+    for q in C.QUOTAS:
+        first = None
+        for f in sorted((o / 'maps').glob(f'synth_{pre}s[0-9]*/build.json'), key=lambda p: json.loads(p.read_text())['R']):
+            b = json.loads(f.read_text())
+            t = b if q == 256 else load(f.parent / f'table_q{q}.json')
+            if t is not None and t['table_entries'] < b['selected']:
+                first = (b['landmarks'], b['selected'] - t['table_entries'])
+                break
+        out.append(f'quota {q}: ' + (f'{first[0]:,} landmarks ({first[1]:,} triples dropped)' if first else 'none'))
+    return '; '.join(out)
+
+
+def timing_table(world: str) -> str:
+    """Time per query (median / 90% value, ms) of the method's call, stage split (median, ms), candidates and probes
+    (median), per map and quota; sigma 0.3 m, exclusive lock."""
+    d = C.out_of(world) / 'timing'
+    rows = ['| landmarks | quota | form | call (median / 90%) | lookup | fits and votes | groups | count check | '
+            'candidates | probes | GPU (GB) | idle % (vmstat) |', '|---|---|---|---|---|---|---|---|---|---|---|---|']
+    lm = {}
+    for f in (C.out_of(world) / 'maps').glob('*/build.json'):
+        b = json.loads(f.read_text())
+        lm[b['R']] = b['landmarks']
+    for f in sorted(d.glob('R*_q*.json'), key=lambda p: (int(p.stem[1:].split('_')[0]), int(p.stem.split('q')[-1]))):
+        t = json.loads(f.read_text())
+        ms = lambda k: f"{1e3 * t[k]:.2f}"  # noqa: E731
+        rows.append(f"| {lm.get(t['R'], t['R']):,} | {t['quota']} | {t['form']} | {ms('backend_s_median')} / "
+                    f"{ms('backend_s_p90')} | {ms('lookup_median')} | {ms('fits_votes_median')} | {ms('groups_median')} | "
+                    f"{ms('count_check_median')} | {t['candidates_median']:,.0f} | {t['probes_median']:,.0f} | "
+                    f"{t['gpu_after_load']['total_gb']:.2f} | {min(t['vmstat']['idle_percent'])} |")
+    return '\n'.join(rows)
+
+
 def votes_table(R: int = 9, step: float = 0.1) -> str:
     """Median votes of the group at the true pose (oracle; 0 when no group lies there) and found at 100% precision per
     noise level on the smallest map, the three worlds side by side."""
@@ -156,6 +229,13 @@ def main():
     if what in ('counts', 'all'):
         for w in C.WORLDS:
             print(f'\n### counts, {NAMES[w]}\n\n' + counts_table(w))
+    if what in ('quota', 'all'):
+        for w in C.WORLDS:
+            print(f'\n### quota, {NAMES[w]}\n\nfirst drop: ' + first_drop(w) + '\n\n' + quota_recall_table(w) + '\n\n'
+                  + quota_table_stats(w))
+    if what in ('timing', 'all'):
+        for w in C.WORLDS:
+            print(f'\n### timing, {NAMES[w]}\n\n' + timing_table(w))
     if what in ('votes', 'all'):
         print('\n### votes at the true pose, smallest map\n\n' + votes_table())
     if what in ('heights', 'all'):
