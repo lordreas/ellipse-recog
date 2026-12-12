@@ -443,7 +443,7 @@ def cmd_perseq(a):
         out['sejong/Sejong02']['recall1_5m'] = round(100 * float(z.loc[z['pos5'], 'r1_5'].mean()), 1)
     for k, v in out.items():
         print(k, v, flush=True)
-    (OWN / 'perseq.json').write_text(json.dumps(out, indent=1))
+    (OWN / ('perseq.json' if M == 'unilgl' else f'perseq_{M}.json')).write_text(json.dumps(out, indent=1))
     _ = D
 
 

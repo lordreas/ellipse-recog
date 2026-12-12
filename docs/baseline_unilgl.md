@@ -17,6 +17,10 @@ thresholds (195-1,044 inliers) remove most right answers. Full chain 23-28 ms pe
 BEVPlace++ and 6-7 ms for ours (single scan); stored map in the authors' form 197-457 MB per km. On KITTI 07 the
 authors' input form (10 scans joined with the ground-truth poses, an oracle input) raises the success from 66% to 80%.
 
+A second row, **UniLGL, 10 joined scans** (section 13; the authors' input form, the query joined causally with the
+stored odometry), finds 1,520 / 1,457 / 5,409 / 1,238 / 9,002 / 1,895 with 2 / 7 / 0 / 3 / 9 / 20 false answers: 1.2-1.7
+times the single-scan row, still below BEVPlace++ and ours on every set; 80-101 ms per query, 1.1-1.4 GB per km.
+
 UniLGL (Shen et al., IEEE Transactions on Robotics 2026, arXiv 2507.12194): a top-view image pair (point count and
 intensity) of one scan goes into a vision transformer initialised from DINO (a self-supervised vision foundation
 model) and fine-tuned; the class token is the global descriptor; the patch tokens of both images match the pixels of
@@ -400,3 +404,187 @@ route figure gets a third row of panels when a seventh method has rows), `script
   `thresholds.json` of the tasks.
 - Descriptor tables: `data/work/demos/unilgl/desc/release/`; choice rows `choice_{a,b}/`; sanity rows `sanity/`;
   run time `runtime/`; pose diagnosis `pose_diag.json`; logs `logs/`.
+
+## 13. Second row: UniLGL, 10 joined scans (2026-12-11 / 12; branch `next/unilgl10`)
+
+User decision of 2026-12-11: a second UniLGL row with the authors' input form, 10 joined scans, on the six test sets,
+with the protocol, count forms and run-time rules of the single-scan row. Method name `unilgl_j10`.
+
+**Summary.** With 10 joined scans UniLGL finds 1,520 / 1,457 / 5,409 / 1,238 / 9,002 / 1,895 queries (KITTI global
+localisation / KITTI loop closure / MulRan loop closure / MulRan across sessions / NCLT / MulRan Sejong; all queries,
+within 2 m and 5 deg) with 2 / 7 / 0 / 3 / 9 / 20 false answers (41 in all; single scan 127). That is 1.2-1.7 times the
+single-scan row on every set, and 20-78% of the found answers of BEVPlace++ and 20-62% of our single-scan row. The
+stored odometry on the query side costs little against ground-truth poses (ORACLE diagnosis
+on development data: 0-8% of the found answers). Full chain 80-101 ms per query (median), most of it the top-view images of about 0.4-1.2 million
+joined points; stored map 1.1-1.4 GB per km in the authors' form.
+
+### 13.1 Input
+
+- **Query side (causal, no ground truth)**: scan i and the 9 scans before it (fewer near the start of a drive: the
+  scans that exist), joined in the frame of scan i with the stored scan-to-scan GICP odometry that the accumulation
+  rows of ours read for the same run (`lc.odometry`, `xs.odometry_at`; rel[j] = T_(j <- j-1)): KITTI stage 1 and loop
+  closure `data/work/demos/lidar_benchmarks/kitti_lc/kf/<seq>/rel.npy`; MulRan loop closure
+  `.../mulran_lc/kf/<seq>/rel.npy`; MulRan across sessions, Sejong, NCLT and every control run of `xs.py`
+  `.../<data>_xs/kf/<seq>/rel.npz` (frames listed in `done`). Every query window of the development and test phases has
+  its odometry (`run_unilgl.py odocheck`: 0 windows without). The answer refers to scan i.
+- **Map side**: for every map entry (the same entries as the single-scan row: KITTI every frame, MulRan and NCLT one per
+  1 m) the scans i-9 .. i of the map drive joined with the map poses of the protocol (SemanticKITTI, MulRan
+  `global_pose.csv` with the base-to-Ouster transform, NCLT ground truth), the poses every method's map uses.
+- **Values**: the authors' generator joins the 10 scans and then applies the single-scan values to the joined cloud
+  (`gen_bev.py` with `--bach_size=10`: crop 40 m, voxel 0.1 m, voxel 0.4 m, `getBEV` with the count image capped at 10
+  voxels per cell and normalised by its maximum, the intensity image normalised by its minimum and maximum). These are
+  used unchanged, so no new value had to be chosen. The authors also correct each point for the motion during the
+  sweep with the ground-truth trajectory; here each scan is moved as a whole (KITTI and MulRan scans are stored without
+  this correction, NCLT scans with it). Weights, score (GNC inlier count) and intensity factors as frozen for the
+  single-scan row.
+
+### 13.2 Development and frozen values
+
+All development runs of the single-scan row with the joined input (2026-12-11 14:41-21:37, 82 jobs, 0 failed). Threshold
+by the stored rule (the largest inlier count of a wrong place beyond 15 m or of a control or negative answer; accept
+above it):
+
+| Development set | Threshold, joined (single scan) | Found / near / wrong at it, joined (single scan) |
+|---|---|---|
+| Stage 1, KITTI 07-18 (+ control, negatives) | 939 (674) | 751 / 8 / 0 (625 / 5 / 0) |
+| KITTI loop closure 07-18, 03, 04, 10 (+ control) | 1,196 (846) | 649 / 7 / 0 (523 / 1 / 0) |
+| MulRan loop closure Riverside03 (+ control) | 1,330 (1,044) | 1,286 / 15 / 0 (773 / 4 / 0) |
+| MulRan across sessions Riverside01 -> 03 (+ control), also Sejong | 1,079 (508) | 0 / 10 / 0 (0 / 0 / 0) |
+| NCLT 2012-05-26, 2012-08-20 (+ control) | 589 (195) | 3,172 / 286 / 0 (2,292 / 313 / 0) |
+
+0 control answers at every threshold. Frozen before the first test run: `configs/lidar_benchmarks/unilgl_j10_frozen.json`
+(commit 712b282 on `next/unilgl10`); key `unilgl_j10` in the five `thresholds.json` (other keys unchanged).
+
+### 13.3 ORACLE diagnosis: odometry against ground truth on the query side (development data only, not a row)
+
+The same joined input with the ground-truth poses on the query side (`--form j10gt`, outputs
+`data/work/demos/unilgl/j10_oracle/`; 2026-12-11 21:37-22:36), on the development own queries; found at the frozen
+thresholds of 13.2.
+
+| Development queries | Recall@1 (odometry / ORACLE) | Top-1 found, no threshold | Found at the threshold | Wrong at the threshold |
+|---|---|---|---|---|
+| Stage 1, KITTI 07-18 (3,019; 1,309 pos. at 5 m) | 86.2 / 86.3% | 1,213 / 1,223 | 751 / 753 | 0 / 0 |
+| MulRan loop closure Riverside03 (5,301; 2,269 pos. at 3 m) | 65.1 / 65.6% | 1,920 / 1,934 | 1,286 / 1,376 | 0 / 18 |
+| MulRan Riverside01 -> 03 (5,301; 113 pos. at 5 m) | 11.5 / 14.2% | 86 / 93 | 0 / 0 | 0 / 8 |
+| NCLT 2012-05-26 (5,631; 5,084 pos. at 5 m) | 74.8 / 75.4% | 3,568 / 3,682 | 1,841 / 1,959 | 0 / 1 |
+
+The odometry costs 0-8% of the found answers against ground-truth joining; the thresholds were set on the odometry
+rows, so the ORACLE rows also show wrong places above them.
+
+### 13.4 Results (test sets, each test sequence once, 2026-12-11 22:37 - 12-12 09:03)
+
+143 jobs, 0 failed, no per-query error. Rows in a folder beside the single-scan rows: `runs/unilgl_j10/` (13.7).
+Tables of `eval_unilgl.py tables` (both UniLGL rows; `data/work/demos/unilgl/tables.md`, `counts_b_j10.json`);
+the rows of ours and BEVPlace++ are those of section 9 (checked equal).
+
+**Form (a), papers' rule**: TP by place / by pose (answers on positives, of them beyond R); R100 (a) %.
+
+| Method | KITTI global localisation | KITTI loop closure | MulRan loop closure | MulRan across sessions | NCLT | MulRan Sejong |
+|---|---|---|---|---|---|---|
+| Ours, accumulation (final design) | 1,958 / 1,944 (1,958, 0); 96.1 | 2,050 / 2,035 (2,050, 0); 94.2 | 7,325 / 7,276 (7,340, 15); 61.0 | 4,467 / 2,710 (5,353, 886); 0.0 | 21,889 / 20,488 (21,909, 20); 45.8 | 11,366 / 10,406 (11,473, 107); 5.2 |
+| Ours, single scan (final design) | 1,963 / 1,963 (1,963, 0); 96.3 | 2,056 / 2,056 (2,056, 0); 94.7 | 7,379 / 7,352 (7,379, 0); 99.4 | 4,532 / 2,779 (5,403, 871); 0.0 | 19,812 / 19,565 (19,812, 0); 82.5 | 10,419 / 9,577 (10,544, 125); 1.8 |
+| BEVPlace++ | 1,996 / 1,983 (1,996, 0); 99.7 | 2,135 / 2,119 (2,135, 0); 99.7 | 6,736 / 6,732 (6,736, 0); 90.4 | 4,265 / 2,821 (4,992, 727); 0.0 | 19,742 / 19,405 (19,760, 18); 64.6 | 10,418 / 9,561 (11,036, 618); 1.1 |
+| UniLGL | 1,219 / 1,167 (1,224, 5); 46.1 | 1,051 / 1,016 (1,052, 1); 45.4 | 3,271 / 3,269 (3,272, 1); 42.5 | 2,068 / 961 (2,360, 292); 0.0 | 8,457 / 7,585 (8,563, 106); 1.3 | 1,911 / 1,500 (2,072, 161); 0.4 |
+| **UniLGL, 10 joined scans** | 1,573 / 1,489 (1,581, 8); 41.9 | 1,497 / 1,430 (1,499, 2); 40.5 | 5,324 / 5,304 (5,326, 2); 68.1 | 2,424 / 1,238 (2,780, 356); 0.3 | 9,573 / 8,840 (9,604, 31); 19.5 | 2,397 / 1,894 (2,474, 77); 0.2 |
+
+**Form (b), all queries**: found / near / wrong, c = control answers; R100 (b) %.
+
+| Method | KITTI global localisation | KITTI loop closure | MulRan loop closure | MulRan across sessions | NCLT | MulRan Sejong |
+|---|---|---|---|---|---|---|
+| Ours, accumulation (final design) | 2,709 / 14 / 0, c 0; 38.7 | 3,282 / 15 / 1, c 0; 18.3 | 10,057 / 121 / 0, c 0; 48.1 | 2,861 / 3,488 / 0, c 0; 39.9 | 22,105 / 1,567 / 0, c 0; 82.7 | 10,413 / 2,107 / 0, c 0; 75.1 |
+| Ours, single scan (final design) | 2,466 / 0 / 0, c 0; 34.7 | 2,958 / 0 / 0, c 0; 17.7 | 9,890 / 27 / 1, c 0; 45.9 | 2,886 / 3,422 / 0, c 0; 38.3 | 20,858 / 268 / 0, c 0; 76.8 | 9,579 / 1,942 / 0, c 0; 78.5 |
+| BEVPlace++ | 2,102 / 13 / 0, c 0; 29.7 | 2,242 / 16 / 2, c 0; 12.0 | 6,963 / 4 / 0, c 0; 33.6 | 2,823 / 2,586 / 47, c 0; 16.8 | 19,872 / 355 / 9, c 0; 61.5 | 9,561 / 2,124 / 464, c 0; 11.9 |
+| UniLGL | 1,175 / 57 / 1, c 0; 15.8 | 1,020 / 36 / 0, c 0; 6.9 | 3,278 / 3 / 0, c 0; 22.7 | 962 / 1,446 / 1, c 0; 11.2 | 7,692 / 990 / 22, c 4; 13.4 | 1,500 / 946 / 99, c 0; 1.3 |
+| **UniLGL, 10 joined scans** | 1,520 / 92 / 2, c 0; 18.7 | 1,457 / 69 / 7, c 0; 6.8 | 5,409 / 23 / 0, c 0; 26.5 | 1,238 / 1,655 / 3, c 0; 14.7 | 9,002 / 810 / 9, c 0; 23.4 | 1,895 / 1,120 / 20, c 0; 6.2 |
+
+**Form (c), scan overlap of at least 20%**: found / near (2-15 m) / wrong among the counted queries; recall %; false
+answers over all queries; R100 by the full sweep %.
+
+| Method | KITTI global localisation | KITTI loop closure | MulRan loop closure | MulRan across sessions | NCLT | MulRan Sejong |
+|---|---|---|---|---|---|---|
+| Ours, accumulation (final design) | 2,609 / 4 / 0; 87.5; 0; 88.7 | 3,159 / 3 / 0; 72.4; 1; 69.5 | 9,952 / 120 / 0; 90.2; 0; 92.1 | 2,861 / 1,165 / 0; 53.6; 0; 60.5 | 22,084 / 298 / 0; 82.5; 0; 86.3 | 10,237 / 57 / 0; 66.1; 0; 87.1 |
+| Ours, single scan (final design) | 2,460 / 0 / 0; 82.5; 0; 82.8 | 2,957 / 0 / 0; 67.8; 0; 69.6 | 9,889 / 27 / 0; 89.6; 1; 89.2 | 2,886 / 1,158 / 0; 54.0; 0; 58.3 | 20,858 / 20 / 0; 77.9; 0; 80.2 | 9,408 / 26 / 0; 60.7; 0; 91.0 |
+| BEVPlace++ | 2,093 / 7 / 0; 70.2; 0; 70.6 | 2,233 / 7 / 2; 51.2; 2; 46.8 | 6,963 / 4 / 0; 63.1; 0; 65.3 | 2,823 / 1,082 / 47; 52.9; 47; 25.6 | 19,872 / 103 / 9; 74.2; 9; 64.3 | 9,429 / 233 / 410; 60.9; 464; 13.7 |
+| UniLGL | 1,170 / 51 / 0; 39.2; 1; 37.6 | 1,015 / 32 / 0; 23.3; 0; 27.0 | 3,278 / 3 / 0; 29.7; 0; 44.0 | 962 / 766 / 1; 18.0; 1; 17.1 | 7,692 / 573 / 22; 28.7; 26; 14.0 | 1,455 / 122 / 69; 9.4; 99; 1.4 |
+| **UniLGL, 10 joined scans** | 1,515 / 83 / 2; 50.8; 2; 44.5 | 1,453 / 64 / 1; 33.3; 7; 26.7 | 5,409 / 22 / 0; 49.0; 0; 51.4 | 1,238 / 920 / 3; 23.2; 3; 22.4 | 9,002 / 538 / 9; 33.6; 9; 24.5 | 1,842 / 106 / 16; 11.9; 20; 7.0 |
+
+**False answers per set** (wrong places beyond 15 m + control answers, all queries):
+
+| Method | KITTI global loc. | KITTI loop closure | MulRan loop closure | MulRan across sessions | NCLT | MulRan Sejong | Sum |
+|---|---|---|---|---|---|---|---|
+| UniLGL, single scan | 1 | 0 | 0 | 1 | 26 | 99 | 127 |
+| UniLGL, 10 joined scans | 2 | 7 | 0 | 3 | 9 | 20 | 41 |
+| BEVPlace++ | 0 | 2 | 0 | 47 | 9 | 464 | 522 |
+| Ours, single scan | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
+| Ours, accumulation | 0 | 1 | 0 | 0 | 0 | 0 | 1 |
+
+**Per test sequence (10 joined scans, form (b) at the frozen threshold; top-1 within 2 m and 5 deg without a
+threshold; retrieval recall@1 at 5 m)** (`perseq_unilgl_j10.json`):
+
+| Set | Sequence: queries, found / near / wrong, top-1 found without threshold, recall@1 at 5 m |
+|---|---|
+| KITTI global loc. | 00: 1,341, 553 / 1 / 0, 677, 94.4%; 02: 1,061, 163 / 57 / 0, 241, 81.6%; 05: 1,561, 376 / 4 / 0, 538, 95.1%; 06: 301, 249 / 2 / 2, 271, 94.4%; 08: 2,871, 179 / 28 / 0, 310, 59.1% |
+| KITTI loop closure | 00: 4,541, 596 / 1 / 0, 818; 02: 4,661, 129 / 41 / 0, 252; 05: 2,761, 340 / 3 / 0, 537; 06: 1,101, 243 / 1 / 1, 328; 08: 4,071, 149 / 23 / 6, 329 |
+| MulRan loop closure | KAIST01: 4,226, 1,063 / 2 / 0, 1,364; KAIST02: 4,216, 1,009 / 2 / 0, 1,518; KAIST03: 4,222, 1,677 / 6 / 0, 2,017; DCC03: 3,831, 813 / 7 / 0, 1,178; Riverside02: 4,926, 847 / 6 / 0, 1,530 |
+| MulRan across sessions | DCC02: 3,214, 345 / 1,330 / 0, 577, 65.0%; Riverside02: 4,926, 893 / 325 / 3, 1,894, 59.4% |
+| NCLT | 2012-02-04: 4,976, 2,207 / 123 / 0, 3,709, 80.2%; 03-17: 5,228, 2,426 / 170 / 5, 3,758, 78.7%; 06-15: 3,635, 1,001 / 92 / 0, 2,104, 71.6%; 09-28: 5,000, 1,224 / 156 / 0, 2,719, 69.3%; 11-16: 4,392, 1,027 / 187 / 1, 2,059, 70.4%; 2013-02-23: 4,739, 1,117 / 82 / 3, 2,491, 65.0% |
+| MulRan Sejong | Sejong02: 18,235, 1,895 / 1,120 / 20, 7,373, 50.9% |
+
+Reading:
+- The joined input finds more than the single scan on every set (form (b): 1.2-1.7 times) with fewer false answers
+  (41 against 127; on Sejong 20 against 99), and stays below BEVPlace++ and both rows of ours on every set and form.
+- The retrieval recall@1 changes little (KITTI stage 1: 59-95% against 72-98% single scan; NCLT 65-80% against
+  68-83%); the gain is in the pose step: more answers pass the inlier threshold (KITTI stage 1: 1,520 of 2,037 top-1
+  found pass, single scan 1,175 of 1,978).
+
+### 13.5 Run time and map size
+
+Full chain per query (`run_unilgl.py time --form j10`; exclusive GPU lock; the 400 development queries per sensor of the
+single-scan timing; 1 warm-up and 3 timed runs, the median per query; median / 90% value, ms). The time runs from the
+10 raw scans in host memory and their stored odometry steps to the answer: joining of the scans (processor), top-view
+images (processor, C++ of the authors), network of the query, retrieval, the first candidate's stored images and
+joined 0.1 m cloud (host memory), network of the candidate, matching, 3-D matches and GNC-TLS. Not included: reading
+the scans from disk, the odometry (an input, as for the accumulation rows), the map load. 2026-12-11 22:45-23:00; only
+an idle desktop program on the GPU; **not an idle machine**: load average 10.9-14.6, other processes used about 30% of
+the processor in that window (the single-scan row was timed again on an idle machine, section 9).
+
+| Set (map) | Total | Joining | Images | Network, query | Retrieval | Network, candidate | Matching | 3-D matches and GNC-TLS | GPU peak | Query points (median) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| KITTI 13 (1,417 entries) | **100.7** / 137.0 | 12.2 | 57.4 | 5.8 | 0.16 | 5.4 | 5.7 | 9.9 | 1.41 GB | 1.15 M |
+| NCLT 2012-05-26 -> 2012-01-15 (6,749) | **79.8** / 106.4 | 5.4 | 39.4 | 5.9 | 0.15 | 5.4 | 9.1 | 12.3 | 1.67 GB | 0.48 M |
+| MulRan Riverside03 -> Riverside01 (4,547) | **81.4** / 101.3 | 4.2 | 45.5 | 5.9 | 0.15 | 5.4 | 8.6 | 10.7 | 1.58 GB | 0.37 M |
+
+Single scan on the same sets: 23-28 ms (section 9). The images of the joined cloud (two voxel filters of 0.4-1.2 million
+points) take most of the time.
+
+**Stored map size** (authors' form; 200 evenly spread entries of the same maps; `run_unilgl.py size --form j10`): the
+images keep their size (80,802 B); the 0.1 m cloud kept for the pose step grows from 25-46 thousand to 188-204
+thousand points per entry (LAZ 1.14-1.47 MB against 0.19-0.31 MB).
+
+| Map | Bytes per entry, joined (single scan) | MB per km, joined (single scan) |
+|---|---|---|
+| KITTI 13, frames 0-1416 | 1,220,270 (390,670) | 1,426.8 (456.8) |
+| NCLT 2012-01-15 | 1,550,563 (270,473) | 1,388.6 (242.2) |
+| MulRan Riverside01 | 1,519,949 (278,262) | 1,075.2 (196.8) |
+
+### 13.6 What did not work
+
+- Nothing failed in the runs. The development phase took 7 hours instead of about 2, waiting for the shared GPU lock
+  while other agents held it.
+- The run time was measured while other processes used the processor; a repeat on an idle machine is open (command in
+  13.7).
+
+### 13.7 Files and commands
+
+- Per-query rows (method `unilgl_j10`), beside the single-scan rows: `data/work/demos/kitti_baselines/sem/runs/unilgl_j10/`,
+  `data/work/demos/lidar_benchmarks/{kitti_lc,mulran_lc,mulran_xs,nclt_xs}/runs/unilgl_j10/` (same file names as the
+  single-scan row; development and test).
+- ORACLE rows: `data/work/demos/unilgl/j10_oracle/`; development summary `devj10.json`; descriptor tables
+  `desc/release/*_j10.npz`; run time `runtime/*_j10.jsonl`; map size `map_size_j10.json`.
+
+      scripts/unilgl/run_all.sh dev_j10     # development, ORACLE diagnosis, eval_unilgl.py devj10
+      python scripts/unilgl/eval_unilgl.py thresholds --method unilgl_j10; ... freezej10   # commit before the test
+      scripts/unilgl/run_all.sh test_j10    # each test sequence once
+      scripts/unilgl/run_all.sh time_j10    # exclusive lock per set
+      python scripts/unilgl/eval_unilgl.py tables; ... perseq --method unilgl_j10
+      python scripts/unilgl/run_unilgl.py size --form j10
