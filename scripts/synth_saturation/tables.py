@@ -34,21 +34,20 @@ def maps_table(world: str) -> str:
     maps = {m['R']: m for m in (load(o / 'maps.json') or [])}
     pre = '' if world == 'plane' else f'{world}_'
     rows = ['| landmarks | area (km2) | map triples | after selection (K) | table entries | kept of selected | '
-            'sub-cells (at quota) | build (s) | table form | GPU map (GB) | host peak (GB) | engine (ms) |',
-            '|---|---|---|---|---|---|---|---|---|---|---|---|']
+            'sub-cells (at quota) | build (s) | table form | GPU map (GB) | host peak (GiB) |',
+            '|---|---|---|---|---|---|---|---|---|---|---|']
     for f in sorted((o / 'maps').glob(f'synth_{pre}s[0-9]*/build.json'), key=lambda p: json.loads(p.read_text())['R']):
         b = json.loads(f.read_text())
         m = maps.get(b['R'], {})
-        form = ', '.join(m.get('form', [])) if m else '-'
+        form = ', '.join(m.get('form', [])) if m else 'not run'
         if m.get('path') == 'reduced':
             form += ' (reduced set)'
         gpu = f"{m['gpu_map_gb']:.2f}" if m.get('gpu_map_gb') is not None else '-'
         host = f"{m['host_rss_after_load_gb']:.2f}" if m.get('host_rss_after_load_gb') is not None else '-'
-        eng = f"{m['engine_ms_median']:.1f}" if m.get('engine_ms_median') is not None else '-'
         rows.append(f"| {b['landmarks']:,} | {b['area_km2']:,.2f} | {b['map_triples']:,} | {b['selected']:,} "
                     f"({b['select_cap']:,}) | {b['table_entries']:,} | {100 * b['table_entries'] / b['selected']:.1f}% | "
                     f"{b['subcells']:,} ({100 * b['subcells_at_quota_share']:.1f}%) | {b['build_s']:,.0f} | {form} | "
-                    f"{gpu} | {host} | {eng} |")
+                    f"{gpu} | {host} |")
     return '\n'.join(rows)
 
 

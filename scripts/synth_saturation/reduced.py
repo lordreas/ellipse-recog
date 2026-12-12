@@ -129,17 +129,22 @@ class World:
         o = np.argsort(ids, kind='stable')                             # id order (tiles are not in id order)
         return ids[o], pts[o]
 
-    def id_xyz(self, ids: np.ndarray) -> np.ndarray:
-        """Positions of the landmarks ``ids`` (sorted unique)."""
+    def id_xyz(self, ids: np.ndarray, chunk: int = 200_000) -> np.ndarray:
+        """Positions of the landmarks ``ids`` (sorted unique); the tiles are made ``chunk`` at a time (the tiles of the
+        table landmarks of a large map hold several hundred million landmarks)."""
         n = 2 * self.R
         t = self.order[np.searchsorted(self.starts, ids, 'right') - 1]     # flat tile index (j + R) * n + (i + R)
         jr, ir = t // n, t % n
         keys = (jr - self.R + SHIFT) << 21 | (ir - self.R + SHIFT)
-        uk, inv = np.unique(keys, return_inverse=True)
-        tid, txyz = self.tile_xyz(uk)
-        pos = np.searchsorted(tid, ids)
-        assert np.array_equal(tid[pos], ids)
-        return txyz[pos]
+        uk = np.unique(keys)
+        out = np.full((len(ids), 3), np.nan)
+        for a in range(0, len(uk), chunk):
+            tid, txyz = self.tile_xyz(uk[a:a + chunk])
+            pos = np.searchsorted(tid, ids).clip(max=max(len(tid) - 1, 0))
+            hit = tid[pos] == ids
+            out[hit] = txyz[pos[hit]]
+        assert np.isfinite(out).all()
+        return out
 
 
 def write_map(wd: Path, R: int, ids: np.ndarray, xyz: np.ndarray, layout: dict, p_chance: float) -> None:

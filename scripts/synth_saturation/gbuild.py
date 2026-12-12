@@ -600,12 +600,26 @@ def cmd_qtable(a):
     L = B.layout_of(a.R)
     ecfg, _ = B._ecfg()
     st = dict(np.load(wd.parent / 'select.npz'))
-    with np.load(C.layout_file(wd, C.DESIGN_QUOTA)) as z:
-        lo, bits = torch.as_tensor(z['lo'], device=DEV), int(z['bits'])
+    dz = C.layout_file(wd, C.DESIGN_QUOTA)
+    if dz.exists():
+        with np.load(dz) as z:
+            lo, bits = torch.as_tensor(z['lo'], device=DEV), int(z['bits'])
+    else:                                       # design table removed: the grid from the selection state (the same)
+        lo, bits = grid_of(st, ecfg.hash_radius)
     t0 = time.perf_counter()
     sel = Selected(L, st, a.workers)
     gk, gn = subcell_counts(sel, lo, bits, ecfg.hash_radius, log=lambda s: print(s, flush=True))
     t1 = time.perf_counter()
+    # disk: the kept entries exactly (pass 3), 28 bytes each in the buckets and 16 in the table, before any write
+    need = int(np.minimum(gn, C.QUOTA).sum()) * 44 / 1e9
+    target = tdir if tdir else path.parent
+    free = __import__('shutil').disk_usage(target).free / 1e9
+    floor = float(os.environ.get('SYNTH_DISK_FLOOR_GB', 20 if tdir else 40))
+    if free - need < floor:
+        print(f'STOP: {target} has {free:.0f} GB free, the table needs {need:.1f} GB, the floor is {floor:.0f} GB',
+              flush=True)
+        sys.exit(4)
+    print(f'disk {target}: {free:.0f} GB free, the table needs {need:.1f} GB', flush=True)
     if path.is_symlink():
         path.unlink()
     write_layout(sel, real, lo, bits, gk, gn, ecfg.hash_radius, json.dumps(_source(C.cache_path(wd))),

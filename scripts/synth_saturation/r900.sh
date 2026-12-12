@@ -39,11 +39,11 @@ disk_ok() {
   fi
   echo "disk $1: $f GB free, step needs up to $2 GB"
 }
-table_need() {                    # GB that the table of quota $1 needs while it is built (entries x 44 bytes, bound)
+table_need() {                    # GB that a table needs at least while it is built (design entries x 44 bytes)
   python3 -c "
 import json
 b = json.load(open('$MAPD/build.json'))
-e = min(b['selected'], 2 * b['table_entries']) if $1 > 256 else b['table_entries']
+e = b['table_entries']               # lower bound for both quotas; gbuild qtable checks the exact need after pass 3
 print(int(e * 44 / 1e9) + 1)"
 }
 drop_table() {                    # the table of quota $1 (and its link)
