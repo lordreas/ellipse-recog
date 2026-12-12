@@ -907,9 +907,12 @@ shared lock.
 440 of 500 for Q = 128 / 256 / 512; at sigma 0.6 m, 19 / 38 / 91. The time per query grows with the candidates the
 lookup reads: 3.9 / 4.9 / 6.7 ms at 47.0 M (0.65 / 1.29 / 2.55 M candidates), and the GPU memory of the map only a
 little (4.76 / 4.82 / 4.92 GB: the plane table is small at every quota). In the worlds with heights the quota matters
-only above 2 M landmarks and only at sigma 0.6 m and more: at 47.0 M and sigma 0.6 m 323 / 412 / 460 and 443 / 487 /
+only above 2 M landmarks and mainly at sigma 0.6 m and more: at 47.0 M and sigma 0.6 m 323 / 412 / 460 and 443 / 487 /
 492 of 500, for 4.4 / 5.6 / 8.1 ms and 4.3 / 5.3 / 6.8 ms per query and 9.2 / 11.6 / 15.1 GB and 12.5 / 16.8 / 22.3 GB
-of GPU memory; at sigma up to 0.5 m all three quotas find the same number in every map of these worlds. At 47.0 M
+of GPU memory; at sigma up to 0.4 m all three quotas find the same number in every map of these worlds, and at
+0.45 and 0.5 m they differ on the largest maps only (lead's check of cells.json, 2026-12-12: most heights below 2 m,
+sigma 0.5 m: 499 / 500 / 499 at 21.8 M, 491 / 498 / 500 at 47.0 M, 432 / 484 / 496 at 101 M; sigma 0.45 m at 101 M:
+486 / 500 / 500; wider spread at 101 M: 499 / 500 / 500 at 0.45 m and 491 / 500 / 500 at 0.5 m). At 47.0 M
 landmarks a quota of 512 costs 29% to 44% more time per query than 256 (plane 35%, worlds with heights 44% and 29%) and
 gains recall where the table saturates; a quota of 128 saves 19% to 22% of the time and loses recall (plane world from
 1.0 M landmarks at sigma 0.6 m and from 21.8 M at sigma 0; worlds with heights from 10.2 M at sigma 0.6 m). At 101 M
