@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 # Saturation study (docs/synth_saturation.md): every step in order, resumable (a step whose output exists is skipped).
-#   scripts/synth_saturation/chain.sh [stage ...]     stages of part 1: prep checks pilot build runs probe report
-#                                                     (default: all of part 1)
-#   SYNTH_WORLD=h1 scripts/synth_saturation/chain.sh hprep hbuild hruns hreport     part 2, a world with heights
-# Every Python job runs under the 10 GB memory limit, every GPU job (and every job with more than 2 threads) under the
-# shared GPU lock; a large-memory job runs through big.sh (exclusive lock, raised limits).
+#   scripts/synth_saturation/chain.sh [stage ...]   part 1: prep checks pilot build runs probe report;
+#                                                   part 2: worlds quota r900 reduced stats part2report (default: all)
+# Every Python job runs under scripts/tools/mem_run.sh, every job with the GPU or more than 2 threads under the shared
+# GPU lock; a job above 10 GB of host memory runs through big.sh (exclusive lock).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export WORK_ROOT=/home/leonard/git/ellipse-recog/data/work BOREAS_ROOT=/home/leonard/git/ellipse-recog/data/boreas
@@ -88,51 +87,47 @@ stage_report() {
   py $S/evaluate.py --tag main --figs
 }
 
-# ---- part 2: worlds with heights (SYNTH_WORLD = h1 | h2), outputs in OUT/<world>/ -----------------------------------
-run_auto() {                      # one map: table form and lock from run.py plan; resumable pieces
-  local R=$1 tag=$2 sig=$3 lock form host gmem
-  read -r lock form host gmem < <(py $S/run.py plan --R "$R")
-  echo "run R $R: lock $lock, form $form, host $host GB, GPU $gmem GB"
-  for _ in 1 2 3 4 5 6; do
-    if [ "$lock" = shared ]; then
-      gpu $S/run.py map --R "$R" --sigmas "$sig" --control --tag "$tag" --form "$form" --stop-min 25
-    else
-      $S/big.sh "$host" "$gmem" $PY $S/run.py map --R "$R" --sigmas "$sig" --control --tag "$tag" --form "$form" \
-        --stop-min 55
-    fi
+# ---- part 2 (docs/synth_saturation.md sections 3, 5 to 8): the steps of chain2.sh, check2q.sh, r900.sh and
+# chain_quota.sh in the order of the study; each script is resumable and stops at its first failing step --------------
+stage_worlds() {                  # task A: the two worlds with heights (12 maps, 21 levels), forms check of every world
+  for w in h1 h2; do SYNTH_WORLD=$w $S/chain2.sh hprep hbuild hruns hreport forms; done
+  SYNTH_WORLD=plane $S/chain2.sh forms
+  SYNTH_WORLD=h1 $S/check2q.sh    # check 2 with the quota acting (h2 not run: stock path about 28 GB)
+}
+
+stage_quota() {                   # task C: quotas 512 and 128 (cell_cap = quota), timing of every map and quota
+  $S/chain_quota.sh qcheck
+  for q in 512 128; do SYNTH_WORLD=plane SYNTH_QUOTA=$q $S/chain_quota.sh qbuild qruns qreport; done
+  SYNTH_WORLD=plane $S/chain_quota.sh timing
+  for w in h1 h2; do
+    SYNTH_WORLD=$w $S/chain_quota.sh qmap
+    for q in 512 128; do SYNTH_WORLD=$w SYNTH_QUOTA=$q $S/chain_quota.sh qreport; done
   done
 }
 
-stage_hprep() {                   # queries, smallest map, check 2 (smallest map), checks 1 and 4
-  py $S/run.py queries
-  build_map 9
-  py $S/build.py stock --R 9
-  gpu $S/run.py map --R 9 --sigmas 0,0.1,0.3 --control --tag check
-  gpu $S/run.py map --R 9 --kind stock --no-opts --sigmas 0,0.1,0.3 --control --tag check
-  py $S/checks.py identity --R 9 --tag check
-  py $S/checks.py zero --R 9 --tag check
-  py $S/build.py nested --R 9 --R2 13
-  py $S/build.py nested --R 13 --R2 42
+stage_r900() {                    # R 900 on the whole map, three quotas (needs about 18 GiB per process, 24 GiB limit)
+  for w in plane h1 h2; do SYNTH_WORLD=$w $S/r900.sh; done
 }
 
-stage_hbuild() {
-  for R in $RS; do build_map $R; done
+stage_reduced() {                 # plane world from R 900 on the reduced landmark set (proof at R 418, 613, 900 first)
+  SYNTH_WORLD=plane $S/chain2.sh b3prep b3proof b3runs
+  $MEM 10 $PY $S/reduced.py compare --R 900 --tag red --ref main
 }
 
-stage_hruns() {
-  for R in $RS; do run_auto $R main "$SIGMAS"; done
+stage_stats() {                   # table statistics of the worlds with heights above R 900 (count passes)
+  for w in h1 h2; do SYNTH_WORLD=$w $S/chain2.sh b4; done
 }
 
-stage_hreport() {
-  py $S/checks.py zero --R 9 --tag main
-  py $S/checks.py zplane --tag main
-  py $S/checks.py control --tag main
-  py $S/evaluate.py --tag main --figs
-  py $S/recount.py --world "$SYNTH_WORLD"
+stage_part2report() {
+  $S/chain2.sh report
+  for w in plane h1 h2; do
+    for q in 512 128; do SYNTH_WORLD=$w SYNTH_QUOTA=$q $S/chain_quota.sh qreport; done
+  done
+  $S/chain_quota.sh figs
 }
 
 stages=("$@")
-[ ${#stages[@]} -eq 0 ] && stages=(prep checks pilot build runs probe report)
+[ ${#stages[@]} -eq 0 ] && stages=(prep checks pilot build runs probe report worlds quota r900 reduced stats part2report)
 for st in "${stages[@]}"; do
   echo "=== stage $st $(date '+%F %T')"
   "stage_$st"
