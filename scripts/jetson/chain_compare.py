@@ -542,6 +542,22 @@ def tables(summ, tag):
                  f'| {fmt(j)} | {fmt(w)} | - |')
         L[-1] += (f' {mt.get("map_load_mem_drop_gb") or 0:.2f} | {mt.get("map_gpu_gb") or 0:.2f} | {mt.get("load_s") or 0:.1f} |'
                   f' {idn.get("equal", "-")} of {idn.get("compared", "-")} ({idn.get("reference", "-")}) |')
+    # accumulation with x8 beside f32 (docs/runtime_cuda.md section 12): Sejong and NCLT 0526 at map size
+    L += ['', '## Accumulation with x8 and f32 (runtime_cuda.md section 12 rows): ms per query, median / 90% value', '',
+          '| row | Jetson | workstation (acc8, same window per set) | ratio | identity: equal of compared | rule A same; '
+          'largest pose difference of answers accepted on both | map GPU GB | map load: MemAvailable drop GB | load s |',
+          '|---|---|---|---|---|---|---|---|---|']
+    for name, e in summ.items():
+        if not name.startswith(('b4_', 'b5_')):
+            continue
+        mt, m = e['meta'], e['ms'] or {}
+        w = stat(rows(CH / 'acc8' / f'{name}.jsonl'), 'total')
+        j = m.get('total')
+        idn = e.get('identity', {})
+        L.append(f'| {name} | {fmt(j)} | {fmt(w)} | ' + (f'{j[0] / w[0]:.1f}' if j and w else '-') +
+                 f' | {idn.get("equal", "-")} of {idn.get("compared", "-")} | {idn.get("rule_a_same", "-")}; '
+                 f'{idn.get("max_dt_m_accepted", float("nan")):.3f} m / {idn.get("max_drot_deg_accepted", float("nan")):.2f} deg'
+                 f' | {mt.get("map_gpu_gb") or 0:.2f} | {mt.get("map_load_mem_drop_gb") or 0:.2f} | {mt.get("load_s") or 0:.1f} |')
     # block 3
     L += ['', '## Block 3 (speed options, NCLT, own map, x8): ms per query, median / 90% value', '',
           '| row | single scan | difference to all options (median) |', '|---|---|---|']
