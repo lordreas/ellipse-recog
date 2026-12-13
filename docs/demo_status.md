@@ -1,5 +1,7 @@
 # Demo status
 
+Last updated on 2026-11-25. Current state: [paper_status.md](paper_status.md); index of all documents: [README.md](README.md).
+
 State of the multi-modal phase that started on 2026-11-12. Only the lead session writes this file.
 A verdict is entered after the lead session has checked the number itself (column "checked").
 
