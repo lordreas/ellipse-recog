@@ -8,9 +8,9 @@ import sys
 import numpy as np
 import pytest
 
-from ellipse_recog.core.engine import Engine, config_from_dict
+from ellipse_recog.core.engine import config_from_dict
 from ellipse_recog.core.tuples import map_tuples
-from ellipse_recog.core.types import EngineConfig, LandmarkSet
+from ellipse_recog.core.types import EngineConfig
 from ellipse_recog.cpu import build
 from ellipse_recog.cpu.engine import CpuEngine, CpuMap, topk32, values_quads, values_triples
 from ellipse_recog.methods.ours_vote import VOTE_DEFAULTS

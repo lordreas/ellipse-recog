@@ -9,7 +9,6 @@ pytest.importorskip('cupy')
 if not torch.cuda.is_available():
     pytest.skip('no CUDA device', allow_module_level=True)
 
-from scipy.spatial import cKDTree  # noqa: E402
 from scipy.spatial.transform import Rotation  # noqa: E402
 
 from ellipse_recog.gpu import backend as B  # noqa: E402

@@ -1,7 +1,6 @@
 """The shared matching engine (core/engine.py): stage equality with tuplehash and vote_ops, and synthetic
 place recognition in 3D and 2D, with the vote spaces and the scale options."""
 import math
-from itertools import permutations
 
 import numpy as np
 import pytest

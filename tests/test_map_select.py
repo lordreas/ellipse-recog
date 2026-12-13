@@ -1,7 +1,6 @@
 """Map tuple selection (scale plan S4): stop list per lookup cell, and the cache names of ``ours_engine``."""
 import hashlib
 import json
-from pathlib import Path
 
 import numpy as np
 import pytest
