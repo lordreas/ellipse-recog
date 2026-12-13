@@ -599,3 +599,20 @@ thousand points per entry (LAZ 1.14-1.47 MB against 0.19-0.31 MB).
       scripts/unilgl/run_all.sh time_j10    # exclusive lock per set
       python scripts/unilgl/eval_unilgl.py tables; ... perseq --method unilgl_j10
       python scripts/unilgl/run_unilgl.py size --form j10
+
+### 13.8 Precision-recall figures of the Notion page (2026-12-13)
+
+User decision of 2026-12-13: the precision-recall figures get the joined-scan curve. The 12 figures
+`data/work/demos/_viz/ablations/pr_<set>_<papers|all>.png` were made again from the stored rows; the earlier versions
+are in `data/work/demos/_viz/ablations_before_j10/`.
+
+- Curve `unilgl_j10`: dark cyan (`#0b7f8a`), dashed, line width 1.4; UniLGL stays light cyan, solid. Legend label
+  "UniLGL, 10 scans": with the full name the legend box became wider and covered the ends of our curves on KITTI global
+  localisation (all queries); the short label keeps the earlier width.
+- Every other curve, marker, axis, scale and image size (825 x 651 pixels) is unchanged: the values of
+  `pr_check.json` of the other methods are identical, and the pixels differ only at the new curve and the legend.
+- Marker check: for each set the marker of `unilgl_j10` equals the stored table (`data/work/demos/unilgl/tables.json`):
+  papers' rule right / false / counted = place / wrong / positives, all queries right / false / counted = found /
+  wrong + control / queries, and recall at 100% precision = `r100_a` / `r100_b`. All 12 agree.
+
+      KITTI_POSES=semantic python scripts/viz/ablations_pr.py
