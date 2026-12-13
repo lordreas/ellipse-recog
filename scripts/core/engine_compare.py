@@ -10,7 +10,6 @@ Prints, per query, answered or not and the pose difference; at the end the count
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 import time
 import tomllib

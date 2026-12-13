@@ -15,7 +15,6 @@ results/tf-<tag>-summary.csv (one row per map size and grid point).
 from __future__ import annotations
 
 import argparse
-import math
 import os
 
 import numpy as np

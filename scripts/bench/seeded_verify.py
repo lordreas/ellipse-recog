@@ -20,7 +20,6 @@ Usage (repeats the whole study; the second command compares the registered ``our
 from __future__ import annotations
 
 import argparse
-import json
 import time
 from pathlib import Path
 

@@ -8,7 +8,6 @@ true place while lying at least ``margin`` times above the count of every group 
     env -u PYTHONPATH uv run python scripts/core/engine_calibrate.py data/work/demos/boreas/results/2d_q20.csv
 """
 import argparse
-import json
 from pathlib import Path
 
 import numpy as np

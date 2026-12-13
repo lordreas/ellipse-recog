@@ -8,7 +8,6 @@ verified but ranks behind the list (the ordering by count loses it).
 """
 import sys
 
-import numpy as np
 import pandas as pd
 
 from ellipse_recog.aerial.data import OUT

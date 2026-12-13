@@ -9,7 +9,6 @@ import argparse
 import os
 
 import matplotlib
-import numpy as np
 import pandas as pd
 
 matplotlib.use('Agg')

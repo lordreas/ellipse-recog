@@ -25,7 +25,6 @@ import tomllib
 import cv2
 import numpy as np
 import pandas as pd
-from scipy.spatial import cKDTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from run import part_frames  # noqa: E402

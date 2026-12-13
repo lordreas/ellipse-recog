@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from common import PLAN_RES, ROOT, WORK, floor_of, load_gt
+from common import PLAN_RES, WORK, floor_of, load_gt
 from diag import occupancy, query_truth, height_estimate
 from ellipse_recog.core.engine import Engine, config_from_dict, limit_gpu_memory
 from ellipse_recog.core.types import LandmarkSet

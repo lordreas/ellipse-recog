@@ -128,7 +128,6 @@ def figure(name: str):
     full = cv2.imread(A['mosaic'])[:, :, ::-1]
     H, W = full.shape[:2]
     ext = A['extent']
-    rng = np.random.default_rng(0)
     centres = q.sample(6, random_state=1)[['x', 'y']].values
     fig, axs = plt.subplots(2, 3, figsize=(18, 12))
     for ax, (cx, cy) in zip(axs.ravel(), centres):

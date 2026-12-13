@@ -18,7 +18,6 @@ Usage: env -u PYTHONPATH uv run python scripts/core/prob_calib.py [--limit 20] [
 from __future__ import annotations
 
 import argparse
-import json
 import time
 
 import numpy as np
@@ -184,7 +183,7 @@ def report(obj_rows, pair_rows, probe_rows, infl, a, map_var_max):
     reach = np.concatenate([o['reach'] for o in probe_rows])
     say(f'probes {len(n08)}; reach of the gate (m): median {np.median(reach):.2f}, 90% {np.quantile(reach, .9):.2f}, '
         f'share above the grid radius {np.mean(reach > a.grid):.3f}')
-    say(f'| lookup | candidates mean | median |')
+    say('| lookup | candidates mean | median |')
     say('|---|---:|---:|')
     say(f'| ball 0.8 m | {n08.mean():.1f} | {np.median(n08):.0f} |')
     say(f'| reach ball (x1) | {nr.mean():.1f} | {np.median(nr):.0f} |')

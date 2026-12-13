@@ -46,7 +46,7 @@ def get(path, tries=4):
         try:
             with urllib.request.urlopen(urllib.request.Request(f'{URL}/{path}', headers=UA), timeout=120) as r:
                 return r.read()
-        except Exception as e:                                       # noqa: BLE001
+        except Exception:                                       # noqa: BLE001
             if k == tries - 1:
                 raise
             time.sleep(2 + 3 * k)

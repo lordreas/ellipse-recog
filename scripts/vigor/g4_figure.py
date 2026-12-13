@@ -7,7 +7,6 @@ engine's pose (red: matched, yellow: not), the labelled position (white star) an
 from __future__ import annotations
 
 import argparse
-import math
 
 import cv2
 import matplotlib

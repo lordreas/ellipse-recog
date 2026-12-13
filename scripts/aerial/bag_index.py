@@ -10,7 +10,6 @@ import argparse
 import os
 import time
 
-import numpy as np
 
 from ellipse_recog.aerial import bag as B
 

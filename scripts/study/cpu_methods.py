@@ -7,7 +7,6 @@ writes (``_cw``), the lookup loop in ISPC (``_ispc``). Idempotent: sections that
 """
 from __future__ import annotations
 
-import re
 import sys
 import tomllib
 from pathlib import Path

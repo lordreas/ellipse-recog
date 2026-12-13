@@ -12,7 +12,6 @@ fixed12, fixed15. Prints medians (ms) and the enumerated / kept candidates.
 import argparse
 import glob
 import json
-import math
 import os
 import sys
 import time

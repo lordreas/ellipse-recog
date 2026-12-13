@@ -40,7 +40,6 @@ def measure(row, area, res=0.1):
     img, k, delta = pano.load(row.file)
     lab = seg.load(row.pid)
     out = []
-    S_cache = {}
     for dth in (-2.0, 0.0, 2.0):
         th = delta + np.radians(dth)
         sv = mosaic.view(area, [row.x, row.y], th, RANGE + SEARCH, res)

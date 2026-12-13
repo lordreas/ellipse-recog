@@ -1,7 +1,6 @@
 """Package final static figures with captions and measured operating points."""
 import hashlib
 import json
-from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from final_plot_style import OUT

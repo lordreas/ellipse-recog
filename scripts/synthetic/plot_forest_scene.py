@@ -1,6 +1,5 @@
 """Static explanation of the shared cylinder/sphere world and query observation."""
 from pathlib import Path
-import numpy as np
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt

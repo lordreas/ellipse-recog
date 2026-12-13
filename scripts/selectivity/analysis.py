@@ -8,7 +8,6 @@ Per test: share of the true candidates kept, factor by which the (weighted) chan
 from __future__ import annotations
 
 import argparse
-import itertools
 import json
 import sys
 from pathlib import Path

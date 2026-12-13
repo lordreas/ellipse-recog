@@ -10,7 +10,6 @@ votes of ``VoteFirst`` are (x, y, yaw); the pooled fits are full 3D rigid fits).
 """
 from __future__ import annotations
 
-import math
 import sys
 import time
 from pathlib import Path

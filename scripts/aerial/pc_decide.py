@@ -34,7 +34,7 @@ from pc_eval import ang_diff, flight_pieces, heading  # noqa: E402
 from run import load_config  # noqa: E402
 
 from ellipse_recog.aerial.data import OUT  # noqa: E402
-from ellipse_recog.core.decision import decide_nfa, log10_local, log10_nfa  # noqa: E402
+from ellipse_recog.core.decision import decide_nfa, log10_nfa  # noqa: E402
 
 
 def load(tag: str, st: int):

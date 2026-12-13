@@ -8,8 +8,6 @@ import os
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 
-import numpy as np
-import pandas as pd
 
 from ellipse_recog.boreas import splits
 from ellipse_recog.boreas.sequence import Sequence

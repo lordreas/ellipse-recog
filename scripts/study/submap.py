@@ -396,7 +396,6 @@ def stage_build(a):
     L = camlm.Loader()
     df = camlm.frames()
     T_all = camlm.poses(df)
-    rows = []
     t0 = time.time()
     for n_, (qi, g) in enumerate(w.groupby('q')):
         p = ROOT / LM / f'{qi}.npz'
@@ -603,7 +602,7 @@ def stage_search(a):
             if len(Lq):
                 truth, vals, gmax = PS.fine_query(Lq, cfg, gpos, grot, nbr, mp, c_cam, true_xy, true_head, gi)
             else:
-                truth, vals, gmax = 0, np.zeros(0), 0.0
+                truth, vals = 0, np.zeros(0)
             rows.append(dict(q=qi, set=df['set'].values[qi], group=w[w['q'] == qi]['condition'].iloc[0], n=len(Lq),
                              truth=truth, wrong_max=float(vals.max()) if len(vals) else 0.0, rank=1 + int((vals > truth).sum()),
                              ties=int((vals == truth).sum()), peaks=len(vals), grid_km=length / 1000))

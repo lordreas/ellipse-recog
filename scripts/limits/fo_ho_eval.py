@@ -21,7 +21,6 @@ lists with the reference values (`horef8-<set>-ctl`; stable choose order, no can
 from __future__ import annotations
 
 import argparse
-import math
 import re
 import sys
 from pathlib import Path

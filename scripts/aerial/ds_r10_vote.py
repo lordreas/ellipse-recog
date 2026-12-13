@@ -346,7 +346,7 @@ class Vote:
         S1 = self.S1
         s1t = torch.as_tensor(s1, device=self.dev)
         CH = 1 << 21
-        T1, P1, E1 = [], [], []
+        T1 = []
         for s in range(0, len(S1), CH):
             J = S1[s:s + CH]
             i, j, k = self.match(QD[s1t], QC[:, s1t].contiguous(), self.MD[J], self.MC[J])

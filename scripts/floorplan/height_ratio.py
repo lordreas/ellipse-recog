@@ -12,7 +12,7 @@ import sys
 
 import numpy as np
 
-from common import WORK, corrected, load_gt, floor_of
+from common import WORK, corrected, load_gt
 from diag import height_estimate, query_truth
 
 WALL = (0, 1, 42)       # ADE20K wall, building, column: classes for which floor and ceiling edge are one surface

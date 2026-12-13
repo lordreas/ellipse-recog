@@ -3,7 +3,6 @@
 Writes side-by-side JPGs (raw scan | de-skewed scan) to WORK_ROOT/checks/overlay/.
 """
 import argparse
-from pathlib import Path
 
 import cv2
 import numpy as np

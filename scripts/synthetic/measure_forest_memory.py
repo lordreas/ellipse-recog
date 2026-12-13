@@ -1,7 +1,6 @@
 """Measure isolated-process peak RSS for individual forest index builds."""
 import argparse,json,os,resource,subprocess,sys,time
 from pathlib import Path
-import numpy as np
 from scipy.spatial import cKDTree
 from ellipse_recog.synthetic.forest import Forest
 from ellipse_recog.tuplehash.index import SpatialIndex

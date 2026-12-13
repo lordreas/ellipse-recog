@@ -9,7 +9,6 @@ import json
 import os
 import sys
 
-import numpy as np
 import pandas as pd
 
 WORK = os.environ.get('WORK_ROOT', '/home/leonard/git/ellipse-recog/data/work')

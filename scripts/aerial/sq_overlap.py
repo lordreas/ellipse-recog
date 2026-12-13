@@ -10,7 +10,6 @@ false agreeing hypothesis pairs per query pair, and the same rate per hypothesis
 import argparse
 import math
 
-import numpy as np
 import pandas as pd
 
 from ellipse_recog.aerial.data import OUT

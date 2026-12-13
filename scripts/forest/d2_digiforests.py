@@ -201,7 +201,6 @@ def build_map(S: Sess, scans, radius, min_obs) -> LandmarkSet:
 
 def evaluate(a):
     from ellipse_recog.core.engine import Engine, limit_gpu_memory
-    from scipy.spatial.transform import Rotation
     cfg = tomllib.loads(CFG.read_text())
     ec = dict(cfg['engine'])
     ec.update(json.loads(a.engine_json) if a.engine_json else {})
@@ -210,7 +209,7 @@ def evaluate(a):
     ecfg = EngineConfig(**ec)
     ecfg.extra['keep_votes'] = bool(a.debug)
     limit_gpu_memory(2.0)
-    rows, summaries, debug = [], {}, []
+    rows, debug = [], []
     name = a.name or f'd2_{a.plot}_{a.variant}_{a.kind}'
     jobs = []                                  # (map session, map scans, query session, query scans, block)
     sess = {session_name(s): Sess(OUT / f'{a.plot}_{session_name(s)}_{a.variant}.npz', a.kind,

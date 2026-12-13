@@ -108,7 +108,7 @@ def main():
         else:
             term.append('ratio (object check refused too)')
     d['refused_by'] = term
-    out = L.TABLES / f'fo-f1-tune.csv'
+    out = L.TABLES / 'fo-f1-tune.csv'
     cols = ['uid', 'set', 's', 'near_map_m', 'stretch', 'n', 'rep08', 'rep10', 'n_near40', 'rep10_near40', 'count_true',
             'ref_cls', 'ref_te', 'ref_re', 'ref_obj_answered', 'ref_count', 'ref_count_far', 'ref_lnfa', 'ref_base',
             'ref_local', 'ref_ratio_ok', 'ref_bound_ok', 'ref_fits', 'ref_cands', 'ref_bin_true', 'ref_group_true',

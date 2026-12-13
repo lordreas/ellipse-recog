@@ -395,7 +395,7 @@ def write_layout(sel: Selected, path: Path, lo, bits, gk, gn, radius: float, sou
                  orig: str = 'row', log=print) -> None:
     """Pass 4 and the layout file of build_layout_quota (the same arrays): kept entries in buckets of sub-cells (temporary
     files), each bucket sorted by (sub-cell, map row)."""
-    from ellipse_recog.gpu.layout_cache import VERSION, _sub_comb, quota_keep
+    from ellipse_recog.gpu.layout_cache import VERSION, _sub_comb
     from ellipse_recog.gpu.mapload import NpzWriter
     quota = C.QUOTA
     c, half = 2.0 * float(radius), float(radius)

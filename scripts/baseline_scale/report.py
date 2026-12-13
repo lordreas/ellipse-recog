@@ -54,7 +54,7 @@ def evaluate(q, row, m, thr):
     for st in [s for s in F.STEPS if s in meta['steps']]:
         c = dict(found=0, near=0, wrong=0, distractor=0, A=0, P_place=0, P_pose=0, W=0, r1=0, dwin=0, dwin_pos=0,
                  xans=0, flips=0)
-        tr, tp, td, dsim, osim, dsc, osc, x_sc = [], [], [], [], [], [], [], []
+        tr, tp, td, dsim, osim, dsc, osc = [], [], [], [], [], [], []
         for k, r in enumerate(rows):
             s = r['steps'][st]
             td.append(r['t_desc'])

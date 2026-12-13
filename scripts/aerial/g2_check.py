@@ -11,7 +11,6 @@ not read here at all. Output: ``results/g2-stats-<name>.npz`` (per statistic an 
 from __future__ import annotations
 
 import argparse
-import math
 import os
 import sys
 import time

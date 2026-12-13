@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from dm_study import REF, VARIANTS, VOTE_TOLS  # noqa: E402
+from dm_study import REF, VARIANTS  # noqa: E402
 
 from ellipse_recog.aerial.data import OUT  # noqa: E402
 

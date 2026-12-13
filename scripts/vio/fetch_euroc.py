@@ -10,7 +10,6 @@ Usage: env -u PYTHONPATH uv run python -I scripts/vio/fetch_euroc.py V1_01_easy 
 """
 from __future__ import annotations
 
-import os
 import struct
 import subprocess
 import sys

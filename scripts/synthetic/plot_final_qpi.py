@@ -2,9 +2,8 @@
 import argparse
 import csv
 import json
-from pathlib import Path
 
-from final_plot_style import OUT, COLORS, LABELS, INK, MUTED, heading, save
+from final_plot_style import OUT, COLORS, LABELS, MUTED, heading, save
 import matplotlib.pyplot as plt
 import numpy as np
 from run_final_qpi import METHODS, SIZES, POSITION_NOISE, FEATURE_NOISE

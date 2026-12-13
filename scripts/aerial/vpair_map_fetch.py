@@ -55,7 +55,6 @@ def utm_cells(margin: float, size_km: int) -> set[tuple[int, int]]:
 
 def read_index(raw: Path):
     """{name: (url, size, sha256 or None, state, year, (E km, N km), tile km)} of every needed file."""
-    out = {}
     txt = (raw / 'index' / 'nrw_dop_jp2_f10_index.xml').read_text()
     nrw = {}
     for m in re.finditer(r'name="(dop10rgbi_32_(\d+)_(\d+)_1_nw_(\d+)\.jp2)" size="(\d+)"', txt):

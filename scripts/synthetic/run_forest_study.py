@@ -2,7 +2,6 @@
 import argparse,csv,hashlib,json,time
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
 import numpy as np
 from scipy.spatial import cKDTree
 from ellipse_recog.synthetic.forest import Forest, forest_queries

@@ -1,6 +1,5 @@
 """Table of the D2 runs (results/d2_*.summary.json) and the pose-search bounds (results/bound_d2_*.json)."""
 import json
-import sys
 from pathlib import Path
 
 import pandas as pd

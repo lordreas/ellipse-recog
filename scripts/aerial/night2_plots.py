@@ -92,7 +92,6 @@ def first_true(name):
 
 def final_plot():
     """Found with the image check (best 300 hypotheses, frozen threshold), tune, 625 and 2,460 km2."""
-    import numpy as np
     rows = [('triples, setting of 24 Nov', 'tk625-ref', 'tune-B24.8km-P5o200-dircd12k-h25', '0.6'),
             ('triples, 12 query neighbours, 4,096 triples', 'tk625-t12', 'tk2460-t12', 'tab:red'),
             ('pairs with 2 directions', 'tk625-k2', 'tk-tune-B24.8km-P5o200-k2-rel01-key-all', 'tab:green'),

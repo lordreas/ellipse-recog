@@ -447,7 +447,7 @@ def cmd_table(a):
                            for h in r['hyp']])
             i, M = LL.decide(Sv, r['t'], 'a', r['logH'])
             return i if M >= thr else None
-        for name, pick in ((f'1 present vote rule', first_if(lambda r: r['ref'])),
+        for name, pick in (('1 present vote rule', first_if(lambda r: r['ref'])),
                            (f"{ {'B': 2, 'C': 3, 'D': 4}[var]} round 10 test 2", row2),
                            (f"{ {'B': 5, 'C': 6, 'D': 7}[var]} round 11", row5),
                            (f"{ {'B': 8, 'C': 9, 'D': 10}[var]} round 12", row8)):

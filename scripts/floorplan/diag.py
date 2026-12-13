@@ -10,7 +10,7 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
-from common import FRAMES, PLAN_RES, WORK, corrected, gt_pose, load_gt, true_pose2d, floor_of
+from common import PLAN_RES, WORK, corrected, gt_pose, load_gt, true_pose2d, floor_of
 from plan_landmarks import load_occupancy
 
 _OCC = {}

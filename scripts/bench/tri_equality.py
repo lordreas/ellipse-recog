@@ -11,8 +11,6 @@ the engine's own functions, called in the order of ``Engine._localize``.
 from __future__ import annotations
 
 import argparse
-import math
-import time
 from pathlib import Path
 
 import numpy as np

@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from prob_common import IN_MAP, OUT, VF
+from prob_common import IN_MAP, OUT
 from ellipse_recog.core import decision as DEC
 from ellipse_recog.core.types import EngineConfig
 from ellipse_recog.eval import metrics as M

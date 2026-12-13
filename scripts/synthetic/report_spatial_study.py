@@ -7,7 +7,7 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.ticker import NullLocator
-from final_plot_style import COLORS,INK,MUTED
+from final_plot_style import COLORS,INK
 
 ROOT=Path('data/benchmarks/spatial_compute');OUT=ROOT/'figures'
 

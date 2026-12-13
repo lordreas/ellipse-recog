@@ -1,7 +1,7 @@
 """The one wrong answer of the lifted cap: geometry of the matches at the wrong place and at the true place."""
 import sys
 from pathlib import Path
-import numpy as np, pandas as pd
+import numpy as np
 from scipy.spatial import cKDTree
 sys.path.insert(0, 'src')
 from ellipse_recog.boreas.paths import work_root

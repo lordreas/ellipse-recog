@@ -8,7 +8,6 @@ load if other jobs use the GPU.
 import argparse
 import glob
 import json
-import math
 import os
 import sys
 import time

@@ -19,7 +19,6 @@ Output: results/sc-r1-queries.csv, results/sc-r1-recall.csv, fig/scaling/r1_reca
 from __future__ import annotations
 
 import json
-import math
 import os
 import subprocess
 import sys

@@ -28,7 +28,6 @@ from __future__ import annotations
 import argparse
 import sys
 import time
-from math import comb
 from pathlib import Path
 
 import numpy as np

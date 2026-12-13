@@ -6,7 +6,6 @@ Output: results/ds-r7-rules.csv and markdown on stdout.
 """
 from __future__ import annotations
 
-import math
 import os
 import sys
 

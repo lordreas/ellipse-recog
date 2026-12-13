@@ -5,7 +5,7 @@ process memory. Literature variants are explicitly mechanism adaptations.
 """
 import argparse
 import csv
-from dataclasses import asdict,replace
+from dataclasses import replace
 import hashlib
 import json
 import math

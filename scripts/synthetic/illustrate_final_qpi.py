@@ -2,8 +2,6 @@
 from dataclasses import asdict
 from itertools import combinations
 import json
-import math
-from pathlib import Path
 
 from final_plot_style import OUT, INK, MUTED, GOOD, BAD, heading, save
 import matplotlib.pyplot as plt
@@ -13,8 +11,8 @@ from scipy.spatial import cKDTree
 
 from ellipse_recog.synthetic.benchmark import BenchmarkConfig, make_queries, nested_map
 from ellipse_recog.synthetic.qpi import (QuadIndex, VotingConfig, GaussianFeatureKernel, PoseVotes,
-    canonical_quad_batch, quad_query_variants, sample_query_quads, wrap_angle)
-from ellipse_recog.synthetic.verification import GeometryVerifier, VerificationConfig
+    quad_query_variants, sample_query_quads)
+from ellipse_recog.synthetic.verification import GeometryVerifier
 
 
 CAPTIONS = {}

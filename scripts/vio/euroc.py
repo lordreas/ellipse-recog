@@ -18,7 +18,7 @@ import re
 from pathlib import Path
 
 import numpy as np
-from scipy.spatial.transform import Rotation, Slerp
+from scipy.spatial.transform import Rotation
 
 REPO = Path(__file__).resolve().parents[2]
 DATA = REPO / 'data' / 'datasets' / 'euroc'

@@ -9,7 +9,6 @@ map-null thresholds per map (the on-robot form of docs/map_null.md), counted fro
   BS_PLAN=plan_1000.json storage.py <query set> [steps...]
 """
 import json
-import os
 import sys
 from pathlib import Path
 

@@ -112,7 +112,7 @@ class Native:
         return make_method(self.kind, {'ds_size': self.ds, **({} if self.config is None else {'config': self.config})})
 
     def build(self, views, workdir: Path):
-        from ellipse_recog.api import Frame, MapFrame
+        from ellipse_recog.api import MapFrame
         m = self._method()
         frames = (MapFrame(_frame(f'v{i}', v), np.eye(4)) for i, v in enumerate(views))
         m.build_map(frames, workdir)

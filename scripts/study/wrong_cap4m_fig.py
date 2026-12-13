@@ -1,6 +1,5 @@
 """Figure: the wrong answer of the lifted cap (FC 4f2b5e4efc7b677e): a band of map objects matches at every shift."""
 import sys
-from pathlib import Path
 import numpy as np
 import matplotlib
 matplotlib.use('Agg')

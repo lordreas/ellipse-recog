@@ -14,7 +14,6 @@ certainty set to 1). No truth is read.
 from __future__ import annotations
 
 import argparse
-import math
 import os
 import sys
 import time

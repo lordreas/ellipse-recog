@@ -6,7 +6,6 @@ Existing blocks of these names are replaced.
 
     env -u PYTHONPATH uv run python scripts/gpu/kernel_chosen_methods.py "inplace:fmt=none"
 """
-import re
 import sys
 from pathlib import Path
 

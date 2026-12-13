@@ -536,7 +536,7 @@ def mirror_parts(pl, km):
     out, total = [], 0.0
     rng = np.random.default_rng(20261206)
     ymax = max(p['offset'][1] for p in base) + 30000.0
-    cx, cy, row_h, k = 0.0, ymax, 0.0, 0
+    cx, cy, k = 0.0, ymax, 0
     while total < km:
         p = dict(base[k % len(base)])
         k += 1

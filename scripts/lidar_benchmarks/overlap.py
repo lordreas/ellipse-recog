@@ -286,7 +286,6 @@ def r100(sc, right, false, denom):
 
 def cmd_table(a):
     res = {}
-    lines = []
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt

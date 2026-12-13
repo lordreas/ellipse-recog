@@ -4,7 +4,7 @@ Fixed, overlapping spatial map tiles are all indexed; no ground-truth crop is
 provided. Native calls run to completion and report actual latency. Budget plots
 exclude late outputs (native code has no cooperative deadline hooks).
 """
-import argparse,csv,hashlib,json,subprocess,time
+import argparse,csv,hashlib,json,subprocess
 from pathlib import Path
 import numpy as np
 from scipy.spatial import cKDTree
