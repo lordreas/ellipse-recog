@@ -387,3 +387,94 @@ was changed (the user adds the row).
   NCLT and 49 MulRan across-sessions queries; with one scan the segments are fewer and more partial (the SegMatch
   baseline found 0-5 of 11,469 single scans on Boreas, [lidar_baseline_seg.md](lidar_baseline_seg.md)). It can be run
   with `--form single` after a small change of the plan (one window set per sequence); not done.
+
+## 12. Rows against our accumulation: SegMap native and SegMap with the same data as ours (2026-12-15)
+
+User request: compare SegMap with our accumulation row (ours_ua, [unified_method.md](unified_method.md) section B)
+(1) in its native setting and (2) with the same point clouds that ours_ua reads ("same data in"). Same protocol,
+splits, count forms, threshold rule and evaluation code as section 8. Each row: development pass, thresholds frozen
+and committed before its test, each test set once.
+
+### 12.1 Row "SegMap native" (`segmap_native`)
+
+The authors' local map (cnn_kitti_loop_closure.yaml): the scans are streamed with their poses, filtered as in section 2,
+voxelised at 0.1 m and cut to 50 m in x and y around the current scan; segments, descriptors and matching as in
+section 3. Map side: ground-truth poses (as in section 8). Query side: our odometry chain (lc.odometry /
+xs.odometry_at), no ground truth. Remaining deviations:
+
+- Warm-up of 150 m of travel before the first frame of each piece of 1,500 windows, not the whole drive (the local
+  map holds 50 m only, so the content of the window is the same).
+- MulRan and NCLT: a scan is added to the local map after 1 m of travel (KITTI: every scan, as the authors); the
+  authors' rule for these sensors is not published.
+- Input step 9 / 3 / 4 (KITTI / MulRan / NCLT): the authors' 9 for KITTI, the same point count per scan for the
+  other sensors (section 2).
+- A missing odometry step resets the local map.
+- One segmentation per window instead of the incremental segmenter (same radius, same size limits).
+- No car filter (the semantics network is not in the weights); PCL 1.14 instead of 1.8 with the recognizer's
+  cluster rule of at least 6 (section 3); threshold by the stored rule instead of the fixed 6.
+- Frozen: `configs/lidar_benchmarks/segmap_native_frozen.json` (commit 4712775): thresholds stage 1 6, KITTI loop
+  closure 11, MulRan loop closure 6, MulRan across sessions none above the cluster rule, NCLT 9. Development at these
+  values: 600 / 78 / 71 / 0 / 0 found, 0 wrong.
+
+### 12.2 Row "SegMap, same data as ours" (`segmap_same`)
+
+- Query cloud: exactly the scans that ours_ua reads (lc.Accum rule): the query scan plus one earlier view every
+  10 m of travel back to 60 m, moved into the query frame by the same odometry chain that ours uses (no ground
+  truth). Full points of these scans (input step 1); then SegMap's own input filter (z, 50 m) and 0.1 m voxel grid.
+- Map side: ours' map entries (keyframes every 2 m of the map drive, data.keyframes), each with the same 10 m / 60 m
+  rule on the map poses. One accumulated map cloud per entry, segmented and added to the target with the
+  dedup of section 3.
+- Not reproduced: ours' cap of 2,000 landmarks per query (MAXQ); SegMap reads all points of the views.
+- Module: `scripts/lidar_benchmarks/same_data_cloud.py`, class `SameData(data, seq, side)`; `query_cloud(i)` and
+  `map_cloud(i)` return the (N, 3) cloud and its provenance (views, travel, points, transforms, pose source,
+  missing odometry steps). It is the input for the same-data rows of the other baselines.
+- Frozen: `configs/lidar_benchmarks/segmap_same_frozen.json` (commit f3ce404): thresholds stage 1 none above the
+  cluster rule, KITTI loop closure 8, MulRan loop closure 6, MulRan across sessions 7, NCLT 6. Development at these
+  values: 818 / 239 / 394 / 0 / 0 found, 16 / 5 / 9 / 0 / 0 near, 0 wrong.
+
+### 12.3 Results (test sets, each once)
+
+Same-data test 14:50-18:15 (cut by a reboot at 17:01, the unfinished jobs were run again with the frozen values;
+no output file was truncated), native test 18:16-20:15; 233 jobs each, 0 failed, 0 error rows.
+
+Form (b), all queries: found / near / wrong, c = control answers; R100 (b) %.
+
+| Method | KITTI global loc. | KITTI loop closure | MulRan loop closure | MulRan across sessions | NCLT | MulRan Sejong |
+|---|---|---|---|---|---|---|
+| Ours, accumulation (ours_ua) | 2,753 / 6 / 1, c 0; 37.8 | 3,603 / 4 / 3, c 0; 20.4 | 10,401 / 144 / 0, c 2; 48.3 | 2,890 / 3,439 / 0, c 0; 38.5 | 23,140 / 1,174 / 3, c 0; 77.0 | - |
+| SegMap native | 1,174 / 8 / 38, c 0; 4.8 | 186 / 0 / 0, c 0; 1.5 | 993 / 55 / 0, c 0; 4.6 | 84 / 187 / 0, c 0; 1.0 | 0 / 0 / 0, c 0; 0.0 | 54 / 86 / 17, c 0; 0.0 |
+| SegMap, same data as ours | 1,209 / 14 / 54, c 0; 2.8 | 522 / 1 / 10, c 0; 1.1 | 2,846 / 107 / 7, c 0; 5.9 | 19 / 95 / 0, c 0; 0.9 | 15 / 12 / 0, c 0; 0.1 | 33 / 29 / 10, c 0; 0.0 |
+| SegMap, 10 joined scans | 382 / 8 / 0, c 0; 5.4 | 98 / 0 / 2, c 0; 0.3 | 410 / 20 / 2, c 0; 0.8 | 49 / 175 / 2, c 0; 0.1 | 0 / 0 / 0, c 0; 0.0 | 14 / 16 / 5, c 1; 0.0 |
+
+The ours_ua values are those of unified_method.md, read by the same code. Ours with the vote rule (first variant),
+form (b) from unified_method.md: 2,224 / 0 / 0 c 1; 29.4 | 2,582 / 0 / 1 c 1; 14.0 | 9,954 / 26 / 1 c 0; 43.2 |
+2,930 / 2,673 / 0 c 0; 36.3 | 6,676 / 93 / 0 c 0; 23.9. Forms (a) and (c): `data/work/demos/segmap/tables_segmap_native.md`,
+`tables_segmap_same.md`.
+
+- False answers (wrong + control answers, all six sets): native 55 (stage 1 38: KITTI 06 32, KITTI 08 6; Sejong 17);
+  same data 81 (stage 1 54: KITTI 06 49, KITTI 08 5; KITTI loop closure 10, all KITTI 06; MulRan loop closure 7;
+  Sejong 10). ours_ua: 9 on five sets.
+- KITTI 00, stage 1 (published value about 52 %): native 451 / 1,341 found (33.6 %), same data 375, 10 joined scans 72.
+- Run time per query, median / 90th percentile, processor, 4 threads, full chain from the scans in memory (reading
+  from disk not timed), 400 queries x 3: native 183 / 273 (KITTI), 263 / 344 (MulRan), 315 / 550 (NCLT) ms;
+  same data 162 / 189, 142 / 187, 127 / 187 ms; 10 joined scans 168 / 195 / 196 ms median. ours_ua: 84.2 / 35.4 /
+  34.8 / 74.5 / 256.4 ms median (unified_method.md). The native time includes the local-map update of the step.
+- Map size (descriptors and centroids): native 0.49 / 0.39 / 0.43 MB per km (KITTI / MulRan / NCLT), same data
+  0.50 / 0.28 / 0.51 MB per km (`map_size_native.json`, `map_size_same.json`).
+
+**SegMap does not beat ours_ua on any set**: in its native setting and with the same data, it finds at most 44 % of
+ours_ua's found queries (stage 1) and at most 28 % elsewhere, with more false answers, and it also stays below the
+vote rule on every set. Sejong has no ours_ua row; there the final accumulation design finds 10,413 against 54.
+
+Reading:
+- The same data helps SegMap over 10 joined scans (KITTI loop closure 98 → 522, MulRan loop closure 410 → 2,846),
+  but NCLT and MulRan across sessions stay near 0: the descriptors of the same place in another session do not
+  match (section 8, segment funnel).
+- The wrong answers come mostly from KITTI 06 (the drive passes the same straight road in both directions) and
+  Sejong; the development thresholds of stage 1 were at the cluster rule because development had no wrong answer.
+
+Files: rows under `runs/segmap_native/` and `runs/segmap_same/` of the task folders (layout of section 10); segments
+`data/work/demos/segmap/seg/{native_s3,native_s4,native_s9,same_s1}/`; targets `target/{native_*,same_s1}/`; run time
+`runtime/<set>_{native,same}.*`; per sequence `perseq_segmap_{native,same}.json`. Commands:
+`scripts/segmap/run_all.sh dev_native|dev_same|test_native|test_same|time_native|time_same`, then
+`eval_segmap.py thresholds|freeze|tables|perseq --method segmap_native|segmap_same`.
