@@ -15,5 +15,12 @@
   "nclt": 1
  },
  "pose": "ransac",
- "written": "2026-12-15"
+ "written": "2026-12-15",
+ "thresholds": {
+  "kgl": -Infinity,
+  "klc": 7.0,
+  "mlc": 6.0,
+  "mxs": -Infinity,
+  "nclt": 7.0
+ }
 }

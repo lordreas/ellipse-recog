@@ -346,6 +346,13 @@ class Matcher:
         dst = T['centroid'][T['v_seg'][idx[nn.ravel()]]]
         t1 = time.perf_counter()
         lab, size, Ts = pcl_gcg(src, dst)
+        # PCL 1.14 returns each cluster after its RANSAC rejector; GeometricConsistencyRecognizer keeps only clusters of
+        # at least min_cluster_size correspondences (no answer without one)
+        keep = np.flatnonzero(size >= GC_MIN)
+        remap = -np.ones(len(size) + 1, np.int64)
+        remap[keep] = np.arange(len(keep))
+        lab = remap[lab]
+        size, Ts = size[keep], Ts[keep]
         nc = len(size)
         t2 = time.perf_counter()
         out.update(n_corr=int(len(src)), clusters=int(nc))
