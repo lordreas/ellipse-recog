@@ -50,18 +50,24 @@ import kitti as K  # noqa: E402
 import lc as L  # noqa: E402
 import xs as X  # noqa: E402
 import segmap_core as S  # noqa: E402
+import same_data_cloud as SD  # noqa: E402
 
-METHOD = {'j10': 'segmap_j10', 'single': 'segmap'}
+METHOD = {'j10': 'segmap_j10', 'single': 'segmap', 'native': 'segmap_native', 'same': 'segmap_same'}
 JOIN_N = 10
 WORK = Dm.MAIN / 'data' / 'work' / 'demos'
 OWN = WORK / 'segmap'
 FROZEN = REPO / 'configs' / 'lidar_benchmarks' / 'segmap_frozen.json'
+FROZEN_FORM = {'native': REPO / 'configs' / 'lidar_benchmarks' / 'segmap_native_frozen.json',
+               'same': REPO / 'configs' / 'lidar_benchmarks' / 'segmap_same_frozen.json'}
+WARM_M = 150.0                       # native: travel streamed before the first window of a piece
+ADD_M = {'kitti': 0.0, 'mulran': 1.0, 'nclt': 1.0}   # native: a scan joins the local map after this travel
 N_CAND_KGL = 25
 PIECE = 1500                         # windows per seg job (about 3-8 minutes of one process)
 
 
-def frozen() -> dict:
-    return json.loads(FROZEN.read_text()) if FROZEN.exists() else {}
+def frozen(form: str = 'j10') -> dict:
+    f = FROZEN_FORM.get(form, FROZEN)
+    return json.loads(f.read_text()) if f.exists() else {}
 
 
 def step_of(a, data: str) -> int:
@@ -71,11 +77,12 @@ def step_of(a, data: str) -> int:
         if '=' not in a.step:
             return int(a.step)
         return int(dict(kv.split('=') for kv in a.step.split(','))[data])
-    return int(frozen().get('step', {}).get(data, S.STEP_AUTHORS[data]))
+    default = 1 if a.form == 'same' else S.STEP_AUTHORS[data]
+    return int(frozen(a.form).get('step', {}).get(data, default))
 
 
 def pose_field(a) -> str:
-    return a.pose or frozen().get('pose', 'ransac')
+    return a.pose or frozen(a.form).get('pose', 'ransac')
 
 
 def redirect(p: Path, a) -> Path:
@@ -84,9 +91,28 @@ def redirect(p: Path, a) -> Path:
 
 
 # ---- local maps ---------------------------------------------------------------------------------------------------------
-def entries(D, seq) -> np.ndarray:
-    """Map entries of a sequence: KITTI every frame (the tables of lc.py / run_kitti.py), MulRan and NCLT one per 1 m."""
+def qbase(D, seq) -> np.ndarray:
+    """Frames a query of the protocol can be: KITTI every frame, MulRan and NCLT one per 1 m."""
     return np.arange(D.n(seq)) if D.name == 'kitti' else np.asarray(D.sampled(seq), int)
+
+
+def entries(D, seq, form: str = 'j10') -> np.ndarray:
+    """Map entries: KITTI every frame (the tables of lc.py / run_kitti.py), MulRan and NCLT one per 1 m (the entries
+    of the stored baselines); form 'same': the map entries of ours (one per 2 m, same_data_cloud)."""
+    if form == 'same':
+        return SD.SameData(D.name, seq, 'map').entries()
+    return qbase(D, seq)
+
+
+SAME_SIDE = {'map': 'map', 'qxs': 'xs'}
+
+
+def same_side(data: str, side: str) -> str:
+    """Query side of same_data_cloud for a window side: KITTI qlc = the kitti_lc odometry (stage 1 and loop
+    closure), MulRan qlc = mulran_lc (loop closure), qxs = <data>_xs."""
+    if side == 'qlc':
+        return 'klc' if data == 'kitti' else 'mlc'
+    return SAME_SIDE[side]
 
 
 def odometry_file(data: str, side: str) -> callable:
@@ -111,6 +137,9 @@ def window_transforms(data: str, seq: str, side: str, form: str):
     """Function i -> [(j, T_i_j)] of the scans of the local map of frame i (T None for scan i itself)."""
     if form == 'single':
         return lambda i: [(int(i), None)]
+    if form == 'same':
+        sd = SD.SameData(data, seq, same_side(data, side))
+        return sd.scans
     D = Dm.dataset(data)
     if side == 'map':
         P = D.poses(seq)
@@ -140,19 +169,22 @@ def seg_path(a, data: str, seq: str, side: str) -> Path:
 
 
 def cmd_seg(a):
-    """Segments of the local maps of the frames entries[::sub] (one piece of PIECE windows per call)."""
+    """Segments of the local maps of a frame set (map side: the entries; query side: the protocol's query frames with
+    stride sub); one piece of PIECE windows per call."""
     D = Dm.dataset(a.data)
     f = seg_path(a, a.data, a.seq, a.side)
     if f.exists():
         print(f'{f} exists', flush=True)
         return
-    fr = entries(D, a.seq)[::a.sub]
+    fr = entries(D, a.seq, a.form) if a.side == 'map' else qbase(D, a.seq)[::a.sub]
     pi, pn = (int(v) for v in a.piece.split('/')) if a.piece else (0, 1)
     part = f.parent / f'{f.stem}.parts' / f'{pi:04d}of{pn:04d}.npz'
     if part.exists():
         print(f'{part} exists', flush=True)
         return
     fr = np.array_split(fr, pn)[pi]
+    if a.form == 'native':
+        return seg_native(a, D, fr, part)
     sen = S.sensor(a.data, step_of(a, a.data))
     tf = window_transforms(a.data, a.seq, a.side, a.form)
     net = S.Network(threads=a.threads)
@@ -169,7 +201,8 @@ def cmd_seg(a):
         for j, _ in lst:
             if j not in cache:
                 cache[j] = S.prep_scan(D.scan(a.seq, j), sen)
-        for j in [j for j in cache if j < int(i) - JOIN_N]:
+        keep = {j for j, _ in lst}
+        for j in [j for j in cache if j not in keep and (a.form != 'same' or j < min(keep))]:
             del cache[j]
         C = S.local_map([(cache[j], T) for j, T in lst])
         r = S.describe_window(C, net)
@@ -182,6 +215,86 @@ def cmd_seg(a):
     np.savez(part, frames=np.asarray(out['frames'], np.int64), n=np.asarray(out['n'], np.int64),
              err=np.asarray(out['err'], bool), secs=np.asarray(out['secs']), **cat)
     print(f'{part}: {len(fr)} windows, {int(np.sum(out["n"]))} segments, {time.perf_counter() - t_all:.0f} s', flush=True)
+
+
+class NativeMap:
+    """The authors' local map (LocalMap of cnn_kitti_loop_closure.yaml) streamed along a drive: every scan (MulRan,
+    NCLT: one scan per 1 m of travel, ADD_M) through the authors' input filter, placed with the drive poses (map side:
+    the map poses; query side: the stored odometry); a point leaves for good once it is more than 50 m (x, y) from the
+    pose of a later scan. ``window(i)`` = the voxel grid (0.1 m) of the remaining points in the frame of scan i. A
+    missing odometry step clears the local map (laser_slam would lose its track)."""
+
+    def __init__(self, D, seq, side, sen, data):
+        self.D, self.seq, self.sen = D, seq, sen
+        if side == 'map':
+            self.P = D.poses(seq)
+            self.done = np.ones(len(self.P), bool)
+        else:
+            rel, done = odometry(str(odometry_file(data, side)(seq)))
+            self.P = SD.chain(rel)
+            self.done = done.copy()
+            self.done[0] = True
+        self.path = SD.path_length(self.P)
+        self.add_m = ADD_M[data]
+        self.buf, self.last, self.resets, self.added = [], None, 0, 0
+
+    def start(self, f0: int) -> int:
+        """First frame to stream for a window at f0: WARM_M of travel before it (or the drive start)."""
+        j = int(np.searchsorted(self.path, self.path[f0] - WARM_M, 'right')) - 1
+        return max(0, min(j, f0))
+
+    def step(self, j: int):
+        if not self.done[j]:
+            self.buf, self.last = [], None
+            self.resets += 1
+        pos = self.P[j][:3, 3]
+        if self.last is None or self.add_m <= 0 or self.path[j] - self.path[self.last] >= self.add_m:
+            p = S.prep_scan(self.D.scan(self.seq, int(j)), self.sen).astype(np.float64)
+            self.buf.append(p @ self.P[j][:3, :3].T + self.P[j][:3, 3])
+            self.last = j
+            self.added += 1
+        keep = []
+        for w in self.buf:
+            d = w[:, :2] - pos[:2]
+            w = w[np.einsum('ij,ij->i', d, d) <= S.RADIUS * S.RADIUS]
+            if len(w):
+                keep.append(w)
+        self.buf = keep
+
+    def window(self, i: int) -> np.ndarray:
+        if not self.buf:
+            return np.zeros((0, 3), np.float32)
+        W = np.concatenate(self.buf)
+        Pi = self.P[i]
+        return S.local_map([((W - Pi[:3, 3]) @ Pi[:3, :3], None)])
+
+
+def seg_native(a, D, fr, part):
+    """Segments of the authors' local map at the frames fr (one piece): stream from WARM_M before the first frame."""
+    sen = S.sensor(a.data, step_of(a, a.data))
+    nm = NativeMap(D, a.seq, a.side, sen, a.data)
+    net = S.Network(threads=a.threads)
+    want = set(int(i) for i in fr)
+    out = dict(frames=[], n=[], err=[], secs=[], centroid=[], desc=[], npts=[], scale=[])
+    t_all = time.perf_counter()
+    j0 = nm.start(int(fr[0]))
+    for j in range(j0, int(fr[-1]) + 1):
+        t0 = time.perf_counter()
+        nm.step(j)
+        if j not in want:
+            continue
+        r = S.describe_window(nm.window(j), net)
+        out['frames'].append(j); out['n'].append(len(r['desc'])); out['err'].append(False)  # noqa: E702
+        out['secs'].append(time.perf_counter() - t0)
+        for k in ('centroid', 'desc', 'npts', 'scale'):
+            out[k].append(r[k])
+    part.parent.mkdir(parents=True, exist_ok=True)
+    cat = {k: (np.concatenate(out[k]) if out[k] else np.zeros((0,))) for k in ('centroid', 'desc', 'npts', 'scale')}
+    np.savez(part, frames=np.asarray(out['frames'], np.int64), n=np.asarray(out['n'], np.int64),
+             err=np.asarray(out['err'], bool), secs=np.asarray(out['secs']), resets=nm.resets, added=nm.added,
+             streamed=int(fr[-1]) + 1 - j0, **cat)
+    print(f'{part}: {len(fr)} windows, {int(np.sum(out["n"]))} segments, {nm.added} scans added, {nm.resets} resets, '
+          f'{time.perf_counter() - t_all:.0f} s', flush=True)
 
 
 def cmd_segmerge(a):
@@ -236,7 +349,7 @@ def cmd_target(a):
         print(f'{f} exists', flush=True)
         return
     sg = Segs(seg_path(a, a.data, a.seq, 'map'))
-    ent = entries(D, a.seq)
+    ent = entries(D, a.seq, a.form)
     P = D.poses(a.seq)
     t0 = time.perf_counter()
     tg = S.Target()
@@ -262,13 +375,14 @@ def method(a) -> str:
 
 
 def spec(a):
-    """(output file, query data set, query frames, map data set, map sequence, n_map rule, row kind, query side)."""
+    """(output file, query data set, query frames, map data set, map sequence, frame limit rule (map entries of frames
+    below the limit are allowed), row kind, query side)."""
     D = Dm.dataset('kitti' if a.task in ('kgl', 'klc') else 'mulran' if a.task == 'mlc' else a.data)
     if a.task == 'kgl':
         mseq = a.seq if a.kind == 'own' else K.CONTROL[a.seq] if a.kind == 'control' else K.NEG_MAP
         out = K.OUT / 'runs' / method(a) / f'{a.seq}_{a.kind}{a.tag}.jsonl'
         q = K.query_frames(a.seq)
-        return out, D, q, 'kitti', mseq, (lambda i: int(K.split(mseq))), 'kgl', 'qlc'
+        return out, D, q, 'kitti', mseq, (lambda i: int(K.split(mseq))), 'kgl', 'qlc'      # frame limits
     if a.task == 'klc':
         mseq = a.seq if a.kind == 'lc' else D.CONTROL[a.seq]
         out = L.out_root('kitti') / 'runs' / method(a) / f'{a.seq}_{a.kind}_main.jsonl'
@@ -278,10 +392,9 @@ def spec(a):
         return out, D, q, 'kitti', mseq, rule, 'lc', 'qlc'
     if a.task == 'mlc':
         out = L.out_root('mulran') / 'runs' / method(a) / f'{a.seq}_lc_main.jsonl'
-        ent = D.sampled(a.seq)
+        q = D.sampled(a.seq)
         t = D.times(a.seq)
-        te = t[ent]
-        return out, D, ent, 'mulran', a.seq, (lambda i: int(np.searchsorted(te, t[i] - L.EXCL_S, 'left'))), 'lc', 'qlc'
+        return out, D, q, 'mulran', a.seq, (lambda i: int(np.searchsorted(t, t[i] - L.EXCL_S, 'left'))), 'lc', 'qlc'
     if a.task == 'xs':
         kind = 'control' if a.kind == 'control' else 'own'
         if kind == 'control':
@@ -294,7 +407,7 @@ def spec(a):
             q = q[::10]
         elif a.qstride > 1:
             q = q[::a.qstride]
-        nm = len(entries(Dm.dataset(mdata), mseq))
+        nm = Dm.dataset(mdata).n(mseq)
         return out, D, q, mdata, mseq, (lambda i: nm), 'xs', 'qxs'
     raise ValueError(a.task)
 
@@ -352,7 +465,7 @@ def cmd_run(a):
     rows, t_run = [], time.perf_counter()
     pose = pose_field(a)
     for k, i in enumerate(q):
-        n = nrule(int(i))
+        n = int(np.searchsorted(ent, nrule(int(i)), 'left'))      # map entries with a frame below the limit
         t1 = time.perf_counter()
         try:
             qs = sg.get(int(i))
@@ -460,7 +573,7 @@ def plan_jobs(a) -> list[str]:
         _, D, q, mdata, mseq, _, _, side = spec(b)
         if (mdata, mseq) not in maps:
             maps.append((mdata, mseq))
-        ent = entries(D, b.seq)
+        ent = qbase(D, b.seq)
         sub = 1 if len(q) > len(ent) // 10 + 1 or not np.array_equal(np.asarray(q), ent[::10]) else 10
         key = (D.name, b.seq, side)
         windows[key] = min(windows.get(key, 10), sub)
@@ -475,7 +588,7 @@ def plan_jobs(a) -> list[str]:
     sj, mj, tj = [], [], []
     for (data, seq, side), sub in windows.items():
         D = Dm.dataset(data)
-        nw = len(entries(D, seq)[::sub])
+        nw = len(entries(D, seq, a.form)) if side == 'map' else len(qbase(D, seq)[::sub])
         pn = max(1, -(-nw // PIECE))
         sj += [f'S seg --data {data} --seq {seq} --side {side} --sub {sub} --piece {i}/{pn}' for i in range(pn)]
         mj.append(f'M segmerge --data {data} --seq {seq} --side {side} --sub {sub}')
@@ -512,12 +625,14 @@ def cmd_time(a):
     q = q[np.linspace(0, len(q) - 1, min(a.n, len(q))).astype(int)]
     T = load_target(str(target_path(a, s['data'], s['mseq'])))
     ent = T['entries']
-    n = nmap if nmap is not None else len(ent)
+    n = int(np.searchsorted(ent, nmap, 'left')) if nmap is not None else len(ent)
     PM = D.poses(s['mseq'])[ent]
     M = S.Matcher(T)
     M.mask(n)
     net = S.Network(threads=a.threads)
     sen = S.sensor(s['data'], step_of(a, s['data']))
+    if a.form == 'native':
+        return time_native(a, s, D, q, T, ent, n, PM, M, net, sen)
     tf = window_transforms(s['data'], s['qseq'], s['side'], a.form)
     rows = []
     for i in q:
@@ -541,6 +656,47 @@ def cmd_time(a):
         rows.append(dict(frame=int(i), est=None if ans['T'] is None else [float(v) for v in np.asarray(ans['T']).ravel()],
                          score=ans['score'], n_points=int(sum(len(p) for p, _ in parts)), voxels=int(len(C)),
                          segments=int(len(r['desc'])), t={k: float(np.median([x[k] for x in ts])) for k in ts[0]}))
+    write_time(a, s, rows, PM, n, T)
+
+
+def time_native(a, s, D, q, T, ent, n, PM, M, net, sen):
+    """Native local map: the drive is streamed (not timed) up to the scan before the query; the timed part is what
+    one new scan costs: its input filter, placing it in the local map with the removal of far points (step), the
+    voxel grid of the local map (window), segmentation, CNN input, network, retrieval, grouping and pose."""
+    nm = NativeMap(D, s['qseq'], s['side'], sen, s['data'])
+    rows, cur = [], -1
+    for i in sorted(int(v) for v in q):
+        j0 = nm.start(i)
+        if cur < j0 - 1:
+            nm.buf, nm.last, cur = [], None, j0 - 1
+        for j in range(cur + 1, i):
+            nm.step(j)
+        D.scan(s['qseq'], i)                                                     # file cache (not timed)
+        state = (list(nm.buf), nm.last, nm.added)
+        ts = []
+        for rep in range(a.reps + 1):
+            nm.buf, nm.last, nm.added = list(state[0]), state[1], state[2]
+            t0 = time.perf_counter()
+            nm.step(i)
+            t1 = time.perf_counter()
+            C = nm.window(i)
+            t2 = time.perf_counter()
+            tm = {}
+            r = S.describe_window(C, net, tm)
+            tm2 = {}
+            o = M(r, n, times=tm2)
+            t3 = time.perf_counter()
+            if rep or not a.reps:
+                ts.append(dict(filter=t1 - t0, local_map=t2 - t1, **tm, **tm2, total=t3 - t0))
+        cur = i
+        ans = answer(o, PM, ent, n, pose_field(a))
+        rows.append(dict(frame=i, est=None if ans['T'] is None else [float(v) for v in np.asarray(ans['T']).ravel()],
+                         score=ans['score'], n_points=int(sum(len(w) for w in nm.buf)), voxels=int(len(C)),
+                         segments=int(len(r['desc'])), t={k: float(np.median([x[k] for x in ts])) for k in ts[0]}))
+    write_time(a, s, rows, PM, n, T)
+
+
+def write_time(a, s, rows, PM, n, T):
     path = OWN / 'runtime' / f'{a.set}{a.tag}_{a.form}.jsonl'
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, 'w') as f:
@@ -566,7 +722,7 @@ def cmd_size(a):
         D = Dm.dataset(s['data'])
         T = load_target(str(target_path(a, s['data'], s['mseq'])))
         ent = T['entries']
-        n = int(K.split(s['mseq'])) if s['data'] == 'kitti' else len(ent)
+        n = int(np.searchsorted(ent, int(K.split(s['mseq'])), 'left')) if s['data'] == 'kitti' else len(ent)
         P = D.poses(s['mseq'])[ent[:n]]
         km = float(np.sum(np.linalg.norm(np.diff(P[:, :3, 3], axis=0), axis=1))) / 1e3
         m = S.valid_mask(T, n)
@@ -608,7 +764,7 @@ def parser():
     ap.add_argument('--pose', default='', choices=('', 'ransac', 'ls'))
     ap.add_argument('--root', default='', help='outputs under data/work/demos/segmap/<root> (choice runs)')
     ap.add_argument('--qside', default='', choices=('', 'map'), help='ORACLE: query windows joined with the ground truth')
-    ap.add_argument('--form', default='j10', choices=('j10', 'single'))
+    ap.add_argument('--form', default='j10', choices=('j10', 'single', 'native', 'same'))
     return ap
 
 

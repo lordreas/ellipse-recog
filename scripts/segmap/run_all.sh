@@ -38,5 +38,17 @@ case "$1" in
     "$main/scripts/tools/mem_run.sh" 10 "${E[@]}" "$pym" "$here/eval_segmap.py" tables
     "$main/scripts/tools/mem_run.sh" 10 "${E[@]}" "$pym" "$here/eval_segmap.py" perseq
     "$main/scripts/tools/mem_run.sh" 8 "${E[@]}" "$py" "$here/run_segmap.py" size ;;
-  *) echo "usage: run_all.sh setup|choice|dev|test|time|tables"; exit 2 ;;
+  # rows against our accumulation (section 12): the authors' local map (native) and the scans of ours_ua (same)
+  dev_native|dev_same)
+    form="${1#dev_}"
+    PAR="${PAR:-11}" "$here/chain.sh" dev --form "$form"
+    "$main/scripts/tools/mem_run.sh" 10 "${E[@]}" "$pym" "$here/eval_segmap.py" devrule --method "segmap_$form" ;;
+  test_native|test_same) PAR="${PAR:-11}" "$here/chain.sh" test --form "${1#test_}" ;;
+  time_native|time_same)
+    for s in kitti nclt mulran; do
+      "$main/scripts/tools/mem_run.sh" 8 "${E[@]}" OMP_NUM_THREADS=4 "$py" "$here/run_segmap.py" time --set "$s" \
+        --n 400 --reps 3 --threads 4 --form "${1#time_}" >> "$logd/time_${1#time_}.log" 2>&1
+    done
+    "$main/scripts/tools/mem_run.sh" 8 "${E[@]}" "$py" "$here/run_segmap.py" size --form "${1#time_}" ;;
+  *) echo "usage: run_all.sh setup|choice|dev|test|time|tables|dev_native|dev_same|test_native|test_same|time_native|time_same"; exit 2 ;;
 esac

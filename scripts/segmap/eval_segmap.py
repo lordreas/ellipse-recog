@@ -88,7 +88,8 @@ def cmd_thresholds(a):
 def cmd_freeze(a):
     sys.path.insert(0, str(HERE))
     import hashlib
-    z = json.loads(FROZEN.read_text()) if FROZEN.exists() else {}
+    fz = FROZEN if a.method == 'segmap_j10' else FROZEN.with_name(f'{a.method}_frozen.json')
+    z = json.loads(fz.read_text()) if fz.exists() else {}
     w = Path('/home/leonard/git/ellipse-recog/data/work/envs/segmap/weights/segmap')
     z.update(method=a.method, code='github.com/ethz-asl/segmap@7b9b2581cdf2de92e29df8c8ea7fcb6909acf617',
              weights={f.name: hashlib.md5(f.read_bytes()).hexdigest() for f in sorted(w.glob('*'))},
@@ -101,8 +102,8 @@ def cmd_freeze(a):
     if a.with_thresholds and f.exists():
         z['thresholds'] = {k: (v or {}).get('threshold') for k, v in json.loads(f.read_text()).items()}
     z['written'] = datetime.date.today().isoformat()
-    FROZEN.write_text(json.dumps(z, indent=1) + '\n')
-    print(FROZEN.read_text(), flush=True)
+    fz.write_text(json.dumps(z, indent=1) + '\n')
+    print(fz.read_text(), flush=True)
 
 
 def cmd_sanity(a):
