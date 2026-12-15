@@ -1,0 +1,26 @@
+{
+ "method": "segmap_native",
+ "code": "github.com/ethz-asl/segmap@7b9b2581cdf2de92e29df8c8ea7fcb6909acf617",
+ "weights": {
+  "checkpoint": "3725a8fc22e6387b5d5efa0d9966c3b8",
+  "graph.pb": "5e6af4fe9c8d2d23d6163d009a125dfc",
+  "model.ckpt.data-00000-of-00001": "b19f83546da843f7de1227cc17edbd0e",
+  "model.ckpt.index": "f7c124b0fb988fcd17607c8e5c172239",
+  "model.ckpt.meta": "9b60e64dfc2b91cd3e839a3a6e81fdb0"
+ },
+ "score": "size of the largest geometrically consistent cluster",
+ "step": {
+  "kitti": 9,
+  "mulran": 3,
+  "nclt": 4
+ },
+ "pose": "ransac",
+ "thresholds": {
+  "kgl": 6.0,
+  "klc": 11.0,
+  "mlc": 6.0,
+  "mxs": -Infinity,
+  "nclt": 9.0
+ },
+ "written": "2026-12-15"
+}
