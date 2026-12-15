@@ -48,6 +48,7 @@ section 13 (final design and its test results).
 | File | Covers | State | Last | Headline |
 |---|---|---|---|---|
 | [baseline_unilgl.md](baseline_unilgl.md) | UniLGL on the six test sets, single scan and 10 joined scans | current result | 2026-12-12 | single scan 127 false answers over six sets; 16-48% of our found answers |
+| [baseline_segmap.md](baseline_segmap.md) | SegMap (released weights) on the six test sets, 10 joined scans | current result | 2026-12-15 | fewest found of every row (382 / 98 / 410 / 49 / 0 / 14), 12 false answers; its own local map finds 3 times more on KITTI 13 (development) |
 | [baseline_imlpr.md](baseline_imlpr.md) | ImLPR on the six test sets | current result | 2026-12-11 | fewest found of the three rows; 365 false answers (BEVPlace++ 522, ours 1) |
 | [baseline_forest_retrain.md](baseline_forest_retrain.md) | BEVPlace++ retrained on forest data | current result | 2026-12-11 | Venman: accepts 311 of 5,583 (ours 5,565) |
 | [baseline_scale.md](baseline_scale.md) | see section 2 | current result | 2026-12-10 | - |
