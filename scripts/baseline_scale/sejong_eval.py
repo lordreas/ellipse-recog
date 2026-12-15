@@ -23,11 +23,12 @@ import data as Dm  # noqa: E402
 
 RUNS = Dm.OUT / 'mulran_xs' / 'runs'
 OUT = Dm.MAIN / 'data' / 'work' / 'demos' / 'baseline_scale' / 'sejong'
-METHODS = ('ours_uf', 'ours_ufa', 'bevplace', 'egonn', 'sc', 'std', 'btc', 'imlpr', 'unilgl', 'unilgl_j10')
+METHODS = ('ours_uf', 'ours_ufa', 'bevplace', 'egonn', 'sc', 'std', 'btc', 'imlpr', 'unilgl', 'unilgl_j10', 'segmap_j10', 'segmap')
 NAMES = {'ours_uf': 'Ours, single scan (final design)', 'ours_ufa': 'Ours, accumulation (final design)',
          'bevplace': 'BEVPlace++', 'egonn': 'EgoNN (released weights trained on MulRan Sejong)',
          'sc': 'Scan Context', 'std': 'STD (key frames)', 'btc': 'BTC (key frames)', 'imlpr': 'ImLPR',
-         'unilgl': 'UniLGL', 'unilgl_j10': 'UniLGL, 10 joined scans'}
+         'unilgl': 'UniLGL', 'unilgl_j10': 'UniLGL, 10 joined scans',
+         'segmap_j10': 'SegMap, 10 joined scans', 'segmap': 'SegMap'}
 MODE = {'ours_uf': ('final', 20), 'ours_ufa': ('final_accrw', 100)}
 
 

@@ -29,10 +29,11 @@ import lc as L  # noqa: E402
 FOUND_M, FOUND_DEG, WRONG_M = 2.0, 5.0, 15.0
 REVISIT = {'main': 5.0, 'paper': {'sc': 4.0, 'std': 20.0, 'btc': 20.0}}
 REVISIT_MULRAN = 3.0                       # LoGG3D-Net (MulRan loop closure: revisit 3 m, the last 90 s excluded)
-METHODS = ('ours', 'bevplace', 'egonn', 'sc', 'std', 'btc', 'imlpr', 'unilgl', 'unilgl_j10')
+METHODS = ('ours', 'bevplace', 'egonn', 'sc', 'std', 'btc', 'imlpr', 'unilgl', 'unilgl_j10', 'segmap_j10', 'segmap')
 NAMES = {'ours': 'ours (objects, triples; block-causal map)', 'ours_cpufe': 'ours, processor front-end',
          'bevplace': 'BEVPlace++', 'egonn': 'EgoNN', 'sc': 'Scan Context', 'std': 'STD', 'btc': 'BTC', 'imlpr': 'ImLPR',
-         'unilgl': 'UniLGL', 'unilgl_j10': 'UniLGL, 10 joined scans'}
+         'unilgl': 'UniLGL', 'unilgl_j10': 'UniLGL, 10 joined scans',
+         'segmap_j10': 'SegMap, 10 joined scans', 'segmap': 'SegMap'}
 
 
 def load(root, method, seq, kind, rule):

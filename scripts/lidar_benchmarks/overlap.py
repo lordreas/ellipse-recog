@@ -188,7 +188,7 @@ def cmd_compute(a, spec=None, name=None):
 
 
 # ---- stored rows of every method ---------------------------------------------------------------------------------
-METHODS = ('ours_uf', 'ours_ufa', 'bevplace', 'egonn', 'sc', 'std', 'btc', 'imlpr', 'unilgl', 'unilgl_j10')
+METHODS = ('ours_uf', 'ours_ufa', 'bevplace', 'egonn', 'sc', 'std', 'btc', 'imlpr', 'unilgl', 'unilgl_j10', 'segmap_j10', 'segmap')
 
 
 def generic_rows(spec, m):
