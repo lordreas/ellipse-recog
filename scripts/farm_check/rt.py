@@ -53,12 +53,48 @@ ROUTES = {
 ORDER = list(ROUTES)
 
 
+def _route_drives(n, drop=()):
+    t = pd.read_csv(OUT / 'rt_sequences.csv')
+    return [x for x in t.loc[t['route'] == n, 'seq'] if x not in drop]
+
+
+FREEWAY = ('2025-07-18-16-24', '2025-08-13-07-54', '2025-08-13-11-52')
+
+
+def routes2():
+    """Second chain (addendum of 2026-12-16, 21:00): every remaining drive; the maps of the first chain are reused
+    (key), new routes get their own map."""
+    R1 = ROUTES
+    done = lambda r: [R1[r]['map']] + R1[r]['queries']                       # noqa: E731
+    return {
+        'l1204': dict(name='Loop of 2024-12-04', map='2024-12-04-11-45', queries=_route_drives(2, ('2024-12-04-11-45',))),
+        'l0718': dict(name='Loop of 2025-07-18', map='2025-07-18-10-00', queries=_route_drives(4, ('2025-07-18-10-00',))),
+        'farm_more': dict(name='Farm loop', map=R1['farm']['map'], key='rt_farm_map',
+                          queries=_route_drives(5, done('farm'))),
+        'short_more': dict(name='Short road', map=R1['short']['map'], key='rt_short_map',
+                           queries=_route_drives(3, done('short'))),
+        'l0806_more': dict(name='Loop of 2025-08-06', map=R1['l0806']['map'], key='rt_l0806_map',
+                           queries=_route_drives(6, done('l0806'))),
+        'glen_more': dict(name='Glen Shields, 2020 map', map=R1['glen']['map'], key='rt_glen_map',
+                          queries=_route_drives(1, done('glen') + list(FREEWAY))),
+    }
+
+
+ORDER2 = ['l1204', 'l0718', 'farm_more', 'short_more', 'l0806_more', 'glen_more']
+T9_MIN_FREE_GB = 60.0
+
+
 def seqname(s):
     return s if s.startswith('boreas-') else f'boreas-{s}'
 
 
 def root_of(s):
-    return T9 if (T9 / seqname(s) / 'applanix' / 'lidar_poses.csv').exists() or (T9 / seqname(s)).exists() else INT
+    """T9 or internal root where the drive is; a new drive: RT_NEW_ROOT (T9 in the second chain, else internal)."""
+    if (T9 / seqname(s)).exists():
+        return T9
+    if (INT / seqname(s)).exists():
+        return INT
+    return T9 if os.environ.get('RT_NEW_ROOT') == 'T9' else INT
 
 
 def pose_table(s):
@@ -168,6 +204,51 @@ def cmd_fetch(a):
             led.write_text(json.dumps(L))
         print(r, s, 'download exit', rc, flush=True)
     (d / 'fetched.txt').write_text(time.strftime('%F %T') + '\n')
+
+
+def cmd_fetch2(a):
+    """Second chain: per drive, all new scans to the T9, LiDAR only; stop when the T9 would fall below 60 GB free
+    (then this and every later drive is missing: OUT/stop.txt)."""
+    from ellipse_recog.boreas.download import list_bucket
+    r = a.route
+    R = routes2()[r]
+    d = OUT / r
+    d.mkdir(parents=True, exist_ok=True)
+    got, miss = [], []
+    items = [(R['map'], KF_STEP)] + [(q, Q_STEP) for q in R['queries']]
+    for s, step in items:
+        if (OUT / 'stop.txt').exists():
+            miss.append(s)
+            continue
+        root = root_of(s)
+        st = selection(s, step)
+        L = dict(list_bucket(seqname(s) + '/'))
+        need = sum(L.get(f'{seqname(s)}/lidar/{x}.bin', 0) for x in st
+                   if not (root / seqname(s) / 'lidar' / f'{x}.bin').exists())
+        if not (root / seqname(s) / 'applanix' / 'camera_poses.csv').exists():
+            need += sum(v for k, v in L.items() if k.split('/')[1] in ('applanix', 'calib'))
+        free_t9 = shutil.disk_usage(T9).free
+        free_int = shutil.disk_usage(MAIN).free
+        if root == INT and need > 0:
+            miss.append(s)
+            print('SKIP (would write to the internal disk)', s, flush=True)
+            continue
+        if free_t9 - need < T9_MIN_FREE_GB * 1e9 or free_int < INT_MIN_FREE_GB * 1e9:
+            (OUT / 'stop.txt').write_text(f'{time.strftime("%F %T")} {r} {s}: T9 free {free_t9 / 1e9:.1f} GB, need '
+                                          f'{need / 1e9:.1f} GB, internal free {free_int / 1e9:.1f} GB\n')
+            miss.append(s)
+            continue
+        csv = d / f'first_{s}.csv'
+        pd.DataFrame(dict(sequence=seqname(s), lidar_stamp=st, camera_stamp=0)).to_csv(csv, index=False)
+        rc = subprocess.call([sys.executable, str(MAIN / 'scripts' / 'boreas' / 'download.py'), '--sequences', seqname(s),
+                              '--root', str(root), '--first', str(csv), '--only', '--no-images', '--workers', '32',
+                              '--log', str(d / 'download.log')], env={**os.environ, 'BOREAS_ROOT': str(root)})
+        print(r, s, f'{need / 1e9:.1f} GB', 'download exit', rc, flush=True)
+        (got if rc == 0 else miss).append(s)
+    if R['map'] in miss:
+        (d / 'skipped.txt').write_text(f'map drive not downloaded; missing drives: {", ".join(miss)}\n')
+    else:
+        (d / 'fetched.txt').write_text(json.dumps(dict(fetched=got, missing=miss)))
 
 
 # ---- run -------------------------------------------------------------------------------------------------------
@@ -335,8 +416,16 @@ def status_line(text):
 def cmd_run(a):
     import lc as L
     r = a.route
-    R = ROUTES[r]
+    R = routes2()[r] if a.second else ROUTES[r]
     d = OUT / r
+    if a.second and (d / 'fetched.txt').exists():
+        f = json.loads((d / 'fetched.txt').read_text())
+        R = dict(R, queries=[q for q in R['queries'] if q in f['fetched']])
+        res_missing = f['missing']
+        if a.drives:                       # compute these drives only (short GPU-lock holds); no summary
+            R = dict(R, queries=[q for q in R['queries'] if q in a.drives.split(',')])
+    else:
+        res_missing = []
     if (d / 'skipped.txt').exists():
         status_line(f'- {time.strftime("%H:%M")} {r}: skipped ({(d / "skipped.txt").read_text().strip()})')
         return
@@ -345,9 +434,13 @@ def cmd_run(a):
     res = json.loads(rf.read_text()) if rf.exists() else {}
     rows = []
     if a.part in ('own', 'all'):
-        D, P, st, meta = build_map(lcm, R['map'], selection(R['map'], KF_STEP), f'rt_{r}_map')
+        key = R.get('key', f'rt_{r}_map')
+        D, P, st, meta = build_map(lcm, R['map'], selection(R['map'], KF_STEP), key)
         res['map'] = meta
-        rows = run_queries(lcm, f'rt_{r}_map', st, P, d, R['queries'], 'own')
+        res['missing_drives'] = res_missing
+        rows = run_queries(lcm, key, st, P, d, R['queries'], 'own')
+        if a.drives:
+            return
         (d / 'rows_own.json').write_text(json.dumps(rows, default=float))
     elif (d / 'rows_own.json').exists():
         rows = json.loads((d / 'rows_own.json').read_text())
@@ -367,6 +460,8 @@ def cmd_run(a):
                     f'found / near / wrong / none {x["found"]} / {x["near"]} / {x["wrong"]} / {x["none"]}, '
                     f'recall (map within 5 m) {100 * x["recall"]:.1f}% of {x["positives"]}')
     meta = res['map']
+    if res.get('missing_drives'):
+        status_line(f'  {r} drives not downloaded (disk limit): {", ".join(res["missing_drives"])}')
     status_line(f'  {r} map {meta["keyframes"]} keyframes, level {meta["theta"]:.1f} / lead {meta["delta"]:.1f}'
                 + (f'; control map {res["control_map"]["keyframes"]} keyframes, level {res["control_map"]["theta"]:.1f}'
                    if 'control_map' in res else ''))
@@ -374,12 +469,14 @@ def cmd_run(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['plan', 'fetch', 'run'])
+    ap.add_argument('cmd', choices=['plan', 'fetch', 'fetch2', 'run'])
+    ap.add_argument('--second', action='store_true', help='routes of the second chain (routes2)')
+    ap.add_argument('--drives', default='', help='second chain: compute these query drives only (comma list)')
     ap.add_argument('route', nargs='?', default='')
     ap.add_argument('--part', default='all', choices=('all', 'own', 'control'))
     a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
-    {'plan': cmd_plan, 'fetch': cmd_fetch, 'run': cmd_run}[a.cmd](a)
+    {'plan': cmd_plan, 'fetch': cmd_fetch, 'fetch2': cmd_fetch2, 'run': cmd_run}[a.cmd](a)
 
 
 if __name__ == '__main__':
