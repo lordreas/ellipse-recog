@@ -1,0 +1,5 @@
+{"_note": "Scene type of each 60 s window, labelled by eye from the orthophoto with the walk (fig/montage_<seq>_w60.jpg). A 30 s window k takes the label of the 60 s window k // 2. street = road or pavement next to a road with markings; lane = narrow old-town lane (the orthophoto shows mostly roofs); square = open paved square, quay or bridge; park = park path; covered = passage under a building.",
+ "sequence_2_11": ["park", "park", "square", "lane", "lane", "lane", "lane", "lane", "square", "square", "square", "street", "street", "square", "square", "square", "square", "square", "square"],
+ "sequence_1_19": ["lane", "lane", "lane", "lane", "street", "street", "street", "square", "square", "square", "lane", "lane", "lane", "lane", "square"],
+ "R_11_5cp": ["covered", "street", "street", "street", "street", "street", "street"],
+ "R_12_10cp": ["street", "street", "street", "street", "street", "street", "street", "street", "street", "street", "street", "square", "street", "street", "street", "park"]}
