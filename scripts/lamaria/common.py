@@ -21,9 +21,14 @@ from scipy.spatial.transform import Rotation, Slerp
 REPO = Path(__file__).resolve().parents[2]                       # code (a worktree or the main checkout)
 MAIN = Path(os.environ.get('MAIN_CHECKOUT', '/home/leonard/git/ellipse-recog'))   # data and outputs
 DATA = MAIN / 'data' / 'datasets' / 'lamaria' / 'training'
-LAM = MAIN / 'data' / 'work' / 'demos' / 'lamaria'
+# LAMARIA_LAM / LAMARIA_COV: other roots of the run, prep and unit folders (the full-SLAM study keeps one root per
+# repetition under data/work/demos/lamaria_slam, docs/lamaria_slam.md); default: the folders of the earlier studies
+LAM = Path(os.environ['LAMARIA_LAM']) if os.environ.get('LAMARIA_LAM') else MAIN / 'data' / 'work' / 'demos' / 'lamaria'
 WORK = LAM / 'okvis'
 T9_WORK = Path('/media/leonard/T9/ellipse-recog/work/lamaria')    # large outputs of new runs (linked under WORK)
+# version 2 (covariance-aware loop detection, docs/lamaria_cov.md): own outputs; version 1 folders are read only
+COV = Path(os.environ['LAMARIA_COV']) if os.environ.get('LAMARIA_COV') else MAIN / 'data' / 'work' / 'demos' / 'lamaria_cov'
+COV_T9 = Path('/media/leonard/T9/ellipse-recog/work/lamaria_cov')
 # the OKVIS2-X run that is the odometry state of both methods: 'log' = VIO with the loop-closure log of the front-end
 # (the baseline's candidates come from the same run); 'vio' = the first VIO runs (development diagnostics d0-d2)
 STATE = os.environ.get('LAMARIA_STATE', 'log')
