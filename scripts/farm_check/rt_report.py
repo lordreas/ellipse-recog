@@ -82,10 +82,10 @@ def figures(f):
     for m, g in f.groupby('map'):
         fig, ax = plt.subplots(figsize=(7, 7))
         T = np.asarray(g['truth'].tolist()).reshape(-1, 4, 4)
-        for lab in ('none', 'found', 'near', 'wrong'):
+        for lab in ('found', 'none', 'near', 'wrong'):
             s = (g['label'] == lab).to_numpy()
             if s.any():
-                ax.scatter(T[s, 0, 3], T[s, 1, 3], s=10 if lab != 'wrong' else 40, c=col[lab],
+                ax.scatter(T[s, 0, 3], T[s, 1, 3], s=6 if lab != 'wrong' else 40, c=col[lab],
                            label=f'{lab} ({int(s.sum())})', zorder=3 if lab == 'wrong' else 2)
         ax.set_aspect('equal')
         ax.set_xlabel('east (m)'), ax.set_ylabel('north (m)')
