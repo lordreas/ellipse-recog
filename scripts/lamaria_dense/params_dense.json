@@ -1,0 +1,9 @@
+{
+  "_note": "Dense-facade parameters (lamaria_dense), chosen on sequence_2_11 and R_11_5cp only (26 windows), frozen 2026-12-16 before any run on sequence_1_19, R_12_10cp, R_13_15cp, sequence_1_20. Rule fixed before the choice: the setting with the most distinct cadastral walls matched per window (mean, C1 placement); ties within 0.1 -> the higher share of lines on a wall. Grids: tune_a/b/c.csv (depth 'depth') and tune_loose.csv (depth min_disp 8, ZNCC 0.5). Chosen: depth as below (C1 placement: 2.00 walls per window, share 0.083; the loose depth gave 2.00 / 0.066), agreement NAGREE 1, cells CMIN 2 / HBIN 2, lines MINPTS 8, no merge of parallel lines (merging dropped the line on the wall in favour of clutter, tune_b).",
+  "sweep": {"zmin": 1.5, "zmax": 40.0, "ndepth": 128, "win": 7, "min_zncc": 0.6, "min_std": 4.0, "min_disp": 15.0},
+  "best_k": 3,
+  "zmax": 25.0,
+  "consist": {"NB": 3, "NAGREE": 1, "REL": 0.05, "ABS": 0.05},
+  "struct": {"CMIN": 2, "FMIN": 2, "HBIN": 2, "MINPTS": 8, "TOL": 0.15, "HMIN": 1.0, "HMAX": 10.0, "RW": 20.0, "RMIN": 1.0, "MERGE": 0},
+  "piece_m": 25.0
+}
