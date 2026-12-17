@@ -1,0 +1,61 @@
+{
+ "trials": {
+  "G4a": {
+   "final_h": 4.182856301000282,
+   "causal_h": 4.164077144936013,
+   "settings": {
+    "row": "G4a",
+    "version": "V1_gfbc",
+    "sigma": 2.0,
+    "sigma_low": null,
+    "conf_low": 0.5,
+    "every": 1,
+    "drop": 0.0,
+    "sigma_v": 10.0,
+    "n": 1187
+   }
+  },
+  "G4b": {
+   "final_h": NaN,
+   "causal_h": NaN,
+   "settings": {
+    "row": "G4b",
+    "version": "V1_gfbc",
+    "sigma": 2.0,
+    "sigma_low": null,
+    "conf_low": 0.5,
+    "every": 5,
+    "drop": 0.0,
+    "sigma_v": 10.0,
+    "n": 238
+   }
+  },
+  "G4c": {
+   "final_h": NaN,
+   "causal_h": NaN,
+   "settings": {
+    "row": "G4c",
+    "version": "V1_gfbc",
+    "sigma": 2.0,
+    "sigma_low": 5.0,
+    "conf_low": 0.5,
+    "every": 5,
+    "drop": 30.0,
+    "sigma_v": 10.0,
+    "n": 232
+   }
+  }
+ },
+ "chosen": "G4a",
+ "settings": {
+  "row": "G4a",
+  "version": "V1_gfbc",
+  "sigma": 2.0,
+  "sigma_low": null,
+  "conf_low": 0.5,
+  "every": 1,
+  "drop": 0.0,
+  "sigma_v": 10.0,
+  "n": 1187
+ }
+}
