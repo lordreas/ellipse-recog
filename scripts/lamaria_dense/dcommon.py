@@ -221,7 +221,6 @@ def pick_neighbours(O: Odo, cam, t, targets=(0.5, 1.0), max_dt=3.0e9, max_rot=30
     """Neighbour frames of the same camera on each side of t: for each target baseline (m) the frame whose camera
     centre distance is nearest to it (relative rotation <= max_rot deg). Returns {-1: [t...], +1: [t...]}."""
     fr = O.frames
-    k = int(np.searchsorted(fr, t))
     lo, hi = np.searchsorted(fr, t - max_dt), np.searchsorted(fr, t + max_dt)
     cand = fr[lo:hi]
     T = O.T_WC(cand, cam)

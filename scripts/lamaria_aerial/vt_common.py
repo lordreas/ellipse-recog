@@ -22,7 +22,6 @@ import cv2
 import numpy as np
 import pandas as pd
 from PIL import Image
-from scipy.spatial import cKDTree
 
 import a0common as ac
 import common as lc

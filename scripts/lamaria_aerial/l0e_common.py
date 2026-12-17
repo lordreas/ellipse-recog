@@ -16,7 +16,6 @@ Query: OKVIS landmarks (>= 3 observing keyframes up to the window end) 1-10 m ab
 from __future__ import annotations
 
 import json
-import re
 
 import cv2
 import numpy as np

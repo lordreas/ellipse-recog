@@ -14,7 +14,6 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 import a0common as ac
-import common as lc
 import mosaic as mo
 
 OUT = ac.MAIN / 'data' / 'work' / 'demos' / 'lamaria_aerial0d'

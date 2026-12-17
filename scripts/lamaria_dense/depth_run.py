@@ -32,7 +32,7 @@ def keyframes(seq):
     if d is None:
         import l0e_common as L
         L.OUT = D.OUT                      # parse into this study's folder (c1/<seq>.npz), not into phase 0e's
-        dd = L.c1_load(seq)
+        L.c1_load(seq)
         (D.OUT / 'c1').mkdir(parents=True, exist_ok=True)
         d = np.load(D.OUT / 'c1' / f'{seq}.npz')
     fl = pd.read_csv(D.COLCFG / D.REP / seq / 'C1' / 'raw' / 'final_state_flags.csv')
