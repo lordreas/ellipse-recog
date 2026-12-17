@@ -83,11 +83,15 @@ section 13 (final design and its test results).
 | [hashing/quad_astrometry.md](hashing/quad_astrometry.md) | astrometry quad hash | method | 2026-11-10 | - |
 | [hashing/quintuple_ellipse.md](hashing/quintuple_ellipse.md) | five-point ellipse hash | method | 2026-11-10 | - |
 
-## 6. LaMAria loop closure
+## 6. LaMAria loop closure and map vote
 
 | File | Covers | State | Last | Headline |
 |---|---|---|---|---|
 | [lamaria_loop_closure.md](lamaria_loop_closure.md) | geometry-based loop closure against the loop closure of OKVIS2-X (Aria glasses) | current result | 2026-12-12 | ours: 0 false answers; within a run 18 of 82 development and 1 of 86 report positives (OKVIS2-X 22 and 12) |
+| [lamaria_map_vote.md](lamaria_map_vote.md) | the working LaMAria chain end to end: OKVIS2-X C1, vote over time against cadastral walls and LiDAR, vote positions as the OKVIS2-X GPS input (G4) | current result | 2026-12-17 | vote version 2 median 2.36 / 1.93 / 2.08 m (dev / held / test) against GNSS 5.39 / 3.16 / 3.63 m; OKVIS G4 after final BA 3.61 / 1.87 m (G1 4.60 / 2.30 m) |
+| [lamaria_colcfg.md](lamaria_colcfg.md) | the colleague's OKVIS2-X configuration against ours (scale, 60 s drift, ATE); choice of C1 | result | 2026-12-16 | online extrinsic calibration removes the scale error (path ratio 1.09 -> 1.00-1.02); 60 s drift 4.6 / 3.2 -> 3.2 / 1.5 m |
+| [lamaria_votetime.md](lamaria_votetime.md) | vote over time of GNSS, facade lines, free space and wall cells against the map | result | 2026-12-16 | beats GNSS alone in every group; version 2 42 / 42 / 49% within 2 m |
+| [lamaria_gnssokvis.md](lamaria_gnssokvis.md) | OKVIS2-X with the GNSS fixes (G1-G3) and with the vote positions (G4, G5) | result | 2026-12-17 | G4 best after the final BA (3.6 / 1.9 m); online not better than G1 on set B |
 
 ## 7. Embedded board (Jetson Orin NX)
 
