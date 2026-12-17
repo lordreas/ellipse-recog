@@ -226,6 +226,12 @@ G4 initialises the GPS back-end on every run that did not diverge (17 of 17, aft
   test runs (0.65-0.75); not usable as a guarantee.
 - **Version 1 against version 2**: on the test runs version 1 is better (1.85 m / 54% against 2.08 m / 49%); version 2
   was chosen on the development runs.
+- **Cached pieces of the development runs**: the stored answers of sequence_2_11 and R_11_5cp were made with 25 m
+  pieces cached at 18:11 on 2026-12-16, before the freeze commit (21:04), and the committed code builds other piece
+  boundaries on these two runs (single answers differ by up to 43 m). With the pieces rebuilt from the committed code
+  the development row is 2.36 m / 43% for version 2 (stored 2.36 m / 42%) and 2.85 m / 35% for version 1 (stored
+  2.80 m / 36%). The held-out and test answers are reproduced exactly from the committed code (check of 2026-12-17,
+  `data/work/demos/lamaria_final_check/rebuild/`).
 - Small data: six runs, one area of 2.41 km2.
 
 ## 10. Commands to reproduce
