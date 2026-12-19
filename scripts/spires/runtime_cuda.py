@@ -31,7 +31,7 @@ import tls_bench as B  # noqa: E402
 import tls_e2e as E  # noqa: E402
 
 OUT = B.OUT / 'runtime'
-KITTI = Path(os.environ.get('KITTI_ROOT', '/media/leonard/T9/ellipse-recog/datasets/kitti_odometry/dataset'))
+KITTI = Path(os.environ.get('KITTI_ROOT', '/mnt/ugnas/Datasets/kitti_odometry/dataset'))
 KITTI_SEQ = '07'
 OBJ = dict(B.OBJECTS_FROZEN)     # the hand-held / car values of the objects (KITTI: kernels_gs.toml, the same values)
 TOPVIEW = dict(B.VARIANTS['topview@r03'])

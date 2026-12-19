@@ -5,7 +5,7 @@
 # A sequence is extracted only if at least 15 GB stay free on the T9 after it (30 GB estimated per sequence).
 set -uo pipefail
 dl=/home/leonard/Downloads
-dst=/media/leonard/T9/ellipse-recog/datasets/mulran
+dst=/mnt/ugnas/Datasets/mulran
 log=/home/leonard/git/ellipse-recog/data/work/demos/baseline_scale/logs/sejong_extract.log
 for pair in "Sejong01:Ouster-003 (3).tar.gz" "Sejong02:Ouster-002 (3).tar.gz" "Sejong03:Ouster-003 (2).tar.gz"; do
   s="${pair%%:*}"; f="${pair#*:}"

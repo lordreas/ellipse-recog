@@ -25,7 +25,7 @@ import numpy as np
 from . import camera as C
 from . import geo
 
-ZIP = '/media/leonard/T9/ellipse-recog/datasets/uavscenes/interval5_CAM_LIDAR.zip'
+ZIP = '/mnt/ugnas/Datasets/uavscenes/interval5_CAM_LIDAR.zip'
 DATA = '/home/leonard/git/ellipse-recog/data/datasets/mars_lvig'
 # local ENU origins (lat, lon, ellipsoid height): AM* share the AMtown01 frame (aerial/geo.ORIGIN); the Hong Kong
 # areas use the site coordinates of the MARS-LVIG paper (sections 4.1, 4.2)

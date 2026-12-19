@@ -65,7 +65,7 @@ class Nclt:
     points of raw value (0, 0, 0) and within 1 m of the body origin removed. Ground truth: the pose of this levelled
     z-up frame in the z-up world (x north, y west, z up), from the nearest ground-truth row (at most 50 ms away)."""
     name = 'nclt'
-    ROOT = Path(os.environ.get('NCLT_ROOT', '/media/leonard/T9/ellipse-recog/datasets/nclt'))
+    ROOT = Path(os.environ.get('NCLT_ROOT', '/mnt/ugnas/Datasets/nclt'))
     MAP = '2012-01-15'
     TEST = ('2012-02-04', '2012-03-17', '2012-06-15', '2012-09-28', '2012-11-16', '2013-02-23')
     DEV = ('2012-05-26', '2012-08-20')
@@ -153,7 +153,7 @@ class Mulran:
     linearly, rotation by slerp; scans more than 50 ms outside the pose stamps dropped), the world shifted by a fixed
     offset per place (first pose of <place>01, rounded to 1 m) so numbers stay small."""
     name = 'mulran'
-    ROOT = Path(os.environ.get('MULRAN_ROOT', '/media/leonard/T9/ellipse-recog/datasets/mulran'))
+    ROOT = Path(os.environ.get('MULRAN_ROOT', '/mnt/ugnas/Datasets/mulran'))
     CALIB = (1.7042, -0.021, 1.8047, 0.0001, 0.0003, 179.6654)
     LC_TEST = ('KAIST01', 'KAIST02', 'KAIST03', 'DCC03', 'Riverside02')
     LC_DEV = ('Riverside03',)

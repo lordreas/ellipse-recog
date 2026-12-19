@@ -17,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-ROOT = Path(os.environ.get('KITTI_ROOT', '/media/leonard/T9/ellipse-recog/datasets/kitti_odometry/dataset'))
+ROOT = Path(os.environ.get('KITTI_ROOT', '/mnt/ugnas/Datasets/kitti_odometry/dataset'))
 MAIN = Path(os.environ.get('MAIN_CHECKOUT', '/home/leonard/git/ellipse-recog'))
 POSES = os.environ.get('KITTI_POSES', 'kitti')     # 'semantic': SemanticKITTI is the primary pose file (2026-12-03)
 OUT = MAIN / 'data' / 'work' / 'demos' / 'kitti_baselines' / ('sem' if POSES == 'semantic' else '')

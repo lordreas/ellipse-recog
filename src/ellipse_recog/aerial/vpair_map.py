@@ -30,7 +30,7 @@ TILE_MARGIN = 100.0                             # tiles cover BOX + this margin 
 Z = 19
 TILE_ROOT = Path('/home/leonard/git/ellipse-recog/data/datasets/vpair/maps')
 SOURCE = 'dop_nrw_rlp'
-RAW = Path('/media/leonard/T9/ellipse-recog/datasets/vpair/dop')
+RAW = Path('/mnt/ugnas/Datasets/vpair/dop')
 ATTRIBUTION = ('Orthophotos: Geobasis NRW 2025, Datenlizenz Deutschland - Zero - Version 2.0; '
                '(c) GeoBasis-DE / LVermGeoRP 2026, dl-de/by-2-0, www.lvermgeo.rlp.de [Daten bearbeitet] '
                '(resampled to Web Mercator)')

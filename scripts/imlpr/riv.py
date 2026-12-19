@@ -61,9 +61,9 @@ def settings(data, variant=''):
     return s, ('inv' if data == 'nclt' and variant == 'inv' else 'raw')
 
 # ---- raw scans with intensity and ring ----------------------------------------------------------------------------
-KITTI_ROOT = Path(os.environ.get('KITTI_ROOT', '/media/leonard/T9/ellipse-recog/datasets/kitti_odometry/dataset'))
-MULRAN_ROOT = Path(os.environ.get('MULRAN_ROOT', '/media/leonard/T9/ellipse-recog/datasets/mulran'))
-NCLT_ROOT = Path(os.environ.get('NCLT_ROOT', '/media/leonard/T9/ellipse-recog/datasets/nclt'))
+KITTI_ROOT = Path(os.environ.get('KITTI_ROOT', '/mnt/ugnas/Datasets/kitti_odometry/dataset'))
+MULRAN_ROOT = Path(os.environ.get('MULRAN_ROOT', '/mnt/ugnas/Datasets/mulran'))
+NCLT_ROOT = Path(os.environ.get('NCLT_ROOT', '/mnt/ugnas/Datasets/nclt'))
 NCLT_DT = np.dtype([('x', '<u2'), ('y', '<u2'), ('z', '<u2'), ('i', 'u1'), ('l', 'u1')])
 # HDL-32E of NCLT: centre of the beams in the body frame (x forward, y right, z down); measured on the data: with this
 # origin the elevation of each laser is constant (std 0.07 deg against 0.96 deg about the body origin)

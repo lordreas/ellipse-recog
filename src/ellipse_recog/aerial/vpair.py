@@ -21,7 +21,7 @@ import numpy as np
 from . import camera as C
 from . import geo
 
-ZIP = '/media/leonard/T9/ellipse-recog/datasets/vpair/vpair.zip'
+ZIP = '/mnt/ugnas/Datasets/vpair/vpair.zip'
 DATA = '/home/leonard/git/ellipse-recog/data/datasets/vpair'
 W, H_IMG = 800, 600
 K = np.array([[750.62614972, 0.0, 402.41007535], [0.0, 750.26301185, 292.98832147], [0.0, 0.0, 1.0]])
