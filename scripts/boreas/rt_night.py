@@ -218,6 +218,34 @@ def disk_ok(need_gb, what):
     return True
 
 
+def scan_files(s, folder):
+    """Stamps of the scan files of a drive, listed once and kept (one stat per file is slow on the NAS share)."""
+    lf = FULL / 'odo' / f'files_{s}.npy'
+    if lf.exists():
+        return set(np.load(lf).tolist())
+    have = {int(e.name[:-4]) for e in os.scandir(folder) if e.name.endswith('.bin')}
+    lf.parent.mkdir(parents=True, exist_ok=True)
+    np.save(lf, np.asarray(sorted(have), np.int64))
+    return have
+
+
+class ListedDrive(RT.Drive):
+    """RT.Drive (selected scans) with the file test from the listing of the scan folder."""
+
+    def __init__(self, s, stamps):
+        from ellipse_recog.boreas.sequence import Sequence
+        self.s = s
+        self.S = Sequence(RT.seqname(s), root=LINKS, require_complete=False)
+        have = scan_files(s, self.S.path / 'lidar')
+        ok = [t for t in stamps if int(t) in have]
+        pr = self.S.pairing
+        idx = np.searchsorted(self.S.lidar.stamps, ok)
+        self.stamps = np.asarray([t for t, i in zip(ok, idx) if i < len(pr) and self.S.lidar.stamps[i] == t
+                                  and pr[i] >= 0], np.int64)
+        self.dropped = len(stamps) - len(self.stamps)
+        self._P = None
+
+
 class FullDrive(RT.Drive):
     """Every scan of a drive that has a file and a paired image (index = position among them)."""
 
@@ -225,19 +253,16 @@ class FullDrive(RT.Drive):
         from ellipse_recog.boreas.sequence import Sequence
         self.s = s
         self.S = Sequence(RT.seqname(s), root=LINKS, require_complete=False)
-        lf = FULL / 'odo' / f'files_{s}.npy'            # listing of the scan folder, kept (slow on the NAS)
-        if lf.exists():
-            have = set(np.load(lf).tolist())
-        else:
-            have = {int(e.name[:-4]) for e in os.scandir(self.S.path / 'lidar') if e.name.endswith('.bin')}
-            lf.parent.mkdir(parents=True, exist_ok=True)
-            np.save(lf, np.asarray(sorted(have), np.int64))
+        have = scan_files(s, self.S.path / 'lidar')
         st, pr = self.S.lidar.stamps, self.S.pairing
         self.stamps = np.asarray([t for k, t in enumerate(st) if int(t) in have and k < len(pr) and pr[k] >= 0],
                                  np.int64)
         self.dropped = len(st) - len(self.stamps)
         self._P = None
         self.pos = {int(t): k for k, t in enumerate(self.stamps)}
+
+
+RT.Drive = ListedDrive                                         # build_map and run_queries of rt.py use it
 
 
 class CachedViews:
@@ -391,6 +416,8 @@ def cmd_odo(a):
 
 def _map_drive(R):
     sel = RT.selection(R['map'], RT.KF_STEP)
+    if LIMIT and R['mroot'] == FULL:                  # smoke test: the small map of _single_setup
+        sel = sel[:LIMIT]
     D = RT.Drive(R['map'], sel)
     wd = R['mroot'] / 'maps' / R['key'] / 'map'
     z = np.load(wd / 'landmarks.npz')
