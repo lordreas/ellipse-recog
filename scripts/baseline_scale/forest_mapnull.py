@@ -89,7 +89,7 @@ def wp_raw_source(seq, ext):
     S = TD.load_session('rel', seq)
     sub = np.loadtxt(Dm.MAIN / 'data' / 'datasets' / 'forest_other' / 'wild_places_treelocpp' / 'roots' /
                      f'Wild_{seq}' / 'trajectory.txt')[:, 0].astype(int)[S.index]
-    root = Path('/media/leonard/T9/ellipse-recog/datasets/wild_places') / f'V-{seq[1:]}'
+    root = Path('/mnt/ugnas/Datasets/wild_places') / f'V-{seq[1:]}'
     cache = OUT / 'rawlm' / f'{seq}_{ext}.npz'
     raw = np.loadtxt(root / 'submap_poses.csv', delimiter=',', skiprows=1, dtype=str)
     if not cache.exists():
