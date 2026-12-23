@@ -1,14 +1,13 @@
 """Number formats that bound the map size (docs/scale_limits.md).
 
 - The key widths of ``cuda/item_math.cuh`` equal ``gpu/limits.py``.
-- Map objects with indices above 2^23 (a map with 2^23 + 11 far padding objects in front of a small scene): the CPU
-  engine and the kernels give the result of the scene alone (pooled-pair keys and count keys with wide map objects).
+- Map objects with indices above 2^23 (a map with 2^23 + 11 far padding objects in front of a small scene): the
+  kernels give the result of the scene alone (pooled-pair keys and count keys with wide map objects).
 - The option ``count_local``: the counts and the status do not change when the whole map and the query's place move
-  by 1,000 km (with the reference count and its centre pinned they may), the count equals the float64 count at the
-  pooled pose, the CPU engine and the kernels agree, and with the option off nothing changes.
+  by 1,000 km (with the reference count and its centre pinned they may).
+(The processor engine of these checks was removed on 2026-12-23, tag before-cleanup-2026-12-23.)
 """
 import re
-import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -17,16 +16,10 @@ import pytest
 from ellipse_recog.core.engine import config_from_dict
 from ellipse_recog.core.tuples import map_tuples
 from ellipse_recog.core.types import EngineConfig
-from ellipse_recog.cpu.engine import CpuEngine, CpuMap, values_quads, values_triples
 from ellipse_recog.gpu import limits
 from ellipse_recog.gpu.count_grid import count_float64, local_grid
 from ellipse_recog.methods.ours_vote import VOTE_DEFAULTS
 from ellipse_recog.tuplehash.index import SpatialConfig
-
-try:
-    subprocess.run(['g++', '--version'], capture_output=True, check=True)
-except (OSError, subprocess.CalledProcessError):
-    pytest.skip('no C++ compiler', allow_module_level=True)
 
 OFFSET = np.array([2345.678, -1234.567, 3.0])
 FROZEN = dict(take=8, vote_dof='gravity', accept_count=24.0, accept_slope=0.13, decision='nfa',
@@ -89,24 +82,12 @@ def padding():
     return OFFSET + np.array([-50_000.0, 0.0, 0.0]) + rng.uniform(0, 100, (PAD, 3)) * np.array([1, 0.5, 0.05])
 
 
-def _values(sc):
-    return values_triples(sc['cfg']) if sc['kind'] == 3 else values_quads(QCFG, VOTE, 1024)
-
-
 def _radii(sc):
     return (sc['cfg'].hash_radius, sc['cfg'].count_radius) if sc['kind'] == 3 else \
         (QCFG.hash_radius, QCFG.verification_radius)
 
 
 V3 = dict(bins='quat', border='nbsum', rot_frame='query')       # the bins of the quad reference v3_quat_nb_q
-
-
-def _cpu(sc, xyz, tuples, **kw):
-    from ellipse_recog.gpu.vote3d_config import parse_options
-    cmap = CpuMap(xyz, tuples, sc['hashes'], *_radii(sc), **kw)
-    if sc['kind'] == 3:
-        return CpuEngine(cmap, 3, _values(sc), {'threads': 4})
-    return CpuEngine(cmap, 4, _values(sc), {'threads': 4}, v3=parse_options(V3), vote=VOTE)
 
 
 def _same(a, b, shift_m=None, atol=1e-9):
@@ -121,20 +102,6 @@ def _same(a, b, shift_m=None, atol=1e-9):
     np.testing.assert_array_equal(ma, mb)
     for k in ('R', 'R_pool'):
         np.testing.assert_allclose(a[k], b[k], rtol=0, atol=atol)
-
-
-@pytest.mark.parametrize('kind', [3, 4])
-def test_cpu_map_objects_above_2_23(scenes, padding, kind):
-    """The scene behind 2^23 + 11 padding objects: the same groups, counts, matches (indices shifted) and poses."""
-    sc = scenes[kind]
-    c0 = sc['xyz'].mean(0)                       # the reference count with the scene's centre in both maps
-    a = _cpu(sc, sc['xyz'], sc['tuples'], count_center=c0).run(sc['q'])
-    big = np.concatenate([padding, sc['xyz']])
-    b = _cpu(sc, big, sc['tuples'] + PAD, count_center=c0).run(sc['q'])
-    _same(a, b, PAD)
-    assert b['match_m'].min() >= 1 << 23
-    for k in ('t', 't_pool'):
-        np.testing.assert_allclose(a[k], b[k], rtol=0, atol=1e-9)
 
 
 def _gpu(sc, xyz, tuples, **kw):
@@ -180,44 +147,15 @@ def _top(r):
     return int(np.lexsort((-np.asarray(r['votes']), -r['count']))[0])
 
 
-@pytest.mark.parametrize('kind', [3, 4])
-def test_cpu_count_local(scenes, kind):
-    """count_local: the same counts at 0 and 1,044 km, the float64 count at every pooled pose, and with the option off
-    the result of the reference."""
-    from ellipse_recog.core.decision import NFA_SHIFTS
-    sc = scenes[kind]
-    ref = _cpu(sc, sc['xyz'], sc['tuples']).run(sc['q'])
-    pinned = _cpu(sc, sc['xyz'], sc['tuples'], count_center=sc['xyz'].mean(0)).run(sc['q'])
-    _same(ref, pinned)                                     # the pinned centre is the mean: nothing changes
-    e0 = _cpu(sc, sc['xyz'], sc['tuples'], count_local=True)
-    a = e0.run(sc['q'])
-    e1 = _cpu(sc, sc['xyz'] + SHIFT, sc['tuples'], count_local=True)
-    b = e1.run(sc['q'])
-    _same(a, b, atol=1e-9)
-    ok = a['pairs'] >= 3                                   # groups with a pose
-    np.testing.assert_allclose(b['t'][ok] - SHIFT, a['t'][ok], rtol=0, atol=1e-6)
-    r = _radii(sc)[1]
-    for g in range(a['groups']):
-        assert a['count'][g] == count_float64(sc['xyz'], sc['q'], a['R_pool'][g], a['t_pool'][g], r) or \
-            a['pairs'][g] < 3
-    top = _top(a)
-    s0 = e0.shift_counts(a['R_pool'][top], a['t_pool'][top], NFA_SHIFTS, sc['q'])
-    s1 = e1.shift_counts(b['R_pool'][top], b['t_pool'][top], NFA_SHIFTS, sc['q'])
-    np.testing.assert_array_equal(s0, s1)
-
-
 @pytest.mark.skipif(not _cuda(), reason='no CUDA device')
 @pytest.mark.parametrize('kind', [3, 4])
 def test_gpu_count_local(scenes, kind):
-    """The kernels with count_local: the CPU engine's result, the same counts at 0 and 1,044 km, the same local-term
-    counts; with the option off and no centre the reference's result."""
+    """The kernels with count_local: the same counts at 0 and 1,044 km, the same local-term counts."""
     from ellipse_recog.core.decision import NFA_SHIFTS
     from ellipse_recog.gpu.kernels_tri import shift_counts
     sc = scenes[kind]
     be0, run0 = _gpu(sc, sc['xyz'], sc['tuples'], count_local=True)
     a = run0(sc['q'])
-    cpu = _cpu(sc, sc['xyz'], sc['tuples'], count_local=True).run(sc['q'])
-    _same(a, cpu)
     be1, run1 = _gpu(sc, sc['xyz'] + SHIFT, sc['tuples'], count_local=True)
     b = run1(sc['q'])
     _same(a, b)
@@ -229,8 +167,6 @@ def test_gpu_count_local(scenes, kind):
     s0 = shift_counts(a['R_pool'][top], a['t_pool'][top], NFA_SHIFTS, be0.upload(sc['q']), grid0)
     s1 = shift_counts(b['R_pool'][top], b['t_pool'][top], NFA_SHIFTS, be1.upload(sc['q']), grid1)
     np.testing.assert_array_equal(s0, s1)
-    _, run_ref = _gpu(sc, sc['xyz'], sc['tuples'])
-    _same(run_ref(sc['q']), _cpu(sc, sc['xyz'], sc['tuples']).run(sc['q']))
 
 
 def test_local_grid_cells():
@@ -248,24 +184,6 @@ def test_local_grid_cells():
         assert set(cell[near].tolist()) <= win
 
 
-@pytest.mark.parametrize('name', ['v3_quat_nb_q8', 'ours_cpu_v3'])
-def test_method_count_default(name):
-    """count_local is the methods' default from 2026-11-21 (stored in the parameters); count_local = false and the test
-    value count_center give the float32 count of the runs before."""
-    import tomllib
-    from ellipse_recog.api import make_method
-    root = Path(limits.__file__).resolve().parents[3]
-    base = tomllib.loads((root / 'configs' / 'boreas' / 'cpu3d_gs.toml').read_text())['methods'][name]
-    for extra, want in (({}, True), ({'count_local': False}, False), ({'count_center': [1.0, 2.0, 3.0]}, False),
-                        ({'count_local': True}, True)):
-        p = {**base, **extra}
-        m = make_method(p.pop('method'), p)
-        assert m.count_local is want and m.params['count_local'] is want
-    with pytest.raises(ValueError):
-        p = {**base, 'count_local': True, 'count_center': [1.0, 2.0, 3.0]}
-        make_method(p.pop('method'), p)
-
-
 @pytest.fixture(scope='module')
 def big_quads(scenes):
     """The quad scene behind 2^25 + 11 padding objects (more than the 25-bit anchor of the 8-byte quads holds)."""
@@ -276,25 +194,6 @@ def big_quads(scenes):
     xyz = np.concatenate([pad, sc['xyz']])
     del pad
     return dict(xyz=xyz, tuples=sc['tuples'] + n, n=n, order=np.arange(len(xyz))[::-1].copy())
-
-
-def test_cpu_quads_above_2_25_objects(scenes, big_quads):
-    """8-byte quads requested on a map above 2^25 objects: the 16-byte form, the result of the 16-byte map."""
-    from ellipse_recog.gpu.vote3d_config import parse_options
-    sc, b = scenes[4], big_quads
-    assert not limits.quad8_fits(len(b['xyz']))
-
-    def run(m):
-        return CpuEngine(m, 4, _values(sc), {'threads': 4}, v3=parse_options(V3), vote=VOTE).run(sc['q'])
-
-    m8 = CpuMap(b['xyz'], b['tuples'], sc['hashes'], *_radii(sc), objorder=b['order'], count_local=True)
-    assert m8.packed is None and m8.mtup is not None
-    a = run(m8)
-    del m8
-    c = run(CpuMap(b['xyz'], b['tuples'], sc['hashes'], *_radii(sc), count_local=True))
-    _same(a, c)
-    np.testing.assert_array_equal(a['t'], c['t'])
-    assert a['match_m'].min() >= b['n']
 
 
 @pytest.mark.skipif(not _cuda(), reason='no CUDA device')
