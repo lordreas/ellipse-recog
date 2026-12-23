@@ -99,6 +99,11 @@ def planar(bench, d):
     (no answer; control rows) are left as they are."""
     D = Dm.dataset(BENCH_DATA[bench])
     d = d.copy()
+    if 'est' not in d:                     # Sejong reader: the answers from the stored own rows (query Sejong02)
+        f = Dm.OUT / 'mulran_xs' / 'runs' / d.attrs['method'] / 'Sejong02_own.jsonl'
+        est = {int(x['frame']): x['est'] for x in map(json.loads, f.read_text().splitlines())}
+        d['est'] = [est.get(int(fr)) if (o and q == 'Sejong02') else None
+                    for fr, o, q in zip(d['frame'], d['own'], d['seq'])]
     te, re = d['te'].to_numpy(float).copy(), d['re'].to_numpy(float).copy()
     P = {}
     for k, r in enumerate(d.itertuples()):
@@ -118,6 +123,8 @@ def planar(bench, d):
 def frame_at(bench, m, rule):
     if rule.endswith('p'):
         d = frame_at(bench, m, rule[:-1])
+        if d is not None:
+            d.attrs['method'] = m
         return None if d is None else planar(bench, d)
     """Stored-layout frame of a method; rule 'B' = the frozen per-task threshold (thresholds.json), 'A' = more than 5
     inliers, 'none' = every answer."""

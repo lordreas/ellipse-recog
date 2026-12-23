@@ -111,9 +111,8 @@ def cmd_eval():
     rtb.FROZEN_C['mapclosures'] = fz['thresholds_B'].get('mxs') or float(MC.INLIERS_A)
     rtb.FROZEN_KITTI['mapclosures'] = float(MC.INLIERS_A)
     rtb.PAIR = ('mapclosures',)
-    run_file = rtb.run_file
-    rtb.run_file = lambda key, q, ms=None: run_file(key, q, ('mapclosures',)) if tuple(ms or ()) == ('mapclosures',) \
-        else CACHE / 'none' / 'none.jsonl'
+    rtb.run_file = lambda key, q, ms=None: (CACHE / 'runs_mapclosures' / f'{key}__{q}.jsonl'
+                                            if tuple(ms or ()) == ('mapclosures',) else CACHE / 'none' / 'none.jsonl')
     md = rtb.map_dir
     rtb.map_dir = lambda method, route: md('mapclosures', route)
     rtb.OUT = OUT

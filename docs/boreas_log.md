@@ -2601,3 +2601,4 @@ Details, tables and commands: [scale_limits.md](scale_limits.md) section 10. Run
   DCC01: 189 of 190 sampled failures are a 4.5 m offset of the session truths (99.8 % against GICP-corrected
   truth); decision: 94-99.9 % answered, 0 beyond 15 m. MCD NTU not run. Code in `scripts/outram_protocol/`; no
   change in `src/` or existing scripts; outputs on the T9.
+- 2026-12-23: MapClosures baseline (docs/baseline_mapclosures.md): authors' v2.2.0 code, native and same-data rows on the six test sets, thresholds frozen per data set before each test run (761a9341, 86a01357, 35609712); Road Trip with single scans through the rt_baselines machinery. Behind ours on every set and route; at the published rule (> 5 inliers) 0 wrong answers on the Road Trip. No change in `src/` or existing scripts.
