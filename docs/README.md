@@ -48,6 +48,7 @@ section 13 (final design and its test results).
 | [scale_lookup.md](scale_lookup.md) | time per query against map size; cap per lookup cell; quota table; 8-bit and 16-bit descriptors | current result | 2026-12-11 | 8-bit descriptors give the f32 answers and hold 1,000 km in 6.1 GB at 10.8 ms |
 | [scale_robust.md](scale_robust.md) | found answers against map size (own map, 100 km, 1,000 km) | current result | 2026-12-09 | NCLT n0526, single scan: 778 / 691 / 525 found, 0 wrong |
 | [baseline_scale.md](baseline_scale.md) | baselines on the largest joint map, in forests, descriptor bits, 1,000 km, MulRan Sejong (5) | current result | 2026-12-10 | BEVPlace++ does not deteriorate up to 441 km; Sejong: ours 9,579 found, 0 false; BEVPlace++ 9,561, 464 false |
+| [baselines_extra.md](baselines_extra.md) | EgoNN + SpectralGV on the six car test sets, STD on MulRan Sejong, Outram (not run: needs semantic labels) | current result | 2026-12-23 | ours finds the most in form (b) on all six sets; EgoNN + SGV leads form (a) on KITTI (1,985 / 2,096 against 1,963 / 2,056) with 18-26 wrong places |
 
 ## 3. Baselines
 

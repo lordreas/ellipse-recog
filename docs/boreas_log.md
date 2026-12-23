@@ -2587,3 +2587,10 @@ Details, tables and commands: [scale_limits.md](scale_limits.md) section 10. Run
   object-only count evidence O, F >= 3.7. Development: all 16 false answers removed (price: MulRan xs 9 %, NCLT 3 %,
   others 0-0.1 %). Locked: 1 of 4 removed (KITTI 08); MulRan DCC03 passes with F 3.73; two accumulated slides on the
   2024-12-04 loop come from the accumulated window (odometry), not from the rule. No change in `src/`.
+
+## 2026-12-23 — three more baseline rows (EgoNN + SpectralGV, STD on Sejong, Outram not run)
+
+- [baselines_extra.md](baselines_extra.md): EgoNN + SpectralGV on the six car test sets (three accept scores,
+  development thresholds), STD on MulRan Sejong in 5 map shards (967 found, 292 wrong), Outram blocked (semantic
+  labels, no map builder, ROS 1, clique input of up to 602,000 correspondences with our objects). Code in
+  `scripts/baselines_extra/`; no change in `src/` or existing scripts.
