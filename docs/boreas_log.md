@@ -2574,3 +2574,12 @@ Details, tables and commands: [scale_limits.md](scale_limits.md) section 10. Run
   opposite-direction queries (reference 565 and 394); one scan: 0-5 of 11,469; guard (set E) 0 answers. Cause: the
   true map segment ranks at a median of 14% of the 45,233 map segments in feature space; k = 200 keeps 7.6% of them
   (Glen Shields map: 28.8%).
+
+## 2026-12-23 — audit of the false answers of the final design (details in [fp_audit.md](fp_audit.md))
+
+- 20 false answers in all stored rows (car 2, Road Trip 18, forests 0). The rule keeps its promised rate (1e-3 per
+  out-of-map query); 15 come from out-of-map city-route roads whose two roadside corner lines fit one map road.
+- Recommended added test, chosen on development data only: Fisher combination F of the count evidence S and the
+  object-only count evidence O, F >= 3.7. Development: all 16 false answers removed (price: MulRan xs 9 %, NCLT 3 %,
+  others 0-0.1 %). Locked: 1 of 4 removed (KITTI 08); MulRan DCC03 passes with F 3.73; two accumulated slides on the
+  2024-12-04 loop come from the accumulated window (odometry), not from the rule. No change in `src/`.
