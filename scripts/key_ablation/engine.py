@@ -87,16 +87,21 @@ class SubGrid:
             acc = acc + s[:, d]
         return acc
 
-    def query(self, q64: torch.Tensor, budget: int = 1 << 23):
+    def query(self, q64: torch.Tensor, budget: int = 1 << 23, limit: int | None = None):
         """Probes q64 (P, D) float64 -> (probe row, map row, cell-offset code) of every candidate. Probes in pieces
-        so that at most about ``budget`` entries are tested at once."""
+        so that at most about ``budget`` entries are tested at once. ``limit``: stop once the probes that are complete
+        hold at least ``limit`` candidates (the reference keeps the first ones in probe order, so the kept set does
+        not change; the candidate count is then a lower bound)."""
         q = q64.float()
         P = len(q)
         out_p, out_m, out_o = [], [], []
         step = max(1, min(P, budget // max(1, 16 * self.D * len(self.offs))))
         r = self.r
         lo64 = self.lo.double()
+        got = 0
         for a in range(0, P, step):
+            if limit is not None and got >= limit:
+                break
             qa = q[a:a + step]
             qd = qa.double()
             if self.kernel_cells:
@@ -157,8 +162,15 @@ class SubGrid:
                     out_p.append(pr[keep] + a)
                     out_m.append(self.rows[e[keep]].long())
                     out_o.append(code[b0:b1][rep][keep])
+                    got += len(out_p[-1])
                     del rep, first, i, e, pr, keep
                 b0 = b1
+                if limit is not None and got >= limit and b1 < len(n):
+                    nxt = int(pi[b1]) + a                          # first probe not yet complete
+                    if got - sum(int((o == nxt).sum()) for o in out_p) >= limit:
+                        break
+            if limit is not None and got >= limit:
+                break
         if not out_p:
             z = torch.zeros(0, dtype=torch.long, device=DEV)
             return z, z, z
@@ -233,7 +245,7 @@ class KeyEngine:
         """Query tuples: the map rule, largest span first, at most query_cap. Triples: the CUDA kernel of the final
         design (``kernels_tri.pool``; it differs from the processor rule only in ties of the neighbour search);
         pairs and quads: the processor rule of ``methods/ours._map_rule_pool``."""
-        if self.n == 3 and self.take <= 8:
+        if self.n == 3 and self.take <= 8 and not getattr(self, "cpu_pool", False):
             from ellipse_recog.gpu import kernels_tri as KT
             xg = torch.as_tensor(np.asarray(x, np.float64), device=DEV)
             p, nv = KT.pool(xg, self.cfg, int(self.cfg.query_cap), self.take)
@@ -269,7 +281,7 @@ class KeyEngine:
         # lookup in pieces of 512 probes (rows ordered by query tuple, largest span first); stop at the cap
         qrows, mrows, codes, n = [], [], [], 0
         for a in range(0, len(h), 512):
-            qr, mr, cd = self.grid.query(h[a:a + 512])
+            qr, mr, cd = self.grid.query(h[a:a + 512], limit=self.max_candidates - n)
             qrows.append(qr + a)
             mrows.append(mr)
             codes.append(cd)

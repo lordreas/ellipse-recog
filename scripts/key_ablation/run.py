@@ -202,6 +202,7 @@ def cmd_oracle(a):
     T, dist = C.truth(a.qset)
     pseudo = KeyEngine.__new__(KeyEngine)
     pseudo.n, pseudo.take, pseudo.cfg = n, take, ecfg
+    pseudo.cpu_pool = True                             # processor rule (no GPU job; differs only in ties)
     found_lm = all_lm = 0
     tup_all = tup_rep = tup_tab = 0
     per_q = []
