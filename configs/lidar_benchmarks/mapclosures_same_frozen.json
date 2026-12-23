@@ -1,0 +1,27 @@
+{
+ "method": "mapclosures_same",
+ "written": "2026-12-23",
+ "code": "github.com/PRBonn/MapClosures v2.2.0 (95920fa549326a9a04a5b1efc4441e5071a5b835), PyPI map_closures 2.2.0",
+ "values": {
+  "density_map_resolution": 0.5,
+  "density_threshold": 0.05,
+  "hamming_distance_threshold": 50,
+  "inliers_threshold": 5,
+  "max_range_m": 100.0,
+  "local_map_travel_m": 100.0,
+  "voxel_m": 0.5,
+  "max_points_per_voxel": 20,
+  "orb_features": 500,
+  "self_similarity_bits": 35,
+  "ransac_inlier_pixels": 3.0
+ },
+ "score": "RANSAC inliers of the best reference local map",
+ "threshold_A": 5,
+ "thresholds_B": {
+  "kgl": 4.0,
+  "klc": 6.0,
+  "mlc": null,
+  "mxs": null,
+  "nclt": null
+ }
+}
