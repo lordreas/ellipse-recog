@@ -1,5 +1,7 @@
 # The query path on the processor (agent "cpu", 2026-11-19)
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 The combined variants `ours_gpu_tri_comb` and `ours_gpu_quad_comb` ([scale_plan.md](scale_plan.md), sections 10.4
 and 10.5) run in CUDA kernels. Some labs do not accept a method that needs a GPU. This document gives the same query
 path on the processor: methods `ours_cpu_tri_comb` and `ours_cpu_quad_comb`, step A in plain C++ with OpenMP, step B

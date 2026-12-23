@@ -435,8 +435,10 @@ class Accum:
     docs/spires_tls_bench.md sections 15-16), moved into the query frame by the scan-to-scan GICP odometry of the
     STD / BTC key frames (``rel[j] = T_{j <- j-1}``; no ground truth); engine option ``query_views``. The map is the
     single-scan map of U."""
-    STEP, LMAX = 10.0, 60.0
-    CAP, MAXQ = 64, 2000            # corners per earlier view (Spires D); landmarks per query (group kernel room)
+    # one view every STEP m of path back to LMAX; CAP corners per earlier view (Spires D); MAXQ landmarks per query
+    # (group kernel room); the same values as the accumulated map views (ellipse_recog.core.map_statistics)
+    from ellipse_recog.core.map_statistics import (WINDOW_CORNERS as CAP, WINDOW_LENGTH as LMAX,
+                                                   WINDOW_MAX as MAXQ, WINDOW_STEP as STEP)
 
     def __init__(self, m, D, seq, rel):
         self.m, self.D, self.seq = m, D, seq

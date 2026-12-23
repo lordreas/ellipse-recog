@@ -1,5 +1,7 @@
 # Plan: memory and map size at larger scale
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 Status: **reviewed by the user on 2026-11-17** (decisions and agent list in section 8). Nothing here is
 implemented yet. After the review, Opus agents implement the
 approved items; the lead session checks them against the frozen runs.

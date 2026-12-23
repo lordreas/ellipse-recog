@@ -1,5 +1,7 @@
 # Submaps on the query side and the map side
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 Agent "submap", night of 2026-11-17. Item S6 C of [scale_plan.md](scale_plan.md) and the user's decision D4:
 the query may be a short submap of several scans with odometry; ablation scan to scan, scan to submap map,
 submap to scan map, submap to submap. Frozen method: the triples `ours_engine_tri` with the decision without a

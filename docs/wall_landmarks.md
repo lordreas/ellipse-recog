@@ -1,5 +1,7 @@
 # Wall landmarks in place of the top-view corners (2026-12-07, development data only)
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 Branch `wall-landmarks` (from `tuple-selectivity`). Question of the user: the top-view corners of method U (Harris
 corners of two top-view occupancy images) are ad hoc. Can the 3-D wall landmarks of docs/tuple_selectivity.md task 3
 (the vertical edge where two wall planes meet, and the ends of wall segments) replace them? Verdict at the end.

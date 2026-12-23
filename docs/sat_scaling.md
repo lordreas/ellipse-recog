@@ -1,5 +1,7 @@
 # How the satellite piece pipeline scales with the map size (agent "scaling", 2026-11-26)
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 Branch `worktree-agent-aaf354bbb50b310f7` (from `satellite-recog` at deb86c4). Tune part only (204 single images);
 no file of the held-out ("report") part was run or read. ORACLE = a number that uses the ground truth (evaluation
 and diagnosis only). The variant is the current best one (`docs/scale_plan.md` 10.21-10.24): triples with 12 query

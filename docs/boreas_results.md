@@ -1,5 +1,7 @@
 # Boreas results (2026-11-12, all six query sets and the hold-out)
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 Single-frame place recognition without a prior on Boreas: one LiDAR scan plus
 its forward image in, a map pose out, or "not in map". All seven planned
 sequences are on disk and evaluated. Implementation details, deviations and

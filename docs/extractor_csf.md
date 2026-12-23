@@ -1,5 +1,7 @@
 # Cloth simulation filter as the ground step of the object extractor (ablation, 2026-11-19)
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 Agent "csf". The user's instruction: "Ablate it, not apply it." The default extractor does not change. The cloth
 simulation filter (CSF; Zhang et al. 2016, "An easy-to-use airborne LiDAR data filtering method based on cloth
 simulation"; library [jianboqi/CSF](https://github.com/jianboqi/CSF), PyPI `cloth-simulation-filter` 1.1.7) is an

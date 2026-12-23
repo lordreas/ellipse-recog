@@ -1,5 +1,7 @@
 # One joint map of several datasets (cross-dataset localisation, first step)
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 Agent "cross", 2026-11-20. The user's target: one scan, and the method says in which dataset it is and where, or "not
 in map". First meaning: one joint map of different places. Methods frozen: `v3_quat_nb_q` (upright-free quads) and
 `ours_gpu_tri_comb` (triples), decision `decide_nfa` with the local term; no threshold changed. Definitions (user's

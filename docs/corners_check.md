@@ -1,5 +1,7 @@
 # Objects plus three-plane corners on Glen Shields test and on the freeway
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 Agent "corners", 2026-11-20. The user's question: do the three-plane corners (added to today's objects on 2026-11-19,
 [spires_e2e.md](spires_e2e.md) section 3) help on the Glen Shields test split and on the freeway? One run per cell,
 every value frozen (`configs/boreas/corners_gs.toml`: corner support 1.6 m, duplicate distance 0.4 m), tag weight off

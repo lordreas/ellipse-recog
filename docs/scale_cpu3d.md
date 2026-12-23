@@ -1,5 +1,7 @@
 # The upright-free quad reference on the CPU, and 16-byte against 8-byte quads (agent "cpu3d", 2026-11-20)
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 The quad reference is `v3_quat_nb_q` (`ours_gpu_quad_comb` with the option table `vote3d`: bins of x, y of 3 m and
 the unit quaternion on the cube of the 4D space with 18 cells per face axis; neighbour sums over 3^5 = 243 bins for the
 1,024 largest bins; rotation binned in the frame of the first query tuple; [scale_vote3d.md](scale_vote3d.md)). This

@@ -1,5 +1,7 @@
 # End-to-end on Oxford Spires (Christ Church) and objects plus three-plane corners
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 Agent "spires", 2026-11-19. Two measurements that the user asked for; nothing is tuned. Every number is measured in
 this session unless it is marked "estimated". Definitions (user's decision of 2026-11-18): found = answered within
 2 m and 5 deg of the truth; wrong place = answered beyond 15 m; near = the other answers; E answered = answers on the

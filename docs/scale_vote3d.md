@@ -1,5 +1,7 @@
 # Upright-free voting for the quads (agent "vote3d", 2026-11-19)
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 The user's request: the voting of the quad back end must work for any orientation of the query sensor and use the full
 3D rotation and, as an option, the height. The object extractor keeps its upright assumption. The map frame has a known
 vertical. Reference: the combined quad variant `ours_gpu_quad_comb` ([scale_quads.md](scale_quads.md), item 8). Run ids

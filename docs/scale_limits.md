@@ -1,5 +1,7 @@
 # Limits of number formats and host memory for one joint map of 500 km and more (agent `limits`, 2026-11-20)
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 Brief: remove the number-format and host-memory limits that stop one joint map from growing to 500 km and more, without
 changing any answer on today's maps. Source of the task: [cross_dataset.md](cross_dataset.md) sections 2.1, 5 and 9
 (items 4 and 5). Run ids `limits-*`; results, tables and logs under `data/work/demos/limits/` and

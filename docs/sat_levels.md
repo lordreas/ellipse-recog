@@ -1,5 +1,7 @@
 # Hash levels ("hash of hashes"): level 2 on the satellite map and on LiDAR (night 2026-11-24 to 2026-11-25)
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 Agent "levels" (brief `data/work/demos/_status/brief_levels.md`, rules `agent_rules_v5.md`). Branch `levels` (worktree
 `.claude/worktrees/agent-ae1f3edfca87ad959`, from `satellite-recog` at 255b4c9). Tune part only (204 queries, single
 images); no run on the report part. ORACLE = a number that uses the ground truth (diagnosis only; it never enters a

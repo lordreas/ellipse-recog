@@ -1,5 +1,7 @@
 # Landmarks and landmark attributes that survive drone to satellite (agent "features", night 2026-11-23)
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 Brief: `data/work/demos/_status/brief_features.md`; rules: `data/work/demos/_status/agent_rules_v4.md`. Progress:
 `data/work/demos/_status/features.md`. Run ids `ft-*` (per-query files in `data/work/demos/aerial/results/`).
 Earlier state: `docs/aerial_satellite.md` sections 15-19. All choices on the tune part (204 queries); no report run.

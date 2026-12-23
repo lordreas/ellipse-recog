@@ -1,5 +1,7 @@
 # One method on all data sets (2026-12-04, development sets only)
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 Question: does one method U, with changes only at sensor level, work on KITTI, MulRan, NCLT and Oxford Spires? No
 test sequence, no Spires validation sequence and no locked site was used.
 

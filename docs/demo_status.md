@@ -1,5 +1,7 @@
 # Demo status
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 Last updated on 2026-11-25. Current state: [paper_status.md](paper_status.md); index of all documents: [README.md](README.md).
 
 LaMAria (Aria glasses in a city map, 2026-12-17): the working chain and its numbers are in

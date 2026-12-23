@@ -1,5 +1,7 @@
 # Scans on the other carriageway of the freeway: where they are lost, and the satellite lessons (agent "fwopp", 2026-11-26)
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 Status (2026-11-26, 21:10): F1, F2a-F2e on the tuning part; F3 below; the declared variant was run once on the held-out part
 (sections 13 and 14): opposite direction 2,584 -> 3,690 found of 4,790, 30-50 m band 41.1% -> 72.8%, same direction
 5,520 -> 5,662 of 5,679, 0 wrong place in every group; control: 2 false answers of the new steps in 10,469 scans.

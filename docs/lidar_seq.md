@@ -1,5 +1,7 @@
 # Agreement of two scans on Boreas: the multi-view decision of the satellite demo for LiDAR (agent "lseq", 2026-11-25)
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 Question of the user (2026-11-25): does the geometry-only decision with two views ([sat_seq.md](sat_seq.md)) help
 the LiDAR reference on Boreas? Method: triples, `ours_gpu_tri_comb` ("reference") and the same with the object check
 `engine.extra.levels = {mode = "objcheck", rule = "compact3", key_tol = 0.8}` ("object check",

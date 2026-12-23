@@ -1,5 +1,7 @@
 # Memory work for the quads (agent "quads", 2026-11-18)
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 The quad counterpart of the triples' memory work of [scale_kernels.md](scale_kernels.md): the map arrays on the GPU
 (item 1), no stored descriptor (item 2), the cell size of the lookup (item 3), the identity checks (item 4), the
 compact pipeline (item 5, S2), the stop list (item 6, S4), the cap (item 7) and the combined quad variant (item 8).

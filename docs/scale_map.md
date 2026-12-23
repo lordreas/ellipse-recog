@@ -1,5 +1,7 @@
 # Map size at scale: which part of the map carries the matches
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 Agent "map", night of 2026-11-17. Items S6 B (oracle), S4 (stop list) and S6 A (thinning) of
 [scale_plan.md](scale_plan.md). Frozen method: the triples `ours_engine_tri` (PyTorch engine). Settings are
 chosen on Glen Shields validation only; freeway tables choose nothing. Ground truth is read only by the

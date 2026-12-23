@@ -1,5 +1,7 @@
 # Object features as a lookup key (scale plan item S5)
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 Agent "features", started 2026-11-17 19:38. Plan: [scale_plan.md](scale_plan.md), item S5 and decision D5.
 Question of the user: can object features (curvature, shape, height, intensity) split the lookup, so that a
 query examines fewer map triples and gets fewer candidates on a large map? A key needs (a) repeatability: the

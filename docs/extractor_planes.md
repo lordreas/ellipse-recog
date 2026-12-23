@@ -1,5 +1,7 @@
 # Landmarks without a vertical: plane-removal clusters and three-plane corners
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 Agent "planes", 2026-11-19. An investigation of two LiDAR landmark extractors that need no "up": nothing here is a
 default, and the engine, the kernels and today's extractor are not changed. Today's extractor
 ([objects_gpu.py](../src/ellipse_recog/landmarks/objects_gpu.py), processor twin

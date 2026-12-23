@@ -1,5 +1,7 @@
 # Scale work on the kernels (agent "kernels", 2026-11-17/18)
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 Items S1, S7, S2, the decision without a line in the kernels, the reference runs and the S3 analysis of
 [scale_plan.md](scale_plan.md). Every new behaviour is an option that is off by default; the frozen methods
 (`ours_gpu_tri_live`, `ours_gpu_vote_live`, `ours_engine_tri`, `ours_engine`) are unchanged. New run ids start

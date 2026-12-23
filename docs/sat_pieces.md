@@ -1,5 +1,7 @@
 # The vote over all candidates of a large satellite map, in pieces (night 2026-11-23 to 2026-11-24)
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 Agent "pieces" (brief `data/work/demos/_status/brief_pieces.md`). Tune part only (204 queries; single images and
 strips of 7). Run ids `pc-...`; per-query files in `data/work/demos/aerial/results/`. All times were measured while
 other agents used the GPU ("under load"). ORACLE = a number that uses the ground truth (evaluation and diagnosis

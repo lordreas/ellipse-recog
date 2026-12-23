@@ -1,5 +1,7 @@
 # Commerge: their matching stage on our data, our method on their data (agent "commerge", 2026-11-26)
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 Status (2026-11-26, 17:30): C1, C2 and C3 done. C3 first ran on Wild-Places Venman (section 3.2), because Google
 Drive refused every MCD file from 14:10 to 16:02; the user then downloaded the MCD NTU files by hand, and C3 ran on MCD
 NTU as briefed (section 3.4). Every count below can be recounted from the per-query tables in

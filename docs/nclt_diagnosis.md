@@ -1,5 +1,7 @@
 # NCLT diagnosis (2026-12-04)
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 Question: why ours finds 6,676 of 27,970 NCLT test queries (BEVPlace++ 19,872), when it finds the most on KITTI and
 MulRan. Setup of docs/lidar_benchmarks.md part C. Steps 1-3 use only the development sessions (queries 2012-05-26 and
 2012-08-20, map 2012-01-15). Ground truth is read only by the map builder and by the metrics after the run. Every

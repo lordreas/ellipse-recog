@@ -1,5 +1,7 @@
 # Boreas evaluation — implementation log
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 Running record required by section 14 of [boreas_plan.md](boreas_plan.md):
 what is done and verified, deviations from the plan, and every change made
 inside `tuplehash`. Newest entries at the end of each section.

@@ -1,5 +1,7 @@
 # Run time on an NVIDIA Jetson (Boreas, Boreas RT, Oxford Spires)
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 Request of the lead (2026-12-02): time the engine (lookup, vote, count verification, decision) and the front-end
 (landmark detection, submap build) on a Jetson for the three LiDAR data sets. Copy only the maps and the query
 landmarks, plus small scan samples for the front-end. Nothing was tuned; no setting of a method changed. Scripts:

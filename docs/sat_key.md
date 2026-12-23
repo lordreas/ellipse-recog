@@ -1,5 +1,7 @@
 # Directions and other attributes in the lookup key (agent "key", night 2026-11-24 to 2026-11-25)
 
+code removed on 2026-12-23, see tag before-cleanup-2026-12-23
+
 Brief: `data/work/demos/_status/brief_key.md`; rules: `data/work/demos/_status/agent_rules_v5.md`. Progress:
 `data/work/demos/_status/key.md`. Run ids `ky-*` (per-query files in `data/work/demos/aerial/results/`, piece runs in
 `data/work/demos/aerial/pieces_runs/ky_*`). Tune part only (204 queries); no report run. All times were measured
