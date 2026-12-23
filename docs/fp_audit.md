@@ -110,13 +110,11 @@ g exactly. Top views (map landmarks near the answer, query landmarks put at the 
 ### 3.3 Rows 19 and 20 (found after the choice)
 
 In both drives the answer error grows by about 5 m per accumulated query (frames 3748, 3750, 3752 of drive 11-56:
-5.4, 10.8, 16.2 m; drive 12-08: 4.7, 10.2, 15.6, 20.6 m), at the right heading. The answered pose stays at the
-same map place while the vehicle drives on: the accumulated query is anchored to the earlier scans of its 60 m
-window, not to the current scan. The single-scan queries at the same time are found (error below 0.12 m). Likely
-cause: the odometry of the accumulated window reports too little motion at this place on both drives (both drives
-pass the same spot), so the earlier scans are put at the current pose. The map matches these scans well (o 137 and
-175), so no test on the map evidence refuses them. A check of the odometry against the single-scan answer, or a
-limit on the window when the odometry is not trusted, would be the fitting change; it is not tested here.
+5.4, 10.8, 16.2 m; drive 12-08: 4.7, 10.2, 15.6, 20.6 m), at the right heading. The answered pose moves about
+twice as far as the vehicle per query: the accumulated query follows the earlier scans of its 60 m window, which
+are placed too far back. The single-scan queries at the same time are found (error below 0.12 m). Cause
+(verified in section 10.1): after a missing scan the odometry keeps a doubled step for 7-10 scans on a road
+without structure across it, so the earlier scans are put too far back.
 
 ## 4. Why the rule let them pass
 
@@ -257,8 +255,7 @@ Result:
   measure of this "line-likeness" was not made.
 - **MulRan DCC03 / 2795.** Corners and objects both agree at a place 197 m away. The figure and the cause per
   landmark were not made for this case (locked set, read after the choice).
-- **Rows 19 and 20.** The odometry failure is inferred from the error growth; the odometry of the window was not
-  checked against the truth.
+- **Rows 19 and 20.** Verified in section 10.1 (odometry keeps a doubled step after a missing scan).
 - **Dependence of S and O on right answers.** F assumes S and O independent at wrong places. This holds on the map
   views (Spearman -0.04) and on the out-of-map queries; the joint rate of S >= 3, G >= 3, F >= 3.7 on the
   out-of-map city-route queries is 0 of 10,066, so the actual rate below 1e-4 is not measured.
@@ -276,3 +273,98 @@ env -u PYTHONPATH uv run python scripts/fp_audit/fp_rules.py table       # secti
 env -u PYTHONPATH uv run python scripts/fp_audit/fp_table.py dev         # section 5.2
 scripts/fp_audit/locked_chain.sh                                         # section 7 (locked sets)
 ```
+
+## 10. The three false answers that stay under F >= 3.7 (diagnosis only)
+
+Follow-up of 2026-12-23. Diagnosis only: no rule chosen, no level moved, nothing in `src/` changed. Ground truth is
+used here on the evaluator side only. Code: `scripts/fp_audit/odo_check.py`, `odo_table.py`, `odo_figure.py`,
+`dcc03_check.py`.
+
+### 10.1 Rows 19 and 20 (Road Trip loop 2024-12-04, accumulated): the odometry keeps a doubled step
+
+Terms. **Window**: the scans of an accumulated query: the query scan and one earlier scan every 10 m of odometry
+path back to 60 m. **View offset**: for an earlier scan of the window, the distance between its position relative
+to the query scan by the stored GICP odometry and by the ground truth. **Bad window**: a window with a view offset
+above 2 m.
+
+The stored scan-to-scan GICP odometry against the truth, per scan step (drive 11-56; the vehicle drives at about
+30 m/s, 3.07 m per scan):
+
+| Scan | 3741-3746 | 3747 | 3748 | 3749 | 3750 | 3751 | 3752 | 3753 | 3754-3756 |
+|---|---|---|---|---|---|---|---|---|---|
+| odometry step (m) | 3.08 | 6.14 | 5.71 | 5.82 | 5.75 | 5.88 | 5.83 | 5.72 | 3.07 |
+| truth step (m) | 3.08 | 6.14 | 3.07 | 3.07 | 3.07 | 3.07 | 3.07 | 3.07 | 3.06 |
+
+- At scan 3747 the scan is 6.14 m from the previous one although its time stamp is one scan period (0.104 s) later:
+  one scan is missing from the data while the time stamps stay regular. The odometry measures the 6.14 m step
+  right.
+- The next step starts from the previous step (the initial guess of the odometry). For 7 scans the GICP stays near
+  this doubled step (5.7-5.9 m instead of 3.07 m); then it returns to 3.07 m.
+- In the windows of queries 3748, 3750, 3752 the odometry path is 51.6, 50.9, 50.1 m against 46.1, 40.0, 33.8 m
+  of truth path (ratio 1.12, 1.27, 1.48). Every earlier scan is placed 5.4, 10.9, 16.3 m too far back. The answer
+  error grows the same way (5.4, 10.8, 16.2 m). Drive 12-08 is the same: a doubled step at scan 3376, then 10
+  steps of 5.3-5.8 m for 2.98 m of truth; view offsets 4.8, 10.3, 15.7 m; answer errors 4.7, 10.2, 15.6 m.
+- The place: both drives, 40 m apart on the same multi-lane road at about 107 km/h. The scan shows only the road
+  surface and lines parallel to the road (barriers, curbs); nothing across the road (figure `odo_l1204_scans.png`,
+  left; right: a scan of the same drive where the odometry holds). The GICP has no constraint along the road, so
+  it returns its initial guess. The GICP fitness was not stored by the odometry run.
+- The single-scan answers of the same scans are found (errors below 0.12 m), so the map holds the place; the
+  accumulated answer is shifted by the view offset.
+
+Over all 103,588 accumulated Road Trip queries (`odo_check.py all`, `odo_table.py`):
+
+- 12,178 bad windows (11.8 %). In 11,145 of them the odometry path is too short (a long step missed: the guess of
+  3 m is kept where the truth step is 6 m); in 1,033 it is too long (the case of rows 19-20). Median view offset of a
+  bad window: 2.9 m. An odometry path below 70 % of the truth path: 449 windows, all bad, none with a near or wrong
+  answer (the short form gives offsets of a few metres, which the answer mostly survives or turns into no answer).
+- **Near answers.** Of the 3,629 near answers of the accumulated row, 1,076 have a bad window. Per route: loop
+  2024-12-04 325 of 328, freeway 536 of 541, farm 70 of 70, city route 9 of 9, short road 5 of 5; loop 2025-08-06
+  110 of 1,160 and loop 2025-07-18 21 of 1,516. So the odometry is the source of almost all near answers on five
+  routes; the near answers of the two 2025 loops have good windows and another cause (not studied here). Of the 8
+  accumulated false answers, 2 have a bad window (rows 19-20).
+- **Losses.** In-map queries (truth within 5 m of the map drive), found share with a good against a bad window:
+  loop 2024-12-04 81.1 % against 16.4 % (2,248 bad windows), farm 84.6 % against 43.4 % (3,884), freeway 99.7 %
+  against 73.4 % (2,129), short road 90.6 % against 2.2 % (461), city route 99.6 % against 91.8 % (110). Without
+  the bad windows, about 1,450 (loop 2024-12-04), 1,600 (farm), 560 (freeway) and 410 (short road) more queries
+  would be found (estimate: the difference of the two shares times the bad windows).
+
+Checks that use no ground truth, not tuned, with their count on the development routes (city route, short road;
+answered accumulated queries):
+
+| Check | Bad windows caught (answered, of 5,420) | False answers caught (of 8) | Near caught (of 3,629) | City route: found refused | Short road: found refused |
+|---|---|---|---|---|---|
+| D: two successive steps both faster than 1.5 times the step before them (a doubled step that persists; both faster than 2 m/s) | 214 | 2 (rows 19-20) | 231 | 2,561 of 25,091 | 198 of 1,432 |
+| B: the accumulated answer is more than 2 m or 5 deg from the single-scan pick of the newest scan | 1,076 | 5 | 1,049 | 1,565 of 25,091 | 86 of 1,432 |
+| A: any change of odometry speed by more than a factor 1.5 between two steps | 2,906 | 6 | 2,850 | 25,042 of 25,091 | 1,412 of 1,432 |
+| C: a time gap in the window (above 1.5 times the median scan period) | 110 | 0 | 250 | 2,289 of 25,091 | 194 of 1,432 |
+
+- A single long step is normal in these drives (one missing scan every 25-30 scans), so check A fires on almost every
+  window. Check C cannot see the failure: the time stamps stay regular where a scan is missing.
+- Check D catches rows 19-20 but only a small part of the bad windows, at a price of 10 % (city route) and 14 %
+  (short road) of the found answers. Check B catches 5 of the 8 accumulated false answers at 6 % of the found
+  answers. None of the four is cheap. The fitting place for the fix is the odometry itself (no constant-step guess
+  across a missing scan, or a guess from the scan content), not a check after the vote; not tested here.
+
+### 10.2 MulRan DCC03 frame 2795 (single scan, loop closure)
+
+- True place (345, 285) is 80 m from any earlier part of the drive (nearest earlier frame 1190): no right answer
+  exists in the map. The truth is locally consistent: GICP of the query scan to its neighbour scan 2794 from the
+  truth gives fitness 0.92 (share of query points with a map point within 0.5 m, as in
+  [mulran_truth_check.md](mulran_truth_check.md)), and the truth steps around the frame are smooth (1.09-1.16 m).
+- Answered place (178, 390), 197 m away: the map drive passed it twice (frames 974-978 and 2606-2610).
+- GICP of the query scan to map scans 976 and 2608, started at the answer: fitness 0.26 at the start, 0.40 and 0.40
+  after registration (the registration moves 1.2 m and 6 deg). For comparison: found answers across MulRan sessions
+  have 0.80-0.87, and scans that do not fit 0.16-0.18 (mulran_truth_check.md). So the scan fits the answered place
+  partly; it is not a second visit with a wrong ground-truth pose.
+- What the places are: both are a road between two dense lines of trees and building fronts at nearly the same
+  heading, with a curve of the same kind (figure `mlc_DCC03_2795_places.png`: the query scan at its true pose and the
+  map scan 976 moved onto it). At the answered pose (figure `mlc_DCC03_2795.png`) the query objects (trees) and
+  corners lie along the same two roadside lines as the map objects and corners: 14 objects and 40 corners match
+  within 0.3 m (o 6.12 after the moved-copy correction). This is the city-route failure (two roadside lines that fit
+  another road) with trees as objects, so the object test agrees as well (O 1.42, F 3.73).
+
+### 10.3 KITTI 08 frame 913 (accumulated): why the single scan at the same frame is not a false answer
+
+The single scan picks the same wrong place (68.9 m, 177 deg: the same road in the opposite direction) but with
+s 26.6 and g 8.5, S 1.48 and G 1.16, so it is refused; the accumulated window adds earlier scans of the same road,
+which fit the reversed road as well, and raises s to 64.8 and g to 44.8 (S 3.61, G 3.95).
