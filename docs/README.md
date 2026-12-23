@@ -49,6 +49,7 @@ section 13 (final design and its test results).
 | [scale_robust.md](scale_robust.md) | found answers against map size (own map, 100 km, 1,000 km) | current result | 2026-12-09 | NCLT n0526, single scan: 778 / 691 / 525 found, 0 wrong |
 | [baseline_scale.md](baseline_scale.md) | baselines on the largest joint map, in forests, descriptor bits, 1,000 km, MulRan Sejong (5) | current result | 2026-12-10 | BEVPlace++ does not deteriorate up to 441 km; Sejong: ours 9,579 found, 0 false; BEVPlace++ 9,561, 464 false |
 | [baselines_extra.md](baselines_extra.md) | EgoNN + SpectralGV on the six car test sets, STD on MulRan Sejong, Outram (not run: needs semantic labels) | current result | 2026-12-23 | ours finds the most in form (b) on all six sets; EgoNN + SGV leads form (a) on KITTI (1,985 / 2,096 against 1,963 / 2,056) with 18-26 wrong places |
+| [outram_protocol.md](outram_protocol.md) | Final design on the protocol of Outram (MulRan DCC03 / KAIST02 maps, every scan a query, success 5 m / 10 deg, forced answer and our decision; GICP-corrected truth on 500-query samples) | current result | 2026-12-23 | single scan 61.3 / 97.3 / 97.4 / 99.96 % (DCC01 / DCC02 / KAIST01 / KAIST03) against Outram 82.5 / 90.5 / 84.4 / 85.6 %; DCC01 failures are a 4.5 m truth offset (99.8 % against the corrected truth); with our decision 0 answers beyond 15 m; 10-21 ms per query |
 
 ## 3. Baselines
 

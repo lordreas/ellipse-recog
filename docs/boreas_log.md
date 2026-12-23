@@ -2594,3 +2594,10 @@ Details, tables and commands: [scale_limits.md](scale_limits.md) section 10. Run
   development thresholds), STD on MulRan Sejong in 5 map shards (967 found, 292 wrong), Outram blocked (semantic
   labels, no map builder, ROS 1, clique input of up to 602,000 correspondences with our objects). Code in
   `scripts/baselines_extra/`; no change in `src/` or existing scripts.
+
+- [outram_protocol.md](outram_protocol.md): the frozen final design (`ours_uf`, `ours_ufa`) on Outram's protocol
+  (maps DCC03 and KAIST02 with 2 m keyframes, every scan of DCC01 / DCC02 / KAIST01 / KAIST03 a query, success 5 m /
+  10 deg). Single scan, forced answer: 61.3 / 97.3 / 97.4 / 99.96 % (Outram published 82.5 / 90.5 / 84.4 / 85.6 %);
+  DCC01: 189 of 190 sampled failures are a 4.5 m offset of the session truths (99.8 % against GICP-corrected
+  truth); decision: 94-99.9 % answered, 0 beyond 15 m. MCD NTU not run. Code in `scripts/outram_protocol/`; no
+  change in `src/` or existing scripts; outputs on the T9.
