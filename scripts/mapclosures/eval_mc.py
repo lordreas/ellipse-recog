@@ -89,7 +89,36 @@ def cmd_freeze(a):
     print(out.read_text(), flush=True)
 
 
+BENCH_DATA = {'kgl': 'kitti', 'klc': 'kitti', 'mlc': 'mulran', 'mxs': 'mulran', 'nclt': 'nclt', 'sejong': 'mulran'}
+
+
+def planar(bench, d):
+    """Planar reading (evaluator only): the answer's error in the truth frame of the query, counted as horizontal
+    distance and yaw (te = |dx, dy|, re = |dyaw|); height, roll and pitch of the answer are ignored, as the method
+    estimates x, y and yaw (its roll, pitch and height come from the two ground fits). Rows without a finite te
+    (no answer; control rows) are left as they are."""
+    D = Dm.dataset(BENCH_DATA[bench])
+    d = d.copy()
+    te, re = d['te'].to_numpy(float).copy(), d['re'].to_numpy(float).copy()
+    P = {}
+    for k, r in enumerate(d.itertuples()):
+        if not (bool(r.own) and np.isfinite(te[k]) and r.est is not None):
+            continue
+        if r.seq not in P:
+            P[r.seq] = D.poses(r.seq)
+        G = P[r.seq][int(r.frame)]
+        T = np.asarray(r.est, float).reshape(4, 4)
+        dl = np.linalg.inv(G) @ T
+        te[k] = float(np.hypot(dl[0, 3], dl[1, 3]))
+        re[k] = float(abs(np.degrees(np.arctan2(dl[1, 0], dl[0, 0]))))
+    d['te'], d['re'] = te, re
+    return d
+
+
 def frame_at(bench, m, rule):
+    if rule.endswith('p'):
+        d = frame_at(bench, m, rule[:-1])
+        return None if d is None else planar(bench, d)
     """Stored-layout frame of a method; rule 'B' = the frozen per-task threshold (thresholds.json), 'A' = more than 5
     inliers, 'none' = every answer."""
     d = EU.frame(bench, m)
@@ -109,7 +138,7 @@ def cmd_tables(a):
     res = {}
     for bench in EU.SETS:
         for m in a.methods.split(','):
-            for rule in (('B', 'A') if m in METHODS else ('B',)):
+            for rule in (('B', 'A', 'Bp', 'Ap') if m in METHODS else ('B',)):
                 try:
                     d = frame_at(bench, m, rule)
                 except Exception as e:                                       # noqa: BLE001
@@ -134,7 +163,7 @@ def cmd_tables(a):
     for m in a.methods.split(','):
         rows.append(m)
         if m in METHODS:
-            rows.append(f'{m}@A')
+            rows += [f'{m}@A', f'{m}@Bp', f'{m}@Ap']
     md = EU.markdown({k: v for k, v in res.items()}, rows)
     (OWN / f'tables{tag}.md').write_text(md)
     print(md, flush=True)

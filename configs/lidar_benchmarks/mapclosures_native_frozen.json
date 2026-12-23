@@ -20,8 +20,8 @@
  "thresholds_B": {
   "kgl": 5.0,
   "klc": 5.0,
-  "mlc": null,
-  "mxs": null,
+  "mlc": 4.0,
+  "mxs": 5.0,
   "nclt": null
  }
 }
