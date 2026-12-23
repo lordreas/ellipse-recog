@@ -84,6 +84,8 @@ class Boreas:
 class WildPlaces:
     name = 'wildplaces'
     ROOT = T9 / 'datasets' / 'wild_places'
+    if not ROOT.exists():                       # moved to the lab NAS (2026-12-20)
+        ROOT = Path('/mnt/ugnas/Datasets/wild_places')
     SEQS = ('K-01', 'K-02', 'K-03', 'K-04', 'V-01', 'V-02', 'V-03', 'V-04')
 
     @functools.lru_cache(maxsize=None)
@@ -122,6 +124,8 @@ class WildPlaces:
 
 SPIRES_SITES = ('christ-church', 'keble-college', 'observatory-quarter')        # development sites only
 SPIRES_SEQ = T9 / 'datasets' / 'oxford_spires' / 'sequences'
+if not SPIRES_SEQ.exists():                    # moved to the lab NAS (2026-12-20)
+    SPIRES_SEQ = Path('/mnt/ugnas/Datasets/oxford_spires/sequences')
 
 
 class Spires:
