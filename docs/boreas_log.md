@@ -2575,6 +2575,10 @@ Details, tables and commands: [scale_limits.md](scale_limits.md) section 10. Run
   true map segment ranks at a median of 14% of the 45,233 map segments in feature space; k = 200 keeps 7.6% of them
   (Glen Shields map: 28.8%).
 
+## 2026-12-23 — calibration of the decision rule (agent calibration; details in [calibration.md](calibration.md))
+
+- Frozen design measured, no value changed: at eps 0.1 to 1e-3 the measured false-answer rate is at most 0.9 eps on 97,188 out-of-map queries (control, outside the map, joint maps, hard queries with their place taken out of the map); 17 false answers at 1e-3; below 1e-3 not resolved; rows for any later rule under `/media/leonard/T9/ellipse-recog/calibration/`.
+
 ## 2026-12-23 — audit of the false answers of the final design (details in [fp_audit.md](fp_audit.md))
 
 - 20 false answers in all stored rows (car 2, Road Trip 18, forests 0). The rule keeps its promised rate (1e-3 per
