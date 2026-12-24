@@ -2649,6 +2649,6 @@ Details, tables and commands: [scale_limits.md](scale_limits.md) section 10. Run
   `CK_EBITS` 32) are not touched.
 - Test: `tests/test_match_objects_large.py` (2^20 + 3 map objects; fails with the 20-bit key, passes with the new
   one).
-- Not changed: `gpu/torch_ops.py` `ObjectGrid.counts` has the same 20-bit key (used by the count step of
-  `gpu/backend.py` `Backend._run_torch`, the PyTorch path of the quad back-end; not used by the triple back-end of
-  the final design).
+- Same change in `gpu/torch_ops.py` `ObjectGrid.counts` (count step of `gpu/backend.py` `Backend._run_torch`, the
+  PyTorch path of the quad back-end; not used by the triple back-end of the final design): the grid entry has 40
+  bits. Below 2^20 entries the answers do not change.

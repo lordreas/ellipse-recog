@@ -172,11 +172,11 @@ class ObjectGrid:
             pidx = rep // 4
             d2 = ((self.x[entry] - p[pidx]) ** 2).sum(-1)
             keep = d2 <= self.r * self.r
-            packed = ((d2[keep] / (self.r * self.r) * 1048575).long() << 20) | entry[keep]
+            packed = ((d2[keep] / (self.r * self.r) * 1048575).long() << 40) | entry[keep]   # 40-bit entry
             best = torch.full((H * N,), big, dtype=torch.long, device=DEV)
             best.scatter_reduce_(0, pidx[keep], packed, 'amin')
             has = (best != big).reshape(H, N)
-            mid = self.ids[(best & 1048575).clamp_max(self.n - 1)].reshape(H, N)
+            mid = self.ids[(best & ((1 << 40) - 1)).clamp_max(self.n - 1)].reshape(H, N)
             has.scatter_(1, qv[a:a + chunk], False)
             has &= ~(mid[:, :, None] == mv[a:a + chunk][:, None, :]).any(-1)
             hrow = torch.arange(H, device=DEV)[:, None].expand(H, N)[has]
