@@ -2624,3 +2624,13 @@ Details, tables and commands: [scale_limits.md](scale_limits.md) section 10. Run
   drive, and on the control (0 against 94 for EgoNN A).
 - Deviations: BEVPlace++ freeway map built and searched in 4 parts (memory; same answer); BTC not run on the freeway
   (server killed at 8 GB); EgoNN ground cut -1.9 m (Boreas ground + 0.23 m, its KITTI loader rule).
+
+## 2026-12-24 — odometry of the accumulated query (details in [odo_fix.md](odo_fix.md))
+
+- No scan is missing: the loader moves each scan to the time of its paired camera image (camera 100 ms, LiDAR
+  103.7 ms), so every 27 scans the reference time steps by 200 ms; the stored GICP odometry starts from the previous
+  step and keeps it along roads with little cross structure.
+- Repair (frozen on development data, in `scripts/odo_fix/`, not in `src/`): first guess = last step scaled by the
+  reference-time step. Locked routes: bad windows 29.5 % to 0.8 % (loop 2024-12-04), 22.5 % to 11.8 % (farm), 20.5 %
+  to 2.4 % (freeway); loop 2024-12-04 found 4,733 to 5,142, near 328 to 26, the two false answers found; farm and
+  freeway about +7 % found (estimate from samples), no new false answer. A tunnel on the short road stays.
