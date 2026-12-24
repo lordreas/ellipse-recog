@@ -44,29 +44,44 @@ def load(qs, step, variant, log=print):
     t0 = time.perf_counter()
     bl = MP.blocks(qs, step)
     lm = LandmarkMap.load(C.map_dir(qs, step) / 'landmarks.npz')
-    tabs, off, M = [], 0, 0
-    for wd in bl:
+    blocks, off, M = [], 0, 0
+    for wd in bl:                         # pass 1: build missing tables, count (the arrays are not kept)
         nl = len(np.load(wd / 'landmarks.npz', mmap_mode='r')['xyz'])
-        t, h, info = MP.build_table(wd, key, take, radius, ecfg)
-        tabs.append((off, t, h))
+        if not MP.table_path(wd, key, take, radius).exists():
+            MP.build_table(wd, key, take, radius, ecfg)
+        kept = json.loads(str(np.load(MP.table_path(wd, key, take, radius))['info']))['kept']
+        blocks.append((off, wd, kept))
         off += nl
-        M += len(t)
+        M += kept
     if off != len(lm.xyz):
         raise SystemExit(f'blocks hold {off} landmarks, the map {len(lm.xyz)}')
     n, w = KY.KEYS[key]
-    tup = torch.empty((M, n), dtype=torch.int32, device='cuda')
-    h32 = torch.empty((M, w), dtype=torch.float32, device='cuda')
+    host = key == 'quad'          # quads: the table is put together on the host, the GPU holds only the sorted copy
+    if host:
+        tup = np.empty((M, n), np.int32)
+        h32 = np.empty((M, w), np.float32)
+    else:
+        tup = torch.empty((M, n), dtype=torch.int32, device='cuda')
+        h32 = torch.empty((M, w), dtype=torch.float32, device='cuda')
     a = 0
-    for o, t, h in tabs:
+    for o, wd, kept in blocks:            # pass 2: one block in memory at a time
+        z = np.load(MP.table_path(wd, key, take, radius))
+        t, h = z['tuples'], z['h']
+        assert len(t) == kept
         for c0 in range(0, len(t), 1 << 22):
-            tt = np.asarray(t[c0:c0 + (1 << 22)])
-            tup[a + c0:a + c0 + len(tt)] = torch.as_tensor(tt.astype(np.int64) + o, device='cuda').int()
-            h32[a + c0:a + c0 + len(tt)] = torch.as_tensor(np.asarray(h[c0:c0 + (1 << 22)]), device='cuda')
+            tt = t[c0:c0 + (1 << 22)]
+            hh = np.asarray(h[c0:c0 + (1 << 22)], np.float32)
+            if host:
+                tup[a + c0:a + c0 + len(tt)] = tt.astype(np.int64) + o
+                h32[a + c0:a + c0 + len(tt)] = hh
+            else:
+                tup[a + c0:a + c0 + len(tt)] = torch.as_tensor(tt.astype(np.int64) + o, device='cuda').int()
+                h32[a + c0:a + c0 + len(tt)] = torch.as_tensor(hh, device='cuda')
         a += len(t)
-    del tabs
+        del z, t, h
     t1 = time.perf_counter()
     eng = KeyEngine(lm.xyz, tup, h32, key, ecfg, radius, cap, take)
-    del h32
+    del h32, tup
     torch.cuda.empty_cache()
     info = dict(qset=qs, step=step, variant=variant, key=key, take=take, radius=radius, cap=cap, map_tuples=int(M),
                 landmarks=int(len(lm.xyz)), blocks=len(bl), sub_cells=int(eng.grid.nsub),

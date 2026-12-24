@@ -118,7 +118,7 @@ are labelled "near"; found + near is the better count there, and the oracle numb
 | triples, no heights | 8 nb, r 0.8 m, cap 256 | 437 / 0 / 0 | 341 / 0 / 0 | 0 | 735 / 4 / 0 | 269 / 4 / 2 | 3 | 202 / 116 / 0 |
 | triples, 5 numbers (ours) | 8 nb, r 0.8 m, cap 256 | 444 / 0 / 0 | 418 / 0 / 0 | 0 | 778 / 0 / 0 | 688 / 0 / 0 | 0 | 290 / 198 / 0 |
 | sorted sides | 8 nb, r 0.8 m, cap 256 | 431 / 0 / 0 | 296 / 0 / 0 | 0 | 700 / 4 / 0 | 175 / 0 / 0 | 1 | 154 / 104 / 1 |
-| quads | 8 nb, r 0.8 m, cap 256 | 398 / 0 / 0 | - | - | 620 / 3 / 0 | - | - | 68 / 39 / 0 |
+| quads | 8 nb, r 0.8 m, cap 256 | 398 / 0 / 0 | 394 / 0 / 0 | 0 | 620 / 3 / 0 | 545 / 1 / 0 | 2 | 68 / 39 / 0 |
 
 ### 4.2 Fair values (radius 0.8 m x sqrt(D/5), tuples per landmark near 28)
 
@@ -128,7 +128,7 @@ are labelled "near"; found + near is the better count there, and the oracle numb
 | triples, no heights | 8 nb, r 0.62 m, cap 256 | 449 / 0 / 0 | 386 / 0 / 0 | 0 | 750 / 1 / 0 | 312 / 3 / 0 | 1 | 217 / 144 / 0 |
 | triples, 5 numbers (ours) | 8 nb, r 0.8 m, cap 256 | 444 / 0 / 0 | 418 / 0 / 0 | 0 | 778 / 0 / 0 | 688 / 0 / 0 | 0 | 290 / 198 / 0 |
 | sorted sides | 8 nb, r 0.62 m, cap 256 | 441 / 0 / 0 | 333 / 0 / 0 | 0 | 724 / 3 / 0 | 228 / 2 / 1 | 3 | 193 / 102 / 0 |
-| quads | 7 nb, r 1.01 m, cap 256 | 418 / 0 / 0 | - | - | 706 / 3 / 0 | - | - | 177 / 46 / 0 |
+| quads | 7 nb, r 1.01 m, cap 256 | 418 / 0 / 0 | 405 / 0 / 0 | 0 | 706 / 3 / 0 | 663 / 1 / 1 | 0 | 177 / 46 / 0 |
 
 ### 4.3 Radius of the reference key
 
@@ -161,6 +161,11 @@ are labelled "near"; found + near is the better count there, and the oracle numb
   CUDA time of row 3 is lower). Rows on the own maps ran under the shared GPU lock beside other jobs (except the
   first four rows of k13), so their times are only indicative; the 100 km rows ran under the exclusive lock.
 - **Table MB**: map key numbers (float32), sorted rows, sub-cell index and tuple indices on the GPU.
+- **Quads on the joint maps** (run 2026-12-24 under the exclusive GPU lock): the map table is put together on the
+  host (float32 keys, int32 indices), the sub-cell keys are computed and sorted on the GPU, and the sorted copy is
+  gathered on the host and uploaded in pieces, so the GPU holds one copy of the keys instead of two. Same values,
+  same order, same answers (checked: 150 k13 queries on the own map, identical rows). Peak GPU memory: 11.5 GB
+  (k13, 7 nb) to 26.0 GB (n0526, 8 nb, 339 million map quads).
 
 | set | map | key and values | map tuples (M) | table MB | candidates per query (median) | bits per lookup | right candidates (median) | votes true / best wrong (median) | theta / delta | ms per query (median) |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -182,9 +187,11 @@ are labelled "near"; found + near is the better count there, and the oracle numb
 | k13 | 100 | tri3 t8 r0.8 c256 | 85.30 | 2389 | 1364106 | 16.5 | 38 | 33 / 15 | 52.2 / 34.1 | 31 |
 | k13 | 100 | tri5 t8 r0.8 c256 | 85.30 | 3133 | 1236998 | 16.7 | 262 | 337 / 47 | 53.9 / 29.0 | 75 |
 | k13 | 100 | sides t8 r0.8 c256 | 85.30 | 2389 | 1571257 | 16.1 | 21 | 15 / 11 | 53.3 / 30.7 | 31 |
+| k13 | 100 | quad t8 r0.8 c256 | 247.47 | 14492 | 2104 | 25.4 | 92 | 108 / 14 | 40.0 / 26.1 | 168 |
 | k13 | 100 | pair t28 r0.506 c256 | 75.51 | 1510 | 830891 | 16.9 | 1 | 0 / 11 | 48.8 / 31.6 | 40 |
 | k13 | 100 | tri3 t8 r0.62 c256 | 85.30 | 2389 | 1295912 | 16.6 | 64 | 57 / 14 | 51.9 / 25.8 | 31 |
 | k13 | 100 | sides t8 r0.62 c256 | 85.30 | 2389 | 1508499 | 16.2 | 31 | 24 / 11 | 52.3 / 31.7 | 32 |
+| k13 | 100 | quad t7 r1.01 c256 | 143.47 | 8210 | 69014 | 20.8 | 222 | 273 / 60 | 48.5 / 28.4 | 174 |
 | k13 | 100 | pair t8 r0.8 c0 | 12.12 | 242 | 6807060 | 10.7 | 14 | 0 / 47 | 58.4 / 30.9 | 135 |
 | k13 | 100 | tri3 t8 r0.8 c0 | 85.30 | 2389 | 8006531 | 13.8 | 156 | 128 / 51 | 56.1 / 33.7 | 76 |
 | k13 | 100 | tri5 t8 r0.8 c0 | 85.30 | 3133 | 5737448 | 14.2 | 386 | 477 / 160 | 54.4 / 33.9 | 212 |
@@ -207,9 +214,11 @@ are labelled "near"; found + near is the better count there, and the oracle numb
 | n0526 | 100 | tri3 t8 r0.8 c256 | 120.82 | 3383 | 1541498 | 17.0 | 17 | 0 / 13 | 22.3 / 13.3 | 34 |
 | n0526 | 100 | tri5 t8 r0.8 c256 | 120.82 | 4434 | 1745757 | 16.8 | 83 | 106 / 50 | 27.1 / 16.3 | 98 |
 | n0526 | 100 | sides t8 r0.8 c256 | 120.82 | 3383 | 1772082 | 16.6 | 11 | 0 / 12 | 21.7 / 12.6 | 33 |
+| n0526 | 100 | quad t8 r0.8 c256 | 339.42 | 19977 | 77586 | 21.8 | 45 | 49 / 51 | 26.5 / 15.5 | 210 |
 | n0526 | 100 | pair t28 r0.506 c256 | 99.82 | 1996 | 832826 | 17.3 | 3 | 0 / 15 | 23.4 / 13.9 | 39 |
 | n0526 | 100 | tri3 t8 r0.62 c256 | 120.82 | 3384 | 1440345 | 17.1 | 22 | 0 / 12 | 23.3 / 14.0 | 33 |
 | n0526 | 100 | sides t8 r0.62 c256 | 120.82 | 3383 | 1748434 | 16.6 | 13 | 0 / 12 | 21.9 / 12.4 | 33 |
+| n0526 | 100 | quad t7 r1.01 c256 | 201.32 | 11499 | 577612 | 19.2 | 120 | 138 / 110 | 27.2 / 16.0 | 265 |
 | n0526 | 100 | pair t8 r0.8 c0 | 17.62 | 352 | 6715201 | 10.3 | 18 | 0 / 95 | 20.9 / 12.2 | 136 |
 | n0526 | 100 | tri3 t8 r0.8 c0 | 120.82 | 3383 | 5401384 | 15.2 | 74 | 0 / 64 | 19.9 / 12.3 | 67 |
 | n0526 | 100 | tri5 t8 r0.8 c0 | 120.82 | 4434 | 4278414 | 15.5 | 152 | 181 / 167 | 28.8 / 17.1 | 201 |
@@ -274,6 +283,8 @@ proportion to map tuples).
 |---|---|---|---|---|---|---|---|---|---|---|
 | k13 | pair_t28_r0.506_c256 | 30 | 9 / 18 | 3.11 | 48.8 | 40.9 / 48.9 | 87 | 54.7 | 15.5 / 20.6 | 0 |
 | k13 | pair_t8_r0.8_c256 | 31 | 9 / 18 | 4.62 | 56.4 | 43.6 / 50.0 | 82 | 63.9 | 15.4 / 20.6 | 0 |
+| k13 | quad_t7_r1.01_c256 | 36 | 62 / 275 | 4.99 | 48.5 | 34.2 / 41.2 | 78 | 56.0 | 18.2 / 25.2 | 0 |
+| k13 | quad_t8_r0.8_c256 | 6 | 13 / 119 | 4.77 | 40.0 | 28.8 / 33.4 | 80 | 49.6 | 18.1 / 31.1 | 0 |
 | k13 | sides_t8_r0.62_c256 | 42 | 11 / 29 | 4.62 | 52.3 | 39.3 / 46.2 | 78 | 59.5 | 15.1 / 18.1 | 0 |
 | k13 | sides_t8_r0.8_c256 | 43 | 10 / 24 | 4.80 | 53.3 | 38.7 / 45.4 | 78 | 59.6 | 15.5 / 18.1 | 0 |
 | k13 | tri3_t8_r0.62_c256 | 60 | 13 / 28 | 3.75 | 51.9 | 41.6 / 53.6 | 78 | 58.0 | 17.0 / 20.2 | 0 |
@@ -283,6 +294,8 @@ proportion to map tuples).
 | k13 | tri5_t8_r1_c256 | 138 | 49 / 129 | 3.32 | 50.6 | 41.6 / 49.4 | 78 | 56.1 | 17.4 / 22.1 | 0 |
 | n0526 | pair_t28_r0.506_c256 | 31 | 10 / 22 | 2.19 | 23.4 | 18.0 / 34.0 | 23 | 24.9 | 18.9 / 25.9 | 1 |
 | n0526 | pair_t8_r0.8_c256 | 24 | 8 / 17 | 1.79 | 18.2 | 13.7 / 20.9 | 23 | 19.3 | 13.5 / 20.6 | 1 |
+| n0526 | quad_t7_r1.01_c256 | 133 | 98 / 768 | 2.95 | 27.2 | 19.1 / 40.2 | 27 | 28.8 | 21.8 / 28.5 | 0 |
+| n0526 | quad_t8_r0.8_c256 | 37 | 46 / 399 | 2.93 | 26.5 | 18.7 / 43.9 | 27 | 28.4 | 22.3 / 37.6 | 2 |
 | n0526 | sides_t8_r0.62_c256 | 40 | 10 / 34 | 2.16 | 21.9 | 16.1 / 43.4 | 25 | 23.1 | 16.5 / 24.1 | 3 |
 | n0526 | sides_t8_r0.8_c256 | 37 | 10 / 29 | 2.15 | 21.7 | 16.5 / 37.2 | 25 | 23.5 | 16.4 / 22.4 | 1 |
 | n0526 | tri3_t8_r0.62_c256 | 55 | 10 / 33 | 2.35 | 23.3 | 17.1 / 39.6 | 25 | 24.7 | 17.0 / 26.8 | 1 |
@@ -299,43 +312,45 @@ Result 5.3: the chance count does not grow as predicted. On k13 the p99 of the b
 below the own map's p99 (39-44) and the prediction (55-64): the own map's tail is made by places of the own drive
 that look alike, not by the number of map tuples. On n0526 the x100 p99 (13-22) is near the own p99 (14-21) and
 below the prediction (19-30); single maxima on x100 (21-38) reach the own maxima (21-44). With own-map levels (rule A),
-the 5-number triple gives no answer on x100 at every radius, while the weaker keys give 1-3 on n0526. The data do
+the 5-number triple gives no answer on x100 at every radius, while the weaker keys give 1-3 on n0526 and the quads
+at reference values give 2. The data do
 not support "the count needed grows with log map size" over this range (x23 to x87 in tuples); they support "the
 level from the own map is enough at 100 km for the 5-number triple, not for the weaker keys".
 
 ## 6. Conclusion
 
-The 5-number triple finds more than every other key on both joint maps and on two of three own maps, and at radius
-0.8 m it gives no false answer on any map (the quads, run on the own maps only, also gave none).
-- **Own maps**: the keys are close on k13 (398-455 found; the triple without heights at 0.62 m finds 449 against
-  444), and the 5-number triple leads on n0526 (778 against 735-750 for the planar triples, 700-727 for sides,
-  548-676 for pairs, 620-706 for quads) and on r03 (488 found + near against 318-361, 259-295, 180-266, 107-223).
-- **At 100 km** the gap opens: k13 418 against 341-386 (planar), 296-333 (sides), 2-3 (pairs); n0526 688 against
-  269-315, 175-228, 27-110. The weaker keys also give false answers on NCLT: 2 wrong at 100 km and 3 on x100
-  (planar triples), 1 wrong and 3 on x100 (sides, fair values), 2 wrong without the read cap (pairs, sides).
-- **Where each key loses**:
-  - **Pairs: the read cap.** With 2 numbers the 100 km map falls into 635 sub-cells (k13); the read cap of 256 then
-    keeps almost no right map pair (right candidates 0 at 100 km). Without the cap pairs find 114 (k13) and 136
-    (n0526), with 2 false answers (chance votes: best wrong 95 votes against a true 0, median).
-  - **Planar triples and sides: the read cap and chance votes.** Their sub-cells are crowded (bits per lookup about
-    16.5 at 100 km, but 1.3-1.8 million candidates per query), the cap drops right candidates (k13 100 km: 38 and
-    21 against 262), and the true place has fewer votes than the chance (n0526 100 km: median 0 true against 12-13
-    wrong). Without the cap they gain answers on k13 (372, 356) but give false answers on n0526.
-  - **Quads: tuples that do not repeat.** The partner quad is in the map table for 11 % (k13) and 1.4 % (n0526) of
-    the query quads, against 24 % and 5 % for triples; right candidates fall to 92 against 458 (k13). The quads lose
-    already on the own maps (398 against 444; 620 against 778); more neighbours and a larger radius (7 nb, 1.01 m)
-    recover part (418, 706), not all. Quads were not run at 100 km.
-- The claim holds on these data: the smallest tuple that fixes the pose with enough selectivity per lookup (the
-  5-number triple) gives the most answers; weaker keys lose to the read cap and to chance votes as the map grows,
-  the stronger key loses because its tuples do not repeat. One part of the claim does not hold as stated: the
-  pair is the smallest tuple that fixes a 4-DoF pose, and it is not enough at 100 km.
+What the tables show:
+
+- **(a) The smallest tuple that fixes the pose is not enough at 100 km.** Pairs fix the 4-DoF pose (heading and
+  3-D translation with a known vertical) and do well on the own maps (436-455 on k13), but under the read cap they
+  find 3 (k13) and 27 (n0526) at 100 km: with 2 numbers the 100 km map falls into 635 sub-cells (k13), and the cap of
+  256 reads keeps almost no right map pair (right candidates 0). Fair values (28 neighbours, 0.506 m) give 2 and
+  110; without the cap 114 and 136, with 2 false answers on n0526. The claim "the smallest tuple is enough" is not
+  supported.
+- **(b) The two height numbers carry the scaling.** Triples without heights find 437 / 735 on the own maps
+  (against 444 / 778 with heights) but 341 / 269 at 100 km (against 418 / 688), and give 2 wrong answers at 100 km
+  and 3 answers on x100 on n0526. With heights the 5-number triple gives no false answer on any map at 0.8 m. The
+  sorted sides (STD, Outram) behave like the planar triples (296 / 175 at 100 km). These keys lose to the read cap
+  (crowded sub-cells: right candidates 38 and 21 against 262 on k13 at 100 km) and to chance votes (n0526 100 km:
+  median 0 true votes against 12-13 wrong).
+- **(c) The quads lose fewer answers from the own map to 100 km, but stay below the 5-number triple and add false
+  answers.** Fair values (7 neighbours, 1.01 m): 418 -> 405 on k13 and 706 -> 663 on n0526 (the triple: 444 -> 418
+  and 778 -> 688), with 1 wrong answer at 100 km on n0526. Reference values (8 neighbours, 0.8 m): 398 -> 394 and
+  620 -> 545, 2 answers on x100 on n0526. The quads have 19-25 bits per lookup at 100 km and lose little to the read
+  cap, but their tuples repeat less (partner quad in the map table for 11 % and 1.4 % of query quads against 24 %
+  and 5 % for triples), so they start lower; the gap closes at 100 km (k13: 13 against 26 answers lost) but does
+  not reverse at this size. Their map tables are 2.6 and 4.6 times larger (k13 100 km: 8.2 and 14.5 GB against 3.1 GB) and
+  the queries 2-3 times slower on this path.
+- In one sentence: on these development maps up to 100 km the 5-number triple gives the most answers and no false
+  answer; weaker keys lose at scale to the read cap and chance votes, the quads lose because their tuples do not
+  repeat, and the smallest tuple (the pair) is not enough.
 - The radius of the reference is not critical: 0.6, 0.8 and 1.0 m give 414-421 (k13 100 km) and 673-688 (n0526
   100 km); 0.6 m gave one wrong answer on n0526 at 100 km.
 
 ## 7. Limits
 
-- Quads were not run on the joint maps: about 300 million map quads (k13 100 km, before the stop list) need about
-  25 GB of GPU memory on this path; the GPU is shared.
+- The quad trend (fewer answers lost per map step than the triple) is measured at one map size; at much larger
+  maps the order could change. Quad tables at 100 km need 8-20 GB of GPU memory on this path.
 - All rows run on the PyTorch path. Row 3 matches the stored answers except 3 of 691 answers on n0526 at 100 km
   (float rounding of descriptors and fits). Times are those of this path; the own-map times were taken on a shared
   GPU.

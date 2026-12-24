@@ -28,25 +28,39 @@ class SubGrid:
         """h32 (M, D) float32 on the GPU (map rows in their order). Keeps a sorted copy (sub-cell, row)."""
         M, D = h32.shape
         self.M, self.D, self.r, self.cap = M, D, float(radius), int(cap)
+        host = isinstance(h32, np.ndarray)       # map keys on the host: the GPU holds the sorted copy only
+
+        def piece(a):
+            return torch.as_tensor(np.ascontiguousarray(h32[a:a + chunk]), device=DEV) if host else h32[a:a + chunk]
         c32 = torch.tensor(2 * self.r, dtype=torch.float32, device=DEV)
-        self.lo = (h32.min(0).values - c32) if M else torch.zeros(D, dtype=torch.float32, device=DEV)
+        if not M:
+            self.lo = torch.zeros(D, dtype=torch.float32, device=DEV)
+        elif host:                               # the same float32 minimum, then minus 2 r in float32
+            mn = np.min(np.stack([h32[a:a + chunk].min(0) for a in range(0, M, chunk)]), axis=0)
+            self.lo = torch.as_tensor(mn, device=DEV) - c32
+        else:
+            self.lo = h32.min(0).values - c32
         lo64 = self.lo.double()
         # sub-cell index per dimension and packed key, in chunks
         smax = torch.zeros(D, dtype=torch.long, device=DEV)
         for a in range(0, M, chunk):
-            s = self._sub(h32[a:a + chunk], c32, lo64)
+            s = self._sub(piece(a), c32, lo64)
             smax = torch.maximum(smax, s.max(0).values)
         self.bits = [int(v + 3).bit_length() for v in smax.tolist()]
         assert sum(self.bits) <= 62, self.bits
         key = torch.empty(M, dtype=torch.long, device=DEV)
         for a in range(0, M, chunk):
-            key[a:a + chunk] = self._pack(self._sub(h32[a:a + chunk], c32, lo64))
+            key[a:a + chunk] = self._pack(self._sub(piece(a), c32, lo64))
         key, order = torch.sort(key, stable=True)
         self.rows = order.to(torch.int32)
         del order
         self.h = torch.empty((M, D), dtype=torch.float32, device=DEV)
         for a in range(0, M, chunk):
-            self.h[a:a + chunk] = h32[self.rows[a:a + chunk].long()]
+            if host:                             # gather on the host, then upload (same values, same order)
+                idx = self.rows[a:a + chunk].cpu().numpy()
+                self.h[a:a + chunk] = torch.as_tensor(h32[idx], device=DEV)
+            else:
+                self.h[a:a + chunk] = h32[self.rows[a:a + chunk].long()]
         self.ukeys, cnt = torch.unique_consecutive(key, return_counts=True)
         del key
         self.start = torch.cumsum(cnt, 0) - cnt
@@ -225,7 +239,12 @@ class KeyEngine:
         self.key, self.cfg, self.take = key, ecfg, int(take)
         self.n = tuples.shape[1]
         self.radius, self.cap, self.max_candidates = float(radius), int(cap), int(max_candidates)
-        self.tuples = tuples.int() if tuples.dtype != torch.int32 else tuples   # int32 on the GPU (4 B per index)
+        if isinstance(tuples, np.ndarray):                  # host table: upload in chunks (int32, 4 B per index)
+            self.tuples = torch.empty(tuples.shape, dtype=torch.int32, device=DEV)
+            for a in range(0, len(tuples), 1 << 22):
+                self.tuples[a:a + (1 << 22)] = torch.as_tensor(np.ascontiguousarray(tuples[a:a + (1 << 22)]), device=DEV)
+        else:
+            self.tuples = tuples.int() if tuples.dtype != torch.int32 else tuples   # int32 on the GPU (4 B per index)
         self.T = len(self.tuples)
         t0 = time.perf_counter()
         self.grid = SubGrid(h32, radius, cap)
