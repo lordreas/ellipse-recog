@@ -2610,3 +2610,17 @@ Details, tables and commands: [scale_limits.md](scale_limits.md) section 10. Run
   own scores: 42-502 false answers on single scans, 0 only for BEVPlace++ inliers on joined clouds at 27% of our
   found answers; the low false count of ours is due to the landmark-count statistic, not the threshold rule alone.
 - 2026-12-24: MapClosures Road Trip rows with several scans per query (docs/baseline_mapclosures.md 5.1): same data as ours_ufa (stored GICP odometry of rt_night, accumulated map entries) on all 70 drives, native 100 m local maps on 46 drives (loop 2025-08-06, one drive of loop 2024-12-04 and 17 Glen Shields drives not run). Behind ours in recall on every route; fewer wrong answers with the same data.
+
+
+## 2026-12-24 — four baselines on the Road Trip queries (agent rt_baselines; details in [boreas_rt_baselines.md](boreas_rt_baselines.md))
+
+- BEVPlace++, EgoNN, Scan Context and BTC on the 109,343 query scans of our Road Trip run (7 routes, same map
+  keyframes, queries and labels), wrappers and released weights of the earlier runs; thresholds A (4 Glen Shields
+  drives), B (oracle per route), C (MulRan across sessions). No change in `src/`, `core/` or `tuplehash`.
+- Same direction, all routes except the control: ours 84.5% / 8 wrong; EgoNN A 89.3% / 1,493, B 71.8% / 0;
+  BEVPlace++ A 75.5% / 1,974, B 63.7% / 0; Scan Context A 63.7% / 3,405; BTC A 27.3% / 23 (without the freeway).
+- EgoNN finds more than ours on Glen Shields (98.7% against 92.9%, other drives, same) and the freeway same direction
+  (99.0% against 94.9%) with few wrong answers; ours leads on the freeway opposite direction, at 15-50 m from the map
+  drive, and on the control (0 against 94 for EgoNN A).
+- Deviations: BEVPlace++ freeway map built and searched in 4 parts (memory; same answer); BTC not run on the freeway
+  (server killed at 8 GB); EgoNN ground cut -1.9 m (Boreas ground + 0.23 m, its KITTI loader rule).
