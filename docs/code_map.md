@@ -98,6 +98,7 @@ fact sheet `cb_core.md` (paper folder).
 | `scripts/baselines_same/` | baselines on the same joined scans as `ours_ufa`; map-null rule on the baselines' scores | docs/baselines_same_and_mapthreshold.md |
 | `scripts/boreas/rt_baselines/` | BEVPlace++, EgoNN, Scan Context, BTC on the Boreas Road Trip queries of our run | docs/boreas_rt_baselines.md |
 | `scripts/odo_fix/` | repair of the GICP odometry of the accumulated query on the Road Trip | docs/odo_fix.md |
+| `scripts/key_ablation/` | five tuple keys under the final design's vote and count check (own copy of the engine steps) | docs/key_ablation.md |
 
 Outside `devel`: `scripts/fp_audit/{odo_check,objcount,rt_diag}.py`, `scripts/mapclosures/rt_acc.py` and the Python
 files of `scripts/odo_fix/` (through `odo.py`) import `rt_night.py` from the worktree

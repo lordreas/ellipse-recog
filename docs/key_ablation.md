@@ -101,7 +101,9 @@ stored rows: section 4.
 A fault of the PyTorch reference found on the way: `gpu/vote_ops.match_objects` packs the map object index in 20
 bits; on maps of more than 1,048,576 objects (the 100 km maps hold 2.4 and 3.1 million) it returns wrong objects
 and the final fits go to other places. The ablation uses a copy with 40 bits (`engine.match_objects`). The CUDA
-kernels have no such limit. `src/` is not changed.
+kernels have no such limit. `src/` is not changed by the ablation. Later fix (2026-12-24, docs/boreas_log.md):
+`vote_ops.match_objects` packs the index in 40 bits as well; the copy stays, so the code of the stored runs is
+unchanged.
 
 ## 4. Results
 

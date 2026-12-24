@@ -195,7 +195,8 @@ def match_objects(objects, R, t, q):
     """``gpu/vote_ops.match_objects`` with 40 bits for the grid entry instead of 20: the reference packs the entry
     index in 20 bits, so on maps of more than 1,048,576 objects (the 100 km maps hold 2.4 and 3.1 million) it returns
     wrong map objects (the counts stay right, the final fits do not). The CUDA kernels of the final design have no
-    such limit. Same result as the reference below 2^20 objects (same distance code, same ties)."""
+    such limit. Same result as the reference below 2^20 objects (same distance code, same ties). The reference has
+    40 bits as well since 2026-12-24 (docs/boreas_log.md); this copy stays as the code of the stored runs."""
     from ellipse_recog.gpu.torch_ops import expand
     r = objects.r
     P, N = len(R), len(q)
