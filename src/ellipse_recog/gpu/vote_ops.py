@@ -227,10 +227,17 @@ def match_objects(objects: ObjectGrid, R: torch.Tensor, t: torch.Tensor, q: torc
     R (P, 3, 3), t (P, 3) float64 map frame, q (N, 3) float64. Each query object takes its nearest
     map object within ``radius`` (default: the grid's radius); each map object keeps its closest query
     object. Returns (pose, query index, map id, squared distance) of the matches, sorted by pose.
+
+    Packed int64 keys: quantised squared distance (20 bits) above the grid entry (``EBITS`` = 40 bits, up to
+    2^40 map objects; until 2026-12-24 20 bits, which gave wrong objects on grids above 1,048,576 entries) and
+    above the query index (20 bits).
     """
     r = objects.r if radius is None else radius
     assert r <= objects.r + 1e-9, 'the grid supports radii up to the one it was built with'
     P, N = len(R), len(q)
+    EBITS = 40
+    assert len(objects.x) <= 1 << EBITS, f'{len(objects.x)} map objects: more than 2^{EBITS} grid entries'
+    assert N <= 1 << 20, f'{N} query objects: more than 2^20'
     p = (q[None] @ R.transpose(1, 2) + (t - objects.center)[:, None]).float().reshape(-1, 3)
     base = torch.floor((p[:, :2] - objects.r - objects.lo) / objects.c).long()
     cells = base[:, None, :] + objects.offsets[None]
@@ -242,12 +249,12 @@ def match_objects(objects: ObjectGrid, R: torch.Tensor, t: torch.Tensor, q: torc
     d2 = ((objects.x[entry] - p[pidx]) ** 2).sum(-1)
     keep = d2 <= r * r
     big = torch.iinfo(torch.long).max
-    packed = ((d2[keep] / (objects.r * objects.r) * 1048575).long() << 20) | entry[keep]
+    packed = ((d2[keep] / (objects.r * objects.r) * 1048575).long() << EBITS) | entry[keep]
     best = torch.full((P * N,), big, dtype=torch.long, device=DEV)
     best.scatter_reduce_(0, pidx[keep], packed, 'amin')
     has = best != big
     flat = torch.nonzero(has).squeeze(1)
-    entry = best[flat] & 1048575
+    entry = best[flat] & ((1 << EBITS) - 1)
     mid = objects.ids[entry]
     dq = ((objects.x[entry] - p[flat]) ** 2).sum(-1)
     pose, qi = flat // N, flat % N

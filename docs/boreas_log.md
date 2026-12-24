@@ -2636,3 +2636,19 @@ Details, tables and commands: [scale_limits.md](scale_limits.md) section 10. Run
   reference-time step. Locked routes: bad windows 29.5 % to 0.8 % (loop 2024-12-04), 22.5 % to 11.8 % (farm), 20.5 %
   to 2.4 % (freeway); loop 2024-12-04 found 4,733 to 5,142, near 328 to 26, the two false answers found; farm and
   freeway about +7 % found (estimate from samples), no new false answer. A tunnel on the short road stays.
+
+## 2026-12-24 — bit width of the grid entry in `vote_ops.match_objects` (engine, reference path)
+
+- Defect: `src/ellipse_recog/gpu/vote_ops.py` `match_objects` packed the quantised squared distance (20 bits) and the
+  grid entry (20 bits) into one int64 key. On a map with more than 1,048,576 objects in the object grid, a match to
+  an entry at or above 2^20 returned another object.
+- Change: the grid entry has 40 bits (`EBITS`), as in `scripts/key_ablation/engine.py`; the distance takes bits
+  40-59 (int64 has 63). Assertions stop the call above 2^40 map objects and above 2^20 query objects (query index
+  of the second key, unchanged). Below 2^20 entries the order of the keys is the same, so the answers do not change.
+  No value, threshold or algorithm step changed; `tuplehash` and the CUDA kernels (`gpu/cuda/item_math.cuh`,
+  `CK_EBITS` 32) are not touched.
+- Test: `tests/test_match_objects_large.py` (2^20 + 3 map objects; fails with the 20-bit key, passes with the new
+  one).
+- Not changed: `gpu/torch_ops.py` `ObjectGrid.counts` has the same 20-bit key (used by the count step of
+  `gpu/backend.py` `Backend._run_torch`, the PyTorch path of the quad back-end; not used by the triple back-end of
+  the final design).
