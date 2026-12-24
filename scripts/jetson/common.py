@@ -22,38 +22,24 @@ WORK = Path(os.environ.get('WORK_ROOT', REPO / 'data' / 'work'))
 BENCH = WORK / 'demos' / 'jetson'                        # exported queries and results of this bench
 
 # row -> (config, method, map split or None for the Spires site maps, query file)
-GS = ('configs/boreas/kernels_gs.toml', 'configs/boreas/cpu3d_gs.toml')
-FW = ('configs/boreas/freeway_gpu.toml', 'configs/boreas/cpu3d_fw.toml')
+# (the processor-engine rows *_cpu and the quad rows of configs/boreas/cpu3d_*.toml were removed on 2026-12-23
+# with that engine and those configs; see tag before-cleanup-2026-12-23)
+GS = 'configs/boreas/kernels_gs.toml'
+FW = 'configs/boreas/freeway_gpu.toml'
 SP = 'configs/spires/e2e.toml'
 ROWS = {
-    'gs_tri': (GS[0], 'ours_gpu_tri_comb', 'outbound', 'q_gs'),
-    'gs_quad8': (GS[1], 'v3_quat_nb_q8', 'outbound', 'q_gs'),
-    'gs_tri_cpu': (GS[0], 'ours_cpu_tri_comb', 'outbound', 'q_gs'),
-    'gs_quad8_cpu': (GS[1], 'ours_cpu_v3_8', 'outbound', 'q_gs'),
-    'fw_tri': (FW[0], 'ours_gpu_tri_comb', 'freeway', 'q_fw'),
-    'fw_quad8': (FW[1], 'v3_quat_nb_q8', 'freeway', 'q_fw'),
-    'fw_tri_cpu': (FW[0], 'ours_cpu_tri_comb', 'freeway', 'q_fw'),
-    'fw_quad8_cpu': (FW[1], 'ours_cpu_v3_8', 'freeway', 'q_fw'),
+    'gs_tri': (GS, 'ours_gpu_tri_comb', 'outbound', 'q_gs'),
+    'fw_tri': (FW, 'ours_gpu_tri_comb', 'freeway', 'q_fw'),
     'sp_ss_single': (SP, 'ours_gpu_tri_comb', None, 'q_sp_ss_single'),
     'sp_ss_grow': (SP, 'ours_gpu_tri_comb', None, 'q_sp_ss_grow'),
     'sp_obj_single': (SP, 'ours_gpu_tri_comb', None, 'q_sp_obj_single'),
     'sp_obj_grow': (SP, 'ours_gpu_tri_comb', None, 'q_sp_obj_grow'),
-    'sp_ss_single_cpu': (SP, 'ours_gpu_tri_comb', None, 'q_sp_ss_single'),     # run as ours_cpu (same values)
-    'sp_obj_single_cpu': (SP, 'ours_gpu_tri_comb', None, 'q_sp_obj_single'),
 }
 
 
 def method_params(row: str, threads: int | None = None) -> dict:
     cfg, name, _, _ = ROWS[row]
-    p = json.loads(json.dumps(tomllib.loads((REPO / cfg).read_text())['methods'][name]))
-    if row.endswith('_cpu'):
-        p['method'] = 'ours_cpu'
-        p['cpu'] = dict(p.get('cpu', {}))
-        p['cpu']['simd'] = 'none'                # no ISPC on aarch64; the same plain C++ path on both machines
-        p['cpu']['arch'] = 'native'
-        if threads:
-            p['cpu']['threads'] = int(threads)
-    return p
+    return json.loads(json.dumps(tomllib.loads((REPO / cfg).read_text())['methods'][name]))
 
 
 def make(row: str, threads: int | None = None):

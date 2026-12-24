@@ -85,6 +85,25 @@ fact sheet `cb_core.md` (paper folder).
 | Third count form (scan overlap) | `scripts/lidar_benchmarks/overlap.py` | |
 | Baselines | `scripts/spires_baselines/run.py` adapters, `scripts/{imlpr,unilgl,segmap,native,forest}/`, `src/methods/{bevplace,scan_context,native_triangle,segmatch}.py` | `lc_eval.py`, `xs_eval.py`, `u_test_eval.py` |
 
+## Script folders added on `devel` from 2026-12-23 (kept after the cleanup)
+
+| Folder | What it is | Document |
+|---|---|---|
+| `scripts/paper_tables/` | tables of ours against every baseline from the stored rows; GICP check of the MulRan ground truth | docs/paper_tables.md, docs/mulran_truth_check.md |
+| `scripts/fp_audit/` | cause of every false answer of the final design, candidate added tests, odometry check of the accumulated query | docs/fp_audit.md |
+| `scripts/calibration/` | measured false-answer rate of the decision rule against the set rate eps | docs/calibration.md |
+| `scripts/baselines_extra/` | baselines EgoNN + SpectralGV, STD on Sejong, Outram check | docs/baselines_extra.md |
+| `scripts/mapclosures/` | baseline MapClosures (wrapper of the authors' code, native and same-data rows, Road Trip) | docs/baseline_mapclosures.md |
+| `scripts/outram_protocol/` | final design under the test protocol of Outram (MulRan, 5 m / 10 deg) | docs/outram_protocol.md |
+| `scripts/baselines_same/` | baselines on the same joined scans as `ours_ufa`; map-null rule on the baselines' scores | docs/baselines_same_and_mapthreshold.md |
+| `scripts/boreas/rt_baselines/` | BEVPlace++, EgoNN, Scan Context, BTC on the Boreas Road Trip queries of our run | docs/boreas_rt_baselines.md |
+| `scripts/odo_fix/` | repair of the GICP odometry of the accumulated query on the Road Trip | docs/odo_fix.md |
+
+Outside `devel`: `scripts/fp_audit/{odo_check,objcount,rt_diag}.py`, `scripts/mapclosures/rt_acc.py` and the Python
+files of `scripts/odo_fix/` (through `odo.py`) import `rt_night.py` from the worktree
+`.claude/worktrees/boreas-night/scripts/boreas/` (branch `next/boreas-night`). They run only in the main checkout
+while that worktree exists.
+
 ## Regression check of a code change
 
 `data/work/cleanup/regress.py` (main checkout, outside git): 300 single-scan and 120 accumulated queries of KITTI 13

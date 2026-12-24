@@ -92,10 +92,6 @@ def cmd_ours(a):
         p['live_frontend']['f32'] = True
     if a.overlap and p['live_frontend'].get('topview'):     # option: corner step on the host beside the object stages
         p['live_frontend']['overlap'] = True
-    if a.engine == 'cpu':                        # option: the plain C++ engine (ours_cpu), same values
-        name = 'ours_cpu'
-        p.pop('member_cap', None)                # GPU table room only
-        p['cpu'] = dict(threads=a.threads)
     m = make_method(name, p)
     m.load_map(WORK / meta['ours']['wd'])
     load0 = os.getloadavg()
@@ -148,8 +144,6 @@ def main():
     ap.add_argument('--tag', default='ws')
     ap.add_argument('--ref', default='ws')
     ap.add_argument('--reps', type=int, default=3)
-    ap.add_argument('--engine', default='gpu', choices=['gpu', 'cpu'])
-    ap.add_argument('--threads', type=int, default=8)
     ap.add_argument('--sched', type=int, default=None)
     ap.add_argument('--overlap', action='store_true')
     ap.add_argument('--stages', action='store_true', help='ours: print the stage times of the last run')

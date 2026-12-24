@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Jetson side of the BEVPlace++ bench (docs/jetson_bevplace.md). Runs ON the Jetson, detached:
 #   ssh jetson 'cd ~/ellipse-recog-bench && setsid nohup bash repo_bev/scripts/jetson/bev_jetson.sh > bev.log 2>&1 < /dev/null &'
-# Env: TAG (result tag, default jetson), ARGS (extra arguments of bev_bench.py, e.g. --engine cpu).
+# Env: TAG (result tag, default jetson), ARGS (extra arguments of bev_bench.py, e.g. --stages).
 # Per row: uptime and 10 s of tegrastats (GPU load, board power) before, the row with tegrastats running.
 set -uo pipefail
 B=~/ellipse-recog-bench

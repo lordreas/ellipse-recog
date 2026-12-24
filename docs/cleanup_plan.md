@@ -49,10 +49,36 @@ before-cleanup-2026-12-23" below its title (32 documents).
 | Synthetic early phase (`src/ellipse_recog/synthetic/`, `scripts/synthetic/`, console script of `pyproject.toml`) | about 6,700 | not a LiDAR version; the project's console entry point |
 | `scripts/lidar_benchmarks/{nclt_diag.py,place_bg.py,u_eval.py,nclt_lmeval.py,plots_u.py,common_thr.py}` | 2,000 | loaders and the map-only file format used by `map_null.py`, `bits_ours.py` and the baseline rows with one threshold |
 | `src/ellipse_recog/eval/merge.py`, `viz/plots.py`, `__main__.py` | 169 | command-line tools of the standard runner, no importer |
-| `scripts/jetson/common.py`, `bev_bench.py` option `--engine cpu` | - | the option named `ours_cpu`, which is removed; the BEVPlace++ rows of these scripts are a baseline |
 
 ## 4. Checks
 
 - Tests: `env -u PYTHONPATH uv run pytest -q` after each topic (all pass).
 - Regression of the final design (`data/work/cleanup/regress.py`, main checkout): reference rows from the code of
   the tag, then the same rows after each topic; result in docs/code_map.md and the final report of the cleanup.
+
+## 5. Rebase onto `devel` 4b6e7c1a (2026-12-24)
+
+- Rebase of the four cleanup commits onto `devel` 4b6e7c1a (15 commits after the tag): no conflicts. `devel` added
+  files only; it changed no file that the cleanup removes or edits. The lines of both sides in `docs/README.md` and
+  `docs/boreas_log.md` are kept. Line counts of sections 2 and 3 are unchanged.
+- Import check of the script folders added on `devel` (`scripts/paper_tables/`, `fp_audit/`, `calibration/`,
+  `baselines_extra/`, `mapclosures/`, `outram_protocol/`, `baselines_same/`, `boreas/rt_baselines/`, `odo_fix/`):
+  1. static (ast), against a checkout of `devel`: every import of `ellipse_recog` and of `scripts/` files on the
+     `sys.path`, every name taken with `from X import` and every attribute `alias.name` of such a module, every repo
+     path in a string, every script and path that the shell scripts call;
+  2. actual import of each Python file (top level, no main) in its own process, package from the branch; 39 of 41
+     files (`fp_audit/odo_figure.py` and `odo_table.py` compute at the top level and have the static check only).
+  Result: nothing that these scripts use was removed; no file restored. The same holds for the subcommands of
+  `map_null.py` that the cleanup removed (no new script calls them).
+- Outside `devel`: `fp_audit/{odo_check,objcount,rt_diag}.py`, `mapclosures/rt_acc.py` and `odo_fix/` (through
+  `odo.py`) import `rt_night.py` from the worktree `.claude/worktrees/boreas-night/` (branch `next/boreas-night`).
+  They import only in the main checkout, before and after the cleanup.
+- Jetson scripts (dead option removed, the smaller change; the engine and the configs it named are gone):
+  `scripts/jetson/bev_bench.py` loses `--engine cpu` and `--threads`; `scripts/jetson/common.py` loses the rows
+  `*_cpu` (processor engine) and `gs_quad8` / `fw_quad8` (configs `configs/boreas/cpu3d_*.toml`, removed) and the
+  processor branch of `method_params`; the example in `bev_jetson.sh` names `--stages`. The GPU rows are unchanged.
+- Engine fix on top (docs/boreas_log.md, 2026-12-24): `gpu/vote_ops.py` `match_objects` packs the grid entry in 40
+  bits instead of 20; test `tests/test_match_objects_large.py`.
+- Checks after the rebase and the two changes above: tests pass (513 passed, 8 skipped); regression of section 4
+  (tag `t5` against the rows of the code of the tag): 1,382 rows (KITTI 422, NCLT 422, Venman 538), 0
+  differences, largest numeric difference 0.
