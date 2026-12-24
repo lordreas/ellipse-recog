@@ -2609,3 +2609,4 @@ Details, tables and commands: [scale_limits.md](scale_limits.md) section 10. Run
   accumulation; joining hurts EgoNN on all six sets and every network on KITTI. Our map-null rule on the baselines'
   own scores: 42-502 false answers on single scans, 0 only for BEVPlace++ inliers on joined clouds at 27% of our
   found answers; the low false count of ours is due to the landmark-count statistic, not the threshold rule alone.
+- 2026-12-24: MapClosures Road Trip rows with several scans per query (docs/baseline_mapclosures.md 5.1): same data as ours_ufa (stored GICP odometry of rt_night, accumulated map entries) on all 70 drives, native 100 m local maps on 46 drives (loop 2025-08-06, one drive of loop 2024-12-04 and 17 Glen Shields drives not run). Behind ours in recall on every route; fewer wrong answers with the same data.

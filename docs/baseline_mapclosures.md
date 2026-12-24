@@ -95,52 +95,120 @@ Full tables (forms a, b, c; all four readings): `data/work/demos/mapclosures/tab
 
 Cells where MapClosures is ahead of ours: MulRan across sessions, form (a) answers on the revisits within 5 m of the
 place: native 4,570 (planar 4,581) against 4,467 (`ours_ufa`) and 4,532 (`ours_uf`); by pose 2,711 against 2,710
-(`ours_ufa`, `ours_uf` 2,779). No other cell: MapClosures finds fewer queries on every set and has the same or more
-false answers (KITTI global native: 2 wrong and 1 control answer at its frozen rule).
+(`ours_ufa`, `ours_uf` 2,779). No other cell of the six test sets: MapClosures finds fewer queries on every set and has
+the same or more false answers (KITTI global native: 2 wrong and 1 control answer at its frozen rule). Road Trip: section
+5.3 (fewer wrong answers with the same data; native finds more far from the map drive on the short road, opposite
+direction).
 
 ## 5. Boreas Road Trip
 
-Same queries, scans, map keyframes, classes and evaluator as the other Road Trip baselines
-(`scripts/boreas/rt_baselines/`, imported unchanged by `scripts/mapclosures/rt_mc.py`): 70 drives, 109,343 query rows,
-maps of 2 m keyframes with truth poses. Our Road Trip run localises single scans, so the MapClosures row uses single
-scans on both sides (one row; a native 100 m query needs odometry of every drive, not stored). Thresholds: A = Glen
-Shields development drives (inliers > 3), B = oracle per route, C = MulRan across sessions (> 4), K = published (> 5).
+Same queries, classes (found 2 m / 5 deg, near 2-15 m, wrong beyond 15 m), map keyframes (2 m, truth poses) and
+evaluator (`scripts/boreas/rt_baselines/rtb_eval.py`, imported unchanged) as the other Road Trip baselines, per
+direction against the map drive (same / opposite). Thresholds, no new tuning: K = published (more than 5 inliers),
+C = the frozen MulRan across-session value of the form (native > 5, same data > 4), B = oracle per route (the highest
+score of a wrong answer of the route; a ceiling, not a result).
 
-All routes, per direction (found / near / wrong; recall over queries with the map within 5 m; place recall):
+### 5.1 Rows with several scans per query (the comparison)
+
+Code: `scripts/mapclosures/rt_acc.py`, chain `scripts/mapclosures/rt_acc_chain.sh`. Queries: the 5 m queries of our
+accumulated Road Trip run (`ours_ufa`; rows of `rt_night.py` in the boreas-night worktree, read only; farm control
+drives: the query list of the single-scan baselines). Odometry: the stored scan-to-scan GICP odometry of every scan of
+the query drive (`rt_night.odo_file`), chained as `lc.Accum` does; no truth on the query side.
+
+- Same data: query = the query scan and one earlier scan every 10 m back to 60 m (the scans of `ours_ufa`), moved into
+  the query frame by the odometry, one 0.5 m voxel map. Map entry = per 2 m keyframe the keyframe scan and the earlier
+  scans of the map drive every 10 m back to 60 m (same rule, truth poses: map builder).
+- Native: map = the authors' pipeline over every scan of the map drive (truth poses), a local map per 100 m with their
+  carry-over (19 to 564 local maps per route); query = a local map of every scan of the last 100 m of travel
+  (odometry), in the frame of the query scan.
+- Place answer: the map keyframe nearest to the answer position (a reference local map can lie up to 100 m away).
+- Ours: the accumulated rows (`ours_ufa`); on the farm control drives the single-scan rows of ours (no accumulated run
+  of ours there). Each table compares on the drives the row covers.
+
+All routes, per direction (found / near / wrong; recall = found among the queries with the map within 5 m; place recall):
 
 | Direction | Row | Queries | Found | Near | Wrong | Recall % | Place % |
 |---|---|---|---|---|---|---|---|
-| same | Ours (frozen) | 84,743 | 66,183 | 2,563 | 8 | 84.5 | 87.7 |
+| same | Ours, accumulation | 84,743 | 66,968 | 3,601 | 7 | 85.4 | 89.8 |
+| same | MapClosures same data, K (> 5) | 84,743 | 45,994 | 3,553 | 3 | 58.9 | 63.3 |
+| same | MapClosures same data, C (> 4) | 84,743 | 51,641 | 4,028 | 3 | 66.1 | 71.0 |
+| same | MapClosures same data, B (oracle) | 84,743 | 52,203 | 4,251 | 0 | 66.8 | 72.0 |
+| opposite | Ours, accumulation | 18,845 | 7,454 | 28 | 1 | 99.6 | 99.7 |
+| opposite | MapClosures same data, K (> 5) | 18,845 | 1,909 | 6 | 0 | 38.2 | 38.1 |
+| opposite | MapClosures same data, C (> 4) | 18,845 | 2,683 | 10 | 0 | 52.7 | 52.7 |
+| opposite | MapClosures same data, B (oracle) | 18,845 | 2,328 | 10 | 0 | 49.1 | 49.2 |
+| same | Ours, accumulation (native drives) | 54,974 | 44,643 | 2,387 | 1 | 82.2 | 86.6 |
+| same | MapClosures native, K = C (> 5) | 54,974 | 31,613 | 4,452 | 13 | 58.3 | 66.3 |
+| same | MapClosures native, B (oracle) | 54,974 | 30,461 | 4,218 | 0 | 56.1 | 63.6 |
+| opposite | Ours, accumulation (native drives) | 14,662 | 6,268 | 23 | 0 | 99.7 | 99.7 |
+| opposite | MapClosures native, K = C (> 5) | 14,662 | 3,699 | 54 | 1 | 73.1 | 73.1 |
+| opposite | MapClosures native, B (oracle) | 14,662 | 3,879 | 69 | 0 | 78.1 | 78.3 |
+
+Recall per route, same direction (same data K / native K; ours): loop 2025-07-18 79.5 / 73.5 (83.0), freeway 54.2 /
+55.8 (93.8), farm 46.2 / 43.4 (75.3), short 55.5 / 51.8 (58.5), loop 2025-08-06 70.3 / - (88.3), loop 2024-12-04
+37.6 / 45.0 (62.1), Glen Shields 56.1-65.1 / 42.2-87.3 (99.4-99.7). Opposite direction: short 68.4 / 90.1 (100),
+freeway 35.9 / 50.0 (98.9), Glen Shields 29.9-34.7 / 4.1-77.7 (98-99.9). Full tables (per route and direction,
+fall-off with the distance to the map drive, sets where the place is not in the map):
+`data/work/demos/mapclosures/rt/acc_same/tables.md`, `acc_native/tables.md`; the same queries against the single-scan
+map (the map entries of `ours_ufa`): `acc_samesm/tables.md` (recall 2.3-5.6%; MapClosures needs map entries built like
+its queries).
+
+Out-of-map queries: Glen Shields more than 200 m from the map route (10,066 queries; ours 6 wrong answers, both
+MapClosures rows 0); farm drives against the freeway map: no wrong answer of any row.
+
+Native rows not run (budget of about 6 hours used, routes in the order loop 2025-07-18, freeway, farm, short, then
+the others): loop 2025-08-06 (6 drives), loop 2024-12-04 drive 2024-12-04-11-56, Glen Shields 17 of 33 drives. Five
+drives (freeway 2, farm 1, short 2) outgrew the 4 GB limit while the car stood (the sliding window keeps every point
+for exact removal) and ran again under 7 GB with standing scans (moved less than 0.05 m from the last added scan) not
+added.
+
+### 5.2 Single scan per query (outside the method's design)
+
+The first row: single scans on both sides (the single-scan map, the queries of the single-scan baselines; code
+`scripts/mapclosures/rt_mc.py`). About 50 key points per scan; MapClosures is built for 100 m local maps. Kept for
+the record; thresholds A = Glen Shields development drives (> 3), B, C (> 4), K (> 5).
+
+| Direction | Row | Queries | Found | Near | Wrong | Recall % | Place % |
+|---|---|---|---|---|---|---|---|
+| same | Ours, single scan (frozen) | 84,743 | 66,183 | 2,563 | 8 | 84.5 | 87.7 |
 | same | MapClosures A | 84,743 | 19,005 | 7,933 | 61 | 24.4 | 31.4 |
 | same | MapClosures B (oracle) | 84,743 | 12,574 | 4,541 | 0 | 16.2 | 21.2 |
 | same | MapClosures C | 84,743 | 14,711 | 5,526 | 8 | 18.9 | 24.6 |
 | same | MapClosures K (> 5) | 84,743 | 11,432 | 4,030 | 0 | 14.7 | 19.2 |
-| opposite | Ours (frozen) | 18,845 | 4,877 | 5 | 2 | 86.1 | 86.2 |
+| opposite | Ours, single scan (frozen) | 18,845 | 4,877 | 5 | 2 | 86.1 | 86.2 |
 | opposite | MapClosures A | 18,845 | 477 | 227 | 0 | 10.5 | 11.9 |
 | opposite | MapClosures B (oracle) | 18,845 | 174 | 65 | 0 | 3.9 | 4.2 |
 | opposite | MapClosures K (> 5) | 18,845 | 162 | 58 | 0 | 3.7 | 4.0 |
 
-Per route and direction, fall-off with the distance to the map drive, and the sets where the place is not in the map:
-`data/work/demos/mapclosures/rt/tables.md`. Recall per route (same direction, rule K): short 31.9, Glen Shields 4.3 /
-5.2, loop 2025-08-06 9.3, loop 2024-12-04 7.2, farm 15.0, loop 2025-07-18 42.3, freeway 12.7 (ours 57.7 to 94.9).
-MapClosures finds nothing beyond 15 m from the map drive (ours up to 95%). Where MapClosures is ahead: false answers
-only. At K and B it gives 0 wrong answers on every route (ours 8 same, 2 opposite: Glen Shields far from the map route
-and short road); at A and C it gives more (61 and 8).
+Tables: `data/work/demos/mapclosures/rt/tables.md`.
+
+### 5.3 Where MapClosures is ahead on the Road Trip
+
+- False answers: fewer wrong answers than ours at K in the same direction with the same data (3 against 7) and in the
+  opposite direction (0 against 1); none on the out-of-map Glen Shields queries (ours 6). Native at K has more (13
+  same, 1 opposite, against 1 and 0).
+- Far from the map drive, short road opposite direction (native, K): 65 of 75 queries found at 30-50 m (ours 0),
+  122 of 740 at 15-30 m (ours 85; 1 wrong), 12 of 53 at 50-200 m (ours 0); freeway opposite at 50-200 m: 4 of 315
+  (ours 1). Farm drives against the freeway map at 15-50 m (13 + 10 of 23 against 9 + 0), there against our
+  single-scan rows.
+- Ties: loop 2025-08-06 opposite (same data, oracle B: 91.7%) and loop 2024-12-04 opposite (1 query).
+- Recall: no route and direction where MapClosures reaches ours at K or C.
 
 ## 6. Run time and map size
 
 Shared machine (about eight other jobs), one thread per process; median per query of the stored rows (feature step,
 which includes reading the scans from disk, plus the database query):
 
-| | KITTI global | KITTI loop | MulRan loop | MulRan across | NCLT | Road Trip (single scan) |
+| | KITTI global | KITTI loop | MulRan loop | MulRan across | NCLT | Road Trip |
 |---|---|---|---|---|---|---|
-| Native, ms | 153 | 150 | 284 | 200 | 396 | - |
-| Same data, ms | 70 | 71 | 52 | 216 | 44 | 40 |
+| Native, ms | 153 | 150 | 284 | 200 | 396 | 567 |
+| Same data, ms | 70 | 71 | 52 | 216 | 44 | 304 (single scan: 40) |
 
 The database query alone is 1-2 ms (KITTI 16, 13 local maps); the rest is the density image of a local map of about
 1 million points (native) or 7 scans (same data). Map size (per local map the ground alignment, per kept key point its
 image position and the 32-byte descriptor): native 0.08-0.15 MB per km (one local map per 100 m, 310-450 key points
-each), same data 1.4-3.4 MB per km (one entry per 2 m), Road Trip single scans 2-102 MB per route map.
+each), same data 1.4-3.4 MB per km (one entry per 2 m). Road Trip maps of all seven routes: native 14 MB, same data 339 MB,
+single scans 196 MB.
 
 ## 7. Limits
 
