@@ -1,0 +1,137 @@
+{
+ "rows": [
+  "bevplace_same",
+  "egonn_same",
+  "sc_same"
+ ],
+ "written": "2026-12-24",
+ "input": "the query scan plus one earlier scan per 10 m of path back to 60 m (same_data_cloud.SameData, rule of lc.Accum), all points joined in the frame of the newest scan; query side the stored scan-to-scan GICP odometry, map side the 2 m keyframes (our map entries) with the same window on the map poses; released weights; values of the stored native rows (EgoNN ground cut per data set: KITTI -1.5 m, MulRan -0.9 m, NCLT -0.1 m)",
+ "score": {
+  "bevplace_same": "inliers of the 2-point RANSAC (native score)",
+  "egonn_same": "RANSAC inliers (native score)",
+  "sc_same": "1 - Scan Context distance (native)"
+ },
+ "rule": "threshold per task = the largest score of a wrong place (beyond 15 m) or of a control or negative answer on the development runs; accept above it; MulRan Sejong uses the MulRan across-sessions value",
+ "thresholds": {
+  "bevplace_same": {
+   "kgl": {
+    "threshold": 70.0,
+    "dev": "1064 / 0 / 0",
+    "dev_queries": 3019,
+    "dev_control_neg_answers": 0
+   },
+   "klc": {
+    "threshold": 70.0,
+    "note": "",
+    "dev": "1104 / 0 / 0",
+    "dev_queries": 13679,
+    "dev_positives": 1332,
+    "dev_control_answers": 0,
+    "runs": 15
+   },
+   "mlc": {
+    "threshold": 118.0,
+    "note": "",
+    "dev": "1949 / 1 / 0",
+    "dev_queries": 5301,
+    "dev_positives": 2269,
+    "dev_control_answers": 0,
+    "runs": 2
+   },
+   "mxs": {
+    "threshold": 99.0,
+    "dev": "0 / 0 / 0",
+    "dev_queries": 5301,
+    "dev_control_answers": 0,
+    "bad_without_ratio": false
+   },
+   "nclt": {
+    "threshold": 31.0,
+    "dev": "8226 / 140 / 0",
+    "dev_queries": 11012,
+    "dev_control_answers": 0,
+    "bad_without_ratio": false
+   }
+  },
+  "egonn_same": {
+   "kgl": {
+    "threshold": 52.0,
+    "dev": "817 / 0 / 0",
+    "dev_queries": 3019,
+    "dev_control_neg_answers": 0
+   },
+   "klc": {
+    "threshold": 62.0,
+    "note": "",
+    "dev": "791 / 0 / 0",
+    "dev_queries": 13679,
+    "dev_positives": 1332,
+    "dev_control_answers": 0,
+    "runs": 15
+   },
+   "mlc": {
+    "threshold": 67.0,
+    "note": "",
+    "dev": "1063 / 2 / 0",
+    "dev_queries": 5301,
+    "dev_positives": 2269,
+    "dev_control_answers": 0,
+    "runs": 2
+   },
+   "mxs": {
+    "threshold": 101.0,
+    "dev": "0 / 0 / 0",
+    "dev_queries": 5301,
+    "dev_control_answers": 0,
+    "bad_without_ratio": false
+   },
+   "nclt": {
+    "threshold": 54.0,
+    "dev": "564 / 8 / 0",
+    "dev_queries": 11012,
+    "dev_control_answers": 0,
+    "bad_without_ratio": false
+   }
+  },
+  "sc_same": {
+   "kgl": {
+    "threshold": 0.8593690225629875,
+    "dev": "690 / 0 / 0",
+    "dev_queries": 3019,
+    "dev_control_neg_answers": 0
+   },
+   "klc": {
+    "threshold": 0.8593690225629875,
+    "note": "",
+    "dev": "720 / 0 / 0",
+    "dev_queries": 13679,
+    "dev_positives": 1332,
+    "dev_control_answers": 0,
+    "runs": 15
+   },
+   "mlc": {
+    "threshold": 0.8725686896436193,
+    "note": "",
+    "dev": "1405 / 36 / 0",
+    "dev_queries": 5301,
+    "dev_positives": 2269,
+    "dev_control_answers": 0,
+    "runs": 2
+   },
+   "mxs": {
+    "threshold": 0.79830605838502,
+    "dev": "4 / 0 / 0",
+    "dev_queries": 5301,
+    "dev_control_answers": 0,
+    "bad_without_ratio": false
+   },
+   "nclt": {
+    "threshold": 0.8698210308176908,
+    "dev": "664 / 27 / 0",
+    "dev_queries": 11012,
+    "dev_control_answers": 0,
+    "bad_without_ratio": false
+   }
+  }
+ }
+}
