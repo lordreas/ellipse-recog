@@ -56,3 +56,20 @@ def test_third_test_refuses_a_corner_only_fit():
     assert F[0] < M.LEVEL_F and not ans[0]
     assert F[1] >= M.LEVEL_F and ans[1]
     assert M.decide(np.array([s]), np.array([s]), t, t)[2].tolist() == [True]    # the two-test rule answers
+
+
+def test_no_silent_refusal_without_an_object_count():
+    # a query that passes S and G without an object count, or a map without object statistics, raises
+    rng = np.random.default_rng(6)
+    t = M.tail_model(rng.gamma(4.0, 3.0, 3000))
+    to = M.tail_model(rng.gamma(2.0, 1.0, 3000))
+    s = M.level(t, 10 ** -3.2)
+    import pytest
+    with pytest.raises(ValueError):
+        M.decide_f(np.array([s]), np.array([s]), np.array([np.nan]), t, t, to)
+    with pytest.raises(ValueError):
+        M.tail_model(np.full(10, np.nan))
+    with pytest.raises(ValueError):
+        M.decide_f(np.array([s]), np.array([s]), np.array([1.0]), t, t, None)
+    # a refused query (fails S) may lack the object count
+    assert M.decide_f(np.array([0.0]), np.array([0.0]), np.array([np.nan]), t, t, to)[4].tolist() == [False]

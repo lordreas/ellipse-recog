@@ -43,6 +43,14 @@ def counts(lab, own):
                 wrong=int(((lab == 'wrong') & own).sum()), control=int(((lab != 'none') & ~own).sum()))
 
 
+def check_rerun(info, where):
+    """The re-run file must belong to the row (docs/proof/design_changes_review.md finding 1): every answered query
+    re-run, with the stored count and lead. Raises otherwise; no table is made from a partial or foreign file."""
+    bad = {k: info[k] for k in ('rerun', 's_equal', 'g_equal') if info[k] != info['answered']}
+    if bad:
+        raise ValueError(f'{where}: re-run file does not match the stored row ({info["answered"]} answered, {bad})')
+
+
 def car_set(bench, meth):
     """Stored rows (two tests) and the re-decision with F: one row per stored query."""
     mode, mv, fmode = ff.MODE_OF[meth]
@@ -57,10 +65,11 @@ def car_set(bench, meth):
         d = MN.rule_frame(bench, meth, mode, mv).reset_index(drop=True)
     d['seq'] = d['seq'].astype(str)
     d['frame'] = d['frame'].astype(int)
-    files = sorted((OUT / 'q').glob(f'{bench}_{meth}.jsonl')) + sorted((OUT / 'q').glob(f'{bench}_{meth}_*.jsonl'))
+    files = sorted((OUT / 'q').glob(f'{bench}_{meth}.jsonl')) + sorted(          # re-runs with the stored odometry
+        f for f in (OUT / 'q').glob(f'{bench}_{meth}_*.jsonl') if '_all_odo' not in f.name)
     q = pd.DataFrame([json.loads(x) for f in files for x in f.read_text().splitlines() if x.strip()])
     if not len(q):
-        return None, dict(missing=True)
+        raise FileNotFoundError(f'no re-run file q/{bench}_{meth}*.jsonl')
     q['seq'] = q['seq'].astype(str)
     q = q.drop_duplicates(['seq', 'frame', 'own'])
     q['o'] = [float(ob[int(p)]) if isinstance(ob, list) and p is not None and not (isinstance(p, float) and np.isnan(p))
@@ -73,32 +82,31 @@ def car_set(bench, meth):
     info = dict(answered=int(acc.sum()), rerun=int((acc & d['s_new'].notna()).sum()),
                 s_equal=int((acc & np.isclose(d['s_new'], d['s'])).sum()),
                 g_equal=int((acc & np.isclose(d['g_new'], d['g'])).sum()))
-    # statistics of the new map files (mode f3 / f3_accrw): b, l (check against the stored S, G) and o
+    check_rerun(info, f'{bench}/{meth}')
+    # the decision of the final-design method itself (map_null.decide_rows with the map files of mode f3 / f3_accrw:
+    # S, G and F), on the answered rows; a map key without a map-only file: class "no_statistic" (never "removed")
     MN.set_mode(fmode)
-    S, G, O, F = (np.zeros(len(d)) for _ in range(4))
-    keys_missing = []
-    for key, idx in d[acc].groupby('mkey').groups.items():
-        if MN.src(ff.DATA[bench], key) is None:
-            keys_missing.append(key)
-            continue
-        b = MN.bg(ff.DATA[bench], key)
-        if len(b['best']) < mv:
-            continue
-        ii = d.index.get_indexer(idx)
-        ob = b['obj'][np.isfinite(b['obj'])]
-        s_, g_, o_ = (d.loc[idx, c].to_numpy(float) for c in ('s', 'g', 'o'))
-        S[ii], G[ii], O[ii], F[ii], _ = MS.decide_f(s_, g_, o_, MS.tail_model(b['best']), MS.tail_model(b['lead']),
-                                                    MS.tail_model(ob))
+    keys_missing = sorted(k for k in d.loc[acc, 'mkey'].dropna().unique() if MN.src(ff.DATA[bench], k) is None)
+    nostat = acc & d['mkey'].isin(keys_missing).to_numpy()
+    q2 = q.drop_duplicates(['seq', 'frame', 'own']).set_index(['seq', 'frame', 'own'])['lm_obj']
+    sub = d[acc & ~nostat].copy()
+    sub['lm_obj'] = [q2.get((r.seq, r.frame, r.own)) for r in sub.itertuples()]
+    sub = MN.decide_rows(sub.rename(columns={'S': 'S_st', 'G': 'G_st'}), ff.DATA[bench], mv, third=True)
     MN.set_mode('')
+    S, G, O, F = (np.zeros(len(d)) for _ in range(4))
+    ok3 = np.zeros(len(d), bool)
+    ii = d.index.get_indexer(sub.index)
+    S[ii], G[ii], O[ii], F[ii], ok3[ii] = sub['S'], sub['G'], sub['O'], sub['F'], sub['acc']
     d['S3'], d['G3'], d['O'], d['F'] = S, G, O, F
     info['keys_missing'] = keys_missing
-    info['max_abs_S'] = float(np.max(np.abs(S[acc] - d['S'].to_numpy(float)[acc]))) if acc.any() else 0.0
-    info['max_abs_G'] = float(np.max(np.abs(G[acc] - d['G'].to_numpy(float)[acc]))) if acc.any() else 0.0
+    info['max_abs_S'] = float(np.max(np.abs(S[ii] - d['S'].to_numpy(float)[ii]))) if len(ii) else 0.0
+    info['max_abs_G'] = float(np.max(np.abs(G[ii] - d['G'].to_numpy(float)[ii]))) if len(ii) else 0.0
     info['no_object_count'] = int((acc & d['o'].isna()).sum())
-    d['acc3'] = acc & (d['S3'] >= 3) & (d['G3'] >= 3) & (d['F'] >= MS.LEVEL_F)
+    info['no_statistic'] = int(nostat.sum())
+    d['acc3'] = acc & ~nostat & ok3
     te, re_ = d['te'].to_numpy(float), d['re'].to_numpy(float)
     d['lab2'] = labels(te, re_, acc)
-    d['lab3'] = labels(te, re_, d['acc3'].to_numpy(bool))
+    d['lab3'] = np.where(nostat, 'no_statistic', labels(te, re_, d['acc3'].to_numpy(bool)))
     return d, info
 
 
@@ -170,7 +178,11 @@ def rt_single():
             parts.append(gg.merge(m, on='frame', how='left'))
         x = pd.concat(parts, ignore_index=True)
         acc = x['acc'].to_numpy(bool)
-        S, G, O, F, ok3 = MS.decide_f(x['s'].to_numpy(float), x['g'].to_numpy(float), x['o'].to_numpy(float), tb, tl, to)
+        S, G, O, F = (np.zeros(len(x)) for _ in range(4))
+        ok3 = np.zeros(len(x), bool)
+        if acc.any():                        # only the answered queries carry an object count (raises without one)
+            S[acc], G[acc], O[acc], F[acc], ok3[acc] = MS.decide_f(
+                x['s'].to_numpy(float)[acc], x['g'].to_numpy(float)[acc], x['o'].to_numpy(float)[acc], tb, tl, to)
         x['S3'], x['G3'], x['O'], x['F'] = S, G, O, F
         x['acc3'] = acc & ok3
         x['check_S'] = np.where(acc, np.abs(S - x['S'].to_numpy(float)), 0.0)
@@ -182,8 +194,8 @@ def rt_single():
 def rt_lines(x, lab2, lab3, title):
     lines = []
     for st, g in x.groupby('set'):
-        for dr in ('same', 'opposite', 'all'):
-            h = g if dr == 'all' else g[g['direction'] == dr]
+        for dr in ('same', 'opposite'):                 # per direction only, never one total
+            h = g[g['direction'] == dr]
             if not len(h):
                 continue
             c2 = {k: int((h[lab2] == k).sum()) for k in ('found', 'near', 'wrong')}
@@ -248,12 +260,78 @@ def cmd_rtacc(a):
     print(rem, cal)
 
 
+# ---- accumulated row with repair A on the car sets (third column; ff.py queries/lc --all --odo A) -------------------
+def odoa_set(bench):
+    """Every stored query of the accumulated row of ``bench``, run again with repair A (q/<bench>_ours_ufa_all_odoA*),
+    decided by the methods' rule (map_null.rule_frame): two tests (mode final_accrw) and three tests (mode f3_accrw).
+    The stored rows are the frame of the evaluation: their answer pose and engine outputs are replaced by the new ones;
+    queries that were not run again are left out and counted. Evaluation only (reads the ground truth)."""
+    import lc_eval as LE
+    import u_test_eval  # noqa: F401  (sets the paths of eval_kitti)
+    import xs_eval as XE
+    files = sorted((OUT / 'q').glob(f'{bench}_ours_ufa_all_odoA*.jsonl'))
+    q = pd.DataFrame([json.loads(x) for f in files for x in f.read_text().splitlines() if x.strip()])
+    if not len(q):
+        raise FileNotFoundError(f'no run with the A odometry: q/{bench}_ours_ufa_all_odoA*.jsonl')
+    if (q['odo'] != 'A').any():
+        raise ValueError('rows with another odometry in the A files')
+    q['seq'] = q['seq'].astype(str)
+    new = {(r.seq, int(r.frame), bool(r.own)): r for r in q.drop_duplicates(['seq', 'frame', 'own']).itertuples()}
+    left = {'kept': 0, 'not_run': 0}
+
+    def swap(df, seq, own):
+        if df is None:
+            return None
+        keys = [(str(seq), int(f), own) for f in df['frame']]
+        hit = np.array([k in new for k in keys])
+        left['kept'] += int(hit.sum())
+        left['not_run'] += int((~hit).sum())
+        df = df[hit].copy()
+        for c in ('est', 'lm_score', 'lm_pick', 'lm_margin', 'lm_obj'):
+            df[c] = [getattr(new[k], c) for k, h in zip(keys, hit) if h]
+        return df
+    import eval_kitti as EK
+    orig = (EK.load, LE.load, LE.control_run, XE.load)
+    EK.load = lambda m, s, kind: swap(orig[0](m, s, kind), s, kind == 'own')
+    LE.load = lambda root, m, s, kind, rule: swap(orig[1](root, m, s, kind, rule), s, kind == 'lc')
+    LE.control_run = lambda D, root, m, s: swap(orig[2](D, root, m, s), s, False)
+    XE.load = lambda root, m, s, kind, tag='': swap(orig[3](root, m, s, kind, tag), s, kind == 'own')
+    try:
+        two = MN.rule_frame(bench, 'ours_ufa', 'final_accrw', 100)
+        n_two = dict(left)
+        three = MN.rule_frame(bench, 'ours_ufa', 'f3_accrw', 100)
+    finally:
+        EK.load, LE.load, LE.control_run, XE.load = orig
+        MN.set_mode('')
+    out = []
+    for name, d in (('A two tests', two), ('A three tests', three)):
+        own = d['own'].to_numpy(bool)
+        out.append((name, counts(labels(d['te'].to_numpy(float), d['re'].to_numpy(float), d['acc'].to_numpy(bool)), own),
+                    int(own.sum()), int((~own).sum())))
+    return out, n_two, three
+
+
+def cmd_odoa(a):
+    res = json.loads((TAB / 'odoa.json').read_text()) if (TAB / 'odoa.json').exists() else {}
+    for bench in a.sets.split(','):
+        try:
+            out, n, d = odoa_set(bench)
+        except FileNotFoundError as e:
+            print(bench, e)
+            continue
+        res[bench] = dict(rows=n, **{name: dict(c, queries=nq, controls=nc) for name, c, nq, nc in out})
+        d[[c for c in ('own', 'seq', 'frame', 'mkey', 'te', 're', 's', 'g', 'S', 'G', 'O', 'F', 'acc') if c in d]].to_parquet(
+            OUT / 'rows' / f'{bench}_ours_ufa3_odoA.parquet')
+        print(bench, json.dumps(res[bench]), flush=True)
+    (TAB / 'odoa.json').write_text(json.dumps(res, indent=1))
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['car', 'rt1', 'rtacc'])
+    ap.add_argument('cmd', choices=['car', 'rt1', 'rtacc', 'odoa'])
     ap.add_argument('--sets', default='kgl,klc,mlc,mxs,nclt,sejong')
     a = ap.parse_args()
-    {'car': cmd_car, 'rt1': cmd_rt1, 'rtacc': cmd_rtacc}[a.cmd](a)
+    {'car': cmd_car, 'rt1': cmd_rt1, 'rtacc': cmd_rtacc, 'odoa': cmd_odoa}[a.cmd](a)
 
 
 if __name__ == '__main__':

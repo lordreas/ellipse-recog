@@ -84,6 +84,8 @@ def tail_model(smp, q=TAIL_QUANTILE):
     """Tail of one map statistic from the map's views: threshold u (quantile q), mean excess sigma, number of
     exceedances m, sorted samples. 12 bytes per statistic are enough on the robot: u, sigma, m (float32)."""
     smp = np.sort(smp[np.isfinite(smp)])
+    if not len(smp):
+        raise ValueError('tail_model: no finite sample (map without views, or a file without this statistic)')
     u = float(np.quantile(smp, q))
     ex = smp[smp > u] - u
     return dict(u=u, sigma=max(float(ex.mean()) if len(ex) else 1.0, SIGMA_MIN), m=max(len(ex), 1), q=q, smp=smp)
@@ -126,13 +128,37 @@ def fisher(*L):
     return -np.log10(np.exp(-x) * (1 + x))
 
 
+def object_tail(views):
+    """Tail model of the object count at the views' wrong picks (``view_statistics(...)['obj']``, finite values).
+    Raises if the views carry no object count (map-only file made before the third test)."""
+    ob = np.asarray(views['obj'], float)
+    if not np.isfinite(ob).any():
+        raise ValueError('map statistics without object counts: no third test possible (rebuild the map-only file)')
+    return tail_model(ob[np.isfinite(ob)])
+
+
+def pick_value(values, pick):
+    """The value of the picked candidate from a per-candidate list of the engine (lm_score, lm_obj); NaN if none."""
+    if values is None or pick is None or (isinstance(pick, float) and np.isnan(pick)) or not hasattr(values, '__len__'):
+        return np.nan
+    return float(values[int(pick)])
+
+
 def decide_f(s, g, o, tail_best, tail_lead, tail_obj, eps=EPS, level_f=LEVEL_F):
     """The decision of the final design from 2026-12-24 (docs/map_null.md section 17): the two tests of ``decide``
     and the third test F >= level_f, F = -log10[q (1 - ln q)], q = P_b(s) P_o(o): the Fisher combination of the count
     evidence S and the object evidence O = -log10 P_o(o). P_o: the tail model of the map views' object-only count at
-    their wrong pick (``view_statistics(...)['obj']``), the same model as for the count. A NaN o (no object count) gives
-    O = 0. Returns S, G, O, F and the answer."""
+    their wrong pick (``view_statistics(...)['obj']``), the same model as for the count. No silent refusal
+    (docs/proof/design_changes_review.md finding 2): a query that passes S and G without an object count (NaN o), or a
+    tail model of the object count from no view, raises ValueError; the caller must count such queries in a class of
+    their own ("no statistic"), never as refused by F. Returns S, G, O, F and the answer."""
     S, G, ok = decide(s, g, tail_best, tail_lead, eps)
+    o = np.asarray(o, float)
+    if tail_obj is None or not len(tail_obj['smp']):
+        raise ValueError('decide_f: no object-count statistics of the map (map-only file without obj?)')
+    miss = ok & ~np.isfinite(o)
+    if np.any(miss):
+        raise ValueError(f'decide_f: {int(np.sum(miss))} queries pass S and G without an object count')
     O = -np.log10(tail_p(np.where(np.isfinite(o), o, -np.inf), tail_obj))
     F = fisher(S, O)
     return S, G, O, F, ok & (F >= level_f)

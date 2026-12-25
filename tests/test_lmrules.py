@@ -55,6 +55,12 @@ def test_assignment_as_kdtree():
     # option lm_counts: the test-2 counts on the GPU, and the same decision
     c = g.assign(P, x, qtag, two_d=False, count_radius=0.3)['c3']
     assert np.array_equal(c, [np.count_nonzero(r['d3'] <= 0.3) for r in ref])
+    # c3_obj (third test F): the same count over the query objects (tag 0) only, from the same assignment
+    co = g.assign(P, x, qtag, two_d=False, count_radius=0.3)['c3_obj']
+    assert np.array_equal(co, [np.count_nonzero((r['d3'] <= 0.3) & (qtag == 0)) for r in ref])
+    assert (co <= c).all() and (co < c).any()
+    data_k = [{k: v[p] for k, v in got.items()} for p in range(len(P))]
+    np.testing.assert_allclose(LR.object_excess(dict(c3_obj=co), qtag, 1, 0.3), LR.object_excess(data_k, qtag, 1, 0.3))
     o = LR.parse(dict(theta=-1e9, margin=-1e9))
     t = np.array([[0.0, 0, 0], [1.0, -2.0, 0.1]])
     data = [{k: v[p] for k, v in got.items()} for p in range(len(P))]

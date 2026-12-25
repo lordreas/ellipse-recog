@@ -857,8 +857,11 @@ Decision of the user of 2026-12-24: the third test of the false-answer audit ([f
 5.2, 6 and 7) is part of the final design. (Section 16 above was taken; this is the section the decision calls
 "section 16".) Nothing else changed: the engine, the map, the count check, the map-only step, S, G, their levels and
 the window of the accumulated query stay as in sections 13 and 15. Code: `src/ellipse_recog/core/map_statistics.py`
-(`decide_f`, `fisher`, `LEVEL_F`), `src/ellipse_recog/core/lmrules.py` (`object_excess`), engine output `lm_obj`
-(`src/ellipse_recog/methods/ours_gpu.py`). Numbers of the design with F: [final_design_f.md](final_design_f.md).
+(`decide_f`, `fisher`, `object_tail`, `LEVEL_F`), `src/ellipse_recog/core/lmrules.py` (`object_excess`), engine
+output `lm_obj` (`src/ellipse_recog/methods/ours_gpu.py`). The decision of the methods `ours_uf` and `ours_ufa` uses F
+whenever the map statistics carry the object count: `map_null.decide_rows` / `rule_frame` with the map files of modes
+`f3`, `f3_accr`, `f3_accrw` (car sets), `farm_run.tails(..., third=True)` / `decide3` (Road Trip; `rt_night.py acc`
+with `RT_NIGHT_RULE=three`, the default). The old modes reproduce the stored two-test rows. Numbers of the design with F: [final_design_f.md](final_design_f.md).
 
 **Terms.**
 
@@ -879,10 +882,14 @@ the window of the accumulated query stay as in sections 13 and 15. Code: `src/el
   (1 + views at or above x) / (V + 1) below u.
 - **P_b(s)**: tail probability of the count s under the views' b. **P_l(g)**: of the lead g under the views' l.
   **P_o(o)**: of the object count o under the views' o_view (same model). S = -log10 P_b(s), G = -log10 P_l(g),
-  O = -log10 P_o(o). A query without an object count (no pick) has O = 0.
+  O = -log10 P_o(o). A query that passes S and G without an object count, or a map whose statistics have no object
+  count, is an error (`decide_f` raises; review finding 2), never a refusal.
 - **F**: Fisher combination of the count evidence and the object evidence: q = P_b(s) P_o(o),
   **F = -log10[q (1 - ln q)]**. q (1 - ln q) is the chance that the product of two independent uniform p values is at
-  most q; F = 3 is a chance of 1e-3 that both tests are this strong at a wrong place.
+  most q. The two tests are not independent at wrong places of the car maps (Spearman of b and o_view above 0.2 on 6
+  of 11 maps, up to 0.68; [tail_diagnostics.md](tail_diagnostics.md) 7.5), so F is not a probability: **F is a fixed
+  third threshold**, chosen on development data as the largest development false answer plus 0.3. No rate is
+  claimed for it.
 
 **Decision.** Answer only if **S >= 3, G >= 3 and F >= 3.7**. The first two tests are the frozen rule of sections
 13 and 15 (rate 1e-3 each); `decide` keeps this two-test decision under its old name, so that the stored rows can be
@@ -894,9 +901,18 @@ and G is 3.41 (city route, 2024-12-03-13-13 scan 861), plus the frozen margin 0.
 The level is fixed; it is not moved here.
 
 **Why.** On the city route the false answers of the two-test rule are lines of roadside corners that fit another
-road (1-11 object matches against 50-93 corner matches, O 0.01-0.71). The object count of a wrong place is nearly
-independent of the total count (Spearman -0.04 over the city-route map views), so an independent second landmark type
-must agree. A place with a very high count passes with few objects; a place with a moderate count needs some.
+road (1-11 object matches against 50-93 corner matches, O 0.01-0.71). F asks that a second landmark type (objects)
+agrees as well. A place with a very high count passes with few objects; a place with a moderate count needs some. On
+the city-route map views the object count and the total count are uncorrelated (Spearman -0.04), but on most car maps
+they are not (see Terms), so the Fisher form gives no rate.
+
+**What F removes on data not used for the choice.** On the development data F removes 16 of 16 false answers of the
+two-test rule; this holds by construction (the level is the largest of them plus 0.3, and the form of the test was
+chosen on them). On the data not used for the choice the two-test rule has 4 false answers; F removes 1 (KITTI loop
+closure, accumulated, 08 frame 913, F 3.18). MulRan DCC03 frame 2795 (single scan, F 3.73) stays; the 2 accumulated
+answers of loop 2024-12-04 (F 20, 24) stay as well and are removed by repair A, not by F. Cost per set:
+[final_design_f.md](final_design_f.md) section 3. In the forests every landmark is an object, so o = s and F holds
+whenever S >= 2.4: F has no effect there.
 
 **Stored per map.** Besides u, sigma, m of b and l (24 bytes): u, sigma, m of the views' object count o_view, 12 bytes
 more (36 bytes per map and row; single-scan and accumulated row each). The map-only step itself is unchanged except
@@ -909,12 +925,18 @@ offline code: largest difference 0.0. They remove the same 16 of 16 development 
 accumulated) at the same price (found lost: MulRan across sessions 139, NCLT 235, city route 11, short road 2; KITTI
 and MulRan loop closure 0). The engine's `lm_obj` equals the audit's object count (its hook on the same engine) on
 all 5,631 NCLT 2012-05-26 queries and on all 3,549 views of the NCLT map (largest difference 0.0;
-`data/work/demos/final_f/devcheck.json`).
+`data/work/demos/final_f/devcheck.json`). The check is independent for the object count of the views' pick only: the
+tail model (`map_null.tail_model` is the function of `src`) and `fisher` are the same code in both
+(design_changes_review.md finding 13). The rows with F of final_design_f.md are the decision of the methods
+themselves (`decide_rows`, `decide3`): on 233,588 car rows and 100,368 Road Trip accumulated rows they give the same
+answers as the tables (0 differ; `data/work/demos/final_f/tables/method_equality_*.json`).
 
 Tests: `tests/test_map_statistics.py` (Fisher formula; object count of the pick in the view statistics; a query that
-passes S and G and fails F, and is answered by the two-test rule).
+passes S and G and fails F, and is answered by the two-test rule; no silent refusal), `tests/test_third_test.py` (F
+from S and O, not G; the answer needs S and G; decision at the level 3.7; object count of the pick, not of the first
+candidate; `object_excess`), `tests/test_lmrules.py` (`c3_obj` of the GPU against the count from the distances).
 
-The level of F is not a rate: count and object count are correlated at wrong places on the car maps, so F >= 3 is
-reached by 59 of 23,525 map views against 23.5 at the nominal level (about 3.5 times the count expected with
-independent tests; [proof/tail_diagnostics_proof.md](proof/tail_diagnostics_proof.md) statement 7a). The level 3.7
-was chosen on development data only. Numbers of the design with F on every set: [final_design_f.md](final_design_f.md).
+Measured share of map views that pass: F >= 3 on 59 of 23,525 map views (11 car maps), against 23.5 at the nominal
+level and 16.6 with the object count permuted between the views of a map (dependence raises the count about 3.5
+times; [proof/tail_diagnostics_proof.md](proof/tail_diagnostics_proof.md) statement 7a); F >= 3.7 on 17 views
+(7.2e-4); all three tests on 8 views (NCLT 7 of 3,549, 2.0e-3). Numbers of the design with F on every set: [final_design_f.md](final_design_f.md).

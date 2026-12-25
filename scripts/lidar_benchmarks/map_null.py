@@ -937,32 +937,61 @@ def cmd_test(a):
     (OUT / 'test.json').write_text(json.dumps(res, indent=1))
 
 
-def rule_frame(bench, method, mode, min_views=None):
-    """The stored test rows of a method with the map-null decision (statistics of `mode`): DataFrame with acc and the
-    score min(S, G); reads the ground truth (evaluation)."""
+THIRD_MODES = ('f3', 'f3_accr', 'f3_accrw')     # map files with the object count: the final design answers with F
+
+
+def decide_rows(d, data, min_views, third):
+    """The decision of the final-design methods on rows with s, g, est, mkey (and lm_obj, lm_pick when third): per map
+    key the map statistics of the current mode; two tests (S, G >= 3), and with ``third`` the third test F
+    (map_statistics.decide_f, docs/map_null.md section 17). Adds S, G, O, F, acc. A map key without a map-only file
+    raises."""
+    import ellipse_recog.core.map_statistics as MS
+    est = d['est'].notna().to_numpy()
+    if third:
+        o = np.array([MS.pick_value(v, p) for v, p in zip(d['lm_obj'], d['lm_pick'])]) if 'lm_obj' in d \
+            else np.full(len(d), np.nan)
+        o = np.where(est, o, 0.0)              # no estimate: refused anyway; the object count is not needed
+    S, G, O, F = (np.zeros(len(d)) for _ in range(4))
+    ok = np.zeros(len(d), bool)
+    for key, idx in d[d['mkey'].notna()].groupby('mkey').groups.items():
+        if src(data, key) is None:
+            raise FileNotFoundError(f'no map-only file for {data} {key} (mode {MODE["name"]!r})')
+        b = bg(data, key)
+        if len(b['best']) < min_views:
+            continue
+        ii = d.index.get_indexer(idx)
+        s_, g_ = d.loc[idx, 's'].to_numpy(float), d.loc[idx, 'g'].to_numpy(float)
+        if third:
+            S[ii], G[ii], O[ii], F[ii], ok[ii] = MS.decide_f(s_, g_, o[ii], tail_model(b['best']), tail_model(b['lead']),
+                                                             MS.object_tail(b))
+        else:
+            S[ii] = -np.log10(tail_p(s_, tail_model(b['best'])))
+            G[ii] = -np.log10(tail_p(g_, tail_model(b['lead'])))
+            ok[ii] = (S[ii] >= 3) & (G[ii] >= 3)
+    d['S'], d['G'] = S, G
+    if third:
+        d['O'], d['F'] = O, F
+    d['acc'] = est & ok
+    d['sc'] = np.where(est, np.minimum(S, G), -np.inf)
+    return d
+
+
+def rule_frame(bench, method, mode, min_views=None, frames=None):
+    """The test rows of a method with the map-null decision (statistics of `mode`): DataFrame with acc and the score
+    min(S, G); reads the ground truth (evaluation). Modes of THIRD_MODES (map files with the object count): the
+    decision of the final design with the third test F (needs lm_obj in the rows). frames: the rows (default: the
+    stored rows of the method, UT.frames)."""
     import u_test_eval as UT
     set_mode(mode)
     data = TEST_DATA[bench]
-    d = pd.concat(UT.frames(bench, method), ignore_index=True)
+    d = (frames.reset_index(drop=True).copy() if frames is not None
+         else pd.concat(UT.frames(bench, method), ignore_index=True))
     d['s'] = [(-np.inf if not isinstance(sc, list) or p is None or (isinstance(p, float) and np.isnan(p))
                else float(sc[int(p)])) for sc, p in zip(d['lm_score'], d['lm_pick'])]
     d['g'] = pd.to_numeric(d['lm_margin'], errors='coerce').fillna(-np.inf).to_numpy()
     d['mkey'] = [test_key(bench, 'own' if o else 'control', r) for o, r in zip(d['own'], d.to_dict('records'))]
     d.loc[pd.isna(d['mkey']), 'mkey'] = None
-    S, G = np.zeros(len(d)), np.zeros(len(d))
-    for key, idx in d[d['mkey'].notna()].groupby('mkey').groups.items():
-        if src(data, key) is None:
-            raise FileNotFoundError(f'no map-only file for {data} {key} (mode {mode!r})')
-        b = bg(data, key)
-        if len(b['best']) < (min_views or MIN_VIEWS):
-            continue
-        ii = d.index.get_indexer(idx)
-        S[ii] = -np.log10(tail_p(d.loc[idx, 's'].to_numpy(float), tail_model(b['best'])))
-        G[ii] = -np.log10(tail_p(d.loc[idx, 'g'].to_numpy(float), tail_model(b['lead'])))
-    d['S'], d['G'] = S, G
-    d['acc'] = d['est'].notna().to_numpy() & (S >= 3) & (G >= 3)
-    d['sc'] = np.where(d['est'].notna().to_numpy(), np.minimum(S, G), -np.inf)
-    return d
+    return decide_rows(d, data, min_views or MIN_VIEWS, mode in THIRD_MODES)
 
 
 def cmd_final(a):

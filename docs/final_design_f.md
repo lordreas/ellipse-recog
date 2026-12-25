@@ -43,6 +43,18 @@ record of the two-test design.
   map_null.md section 17). Road Trip accumulated: every query run again with the A odometry, with both decisions.
 - Code: `scripts/final_f/` (`ff.py` car sets, `ff_rt.py` Road Trip, `ff_hard.py` hard queries, `ff_table.py`
   tables, `check_audit.py`). Tables: `data/work/demos/final_f/tables/`.
+- The decision with F is the decision of the methods themselves (`map_null.decide_rows` / `rule_frame` with the map
+  files of modes `f3*` for `ours_uf` and `ours_ufa` on the car sets; `farm_run.decide3` on the Road Trip). Compared
+  with the tables of the first pass: 233,588 car rows (12 rows of section 3) and 100,368 Road Trip accumulated rows,
+  0 decisions differ (`tables/method_equality_car.json`, `method_equality_rtacc.json`).
+- Regenerated after the review (design_changes_review.md finding 1): the row `kgl_ours_uf3` and the entry
+  `kgl/ours_uf` of `tables/car.json` had been made with the object counts of the accumulated row (the single-scan
+  re-run file was missing at that time; 2,409 found, wrong). Both were made again from the single-scan re-run
+  (2,465 found; section 3 has always shown the corrected row). Then every row and table of `data/work/demos/final_f`
+  was made again with a check that stops on a re-run file that does not cover every answered query with the stored
+  count and lead (`ff_table.check_rerun`): all 12 car rows and both Road Trip tables pass (answered = re-run = equal s
+  = equal g, 0 queries without an object count, 0 without a map statistic). The Road Trip tables are per direction
+  only (the line "all" of the first pass is gone).
 - Run times are not reported: about ten agents shared the GPU and the processor while these rows ran, so the run
   times of these rows are not clean.
 
@@ -169,31 +181,55 @@ odometry when the runs were made); all three columns are on the same 4 drives.
 No other false answer remains in any row of sections 3 and 5. Of the 20 stored false answers of the frozen design
 (fp_audit.md section 2): F removes 14 (rows 2-12 and the city-route rows 14, 17, 18, which stay false answers with the A odometry and two tests); with the A odometry rows 13, 15, 16 are refused by the two tests already and rows 19-20 become found answers; 1 remains (row 1). The A odometry gives 2 new false answers with two tests (city route 2024-12-03-13-34 / 4132 at 600 m from the map, F 3.59; 2024-12-10-12-07 / 6029 at 1,584 m, F 2.38); F removes both.
 
-## 7. The level of F and its measured rate
+## 7. What F is: a fixed third threshold
 
-- The level 3.7 was chosen on development data only (fp_audit.md section 6; `data/work/demos/fp_audit/choice.json`,
-  2026-12-23 12:51): the largest F of a development false answer that passes S and G (3.41, city route) plus the frozen
-  margin 0.3. It was not moved here.
-- The level is not a rate. F assumes the count and the object count to be independent at wrong places. On the car
-  maps they are positively correlated (Spearman up to 0.68; [tail_diagnostics.md](tail_diagnostics.md) section 7.5):
-  on the map views of 11 maps (23,525 views), F >= 3 is reached by 59 views against 23.5 expected at the nominal level
-  and 16.6 expected with the object count permuted between the views of a map (independence with the same marginals):
-  dependence raises the count about 3.5 times ([proof/tail_diagnostics_proof.md](proof/tail_diagnostics_proof.md),
-  statement 7a). F >= 3.7 alone: 17 views (7.2e-4 of the views; nominal 2e-4). On NCLT 7 of 3,549 views pass all three
-  tests (2.0e-3).
-- Because F is a third test after S and G, this does not raise the false-answer rate of the rule; it means the nominal
-  level of F alone overstates its strength. On the out-of-map city-route queries the three tests together pass 0 of
-  10,066 (single) and 0 of 10,066 (accumulated, A odometry).
+- **F is a fixed third threshold**, chosen on development data as the largest development false answer plus 0.3:
+  the largest F of a development false answer that passes S and G is 3.41 (city route 2024-12-03-13-13 / 861); the
+  level is 3.41 + 0.3, rounded to 3.7 (fp_audit.md section 6; `data/work/demos/fp_audit/choice.json`, 2026-12-23
+  12:51; data of the choice: KITTI, MulRan across sessions and NCLT development sequences, city route, short road).
+  It was not moved here. The Fisher form would give a rate only if the count and the object count were independent
+  at wrong places; they are not (next point), so no rate is claimed.
+- Measured share of map views that pass: on the map views of 11 car maps (23,525 views) F >= 3 is reached by 59 views,
+  against 23.5 at the nominal level and 16.6 with the object count permuted between the views of a map (independence
+  with the same marginals): the dependence raises the count about 3.5 times
+  ([proof/tail_diagnostics_proof.md](proof/tail_diagnostics_proof.md) statement 7a; Spearman of count and object
+  count up to 0.68, above 0.2 on 6 of 11 maps, [tail_diagnostics.md](tail_diagnostics.md) 7.5). F >= 3.7 alone: 17
+  views (7.2e-4). All three tests: 8 views (NCLT 7 of 3,549 views, 2.0e-3).
+- On the development data F removes 16 of 16 false answers of the two-test rule. This holds by construction (level
+  and form of the test were chosen on these answers; 15 of them are on the city route). The 0 of 10,066 out-of-map
+  city-route queries are development data as well.
+- **On data not used for the choice** the two-test rule has 4 false answers (stored odometry):
+
+| False answer of the two-test rule | F | with F |
+|---|---|---|
+| KITTI loop closure, accumulated, 08 / 913 | 3.18 | removed |
+| MulRan loop closure, single scan, DCC03 / 2795 | 3.73 | stays (0.03 above the level) |
+| Road Trip loop 2024-12-04, accumulated, 2 answers | 20, 24 | stay with the stored odometry; with repair A both become found answers (removed by repair A, not by F) |
+
+  F removes 1 of 4. Its cost on these data, in found answers: single scan 0.04 % (KITTI global), 0.07 % (KITTI loop
+  closure), 0.08 % (MulRan loop closure), 0.17 % (MulRan across sessions), 2.28 % (NCLT), 0.25 % (Sejong);
+  accumulated 0.04 %, 0 %, 0.22 %, 0.45 %, 1.32 %, 0.11 % in the same order; locked Road Trip routes 5 of about
+  47,000 (accumulated) and 8 (single scan). (The car sets mix development and locked sequences: section 3 counts all
+  their test queries; on the development part alone, single scan: MulRan across sessions 1,530 to 1,391, 9.1 %; NCLT
+  8,127 to 7,892, 2.9 %.)
+- In the forests every landmark is an object, so o = s and F >= 3.7 holds whenever S >= 2.4: F has no effect there.
 
 ## 8. Accumulated car rows with repair A (+ F + repair A)
 
-Not run in this document. Repair A became the default of the accumulated query on every data set after these rows
-ran (devel 14447c72). The car accumulated rows of section 3 use the stored odometry; the column "+ F + repair A" will
-be added when that run is done.
+Running, not finished (2026-12-25 afternoon). The accumulated row runs again on every stored query (not only on the
+answered ones: repair A can add answers) with repair A in its frozen form (`lc.odo_chain`, 20 neighbours, the form of
+the 65 stored Road Trip A files; odo_fix.md 9.5), decided by the methods' rule with two and with three tests
+(`ff.py odo/queries/lc --all --odo A`, `ff_table.py odoa`, chain `scripts/final_f/chain_odoA.sh`). Order: KITTI global
+localisation and KITTI loop closure (same odometry files), then NCLT. The scans are read from the NAS at about 3 MB/s
+(measured): the KITTI odometry (about 17,000 scans) takes about 3 h, the NCLT odometry (136,000 scans of 6 sessions)
+about 6-10 h. Each odometry file records the steps with a time ratio above 3 or below 1/3 (`time_ratio`;
+`tables/../odo_ratio.json`). KITTI loop closure re-runs its own queries only (its 1,718 control queries are not run
+again). The table code was checked on the stored rows: fed with the stored engine outputs it gives the stored KITTI
+global row (2,709 / 14 / 0 / 0). Run times of these rows will not be clean (other agents use the GPU).
 
 ## 9. Not run
 
 - Road Trip loop 2025-08-06, accumulated: drives 2025-08-06-11-32 and 2025-08-06-12-20 (pending A odometry).
 - Road Trip farm on the freeway map, accumulated: not part of the stored rows.
 - Forests and the 1,000 km map with F.
-- Accumulated car rows with repair A (section 8).
+- Accumulated car rows with repair A (section 8): running; MulRan (three sets) and Sejong not yet started.
