@@ -110,9 +110,9 @@ def qbase(D, seq) -> np.ndarray:
 def odometry_path(data: str, side: str, seq: str) -> Path:
     """Stored scan-to-scan GICP odometry of the accumulation rows: qlc = kitti_lc (KITTI stage 1 and loop closure) or
     mulran_lc (MulRan loop closure) rel.npy; qxs = <data>_xs rel.npz (across sessions, Sejong, NCLT, controls)."""
-    if side == 'qlc':
-        return L.out_root(data) / 'kf' / seq / 'rel.npy'
-    return X.out_root(data) / 'kf' / seq / 'rel.npz'
+    if side == 'qlc':                      # the odometry chosen for the run (lc.select_odo; review finding 3)
+        return L.odo_path(L.out_root(data), seq, 'npy')
+    return L.odo_path(X.out_root(data), seq, 'npz')
 
 
 def same_side(data: str, side: str) -> str:
@@ -421,6 +421,7 @@ def spec(a):
 
 
 def make_row(kindrow, a, D, mdata, mseq, frame, r, wall, n, t_load):
+    r['odo'] = L._ODO['name']              # odometry of the row (None: no window, no odometry read)
     r = dict(r)
     if kindrow == 'kgl':
         T = r.pop('T', None)
@@ -718,6 +719,7 @@ def parser():
     ap = argparse.ArgumentParser()
     ap.add_argument('cmd', choices=['qfeat', 'mfeat', 'merge-feat', 'run', 'plan', 'time', 'size'])
     ap.add_argument('--task', default='')
+    ap.add_argument('--odo', choices=['stored', 'A'], default=None, help='odometry of the window forms (explicit)')
     ap.add_argument('--data', default='kitti')
     ap.add_argument('--seq', default='')
     ap.add_argument('--side', default='qlc', choices=('qlc', 'qxs', 'map'))
@@ -739,6 +741,8 @@ def parser():
 
 def main():
     a = parser().parse_args()
+    if a.odo:
+        L.select_odo(a.odo)
     if a.cmd == 'run' and a.task == 'klc' and a.kind == 'own':
         a.kind = 'lc'
     {'qfeat': cmd_qfeat, 'mfeat': cmd_mfeat, 'merge-feat': cmd_merge_feat, 'run': cmd_run, 'plan': cmd_plan,

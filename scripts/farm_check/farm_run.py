@@ -83,18 +83,11 @@ def odometry(D, repair=True):
     f = OUT / 'odo' / (f'rel_a_{D.key}.npy' if repair else f'rel_{D.key}.npy')
     if f.exists():
         return np.load(f)
-    import small_gicp
     f.parent.mkdir(parents=True, exist_ok=True)
-    g = L.StepGuess(L.boreas_ref_times(D.S, D.stamps) if repair else None)
+    t = L.boreas_ref_times(D.S, D.stamps) if repair else None
     rel = np.tile(np.eye(4), (D.n(), 1, 1))
-    prev, t0 = D.scan(None, 0).astype(np.float64), time.perf_counter()
-    for j in range(1, D.n()):
-        cur = D.scan(None, j).astype(np.float64)
-        r = small_gicp.align(cur, prev, g.guess(j), registration_type='GICP', downsampling_resolution=0.25,
-                             max_correspondence_distance=1.0, num_threads=4, max_iterations=30)
-        rel[j] = np.asarray(r.T_target_source)
-        g.update(j, rel[j])
-        prev = cur
+    t0 = time.perf_counter()
+    L.odo_chain(lambda j: D.scan(None, j), range(1, D.n()), rel, t, 4, repair)  # one implementation (lc.odo_chain)
     np.save(f, rel)
     (f.parent / f'{f.stem.replace("rel", "odo", 1)}.json').write_text(
         json.dumps(dict(scans=D.n(), s=time.perf_counter() - t0, repair='A' if repair else None)))
@@ -128,25 +121,42 @@ def map_stats(lcm, D, kf, wd, tag, start=0):
     return out
 
 
-def tails(parts):
-    """Tail models of best and lead from the file_rule arrays of one or more map-only files."""
+def tails(parts, third=False):
+    """Tail models of best and lead from the file_rule arrays of one or more map-only files; ``third``: also the tail
+    of the object count (third test F of the final design; raises if the files carry no object count)."""
+    from ellipse_recog.core import map_statistics as MS
     best = np.concatenate([p['best'] for p in parts])
     lead = np.concatenate([p['lead'] for p in parts])
     ok = np.isfinite(best)
-    best, lead = best[ok], lead[ok]
-    tb, tl = MN.tail_model(best), MN.tail_model(lead)
-    return dict(V=int(len(best)), tb=tb, tl=tl, theta=float(MN.level(tb)), delta=float(MN.level(tl)),
-                best_q50=float(np.median(best)), best_max=float(best.max()), lead_max=float(lead.max()))
+    tb, tl = MN.tail_model(best[ok]), MN.tail_model(lead[ok])
+    out = dict(V=int(ok.sum()), tb=tb, tl=tl, theta=float(MN.level(tb)), delta=float(MN.level(tl)),
+               best_q50=float(np.median(best[ok])), best_max=float(best[ok].max()), lead_max=float(lead[ok].max()))
+    if third:
+        out['to'] = MS.object_tail(dict(obj=np.concatenate([p['obj'] for p in parts])[ok]))
+    return out
 
 
 def decide(r, st, min_views):
+    """Decision of one query: (s, g, S, G, answer). With the object tail in ``st`` (tails(..., third=True)): the
+    final design with the third test F (decide3)."""
+    return decide3(r, st, min_views)[:5]
+
+
+def decide3(r, st, min_views):
+    """(s, g, S, G, answer, O, F): two tests, and the third test F when ``st`` holds the object tail ('to')."""
+    from ellipse_recog.core import map_statistics as MS
     s = -np.inf if r.get('lm_score') is None or r.get('lm_pick') is None else float(r['lm_score'][int(r['lm_pick'])])
     g = -np.inf if r.get('lm_margin') is None else float(r['lm_margin'])
     if st['V'] < min_views or r.get('T') is None:
-        return s, g, 0.0, 0.0, False
+        return s, g, 0.0, 0.0, False, 0.0, 0.0
+    if 'to' in st:
+        o = MS.pick_value(r.get('lm_obj'), r.get('lm_pick'))
+        S, G, O, F, ok = (float(x[0]) for x in MS.decide_f(np.array([s]), np.array([g]), np.array([o]),
+                                                           st['tb'], st['tl'], st['to']))
+        return s, g, S, G, bool(ok), O, F
     S = float(-np.log10(MN.tail_p(np.array([s]), st['tb'])[0]))
     G = float(-np.log10(MN.tail_p(np.array([g]), st['tl'])[0]))
-    return s, g, S, G, bool(S >= EPS_LOG and G >= EPS_LOG)
+    return s, g, S, G, bool(S >= EPS_LOG and G >= EPS_LOG), 0.0, 0.0
 
 
 def evaluate(T, Tg, path_xy, path_s):

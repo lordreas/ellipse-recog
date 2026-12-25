@@ -53,3 +53,63 @@ def test_step_guess_without_times_is_previous_step():
     assert np.array_equal(g.guess(1), np.eye(4))
     g.update(1, T)
     assert g.guess(2) is T
+
+
+def test_ref_times_needs_a_stated_reference_time():
+    import pytest
+
+    class OnlyTimes:                       # a loader with scan stamps but no stated reference time (finding 6)
+        def times(self, s):
+            return np.arange(5) * 0.1
+    with pytest.raises(ValueError):
+        L.ref_times(OnlyTimes(), 'x')
+
+    class Stated(OnlyTimes):
+        ref_times = OnlyTimes.times
+    np.testing.assert_allclose(L.ref_times(Stated(), 'x'), np.arange(5) * 0.1)
+
+
+def test_time_ratio_count():
+    t = np.cumsum([0, 0.1, 0.1, 0.4, 0.1, 0.0, 0.1, 0.02])      # ratios 1, 4, 0.25, 0 (zero step), 1, 0.2
+    c = L.time_ratio_count(t)
+    assert c == dict(steps=6, above=1, below=3)
+
+
+def test_odo_chain_reproduces_a_stored_a_file():
+    """The one implementation (lc.odo_chain) gives the stored A file of a Road Trip drive (odo_fix/odo.py, 20
+    neighbours) on its first 300 scans (finding 4). Needs the drive on the T9; skipped otherwise."""
+    import os
+    import pytest
+    q = '2024-12-04-11-56'
+    f = Path('/media/leonard/T9/ellipse-recog/odo_fix/A') / f'rel_{q}.npy'
+    if not f.exists() or os.environ.get('ODO_DATA_TEST', '1') == '0':
+        pytest.skip('stored A file not available')
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts' / 'boreas'))
+    import rt_night as N
+    D = N.FullDrive(q)
+    n = 300
+    stored = np.load(f, mmap_mode='r')[:n]
+    rel = np.tile(np.eye(4), (n, 1, 1))
+    L.odo_chain(lambda j: D.scan(None, j), range(1, n), rel, L.boreas_ref_times(D.S, D.stamps[:n]), threads=2)
+    assert np.abs(rel[:, :3, 3] - stored[:, :3, 3]).max() < 1e-9
+    assert np.abs(rel[:, :3, :3] - stored[:, :3, :3]).max() < 1e-9
+
+
+def test_odometry_must_be_chosen_explicitly():
+    """Ours and the same-data baselines read the odometry chosen for the run (finding 3): no default."""
+    import pytest
+    old = L._ODO['name']
+    try:
+        L._ODO['name'] = None
+        with pytest.raises(ValueError):
+            L.odo_path('/r', 's', 'npy')
+        with pytest.raises(ValueError):
+            L.odometry(None, Path('/nonexistent'), 's')
+        with pytest.raises(ValueError):
+            L.select_odo('rel')
+        L.select_odo('A')
+        assert L.odo_path('/r', 's', 'npz') == Path('/r/kf/s/rel_a.npz')
+        L.select_odo('stored')
+        assert L.odo_path('/r', 's', 'npy') == Path('/r/kf/s/rel.npy')
+    finally:
+        L._ODO['name'] = old

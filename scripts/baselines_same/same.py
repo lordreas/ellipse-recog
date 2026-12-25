@@ -311,6 +311,7 @@ def spec(a):
 
 
 def make_row(kindrow, a, method, D, mdata, mseq, frame, r, wall, n, t_load):
+    r['odo'] = L._ODO['name']              # odometry of the row (None: no window, no odometry read)
     r = dict(r)
     if kindrow == 'kgl':
         T = r.pop('T', None)
@@ -486,6 +487,7 @@ def parser():
     ap = argparse.ArgumentParser()
     ap.add_argument('cmd', choices=['table', 'tmerge', 'run', 'merge', 'plan'])
     ap.add_argument('--task', default='')
+    ap.add_argument('--odo', choices=['stored', 'A'], default=None, help='odometry of the window forms (explicit)')
     ap.add_argument('--data', default='kitti')
     ap.add_argument('--seq', default='')
     ap.add_argument('--kind', default='own')
@@ -503,6 +505,8 @@ def parser():
 
 def main():
     a = parser().parse_args()
+    if a.odo:
+        L.select_odo(a.odo)
     if a.cmd == 'run' and a.task == 'klc' and a.kind == 'own':
         a.kind = 'lc'
     {'table': cmd_table, 'tmerge': cmd_tmerge, 'run': cmd_run, 'merge': cmd_merge, 'plan': cmd_plan}[a.cmd](a)

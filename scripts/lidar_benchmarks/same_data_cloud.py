@@ -42,12 +42,13 @@ KEYFRAME_STEP = 2.0                 # data.keyframes default: the map entries of
 
 
 def odometry_file(data: str, seq: str, task: str) -> Path:
+    # the odometry chosen for the run (lc.select_odo, --odo stored|A; review finding 3)
     if data == 'kitti' and task in ('kgl', 'klc'):
-        return L.out_root('kitti') / 'kf' / seq / 'rel.npy'
+        return L.odo_path(L.out_root('kitti'), seq, 'npy')
     if task == 'mlc':
-        return L.out_root(data) / 'kf' / seq / 'rel.npy'
+        return L.odo_path(L.out_root(data), seq, 'npy')
     if task == 'xs':
-        return X.out_root(data) / 'kf' / seq / 'rel.npz'
+        return L.odo_path(X.out_root(data), seq, 'npz')
     raise ValueError(f'{data} {task}')
 
 

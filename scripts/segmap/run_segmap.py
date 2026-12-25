@@ -116,9 +116,9 @@ def same_side(data: str, side: str) -> str:
 
 
 def odometry_file(data: str, side: str) -> callable:
-    if side == 'qlc':
-        return lambda seq: L.out_root(data) / 'kf' / seq / 'rel.npy'
-    return lambda seq: X.out_root(data) / 'kf' / seq / 'rel.npz'
+    if side == 'qlc':                      # the odometry chosen for the run (lc.select_odo; review finding 3)
+        return lambda seq: L.odo_path(L.out_root(data), seq, 'npy')
+    return lambda seq: L.odo_path(X.out_root(data), seq, 'npz')
 
 
 @functools.lru_cache(maxsize=None)
@@ -413,6 +413,7 @@ def spec(a):
 
 
 def make_row(kindrow, a, D, mdata, mseq, frame, r, wall, n, t_load):
+    r['odo'] = L._ODO['name']              # odometry of the row (None: no window, no odometry read)
     r = dict(r)
     if kindrow == 'kgl':
         T = r.pop('T', None)
@@ -744,6 +745,7 @@ def parser():
     ap = argparse.ArgumentParser()
     ap.add_argument('cmd', choices=['seg', 'segmerge', 'target', 'run', 'merge', 'plan', 'time', 'size'])
     ap.add_argument('--task', default='')
+    ap.add_argument('--odo', choices=['stored', 'A'], default=None, help='odometry of the window forms (explicit)')
     ap.add_argument('--data', default='kitti')
     ap.add_argument('--seq', default='')
     ap.add_argument('--side', default='map', choices=('map', 'qlc', 'qxs'))
@@ -770,6 +772,8 @@ def parser():
 
 def main():
     a = parser().parse_args()
+    if a.odo:
+        L.select_odo(a.odo)
     if a.cmd == 'run' and a.task == 'klc' and a.kind == 'own':
         a.kind = 'lc'
     {'seg': cmd_seg, 'segmerge': cmd_segmerge, 'target': cmd_target, 'run': cmd_run, 'merge': cmd_merge,

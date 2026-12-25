@@ -43,8 +43,9 @@ MODE_OF = {'ours_uf': ('final', 20, 'f3'), 'ours_ufa': ('final_accrw', 100, 'f3_
 DATA = {'kgl': 'kitti', 'klc': 'kitti', 'mlc': 'mulran', 'mxs': 'mulran', 'nclt': 'nclt', 'sejong': 'mulran'}
 
 
-def answered(bench, method):
-    """Rows of the stored run that the two-test design answered (own and control), with their map key."""
+def answered(bench, method, everything=False):
+    """Rows of the stored run that the two-test design answered (own and control), with their map key;
+    ``everything``: every stored query with a map key (the accumulated row run again with another odometry)."""
     if bench == 'sejong':
         import rows as R
         d = R.ours_sejong(method)
@@ -52,13 +53,35 @@ def answered(bench, method):
     else:
         mode, mv, _ = MODE_OF[method]
         d = MN.rule_frame(bench, method, mode, mv)
+    if everything:
+        return d[d['mkey'].notna()].copy()
     return d[d['acc']].copy()
+
+
+def odometry_of(D, bench, data, seq, frames, odo):
+    """The odometry of the accumulated query, chosen explicitly (docs/proof/design_changes_review.md finding 3):
+    odo 'A' (repair A, lc.odo_chain, files rel_a.*) or 'stored' (files rel.*). KITTI and MulRan loop closure: whole
+    sequence (lc.odometry); the other sets: the frames the windows need (xs.odometry_at)."""
+    import lc as L
+    import xs as X
+    rep = {'A': True, 'stored': False}[odo]
+    if bench in ('kgl', 'klc'):
+        return L.odometry(D, L.out_root('kitti'), seq, repair=rep)
+    if bench == 'mlc':
+        return L.odometry(D, L.out_root(data), seq, repair=rep)
+    return X.odometry_at(D, X.out_root(data), seq, L.Accum.need(D, seq, np.asarray(frames, int), D.n(seq)), repair=rep)
+
+
+def qname(bench, meth, odo, everything):
+    return f'{bench}_{meth}' + ('' if odo == 'stored' and not everything else f'_all_odo{odo}')
 
 
 def _row(r, extra):
     out = dict(extra)
     for k in ('lm_score', 'lm_pick', 'lm_margin', 'lm_obj'):
         out[k] = r.get(k)
+    T = r.get('T')                                   # the answer pose (label of the rows run in full, --all)
+    out['est'] = None if T is None else [float(v) for v in np.asarray(T).ravel()]
     return out
 
 
@@ -128,11 +151,11 @@ def cmd_queries(a):
     import lc as L
     import xs as X
     bench, meth = a.bench, a.method
-    out = OUT / 'q' / f'{bench}_{meth}.jsonl'
+    out = OUT / 'q' / f'{qname(bench, meth, a.odo, a.all)}.jsonl'
     if out.exists():
         print(out, 'exists')
         return
-    d = answered(bench, meth)
+    d = answered(bench, meth, a.all)
     data = DATA[bench]
     D = Dm.dataset(data)
     lcm = L.unified(meth, data)
@@ -144,18 +167,14 @@ def cmd_queries(a):
         acc = {}
         for seq, gg in g.groupby('seq'):
             if meth == 'ours_ufa':
-                if bench == 'kgl':
-                    acc = L.Accum(lcm, Cached(D, lcm.m.extract), seq, L.odometry(D, L.out_root('kitti'), seq))
-                else:
-                    fr = gg['frame'].astype(int).to_numpy()
-                    acc = L.Accum(lcm, Cached(D, lcm.m.extract), seq,
-                                  X.odometry_at(D, X.out_root(data), seq, L.Accum.need(D, seq, fr, D.n(seq))))
+                fr = d.loc[d['seq'] == seq, 'frame'].astype(int).to_numpy() if a.all else gg['frame'].astype(int).to_numpy()
+                acc = L.Accum(lcm, Cached(D, lcm.m.extract), seq, odometry_of(D, bench, data, seq, fr, a.odo))
             for r in gg.itertuples():
                 i = int(r.frame)
                 uid = D.uid(seq, i)
                 p = np.zeros((0, 3), np.float32) if lcm.m.extract.path(uid).exists() else D.scan(seq, i)
                 res = acc.query(i, p, uid) if meth == 'ours_ufa' else lcm.query(p, uid)
-                rows.append(_row(res, dict(bench=bench, method=meth, seq=seq, frame=i, own=bool(r.own), mkey=key,
+                rows.append(_row(res, dict(bench=bench, method=meth, odo=a.odo, seq=seq, frame=i, own=bool(r.own), mkey=key,
                                            s_st=float(r.s) if 's' in d else None,
                                            g_st=float(r.g) if 'g' in d else None,
                                            S_st=float(r.S), G_st=float(r.G))))
@@ -176,19 +195,20 @@ def cmd_lc(a):
     meths = [m for m in a.methods.split(',') if m]
     todo = {}
     for meth in meths:
-        d = answered(a.bench, meth)
+        d = answered(a.bench, meth, a.all)
         d = d[d['own'] & (d['seq'].astype(str) == seq)]
         todo[meth] = {b: g for b, g in d.groupby(d['block'].astype(int))}
     nb = (D.n(seq) + L.BLOCK - 1) // L.BLOCK
     b0, b1 = a.b0, min(a.b1 or nb, nb)        # a chunk of blocks (shared GPU lock held for a short time)
     if b0 >= nb:
         return
-    outs = {m: OUT / 'q' / f'{a.bench}_{m}_{seq}_b{b0:03d}.jsonl' for m in meths}
+    outs = {m: OUT / 'q' / f'{qname(a.bench, m, a.odo, a.all)}_{seq}_b{b0:03d}.jsonl' for m in meths}
     if all(o.exists() for o in outs.values()):
         print(seq, b0, 'exists')
         return
     lcm = L.unified('ours_uf', data)
-    acc = L.Accum(lcm, Cached(D, lcm.m.extract), seq, L.odometry(D, L.out_root(data), seq)) if 'ours_ufa' in meths else None
+    acc = L.Accum(lcm, Cached(D, lcm.m.extract), seq, odometry_of(D, a.bench, data, seq, [], a.odo)) \
+        if 'ours_ufa' in meths else None
     root = T9 / 'lc_maps' / data
     prev, done, nprev = None, 0, None
     if b0 > 0:                                # the map of the block before the chunk: its views ran in the chunk before
@@ -232,7 +252,7 @@ def cmd_lc(a):
                 uid = D.uid(seq, i)
                 p = np.zeros((0, 3), np.float32) if lcm.m.extract.path(uid).exists() else D.scan(seq, i)
                 res = acc.query(i, p, uid) if meth == 'ours_ufa' else lcm.query(p, uid)
-                rows[meth].append(_row(res, dict(bench=a.bench, method=meth, seq=seq, frame=i, own=True, block=b,
+                rows[meth].append(_row(res, dict(bench=a.bench, method=meth, odo=a.odo, seq=seq, frame=i, own=True, block=b,
                                                  mkey=q.mkey, s_st=float(q.s), g_st=float(q.g),
                                                  S_st=float(q.S), G_st=float(q.G))))
         # delete the map once the next block uses another one (or at the end)
@@ -305,9 +325,34 @@ def cmd_devcheck(a):
     (OUT / 'devcheck.json').write_text(json.dumps(rep, indent=1))
 
 
+def cmd_odo(a):
+    """Odometry of every query sequence of the accumulated row of a set (CPU only; before the GPU queries), with the
+    count of large time ratios of each sequence (lc.time_ratio_count; no limit applied)."""
+    import lc as L
+    d = answered(a.bench, 'ours_ufa', True)
+    data = DATA[a.bench]
+    D = Dm.dataset(data)
+    seqs = sorted(d['seq'].astype(str).unique()) if a.bench not in ('klc', 'mlc') else [a.seq] if a.seq else \
+        sorted(d['seq'].astype(str).unique())
+    rep = {}
+    for seq in seqs:
+        t0 = time.perf_counter()
+        fr = d.loc[d['seq'].astype(str) == seq, 'frame'].astype(int).to_numpy()
+        odometry_of(D, a.bench, data, seq, fr, a.odo)
+        rep[seq] = dict(L.time_ratio_count(L.ref_times(D, seq)), s=time.perf_counter() - t0)
+        print(a.bench, seq, json.dumps(rep[seq]), flush=True)
+    f = OUT / 'odo_ratio.json'
+    old = json.loads(f.read_text()) if f.exists() else {}
+    old.update({f'{a.bench}/{k}': v for k, v in rep.items()})
+    f.write_text(json.dumps(old, indent=1))
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['fixed', 'queries', 'lc', 'audit2f3', 'devcheck'])
+    ap.add_argument('cmd', choices=['fixed', 'queries', 'lc', 'audit2f3', 'devcheck', 'odo'])
+    ap.add_argument('--odo', choices=['stored', 'A'], default=None,
+                    help='odometry of the accumulated query (explicit; review finding 3)')
+    ap.add_argument('--all', action='store_true', help='every stored query, not only the answered ones')
     ap.add_argument('--data', default='')
     ap.add_argument('--key', default='')
     ap.add_argument('--mode', default='f3')
@@ -319,8 +364,10 @@ def main():
     ap.add_argument('--b0', type=int, default=0)
     ap.add_argument('--b1', type=int, default=0)
     a = ap.parse_args()
+    if a.cmd in ('queries', 'lc', 'odo') and a.odo is None:
+        ap.error('--odo stored|A is required')
     {'fixed': cmd_fixed, 'queries': cmd_queries, 'lc': cmd_lc, 'audit2f3': cmd_audit2f3,
-     'devcheck': cmd_devcheck}[a.cmd](a)
+     'devcheck': cmd_devcheck, 'odo': cmd_odo}[a.cmd](a)
 
 
 if __name__ == '__main__':

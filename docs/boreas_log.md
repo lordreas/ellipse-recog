@@ -2731,3 +2731,33 @@ Details, tables and commands: [scale_limits.md](scale_limits.md) section 10. Run
 - Code: `lc.StepGuess` (repair A) is the default initial guess of `lc.odometry`, `xs.odometry_at`,
   `farm_run.odometry` and `rt_night.py odo` (new file names `rel_a.*`; `repair=False` / `RT_NIGHT_ODO=stored` for the
   old guess). No change to `tuplehash`, the engine or the decision rule.
+
+## 2026-12-25 — fixes after the review of F and repair A (details in [proof/design_changes_review.md](proof/design_changes_review.md); numbers in [final_design_f.md](final_design_f.md), [odo_fix.md](odo_fix.md) 9.5)
+
+- Finding 1 (rows of F): `ff_table.check_rerun` stops a table whose re-run file does not cover every answered
+  query with the stored count and lead; a missing re-run file raises. All rows and tables of `data/work/demos/final_f`
+  made again with it (car, rt1, rtacc): every row passes; only `kgl_ours_uf3` had the mix-up and it was made again at
+  13:20 (2,466 to 2,465 found). Road Trip tables per direction only (the "all" line is gone).
+- Finding 2 (no silent refusal): `map_statistics.decide_f` raises for a query that passes S and G without an object
+  count, and for a map without object statistics; `tail_model` raises for an empty sample (before: IndexError).
+  `ff_table` counts answers on a map without a map-only file in a class of their own (`no_statistic`), never as
+  removed by F. Default change in `src/`: errors where there were silent values; no stored number changes.
+- Findings 4-6 (one repair A): `lc.odo_prep` / `odo_align` / `odo_chain` with the settings of the 65 stored A files
+  (20 neighbours), used by `lc.odometry`, `xs.odometry_at`, `farm_run.odometry`, `rt_night.py odo` and `odo.py`.
+  Default change: `lc.odometry`, `xs.odometry_at`, `farm_run.odometry` with repair A now use 20 neighbours (before:
+  10); no `rel_a.*` file of these three existed, so no stored file changes. `lc.ref_times` without fall-back (loaders
+  state `ref_times`); `boreas_ref_times` checks stamps and pairing; `lc.time_ratio_count` (no limit added);
+  `odo.py --n` writes its own name. `adopt_chain.sh` not edited: it was running (two pending drives).
+- Finding 3 (explicit odometry): `--odo stored|A` (`lc.select_odo`, `lc.odo_path`) in lc.py, xs.py, ff.py and the
+  same-data baselines (same_data_cloud.py, run_unilgl.py, run_mc.py, run_segmap.py, baselines_same/same.py,
+  runtime/chain.py); rows carry `odo`. Default change: `lc.odometry` / `xs.odometry_at` without `repair` raise unless
+  an odometry was chosen. Stored baseline rows of the car sets all used the stored odometry (odo_fix.md 9.5).
+- Finding 12 (F in the methods): `map_null.decide_rows` / `rule_frame` decide with F for the map files of modes f3*;
+  `farm_run.tails(third=True)` / `decide3`, `rt.eval_row` writes O, F; `rt_night.py acc` with `RT_NIGHT_RULE=three`
+  (default; raises on map statistics without object counts, `two` gives the stored rule). Same decisions as the
+  final_f tables on 233,588 car rows and 100,368 Road Trip accumulated rows (0 differ).
+- Finding 11: tests/test_third_test.py (the six surviving mutants are killed; checked by mutation), `c3_obj` in
+  tests/test_lmrules.py. Incident: the mutation check left a stale bytecode file of map_statistics (LEVEL_F 4.5)
+  from 13:39 to 13:55; removed; no row of this work was made in that window.
+- Findings 7, 8, 10 (documents): map_null.md section 17 (fixed third threshold, no independence, what F removes on
+  data not used for the choice), final_design_f.md section 7, erratum in odo_fix.md 4.1 (NCLT scan times).

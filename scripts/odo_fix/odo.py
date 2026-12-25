@@ -33,6 +33,8 @@ NIGHT = next(p for p in (ROOT / 'scripts' / 'boreas', Path('/home/leonard/git/el
              if (p / 'rt_night.py').exists())   # rt_night.py on devel, else the old boreas-night worktree
 sys.path.insert(0, str(NIGHT))
 import rt_night as N  # noqa: E402
+sys.path.insert(0, str(ROOT / 'scripts' / 'lidar_benchmarks'))
+import lc as L  # noqa: E402  (one implementation of the GICP step, the guess scaling and the reference times)
 
 STORED = getattr(N, 'odo_file_stored', N.odo_file)    # odometry of the first chains (guess = previous step)
 
@@ -45,26 +47,18 @@ Z_CUT = float(os.environ.get('ODO_Z_CUT', '-1.0'))     # m in the scan frame: G 
 
 
 def ref_times(D):
-    """Reference time of every scan of the drive (s): the paired camera stamp (Sequence.deskewed_scan)."""
-    S = D.S
-    idx = np.searchsorted(S.lidar.stamps, D.stamps)
-    return S.camera.stamps[S.pairing[idx]] * 1e-6
+    """Reference time of every scan of the drive (s): the paired camera stamp (lc.boreas_ref_times)."""
+    return L.boreas_ref_times(D.S, D.stamps)
 
 
 def scale(T, k):
-    """Motion T scaled by k (rotation vector and translation times k)."""
-    from scipy.spatial.transform import Rotation
-    out = np.eye(4)
-    out[:3, :3] = Rotation.from_rotvec(Rotation.from_matrix(T[:3, :3]).as_rotvec() * k).as_matrix()
-    out[:3, 3] = T[:3, 3] * k
-    return out
+    """Motion T scaled by k (lc.scale_motion)."""
+    return L.scale_motion(T, k)
 
 
 def gicp(tgt, src, tree, init):
-    import small_gicp
-    r = small_gicp.align(tgt, src, tree, init, registration_type='GICP', max_correspondence_distance=MAXC,
-                         num_threads=THREADS, max_iterations=ITERS)
-    return np.asarray(r.T_target_source), r
+    """One GICP step with the settings of repair A (lc.odo_align)."""
+    return L.odo_align((tgt, tree), (src, None), init, THREADS, repair=True, full=True)
 
 
 def weak(r):
@@ -137,9 +131,9 @@ def run(q, variants, n=None, start=0):
     prev = None
     for j in range(start, n):
         p = D.scan(None, j).astype(np.float64)
-        cloud, tree = small_gicp.preprocess_points(p, DS, num_neighbors=20, num_threads=THREADS)
+        cloud, tree = L.odo_prep(p, THREADS)
         if any(c.G for c in chains):
-            cg, tg = small_gicp.preprocess_points(p[p[:, 2] > Z_CUT], DS, num_neighbors=20, num_threads=THREADS)
+            cg, tg = L.odo_prep(p[p[:, 2] > Z_CUT], THREADS)
         else:
             cg = tg = None
         if prev is not None:
@@ -154,11 +148,14 @@ def run(q, variants, n=None, start=0):
         prev, prevg = cloud, cg
         if j % 1000 == 0:
             print(q, j, f'{time.perf_counter() - t0:.0f} s', flush=True)
+    # a part of a drive (--n, --start) never takes the name of the full file (review finding 5): own name, and the
+    # adoption chain gives a .DONE marker only to rel_<drive>.npy
+    tag = '' if (n == D.n() and not start) else f'_n{n}' + (f'_s{start}' if start else '')
     for c in chains:
         d = OUT / c.name
         d.mkdir(parents=True, exist_ok=True)
-        np.save(d / f'rel_{q}.npy', c.rel)
-        np.save(d / f'log_{q}.npy', c.log)
+        np.save(d / f'rel_{q}{tag}.npy', c.rel)
+        np.save(d / f'log_{q}{tag}.npy', c.log)
     (OUT / 'runs.jsonl').open('a').write(json.dumps(dict(drive=q, scans=n, variants=[c.name for c in chains],
                                                          s=time.perf_counter() - t0, threads=THREADS,
                                                          B_DIFF=B_DIFF, C_RATIO=C_RATIO)) + '\n')

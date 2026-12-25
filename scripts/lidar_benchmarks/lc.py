@@ -211,7 +211,7 @@ def run_table(a, D, root):
 def _row(a, mseq, frame, r, wall, **extra):
     T = r.pop('T', None)
     cand = r.pop('cand', None) or []
-    return dict(method=a.method, data=a.data, seq=a.seq, map=mseq, kind=a.kind, rule=a.rule, frame=frame,
+    return dict(method=a.method, data=a.data, seq=a.seq, map=mseq, kind=a.kind, rule=a.rule, frame=frame, odo=_ODO['name'],
                 est=None if T is None else [float(v) for v in np.asarray(T).ravel()], cand=[int(c) for c in cand[:N_CAND]],
                 wall_s=wall, **extra, **r)
 
@@ -260,45 +260,149 @@ class StepGuess:
 
 
 def ref_times(D, seq):
-    """Reference time of every scan of ``seq`` (s): ``D.ref_times`` if the loader has it, else ``D.times``."""
-    f = getattr(D, 'ref_times', None) or getattr(D, 'times', None)
+    """Reference time of every scan of ``seq`` (s): ``D.ref_times(seq)``. No fall-back to another time
+    (docs/proof/design_changes_review.md finding 6): a loader states its reference time itself. KITTI, MulRan and
+    NCLT (data.py): the scan time (``ref_times = times``; the points are not moved). Boreas: ``boreas_ref_times``."""
+    f = getattr(D, 'ref_times', None)
     if f is None:
-        raise ValueError(f'{type(D).__name__} has no scan times; pass times=None for the old guess')
+        raise ValueError(f'{type(D).__name__} states no reference time (method ref_times); repair A needs it')
     return np.asarray(f(seq), np.float64)
 
 
 def boreas_ref_times(S, lidar_stamps):
     """Boreas: reference time (s) of the scans with these LiDAR stamps = the stamp of the paired camera image, to
-    which Sequence.deskewed_scan moves the points."""
-    idx = np.searchsorted(S.lidar.stamps, np.asarray(lidar_stamps))
-    return S.camera.stamps[S.pairing[idx]] * 1e-6
+    which Sequence.deskewed_scan moves the points. The camera stamps are read from applanix/camera_poses.csv (only
+    its stamp column, equal to the image file names; no pose). Raises for a stamp that is not in the LiDAR table or
+    has no paired image."""
+    st = np.asarray(lidar_stamps)
+    idx = np.searchsorted(S.lidar.stamps, st)
+    ok = (idx < len(S.lidar.stamps)) & (S.lidar.stamps[np.minimum(idx, len(S.lidar.stamps) - 1)] == st)
+    if not ok.all():
+        raise ValueError(f'boreas_ref_times: {int((~ok).sum())} stamps not in the LiDAR table')
+    pr = np.asarray(S.pairing)[idx]
+    if (pr < 0).any():
+        raise ValueError(f'boreas_ref_times: {int((pr < 0).sum())} scans without a paired image')
+    return S.camera.stamps[pr] * 1e-6
+
+
+# ---- the scan-to-scan GICP odometry: one implementation for every caller -----------------------------------------
+# Repair A (frozen 2026-12-24, data/work/demos/odo_fix/choice.json) is defined by the 65 stored A files of the Road
+# Trip (scripts/odo_fix/odo.py, rt_night.py odo): each scan preprocessed once (0.25 m voxels, covariances from 20
+# neighbours), GICP with at most 1.0 m correspondences and 30 iterations, guess = StepGuess on the reference times.
+# The odometry before 2026-12-25 (repair=False, files rel.*) used the array call of small_gicp (10 neighbours) and
+# the previous step as guess; kept so that the stored files can be reproduced (docs/proof/design_changes_review.md
+# finding 4).
+ODO_DS, ODO_NEIGHBORS, ODO_MAXC, ODO_ITERS = 0.25, 20, 1.0, 30
+
+
+def odo_prep(p, threads=4, repair=True):
+    """One scan for the odometry: (cloud, tree) of small_gicp (repair A), or (points, None) for the old array call."""
+    import small_gicp
+    p = np.asarray(p, np.float64)
+    if not repair:
+        return p, None
+    return small_gicp.preprocess_points(p, ODO_DS, num_neighbors=ODO_NEIGHBORS, num_threads=threads)
+
+
+def odo_align(cur, prev, guess, threads=4, repair=True, full=False):
+    """T_{cur <- prev} by GICP from ``guess``; cur, prev from odo_prep. full: also the small_gicp result."""
+    import small_gicp
+    if repair:
+        r = small_gicp.align(cur[0], prev[0], cur[1], guess, registration_type='GICP',
+                             max_correspondence_distance=ODO_MAXC, num_threads=threads, max_iterations=ODO_ITERS)
+    else:
+        r = small_gicp.align(cur[0], prev[0], guess, registration_type='GICP', downsampling_resolution=ODO_DS,
+                             max_correspondence_distance=ODO_MAXC, num_threads=threads, max_iterations=ODO_ITERS)
+    T = np.asarray(r.T_target_source)
+    return (T, r) if full else T
+
+
+def odo_chain(scan, js, rel, times=None, threads=4, repair=True, resume=False, on_step=None):
+    """Scan-to-scan odometry rel[j] = T_{j <- j-1} for every j of ``js`` (ascending); ``scan(j)``: points of scan j.
+    The guess restarts at identity where ``js`` has a gap. ``resume``: the guess state is taken from rel[1 : js[0]]
+    (a chain continued from a checkpoint). ``on_step(j)`` after each step (checkpoints). times: reference times of
+    all scans (repair A); None with repair=False. Returns rel."""
+    g = StepGuess(times if repair else None)
+    prev_j, prev = -2, None
+    for j in js:
+        j = int(j)
+        if prev_j != j - 1:
+            prev = odo_prep(scan(j - 1), threads, repair)
+            g.reset()
+            if resume and prev_j == -2:
+                for k in range(1, j):
+                    g.update(k, rel[k])
+        cur = odo_prep(scan(j), threads, repair)
+        rel[j] = odo_align(cur, prev, g.guess(j), threads, repair)
+        g.update(j, rel[j])
+        prev, prev_j = cur, j
+        if on_step is not None:
+            on_step(j)
+    return rel
+
+
+# The odometry that the accumulated rows of ours and the "same data in" baselines read (review finding 3): chosen
+# explicitly per run (command-line --odo stored|A, lc.select_odo), written into each row; never a default.
+_ODO = {'name': None}
+ODO_STEM = {'stored': 'rel', 'A': 'rel_a'}
+
+
+def select_odo(name):
+    """Choose the odometry of this run: 'stored' (files rel.*, before 2026-12-25) or 'A' (repair A, rel_a.*)."""
+    if name not in ODO_STEM:
+        raise ValueError(f'odometry must be chosen explicitly: --odo stored|A (got {name!r})')
+    _ODO['name'] = name
+
+
+def selected_odo():
+    if _ODO['name'] is None:
+        raise ValueError('no odometry chosen for this run: pass --odo stored|A (lc.select_odo)')
+    return _ODO['name']
+
+
+def odo_path(root, seq, kind):
+    """File of the chosen odometry: <root>/kf/<seq>/rel[_a].<kind> (kind 'npy': lc.odometry, 'npz': xs.odometry_at)."""
+    return Path(root) / 'kf' / seq / f'{ODO_STEM[selected_odo()]}.{kind}'
+
+
+def time_ratio_count(times, lo=1 / 3, hi=3.0):
+    """Steps of the guess whose time ratio (this step / last step with a time step above zero) is above ``hi`` or
+    below ``lo`` (docs/proof/design_changes_review.md finding 6; counted, no limit applied)."""
+    t = np.asarray(times, np.float64)
+    dt = np.diff(t)
+    last, n_hi, n_lo, n = None, 0, 0, 0
+    for d in dt:
+        if last is not None:
+            r = d / last
+            n += 1
+            n_hi += int(r > hi)
+            n_lo += int(r < lo)
+        if d > 1e-3:
+            last = d
+    return dict(steps=n, above=n_hi, below=n_lo)
 
 
 # ---- STD / BTC: key frames of 10 scans, GICP odometry, online runner --------------------------------------------
-def odometry(D, root, seq, threads=4, repair=True):
+def odometry(D, root, seq, threads=4, repair=None):
     """Scan-to-scan GICP odometry of the walk (no ground truth): rel[j] = T_{j <- j-1} (rel[0] = I). Initial guess:
     repair A on the reference times of the scans (StepGuess; file rel_a.npy); ``repair=False``: the previous step
-    (the odometry before 2026-12-25, file rel.npy)."""
+    (the odometry before 2026-12-25, file rel.npy). ``repair=None``: the odometry chosen for the run (select_odo;
+    raises when none was chosen)."""
+    if repair is None:
+        repair = selected_odo() == 'A'
     f = root / 'kf' / seq / ('rel_a.npy' if repair else 'rel.npy')
     if f.exists():
         return np.load(f)
-    import small_gicp
     f.parent.mkdir(parents=True, exist_ok=True)
     n = D.n(seq)
-    g = StepGuess(ref_times(D, seq) if repair else None)
+    t = ref_times(D, seq) if repair else None
     rel = np.tile(np.eye(4), (n, 1, 1))
-    prev = D.scan(seq, 0).astype(np.float64)
     t0 = time.perf_counter()
-    for j in range(1, n):
-        cur = D.scan(seq, j).astype(np.float64)
-        r = small_gicp.align(cur, prev, g.guess(j), registration_type='GICP', downsampling_resolution=0.25,
-                             max_correspondence_distance=1.0, num_threads=threads, max_iterations=30)
-        rel[j] = np.asarray(r.T_target_source)
-        g.update(j, rel[j])
-        prev = cur
+    odo_chain(lambda j: D.scan(seq, j), range(1, n), rel, t, threads, repair)
     np.save(f, rel)
-    (f.parent / ('odometry_a.json' if repair else 'odometry.json')).write_text(json.dumps(dict(scans=n, s=time.perf_counter() - t0, threads=threads,
-                                                             repair='A' if repair else None)))
+    (f.parent / ('odometry_a.json' if repair else 'odometry.json')).write_text(json.dumps(dict(
+        scans=n, s=time.perf_counter() - t0, threads=threads, repair='A' if repair else None,
+        time_ratio=time_ratio_count(t) if repair else None)))
     return rel
 
 
@@ -656,7 +760,10 @@ def main():
     ap.add_argument('--frontend', default='cuda', choices=['cpu', 'cuda'])
     ap.add_argument('--tag', default='')
     ap.add_argument('--sample', type=int, default=0, help='timing runs: this many evenly spread queries (off by default)')
+    ap.add_argument('--odo', choices=['stored', 'A'], default=None, help='odometry of the accumulated query (explicit)')
     a = ap.parse_args()
+    if a.odo:
+        select_odo(a.odo)
     D = Dm.dataset(a.data)
     root = out_root(a.data)
     name = a.method + ('' if a.method != 'ours' or a.frontend == 'cuda' else '_cpufe') + a.tag

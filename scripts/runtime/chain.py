@@ -176,10 +176,11 @@ def cmd_build(a):
 def odometry(s):
     q, D = SETS[s], dset(s)
     import lc as L
+    # one odometry for the whole chain, chosen explicitly (--odo stored|A; review finding 3)
     if q['odo'] == 'lc':
-        return L.odometry(D, L.out_root(q['data']), q['qseq'])
+        return L.odometry(D, L.out_root(q['data']), q['qseq'], repair=L.selected_odo() == 'A')
     import xs
-    z = np.load(xs.out_root(q['data']) / 'kf' / q['qseq'] / 'rel.npz')    # stored GICP odometry (no ground truth)
+    z = np.load(L.odo_path(xs.out_root(q['data']), q['qseq'], 'npz'))    # GICP odometry (no ground truth)
     return z['rel']
 
 
@@ -615,10 +616,14 @@ def main():
     ap.add_argument('--n', type=int, default=0)
     ap.add_argument('--reps', type=int, default=0)
     ap.add_argument('--acc', action='store_true')
+    ap.add_argument('--odo', choices=['stored', 'A'], default=None, help='odometry of the accumulated query (explicit)')
     ap.add_argument('--tag', default='')
     ap.add_argument('--runs', default='', help='same: two run names of the set, comma separated')
     ap.add_argument('--opts', default='', help=f'ours: options of the chain, comma separated ({", ".join(OPTS)})')
     a = ap.parse_args()
+    if a.odo:
+        import lc as L
+        L.select_odo(a.odo)
     globals()[f'cmd_{a.cmd}'](a)
 
 

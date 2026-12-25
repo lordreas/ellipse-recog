@@ -41,36 +41,29 @@ def kf_root(data: str) -> Path:
     return Dm.OUT / f'{data}_kf'
 
 
-def odometry_at(D, root, seq, need, threads=4, repair=True):
+def odometry_at(D, root, seq, need, threads=4, repair=None):
     """rel[j] = T_{j <- j-1} by scan-to-scan GICP for every j in ``need`` (others identity); cached. Initial guess:
     repair A on the reference times of the scans (lc.StepGuess, file rel_a.npz); ``repair=False``: the previous step
-    (the odometry before 2026-12-25, file rel.npz). The guess restarts at identity where ``need`` has a gap."""
+    (the odometry before 2026-12-25, file rel.npz); ``repair=None``: the odometry chosen for the run (lc.select_odo;
+    raises when none was chosen). The guess restarts at identity where ``need`` has a gap."""
+    if repair is None:
+        repair = L.selected_odo() == 'A'
     f = root / 'kf' / seq / ('rel_a.npz' if repair else 'rel.npz')
     if f.exists():
         z = np.load(f)
         if np.isin(need, z['done']).all():
             return z['rel']
-    import small_gicp
     f.parent.mkdir(parents=True, exist_ok=True)
     n = D.n(seq)
-    g = L.StepGuess(L.ref_times(D, seq) if repair else None)
+    t = L.ref_times(D, seq) if repair else None
     rel = np.tile(np.eye(4), (n, 1, 1))
     need = np.unique(need[(need >= 1) & (need < n)])
     t0 = time.perf_counter()
-    prev_j, prev = -2, None
-    for j in need:
-        if prev_j != j - 1:
-            prev = D.scan(seq, j - 1).astype(np.float64)
-            g.reset()
-        cur = D.scan(seq, j).astype(np.float64)
-        r = small_gicp.align(cur, prev, g.guess(j), registration_type='GICP', downsampling_resolution=0.25,
-                             max_correspondence_distance=1.0, num_threads=threads, max_iterations=30)
-        rel[j] = np.asarray(r.T_target_source)
-        g.update(j, rel[j])
-        prev, prev_j = cur, j
+    L.odo_chain(lambda j: D.scan(seq, j), need, rel, t, threads, repair)      # one implementation (lc.odo_chain)
     np.savez(f, rel=rel, done=need)
-    (f.parent / ('odometry_a.json' if repair else 'odometry.json')).write_text(json.dumps(dict(pairs=int(len(need)), s=time.perf_counter() - t0,
-                                                             threads=threads, repair='A' if repair else None)))
+    (f.parent / ('odometry_a.json' if repair else 'odometry.json')).write_text(json.dumps(dict(
+        pairs=int(len(need)), s=time.perf_counter() - t0, threads=threads, repair='A' if repair else None,
+        time_ratio=L.time_ratio_count(t) if repair else None)))
     return rel
 
 
@@ -104,7 +97,7 @@ def kf_clouds_at(D, root, seq, frames, ds=0.25):
 
 class Row:
     def __init__(self, a, qseq, mdata, mseq, kind):
-        self.base = dict(method=a.method, data=a.data, seq=qseq, map_data=mdata, map=mseq, kind=kind)
+        self.base = dict(method=a.method, data=a.data, seq=qseq, map_data=mdata, map=mseq, kind=kind, odo=L._ODO['name'])
 
     def __call__(self, frame, r, wall, **extra):
         T = r.pop('T', None)
@@ -292,7 +285,11 @@ def main():
     ap.add_argument('--qstride', type=int, default=1, help='every n-th query (control queries of another place '
                     'against --map; use with --tag)')
     ap.add_argument('--sample', type=int, default=0, help='timing runs: this many evenly spread queries per sequence')
-    run(ap.parse_args())
+    ap.add_argument('--odo', choices=['stored', 'A'], default=None, help='odometry of the accumulated query (explicit)')
+    a = ap.parse_args()
+    if a.odo:
+        L.select_odo(a.odo)
+    run(a)
 
 
 if __name__ == '__main__':

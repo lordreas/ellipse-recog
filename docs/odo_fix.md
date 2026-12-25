@@ -93,6 +93,14 @@ KITTI 09 (regular scan times; 157 windows): 0 bad windows with the stored guess 
 4,000 scans, 384 windows): 134 bad windows with both (A equals the stored guess where the scan times are regular;
 the NCLT failure has another cause, not studied here).
 
+Erratum (2026-12-25, design_changes_review.md finding 10): the reason given here and in
+`data/work/demos/odo_fix/choice.json` ("regular scan times: A equals the stored guess") is false for NCLT. Its scan
+times are not regular: 2012-05-26 has 34 steps of 400 ms among steps of 200 ms (ratio of consecutive steps 0.50-2.00);
+2012-08-20 has 3 gaps above 1 s. The count 134 to 134 of 384 is right (`odo_fix/car_check.jsonl`), so A does not change
+the bad windows of this sample, but not because the guesses are equal. 35 % bad windows on NCLT with either guess is a
+result of its own. choice.json is frozen and not edited. The comparisons "stored against A" also change the
+neighbours (10 to 20; section 9.5).
+
 Choice: **A alone**. B and C add nothing on top of A or make it worse; G gives nothing.
 
 ### 4.1 Variant A on the development routes
@@ -300,6 +308,50 @@ that import `rt_night.py` take it from `scripts/boreas/`, else from the old work
 - Not changed: `scripts/outram_protocol/run.py` (own copy that reuses stored steps), `scripts/runtime/chain.py` and
   `scripts/jetson/` (read the stored `rel.npz`).
 - Unit test: `tests/test_odo_guess.py` (scaling, 200 ms and zero time steps, reset, old guess).
+
+### 9.5 One implementation of repair A (2026-12-25, review finding 4)
+
+- The review (docs/proof/design_changes_review.md finding 4) found two numerical forms under the name "repair A":
+  the 65 stored Road Trip A files (`odo.py`, `rt_night.py odo`: each scan preprocessed once, covariances from 20
+  neighbours) and `lc.odometry`, `xs.odometry_at`, `farm_run.odometry` (array call of small_gicp: 10 neighbours);
+  up to 3.9 mm per step apart on 300 scans.
+- Now one implementation, `lc.odo_prep`, `lc.odo_align`, `lc.odo_chain` (constants `ODO_DS 0.25`,
+  `ODO_NEIGHBORS 20`, `ODO_MAXC 1.0`, `ODO_ITERS 30`), used by all five callers (`odo.py` through `gicp`,
+  `odo_prep`, `scale`, `ref_times`). Repair A = the settings of the stored A files. `repair=False` keeps the array
+  call (10 neighbours, previous step) so that the stored files `rel.*` can be reproduced.
+- Test: `tests/test_odo_guess.py::test_odo_chain_reproduces_a_stored_a_file`: `lc.odo_chain` on the first 300 scans
+  of drive 2024-12-04-11-56 gives the stored A file (difference below 1e-9; skipped without the T9).
+- `lc.ref_times` has no fall-back any more (finding 6): a loader states its reference time (`ref_times`; KITTI,
+  MulRan, NCLT in `data.py`: the scan time). `boreas_ref_times` raises for a stamp outside the LiDAR table or
+  without a paired image. Its camera stamps come from `applanix/camera_poses.csv` (stamp column only, no pose).
+- Large time ratios: no limit on the ratio was added (it would be a new rule after the freeze). `lc.time_ratio_count`
+  counts the steps with a time ratio above 3 or below 1/3; every new odometry file of `lc.odometry` and
+  `xs.odometry_at` writes the count into its json (`time_ratio`).
+- `odo.py run --n N` / `--start S` writes `rel_<drive>_n<N>[_s<S>].npy`, never the name of the full file (finding 5).
+- The odometry is an explicit choice of each run (finding 3): `--odo stored|A` (`lc.select_odo`, `lc.odo_path`) in
+  `lc.py`, `xs.py`, `same_data_cloud.py` (through its callers), `run_unilgl.py`, `run_mc.py`, `run_segmap.py`,
+  `baselines_same/same.py`, `runtime/chain.py`; `scripts/final_f/ff.py` (`--odo` required). `lc.odometry` and
+  `xs.odometry_at` without `repair` take the chosen odometry and raise when none was chosen. Rows of ours (lc.py,
+  xs.py, ff.py) and of the baselines (`make_row`) carry the field `odo`; the meta files of the baselines also hold the
+  odometry path.
+- Stored baseline rows and their odometry: every stored "same data in" row of the car sets (UniLGL j10, SegMap j10,
+  MapClosures same, `baselines_same`, the run-time chain) read `rel.npy` / `rel.npz`, the stored odometry: no `rel_a`
+  file existed under `data/work/demos/lidar_benchmarks` before 2026-12-25 14:00. Road Trip: `mapclosures/rt_acc.py`
+  reads `rt_night.odo_file`, the A file since 2026-12-25 13:16 (rows written before used the stored odometry);
+  `scripts/boreas/rt_baselines_same/` (another session, not in git) chooses its file itself. No baseline was run again.
+
+What "stored against A" compares. The stored odometry used the array call (10 neighbours) and the previous step as
+guess; the A files use 20 neighbours and the scaled guess. So every comparison "stored against A" in sections 4-5
+changes two things. The review measured the split on the 5 drives that also have the variant `rerun` (20
+neighbours, old guess): steps that differ by more than 0.5 m
+
+| Drives | stored against A | stored against rerun (neighbours only) | rerun against A (guess only) |
+|---|---|---|---|
+| 5 drives with `rerun` | 381 | 57 | 339 |
+| short road drive | 276 | 6 | 273 |
+| city route drive 2024-12-10-12-38 | 24 | 17 | 7 |
+
+On the short road almost all of the change comes from the guess; on that city drive most of it from the neighbours.
 
 ### 9.4 Identity check on regular scan times
 

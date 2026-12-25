@@ -137,11 +137,11 @@ def odometry_file(task: str, data: str, seq: str) -> Path:
     KITTI (stage 1 and loop closure): kitti_lc/kf/<seq>/rel.npy (lc.odometry); MulRan loop closure:
     mulran_lc/kf/<seq>/rel.npy (lc.odometry); MulRan across sessions, Sejong, NCLT and every xs.py control run:
     <data>_xs/kf/<seq>/rel.npz (xs.odometry_at; frames in 'done')."""
-    if data == 'kitti':
-        return L.out_root('kitti') / 'kf' / seq / 'rel.npy'
+    if data == 'kitti':                    # the odometry chosen for the run (lc.select_odo; review finding 3)
+        return L.odo_path(L.out_root('kitti'), seq, 'npy')
     if task == 'mlc':
-        return L.out_root(data) / 'kf' / seq / 'rel.npy'
-    return X.out_root(data) / 'kf' / seq / 'rel.npz'
+        return L.odo_path(L.out_root(data), seq, 'npy')
+    return L.odo_path(X.out_root(data), seq, 'npz')
 
 
 @functools.lru_cache(maxsize=None)
@@ -288,6 +288,7 @@ def spec(a):
 
 
 def make_row(kindrow, a, D, mdata, mseq, frame, r, wall, n, ent, t_load):
+    r['odo'] = L._ODO['name'] if getattr(a, 'form', 'single') != 'single' else None     # odometry of the row
     T = r.pop('T', None)
     cand = [int(ent[c]) for c in (r.pop('cand', None) or [])]
     r['score'] = r.get(score_field(a))
@@ -826,6 +827,7 @@ def parser():
     ap = argparse.ArgumentParser()
     ap.add_argument('cmd', choices=['desc', 'run', 'merge', 'plan', 'time', 'check', 'size', 'sanity', 'odocheck'])
     ap.add_argument('--task', default='')
+    ap.add_argument('--odo', choices=['stored', 'A'], default=None, help='odometry of the window forms (explicit)')
     ap.add_argument('--data', default='kitti')
     ap.add_argument('--seq', default='')
     ap.add_argument('--kind', default='own')
@@ -852,6 +854,8 @@ def parser():
 
 def main():
     a = parser().parse_args()
+    if a.odo:
+        L.select_odo(a.odo)
     if a.cmd == 'run' and a.task == 'klc' and a.kind == 'own':
         a.kind = 'lc'
     {'desc': cmd_desc, 'run': cmd_run, 'merge': cmd_merge, 'plan': cmd_plan, 'time': cmd_time, 'check': cmd_check,

@@ -373,6 +373,7 @@ def _counts(rows, q):
 
 # ---- accumulation ------------------------------------------------------------------------------------------------
 ODO_VARIANT = os.environ.get('RT_NIGHT_ODO', 'A')              # A: repair A (default from 2026-12-25); stored
+RULE = os.environ.get('RT_NIGHT_RULE', 'three')   # 'three': S, G and F (final design); 'two': the stored rows' rule
 ODO_A = Path(os.environ.get('RT_NIGHT_ODO_A', '/media/leonard/T9/ellipse-recog/odo_fix/A'))
 
 
@@ -405,7 +406,6 @@ def cmd_odo(a):
         return
     if not disk_ok(1, f'odo {q}'):
         return
-    import small_gicp
     D = FullDrive(q)
     n = D.n() if not LIMIT else min(D.n(), 3 * LIMIT)
     f.parent.mkdir(parents=True, exist_ok=True)
@@ -416,28 +416,13 @@ def cmd_odo(a):
         if len(z['rel']) == n:
             rel, j0 = z['rel'], int(z['next'])
     t = L.boreas_ref_times(D.S, D.stamps[:n]) if rep else None
-    g = L.StepGuess(t)
-    for k in range(1, j0):                          # resume: the guess state at scan j0 - 1
-        g.update(k, rel[k])
-
-    def prep(j):
-        p = D.scan(None, j).astype(np.float64)
-        return small_gicp.preprocess_points(p, 0.25, num_neighbors=20, num_threads=ODO_THREADS) if rep else (p, None)
     t0 = time.perf_counter()
-    prev, _ = prep(j0 - 1)
-    for j in range(j0, n):
-        cur, tree = prep(j)
-        if rep:
-            r = small_gicp.align(cur, prev, tree, g.guess(j), registration_type='GICP',
-                                 max_correspondence_distance=1.0, num_threads=ODO_THREADS, max_iterations=30)
-        else:
-            r = small_gicp.align(cur, prev, g.guess(j), registration_type='GICP', downsampling_resolution=0.25,
-                                 max_correspondence_distance=1.0, num_threads=ODO_THREADS, max_iterations=30)
-        rel[j] = np.asarray(r.T_target_source)
-        g.update(j, rel[j])
-        prev = cur
+
+    def checkpoint(j):
         if j % 2000 == 0:
             np.savez(part, rel=rel, next=j + 1)
+    # one implementation (lc.odo_chain); resume: the guess state at scan j0 - 1 from rel[1 : j0]
+    L.odo_chain(lambda j: D.scan(None, j), range(j0, n), rel, t, ODO_THREADS, rep, resume=True, on_step=checkpoint)
     dt = time.perf_counter() - t0
     np.save(f, rel)
     part.unlink(missing_ok=True)
@@ -516,7 +501,8 @@ def cmd_acc(a):
     if not disk_ok(3, f'acc {a.route} {q}'):
         return
     t0 = time.perf_counter()
-    st = FR.tails([MN.file_rule(np.load(acc_stats_file(R)), window=True)])
+    # decision of the final design: three tests (F needs map statistics with the object count; raises without them)
+    st = FR.tails([MN.file_rule(np.load(acc_stats_file(R)), window=True)], third=RULE == 'three')
     if st['V'] < MIN_ACC and not LIMIT:
         log(f'SKIP acc {a.route} {q}: {st["V"]} map views < {MIN_ACC}')
         return

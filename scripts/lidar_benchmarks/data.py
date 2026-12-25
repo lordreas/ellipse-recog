@@ -52,6 +52,8 @@ class Kitti:
     def times(self, seq: str) -> np.ndarray:
         return np.loadtxt(self.K.ROOT / 'sequences' / seq / 'times.txt').reshape(-1)
 
+    ref_times = times          # reference time of a scan for repair A (lc.ref_times): the scan time, points not moved
+
 
 class Nclt:
     """NCLT (Carlevaris-Bianco et al., IJRR 2016). ``velodyne_sync/<utime>.bin``: 8 bytes per point (uint16 x, y, z as
@@ -136,6 +138,8 @@ class Nclt:
 
     def times(self, s: str) -> np.ndarray:
         return self.frames(s)['utime'] / 1e6
+
+    ref_times = times          # reference time of a scan for repair A (lc.ref_times): the scan time, points not moved
 
     @functools.lru_cache(maxsize=None)
     def sampled(self, s: str, step: float = 1.0) -> np.ndarray:
@@ -228,6 +232,8 @@ class Mulran:
 
     def times(self, s: str) -> np.ndarray:
         return self.frames(s)['stamp'] / 1e9
+
+    ref_times = times          # reference time of a scan for repair A (lc.ref_times): the scan time, points not moved
 
     @functools.lru_cache(maxsize=None)
     def sampled(self, s: str, step: float = 1.0) -> np.ndarray:
