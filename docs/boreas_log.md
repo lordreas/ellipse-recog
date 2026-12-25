@@ -2815,6 +2815,20 @@ Documents only; no code, no run, no stored row or table changed. Every changed b
 - Odometry: variant `ds0.5_it30_sk3c` chosen on the development sets (frozen in
   scripts/runtime_engine/odo_choice.json before the locked check); not yet wired into the producer of the rel files.
 
+## 2026-12-25 — run time of the query front-end (details in [runtime_frontend.md](runtime_frontend.md))
+
+- Branch `exp/runtime-frontend` (not on `devel`). Front-end only: `landmarks/objects_topview.py`,
+  `landmarks/frontend_cuda.py`, new `landmarks/topview_exact.py`. No change to `tuplehash`, the engine, the vote or
+  lookup kernels, the odometry, or any stored value (extractor kinds and values unchanged, so cache and engine keys
+  stay).
+- NCLT `objects_topview` runs its objects with `FrontendCuda` on the GPU; 3 x 3 peaks only above the threshold;
+  radius suppression always with the pair query; blur, Harris and peaks on the GPU with kernels that repeat the float
+  operations of the installed OpenCV (5.0.0.93, x86-64) bit for bit; self-check once per process, else the OpenCV
+  step on the host (option `host_corners`).
+- Landmarks bit-identical to `devel` on 600 scans (KITTI 13, NCLT 2012-05-26, MulRan Riverside03); regression of the
+  clean-up 1,382 rows, 0 differences. Front-end 1.5-1.7 ms per scan (was 4.3-4.7 ms; NCLT 35 ms); full query KITTI
+  9.2 to 6.6 ms, NCLT 44.1 to 8.6 ms, MulRan 9.4 to 7.1 ms (exclusive GPU lock, load 8-10 of 16).
+
 ## 2026-12-26 — evaluation documents of the night of 2026-12-25 (no change to `tuplehash` or the engine)
 
 - Checks with their own documents: hard out-of-map queries on the city route

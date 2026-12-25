@@ -30,6 +30,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common as C  # noqa: E402
 
 DEMOS = Path('/home/leonard/git/ellipse-recog/data/work/demos')
+# map mirror (symlinks only) and fresh work folder on a local disk: exFAT on the T9 holds no symlinks
+LOCAL = Path(os.environ.get('RTF_LOCAL', '/tmp/claude-1000/s/500933519742/scratchpad/rtf_local'))
 MAPS = {
     'kitti': (DEMOS / 'scale_lookup' / 'parts', 'ours_u_kitti', 'ours_u_kitti_own_k13'),
     'nclt': (DEMOS / 'mapsize' / 'parts', 'ours_u_nclt', 'ours_u_nclt_own_nclt0204'),
@@ -39,7 +41,7 @@ MAPS = {
 
 def mirror(name: str) -> Path:
     parts, grp, mname = MAPS[name]
-    out = C.T9 / 'mirror' / name
+    out = LOCAL / 'mirror' / name
     wd = out / grp / mname / 'map'
     wd.mkdir(parents=True, exist_ok=True)
     for f in (parts / grp / mname / 'map').iterdir():
@@ -67,7 +69,8 @@ def main():
     ap.add_argument('--reps', type=int, default=3)
     ap.add_argument('--n', type=int, default=C.N)
     a = ap.parse_args()
-    work = Path(tempfile.mkdtemp(prefix='work-', dir=C.T9))
+    LOCAL.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix='work-', dir=LOCAL))
     os.environ['WORK_ROOT'] = str(work)
     import cv2
     import lc as L
