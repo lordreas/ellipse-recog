@@ -8,10 +8,10 @@ per job.
 
 ## Result
 
-- **Engine and decision, same answers: 1.7-2.0 times faster.** Wall time per query after the front-end (median, 300
-  queries, exclusive GPU lock): single scan 4.85 -> 2.81 ms (KITTI 13, own map), 9.73 -> 5.17 ms (100 km joint map),
-  7.34 -> 3.81 ms (NCLT); accumulated query 10.79 -> 5.66, 25.02 -> 12.67, 20.13 -> 9.92 ms (night holds, processor
-  load 15-30, section 5.1). Repeated on the quieter morning machine: section 5.2.
+- **Engine and decision, same answers: 1.75-2.1 times faster.** Wall time per query after the front-end (median, 300
+  queries, exclusive GPU lock, morning holds, section 5.2): single scan 4.37 -> 2.50 ms (KITTI 13, own map), 8.90 ->
+  4.74 ms (100 km joint map), 6.80 -> 3.36 ms (NCLT); accumulated query 9.18 -> 5.07, 23.56 -> 11.72, 18.61 -> 8.93 ms.
+  The night holds (load 15-30, section 5.1) give the same ratios (1.7-2.0).
 - **Same answers.** Regression of the final design (`data/work/cleanup/regress.py`, code c236c30d against tag t5):
   1,382 rows (KITTI 422, NCLT 422, forest 538), **0 rows differ**, largest numeric difference 0. Beside it, all stored
   values of 300 queries x 3 sets x (single, accumulated) equal those of the unchanged engine (`same.py`: 0
@@ -87,10 +87,10 @@ matches with an O(n^2) loop per block, which dominates with the accumulated quer
 |---|---|---|---|---|
 | E1 | options `regroup_f32`, `fit_once`, `lm_counts`, `views_one_wait` on in `ours_uf_car`, `ours_uf_nclt`, `ours_ufo_car` (docs/runtime_cuda.md section 10; `lmrule_only` stays off, it drops log10_nfa / count_far) | configs/lidar_benchmarks/unified.toml | same.py 0 differences (before_opts, 4 runs) | wall k13j100 9.73 -> 7.42 (single), 25.02 -> 17.12 ms (acc); k13 4.85 -> 4.68, 10.79 -> 9.75 ms |
 | E1h | host: one memory-statistics call (11 instead of 111 us); stream test with the raw call (0.2 instead of 4 us per launch); lookup info filled on the GPU (no pageable copy, no wait); `lmrules.poses` without `np.c_` / `np.r_` (bit-identical, checked for n = 1, 5, 50) | methods/ours_gpu.py, gpu/kernels.py, gpu/kernels_tri.py, gpu/kernels_scale.py, gpu/lookup_inplace.py, core/lmrules.py | same.py; tests | about 0.3 ms per query on the host |
-| E2 | `pool_pick`: one pass over the pooled-pair table writes the kept pair of every (group, query object); `group_pool` and `group_solve3` read it instead of searching the table again | gpu/cuda/triples.cu, gpu/kernels_tri.py | same.py, regression | profiler k13 acc: group_pool 0.48 -> 0.13 ms, part of group_solve3 |
+| E2 | `pool_pick`: one pass over the pooled-pair table writes the kept pair of every (group, query object); `group_pool` and `group_solve3` read it instead of searching the table again | gpu/cuda/triples.cu, gpu/kernels_tri.py | same.py, regression | profiler k13 acc (shared GPU): group_pool 0.48 -> 0.13 ms; group_solve3 3.24 -> 0.91 ms together with E3 and the options |
 | E3 | `s2_choose` on one warp, top bins and keys first read into shared memory, conflict test spread over the lanes (`__any_sync`) | gpu/cuda/scale.cu, gpu/kernels_scale.py | same.py, regression | 0.26 -> 0.06 ms per query |
 | E4 | `s2_bins2` writes the two bin keys of every candidate (before the twin test); `s2_members_r` reads them instead of a second float64 fit | gpu/cuda/scale.cu, gpu/kernels_scale.py, gpu/backend_tri.py | same.py 0 differences (4 runs), regression | stage pool_pairs k13j100 acc 1.00 -> 0.09 ms; wall 14.29 -> 12.67 ms |
-| E5 | unique matches in O(n): the smallest packed key per map object in a scratch hash table per block (atomicCAS / atomicMin); a query object wins when its key is that minimum (keys are unique per query object, so the same winners); `lm_unique` with three atomicMin passes (distance bits, then index among the minimum distance) | gpu/cuda/triples.cu, gpu/kernels_tri.py, gpu/lmrule_kernels.py | same.py 0 differences (after1, 6 runs), regression | profiler k13 acc: group_solve3 3.24 -> 0.4 ms, shift_counts 0.65 -> 0.23, lm_unique 0.67 -> small |
+| E5 | unique matches in O(n): the smallest packed key per map object in a scratch hash table per block (atomicCAS / atomicMin); a query object wins when its key is that minimum (keys are unique per query object, so the same winners); `lm_unique` with three atomicMin passes (distance bits, then index among the minimum distance) | gpu/cuda/triples.cu, gpu/kernels_tri.py, gpu/lmrule_kernels.py | same.py 0 differences (after1, 6 runs), regression | not timed alone in a hold. Profiler, shared GPU: group_solve3 3.24 ms (k13 acc, before), 0.40 ms and shift_counts 0.23 ms (k13j100 acc, after E5); lm_unique no longer among the 30 largest kernels |
 
 The CUDA facts used were checked against the CUDA C++ Programming Guide (warp vote functions `__any_sync` /
 `__ballot_sync` with a full mask, `__syncwarp`; 64-bit `atomicMin` on unsigned long long; `atomicCAS` on int).
@@ -154,7 +154,49 @@ accumulated query (ms, median / 90 %; before -> after)
 
 ### 5.2 Morning holds
 
-@@IDLE@@
+Before: hold 07:40-07:43 (load average 4.7 at the start, 19.9 at the end: other agents' jobs and my causal odometry
+evaluation started during it). After: hold 07:59-08:01 (load 21.5 at the start; my 3-thread odometry timing ran
+in its first minute). The after hold ran under the higher load, so its gain is, if anything, understated. Same 300
+queries; both runs give the same answers as the night runs (same.py: 0 differences in all 12 runs). ms, median / 90 %
+value.
+
+single scan (ms, median / 90 %; before_idle -> after_idle)
+
+| stage | k13 before | k13 after | k13j100 before | k13j100 after | n0526 before | n0526 after |
+|---|---:|---:|---:|---:|---:|---:|
+| pool | 0.12 / 0.13 | 0.10 / 0.11 | 0.12 / 0.13 | 0.10 / 0.11 | 0.12 / 0.27 | 0.10 / 0.11 |
+| desc | 0.02 / 0.02 | 0.02 / 0.02 | 0.02 / 0.02 | 0.02 / 0.02 | 0.02 / 0.02 | 0.02 / 0.02 |
+| lookup | 0.48 / 0.55 | 0.46 / 0.52 | 1.31 / 2.02 | 1.28 / 2.01 | 0.72 / 0.92 | 0.66 / 0.78 |
+| fit_vote | 0.42 / 0.59 | 0.32 / 0.42 | 1.28 / 1.58 | 0.85 / 1.02 | 0.97 / 1.41 | 0.59 / 0.84 |
+| vote | 0.43 / 0.48 | 0.23 / 0.26 | 0.61 / 0.64 | 0.40 / 0.42 | 0.52 / 0.57 | 0.32 / 0.35 |
+| pool_pairs | 0.07 / 0.12 | 0.02 / 0.03 | 0.34 / 0.43 | 0.05 / 0.05 | 0.22 / 0.33 | 0.03 / 0.05 |
+| pooled_fit | 0.46 / 0.50 | 0.13 / 0.15 | 0.43 / 0.48 | 0.08 / 0.15 | 0.43 / 0.46 | 0.08 / 0.10 |
+| regroup | 0.37 / 0.83 | 0.13 / 0.24 | 2.59 / 3.23 | 0.61 / 0.76 | 1.69 / 2.59 | 0.40 / 0.60 |
+| group | 0.60 / 0.65 | 0.21 / 0.26 | 0.61 / 0.68 | 0.22 / 0.26 | 0.54 / 0.61 | 0.18 / 0.22 |
+| transfer | 0.05 / 0.06 | 0.04 / 0.05 | 0.06 / 0.07 | 0.05 / 0.06 | 0.05 / 0.06 | 0.04 / 0.04 |
+| **engine (batch)** | 3.08 / 3.83 | 1.68 / 1.97 | 7.39 / 9.17 | 3.69 / 4.73 | 5.42 / 6.96 | 2.44 / 3.04 |
+| vote_decide | 0.27 / 0.36 | 0.21 / 0.29 | 0.31 / 0.39 | 0.25 / 0.31 | 0.28 / 0.57 | 0.21 / 0.26 |
+| lmrule | 0.69 / 0.81 | 0.36 / 0.44 | 0.88 / 1.00 | 0.56 / 0.64 | 0.77 / 0.95 | 0.47 / 0.53 |
+| **wall** | 4.37 / 5.11 | 2.50 / 2.78 | 8.90 / 10.58 | 4.74 / 5.73 | 6.80 / 8.57 | 3.36 / 3.97 |
+
+accumulated query (ms, median / 90 %; before_idle -> after_idle)
+
+| stage | k13 before | k13 after | k13j100 before | k13j100 after | n0526 before | n0526 after |
+|---|---:|---:|---:|---:|---:|---:|
+| pool | 0.51 / 0.53 | 0.40 / 0.41 | 0.55 / 0.70 | 0.41 / 0.45 | 0.56 / 0.65 | 0.40 / 0.42 |
+| desc | 0.03 / 0.03 | 0.03 / 0.03 | 0.03 / 0.03 | 0.03 / 0.03 | 0.03 / 0.03 | 0.03 / 0.03 |
+| lookup | 1.70 / 1.87 | 1.67 / 1.83 | 3.83 / 5.62 | 3.79 / 5.61 | 2.33 / 2.50 | 2.28 / 2.46 |
+| fit_vote | 0.68 / 1.14 | 0.48 / 0.76 | 4.07 / 4.12 | 2.76 / 2.79 | 3.46 / 4.07 | 2.29 / 2.73 |
+| vote | 0.47 / 0.51 | 0.26 / 0.30 | 0.68 / 0.70 | 0.48 / 0.49 | 0.65 / 0.69 | 0.42 / 0.44 |
+| pool_pairs | 0.15 / 0.27 | 0.03 / 0.04 | 1.01 / 1.01 | 0.09 / 0.09 | 0.88 / 0.99 | 0.09 / 0.09 |
+| pooled_fit | 0.48 / 0.51 | 0.13 / 0.15 | 0.47 / 0.50 | 0.13 / 0.15 | 0.45 / 0.48 | 0.10 / 0.13 |
+| regroup | 1.00 / 2.18 | 0.27 / 0.55 | 8.08 / 8.42 | 1.83 / 1.91 | 6.97 / 8.41 | 1.61 / 1.94 |
+| group | 1.05 / 1.33 | 0.31 / 0.35 | 1.13 / 1.50 | 0.39 / 0.48 | 0.82 / 0.96 | 0.29 / 0.35 |
+| transfer | 0.10 / 0.12 | 0.09 / 0.11 | 0.13 / 0.19 | 0.10 / 0.12 | 0.09 / 0.12 | 0.07 / 0.08 |
+| **engine (batch)** | 6.22 / 8.10 | 3.70 / 4.41 | 20.01 / 21.87 | 10.03 / 11.80 | 16.36 / 18.49 | 7.62 / 8.49 |
+| vote_decide | 0.83 / 1.14 | 0.34 / 0.43 | 1.03 / 1.36 | 0.47 / 0.56 | 0.60 / 0.80 | 0.32 / 0.42 |
+| lmrule | 1.43 / 1.85 | 0.48 / 0.61 | 1.72 / 2.16 | 0.69 / 0.79 | 1.15 / 1.43 | 0.52 / 0.65 |
+| **wall** | 9.18 / 10.73 | 5.07 / 5.71 | 23.56 / 25.56 | 11.72 / 13.51 | 18.61 / 20.91 | 8.93 / 9.79 |
 
 ## 6. Odometry of the accumulated query
 
@@ -210,7 +252,18 @@ windows.
 
 ### 6.3 Time at 3 threads
 
-@@ODOTIME@@
+`scripts/runtime_engine/odo_time.sh`: each variant alone, 3 threads, first 1,000 scans of the development drive
+2024-12-04-14-34, 2026-12-25 07:58-08:00 (load average 22 of 16 threads from other agents' jobs; both variants
+under the same load). Time per scan of the drive (preprocessing and registration; reading the scan file is not
+counted, the robot receives every scan anyway).
+
+| variant | preprocessing ms | registration ms | odometry ms per scan | bad windows (93 windows) |
+|---|---:|---:|---:|---:|
+| ds0.25_it30 (repair A) | 28.0 | 17.8 | 45.9 | 5 |
+| ds0.5_it30_sk3c (chosen) | 5.2 | 3.5 | 8.7 | 3 |
+
+5.3 times cheaper at 3 threads. On the quiet machine of the first probe (01:10, 200 scans) repair A took 83 ms per
+scan; the ratio, not the absolute value, carries over.
 
 ### 6.4 Locked check: loop 2024-12-04
 
