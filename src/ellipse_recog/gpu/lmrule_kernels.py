@@ -211,7 +211,10 @@ class LmGrid:
         a3 = cp.empty_like(d3)
         uniq((npo,), (128,), (np.int32(n), j3, d3, a3))
         if count_radius is not None:                        # the test-2 counts only: npo numbers to the host
-            return dict(c3=cp.count_nonzero(a3 <= float(count_radius), axis=1).get())
+            hit = a3 <= float(count_radius)
+            # c3_obj: the same count over the query objects only (tag 0; third test F, docs/map_null.md 17)
+            return dict(c3=cp.count_nonzero(hit, axis=1).get(),
+                        c3_obj=cp.count_nonzero(hit & (td == 0)[None, :], axis=1).get())
         a2 = d2
         if two_d:                                           # the 2-D form needs its own one-to-one assignment
             a2 = cp.empty_like(d2)

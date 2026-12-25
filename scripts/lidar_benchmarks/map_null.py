@@ -52,7 +52,8 @@ SRC = OUT / 'src'    # map-only files of maps rebuilt here (test block maps, joi
 MODE = {'acc': False, 'name': ''}   # map-only files and caches: '' (U), 'acc' (section 11), 'final', 'final_acc'
 
 
-WINDOW_MODES = {'accw': 'acc', 'accuw': 'accu', 'final_accw': 'final_acc', 'accrw': 'accr', 'final_accrw': 'final_accr'}   # same files, window exclusion
+WINDOW_MODES = {'accw': 'acc', 'accuw': 'accu', 'final_accw': 'final_acc', 'accrw': 'accr', 'final_accrw': 'final_accr',
+                'f3_accrw': 'f3_accr'}   # same files, window exclusion
 
 
 def srcdir(name=None):
@@ -62,7 +63,7 @@ def srcdir(name=None):
 
 
 def set_mode(name):
-    MODE['name'], MODE['acc'] = name, name in ('acc', 'final_acc', 'accu', 'accr', 'final_accr')
+    MODE['name'], MODE['acc'] = name, name in ('acc', 'final_acc', 'accu', 'accr', 'final_accr', 'f3_accr')
     groups.cache_clear()
     _LCK.clear()
 
@@ -681,7 +682,8 @@ def run_views(m, wd, out, start=0, sel=None, tag='', accum=False, raw=None):
                 m.query_views = None
             if 'lm_score' in d:
                 sc, t = np.asarray(d['lm_score'], float), np.asarray(d['lm_t'], float).reshape(-1, 3)
-                rows.append(dict(view=j, n=len(x), pos=T[:3, 3].copy(), score=sc, t=t))
+                rows.append(dict(view=j, n=len(x), pos=T[:3, 3].copy(), score=sc, t=t,
+                                 obj=np.asarray(d.get('lm_obj', np.full(len(sc), np.nan)), float)))
             continue
         parts = [idx]
         if accum:                     # earlier views: objects and the 64 strongest corners; at most 2,000 landmarks
@@ -713,7 +715,8 @@ def run_views(m, wd, out, start=0, sel=None, tag='', accum=False, raw=None):
         if 'lm_score' not in d:
             continue
         sc, t = np.asarray(d['lm_score'], float), np.asarray(d['lm_t'], float).reshape(-1, 3)
-        rows.append(dict(view=j, n=len(allidx), pos=T[:3, 3].copy(), score=sc, t=t))
+        rows.append(dict(view=j, n=len(allidx), pos=T[:3, 3].copy(), score=sc, t=t,
+                         obj=np.asarray(d.get('lm_obj', np.full(len(sc), np.nan)), float)))
     dt = time.perf_counter() - t1
     k = 50
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -721,6 +724,9 @@ def run_views(m, wd, out, start=0, sel=None, tag='', accum=False, raw=None):
              n=np.array([r['n'] for r in rows], int), pos=np.array([r['pos'] for r in rows]).reshape(-1, 3),
              score=np.array([np.pad(r['score'], (0, k - len(r['score'])), constant_values=np.nan)
                              for r in rows]).reshape(-1, k),
+             # object-only count per hypothesis (third test F, docs/map_null.md section 17)
+             obj=np.array([np.pad(r['obj'], (0, k - len(r['obj'])), constant_values=np.nan)
+                           for r in rows]).reshape(-1, k),
              t=np.array([np.pad(r['t'], ((0, k - len(r['t'])), (0, 0)), constant_values=np.nan)
                          for r in rows]).reshape(-1, k, 3),
              kf=z['keyframes'][:, :3, 3])
@@ -746,7 +752,9 @@ FIXED_MAPS = {
 
 
 MODE_METHOD = {'': ('ours_u', False), 'acc': ('ours_u', True), 'final': ('ours_uf', False), 'final_acc': ('ours_uf', True),
-               'accu': ('ours_u', 'dedup'), 'accr': ('ours_u', 'raw'), 'final_accr': ('ours_uf', 'raw')}
+               'accu': ('ours_u', 'dedup'), 'accr': ('ours_u', 'raw'), 'final_accr': ('ours_uf', 'raw'),
+               # third test F (docs/map_null.md section 17): the same steps, map files with the object count (obj)
+               'f3': ('ours_uf', False), 'f3_accr': ('ours_uf', 'raw')}
 
 FIXED_SRC = {('nclt', 'lm_test2'): ('nclt', '2012-01-15'), ('nclt', 'control_kitti00_lm_test2'): ('kitti', '00'),
              ('mulran', 'ours_u_Riverside01'): ('mulran', 'Riverside01'), ('mulran', 'ours_u_DCC01'): ('mulran', 'DCC01'),

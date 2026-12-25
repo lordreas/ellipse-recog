@@ -176,6 +176,19 @@ def score_lookalike(dat: dict, ty: np.ndarray, o: dict, look: dict, cells=None) 
     return float(li[known].sum())
 
 
+def object_excess(data, ty: np.ndarray, k: int, radius: float) -> np.ndarray:
+    """Test 2 restricted to the query objects (type 0) per candidate: the number of query objects with an assigned map
+    landmark within ``radius`` at the candidate pose minus the mean of that number over its moved copies (``data`` as
+    in :func:`decide`, test 2). The object count o of the third test F (docs/map_null.md section 17); it reads the
+    same one-to-one assignment as the total count, so no extra GPU call."""
+    if isinstance(data, dict):
+        c = np.asarray(data['c3_obj'], float).reshape(k, -1)
+    else:
+        obj = np.asarray(ty) == 0
+        c = np.array([float(np.count_nonzero((dt['d3'] <= radius) & obj)) for dt in data]).reshape(k, -1)
+    return c[:, 0] - c[:, 1:].mean(1)
+
+
 def decide(o: dict, t: np.ndarray, data: list, ty: np.ndarray, logH: float, look: dict | None = None, cells=None):
     """(index into the candidates or None, margin, details). ``t`` (k, 3) candidate positions; ``data``: per pose
     (candidates, with test2 also the moved copies in the order of :func:`poses`) dict(d3, d2, n3, n2)."""

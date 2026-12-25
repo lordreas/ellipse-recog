@@ -24,6 +24,7 @@ SIGMA_MIN = 0.25             # floor of the tail scale (counts)
 MIN_VIEWS = 20               # a map with fewer views gives no answer (single scan)
 MIN_VIEWS_ACC = 100          # the same for the accumulated query (docs/map_null.md section 15)
 EPS = 1e-3                   # allowed false-answer rate, for the excess count and for the lead
+LEVEL_F = 3.7                # third test (adopted 2026-12-24, docs/map_null.md section 17): F >= LEVEL_F
 
 # window of the accumulated query and of the accumulated map views (lc.Accum; docs/unified_method.md section B):
 # one earlier view every WINDOW_STEP metres of path back to WINDOW_LENGTH, the WINDOW_CORNERS strongest corners of
@@ -51,9 +52,10 @@ def view_statistics(z, drop=EXCLUSION_RADIUS, top=CANDIDATES, window=False):
     the pick from the view, and the count of the best hypothesis within 2 m of the view (the view's own place).
     window: accumulated views; the place of a view is its whole window (the keyframe and its earlier views at 10-60 m
     of path), so the hypotheses within `drop` of any keyframe of the window are dropped."""
-    best, lead, dpick, selfc = [], [], [], []
+    best, lead, dpick, selfc, objp = [], [], [], [], []
     kfp = z['kf'] if window else None
-    for j, sc, t, p in zip(z['view'], z['score'], z['t'], z['pos']):
+    ob = z['obj'] if 'obj' in getattr(z, 'files', z) else np.full(np.shape(z['score']), np.nan)
+    for j, sc, t, p, oc in zip(z['view'], z['score'], z['t'], z['pos'], ob):
         d = np.hypot(*(t[:, :2] - p[:2]).T)
         if window:
             w = kfp[[int(j)] + window_keyframes(kfp, int(j))][:, :2]
@@ -64,15 +66,18 @@ def view_statistics(z, drop=EXCLUSION_RADIUS, top=CANDIDATES, window=False):
         own = fin & (d <= 2.0)
         selfc.append(sc[own].max() if own.any() else np.nan)
         ok = fin & (dw > drop)
-        s, tt, dd = sc[ok][:top], t[ok][:top], d[ok][:top]
+        s, tt, dd, oo = sc[ok][:top], t[ok][:top], d[ok][:top], oc[ok][:top]
         if not len(s):
-            best.append(np.nan), lead.append(np.nan), dpick.append(np.nan)
+            best.append(np.nan), lead.append(np.nan), dpick.append(np.nan), objp.append(np.nan)
             continue
         i = int(np.argmax(s))
         o = np.hypot(*(tt[:, :2] - tt[i, :2]).T) > OTHER_PLACE
         o[i] = False
         best.append(s[i]), lead.append(s[i] - (s[o].max() if o.any() else 0.0)), dpick.append(dd[i])
-    return dict(best=np.array(best), lead=np.array(lead), dpick=np.array(dpick), self=np.array(selfc))
+        objp.append(oo[i])
+    # obj: the object-only excess count of the view's wrong pick (third test F, section 17; NaN in files without it)
+    return dict(best=np.array(best), lead=np.array(lead), dpick=np.array(dpick), self=np.array(selfc),
+                obj=np.array(objp))
 
 
 def tail_model(smp, q=TAIL_QUANTILE):
@@ -106,7 +111,28 @@ def level(t, eps=EPS, kind='lomax'):
 
 
 def decide(s, g, tail_best, tail_lead, eps=EPS):
-    """S = -log10 P0(excess >= s), G = -log10 P0(lead >= g) and the answer (both probabilities at most eps)."""
+    """The two-test decision (the design until 2026-12-24; kept so that stored rows can be reproduced):
+    S = -log10 P0(excess >= s), G = -log10 P0(lead >= g) and the answer (both probabilities at most eps)."""
     S = -np.log10(tail_p(s, tail_best))
     G = -np.log10(tail_p(g, tail_lead))
     return S, G, (S >= -np.log10(eps)) & (G >= -np.log10(eps))
+
+
+def fisher(*L):
+    """Fisher combination of independent tests given as L_i = -log10 p_i. Two tests: q = p_1 p_2 and the combined
+    probability p = q (1 - ln q) (the chance that the product of two independent uniform p values is at most q);
+    returns -log10 p."""
+    x = np.sum(np.asarray(L, float), axis=0) * np.log(10)        # -ln q
+    return -np.log10(np.exp(-x) * (1 + x))
+
+
+def decide_f(s, g, o, tail_best, tail_lead, tail_obj, eps=EPS, level_f=LEVEL_F):
+    """The decision of the final design from 2026-12-24 (docs/map_null.md section 17): the two tests of ``decide``
+    and the third test F >= level_f, F = -log10[q (1 - ln q)], q = P_b(s) P_o(o): the Fisher combination of the count
+    evidence S and the object evidence O = -log10 P_o(o). P_o: the tail model of the map views' object-only count at
+    their wrong pick (``view_statistics(...)['obj']``), the same model as for the count. A NaN o (no object count) gives
+    O = 0. Returns S, G, O, F and the answer."""
+    S, G, ok = decide(s, g, tail_best, tail_lead, eps)
+    O = -np.log10(tail_p(np.where(np.isfinite(o), o, -np.inf), tail_obj))
+    F = fisher(S, O)
+    return S, G, O, F, ok & (F >= level_f)

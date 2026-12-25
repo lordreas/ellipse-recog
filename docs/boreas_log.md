@@ -2666,3 +2666,22 @@ Details, tables and commands: [scale_limits.md](scale_limits.md) section 10. Run
 - No distribution-free bound (Bates et al. Prop. 3) certifies 1e-3 for both tests on any map (needs 4,605 views).
 - Object count of the third test: light tail, but S and O correlate on car maps (Spearman up to 0.68): the Fisher
   level of F alone is optimistic (59 views with F >= 3 against 23.5 expected).
+
+## 2026-12-25 — third test F in the final design (details in [map_null.md](map_null.md) section 17, numbers in [final_design_f.md](final_design_f.md))
+
+- User decision of 2026-12-24: answer only if S >= 3, G >= 3 and F >= 3.7, F = -log10[q (1 - ln q)],
+  q = P_b(s) P_o(o) (Fisher combination of the count evidence and the object-only evidence; level fixed by the audit,
+  docs/fp_audit.md 6).
+- Engine change (no change of any answer of the two-test rule): `ours_gpu._decide_lm` also returns the object-only
+  excess count of every candidate (`debug['lm_obj']`, `lmrules.object_excess`; same one-to-one assignment, no extra
+  GPU call; `LmGrid.assign` counts-only path returns `c3_obj`). `tuplehash`, the vote and the CUDA kernels are not
+  touched.
+- `core/map_statistics.py`: `view_statistics` returns the object count of each view's wrong pick (`obj`), `fisher`,
+  `decide_f`, `LEVEL_F = 3.7`; `decide` (two tests) keeps its name for the stored rows. `map_null.run_views` stores
+  `obj` per hypothesis; new modes `f3` / `f3_accr` (new folders, stored files untouched). `lc.OursLC.query` writes
+  `lm_obj`.
+- Check: same F as the audit on all 84,760 development rows (largest difference 0.0), the same 16 of 16 development
+  false answers removed; engine `lm_obj` equal to the audit's object count on 5,631 NCLT queries and 3,549 views.
+- Runs: `scripts/final_f/` (map-only steps with the object count, the answered queries of every car test set again,
+  the Road Trip accumulated query with the A odometry); new rows `ours_uf3`, `ours_ufa3` in
+  `data/work/demos/final_f/rows/`.

@@ -27,3 +27,32 @@ def test_view_statistics_drops_the_own_place():
              score=np.array([[9.0, 5.0, 3.0]]), t=np.array([[[0.0, 0, 0], [40.0, 0, 0], [80.0, 0, 0]]]))
     r = M.view_statistics(z)
     assert r['best'].tolist() == [5.0] and r['lead'].tolist() == [2.0] and r['self'].tolist() == [9.0]
+
+
+def test_fisher_formula():
+    # two tests at p1 = 1e-2 and p2 = 1e-3: q = 1e-5, p = q (1 - ln q)
+    q = 1e-5
+    np.testing.assert_allclose(M.fisher(2.0, 3.0), -np.log10(q * (1 - np.log(q))), rtol=1e-12)
+    # one test alone at p (the other uninformative, p = 1): F < -log10 p (the product carries a penalty)
+    assert M.fisher(3.0, 0.0) < 3.0
+    np.testing.assert_allclose(M.fisher(0.0, 0.0), 0.0, atol=1e-12)
+
+
+def test_view_statistics_object_count_of_the_pick():
+    z = dict(view=np.array([0]), pos=np.zeros((1, 3)), kf=np.zeros((1, 3)),
+             score=np.array([[9.0, 5.0, 3.0]]), t=np.array([[[0.0, 0, 0], [40.0, 0, 0], [80.0, 0, 0]]]),
+             obj=np.array([[4.0, 1.5, 2.0]]))
+    assert M.view_statistics(z)['obj'].tolist() == [1.5]
+
+
+def test_third_test_refuses_a_corner_only_fit():
+    # S and G pass (3.0 and above), but almost no objects agree: F < 3.7 -> refused; with objects: answered
+    rng = np.random.default_rng(5)
+    t = M.tail_model(rng.gamma(4.0, 3.0, 3000))
+    to = M.tail_model(rng.gamma(2.0, 1.0, 3000))
+    s = M.level(t, 10 ** -3.2)
+    S, G, O, F, ans = M.decide_f(np.array([s, s]), np.array([s, s]), np.array([0.0, M.level(to, 1e-3)]), t, t, to)
+    assert (S >= 3).all() and (G >= 3).all()
+    assert F[0] < M.LEVEL_F and not ans[0]
+    assert F[1] >= M.LEVEL_F and ans[1]
+    assert M.decide(np.array([s]), np.array([s]), t, t)[2].tolist() == [True]    # the two-test rule answers

@@ -843,3 +843,66 @@ the direction of every map keyframe there); the shape of the matches (two lines
 along one direction leave the pose free to slide along the street; a spread test would flag it); the number of
 look-alikes in the list (several candidates on the same street within a few metres). None of these is part of the
 rule; the user decides.
+
+## 17. Third test F (adopted 2026-12-24)
+
+Decision of the user of 2026-12-24: the third test of the false-answer audit ([fp_audit.md](fp_audit.md) sections
+5.2, 6 and 7) is part of the final design. (Section 16 above was taken; this is the section the decision calls
+"section 16".) Nothing else changed: the engine, the map, the count check, the map-only step, S, G, their levels and
+the window of the accumulated query stay as in sections 13 and 15. Code: `src/ellipse_recog/core/map_statistics.py`
+(`decide_f`, `fisher`, `LEVEL_F`), `src/ellipse_recog/core/lmrules.py` (`object_excess`), engine output `lm_obj`
+(`src/ellipse_recog/methods/ours_gpu.py`). Numbers of the design with F: [final_design_f.md](final_design_f.md).
+
+**Terms.**
+
+- **Count s** (as before): for a hypothesis, the number of query landmarks with an assigned map landmark of the same
+  type within 0.3 m at the hypothesis pose (one-to-one assignment), minus the mean of that number over the 8 moved
+  copies of the pose (`test2`). The pick is the hypothesis with the largest s; the lead g is s of the pick minus the
+  largest s of a hypothesis more than 5 m away.
+- **Object count o**: the same number over the query objects only (landmark type 0: clusters above the ground, as an
+  ellipsoid centre), from the same assignment and the same 8 moved copies. It is taken at the pick. The engine gives
+  it for every candidate (`debug['lm_obj']`); it costs no extra GPU call (the count step already returns the
+  per-landmark distances; on the counts-only path `LmGrid.assign` returns `c3_obj`).
+- **Map-only step** (as before): every map view runs as a query against the map; hypotheses within 30 m of the view
+  (accumulated views: of any keyframe of the window) are dropped; on the first 5 remaining hypotheses the pick, its
+  count b and lead l. New: the object count of the view's pick, o_view. The map file now also holds `obj`, the
+  object count of each of the 50 stored hypotheses of each view (`map_null.run_views`).
+- **Tail model** (as before, `tail_model`, `tail_p`): u = 90 % value of the views' values, sigma = mean excess above
+  u (at least 0.25), m = number of views above u; P(x) = 0.1 (1 + (x - u) / (m sigma))^-m above u, the rank share
+  (1 + views at or above x) / (V + 1) below u.
+- **P_b(s)**: tail probability of the count s under the views' b. **P_l(g)**: of the lead g under the views' l.
+  **P_o(o)**: of the object count o under the views' o_view (same model). S = -log10 P_b(s), G = -log10 P_l(g),
+  O = -log10 P_o(o). A query without an object count (no pick) has O = 0.
+- **F**: Fisher combination of the count evidence and the object evidence: q = P_b(s) P_o(o),
+  **F = -log10[q (1 - ln q)]**. q (1 - ln q) is the chance that the product of two independent uniform p values is at
+  most q; F = 3 is a chance of 1e-3 that both tests are this strong at a wrong place.
+
+**Decision.** Answer only if **S >= 3, G >= 3 and F >= 3.7**. The first two tests are the frozen rule of sections
+13 and 15 (rate 1e-3 each); `decide` keeps this two-test decision under its old name, so that the stored rows can be
+reproduced; `decide_f` is the three-test decision.
+
+**Level 3.7 and where it comes from.** Fixed in the audit on development data only, before any locked count was read
+(`data/work/demos/fp_audit/choice.json`, 2026-12-23 12:51): the largest F of a development false answer that passes S
+and G is 3.41 (city route, 2024-12-03-13-13 scan 861), plus the frozen margin 0.3 of this document's margin policy.
+The level is fixed; it is not moved here.
+
+**Why.** On the city route the false answers of the two-test rule are lines of roadside corners that fit another
+road (1-11 object matches against 50-93 corner matches, O 0.01-0.71). The object count of a wrong place is nearly
+independent of the total count (Spearman -0.04 over the city-route map views), so an independent second landmark type
+must agree. A place with a very high count passes with few objects; a place with a moderate count needs some.
+
+**Stored per map.** Besides u, sigma, m of b and l (24 bytes): u, sigma, m of the views' object count o_view, 12 bytes
+more (36 bytes per map and row; single-scan and accumulated row each). The map-only step itself is unchanged except
+that it keeps o for every hypothesis.
+
+**Check against the audit** (`scripts/final_f/check_audit.py`, output `data/work/demos/final_f/check_audit.json`).
+On every development row of the audit (KITTI, MulRan loop closure and across sessions, NCLT, city route and short road,
+single scan and the accumulated samples; 84,760 rows) the functions of `src` give the same O and F as the audit's
+offline code: largest difference 0.0. They remove the same 16 of 16 development false answers (10 single scan, 6
+accumulated) at the same price (found lost: MulRan across sessions 139, NCLT 235, city route 11, short road 2; KITTI
+and MulRan loop closure 0). The engine's `lm_obj` equals the audit's object count (its hook on the same engine) on
+all 5,631 NCLT 2012-05-26 queries and on all 3,549 views of the NCLT map (largest difference 0.0;
+`data/work/demos/final_f/devcheck.json`).
+
+Tests: `tests/test_map_statistics.py` (Fisher formula; object count of the pick in the view statistics; a query that
+passes S and G and fails F, and is answered by the two-test rule).

@@ -1,3 +1,5 @@
+> Record of the two-test design (S >= 3 and G >= 3). The design with the third test F >= 3.7 (adopted 2026-12-24): [final_design_f.md](final_design_f.md).
+
 # Paper tables: ours against every baseline on the six car test sets (2026-12-23)
 
 All numbers come from the stored per-query rows of the final test runs; no method was run again. Code:

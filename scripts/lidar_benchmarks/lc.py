@@ -412,6 +412,7 @@ class OursLC:
                     lm_score=np.asarray(d['lm_score']).tolist() if 'lm_score' in d else None,
                     lm_pick=int(d['lm_pick']) if 'lm_pick' in d else None,
                     lm_margin=float(d['lm_margin']) if 'lm_margin' in d else None,
+                    lm_obj=np.asarray(d['lm_obj']).tolist() if 'lm_obj' in d else None,
                     t_desc=tm.get('frontend_s'), t_pose=tm.get('backend_s'),
                     timing={k: float(v) for k, v in tm.items() if np.isscalar(v)})
 

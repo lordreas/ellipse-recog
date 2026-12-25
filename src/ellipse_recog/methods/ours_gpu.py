@@ -648,6 +648,8 @@ class OursGpu(Ours):
         logH = LR.log_h(int(res['count'][order[0]]), len(x), float(chance_at(self.chance, res['t'][order[0]])), H)
         cells = LR.cell_keys(x, o['cells']) if o['cells'] else None
         i, M, det = LR.decide(o, t, data, qt, logH, self.look, cells)
+        if o['rule'] == 'test2':     # object-only excess count per candidate (third test F, docs/map_null.md 17)
+            det['obj'] = LR.object_excess(data, qt, len(order), o['radius']).tolist()
         return (None if i is None else int(order[i])), M, dict(det, lm_margin=M, lm_order=order.tolist(), lm_t=t)
 
     def localize_scans(self, uid: str, scans, T=None, R=None) -> Estimate:
@@ -814,6 +816,8 @@ class OursGpu(Ours):
             debug.update(lm_margin=np.array(lm_det['lm_margin']), lm_score=np.array(lm_det['score']),
                          lm_pick=np.array(lm_det['pick']), lm_order=np.array(lm_det['lm_order']),
                          lm_t=np.asarray(lm_det['lm_t']))
+            if 'obj' in lm_det:
+                debug['lm_obj'] = np.array(lm_det['obj'])
         if det:
             debug.update(chance_p=np.array(det['chance_p']), log10_nfa=np.array(det['log10_nfa']),
                          count_far=np.array(det['count_far']))
