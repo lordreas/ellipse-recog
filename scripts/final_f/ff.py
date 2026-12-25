@@ -65,11 +65,13 @@ def odometry_of(D, bench, data, seq, frames, odo):
     import lc as L
     import xs as X
     rep = {'A': True, 'stored': False}[odo]
+    th = int(os.environ.get('FF_ODO_THREADS', '1'))   # GICP threads (several sequences run in parallel)
     if bench in ('kgl', 'klc'):
-        return L.odometry(D, L.out_root('kitti'), seq, repair=rep)
+        return L.odometry(D, L.out_root('kitti'), seq, threads=th, repair=rep)
     if bench == 'mlc':
-        return L.odometry(D, L.out_root(data), seq, repair=rep)
-    return X.odometry_at(D, X.out_root(data), seq, L.Accum.need(D, seq, np.asarray(frames, int), D.n(seq)), repair=rep)
+        return L.odometry(D, L.out_root(data), seq, threads=th, repair=rep)
+    return X.odometry_at(D, X.out_root(data), seq, L.Accum.need(D, seq, np.asarray(frames, int), D.n(seq)), threads=th,
+                         repair=rep)
 
 
 def qname(bench, meth, odo, everything):
@@ -332,8 +334,7 @@ def cmd_odo(a):
     d = answered(a.bench, 'ours_ufa', True)
     data = DATA[a.bench]
     D = Dm.dataset(data)
-    seqs = sorted(d['seq'].astype(str).unique()) if a.bench not in ('klc', 'mlc') else [a.seq] if a.seq else \
-        sorted(d['seq'].astype(str).unique())
+    seqs = [a.seq] if a.seq else sorted(d['seq'].astype(str).unique())
     rep = {}
     for seq in seqs:
         t0 = time.perf_counter()
@@ -341,10 +342,9 @@ def cmd_odo(a):
         odometry_of(D, a.bench, data, seq, fr, a.odo)
         rep[seq] = dict(L.time_ratio_count(L.ref_times(D, seq)), s=time.perf_counter() - t0)
         print(a.bench, seq, json.dumps(rep[seq]), flush=True)
-    f = OUT / 'odo_ratio.json'
-    old = json.loads(f.read_text()) if f.exists() else {}
-    old.update({f'{a.bench}/{k}': v for k, v in rep.items()})
-    f.write_text(json.dumps(old, indent=1))
+    f = OUT / 'odo_ratio' / f'{a.bench}_{a.seq or "all"}.json'        # one file per process (parallel runs)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({f'{a.bench}/{k}': v for k, v in rep.items()}, indent=1))
 
 
 def main():
