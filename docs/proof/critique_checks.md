@@ -283,7 +283,8 @@ the bars apart).
 
 - At every eps and on every line the point rate is at or below eps. The largest ratio is the city route single scan
   at 1e-3: 9 of 10,066, 0.89 eps, upper end by places 2.4 eps. The accumulated city route is close as well: 0.6 eps
-  (stored odometry) and 0.5 eps (A) at 1e-3, 0.72 and 0.71 eps at 0.1, 0.64 and 0.70 eps at 0.03.
+  (stored odometry) and 0.5 eps (A) at 1e-3, 0.72 and 0.71 eps at 0.1, 0.65 and 0.70 eps at 0.03 (195 and
+  210 of 10,066; `data/work/demos/proof/critique/rate.json`).
 - The upper end by places is above eps on: the city route single scan at 3e-3 (1.2 eps) and 1e-3 (2.4 eps); the
   city route accumulated from 0.03 to 1e-3 (1.07-1.5 eps, both odometries); the hard car queries at 1e-3 (1.6 eps);
   the hard Road Trip queries at 1e-3 (1.1 eps); the joint development maps at 0.1 (1.2 eps). So "at or below eps" is
