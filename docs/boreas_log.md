@@ -2685,3 +2685,19 @@ Details, tables and commands: [scale_limits.md](scale_limits.md) section 10. Run
 - Runs: `scripts/final_f/` (map-only steps with the object count, the answered queries of every car test set again,
   the Road Trip accumulated query with the A odometry); new rows `ours_uf3`, `ours_ufa3` in
   `data/work/demos/final_f/rows/`.
+
+## 2026-12-25 — proof of the tail diagnostics and of the calibration table (details in [proof/tail_diagnostics_proof.md](proof/tail_diagnostics_proof.md))
+
+- Independent recomputation from the stored rows and views (`scripts/proof/tail_proof.py`; nothing imported from
+  `scripts/tail_diag`, `scripts/calibration` or `src/`; no query run, `src/` not changed). Every count of both
+  documents that was recomputed is reproduced; stored S and G with difference 0.
+- Refuted or weakened: (1) no map is certified by Bates et al. Proposition 3: it needs independent views, the tail
+  views of the count come in runs (extremal index, median 0.15); smallest V is 4,604, not 4,605. (2) The xi
+  intervals take independent excesses: with a block bootstrap of the views no count interval lies above 0 (NCLT
+  [-0.18, 0.50]). (3) NCLT above eps (2.3 eps on views, 2.0 eps on hard queries) is one 20 m stretch of road seen
+  by both samples; by places the hard-query interval is [0.16, 8.2] eps. (4) The intervals of calibration.md are
+  too narrow by 1.6 times at 1e-3 and by 5 times at 0.1 (design effect by places), not by 2-4 times at every eps:
+  city route at 1e-3 [0.22, 2.42] per 1,000. (5) The KS test of calibration.md experiment 5 used the p-value of a
+  known scale: the exponential is rejected on 25-27 % of the maps, not 6-10 %.
+- Corrected in place (marked "proof 2026-12-25"): tail_diagnostics.md with `scripts/tail_diag/doc_template.md`,
+  calibration.md. No change of the method, of `tuplehash` or of the engine.

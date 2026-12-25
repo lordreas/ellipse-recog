@@ -7,6 +7,7 @@ design changed, no new query and no new map-only run (processor only). Where a c
 anti-conservative, the maps and the size of the effect are given.
 
 Status: all checks of the brief run on the stored rows; the checks that need new runs are listed at the end.
+Proof: [proof/tail_diagnostics_proof.md](proof/tail_diagnostics_proof.md) (2026-12-25, independent recomputation); corrected lines are marked "proof 2026-12-25".
 Code: `scripts/tail_diag/diag.py` (`all`, then `tables`; `doc_template.md` and `make_doc.py` write this file).
 Work files (tables per map, json): `data/work/demos/tail_diag/` (not in git).
 
@@ -44,6 +45,12 @@ Work files (tables per map, json): `data/work/demos/tail_diag/` (not in git).
   the last block map of each loop-closure drive, Road Trip and joint maps (62). Block maps of one drive share views,
   so counts over all maps are not counts of independent maps.
 - **Intervals**: exact = Clopper-Pearson 95 %. Profile interval of xi: likelihood-ratio 95 % (chi^2_1).
+  Both take the values as independent. They are not (proof 2026-12-25): the views above u come in runs along the
+  drive (extremal index, median over the main maps: count 0.15, lead 0.61). A bootstrap of the views in blocks of
+  100 keyframes gives xi intervals 1.6 times wider for the count (median; up to 2.9) and 1.1 times for the lead.
+  With it no count interval of a main map lies above 0 (NCLT [-0.18, 0.50], loop 2025-08-06 [-0.69, 0.84]) and the
+  lead interval lies above 0 on the freeway map and on 4 accumulated maps (KAIST01-03, NCLT) only. The counts
+  "interval above 0" and "interval below 0" in this document are counts with the profile interval.
 
 ## Summary
 
@@ -57,11 +64,11 @@ Claim under test: "the set rate eps bounds the measured false-answer rate down t
 | 1d GPD shape xi with profile interval (pasche2026extreme) | count: interval above 0 on 11 of 495 car test maps, 1 of 7 Road Trip (loop 2025-08-06, xi 0.65 [0.49, 0.84]); median xi -0.21. lead: interval above 0 on 76 of 494 car test maps, 169 of 489 accumulated, 3 of 7 Road Trip; median 0.01. GPD/fit at theta above 1 on 230 of 494 car test lead maps (above 2 on 55) | weakens for the lead and for named maps |
 | 1e In-sample rate of the views (direct) | pooled over main maps: count alone 0.15-1.32 eps, lead alone 1.18-1.77 eps, both 0.0-0.31 eps. NCLT map: count 3.1 eps, lead 2.9 eps, both 2.3 eps | joint rate supported on pooled maps; **anti-conservative on the NCLT map (factor 2-3)** |
 | 2 Tail start 80 / 90 / 95 % (scarrott2012review) | false answers on all out-of-map lines at 1e-3: 12 / 10 / 9 (single scan, 80,188 queries); hard queries 7 / 7 / 4 (17,000); found answers change by -9 % (Road Trip farm at 80 %) to +2.8 % (farm at 95 %) | supports (the false-answer rate hardly depends on the start) |
-| 3a Rank p-value, Prop. 3 uniform bound (bates2023testing) | a distribution-free bound at confidence 0.9 can certify 1e-3 only with V >= 4,605 views and none above theta; it certifies the count level on 3 maps (Sejong 0.51e-3, Road Trip loop 2025-07-18 0.78e-3, farm 1.10e-3 is just above) and the lead level on none | weakens: no distribution-free guarantee at 1e-3 on any map for both tests |
+| 3a Rank p-value, Prop. 3 uniform bound (bates2023testing) | a distribution-free bound at confidence 0.9 can certify 1e-3 only with V >= 4,604 independent views and none above theta (k = V / 2; 2,302 with k = V). The bound is below 1e-3 for the count on 2 maps (Sejong 0.51e-3, Road Trip loop 2025-07-18 0.78e-3; farm 1.10e-3 is just above) and for the lead on none; the views are not independent, so no map is certified (proof 2026-12-25) | weakens: no distribution-free guarantee at 1e-3 on any map |
 | 3b Spread of the realised rate per map (bates2023testing Prop. 1, johnston2025bayesian) | with exact exponential excesses the realised rate of the Lomax level has mean eps for every m; 5-95 % range 0.4-2.0 eps at m = 95, 0.5-1.6 eps at m = 200, 0.8-1.2 eps at m = 1,900; P(realised > 2 eps) 5 % at m = 95, 10-13 % at m = 20-30. Measured per map: no map's exact lower bound at 1e-3 lies above eps (0 of 333) | supports as an average over maps; per map not controlled |
 | 4 Smallest m, tail size against map size (scheirer2011meta) | m = 0.1 V by construction (Spearman 1.00). Smallest m: 2 (car test block map, V 21), 3 (development), 10 (accumulated, minimum 100 views), 79 (Road Trip). 21 car test and 22 development block maps have m < 10 | neutral: the tail grows with the map; small maps rely on the predictive form |
-| 5 Views against out-of-map queries (sier2027safevpr Eq. 1, barber2023conformal Th. 6) | same-city queries (city route) match the views above u (share 0.094 against 0.10; excess tests p 0.25-0.86); single tests pass 1.9 eps (count) and 1.5 eps (lead) at 1e-3; lead at the views' 99.9 % value 1.43 [0.85, 2.26] times the views. Other kinds of query lie below the views (control, farm, joint distractors: count 0-7 %, lead 1-13 % above u; mostly 0-0.4 times the views at the 99 % value). Contamination bound eps / (1 - d_mix) = 1.4e-3 on the city route | weakens slightly for single tests on same-city queries; supports for queries of another kind |
-| 6 Effective multiplicity (moisan2004probabilistic, desolneux2000meaningful) | 80,188 out-of-map queries, 80.2 expected at eps, 10 measured: count alone 27 (0.34 eps), lead alone 24, both 10; P(lead passes given count passes) 0.37. Most lines are queries of another kind (rate 0 to 0.4 eps); the same-city line is at 1.9 eps per single test and 0.89 eps joint | explains the low count; the per-test rate is not below eps on the hard line |
+| 5 Views against out-of-map queries (sier2027safevpr Eq. 1, barber2023conformal Th. 6) | same-city queries (city route) match the views above u (share 0.094 against 0.10; excess tests p 0.25-0.86); single tests pass 1.9 eps (count) and 1.5 eps (lead) at 1e-3; lead at the views' 99.9 % value 1.43 [0.85, 2.26] times the views. Other kinds of query lie below the views (control, farm, joint distractors: count 0-7 %, lead 1-13 % above u; mostly 0-0.4 times the views at the 99 % value). Contamination value eps / (1 - d) = 1.4e-3 on the city route (not a bound, see section 5) | weakens slightly for single tests on same-city queries; supports for queries of another kind |
+| 6 Effective multiplicity (moisan2004probabilistic, desolneux2000meaningful) | 80,188 out-of-map rows (64,188 distinct scans: the joint lines run 5,000 scans against 3 or 5 map sizes; proof 2026-12-25), 80.2 expected at eps, 10 measured: count alone 27 (0.34 eps), lead alone 24, both 10; P(lead passes given count passes) 0.37. Most lines are queries of another kind (rate 0 to 0.4 eps); the same-city line is at 1.9 eps per single test and 0.89 eps joint | explains the low count; the per-test rate is not below eps on the hard line |
 | 7 Other items | FDR at most 0.4e-3 per set (short road opposite direction 1.6e-3, 1 of 630); lead removes 19 of 29 count-only false answers (single scan, car sets and city route); density weights move the level by up to 2.9 counts (loop 2025-08-06: +8.6); weights by landmark count change nothing (9 to 10); object count tail lighter than exponential but S and O correlate on car maps (Spearman up to 0.68), so the Fisher level of F is optimistic (views with F >= 3: 59 against 23.5 expected) | mixed (see 7) |
 
 Plain reading: **the count test is conservative on most maps and the lead test is mildly anti-conservative on many
@@ -71,6 +78,11 @@ dependent but not identical. One map is anti-conservative for the joint rule as 
 2.3 eps, hard queries 2.0 eps [0.55, 5.1]); MulRan KAIST03 (in-sample 1.3 eps, hard 4.4 eps [0.5, 15.9]) and Road
 Trip loop 2025-08-06 (count alone 7.4 eps in-sample, 5 eps on hard queries; joint 0.6 and 1.0 eps) are borderline.
 The guarantee is an average over maps, not per map, and it is not distribution-free.**
+
+Proof 2026-12-25 ([proof/tail_diagnostics_proof.md](proof/tail_diagnostics_proof.md)): the two NCLT numbers are one place. 7 of the 8 views are
+keyframes 3087-3096, a 20 m stretch of one road, and 3 of the 4 hard false answers have their truth within 1 m of
+the same stretch. Counted by places the hard-query interval is [0.16, 8.2] eps: NCLT above eps is a point value,
+not a shown fact. The 26 count passes of loop 2025-08-06 are one run of keyframes (982-1010).
 
 ## 1. Shape of the tail
 
@@ -113,7 +125,9 @@ Mean excess above the q value of the views (mean residual life) and threshold st
   heavier tail: NCLT (xi 0.23 [0.13, 0.36]; 11 views above theta against 3.5), Road Trip loop 2025-08-06 (xi 0.65
   [0.49, 0.84]; 26 against 3.5, the count alone 7.4 times its rate), MulRan KAIST03 (0.13), the city route (0.03;
   7 against 3.2).
-- Lead: close to exponential (median xi 0.01) but heavier on 30-50 % of the maps; the lead test alone passes 1.2 to
+- Lead: close to exponential (median xi 0.01) but heavier on about half of the maps by the point value (GPD / fit
+  above 1 on 45-47 %; xi interval above 0 on 15 % of the car test maps and 35 % of the accumulated maps; proof
+  2026-12-25); the lead test alone passes 1.2 to
   1.8 eps of the views when pooled, and 2-4 eps on single maps (MulRan KAIST01-02, NCLT, freeway 2.0, accumulated
   KAIST02 4.3). **The lead test alone is anti-conservative on these maps.**
 - Joint: both tests pass on 0.0-0.31 eps of the views when pooled. Per map the NCLT map is the one clear exception:
@@ -146,7 +160,7 @@ judged and are left out):
 **Reading.** The false answers barely move with the tail start (1e-3: 12 / 10 / 9 on 80,188 out-of-map queries,
 7 / 7 / 4 on 17,000 hard queries; accumulated 0 / 0 / 0). The start changes the level by up to 22 counts on maps
 with a light count tail (KITTI 00: 107 / 85 / 73), which costs found answers on some sets at 80 % (Sejong -7 %,
-Road Trip farm -9 %) and gains 0.1-2.8 % at 95 %, except NCLT (-2.2 % at 95 %, its tail is heavier). The 90 % start
+Road Trip farm -9 %) and gains 0.1-2.8 % at 95 % (single scan; accumulated Sejong +3.8 %; proof 2026-12-25), except NCLT (-2.2 % at 95 %, its tail is heavier). The 90 % start
 is not where the false answers come from.
 
 ## 3. Rank-based p-value, finite-sample bound, spread of the realised rate
@@ -172,9 +186,11 @@ Measured false rate per map (single scan; maps with at least 500 out-of-map quer
 @@T_MEAS@@
 
 **Reading.**
-- No map can be certified distribution-free at 1e-3 for both tests: b_1 = 4.61 / V needs V >= 4,605; the count level
-  is certified on Sejong (0.51e-3) and Road Trip loop 2025-07-18 (0.78e-3), the lead level nowhere (lowest 2.21e-3).
-  The rule's level 1e-3 rests on the tail model, not on ranks.
+- No map can be certified distribution-free at 1e-3: b_1 = 4.61 / V needs V >= 4,604 independent views (delta 0.1,
+  k = V / 2). The bound is below 1e-3 for the count on Sejong (0.51e-3) and Road Trip loop 2025-07-18 (0.78e-3) and
+  for the lead nowhere (lowest 2.25e-3 single scan, 2.21e-3 accumulated). Proposition 3 needs independent views; the
+  tail views of the count come in runs (extremal index 0.07 on Sejong, 0.15 on the loop), so these two are not
+  certificates either (proof 2026-12-25). The rule's level 1e-3 rests on the tail model, not on ranks.
 - The realised rate of the Lomax level varies between maps even if the model is right: 5-95 % range 0.4-2.0 eps at
   m = 95 (KITTI global localisation), 0.1-3.0 eps at m = 27 (KITTI 06). This is the price of small maps, on top of
   the shape effects of section 1.
@@ -224,8 +240,9 @@ landmark count enters, no score):
 **Reading.** On the one line where queries come from the same city as the map (city route, development area), views
 and queries agree above u in share and excess law (p 0.25-0.86). In the far tail the single tests pass more often
 on queries than on views (count 1.9 eps, lead 1.5 eps at 1e-3; lead 1.43 times at the 99.9 % value, interval
-[0.85, 2.26]). The tail contamination distance is 0.27-0.31 (bins of 9-94 queries; noisy), so Theorem 6 bounds the
-single-test rate by 1.4e-3, consistent with the measured 1.5-1.9e-3. Queries of another kind (another city, control,
+[0.85, 2.26]). The tail contamination distance is 0.27-0.31 (bins of 9-94 queries; noisy), which gives eps / (1 - d) = 1.4e-3.
+This is not a bound (proof 2026-12-25): d from bins is a lower bound of d_mix, the theorem is for rank p-values of
+independent data, and the measured 1.5-1.9e-3 lie above it. Queries of another kind (another city, control,
 farm on the freeway, distractor parts of joint maps) lie below the views (count 0-7 % above u, lead 1-13 %; at the
 views' 99 % value mostly 0-0.4 times the views; d_mix tail 0 on most): there the rule is conservative. Exception
 among them: KITTI loop-closure control queries on the 02 block map, lead 1.24 [0.46, 2.68] times at 99 % (6 queries). Two sets lie between: KITTI 02 queries outside the map (count 1.35 times the views at
@@ -260,7 +277,10 @@ passes at 1e-2 (block-bootstrap variance over drives / binomial variance).
 4. Dependence between queries does not change the expected count, only its spread: false answers come in places
    (city route: 94 count passes at 1e-2 in 21 places; design effect 6.5), so the effective number of independent
    out-of-map queries is several times smaller than n, and the intervals of calibration.md that treat scans as
-   independent are too narrow by a factor of about 2-4 (square root of the design effect).
+   independent are too narrow. Proof 2026-12-25: the 6.5 is for count passes at 1e-2 over drives. For the false
+   answers, with the design effect by places (sum of size^2 / sum of size), the factor on the city route is 1.6 at
+   1e-3 (design effect 2.6), 2.7 at 1e-2 (7.4) and 5.3 at 0.1 (28); per line: [proof/tail_diagnostics_proof.md](proof/tail_diagnostics_proof.md)
+   section 3.
 
 ## 7. Other items of ATTENTION section 7
 
@@ -306,9 +326,10 @@ wrong places:
 
 @@T_F@@
 
-S and O are positively correlated on the car maps (Spearman up to 0.68, 7 of 11 above 0.2; fp_audit.md measured
+S and O are positively correlated on the car maps (Spearman up to 0.68, 6 of 11 above 0.2 (proof 2026-12-25); fp_audit.md measured
 -0.04 on the city route). In-sample, F >= 3 passes 59 views against 23.5 expected (2.5 times; Sejong 23 against 9,
-DCC03 9 against 2): **the Fisher level of F alone is anti-conservative.** F is a third test after S and G, so this does
+DCC03 9 against 2; 16.6 expected when the object evidence is permuted between the views of a map, so 3.5 times,
+proof 2026-12-25): **the Fisher level of F alone is anti-conservative.** F is a third test after S and G, so this does
 not raise the false-answer rate of the rule; it means the level 3.7 is not a rate. On NCLT 7 of 3,549 views pass all
 three tests (2.0 eps): F does not repair the NCLT map.
 
@@ -318,9 +339,10 @@ three tests (2.0 eps): F does not repair the NCLT map.
   the same queries; not loaded here.
 - Pasche et al. interval construction (upper end of a confidence interval for the extrapolated quantile) as an
   alternative level: a design change, not a measurement; only its input (xi interval per map) is here.
-- Leave-one-view-out statistics (removing the own view and its 30 m neighbours from the fit before the in-sample
-  rate): needs the raw map-only files per view; the in-sample rates above include the view in its own fit (slightly
-  conservative for the views).
+- Leave-one-view-out statistics with the 30 m neighbours of the view removed as well: needs the raw map-only files
+  per view. With the own view alone left out (proof 2026-12-25) the pooled rates rise slightly: lead alone 1.33-1.85
+  eps (in-sample 1.18-1.77), both tests 0.00-0.31 eps (accumulated 0.13 against 0.10). The in-sample rates are
+  slightly too low, not conservative.
 - Hard queries with the third test F: needs the object count of the 17,000 hard queries (a GPU re-run of each query).
 - Tail checks of the accumulated Road Trip maps and of joint maps of the final engine: no stored map-only run.
 - Key and vote ablations, baselines, truth checks and run-time items of ATTENTION section 7: outside the decision

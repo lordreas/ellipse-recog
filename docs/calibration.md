@@ -67,8 +67,8 @@ False answers k (in brackets the distinct places) of n out-of-map queries, singl
 | Car control, MulRan across sessions | 815 | 4 (3) | 1 (1) | 0 | 0 | 0 | 0 | 0 |
 | Car control, NCLT | 2,799 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | Car control, MulRan Sejong | 2,146 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| Car outside the map, KITTI global loc. | 4,120 | 23 (8) | 3 (2) | 0 | 0 | 0 | 0 | 0 |
-| Car outside the map, KITTI loop closure | 12,164 | 307 (46) | 40 (22) | 6 (6) | 0 | 0 | 0 | 0 |
+| Car outside the map, KITTI global loc. | 4,120 | 23 (6) | 3 (2) | 0 | 0 | 0 | 0 | 0 |
+| Car outside the map, KITTI loop closure | 12,164 | 307 (45) | 40 (21) | 6 (6) | 0 | 0 | 0 | 0 |
 | Car outside the map, MulRan loop closure | 10,196 | 92 (29) | 23 (9) | 7 (3) | 1 (1) | 1 (1) | 0 | 0 |
 | Car outside the map, MulRan across sessions | 233 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | Car outside the map, NCLT | 203 | 10 (3) | 3 (3) | 0 | 0 | 0 | 0 | 0 |
@@ -78,6 +78,9 @@ False answers k (in brackets the distinct places) of n out-of-map queries, singl
 | Road Trip farm on the freeway map, > 200 m | 5,448 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | Joint maps, development | 6,000 | 185 (10) | 50 (12) | 13 (7) | 3 (3) | 0 | 0 | 0 |
 | Joint maps, test | 15,000 | 139 (12) | 35 (11) | 12 (9) | 3 (3) | 0 | 0 | 0 |
+
+(Proof 2026-12-25: the places of the two KITTI lines "outside the map" are corrected to 6, 45 and 21; before 8, 46
+and 22. The pooled row was right.)
 
 Measured rate per 1,000 with the exact interval and the interval by drive (the calibration figure; numbers in
 `figure_rows.json`):
@@ -238,6 +241,10 @@ Out-of-map rows that pass the count test alone / the lead test alone / both:
 | Joint maps, test | 15,000 | 275 / 615 / 139 | 20 / 26 / 12 | 4 / 6 / 3 | 1 / 2 / 0 |
 | Joint maps, development | 6,000 | 361 / 417 / 185 | 25 / 35 / 13 | 6 / 12 / 3 | 1 / 1 / 0 |
 
+Proof 2026-12-25: this table does not leave out the own rows with an answer within 15 m of the truth (experiment 1
+does). With that mask the car line has 432 at 0.1 and, at 1e-3, 6 / 6 / 1 (the seventh lead pass is KITTI 08 frame
+1898, a right answer 0.63 m from the truth).
+
 **What it shows.** The two tests are strongly dependent on out-of-map queries: on the city route about half of the
 rows that pass one test pass the other too (at 1e-3: 19 and 15 alone, 9 both; independence would give 0.03). The
 joint rate is therefore close to the rate of the stricter single test, not to its square: the set rate of the whole
@@ -291,7 +298,10 @@ False answers on the 10,066 city-route out-of-map queries at 1e-3 when the map s
 
 **What it shows.**
 
-- The fitted family is not rejected on 94% (count) and 90% (lead) of the maps. The count tail is mostly lighter than
+- The fitted family is not rejected on 94% (count) and 90% (lead) of the maps. (Proof 2026-12-25: too favourable. The
+  test takes the scale as known although it is fitted on the same excesses. With the 5% point for an estimated scale
+  the exponential is rejected on 27% (count) and 25% (lead) of the maps; runs of the views raise this number, so the
+  true share lies between. Most count rejections are tails lighter than exponential.) The count tail is mostly lighter than
   exponential (median xi -0.21): the fit is conservative for the count. The lead tail is close to exponential (median
   xi 0.02) and heavier on half of the maps: here the fit can be optimistic. The city route's lead (ratio 0.63 at the
   99% value) and the count of the loop of 2025-08-06 (xi 0.65, ratio 0.18) are the two clear cases of a tail heavier
@@ -414,6 +424,14 @@ the hard car queries (0.36-0.50). At the frozen eps = 1e-3: 0 of 16,758 control,
 10,066 city route, 0 of 21,000 joint, 6 of 12,000 hard car (exact upper bound 1.09e-3), 1 of 5,000 hard Road Trip.
 Pooled over all out-of-map lines without the city route (development area): 8 of 87,122 = 0.09e-3 (exact interval
 [0.04, 0.18] per 1,000); with it 17 of 97,188 = 0.17e-3 ([0.10, 0.28]).
+
+Proof 2026-12-25 ([proof/tail_diagnostics_proof.md](proof/tail_diagnostics_proof.md) section 3): the exact intervals take the scans as
+independent. False answers come in places. With the design effect by places (sum of size^2 / sum of size) the
+intervals per 1,000 are: city route at 1e-3 [0.22, 2.42] (exact [0.41, 1.70]); hard car queries [0.09, 1.58] (exact
+[0.18, 1.09]); 8 of 87,122: [0.03, 0.24]; 17 of 97,188: [0.07, 0.35]; city route at 0.1 [32, 81] (exact [48.5, 57.3]).
+The 21,000 joint rows are 5,000 scans at 3 or 5 map sizes: their upper bounds at 1e-3 are 1.23 (test) and 1.84
+(development) per 1,000, not 0.25 and 0.61. The point values do not change. The upper end is above eps on the city
+route (2.4 eps) and on the hard car queries (1.6 eps).
 
 **Where not, or not shown.**
 
