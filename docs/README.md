@@ -51,6 +51,7 @@ section 13 (final design and its test results).
 
 | File | Covers | State | Last | Headline |
 |---|---|---|---|---|
+| [runtime_engine.md](runtime_engine.md) | run time after the front-end: engine, decision and odometry of the accumulated query; changes with the same answers; odometry variants | current result | 2026-12-25 | engine and decision 1.7-2.0 times faster, regression 1,382 rows with 0 differences; odometry ds0.5_it30_sk3c 3.4-11 times cheaper with fewer bad windows |
 | [runtime_cuda.md](runtime_cuda.md) | front-end in CUDA kernels; full chain per query; final design at map size (11); accumulation with 8-bit descriptors (12) | current result | 2026-12-11 | single scan 6.6-7.5 ms per query, 1.9-2.5 times faster than BEVPlace++; 10.0-10.5 ms at 1,000 km (f32) |
 | [scale_lookup.md](scale_lookup.md) | time per query against map size; cap per lookup cell; quota table; 8-bit and 16-bit descriptors | current result | 2026-12-11 | 8-bit descriptors give the f32 answers and hold 1,000 km in 6.1 GB at 10.8 ms |
 | [scale_robust.md](scale_robust.md) | found answers against map size (own map, 100 km, 1,000 km) | current result | 2026-12-09 | NCLT n0526, single scan: 778 / 691 / 525 found, 0 wrong |

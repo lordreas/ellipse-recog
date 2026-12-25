@@ -2800,6 +2800,21 @@ Documents only; no code, no run, no stored row or table changed. Every changed b
   memory-mapped local descriptors, same answers on 30 checked queries).
 
 
+## 2026-12-25 — run time of the engine and of the odometry (branch exp/runtime-engine; details in [runtime_engine.md](runtime_engine.md))
+
+- Engine changes, all with the same answers (regression of the final design on c236c30d: 1,382 rows, 0 differences;
+  300 queries x 3 sets x single / accumulated equal to the unchanged engine): speed options `regroup_f32`,
+  `fit_once`, `lm_counts`, `views_one_wait` on in `ours_uf_car`, `ours_uf_nclt`, `ours_ufo_car` (E1); host fixes
+  (one memory-statistics call, raw stream test, no pageable copy in the lookup, `lmrules.poses`) (E1h); `pool_pick`:
+  the kept pooled pair per (group, query object) in one pass, read by `group_pool` and `group_solve3` (E2);
+  `s2_choose` on one warp (E3); `s2_members_r` reads the bin keys of the one fit of `s2_bins2` (E4); unique matches
+  in `group_solve3`, `shift_counts` and `lm_unique` in O(n) with a scratch hash table and atomicMin (E5). No value,
+  threshold or rule changed; `tuplehash` not touched.
+- Wall time per query after the front-end (median): single scan 4.85 -> 2.81 ms (k13), 9.73 -> 5.17 ms (100 km);
+  accumulated 10.79 -> 5.66 ms, 25.02 -> 12.67 ms.
+- Odometry: variant `ds0.5_it30_sk3c` chosen on the development sets (frozen in
+  scripts/runtime_engine/odo_choice.json before the locked check); not yet wired into the producer of the rel files.
+
 ## 2026-12-26 — evaluation documents of the night of 2026-12-25 (no change to `tuplehash` or the engine)
 
 - Checks with their own documents: hard out-of-map queries on the city route
