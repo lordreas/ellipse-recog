@@ -2652,3 +2652,17 @@ Details, tables and commands: [scale_limits.md](scale_limits.md) section 10. Run
 - Same change in `gpu/torch_ops.py` `ObjectGrid.counts` (count step of `gpu/backend.py` `Backend._run_torch`, the
   PyTorch path of the quad back-end; not used by the triple back-end of the final design): the grid entry has 40
   bits. Below 2^20 entries the answers do not change.
+
+## 2026-12-25 — tail diagnostics of the decision rule (details in [tail_diagnostics.md](tail_diagnostics.md))
+
+- Measurement only on stored rows and map views (no new query, no map-only run, nothing in `src/` changed); code
+  `scripts/tail_diag/`.
+- Count tail lighter than exponential on most maps (median GPD shape -0.21); lead tail about exponential, heavier on
+  30-50 % of the maps: the lead test alone passes 1.2-1.8 eps of the map views (in-sample, pooled), 1.76 eps of the
+  hard queries. Joint rule 0.0-0.31 eps in-sample pooled, 0.41 eps on hard queries, 0.12 eps on out-of-map queries.
+- Anti-conservative maps: NCLT (count shape 0.23 [0.13, 0.36]; both tests 2.3 eps in-sample, 2.0 eps on hard
+  queries); borderline MulRan KAIST03 and Road Trip loop 2025-08-06 (count alone 7.4 eps in-sample, joint 0.6 eps).
+- Tail start 80 / 90 / 95 %: false answers at 1e-3 12 / 10 / 9 (out-of-map) and 7 / 7 / 4 (hard).
+- No distribution-free bound (Bates et al. Prop. 3) certifies 1e-3 for both tests on any map (needs 4,605 views).
+- Object count of the third test: light tail, but S and O correlate on car maps (Spearman up to 0.68): the Fisher
+  level of F alone is optimistic (59 views with F >= 3 against 23.5 expected).
