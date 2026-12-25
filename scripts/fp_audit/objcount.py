@@ -28,7 +28,8 @@ sys.path.insert(0, str(HERE.parent / 'farm_check'))
 import rt as RT  # noqa: E402
 import fp_frames as F  # noqa: E402
 
-NIGHT = Path('/home/leonard/git/ellipse-recog/.claude/worktrees/boreas-night/scripts/boreas')
+NIGHT = next(p for p in (HERE.parents[1] / 'scripts' / 'boreas', Path('/home/leonard/git/ellipse-recog/.claude/worktrees/boreas-night/scripts/boreas'))
+             if (p / 'rt_night.py').exists())   # rt_night.py on devel, else the old boreas-night worktree
 OUT = F.OUT / 'obj'
 REC: dict = {}
 KEY2R = {'rt_glen_map': 'glen', 'rt_short_map': 'short', 'rt_farm_map': 'farm', 'rt_l0718_map': 'l0718',

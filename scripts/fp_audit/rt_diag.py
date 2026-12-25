@@ -25,7 +25,8 @@ sys.path.insert(0, str(HERE.parent / 'farm_check'))
 import rt as RT  # noqa: E402  (adds lidar_benchmarks and kitti_baselines to the path)
 import fp_frames as F  # noqa: E402
 
-NIGHT = Path('/home/leonard/git/ellipse-recog/.claude/worktrees/boreas-night/scripts/boreas')
+NIGHT = next(p for p in (HERE.parents[1] / 'scripts' / 'boreas', Path('/home/leonard/git/ellipse-recog/.claude/worktrees/boreas-night/scripts/boreas'))
+             if (p / 'rt_night.py').exists())   # rt_night.py on devel, else the old boreas-night worktree
 OUT = F.OUT / 'rt_diag'
 FIG = Path('/home/leonard/git/ellipse-recog/docs/figures/fp_audit')
 R_COUNT = 0.3          # radius of the count check (m)

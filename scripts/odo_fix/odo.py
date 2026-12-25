@@ -29,8 +29,12 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / '.claude' / 'worktrees' / 'boreas-night' / 'scripts' / 'boreas'))
+NIGHT = next(p for p in (ROOT / 'scripts' / 'boreas', Path('/home/leonard/git/ellipse-recog/.claude/worktrees/boreas-night/scripts/boreas'))
+             if (p / 'rt_night.py').exists())   # rt_night.py on devel, else the old boreas-night worktree
+sys.path.insert(0, str(NIGHT))
 import rt_night as N  # noqa: E402
+
+STORED = getattr(N, 'odo_file_stored', N.odo_file)    # odometry of the first chains (guess = previous step)
 
 OUT = Path(os.environ.get('ODO_FIX_OUT', '/media/leonard/T9/ellipse-recog/odo_fix'))
 THREADS = int(os.environ.get('ODO_THREADS', '3'))
@@ -125,7 +129,7 @@ def run(q, variants, n=None, start=0):
     t = ref_times(D)
     chains = [Chain(v, n) for v in variants if v != 'base']
     if start:                                   # probe of a stretch: the chain starts from the stored step
-        seed = np.load(N.odo_file(q))[start]
+        seed = np.load(STORED(q))[start]
         for c in chains:
             c.rel[start] = seed
             c.last = (seed, t[start] - t[start - 1])
@@ -163,7 +167,7 @@ def run(q, variants, n=None, start=0):
 
 def rel_of(variant, q):
     if variant == 'base':
-        return np.load(N.odo_file(q))
+        return np.load(STORED(q))
     return np.load(OUT / variant / f'rel_{q}.npy')
 
 

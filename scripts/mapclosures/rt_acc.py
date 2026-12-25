@@ -38,7 +38,9 @@ REPO = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 import rt_mc as RM  # noqa: E402  (sets the rtb environment and its patches)
 
-sys.path.insert(0, str(REPO / '.claude' / 'worktrees' / 'boreas-night' / 'scripts' / 'boreas'))
+NIGHT = next(p for p in (REPO / 'scripts' / 'boreas', Path('/home/leonard/git/ellipse-recog/.claude/worktrees/boreas-night/scripts/boreas'))
+             if (p / 'rt_night.py').exists())   # rt_night.py on devel, else the old boreas-night worktree
+sys.path.insert(0, str(NIGHT))
 import rt_night as N  # noqa: E402
 import numpy as np  # noqa: E402
 

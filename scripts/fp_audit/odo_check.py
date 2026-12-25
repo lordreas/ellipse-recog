@@ -18,7 +18,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import fp_frames as F  # noqa: E402
 
-sys.path.insert(0, str(HERE.parents[1] / '.claude' / 'worktrees' / 'boreas-night' / 'scripts' / 'boreas'))
+NIGHT = next(p for p in (HERE.parents[1] / 'scripts' / 'boreas', Path('/home/leonard/git/ellipse-recog/.claude/worktrees/boreas-night/scripts/boreas'))
+             if (p / 'rt_night.py').exists())   # rt_night.py on devel, else the old boreas-night worktree
+sys.path.insert(0, str(NIGHT))
 import rt_night as N  # noqa: E402
 
 STEP, LMAX = 10.0, 60.0          # Accum (scripts/lidar_benchmarks/lc.py), frozen
