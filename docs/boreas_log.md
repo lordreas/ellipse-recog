@@ -2685,6 +2685,11 @@ Details, tables and commands: [scale_limits.md](scale_limits.md) section 10. Run
 - Runs: `scripts/final_f/` (map-only steps with the object count, the answered queries of every car test set again,
   the Road Trip accumulated query with the A odometry); new rows `ours_uf3`, `ours_ufa3` in
   `data/work/demos/final_f/rows/`.
+- Result: test-row false answers of the car sets 2 to 1 (KITTI 08/913 removed, MulRan DCC03/2795 remains, F 3.73);
+  Road Trip single scan 11 to 0, accumulated with repair A 5 to 0 (all city route, out of the map); hard out-of-map
+  queries 7 to 6. Price: 0-0.45 % of the found answers, NCLT 2.3 % (single) and 1.3 % (accumulated). Road Trip loop
+  2025-08-06 accumulated on 4 of 6 drives (2 drives wait for the A odometry). Accumulated car rows with repair A:
+  not yet run. Run times of these rows are not clean (shared GPU).
 
 ## 2026-12-25 — proof of the tail diagnostics and of the calibration table (details in [proof/tail_diagnostics_proof.md](proof/tail_diagnostics_proof.md))
 

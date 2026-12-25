@@ -913,3 +913,8 @@ all 5,631 NCLT 2012-05-26 queries and on all 3,549 views of the NCLT map (larges
 
 Tests: `tests/test_map_statistics.py` (Fisher formula; object count of the pick in the view statistics; a query that
 passes S and G and fails F, and is answered by the two-test rule).
+
+The level of F is not a rate: count and object count are correlated at wrong places on the car maps, so F >= 3 is
+reached by 59 of 23,525 map views against 23.5 at the nominal level (about 3.5 times the count expected with
+independent tests; [proof/tail_diagnostics_proof.md](proof/tail_diagnostics_proof.md) statement 7a). The level 3.7
+was chosen on development data only. Numbers of the design with F on every set: [final_design_f.md](final_design_f.md).
