@@ -4,8 +4,8 @@ Question: what does the third test F (adopted by the user on 2026-12-24) change 
 answers remain?
 
 Status: car test sets (single scan and accumulated query, with controls), out-of-map and control lines of
-[calibration.md](calibration.md), Road Trip single scan and accumulated query with repair A: done. Not done: Road
-Trip loop 2025-08-06 accumulated on 2 of 6 drives (their A odometry was not ready), forests, the 1,000 km map, and the
+[calibration.md](calibration.md), Road Trip single scan and accumulated query with repair A (loop 2025-08-06: 6 of 6
+drives since 2026-12-26): done. Not done: forests, the 1,000 km map, and the
 accumulated car rows with repair A except KITTI (section 8: KITTI done, NCLT running, MulRan and Sejong not started). Stored rows of the two-test design are not overwritten: the new rows
 are `ours_uf3` and `ours_ufa3` in `data/work/demos/final_f/rows/`. [paper_tables.md](paper_tables.md) stays the
 record of the two-test design.
@@ -143,8 +143,10 @@ Per route and direction; never one total. Development routes marked "dev".
 
 **Accumulated query** (found / near / wrong / refused). Frozen design = stored row (stored odometry); then the A
 odometry with two tests (the effect of repair A alone) and with three tests (the effect of F on top). Loop 2025-08-06:
-4 of 6 drives (07-05, 07-41, 08-35, 10-48); drives 2025-08-06-11-32 and 2025-08-06-12-20 are **pending** (no A
-odometry when the runs were made); all three columns are on the same 4 drives.
+6 of 6 drives (2026-12-26: drives 2025-08-06-11-32 and 2025-08-06-12-20 added when their A odometry was complete,
+`scripts/final_f/chain_rt0806.sh`; the four earlier drives run again give their stored rows exactly, 0 of 6,338 rows
+differ in s, g, o, S, G, F or label). On 4 of 6 drives the row was same 5,581 / 729 / 0 / 3, 5,551 / 762 / 0 / 0,
+5,551 / 762 / 0 / 0 and opposite 21 / 4 / 0 / 0 in all three columns (25 queries).
 
 | Route | Direction | queries | frozen design | A odometry, two tests | A odometry + F | found lost to F |
 |---|---|---|---|---|---|---|
@@ -159,8 +161,8 @@ odometry when the runs were made); all three columns are on the same 4 drives.
 | freeway | same | 9,466 | 8,843 / 518 / 0 / 105 | 9,354 / 34 / 0 / 78 | 9,354 / 34 / 0 / 78 | 0 |
 | freeway | opposite | 9,430 | 3,631 / 23 / 0 / 5,776 | 3,943 / 4 / 0 / 5,483 | 3,941 / 4 / 0 / 5,485 | 2 |
 | loop 2025-07-18 | same | 11,189 | 9,290 / 1,516 / 0 / 383 | 9,348 / 1,506 / 0 / 335 | 9,348 / 1,506 / 0 / 335 | 0 |
-| loop 2025-08-06 (4 of 6 drives) | same | 6,313 | 5,581 / 729 / 0 / 3 | 5,551 / 762 / 0 / 0 | 5,551 / 762 / 0 / 0 | 0 |
-| loop 2025-08-06 (4 of 6 drives) | opposite | 25 | 21 / 4 / 0 / 0 | 21 / 4 / 0 / 0 | 21 / 4 / 0 / 0 | 0 |
+| loop 2025-08-06 | same | 9,510 | 8,338 / 1,156 / 0 / 16 | 8,302 / 1,201 / 0 / 7 | 8,302 / 1,201 / 0 / 7 | 0 |
+| loop 2025-08-06 | opposite | 48 | 44 / 4 / 0 / 0 | 44 / 4 / 0 / 0 | 44 / 4 / 0 / 0 | 0 |
 
 - Single scan: F removes all 10 false answers of the table (9 city route, out of the map: 8 same and 1 opposite
   direction; 1 short road, opposite direction), at the price of 13 found answers on the city route and the short road
@@ -170,9 +172,13 @@ odometry when the runs were made); all three columns are on the same 4 drives.
 - Accumulated: repair A removes the 2 false answers of loop 2024-12-04 (they become found) and most near answers
   (freeway 541 to 38, loop 2024-12-04 328 to 26, farm 70 to 28); it adds found answers (farm +932, freeway +823, loop
   2024-12-04 +409). With A, 5 false answers remain on the city route (all more than 580 m from the map); F removes all
-  5 at a price of 1 found answer. On the locked routes F costs 5 of about 47,000 found answers.
-- Loop 2025-08-06 with A: found 5,602 to 5,572 and near 733 to 766 on the 4 drives (repair A moves 30 answers from
-  found to near there; F changes nothing).
+  5 at a price of 1 found answer. On the locked routes F costs 5 of about 50,000 found answers (was "about 47,000"
+  with 4 of 6 drives of loop 2025-08-06).
+- Loop 2025-08-06 with A, 6 of 6 drives: found 8,382 to 8,346 and near 1,160 to 1,205 (repair A moves about 40
+  answers from found to near there, and 9 refused queries get an answer; F changes nothing). The two added drives,
+  same direction: 2025-08-06-11-32 1,155 / 424 / 0 / 5 (stored) to 1,151 / 430 / 0 / 3 (A, both rules), 2025-08-06-12-20
+  1,602 / 3 / 0 / 8 to 1,600 / 9 / 0 / 4; opposite 18 and 5 queries, all found in every column. Was (4 drives): found
+  5,602 to 5,572, near 733 to 766.
 
 ## 6. Every false answer that remains
 
@@ -221,7 +227,7 @@ Both counts hold; they differ only in the odometry of rows 13-18. The A odometry
   F removes 1 of 4. Its cost on these data, in found answers: single scan 0.04 % (KITTI global), 0.07 % (KITTI loop
   closure), 0.08 % (MulRan loop closure), 0.17 % (MulRan across sessions), 2.28 % (NCLT), 0.25 % (Sejong);
   accumulated 0.04 %, 0 %, 0.22 %, 0.45 %, 1.32 %, 0.11 % in the same order; locked Road Trip routes 5 of about
-  47,000 (accumulated) and 8 (single scan). (The car test sets of section 3 hold no development drive. The development
+  50,000 (accumulated; about 47,000 before the last 2 drives of loop 2025-08-06) and 8 (single scan). (The car test sets of section 3 hold no development drive. The development
   numbers come from the separate development drives of the audit (MulRan Riverside03 against Riverside01; NCLT
   2012-05-26 and 2012-08-20), single scan: MulRan across sessions 1,530 to 1,391, 9.1 %; NCLT 8,127 to 7,892,
   2.9 %. Corrected 2026-12-25, docs/proof/critique_checks.md check 1, "Counts that differ", and
@@ -283,7 +289,6 @@ global row (2,709 / 14 / 0 / 0). Run times of these rows will not be clean (othe
 
 ## 9. Not run
 
-- Road Trip loop 2025-08-06, accumulated: drives 2025-08-06-11-32 and 2025-08-06-12-20 (pending A odometry).
 - Road Trip farm on the freeway map, accumulated: not part of the stored rows.
 - Forests and the 1,000 km map with F.
 - Accumulated car rows with repair A (section 8): KITTI global localisation and loop closure done (loop-closure
