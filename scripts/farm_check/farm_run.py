@@ -77,22 +77,27 @@ class Stretch:
         return int(np.where(self.stamps == stamp)[0][0])
 
 
-def odometry(D):
-    f = OUT / 'odo' / f'rel_{D.key}.npy'
+def odometry(D, repair=True):
+    """Scan-to-scan GICP odometry of the stretch; initial guess: repair A on the reference times of the scans (paired
+    camera stamps; lc.StepGuess, file rel_a_<key>.npy); ``repair=False``: the previous step (before 2026-12-25)."""
+    f = OUT / 'odo' / (f'rel_a_{D.key}.npy' if repair else f'rel_{D.key}.npy')
     if f.exists():
         return np.load(f)
     import small_gicp
     f.parent.mkdir(parents=True, exist_ok=True)
+    g = L.StepGuess(L.boreas_ref_times(D.S, D.stamps) if repair else None)
     rel = np.tile(np.eye(4), (D.n(), 1, 1))
-    prev, init, t0 = D.scan(None, 0).astype(np.float64), np.eye(4), time.perf_counter()
+    prev, t0 = D.scan(None, 0).astype(np.float64), time.perf_counter()
     for j in range(1, D.n()):
         cur = D.scan(None, j).astype(np.float64)
-        r = small_gicp.align(cur, prev, init, registration_type='GICP', downsampling_resolution=0.25,
+        r = small_gicp.align(cur, prev, g.guess(j), registration_type='GICP', downsampling_resolution=0.25,
                              max_correspondence_distance=1.0, num_threads=4, max_iterations=30)
-        rel[j] = init = np.asarray(r.T_target_source)
+        rel[j] = np.asarray(r.T_target_source)
+        g.update(j, rel[j])
         prev = cur
     np.save(f, rel)
-    (f.parent / f'odo_{D.key}.json').write_text(json.dumps(dict(scans=D.n(), s=time.perf_counter() - t0)))
+    (f.parent / f'{f.stem.replace("rel", "odo", 1)}.json').write_text(
+        json.dumps(dict(scans=D.n(), s=time.perf_counter() - t0, repair='A' if repair else None)))
     return rel
 
 

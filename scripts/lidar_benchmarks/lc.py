@@ -216,28 +216,89 @@ def _row(a, mseq, frame, r, wall, **extra):
                 wall_s=wall, **extra, **r)
 
 
+# ---- initial guess of the scan-to-scan odometry (repair A, docs/odo_fix.md) --------------------------------------
+def scale_motion(T, k):
+    """Motion T scaled by k: rotation vector and translation times k. k == 1 returns T unchanged (bit for bit)."""
+    T = np.asarray(T, np.float64)
+    if k == 1.0:
+        return T.copy()
+    from scipy.spatial.transform import Rotation
+    out = np.eye(4)
+    out[:3, :3] = Rotation.from_rotvec(Rotation.from_matrix(T[:3, :3]).as_rotvec() * k).as_matrix()
+    out[:3, 3] = T[:3, 3] * k
+    return out
+
+
+class StepGuess:
+    """Initial guess of each GICP step of the scan-to-scan odometry. Repair A (docs/odo_fix.md section 4, frozen in
+    data/work/demos/odo_fix/choice.json): the last step with a time step above zero, scaled by the ratio of the
+    reference-time steps (this step / that step). ``times``: reference time of every scan in s (the time to which the
+    loader moves the scan points; sensor data, no ground truth). ``times=None``: the previous step as it is (the
+    guess before 2026-12-25). Call ``reset`` where the chain of scans is broken."""
+
+    def __init__(self, times=None):
+        self.t = None if times is None else np.asarray(times, np.float64)
+        self.last = None
+
+    def reset(self):
+        self.last = None
+
+    def guess(self, j):
+        if self.last is None:
+            return np.eye(4)
+        if self.t is None:
+            return self.last[0]
+        return scale_motion(self.last[0], (self.t[j] - self.t[j - 1]) / self.last[1])
+
+    def update(self, j, T):
+        if self.t is None:
+            self.last = (T, 1.0)
+            return
+        dt = self.t[j] - self.t[j - 1]
+        if dt > 1e-3:
+            self.last = (T, dt)
+
+
+def ref_times(D, seq):
+    """Reference time of every scan of ``seq`` (s): ``D.ref_times`` if the loader has it, else ``D.times``."""
+    f = getattr(D, 'ref_times', None) or getattr(D, 'times', None)
+    if f is None:
+        raise ValueError(f'{type(D).__name__} has no scan times; pass times=None for the old guess')
+    return np.asarray(f(seq), np.float64)
+
+
+def boreas_ref_times(S, lidar_stamps):
+    """Boreas: reference time (s) of the scans with these LiDAR stamps = the stamp of the paired camera image, to
+    which Sequence.deskewed_scan moves the points."""
+    idx = np.searchsorted(S.lidar.stamps, np.asarray(lidar_stamps))
+    return S.camera.stamps[S.pairing[idx]] * 1e-6
+
+
 # ---- STD / BTC: key frames of 10 scans, GICP odometry, online runner --------------------------------------------
-def odometry(D, root, seq, threads=4):
-    """Scan-to-scan GICP odometry of the walk (no ground truth): rel[j] = T_{j <- j-1} (rel[0] = I)."""
-    f = root / 'kf' / seq / 'rel.npy'
+def odometry(D, root, seq, threads=4, repair=True):
+    """Scan-to-scan GICP odometry of the walk (no ground truth): rel[j] = T_{j <- j-1} (rel[0] = I). Initial guess:
+    repair A on the reference times of the scans (StepGuess; file rel_a.npy); ``repair=False``: the previous step
+    (the odometry before 2026-12-25, file rel.npy)."""
+    f = root / 'kf' / seq / ('rel_a.npy' if repair else 'rel.npy')
     if f.exists():
         return np.load(f)
     import small_gicp
     f.parent.mkdir(parents=True, exist_ok=True)
     n = D.n(seq)
+    g = StepGuess(ref_times(D, seq) if repair else None)
     rel = np.tile(np.eye(4), (n, 1, 1))
     prev = D.scan(seq, 0).astype(np.float64)
-    init = np.eye(4)
     t0 = time.perf_counter()
     for j in range(1, n):
         cur = D.scan(seq, j).astype(np.float64)
-        r = small_gicp.align(cur, prev, init, registration_type='GICP', downsampling_resolution=0.25,
+        r = small_gicp.align(cur, prev, g.guess(j), registration_type='GICP', downsampling_resolution=0.25,
                              max_correspondence_distance=1.0, num_threads=threads, max_iterations=30)
         rel[j] = np.asarray(r.T_target_source)
-        init = rel[j]
+        g.update(j, rel[j])
         prev = cur
     np.save(f, rel)
-    (f.parent / 'odometry.json').write_text(json.dumps(dict(scans=n, s=time.perf_counter() - t0, threads=threads)))
+    (f.parent / ('odometry_a.json' if repair else 'odometry.json')).write_text(json.dumps(dict(scans=n, s=time.perf_counter() - t0, threads=threads,
+                                                             repair='A' if repair else None)))
     return rel
 
 

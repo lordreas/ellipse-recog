@@ -372,15 +372,34 @@ def _counts(rows, q):
 
 
 # ---- accumulation ------------------------------------------------------------------------------------------------
-def odo_file(q):
-    return FULL / 'odo' / f'rel_{q}.npy'
+ODO_VARIANT = os.environ.get('RT_NIGHT_ODO', 'A')              # A: repair A (default from 2026-12-25); stored
+ODO_A = Path(os.environ.get('RT_NIGHT_ODO_A', '/media/leonard/T9/ellipse-recog/odo_fix/A'))
+
+
+def odo_file(q, variant=None):
+    """Odometry file of drive q: repair A (docs/odo_fix.md; ODO_A/rel_<q>.npy, complete when <file>.DONE exists) or
+    the stored odometry of the first chains (variant 'stored': FULL/odo/rel_<q>.npy, initial guess = previous step)."""
+    v = variant or ODO_VARIANT
+    if v == 'A':
+        return ODO_A / f'rel_{q}.npy'
+    if v == 'stored':
+        return FULL / 'odo' / f'rel_{q}.npy'
+    raise ValueError(f'odometry variant {v!r}')
+
+
+def odo_file_stored(q):
+    return odo_file(q, 'stored')
 
 
 def cmd_odo(a):
-    """Scan-to-scan GICP odometry of every scan of the drive (as farm_run.odometry: de-skewed scans, GICP, 0.25 m
-    downsampling, 1 m correspondence distance, 30 iterations, initial guess = previous step). Checkpoint every
-    2,000 scans."""
+    """Scan-to-scan GICP odometry of every scan of the drive (de-skewed scans, GICP, 0.25 m downsampling, 1 m
+    correspondence distance, 30 iterations). Variant A (default): initial guess by repair A on the reference times
+    of the scans (paired camera stamps; lc.StepGuess), points preprocessed once per scan (20 neighbours) as
+    scripts/odo_fix/odo.py; marker <file>.DONE when complete. Variant stored: initial guess = previous step, as the
+    first chains (farm_run.odometry). Checkpoint every 2,000 scans."""
+    import lc as L
     q = a.drive
+    rep = ODO_VARIANT == 'A'
     f = odo_file(q)
     if f.exists():
         return
@@ -396,13 +415,26 @@ def cmd_odo(a):
         z = np.load(part)
         if len(z['rel']) == n:
             rel, j0 = z['rel'], int(z['next'])
+    t = L.boreas_ref_times(D.S, D.stamps[:n]) if rep else None
+    g = L.StepGuess(t)
+    for k in range(1, j0):                          # resume: the guess state at scan j0 - 1
+        g.update(k, rel[k])
+
+    def prep(j):
+        p = D.scan(None, j).astype(np.float64)
+        return small_gicp.preprocess_points(p, 0.25, num_neighbors=20, num_threads=ODO_THREADS) if rep else (p, None)
     t0 = time.perf_counter()
-    prev, init = D.scan(None, j0 - 1).astype(np.float64), rel[j0 - 1] if j0 > 1 else np.eye(4)
+    prev, _ = prep(j0 - 1)
     for j in range(j0, n):
-        cur = D.scan(None, j).astype(np.float64)
-        r = small_gicp.align(cur, prev, init, registration_type='GICP', downsampling_resolution=0.25,
-                             max_correspondence_distance=1.0, num_threads=ODO_THREADS, max_iterations=30)
-        rel[j] = init = np.asarray(r.T_target_source)
+        cur, tree = prep(j)
+        if rep:
+            r = small_gicp.align(cur, prev, tree, g.guess(j), registration_type='GICP',
+                                 max_correspondence_distance=1.0, num_threads=ODO_THREADS, max_iterations=30)
+        else:
+            r = small_gicp.align(cur, prev, g.guess(j), registration_type='GICP', downsampling_resolution=0.25,
+                                 max_correspondence_distance=1.0, num_threads=ODO_THREADS, max_iterations=30)
+        rel[j] = np.asarray(r.T_target_source)
+        g.update(j, rel[j])
         prev = cur
         if j % 2000 == 0:
             np.savez(part, rel=rel, next=j + 1)
@@ -410,8 +442,11 @@ def cmd_odo(a):
     np.save(f, rel)
     part.unlink(missing_ok=True)
     (f.parent / f'odo_{q}.json').write_text(json.dumps(dict(scans=int(n), from_scan=j0, s=dt, dropped=int(D.dropped),
-                                                            threads=ODO_THREADS)))
-    log(f'DONE odo {q}: {n} scans from {j0}, {dt / 60:.1f} min ({1e3 * dt / max(n - j0, 1):.0f} ms per scan)')
+                                                            threads=ODO_THREADS, variant=ODO_VARIANT)))
+    if rep:
+        Path(str(f) + '.DONE').touch()
+    log(f'DONE odo {q} ({ODO_VARIANT}): {n} scans from {j0}, {dt / 60:.1f} min '
+        f'({1e3 * dt / max(n - j0, 1):.0f} ms per scan)')
 
 
 def _map_drive(R):
@@ -475,7 +510,7 @@ def cmd_acc(a):
     if not acc_stats_file(R).exists():
         log(f'SKIP acc {a.route} {q}: no map statistics')
         return
-    if not odo_file(q).exists():
+    if not odo_file(q).exists() or (ODO_VARIANT == 'A' and not Path(str(odo_file(q)) + '.DONE').exists()):
         log(f'SKIP acc {a.route} {q}: no odometry')
         return
     if not disk_ok(3, f'acc {a.route} {q}'):
