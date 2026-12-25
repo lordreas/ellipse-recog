@@ -2701,3 +2701,18 @@ Details, tables and commands: [scale_limits.md](scale_limits.md) section 10. Run
   known scale: the exponential is rejected on 25-27 % of the maps, not 6-10 %.
 - Corrected in place (marked "proof 2026-12-25"): tail_diagnostics.md with `scripts/tail_diag/doc_template.md`,
   calibration.md. No change of the method, of `tuplehash` or of the engine.
+
+## 2026-12-25 — proof of the headline numbers from the stored rows (details in [proof/numbers.md](proof/numbers.md))
+
+- `scripts/proof/recount.py` recounts every result table of the paper from the stored per-query rows with its own
+  counting code (te / re again from estimate and truth where the rows hold both). No method run, `src/`,
+  `tuplehash` and the engine not changed, no result document edited.
+- Reproduced exactly: paper_tables.md 1-2, 4a (R100), 5, 6; Road Trip ours single and accumulated per route and
+  direction, fall-off; the four Road Trip baselines with thresholds A and B recomputed; MapClosures car sets and Road
+  Trip; same-scan baselines; Outram protocol; key ablation 4.1-4.4; calibration lines incl. hard and joint queries;
+  the 20 stored false answers; odometry A on loop 2024-12-04 and the short road; kb/results 10 and 11 main tables.
+- Differences: SegMap native KITTI global 903 / 1 / 16 with the frozen threshold (baseline_segmap.md 12.3 gives the
+  unthresholded 1,174 / 8 / 38; six-set false total 33, not 55); STD on Sejong has rows (967 / 468 / 292, 5 map
+  shards) though paper_tables.md says "not run"; NCLT near answers 243 of 268 within 2 m (not all); boreas_rt.md
+  short road opposite 5-15 m text 62.7 % against 65.8 % in the rows; the MapClosures native row covers 2,204 of the
+  10,066 out-of-map city queries. Corrections proposed in proof/numbers.md section 4, not applied.
