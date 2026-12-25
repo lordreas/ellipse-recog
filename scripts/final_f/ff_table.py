@@ -283,9 +283,11 @@ def odoa_set(bench):
         if df is None:
             return None
         keys = [(str(seq), int(f), own) for f in df['frame']]
-        hit = np.array([k in new for k in keys])
+        hit = np.array([k in new for k in keys], bool)   # bool also for an empty frame
         left['kept'] += int(hit.sum())
         left['not_run'] += int((~hit).sum())
+        if not hit.any():                                    # nothing of this frame was run again (e.g. the controls)
+            return None
         df = df[hit].copy()
         for c in ('est', 'lm_score', 'lm_pick', 'lm_margin', 'lm_obj'):
             df[c] = [getattr(new[k], c) for k, h in zip(keys, hit) if h]
