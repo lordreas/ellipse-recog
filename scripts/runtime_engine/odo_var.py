@@ -178,6 +178,51 @@ def run(data, seq, variants, n=None):
             f.write(json.dumps(r) + '\n')
 
 
+def causal_rel(rel, t, k):
+    """Causal form of a variant that registers every k-th scan: a scan between two registered scans gets the
+    constant-velocity step of the last registered motion (extrapolation from the past; the stored rel interpolates
+    with the next registered scan, which is in the future), and the next registered scan closes the gap with its
+    registered motion. Every pose then uses only earlier scans. Same registrations, same time."""
+    n = len(rel)
+    reg = [j for j in range(n) if j % k == 0 or j == n - 1]
+    out = np.tile(np.eye(4), (n, 1, 1))
+    M, dM = None, None                       # last registered motion T_{i0 <- prev} and its time step
+    for a, b in zip(reg[:-1], reg[1:]):
+        T = np.eye(4)
+        for j in range(a + 1, b + 1):
+            T = rel[j] @ T                   # T_{b <- a} (product of the stored steps = the registered motion)
+        E = np.eye(4)                        # extrapolated T_{j-1 <- a}
+        for j in range(a + 1, b):
+            En = scale(M, (t[j] - t[a]) / dM) if M is not None else np.eye(4)
+            out[j] = En @ np.linalg.inv(E)
+            E = En
+        out[b] = T @ np.linalg.inv(E)
+        if t[b] - t[a] > 1e-3:
+            M, dM = T, t[b] - t[a]
+    return out
+
+
+def cmd_causal(data, seq, variants):
+    Dr = Drive(data, seq)
+    d = OUT / data / seq
+    res = []
+    for v in variants:
+        k = parse(v)['sk']
+        rel = np.load(d / f'rel_{v}.npy')
+        n = len(rel)
+        t = np.asarray(Dr.t, float)[:n]
+        c = causal_rel(rel, t, k)
+        np.save(d / f'rel_{v}c.npy', c)
+        old = [json.loads(x) for x in (OUT / 'runs.jsonl').read_text().splitlines()
+               if x.strip() and json.loads(x)['seq'] == seq and json.loads(x)['variant'] == v and json.loads(x)['data'] == data][-1]
+        row = dict(old, variant=v + 'c', **evaluate(c, Dr.poses()[:n]))
+        res.append(row)
+        print(json.dumps(row), flush=True)
+    with (OUT / 'runs.jsonl').open('a') as f:
+        for r in res:
+            f.write(json.dumps(r) + '\n')
+
+
 def evaluate(rel, G, every=10):
     P = np.tile(np.eye(4), (len(rel), 1, 1))
     for j in range(1, len(rel)):
@@ -206,17 +251,33 @@ def evaluate(rel, G, every=10):
                 median_path_err=float(np.median(perr)) if len(perr) else 0.0)
 
 
+def set_of(data, seq):
+    if data != 'rt':
+        return f'{data} {seq}'
+    return 'short road (9 drives)' if seq.startswith('2024-12-04-1') else 'Glen Shields dev (4 drives, 2500 scans each)'
+
+
 def report(out):
+    """Per set and variant: bad windows / windows, median path error (median of the drives' medians), odometry time
+    per scan (one thread, three such chains at once; relative values only)."""
     import pandas as pd
     rows = [json.loads(x) for x in (OUT / 'runs.jsonl').read_text().splitlines() if x.strip()]
     x = pd.DataFrame(rows).drop_duplicates(['data', 'seq', 'variant'], keep='last')
-    x['set'] = x['data'] + ':' + np.where(x['data'] == 'rt', x['seq'], x['seq'])
-    g = x.groupby('variant').apply(lambda d: pd.Series(dict(
-        drives=len(d), windows=d['windows'].sum(), bad=d['bad'].sum(),
-        bad_share=d['bad'].sum() / max(d['windows'].sum(), 1),
-        odo_ms=np.average(d['odo_ms'], weights=d['scans']), pre_ms=np.average(d['pre_ms'], weights=d['scans']),
-        reg_ms=np.average(d['reg_ms'], weights=d['scans']), read_ms=np.average(d['read_ms'], weights=d['scans']))))
-    txt = x.to_string() + '\n\n' + g.to_string() + '\n'
+    x['set'] = [set_of(d, q) for d, q in zip(x['data'], x['seq'])]
+    full = x.groupby('set')['seq'].nunique()
+    lines = []
+    for st, d in x.groupby('set'):
+        n = d.groupby('variant')['seq'].nunique()
+        lines.append(f'## {st}')
+        lines.append('| variant | drives | bad / windows | bad share | median path error (m) | odometry ms per scan |')
+        lines.append('|---|---:|---:|---:|---:|---:|')
+        for v, e in d.groupby('variant'):
+            ms = np.average(e['odo_ms'], weights=e['scans']) if e['odo_ms'].notna().all() else float('nan')
+            lines.append(f"| {v} | {len(e)}{'' if n[v] == full[st] else ' (incomplete)'} | {int(e['bad'].sum())} / "
+                         f"{int(e['windows'].sum())} | {100 * e['bad'].sum() / max(e['windows'].sum(), 1):.1f} % | "
+                         f"{np.median(e['median_path_err']):.3f} | {ms:.1f} |")
+        lines.append('')
+    txt = '\n'.join(lines) + '\n'
     print(txt)
     if out:
         Path(out).write_text(txt)
@@ -224,7 +285,7 @@ def report(out):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['run', 'report'])
+    ap.add_argument('cmd', choices=['run', 'report', 'causal'])
     ap.add_argument('data', nargs='?')
     ap.add_argument('seq', nargs='?')
     ap.add_argument('--variants', default='ds0.25_it30_nn20_r0_sk1')
@@ -233,6 +294,8 @@ def main():
     a = ap.parse_args()
     if a.cmd == 'run':
         run(a.data, a.seq, a.variants.split(','), a.n or None)
+    elif a.cmd == 'causal':
+        cmd_causal(a.data, a.seq, a.variants.split(','))
     else:
         report(a.out)
 

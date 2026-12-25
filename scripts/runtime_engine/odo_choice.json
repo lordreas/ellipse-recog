@@ -1,0 +1,9 @@
+{
+  "frozen_at": "2026-12-25T07:42:08+01:00",
+  "variant": "ds0.5_it30_sk3c",
+  "meaning": "small_gicp GICP, voxel 0.5 m, 30 iterations, 20 covariance neighbours, every 3rd scan registered to the previous registered scan with the time-scaled first guess (repair A); scans in between extrapolated at constant velocity from the last registered motion (causal), corrected at the next registered scan",
+  "rule": "cheapest variant whose bad-window share is not above that of repair A (ds0.25_it30) in any development set",
+  "dev_sets_bad_windows": {"short road 9 drives": "18/1682 vs A 100/1682", "Glen Shields dev 4 x 2500 scans": "0/965 vs A 0/965", "KITTI 09": "0/157 vs A 0/157", "NCLT 2012-05-26 first 4000 scans": "82/383 vs A 134/384"},
+  "data": "/media/leonard/T9/ellipse-recog/runtime_engine/odo/report.md",
+  "locked_check": "loop 2024-12-04 (drives 11-56, 12-08, 12-19, 12-34), once, against docs/odo_fix.md section 5 rows A"
+}
