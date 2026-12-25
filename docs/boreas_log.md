@@ -2716,3 +2716,13 @@ Details, tables and commands: [scale_limits.md](scale_limits.md) section 10. Run
   shards) though paper_tables.md says "not run"; NCLT near answers 243 of 268 within 2 m (not all); boreas_rt.md
   short road opposite 5-15 m text 62.7 % against 65.8 % in the rows; the MapClosures native row covers 2,204 of the
   10,066 out-of-map city queries. Corrections proposed in proof/numbers.md section 4, not applied.
+
+## 2026-12-25 — repair A of the odometry adopted (details in [odo_fix.md](odo_fix.md) section 9)
+
+- Odometry with repair A for 65 of 67 Road Trip query drives (`odo_fix/A/rel_<drive>.npy` on the T9, marker
+  `.DONE`, `README_A.txt`); missing 2025-08-06-11-32 and 2025-08-06-12-20 (NAS only, too slow, stopped).
+- Branch `next/boreas-night` (`rt_night.py`, `rt_night.sh`) rebased onto `devel`; its importers fall back to the old
+  worktree.
+- Code: `lc.StepGuess` (repair A) is the default initial guess of `lc.odometry`, `xs.odometry_at`,
+  `farm_run.odometry` and `rt_night.py odo` (new file names `rel_a.*`; `repair=False` / `RT_NIGHT_ODO=stored` for the
+  old guess). No change to `tuplehash`, the engine or the decision rule.

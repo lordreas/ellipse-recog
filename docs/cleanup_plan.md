@@ -82,3 +82,15 @@ before-cleanup-2026-12-23" below its title (32 documents).
 - Checks after the rebase and the two changes above: tests pass (513 passed, 8 skipped); regression of section 4
   (tag `t5` against the rows of the code of the tag): 1,382 rows (KITTI 422, NCLT 422, Venman 538), 0
   differences, largest numeric difference 0.
+
+## 6. Branch `next/boreas-night` on `devel` (2026-12-25)
+
+- Rebase of its 3 commits (`scripts/boreas/rt_night.py`, `rt_night.sh`; head 178d57fc, worktree left as it is) onto
+  `devel` 8d87568e: no conflicts (the branch adds two files only). Branch `integrate/boreas-night`, then `devel`
+  fast-forwarded.
+- What the Road Trip runs (single scan, accumulated query, farm control) need of the files the cleanup removed:
+  nothing. Static check (ast) of `rt_night.py`, `farm_check/rt.py` and `farm_check/farm_run.py` against `devel`:
+  every `alias.name` of `lc`, `map_null`, `farm_run`, `rt` and every name taken with `from X import` exists; every
+  script path the files name exists; `rt_night.py` and its importers load from the new place. No file restored.
+- Tests: `pytest -q` passes in the worktree (interpreter of the main checkout, `PYTHONPATH` of the worktree).
+

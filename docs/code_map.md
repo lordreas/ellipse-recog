@@ -78,7 +78,7 @@ fact sheet `cb_core.md` (paper folder).
 | KITTI, MulRan loop closure | `scripts/lidar_benchmarks/lc.py run --method ours_uf[a]` | `map_null.py final --bench klc|mlc` |
 | MulRan across sessions, Sejong, NCLT | `scripts/lidar_benchmarks/xs.py run --method ours_uf[a]` | `map_null.py final --bench mxs|nclt`; `scripts/baseline_scale/sejong_eval.py` |
 | Forests (Wild-Places, DigiForests) | `scripts/baseline_scale/forest_mapnull.py run --config ours_ufo_car --out forest_final` | `forest_final_table.py` |
-| Boreas Road Trip | `scripts/farm_check/rt.py`, `rt_chain*.sh` | `rt_report.py` |
+| Boreas Road Trip | `scripts/farm_check/rt.py`, `rt_chain*.sh`; every route: `scripts/boreas/rt_night.py` | `rt_report.py` |
 | Joint maps to 1,000 km | `scripts/scale_lookup/` (`bench.py`, `quota*.py`), `scripts/baseline_scale/` (`fullscale.py`, `run1000.sh`) | `scripts/scale_lookup/test_eval.py` |
 | Run time (workstation) | `scripts/runtime/chain.py`, `scale_chain.py`, `timing.sh` | docs/runtime_cuda.md |
 | Jetson | `scripts/jetson/chain_*.{py,sh}` | `chain_compare.py` |
@@ -100,10 +100,11 @@ fact sheet `cb_core.md` (paper folder).
 | `scripts/odo_fix/` | repair of the GICP odometry of the accumulated query on the Road Trip | docs/odo_fix.md |
 | `scripts/key_ablation/` | five tuple keys under the final design's vote and count check (own copy of the engine steps) | docs/key_ablation.md |
 
-Outside `devel`: `scripts/fp_audit/{odo_check,objcount,rt_diag}.py`, `scripts/mapclosures/rt_acc.py` and the Python
-files of `scripts/odo_fix/` (through `odo.py`) import `rt_night.py` from the worktree
-`.claude/worktrees/boreas-night/scripts/boreas/` (branch `next/boreas-night`). They run only in the main checkout
-while that worktree exists.
+Road Trip overnight chain (`scripts/boreas/rt_night.py`, `rt_night.sh`; on `devel` since 2026-12-25, branch
+`next/boreas-night` rebased): drive roots, odometry of every query drive (`rt_night.py odo`; repair A by default,
+files `odo_fix/A/rel_<drive>.npy` on the T9), accumulation row and farm control on every route. Its importers
+(`scripts/fp_audit/{odo_check,objcount,rt_diag}.py`, `scripts/mapclosures/rt_acc.py`, `scripts/odo_fix/odo.py`) take
+it from `scripts/boreas/` of their checkout, else from the old worktree `.claude/worktrees/boreas-night/`.
 
 ## Regression check of a code change
 

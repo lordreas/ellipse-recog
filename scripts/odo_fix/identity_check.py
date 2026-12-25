@@ -3,7 +3,7 @@ from 2026-12-25) against the odometry before (initial guess = previous step) on 
 computed now by the same code (lc.odometry / xs.odometry_at with repair=True / False) into a scratch folder; the
 stored file of the earlier runs is compared as well where it exists.
 
-  identity_check.py kitti 13          (lc.odometry, every scan)
+  identity_check.py kitti 13 [--n N]  (lc.odometry, every scan or the first N)
   identity_check.py nclt 2012-05-26 --n 4000   (xs.odometry_at on scans 1..n-1)
 """
 from __future__ import annotations
@@ -44,6 +44,17 @@ def main():
     with tempfile.TemporaryDirectory(dir='/media/leonard/T9/ellipse-recog/odo_fix') as tmp:
         root = Path(tmp)
         if a.data == 'kitti':
+            if a.n:                                   # first n scans only (a view of D with n scans)
+                n0, Dn = a.n, D
+
+                class Dv:
+                    def __getattr__(self, k):
+                        return getattr(Dn, k)
+
+                    def n(self, s):
+                        return min(n0, Dn.n(s))
+                D = Dv()
+                res['scans_used'] = int(D.n(a.seq))
             new = L.odometry(D, root, a.seq, threads=a.threads, repair=True)
             old = L.odometry(D, root, a.seq, threads=a.threads, repair=False)
             stored = L.out_root(a.data) / 'kf' / a.seq / 'rel.npy'

@@ -250,3 +250,64 @@ env -u PYTHONPATH uv run python scripts/odo_fix/report.py windows rt_short rt_gl
 env -u PYTHONPATH uv run python scripts/odo_fix/report.py acc short
 ```
 Odometry files and evaluation tables: `/media/leonard/T9/ellipse-recog/odo_fix/`.
+
+## 9. Adoption (2026-12-25)
+
+### 9.1 Odometry with repair A on the Road Trip
+
+Variant A (`scripts/odo_fix/odo.py`, unchanged; frozen choice of section 4) for every query drive of the
+accumulated run (`rt_night.routes()`) that did not have it: `scripts/odo_fix/adopt_chain.sh`, 8 processes with one
+GICP thread each, 326 ms per scan on the shared machine (37 drives, 353,253 scans). Map drives get no odometry (the
+accumulated run uses the query drives only; the stored odometry has none either).
+
+| Route | query drives | with A (.DONE) | scans | missing |
+|---|---|---|---|---|
+| Short road | 9 | 9 | 17,410 | - |
+| Loop 2024-12-04 | 4 | 4 | 23,162 | - |
+| Farm (control drives included) | 9 | 9 | 88,928 | - |
+| Loop 2025-07-18 | 4 | 4 | 43,555 | - |
+| Loop 2025-08-06 | 6 | 4 | 91,340 | 2025-08-06-11-32, 2025-08-06-12-20 |
+| Glen Shields | 33 | 33 | 253,307 | - |
+| Freeway | 2 | 2 | 62,966 | - |
+| all | 67 | 65 | 580,668 | |
+
+- Missing: the two drives of loop 2025-08-06 that are on the NAS only. The NAS read did not fail, but was slow
+  (about 1.5 s per scan against 0.3 s from the T9); both runs were stopped at 07:40 at scans 9,000 of 30,069 and
+  8,000 of 26,175 (they would have needed about 9 more hours). Listed in `adopt_failed.txt`. To finish: copy the
+  two drives to the T9 or run `adopt_chain.sh` again (it skips drives with a marker).
+- Files: `/media/leonard/T9/ellipse-recog/odo_fix/A/rel_<drive>.npy`, complete when `rel_<drive>.npy.DONE`
+  exists; how to load them: `/media/leonard/T9/ellipse-recog/odo_fix/README_A.txt` (same format and indexing as the
+  stored `rt_night.odo_file_stored(<drive>)`). Logs: `adopt_chain.log`, `adopt_logs/`.
+- Not run: the accumulated rows with these windows (the stored rows of `boreas_rt.md` keep the old odometry).
+
+### 9.2 Branch `next/boreas-night` on `devel`
+
+`rt_night.py` and `rt_night.sh` are on `devel` (rebased, no conflict; docs/cleanup_plan.md section 6). The scripts
+that import `rt_night.py` take it from `scripts/boreas/`, else from the old worktree.
+
+### 9.3 Repair A in the code of the accumulated query
+
+- `scripts/lidar_benchmarks/lc.py`: `scale_motion(T, k)` and `StepGuess(times)`: the initial guess of each GICP step
+  is the last step with a time step above 1 ms, scaled (rotation vector and translation) by the ratio of the
+  reference-time steps; identity at the start and after a gap; `times=None` gives the old guess (previous step).
+  `ref_times(D, seq)` (loader's `ref_times`, else `times`), `boreas_ref_times(S, stamps)` (paired camera stamps).
+- Default (`repair=True`) in `lc.odometry` (file `rel_a.npy`), `xs.odometry_at` (`rel_a.npz`), `farm_run.odometry`
+  (`rel_a_<key>.npy`) and `rt_night.py odo` (environment `RT_NIGHT_ODO=A`, default; `stored` for the old guess).
+  New file names, so that no cache mixes the two guesses; `repair=False` reads and writes the old files.
+  `rt_night.odo_file(q)` gives the A file, `odo_file_stored(q)` the stored one. `rt_night.py odo` with A
+  preprocesses each scan once (20 neighbours) as `odo.py`: on 300 scans of drive 2024-12-04-11-56 it gives the A
+  file of section 5 to 9e-15 m.
+- Not changed: `scripts/outram_protocol/run.py` (own copy that reuses stored steps), `scripts/runtime/chain.py` and
+  `scripts/jetson/` (read the stored `rel.npz`).
+- Unit test: `tests/test_odo_guess.py` (scaling, 200 ms and zero time steps, reset, old guess).
+
+### 9.4 Identity check on regular scan times
+
+Not finished. `scripts/odo_fix/identity_check.py` computes the odometry of a sequence with the new guess and with
+the old guess (same code, same machine) and gives the largest difference. Planned on KITTI 13 and NCLT 2012-05-26;
+it was chained after the adoption run and did not start before the deadline; a short run (first 400 scans) was
+started at 07:41, but the scans are read from the NAS at a few per second. Expected: not bit for bit, because the
+scan times are not exactly regular (ratio of consecutive time steps 0.87-1.09 on KITTI 13, 0.50-2.00 on NCLT
+2012-05-26 with 1.5 % exactly 1; MulRan Riverside01 0.86-1.12), so the guess differs slightly from the previous
+step at almost every scan. Section 4 measured the effect on the windows: KITTI 09 0 to 0 bad windows of 157, NCLT
+2012-05-26 134 to 134 of 384.

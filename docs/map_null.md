@@ -783,6 +783,13 @@ Reading:
   NCLT 22,105 against 23,140) and 1 false answer against 9.
 - Against BEVPlace++: more found in form (b) on every set; in form (a) BEVPlace++ is ahead on KITTI.
 
+**Odometry guess (2026-12-25).** The scan-to-scan odometry that places the earlier scans now starts each GICP step
+from the last step scaled by the ratio of the reference-time steps (repair A, docs/odo_fix.md; `lc.StepGuess`,
+default of `lc.odometry`, `xs.odometry_at`, `farm_run.odometry`, `rt_night.py odo`; new files `rel_a.*`, the old
+files stay and are read with `repair=False`). It repairs the 200 ms steps of the Road Trip reference times. On KITTI
+and NCLT the scan times are close to regular and the odometry changes little (docs/odo_fix.md section 9.4); the
+stored rows of this section were made with the old guess and are not run again.
+
 ## 16. Failure modes of the two false answers of the test runs (2026-12-09; oracle diagnosis, reads the ground truth)
 
 No rule and no value of any method was changed. The block map of each query was built again with U's builder, the
