@@ -132,7 +132,7 @@ def test_both_from_one_upload():
     assert np.array_equal(a.xyz, out['objects'][0])
     x, s, k = TopviewCorners(**TOPVIEW).run(lev)
     assert np.array_equal(x, out['topview'][0]) and np.array_equal(s, out['topview'][1])
-    assert {'upload', 'join_level', 'obj_link_union', 'tv_gpu', 'host_tv_opencv'} <= set(out['times'])
+    assert {'upload', 'join_level', 'obj_link_union', 'tv_gpu', 'tv_corners_gpu', 'host_tv_finish'} <= set(out['times'])
 
 
 def test_registered_and_empty():
@@ -152,11 +152,14 @@ def test_registered_and_empty():
 
 @pytest.mark.parametrize('seed', [0, 1, 2, 3])
 def test_corner_step_as_reference(seed):
-    """``_corners`` (peaks at the pixels above the threshold, pair suppression, bands in two threads; and with the bands
-    one after the other) gives the corners of ``_corners_ref`` (the code of devel 8d87568e), bit for bit."""
+    """The corner step on the GPU (default, topview_exact.py) and ``_corners`` on the host (peaks at the pixels above the
+    threshold, pair suppression, bands in two threads; and with the bands one after the other) give the corners of
+    ``_corners_ref`` (the code of devel 8d87568e), bit for bit."""
     p = rooms(seed)
     for tv in (TOPVIEW, {}):
         fe = FrontendCuda(topview=tv)
+        gpu = fe.topview(cp.asarray(p))
+        fe.host_corners = True
         cap = []
         fe._corners_saved = fe._corners
         fe._corners = lambda *a: (cap.append(a), fe._corners_saved(*a))[1]
@@ -165,8 +168,8 @@ def test_corner_step_as_reference(seed):
         fe.serial_corners = True
         ser = fe._corners_saved(*cap[0])
         assert len(ref[0]) > 5
-        for u, v, w in zip(new, ref, ser):
-            assert u.dtype == v.dtype and np.array_equal(u, v) and np.array_equal(w, v)
+        for u, v, w, z in zip(new, ref, ser, gpu):
+            assert u.dtype == v.dtype == z.dtype and np.array_equal(u, v) and np.array_equal(w, v) and np.array_equal(z, v)
 
 
 def test_peaks_as_dilate():
@@ -197,3 +200,38 @@ def test_objects_topview_gpu_objects_as_processor():
     assert (la.tag == 0).sum() > 3
     for u, v in ((la.xyz, lb.xyz), (la.saliency, lb.saliency), (la.size, lb.size), (la.tag, lb.tag)):
         assert np.array_equal(u, v)
+
+
+@pytest.mark.parametrize('seed', range(6))
+def test_exact_corner_kernels_as_opencv(seed):
+    """The GPU corner step (topview_exact.py) gives OpenCV's response bit for bit (blur, Harris, division by the ideal
+    corner) and the peaks of ``_peaks``, on binary images of many widths (odd and even, every rest of H W modulo 8)."""
+    import cv2
+    from ellipse_recog.landmarks.frontend_cuda import _peaks
+    from ellipse_recog.landmarks.topview_corners import TOPVIEW_DEFAULTS, ideal_corner
+    from ellipse_recog.landmarks.topview_exact import peaks, response
+    P = dict(TOPVIEW_DEFAULTS)
+    ref = ideal_corner(P['pixel'], P['blur'], P['block'], P['k'])
+    rng = np.random.default_rng(seed)
+    for _ in range(4):
+        H, W = (int(v) for v in rng.integers(16, 300, 2))
+        img = np.zeros((H, W), np.uint8)
+        for _ in range(int(rng.integers(5, 40))):                   # walls: lines of occupied pixels
+            r0, c0 = rng.integers(0, H), rng.integers(0, W)
+            L = int(rng.integers(3, 60))
+            if rng.random() < 0.5:
+                img[r0, c0:c0 + L] = 1
+            else:
+                img[r0:r0 + L, c0] = 1
+        img[rng.random((H, W)) < 0.01] = 1
+        ss = max(H, W) + int(rng.integers(0, 9))                    # the layout of FrontendCuda.topview
+        dev = cp.zeros((2, ss, ss), cp.uint8)
+        dev[1, :H, :W] = cp.asarray(img)
+        flat = dev.reshape(-1)
+        Rg = response(flat[ss * ss:], ss, H, W, P, ref).get().reshape(H, W)
+        Rc = cv2.cornerHarris(cv2.GaussianBlur(img.astype(np.float32), (0, 0), P['blur'] / P['pixel']),
+                              int(P['block']), 3, P['k']) / ref
+        assert Rg.dtype == Rc.dtype and np.array_equal(Rg, Rc), (H, W, int((Rg != Rc).sum()))
+        f, v = peaks(flat, ss, H, W, [1], P, ref)[1]
+        i, j = _peaks(Rc, P['min_response'])
+        assert np.array_equal(f // W, i) and np.array_equal(f % W, j) and np.array_equal(v, Rc[i, j])

@@ -144,8 +144,8 @@ def main():
             lm2.save(tmp / 'save' / f'{uid}.npz')
             t5 = time.perf_counter()
             st = {}
-            fe = ex.fe if kind == 'frontend_cuda' else ex.t.fe
-            if kind != 'frontend_cuda':                 # objects_topview: processor objects + GPU top-view corners
+            fe = getattr(ex, 'fe', None) or ex.t.fe
+            if fe is not getattr(ex, 'fe', None):       # objects_topview of devel: processor objects + GPU top-view
                 cpu_objects_timed(ex.o.params, p, st)
             fe._corners = corners_timed(fe, st)
             out = fe.run([np.asarray(p, np.float32)], timed=True)

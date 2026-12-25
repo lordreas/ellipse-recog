@@ -19,6 +19,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 for p in ('scripts/kitti_baselines', 'scripts/lidar_benchmarks'):
     sys.path.insert(0, str(REPO / p))
+import data as _Dm  # noqa: E402,F401  (puts this branch's src first on the path; RTF_SRC goes before it)
 sys.path.insert(0, os.environ.get('RTF_SRC', str(REPO / 'src')))    # the package to measure (default: this branch)
 T9 = Path(os.environ.get('RTF_ROOT', '/media/leonard/T9/ellipse-recog/runtime_frontend'))
 SETS = dict(kitti=('kitti', '13'), nclt=('nclt', '2012-05-26'), mulran=('mulran', 'Riverside03'))

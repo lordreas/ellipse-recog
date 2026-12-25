@@ -10,9 +10,12 @@ Same rules and the same outputs as the processor detectors:
   positions bit-identical to the processor), with CuPy in place of PyTorch for the sorts (``cupy.argsort``, stable),
   the prefix sums and the compaction;
 - top-view corners: ``topview_corners.TopviewCorners``. The GPU does the range crop, the ground grid, the height
-  above the ground and the two binary band images (``gpu/frontend_kernels.py``); the processor runs the unchanged
-  OpenCV steps (blur, Harris response, peaks, radius suppression) on the downloaded images, so the corners are the
-  processor's by construction (OpenCV's float32 filters were not reproduced on the GPU: docs/runtime_cuda.md);
+  above the ground and the two binary band images (``gpu/frontend_kernels.py``). Corner step (blur, Harris response,
+  peaks): since 2026-12-25 on the GPU with kernels that repeat OpenCV's float operations bit for bit
+  (``topview_exact.py``, docs/runtime_frontend.md; checked against the installed OpenCV once per process, else the
+  host step); the host does the steps after the peaks (ground, range crop, radius suppression) with the unchanged
+  code. Option ``host_corners``: the OpenCV steps on the downloaded images (the corners of the processor by
+  construction);
 - input: the de-skewed float32 scans of the window with their poses (the join of ``tls_bench.load_cloud``) or one
   cloud, and the levelling rotation; the join and the levelling run on the GPU with NumPy's operation order.
 
@@ -30,6 +33,7 @@ from ..api import Frame
 from .base import Extractor, Landmarks, normalise
 from .objects_gpu import LINK
 from .topview_corners import TOPVIEW_DEFAULTS, ground_at, ideal_corner, radius_nms_pairs
+from .topview_exact import matches_opencv as exact_matches, peaks as exact_peaks, supported
 from .topview_gpu import corners
 
 INT_MAX, INT_MIN = 2 ** 31 - 1, -2 ** 31
@@ -312,6 +316,21 @@ class FrontendCuda:
                           nms=radius_nms_pairs if getattr(self, 'fast_nms', False) else None)
             ev('tv_corners_gpu')
             return (lambda: out) if defer else out
+        if (not getattr(self, 'host_corners', False) and supported(P, shape[0], shape[1])
+                and exact_matches(P['pixel'], P['blur'], int(P['block']), P['k'], self.ref)):
+            # corner step on the GPU, bit-identical to the OpenCV calls (topview_exact.py); the host does the steps
+            # after the peaks with the unchanged code
+            run = [b for b in range(len(P['bands'])) if info[3 + b] >= 3]
+            pk = exact_peaks(img, S, shape[0], shape[1], run, P, self.ref) if run else {}
+            gh = g.reshape(tg, tg)[:A, :Bd].get()
+            ev('tv_corners_gpu')
+            t0 = time.perf_counter()
+            W = shape[1]
+            parts = [self._band_finish(b, pk[b][0] // W, pk[b][0] % W, pk[b][1], gh, go, o) for b in run]
+            parts = [x for x in parts if x is not None]
+            out = tuple(np.concatenate(v) for v in zip(*parts)) if parts else empty
+            ev.add_host('tv_finish', time.perf_counter() - t0)
+            return (lambda: out) if defer else out
         gh = g.reshape(tg, tg)[:A, :Bd].get()
         imgs = img.reshape(2, S, S)[:, :shape[0], :shape[1]].get()
         ev('tv_download')
@@ -355,10 +374,17 @@ class FrontendCuda:
             img = cv2.GaussianBlur(img, (0, 0), P['blur'] / px)
         R = cv2.cornerHarris(img, int(P['block']), 3, P['k']) / self.ref
         i, j = _peaks(R, P['min_response'])
+        return self._band_finish(b, i, j, R[i, j], g, go, o)
+
+    def _band_finish(self, b, i, j, sc, g, go, o):
+        """Corners of band ``b`` from its peaks (row-major pixel indices ``i``, ``j``, responses ``sc``): the code of
+        ``TopviewCorners.run`` after the peaks (pixel centre, ground, range crop, radius suppression)."""
+        P = self.pt
+        px = P['pixel']
+        lo, hi = P['bands'][b]
         if not len(i):
             return None
         xy = o + (np.c_[i, j] + 0.5) * px
-        sc = R[i, j]
         gz = ground_at(g, go, P['ground_cell'], xy)
         ok = np.isfinite(gz)
         if P['max_range']:

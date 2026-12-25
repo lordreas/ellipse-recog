@@ -7,7 +7,10 @@ Variants (each gives the same landmarks, landmarks_check.py and tests/test_front
 - ``ref``: GPU objects, corner step of devel (``FrontendCuda._corners_ref``);
 - ``serial``: new corner step (peaks above the threshold only, pair suppression), bands one after the other;
 - ``parallel``: new corner step, first band in a host thread;
-- ``overlap``: as ``parallel`` and the corner step in a host thread while the object stages run on the GPU.
+- ``overlap``: as ``parallel`` and the corner step in a host thread while the object stages run on the GPU;
+- ``gpu``: the corner step on the GPU, bit-identical to OpenCV (``topview_exact.py``; the default);
+- ``gpu_overlap``: as ``gpu`` with the steps after the peaks in a host thread while the object stages run.
+The variants ``ref`` .. ``overlap`` run the OpenCV corner step on the host (``host_corners``).
 Per scan and variant: 1 warm-up call and ``reps`` timed calls of ``extract`` (wall), the median; then median and 90 %
 value over the scans. Micro steps on the band images of every scan: dilate peaks against ``_peaks``, ball-search
 suppression against pair suppression (host time per scan, both bands).
@@ -47,14 +50,16 @@ def main():
     if kind == 'objects_topview':
         e = ObjectsTopview(**lp, gpu_objects=False)
         e.t.fe._corners = e.t.fe._corners_ref
+        e.t.fe.host_corners = True
         V['cpu_objects'] = e
-    for name in ('ref', 'serial', 'parallel', 'overlap'):
+    for name in ('ref', 'serial', 'parallel', 'overlap', 'gpu', 'gpu_overlap'):
         e = make_extractor(kind, **lp)
         fe = e.fe
         if name == 'ref':
             fe._corners = fe._corners_ref
+        fe.host_corners = not name.startswith('gpu')
         fe.serial_corners = name == 'serial'
-        fe.overlap = name == 'overlap'
+        fe.overlap = name.endswith('overlap')
         V[name] = e
     if a.only:
         V = {k: v for k, v in V.items() if k in a.only.split(',')}
@@ -66,6 +71,7 @@ def main():
     rows = []
     cap = []
     fe0 = V['ref'].fe if 'ref' in V else next(iter(V.values())).fe
+    fe0.host_corners = True
     for k, (uid, p) in enumerate(S):
         f = C.frame(uid, p)
         rec = {}
