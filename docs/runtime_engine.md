@@ -19,7 +19,8 @@ per job.
 - **Odometry: 3.4-11 times cheaper, fewer bad windows** on every development set. Chosen variant `ds0.5_it30_sk3c`
   (voxel 0.5 m, every third scan registered, the scans between extrapolated from the past). Bad windows: short road
   100 -> 18 of 1,682, NCLT 134 -> 82 of 384, Glen Shields 0 -> 0 of 965, KITTI 09 0 -> 0 of 157. Locked check on the
-  loop 2024-12-04: section 6.4.
+  loop 2024-12-04 (7,627 queries): found 5,142 -> 5,149, near 26 -> 0, wrong 0 -> 0, no answer 2,459 -> 2,478;
+  bad windows 58 -> 0 (section 6.4). 3 threads: 45.9 -> 8.7 ms per scan (section 6.3).
 - Largest remaining costs: the key lookup, the float64 fits of the vote and the regroup (section 8).
 
 ## 1. Terms
@@ -94,7 +95,7 @@ matches with an O(n^2) loop per block, which dominates with the accumulated quer
 
 The CUDA facts used were checked against the CUDA C++ Programming Guide (warp vote functions `__any_sync` /
 `__ballot_sync` with a full mask, `__syncwarp`; 64-bit `atomicMin` on unsigned long long; `atomicCAS` on int).
-Every kernel change was followed by the tests `test_gpu_triples.py`, `test_gpu_scale.py`, `test_lmrules.py` (39
+The whole test suite passes on the final code (`pytest -q`, exit 0, 8 skipped). Every kernel change was followed by the tests `test_gpu_triples.py`, `test_gpu_scale.py`, `test_lmrules.py` (39
 passed) and a same-answer run; the regression ran on the final code (c236c30d).
 
 Split of the gain (wall median, ms; night holds at different loads, so only the order of size is meaningful):
@@ -267,7 +268,23 @@ scan; the ratio, not the absolute value, carries over.
 
 ### 6.4 Locked check: loop 2024-12-04
 
-@@LOCKED@@
+Run once after the choice was frozen (`scripts/runtime_engine/odo_locked.sh ds0.5_it30_sk3c`, 2026-12-25 07:48-08:15):
+the chosen odometry on the 4 drives of the loop (2024-12-04-11-56, 12-08, 12-19, 12-34), then the accumulated query
+on all 7,627 queries of the route with the frozen engine, map and decision of the main checkout
+(`scripts/odo_fix/evaluate.py acc l1204`, the procedure of the A rows of docs/odo_fix.md section 5).
+
+| odometry | direction | queries | found | near | wrong | no answer | bad windows |
+|---|---|---:|---:|---:|---:|---:|---:|
+| repair A (docs/odo_fix.md) | same | 7,626 | 5,141 | 26 | 0 | 2,459 | 58 |
+| repair A | opposite | 1 | 1 | 0 | 0 | 0 | 0 |
+| repair A | all | 7,627 | 5,142 | 26 | 0 | 2,459 | 58 (0.8 %) |
+| ds0.5_it30_sk3c | same | 7,626 | 5,148 | 0 | 0 | 2,478 | 0 |
+| ds0.5_it30_sk3c | opposite | 1 | 1 | 0 | 0 | 0 | 0 |
+| ds0.5_it30_sk3c | all | 7,627 | 5,149 | 0 | 0 | 2,478 | 0 |
+
+Bad windows from `evaluate.py windows` (per stored query, as docs/odo_fix.md); median path error 0.029 m against
+0.037 m. The check passes: no wrong answer, 7 more found, the 26 near answers are gone, 19 more queries without
+an answer (the decision refuses where A answered near or found; 2,478 against 2,459).
 
 ## 7. What gave nothing or was not done
 
