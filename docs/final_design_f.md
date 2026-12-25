@@ -6,7 +6,7 @@ answers remain?
 Status: car test sets (single scan and accumulated query, with controls), out-of-map and control lines of
 [calibration.md](calibration.md), Road Trip single scan and accumulated query with repair A: done. Not done: Road
 Trip loop 2025-08-06 accumulated on 2 of 6 drives (their A odometry was not ready), forests, the 1,000 km map, and the
-accumulated car rows with repair A (section 8). Stored rows of the two-test design are not overwritten: the new rows
+accumulated car rows with repair A except KITTI (section 8: KITTI done, NCLT running, MulRan and Sejong not started). Stored rows of the two-test design are not overwritten: the new rows
 are `ours_uf3` and `ours_ufa3` in `data/work/demos/final_f/rows/`. [paper_tables.md](paper_tables.md) stays the
 record of the two-test design.
 
@@ -247,7 +247,30 @@ from 3.0 to 4.5 with S and G fixed at 3, on the stored rows.)
 
 ## 8. Accumulated car rows with repair A (+ F + repair A)
 
-Running, not finished (2026-12-25 afternoon). The accumulated row runs again on every stored query (not only on the
+State (2026-12-25 evening): KITTI global localisation and KITTI loop closure done; NCLT running; MulRan (three sets)
+and Sejong not started.
+
+KITTI rows (found / near / wrong / refused among the own queries; control answers of the control queries). Stored
+odometry: section 3. Repair A: `ff_table.py odoa --sets kgl,klc` (`data/work/demos/final_f/tables/odoa.json`, rows
+`rows/<set>_ours_ufa3_odoA.parquet`); refused = own queries - found - near - wrong.
+
+| Set | own queries | control queries | stored odometry, two tests | stored odometry + F | repair A, two tests | repair A + F | control answers (A, both rules) |
+|---|---|---|---|---|---|---|---|
+| KITTI global localisation | 7,135 | 7,135 | 2,709 / 14 / 0 / 4,412 | 2,708 / 13 / 0 / 4,414 | 2,710 / 11 / 0 / 4,414 | 2,708 / 10 / 0 / 4,417 | 0 of 7,135 |
+| KITTI loop closure | 16,135 run again (of 17,135) | 1,718 not run again | 3,282 / 15 / 1 / 13,837 (of 17,135) | 3,282 / 15 / 0 / 13,838 (of 17,135) | 3,269 / 15 / 1 / 12,850 | 3,269 / 15 / 0 / 12,851 | not run (counted as not_run) |
+
+- KITTI loop closure: `not_run` = 2,718 = the 1,718 control queries + 1,000 own queries (frames 0-199 of each of the 5
+  sequences, 200 each). These 1,000 have no answer in the stored row (S = 0, label `none` with two and three tests),
+  so on all 17,135 own queries the repair-A refused counts are 13,850 (two tests) and 13,851 (+ F).
+- The one wrong answer of KITTI loop closure with repair A and two tests is the stored one, 08 / 913 (68.2 m). With
+  repair A its scores are S 3.70, G 3.88, F 3.51 (stored odometry: S 3.61, G 3.95, F 3.18); F removes it (0.19 below
+  the level 3.7).
+- Repair A against the stored odometry, two tests: KITTI global +1 found, -3 near; KITTI loop closure -13 found, same
+  near and wrong. With F: KITTI global equal found (2,708), 3 fewer near.
+- Time ratio of the KITTI odometry steps (`data/work/demos/final_f/odo_ratio/kgl_all.json`): 4,539 + 4,659 + 2,759 +
+  1,099 + 4,069 = 17,125 steps over sequences 00, 02, 05, 06, 08, none above 3 or below 1/3.
+
+Method of the run (written before the results): The accumulated row runs again on every stored query (not only on the
 answered ones: repair A can add answers) with repair A in its frozen form (`lc.odo_chain`, 20 neighbours, the form of
 the 65 stored Road Trip A files; odo_fix.md 9.5), decided by the methods' rule with two and with three tests
 (`ff.py odo/queries/lc --all --odo A`, `ff_table.py odoa`, chain `scripts/final_f/chain_odoA.sh`). Order: KITTI global
@@ -263,4 +286,5 @@ global row (2,709 / 14 / 0 / 0). Run times of these rows will not be clean (othe
 - Road Trip loop 2025-08-06, accumulated: drives 2025-08-06-11-32 and 2025-08-06-12-20 (pending A odometry).
 - Road Trip farm on the freeway map, accumulated: not part of the stored rows.
 - Forests and the 1,000 km map with F.
-- Accumulated car rows with repair A (section 8): running; MulRan (three sets) and Sejong not yet started.
+- Accumulated car rows with repair A (section 8): KITTI global localisation and loop closure done (loop-closure
+  controls not run again); NCLT running; MulRan (three sets) and Sejong not yet started.
