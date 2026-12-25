@@ -344,6 +344,11 @@ False answers, start 80 / 90 / 95 %:
 | ours_uf | **all lines** | 80,188 | 85 / 81 / 80 | 12 / 10 / 9 | 1 / 1 / 1 |
 | ours_ufa | **all lines** | 30,403 | 0 / 1 / 2 | 0 / 0 / 0 | 0 / 0 / 0 |
 
+The `ours_ufa` pool of 30,403 holds the car lines only (16,758 control + 13,645 outside the map). The Road Trip city
+route, more than 200 m from the map, with the accumulated query at eps 1e-3: 6 of 10,066 (stored odometry, two
+tests), 5 of 10,066 (A odometry, two tests), 0 of 10,066 (A odometry, with F) (added 2026-12-25,
+docs/final_design_f.md section 4).
+
 Hard out-of-map queries:
 
 | Set | n | false 1e-2 | false 1e-3 | false 1e-4 | found 1e-3 | check |

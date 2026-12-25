@@ -159,8 +159,10 @@ map and about 800 times larger as loaded.
 
 - Published numbers from another machine (Intel i9-13900, processor only) against our runs on a GPU; times are not
   of the same hardware.
-- KAIST01-03 are development sequences of ours: the engine was not tuned on them, but thresholds of baselines were
-  set on them in other studies. DCC03 is one of our MulRan loop-closure test sequences; here it is used only as a
+- KAIST01-03 are test sequences of our MulRan loop-closure set (docs/lidar_benchmarks.md B); this run uses KAIST01
+  and KAIST03 as queries again. Our MulRan development data are Riverside03 and Riverside01 -> 03 only (corrected
+  2026-12-25, docs/proof/numbers.md D9; was: "KAIST01-03 are development sequences of ours: the engine was not tuned
+  on them, but thresholds of baselines were set on them in other studies"). DCC03 is one of our MulRan loop-closure test sequences; here it is used only as a
   map. DCC02 is our across-sessions test drive (there against the map DCC01); DCC01 was a map of ours until now.
 - Our usual success limit is 2 m / 5 deg; here 5 m / 10 deg as Outram. With the stored truth the found rate at
   2 m / 5 deg is far lower on DCC01 (16 %) because of the truth offset.

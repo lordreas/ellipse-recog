@@ -106,7 +106,9 @@ Accumulation row (`ours_ufa`, statistics of section 15; out of the map = more th
 because its window reaches 60 m back and right answers were seen up to 73 m from the map): all car control 63 / 2 /
 0 / 0 / 0 / 0 / 0 false answers of 16,758 at eps 0.1 ... 1e-4; all car outside the map 110 / 16 / 1 / 0 / 0 / 0 / 0
 of 13,645. (The one accumulation false answer of the test runs, KITTI 08 frame 913, is 66 m from the map and is not
-in this line.)
+in this line.) These accumulated lines hold the car queries only. The Road Trip city route, more than 200 m from
+the map, with the accumulated query at eps 1e-3: 6 of 10,066 (stored odometry, two tests), 5 of 10,066 (A odometry,
+two tests), 0 of 10,066 (A odometry, with F) (added 2026-12-25, docs/final_design_f.md section 4).
 
 **What it shows.** On every line the measured rate is at or below the set rate at every eps. The city route is the
 hardest line and sits at about half the set rate at every level (0.53 at 0.1, 0.45 at 0.03, 0.42 at 0.01, 0.53 at

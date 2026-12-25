@@ -35,8 +35,11 @@ time and map memory come from the documents named in their sections (rows not on
 
 ## Missing rows and one correction
 
-- **STD on MulRan Sejong: not run** (the Sejong01 map does not fit the 10 GB memory rule; docs/baseline_scale.md 5).
-  Its control run against DCC01 ran (0 answers). Every other baseline has rows on all six sets.
+- **STD on MulRan Sejong: rows exist, with the map in 5 shards** (corrected 2026-12-25, docs/proof/numbers.md
+  item 2 and D3; was: "not run"). The whole Sejong01 map does not fit the 10 GB memory rule (docs/baseline_scale.md 5),
+  so the map is split into 5 shards and each shard answers every query (docs/baselines_extra.md 2): 967 / 468 / 292,
+  c 0 of 2,146. It is not a full-map run. Its control run against DCC01 ran (0 answers). Every other baseline has rows
+  on all six sets.
 - STD and BTC answer on key frames in KITTI loop closure (1,713 queries and 1,713 control queries, not 17,135); the
   verdicts compare ours on the same 1,713 queries.
 - EgoNN's released weights were trained on Sejong (all of it except the test region): its Sejong row is not a
@@ -160,7 +163,7 @@ Per row: found / near / wrong among all own queries; control answers of control 
 | UniLGL | 18,235 | 1,500 / 946 / 99 | 0 of 2,146 | 99 | 1,045 | 8.2 (1,500 / 18,235) | 9.4 (1,455 / 15,493) | 8.9 (1,500 / 16,899) |
 | UniLGL, 10 scans | 18,235 | 1,895 / 1,120 / 20 | 0 of 2,146 | 20 | 1,140 | 10.4 (1,895 / 18,235) | 11.9 (1,842 / 15,493) | 11.2 (1,894 / 16,899) |
 | Scan Context | 18,235 | 7,085 / 1,538 / 157 | 0 of 2,146 | 157 | 1,695 | 38.9 (7,085 / 18,235) | 45.0 (6,978 / 15,493) | 41.9 (7,085 / 16,899) |
-| STD | not run | | | | | | | |
+| STD, map in 5 shards (corrected 2026-12-25, docs/proof/numbers.md D3; was: "not run") | 18,235 | 967 / 468 / 292 | 0 of 2,146 | 292 | 760 | 5.3 (967 / 18,235) | not computed | 5.7 (967 / 16,899) |
 | BTC | 18,235 | 1,929 / 821 / 31 | 0 of 2,146 | 31 | 852 | 10.6 (1,929 / 18,235) | 12.2 (1,893 / 15,493) | 11.4 (1,929 / 16,899) |
 | SegMap native | 18,235 | 54 / 86 / 17 | 0 of 2,146 | 17 | 103 | 0.3 (54 / 18,235) | 0.3 (53 / 15,493) | 0.3 (54 / 16,899) |
 | SegMap, same data | 18,235 | 33 / 29 / 10 | 0 of 2,146 | 10 | 39 | 0.2 (33 / 18,235) | 0.2 (32 / 15,493) | 0.2 (33 / 16,899) |
@@ -180,7 +183,7 @@ Per cell: false answers k; bound of k / (queries + control queries) in per mille
 | UniLGL | 1: 0.33‰, 0.38% · 58: 5.1‰, 5.8% | 0: 0.16‰, 0.28% · 36: 2.5‰, 4.5% | 0: 0.13‰, 0.09% · 3: 0.3‰, 0.2% | 1: 0.53‰, 0.20% · 1,447: 168.1‰, 61.7% | 26: 1.17‰, 0.41% · 1,016: 34.7‰, 12.2% | 99: 5.74‰, 4.58% · 1,045: 53.9‰, 42.7% |
 | UniLGL, 10 scans | 2: 0.44‰, 0.39% · 94: 7.8‰, 6.9% | 7: 0.70‰, 0.86% · 76: 4.9‰, 6.0% | 0: 0.13‰, 0.06% · 23: 1.4‰, 0.6% | 3: 0.87‰, 0.27% · 1,658: 192.0‰, 58.8% | 9: 0.51‰, 0.16% · 819: 28.2‰, 8.8% | 20: 1.43‰, 0.96% · 1,140: 58.7‰, 39.0% |
 | Scan Context | 0: 0.21‰, 0.22% · 33: 3.1‰, 3.2% | 13: 1.10‰, 1.45% · 46: 3.1‰, 4.1% | 0: 0.13‰, 0.08% · 3: 0.3‰, 0.2% | 137: 17.61‰, 4.55% · 2,006: 231.4‰, 59.3% | 0: 0.10‰, -% · 0: 0.1‰, -% | 157: 8.79‰, 2.04% · 1,695: 86.4‰, 20.0% |
-| STD | 48: 4.28‰, 4.26% · 90: 7.5‰, 7.5% | 21: 8.81‰, 21.32% · 25: 10.2‰, 24.5% | 0: 0.13‰, 63.16% · 0: 0.1‰, 63.2% | 21: 3.38‰, 35.56% · 39: 5.7‰, 58.5% | 0: 0.10‰, 4.44% · 2: 0.2‰, 9.2% | not run |
+| STD | 48: 4.28‰, 4.26% · 90: 7.5‰, 7.5% | 21: 8.81‰, 21.32% · 25: 10.2‰, 24.5% | 0: 0.13‰, 63.16% · 0: 0.1‰, 63.2% | 21: 3.38‰, 35.56% · 39: 5.7‰, 58.5% | 0: 0.10‰, 4.44% · 2: 0.2‰, 9.2% | 292: 15.77‰, 18.46% · 760: 39.5‰, 46.0%; map in 5 shards (corrected 2026-12-25, proof/numbers.md D3; was: not run) |
 | BTC | 15: 1.62‰, 2.23% · 17: 1.8‰, 2.5% | 12: 5.67‰, 17.23% · 14: 6.4‰, 19.3% | 0: 0.13‰, 8.94% · 0: 0.1‰, 8.9% | 12: 2.17‰, 5.12% · 174: 22.0‰, 50.6% | 0: 0.10‰, 1.28% · 5: 0.3‰, 4.5% | 31: 2.05‰, 1.50% · 852: 44.2‰, 32.1% |
 | SegMap native | 16: 1.70‰, 2.63% · 17: 1.8‰, 2.8% | 0: 0.16‰, 1.60% · 0: 0.2‰, 1.6% | 0: 0.13‰, 0.29% · 55: 2.9‰, 6.5% | 0: 0.33‰, 1.10% · 187: 23.5‰, 73.6% | 0: 0.10‰, -% · 0: 0.1‰, -% | 17: 1.25‰, 15.80% · 103: 6.0‰, 71.9% |
 | SegMap, same data | 54: 4.74‰, 5.28% · 68: 5.8‰, 6.5% | 10: 0.90‰, 3.16% · 11: 1.0‰, 3.4% | 7: 0.56‰, 0.44% · 114: 5.6‰, 4.5% | 0: 0.33‰, 2.59% · 95: 12.6‰, 88.8% | 0: 0.10‰, 10.50% · 12: 0.6‰, 61.8% | 10: 0.83‰, 22.42% · 39: 2.5‰, 64.2% |
@@ -200,7 +203,7 @@ Precision = found / (found + false) over the answers above the swept threshold; 
 | UniLGL | 15.8 / 17.4 / 19.8 | 6.9 / 7.0 / 8.7 | 22.7 / 24.4 / 27.3 | 11.2 / 12.3 / 13.9 | 13.4 / 19.8 / 37.6 | 1.3 / 1.3 / 2.8 |
 | UniLGL, 10 scans | 18.7 / 20.4 / 23.7 | 6.8 / 7.1 / 9.9 | 26.5 / 28.1 / 30.4 | 14.7 / 15.1 / 20.0 | 23.4 / 32.6 / 46.2 | 6.2 / 6.4 / 10.2 |
 | Scan Context | 19.4 / 19.8 / 21.1 | 7.1 / 7.2 / 8.1 | 24.6 / 25.9 / 29.5 | 11.4 / 13.0 / 15.1 | 0.0 / 0.0 / 0.0 | 0.3 / 0.3 / 0.3 |
-| STD | 9.9 / 9.9 / 15.3 | 4.6 / 4.6 / 4.6 | 1.4 / 1.4 / 5.8 | 0.0 / 0.0 / 0.0 | 0.6 / 0.6 / 0.6 | not run |
+| STD | 9.9 / 9.9 / 15.3 | 4.6 / 4.6 / 4.6 | 1.4 / 1.4 / 5.8 | 0.0 / 0.0 / 0.0 | 0.6 / 0.6 / 0.6 | 0.0 / not computed / not computed; map in 5 shards (corrected 2026-12-25, proof/numbers.md D3; was: not run) |
 | BTC | 13.1 / 13.1 / 14.2 | 3.6 / 3.6 / 3.6 | 3.3 / 24.2 / 31.1 | 0.4 / 0.4 / 0.4 | 1.8 / 1.8 / 3.3 | 0.1 / 0.1 / 48.5 |
 | SegMap native | 4.8 / 4.8 / 7.1 | 1.5 / 1.5 / 1.5 | 4.6 / 4.6 / 4.6 | 1.0 / 1.0 / 1.0 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / 0.0 |
 | SegMap, same data | 2.8 / 2.8 / 7.8 | 1.1 / 1.1 / 1.5 | 5.9 / 5.9 / 13.3 | 0.9 / 0.9 / 2.7 | 0.1 / 0.1 / 0.1 | 0.0 / 0.0 / 0.0 |
@@ -220,7 +223,7 @@ Precision = found / (found + false) over the answers above the swept threshold; 
 | UniLGL | 1.2 / 1.2 / 4.2 | 0.5 / 0.5 / 1.8 | 11.3 / 15.5 / 25.0 | 0.0 / 0.0 / 0.0 | 0.1 / 0.1 / 0.1 | 0.0 / 0.0 / 0.0 |
 | UniLGL, 10 scans | 7.7 / 7.7 / 11.5 | 3.3 / 3.3 / 4.9 | 10.5 / 15.1 / 28.4 | 0.0 / 0.0 / 0.0 | 0.1 / 0.1 / 0.6 | 0.0 / 0.0 / 0.0 |
 | Scan Context | 0.1 / 0.1 / 0.1 | 0.0 / 0.0 / 0.0 | 17.4 / 21.4 / 28.6 | 0.2 / 0.2 / 0.2 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / 0.0 |
-| STD | 2.1 / 2.1 / 4.7 | 0.1 / 0.1 / 0.1 | 1.4 / 1.4 / 3.7 | 0.0 / 0.0 / 0.0 | 0.1 / 0.1 / 0.1 | not run |
+| STD | 2.1 / 2.1 / 4.7 | 0.1 / 0.1 / 0.1 | 1.4 / 1.4 / 3.7 | 0.0 / 0.0 / 0.0 | 0.1 / 0.1 / 0.1 | not computed (row in 1-2, map in 5 shards) (corrected 2026-12-25, proof/numbers.md D3; was: not run) |
 | BTC | 13.1 / 13.1 / 13.9 | 3.6 / 3.6 / 3.6 | 3.3 / 24.2 / 31.1 | 0.2 / 0.2 / 0.2 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / 0.0 |
 | SegMap native | 4.8 / 4.8 / 7.1 | 1.1 / 1.1 / 1.5 | 0.3 / 0.3 / 0.3 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / 0.0 |
 | SegMap, same data | 2.8 / 2.8 / 7.8 | 1.1 / 1.1 / 1.5 | 0.8 / 0.8 / 3.8 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / 0.0 | 0.0 / 0.0 / 0.0 |
@@ -240,7 +243,7 @@ Per cell: translation median / 90% value (m); rotation median / 90% value (deg, 
 | UniLGL | 0.20 / 0.80; 0.36 / 1.06 | 0.19 / 0.73; 0.34 / 1.01 | 0.15 / 0.34; 0.26 / 0.58 | 0.99 / 1.63; 0.92 / 2.03 | 0.39 / 1.07; 1.91 / 3.57 | 0.35 / 1.41; 0.66 / 2.50 |
 | UniLGL, 10 scans | 0.19 / 0.75; 0.34 / 1.05 | 0.18 / 0.71; 0.34 / 0.99 | 0.18 / 0.37; 0.28 / 0.64 | 1.04 / 1.74; 0.91 / 1.88 | 0.44 / 1.17; 1.70 / 3.29 | 0.32 / 1.29; 0.64 / 1.86 |
 | Scan Context | 0.32 / 0.66; 0.72 / 1.65 | 0.31 / 0.64; 0.73 / 1.69 | 0.36 / 0.70; 0.40 / 0.98 | 0.90 / 1.65; 0.94 / 2.35 | no found answer | 0.43 / 0.97; 0.52 / 1.01 |
-| STD | 0.20 / 0.39; 0.98 / 1.90 | 0.29 / 0.70; 1.04 / 1.84 | 0.16 / 0.22; 0.34 / 0.67 | 0.61 / 1.62; 0.76 / 2.84 | 0.29 / 0.52; 2.07 / 3.51 | not run |
+| STD | 0.20 / 0.39; 0.98 / 1.90 | 0.29 / 0.70; 1.04 / 1.84 | 0.16 / 0.22; 0.34 / 0.67 | 0.61 / 1.62; 0.76 / 2.84 | 0.29 / 0.52; 2.07 / 3.51 | not computed (row in 1-2, map in 5 shards) (corrected 2026-12-25, proof/numbers.md D3; was: not run) |
 | BTC | 0.12 / 0.27; 0.56 / 1.48 | 0.25 / 0.73; 0.72 / 1.97 | 0.15 / 0.47; 0.35 / 0.70 | 0.57 / 1.21; 0.52 / 2.37 | 0.19 / 0.43; 1.99 / 3.43 | 0.20 / 0.56; 0.61 / 1.19 |
 | SegMap native | 0.28 / 0.58; 0.82 / 1.91 | 0.23 / 0.49; 0.66 / 1.22 | 0.53 / 1.18; 1.77 / 3.52 | 1.34 / 1.79; 2.42 / 4.23 | no found answer | 0.65 / 1.24; 2.52 / 4.16 |
 | SegMap, same data | 0.26 / 0.61; 0.88 / 2.05 | 0.24 / 0.48; 0.75 / 1.54 | 0.44 / 1.01; 1.69 / 3.09 | 1.45 / 1.80; 1.77 / 2.52 | 0.39 / 0.77; 3.09 / 4.11 | 0.50 / 0.98; 1.58 / 3.31 |
@@ -271,7 +274,7 @@ Per cell: found for the counts all / overlap / revisit, then false answers (stri
 | UniLGL | F +++ X +== | F +++ X === | F +++ X -== | F +++ X +++ | F +++ X +++ | F +++ X +++ |
 | UniLGL, 10 scans | F +++ X ++= | F +++ X ++= | F +++ X -== | F +++ X +++ | F +++ X +++ | F +++ X +++ |
 | Scan Context | F +++ X === | F +++ X +== | F +++ X -== | F +++ X +++ | F +++ X === | F +++ X +++ |
-| STD | F +++ X +++ | F +++ X +++ | F +++ X -== | F +++ X +++ | F +++ X === | not run |
+| STD | F +++ X +++ | F +++ X +++ | F +++ X -== | F +++ X +++ | F +++ X === | not computed (row in 1-2, map in 5 shards) (corrected 2026-12-25, proof/numbers.md D3; was: not run) |
 | BTC | F +++ X +++ | F +++ X +++ | F +++ X -== | F +++ X +++ | F +++ X === | F +++ X +++ |
 | SegMap native | F +++ X +++ | F +++ X === | F +++ X -== | F +++ X === | F +++ X === | F +++ X +++ |
 | SegMap, same data | F +++ X +++ | F +++ X +++ | F +++ X +++ | F +++ X === | F +++ X === | F +++ X +== |
@@ -289,7 +292,7 @@ Per cell: found for the counts all / overlap / revisit, then false answers (stri
 | UniLGL | F +++ X +== | F +++ X -== | F +++ X === | F +++ X +++ | F +++ X +++ | F +++ X +++ |
 | UniLGL, 10 scans | F +++ X ++= | F +++ X ++= | F +++ X === | F +++ X +++ | F +++ X +++ | F +++ X +++ |
 | Scan Context | F +++ X === | F +++ X +== | F +++ X === | F +++ X +++ | F +++ X === | F +++ X +++ |
-| STD | F +++ X +++ | F +++ X +++ | F +++ X === | F +++ X +++ | F +++ X === | not run |
+| STD | F +++ X +++ | F +++ X +++ | F +++ X === | F +++ X +++ | F +++ X === | not computed (row in 1-2, map in 5 shards) (corrected 2026-12-25, proof/numbers.md D3; was: not run) |
 | BTC | F +++ X +++ | F +++ X +++ | F +++ X === | F +++ X +++ | F +++ X === | F +++ X +++ |
 | SegMap native | F +++ X +++ | F +++ X -== | F +++ X === | F +++ X === | F +++ X === | F +++ X +++ |
 | SegMap, same data | F +++ X +++ | F +++ X +++ | F +++ X +++ | F +++ X === | F +++ X === | F +++ X +== |
@@ -307,7 +310,7 @@ Per cell: found for the counts all / overlap / revisit, then false answers (stri
 | UniLGL | F +++ X +++ | F +++ X +++ | F +++ X --- | F +++ X --- | F +++ X +++ | F +++ X -+- |
 | UniLGL, 10 scans | F +++ X +++ | F +++ X +++ | F +++ X --- | F +++ X --- | F +++ X +++ | F +++ X -+- |
 | Scan Context | F +++ X +++ | F +++ X +++ | F +++ X --- | F +++ X --- | F +++ X --- | F +++ X -+- |
-| STD | F +++ X +++ | F +++ X +++ | F +++ X --- | F +++ X --- | F +++ X --- | not run |
+| STD | F +++ X +++ | F +++ X +++ | F +++ X --- | F +++ X --- | F +++ X --- | not computed (row in 1-2, map in 5 shards) (corrected 2026-12-25, proof/numbers.md D3; was: not run) |
 | BTC | F +++ X +++ | F +++ X +++ | F +++ X --- | F +++ X --- | F +++ X --- | F +++ X -+- |
 | SegMap native | F +++ X +++ | F +++ X === | F +++ X +++ | F +++ X --- | F +++ X --- | F +++ X -+- |
 | SegMap, same data | F +++ X +++ | F +++ X +++ | F +++ X +++ | F +++ X --- | F +++ X --- | F +++ X --- |
@@ -325,7 +328,7 @@ Per cell: found for the counts all / overlap / revisit, then false answers (stri
 | UniLGL | F +++ X +++ | F +++ X +++ | F +++ X --- | F +++ X --- | F +++ X --- | F +++ X -+- |
 | UniLGL, 10 scans | F +++ X +++ | F +++ X +++ | F +++ X --- | F +++ X --- | F +++ X --- | F +++ X -+- |
 | Scan Context | F +++ X +++ | F +++ X +++ | F +++ X --- | F +++ X --- | F +++ X --- | F +++ X -+- |
-| STD | F +++ X +++ | F +++ X +++ | F +++ X --- | F +++ X --- | F +++ X --- | not run |
+| STD | F +++ X +++ | F +++ X +++ | F +++ X --- | F +++ X --- | F +++ X --- | not computed (row in 1-2, map in 5 shards) (corrected 2026-12-25, proof/numbers.md D3; was: not run) |
 | BTC | F +++ X ++- | F +++ X ++= | F +++ X --- | F +++ X --- | F +++ X --- | F +++ X --- |
 | SegMap native | F +++ X ++= | F +++ X --- | F +++ X --- | F +++ X --- | F +++ X --- | F +++ X --- |
 | SegMap, same data | F +++ X +++ | F +++ X --- | F +++ X --+ | F +++ X --- | F +++ X --- | F +++ X --- |
@@ -456,8 +459,10 @@ Recall at a fixed precision (section 4a): ours is ahead of every baseline at 100
 
 **Near counted as false (sections 7b, 4b):** ours is behind in false answers in 238 of the 390 cells (both rows, all
 counts), all on the sets where ours answers more: MulRan loop closure (near 27 single scan, 121 accumulation, against
-0-107 for the baselines), MulRan across sessions (3,422 / 3,488 near), NCLT (268 / 1,567 near; NCLT near answers are
-near by rotation: within 2 m, 3-D angle just above 5 deg), Sejong (1,942 / 2,107 near), and with the accumulation
+0-107 for the baselines), MulRan across sessions (3,422 / 3,488 near), NCLT (268 / 1,567 near; of the 268 single-scan NCLT near
+answers, 243 are near by rotation: within 2 m, 3-D angle just above 5 deg (median 5.98 deg); 25 are 2-15 m off
+(corrected 2026-12-25, docs/proof/numbers.md item 10 and D4; was: "NCLT near answers are near by rotation: within
+2 m, 3-D angle just above 5 deg")), Sejong (1,942 / 2,107 near), and with the accumulation
 also KITTI (14 and 15 near). Recall at 100% precision with near as false: BEVPlace++ is ahead on MulRan loop closure
 (31.3% against 23.6% / 19.2%), on KITTI loop closure against the accumulation (9.7 against 6.6%) and on NCLT (1.8 against
 0.7 / 0.6%); EgoNN on MulRan loop closure (33.2%). On MulRan across sessions and Sejong every method is at 0-0.4%: their

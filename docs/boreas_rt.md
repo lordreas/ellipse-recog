@@ -99,8 +99,8 @@ whole call (landmark extraction of the scan + engine + decision), median, shared
   days. No false answer, also not on the straight road of the user's figure.
 - **Short road (2 km):** same direction 57.3-58.1% in every drive. The misses are one block of about 0.8 km in the
   middle, a road between concrete barriers (repeated pattern; scan check figure): no answer there, no false answer.
-  Opposite direction: 100% of the few queries within 5 m; 62.7% at 5-15 m, 12.2% at 15-30 m (the other carriageway).
-  1 false answer: drive 2024-12-04-15-10 (opposite), scan 85, 16.5 m from the truth along the road, heading right
+  Opposite direction: 100% of the few queries within 5 m; 65.8% at 5-15 m (279 of 424) (corrected 2026-12-25, docs/proof/numbers.md item 8 and D5; was: 62.7%), 12.2% at 15-30 m (the other carriageway).
+  1 false answer: drive 2024-12-04-15-10 (opposite), scan 85, 16.4 m from the truth along the road (corrected 2026-12-25, docs/proof/numbers.md item 7 and D6; was: 16.5 m), heading right
   (1 deg), 11.6 m from the map route; count 65.4 against the map level 61.1 (S 3.58, G 3.53).
 - **Glen Shields (2020 map, 33 drives of 2024-12 to 2025-09):** 4-5 years after the map: 93.3% same direction,
   84.1% opposite. The 7.9 km loop drives: 90.3-99.3% (same direction); the 5.4 km variants 87.8-94.0%; the 2.7 km
@@ -128,7 +128,7 @@ any drive (median along / across error at most 0.04 m, except drive 2025-07-18-1
 
 | Route | Query drive, scan | Truth to the map route (m) | Answer error (m / deg) | Answer to a map keyframe (m) | Count / lead | S / G | True place among the 50 hypotheses |
 |---|---|---|---|---|---|---|---|
-| Short road | 2024-12-04-15-10, 85 | 11.6 | 16.5 / 1.3 | 11.2 | 65.4 / 34.4 | 3.58 / 3.53 | no |
+| Short road | 2024-12-04-15-10, 85 | 11.6 | 16.4 / 1.3 (corrected 2026-12-25, docs/proof/numbers.md D6; was: 16.5) | 11.2 | 65.4 / 34.4 | 3.58 / 3.53 | no |
 | Glen Shields | 2024-12-03-13-13, 861 | 1,605 | 2,856 / 164.3 | 8.1 | 49.0 / 49.0 | 4.39 / 6.70 | no |
 | Glen Shields | 2024-12-03-13-13, 863 | 1,615 | 2,871 / 164.4 | 9.1 | 47.3 / 25.0 | 4.22 / 3.46 | no |
 | Glen Shields | 2024-12-10-12-07, 831 | 1,456 | 2,734 / 162.5 | 9.2 | 39.8 / 22.4 | 3.45 / 3.10 | no |
@@ -146,7 +146,7 @@ any drive (median along / across error at most 0.04 m, except drive 2025-07-18-1
   deg off. The best counts of
   the 1,167 queries of drive 12-07 outside the map (median 10.2, 90% 16.8, max 39.8) match the map's own
   statistics (median 10.0, 90% 16.0, max 39.9): the null model holds, and 9 / 10,066 is its set rate.
-- Short road: a slide of 16.5 m along the road on the opposite carriageway, just beyond the 15 m limit; the true place
+- Short road: a slide of 16.4 m along the road (corrected 2026-12-25, docs/proof/numbers.md item 7 and D6; was: 16.5 m) on the opposite carriageway, just beyond the 15 m limit; the true place
   is not among the hypotheses.
 
 ## Disk and what did not run

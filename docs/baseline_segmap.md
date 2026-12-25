@@ -442,7 +442,7 @@ Form (b), all queries: found / near / wrong, c = control answers; R100 (b) %.
 | Method | KITTI global loc. | KITTI loop closure | MulRan loop closure | MulRan across sessions | NCLT | MulRan Sejong |
 |---|---|---|---|---|---|---|
 | Ours, accumulation (ours_ua) | 2,753 / 6 / 1, c 0; 37.8 | 3,603 / 4 / 3, c 0; 20.4 | 10,401 / 144 / 0, c 2; 48.3 | 2,890 / 3,439 / 0, c 0; 38.5 | 23,140 / 1,174 / 3, c 0; 77.0 | - |
-| SegMap native | 1,174 / 8 / 38, c 0; 4.8 | 186 / 0 / 0, c 0; 1.5 | 993 / 55 / 0, c 0; 4.6 | 84 / 187 / 0, c 0; 1.0 | 0 / 0 / 0, c 0; 0.0 | 54 / 86 / 17, c 0; 0.0 |
+| SegMap native | 903 / 1 / 16, c 0 with the frozen KITTI stage-1 threshold (score > 6); without the threshold 1,174 / 8 / 38, c 0; 4.8 (corrected 2026-12-25, docs/proof/numbers.md item 1 and D1; was: 1,174 / 8 / 38 as the row) | 186 / 0 / 0, c 0; 1.5 | 993 / 55 / 0, c 0; 4.6 | 84 / 187 / 0, c 0; 1.0 | 0 / 0 / 0, c 0; 0.0 | 54 / 86 / 17, c 0; 0.0 |
 | SegMap, same data as ours | 1,209 / 14 / 54, c 0; 2.8 | 522 / 1 / 10, c 0; 1.1 | 2,846 / 107 / 7, c 0; 5.9 | 19 / 95 / 0, c 0; 0.9 | 15 / 12 / 0, c 0; 0.1 | 33 / 29 / 10, c 0; 0.0 |
 | SegMap, 10 joined scans | 382 / 8 / 0, c 0; 5.4 | 98 / 0 / 2, c 0; 0.3 | 410 / 20 / 2, c 0; 0.8 | 49 / 175 / 2, c 0; 0.1 | 0 / 0 / 0, c 0; 0.0 | 14 / 16 / 5, c 1; 0.0 |
 
@@ -451,7 +451,9 @@ form (b) from unified_method.md: 2,224 / 0 / 0 c 1; 29.4 | 2,582 / 0 / 1 c 1; 14
 2,930 / 2,673 / 0 c 0; 36.3 | 6,676 / 93 / 0 c 0; 23.9. Forms (a) and (c): `data/work/demos/segmap/tables_segmap_native.md`,
 `tables_segmap_same.md`.
 
-- False answers (wrong + control answers, all six sets): native 55 (stage 1 38: KITTI 06 32, KITTI 08 6; Sejong 17);
+- False answers (wrong + control answers, all six sets): native 33 with the frozen KITTI stage-1 threshold
+  (16 + 0 + 0 + 0 + 0 + 17: stage 1 16; Sejong 17) (corrected 2026-12-25, docs/proof/numbers.md item 1 and D2; was:
+  native 55, read without the stage-1 threshold: stage 1 38: KITTI 06 32, KITTI 08 6; Sejong 17);
   same data 81 (stage 1 54: KITTI 06 49, KITTI 08 5; KITTI loop closure 10, all KITTI 06; MulRan loop closure 7;
   Sejong 10). ours_ua: 9 on five sets.
 - KITTI 00, stage 1 (published value about 52 %): native 451 / 1,341 found (33.6 %), same data 375, 10 joined scans 72.

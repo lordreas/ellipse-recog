@@ -2761,3 +2761,28 @@ Details, tables and commands: [scale_limits.md](scale_limits.md) section 10. Run
   from 13:39 to 13:55; removed; no row of this work was made in that window.
 - Findings 7, 8, 10 (documents): map_null.md section 17 (fixed third threshold, no independence, what F removes on
   data not used for the choice), final_design_f.md section 7, erratum in odo_fix.md 4.1 (NCLT scan times).
+
+## 2026-12-25 — result documents corrected after the proofs (sources: [proof/numbers.md](proof/numbers.md) section 4, [proof/critique_checks.md](proof/critique_checks.md))
+
+Documents only; no code, no run, no stored row or table changed. Every changed block is marked "(corrected
+2026-12-25, ...)" with the old value.
+
+- baseline_segmap.md 12.3 (D1, D2): SegMap native KITTI global row 903 / 1 / 16 with the frozen stage-1 threshold
+  (1,174 / 8 / 38 without it); native false answers over six sets 33 (was 55).
+- paper_tables.md (D3, D4): STD on MulRan Sejong has rows (map in 5 shards, 967 / 468 / 292, c 0 of 2,146) in
+  "Missing rows" and tables 1-2, 3 (bound from these counts), 4a (R100 0.0); cells of 4b, 5, 7 "not computed".
+  Section 12: 243 of 268 NCLT near answers within 2 m, 25 at 2-15 m.
+- boreas_rt.md (D5, D6): short road opposite at 5-15 m 65.8 % (was 62.7 %); short-road false answer 16.4 m (was
+  16.5 m).
+- baseline_mapclosures.md 5.1 (D7): out-of-map city queries, same data 0 of 10,066, native 0 of 2,204 (2 drives).
+- outram_protocol.md 6 (D9): KAIST01-03 are test sequences of our MulRan loop-closure set, not development data.
+- final_design_f.md: section 5, single-scan F removes 10 false answers (was 11; split and price unchanged); section 6,
+  two readings: stored odometry F removes 17 of 20, A odometry 14 of 20; section 7, the car test sets hold no
+  development drive (development numbers from the audit's separate drives); new section 7a "Sensitivity of the level
+  of F" (critique_checks.md check 1).
+- fp_audit.md 10.1: loop 2025-08-06 near answers with a bad window 110 of 1,160 counts both directions; same
+  direction 110 of 1,156.
+- tail_diagnostics.md 2 and calibration.md 1: the accumulated pool (30,403 / the two accumulated car lines) holds car
+  lines only; city route > 200 m accumulated added (6 / 5 / 0 of 10,066; final_design_f.md 4).
+- Not applied here: D8 (facts_round2.md) and the kb/results parts of D2, D3, D4, D9 live in the paper repository
+  `/home/leonard/latex/hough_pr`, not in this repository. D10 needs no change.

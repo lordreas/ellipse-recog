@@ -162,8 +162,11 @@ odometry when the runs were made); all three columns are on the same 4 drives.
 | loop 2025-08-06 (4 of 6 drives) | same | 6,313 | 5,581 / 729 / 0 / 3 | 5,551 / 762 / 0 / 0 | 5,551 / 762 / 0 / 0 | 0 |
 | loop 2025-08-06 (4 of 6 drives) | opposite | 25 | 21 / 4 / 0 / 0 | 21 / 4 / 0 / 0 | 21 / 4 / 0 / 0 | 0 |
 
-- Single scan: F removes all 11 false answers (9 city route, out of the map; 1 short road; at the price of 13 found
-  answers on the city route and the short road and 8 on the locked routes).
+- Single scan: F removes all 10 false answers of the table (9 city route, out of the map: 8 same and 1 opposite
+  direction; 1 short road, opposite direction), at the price of 13 found answers on the city route and the short road
+  (city route 10 + 1, short road 2) and 8 on the locked routes (farm 3, freeway opposite 4, loop 2025-07-18 1)
+  (corrected 2026-12-25, wrong and found columns of the table above; was: "all 11 false answers"; the split and the
+  price were right).
 - Accumulated: repair A removes the 2 false answers of loop 2024-12-04 (they become found) and most near answers
   (freeway 541 to 38, loop 2024-12-04 328 to 26, farm 70 to 28); it adds found answers (farm +932, freeway +823, loop
   2024-12-04 +409). With A, 5 false answers remain on the city route (all more than 580 m from the map); F removes all
@@ -179,7 +182,16 @@ odometry when the runs were made); all three columns are on the same 4 drives.
 | Hard out-of-map queries (calibration line, not a test-set row) | single scan | 5 car + 1 Road Trip, table of section 4 | 31-45 | 3.08-5.65 | 3.54-6.29 | 3.76-6.53 | pose just past the 30 m hole on the same road (calibration.md section 2) |
 
 No other false answer remains in any row of sections 3 and 5. Of the 20 stored false answers of the frozen design
-(fp_audit.md section 2): F removes 14 (rows 2-12 and the city-route rows 14, 17, 18, which stay false answers with the A odometry and two tests); with the A odometry rows 13, 15, 16 are refused by the two tests already and rows 19-20 become found answers; 1 remains (row 1). The A odometry gives 2 new false answers with two tests (city route 2024-12-03-13-34 / 4132 at 600 m from the map, F 3.59; 2024-12-10-12-07 / 6029 at 1,584 m, F 2.38); F removes both.
+(fp_audit.md section 2), two readings (corrected 2026-12-25, docs/proof/critique_checks.md check 1, table 1.5
+and "Counts that differ"; was: only reading 2, written as "F removes 14"):
+1. **Stored odometry for every row: F removes 17 of 20** (rows 2-18; F of rows 2-18 is 2.14-3.41, below 3.7);
+   3 remain: row 1 (F 3.73) and rows 19-20 (F 20.0 and 23.6, no level of F removes them).
+2. **A odometry for the accumulated Road Trip rows 13-20: F removes 14** (rows 2-12 and the city-route rows 14, 17,
+   18, which stay false answers with the A odometry and two tests); rows 13, 15, 16 are refused by the two tests
+   already with the A odometry (removed by repair A, not counted for F) and rows 19-20 become found answers; 1
+   remains (row 1).
+
+Both counts hold; they differ only in the odometry of rows 13-18. The A odometry gives 2 new false answers with two tests (city route 2024-12-03-13-34 / 4132 at 600 m from the map, F 3.59; 2024-12-10-12-07 / 6029 at 1,584 m, F 2.38); F removes both.
 
 ## 7. What F is: a fixed third threshold
 
@@ -209,10 +221,29 @@ No other false answer remains in any row of sections 3 and 5. Of the 20 stored f
   F removes 1 of 4. Its cost on these data, in found answers: single scan 0.04 % (KITTI global), 0.07 % (KITTI loop
   closure), 0.08 % (MulRan loop closure), 0.17 % (MulRan across sessions), 2.28 % (NCLT), 0.25 % (Sejong);
   accumulated 0.04 %, 0 %, 0.22 %, 0.45 %, 1.32 %, 0.11 % in the same order; locked Road Trip routes 5 of about
-  47,000 (accumulated) and 8 (single scan). (The car sets mix development and locked sequences: section 3 counts all
-  their test queries; on the development part alone, single scan: MulRan across sessions 1,530 to 1,391, 9.1 %; NCLT
-  8,127 to 7,892, 2.9 %.)
+  47,000 (accumulated) and 8 (single scan). (The car test sets of section 3 hold no development drive. The development
+  numbers come from the separate development drives of the audit (MulRan Riverside03 against Riverside01; NCLT
+  2012-05-26 and 2012-08-20), single scan: MulRan across sessions 1,530 to 1,391, 9.1 %; NCLT 8,127 to 7,892,
+  2.9 %. Corrected 2026-12-25, docs/proof/critique_checks.md check 1, "Counts that differ", and
+  docs/proof/numbers.md section 2; was: "The car sets mix development and locked sequences: section 3 counts all
+  their test queries; on the development part alone ...".)
 - In the forests every landmark is an object, so o = s and F >= 3.7 holds whenever S >= 2.4: F has no effect there.
+
+## 7a. Sensitivity of the level of F
+
+(Added 2026-12-25, from docs/proof/critique_checks.md check 1, tables 1.2-1.7 and "Reading". Sweep of the level
+from 3.0 to 4.5 with S and G fixed at 3, on the stored rows.)
+
+- **F of each false answer on locked data.** Test-set rows: KITTI loop closure 08 / 913 (accumulated) F 3.18, 0.52
+  below the level (removed); MulRan DCC03 / 2795 (single scan) F 3.73, 0.03 above the level (remains). Hard
+  out-of-map queries: car 2.30 (removed), 3.76, 4.04, 4.24, 4.33, 6.12 (remain); Road Trip 6.53 (remains).
+- **Cost of a level of 3.8.** It removes DCC03 / 2795 (and the hard car query with F 3.76). Its price against 3.7, in
+  found answers on locked data: NCLT 104 single scan (475 to 579 lost) and 58 accumulated; Sejong 17 single scan and
+  13 accumulated; 8 on the other car rows; 3 on the locked Road Trip routes.
+- **Margin with the A odometry.** The level is the largest development false answer plus 0.3 (3.41 + 0.3, section 7).
+  With the A odometry, which came after the choice, the largest development false answer has F 3.59 (city route
+  2024-12-03-13-34 / 4132, 600 m from the map). So the margin to the level 3.7 is 0.11, not 0.3. The level was fixed
+  before the A rows existed and is not moved.
 
 ## 8. Accumulated car rows with repair A (+ F + repair A)
 

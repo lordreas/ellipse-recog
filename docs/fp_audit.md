@@ -319,7 +319,9 @@ Over all 103,588 accumulated Road Trip queries (`odo_check.py all`, `odo_table.p
   answer (the short form gives offsets of a few metres, which the answer mostly survives or turns into no answer).
 - **Near answers.** Of the 3,629 near answers of the accumulated row, 1,076 have a bad window. Per route: loop
   2024-12-04 325 of 328, freeway 536 of 541, farm 70 of 70, city route 9 of 9, short road 5 of 5; loop 2025-08-06
-  110 of 1,160 and loop 2025-07-18 21 of 1,516. So the odometry is the source of almost all near answers on five
+  110 of 1,160 (both directions; same direction 110 of 1,156, opposite 0 of 4) (corrected 2026-12-25,
+  docs/proof/critique_checks.md check 3, "Count that differs" and table 3.6; was: "110 of 1,160" without the
+  direction) and loop 2025-07-18 21 of 1,516. So the odometry is the source of almost all near answers on five
   routes; the near answers of the two 2025 loops have good windows and another cause (not studied here). Of the 8
   accumulated false answers, 2 have a bad window (rows 19-20).
 - **Losses.** In-map queries (truth within 5 m of the map drive), found share with a good against a bad window:

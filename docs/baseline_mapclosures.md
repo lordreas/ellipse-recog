@@ -153,8 +153,9 @@ fall-off with the distance to the map drive, sets where the place is not in the 
 map (the map entries of `ours_ufa`): `acc_samesm/tables.md` (recall 2.3-5.6%; MapClosures needs map entries built like
 its queries).
 
-Out-of-map queries: Glen Shields more than 200 m from the map route (10,066 queries; ours 6 wrong answers, both
-MapClosures rows 0); farm drives against the freeway map: no wrong answer of any row.
+Out-of-map queries: Glen Shields more than 200 m from the map route (10,066 queries; ours 6 wrong answers; MapClosures
+same data 0 of 10,066, native 0 of 2,204: the native row ran on 2 of the 11 drives) (corrected 2026-12-25,
+docs/proof/numbers.md item 12 and D7; was: "both MapClosures rows 0"); farm drives against the freeway map: no wrong answer of any row.
 
 Native rows not run (budget of about 6 hours used, routes in the order loop 2025-07-18, freeway, farm, short, then
 the others): loop 2025-08-06 (6 drives), loop 2024-12-04 drive 2024-12-04-11-56, Glen Shields 17 of 33 drives. Five
