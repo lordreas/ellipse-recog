@@ -2829,6 +2829,16 @@ Documents only; no code, no run, no stored row or table changed. Every changed b
   clean-up 1,382 rows, 0 differences. Front-end 1.5-1.7 ms per scan (was 4.3-4.7 ms; NCLT 35 ms); full query KITTI
   9.2 to 6.6 ms, NCLT 44.1 to 8.6 ms, MulRan 9.4 to 7.1 ms (exclusive GPU lock, load 8-10 of 16).
 
+## 2026-12-25 — recall study (docs/recall_study.md, branch exp/recall)
+
+- Loss classes of every development query of the final design and decision-side, query-side and second-look
+  variants. Scripts `scripts/recall/` (re-runs with all 50 hypotheses recorded, offline decisions). No change to
+  `src/`, `tuplehash` or the engine; variants are options of the scripts only.
+- Chosen on development data (frozen 2026-12-25 07:42, `data/work/demos/recall/choice.json`): free variant "G waived
+  when F >= 6.25" (+54 found, 0 false); second look "accumulated query when the single scan is refused" (+2,204 found
+  on four re-run sets, 0 wrong and 0 control answers; hard false answers on NCLT 11 to 34, mostly inside the 60 m
+  window). No locked run.
+
 ## 2026-12-26 — evaluation documents of the night of 2026-12-25 (no change to `tuplehash` or the engine)
 
 - Checks with their own documents: hard out-of-map queries on the city route
