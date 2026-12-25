@@ -2786,3 +2786,16 @@ Documents only; no code, no run, no stored row or table changed. Every changed b
   lines only; city route > 200 m accumulated added (6 / 5 / 0 of 10,066; final_design_f.md 4).
 - Not applied here: D8 (facts_round2.md) and the kb/results parts of D2, D3, D4, D9 live in the paper repository
   `/home/leonard/latex/hough_pr`, not in this repository. D10 needs no change.
+
+## 2026-12-25 — Road Trip baselines with the same joined scans as our accumulated query (details in [boreas_rt_baselines_same.md](boreas_rt_baselines_same.md))
+
+- BEVPlace++, EgoNN, Scan Context unchanged on joined clouds (query scan plus one earlier scan per 10 m back to 60 m,
+  odometry A; map entries with the same window on the truth poses): 73,664 queries on 6 of 7 routes beside ours with
+  A odometry. Not run: farm loop, freeway drive 2025-08-13-11-52, two farm-control drives (lab NAS too slow); loop
+  2025-08-06 drives -11-32 and -12-20 pending (no A odometry).
+- Threshold A (4 Glen Shields development drives, joined): 57 / 14 / 0.7754, written before the other routes.
+- Same direction: ours 88.2% / 5 wrong; EgoNN A 90.5% / 981; BEVPlace++ A 79.8% / 157, oracle 79.3% / 0. Opposite:
+  ours 99.5% / 0, best baseline 74.7% / 635.
+- No change to `tuplehash` or the engine. Code `scripts/boreas/rt_baselines_same/` (BEVPlace++ map merged with
+  memory-mapped local descriptors, same answers on 30 checked queries).
+
