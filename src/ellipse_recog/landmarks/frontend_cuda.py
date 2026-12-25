@@ -29,7 +29,7 @@ import numpy as np
 from ..api import Frame
 from .base import Extractor, Landmarks, normalise
 from .objects_gpu import LINK
-from .topview_corners import TOPVIEW_DEFAULTS, ground_at, ideal_corner, radius_nms, radius_nms_pairs
+from .topview_corners import TOPVIEW_DEFAULTS, ground_at, ideal_corner, radius_nms_pairs
 from .topview_gpu import corners
 
 INT_MAX, INT_MIN = 2 ** 31 - 1, -2 ** 31
@@ -323,8 +323,55 @@ class FrontendCuda:
         return out
 
     def _corners(self, imgs, counts, g, go, o):
-        """The OpenCV steps of ``TopviewCorners.run`` on the band images (unchanged code)."""
+        """The OpenCV steps of ``TopviewCorners.run`` on the band images: the same OpenCV calls on the same images, so
+        the same corners (docs/runtime_frontend.md). Run time: the 3 x 3 peak test only at the pixels at or above
+        ``min_response`` (``_peaks``, the same pixels), the radius suppression with one pair search
+        (``radius_nms_pairs``, the same indices) and, with two bands, the first band in a host thread (OpenCV
+        releases the GIL) while the second runs here. Option ``serial_corners``: the bands one after the other."""
+        P = self.pt
+        run = [b for b, _ in enumerate(P['bands']) if counts[b] >= 3]
+        if len(run) == 2 and not getattr(self, 'serial_corners', False):
+            if getattr(self, '_bpool', None) is None:
+                from concurrent.futures import ThreadPoolExecutor
+                self._bpool = ThreadPoolExecutor(1)
+            fut = self._bpool.submit(self._band, run[0], imgs[run[0]], g, go, o)
+            last = self._band(run[1], imgs[run[1]], g, go, o)
+            parts = [fut.result(), last]
+        else:
+            parts = [self._band(b, imgs[b], g, go, o) for b in run]
+        parts = [x for x in parts if x is not None]
+        if not parts:
+            return np.zeros((0, 3)), np.zeros(0), np.zeros(0, np.int64)
+        return tuple(np.concatenate(v) for v in zip(*parts))
+
+    def _band(self, b, im, g, go, o):
+        """Corners of band ``b`` from its occupancy image ``im`` (uint8): (xyz, score, band) or None."""
         import cv2
+        P = self.pt
+        px = P['pixel']
+        lo, hi = P['bands'][b]
+        img = im.astype(np.float32)
+        if P['blur'] > 0:
+            img = cv2.GaussianBlur(img, (0, 0), P['blur'] / px)
+        R = cv2.cornerHarris(img, int(P['block']), 3, P['k']) / self.ref
+        i, j = _peaks(R, P['min_response'])
+        if not len(i):
+            return None
+        xy = o + (np.c_[i, j] + 0.5) * px
+        sc = R[i, j]
+        gz = ground_at(g, go, P['ground_cell'], xy)
+        ok = np.isfinite(gz)
+        if P['max_range']:
+            ok &= np.hypot(xy[:, 0], xy[:, 1]) <= P['max_range']
+        xy, sc, gz = xy[ok], sc[ok], gz[ok]
+        keep = radius_nms_pairs(xy, sc, P['nms']) if len(xy) else np.zeros(0, np.int64)
+        return np.c_[xy[keep], gz[keep] + (lo + hi) / 2], sc[keep], np.full(len(keep), b, np.int64)
+
+    def _corners_ref(self, imgs, counts, g, go, o):
+        """Reference: ``_corners`` as of ``devel`` 8d87568e (dilate over the whole image, ball-search suppression, bands
+        one after the other); kept for the checks of ``_corners`` (tests/test_frontend_cuda.py)."""
+        import cv2
+        from .topview_corners import radius_nms
         P = self.pt
         px = P['pixel']
         xs, ss, ks = [], [], []
@@ -347,8 +394,7 @@ class FrontendCuda:
             if P['max_range']:
                 ok &= np.hypot(xy[:, 0], xy[:, 1]) <= P['max_range']
             xy, sc, gz = xy[ok], sc[ok], gz[ok]
-            nms = radius_nms_pairs if getattr(self, 'fast_nms', False) else radius_nms
-            keep = nms(xy, sc, P['nms']) if len(xy) else np.zeros(0, np.int64)
+            keep = radius_nms(xy, sc, P['nms']) if len(xy) else np.zeros(0, np.int64)
             xs.append(np.c_[xy[keep], gz[keep] + (lo + hi) / 2])
             ss.append(sc[keep])
             ks.append(np.full(len(keep), b, np.int64))
@@ -381,6 +427,25 @@ class FrontendCuda:
             out['topview'] = self.topview(p64, ev)
         out['times'] = ev.times()
         return out
+
+
+def _peaks(R: np.ndarray, thr: float):
+    """Row-major (i, j) of the pixels with ``R >= thr`` that are not below any of their 8 neighbours, 3-pixel border
+    off: the pixels of ``(R >= cv2.dilate(R, 3 x 3)) & (R >= thr)`` with the border off (``TopviewCorners.run``), with
+    the neighbour test only at the pixels at or above the threshold (the 3 x 3 maximum is the largest neighbour; every
+    tested neighbour lies inside the image)."""
+    H, W = R.shape
+    m = R >= thr
+    m[:3], m[-3:], m[:, :3], m[:, -3:] = False, False, False, False
+    f = np.flatnonzero(m)
+    if len(f):
+        flat = R.reshape(-1)
+        v = flat[f]
+        ok = np.ones(len(f), bool)
+        for d in (-W - 1, -W, -W + 1, -1, 1, W - 1, W, W + 1):
+            ok &= v >= flat[f + d]
+        f = f[ok]
+    return f // W, f % W
 
 
 def _ord_dec(u: np.ndarray) -> np.ndarray:

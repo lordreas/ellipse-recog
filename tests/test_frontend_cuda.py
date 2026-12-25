@@ -148,3 +148,52 @@ def test_registered_and_empty():
         ObjectsCuda(position='axis')
     with pytest.raises(NotImplementedError):
         FrontendCuda(topview=dict(max_range=None))
+
+
+@pytest.mark.parametrize('seed', [0, 1, 2, 3])
+def test_corner_step_as_reference(seed):
+    """``_corners`` (peaks at the pixels above the threshold, pair suppression, bands in two threads; and with the bands
+    one after the other) gives the corners of ``_corners_ref`` (the code of devel 8d87568e), bit for bit."""
+    p = rooms(seed)
+    for tv in (TOPVIEW, {}):
+        fe = FrontendCuda(topview=tv)
+        cap = []
+        fe._corners_saved = fe._corners
+        fe._corners = lambda *a: (cap.append(a), fe._corners_saved(*a))[1]
+        new = fe.topview(cp.asarray(p))
+        ref = fe._corners_ref(*cap[0])
+        fe.serial_corners = True
+        ser = fe._corners_saved(*cap[0])
+        assert len(ref[0]) > 5
+        for u, v, w in zip(new, ref, ser):
+            assert u.dtype == v.dtype and np.array_equal(u, v) and np.array_equal(w, v)
+
+
+def test_peaks_as_dilate():
+    """``_peaks`` = the pixels of (R >= dilate(R)) & (R >= thr) with a 3-pixel border off, also with plateaus."""
+    import cv2
+    from ellipse_recog.landmarks.frontend_cuda import _peaks
+    rng = np.random.default_rng(0)
+    for shape in ((40, 57), (7, 7), (6, 30), (120, 90)):
+        for R in (rng.normal(0, 1, shape).astype(np.float32),
+                  np.round(rng.normal(0, 1, shape), 0).astype(np.float32)):
+            peak = (R >= cv2.dilate(R, np.ones((3, 3), np.uint8))) & (R >= 0.1)
+            peak[:3], peak[-3:], peak[:, :3], peak[:, -3:] = False, False, False, False
+            i, j = np.nonzero(peak)
+            a, b = _peaks(R, 0.1)
+            assert np.array_equal(i, a) and np.array_equal(j, b)
+
+
+def test_objects_topview_gpu_objects_as_processor():
+    """``objects_topview`` with the objects on the GPU (default) gives the landmarks of the processor objects."""
+    f = scene(5)
+    params = dict(max_footprint=4.0, min_extent_z=0.25, min_points=4, max_range=100.0, link_slope=0.04,
+                  ground_cell=1.0)
+    a = make_extractor('objects_topview', objects=params, topview={})
+    from ellipse_recog.landmarks.objects_topview import ObjectsTopview
+    b = ObjectsTopview(objects=params, topview={}, gpu_objects=False)
+    assert a.fe is not None and b.fe is None and a.config() == b.config()
+    la, lb = a.extract(f), b.extract(f)
+    assert (la.tag == 0).sum() > 3
+    for u, v in ((la.xyz, lb.xyz), (la.saliency, lb.saliency), (la.size, lb.size), (la.tag, lb.tag)):
+        assert np.array_equal(u, v)
