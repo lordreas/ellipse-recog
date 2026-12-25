@@ -656,6 +656,47 @@ extern "C" __global__ void group_pool(const int* __restrict__ pm, const int* __r
     }
 }
 
+// Unique matches in O(n) (was: every query object compared with all others, O(n^2) per block): the smallest packed
+// key pk2 (distance code << 20 | query index; unique per query object) per map object in a hash table of the block
+// (global scratch: keys -1 = empty, values all ones; 2^tb slots, at least twice the query objects). A query object wins
+// when its key is the smallest of its map object: the same winners as the pairwise test.
+__device__ __forceinline__ unsigned int uq_slot(int m, int tb)
+{
+    return (unsigned int)(((unsigned long long)(unsigned int)m * 0x9E3779B97F4A7C15ULL) >> (64 - tb));
+}
+
+__device__ void uq_insert(int* __restrict__ tk, unsigned long long* __restrict__ tv, int tb, int m, unsigned long long v)
+{
+    const unsigned int mask = (1u << tb) - 1;
+    unsigned int s = uq_slot(m, tb);
+    while (true) {
+        const int prev = atomicCAS(tk + s, -1, m);
+        if (prev == -1 || prev == m) { atomicMin(tv + s, v); return; }
+        s = (s + 1) & mask;
+    }
+}
+
+__device__ unsigned long long uq_get(const int* __restrict__ tk, const unsigned long long* __restrict__ tv, int tb, int m)
+{
+    const unsigned int mask = (1u << tb) - 1;
+    unsigned int s = uq_slot(m, tb);
+    while (true) {
+        const int k = tk[s];
+        if (k == m) return tv[s];
+        if (k == -1) return 0xffffffffffffffffULL;
+        s = (s + 1) & mask;
+    }
+}
+
+// win flags of the block: mq (map object or -1) and pk2 of every query object in shared memory, table of this block
+__device__ void uq_fill(int nq, const int* mq, const long long* pk2, int* __restrict__ tk, unsigned long long* __restrict__ tv,
+                        int tb)
+{
+    for (int i = threadIdx.x; i < nq; i += blockDim.x)
+        if (mq[i] >= 0) uq_insert(tk, tv, tb, mq[i], (unsigned long long)pk2[i]);
+    __syncthreads();
+}
+
 // group_solve of backend.cu (same outputs and rules) with block_fit2 and the compactions in key / query order.
 extern "C" __global__ void group_solve3(const int* __restrict__ pm, const int* __restrict__ ngroups, const double* __restrict__ xq, int nq,
                                         const double* __restrict__ xm, int nm,
@@ -666,7 +707,8 @@ extern "C" __global__ void group_solve3(const int* __restrict__ pm, const int* _
                                         float orad2, float oinv_r2, double ocx, double ocy, double ocz,
                                         int olocal, double llox, double lloy, double lc, double lr, const double* __restrict__ lxm,
                                         const double* __restrict__ radii, int nradii, double final_radius,
-                                        double* __restrict__ out, int* __restrict__ matches)
+                                        double* __restrict__ out, int* __restrict__ matches,
+                                        int* __restrict__ utk, unsigned long long* __restrict__ utv, int utb)
 {
     extern __shared__ char smem[];
     __shared__ double red[330];
@@ -736,6 +778,9 @@ extern "C" __global__ void group_solve3(const int* __restrict__ pm, const int* _
     }
     __syncthreads();
     // closest query object per map object, kept in query order (every thread counts them: nmatch)
+    int* tk = utk + ((i64)g << utb);
+    unsigned long long* tv = utv + ((i64)g << utb);
+    uq_fill(nq, mq, pk2, tk, tv, utb);
     int nmatch = 0;
     {
         const int lane = threadIdx.x & 31, w = threadIdx.x >> 5, nw = blockDim.x >> 5;
@@ -746,11 +791,7 @@ extern "C" __global__ void group_solve3(const int* __restrict__ pm, const int* _
             int m = -1;
             if (i < nq) {
                 m = mq[i];
-                if (m >= 0) {
-                    win = true;
-                    for (int j = 0; j < nq && win; ++j)
-                        if (j != i && mq[j] == m && pk2[j] < pk2[i]) win = false;
-                }
+                if (m >= 0) win = uq_get(tk, tv, utb, m) == (unsigned long long)pk2[i];
             }
             const unsigned b = __ballot_sync(FULL, win);
             if (lane == 0) wcount[w] = __popc(b);
@@ -874,7 +915,8 @@ extern "C" __global__ void shift_counts(const double* __restrict__ Rt, const dou
                                         int onx, int ony, float olox, float oloy, float oc_inv, float orad,
                                         float orad2, float oinv_r2, double ocx, double ocy, double ocz,
                                         int olocal, double llox, double lloy, double lc, double lr, const double* __restrict__ lxm,
-                                        int* __restrict__ out)
+                                        int* __restrict__ out,
+                                        int* __restrict__ utk, unsigned long long* __restrict__ utv, int utb)
 {
     extern __shared__ char smem[];
     __shared__ int wcount[32];
@@ -925,6 +967,9 @@ extern "C" __global__ void shift_counts(const double* __restrict__ Rt, const dou
         } else mq[i] = -1;
     }
     __syncthreads();
+    int* tk = utk + ((i64)sidx << utb);
+    unsigned long long* tv = utv + ((i64)sidx << utb);
+    uq_fill(nq, mq, pk2, tk, tv, utb);
     int base = 0;
     {
         const int lane = threadIdx.x & 31, w = threadIdx.x >> 5, nw = blockDim.x >> 5;
@@ -933,11 +978,7 @@ extern "C" __global__ void shift_counts(const double* __restrict__ Rt, const dou
             bool win = false;
             if (i < nq) {
                 const int m = mq[i];
-                if (m >= 0) {
-                    win = true;
-                    for (int j = 0; j < nq && win; ++j)
-                        if (j != i && mq[j] == m && pk2[j] < pk2[i]) win = false;
-                }
+                if (m >= 0) win = uq_get(tk, tv, utb, m) == (unsigned long long)pk2[i];
             }
             const unsigned b = __ballot_sync(FULL, win);
             if (lane == 0) wcount[w] = __popc(b);

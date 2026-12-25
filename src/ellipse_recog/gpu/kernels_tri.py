@@ -264,8 +264,17 @@ def group_solve(t: HashTable, bestq, bestm, ng, groups: int, xq, xm, grid, radii
         raise ValueError(f'{nq} query objects exceed the shared memory of group_solve3')
     launch('group_solve3', groups, 256, bestm[3], ng, xq, i32(nq), xm, i32(nm),
            grid.ox, grid.ids, grid.start, grid.count, grid.okeys, i32(grid.nkeys), *grid.scalars, radii, i32(len(radii)),
-           f64(final_radius), out, matches, shared=shared)
+           f64(final_radius), out, matches, *unique_tables(groups, nq, dev), shared=shared)
     return out, matches
+
+
+def unique_tables(blocks: int, nq: int, dev):
+    """Scratch hash tables of the unique-match step (``uq_fill`` of triples.cu): per block 2^tb slots, at least twice
+    the query objects; keys -1, values all ones. Returns (keys, values, tb)."""
+    tb = max(6, int(2 * max(nq, 1) - 1).bit_length())
+    tk = torch.full((blocks << tb,), -1, dtype=torch.int32, device=dev)
+    tv = torch.full((blocks << tb,), -1, dtype=torch.int64, device=dev)
+    return tk, tv, i32(tb)
 
 
 def regroup(cand, ok, pool_, xq, mtup, xm, gpose, ng, radius: float, n_map_tuples: int, groups: int, capacity: int):
@@ -294,5 +303,5 @@ def shift_counts(R, t, shifts, xq, grid):
     if shared > 44 * 1024:
         raise ValueError(f'{nq} query objects exceed the shared memory of shift_counts')
     launch('shift_counts', len(sh), 256, rt, sh, i32(len(sh)), xq, i32(nq), grid.ox, grid.ids, grid.start, grid.count,
-           grid.okeys, i32(grid.nkeys), *grid.scalars, out, shared=shared)
+           grid.okeys, i32(grid.nkeys), *grid.scalars, out, *unique_tables(len(sh), nq, dev), shared=shared)
     return out.cpu().numpy()

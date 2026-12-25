@@ -124,18 +124,51 @@ extern "C" __global__ void lm_near_sparse(const double* __restrict__ P, int np_,
 }
 
 // one-to-one: query landmark i keeps its map landmark unless another one is closer (or as close with a lower index)
+// One-to-one assignment in O(n) per pose (was O(n^2)): a hash table per block (global scratch, 2^tb slots, at least
+// twice n; keys -1 = empty) keeps per map landmark the smallest distance (bits of a non-negative double: their order
+// as unsigned integers is the order of the values), then the smallest query index among the landmarks at that distance.
+// Query landmark i is kept when it is that (distance, index) minimum: the pairwise test (d[q] < d[i] or (d[q] == d[i]
+// and q < i)) gives the same set.
+__device__ __forceinline__ unsigned int lu_slot(int m, int tb) {
+    return (unsigned int)(((unsigned long long)(unsigned int)m * 0x9E3779B97F4A7C15ULL) >> (64 - tb));
+}
+
+__device__ unsigned int lu_find(int* __restrict__ tk, int tb, int m, bool insert) {
+    const unsigned int mask = (1u << tb) - 1;
+    unsigned int s = lu_slot(m, tb);
+    while (true) {
+        const int k = insert ? atomicCAS(tk + s, -1, m) : tk[s];
+        if (k == m || (insert && k == -1)) return s;
+        s = (s + 1) & mask;
+    }
+}
+
 extern "C" __global__ void lm_unique(int n, const int* __restrict__ j, const double* __restrict__ d,
-                                     double* __restrict__ out) {
+                                     double* __restrict__ out, int* __restrict__ utk,
+                                     unsigned long long* __restrict__ utd, int* __restrict__ uti, int tb) {
     const int* jp = j + (i64)blockIdx.x * n;
     const double* dp = d + (i64)blockIdx.x * n;
     double* op = out + (i64)blockIdx.x * n;
+    int* tk = utk + ((i64)blockIdx.x << tb);
+    unsigned long long* td = utd + ((i64)blockIdx.x << tb);
+    int* ti = uti + ((i64)blockIdx.x << tb);
+    for (int i = threadIdx.x; i < n; i += blockDim.x)
+        if (jp[i] >= 0) atomicMin(td + lu_find(tk, tb, jp[i], true), (unsigned long long)__double_as_longlong(dp[i]));
+    __syncthreads();
+    for (int i = threadIdx.x; i < n; i += blockDim.x)
+        if (jp[i] >= 0) {
+            const unsigned int s = lu_find(tk, tb, jp[i], false);
+            if ((unsigned long long)__double_as_longlong(dp[i]) == td[s]) atomicMin(ti + s, i);
+        }
+    __syncthreads();
     for (int i = threadIdx.x; i < n; i += blockDim.x) {
-        int ji = jp[i];
-        double di = dp[i];
-        bool keep = ji >= 0;
-        for (int q = 0; keep && q < n; ++q)
-            if (q != i && jp[q] == ji && (dp[q] < di || (dp[q] == di && q < i))) keep = false;
-        op[i] = keep ? di : INF;
+        const int ji = jp[i];
+        bool keep = false;
+        if (ji >= 0) {
+            const unsigned int s = lu_find(tk, tb, ji, false);
+            keep = ti[s] == i;
+        }
+        op[i] = keep ? dp[i] : INF;
     }
 }
 '''
@@ -209,7 +242,11 @@ class LmGrid:
             near(((tot + 127) // 128,), (128,), (Pd, np.int32(npo), xd, td, np.int32(n), self.gx, self.gt, self.gid,
                                                  self.start) + tail)
         a3 = cp.empty_like(d3)
-        uniq((npo,), (128,), (np.int32(n), j3, d3, a3))
+        tb = max(6, int(2 * max(n, 1) - 1).bit_length())      # scratch of lm_unique: 2^tb slots per pose
+        tk = cp.full((npo << tb,), -1, cp.int32)
+        td = cp.full((npo << tb,), -1, cp.int64)
+        ti = cp.full((npo << tb,), 0x7fffffff, cp.int32)
+        uniq((npo,), (128,), (np.int32(n), j3, d3, a3, tk, td, ti, np.int32(tb)))
         if count_radius is not None:                        # the test-2 counts only: npo numbers to the host
             hit = a3 <= float(count_radius)
             # c3_obj: the same count over the query objects only (tag 0; third test F, docs/map_null.md 17)
@@ -218,7 +255,10 @@ class LmGrid:
         a2 = d2
         if two_d:                                           # the 2-D form needs its own one-to-one assignment
             a2 = cp.empty_like(d2)
-            uniq((npo,), (128,), (np.int32(n), j2, d2, a2))
+            tk.fill(-1)
+            td.fill(-1)
+            ti.fill(0x7fffffff)
+            uniq((npo,), (128,), (np.int32(n), j2, d2, a2, tk, td, ti, np.int32(tb)))
         out = cp.stack([a3, a2])
         cnt = cp.stack([n3, n2])
         o, c = out.get(), cnt.get()                         # one wait

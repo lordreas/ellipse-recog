@@ -39,6 +39,7 @@ DEMOS = MAIN / 'data' / 'work' / 'demos'
 SETS = {
     'k13': DEMOS / 'scale_lookup' / 'parts' / 'ours_u_kitti' / 'ours_u_kitti_own_k13' / 'map',
     'k13j100': DEMOS / 'scale_lookup' / 'maps' / 'ours_u' / 'ours_u_k13_all_100' / 'map',
+    'n0526': DEMOS / 'mapsize' / 'parts' / 'ours_u_nclt' / 'ours_u_nclt_own_nclt0204' / 'map',
 }
 STAGES = ('pool_s', 'desc_s', 'lookup_s', 'fit_vote_s', 'vote_s', 'pool_pairs_s', 'pooled_fit_s', 'regroup_s',
           'group_s', 'transfer_s', 'batch_s', 'vote_decide_s', 'lmrule_s', 'backend_s')
@@ -57,8 +58,7 @@ class MemEx:
             if self.inner.path(frame.uid).exists():
                 lm = self.inner(frame)
             else:
-                from lc import _frame
-                lm = self.inner.extractor.extract(_frame(frame.uid, self.scan_of(frame.uid)))
+                raise SystemExit(f'{frame.uid}: no landmark cache')
             self.mem[frame.uid] = lm
         return lm
 
@@ -97,20 +97,25 @@ def setup(a):
     import data as Dm
     import kitti as K
     import lc as L
-    m = L.unified('ours_uf', 'kitti')
+    data = 'nclt' if a.set == 'n0526' else 'kitti'
+    seq = '2012-05-26' if data == 'nclt' else '13'
+    m = L.unified('ours_uf', data)
     t0 = time.perf_counter()
     m.load(SETS[a.set])
     load_s = time.perf_counter() - t0
     apply_opts(m, [o for o in a.opts.split(',') if o])
-    D = Dm.dataset('kitti')
-    m.m.extract = MemEx(m.m.extract, lambda uid: D.scan('13', int(uid.split('_')[-1])))
-    q = K.query_frames('13')
+    D = Dm.dataset(data)
+    m.m.extract = MemEx(m.m.extract, lambda uid: None)      # every frame of these sets is in the landmark cache
+    q = K.query_frames(seq) if data == 'kitti' else D.sampled(seq)      # the queries of data/work/cleanup/regress.py
     q = q[np.linspace(0, len(q) - 1, 300).astype(int)]
     if a.n < 300:
         q = q[np.linspace(0, len(q) - 1, a.n).astype(int)]
     acc = None
     if a.acc:
-        rel = np.load(DEMOS / 'lidar_benchmarks' / 'kitti_lc' / 'kf' / '13' / 'rel.npy')
+        if data == 'kitti':
+            rel = np.load(DEMOS / 'lidar_benchmarks' / 'kitti_lc' / 'kf' / '13' / 'rel.npy')
+        else:
+            rel = np.load(DEMOS / 'lidar_benchmarks' / 'nclt_xs' / 'kf' / seq / 'rel.npz')['rel']
         ex = m.m.extract
 
         class ViewD:                               # earlier scans: no read when their landmarks are in memory
@@ -119,10 +124,10 @@ def setup(a):
 
             def scan(self, s, j):
                 return np.zeros((0, 3), np.float32)
-        acc = L.Accum(m, ViewD(), '13', rel)
+        acc = L.Accum(m, ViewD(), seq, rel)
     def call(i):
         p = np.zeros((0, 3), np.float32)
-        return acc.query(int(i), p, D.uid('13', i)) if acc else m.query(p, D.uid('13', i))
+        return acc.query(int(i), p, D.uid(seq, i)) if acc else m.query(p, D.uid(seq, i))
     return m, q, call, load_s
 
 
