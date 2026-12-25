@@ -45,15 +45,8 @@ def kernel(name: str):
 
 def launch(name: str, grid: int, block: int, *args, shared: int = 0):
     """Launch on torch's current stream (as ``kernels.launch``)."""
-    import cupy as cp
-    call = lambda: kernel(name)((max(int(grid), 1),), (int(block),), tuple(_arg(a) for a in args),  # noqa: E731
-                                shared_mem=int(shared))
-    stream = torch.cuda.current_stream()
-    if stream.cuda_stream == 0 and cp.cuda.get_current_stream().ptr == 0:
-        call()
-    else:
-        with cp.cuda.Stream.from_external(stream):
-            call()
+    K.run_on_torch_stream(lambda: kernel(name)((max(int(grid), 1),), (int(block),), tuple(_arg(a) for a in args),
+                                               shared_mem=int(shared)))
 
 
 # ---- stage 1: query triples ----------------------------------------------------------------------
@@ -236,7 +229,10 @@ def best(t: HashTable, groups: int, nq: int, nm: int):
     mv = torch.zeros(1 << mbits, dtype=torch.int64, device=dev)
     launch('hash_best', _blocks(len(t), 256), 256, t.keys, t.count, i32(len(t)), i32(nq), i32(nm), bestq, mk, mv,
            i32(mbits))
-    return bestq, (mk, mv, i32(mbits))
+    # the kept pooled pair of every (group, query object), one pass over the table (docs/runtime_engine.md, change E2)
+    pm = torch.full((groups * nq,), -1, dtype=torch.int32, device=dev)
+    launch('pool_pick', _blocks(len(t), 256), 256, t.keys, t.count, i32(len(t)), i32(nq), bestq, mk, mv, i32(mbits), pm)
+    return bestq, (mk, mv, i32(mbits), pm)
 
 
 # ---- stages 6 and 7: pooled fits, regroup ----------------------------------------------------------
@@ -244,11 +240,11 @@ def group_pool(t: HashTable, bestq, bestm, ng, groups: int, xq, xm, radii):
     """Pooled fit of every group (first part of ``group_solve``). Returns (groups, 13): npair, R, t."""
     nq, nm = len(xq), len(xm)
     out = torch.zeros((groups, 13), dtype=torch.float64, device=xq.device)
-    shared = 3 * nq * 4 + nq + 16
+    shared = 3 * nq * 4 + nq + 16           # room as before (the kept pairs now come from pool_pick)
     if shared > 44 * 1024:
         raise ValueError(f'{nq} query objects exceed the shared memory of group_pool')
-    launch('group_pool', groups, 256, t.keys, t.count, i32(len(t)), bestq, *bestm, ng, xq, i32(nq), xm, i32(nm), radii,
-           i32(len(radii)), out, shared=shared)
+    launch('group_pool', groups, 256, bestm[3], ng, xq, i32(nq), xm, i32(nm), radii, i32(len(radii)), out,
+           shared=shared)
     return out
 
 
@@ -266,7 +262,7 @@ def group_solve(t: HashTable, bestq, bestm, ng, groups: int, xq, xm, grid, radii
     shared = (3 * nq + 1) * 4 + 8 * nq + nq + 16
     if shared > 44 * 1024:
         raise ValueError(f'{nq} query objects exceed the shared memory of group_solve3')
-    launch('group_solve3', groups, 256, t.keys, t.count, i32(len(t)), bestq, *bestm, ng, xq, i32(nq), xm, i32(nm),
+    launch('group_solve3', groups, 256, bestm[3], ng, xq, i32(nq), xm, i32(nm),
            grid.ox, grid.ids, grid.start, grid.count, grid.okeys, i32(grid.nkeys), *grid.scalars, radii, i32(len(radii)),
            f64(final_radius), out, matches, shared=shared)
     return out, matches

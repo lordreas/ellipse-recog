@@ -24,6 +24,7 @@ No ground truth is read; the statistics are fixed values of the configuration or
 """
 from __future__ import annotations
 
+import functools
 import json
 import math
 from pathlib import Path
@@ -92,15 +93,26 @@ def poses(R: np.ndarray, t: np.ndarray, moved: bool, perturb=None):
     """Pose matrices (P, 3, 4) of the candidates and, with ``moved``, their 8 moved copies (candidate k: rows
     9 k + 1 ... 9 k + 8 after the candidate itself at row 9 k). ``perturb`` (option, default PERTURB): other moved
     copies (dx, dy, turn_deg); candidate k then has len(perturb) copies after it."""
+    pert = (PERTURB if perturb is None else perturb) if moved else ()
+    turns = _turns(tuple(tuple(float(v) for v in p) for p in pert))
+    per = 1 + len(pert)
+    out = np.empty((len(R) * per, 3, 4))
+    for k, (Rk, tk) in enumerate(zip(R, t)):
+        out[per * k, :, :3], out[per * k, :, 3] = Rk, tk
+        for j, (Rz, d) in enumerate(turns):
+            out[per * k + 1 + j, :, :3] = Rz @ Rk
+            out[per * k + 1 + j, :, 3] = tk + d
+    return out
+
+
+@functools.lru_cache(None)
+def _turns(pert: tuple) -> list:
+    """(rotation about z, shift) of every moved copy (dx, dy, turn_deg) of :func:`poses` (cached; the same numbers)."""
     out = []
-    for Rk, tk in zip(R, t):
-        out.append(np.c_[Rk, tk])
-        if moved:
-            for dx, dy, da in (PERTURB if perturb is None else perturb):
-                cz, sz = np.cos(np.radians(da)), np.sin(np.radians(da))
-                Rz = np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]])
-                out.append(np.c_[Rz @ Rk, tk + np.array([dx, dy, 0.0])])
-    return np.stack(out)
+    for dx, dy, da in pert:
+        cz, sz = np.cos(np.radians(da)), np.sin(np.radians(da))
+        out.append((np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]]), np.array([dx, dy, 0.0])))
+    return out
 
 
 def log_h(count0: int, n: int, p0: float, H: int) -> float:

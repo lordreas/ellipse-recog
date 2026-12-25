@@ -62,17 +62,27 @@ def _arg(v):
     return v
 
 
-def launch(name: str, grid: int, block: int, *args, shared: int = 0):
-    """Launch on torch's current stream (directly when both libraries use the default stream)."""
+def default_streams() -> bool:
+    """True when torch's current stream and cupy's current stream are both the default stream (the test of
+    ``torch.cuda.current_stream().cuda_stream == 0`` with the raw call: 0.2 instead of 4 microseconds per launch)."""
     import cupy as cp
-    call = lambda: kernel(name)((max(int(grid), 1),), (int(block),), tuple(_arg(a) for a in args),  # noqa: E731
-                                shared_mem=int(shared))
-    stream = torch.cuda.current_stream()
-    if stream.cuda_stream == 0 and cp.cuda.get_current_stream().ptr == 0:
+    return torch._C._cuda_getCurrentStream(torch._C._cuda_getDevice())[0] == 0 and cp.cuda.get_current_stream().ptr == 0
+
+
+def run_on_torch_stream(call) -> None:
+    """Run ``call`` (a kernel launch) on torch's current stream."""
+    import cupy as cp
+    if default_streams():
         call()
     else:
-        with cp.cuda.Stream.from_external(stream):
+        with cp.cuda.Stream.from_external(torch.cuda.current_stream()):
             call()
+
+
+def launch(name: str, grid: int, block: int, *args, shared: int = 0):
+    """Launch on torch's current stream (directly when both libraries use the default stream)."""
+    run_on_torch_stream(lambda: kernel(name)((max(int(grid), 1),), (int(block),), tuple(_arg(a) for a in args),
+                                             shared_mem=int(shared)))
 
 
 def i32(v): return np.int32(v)

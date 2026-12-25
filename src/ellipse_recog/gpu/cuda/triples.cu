@@ -584,30 +584,34 @@ __device__ bool block_select2(int np, const int* __restrict__ qi, const int* __r
     return __syncthreads_or(changed) != 0;
 }
 
-// Pooled pairs of group g, kept by mutual best support (the rule of vote_ops.pool_pairs), in query-object order
-// (= the order of the sorted keys (group, query object, map object): one kept pair per query object). pm: nq
-// ints of scratch. Returns the number of pairs (all threads).
-__device__ int pooled_pairs(int g, const unsigned long long* __restrict__ hkeys, const unsigned int* __restrict__ hcount,
-                            int tsize, const unsigned long long* __restrict__ bestq,
-                            const unsigned long long* __restrict__ mk, const unsigned long long* __restrict__ mv,
-                            int mbits, int nq, int nm, int* pm, int* qi, int* mi, int* wcount)
+// Pooled pairs, kept by mutual best support (the rule of vote_ops.pool_pairs): one pass over the hash table for all
+// groups (was: every group's block scanned the whole table). pm[g * nq + q] = the map object of the kept pair of query
+// object q in group g, -1 if none (filled with -1 by the caller). At most one key passes per (g, q): the packed support
+// holds q and m, so it equals bestq[g, q] for one key only, and keys are unique in the table.
+extern "C" __global__ void pool_pick(const unsigned long long* __restrict__ hkeys, const unsigned int* __restrict__ hcount,
+                                     int tsize, int nq, const unsigned long long* __restrict__ bestq,
+                                     const unsigned long long* __restrict__ mk, const unsigned long long* __restrict__ mv,
+                                     int mbits, int* __restrict__ pm)
 {
-    for (int q = threadIdx.x; q < nq; q += blockDim.x) pm[q] = -1;
-    __syncthreads();
-    for (int s = threadIdx.x; s < tsize; s += blockDim.x) {
-        const unsigned long long k = hkeys[s];
-        if (k == HASH_EMPTY || (int)(k >> 56) != g) continue;
-        const i64 q = (i64)((k >> 36) & 0xfffff), m = (i64)(k & 0xfffffffffULL);
-        const unsigned long long pk = ((unsigned long long)hcount[s] << 40) | ((1ULL << 40) - 1 - (unsigned long long)((q << PK_MBITS) | m));
-        if (pk == bestq[(i64)g * nq + q] && pk == q2_hget(mk, mv, mbits, (unsigned long long)(((i64)g << 40) | m)))
-            pm[q] = (int)m;
-    }
-    __syncthreads();
+    const int s = blockIdx.x * blockDim.x + threadIdx.x;
+    if (s >= tsize) return;
+    const unsigned long long k = hkeys[s];
+    if (k == HASH_EMPTY) return;
+    const i64 g = (i64)(k >> 56), q = (i64)((k >> 36) & 0xfffff), m = (i64)(k & 0xfffffffffULL);
+    const unsigned long long pk = ((unsigned long long)hcount[s] << 40) | ((1ULL << 40) - 1 - (unsigned long long)((q << PK_MBITS) | m));
+    if (pk == bestq[g * nq + q] && pk == q2_hget(mk, mv, mbits, (unsigned long long)((g << 40) | m)))
+        pm[g * nq + q] = (int)m;
+}
+
+// The kept pairs of one group (row pmg of pool_pick) in query-object order (= the order of the sorted keys (group,
+// query object, map object): one kept pair per query object). Returns the number of pairs (all threads).
+__device__ int pooled_pairs(const int* __restrict__ pmg, int nq, int* qi, int* mi, int* wcount)
+{
     const int lane = threadIdx.x & 31, w = threadIdx.x >> 5, nw = blockDim.x >> 5;
     int base = 0;
     for (int r0 = 0; r0 < nq; r0 += blockDim.x) {
         const int q = r0 + threadIdx.x;
-        const int m = q < nq ? pm[q] : -1;
+        const int m = q < nq ? pmg[q] : -1;
         const bool keep = m >= 0;
         const unsigned b = __ballot_sync(FULL, keep);
         if (lane == 0) wcount[w] = __popc(b);
@@ -622,12 +626,7 @@ __device__ int pooled_pairs(int g, const unsigned long long* __restrict__ hkeys,
 }
 
 // Pooled fit of every group (the first part of group_solve). out: per group [npair, R(9), t(3)].
-extern "C" __global__ void group_pool(const unsigned long long* __restrict__ hkeys,
-                                      const unsigned int* __restrict__ hcount, int tsize,
-                                      const unsigned long long* __restrict__ bestq,
-                                      const unsigned long long* __restrict__ mk, const unsigned long long* __restrict__ mv,
-                                      int mbits,
-                                      const int* __restrict__ ngroups, const double* __restrict__ xq, int nq,
+extern "C" __global__ void group_pool(const int* __restrict__ pm, const int* __restrict__ ngroups, const double* __restrict__ xq, int nq,
                                       const double* __restrict__ xm, int nm, const double* __restrict__ radii,
                                       int nradii, double* __restrict__ out)
 {
@@ -639,9 +638,8 @@ extern "C" __global__ void group_pool(const unsigned long long* __restrict__ hke
     if (g >= *ngroups) return;
     int* qi = (int*)smem;
     int* mi = qi + nq;
-    int* pm = mi + nq;
-    unsigned char* use = (unsigned char*)(pm + nq);
-    const int np = pooled_pairs(g, hkeys, hcount, tsize, bestq, mk, mv, mbits, nq, nm, pm, qi, mi, wcount);
+    unsigned char* use = (unsigned char*)(mi + nq);
+    const int np = pooled_pairs(pm + (i64)g * nq, nq, qi, mi, wcount);
     double R[9], t[3];
     int cnt;
     for (int i = threadIdx.x; i < np; i += blockDim.x) use[i] = 1;
@@ -659,12 +657,7 @@ extern "C" __global__ void group_pool(const unsigned long long* __restrict__ hke
 }
 
 // group_solve of backend.cu (same outputs and rules) with block_fit2 and the compactions in key / query order.
-extern "C" __global__ void group_solve3(const unsigned long long* __restrict__ hkeys,
-                                        const unsigned int* __restrict__ hcount, int tsize,
-                                        const unsigned long long* __restrict__ bestq,
-                                        const unsigned long long* __restrict__ mk,
-                                        const unsigned long long* __restrict__ mv, int mbits,
-                                        const int* __restrict__ ngroups, const double* __restrict__ xq, int nq,
+extern "C" __global__ void group_solve3(const int* __restrict__ pm, const int* __restrict__ ngroups, const double* __restrict__ xq, int nq,
                                         const double* __restrict__ xm, int nm,
                                         const float* __restrict__ ox, const i64* __restrict__ oid,
                                         const i64* __restrict__ ostart, const i64* __restrict__ ocount,
@@ -686,7 +679,7 @@ extern "C" __global__ void group_solve3(const unsigned long long* __restrict__ h
     int* mq = mi + nq;
     long long* pk2 = (long long*)(mq + nq + ((3 * nq) & 1));
     unsigned char* use = (unsigned char*)(pk2 + nq);
-    const int np = pooled_pairs(g, hkeys, hcount, tsize, bestq, mk, mv, mbits, nq, nm, mq, qi, mi, wcount);   // mq: scratch
+    const int np = pooled_pairs(pm + (i64)g * nq, nq, qi, mi, wcount);
     double R[9], t[3];
     int cnt;
     for (int i = threadIdx.x; i < np; i += blockDim.x) use[i] = 1;

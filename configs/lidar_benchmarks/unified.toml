@@ -52,9 +52,15 @@ lmrule = { rule = "test2", pick = "b", radius = 0.3, theta = -1e9, margin = -1e9
 # Final design (docs/map_null.md section 13, frozen 2026-12-08): U + finer index of the lookup (sub-cell order of the
 # cells, stored float32 descriptors, 256 entries read per sub-cell) + member room 65,536; decision: thresholds from the
 # map (own-map statistics of this same engine, map_null.py). Maps, landmarks, hash, vote and count rule as U.
+# Speed options with the same answers (docs/runtime_cuda.md section 10; on in the final design from 2026-12-25,
+# docs/runtime_engine.md): regroup_f32, fit_once, lm_counts, views_one_wait.
 [methods.ours_uf_car]
 method = "ours_gpu"
 member_cap = 65536
+regroup_f32 = true
+fit_once = true
+lm_counts = true
+views_one_wait = true
 landmarks = "frontend_cuda"
 feature = "geom"
 record_bytes_per_point = 4000
@@ -71,6 +77,10 @@ lmrule = { rule = "test2", pick = "b", radius = 0.3, theta = -1e9, margin = -1e9
 [methods.ours_uf_nclt]
 method = "ours_gpu"
 member_cap = 65536
+regroup_f32 = true
+fit_once = true
+lm_counts = true
+views_one_wait = true
 landmarks = "objects_topview"
 feature = "geom"
 record_bytes_per_point = 4000
@@ -86,6 +96,10 @@ lmrule = { rule = "test2", pick = "b", radius = 0.3, theta = -1e9, margin = -1e9
 [methods.ours_ufo_car]
 method = "ours_gpu"
 member_cap = 65536
+regroup_f32 = true
+fit_once = true
+lm_counts = true
+views_one_wait = true
 landmarks = "frontend_cuda"
 feature = "geom"
 record_bytes_per_point = 4000

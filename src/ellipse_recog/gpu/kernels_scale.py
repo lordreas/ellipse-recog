@@ -29,15 +29,8 @@ def kernel(name: str):
 
 
 def launch(name: str, grid: int, block: int, *args, shared: int = 0):
-    import cupy as cp
-    call = lambda: kernel(name)((max(int(grid), 1),), (int(block),), tuple(K._arg(a) for a in args),  # noqa: E731
-                                shared_mem=int(shared))
-    stream = torch.cuda.current_stream()
-    if stream.cuda_stream == 0 and cp.cuda.get_current_stream().ptr == 0:
-        call()
-    else:
-        with cp.cuda.Stream.from_external(stream):
-            call()
+    K.run_on_torch_stream(lambda: kernel(name)((max(int(grid), 1),), (int(block),), tuple(K._arg(a) for a in args),
+                                               shared_mem=int(shared)))
 
 
 def tri_fit_c(cand, pool_, xq, tup, xm, fit_radius: float):
@@ -115,7 +108,7 @@ def key_votes(keys):
 
 
 def choose(top0, top1, ub0, ub1, groups: int, cell: float, ang: float):
-    assert groups <= 64
+    assert groups <= 64 and len(top0.values) <= 256 and len(top1.values) <= 256     # S2_CHOOSE_MAX of s2_choose
     dev = ub0.device
     gkey = torch.full((groups,), -1, dtype=torch.int64, device=dev)
     gvotes = torch.zeros(groups, dtype=torch.int64, device=dev)

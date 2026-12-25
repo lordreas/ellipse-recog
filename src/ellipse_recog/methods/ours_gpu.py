@@ -550,8 +550,10 @@ class OursGpu(Ours):
     def _mem_end(self, res: dict) -> dict:
         """Memory, not time (columns t_gpu_peak_mb, t_gpu_resident_mb, as ours_engine): working memory = peak - resident."""
         import torch
-        return {'gpu_peak_mb': torch.cuda.max_memory_allocated() / 2 ** 20,
-                'gpu_resident_mb': torch.cuda.memory_allocated() / 2 ** 20}
+        # one call of the raw statistics (the same numbers as max_memory_allocated / memory_allocated, which each
+        # flatten the whole nested dictionary; docs/runtime_engine.md)
+        a = torch.cuda.memory.memory_stats_as_nested_dict().get('allocated_bytes', {}).get('all', {})
+        return {'gpu_peak_mb': a.get('peak', 0) / 2 ** 20, 'gpu_resident_mb': a.get('current', 0) / 2 ** 20}
 
     def _warm_live(self) -> None:
         if self.live is not None:

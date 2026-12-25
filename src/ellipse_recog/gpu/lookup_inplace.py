@@ -56,14 +56,8 @@ def _module(D: int, sub: int, fmt: int):
 
 
 def _launch(fn, grid: int, block: int, *args):
-    import cupy as cp
-    call = lambda: fn((max(int(grid), 1),), (int(block),), tuple(_arg(a) for a in args))  # noqa: E731
-    stream = torch.cuda.current_stream()
-    if stream.cuda_stream == 0 and cp.cuda.get_current_stream().ptr == 0:
-        call()
-    else:
-        with cp.cuda.Stream.from_external(stream):
-            call()
+    from .kernels import run_on_torch_stream
+    run_on_torch_stream(lambda: fn((max(int(grid), 1),), (int(block),), tuple(_arg(a) for a in args)))
 
 
 # 4-number variants of the triple descriptor [L, c_along, c_across, zB - zA, zC - zA] (orthonormal rows, so the
@@ -646,7 +640,9 @@ class InplaceGrid:
                   self.xm, *self.tup)
         _launch(count_fn, _blocks(32 * warps, 256), 256, *common, counts, i32(ccap), i32(cskip))
         cum = torch.cumsum(counts, 0, dtype=torch.int64)
-        info = torch.tensor([0, -1, -1], dtype=torch.int64, device=dev)
+        # (0, -1, -1) filled on the GPU: no copy from pageable host memory, so no wait before the cut kernel
+        info = torch.full((3,), -1, dtype=torch.int64, device=dev)
+        info[0] = 0
         _launch(self.cut, _blocks(nb, 256), 256, counts, cum, np.int64(nb), np.int64(cap if cap is not None else -1),
                 info)
         n_all, end, start = (int(v) for v in info.cpu().numpy())

@@ -212,22 +212,31 @@ extern "C" __global__ void s2_votes(const i64* __restrict__ first, i64 u, i64 nv
 
 // vote_choose4 of triples.cu with the unique bins of the two grids in separate arrays; outputs the keys of the
 // chosen bins (gkey, with the grid bit) instead of a table over the bins.
+// One warp (32 threads): the top bins of both grids and their keys are first read into shared memory by all lanes
+// (the serial merge then reads no global memory), and the test of a bin against the kept ones runs on the lanes
+// (any conflict drops the bin, as the serial loop's early exit). Same bins, same order, same numbers.
+#define S2_CHOOSE_MAX 256
 extern "C" __global__ void s2_choose(const i64* __restrict__ v0, const i64* __restrict__ i0, int n0,
                                      const i64* __restrict__ v1, const i64* __restrict__ i1, int n1,
                                      const i64* __restrict__ ub0, const i64* __restrict__ ub1, int groups, double cell,
                                      double ang, i64* __restrict__ gkey, i64* __restrict__ gvotes,
                                      int* __restrict__ ngroups)
 {
-    if (blockIdx.x || threadIdx.x) return;
+    if (blockIdx.x) return;
+    __shared__ i64 sv0[S2_CHOOSE_MAX], sf0[S2_CHOOSE_MAX], sv1[S2_CHOOSE_MAX], sf1[S2_CHOOSE_MAX];
+    __shared__ double kc[64][4];
+    __shared__ i64 kk[64], kv[64];
+    const int lane = threadIdx.x;
+    for (int j = lane; j < n0; j += 32) { sv0[j] = v0[j]; sf0[j] = ub0[i0[j]]; }
+    for (int j = lane; j < n1; j += 32) { sv1[j] = v1[j]; sf1[j] = ub1[i1[j]]; }
+    __syncwarp();
     const double two_pi = 2 * 3.141592653589793;
     const double lim_c = cell - 1e-9, lim_a = ang - 1e-9;
-    double kc[64][4];
-    i64 kk[64], kv[64];
     int nk = 0, a = 0, b = 0;
     while ((a < n0 || b < n1) && nk < groups) {
-        const bool from0 = b >= n1 || (a < n0 && v0[a] >= v1[b]);
-        const i64 v = from0 ? v0[a] : v1[b];
-        const i64 full = from0 ? ub0[i0[a]] : ub1[i1[b]];
+        const bool from0 = b >= n1 || (a < n0 && sv0[a] >= sv1[b]);
+        const i64 v = from0 ? sv0[a] : sv1[b];
+        const i64 full = from0 ? sf0[a] : sf1[b];
         const double shift = from0 ? 0.0 : 0.5;
         if (from0) ++a; else ++b;
         const i64 key = full & ~(1LL << 62);
@@ -235,17 +244,21 @@ extern "C" __global__ void s2_choose(const i64* __restrict__ v0, const i64* __re
         const i64 kz = ((key >> 6) & ((1LL << 12) - 1)) - TRI_OZ, ka = key & 63;
         const double c0 = ((double)kx - shift + 0.5) * cell, c1 = ((double)ky - shift + 0.5) * cell,
                      c2 = ((double)kz - shift + 0.5) * cell, c3 = ((double)ka - shift + 0.5) * ang;
-        bool keep = true;
-        for (int j = 0; j < nk && keep; ++j) {
+        bool hit = false;
+        for (int j = lane; j < nk; j += 32) {
             double d3 = fabs(c3 - kc[j][3]);
             d3 = fmin(d3, two_pi - d3);
             if (fabs(c0 - kc[j][0]) < lim_c && fabs(c1 - kc[j][1]) < lim_c && fabs(c2 - kc[j][2]) < lim_c && d3 < lim_a)
-                keep = false;
+                hit = true;
         }
-        if (keep) { kc[nk][0] = c0; kc[nk][1] = c1; kc[nk][2] = c2; kc[nk][3] = c3; kk[nk] = full; kv[nk] = v; ++nk; }
+        if (!__any_sync(0xffffffffu, hit)) {
+            if (lane == 0) { kc[nk][0] = c0; kc[nk][1] = c1; kc[nk][2] = c2; kc[nk][3] = c3; kk[nk] = full; kv[nk] = v; }
+            __syncwarp();
+            ++nk;
+        }
     }
-    for (int j = 0; j < nk; ++j) { gkey[j] = kk[j]; gvotes[j] = kv[j]; }
-    *ngroups = nk;
+    for (int j = lane; j < nk; j += 32) { gkey[j] = kk[j]; gvotes[j] = kv[j]; }
+    if (lane == 0) *ngroups = nk;
 }
 
 #define HASH_EMPTY 0xffffffffffffffffULL
