@@ -75,14 +75,16 @@ def grid_votes(cand, ok, nfits, g: int, clear: bool, pool_, xq, tup, xm, fit_rad
     return key_votes(keys)
 
 
-def grid_votes2(cand, ok, nfits, pool_, xq, tup, xm, fit_radius: float, inv_cell: float, inv_ang: float, nang: int):
+def grid_votes2(cand, ok, nfits, pool_, xq, tup, xm, fit_radius: float, inv_cell: float, inv_ang: float, nang: int,
+                raw=None):
     """``grid_votes`` of both grids (g = 0, then g = 1 with the twin masks cleared) from one fit per candidate
-    (``s2_bins2``; option fit_once, docs/runtime_cuda.md section 10): the same two results."""
+    (``s2_bins2``; option fit_once, docs/runtime_cuda.md section 10): the same two results. ``raw`` (int64, 2 n):
+    filled with the two bin keys of every candidate that passes the gate, before the twin test (for ``members``)."""
     n, dev = len(cand), cand.device
     k0 = torch.empty(n, dtype=torch.int64, device=dev)
     k1 = torch.empty(n, dtype=torch.int64, device=dev)
     launch('s2_bins2', _blocks(n, 128), 128, cand, i32(n), pool_, xq, *tup, xm, f64(fit_radius), f64(inv_cell),
-           f64(inv_ang), i32(nang), k0, k1, ok, nfits)
+           f64(inv_ang), i32(nang), k0, k1, ok, nfits, raw if raw is not None else np.uint64(0))
     return [key_votes(k0), key_votes(k1)]
 
 
@@ -119,13 +121,18 @@ def choose(top0, top1, ub0, ub1, groups: int, cell: float, ang: float):
     return gkey, gvotes, ng
 
 
-def members(cand, ok, pool_, xq, tup, xm, inv_cell: float, inv_ang: float, nang: int, gkey, ng, capacity: int):
+def members(cand, ok, pool_, xq, tup, xm, inv_cell: float, inv_ang: float, nang: int, gkey, ng, capacity: int,
+            raw=None):
     """Pooled pairs of the members of the chosen bins (``kernels_tri.members`` with the group found from the
     recomputed bin keys). Returns (hash table, number of inserts wanted (1,))."""
     from .kernels_tri import HashTable
     n, dev = len(cand), cand.device
     t = HashTable(3 * capacity, dev)
     cnt = torch.zeros(1, dtype=torch.int32, device=dev)
+    if raw is not None:                     # the keys of the one fit of grid_votes2 (docs/runtime_engine.md, E4)
+        launch('s2_members_r', _blocks(n, 128), 128, cand, ok, i32(n), pool_, *tup, raw, gkey, ng, t.keys, t.count,
+               i32(t.bits), cnt, np.uint32(3 * capacity))
+        return t, cnt
     launch('s2_members', _blocks(n, 128), 128, cand, ok, i32(n), pool_, xq, *tup, xm, f64(inv_cell), f64(inv_ang),
            i32(nang), gkey, ng, t.keys, t.count, i32(t.bits), cnt, np.uint32(3 * capacity))
     return t, cnt

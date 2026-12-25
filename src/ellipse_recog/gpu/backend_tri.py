@@ -474,9 +474,11 @@ class TripleBackend:
         ok = torch.empty(n, dtype=torch.int32, device=x.device)
         nfits = torch.zeros(1, dtype=torch.int64, device=x.device)
         inv_cell, inv_ang = 1.0 / float(cfg.vote_cell), 1.0 / self.ang_step
+        raw = None
         if getattr(self, 'fit_once', False):            # option (docs/runtime_cuda.md 10): one fit for both grids
+            raw = torch.empty(2 * n, dtype=torch.int64, device=x.device)   # its keys, read again by members (E4)
             grids = KS.grid_votes2(cand, ok, nfits, pool, x, self.grid.tup, self.xm, float(cfg.fit_radius), inv_cell,
-                                   inv_ang, self.n_ang)
+                                   inv_ang, self.n_ang, raw)
         else:
             grids = [KS.grid_votes(cand, ok, nfits, g, g == 1, pool, x, self.grid.tup, self.xm, float(cfg.fit_radius),
                                    inv_cell, inv_ang, self.n_ang) for g in (0, 1)]   # waits twice for the number of bins
@@ -496,7 +498,8 @@ class TripleBackend:
         clock.mark('vote_s')
         mcap = min(n, member_cap or self.member_cap)
         pairs, cnt1 = KS.members(cand, ok, pool, x, self.grid.tup, self.xm, inv_cell, inv_ang, self.n_ang, gkey, ng,
-                                 mcap)
+                                 mcap, raw)
+        del raw
         bestq, bestm = KT.best(pairs, G, N, len(self.xm))
         clock.mark('pool_pairs_s')
         cnt2 = torch.zeros(1, dtype=torch.int32, device=x.device)

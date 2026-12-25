@@ -142,7 +142,7 @@ extern "C" __global__ void s2_bins2(i64* __restrict__ cand, int n, const int* __
                                     const double* __restrict__ xq, TUP_ARGS,
                                     const double* __restrict__ xm, double fit_radius, double inv_cell, double inv_ang,
                                     int nang, i64* __restrict__ keys0, i64* __restrict__ keys1, int* __restrict__ ok,
-                                    unsigned long long* __restrict__ nfits)
+                                    unsigned long long* __restrict__ nfits, i64* __restrict__ raw)
 {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n) return;
@@ -158,6 +158,7 @@ extern "C" __global__ void s2_bins2(i64* __restrict__ cand, int n, const int* __
     if (good) {
         k0 = bin_key(tq, 0, inv_cell, inv_ang, nang);
         k1 = bin_key(tq, 1, inv_cell, inv_ang, nang);
+        if (raw) { raw[2 * (i64)i] = k0; raw[2 * (i64)i + 1] = k1; }   // the keys before the twin test (s2_members_r)
         bool d0 = false, d1 = false;                 // a twin in the same bin found (the key becomes the sentinel)
         for (int k = 0; k < 6 && mask && !(d0 && d1); ++k) {
             if (!((mask >> k) & 1)) continue;
@@ -301,6 +302,41 @@ extern "C" __global__ void s2_members(const i64* __restrict__ cand, const int* _
     double tq[4];
     fit4(slot, row, pool, xq, tup, xm, tq);
     const i64 b0 = bin_key(tq, 0, inv_cell, inv_ang, nang), b1 = bin_key(tq, 1, inv_cell, inv_ang, nang);
+    const int G = *ngroups;
+    int g0 = -1, g1 = -1;
+    for (int j = 0; j < G; ++j) {
+        if (gkey[j] == b1) g1 = j;
+        if (gkey[j] == b0) g0 = j;
+    }
+    const i64 g = g1 >= 0 ? g1 : g0;
+    if (g < 0) return;
+    const unsigned int at = atomicAdd(cnt, 3u);
+    if (at + 3 > capacity) return;
+    const int t = slot / 6, o = slot % 6;
+    int mm[3];
+    tri_objs(tup, row, mm);
+#pragma unroll
+    for (int a = 0; a < 3; ++a) {
+        const i64 q = pool[3 * t + PERM3[o][a]], m = mm[a];
+        hash_insert(hkeys, hcount, tbits, (unsigned long long)((g << 56) | (q << 36) | m));
+    }
+}
+
+// s2_members with the two bin keys of every candidate read from s2_bins2 (raw: the keys of its one fit before the
+// twin test) instead of a second fit (docs/runtime_engine.md, change E4). Same keys, same members.
+extern "C" __global__ void s2_members_r(const i64* __restrict__ cand, const int* __restrict__ ok, int n,
+                                        const int* __restrict__ pool, TUP_ARGS, const i64* __restrict__ raw,
+                                        const i64* __restrict__ gkey, const int* __restrict__ ngroups,
+                                        unsigned long long* __restrict__ hkeys, unsigned int* __restrict__ hcount,
+                                        int tbits, unsigned int* __restrict__ cnt, unsigned int capacity)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n || ok[i] < 0) return;
+    TUP_MAKE(tup);
+    const i64 c = cand[i];
+    const int slot = (int)((c >> 32) & 0xffff);
+    const i64 row = c & 0xffffffffLL;
+    const i64 b0 = raw[2 * (i64)i], b1 = raw[2 * (i64)i + 1];
     const int G = *ngroups;
     int g0 = -1, g1 = -1;
     for (int j = 0; j < G; ++j) {

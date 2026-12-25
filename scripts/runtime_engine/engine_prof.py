@@ -83,7 +83,11 @@ def apply_opts(m, opts):
     """Speed options (each gives the same answers; docs/runtime_cuda.md section 10 and this branch)."""
     mm, be = m.m, m.m.backend
     for o in opts:
-        if o == 'lm_counts':
+        if o.startswith('no_'):                         # switch an option of the config off (gain of the code alone)
+            o = o[3:]
+            assert o in ('lm_counts', 'regroup_f32', 'fit_once', 'views_one_wait'), o
+            setattr(mm if o == 'lm_counts' else be, o, False)
+        elif o == 'lm_counts':
             mm.lm_counts = True
         elif o == 'lmrule_only':
             mm.lmrule_only = True
