@@ -244,9 +244,9 @@ class LmGrid:
         a3 = cp.empty_like(d3)
         tb = max(6, int(2 * max(n, 1) - 1).bit_length())      # scratch of lm_unique: 2^tb slots per pose
         tk = cp.full((npo << tb,), -1, cp.int32)
-        td = cp.full((npo << tb,), -1, cp.int64)
+        tdist = cp.full((npo << tb,), -1, cp.int64)          # not td: td holds the query types (c3_obj below)
         ti = cp.full((npo << tb,), 0x7fffffff, cp.int32)
-        uniq((npo,), (128,), (np.int32(n), j3, d3, a3, tk, td, ti, np.int32(tb)))
+        uniq((npo,), (128,), (np.int32(n), j3, d3, a3, tk, tdist, ti, np.int32(tb)))
         if count_radius is not None:                        # the test-2 counts only: npo numbers to the host
             hit = a3 <= float(count_radius)
             # c3_obj: the same count over the query objects only (tag 0; third test F, docs/map_null.md 17)
@@ -256,9 +256,9 @@ class LmGrid:
         if two_d:                                           # the 2-D form needs its own one-to-one assignment
             a2 = cp.empty_like(d2)
             tk.fill(-1)
-            td.fill(-1)
+            tdist.fill(-1)
             ti.fill(0x7fffffff)
-            uniq((npo,), (128,), (np.int32(n), j2, d2, a2, tk, td, ti, np.int32(tb)))
+            uniq((npo,), (128,), (np.int32(n), j2, d2, a2, tk, tdist, ti, np.int32(tb)))
         out = cp.stack([a3, a2])
         cnt = cp.stack([n3, n2])
         o, c = out.get(), cnt.get()                         # one wait
