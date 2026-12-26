@@ -338,8 +338,8 @@ the 65 stored Road Trip A files; odo_fix.md 9.5), decided by the methods' rule w
 localisation and KITTI loop closure (same odometry files), then NCLT. The scans are read from the NAS at about 3 MB/s
 (measured): the KITTI odometry (about 17,000 scans) takes about 3 h, the NCLT odometry (136,000 scans of 6 sessions)
 about 6-10 h. Each odometry file records the steps with a time ratio above 3 or below 1/3 (`time_ratio`;
-`tables/../odo_ratio.json`). KITTI loop closure re-runs its own queries only (its 1,718 control queries are not run
-again). The table code was checked on the stored rows: fed with the stored engine outputs it gives the stored KITTI
+`tables/../odo_ratio.json`). The first run of KITTI loop closure, MulRan loop closure and Sejong covered the own queries only; their control
+queries were run with repair A afterwards (`ff.py queries --controls`, bullets above). The table code was checked on the stored rows: fed with the stored engine outputs it gives the stored KITTI
 global row (2,709 / 14 / 0 / 0). Run times of these rows will not be clean (other agents use the GPU).
 
 ## 9. Not run
