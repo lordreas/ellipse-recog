@@ -2822,3 +2822,26 @@ Documents only; no code, no run, no stored row or table changed. Every changed b
   closure found 10,057 to 10,105 (two tests) and 10,035 to 10,081 (+ F); Sejong 10,413 to 10,710 and 10,402 to 10,698;
   no wrong answer. `ff_table.py odoa`: Sejong case added (checked on the stored outputs), MulRan loop-closure controls
   no longer counted twice in `not_run`.
+
+## 2026-12-26 — evaluation documents of the day (morning wave and review analyses)
+
+No engine change and no `tuplehash` change; evaluation code only. Every document reproduces the stored rows it uses.
+
+- Run time with the third test F ([proof/runtime_f.md](proof/runtime_f.md), `scripts/proof/runtime_f.py`): F costs
+  0.03-0.09 ms per query; 19,384 timed calls equal the stored rows.
+- Fall-off with the distance to the map drive on the final design ([proof/falloff_f.md](proof/falloff_f.md),
+  `scripts/proof/falloff_f.py`): stored tables reproduced (128 cells).
+- Control queries with repair A ([final_design_f.md](final_design_f.md) section 8; `ff.py queries --controls`,
+  `ff_table.py ctlcheck`): 0 control answers on all six car sets.
+- Dense check, second run ([proof/dense_check.md](proof/dense_check.md) sections 8-10): held-out sample, the frozen
+  rule rejects 15 of 1,128 found answers; not valid with the whole accumulated window.
+- MulRan loop closure on odometry maps with repair A ([proof/lc_odometry_maps.md](proof/lc_odometry_maps.md),
+  `lc_odo.py --odo A`): all false answers on DCC03; controls 0 of 2,145.
+- Analyses asked for by the simulated review of the paper outline (stored rows only):
+  [proof/classes_and_scoring.md](proof/classes_and_scoring.md) (error bands, near counted as false, planar scoring),
+  [proof/intervals_and_negatives.md](proof/intervals_and_negatives.md) (block bootstrap; the pool of 70,122 decisions
+  holds 41,588 distinct scans), [proof/rule_gain_final.md](proof/rule_gain_final.md) (map rule against fixed pairs,
+  rank form and thinned views).
+- Tilt test M12 ([proof/tilt_test.md](proof/tilt_test.md), `scripts/proof/tilt_test.py`): the tilt is applied to the
+  input by a wrapper; development data only (NCLT 2012-05-26, MulRan Riverside03).
+- Running: joint-map statistics of the map-size study (M23, `scripts/proof/scale_stats.py`).
