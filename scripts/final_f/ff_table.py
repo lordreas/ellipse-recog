@@ -301,7 +301,20 @@ def odoa_set(bench):
     try:
         two = MN.rule_frame(bench, 'ours_ufa', 'final_accrw', 100)
         n_two = dict(left)
-        three = MN.rule_frame(bench, 'ours_ufa', 'f3_accrw', 100)
+        try:
+            three = MN.rule_frame(bench, 'ours_ufa', 'f3_accrw', 100)
+        except FileNotFoundError:
+            # A map without a map-only file of the third test (NCLT control map). F only removes answers: a row that
+            # the two tests refuse stays refused. Such rows keep their two-test refusal; an answered one raises.
+            MN.set_mode('f3_accrw')
+            miss = np.array([k is not None and MN.src(MN.TEST_DATA[bench], k) is None for k in two['mkey']], bool)
+            if (miss & two['acc'].to_numpy(bool)).any():
+                raise
+            three = MN.rule_frame(bench, 'ours_ufa', 'f3_accrw', 100, frames=two[~miss])
+            rest = two[miss].copy()
+            rest['O'], rest['F'] = np.nan, np.nan
+            three = pd.concat([three, rest], ignore_index=True)
+            n_two['no_f_file_refused_by_two_tests'] = int(miss.sum())
     finally:
         EK.load, LE.load, LE.control_run, XE.load = orig
         MN.set_mode('')
