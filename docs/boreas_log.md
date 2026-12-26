@@ -2844,4 +2844,13 @@ No engine change and no `tuplehash` change; evaluation code only. Every document
   rank form and thinned views).
 - Tilt test M12 ([proof/tilt_test.md](proof/tilt_test.md), `scripts/proof/tilt_test.py`): the tilt is applied to the
   input by a wrapper; development data only (NCLT 2012-05-26, MulRan Riverside03).
-- Running: joint-map statistics of the map-size study (M23, `scripts/proof/scale_stats.py`).
+- Joint-map statistics of the map-size study (M23, [proof/scale_statistics.md](proof/scale_statistics.md),
+  `scripts/proof/scale_stats.py`): stored outputs decided again with the statistics of the whole joint map and of the
+  answered part; answered part: 1 false answer in 15,000 test queries with two tests, 0 with F.
+- Type label ([proof/no_type.md](proof/no_type.md), `scripts/proof/no_type.py`): one label for every landmark by a
+  wrapper on the input, maps and statistics built again; development data.
+- Sensitivity of 24 engine values, one at a time ([proof/sensitivity.md](proof/sensitivity.md),
+  `scripts/proof/sensitivity.py`), development data; no default changed. Found on the way, not fixed: the parameter
+  `lmrule.perturb` is not passed on by `ours_gpu._decide_lm` (set as a module constant for the sweep).
+- Hard out-of-map check with stretches cut out of the map ([proof/cut_map.md](proof/cut_map.md),
+  `scripts/proof/cut_map.py`): NCLT and the Road Trip city route; single scan 0 false answers in 19,707 rows.
