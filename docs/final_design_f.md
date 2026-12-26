@@ -263,14 +263,14 @@ odometry: section 3. Repair A: `ff_table.py odoa --sets kgl,klc` (`data/work/dem
 | Set | own queries | control queries | stored odometry, two tests | stored odometry + F | repair A, two tests | repair A + F | control answers (A, both rules) |
 |---|---|---|---|---|---|---|---|
 | KITTI global localisation | 7,135 | 7,135 | 2,709 / 14 / 0 / 4,412 | 2,708 / 13 / 0 / 4,414 | 2,710 / 11 / 0 / 4,414 | 2,708 / 10 / 0 / 4,417 | 0 of 7,135 |
-| KITTI loop closure | 16,135 run again (of 17,135) | 1,718 not run again | 3,282 / 15 / 1 / 13,837 (of 17,135) | 3,282 / 15 / 0 / 13,838 (of 17,135) | 3,269 / 15 / 1 / 12,850 | 3,269 / 15 / 0 / 12,851 | not run (counted as not_run) |
+| KITTI loop closure | 16,135 run again (of 17,135) | 1,718 | 3,282 / 15 / 1 / 13,837 (of 17,135) | 3,282 / 15 / 0 / 13,838 (of 17,135) | 3,269 / 15 / 1 / 12,850 | 3,269 / 15 / 0 / 12,851 | 0 of 1,718 |
 | NCLT | 27,970 | 2,799 | 22,105 / 1,567 / 0 / 4,298 | 21,814 / 1,526 / 0 / 4,630 | 23,638 / 1,156 / 0 / 3,176 | 23,443 / 1,132 / 0 / 3,395 | 0 of 2,799 |
 | MulRan across sessions | 8,140 | 815 | 2,861 / 3,488 / 0 / 1,791 | 2,848 / 3,480 / 0 / 1,812 | 2,934 / 3,515 / 0 / 1,691 | 2,921 / 3,508 / 0 / 1,711 | 0 of 815 |
-| MulRan loop closure | 19,219 run again (of 21,421) | 2,145 not run again | 10,057 / 121 / 0 / 11,243 (of 21,421) | 10,035 / 121 / 0 / 11,265 (of 21,421) | 10,105 / 120 / 0 / 8,994 | 10,081 / 120 / 0 / 9,018 | not run (counted as not_run) |
-| MulRan Sejong | 18,235 | 2,146 not run again | 10,413 / 2,107 / 0 / 5,715 | 10,402 / 2,103 / 0 / 5,730 | 10,710 / 2,155 / 0 / 5,370 | 10,698 / 2,148 / 0 / 5,389 | not run (counted as not_run) |
+| MulRan loop closure | 19,219 run again (of 21,421) | 2,145 | 10,057 / 121 / 0 / 11,243 (of 21,421) | 10,035 / 121 / 0 / 11,265 (of 21,421) | 10,105 / 120 / 0 / 8,994 | 10,081 / 120 / 0 / 9,018 | 0 of 2,145 |
+| MulRan Sejong | 18,235 | 2,146 | 10,413 / 2,107 / 0 / 5,715 | 10,402 / 2,103 / 0 / 5,730 | 10,710 / 2,155 / 0 / 5,370 | 10,698 / 2,148 / 0 / 5,389 | 0 of 2,146 |
 
-- KITTI loop closure: `not_run` = 2,718 = the 1,718 control queries + 1,000 own queries (frames 0-199 of each of the 5
-  sequences, 200 each). These 1,000 have no answer in the stored row (S = 0, label `none` with two and three tests),
+- KITTI loop closure: `not_run` = 1,000 own queries (frames 0-199 of each of the 5 sequences, 200 each); the 1,718
+  control queries are run again (see the control-query bullets below). These 1,000 have no answer in the stored row (S = 0, label `none` with two and three tests),
   so on all 17,135 own queries the repair-A refused counts are 13,850 (two tests) and 13,851 (+ F).
 - The one wrong answer of KITTI loop closure with repair A and two tests is the stored one, 08 / 913 (68.2 m). With
   repair A its scores are S 3.70, G 3.88, F 3.51 (stored odometry: S 3.61, G 3.95, F 3.18); F removes it (0.19 below
@@ -294,15 +294,15 @@ odometry: section 3. Repair A: `ff_table.py odoa --sets kgl,klc` (`data/work/dem
   10,710), +48 near. With F: MulRan loop closure +46 found (10,035 to 10,081), -1 near; Sejong +296 found (10,402 to
   10,698), +45 near. No wrong answer in any column. Both sets are scored against the stored truth (corrected truth:
   proof/truth_corrected.md).
-- MulRan loop closure: `not_run` = 4,347 = the 2,145 control queries + 2,202 own queries (frames 0-999 of each of the 5
-  sequences: DCC03 481, KAIST01 503, KAIST02 489, KAIST03 487, Riverside02 242). These 2,202 have no map and no answer
+- MulRan loop closure: `not_run` = 2,202 own queries (frames 0-999 of each of the 5 sequences: DCC03 481, KAIST01 503,
+  KAIST02 489, KAIST03 487, Riverside02 242); the 2,145 control queries are run again. These 2,202 have no map and no answer
   in the stored row (no estimate, label `none` with two and three tests), so on all 21,421 own queries the repair-A
   refused counts are 11,196 (two tests) and 11,220 (+ F). Until 2026-12-26 `ff_table.py odoa` counted the 2,145
   control queries twice (kept + not_run = 25,711): `u_test_eval.frames` reads the frame of `lc_eval.control_run` for
   MulRan loop closure but does not use it (the controls come from `xs_eval.load`). That frame is no longer counted;
-  now kept + not_run = 19,219 + 4,347 = 23,566 = the stored row.
-- Sejong: the A run holds the 18,235 own queries only; the 2,146 control queries (1,824 of Sejong02 on the map DCC01,
-  322 of DCC02 on the map Sejong01) are not run again (`not_run` 2,146). The frame of the row is that of
+  now kept + not_run = 21,364 + 2,202 = 23,566 = the stored row.
+- Sejong: the A run holds the 18,235 own queries and the 2,146 control queries (1,824 of Sejong02 on the map DCC01,
+  322 of DCC02 on the map Sejong01); `not_run` 0. The frame of the row is that of
   `rows.ours_sejong` (`sejong_eval.rows`, pose errors by `xs_eval.score_rows`, decision `map_null.decide_rows` with the
   map-only file of the part's map, modes `final_accrw` and `f3_accrw`; `ff_table.odoa_sejong`). Both control maps
   have a map-only file of the third test. Check of the code: fed with the stored engine outputs (`ff_table.py odoa
@@ -312,6 +312,22 @@ odometry: section 3. Repair A: `ff_table.py odoa --sets kgl,klc` (`data/work/dem
 - Time ratio of the MulRan loop closure and Sejong odometry steps (`odo_ratio/mlc_all.json`, `sejong_all.json`):
   7,407 + 8,136 + 8,863 + 8,561 + 8,095 = 41,062 steps over DCC03, KAIST01, KAIST02, KAIST03, Riverside02 and 27,409
   over Sejong02, none above 3 or below 1/3.
+- Control queries of KITTI loop closure, MulRan loop closure and Sejong (`ff.py queries --bench klc|mlc|sejong
+  --method ours_ufa --all --controls --odo A`, chain `scripts/final_f/chain_ctl.sh`; `ff_table.py ctlcheck`,
+  `tables/ctlcheck.json`): every stored control query on the map of the stored control run. KITTI loop closure: every
+  10th frame against the last block map of the control sequence (built again, as `lc.py --kind control`), odometry of
+  the whole drive (`kitti_lc/kf`). MulRan loop closure and Sejong: the fixed maps of `mulran_xs`, odometry
+  `xs.odometry_at` (`mulran_xs/kf`). DCC03, KAIST01, KAIST02 and KAIST03 have no repair-A file there; their control
+  queries read the whole-drive file of the loop-closure run (`mulran_lc/kf/<seq>/rel_a.npy`). The steps needed form
+  one chain from step 1, so both forms give the same steps (Riverside02: the two repair-A files are equal to the
+  last bit).
+- Check of the path (before the run with A): with the stored odometry the 6,009 control queries (1,718 + 2,145 +
+  2,146) give the stored pick, count s, lead g and answer pose on every query (0 different, largest pose difference
+  0), and 0 control answers with two and with three tests.
+- Control answers with repair A: 0 of 1,718, 0 of 2,145 and 0 of 2,146, with two tests and with F. Largest values
+  among the control queries, stored odometry against repair A: KITTI loop closure S 1.58 / 1.54, G 3.33 / 2.54, F
+  2.20 / 2.05; MulRan loop closure S 1.66 / 1.70, G 2.35 / 2.21, F 1.32 / 1.57; Sejong S 1.06 / 0.87, G 1.79 / 2.82,
+  F 1.14 / 1.11. No control query has S >= 3.
 - Time ratio of the KITTI odometry steps (`data/work/demos/final_f/odo_ratio/kgl_all.json`): 4,539 + 4,659 + 2,759 +
   1,099 + 4,069 = 17,125 steps over sequences 00, 02, 05, 06, 08, none above 3 or below 1/3.
 
@@ -330,5 +346,3 @@ global row (2,709 / 14 / 0 / 0). Run times of these rows will not be clean (othe
 
 - Road Trip farm on the freeway map, accumulated: not part of the stored rows.
 - Forests and the 1,000 km map with F.
-- Control queries of the accumulated car rows with repair A on KITTI loop closure, MulRan loop closure and Sejong
-  (section 8): not run again.

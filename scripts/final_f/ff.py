@@ -10,7 +10,9 @@ again on every map that gave an answer, so that the map files hold the object co
   ff.py queries --bench B --method ours_uf|ours_ufa   the answered queries again on the maps on disk (kgl mxs nclt sejong)
   ff.py lc --bench klc|mlc --seq S [--modes f3,f3_accr] [--methods ours_uf,ours_ufa]
                                                       block maps rebuilt: map-only step and answered queries per block
-  ff.py audit2f3 --data D --seq S                     the audit's single-scan block views (fp_audit/obj/lc) as f3 files
+  ff.py queries --bench klc|mlc|sejong --method ours_ufa --all --controls --odo stored|A
+                                                      the control queries of the accumulated row (every stored one)
+  ff.py audit2f3 --data D --seq S                    the audit's single-scan block views (fp_audit/obj/lc) as f3 files
   ff.py devcheck                                      NCLT development: engine lm_obj against the audit's object count
 
 The ground truth is read only to label the rows (evaluation); the query calls get the scan alone.
@@ -56,6 +58,52 @@ def answered(bench, method, everything=False):
     if everything:
         return d[d['mkey'].notna()].copy()
     return d[d['acc']].copy()
+
+
+def controls(bench):
+    """Every stored control query of the accumulated row of a loop-closure set or of Sejong (klc, mlc, sejong), with
+    the key of its map: KITTI loop closure lc.py --kind control (every 10th frame against the last block map of
+    CONTROL[seq]); MulRan loop closure xs.py --control (every 10th query against D.control_map); Sejong the two control
+    parts of rows.ours_sejong (Sejong02 on DCC01, DCC02 on Sejong01)."""
+    if bench == 'sejong':
+        import rows as R
+        d = R.ours_sejong('ours_ufa')
+        d = d[~d['own']].copy()
+        d['mkey'] = 'ours_u_' + d['map'].astype(str)
+        d['s'] = [(-np.inf if not isinstance(sc, list) or p is None or (isinstance(p, float) and np.isnan(p))
+                   else float(sc[int(p)])) for sc, p in zip(d['lm_score'], d['lm_pick'])]
+        d['g'] = pd.to_numeric(d['lm_margin'], errors='coerce').fillna(-np.inf).to_numpy()
+    else:
+        d = MN.rule_frame(bench, 'ours_ufa', 'final_accrw', 100)
+        d = d[~d['own']].copy()
+    if d['mkey'].isna().any():
+        raise ValueError(f'{bench}: control query without a map key')
+    return d
+
+
+def control_odometry(D, bench, seq, frames, odo):
+    """The odometry of the control queries of ``seq``, in the form of the stored control run. KITTI loop closure: the
+    whole drive (lc.odometry, kitti_lc/kf, as lc.py --kind control). MulRan: xs.odometry_at (mulran_xs/kf, as xs.py
+    --control). The MulRan loop-closure drives have no repair-A file in mulran_xs/kf; there the whole-drive file of
+    the loop-closure run (mulran_lc/kf/<seq>/rel_a.npy) is read when the steps needed form one chain from step 1
+    (the guess of lc.odo_chain then starts at the same step; both forms give the same steps, checked on Riverside02:
+    equal to the last bit). Never computes new odometry (raises instead)."""
+    import lc as L
+    import xs as X
+    rep = {'A': True, 'stored': False}[odo]
+    if bench == 'klc':
+        f = L.out_root('kitti') / 'kf' / seq / ('rel_a.npy' if rep else 'rel.npy')
+        if not f.exists():
+            raise FileNotFoundError(f)
+        return L.odometry(D, L.out_root('kitti'), seq, repair=rep)
+    need = L.Accum.need(D, seq, np.asarray(frames, int), D.n(seq))
+    f = X.out_root('mulran') / 'kf' / seq / ('rel_a.npz' if rep else 'rel.npz')
+    if f.exists() and np.isin(need, np.load(f)['done']).all():
+        return X.odometry_at(D, X.out_root('mulran'), seq, need, repair=rep)
+    g = L.out_root('mulran') / 'kf' / seq / 'rel_a.npy'
+    if rep and g.exists() and need[0] == 1 and (np.diff(need) == 1).all():
+        return L.odometry(D, L.out_root('mulran'), seq, repair=True)
+    raise FileNotFoundError(f'{f}: does not cover the steps of the control queries of {seq}')
 
 
 def odometry_of(D, bench, data, seq, frames, odo):
@@ -150,6 +198,8 @@ def cmd_fixed(a):
 
 def cmd_queries(a):
     """Answered queries of a set whose maps are on disk, again, with lm_obj."""
+    if a.controls:
+        return cmd_controls(a)
     import lc as L
     import xs as X
     bench, meth = a.bench, a.method
@@ -181,6 +231,61 @@ def cmd_queries(a):
                                            g_st=float(r.g) if 'g' in d else None,
                                            S_st=float(r.S), G_st=float(r.G))))
         print(bench, meth, key, len(rows), f'{time.perf_counter() - t0:.0f} s', flush=True)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(''.join(json.dumps(r) + '\n' for r in rows))
+
+
+def cmd_controls(a):
+    """The control queries of the accumulated row of klc, mlc and Sejong (ff.py queries --all --controls --odo O),
+    every stored one, on the map of the stored control run; output q/<bench>_ours_ufa_all_odo<O>_ctl.jsonl. KITTI
+    loop closure: the last block map of CONTROL[seq] is built again (lc.block_map, as lc.py --kind control) and deleted
+    after use; MulRan: the fixed maps of mulran_xs."""
+    import lc as L
+    bench = a.bench
+    if bench not in ('klc', 'mlc', 'sejong') or a.method != 'ours_ufa' or not a.all:
+        raise SystemExit('--controls: --bench klc|mlc|sejong --method ours_ufa --all')
+    out = OUT / 'q' / f'{qname(bench, a.method, a.odo, True)}_ctl.jsonl'
+    if out.exists():
+        print(out, 'exists')
+        return
+    d = controls(bench)
+    data = DATA[bench]
+    D = Dm.dataset(data)
+    lcm = L.unified(a.method, data)
+    root = T9 / 'lc_maps' / data
+    rows = []
+    t0 = time.perf_counter()
+    for key, g in d.groupby('mkey'):
+        built = None
+        if (data, key) in MN.FIXED_MAPS:
+            wd = MN.FIXED_MAPS[(data, key)]
+        else:                                  # KITTI: ours_u_<seq>_b<block>, the map of lc.py --kind control
+            mseq, b = key[len('ours_u_'):].rsplit('_b', 1)
+            wd, _ = L.block_map(D, root, mseq, int(b), lcm, [], None, 'ours_u')
+            if wd is None:
+                raise ValueError(f'{key}: no map')
+            built = wd
+        lcm.load(wd)
+        for seq, gg in g.groupby('seq'):
+            seq = str(seq)
+            fr = gg['frame'].astype(int).to_numpy()
+            acc = L.Accum(lcm, Cached(D, lcm.m.extract), seq, control_odometry(D, bench, seq, fr, a.odo))
+            for r in gg.itertuples():
+                i = int(r.frame)
+                uid = D.uid(seq, i)
+                p = np.zeros((0, 3), np.float32) if lcm.m.extract.path(uid).exists() else D.scan(seq, i)
+                res = acc.query(i, p, uid)
+                pk = r.lm_pick
+                rows.append(_row(res, dict(bench=bench, method=a.method, odo=a.odo, seq=seq, frame=i, own=False, mkey=key,
+                                           s_st=float(r.s), g_st=float(r.g), S_st=float(r.S), G_st=float(r.G),
+                                           pick_st=None if pk is None or (isinstance(pk, float) and np.isnan(pk)) else int(pk),
+                                           est_st=None if r.est is None or (isinstance(r.est, float) and np.isnan(r.est))
+                                           else [float(v) for v in r.est])))
+        if built is not None:
+            for c in (root / 'maps' / 'demos' / 'boreas' / 'engine').glob(f'{built.parent.name}-*'):
+                c.unlink()
+            shutil.rmtree(built.parent, ignore_errors=True)
+        print(bench, 'controls', key, len(rows), f'{time.perf_counter() - t0:.0f} s', flush=True)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(''.join(json.dumps(r) + '\n' for r in rows))
 
@@ -353,6 +458,8 @@ def main():
     ap.add_argument('--odo', choices=['stored', 'A'], default=None,
                     help='odometry of the accumulated query (explicit; review finding 3)')
     ap.add_argument('--all', action='store_true', help='every stored query, not only the answered ones')
+    ap.add_argument('--controls', action='store_true',
+                    help='queries: the control queries of klc, mlc, sejong (accumulated row, with --all)')
     ap.add_argument('--data', default='')
     ap.add_argument('--key', default='')
     ap.add_argument('--mode', default='f3')

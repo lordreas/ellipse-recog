@@ -5,6 +5,7 @@
   ff_table.py rt1        Road Trip, single scan, per route and direction (object counts of the audit's re-run)
   ff_table.py rtacc      Road Trip, accumulated query with the A odometry, per route and direction
   ff_table.py odoa       accumulated car rows with repair A (--stored --sets sejong: check on the stored outputs)
+  ff_table.py ctlcheck   control queries of klc, mlc, sejong: stored-odometry run against the stored rows, S / G / F
 Outputs: data/work/demos/final_f/tables/*.md, *.json, rows/*.parquet (the new rows: ours_uf3, ours_ufa3).
 """
 from __future__ import annotations
@@ -266,7 +267,7 @@ SEJONG_PARTS = (('Sejong02_own', 'ours_u_Sejong01', True), ('Sejong02_control', 
                 ('DCC02_own_ctlSejong01', 'ours_u_Sejong01', False))     # the parts of rows.ours_sejong
 
 
-def odoa_sejong(stored=False):
+def odoa_sejong(stored=False, odo='A'):
     """odoa_set for MulRan Sejong. The frame: the stored rows of rows.ours_sejong (sejong_eval.rows, the three parts of
     SEJONG_PARTS); answer pose and engine outputs replaced by the A run, pose errors by xs_eval.score_rows (the code of
     the stored row), decided by map_null.decide_rows (the decision of rows.ours_sejong: S, G >= 3 against the map-only
@@ -288,11 +289,11 @@ def odoa_sejong(stored=False):
                 k = (str(r['seq']), int(r['frame']), own)
                 new[k] = dict(r, lm_obj=obj.get(k))
     else:
-        q = [json.loads(x) for f in sorted((OUT / 'q').glob('sejong_ours_ufa_all_odoA*.jsonl'))
+        q = [json.loads(x) for f in sorted((OUT / 'q').glob(f'sejong_ours_ufa_all_odo{odo}*.jsonl'))
              for x in f.read_text().splitlines() if x.strip()]
         if not q:
-            raise FileNotFoundError('no run with the A odometry: q/sejong_ours_ufa_all_odoA*.jsonl')
-        if any(r['odo'] != 'A' for r in q):
+            raise FileNotFoundError(f'no run with the {odo} odometry: q/sejong_ours_ufa_all_odo{odo}*.jsonl')
+        if any(r['odo'] != odo for r in q):
             raise ValueError('rows with another odometry in the A files')
         new = {}
         for r in q:
@@ -342,25 +343,26 @@ def odoa_sejong(stored=False):
     return res['final_accrw'], res['f3_accrw'], left
 
 
-def odoa_set(bench, stored=False):
+def odoa_set(bench, stored=False, odo='A'):
     """Every stored query of the accumulated row of ``bench``, run again with repair A (q/<bench>_ours_ufa_all_odoA*),
     decided by the methods' rule (map_null.rule_frame): two tests (mode final_accrw) and three tests (mode f3_accrw).
     The stored rows are the frame of the evaluation: their answer pose and engine outputs are replaced by the new ones;
     queries that were not run again are left out and counted. Evaluation only (reads the ground truth).
-    stored (Sejong only): the stored engine outputs as input (check of the code)."""
+    stored (Sejong only): the stored engine outputs as input (check of the code). odo 'stored': the files of the run
+    with the stored odometry (q/<bench>_ours_ufa_all_odostored*; check of the control queries, ctlcheck)."""
     if bench == 'sejong':
-        two, three, n_two = odoa_sejong(stored)
+        two, three, n_two = odoa_sejong(stored, odo)
         return odoa_counts(two, three), n_two, three
     if stored:
         raise ValueError('--stored: Sejong only')
     import lc_eval as LE
     import u_test_eval  # noqa: F401  (sets the paths of eval_kitti)
     import xs_eval as XE
-    files = sorted((OUT / 'q').glob(f'{bench}_ours_ufa_all_odoA*.jsonl'))
+    files = sorted((OUT / 'q').glob(f'{bench}_ours_ufa_all_odo{odo}*.jsonl'))
     q = pd.DataFrame([json.loads(x) for f in files for x in f.read_text().splitlines() if x.strip()])
     if not len(q):
-        raise FileNotFoundError(f'no run with the A odometry: q/{bench}_ours_ufa_all_odoA*.jsonl')
-    if (q['odo'] != 'A').any():
+        raise FileNotFoundError(f'no run with the {odo} odometry: q/{bench}_ours_ufa_all_odo{odo}*.jsonl')
+    if (q['odo'] != odo).any():
         raise ValueError('rows with another odometry in the A files')
     q['seq'] = q['seq'].astype(str)
     new = {(r.seq, int(r.frame), bool(r.own)): r for r in q.drop_duplicates(['seq', 'frame', 'own']).itertuples()}
@@ -383,9 +385,9 @@ def odoa_set(bench, stored=False):
     orig = (EK.load, LE.load, LE.control_run, XE.load)
     EK.load = lambda m, s, kind: swap(orig[0](m, s, kind), s, kind == 'own')
     LE.load = lambda root, m, s, kind, rule: swap(orig[1](root, m, s, kind, rule), s, kind == 'lc')
-    # MulRan loop closure takes its controls from xs_eval.load (u_test_eval.frames); the frame of lc_eval.control_run
-    # is read there but not used, so it is not swapped and not counted (it would count the 2,145 controls twice)
-    LE.control_run = (lambda D, root, m, s: swap(orig[2](D, root, m, s), s, False)) if bench == 'klc' else orig[2]
+    # lc_eval.control_run is not swapped: on KITTI it reads its frame through lc_eval.load (swapped above; a second
+    # swap would count the 1,718 controls twice); MulRan loop closure takes its controls from xs_eval.load
+    # (u_test_eval.frames), the frame of lc_eval.control_run is read there but not used
     XE.load = lambda root, m, s, kind, tag='': swap(orig[3](root, m, s, kind, tag), s, kind == 'own')
     try:
         two = MN.rule_frame(bench, 'ours_ufa', 'final_accrw', 100)
@@ -439,13 +441,66 @@ def cmd_odoa(a):
     (TAB / 'odoa.json').write_text(json.dumps(res, indent=1))
 
 
+def _pick(p):
+    return None if p is None or (isinstance(p, float) and np.isnan(p)) else int(p)
+
+
+def cmd_ctlcheck(a):
+    """Control queries of klc, mlc, Sejong (ff.py queries --all --controls). Per query, the run with the stored
+    odometry against the stored control row (pick, count s, lead g, answer pose); control answers and the largest S,
+    G, F among the control queries with two and three tests, stored odometry and (when run) repair A."""
+    res = json.loads((TAB / 'ctlcheck.json').read_text()) if (TAB / 'ctlcheck.json').exists() else {}
+    for bench in a.sets.split(','):
+        r = {}
+        f = OUT / 'q' / f'{bench}_ours_ufa_all_odostored_ctl.jsonl'
+        if f.exists():
+            q = [json.loads(x) for x in f.read_text().splitlines() if x.strip()]
+            cmp = dict(queries=len(q), pick_equal=0, s_equal=0, g_equal=0, est_equal=0, est_max_abs=0.0, diff=[])
+            for x in q:
+                pk, pk0 = _pick(x['lm_pick']), x['pick_st']
+                s = -np.inf if pk is None else float(x['lm_score'][pk])
+                g = -np.inf if x['lm_margin'] is None else float(x['lm_margin'])
+                e, e0 = x['est'], x['est_st']
+                ok = dict(pick=pk == pk0, s=bool(np.isclose(s, x['s_st']) or s == x['s_st']),
+                          g=bool(np.isclose(g, x['g_st']) or g == x['g_st']),
+                          est=(e is None and e0 is None) or (e is not None and e0 is not None and
+                                                             np.allclose(e, e0, atol=1e-6)))
+                if e is not None and e0 is not None:
+                    cmp['est_max_abs'] = max(cmp['est_max_abs'], float(np.max(np.abs(np.subtract(e, e0)))))
+                for k in ('pick', 's', 'g', 'est'):
+                    cmp[f'{k}_equal'] += int(ok[k])
+                if not all(ok.values()):
+                    cmp['diff'].append(dict(seq=x['seq'], frame=x['frame'], pick=pk, pick_st=pk0, s=s, s_st=x['s_st'],
+                                            g=g, g_st=x['g_st']))
+            r['stored_vs_stored_row'] = cmp
+        for odo in ('stored', 'A'):
+            try:
+                out, n, d3 = odoa_set(bench, odo=odo)
+            except FileNotFoundError as e:
+                r[odo] = str(e)
+                continue
+            c = d3[~d3['own'].to_numpy(bool)]
+            top = {}
+            for k in ('S', 'G', 'F'):
+                v = pd.to_numeric(c[k], errors='coerce')
+                i = v.idxmax() if v.notna().any() else None
+                top[k] = None if i is None else dict(value=float(v[i]), seq=str(c.at[i, 'seq']), frame=int(c.at[i, 'frame']))
+            ans = c[c['acc'].to_numpy(bool)]
+            r[odo] = dict(rows=n, controls_run=int(len(c)), **{name: cc['control'] for name, cc, _, _ in out},
+                          largest=top, answers_three=[dict(seq=str(x.seq), frame=int(x.frame), map=x.mkey, S=float(x.S),
+                                                           G=float(x.G), F=float(x.F)) for x in ans.itertuples()])
+        res[bench] = r
+        print(bench, json.dumps(r, default=float), flush=True)
+    (TAB / 'ctlcheck.json').write_text(json.dumps(res, indent=1, default=float))
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['car', 'rt1', 'rtacc', 'odoa'])
+    ap.add_argument('cmd', choices=['car', 'rt1', 'rtacc', 'odoa', 'ctlcheck'])
     ap.add_argument('--sets', default='kgl,klc,mlc,mxs,nclt,sejong')
     ap.add_argument('--stored', action='store_true', help='odoa, Sejong: stored engine outputs as input (check)')
     a = ap.parse_args()
-    {'car': cmd_car, 'rt1': cmd_rt1, 'rtacc': cmd_rtacc, 'odoa': cmd_odoa}[a.cmd](a)
+    {'car': cmd_car, 'rt1': cmd_rt1, 'rtacc': cmd_rtacc, 'odoa': cmd_odoa, 'ctlcheck': cmd_ctlcheck}[a.cmd](a)
 
 
 if __name__ == '__main__':
