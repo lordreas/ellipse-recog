@@ -78,7 +78,7 @@ constant or slowly varying, on the body side or on the world side, turns a rate 
 the truth rotation is not a rigid rotation of the scan frame. A constant C removes the mean on the sample; the
 difference 2 x (change of the true pitch) stays.
 
-Model "pitch negated" (information only; not an option in `data.py`): replace the truth rotation
+Model "pitch negated" (loader mode `flip` since the follow-up of 22:15): replace the truth rotation
 Rz(yaw) Ry(pitch) Rx(roll) by Rz(yaw) Ry(-pitch) Rx(roll), then fit a constant C_flip by the same procedure.
 
 | | Constant C | Pitch negated, then C_flip |
@@ -132,9 +132,10 @@ Fixed procedure (the same for Town01 and Town02; written in the script header):
   dz. Reported: median |dz| per baseline bin and per range bin of the query point, and the tilt seen by the check
   (slope of the pair dz against the baseline forward and left in the query heading; 0 if the rotation is right).
 
-Results on the sample (47 queries, 1,376 query-target pairs):
+Results on the sample (47 queries, 1,376 query-target pairs; poses through the loader option `Helipr(orient=<mode>)`; the
+same numbers as the first run with the poses built inside the script):
 
-| | Stored truth | Truth times C | Pitch negated, times C_flip |
+| Loader mode | `off` (stored truth) | `const` (times C) | `flip` (pitch negated, times C_flip) |
 |---|---|---|---|
 | Share within 0.3 m, median (p10) | 0.393 (0.309) | 0.816 (0.622) | 0.919 (0.654) |
 | median abs dz (m), baseline 20-30 / 30-45 / 45-60 m | 1.77 / 2.68 / 3.76 | 0.24 / 0.33 / 0.47 | 0.10 / 0.15 / 0.22 |
@@ -158,12 +159,12 @@ B. One constant rotation C per sequence, estimated by the fixed procedure of sec
    truth, logged as a CHOICE before the first Town read; optionally both runs reported (stored truth and truth times
    C). On the sample: share 0.39 -> 0.82, abs dz at 45-60 m 3.76 -> 0.47 m. It leaves the part that changes with the
    true pitch (2 x the change; block medians 3.1-5.4 deg on the sample). On Town routes with more grade change this
-   part grows. Code: `HELIPR_ORIENT=1` or `Helipr(orient=True)` in `scripts/lidar_benchmarks/data.py`; off by
+   part grows. Code: `HELIPR_ORIENT=const` or `Helipr(orient='const')` in `scripts/lidar_benchmarks/data.py`; off by
    default.
 
-Observation for either choice: the pitch-negated model fits the rates (slopes +1.04 / +0.98 / +1.00) and the check
-better (share 0.92, abs dz 0.22 m). It rests on a convention hypothesis (3.5) and has no option in the code. Using it
-would be a separate CHOICE.
+C. A rule fixed in advance chooses per sequence between the stored truth, `const` and `flip` (section 9). The
+   pitch-negated model fits the rates (slopes +1.04 / +0.98 / +1.00) and the check better (share 0.92, abs dz
+   0.22 m). It rests on the rate test, not on a known cause (section 10).
 
 ## 6. Text for a log entry in protocol section 10 (way B; not written into the protocol)
 
@@ -175,24 +176,118 @@ pairs (i, i + 5) for every even i started at the composed steps and refined by t
 and within 0.5 deg and 0.2 m of the truth relative motion; straight pairs (truth rotation < 1 deg, step > 2 m): unit
 translations; turn pairs (truth rotation > 4 deg): rotation axes; C = Kabsch fit of all, equal weights. C is written
 to `docs/proof/heldout_orient/<seq>.json` and committed before any method runs; the loader applies it with
-`HELIPR_ORIENT=1`. `heldout_orient.py check --seq <seq>` is run with the stored truth and with C and reported in
+`HELIPR_ORIENT=const`. `heldout_orient.py check --seq <seq>` is run with the stored truth and with C and reported in
 full. [Headline: truth times C; the stored truth is reported beside it in every table.] or [Both runs reported in
 full; headline: the stored truth.] Reason: on the sample the stored rotation differs from the Ouster scan frame by
 4.1 deg in pitch (heldout_orient.md). Nothing else changes."
 
 ## 7. Code and test
 
-- `scripts/proof/heldout_orient.py`: `estimate`, `check`, `figure`. It refuses Town sequences unless
-  `HELDOUT_ORIENT_TOWN_OK=1`. The GICP odometry is cached under
-  `data/work/demos/lidar_benchmarks/helipr_orient/<seq>_odo.npz`. Run time on the sample: estimate 5 min, check 5 min.
-- `scripts/lidar_benchmarks/data.py`, class `Helipr`: constructor argument `orient` (default from `HELIPR_ORIENT`,
-  default off), `orient_C`, and `poses()` applies C only when on. Nothing else changed. `frames()` and its cache stay
-  the stored truth.
-- `tests/test_helipr_orient.py`: off -> `poses()` bytes equal to `frames()['T']` (the old return value); on -> rotation
-  times C, positions and `sampled` unchanged. On the real sample, the new loader with the option off gives the same
-  bytes as the loader at e97efef4 (both with fresh caches; 601 poses).
+- `scripts/proof/heldout_orient.py`: `estimate` (writes C and C_flip), `ratetest`, `check`, `figure`. It refuses Town
+  sequences unless `HELDOUT_ORIENT_TOWN_OK=1`. The GICP odometry is cached under
+  `data/work/demos/lidar_benchmarks/helipr_orient/<seq>_odo.npz`. Run time on the sample: estimate 5 min (odometry
+  included; 10 s with the cache), check 5 min.
+- `scripts/lidar_benchmarks/data.py`, class `Helipr`: constructor argument `orient` or `HELIPR_ORIENT`, values `off`
+  (default; also `0`, False), `const` (also `1`, True), `flip`; any other value raises. `poses()` changes the rotation
+  only in `const` and `flip`. `frames()` and its cache stay the stored truth. Nothing else changed.
+- `tests/test_helipr_orient.py`: `off` -> `poses()` bytes equal to `frames()['T']` (the old return value), for the
+  default, `0`, `off` and False; `const` -> rotation times C; `flip` -> ZYX pitch negated, then times C_flip, and the
+  inverse steps give back the stored rotation; positions and `sampled` unchanged in every mode; a bad value raises. On
+  the real sample, the loader with the option off gives the same bytes as the loader at e97efef4 (fresh caches; 601
+  poses). `check` asserts the same for mode `off` against the raw `frames()`.
 
-## 8. Open points
+## 8. Rate test (`ratetest`)
+
+Fixed procedure: the pairs (i, i + 5) of the `estimate` odometry, kept by the same rule.
+
+| Number | Sample | Correct file | Constant offset | Mirrored pitch |
+|---|---|---|---|---|
+| Rate slope x (roll), truth on GICP | +0.94 (corr 0.90) | +1 | +1 | +1 |
+| Rate slope y (pitch) | **-0.98** (corr -0.95) | +1 | +1 | -1 |
+| Rate slope z (yaw) | +1.00 (corr 1.00) | +1 | +1 | +1 |
+| Travel elevation in the truth body frame on road grade (truth only; 288 pairs, grade p10 / p90 -0.5 / +1.1 deg) | slope **1.79**, intercept 2.64 deg, corr 0.92 | slope 0 | slope 0, intercept shifted by the offset | slope 2 |
+
+A constant offset of a few degrees mixes the axes by its angle only (cos 4 deg = 0.998), so the rate slopes stay +1.
+The elevation slope needs no scan: with a correct pitch the body follows the road (slope 0, apart from suspension
+pitch); with a mirrored pitch the elevation is grade + true pitch = 2 x grade + mount tilt.
+
+## 9. Decision rule (proposal for the author; not in the protocol)
+
+Rule as proposed by the coordinator. Per sequence, from scans and truth only, before any method runs:
+
+1. `ratetest`: pitch rate slope below -0.5 -> mode `flip`.
+2. Above +0.5 and constant offset above 1 deg -> mode `const`.
+3. Above +0.5 and constant offset below 1 deg -> truth as stored (`off`).
+4. Anything between -0.5 and +0.5 -> stop and report; no run.
+
+Applied to the sample: slope -0.98 -> `flip`.
+
+Weak points seen on the sample numbers (reported; the thresholds are not changed here):
+
+- "Constant offset" is not defined. The angle of C includes its roll, and the roll of C is not determined on the
+  sample (bootstrap sd 8.9 deg). With few turns, a correct file could exceed 1 deg by roll noise alone and get
+  `const`. A defined form: the angle of C built from the components whose bootstrap sd is below 0.5 deg (on the
+  sample: pitch and yaw, 4.12 deg).
+- Mode `flip` applies C_flip without a test. C_flip is 2.4 deg on the sample, and its roll is weakly determined
+  (1.72 deg, sd 1.21). The rule has no check that the flip worked; a natural one: rerun `ratetest` on the flipped
+  truth, all three slopes above +0.5 (sample: +1.04 / +0.98 / +1.00), else stop.
+- The truth-only elevation slope (1.79 on the sample) is a second test that does not use GICP. The rule does not use
+  it. A consistency condition would be: `flip` only if that slope is above 1, `const` / `off` only if it is below 1;
+  otherwise stop.
+- A sequence with little pitch motion gives a noisy pitch slope; it then falls between the thresholds and stops. That
+  is the intended behaviour but can stop a good sequence; on the sample the pitch-rate sd is 0.43 deg per 0.5 s.
+
+### Roll of C and C_flip
+
+- C: roll -0.80 deg, bootstrap sd 8.9 deg: not determined. C_flip: roll 1.72 deg, sd 1.21 deg: weakly determined
+  (1.4 sd from zero). The ground estimate gives +0.88 deg (needs no cross slope); it agrees with C_flip within its sd.
+- The fixed procedure uses the Kabsch roll whatever its sd; it only reports the sd. Nothing replaces an undetermined
+  roll. If the author wants a rule: for example, roll set to 0 when its bootstrap sd is above 0.5 deg, or roll taken
+  from the ground estimate. Not done here.
+
+### Text for a log entry in protocol section 10 (way C; not written into the protocol)
+
+"<date>: CHOICE changed before any Town file was read (section 5, truth). For each of Town01 and Town02, before any
+method runs and from that sequence's scans and truth only, `scripts/proof/heldout_orient.py ratetest --seq <seq>` and
+`estimate --seq <seq>` are run at commit <id> (procedure: heldout_orient.md sections 2 and 8). The truth mode of the
+sequence follows from the pitch rate slope s_y (truth rotation rate on GICP rotation rate, pairs i, i + 5): s_y <
+-0.5: mode `flip` (the ZYX pitch of each truth rotation negated, then right-multiplied by the constant C_flip of the
+sequence); s_y > +0.5 and the constant offset (angle of C) > 1 deg: mode `const` (each truth rotation right-multiplied
+by C); s_y > +0.5 and offset <= 1 deg: the stored truth; -0.5 <= s_y <= +0.5: the sequence is not run and the case is
+reported. Positions are never changed. C and C_flip are estimated by the fixed procedure (GICP odometry, straight
+translation directions and turn axes, Kabsch, equal weights), written to `docs/proof/heldout_orient/<seq>.json` and
+committed with the rate-test output before any method runs; the loader applies the mode with `HELIPR_ORIENT=<mode>`.
+Map and queries take their own sequence's mode. `heldout_orient.py check --seq <seq>` is run for the stored truth and
+the chosen mode and reported in full. [Headline: the chosen mode; the stored truth is reported beside it in every
+table.] or [Both runs in full; headline: the stored truth.] Reason: on the sample the truth pitch rate is the negative
+of the scan pitch rate (slope -0.98) and the stored rotation differs from the scan frame by 3-5.6 deg in pitch
+(heldout_orient.md). Nothing else changes."
+
+(If the author takes the weak points above, the entry also needs: the definition of the offset, the test after the
+flip, the elevation-slope condition and the roll rule.)
+
+## 10. Public statements about the cause
+
+Read on 2026-12-26 (web pages only; no data downloaded):
+
+- https://sites.google.com/view/heliprdataset/system : truth format "TXT format with [time, x, y, z, qx, qy, qz,
+  qw]"; INS "SPAN-CPT7 with VEXXIS GNSS-501 Dual Antenna"; `inspva.csv` columns "[timestamp, latitude, longitude,
+  height, north velocity, east velocity, up velocity, roll, pitch, azimuth, status]". No rotation or Euler convention.
+- https://sites.google.com/view/heliprdataset (home): "2023 / 08 : The groundtruths of rotation part for all
+  seqeunces are updated correctly." No detail; which version the NAS copy holds is not known.
+- https://github.com/minwoo0611/HeLiPR-File-Player : README and issue list: nothing about pitch or the truth
+  convention. Issue #7 (closed) describes the truth pipeline in words (UTM, B-spline, extrinsics, hand-eye), no
+  convention.
+- https://github.com/minwoo0611/HeLiPR-Pointcloud-Toolbox , `python/transformINStoLiDAR.py`: takes roll, pitch,
+  azimuth from `inspva`, negates the azimuth, orders the angles [-azimuth, roll, pitch] and calls scipy
+  `R.from_euler('zyx', ...)` (extrinsic), commented "Assuming 'ZYX' convention (yaw-pitch-roll)". It may not be the
+  code that wrote `LiDAR_GT`.
+- Measured here against that script: the INS attitude built by it, by the NovAtel order (Z-X-Y intrinsic) or by
+  Z-Y-X intrinsic all give rate slopes near +1 on every axis against the scans (0.94 / 0.91 / 1.00 for the script).
+  None reproduces the mirrored pitch, and the stored truth is not any of them times a constant (spread of
+  R_ins^T R_truth 0.9-1.5 deg per axis). The cause stays unknown.
+
+## 11. Open points
 
 - Roll of C on Town: the sample has 15 turn pairs, and the mirrored pitch rate corrupts the turn axes. Town has more
   turns, but the constant-model roll will still mix in the pitch error.

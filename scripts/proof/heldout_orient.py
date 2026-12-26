@@ -400,9 +400,11 @@ def cmd_estimate(a):
                        translation_misfit_m_median_before_after=[round(float(np.median(lev0)), 4), round(float(np.median(lev1)), 4)]
                        if turn.any() else None),
         heading_range_deg=[round(float(DEG(psi_all.min())), 1), round(float(DEG(psi_all.max())), 1)],
+        C_flip=flip['C'], C_flip_roll_pitch_yaw_deg=flip['C_roll_pitch_yaw_deg'],
+        C_flip_bootstrap_sd_deg=flip['C_bootstrap_sd_deg'],
         calibration=calib, calibration_translations=ct, ins=ins, rate_slopes=rates,
         pitch_negated_model=dict(note='truth rotation R = Rz(yaw) Ry(pitch) Rx(roll) replaced by Rz(yaw) Ry(-pitch) '
-                                      'Rx(roll), then a constant C_flip on the right; NOT the option in data.py',
+                                      'Rx(roll), then a constant C_flip on the right (data.py mode flip)',
                                  **flip))
     OUTDIR.mkdir(parents=True, exist_ok=True)
     f = OUTDIR / f'{s}.json'
@@ -504,14 +506,9 @@ def cmd_check(a):
     s = a.seq
     P0 = truth_poses(D, s)
     C = load_C(s)
-    P1 = P0.copy()
-    P1[:, :3, :3] = P0[:, :3, :3] @ C
-    variants = [('stored', P0), ('times_C', P1)]
-    js = json.loads((OUTDIR / f'{s}.json').read_text())
-    if 'pitch_negated_model' in js:                  # information only; not an option of data.py
-        P2 = negate_pitch(P0)
-        P2[:, :3, :3] = P2[:, :3, :3] @ np.asarray(js['pitch_negated_model']['C'])
-        variants.append(('pitch_negated_times_Cflip', P2))
+    # the three modes of the loader option (data.Helipr(orient=...)); 'off' is the stored truth
+    variants = [(m, np.asarray(Dm.Helipr(orient=m).poses(s), np.float64)) for m in ('off', 'const', 'flip')]
+    assert variants[0][1].tobytes() == P0.tobytes()
     n = len(P0)
     p = P0[:, :3, 3]
     dist = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
@@ -597,14 +594,49 @@ def cmd_check(a):
     print(json.dumps(out, indent=1))
 
 
+EXPECT = dict(
+    rate_slope_xyz='correct file: +1 / +1 / +1; constant offset: +1 / +1 / +1 (a small constant rotation mixes the '
+                   'axes by its angle only); mirrored pitch: +1 / -1 / +1',
+    elevation_on_grade='correct file: slope 0 (body pitch follows the road, intercept = minus the mount tilt); '
+                       'constant offset: slope 0, intercept shifted by the offset; mirrored pitch: slope 2')
+
+
+def cmd_ratetest(a):
+    """Rotation-rate slopes (truth on GICP, pairs i, i + 5 of ``odometry``) and the truth-only slope of the travel
+    elevation in the truth body frame on the road grade of the truth path (same pairs, truth step > 2 m)."""
+    D = Dm.dataset('helipr')
+    s = a.seq
+    P = truth_poses(D, s)
+    od = odometry(D, s, a.threads)
+    pr, B = od['pairs'], od['B']
+    A = np.linalg.inv(P[pr[:, 0]]) @ P[pr[:, 1]]
+    tA, tB = A[:, :3, 3], B[:, :3, 3]
+    ok = od['converged'] & (np.abs(DEG(rot_angle(A[:, :3, :3]) - rot_angle(B[:, :3, :3]))) < 0.5) & \
+        (np.abs(np.linalg.norm(tA, axis=1) - np.linalg.norm(tB, axis=1)) < 0.2)
+    rs = rate_slopes(A[ok], B[ok])
+    dw = P[pr[:, 1], :3, 3] - P[pr[:, 0], :3, 3]
+    m = np.linalg.norm(dw, axis=1) > 2.0
+    g = DEG(np.arcsin(dw[m, 2] / np.linalg.norm(dw[m], axis=1)))
+    e = DEG(np.arcsin(tA[m, 2] / np.linalg.norm(tA[m], axis=1)))
+    sl, ic = np.polyfit(g, e, 1)
+    out = dict(seq=s, rate_slope_xyz=rs['slope_xyz'], rate_corr_xyz=rs['corr_xyz'], rate_pairs=rs['pairs'],
+               elevation_on_grade=dict(slope=round(float(sl), 3), intercept_deg=round(float(ic), 3),
+                                       corr=round(float(np.corrcoef(g, e)[0, 1]), 3), pairs=int(m.sum()),
+                                       grade_deg_p10_p90=np.round(np.percentile(g, [10, 90]), 3).tolist()),
+               expected=EXPECT)
+    OUTDIR.mkdir(parents=True, exist_ok=True)
+    (OUTDIR / f'{s}_ratetest.json').write_text(json.dumps(out, indent=1) + '\n')
+    print(json.dumps(out, indent=1))
+
+
 def cmd_figure(a):
     """Pair height offset against the forward baseline, one series per truth variant (input: check --pairs-out)."""
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
-    lab = {'stored': 'stored truth', 'times_C': 'truth times C', 'pitch_negated_times_Cflip': 'pitch negated, times C_flip'}
+    lab = {'off': 'stored truth', 'const': 'truth times C', 'flip': 'pitch negated, times C_flip'}
     fig, ax = plt.subplots(figsize=(6, 4))
-    for name, mk in (('stored', 'o'), ('times_C', 's'), ('pitch_negated_times_Cflip', '^')):
+    for name, mk in (('off', 'o'), ('const', 's'), ('flip', '^')):
         f = Path(a.pairs_in) / f'{a.seq}_{name}_pairs.npy'
         if f.exists():
             pa = np.load(f)
@@ -627,6 +659,9 @@ def main():
     c = sub.add_parser('check')
     c.add_argument('--seq', required=True)
     c.add_argument('--pairs-out', default=None, help='folder for the per-pair dz arrays (figure input)')
+    r = sub.add_parser('ratetest')
+    r.add_argument('--seq', required=True)
+    r.add_argument('--threads', type=int, default=8)
     g = sub.add_parser('figure')
     g.add_argument('--seq', required=True)
     g.add_argument('--pairs-in', required=True)
@@ -635,7 +670,7 @@ def main():
     if a.seq.startswith('Town') and os.environ.get('HELDOUT_ORIENT_TOWN_OK') != '1':
         sys.exit('Town sequences are read only after the author decides (docs/proof/heldout_orient.md); '
                  'set HELDOUT_ORIENT_TOWN_OK=1 then')
-    {'estimate': cmd_estimate, 'check': cmd_check, 'figure': cmd_figure}[a.cmd](a)
+    {'estimate': cmd_estimate, 'check': cmd_check, 'ratetest': cmd_ratetest, 'figure': cmd_figure}[a.cmd](a)
 
 
 if __name__ == '__main__':

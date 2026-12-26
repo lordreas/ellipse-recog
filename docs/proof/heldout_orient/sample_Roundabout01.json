@@ -906,6 +906,33 @@
   -179.8,
   180.0
  ],
+ "C_flip": [
+  [
+   0.9995928687424097,
+   0.0006814954728937422,
+   0.028524240975694545
+  ],
+  [
+   0.0001746121104641641,
+   0.9995498808119576,
+   -0.03000008799007212
+  ],
+  [
+   -0.02853184659165868,
+   0.029992854694437385,
+   0.9991428138145959
+  ]
+ ],
+ "C_flip_roll_pitch_yaw_deg": [
+  1.719,
+  1.635,
+  0.01
+ ],
+ "C_flip_bootstrap_sd_deg": [
+  1.214,
+  0.056,
+  0.028
+ ],
  "calibration": {
   "imu_ouster": {
    "roll_pitch_yaw_deg": [
@@ -1100,7 +1127,7 @@
   }
  },
  "pitch_negated_model": {
-  "note": "truth rotation R = Rz(yaw) Ry(pitch) Rx(roll) replaced by Rz(yaw) Ry(-pitch) Rx(roll), then a constant C_flip on the right; NOT the option in data.py",
+  "note": "truth rotation R = Rz(yaw) Ry(pitch) Rx(roll) replaced by Rz(yaw) Ry(-pitch) Rx(roll), then a constant C_flip on the right (data.py mode flip)",
   "C": [
    [
     0.9995928687424097,

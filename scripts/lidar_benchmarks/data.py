@@ -271,18 +271,24 @@ class Helipr:
     FOREIGN = {'DCC02': 'mulran'}
     ORIENT_DIR = REPO / 'docs' / 'proof' / 'heldout_orient'
 
-    def __init__(self, orient: bool | None = None):
-        """``orient`` (default OFF; or ``HELIPR_ORIENT=1``): right-multiply every truth rotation by the rotation C of
-        that sequence (``ORIENT_DIR/<seq>.json``, written by scripts/proof/heldout_orient.py estimate;
-        docs/proof/heldout_orient.md). Off: the truth exactly as stored."""
-        self.orient = os.environ.get('HELIPR_ORIENT', '0') == '1' if orient is None else bool(orient)
+    def __init__(self, orient: bool | str | None = None):
+        """``orient``: correction of the truth rotation (docs/proof/heldout_orient.md); default from ``HELIPR_ORIENT``,
+        default OFF. Values: 'off' (or False, '0'): the truth exactly as stored; 'const' (or True, '1'): every truth
+        rotation right-multiplied by the constant C of that sequence; 'flip': the ZYX pitch of every truth rotation
+        negated, then right-multiplied by C_flip. C and C_flip: ``ORIENT_DIR/<seq>.json``, written by
+        scripts/proof/heldout_orient.py estimate."""
+        v = os.environ.get('HELIPR_ORIENT', 'off') if orient is None else orient
+        v = {False: 'off', True: 'const', '0': 'off', '1': 'const'}.get(v, v)
+        if v not in ('off', 'const', 'flip'):
+            raise ValueError(f'HELIPR_ORIENT / orient must be off, const or flip, not {v!r}')
+        self.orient = v
 
-    def orient_C(self, s: str) -> np.ndarray:
+    def orient_C(self, s: str, key: str = 'C') -> np.ndarray:
         import json
         f = self.ORIENT_DIR / f'{s}.json'
         if not f.exists():
-            raise FileNotFoundError(f'HELIPR_ORIENT is on but {f} does not exist')
-        return np.asarray(json.loads(f.read_text())['C'], np.float64)
+            raise FileNotFoundError(f'HELIPR_ORIENT is {self.orient} but {f} does not exist')
+        return np.asarray(json.loads(f.read_text())[key], np.float64)
 
     def control_map(self, s: str):
         return ('mulran', 'DCC01')         # protocol section 3: every 10th Town02 query against the MulRan DCC01 map
@@ -371,10 +377,16 @@ class Helipr:
         if o:
             return o.poses(s)
         T = self.frames(s)['T']
-        if not self.orient:
+        if self.orient == 'off':
             return T
         T = T.copy()
-        T[:, :3, :3] = T[:, :3, :3] @ self.orient_C(s)
+        if self.orient == 'flip':
+            from scipy.spatial.transform import Rotation
+            e = Rotation.from_matrix(T[:, :3, :3]).as_euler('ZYX')
+            T[:, :3, :3] = Rotation.from_euler('ZYX', np.column_stack([e[:, 0], -e[:, 1], e[:, 2]])).as_matrix()
+            T[:, :3, :3] = T[:, :3, :3] @ self.orient_C(s, 'C_flip')
+        else:
+            T[:, :3, :3] = T[:, :3, :3] @ self.orient_C(s, 'C')
         return T
 
     def times(self, s: str) -> np.ndarray:

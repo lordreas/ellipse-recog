@@ -24,7 +24,7 @@
   "ground_xy_radius_m": 0.3
  },
  "results": {
-  "stored": {
+  "off": {
    "queries": 47,
    "pairs": 1376,
    "share_within_0p3m_median": 0.3929,
@@ -47,7 +47,7 @@
     "offset_m": -0.005
    }
   },
-  "times_C": {
+  "const": {
    "queries": 47,
    "pairs": 1376,
    "share_within_0p3m_median": 0.8163,
@@ -70,7 +70,7 @@
     "offset_m": 0.004
    }
   },
-  "pitch_negated_times_Cflip": {
+  "flip": {
    "queries": 47,
    "pairs": 1376,
    "share_within_0p3m_median": 0.9193,

@@ -1,0 +1,28 @@
+{
+ "seq": "sample_Roundabout01",
+ "rate_slope_xyz": [
+  0.941,
+  -0.983,
+  1.001
+ ],
+ "rate_corr_xyz": [
+  0.895,
+  -0.95,
+  1.0
+ ],
+ "rate_pairs": 298,
+ "elevation_on_grade": {
+  "slope": 1.79,
+  "intercept_deg": 2.639,
+  "corr": 0.921,
+  "pairs": 288,
+  "grade_deg_p10_p90": [
+   -0.496,
+   1.145
+  ]
+ },
+ "expected": {
+  "rate_slope_xyz": "correct file: +1 / +1 / +1; constant offset: +1 / +1 / +1 (a small constant rotation mixes the axes by its angle only); mirrored pitch: +1 / -1 / +1",
+  "elevation_on_grade": "correct file: slope 0 (body pitch follows the road, intercept = minus the mount tilt); constant offset: slope 0, intercept shifted by the offset; mirrored pitch: slope 2"
+ }
+}
