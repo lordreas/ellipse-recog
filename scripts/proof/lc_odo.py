@@ -12,6 +12,8 @@ decision (map_null.decide_rows: two tests, and with the third test F). Only the 
   lc_odo.py run --seq S --truth ...       check of the wrapper: the same code with the true poses (other folders)
   lc_odo.py check --seq S                 the truth run against the stored rows (count s and lead g)
   lc_odo.py table                         decision and scoring (reads the ground truth; evaluation only)
+  --odo A (MulRan)                        the MulRan maps and accumulated queries with the repair-A odometry
+                                           (rel_a.npy; folders odoA/ and truthA/, outputs with the suffix A)
 
 Ground truth: read only by ``table`` and ``check`` (scoring) and by the ``--truth`` check run. The map builder and
 ``localize`` of the odometry run get the odometry poses and the scans only.
@@ -44,7 +46,12 @@ import map_null as MN  # noqa: E402
 WORK = REPO / 'data' / 'work' / 'demos' / 'lc_odo'          # small outputs (rows, map-only files, tables)
 T9 = Path('/media/leonard/T9/ellipse-recog/lc_odo_maps')    # block maps (deleted after use)
 SEQS = {'kitti': ('00', '02', '05', '06', '08'), 'mulran': ('KAIST01', 'KAIST02', 'KAIST03', 'DCC03', 'Riverside02')}
-ODO = {'kitti': 'A', 'mulran': 'stored'}     # MulRan: only its stored odometry exists (rel.npy, before repair A)
+ODO = {'kitti': 'A', 'mulran': 'stored'}     # MulRan default: its stored odometry (rel.npy, before repair A)
+SUFFIX = ''        # 'A': MulRan with the repair-A odometry (--odo A; files rel_a.npy, own folders and outputs)
+# MulRan control queries: every 10th query (xs.SUB) of drive Y against the last block map of MCONTROL[Y], a
+# loop-closure drive of another place (the place rule of MulRan.control_map: KAIST -> DCC, DCC -> Riverside,
+# Riverside -> DCC; its control maps DCC01 and Riverside01 have no odometry on disk)
+MCONTROL = {'KAIST01': 'DCC03', 'KAIST02': 'DCC03', 'KAIST03': 'DCC03', 'DCC03': 'Riverside02', 'Riverside02': 'DCC03'}
 BENCH = {'kitti': 'klc', 'mulran': 'mlc'}
 MODES = ('f3', 'f3_accr')
 METHODS = ('ours_uf', 'ours_ufa')
@@ -53,7 +60,16 @@ FMODE = {'ours_uf': ('f3', 20), 'ours_ufa': ('f3_accrw', 100)}     # map-only fi
 
 
 def tag(truth):
-    return 'truth' if truth else 'odo'
+    return ('truth' if truth else 'odo') + SUFFIX
+
+
+def set_odo(data, odo):
+    """--odo A on MulRan: the repair-A odometry for the maps and the accumulated queries, in folders of its own."""
+    global SUFFIX
+    if odo == 'A' and data == 'mulran':
+        ODO['mulran'], SUFFIX = 'A', 'A'
+    elif odo not in ('', ODO.get(data, odo)):
+        raise ValueError(f'--odo {odo} not available for {data}')
 
 
 def odo_poses(data, seq):
@@ -184,11 +200,14 @@ def cmd_run(a):
                 p = np.zeros((0, 3), np.float32) if lcm.m.extract.path(uid).exists() else D.scan(seq, i)
                 res = acc.query(i, p, uid) if meth == 'ours_ufa' else lcm.query(p, uid)
                 rows.append(_row(res, base))
-        if data == 'kitti' and b == nb - 1 and wd is not None and not a.frames:     # controls: every 10th frame of Y on the last map of X
-            for y in [y for y in SEQS[data] if D0.CONTROL[y] == seq]:
+        ctl = D0.CONTROL if data == 'kitti' else MCONTROL
+        if b == nb - 1 and wd is not None and not a.frames and (data == 'kitti' or SUFFIX):
+            # controls: every 10th frame (KITTI) / every 10th query (MulRan) of Y on the last map of X
+            for y in [y for y in SEQS[data] if ctl[y] == seq]:
                 accy = L.Accum(lcm, ff.Cached(D, lcm.m.extract), y, odo_poses(data, y)[1]) if 'ours_ufa' in meths else None
+                yq = range(0, D.n(y), 10) if data == 'kitti' else [int(i) for i in D0.sampled(y)[::10]]
                 for meth in meths:
-                    for i in range(0, D.n(y), 10):
+                    for i in yq:
                         uid = D.uid(y, i)
                         p = np.zeros((0, 3), np.float32) if lcm.m.extract.path(uid).exists() else D.scan(y, i)
                         res = accy.query(i, p, uid) if meth == 'ours_ufa' else lcm.query(p, uid)
@@ -221,7 +240,8 @@ def load_rows(truth, data='kitti'):
 
 def cmd_check(a):
     """Truth run against the stored rows (runs/ours_uf, ours_ufa): count s at the pick, lead g, answer pose."""
-    d = load_rows(True)
+    data = a.data
+    d = load_rows(True, data)
     res = {}
     for meth in METHODS:
         x = d[(d['method'] == meth) & d['own']]
@@ -230,8 +250,8 @@ def cmd_check(a):
         st = {}
         for s in x['seq'].unique():
             # single scan: the stored run; accumulated: the stored re-run with the A odometry (final_f/q, ff.py lc --all)
-            fs = [L.out_root('kitti') / 'runs' / meth / f'{s}_lc_main.jsonl'] if meth == 'ours_uf' else \
-                sorted((ff.OUT / 'q').glob(f'klc_ours_ufa_all_odoA_{s}_b*.jsonl'))
+            fs = [L.out_root(data) / 'runs' / meth / f'{s}_lc_main.jsonl'] if meth == 'ours_uf' else \
+                sorted((ff.OUT / 'q').glob(f'{BENCH[data]}_ours_ufa_all_odoA_{s}_b*.jsonl'))
             for f in fs:
                 for ln in f.read_text().splitlines():
                     r = json.loads(ln)
@@ -254,7 +274,19 @@ def cmd_check(a):
                                                            and np.allclose(e0, e1, atol=1e-4)))
         res[meth] = dict(compared=n, s_g_equal=eq, est_equal=est_eq, first_diffs=diff[:10])
         print(meth, json.dumps(res[meth]), flush=True)
-    (WORK / 'check_truth.json').write_text(json.dumps(res, indent=1))
+    # map-only files of the truth run against the stored files of the same block map (map_null's own folders)
+    mo = {}
+    for mode in MODES:
+        for f in sorted((WORK / tag(True) / 'map_null' / f'src_{mode}' / data).glob('*.npz')):
+            g = ORIG_MN[0] / f'src_{mode}' / data / ('ours_u_' + f.stem.split('_u_', 1)[1] + '.npz')
+            if not g.exists():
+                continue
+            A, B = np.load(f), np.load(g)
+            mo[f'{mode}/{f.stem}'] = bool(sorted(A.files) == sorted(B.files) and all(
+                A[k].shape == B[k].shape and A[k].tobytes() == B[k].tobytes() for k in A.files))
+    res['map_only_bit_identical'] = mo
+    print('map-only', json.dumps(mo), flush=True)
+    (WORK / ('check_truth.json' if data == 'kitti' else f'check_truth_{data}{SUFFIX}.json')).write_text(json.dumps(res, indent=1))
 
 
 def score(d, D0, Dp):
@@ -329,11 +361,13 @@ def stored(meth, data):
     MN.OUT, MN.groups = ORIG_MN
     MN.groups.cache_clear()
     MN._BG.clear()
-    if meth == 'ours_uf' or data == 'mulran':
+    if meth == 'ours_uf' or (data == 'mulran' and not SUFFIX):
         d, _ = FT.car_set(BENCH[data], meth)
         d['l2'], d['l3'] = d['lab2'].replace('none', 'refused'), d['lab3'].replace('none', 'refused')
     else:
-        _, _, d = FT.odoa_set('klc')     # own queries of blocks 0-1 (no map) are not in it: added as refused
+        # KITTI / MulRan with --odo A: the stored queries run again with the A odometry (final_design_f.md section 8);
+        # own queries without a map (KITTI blocks 0-1, MulRan frames 0-999) are not in it: added as refused
+        _, _, d = FT.odoa_set(BENCH[data])
         d = d.copy()
         te, re_ = d['te'].to_numpy(float), d['re'].to_numpy(float)
         est = d['est'].notna().to_numpy()
@@ -375,7 +409,8 @@ def drift(D0, Dp, data):
 def cmd_table(a):
     res = json.loads((WORK / 'table.json').read_text()) if (WORK / 'table.json').exists() else {}
     for data in a.data.split(','):
-        res[data] = table(data)
+        set_odo(data, a.odo)
+        res[data + SUFFIX] = table(data)
     (WORK / 'table.json').write_text(json.dumps(res, indent=1, default=float))
     print(json.dumps(res, indent=1, default=float)[:8000])
 
@@ -421,13 +456,13 @@ def table(data):
             res['rows'][f'{meth}/{s}']['true_added_refused'] = miss
         w = x[x['l3'].isin(['wrong']) | x['l2'].isin(['wrong']) | (~x['own'] & (x['l2'] != 'refused'))]
         res[f'wrong/{meth}'] = [dict(seq=r.seq, frame=int(r.frame), own=bool(r.own), te=float(r.te), te_best=float(r.te_best),
-                                     S=float(r.S), G=float(r.G), F=float(r.F), two=r.l2, three=r.l3)
+                                     re=float(r.re), S=float(r.S), G=float(r.G), F=float(r.F), two=r.l2, three=r.l3)
                                 for r in w.itertuples()]
         near = x[x['own'] & (x['l3'] == 'near')]
         res[f'near/{meth}'] = dict(n=int(len(near)), te_median=float(near['te'].median()) if len(near) else None,
                                    d_kf_median=float(x.loc[x['acc3'] & x['own'], 'd_kf'].median()))
         x[['method', 'seq', 'frame', 'own', 'block', 'mkey', 's', 'g', 'S', 'G', 'F', 'acc2', 'acc3', 'te', 're', 'te_best',
-           're_best', 'd_kf', 'l2', 'l3']].to_parquet(WORK / f'rows_{data}_{meth}.parquet')
+           're_best', 'd_kf', 'l2', 'l3']].to_parquet(WORK / f'rows_{data}{SUFFIX}_{meth}.parquet')
     return res
 
 
@@ -442,7 +477,10 @@ def main():
     ap.add_argument('--frames', type=int, default=0, help='check run: only the first n frames of each block')
     ap.add_argument('--methods', default='ours_uf,ours_ufa')
     ap.add_argument('--modes', default='f3,f3_accr')
+    ap.add_argument('--odo', default='', help="MulRan: 'A' for the repair-A odometry (default: the stored odometry)")
     a = ap.parse_args()
+    if a.cmd != 'table':
+        set_odo(a.data, a.odo)
     {'run': cmd_run, 'check': cmd_check, 'table': cmd_table}[a.cmd](a)
 
 
