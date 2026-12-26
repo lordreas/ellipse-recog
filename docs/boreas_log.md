@@ -2818,3 +2818,7 @@ Documents only; no code, no run, no stored row or table changed. Every changed b
 - Evaluation code only: `scripts/final_f/ff_table.py odoa` (frames with no row run again are left out; rows of a map
   without a third-test file that the two tests refuse stay refused), `scripts/proof/truth_score.py` (stored pose as
   list or JSON string).
+- MulRan loop closure and Sejong with repair A done ([final_design_f.md](final_design_f.md) section 8): MulRan loop
+  closure found 10,057 to 10,105 (two tests) and 10,035 to 10,081 (+ F); Sejong 10,413 to 10,710 and 10,402 to 10,698;
+  no wrong answer. `ff_table.py odoa`: Sejong case added (checked on the stored outputs), MulRan loop-closure controls
+  no longer counted twice in `not_run`.

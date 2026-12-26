@@ -4,6 +4,7 @@
   ff_table.py car        six car test sets, single scan (ours_uf3) and accumulated query (ours_ufa3)
   ff_table.py rt1        Road Trip, single scan, per route and direction (object counts of the audit's re-run)
   ff_table.py rtacc      Road Trip, accumulated query with the A odometry, per route and direction
+  ff_table.py odoa       accumulated car rows with repair A (--stored --sets sejong: check on the stored outputs)
 Outputs: data/work/demos/final_f/tables/*.md, *.json, rows/*.parquet (the new rows: ours_uf3, ours_ufa3).
 """
 from __future__ import annotations
@@ -261,11 +262,97 @@ def cmd_rtacc(a):
 
 
 # ---- accumulated row with repair A on the car sets (third column; ff.py queries/lc --all --odo A) -------------------
-def odoa_set(bench):
+SEJONG_PARTS = (('Sejong02_own', 'ours_u_Sejong01', True), ('Sejong02_control', 'ours_u_DCC01', False),
+                ('DCC02_own_ctlSejong01', 'ours_u_Sejong01', False))     # the parts of rows.ours_sejong
+
+
+def odoa_sejong(stored=False):
+    """odoa_set for MulRan Sejong. The frame: the stored rows of rows.ours_sejong (sejong_eval.rows, the three parts of
+    SEJONG_PARTS); answer pose and engine outputs replaced by the A run, pose errors by xs_eval.score_rows (the code of
+    the stored row), decided by map_null.decide_rows (the decision of rows.ours_sejong: S, G >= 3 against the map-only
+    file of the part's map; with F in mode f3_accrw). stored: the stored engine outputs as input (check of the code;
+    the object counts of the answered queries from the re-run with the stored odometry, q/sejong_ours_ufa.jsonl)."""
+    import data as Dm
+    import sejong_eval as SE
+    import xs_eval as XE
+    raw = {name: pd.DataFrame(SE.rows('ours_ufa', name)) for name, _, _ in SEJONG_PARTS}
+    if stored:
+        obj = {}
+        for x in (OUT / 'q' / 'sejong_ours_ufa.jsonl').read_text().splitlines():
+            if x.strip():
+                r = json.loads(x)
+                obj[(str(r['seq']), int(r['frame']), bool(r['own']))] = r['lm_obj']
+        new = {}
+        for name, _, own in SEJONG_PARTS:
+            for r in raw[name].to_dict('records'):
+                k = (str(r['seq']), int(r['frame']), own)
+                new[k] = dict(r, lm_obj=obj.get(k))
+    else:
+        q = [json.loads(x) for f in sorted((OUT / 'q').glob('sejong_ours_ufa_all_odoA*.jsonl'))
+             for x in f.read_text().splitlines() if x.strip()]
+        if not q:
+            raise FileNotFoundError('no run with the A odometry: q/sejong_ours_ufa_all_odoA*.jsonl')
+        if any(r['odo'] != 'A' for r in q):
+            raise ValueError('rows with another odometry in the A files')
+        new = {}
+        for r in q:
+            new.setdefault((str(r['seq']), int(r['frame']), bool(r['own'])), r)
+    D = Dm.dataset('mulran')
+    left = {'kept': 0, 'not_run': 0}
+    parts = []
+    for name, key, own in SEJONG_PARTS:
+        df = raw[name]
+        keys = [(str(s), int(f), own) for s, f in zip(df['seq'], df['frame'])]
+        hit = np.array([k in new for k in keys], bool)
+        left['kept'] += int(hit.sum())
+        left['not_run'] += int((~hit).sum())
+        if not hit.any():
+            continue
+        df = df[hit].copy()
+        for c in ('est', 'lm_score', 'lm_pick', 'lm_margin', 'lm_obj'):
+            df[c] = [new[k].get(c) for k, h in zip(keys, hit) if h]
+        d = XE.score_rows(D, df)
+        d['own'], d['mkey'] = own, key
+        parts.append(d)
+    d = pd.concat(parts, ignore_index=True)
+    d['seq'] = d['seq'].astype(str)
+    d['s'] = [(-np.inf if not isinstance(sc, list) or p is None or (isinstance(p, float) and np.isnan(p))
+               else float(sc[int(p)])) for sc, p in zip(d['lm_score'], d['lm_pick'])]
+    d['g'] = pd.to_numeric(d['lm_margin'], errors='coerce').fillna(-np.inf).to_numpy()
+    res = {}
+    try:
+        for mode, third in (('final_accrw', False), ('f3_accrw', True)):
+            MN.set_mode(mode)
+            miss = np.array([MN.src('mulran', k) is None for k in d['mkey']], bool)
+            if not miss.any():
+                res[mode] = MN.decide_rows(d.copy(), 'mulran', 100, third)
+                continue
+            if not third:
+                raise FileNotFoundError(f'no map-only file of mode {mode} for {sorted(set(d["mkey"][miss]))}')
+            # the rule of odoa_set: F only removes answers; rows of a map without an F file keep their two-test refusal
+            if (miss & res['final_accrw']['acc'].to_numpy(bool)).any():
+                raise FileNotFoundError('answered row of a map without a map-only file of the third test')
+            t = MN.decide_rows(d[~miss].copy(), 'mulran', 100, third)
+            rest = res['final_accrw'][miss].copy()
+            rest['O'], rest['F'] = np.nan, np.nan
+            res[mode] = pd.concat([t, rest]).sort_index()
+            left['no_f_file_refused_by_two_tests'] = int(miss.sum())
+    finally:
+        MN.set_mode('')
+    return res['final_accrw'], res['f3_accrw'], left
+
+
+def odoa_set(bench, stored=False):
     """Every stored query of the accumulated row of ``bench``, run again with repair A (q/<bench>_ours_ufa_all_odoA*),
     decided by the methods' rule (map_null.rule_frame): two tests (mode final_accrw) and three tests (mode f3_accrw).
     The stored rows are the frame of the evaluation: their answer pose and engine outputs are replaced by the new ones;
-    queries that were not run again are left out and counted. Evaluation only (reads the ground truth)."""
+    queries that were not run again are left out and counted. Evaluation only (reads the ground truth).
+    stored (Sejong only): the stored engine outputs as input (check of the code)."""
+    if bench == 'sejong':
+        two, three, n_two = odoa_sejong(stored)
+        return odoa_counts(two, three), n_two, three
+    if stored:
+        raise ValueError('--stored: Sejong only')
     import lc_eval as LE
     import u_test_eval  # noqa: F401  (sets the paths of eval_kitti)
     import xs_eval as XE
@@ -296,7 +383,9 @@ def odoa_set(bench):
     orig = (EK.load, LE.load, LE.control_run, XE.load)
     EK.load = lambda m, s, kind: swap(orig[0](m, s, kind), s, kind == 'own')
     LE.load = lambda root, m, s, kind, rule: swap(orig[1](root, m, s, kind, rule), s, kind == 'lc')
-    LE.control_run = lambda D, root, m, s: swap(orig[2](D, root, m, s), s, False)
+    # MulRan loop closure takes its controls from xs_eval.load (u_test_eval.frames); the frame of lc_eval.control_run
+    # is read there but not used, so it is not swapped and not counted (it would count the 2,145 controls twice)
+    LE.control_run = (lambda D, root, m, s: swap(orig[2](D, root, m, s), s, False)) if bench == 'klc' else orig[2]
     XE.load = lambda root, m, s, kind, tag='': swap(orig[3](root, m, s, kind, tag), s, kind == 'own')
     try:
         two = MN.rule_frame(bench, 'ours_ufa', 'final_accrw', 100)
@@ -318,23 +407,32 @@ def odoa_set(bench):
     finally:
         EK.load, LE.load, LE.control_run, XE.load = orig
         MN.set_mode('')
+    return odoa_counts(two, three), n_two, three
+
+
+def odoa_counts(two, three):
     out = []
     for name, d in (('A two tests', two), ('A three tests', three)):
         own = d['own'].to_numpy(bool)
         out.append((name, counts(labels(d['te'].to_numpy(float), d['re'].to_numpy(float), d['acc'].to_numpy(bool)), own),
                     int(own.sum()), int((~own).sum())))
-    return out, n_two, three
+    return out
 
 
 def cmd_odoa(a):
     res = json.loads((TAB / 'odoa.json').read_text()) if (TAB / 'odoa.json').exists() else {}
     for bench in a.sets.split(','):
         try:
-            out, n, d = odoa_set(bench)
+            out, n, d = odoa_set(bench, a.stored)
         except FileNotFoundError as e:
             print(bench, e)
             continue
-        res[bench] = dict(rows=n, **{name: dict(c, queries=nq, controls=nc) for name, c, nq, nc in out})
+        r = dict(rows=n, **{name.replace('A ', 'stored ' if a.stored else 'A '): dict(c, queries=nq, controls=nc)
+                            for name, c, nq, nc in out})
+        if a.stored:                                         # check only: nothing is written
+            print(bench, 'stored engine outputs:', json.dumps(r), flush=True)
+            continue
+        res[bench] = r
         d[[c for c in ('own', 'seq', 'frame', 'mkey', 'te', 're', 's', 'g', 'S', 'G', 'O', 'F', 'acc') if c in d]].to_parquet(
             OUT / 'rows' / f'{bench}_ours_ufa3_odoA.parquet')
         print(bench, json.dumps(res[bench]), flush=True)
@@ -345,6 +443,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('cmd', choices=['car', 'rt1', 'rtacc', 'odoa'])
     ap.add_argument('--sets', default='kgl,klc,mlc,mxs,nclt,sejong')
+    ap.add_argument('--stored', action='store_true', help='odoa, Sejong: stored engine outputs as input (check)')
     a = ap.parse_args()
     {'car': cmd_car, 'rt1': cmd_rt1, 'rtacc': cmd_rtacc, 'odoa': cmd_odoa}[a.cmd](a)
 

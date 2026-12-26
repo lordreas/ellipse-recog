@@ -5,8 +5,8 @@ answers remain?
 
 Status: car test sets (single scan and accumulated query, with controls), out-of-map and control lines of
 [calibration.md](calibration.md), Road Trip single scan and accumulated query with repair A (loop 2025-08-06: 6 of 6
-drives since 2026-12-26): done. Not done: forests, the 1,000 km map, and the
-accumulated car rows with repair A except KITTI (section 8: KITTI, NCLT and MulRan across sessions done; MulRan loop closure and Sejong running). Stored rows of the two-test design are not overwritten: the new rows
+drives since 2026-12-26) and the accumulated car rows with repair A on the six car sets (section 8): done. Not done:
+forests and the 1,000 km map. Stored rows of the two-test design are not overwritten: the new rows
 are `ours_uf3` and `ours_ufa3` in `data/work/demos/final_f/rows/`. [paper_tables.md](paper_tables.md) stays the
 record of the two-test design.
 
@@ -253,8 +253,8 @@ from 3.0 to 4.5 with S and G fixed at 3, on the stored rows.)
 
 ## 8. Accumulated car rows with repair A (+ F + repair A)
 
-State (2026-12-26, 05:45): KITTI global localisation, KITTI loop closure, NCLT and MulRan across sessions done; MulRan
-loop closure and Sejong running (`scripts/final_f/chain_odoA_mulran.sh`).
+State (2026-12-26): all six car sets done. MulRan loop closure and Sejong: chain `scripts/final_f/chain_odoA_mulran.sh`
+(ended 2026-12-26 06:47).
 
 KITTI rows (found / near / wrong / refused among the own queries; control answers of the control queries). Stored
 odometry: section 3. Repair A: `ff_table.py odoa --sets kgl,klc` (`data/work/demos/final_f/tables/odoa.json`, rows
@@ -266,6 +266,8 @@ odometry: section 3. Repair A: `ff_table.py odoa --sets kgl,klc` (`data/work/dem
 | KITTI loop closure | 16,135 run again (of 17,135) | 1,718 not run again | 3,282 / 15 / 1 / 13,837 (of 17,135) | 3,282 / 15 / 0 / 13,838 (of 17,135) | 3,269 / 15 / 1 / 12,850 | 3,269 / 15 / 0 / 12,851 | not run (counted as not_run) |
 | NCLT | 27,970 | 2,799 | 22,105 / 1,567 / 0 / 4,298 | 21,814 / 1,526 / 0 / 4,630 | 23,638 / 1,156 / 0 / 3,176 | 23,443 / 1,132 / 0 / 3,395 | 0 of 2,799 |
 | MulRan across sessions | 8,140 | 815 | 2,861 / 3,488 / 0 / 1,791 | 2,848 / 3,480 / 0 / 1,812 | 2,934 / 3,515 / 0 / 1,691 | 2,921 / 3,508 / 0 / 1,711 | 0 of 815 |
+| MulRan loop closure | 19,219 run again (of 21,421) | 2,145 not run again | 10,057 / 121 / 0 / 11,243 (of 21,421) | 10,035 / 121 / 0 / 11,265 (of 21,421) | 10,105 / 120 / 0 / 8,994 | 10,081 / 120 / 0 / 9,018 | not run (counted as not_run) |
+| MulRan Sejong | 18,235 | 2,146 not run again | 10,413 / 2,107 / 0 / 5,715 | 10,402 / 2,103 / 0 / 5,730 | 10,710 / 2,155 / 0 / 5,370 | 10,698 / 2,148 / 0 / 5,389 | not run (counted as not_run) |
 
 - KITTI loop closure: `not_run` = 2,718 = the 1,718 control queries + 1,000 own queries (frames 0-199 of each of the 5
   sequences, 200 each). These 1,000 have no answer in the stored row (S = 0, label `none` with two and three tests),
@@ -287,6 +289,29 @@ odometry: section 3. Repair A: `ff_table.py odoa --sets kgl,klc` (`data/work/dem
   tests. `ff_table.py odoa` keeps such rows refused and raises if one of them is answered by the two tests.
 - Time ratio of the NCLT and MulRan odometry steps (`odo_ratio/nclt_all.json`, `mxs_all.json`): 135,911 steps over the
   6 NCLT sessions and 15,570 over DCC02 and Riverside02, none above 3 or below 1/3.
+- MulRan loop closure and Sejong (`ff_table.py odoa --sets mlc` and `--sets sejong`): repair A against the stored
+  odometry, two tests: MulRan loop closure +48 found (10,057 to 10,105), -1 near; Sejong +297 found (10,413 to
+  10,710), +48 near. With F: MulRan loop closure +46 found (10,035 to 10,081), -1 near; Sejong +296 found (10,402 to
+  10,698), +45 near. No wrong answer in any column. Both sets are scored against the stored truth (corrected truth:
+  proof/truth_corrected.md).
+- MulRan loop closure: `not_run` = 4,347 = the 2,145 control queries + 2,202 own queries (frames 0-999 of each of the 5
+  sequences: DCC03 481, KAIST01 503, KAIST02 489, KAIST03 487, Riverside02 242). These 2,202 have no map and no answer
+  in the stored row (no estimate, label `none` with two and three tests), so on all 21,421 own queries the repair-A
+  refused counts are 11,196 (two tests) and 11,220 (+ F). Until 2026-12-26 `ff_table.py odoa` counted the 2,145
+  control queries twice (kept + not_run = 25,711): `u_test_eval.frames` reads the frame of `lc_eval.control_run` for
+  MulRan loop closure but does not use it (the controls come from `xs_eval.load`). That frame is no longer counted;
+  now kept + not_run = 19,219 + 4,347 = 23,566 = the stored row.
+- Sejong: the A run holds the 18,235 own queries only; the 2,146 control queries (1,824 of Sejong02 on the map DCC01,
+  322 of DCC02 on the map Sejong01) are not run again (`not_run` 2,146). The frame of the row is that of
+  `rows.ours_sejong` (`sejong_eval.rows`, pose errors by `xs_eval.score_rows`, decision `map_null.decide_rows` with the
+  map-only file of the part's map, modes `final_accrw` and `f3_accrw`; `ff_table.odoa_sejong`). Both control maps
+  have a map-only file of the third test. Check of the code: fed with the stored engine outputs (`ff_table.py odoa
+  --stored --sets sejong`; object counts of the answered queries from `q/sejong_ours_ufa.jsonl`) it gives the stored
+  row of section 3: 10,413 / 2,107 / 0 / 5,715 (two tests), 10,402 / 2,103 / 0 / 5,730 (+ F), control answers 0 of
+  2,146.
+- Time ratio of the MulRan loop closure and Sejong odometry steps (`odo_ratio/mlc_all.json`, `sejong_all.json`):
+  7,407 + 8,136 + 8,863 + 8,561 + 8,095 = 41,062 steps over DCC03, KAIST01, KAIST02, KAIST03, Riverside02 and 27,409
+  over Sejong02, none above 3 or below 1/3.
 - Time ratio of the KITTI odometry steps (`data/work/demos/final_f/odo_ratio/kgl_all.json`): 4,539 + 4,659 + 2,759 +
   1,099 + 4,069 = 17,125 steps over sequences 00, 02, 05, 06, 08, none above 3 or below 1/3.
 
@@ -305,5 +330,5 @@ global row (2,709 / 14 / 0 / 0). Run times of these rows will not be clean (othe
 
 - Road Trip farm on the freeway map, accumulated: not part of the stored rows.
 - Forests and the 1,000 km map with F.
-- Accumulated car rows with repair A (section 8): KITTI global localisation and loop closure done (loop-closure
-  controls not run again), NCLT and MulRan across sessions done; MulRan loop closure and Sejong running.
+- Control queries of the accumulated car rows with repair A on KITTI loop closure, MulRan loop closure and Sejong
+  (section 8): not run again.
