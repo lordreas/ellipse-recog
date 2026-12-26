@@ -45,7 +45,7 @@ import same_data_cloud as SD  # noqa: E402
 
 T9 = Path(os.environ.get('SAME_ROOT', '/media/leonard/T9/ellipse-recog/baselines_same'))
 NAME = {'bevplace': 'bevplace_same', 'egonn': 'egonn_same', 'sc': 'sc_same'}
-GROUND = {'kitti': -1.5, 'mulran': -0.9, 'nclt': -0.1}  # EgoNN ground cut per data set (a_runs.sh, b_runs.sh, c_runs.sh)
+GROUND = {'kitti': -1.5, 'mulran': -0.9, 'nclt': -0.1, 'helipr': -0.9}   # helipr: the MulRan value (protocol 6.2)  # EgoNN ground cut per data set (a_runs.sh, b_runs.sh, c_runs.sh)
 PIECE = 1500                                             # clouds per job (short holds of the shared GPU lock)
 N_CAND_KGL = 25
 
@@ -452,6 +452,10 @@ def run_list(phase: str) -> list[str]:
               '--task xs --data mulran --seq Sejong02 --kind control',
               '--task xs --data mulran --map Sejong01 --seq DCC02 --tag _ctlSejong01 --qstride 10']
         return r
+    if phase == 'heldout':                     # HeLiPR held-out test (docs/proof/heldout_protocol.md 3, 6.2)
+        return ['--task xs --data helipr --map Town01 --seq Town02',
+                '--task xs --data helipr --seq Town02 --kind control',
+                '--task xs --data helipr --map Town01 --seq DCC02 --tag _ctlTown01 --qstride 10']
     raise ValueError(phase)
 
 

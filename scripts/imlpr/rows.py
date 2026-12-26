@@ -82,6 +82,8 @@ def chosen(data):
     """The input variant of a data set chosen on development data ('' when none was chosen: MulRan)."""
     if data == 'mulran':
         return ''
+    if data == 'helipr':                     # held-out test: no development data, the authors' input
+        return ''
     f = OUT / 'variants.json'
     if not f.exists():
         raise FileNotFoundError(f'{f}: the development choice of the {data} input is missing')
@@ -364,13 +366,46 @@ def cmd_sejong(a):
     run_xs('mulran', 'Sejong01', ['DCC02'], 'own', stride=10, tag='_ctlSejong01')
 
 
+def cmd_helipr_plan(a):
+    """Held-out test (docs/proof/heldout_protocol.md): frame lists of HeLiPR (one per 1 m; raw scan paths)."""
+    (OUT / 'plan').mkdir(parents=True, exist_ok=True)
+    H = Dm.dataset('helipr')
+    for s in (a.seqs.split(',') if a.seqs else (H.MAP,) + tuple(H.TEST)):
+        f = H.sampled(s)
+        paths = [str(H.scan_path(s, i)) for i in f]
+        np.savez(OUT / 'plan' / f'helipr_{s}.npz', frames=f, paths=np.asarray(paths), stamps=H.frames(s)['stamp'][f])
+        print('helipr', s, len(f), flush=True)
+
+
+def cmd_helipr(a):
+    """Held-out test: Town02 against Town01; control Town02 (every 10th) against MulRan DCC01; every 10th MulRan
+    DCC02 query against Town01 (tag _ctlTown01; the descriptors of the stored MulRan DCC02 plan)."""
+    import xs as X
+    H = Dm.dataset('helipr')
+    mseq, qseq = H.MAP, H.TEST[0]
+    run_xs('helipr', mseq, [qseq])
+    run_xs('helipr', H.control_map(qseq)[1], [qseq], 'control', mdata=H.control_map(qseq)[0])
+    out = X.out_root('helipr') / 'runs' / METHOD / f'DCC02_own_ctl{mseq}.jsonl'
+    if out.exists():
+        print(out, 'exists', flush=True)
+        return
+    t0, load0 = time.perf_counter(), os.getloadavg()
+    entries = H.sampled(mseq)
+    q = Dm.dataset('mulran').sampled('DCC02')[::10]
+    rows = xs_rows(H, 'helipr', 'DCC02', q, Store('mulran', 'DCC02'), 'helipr', mseq, Store('helipr', mseq), entries,
+                   'own')
+    _write(out, rows, _meta(t0, load0, dict(queries=len(rows), server_peak_mb=None)))
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['plan', 'timeplan', 'kgl', 'klc', 'mlc', 'mxs', 'nclt', 'sejong'])
+    ap.add_argument('cmd', choices=['plan', 'timeplan', 'kgl', 'klc', 'mlc', 'mxs', 'nclt', 'sejong', 'helipr_plan',
+                                    'helipr'])
+    ap.add_argument('--seqs', default='', help='helipr_plan: sequences (default Town01, Town02)')
     ap.add_argument('--phase', default='dev', choices=['dev', 'test'])
     a = ap.parse_args()
     {'plan': cmd_plan, 'timeplan': cmd_timeplan, 'kgl': cmd_kgl, 'klc': cmd_klc, 'mlc': cmd_mlc, 'mxs': cmd_mxs, 'nclt': cmd_nclt,
-     'sejong': cmd_sejong}[a.cmd](a)
+     'sejong': cmd_sejong, 'helipr_plan': cmd_helipr_plan, 'helipr': cmd_helipr}[a.cmd](a)
 
 
 if __name__ == '__main__':

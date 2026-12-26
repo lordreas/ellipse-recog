@@ -38,6 +38,8 @@ def scan4(D, seq: str, i: int) -> np.ndarray:
         keep = ~(r == 0).all(1) & (np.linalg.norm(p, axis=1) > 1.0)
         xyz = (p[keep] @ (D.F @ D.frames(seq)['R_l_b'][i]).T).astype(np.float32)
         return np.ascontiguousarray(np.column_stack([xyz, a['i'][keep].astype(np.float32)]))
+    if D.name == 'helipr':                       # Helipr.scan4: x, y, z as Helipr.scan, the intensity column
+        return D.scan4(seq, i)
     raise ValueError(D.name)
 
 

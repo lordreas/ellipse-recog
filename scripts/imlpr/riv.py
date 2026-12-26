@@ -44,12 +44,17 @@ SENSORS = {
     'mulran': dict(H0=64, mode='ring', max_range=120.0, k=25, max_nb=15.0),
     'kitti': dict(H0=64, mode='angle', fov_up=2.0, fov_down=24.8, max_range=120.0, k=25, max_nb=15.0),
     'nclt': dict(H0=32, mode='ring', max_range=100.0, k=25, max_nb=15.0),
+    # HeLiPR Ouster OS2-128 (held-out test, docs/proof/heldout_protocol.md 6.2): the authors' HeLiPR settings of
+    # preprocess/generate_riv_images.py (128 rows from the ring field, range scaled by 200 m, raw reflectivity, 15 m
+    # neighbour limit) with k = 8 as fixed by the protocol (the script itself sets k_neighbors = 15: open point,
+    # docs/proof/heldout_loader.md)
+    'helipr': dict(H0=128, mode='ring', max_range=200.0, k=8, max_nb=15.0),
 }
 # KITTI rows, the two forms of the development choice (lead, 2026-12-10): '' = linear rows over the data sheet field
 # (+2 to -24.8 deg); 'beam' = the nearest beam of the nominal HDL-64E table (32 beams from +2 to -8.33 deg at 1/3 deg,
 # 32 beams from -8.83 to -24.33 deg at 1/2 deg; row 0 = highest beam)
 KITTI_BEAMS = np.r_[2.0 - np.arange(32) / 3.0, -8.83 - 0.5 * np.arange(32)]
-VARIANTS = {'kitti': ('', 'beam'), 'nclt': ('', 'inv'), 'mulran': ('',)}
+VARIANTS = {'kitti': ('', 'beam'), 'nclt': ('', 'inv'), 'mulran': ('',), 'helipr': ('',)}
 
 
 def settings(data, variant=''):
@@ -72,12 +77,17 @@ NCLT_ORIGIN = np.array([0.002, -0.004, -0.957])
 # upside down, so the even ids give +30.9 to +10.9 deg and the odd ids +9.5 to -10.0 deg (measured, riv.check_nclt)
 NCLT_ROW = np.array([k // 2 if k % 2 == 0 else 16 + k // 2 for k in range(32)])
 NCLT_FLIP = np.diag([1.0, -1.0, -1.0])             # body (z down) -> x forward, y left, z up
+# HeLiPR Ouster records (the authors' read_bin_file(.., 'helipr')): 26 bytes per point
+HELIPR_DT = np.dtype([('x', '<f4'), ('y', '<f4'), ('z', '<f4'), ('i', '<f4'), ('t', '<u4'), ('refl', '<u2'),
+                      ('ring', '<u2'), ('amb', '<u2')])
 
 
 def load_raw(data, path):
     """The file as stored (host memory): KITTI and MulRan (N, 4) float32, NCLT the 8-byte records."""
     if data == 'nclt':
         return np.fromfile(path, NCLT_DT)
+    if data == 'helipr':
+        return np.fromfile(path, HELIPR_DT)
     return np.fromfile(path, np.float32).reshape(-1, 4)
 
 
@@ -106,7 +116,15 @@ def nclt_parse(a, intensity='raw'):
     return p.astype(np.float32), i.astype(np.float32), NCLT_ROW[a['l'][ok]].astype(np.int32)
 
 
+def helipr_parse(a):
+    """``read_bin_file(.., 'helipr')``: every point of the file, reflectivity (uint16) as float, ring field."""
+    p = np.ascontiguousarray(np.stack([a['x'], a['y'], a['z']], 1), np.float32)
+    return p, a['refl'].astype(np.float32), a['ring'].astype(np.int32)
+
+
 def parse(data, a, nclt_intensity='raw'):
+    if data == 'helipr':
+        return helipr_parse(a)
     if data == 'kitti':
         return kitti_parse(a)
     if data == 'mulran':

@@ -89,7 +89,8 @@ def cmd_freeze(a):
     print(out.read_text(), flush=True)
 
 
-BENCH_DATA = {'kgl': 'kitti', 'klc': 'kitti', 'mlc': 'mulran', 'mxs': 'mulran', 'nclt': 'nclt', 'sejong': 'mulran'}
+BENCH_DATA = {'kgl': 'kitti', 'klc': 'kitti', 'mlc': 'mulran', 'mxs': 'mulran', 'nclt': 'nclt', 'sejong': 'mulran',
+              'helipr': 'helipr'}
 
 
 def planar(bench, d):

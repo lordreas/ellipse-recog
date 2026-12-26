@@ -42,7 +42,8 @@ OUT = Path('/home/leonard/git/ellipse-recog/data/work/demos/final_f')
 AUD = Path('/home/leonard/git/ellipse-recog/data/work/demos/fp_audit')
 T9 = Path('/media/leonard/T9/ellipse-recog/final_f')
 MODE_OF = {'ours_uf': ('final', 20, 'f3'), 'ours_ufa': ('final_accrw', 100, 'f3_accrw')}
-DATA = {'kgl': 'kitti', 'klc': 'kitti', 'mlc': 'mulran', 'mxs': 'mulran', 'nclt': 'nclt', 'sejong': 'mulran'}
+DATA = {'kgl': 'kitti', 'klc': 'kitti', 'mlc': 'mulran', 'mxs': 'mulran', 'nclt': 'nclt', 'sejong': 'mulran',
+        'helipr': 'helipr'}
 
 
 def answered(bench, method, everything=False):

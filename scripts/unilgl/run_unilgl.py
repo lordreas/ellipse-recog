@@ -511,6 +511,12 @@ def plan_jobs(phase: str, form: str = 'single') -> list[str]:
         run('--task xs --data mulran --seq Sejong02 --kind control')
         run('--task xs --data mulran --map Sejong01 --seq DCC02 --tag _ctlSejong01 --qstride 10')
         return jobs
+    if phase == 'heldout':                     # HeLiPR held-out test (docs/proof/heldout_protocol.md 3, 6.2)
+        table('helipr', 'Town01')
+        run('--task xs --data helipr --map Town01 --seq Town02')
+        run('--task xs --data helipr --seq Town02 --kind control')
+        run('--task xs --data helipr --map Town01 --seq DCC02 --tag _ctlTown01 --qstride 10')
+        return jobs
     raise ValueError(phase)
 
 

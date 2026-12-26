@@ -30,7 +30,7 @@ from ellipse_recog.core import map_statistics as MS  # noqa: E402
 OUT = ff.OUT
 TAB = OUT / 'tables'
 NAMES = {'kgl': 'KITTI global localisation', 'klc': 'KITTI loop closure', 'mlc': 'MulRan loop closure',
-         'mxs': 'MulRan across sessions', 'nclt': 'NCLT', 'sejong': 'MulRan Sejong'}
+         'mxs': 'MulRan across sessions', 'nclt': 'NCLT', 'sejong': 'MulRan Sejong', 'helipr': 'HeLiPR Town (held out)'}
 NEW = {'ours_uf': 'ours_uf3', 'ours_ufa': 'ours_ufa3'}
 
 

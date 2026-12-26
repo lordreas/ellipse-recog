@@ -550,6 +550,10 @@ def run_list(phase: str) -> list[str]:
               '--task xs --data mulran --seq Sejong02 --kind control',
               '--task xs --data mulran --map Sejong01 --seq DCC02 --tag _ctlSejong01 --qstride 10']
         return r
+    if phase == 'heldout':                     # HeLiPR held-out test (docs/proof/heldout_protocol.md 3, 6.2)
+        return ['--task xs --data helipr --map Town01 --seq Town02',
+                '--task xs --data helipr --seq Town02 --kind control',
+                '--task xs --data helipr --map Town01 --seq DCC02 --tag _ctlTown01 --qstride 10']
     raise ValueError(phase)
 
 

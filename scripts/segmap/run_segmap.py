@@ -60,7 +60,7 @@ FROZEN = REPO / 'configs' / 'lidar_benchmarks' / 'segmap_frozen.json'
 FROZEN_FORM = {'native': REPO / 'configs' / 'lidar_benchmarks' / 'segmap_native_frozen.json',
                'same': REPO / 'configs' / 'lidar_benchmarks' / 'segmap_same_frozen.json'}
 WARM_M = 150.0                       # native: travel streamed before the first window of a piece
-ADD_M = {'kitti': 0.0, 'mulran': 1.0, 'nclt': 1.0}   # native: a scan joins the local map after this travel
+ADD_M = {'kitti': 0.0, 'mulran': 1.0, 'nclt': 1.0, 'helipr': 1.0}   # native: a scan joins the local map after this travel
 N_CAND_KGL = 25
 PIECE = 1500                         # windows per seg job (about 3-8 minutes of one process)
 
@@ -557,6 +557,10 @@ def run_list(phase: str) -> list[str]:
               '--task xs --data mulran --seq Sejong02 --kind control',
               '--task xs --data mulran --map Sejong01 --seq DCC02 --tag _ctlSejong01 --qstride 10']
         return r
+    if phase == 'heldout':                     # HeLiPR held-out test (docs/proof/heldout_protocol.md 3, 6.2)
+        return ['--task xs --data helipr --map Town01 --seq Town02',
+                '--task xs --data helipr --seq Town02 --kind control',
+                '--task xs --data helipr --map Town01 --seq DCC02 --tag _ctlTown01 --qstride 10']
     raise ValueError(phase)
 
 

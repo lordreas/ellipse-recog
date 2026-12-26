@@ -138,6 +138,8 @@ def groups(data):
         return [['lm_test2'], ['control_kitti00_lm_test2']]
     if data == 'mapsize':
         return [[p.stem] for p in sorted((SRC / 'mapsize').glob('*.npz'))]
+    if data == 'helipr':                                 # held-out test (docs/proof/heldout_protocol.md): one map
+        return [['ours_u_Town01']]
     return [[k] for k in SPIRES_KEYS.values()]
 
 
@@ -747,6 +749,7 @@ FIXED_MAPS = {
     ('mulran', 'ours_u_Riverside01'): Dm.OUT / 'mulran_xs' / 'maps' / 'ours_u' / 'ours_u_Riverside01' / 'map',
     ('mulran', 'ours_u_DCC01'): Dm.OUT / 'mulran_xs' / 'maps' / 'ours_u' / 'ours_u_DCC01' / 'map',
     ('mulran', 'ours_u_Sejong01'): Dm.OUT / 'mulran_xs' / 'maps' / 'ours_u' / 'ours_u_Sejong01' / 'map',
+    ('helipr', 'ours_u_Town01'): Dm.OUT / 'helipr_xs' / 'maps' / 'ours_u' / 'ours_u_Town01' / 'map',   # held-out test
     **{('kitti', f'kgl_u_{q}'): Dm.OUT.parent / 'kitti_baselines' / 'sem' / 'maps' / 'ours_u' / f'u_{q}' / 'map'
        for q in ('00', '02', '05', '06', '08')}}
 
@@ -758,7 +761,7 @@ MODE_METHOD = {'': ('ours_u', False), 'acc': ('ours_u', True), 'final': ('ours_u
 
 FIXED_SRC = {('nclt', 'lm_test2'): ('nclt', '2012-01-15'), ('nclt', 'control_kitti00_lm_test2'): ('kitti', '00'),
              ('mulran', 'ours_u_Riverside01'): ('mulran', 'Riverside01'), ('mulran', 'ours_u_DCC01'): ('mulran', 'DCC01'),
-             ('mulran', 'ours_u_Sejong01'): ('mulran', 'Sejong01')}
+             ('mulran', 'ours_u_Sejong01'): ('mulran', 'Sejong01'), ('helipr', 'ours_u_Town01'): ('helipr', 'Town01')}
 
 
 def raw_fn(lcm, D, seq, kf_idx, wd):
@@ -859,7 +862,7 @@ def cmd_mapstep(a):
 
 # ---- test sets (frozen map-null rule; offline on the stored test runs of U) ----------------------------------------
 KGL_SEQS = ('00', '02', '05', '06', '08')
-TEST_DATA = {'kgl': 'kitti', 'klc': 'kitti', 'mlc': 'mulran', 'mxs': 'mulran', 'nclt': 'nclt'}
+TEST_DATA = {'kgl': 'kitti', 'klc': 'kitti', 'mlc': 'mulran', 'mxs': 'mulran', 'nclt': 'nclt', 'helipr': 'helipr'}
 
 
 def test_key(bench, kind, r):

@@ -59,8 +59,8 @@ GROUND_ABOVE = 0.73          # KITTI: BoundingBox zMin -1.0 m with the ground 1.
 # stored scans. KITTI z limit as input_filters_outdoor.yaml; MulRan and NCLT the same 0.73 m above the ground measured
 # in their frames. Step: STEP_AUTHORS = KITTI as the file, MulRan and NCLT the step that gives about the KITTI number of
 # points per scan; the step is a development choice, frozen in configs/lidar_benchmarks/segmap_frozen.json.
-GROUND = {'kitti': -1.73, 'mulran': -1.63, 'nclt': -0.25}
-STEP_AUTHORS = {'kitti': 9, 'mulran': 3, 'nclt': 4}
+GROUND = {'kitti': -1.73, 'mulran': -1.63, 'nclt': -0.25, 'helipr': -1.63}   # helipr: MulRan value (open point)
+STEP_AUTHORS = {'kitti': 9, 'mulran': 3, 'nclt': 4, 'helipr': 3}
 
 
 def sensor(data: str, step: int) -> dict:

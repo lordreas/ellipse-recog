@@ -240,6 +240,137 @@ class Mulran:
         return keyframes(self.poses(s), np.arange(self.n(s)), step)
 
 
+class Helipr:
+    """HeLiPR (Jung et al., IJRR 2024), Ouster OS2-128 only; the held-out test (docs/proof/heldout_protocol.md, version
+    1; loader checks: docs/proof/heldout_loader.md). ``<seq>/LiDAR/Ouster.tar.*`` unpacked beside the archive into
+    ``<seq>/LiDAR/unpacked/Ouster/<stamp ns>.bin``: 26 bytes per point, x, y, z, intensity (float32), t (uint32, ns from
+    the scan start), reflectivity, ring, ambient (uint16); measured on the sample Roundabout01: no point at (0, 0, 0)
+    (points without return are left out of the file), 128 rings, ring 0 the highest beam, per-point t 0-100 ms (raw
+    scan, not de-skewed). ``LiDAR_GT/Ouster_gt.txt``: stamp (ns), x, y, z, qx, qy, qz, qw; the pose of the Ouster frame
+    in the local frame of the place (protocol section 5; frame check on the sample in heldout_loader.md).
+
+    Input of every method: the scan as recorded in the Ouster frame (protocol section 4: no de-skew, no levelling),
+    points at (0, 0, 0) and within 1 m removed (the MulRan rule). Ground truth: T_world_ouster at the scan stamp, the
+    truth row with the same stamp, else translation interpolated linearly and rotation by slerp; scans more than 50 ms
+    outside the truth stamps dropped (the MulRan rule). Reference time of repair A: the file stamp.
+
+    ``FOREIGN``: query sessions of another data set run against a HeLiPR map (the other-place control queries of the
+    protocol, section 3: every 10th MulRan DCC02 query against the Town01 map); every method call is passed to that
+    data set unchanged (same scans, same uid, so the same landmark files)."""
+    name = 'helipr'
+    ROOT = Path(os.environ.get('HELIPR_ROOT', '/mnt/ugnas/Datasets/helipr'))
+    MAP = 'Town01'
+    TEST = ('Town02',)
+    XS_TEST = (('Town01', 'Town02'),)
+    XS_DEV = ()
+    SCANS = Path('LiDAR') / 'unpacked' / 'Ouster'
+    TRUTH = Path('LiDAR_GT') / 'Ouster_gt.txt'
+    DT = np.dtype([('x', '<f4'), ('y', '<f4'), ('z', '<f4'), ('i', '<f4'), ('t', '<u4'), ('refl', '<u2'), ('ring', '<u2'),
+                   ('amb', '<u2')])
+    MAX_DT_NS = 50_000_000
+    FOREIGN = {'DCC02': 'mulran'}
+
+    def control_map(self, s: str):
+        return ('mulran', 'DCC01')         # protocol section 3: every 10th Town02 query against the MulRan DCC01 map
+
+    def _other(self, s: str):
+        return dataset(self.FOREIGN[s]) if s in self.FOREIGN else None
+
+    @functools.lru_cache(maxsize=None)
+    def frames(self, s: str) -> dict:
+        """stamp (ns), T (T_world_ouster) of every scan with truth, and the count of scans dropped; cached under
+        OUT/helipr/<s>/frames.npz."""
+        f = OUT / 'helipr' / s / 'frames.npz'
+        if f.exists():
+            return dict(np.load(f))
+        from scipy.spatial.transform import Rotation, Slerp
+        d = self.ROOT / s / self.SCANS
+        names = [x for x in os.listdir(d) if x.endswith('.bin') and x[:-4].isdigit()]
+        st = np.sort(np.array([int(x[:-4]) for x in names], np.int64))
+        ok = np.array([(d / f'{t}.bin').stat().st_size % self.DT.itemsize == 0 and
+                       (d / f'{t}.bin').stat().st_size > 0 for t in st], bool)
+        n_files, st = len(st), st[ok]
+        gt = np.loadtxt(self.ROOT / s / self.TRUTH, usecols=0, dtype=np.int64, ndmin=1)   # stamps: int64 (> 2^53)
+        g = np.loadtxt(self.ROOT / s / self.TRUTH, usecols=range(1, 8), dtype=np.float64, ndmin=2)
+        o = np.argsort(gt, kind='stable')
+        gt, g = gt[o], g[o]
+        keep = (st >= gt[0] - self.MAX_DT_NS) & (st <= gt[-1] + self.MAX_DT_NS)
+        st = st[keep]
+        tt = np.clip((st - gt[0]) / 1e9, 0, (gt[-1] - gt[0]) / 1e9)
+        tg = (gt - gt[0]) / 1e9
+        R = Rotation.from_quat(g[:, 3:7])                  # scalar last: qx, qy, qz, qw
+        T = np.tile(np.eye(4), (len(st), 1, 1))
+        if len(gt) > 1:
+            T[:, :3, :3] = Slerp(tg, R)(tt).as_matrix()
+            T[:, :3, 3] = np.stack([np.interp(tt, tg, g[:, k]) for k in range(3)], 1)
+        else:
+            T[:, :3, :3], T[:, :3, 3] = R.as_matrix()[0], g[0, :3]
+        k = np.searchsorted(gt, st)                        # the truth row with the same stamp, where there is one
+        k = np.minimum(k, len(gt) - 1)
+        same = gt[k] == st
+        T[same, :3, :3] = R[k[same]].as_matrix()
+        T[same, :3, 3] = g[k[same], :3]
+        out = dict(stamp=st, T=T, same=same, n_files=np.int64(n_files), n_bad_size=np.int64((~ok).sum()),
+                   n_outside=np.int64((~keep).sum()))
+        f.parent.mkdir(parents=True, exist_ok=True)
+        np.savez(f, **out)
+        return out
+
+    def n(self, s: str) -> int:
+        o = self._other(s)
+        return o.n(s) if o else len(self.frames(s)['stamp'])
+
+    def raw(self, s: str, i: int) -> np.ndarray:
+        """The records of scan i as stored (structured array, dtype DT)."""
+        return np.fromfile(self.ROOT / s / self.SCANS / f'{int(self.frames(s)["stamp"][i])}.bin', self.DT)
+
+    def _keep(self, a):
+        p = np.stack([a['x'], a['y'], a['z']], 1)
+        return p, ~(p == 0).all(1) & (np.linalg.norm(p, axis=1) > 1.0)
+
+    def scan(self, s: str, i: int) -> np.ndarray:
+        o = self._other(s)
+        if o:
+            return o.scan(s, i)
+        p, k = self._keep(self.raw(s, i))
+        return np.ascontiguousarray(p[k], np.float32)
+
+    def scan4(self, s: str, i: int) -> np.ndarray:
+        """(N, 4) float32: x, y, z as ``scan`` and the intensity column (UniLGL reader, scripts/unilgl/readers.py)."""
+        o = self._other(s)
+        if o:                                              # the MulRan branch of readers.scan4
+            p = np.fromfile(o.ROOT / s / 'Ouster' / f'{int(o.frames(s)["stamp"][i])}.bin', np.float32).reshape(-1, 4)
+            return np.ascontiguousarray(p[np.linalg.norm(p[:, :3], axis=1) > 1.0])
+        a = self.raw(s, i)
+        p, k = self._keep(a)
+        return np.ascontiguousarray(np.column_stack([p[k], a['i'][k]]), np.float32)
+
+    def scan_path(self, s: str, i: int) -> Path:
+        return self.ROOT / s / self.SCANS / f'{int(self.frames(s)["stamp"][i])}.bin'
+
+    def uid(self, s: str, i: int) -> str:
+        o = self._other(s)
+        return o.uid(s, i) if o else f'helipr_{s}_{int(self.frames(s)["stamp"][i])}'
+
+    def poses(self, s: str) -> np.ndarray:
+        o = self._other(s)
+        return o.poses(s) if o else self.frames(s)['T']
+
+    def times(self, s: str) -> np.ndarray:
+        o = self._other(s)
+        return o.times(s) if o else self.frames(s)['stamp'] / 1e9
+
+    def ref_times(self, s: str) -> np.ndarray:
+        """Reference time of a scan for repair A (lc.ref_times): the file stamp (protocol section 4), points not moved."""
+        o = self._other(s)
+        return o.ref_times(s) if o else self.times(s)
+
+    @functools.lru_cache(maxsize=None)
+    def sampled(self, s: str, step: float = 1.0) -> np.ndarray:
+        o = self._other(s)
+        return o.sampled(s, step) if o else keyframes(self.poses(s), np.arange(self.n(s)), step)
+
+
 def keyframes(P: np.ndarray, frames: np.ndarray, step: float = 2.0) -> np.ndarray:
     """One frame per ``step`` metres of travel along ``frames`` (the Boreas rule of our maps; map builder only)."""
     p = P[frames, :3, 3]
@@ -252,7 +383,7 @@ def keyframes(P: np.ndarray, frames: np.ndarray, step: float = 2.0) -> np.ndarra
     return np.asarray(frames)[keep]
 
 
-DATA = {'kitti': Kitti, 'nclt': Nclt, 'mulran': Mulran}
+DATA = {'kitti': Kitti, 'nclt': Nclt, 'mulran': Mulran, 'helipr': Helipr}
 
 
 @functools.lru_cache(maxsize=None)
