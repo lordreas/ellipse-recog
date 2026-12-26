@@ -2799,3 +2799,22 @@ Documents only; no code, no run, no stored row or table changed. Every changed b
 - No change to `tuplehash` or the engine. Code `scripts/boreas/rt_baselines_same/` (BEVPlace++ map merged with
   memory-mapped local descriptors, same answers on 30 checked queries).
 
+
+## 2026-12-26 — evaluation documents of the night of 2026-12-25 (no change to `tuplehash` or the engine)
+
+- Checks with their own documents: hard out-of-map queries on the city route
+  ([proof/hard_city_route.md](proof/hard_city_route.md)), de-skew source ([proof/deskew_check.md](proof/deskew_check.md)),
+  dense check of the false answers ([proof/dense_check.md](proof/dense_check.md)), forests and the map-size study with F
+  ([proof/f_forests_scale.md](proof/f_forests_scale.md)), loop closure with block maps from odometry poses
+  ([proof/lc_odometry_maps.md](proof/lc_odometry_maps.md)), corrected truth on MulRan across sessions, three sequences
+  ([proof/truth_corrected.md](proof/truth_corrected.md)).
+- Loop 2025-08-06 on 6 of 6 drives (A odometry of drives -11-32 and -12-20 complete): accumulated rows in
+  [final_design_f.md](final_design_f.md) section 5; joined-scan baselines in
+  [boreas_rt_baselines_same.md](boreas_rt_baselines_same.md) (BEVPlace++ and EgoNN maps of the route built again: the
+  cached map files of every route were gone on 2026-12-25, cause unknown).
+- Accumulated rows with repair A ([final_design_f.md](final_design_f.md) section 8): KITTI, NCLT and MulRan across
+  sessions done; MulRan loop closure and Sejong running. NCLT found 22,105 to 23,638 (two tests), no wrong answer, no
+  control answer.
+- Evaluation code only: `scripts/final_f/ff_table.py odoa` (frames with no row run again are left out; rows of a map
+  without a third-test file that the two tests refuse stay refused), `scripts/proof/truth_score.py` (stored pose as
+  list or JSON string).
