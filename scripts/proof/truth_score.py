@@ -104,7 +104,7 @@ def score(D, T):
                 for k, (fr, e) in enumerate(zip(a['frame'], a['est'])):
                     if has[k]:
                         W = np.asarray(t.at[fr, 'W']).reshape(4, 4)
-                        E = np.asarray(json.loads(e)).reshape(4, 4)
+                        E = np.asarray(json.loads(e) if isinstance(e, str) else e, float).reshape(4, 4)
                         te[k] = np.linalg.norm(E[:3, 3] - W[:3, 3])
                         re[k] = rot_deg(W[:3, :3].T @ E[:3, :3])
                 a['c_co'] = np.where(has, cls(te, re), 'none')
