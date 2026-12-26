@@ -140,7 +140,7 @@ odometry, `ff_table.py odoa --sets mlc`; its 2,202 own queries without a map, fr
 | DCC03 | 3,831 | 2,328 / 0 / 0 / 1,503 | 2,328 / 0 / 0 / 1,503 | 1,697 / 24 / 10 / 2,100 | 1,665 / 70 / **9** / 2,087 | 1,665 / 70 / **9** / 2,087 | 1,725 / 13 / 6 / 2,087 |
 | Riverside02 | 4,926 | 1,660 / 11 / 0 / 3,255 | 1,640 / 11 / 0 / 3,275 | 630 / 0 / 0 / 4,296 | 678 / 0 / 0 / 4,248 | 678 / 0 / 0 / 4,248 | 678 / 0 / 0 / 4,248 |
 | all | 21,421 | 10,105 / 120 / 0 / 11,196 | 10,081 / 120 / 0 / 11,220 | 6,241 / 74 / 10 / 15,096 | 5,999 / 108 / 9 / 15,305 | 5,999 / 108 / 9 / 15,305 | 6,061 / 49 / 6 / 15,305 |
-| controls | 2,145 | not run again | - | not run | 0 answers | 0 | - |
+| controls | 2,145 | 0 answers (final_design_f.md section 8) | 0 | not run | 0 answers | 0 | - |
 
 **False answers on the MulRan maps** (te, re: pose error relative to the map, section 2; best k: smallest te over the
 keyframes within 10 m; d_kf: distance of the answer to k* in the map frame). All pass both rules (two tests and F).
@@ -239,7 +239,8 @@ the stored odometry: the 2 m keyframe rule on other poses gives other keyframe c
 - MulRan controls against the stored control maps (DCC01, Riverside01): their odometry is not stored (computing it
   means reading two whole drives from the NAS at 2-3 MB/s). The controls ran against the last block maps of other
   loop-closure drives instead (section 1).
-- MulRan accumulated controls on the true-pose map with A: not run again (final_design_f.md section 8).
+- MulRan accumulated controls on the true-pose map with A: run after this check, 0 answers of 2,145 with two tests
+  and with F (final_design_f.md section 8).
 - KITTI accumulated controls on the true-pose map: not re-run with the A odometry (as in final_design_f.md section 8).
   On the odometry map they ran (0 answers).
 - Run times are not reported (shared GPU and processor).
