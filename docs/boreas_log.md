@@ -2854,3 +2854,14 @@ No engine change and no `tuplehash` change; evaluation code only. Every document
   `lmrule.perturb` is not passed on by `ours_gpu._decide_lm` (set as a module constant for the sweep).
 - Hard out-of-map check with stretches cut out of the map ([proof/cut_map.md](proof/cut_map.md),
   `scripts/proof/cut_map.py`): NCLT and the Road Trip city route; single scan 0 false answers in 19,707 rows.
+
+## 2026-12-26 (evening) — held-out test prepared; no engine change
+
+- Held-out set chosen by the user: HeLiPR Town01 (map) and Town02 (queries), Ouster OS2-128 only.
+- Protocol version 1 committed before any HeLiPR scan or truth file was read
+  ([proof/heldout_protocol.md](proof/heldout_protocol.md), commit `35916a04`): car row `ours_uf_car` unchanged, frozen
+  paths, one run, every repeat logged in its section 10.
+- Data goes to the NAS folder `/mnt/ugnas/Datasets/helipr/` (user: download right to the NAS, at most 3 connections).
+  The Drive refused anonymous downloads from about 19:05 to 20:30; download started at 20:32 (2 connections).
+- T9, deleted with the user's word (finished runs only, results kept): `f_forests_scale`, `verify_branches`,
+  `truth_fix/cache`; free space 57 GB to 101 GB. The corrected truth (`truth_fix/truth`, `reg`, `plan.json`) stays.
