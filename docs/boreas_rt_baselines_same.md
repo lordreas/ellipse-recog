@@ -9,24 +9,24 @@ scans only ([boreas_rt_baselines.md](boreas_rt_baselines.md)); joined-scan rows 
 ## Summary
 
 - Run: BEVPlace++, EgoNN and Scan Context with joined scans (odometry A) on 6 of 7 routes: short road, Glen
-  Shields, loops of 2024-12-04, 2025-08-06 (4 of 6 drives, 2 pending) and 2025-07-18, freeway (the
-  opposite-direction drive only), and one farm-control drive: 73,664 queries beside ours with A odometry. Not run:
+  Shields, loops of 2024-12-04, 2025-08-06 (6 of 6 drives since 2026-12-26) and 2025-07-18, freeway (the
+  opposite-direction drive only), and one farm-control drive: 76,884 queries beside ours with A odometry. Not run:
   farm loop and freeway same direction (drives only on the slow lab NAS). Section 2.
 - Terms: a **positive** is a query with a map keyframe within 5 m of its true position. **Recall** = found
   positives / positives. The **found** count holds every found answer, also those of queries that are not positives
   (more than 5 m from the map drive); so found is larger than the numerator of the recall. Each recall below is
   written as "pct (found positives / positives)".
-- **Same direction** (54,866 queries, 48,057 positives): ours 42,830 found / 5 wrong, recall 88.2% (42,401 / 48,057).
-  EgoNN row A finds more, 43,591, with 981 wrong, 90.5% (43,482 / 48,057); its oracle row B finds 36,301, 75.3%
-  (36,204 / 48,057). BEVPlace++: A 38,500 / 157 wrong, 79.8% (38,367 / 48,057); B 38,233 / 0, 79.3% (38,100 /
-  48,057). Scan Context: A 31,023 / 826, 64.6% (31,023 / 48,057); B 27,960 / 0, 58.2% (27,960 / 48,057).
-- **Opposite direction** (18,798 queries, 3,301 positives): ours 7,739 found / 0 wrong, 99.5% (3,283 / 3,301); 4,456
-  of the 7,739 found answers are of queries more than 5 m from the map drive. Best baseline EgoNN A 2,632 / 635 wrong,
-  74.7% (2,465 / 3,301); BEVPlace++ A 2,509 / 37, 71.3% (2,353 / 3,301); B 2,208 / 0, 65.9% (2,175 / 3,301).
+- **Same direction** (58,063 queries, 51,243 positives): ours 45,581 found / 5 wrong, recall 88.1% (45,141 / 51,243).
+  EgoNN row A finds more, 46,290, with 981 wrong, 90.1% (46,170 / 51,243); its oracle row B finds 38,995, 75.9%
+  (38,887 / 51,243). BEVPlace++: A 41,070 / 157 wrong, 79.9% (40,927 / 51,243); B 40,819 / 0, 79.4% (40,676 /
+  51,243). Scan Context: A 33,154 / 826, 64.7% (33,154 / 51,243); B 30,092 / 0, 58.7% (30,092 / 51,243).
+- **Opposite direction** (18,821 queries, 3,324 positives): ours 7,762 found / 0 wrong, 99.5% (3,306 / 3,324); 4,456
+  of the 7,762 found answers are of queries more than 5 m from the map drive. Best baseline EgoNN A 2,653 / 635 wrong,
+  74.8% (2,486 / 3,324); BEVPlace++ A 2,531 / 37, 71.5% (2,375 / 3,324); B 2,230 / 0, 66.1% (2,197 / 3,324).
 - **15-50 m from the map drive** (opposite): ours 3,324 found / 0 wrong; every baseline at most 70 found, with up to
   616 wrong (EgoNN A).
-- **Joining** helps BEVPlace++ in the same direction (row A 36,560 to 38,500 found, wrong 1,318 to 157; oracle 34,695
-  to 38,233) and cuts the wrong answers of Scan Context; it changes EgoNN little in the same direction (43,690 to 43,591
+- **Joining** helps BEVPlace++ in the same direction (row A 39,100 to 41,070 found, wrong 1,318 to 157; oracle 37,291
+  to 40,819) and cuts the wrong answers of Scan Context; it changes EgoNN little in the same direction (46,430 to 46,290
   found, 1,351 to 981 wrong) and costs every baseline found answers in the opposite direction. Section 8.
 - A baseline is ahead of ours with no more wrong answers only on the short road, same direction (BEVPlace++ oracle
   64.5% (866 / 1,343) / 0 against 59.6% (800 / 1,343) / 0; rows A and C 66.4% (892 / 1,343) / 118 and 64.0%
@@ -56,7 +56,7 @@ Thresholds (a baseline answers if its score is above the value):
 | Row | Where the value comes from | BEVPlace++ | EgoNN | Scan Context |
 |---|---|---|---|---|
 | A, development | the 4 Glen Shields development drives (2024-12-03-10-24, 2025-02-15-16-58, 2025-09-22-13-16, 2024-12-10-12-07; 5,914 queries) with joined clouds: the highest score of a wrong answer there. Written to `data/work/demos/boreas_rt_baselines_same/thresholds_A.json` (2026-12-25 13:20:25) before any other route was evaluated | 57 | 14 | 0.7754 |
-| B, oracle | per route the highest score of a wrong answer of that route (truth of the route): a ceiling, not a usable setting; the farm control uses the freeway value | 88, 57, 17, 84, 36, 155 | 92, 16, 16, 64, 23, 28 | 0.9999, 0.8129, 0.7717, 0.8660, 0.8732, 0.9032 |
+| B, oracle | per route the highest score of a wrong answer of that route (truth of the route): a ceiling, not a usable setting; the farm control uses the freeway value | 88, 57, 32, 84, 36, 155 (loop 2025-08-06: 17 with 4 of 6 drives) | 92, 16, 16, 64, 23, 28 | 0.9999, 0.8129, 0.7717, 0.8660, 0.8732, 0.9032 |
 | C, frozen elsewhere | the frozen joined-cloud values of `scripts/baselines_same/frozen.json` for MulRan across sessions | 99 | 101 | 0.7983 |
 
 Single-scan row A for comparison (boreas_rt_baselines.md): 55, 20, 0.7162.
@@ -79,7 +79,7 @@ no farm-control drive, so the control set is compared with the stored reading on
 | Short road | 2024-12-04-14-28 | 9 of 9 | - |
 | Glen Shields | 2020-11-26-13-58 | 33 of 33 (2025-09-22-13-16 read from the lab NAS) | - |
 | Loop of 2024-12-04 | 2024-12-04-11-45 | 4 of 4 | - |
-| Loop of 2025-08-06 | 2025-08-06-06-33 | 4 of 6 | 2025-08-06-11-32 and -12-20: **pending** (no A odometry with a `.DONE` marker yet; both only on the NAS). Our rows of that route are restricted to the same 4 drives |
+| Loop of 2025-08-06 | 2025-08-06-06-33 | 6 of 6 (2025-08-06-11-32 and -12-20 read from the lab NAS, run 2026-12-26 when their A odometry was complete) | - |
 | Loop of 2025-07-18 | 2025-07-18-10-00 | 4 of 4 | - |
 | Freeway | 2025-07-18-16-24 | 1 of 2: 2025-08-13-07-54 (almost all opposite direction) | 2025-08-13-11-52 (the same-direction drive, 9,419 queries): only on the NAS, about 33,500 scans at about 3 files per second; not run |
 | Farm control (freeway map) | 2025-07-18-16-24 | 1 of 3: 2025-07-18-15-12 | 2025-08-13-09-01 and -09-46: only on the NAS |
@@ -97,12 +97,12 @@ Ours with A odometry beside the baselines:
 <!-- T:dir_a -->
 | Method | Direction | Queries | Positives | Ours | Row A | Row B (oracle) | Row C |
 |---|---|---|---|---|---|---|---|
-| BEVPlace++ | opposite | 18,798 | 3,301 | 7,739 / 10 / 0, 99.5% (3,283 / 3,301) | 2,509 / 19 / 37, 71.3% (2,353 / 3,301) | 2,208 / 13 / 0, 65.9% (2,175 / 3,301) | 1,547 / 9 / 8, 46.2% (1,526 / 3,301) |
-| BEVPlace++ | same | 54,866 | 48,057 | 42,830 / 2,304 / 5, 88.2% (42,401 / 48,057) | 38,500 / 2,750 / 157, 79.8% (38,367 / 48,057) | 38,233 / 2,622 / 0, 79.3% (38,100 / 48,057) | 35,133 / 2,457 / 0, 72.9% (35,039 / 48,057) |
-| EgoNN | opposite | 18,798 | 3,301 | 7,739 / 10 / 0, 99.5% (3,283 / 3,301) | 2,632 / 7 / 635, 74.7% (2,465 / 3,301) | 2,309 / 5 / 0, 68.9% (2,276 / 3,301) | 0 / 0 / 0, 0.0% (0 / 3,301) |
-| EgoNN | same | 54,866 | 48,057 | 42,830 / 2,304 / 5, 88.2% (42,401 / 48,057) | 43,591 / 2,588 / 981, 90.5% (43,482 / 48,057) | 36,301 / 2,416 / 0, 75.3% (36,204 / 48,057) | 5 / 0 / 0, 0.0% (5 / 48,057) |
-| Scan Context | opposite | 18,798 | 3,301 | 7,739 / 10 / 0, 99.5% (3,283 / 3,301) | 1,237 / 177 / 663, 37.5% (1,237 / 3,301) | 1,032 / 54 / 0, 31.3% (1,032 / 3,301) | 1,129 / 91 / 584, 34.2% (1,129 / 3,301) |
-| Scan Context | same | 54,866 | 48,057 | 42,830 / 2,304 / 5, 88.2% (42,401 / 48,057) | 31,023 / 4,436 / 826, 64.6% (31,023 / 48,057) | 27,960 / 3,545 / 0, 58.2% (27,960 / 48,057) | 30,539 / 4,028 / 515, 63.5% (30,539 / 48,057) |
+| BEVPlace++ | opposite | 18,821 | 3,324 | 7,762 / 10 / 0, 99.5% (3,306 / 3,324) | 2,531 / 20 / 37, 71.5% (2,375 / 3,324) | 2,230 / 14 / 0, 66.1% (2,197 / 3,324) | 1,569 / 10 / 8, 46.6% (1,548 / 3,324) |
+| BEVPlace++ | same | 58,063 | 51,243 | 45,581 / 2,743 / 5, 88.1% (45,141 / 51,243) | 41,070 / 3,157 / 157, 79.9% (40,927 / 51,243) | 40,819 / 3,041 / 0, 79.4% (40,676 / 51,243) | 37,594 / 2,814 / 0, 73.2% (37,492 / 51,243) |
+| EgoNN | opposite | 18,821 | 3,324 | 7,762 / 10 / 0, 99.5% (3,306 / 3,324) | 2,653 / 8 / 635, 74.8% (2,486 / 3,324) | 2,330 / 6 / 0, 69.1% (2,297 / 3,324) | 0 / 0 / 0, 0.0% (0 / 3,324) |
+| EgoNN | same | 58,063 | 51,243 | 45,581 / 2,743 / 5, 88.1% (45,141 / 51,243) | 46,290 / 3,021 / 981, 90.1% (46,170 / 51,243) | 38,995 / 2,843 / 0, 75.9% (38,887 / 51,243) | 5 / 0 / 0, 0.0% (5 / 51,243) |
+| Scan Context | opposite | 18,821 | 3,324 | 7,762 / 10 / 0, 99.5% (3,306 / 3,324) | 1,251 / 185 / 663, 37.6% (1,251 / 3,324) | 1,046 / 62 / 0, 31.5% (1,046 / 3,324) | 1,143 / 98 / 584, 34.4% (1,143 / 3,324) |
+| Scan Context | same | 58,063 | 51,243 | 45,581 / 2,743 / 5, 88.1% (45,141 / 51,243) | 33,154 / 5,102 / 826, 64.7% (33,154 / 51,243) | 30,092 / 4,220 / 0, 58.7% (30,092 / 51,243) | 32,659 / 4,625 / 515, 63.7% (32,659 / 51,243) |
 <!-- /T -->
 
 The same with our stored reading (stored odometry; slightly different query set: the drives of runs_acc):
@@ -110,12 +110,12 @@ The same with our stored reading (stored odometry; slightly different query set:
 <!-- T:dir_stored -->
 | Method | Direction | Queries | Positives | Ours | Row A | Row B (oracle) | Row C |
 |---|---|---|---|---|---|---|---|
-| BEVPlace++ | opposite | 18,798 | 3,301 | 7,407 / 28 / 1, 99.6% (3,287 / 3,301) | 2,509 / 19 / 37, 71.3% (2,353 / 3,301) | 2,208 / 13 / 0, 65.9% (2,175 / 3,301) | 1,547 / 9 / 8, 46.2% (1,526 / 3,301) |
-| BEVPlace++ | same | 54,866 | 48,057 | 42,379 / 2,586 / 7, 87.3% (41,949 / 48,057) | 38,500 / 2,750 / 157, 79.8% (38,367 / 48,057) | 38,233 / 2,622 / 0, 79.3% (38,100 / 48,057) | 35,133 / 2,457 / 0, 72.9% (35,039 / 48,057) |
-| EgoNN | opposite | 18,798 | 3,301 | 7,407 / 28 / 1, 99.6% (3,287 / 3,301) | 2,632 / 7 / 635, 74.7% (2,465 / 3,301) | 2,309 / 5 / 0, 68.9% (2,276 / 3,301) | 0 / 0 / 0, 0.0% (0 / 3,301) |
-| EgoNN | same | 54,866 | 48,057 | 42,379 / 2,586 / 7, 87.3% (41,949 / 48,057) | 43,591 / 2,588 / 981, 90.5% (43,482 / 48,057) | 36,301 / 2,416 / 0, 75.3% (36,204 / 48,057) | 5 / 0 / 0, 0.0% (5 / 48,057) |
-| Scan Context | opposite | 18,798 | 3,301 | 7,407 / 28 / 1, 99.6% (3,287 / 3,301) | 1,237 / 177 / 663, 37.5% (1,237 / 3,301) | 1,032 / 54 / 0, 31.3% (1,032 / 3,301) | 1,129 / 91 / 584, 34.2% (1,129 / 3,301) |
-| Scan Context | same | 54,866 | 48,057 | 42,379 / 2,586 / 7, 87.3% (41,949 / 48,057) | 31,023 / 4,436 / 826, 64.6% (31,023 / 48,057) | 27,960 / 3,545 / 0, 58.2% (27,960 / 48,057) | 30,539 / 4,028 / 515, 63.5% (30,539 / 48,057) |
+| BEVPlace++ | opposite | 18,821 | 3,324 | 7,430 / 28 / 1, 99.6% (3,310 / 3,324) | 2,531 / 20 / 37, 71.5% (2,375 / 3,324) | 2,230 / 14 / 0, 66.1% (2,197 / 3,324) | 1,569 / 10 / 8, 46.6% (1,548 / 3,324) |
+| BEVPlace++ | same | 58,063 | 51,243 | 45,136 / 3,013 / 7, 87.2% (44,695 / 51,243) | 41,070 / 3,157 / 157, 79.9% (40,927 / 51,243) | 40,819 / 3,041 / 0, 79.4% (40,676 / 51,243) | 37,594 / 2,814 / 0, 73.2% (37,492 / 51,243) |
+| EgoNN | opposite | 18,821 | 3,324 | 7,430 / 28 / 1, 99.6% (3,310 / 3,324) | 2,653 / 8 / 635, 74.8% (2,486 / 3,324) | 2,330 / 6 / 0, 69.1% (2,297 / 3,324) | 0 / 0 / 0, 0.0% (0 / 3,324) |
+| EgoNN | same | 58,063 | 51,243 | 45,136 / 3,013 / 7, 87.2% (44,695 / 51,243) | 46,290 / 3,021 / 981, 90.1% (46,170 / 51,243) | 38,995 / 2,843 / 0, 75.9% (38,887 / 51,243) | 5 / 0 / 0, 0.0% (5 / 51,243) |
+| Scan Context | opposite | 18,821 | 3,324 | 7,430 / 28 / 1, 99.6% (3,310 / 3,324) | 1,251 / 185 / 663, 37.6% (1,251 / 3,324) | 1,046 / 62 / 0, 31.5% (1,046 / 3,324) | 1,143 / 98 / 584, 34.4% (1,143 / 3,324) |
+| Scan Context | same | 58,063 | 51,243 | 45,136 / 3,013 / 7, 87.2% (44,695 / 51,243) | 33,154 / 5,102 / 826, 64.7% (33,154 / 51,243) | 30,092 / 4,220 / 0, 58.7% (30,092 / 51,243) | 32,659 / 4,625 / 515, 63.7% (32,659 / 51,243) |
 <!-- /T -->
 
 The same with ours_ufa3 (A odometry, three tests):
@@ -123,12 +123,12 @@ The same with ours_ufa3 (A odometry, three tests):
 <!-- T:dir_ufa3 -->
 | Method | Direction | Queries | Positives | Ours | Row A | Row B (oracle) | Row C |
 |---|---|---|---|---|---|---|---|
-| BEVPlace++ | opposite | 18,798 | 3,301 | 7,737 / 10 / 0, 99.5% (3,283 / 3,301) | 2,509 / 19 / 37, 71.3% (2,353 / 3,301) | 2,208 / 13 / 0, 65.9% (2,175 / 3,301) | 1,547 / 9 / 8, 46.2% (1,526 / 3,301) |
-| BEVPlace++ | same | 54,866 | 48,057 | 42,829 / 2,304 / 0, 88.2% (42,400 / 48,057) | 38,500 / 2,750 / 157, 79.8% (38,367 / 48,057) | 38,233 / 2,622 / 0, 79.3% (38,100 / 48,057) | 35,133 / 2,457 / 0, 72.9% (35,039 / 48,057) |
-| EgoNN | opposite | 18,798 | 3,301 | 7,737 / 10 / 0, 99.5% (3,283 / 3,301) | 2,632 / 7 / 635, 74.7% (2,465 / 3,301) | 2,309 / 5 / 0, 68.9% (2,276 / 3,301) | 0 / 0 / 0, 0.0% (0 / 3,301) |
-| EgoNN | same | 54,866 | 48,057 | 42,829 / 2,304 / 0, 88.2% (42,400 / 48,057) | 43,591 / 2,588 / 981, 90.5% (43,482 / 48,057) | 36,301 / 2,416 / 0, 75.3% (36,204 / 48,057) | 5 / 0 / 0, 0.0% (5 / 48,057) |
-| Scan Context | opposite | 18,798 | 3,301 | 7,737 / 10 / 0, 99.5% (3,283 / 3,301) | 1,237 / 177 / 663, 37.5% (1,237 / 3,301) | 1,032 / 54 / 0, 31.3% (1,032 / 3,301) | 1,129 / 91 / 584, 34.2% (1,129 / 3,301) |
-| Scan Context | same | 54,866 | 48,057 | 42,829 / 2,304 / 0, 88.2% (42,400 / 48,057) | 31,023 / 4,436 / 826, 64.6% (31,023 / 48,057) | 27,960 / 3,545 / 0, 58.2% (27,960 / 48,057) | 30,539 / 4,028 / 515, 63.5% (30,539 / 48,057) |
+| BEVPlace++ | opposite | 18,821 | 3,324 | 7,760 / 10 / 0, 99.5% (3,306 / 3,324) | 2,531 / 20 / 37, 71.5% (2,375 / 3,324) | 2,230 / 14 / 0, 66.1% (2,197 / 3,324) | 1,569 / 10 / 8, 46.6% (1,548 / 3,324) |
+| BEVPlace++ | same | 58,063 | 51,243 | 45,580 / 2,743 / 0, 88.1% (45,140 / 51,243) | 41,070 / 3,157 / 157, 79.9% (40,927 / 51,243) | 40,819 / 3,041 / 0, 79.4% (40,676 / 51,243) | 37,594 / 2,814 / 0, 73.2% (37,492 / 51,243) |
+| EgoNN | opposite | 18,821 | 3,324 | 7,760 / 10 / 0, 99.5% (3,306 / 3,324) | 2,653 / 8 / 635, 74.8% (2,486 / 3,324) | 2,330 / 6 / 0, 69.1% (2,297 / 3,324) | 0 / 0 / 0, 0.0% (0 / 3,324) |
+| EgoNN | same | 58,063 | 51,243 | 45,580 / 2,743 / 0, 88.1% (45,140 / 51,243) | 46,290 / 3,021 / 981, 90.1% (46,170 / 51,243) | 38,995 / 2,843 / 0, 75.9% (38,887 / 51,243) | 5 / 0 / 0, 0.0% (5 / 51,243) |
+| Scan Context | opposite | 18,821 | 3,324 | 7,760 / 10 / 0, 99.5% (3,306 / 3,324) | 1,251 / 185 / 663, 37.6% (1,251 / 3,324) | 1,046 / 62 / 0, 31.5% (1,046 / 3,324) | 1,143 / 98 / 584, 34.4% (1,143 / 3,324) |
+| Scan Context | same | 58,063 | 51,243 | 45,580 / 2,743 / 0, 88.1% (45,140 / 51,243) | 33,154 / 5,102 / 826, 64.7% (33,154 / 51,243) | 30,092 / 4,220 / 0, 58.7% (30,092 / 51,243) | 32,659 / 4,625 / 515, 63.7% (32,659 / 51,243) |
 <!-- /T -->
 
 ## 4. Per route and direction (recall (found positives / positives) / wrong; ours with A odometry)
@@ -154,12 +154,12 @@ The same with ours_ufa3 (A odometry, three tests):
 | Glen Shields, other (29 drives) | same | BEVPlace++ | 23,036 | 17,284 | 99.5% (17,203 / 17,284) / 3 | 88.9% (15,369 / 17,284) / 0 | 88.9% (15,369 / 17,284) / 0 | 77.3% (13,367 / 17,284) / 0 |
 | Glen Shields, other (29 drives) | same | EgoNN | 23,036 | 17,284 | 99.5% (17,203 / 17,284) / 3 | 97.3% (16,825 / 17,284) / 1 | 96.7% (16,709 / 17,284) / 0 | 0.0% (0 / 17,284) / 0 |
 | Glen Shields, other (29 drives) | same | Scan Context | 23,036 | 17,284 | 99.5% (17,203 / 17,284) / 3 | 74.0% (12,794 / 17,284) / 59 | 72.6% (12,555 / 17,284) / 0 | 73.5% (12,700 / 17,284) / 6 |
-| Loop of 2025-08-06 | opposite | BEVPlace++ | 25 | 25 | 84.0% (21 / 25) / 0 | 80.0% (20 / 25) / 0 | 80.0% (20 / 25) / 0 | 80.0% (20 / 25) / 0 |
-| Loop of 2025-08-06 | opposite | EgoNN | 25 | 25 | 84.0% (21 / 25) / 0 | 76.0% (19 / 25) / 0 | 76.0% (19 / 25) / 0 | 0.0% (0 / 25) / 0 |
-| Loop of 2025-08-06 | opposite | Scan Context | 25 | 25 | 84.0% (21 / 25) / 0 | 40.0% (10 / 25) / 0 | 40.0% (10 / 25) / 0 | 36.0% (9 / 25) / 0 |
-| Loop of 2025-08-06 | same | BEVPlace++ | 6,313 | 6,240 | 88.8% (5,544 / 6,240) / 0 | 84.8% (5,291 / 6,240) / 0 | 85.6% (5,342 / 6,240) / 0 | 81.6% (5,091 / 6,240) / 0 |
-| Loop of 2025-08-06 | same | EgoNN | 6,313 | 6,240 | 88.8% (5,544 / 6,240) / 0 | 87.8% (5,480 / 6,240) / 1 | 87.7% (5,475 / 6,240) / 0 | 0.0% (0 / 6,240) / 0 |
-| Loop of 2025-08-06 | same | Scan Context | 6,313 | 6,240 | 88.8% (5,544 / 6,240) / 0 | 68.1% (4,249 / 6,240) / 0 | 68.1% (4,251 / 6,240) / 0 | 67.7% (4,226 / 6,240) / 0 |
+| Loop of 2025-08-06 | opposite | BEVPlace++ | 48 | 48 | 91.7% (44 / 48) / 0 | 87.5% (42 / 48) / 0 | 87.5% (42 / 48) / 0 | 87.5% (42 / 48) / 0 |
+| Loop of 2025-08-06 | opposite | EgoNN | 48 | 48 | 91.7% (44 / 48) / 0 | 83.3% (40 / 48) / 0 | 83.3% (40 / 48) / 0 | 0.0% (0 / 48) / 0 |
+| Loop of 2025-08-06 | opposite | Scan Context | 48 | 48 | 91.7% (44 / 48) / 0 | 50.0% (24 / 48) / 0 | 50.0% (24 / 48) / 0 | 47.9% (23 / 48) / 0 |
+| Loop of 2025-08-06 | same | BEVPlace++ | 9,510 | 9,426 | 87.9% (8,284 / 9,426) / 0 | 83.3% (7,851 / 9,426) / 0 | 84.0% (7,918 / 9,426) / 0 | 80.0% (7,544 / 9,426) / 0 |
+| Loop of 2025-08-06 | same | EgoNN | 9,510 | 9,426 | 87.9% (8,284 / 9,426) / 0 | 86.7% (8,168 / 9,426) / 1 | 86.5% (8,158 / 9,426) / 0 | 0.0% (0 / 9,426) / 0 |
+| Loop of 2025-08-06 | same | Scan Context | 9,510 | 9,426 | 87.9% (8,284 / 9,426) / 0 | 67.7% (6,380 / 9,426) / 0 | 67.7% (6,383 / 9,426) / 0 | 67.3% (6,346 / 9,426) / 0 |
 | Loop of 2024-12-04 | opposite | BEVPlace++ | 1 | 1 | 100.0% (1 / 1) / 0 | 100.0% (1 / 1) / 0 | 100.0% (1 / 1) / 0 | 100.0% (1 / 1) / 0 |
 | Loop of 2024-12-04 | opposite | EgoNN | 1 | 1 | 100.0% (1 / 1) / 0 | 100.0% (1 / 1) / 0 | 0.0% (0 / 1) / 0 | 0.0% (0 / 1) / 0 |
 | Loop of 2024-12-04 | opposite | Scan Context | 1 | 1 | 100.0% (1 / 1) / 0 | 0.0% (0 / 1) / 0 | 0.0% (0 / 1) / 0 | 0.0% (0 / 1) / 0 |
@@ -253,12 +253,12 @@ A baseline is ahead:
   (the concrete-barrier block where ours gives no answer, as in the single-scan rows).
 - **Loop of 2025-07-18, same** (11,188 positives): BEVPlace++ 84.5% (9,454 / 11,188) / 0 (A and B) and EgoNN 84.3%
   (9,434 / 11,188) / 0 (B) against ours 83.5% (9,347 / 11,188) / 0 (EgoNN A 84.4% (9,443 / 11,188) / 2). Ours has
-  2,268 near answers on the two summer loops (762 + 1,506) (truth-height effect between drives, boreas_rt.md); the
+  2,707 near answers on the two summer loops (1,201 + 1,506) (truth-height effect between drives, boreas_rt.md); the
   baselines take the height from the map keyframe.
 - **Glen Shields more than 200 m from the map route, same direction** (5,938 queries): BEVPlace++ 0 wrong in every
   row, EgoNN 1 (A), 0 (B, C), against ours 5 wrong with two tests (ours_ufa). With three tests (ours_ufa3) ours has
   0 wrong there: a tie with BEVPlace++ and with EgoNN B and C.
-- **Overall recall, same direction**: EgoNN A 90.5% (43,482 / 48,057) against ours 88.2% (42,401 / 48,057), but with
+- **Overall recall, same direction**: EgoNN A 90.1% (46,170 / 51,243) against ours 88.1% (45,141 / 51,243), but with
   981 wrong answers against 5.
 
 Tie:
@@ -278,11 +278,11 @@ Ours is ahead:
   ours_ufa3), against EgoNN 97.3% (16,825 / 17,284) / 1 (A) and 96.7% (16,709 / 17,284) / 0 (B), BEVPlace++ 88.9%
   (15,369 / 17,284) / 0. Loop of 2024-12-04 (7,626 positives): ours 67.4% (5,141 / 7,626) / 0 against EgoNN 86.6%
   (6,606 / 7,626) / 784 (A) or 6.8% (521 / 7,626) / 0 (B), BEVPlace++ 45.2% (3,445 / 7,626) / 39 (A) or 41.3%
-  (3,153 / 7,626) / 0 (B). Loop of 2025-08-06 (6,240 positives): ours 88.8% (5,544 / 6,240) / 0 against at most
-  87.8% (5,480 / 6,240) / 1 (EgoNN A).
+  (3,153 / 7,626) / 0 (B). Loop of 2025-08-06 (9,426 positives): ours 87.9% (8,284 / 9,426) / 0 against at most
+  86.7% (8,168 / 9,426) / 1 (EgoNN A).
 - **Far from the map drive**: at 15-30 m and 30-50 m (opposite direction) ours finds 1,581 and 1,743; the baselines
   find 0-61 and 0-9 there, row A with 551 (EgoNN) and 570 (Scan Context) wrong at 15-30 m.
-- **One threshold for all routes**: ours 5 wrong in 73,664 queries; row A of each baseline has 194 (BEVPlace++),
+- **One threshold for all routes**: ours 5 wrong in 76,884 queries; row A of each baseline has 194 (BEVPlace++),
   1,616 (EgoNN) and 1,489 (Scan Context) wrong; row B has 0 by construction but needs the truth of each route.
 
 ## 8. Joined against single scans, per baseline
@@ -294,12 +294,12 @@ queries, for each side. found / wrong.
 <!-- T:single_all -->
 | Direction | Method | Queries | Single A | Joined A | Single B | Joined B |
 |---|---|---|---|---|---|---|
-| opposite | BEVPlace++ | 18,798 | 2,775 / 176 | 2,509 / 37 | 2,250 / 0 | 2,208 / 0 |
-| opposite | EgoNN | 18,798 | 3,286 / 618 | 2,632 / 635 | 2,469 / 0 | 2,309 / 0 |
-| opposite | Scan Context | 18,798 | 1,656 / 722 | 1,237 / 663 | 1,624 / 0 | 1,032 / 0 |
-| same | BEVPlace++ | 54,866 | 36,560 / 1,318 | 38,500 / 157 | 34,695 / 0 | 38,233 / 0 |
-| same | EgoNN | 54,866 | 43,690 / 1,351 | 43,591 / 981 | 36,013 / 0 | 36,301 / 0 |
-| same | Scan Context | 54,866 | 32,506 / 1,836 | 31,023 / 826 | 24,599 / 0 | 27,960 / 0 |
+| opposite | BEVPlace++ | 18,821 | 2,798 / 176 | 2,531 / 37 | 2,273 / 0 | 2,230 / 0 |
+| opposite | EgoNN | 18,821 | 3,308 / 618 | 2,653 / 635 | 2,491 / 0 | 2,330 / 0 |
+| opposite | Scan Context | 18,821 | 1,677 / 722 | 1,251 / 663 | 1,645 / 0 | 1,046 / 0 |
+| same | BEVPlace++ | 58,063 | 39,100 / 1,318 | 41,070 / 157 | 37,291 / 0 | 40,819 / 0 |
+| same | EgoNN | 58,063 | 46,430 / 1,351 | 46,290 / 981 | 38,754 / 0 | 38,995 / 0 |
+| same | Scan Context | 58,063 | 34,616 / 1,836 | 33,154 / 826 | 26,693 / 0 | 30,092 / 0 |
 <!-- /T -->
 
 Per route (found / wrong, recall (found positives / positives)):
@@ -340,12 +340,12 @@ Per route (found / wrong, recall (found positives / positives)):
 | Loop of 2025-07-18 | same | BEVPlace++ | 11,189 | 11,188 | 9,448 / 0, 84.4% (9,448 / 11,188) | 9,455 / 0, 84.5% (9,454 / 11,188) | 9,449 / 0, 84.5% (9,449 / 11,188) | 9,455 / 0, 84.5% (9,454 / 11,188) |
 | Loop of 2025-07-18 | same | EgoNN | 11,189 | 11,188 | 9,458 / 0, 84.5% (9,458 / 11,188) | 9,443 / 2, 84.4% (9,443 / 11,188) | 9,459 / 0, 84.5% (9,459 / 11,188) | 9,434 / 0, 84.3% (9,434 / 11,188) |
 | Loop of 2025-07-18 | same | Scan Context | 11,189 | 11,188 | 8,453 / 115, 75.6% (8,453 / 11,188) | 8,569 / 30, 76.6% (8,569 / 11,188) | 3,997 / 0, 35.7% (3,997 / 11,188) | 7,718 / 0, 69.0% (7,718 / 11,188) |
-| Loop of 2025-08-06 | opposite | BEVPlace++ | 25 | 25 | 21 / 0, 84.0% (21 / 25) | 20 / 0, 80.0% (20 / 25) | 21 / 0, 84.0% (21 / 25) | 20 / 0, 80.0% (20 / 25) |
-| Loop of 2025-08-06 | opposite | EgoNN | 25 | 25 | 21 / 0, 84.0% (21 / 25) | 19 / 0, 76.0% (19 / 25) | 21 / 0, 84.0% (21 / 25) | 19 / 0, 76.0% (19 / 25) |
-| Loop of 2025-08-06 | opposite | Scan Context | 25 | 25 | 13 / 0, 52.0% (13 / 25) | 10 / 0, 40.0% (10 / 25) | 13 / 0, 52.0% (13 / 25) | 10 / 0, 40.0% (10 / 25) |
-| Loop of 2025-08-06 | same | BEVPlace++ | 6,313 | 6,240 | 5,177 / 0, 82.9% (5,174 / 6,240) | 5,298 / 0, 84.8% (5,291 / 6,240) | 5,314 / 0, 85.1% (5,310 / 6,240) | 5,349 / 0, 85.6% (5,342 / 6,240) |
-| Loop of 2025-08-06 | same | EgoNN | 6,313 | 6,240 | 5,559 / 0, 89.0% (5,552 / 6,240) | 5,486 / 1, 87.8% (5,480 / 6,240) | 5,559 / 0, 89.0% (5,552 / 6,240) | 5,481 / 0, 87.7% (5,475 / 6,240) |
-| Loop of 2025-08-06 | same | Scan Context | 6,313 | 6,240 | 4,198 / 4, 67.3% (4,198 / 6,240) | 4,249 / 0, 68.1% (4,249 / 6,240) | 4,160 / 0, 66.7% (4,160 / 6,240) | 4,251 / 0, 68.1% (4,251 / 6,240) |
+| Loop of 2025-08-06 | opposite | BEVPlace++ | 48 | 48 | 44 / 0, 91.7% (44 / 48) | 42 / 0, 87.5% (42 / 48) | 44 / 0, 91.7% (44 / 48) | 42 / 0, 87.5% (42 / 48) |
+| Loop of 2025-08-06 | opposite | EgoNN | 48 | 48 | 43 / 0, 89.6% (43 / 48) | 40 / 0, 83.3% (40 / 48) | 43 / 0, 89.6% (43 / 48) | 40 / 0, 83.3% (40 / 48) |
+| Loop of 2025-08-06 | opposite | Scan Context | 48 | 48 | 34 / 0, 70.8% (34 / 48) | 24 / 0, 50.0% (24 / 48) | 34 / 0, 70.8% (34 / 48) | 24 / 0, 50.0% (24 / 48) |
+| Loop of 2025-08-06 | same | BEVPlace++ | 9,510 | 9,426 | 7,717 / 0, 81.7% (7,703 / 9,426) | 7,868 / 0, 83.3% (7,851 / 9,426) | 7,910 / 0, 83.8% (7,895 / 9,426) | 7,935 / 0, 84.0% (7,918 / 9,426) |
+| Loop of 2025-08-06 | same | EgoNN | 9,510 | 9,426 | 8,299 / 0, 87.9% (8,281 / 9,426) | 8,185 / 1, 86.7% (8,168 / 9,426) | 8,300 / 0, 87.9% (8,282 / 9,426) | 8,175 / 0, 86.5% (8,158 / 9,426) |
+| Loop of 2025-08-06 | same | Scan Context | 9,510 | 9,426 | 6,308 / 4, 66.9% (6,308 / 9,426) | 6,380 / 0, 67.7% (6,380 / 9,426) | 6,254 / 0, 66.3% (6,254 / 9,426) | 6,383 / 0, 67.7% (6,383 / 9,426) |
 | Short road | opposite | BEVPlace++ | 1,545 | 253 | 387 / 25, 91.7% (232 / 253) | 229 / 1, 56.5% (143 / 253) | 320 / 0, 83.0% (210 / 253) | 93 / 0, 26.1% (66 / 253) |
 | Short road | opposite | EgoNN | 1,545 | 253 | 341 / 553, 62.1% (157 / 253) | 117 / 553, 25.7% (65 / 253) | 0 / 0, 0.0% (0 / 253) | 0 / 0, 0.0% (0 / 253) |
 | Short road | opposite | Scan Context | 1,545 | 253 | 4 / 611, 1.6% (4 / 253) | 0 / 580, 0.0% (0 / 253) | 0 / 0, 0.0% (0 / 253) | 0 / 0, 0.0% (0 / 253) |
@@ -359,20 +359,20 @@ moves their recall by 33.3 or 7.1 points. Their percentages carry no weight; rea
 
 Does joining help a baseline on the Road Trip?
 
-- **BEVPlace++: yes in the same direction**: more found (row A 36,560 to 38,500; oracle 34,695 to 38,233) and far
-  fewer wrong answers at row A (1,318 to 157). Opposite direction: slightly fewer found (2,775 to 2,509 at A), fewer
+- **BEVPlace++: yes in the same direction**: more found (row A 39,100 to 41,070; oracle 37,291 to 40,819) and far
+  fewer wrong answers at row A (1,318 to 157). Opposite direction: slightly fewer found (2,798 to 2,531 at A), fewer
   wrong (176 to 37).
-- **EgoNN: hardly**: same direction found equal (43,690 to 43,591 at A; oracle 36,013 to 36,301), wrong 1,351 to 981;
-  opposite direction fewer found (3,286 to 2,632). Its development threshold falls from 20 to 14 inliers.
-- **Scan Context: mixed**: fewer found at A (32,506 to 31,023) with half the wrong answers (1,836 to 826); oracle
-  found up in the same direction (24,599 to 27,960), down in the opposite direction (1,624 to 1,032).
+- **EgoNN: hardly**: same direction found equal (46,430 to 46,290 at A; oracle 38,754 to 38,995), wrong 1,351 to 981;
+  opposite direction fewer found (3,308 to 2,653). Its development threshold falls from 20 to 14 inliers.
+- **Scan Context: mixed**: fewer found at A (34,616 to 33,154) with half the wrong answers (1,836 to 826); oracle
+  found up in the same direction (26,693 to 30,092), down in the opposite direction (1,645 to 1,046).
 - On the six car sets joining hurt EgoNN strongly and BEVPlace++ on KITTI (baselines_same_and_mapthreshold.md); on the
   Road Trip the effect on EgoNN is small and BEVPlace++ gains.
 
 ## 9. Limits
 
 - Routes not run: farm loop, freeway drive 2025-08-13-11-52 (the only same-direction freeway drive), two farm-control
-  drives (lab NAS too slow); two drives of loop 2025-08-06 pending (no A odometry). Section 2.
+  drives (lab NAS too slow). Section 2.
 - Row A is tuned on 4 of 33 Glen Shields drives; that line is in-sample for row A. Row B uses the truth of each route.
 - Ours is not run here. Our A-odometry rows come from agent A2 (`data/work/demos/final_f/rt_acc/`); they have no
   farm-control drive.
@@ -398,3 +398,9 @@ Does joining help a baseline on the Road Trip?
 - Deviations from the brief: map and query jobs split into parts (map parts of 2,500 keyframes, query chunks of 1,500;
   200 for NAS drives) to keep GPU-lock holds short; three BEVPlace++ map parts were killed at the 4 GB job limit and
   built again at 8 GB.
+- 2026-12-26 (drives 2025-08-06-11-32 and -12-20, `chain_l0806.sh`): the BEVPlace++ and EgoNN map files of the cache
+  had been removed on 2026-12-25 15:02 (markers left); the two maps of loop 2025-08-06 were built again from the map
+  drive (3,523 keyframes, 1.59 GB and 0.48 GB, as before). Check: chunk 0 of drive 2025-08-06-10-48 (799 queries) run
+  again against the rebuilt maps: BEVPlace++ and Scan Context equal the stored rows (score, candidates, pose); EgoNN
+  equal candidates, 5 of 799 inlier counts differ by 1-4 (RANSAC), pose within 0.18 m, all 5 on the same side of every
+  threshold. The new rows add no wrong answer; the oracle value of BEVPlace++ on this route rises from 17 to 32.
