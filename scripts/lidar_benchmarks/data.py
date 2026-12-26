@@ -269,6 +269,20 @@ class Helipr:
                    ('amb', '<u2')])
     MAX_DT_NS = 50_000_000
     FOREIGN = {'DCC02': 'mulran'}
+    ORIENT_DIR = REPO / 'docs' / 'proof' / 'heldout_orient'
+
+    def __init__(self, orient: bool | None = None):
+        """``orient`` (default OFF; or ``HELIPR_ORIENT=1``): right-multiply every truth rotation by the rotation C of
+        that sequence (``ORIENT_DIR/<seq>.json``, written by scripts/proof/heldout_orient.py estimate;
+        docs/proof/heldout_orient.md). Off: the truth exactly as stored."""
+        self.orient = os.environ.get('HELIPR_ORIENT', '0') == '1' if orient is None else bool(orient)
+
+    def orient_C(self, s: str) -> np.ndarray:
+        import json
+        f = self.ORIENT_DIR / f'{s}.json'
+        if not f.exists():
+            raise FileNotFoundError(f'HELIPR_ORIENT is on but {f} does not exist')
+        return np.asarray(json.loads(f.read_text())['C'], np.float64)
 
     def control_map(self, s: str):
         return ('mulran', 'DCC01')         # protocol section 3: every 10th Town02 query against the MulRan DCC01 map
@@ -354,7 +368,14 @@ class Helipr:
 
     def poses(self, s: str) -> np.ndarray:
         o = self._other(s)
-        return o.poses(s) if o else self.frames(s)['T']
+        if o:
+            return o.poses(s)
+        T = self.frames(s)['T']
+        if not self.orient:
+            return T
+        T = T.copy()
+        T[:, :3, :3] = T[:, :3, :3] @ self.orient_C(s)
+        return T
 
     def times(self, s: str) -> np.ndarray:
         o = self._other(s)

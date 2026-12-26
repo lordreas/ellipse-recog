@@ -1,0 +1,1156 @@
+{
+ "seq": "sample_Roundabout01",
+ "convention": "C = R_b_s; T_w_s = T_w_b @ C; C = Rz(yaw) Ry(pitch) Rx(roll)",
+ "procedure": {
+  "pair_gap": 5,
+  "pair_step": 2,
+  "straight_deg": 1.0,
+  "straight_m": 2.0,
+  "turn_deg": 4.0,
+  "gicp": {
+   "voxel": 0.25,
+   "max_corr": 1.0
+  },
+  "block_s": 10.0,
+  "pair_kept": "converged, |angle A - angle B| < 0.5 deg, |step A - step B| < 0.2 m"
+ },
+ "C": [
+  [
+   0.9974140479884334,
+   0.0006846152715076368,
+   -0.0718661824313533
+  ],
+  [
+   0.0003137644399598508,
+   0.9999036189823497,
+   0.013879996321205495
+  ],
+  [
+   0.07186875835300587,
+   -0.013866652369280669,
+   0.9973177013995425
+  ]
+ ],
+ "C_roll_pitch_yaw_deg": [
+  -0.797,
+  -4.121,
+  0.018
+ ],
+ "C_bootstrap_sd_deg": [
+  8.919,
+  0.17,
+  0.194
+ ],
+ "pairs": {
+  "total": 298,
+  "kept": 298,
+  "straight": 114,
+  "turns": 15
+ },
+ "straight": {
+  "pitch_deg_median": -4.286,
+  "yaw_deg_median": -0.02,
+  "pitch_deg_p10_p90": [
+   -5.617,
+   -3.13
+  ],
+  "yaw_deg_p10_p90": [
+   -0.115,
+   0.19
+  ],
+  "truth_elevation_deg_median": 3.163,
+  "scan_elevation_deg_median": -1.078,
+  "residual_after_C_deg_median": 0.637,
+  "residual_stored_deg_median": 4.286,
+  "heading_pitch": {
+   "bins": [
+    {
+     "bin_deg": [
+      -180,
+      -135
+     ],
+     "n": 14,
+     "median": -3.136
+    },
+    {
+     "bin_deg": [
+      -135,
+      -90
+     ],
+     "n": 0,
+     "median": null
+    },
+    {
+     "bin_deg": [
+      -90,
+      -45
+     ],
+     "n": 0,
+     "median": null
+    },
+    {
+     "bin_deg": [
+      -45,
+      0
+     ],
+     "n": 0,
+     "median": null
+    },
+    {
+     "bin_deg": [
+      0,
+      45
+     ],
+     "n": 0,
+     "median": null
+    },
+    {
+     "bin_deg": [
+      45,
+      90
+     ],
+     "n": 0,
+     "median": null
+    },
+    {
+     "bin_deg": [
+      90,
+      135
+     ],
+     "n": 23,
+     "median": -3.852
+    },
+    {
+     "bin_deg": [
+      135,
+      180
+     ],
+     "n": 77,
+     "median": -4.489
+    }
+   ],
+   "const": 0.748,
+   "sin_amplitude": 5.849,
+   "heading_bins_covered": 3
+  },
+  "heading_yaw": {
+   "bins": [
+    {
+     "bin_deg": [
+      -180,
+      -135
+     ],
+     "n": 14,
+     "median": -0.064
+    },
+    {
+     "bin_deg": [
+      -135,
+      -90
+     ],
+     "n": 0,
+     "median": null
+    },
+    {
+     "bin_deg": [
+      -90,
+      -45
+     ],
+     "n": 0,
+     "median": null
+    },
+    {
+     "bin_deg": [
+      -45,
+      0
+     ],
+     "n": 0,
+     "median": null
+    },
+    {
+     "bin_deg": [
+      0,
+      45
+     ],
+     "n": 0,
+     "median": null
+    },
+    {
+     "bin_deg": [
+      45,
+      90
+     ],
+     "n": 0,
+     "median": null
+    },
+    {
+     "bin_deg": [
+      90,
+      135
+     ],
+     "n": 23,
+     "median": -0.02
+    },
+    {
+     "bin_deg": [
+      135,
+      180
+     ],
+     "n": 77,
+     "median": 0.011
+    }
+   ],
+   "const": 0.053,
+   "sin_amplitude": 0.045,
+   "heading_bins_covered": 3
+  }
+ },
+ "turns": {
+  "roll_deg_median": 4.379,
+  "pitch_deg_median": 2.147,
+  "roll_deg_p10_p90": [
+   -41.107,
+   40.704
+  ],
+  "pitch_deg_p10_p90": [
+   1.085,
+   4.301
+  ],
+  "residual_after_C_deg_median": 18.958,
+  "residual_stored_deg_median": 19.932,
+  "heading_roll": {
+   "bins": [
+    {
+     "bin_deg": [
+      -180,
+      -135
+     ],
+     "n": 0,
+     "median": null
+    },
+    {
+     "bin_deg": [
+      -135,
+      -90
+     ],
+     "n": 0,
+     "median": null
+    },
+    {
+     "bin_deg": [
+      -90,
+      -45
+     ],
+     "n": 0,
+     "median": null
+    },
+    {
+     "bin_deg": [
+      -45,
+      0
+     ],
+     "n": 0,
+     "median": null
+    },
+    {
+     "bin_deg": [
+      0,
+      45
+     ],
+     "n": 0,
+     "median": null
+    },
+    {
+     "bin_deg": [
+      45,
+      90
+     ],
+     "n": 0,
+     "median": null
+    },
+    {
+     "bin_deg": [
+      90,
+      135
+     ],
+     "n": 4,
+     "median": -4.844
+    },
+    {
+     "bin_deg": [
+      135,
+      180
+     ],
+     "n": 11,
+     "median": 9.568
+    }
+   ],
+   "const": 49.29,
+   "sin_amplitude": 49.585,
+   "heading_bins_covered": 2
+  },
+  "heading_pitch": {
+   "bins": [
+    {
+     "bin_deg": [
+      -180,
+      -135
+     ],
+     "n": 0,
+     "median": null
+    },
+    {
+     "bin_deg": [
+      -135,
+      -90
+     ],
+     "n": 0,
+     "median": null
+    },
+    {
+     "bin_deg": [
+      -90,
+      -45
+     ],
+     "n": 0,
+     "median": null
+    },
+    {
+     "bin_deg": [
+      -45,
+      0
+     ],
+     "n": 0,
+     "median": null
+    },
+    {
+     "bin_deg": [
+      0,
+      45
+     ],
+     "n": 0,
+     "median": null
+    },
+    {
+     "bin_deg": [
+      45,
+      90
+     ],
+     "n": 0,
+     "median": null
+    },
+    {
+     "bin_deg": [
+      90,
+      135
+     ],
+     "n": 4,
+     "median": 3.131
+    },
+    {
+     "bin_deg": [
+      135,
+      180
+     ],
+     "n": 11,
+     "median": 1.788
+    }
+   ],
+   "const": 26.913,
+   "sin_amplitude": 24.728,
+   "heading_bins_covered": 2
+  }
+ },
+ "blocks": [
+  {
+   "block": 0,
+   "t_s": [
+    0.0,
+    10.0
+   ],
+   "straight": 40,
+   "turns": 0,
+   "straight_pitch_yaw_deg": [
+    -4.161,
+    0.083
+   ]
+  },
+  {
+   "block": 1,
+   "t_s": [
+    10.0,
+    20.0
+   ],
+   "straight": 18,
+   "turns": 15,
+   "straight_pitch_yaw_deg": [
+    -4.175,
+    -0.024
+   ],
+   "turn_roll_pitch_deg": [
+    4.379,
+    2.147
+   ],
+   "kabsch_roll_pitch_yaw_deg": [
+    -0.795,
+    -3.551,
+    -0.081
+   ]
+  },
+  {
+   "block": 2,
+   "t_s": [
+    20.0,
+    30.0
+   ],
+   "straight": 23,
+   "turns": 0,
+   "straight_pitch_yaw_deg": [
+    -3.852,
+    -0.02
+   ]
+  },
+  {
+   "block": 3,
+   "t_s": [
+    30.0,
+    40.0
+   ],
+   "straight": 18,
+   "turns": 0,
+   "straight_pitch_yaw_deg": [
+    -5.37,
+    -0.115
+   ]
+  },
+  {
+   "block": 4,
+   "t_s": [
+    40.0,
+    50.0
+   ],
+   "straight": 3,
+   "turns": 0,
+   "straight_pitch_yaw_deg": [
+    -4.506,
+    -0.092
+   ]
+  },
+  {
+   "block": 5,
+   "t_s": [
+    50.0,
+    60.0
+   ],
+   "straight": 12,
+   "turns": 0,
+   "straight_pitch_yaw_deg": [
+    -3.115,
+    -0.063
+   ]
+  },
+  {
+   "block": 6,
+   "t_s": [
+    60.0,
+    70.0
+   ],
+   "straight": 0,
+   "turns": 0
+  }
+ ],
+ "ground": {
+  "ground": {
+   "scans": 121,
+   "roll_deg_median": 0.88,
+   "pitch_deg_median": -3.848,
+   "roll_deg_p10_p90": [
+    0.134,
+    1.938
+   ],
+   "pitch_deg_p10_p90": [
+    -4.914,
+    -2.986
+   ],
+   "blocks": [
+    {
+     "block": 0,
+     "n": 20,
+     "median": [
+      0.376,
+      -4.318
+     ]
+    },
+    {
+     "block": 1,
+     "n": 20,
+     "median": [
+      0.782,
+      -3.824
+     ]
+    },
+    {
+     "block": 2,
+     "n": 20,
+     "median": [
+      1.824,
+      -3.306
+     ]
+    },
+    {
+     "block": 3,
+     "n": 21,
+     "median": [
+      1.703,
+      -3.849
+     ]
+    },
+    {
+     "block": 4,
+     "n": 20,
+     "median": [
+      1.337,
+      -4.81
+     ]
+    },
+    {
+     "block": 5,
+     "n": 19,
+     "median": [
+      0.233,
+      -3.395
+     ]
+    },
+    {
+     "block": 6,
+     "n": 1,
+     "median": [
+      -0.088,
+      -2.622
+     ]
+    }
+   ],
+   "heading_roll": {
+    "bins": [
+     {
+      "bin_deg": [
+       -180,
+       -135
+      ],
+      "n": 26,
+      "median": 0.278
+     },
+     {
+      "bin_deg": [
+       -135,
+       -90
+      ],
+      "n": 0,
+      "median": null
+     },
+     {
+      "bin_deg": [
+       -90,
+       -45
+      ],
+      "n": 0,
+      "median": null
+     },
+     {
+      "bin_deg": [
+       -45,
+       0
+      ],
+      "n": 0,
+      "median": null
+     },
+     {
+      "bin_deg": [
+       0,
+       45
+      ],
+      "n": 0,
+      "median": null
+     },
+     {
+      "bin_deg": [
+       45,
+       90
+      ],
+      "n": 0,
+      "median": null
+     },
+     {
+      "bin_deg": [
+       90,
+       135
+      ],
+      "n": 26,
+      "median": 1.869
+     },
+     {
+      "bin_deg": [
+       135,
+       180
+      ],
+      "n": 69,
+      "median": 0.881
+     }
+    ],
+    "const": 0.046,
+    "sin_amplitude": 1.465,
+    "heading_bins_covered": 3
+   },
+   "heading_pitch": {
+    "bins": [
+     {
+      "bin_deg": [
+       -180,
+       -135
+      ],
+      "n": 26,
+      "median": -3.52
+     },
+     {
+      "bin_deg": [
+       -135,
+       -90
+      ],
+      "n": 0,
+      "median": null
+     },
+     {
+      "bin_deg": [
+       -90,
+       -45
+      ],
+      "n": 0,
+      "median": null
+     },
+     {
+      "bin_deg": [
+       -45,
+       0
+      ],
+      "n": 0,
+      "median": null
+     },
+     {
+      "bin_deg": [
+       0,
+       45
+      ],
+      "n": 0,
+      "median": null
+     },
+     {
+      "bin_deg": [
+       45,
+       90
+      ],
+      "n": 0,
+      "median": null
+     },
+     {
+      "bin_deg": [
+       90,
+       135
+      ],
+      "n": 26,
+      "median": -3.329
+     },
+     {
+      "bin_deg": [
+       135,
+       180
+      ],
+      "n": 69,
+      "median": -4.23
+     }
+    ],
+    "const": -0.945,
+    "sin_amplitude": 3.343,
+    "heading_bins_covered": 3
+   }
+  },
+  "ground_grade": {
+   "scans": 121,
+   "roll_deg_median": 0.875,
+   "pitch_deg_median": -4.035,
+   "roll_deg_p10_p90": [
+    0.12,
+    1.949
+   ],
+   "pitch_deg_p10_p90": [
+    -5.886,
+    -2.95
+   ],
+   "blocks": [
+    {
+     "block": 0,
+     "n": 20,
+     "median": [
+      0.372,
+      -4.305
+     ]
+    },
+    {
+     "block": 1,
+     "n": 20,
+     "median": [
+      0.787,
+      -4.159
+     ]
+    },
+    {
+     "block": 2,
+     "n": 20,
+     "median": [
+      1.839,
+      -3.663
+     ]
+    },
+    {
+     "block": 3,
+     "n": 21,
+     "median": [
+      1.709,
+      -4.282
+     ]
+    },
+    {
+     "block": 4,
+     "n": 20,
+     "median": [
+      1.361,
+      -5.6
+     ]
+    },
+    {
+     "block": 5,
+     "n": 19,
+     "median": [
+      0.221,
+      -2.95
+     ]
+    },
+    {
+     "block": 6,
+     "n": 1,
+     "median": [
+      -0.074,
+      -1.896
+     ]
+    }
+   ],
+   "heading_roll": {
+    "bins": [
+     {
+      "bin_deg": [
+       -180,
+       -135
+      ],
+      "n": 26,
+      "median": 0.269
+     },
+     {
+      "bin_deg": [
+       -135,
+       -90
+      ],
+      "n": 0,
+      "median": null
+     },
+     {
+      "bin_deg": [
+       -90,
+       -45
+      ],
+      "n": 0,
+      "median": null
+     },
+     {
+      "bin_deg": [
+       -45,
+       0
+      ],
+      "n": 0,
+      "median": null
+     },
+     {
+      "bin_deg": [
+       0,
+       45
+      ],
+      "n": 0,
+      "median": null
+     },
+     {
+      "bin_deg": [
+       45,
+       90
+      ],
+      "n": 0,
+      "median": null
+     },
+     {
+      "bin_deg": [
+       90,
+       135
+      ],
+      "n": 26,
+      "median": 1.881
+     },
+     {
+      "bin_deg": [
+       135,
+       180
+      ],
+      "n": 69,
+      "median": 0.884
+     }
+    ],
+    "const": 0.028,
+    "sin_amplitude": 1.492,
+    "heading_bins_covered": 3
+   },
+   "heading_pitch": {
+    "bins": [
+     {
+      "bin_deg": [
+       -180,
+       -135
+      ],
+      "n": 26,
+      "median": -3.051
+     },
+     {
+      "bin_deg": [
+       -135,
+       -90
+      ],
+      "n": 0,
+      "median": null
+     },
+     {
+      "bin_deg": [
+       -90,
+       -45
+      ],
+      "n": 0,
+      "median": null
+     },
+     {
+      "bin_deg": [
+       -45,
+       0
+      ],
+      "n": 0,
+      "median": null
+     },
+     {
+      "bin_deg": [
+       0,
+       45
+      ],
+      "n": 0,
+      "median": null
+     },
+     {
+      "bin_deg": [
+       45,
+       90
+      ],
+      "n": 0,
+      "median": null
+     },
+     {
+      "bin_deg": [
+       90,
+       135
+      ],
+      "n": 26,
+      "median": -3.663
+     },
+     {
+      "bin_deg": [
+       135,
+       180
+      ],
+      "n": 69,
+      "median": -4.486
+     }
+    ],
+    "const": 0.657,
+    "sin_amplitude": 5.52,
+    "heading_bins_covered": 3
+   }
+  },
+  "ground_residual_after_C_deg_median": 1.762,
+  "ground_residual_stored_deg_median": 4.017
+ },
+ "lever_arm": {
+  "t_b_s_m": [
+   -0.256,
+   -0.085,
+   0.145
+  ],
+  "observable": "x, y (rotations are about z)",
+  "turn_pairs": 15,
+  "translation_misfit_m_median_before_after": [
+   0.083,
+   0.0986
+  ]
+ },
+ "heading_range_deg": [
+  -179.8,
+  180.0
+ ],
+ "calibration": {
+  "imu_ouster": {
+   "roll_pitch_yaw_deg": [
+    0.75,
+    -0.461,
+    -1.287
+   ],
+   "angle_to_C_deg": 4.162,
+   "angle_to_C_without_yaw_deg": 3.973
+  },
+  "imu_ouster_inverse": {
+   "roll_pitch_yaw_deg": [
+    -0.74,
+    0.478,
+    1.28
+   ],
+   "angle_to_C_deg": 4.77,
+   "angle_to_C_without_yaw_deg": 4.6
+  },
+  "ins_imu": {
+   "roll_pitch_yaw_deg": [
+    0.41,
+    1.084,
+    -89.369
+   ],
+   "angle_to_C_deg": 89.48,
+   "angle_to_C_without_yaw_deg": 5.343
+  },
+  "ins_imu_inverse": {
+   "roll_pitch_yaw_deg": [
+    -1.089,
+    0.398,
+    89.369
+   ],
+   "angle_to_C_deg": 89.432,
+   "angle_to_C_without_yaw_deg": 4.529
+  },
+  "ins_imu@imu_ouster": {
+   "roll_pitch_yaw_deg": [
+    1.136,
+    0.632,
+    -90.658
+   ],
+   "angle_to_C_deg": 90.731,
+   "angle_to_C_without_yaw_deg": 5.131
+  },
+  "imu_ouster@ins_imu": {
+   "roll_pitch_yaw_deg": [
+    0.88,
+    1.829,
+    -90.64
+   ],
+   "angle_to_C_deg": 90.789,
+   "angle_to_C_without_yaw_deg": 6.182
+  },
+  "ins_imu@imu_ouster_inverse": {
+   "roll_pitch_yaw_deg": [
+    -0.305,
+    1.553,
+    -88.084
+   ],
+   "angle_to_C_deg": 88.238,
+   "angle_to_C_without_yaw_deg": 5.695
+  },
+  "imu_ouster_inverse@ins_imu": {
+   "roll_pitch_yaw_deg": [
+    -0.076,
+    0.35,
+    -88.091
+   ],
+   "angle_to_C_deg": 88.178,
+   "angle_to_C_without_yaw_deg": 4.529
+  },
+  "ins_imu_inverse@imu_ouster": {
+   "roll_pitch_yaw_deg": [
+    -0.347,
+    -0.088,
+    88.091
+   ],
+   "angle_to_C_deg": 88.164,
+   "angle_to_C_without_yaw_deg": 4.059
+  },
+  "imu_ouster@ins_imu_inverse": {
+   "roll_pitch_yaw_deg": [
+    -1.542,
+    -0.357,
+    88.085
+   ],
+   "angle_to_C_deg": 88.104,
+   "angle_to_C_without_yaw_deg": 3.838
+  },
+  "ins_imu_inverse@imu_ouster_inverse": {
+   "roll_pitch_yaw_deg": [
+    -1.819,
+    0.901,
+    90.64
+   ],
+   "angle_to_C_deg": 90.706,
+   "angle_to_C_without_yaw_deg": 5.125
+  },
+  "imu_ouster_inverse@ins_imu_inverse": {
+   "roll_pitch_yaw_deg": [
+    -0.619,
+    1.143,
+    90.659
+   ],
+   "angle_to_C_deg": 90.765,
+   "angle_to_C_without_yaw_deg": 5.267
+  }
+ },
+ "calibration_translations": {
+  "imu_ouster_t": [
+   -0.41696532,
+   -0.00301141,
+   0.2996
+  ],
+  "ins_imu_t": [
+   -0.16356634,
+   -0.01555832,
+   0.00612493
+  ]
+ },
+ "ins": {
+  "truth_roll": {
+   "corr_with_ins_roll": 0.774,
+   "corr_with_ins_pitch": -0.322,
+   "minus_ins_roll_median": -0.551,
+   "minus_ins_pitch_median": -2.487,
+   "plus_ins_pitch_median": 0.473,
+   "plus_ins_roll_median": -1.771,
+   "fit_on_ins_pitch_slope_offset": [
+    -0.472,
+    -0.269
+   ],
+   "fit_on_ins_roll_slope_offset": [
+    0.931,
+    -0.692
+   ]
+  },
+  "truth_pitch": {
+   "corr_with_ins_roll": 0.052,
+   "corr_with_ins_pitch": 0.804,
+   "minus_ins_roll_median": 3.19,
+   "minus_ins_pitch_median": 1.457,
+   "plus_ins_pitch_median": 4.319,
+   "plus_ins_roll_median": 2.538,
+   "fit_on_ins_pitch_slope_offset": [
+    0.805,
+    1.548
+   ],
+   "fit_on_ins_roll_slope_offset": [
+    0.043,
+    2.845
+   ]
+  },
+  "ins_roll_pitch_median": [
+   -0.831,
+   1.566
+  ],
+  "truth_roll_pitch_median": [
+   -0.93,
+   2.789
+  ],
+  "truth_yaw_minus_ins_enu_yaw_median_deg": -1.939
+ },
+ "rate_slopes": {
+  "stored": {
+   "slope_xyz": [
+    0.941,
+    -0.983,
+    1.001
+   ],
+   "corr_xyz": [
+    0.895,
+    -0.95,
+    1.0
+   ],
+   "pairs": 298
+  },
+  "pitch_negated": {
+   "slope_xyz": [
+    1.039,
+    0.978,
+    1.001
+   ],
+   "corr_xyz": [
+    0.921,
+    0.943,
+    1.0
+   ],
+   "pairs": 298
+  }
+ },
+ "pitch_negated_model": {
+  "note": "truth rotation R = Rz(yaw) Ry(pitch) Rx(roll) replaced by Rz(yaw) Ry(-pitch) Rx(roll), then a constant C_flip on the right; NOT the option in data.py",
+  "C": [
+   [
+    0.9995928687424097,
+    0.0006814954728937422,
+    0.028524240975694545
+   ],
+   [
+    0.0001746121104641641,
+    0.9995498808119576,
+    -0.03000008799007212
+   ],
+   [
+    -0.02853184659165868,
+    0.029992854694437385,
+    0.9991428138145959
+   ]
+  ],
+  "C_roll_pitch_yaw_deg": [
+   1.719,
+   1.635,
+   0.01
+  ],
+  "C_bootstrap_sd_deg": [
+   1.214,
+   0.056,
+   0.028
+  ],
+  "straight_pitch_deg_median_sd_p10_p90": [
+   1.711,
+   0.452,
+   0.669,
+   1.869
+  ],
+  "turn_roll_deg_median_p10_p90": [
+   -1.765,
+   -7.734,
+   2.865
+  ],
+  "residual_after_C_deg_median": {
+   "straight": 0.215,
+   "turns": 3.756
+  },
+  "lever_arm_m": [
+   -0.022,
+   -0.053,
+   0.062
+  ],
+  "lever_misfit_m_median_before_after": [
+   0.0572,
+   0.0521
+  ]
+ }
+}
