@@ -7,8 +7,11 @@ two-test design ([fp_audit.md](../fp_audit.md) section 2) from the found answers
 changes the method, a threshold or a result row. The ground truth is read only for the stored labels and the choice
 of the sample.
 
-Code: `scripts/proof/dense_check.py` (`run --part car`, `run --part rt`, `table`). Work files (not in git):
-`/media/leonard/T9/ellipse-recog/dense_check/` (`car.jsonl`, `rt.jsonl`, `summary.json`).
+Code: `scripts/proof/dense_check.py` (`run --part car`, `run --part rt`, `table`; second run of 2026-12-26:
+`window`, `heldout`, `odo`, `hard`, `table2`, chained by `scripts/proof/dense_check2.sh`). Work files (not in git):
+`/media/leonard/T9/ellipse-recog/dense_check/` (`car.jsonl`, `rt.jsonl`, `summary.json`; second run:
+`window_{car,rt}.jsonl`, `held_{car,rt}.jsonl`, `held_false_odo.jsonl`, `held_false_hard.jsonl`, `summary2.json`,
+`table2.txt`).
 
 ## 1. Terms
 
@@ -24,7 +27,7 @@ Code: `scripts/proof/dense_check.py` (`run --part car`, `run --part rt`, `table`
 - **fit_reg, shift.** Fitness after GICP (small_gicp, 3-stage schedule of `truth_check.py`: 1.0 / 0.5 / 0.25 m voxels)
   started at the answered pose, and the distance (m, deg) that the registration moves the pose. Reported apart.
 - **Accumulated rows** (`ours_ufa`): the query cloud is the current scan only, not the 60 m window (the answered pose
-  is the pose of the current scan).
+  is the pose of the current scan). Section 8 scores the same answers with the whole window.
 - **Threshold A.** 1 % value of the fitness of all 1,200 found answers of the sample.
 - **Threshold B.** 1 % value of the fitness of the 1,123 found answers that have a map keyframe within 15 m of the
   answered position. This distance is known without the truth. Answers with no map keyframe within 15 m are not
@@ -147,9 +150,159 @@ store.
 
 ## 7. Not done
 
-- Accumulated rows use the current scan only, not the 60 m window moved by the odometry. A window check would remove
-  the far-from-map tail of the KITTI found answers and might change row 2.
+- Accumulated rows use the current scan only, not the 60 m window moved by the odometry. Done in section 8.
 - No refused out-of-map queries as a reference (the plan of critique_checks.md check 4 named them); the found and
   near samples are the reference here.
 - Sets without false answers (KITTI global localisation, MulRan across sessions, NCLT, Sejong, other Road Trip routes)
   are not sampled.
+
+## 8. Accumulated answers scored with the whole window (second run, 2026-12-26)
+
+**Window cloud.** The query cloud of an accumulated answer is the window of the method
+(`scripts/lidar_benchmarks/lc.py`, `Accum.views` and `Accum.query`): the query scan plus one earlier scan of the same
+drive at every 10 m of odometry path, back to 60 m, moved into the query frame by the chained odometry. The method
+drops the oldest scans when its landmark room is full; the stored row gives the number of views it used (`views`), so
+the first `views - 1` earlier scans are taken. Odometry: the one of the stored rows (the stored odometry, before repair
+A: KITTI `kitti_lc/kf/<seq>/rel.npy`, Road Trip `boreas_rt_full/odo/rel_<drive>.npy`). Same answered pose, same map
+scans (nearest map keyframe; 3 nearest for fit_u), same fitness definition, same 0.25 m voxels. "Newest" is the value
+of the current scan alone (sections 3-5; computed again in this run: 663 of 663 equal to the stored values).
+
+Cases: every accumulated answer of the sample of section 2 (KITTI 216, city route 215, loop of 2024-12-04 232; 663,
+none "not checked"). Views used: 6 in 567 answers, 1-5 in 96.
+
+| Set | Kind | n | fit newest, median (min / max) | fit window, median (min / max) | fit_u newest, median | fit_u window, median |
+|---|---|---|---|---|---|---|
+| klc | false | 1 | 0.523 | 0.272 | 0.615 | 0.351 |
+| klc | found | 200 | 0.852 (0.010 / 0.984) | 0.453 (0.170 / 0.616) | 0.924 | 0.544 |
+| klc | near | 15 | 0.403 (0.334 / 0.576) | 0.248 (0.196 / 0.320) | 0.499 | 0.332 |
+| rt_glen | false | 6 | 0.318 (0.177 / 0.388) | 0.211 (0.121 / 0.251) | 0.367 | 0.272 |
+| rt_glen | found | 200 | 0.745 (0.449 / 0.859) | 0.516 (0.296 / 0.710) | 0.825 | 0.629 |
+| rt_glen | near | 9 | 0.365 (0.321 / 0.459) | 0.409 (0.345 / 0.482) | 0.446 | 0.508 |
+| rt_l1204 | false | 2 | 0.293 (0.287 / 0.299) | 0.364 (0.362 / 0.367) | 0.359 | 0.472 |
+| rt_l1204 | found | 200 | 0.786 (0.323 / 0.941) | 0.560 (0.307 / 0.770) | 0.899 | 0.695 |
+| rt_l1204 | near | 30 | 0.460 (0.235 / 0.567) | 0.474 (0.311 / 0.540) | 0.561 | 0.611 |
+| all | false | 9 | 0.302 (0.177 / 0.523) | 0.235 (0.121 / 0.367) | 0.369 | 0.293 |
+| all | found | 600 | 0.774 (0.010 / 0.984) | 0.506 (0.170 / 0.770) | 0.877 | 0.629 |
+| all | near | 54 | 0.423 (0.235 / 0.576) | 0.421 (0.196 / 0.540) | 0.516 | 0.544 |
+
+Rejections of the accumulated answers at the thresholds of section 5 (unchanged; set on the newest-scan values).
+Under B only answers with a map keyframe within 15 m are counted.
+
+| Score | Threshold | Kind | n | Rejected, newest | Rejected, window |
+|---|---|---|---|---|---|
+| fit | A 0.174 | false | 9 | 0 | 1 |
+| fit | A 0.174 | found | 600 | 12 | 1 |
+| fit | A 0.174 | near | 54 | 0 | 0 |
+| fit | B 0.475 | false | 9 | 8 | 9 |
+| fit | B 0.475 | found | 542 | 4 | 165 |
+| fit | B 0.475 | near | 54 | 38 | 38 |
+| fit_u | A 0.246 | false | 9 | 1 | 2 |
+| fit_u | A 0.246 | found | 600 | 12 | 1 |
+| fit_u | B 0.561 | false | 9 | 8 | 9 |
+| fit_u | B 0.561 | found | 542 | 4 | 117 |
+| fit_u | B 0.561 | near | 54 | 36 | 29 |
+
+Readings:
+- With the window, the found answers of all three sets move down (pooled median 0.774 to 0.506) and their spread
+  narrows (KITTI minimum 0.010 to 0.170). The window holds 3.4-3.6 times the voxels of one scan (median KITTI 21,600
+  against 76,800; Road Trip 75,700 against 255,800); the map side stays 1 or 3 map scans.
+- KITTI 08 / 913 (row 2 of section 4): 0.523 newest, 0.272 window. It is the only accumulated false answer above 0.475
+  with the newest scan.
+- The thresholds A and B were set on newest-scan values; at B, the window value rejects 165 of 542 found answers. The
+  1 % value of the window fit among the 542 found answers with a map keyframe within 15 m is 0.299 (among all 600:
+  0.277); it is given as a value only, no threshold is set from it.
+
+## 9. Held-out test of the frozen rule (second run, 2026-12-26)
+
+**Frozen rule.** Threshold B of section 5 on fit, not changed: an answer whose answered position has a map keyframe
+within 15 m (horizontal) is rejected when fit < 0.475; other answers are not checked (kept). Newest scan only, as in
+sections 3-5.
+
+**New sample.** Same sets, rows and strata as section 2. Before the draw, every query of the first sample (any kind,
+either row of the set; Road Trip by drive and scan time stamp, car sets by sequence and frame) is removed from the
+pools. Then `numpy.random.default_rng(20261226)` draws, per set and row in the order of section 2, 200 found answers
+without replacement; near answers: all that are left. The first sample used every near answer except 298 of the loop
+of 2024-12-04, so the new near answers are those 298. 1,498 checks, none "not checked"; no query is in both samples.
+
+| Sample | Found: drawn | Found: checked under B | Found: rejected (%, 95 % interval) | Near: drawn | Near: checked | Near: rejected (%, 95 % interval) |
+|---|---|---|---|---|---|---|
+| First (sections 2-5, seed 20261225) | 1,200 | 1,123 | 12 (1.07 %, [0.55, 1.86]) | 88 | 87 | 44 (50.6 %, [39.6, 61.5]) |
+| Held out (seed 20261226) | 1,200 | 1,128 | **15 (1.33 %, [0.75, 2.18])** | 298 | 298 | 175 (58.7 %, [52.9, 64.4]) |
+
+Interval: exact binomial (Clopper-Pearson), 95 %. In the first sample the threshold is the 1 % value of these same
+1,123 answers, so 12 is fixed by construction; in the held-out sample it is not. Section 5 gives 45 of 88 near answers
+rejected: that count includes the one near answer with no map keyframe within 15 m (rt_short); with the gate it is
+44 of 87.
+
+Per set (found answers checked under B / rejected; near answers in the last column):
+
+| Set | Row | First: found | Held out: found | First: near | Held out: near |
+|---|---|---|---|---|---|
+| klc | accumulated | 146 / 0 | 148 / 0 | 15 / 12 | - |
+| mlc | single | 198 / 7 | 198 / 13 | 27 / 0 | - |
+| rt_glen | single | 197 / 1 | 196 / 1 | 6 / 6 | - |
+| rt_glen | accumulated | 196 / 2 | 197 / 0 | 9 / 9 | - |
+| rt_l1204 | accumulated | 200 / 2 | 200 / 1 | 30 / 17 | 298 / 175 |
+| rt_short | single | 186 / 0 | 189 / 0 | 0 / 0 | - |
+
+### 9.1 False answers outside the 20
+
+The 20 false answers of section 4 are all the false answers of the two-test design on the stored rows; they cannot be
+held out. Two other documents list false answers that are not among the 20. They were scored with the frozen rule.
+
+**Loop closure with maps from odometry poses** ([lc_odometry_maps.md](lc_odometry_maps.md)): every answer more than
+15 m from the truth with two tests, 20 (KITTI single scan 1, KITTI accumulated 9, MulRan accumulated 10). Map side:
+the odometry block map as the method had it (keyframes and poses from the chained odometry: KITTI repair A
+`rel_a.npy`, MulRan the stored `rel.npy`); answered pose from the stored query rows (`lc_odo/odo/q`). Gate distance:
+horizontal distance from the answered position to the nearest odometry-map keyframe.
+
+| Set | Row | Query | Answer to truth (m) | F | Map keyframe (m) | fit | fit window | Frozen rule |
+|---|---|---|---|---|---|---|---|---|
+| klc | single | 02 / 296 | 225.5 | 2.58 | 19.7 | 0.141 | - | not checked |
+| klc | accumulated | 02 / 4336 | 155.7 | 2.99 | 6.5 | 0.588 | 0.390 | kept |
+| klc | accumulated | 08 / 864 | 101.6 | 2.79 | 0.4 | 0.556 | 0.252 | kept |
+| klc | accumulated | 08 / 888 | 76.1 | 2.95 | 0.4 | 0.488 | 0.254 | kept |
+| klc | accumulated | 08 / 894 | 66.5 | 3.70 | 1.4 | 0.512 | 0.253 | kept |
+| klc | accumulated | **08 / 933** | 89.7 | **4.21** | 0.8 | 0.449 | 0.252 | rejected |
+| klc | accumulated | 08 / 948 | 107.8 | 3.55 | 0.4 | 0.484 | 0.274 | kept |
+| klc | accumulated | 08 / 951 | 79.8 | 3.42 | 0.9 | 0.495 | 0.266 | kept |
+| klc | accumulated | 08 / 958 | 92.2 | 2.83 | 1.4 | 0.482 | 0.271 | kept |
+| klc | accumulated | 08 / 3302 | 148.2 | 2.54 | 0.9 | 0.504 | 0.264 | kept |
+| mlc | accumulated | DCC03 / 5624-5662 (10 answers) | 23.7-27.4 | 11.0-20.2 (all) | 9.1-11.5 | 0.000 (all) | 0.000 (all) | rejected (10) |
+
+Bold: passes the third test F (>= 3.7). The MulRan answers: the nearest map keyframes in the horizontal plane
+(frames 3524-3536) lie about 20 m above the answered position in the odometry map (z 21.6 m against 1.6 m); no query
+point has a map point within 0.5 m.
+
+**Hard out-of-map queries of the city route** ([hard_city_route.md](hard_city_route.md)): every two-test false answer
+of the run on all queries, 21 (single scan 10, accumulated 11). The stored rows hold the 50 hypotheses with position
+and heading only, not the full pose. The answered pose is rebuilt from the picked hypothesis (position, heading) and
+the tilt (roll and pitch) of the method's deployed answer of the same query. The truth enters only through the 30 m
+removal of the hard construction (evaluator). The deployed answer of the same query is scored beside it (its
+complete stored pose). Accumulated window: odometry repair A (`odo_fix/A`), as the rows used.
+
+| Row | n | Map keyframe within 15 m | fit of the false answer: median (min / max) | Rejected by the frozen rule | Pass F | Of them rejected | fit of the deployed answer, same queries: min |
+|---|---|---|---|---|---|---|---|
+| single | 10 | 10 | 0.261 (0.123 / 0.438) | 10 | 3 | 3 | 0.699 |
+| accumulated | 11 | 11 | 0.244 (0.166 / 0.438) | 11 | 6 | 6 | 0.521 |
+
+Window values of the 11 accumulated false answers: 0.118-0.277; of their deployed answers: 0.449-0.567.
+
+Totals of the held-out false answers under the frozen rule:
+
+| Source | False answers | Checked (map keyframe within 15 m) | Rejected | Pass F | Pass F and rejected |
+|---|---|---|---|---|---|
+| Odometry maps | 20 | 19 | 11 | 11 | 11 |
+| Hard city route | 21 | 21 | 21 | 9 | 9 |
+| All | 41 | 40 | 32 | 20 | 20 |
+
+## 10. The two cautions after the second run
+
+- **Threshold chosen after the fact.** The 15 m gate and the threshold 0.475 were set after threshold A failed, on the
+  same answers. Section 9 applies them unchanged to answers that did not enter them: on 1,128 new found answers the
+  rule rejects 15 (1.33 %, interval 0.75-2.18 %), on 298 new near answers 175. The false answers that set the choice
+  (section 4) cannot be held out; on 41 other false answers it rejects 32 of 41, and 20 of the 20 that also pass F.
+  The hard-route poses are rebuilt with the tilt of another answer (section 9.1).
+- **Window.** Section 8 scores the 663 accumulated answers with the whole window. At the existing thresholds, which
+  were set on newest-scan values, the window rejects 9 of 9 accumulated false answers and 165 of 542 found answers
+  (newest scan: 8 of 9 and 4 of 542). The map side was not changed (1 or 3 map scans).

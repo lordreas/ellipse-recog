@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 import time
@@ -308,13 +309,449 @@ def figure(ok, t, t15):
     fig.savefig(FIG, dpi=90, bbox_inches='tight')
 
 
+# ---- second run (2026-12-26): window query cloud, held-out sample, held-out false answers -------------------------
+# Frozen rule of section 5 (threshold B on fit): an answer whose answered position has a map keyframe within D_NEAR is
+# rejected when fit < THR_B; other answers are not checked (kept). Neither value is changed here.
+THR_B = 0.475
+SEED2 = 20261226                     # held-out sample: a new draw that excludes every query of the first sample
+KITTI_RUNS = Path('/home/leonard/git/ellipse-recog/data/work/demos/lidar_benchmarks/kitti_lc/runs/ours_ufa')
+LC_ODO = ROOT / 'data' / 'work' / 'demos' / 'lc_odo'
+HARD = Path('/media/leonard/T9/ellipse-recog/hard_city')
+ODO_A_RT = Path('/media/leonard/T9/ellipse-recog/odo_fix/A')
+
+
+class Window:
+    """The accumulated query window of the method (scripts/lidar_benchmarks/lc.py Accum.views and Accum.query): the
+    query scan plus one earlier scan at every WINDOW_STEP m of odometry path back to WINDOW_LENGTH, moved into the
+    query frame by the chained odometry. The method drops the oldest views when the landmark room is full; the
+    stored row gives the number of views it used (``views``), so the first views - 1 earlier scans are taken."""
+
+    def __init__(self):
+        import lc as L
+        self.L, self.cache = L, {}
+
+    def acc(self, key, rel_file):
+        if key not in self.cache:
+            self.cache[key] = self.L.Accum(None, None, None, np.load(rel_file))
+        return self.cache[key]
+
+    def cloud(self, A, i, views, scan):
+        js = A.views(int(i))
+        if views is None or views < 1 or views - 1 > len(js):
+            raise ValueError(f'views {views} against {len(js)} window scans')
+        parts = [scan(int(i)).astype(np.float64)]
+        for j in js[:views - 1]:
+            T = np.linalg.inv(A.P[int(i)]) @ A.P[int(j)]
+            parts.append(scan(int(j)).astype(np.float64) @ T[:3, :3].T + T[:3, 3])
+        self.n0 = len(parts[0])                 # points of the query scan (the first part of the cloud)
+        return np.concatenate(parts), [int(j) for j in js[:views - 1]]
+
+
+def score(q, clouds, Ta):
+    """fit and fit_u of the query cloud q (query frame) at the answered pose Ta; clouds = [(id, dist, pose, points)]."""
+    import small_gicp
+    import truth_check as TC
+    from scipy.spatial import cKDTree
+    srcd = small_gicp.voxelgrid_sampling(q, VOX).points()[:, :3]
+    j0, d0, P0, m0 = clouds[0]
+    tree = cKDTree(small_gicp.voxelgrid_sampling(m0, VOX).points()[:, :3])
+    fit, _ = TC.fitness(tree, srcd, np.linalg.inv(P0) @ Ta)
+    world = np.concatenate([m @ Pj[:3, :3].T + Pj[:3, 3] for _, _, Pj, m in clouds])
+    tu = cKDTree(small_gicp.voxelgrid_sampling(world, VOX).points()[:, :3])
+    fit_u, _ = TC.fitness(tu, srcd, Ta)
+    return dict(fit=fit, fit_u=fit_u, n_q=int(len(srcd)), map=[j for j, _, _, _ in clouds],
+                map_d=[d for _, d, _, _ in clouds])
+
+
+def _jsonl(fn):
+    return [json.loads(x) for x in fn.read_text().splitlines() if x.strip()] if fn.exists() else []
+
+
+def _append(fh, rec):
+    fh.write(json.dumps(rec, default=float) + '\n')
+    fh.flush()
+
+
+def stored_views(c, cache):
+    """Number of views the stored accumulated row used: KITTI from runs/ours_ufa/<seq>_lc_main.jsonl, Road Trip from
+    runs_acc/<map>__<drive>.jsonl (stored odometry; the stamp is checked)."""
+    if c['set'] == 'klc':
+        k = ('klc', c['seq'])
+        if k not in cache:
+            cache[k] = {int(r['frame']): r.get('views') for r in _jsonl(KITTI_RUNS / f"{c['seq']}_lc_main.jsonl")}
+        return cache[k][int(c['frame'])], None
+    k = (c['mkey'], c['seq'])
+    if k not in cache:
+        fn = Path('/media/leonard/T9/ellipse-recog/work/boreas_rt_full/runs_acc') / f"{c['mkey']}__{c['seq']}.jsonl"
+        cache[k] = {int(r['i']): (r.get('views'), int(r['stamp'])) for r in _jsonl(fn)}
+    v, st = cache[k][int(c['frame'])]
+    if st != int(c['stamp']):
+        raise ValueError(f'stamp {st} of the stored row against {c["stamp"]}')
+    return v, st
+
+
+def cmd_window(a):
+    """Accumulated answers of the first sample (same cases, same seed): fit and fit_u with the newest scan (again,
+    as a check against the stored values) and with the whole window as the query cloud, same map scans."""
+    OUT.mkdir(parents=True, exist_ok=True)
+    fn = OUT / f'window_{a.part}.jsonl'
+    done = {r['key'] for r in _jsonl(fn)}
+    first = {r['key']: r for r in _jsonl(OUT / f'{a.part}.jsonl')}
+    cs = [c for c in cases(a.part) if c['row'] == 'ours_ufa' and key(c) not in done]
+    if a.limit:
+        cs = cs[:a.limit]
+    M = CarMaps() if a.part == 'car' else RtMaps()
+    W, vc = Window(), {}
+    print(f'window {a.part}: {len(cs)} cases to do, {len(done)} done', flush=True)
+    with open(fn, 'a') as fh:
+        for n, c in enumerate(cs):
+            rec = dict(key=key(c), kind=c['kind'], set=c['set'], row=c['row'], seq=c['seq'], frame=c['frame'])
+            t0 = time.time()
+            try:
+                if key(c) not in first:
+                    raise KeyError('case not in the first run')
+                views, _ = stored_views(c, vc)
+                if a.part == 'car':
+                    D = M.ds(c['set'])
+                    A = W.acc(('kitti', c['seq']), Path(str(ROOT / 'data/work/demos/lidar_benchmarks/kitti_lc/kf'))
+                              / c['seq'] / 'rel.npy')
+
+                    def scan(j, D=D, s=c['seq']):
+                        return D.scan(s, j)
+                else:
+                    sys.path.insert(0, str(ROOT / 'scripts' / 'boreas'))
+                    import rt_night as N
+                    if ('fd', c['seq']) not in vc:
+                        vc[('fd', c['seq'])] = N.FullDrive(c['seq'])
+                    D = vc[('fd', c['seq'])]
+                    if int(D.stamps[int(c['frame'])]) != int(c['stamp']):
+                        raise ValueError('scan index of the drive moved')
+                    A = W.acc(('rt', c['seq']), N.FULL / 'odo' / f"rel_{c['seq']}.npy")
+
+                    def scan(j, D=D):
+                        return D.scan(None, j)
+                qw, js = W.cloud(A, c['frame'], views, scan)
+                ms = M.map_scans(c, c['est'][:2, 3])
+                clouds = [(j, d, Pj, f().astype(np.float64)) for j, d, Pj, f in ms]
+                s1 = score(qw[:W.n0], clouds, c['est'])
+                sw = score(qw, clouds, c['est'])
+                rec.update(status='ok', views=int(views), win=js, odo='stored', fit1=s1['fit'], fit_u1=s1['fit_u'],
+                           fit_w=sw['fit'], fit_uw=sw['fit_u'], n_q1=s1['n_q'], n_qw=sw['n_q'], map=sw['map'],
+                           map_d=sw['map_d'], fit_stored=first[key(c)].get('fit'),
+                           fit_u_stored=first[key(c)].get('fit_u'), t=time.time() - t0)
+            except (OSError, ValueError, KeyError, IndexError) as e:
+                rec.update(status='not checked', error=f'{type(e).__name__}: {e}')
+            _append(fh, rec)
+            if n % 20 == 0 or c['kind'] == 'wrong':
+                print(n, rec['kind'], rec['set'], rec['seq'], rec['frame'], rec['status'],
+                      'fit1 %.3f fit_w %.3f' % (rec.get('fit1', np.nan), rec.get('fit_w', np.nan)), flush=True)
+
+
+def heldout_cases(part):
+    """New sample: same sets, rows and strata as cases(); found up to N_HELD per (set, row) and every near answer;
+    every query of the first sample (any kind, either row of the set) is excluded before the draw."""
+    import fp_frames as F
+    f = F.load()
+    used = set()
+    for p in ('car', 'rt'):
+        for c in cases(p):
+            used.add((c['set'], c['seq'], c['stamp'] if c['stamp'] is not None else c['frame']))
+    rng = np.random.default_rng(SEED2)
+    out = []
+    for s, row in SETS[part]:
+        g = f[(f['set'] == s) & (f['row'] == row)]
+        for lab, n in (('found', N_FOUND), ('near', None)):
+            x = g[g['lab'] == lab]
+            if s.startswith('rt_'):
+                u = np.array([(s, str(q), int(t)) in used for q, t in zip(x['seq'], x['stamp'])], bool)
+            else:
+                u = np.array([(s, str(q), int(fr)) in used for q, fr in zip(x['seq'], x['frame'])], bool)
+            x = x[~u]
+            if n is not None:
+                x = x.iloc[np.sort(rng.choice(len(x), min(n, len(x)), replace=False))]
+            for _, r in x.iterrows():
+                st = r['stamp']
+                out.append(dict(kind=lab, set=s, row=row, seq=str(r['seq']), frame=int(r['frame']), mkey=r['mkey'],
+                                stamp=None if st is None or (isinstance(st, float) and np.isnan(st)) else int(st),
+                                te=float(r['te']), re=float(r['re']), est=np.asarray(r['est'], float).reshape(4, 4)))
+    return out
+
+
+def cmd_heldout(a):
+    """Held-out sample scored with the frozen rule (newest scan, nearest map keyframe; fit and fit_u, no GICP)."""
+    OUT.mkdir(parents=True, exist_ok=True)
+    fn = OUT / f'held_{a.part}.jsonl'
+    done = {r['key'] for r in _jsonl(fn)}
+    cs = [c for c in heldout_cases(a.part) if key(c) not in done]
+    if a.limit:
+        cs = cs[:a.limit]
+    M = CarMaps() if a.part == 'car' else RtMaps()
+    print(f'held-out {a.part}: {len(cs)} cases to do, {len(done)} done', flush=True)
+    with open(fn, 'a') as fh:
+        for n, c in enumerate(cs):
+            rec = {k: v for k, v in c.items() if k != 'est'}
+            rec['key'] = key(c)
+            t0 = time.time()
+            try:
+                q = M.query(c).astype(np.float64)
+                ms = M.map_scans(c, c['est'][:2, 3])
+                clouds = [(j, d, Pj, f().astype(np.float64)) for j, d, Pj, f in ms]
+                rec.update(status='ok', **score(q, clouds, c['est']), t=time.time() - t0)
+            except (OSError, ValueError, KeyError, IndexError) as e:
+                rec.update(status='not checked', error=f'{type(e).__name__}: {e}')
+            _append(fh, rec)
+            if n % 50 == 0:
+                print(n, rec['kind'], rec['set'], rec['row'], rec['seq'], rec['frame'], rec['status'],
+                      'fit %.3f' % rec.get('fit', np.nan), flush=True)
+
+
+# held-out false answers 1: loop closure with maps from odometry poses (docs/proof/lc_odometry_maps.md), every answer
+# more than 15 m from the truth with two tests (l2 == 'wrong'). The map side is the odometry block map (keyframes and
+# poses from the chained odometry: KITTI repair A, MulRan stored), as the method had it.
+def odo_cases():
+    import pandas as pd
+    out = []
+    for data, meth in (('kitti', 'ours_uf'), ('kitti', 'ours_ufa'), ('mulran', 'ours_uf'), ('mulran', 'ours_ufa')):
+        d = pd.read_parquet(LC_ODO / f'rows_{data}_{meth}.parquet')
+        w = d[(d['l2'] == 'wrong') & d['own']]
+        for _, r in w.iterrows():
+            q = None
+            for fq in sorted((LC_ODO / 'odo' / 'q').glob(f"{data}_{r['seq']}_b*.jsonl")):
+                for x in _jsonl(fq):
+                    if x['method'] == meth and int(x['frame']) == int(r['frame']) and x.get('own', True):
+                        q = x
+                if q is not None:
+                    break
+            out.append(dict(src='odo_map', data=data, row=meth, seq=str(r['seq']), frame=int(r['frame']),
+                            block=int(r['block']), te=float(r['te']), re=float(r['re']), F=float(r['F']),
+                            three=bool(r['acc3']), d_kf=float(r['d_kf']), views=None if q is None else q.get('views'),
+                            est=None if q is None or q.get('est') is None else np.asarray(q['est'], float).reshape(4, 4)))
+    return out
+
+
+def cmd_odo(a):
+    import data as Dm
+    import lc as L
+    fn = OUT / 'held_false_odo.jsonl'
+    done = {(r['data'], r['row'], r['seq'], r['frame']) for r in _jsonl(fn)}
+    D = {n: Dm.dataset(n) for n in ('kitti', 'mulran')}
+    W = Window()
+    with open(fn, 'a') as fh:
+        for c in odo_cases():
+            if (c['data'], c['row'], c['seq'], c['frame']) in done:
+                continue
+            rec = {k: v for k, v in c.items() if k != 'est'}
+            try:
+                if c['est'] is None:
+                    raise KeyError('no stored pose')
+                Dd, s = D[c['data']], c['seq']
+                relf = L.out_root(c['data']) / 'kf' / s / ('rel_a.npy' if c['data'] == 'kitti' else 'rel.npy')
+                A = W.acc((c['data'], s, relf.name), relf)
+                P = A.P                                      # odometry poses T_{0 <- j} (no ground truth)
+                kf = np.asarray(Dm.keyframes(P, np.arange(L.block_limit(Dd, s, c['block']))), int)
+                Ta = c['est']
+                dd = np.hypot(*(P[kf, :2, 3] - Ta[:2, 3]).T)
+                o = np.argsort(dd)[:K_MAP]
+                clouds = [(int(kf[i]), float(dd[i]), P[kf[i]], Dd.scan(s, int(kf[i])).astype(np.float64)) for i in o]
+                q = Dd.scan(s, c['frame']).astype(np.float64)
+                rec.update(status='ok', odo='A' if c['data'] == 'kitti' else 'stored', **score(q, clouds, Ta))
+                if c['row'] == 'ours_ufa':
+                    qw, js = W.cloud(A, c['frame'], c['views'], lambda j: Dd.scan(s, j))
+                    sw = score(qw, clouds, Ta)
+                    rec.update(fit_w=sw['fit'], fit_uw=sw['fit_u'], win=js)
+            except (OSError, ValueError, KeyError, IndexError) as e:
+                rec.update(status='not checked', error=f'{type(e).__name__}: {e}')
+            _append(fh, rec)
+            print('odo', rec['data'], rec['row'], rec['seq'], rec['frame'], rec['status'],
+                  'fit %.3f d %.1f' % (rec.get('fit', np.nan), (rec.get('map_d') or [np.nan])[0]), flush=True)
+
+
+# held-out false answers 2: hard out-of-map queries of the city route (docs/proof/hard_city_route.md), every
+# two-test false answer. The rows store the 50 hypotheses with position and heading only; the answered pose is
+# rebuilt as (position, heading) of the picked hypothesis with the tilt (roll, pitch) of the method's deployed
+# answer of the same query. The deployed answer itself is scored beside it.
+def cmd_hard(a):
+    sys.path.insert(0, str(HERE_PROOF))
+    import hard_city as HC
+    tab = json.loads((ROOT / 'data/work/demos/proof/hard_city/table.json').read_text())
+    fn = OUT / 'held_false_hard.jsonl'
+    done = {(r['mode'], r['uid']) for r in _jsonl(fn)}
+    M = RtMaps()
+    sys.path.insert(0, str(ROOT / 'scripts' / 'boreas'))
+    import rt_night as N
+    W = Window()
+    rows = {}
+    for sub in ('single_all', 'acc_all'):
+        for f in sorted((HARD / sub).glob('*.jsonl')):
+            for x in _jsonl(f):
+                rows[(sub, x['uid'])] = x
+    with open(fn, 'a') as fh:
+        for fa in tab['false']:
+            if (fa['mode'], fa['uid']) in done:
+                continue
+            r = rows[(fa['mode'], fa['uid'])]
+            rec = dict(src='hard_city', mode=fa['mode'], uid=fa['uid'], seq=r['seq'], te=fa['te'], F=fa['F'],
+                       three=fa['three'], direction=fa['direction'])
+            try:
+                pos = np.asarray(r['T']).reshape(4, 4)[:3, 3]         # truth: only for the 30 m removal (evaluator)
+                _, _, pk = HC.rule(r['h'], pos)
+                E = np.asarray(r['est'], float).reshape(4, 4)
+                ye, yh = math.atan2(E[1, 0], E[0, 0]), float(r['h']['yaw'][pk])
+                Ta = np.eye(4)
+                Ta[:3, :3] = _rz(yh) @ _rz(-ye) @ E[:3, :3]
+                Ta[:3, 3] = np.asarray(r['h']['t'][pk], float)
+                stamp = int(r['uid'].rsplit('_', 1)[1])
+                if ('fd', r['seq']) not in rows:
+                    rows[('fd', r['seq'])] = N.FullDrive(r['seq'])
+                D = rows[('fd', r['seq'])]
+                i = D.pos[stamp]
+                c = dict(mkey='rt_glen_map')
+                q = D.scan(None, i).astype(np.float64)
+                for tag, T in (('', Ta), ('_dep', E)):
+                    ms = M.map_scans(c, T[:2, 3])
+                    clouds = [(j, d, Pj, f().astype(np.float64)) for j, d, Pj, f in ms]
+                    s1 = score(q, clouds, T)
+                    rec.update({f'fit{tag}': s1['fit'], f'fit_u{tag}': s1['fit_u'], f'map{tag}': s1['map'],
+                                f'map_d{tag}': s1['map_d']})
+                    if fa['mode'] == 'acc_all':
+                        A = W.acc(('rtA', r['seq']), ODO_A_RT / f"rel_{r['seq']}.npy")
+                        qw, js = W.cloud(A, i, r.get('views'), lambda j: D.scan(None, j))
+                        sw = score(qw, clouds, T)
+                        rec.update({f'fit_w{tag}': sw['fit'], f'fit_uw{tag}': sw['fit_u']}, odo='A', win=js)
+                rec.update(status='ok', pick=int(pk), ans_t=Ta[:3, 3].tolist(), dyaw_deg=math.degrees(yh - ye))
+            except (OSError, ValueError, KeyError, IndexError) as e:
+                rec.update(status='not checked', error=f'{type(e).__name__}: {e}')
+            _append(fh, rec)
+            print('hard', rec['mode'], rec['uid'], rec['status'], 'fit %.3f d %.1f' % (
+                rec.get('fit', np.nan), (rec.get('map_d') or [np.nan])[0]), flush=True)
+
+
+HERE_PROOF = Path(__file__).resolve().parent
+
+
+def _rz(y):
+    c, s = math.cos(y), math.sin(y)
+    return np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+
+
+def cp(k, n):
+    """Exact (Clopper-Pearson) 95 % interval of k of n, in %."""
+    from scipy.stats import beta
+    if n == 0:
+        return (float('nan'), float('nan'))
+    lo = 0.0 if k == 0 else beta.ppf(0.025, k, n - k + 1)
+    hi = 1.0 if k == n else beta.ppf(0.975, k + 1, n - k)
+    return (100 * lo, 100 * hi)
+
+
+def cmd_table2(a):
+    import pandas as pd
+    summ = json.loads((OUT / 'summary.json').read_text())
+    thrA, thrB = summ['threshold_pooled_1pct'], summ['threshold_B_1pct']
+    assert abs(thrB['fit'] - THR_B) < 5e-4, thrB
+    lines, res = [], {}
+    # A: window
+    w = pd.DataFrame(_jsonl(OUT / 'window_car.jsonl') + _jsonl(OUT / 'window_rt.jsonl'))
+    res['window_n'] = len(w)
+    res['window_not_checked'] = w[w['status'] != 'ok'].reindex(columns=['set', 'seq', 'frame', 'kind', 'error']).to_dict('records')
+    w = w[w['status'] == 'ok'].copy()
+    res['window_check_max_diff'] = float(np.nanmax(np.abs(w['fit1'] - w['fit_stored'])))
+    w['d0'] = w['map_d'].apply(lambda v: v[0])
+    w['gate'] = w['d0'] <= D_NEAR
+    w['kind'] = w['kind'].replace({'wrong': 'false'})
+    lines.append('A. window | set | kind | n | fit newest median (min / max) | fit window median (min / max) | '
+                 'fit_u newest median | fit_u window median | views median')
+    for (s, k), g in w.groupby(['set', 'kind']):
+        lines.append(f"| {s} | {k} | {len(g)} | {g['fit1'].median():.3f} ({g['fit1'].min():.3f} / {g['fit1'].max():.3f}) | "
+                     f"{g['fit_w'].median():.3f} ({g['fit_w'].min():.3f} / {g['fit_w'].max():.3f}) | "
+                     f"{g['fit_u1'].median():.3f} | {g['fit_uw'].median():.3f} | {g['views'].median():.0f} |")
+    for k, g in w.groupby('kind'):
+        lines.append(f"| all | {k} | {len(g)} | {g['fit1'].median():.3f} ({g['fit1'].min():.3f} / {g['fit1'].max():.3f}) | "
+                     f"{g['fit_w'].median():.3f} ({g['fit_w'].min():.3f} / {g['fit_w'].max():.3f}) | "
+                     f"{g['fit_u1'].median():.3f} | {g['fit_uw'].median():.3f} | {g['views'].median():.0f} |")
+    lines.append('A. rejection at the existing thresholds (accumulated answers) | score | thr | kind | n checked | '
+                 'rejected newest | rejected window')
+    rej = []
+    for sc, s1, sw in (('fit', 'fit1', 'fit_w'), ('fit_u', 'fit_u1', 'fit_uw')):
+        for nm, thr, gate in (('A', thrA[sc], False), ('B', thrB[sc], True)):
+            for k in ('false', 'found', 'near'):
+                g = w[w['kind'] == k]
+                if gate:
+                    g = g[g['gate']]
+                r1, r2 = int((g[s1] < thr).sum()), int((g[sw] < thr).sum())
+                rej.append(dict(score=sc, thr=nm, value=thr, kind=k, n=len(g), newest=r1, window=r2))
+                lines.append(f'| {sc} | {nm} {thr:.3f} | {k} | {len(g)} | {r1} | {r2} |')
+    res['window_rejection'] = rej
+    wf = w[w['kind'] == 'false'][['set', 'seq', 'frame', 'views', 'd0', 'fit1', 'fit_w', 'fit_u1', 'fit_uw']]
+    res['window_false'] = wf.to_dict('records')
+    lines.append(wf.to_string())
+    # 1 % values of the window fit among the accumulated found answers (reading only, no new threshold)
+    fw = w[(w['kind'] == 'found')]
+    res['window_found_p1'] = dict(all=float(fw['fit_w'].quantile(0.01)), gate=float(fw[fw['gate']]['fit_w'].quantile(0.01)))
+    # B: held-out sample
+    h = pd.DataFrame(_jsonl(OUT / 'held_car.jsonl') + _jsonl(OUT / 'held_rt.jsonl'))
+    first = pd.DataFrame(load_all())
+    res['held_n'] = len(h)
+    res['held_not_checked'] = h[h['status'] != 'ok'].reindex(columns=['set', 'row', 'seq', 'frame', 'kind', 'error']).to_dict('records')
+    ov = set(zip(h['set'], h['seq'], h['frame'], h['row'])) & set(zip(first['set'], first['seq'], first['frame'], first['row']))
+    res['held_overlap_with_first'] = len(ov)
+    lines.append('B. held-out | set | row | kind | drawn | checked under B | rejected')
+    hb = []
+    for nm, d in (('first', first), ('held', h)):
+        ok = d[d['status'] == 'ok'].copy()
+        ok['gate'] = ok['map_d'].apply(lambda v: v[0]) <= D_NEAR
+        for (s, row, k), g in ok.groupby(['set', 'row', 'kind']):
+            if k == 'wrong':
+                continue
+            gg = g[g['gate']]
+            hb.append(dict(sample=nm, set=s, row=row, kind=k, n=len(g), checked=len(gg), rej=int((gg['fit'] < THR_B).sum()),
+                           rej_u=int((gg['fit_u'] < thrB['fit_u']).sum())))
+        for k in ('found', 'near'):
+            g = ok[(ok['kind'] == k) & ok['gate']]
+            r = int((g['fit'] < THR_B).sum())
+            lo, hi = cp(r, len(g))
+            res[f'{nm}_{k}'] = dict(n=int((ok['kind'] == k).sum()), checked=len(g), rej=r, pct=100 * r / max(len(g), 1),
+                                    lo=lo, hi=hi, rej_u=int((g['fit_u'] < thrB['fit_u']).sum()))
+            lines.append(f"{nm} {k}: drawn {(ok['kind'] == k).sum()}, checked {len(g)}, rejected {r} "
+                         f"({100 * r / max(len(g), 1):.2f} % [{lo:.2f}, {hi:.2f}]), fit_u rejected {res[f'{nm}_{k}']['rej_u']}")
+    res['held_per_set'] = hb
+    for x in hb:
+        lines.append(f"| {x['sample']} | {x['set']} | {x['row']} | {x['kind']} | {x['n']} | {x['checked']} | {x['rej']} |")
+    # held-out false answers
+    hf = []
+    for r in _jsonl(OUT / 'held_false_odo.jsonl'):
+        hf.append(dict(src='odometry map', set=f"{'klc' if r['data'] == 'kitti' else 'mlc'}", row=r['row'],
+                       query=f"{r['seq']} / {r['frame']}", te=r['te'], F=r['F'], three=r['three'], status=r['status'],
+                       d0=(r.get('map_d') or [np.nan])[0], fit=r.get('fit'), fit_u=r.get('fit_u'), fit_w=r.get('fit_w'),
+                       odo=r.get('odo')))
+    for r in _jsonl(OUT / 'held_false_hard.jsonl'):
+        hf.append(dict(src='hard city', set='rt_glen', row='ours_uf' if r['mode'] == 'single_all' else 'ours_ufa',
+                       query=f"{r['seq']} / {r['uid'].rsplit('_', 1)[1]}", te=r['te'], F=r['F'], three=r['three'],
+                       status=r['status'], d0=(r.get('map_d') or [np.nan])[0], fit=r.get('fit'), fit_u=r.get('fit_u'),
+                       fit_w=r.get('fit_w'), fit_dep=r.get('fit_dep'), d0_dep=(r.get('map_d_dep') or [np.nan])[0],
+                       fit_w_dep=r.get('fit_w_dep'), dyaw=r.get('dyaw_deg')))
+    for x in hf:
+        x['checked'] = bool(x['status'] == 'ok' and x['d0'] <= D_NEAR)
+        x['rejected'] = bool(x['checked'] and x['fit'] < THR_B)
+    res['held_false'] = hf
+    for src in ('odometry map', 'hard city'):
+        g = [x for x in hf if x['src'] == src]
+        lines.append(f"{src}: {len(g)} false answers, scored {sum(x['status'] == 'ok' for x in g)}, checked under B "
+                     f"{sum(x['checked'] for x in g)}, rejected {sum(x['rejected'] for x in g)}; with F (three tests) "
+                     f"{sum(x['three'] for x in g)}, of them rejected {sum(x['rejected'] for x in g if x['three'])}")
+    lines.append(pd.DataFrame(hf).to_string())
+    print('\n'.join(lines))
+    (OUT / 'summary2.json').write_text(json.dumps(res, indent=1, default=float))
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['run', 'table'])
+    ap.add_argument('cmd', choices=['run', 'table', 'window', 'heldout', 'odo', 'hard', 'table2'])
     ap.add_argument('--part', choices=['car', 'rt'], default='car')
     ap.add_argument('--limit', type=int, default=0)
     a = ap.parse_args()
-    {'run': cmd_run, 'table': cmd_table}[a.cmd](a)
+    {'run': cmd_run, 'table': cmd_table, 'window': cmd_window, 'heldout': cmd_heldout, 'odo': cmd_odo,
+     'hard': cmd_hard, 'table2': cmd_table2}[a.cmd](a)
 
 
 if __name__ == '__main__':
