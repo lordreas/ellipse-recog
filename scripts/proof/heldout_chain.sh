@@ -15,23 +15,37 @@
 #   - HELDOUT_DIFF_OK is not the SHA-256 of `git diff <protocol commit> HEAD -- <frozen paths>`. Whether that diff holds
 #     only added data-set entries is not checkable by machine: the chain prints the diff stat and every removed line,
 #     a human reads the diff and sets HELDOUT_DIFF_OK to the printed value;
-#   - the free disk space is below DISK_MIN_GB on the repository disk or T9_MIN_GB on the T9.
+#   - the free disk space is below DISK_MIN_GB on the repository disk or T9_MIN_GB on the T9;
+#   - a path to be linked to the T9 (below) exists on the repository disk as a real folder or file, or links elsewhere.
+#
+# Disk layout (estimate from the stored MulRan Sejong outputs of the same steps and the sample smoke run; about 25 GB
+# in all; docs/proof/heldout_loader.md section 8). Large outputs go to the T9 ($T9W) through links made before the
+# first step; the repository disk keeps only small files (map-only statistics, frame tables, plans, SegMap piece
+# files while a stage runs: below 1.5 GB). Scans stay on the NAS (unpacked beside the archive).
+#   data/work/demos/lidar_benchmarks/helipr_xs        -> $T9W/work           maps, engine cache, descriptors, key-frame
+#                                                                            clouds, odometry, rows, logs, truth checks
+#   data/work/demos/imlpr/desc/helipr                 -> $T9W/imlpr_desc     ImLPR descriptors of Town01, Town02
+#   data/work/landmarks/<cache>/he                    -> $T9W/landmarks/...  landmark files of the HeLiPR scans
+#   data/work/demos/segmap/{seg,target}/<form>/helipr_* -> $T9W/segmap/...   SegMap segments and target maps (merged)
+#   truth session check scan cache: HELIPR_TRUTH_CACHE = $T9W/truth_cache
+#   Same-data descriptors and MapClosures features: their default caches on the T9 (SAME_ROOT, MC_CACHE), unchanged.
 set -uo pipefail
 R=/home/leonard/git/ellipse-recog
 cd "$R" || exit 1
 PROTO=35916a04
 H="${HELIPR_ROOT:-/mnt/ugnas/Datasets/helipr}"
 SEQS=(Town01 Town02)
-OUTD="$R/data/work/demos/lidar_benchmarks/helipr_xs"
-LOGD="$OUTD/logs"; mkdir -p "$LOGD"
+T9W="${HELDOUT_T9:-/media/leonard/T9/ellipse-recog/helipr_xs}"
+OUTD="$R/data/work/demos/lidar_benchmarks/helipr_xs"           # a link to $T9W/work (section 0b)
+LOGD="$OUTD/logs"
 LOG="$LOGD/chain.log"
 REC="$OUTD/run_record.txt"
 PY="$R/.venv/bin/python"
 PYE="$R/data/work/demos/spires_baselines/env/me_gpu/bin/python"
 PYI="$R/data/work/envs/imlpr/venv/bin/python"
 NPARTS="${TRUTH_PARTS:-8}"                     # truth session check: parallel processes (about 10 s per query each)
-DISK_MIN_GB="${DISK_MIN_GB:-60}"
-T9_MIN_GB="${T9_MIN_GB:-60}"
+DISK_MIN_GB="${DISK_MIN_GB:-3}"                # repository disk: small files only (estimate below 1.5 GB)
+T9_MIN_GB="${T9_MIN_GB:-40}"                   # T9: estimate about 25 GB (128 kB clusters of the exFAT included)
 FROZEN=(src/ellipse_recog configs/lidar_benchmarks/unified.toml scripts/lidar_benchmarks/lc.py
         scripts/lidar_benchmarks/map_null.py scripts/lidar_benchmarks/xs.py scripts/lidar_benchmarks/xs_eval.py
         scripts/final_f scripts/imlpr scripts/unilgl scripts/segmap scripts/mapclosures scripts/baselines_same
@@ -60,8 +74,43 @@ echo "== SHA-256 of the diff: $DIFF_SHA"
 [ "${HELDOUT_DIFF_OK:-}" = "$DIFF_SHA" ] || refuse "read the diff (git diff $PROTO HEAD -- <frozen paths>), then set HELDOUT_DIFF_OK=$DIFF_SHA"
 free_gb() { df -BG --output=avail "$1" | tail -1 | tr -dc 0-9; }
 [ "$(free_gb "$R/data")" -ge "$DISK_MIN_GB" ] || refuse "less than $DISK_MIN_GB GB free on $R/data"
-[ "$(free_gb /media/leonard/T9)" -ge "$T9_MIN_GB" ] || refuse "less than $T9_MIN_GB GB free on the T9 (truth cache)"
+[ "$(free_gb /media/leonard/T9)" -ge "$T9_MIN_GB" ] || refuse "less than $T9_MIN_GB GB free on the T9 (large outputs)"
 [ -x "$PYE" ] && [ -x "$PYI" ] || refuse "baseline environments missing"
+PYS="$R/data/work/envs/segmap/venv/bin/python"
+[ -x "$PYS" ] || refuse "SegMap environment missing"
+
+# ---- 0b. large outputs on the T9: links on the repository disk (made once; a restart finds them) -------------------
+link_dir() {    # $1 path on the repository disk -> folder $2 on the T9 (created)
+  local p="$1" t="$2"
+  if [ -L "$p" ]; then [ "$(readlink "$p")" = "$t" ] || refuse "$p links to $(readlink "$p"), not $t"
+  elif [ -e "$p" ]; then refuse "$p exists on the repository disk; move it to $t by hand first"
+  else mkdir -p "$t" "$(dirname "$p")" && ln -s "$t" "$p" || refuse "cannot link $p -> $t"; fi
+}
+link_file() {   # $1 file path on the repository disk -> file $2 on the T9 (written through the link by its step)
+  local p="$1" t="$2"
+  if [ -L "$p" ]; then [ "$(readlink "$p")" = "$t" ] || refuse "$p links to $(readlink "$p"), not $t"
+  elif [ -e "$p" ]; then refuse "$p exists on the repository disk; move it to $t by hand first"
+  else mkdir -p "$(dirname "$t")" "$(dirname "$p")" && ln -s "$t" "$p" || refuse "cannot link $p -> $t"; fi
+}
+link_dir "$OUTD" "$T9W/work"
+link_dir "$R/data/work/demos/imlpr/desc/helipr" "$T9W/imlpr_desc"
+for c in frontend_cuda-3e94561e63 objects-ec9a8b6d43; do      # the landmark caches of the sample smoke run
+  [ -d "$R/data/work/landmarks/$c" ] && link_dir "$R/data/work/landmarks/$c/he" "$T9W/landmarks/$c/he"
+done
+# SegMap: the merged segment files and target maps of HeLiPR (piece folders *.parts stay on the repository disk: the
+# merge removes them with rmdir, which a link does not allow); the step of each form from run_segmap.step_of
+SEG="$R/data/work/demos/segmap"
+for form in native same j10; do
+  st=$(env -u PYTHONPATH "$PYS" -c "import sys, argparse; sys.path.insert(0, 'scripts/segmap'); import run_segmap as S; \
+print(S.step_of(argparse.Namespace(step='', form='$form'), 'helipr'))" 2>/dev/null | tail -1)
+  [[ "$st" =~ ^[0-9]+$ ]] || refuse "SegMap step of form $form not found"
+  for f in helipr_Town01_map helipr_Town02_qxs helipr_DCC02_qxs; do
+    link_file "$SEG/seg/${form}_s$st/$f.npz" "$T9W/segmap/seg/${form}_s$st/$f.npz"
+  done
+  link_file "$SEG/target/${form}_s$st/helipr_Town01.npz" "$T9W/segmap/target/${form}_s$st/helipr_Town01.npz"
+done
+export HELIPR_TRUTH_CACHE="$T9W/truth_cache"
+mkdir -p "$LOGD" || refuse "cannot make $LOGD"
 
 # ---- 1. record: commits and SHA-256 of truth files and archives (protocol 8) ----------------------------------------
 log "start; protocol commit $PROTO, run commit $(git rev-parse HEAD)"
@@ -104,7 +153,7 @@ fi
 if [ ! -f "$OUTD/truth_fix/truth/Town02.parquet" ]; then
   [ -f "$OUTD/truth_fix/plan_Town02.json" ] || step truth_plan cpu "$PY" scripts/proof/heldout_truth.py plan
   seq 0 $((NPARTS - 1)) | xargs -P "$NPARTS" -I{} bash -c \
-    'scripts/tools/mem_run.sh 6 env -u PYTHONPATH OMP_NUM_THREADS=2 '"$PY"' scripts/proof/heldout_truth.py run --part {} --nparts '"$NPARTS"' >> '"$LOGD"'/truth_run_{}.log 2>&1; echo "$(date "+%F %T") truth part {} exit $?" >> '"$LOG"
+    'scripts/tools/mem_run.sh 6 env -u PYTHONPATH OMP_NUM_THREADS=2 HELIPR_TRUTH_CACHE='"$HELIPR_TRUTH_CACHE"' '"$PY"' scripts/proof/heldout_truth.py run --part {} --nparts '"$NPARTS"' >> '"$LOGD"'/truth_run_{}.log 2>&1; echo "$(date "+%F %T") truth part {} exit $?" >> '"$LOG"
   step truth_merge cpu "$PY" scripts/proof/heldout_truth.py merge
 fi
 

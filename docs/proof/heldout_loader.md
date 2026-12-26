@@ -125,12 +125,9 @@ environments linked read-only). Map: the sample's 196 keyframes; queries: 2 of t
   (1.86 m) is near MulRan's. EgoNN ground cut -0.9 m (protocol: the MulRan value).
 - STD on Town01 at 1 m: the Sejong map (17,536 key frames) needed 2 m entries to stay below 10 GB; that rule names
   Sejong in `xs.py` and does not cover HeLiPR. If STD stops at the memory limit, protocol 8 allows the repair.
-- Disk: the repository disk had 4.4 GB free and the T9 101 GB on 2026-12-26. The chain refuses below 60 GB
-  (`DISK_MIN_GB`, `T9_MIN_GB`).
-- Run time: session check about 10 s per query (8 processes: some hours for about 8,200 queries); odometry about
-  0.5 s per scan pair on 4 threads.
-- Scoring: `scripts/proof/heldout_eval.py` (tables of protocol 7: both truths, classes, fall-off, intervals, R100,
-  direction split, thresholds by the Sejong rule) is not written. The chain writes every row and then stops at the
+- Disk: the repository disk had 4.4 GB free and the T9 101 GB on 2026-12-26. Large outputs now go to the T9
+  (section 8); the chain refuses below 3 GB on the repository disk and 40 GB on the T9 (`DISK_MIN_GB`, `T9_MIN_GB`).
+- Run time: session check about 10 s per query (8 processes: so- Scoring: `scripts/proof/heldout_eval.py` is written and checked on the stored Sejong rows (section 8).itten. The chain writes every row and then stops at the
   tables step until it exists.
 - The control-map files of MulRan DCC01 are read from the car tables; the chain computes only missing ones.
 
@@ -145,3 +142,31 @@ counts from the truth -> Town01 map and map-only steps (final, final_accr, f3, f
 (single scan, accumulated with repair A: own in 8 chunks, control, other-place control) -> baselines (`xs.py` Scan
 Context, STD, BTC, BEVPlace++, EgoNN; same-data rows; ImLPR; UniLGL single and 10 scans; SegMap native, same,
 10 scans; MapClosures native, same) -> tables (if the evaluator exists).
+
+## 8. Evaluator and disk layout (2026-12-26; nothing run on Town)
+
+- `scripts/proof/heldout_eval.py all` (chain step 9) reads the rows of `helipr_xs/runs` and the truth and writes
+  `docs/proof/heldout_result.md` and `helipr_xs/eval/*.json`: the tables of protocol 7, each with the stored and the
+  corrected truth. Scoring rules imported, not copied (`xs_eval.score_rows`, `map_null.decide_rows` with
+  `ff.MODE_OF`, `imlpr/eval.forms`, `paper_tables/tables`, `truth_score`, `intervals_and_negatives`, `falloff_f`);
+  baseline thresholds of `mulran_xs/thresholds.json` (the Sejong rule). Points the protocol leaves open: listed in the
+  result file ("Open points").
+- Check: `heldout_eval.py all --set sejong [--odo A|stored]` runs the same code on the stored Sejong rows
+  (`data/work/demos/proof/heldout_eval_sejong/`). It reproduces the stored counts of every row of
+  [paper_tables.md](../paper_tables.md) 1-2 (Sejong), [final_design_f.md](../final_design_f.md) 3 and 8 (with F, repair
+  A), [truth_corrected.md](truth_corrected.md) (every method, both truths; `truth_score.score` run on the same rows:
+  0 of 20 differ), the recall at precision and Clopper-Pearson cells of paper_tables 3-4, the form (a) and R100 cells of
+  [baseline_imlpr.md](../baseline_imlpr.md), the fall-off of [falloff_f.md](falloff_f.md) 6, and the intervals and
+  paired differences of [intervals_and_negatives.md](intervals_and_negatives.md) 3.1-3.2.
+- Disk layout: links made by the chain before the first step (it refuses if a target path is a real folder):
+  `helipr_xs` -> `/media/leonard/T9/ellipse-recog/helipr_xs/work`; `imlpr/desc/helipr` -> `.../imlpr_desc`; the
+  landmark caches' `he` folders -> `.../landmarks/`; SegMap merged segment files and target maps of HeLiPR ->
+  `.../segmap/`; truth scan cache `HELIPR_TRUTH_CACHE` = `.../truth_cache`. Same-data descriptors and MapClosures
+  features stay in their default T9 caches.
+- Size estimate (Town01 taken as 10 km, 5,000 keyframes, 10,000 entries; Town02 8,200 queries): per unit from the
+  sample smoke run (ours map and engine cache 0.53 MB per keyframe, BEVPlace++ 0.39 MB and EgoNN 0.07 MB per entry,
+  landmark file 17 kB per scan, truth cache 0.17 MB per scan) and from Sejong (same-data descriptors 3.8 GB, SegMap
+  1.9 GB, ImLPR 1.2 GB for about twice the length): helipr_xs about 12 GB, same-data 4.5 GB, truth cache 2.3 GB,
+  landmark files 2.5 GB (128 kB clusters of the exFAT), SegMap 2 GB, ImLPR 0.6 GB, MapClosures 0.2 GB; about 25 GB on
+  the T9. Repository disk: map-only statistics, frame tables, plans, UniLGL descriptors and the SegMap piece files of
+  one stage, below 1.5 GB.
