@@ -225,7 +225,35 @@ stored rows of the tilt test; every view equals the stored map-only file (larges
 found / near / wrong / refused with three tests (S, G, F); control answers 0 in every cell unless noted; the fixed pair
 in brackets (found; it is not re-chosen); levels theta / delta of the own map.
 
-SENS_TABLE
+| Value (default) | Step | NCLT | MulRan | landmarks per query, median (NCLT / MulRan) |
+|---|---|---|---|---|
+| default | - | 832 / 40 / 0 / 128 (788); 47.5 / 28.7 | 249 / 163 / 0 / 588 (434); 134.7 / 70.6 | 778 / 1255 |
+| window length, m (60) | 30 | 839 / 7 / 0 / 154 (680); 36.5 / 21.4 | 293 / 200 / 0 / 507 (388); 78.5 / 50.5 | 445 / 718 |
+| window length, m (60) | 45 | 853 / 28 / 0 / 119 (768); 43.9 / 25.2 | 263 / 183 / 0 / 554 (432); 114.8 / 62.1 | 670 / 1076 |
+| window length, m (60) | 90 | 838 / 68 / 0 / 94 (812); 48.6 / 30.8 | 175 / 49 / 0 / 776 (446, pair false **1**); 190.8 / 88.1 | 1110 / 1773 |
+| window length, m (60) | 120 | 832 / 77 / 0 / 91 (817); 51.2 / 31.7 | 49 / 1 / 0 / 950 (438, pair false **2**); 250.1 / 99.0 | 1448 / 1875 |
+| corners per earlier scan (64) | 32 | 852 / 25 / 0 / 123 (715); 36.0 / 21.6 | 167 / 87 / 0 / 746 (431); 132.3 / 54.5 | 618 / 1095 |
+| corners per earlier scan (64) | 48 | 862 / 29 / 0 / 109 (768); 40.0 / 24.4 | 195 / 112 / 0 / 693 (430); 137.2 / 58.6 | 698 / 1175 |
+| corners per earlier scan (64) | 96 | 828 / 44 / 0 / 128 (825); 56.3 / 34.6 | 323 / 208 / 0 / 469 (435, pair false **1**); 131.4 / 77.9 | 931 / 1415 |
+| corners per earlier scan (64) | 128 | 833 / 45 / 0 / 122 (834); 58.4 / 38.2 | 330 / 211 / 0 / 459 (430, pair false **1**); 140.7 / 88.2 | 1085 / 1574 |
+| landmarks per query at most (2,000) | 1000 | 834 / 41 / 0 / 125 (786); 46.9 / 28.2 | 83 / 17 / 0 / 900 (424); 143.2 / 59.3 | 778 / 884 |
+| landmarks per query at most (2,000) | 1500 | 832 / 40 / 0 / 128 (788); 47.5 / 28.7 | 246 / 143 / 0 / 611 (432); 134.7 / 70.6 | 778 / 1252 |
+
+- **No false answer of the map rule in any cell** (two and three tests; 1,095 control queries per cell). The fixed pair
+  g > 45.375 gives a wrong answer on MulRan at window 90 and 120 m and a control answer at window 120 m and corner
+  caps 96 and 128.
+- **NCLT is not sensitive**: found 828-869 in every cell (default 832; within 5 %), the window 30 m loses near answers
+  only.
+- **MulRan (Riverside03 against Riverside01) is sensitive**: corner cap 96 finds +30 % (323 against 249), cap 48
+  -22 %; window 30 m +18 %, window 90 m -30 %, window 120 m -80 % (49). A longer window raises the count level of the
+  views faster than the count of the other session's true answers (theta 134.7 -> 190.8 -> 250.1), and the 2,000-landmark
+  cap drops the oldest scans (median 1,773-1,875 landmarks). The landmark cap 1,000 loses 67 % on MulRan and nothing on
+  NCLT; 1,500 changes little (the cap rarely binds at 60 m).
+- Against the fixed pair the map rule loses on MulRan in every cell (pair 388-446 found); the size of the gap moves
+  with the window and the corner cap, so the gap is not a fixed property of the rule. This is a measurement, not a
+  choice: no value here is proposed as a new default, and the sample is the development data on which any such choice
+  would be made.
+
 
 ### 6.2 First guess of repair A (short road, repair A)
 
@@ -234,7 +262,20 @@ made again for each k (`odo_k.py`; k = 1 equals the stored repair-A files within
 stored rows on every query); map statistics unchanged (they do not use the query odometry). Found / near / wrong /
 refused, three tests (two tests give the same numbers in every cell):
 
-RTK_TABLE
+| k (1 = repair A) | odometry steps that differ from repair A by more than 5 cm | same direction (1,343) | opposite direction (1,545) |
+|---|---|---|---|
+| 0.5 | 2,176 of 17,410 (12.5 %) | 800 / 5 / 0 / 538 | 665 / 0 / 0 / 880 |
+| 0.75 | 1,673 (9.6 %) | 800 / 5 / 0 / 538 | 665 / 0 / 0 / 880 |
+| 1 | 0 | 800 / 5 / 0 / 538 | 665 / 0 / 0 / 880 |
+| 1.5 | not finished (GICP slow: 38 min per drive; 3 of 9 drives at the time of writing) | - | - |
+| 2 | 10,688 (61 %); the chain diverges on 8 of 9 drives (1,659 steps not finite) | 745 / 0 / 0 / 598 | 625 / 0 / 0 / 920 |
+
+- A smaller first guess (0.5, 0.75) changes 10-13 % of the steps but no answer: GICP converges to the same pose
+  within the accumulated window wherever it matters.
+- A guess twice too large makes the odometry run away (each step starts from a doubled step). The accumulated query
+  then loses 7 % (same direction) and 6 % (opposite) of the found answers and **gives no false answer**: the windows
+  with a broken odometry do not reach the count and lead levels.
+- k = 1.5: `scripts/acc_rule/rtk_chain.sh` continues; `rt_k_table.py` writes the row to `rt_k_table.json` when it ends.
 
 ## 7. Recommendation
 
