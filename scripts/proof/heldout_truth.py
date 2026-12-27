@@ -81,11 +81,25 @@ def cmd_run(a):
 
 
 def cmd_merge(a):
+    """Refuses (exit 2) unless every planned query frame has a record and no record has an error status (red-team
+    finding 22); writes nothing then. An existing merged file is checked the same way."""
+    P = json.loads((OUTD / f'plan_{a.query}.json').read_text())
+    want = set(int(f) for f in P['queries'])
     fs = sorted((OUTD / 'reg' / a.query).glob('p*.parquet'))
-    d = pd.concat([pd.read_parquet(f) for f in fs], ignore_index=True).sort_values('frame').drop_duplicates('frame')
+    if not fs:
+        raise SystemExit(2)
+    d = pd.concat([pd.read_parquet(f) for f in fs], ignore_index=True).sort_values('frame')
+    got = set(d['frame'].astype(int).tolist())
+    err = d['status'].astype(str).str.startswith('error')
+    rep = dict(planned=len(want), records=len(d), missing=len(want - got), extra=len(got - want),
+               repeated=int(d['frame'].duplicated().sum()), error=int(err.sum()))
+    if rep['missing'] or rep['extra'] or rep['error'] or rep['repeated']:
+        print(a.query, 'REFUSED (session check incomplete or with errors; repair and run the parts again):',
+              json.dumps(rep), flush=True)
+        raise SystemExit(2)
     (OUTD / 'truth').mkdir(parents=True, exist_ok=True)
     d.to_parquet(OUTD / 'truth' / f'{a.query}.parquet')
-    print(a.query, len(d), d['status'].value_counts().to_dict())
+    print(a.query, json.dumps(rep), flush=True)          # counts of records only (status counts are read at scoring)
 
 
 def main():

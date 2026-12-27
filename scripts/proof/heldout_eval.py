@@ -1,9 +1,19 @@
 """Tables of the HeLiPR held-out test (docs/proof/heldout_protocol.md, version 1, section 7), from the rows that
 scripts/proof/heldout_chain.sh writes, and the truth. Evaluation only: reads the ground truth; no method is run.
 
-  heldout_eval.py all                         HeLiPR Town01 -> Town02 (after every row is written; protocol 8)
-                                              -> docs/proof/heldout_result.md, data/work/demos/lidar_benchmarks/
-                                                 helipr_xs/eval/*.json
+  heldout_eval.py plan                        the list of every expected row file (methods x parts own / control /
+                                              other, with the frames of each) -> helipr_xs/expected_rows.json;
+                                              written by the chain before any method runs
+  heldout_eval.py gate [--set S] [--runs DIR] refuses (exit 2) if any planned row file of any method is missing,
+                                              empty, short (frames against the plan), holds frames outside the plan or
+                                              error rows; nothing is scored, no answer is read
+  heldout_eval.py all                         HeLiPR Town01 -> Town02 (after every row is written; protocol 8): runs
+                                              the gate first and refuses on any fault, on a dirty frozen tree, on a
+                                              SHA-256 mismatch of docs/proof/heldout_frozen.sha256, without the
+                                              session-check truth or the truth-mode record. Writes new files only,
+                                              named by commit and time (never overwrites): docs/proof/
+                                              heldout_result_<commit>_<time>.md, helipr_xs/eval/result_<commit>_<time>
+                                              .json, rows_*; their SHA-256 appended to helipr_xs/eval/results.sha256
   heldout_eval.py all --set sejong [--odo A|stored]
                                               the same code on the stored MulRan Sejong01 -> Sejong02 rows (check of
                                               the evaluator against the stored numbers of the documents) ->
@@ -107,6 +117,150 @@ SETS = {
 }
 
 
+FROZEN_LIST = ROOT / 'scripts' / 'proof' / 'heldout_frozen_paths.txt'      # the chain's frozen paths (one place)
+FROZEN_SHA = ROOT / 'docs' / 'proof' / 'heldout_frozen.sha256'            # files the run depends on, not in git
+RUNS_OVERRIDE = {}                                                      # gate test: another runs folder
+
+
+def runs_root(S):
+    return RUNS_OVERRIDE.get('root') or X.out_root(S['data'])
+
+
+def parts_of(S):
+    """(part, sequence, kind, tag) of every row file of a method."""
+    return (('own', S['q'], 'own', ''), ('control', S['q'], 'control', ''), ('other', S['other'], 'own', S['other_tag']))
+
+
+def expected_rows(S):
+    """Expected frames per part (the query rules of xs.py: one per 1 m; control every 10th; other place every 10th),
+    the same for every method; from positions only (no label)."""
+    D = Dm.dataset(S['data'])
+    own = np.asarray(D.sampled(S['q']), int)
+    other = np.asarray(D.sampled(S['other']), int)[::10]
+    fr = {'own': own.tolist(), 'control': own[::10].tolist(), 'other': other.tolist()}
+    return dict(set=S['data'], map=S['map'], q=S['q'], other=S['other'], other_tag=S['other_tag'],
+                methods=list(('ours_uf', 'ours_ufa') + BASES), frames=fr, counts={k: len(v) for k, v in fr.items()})
+
+
+def plan_file(S):
+    return Dm.OUT / 'helipr_xs' / 'expected_rows.json' if S is SETS['helipr'] else S['out'] / 'expected_rows.json'
+
+
+def error_rows(df):
+    n = 0
+    if 'status' in df:
+        n += int(df['status'].astype(str).str.startswith('error').sum())
+    if 'error' in df:
+        e = df['error']
+        n += int((e.notna() & (e.astype(str).str.len() > 0) & ~df.get('status', pd.Series('', index=df.index))
+                  .astype(str).str.startswith('error')).sum())
+    return n
+
+
+def gate(S, plan=None):
+    """Every planned row file of every method: present, not empty, exactly the planned frames, no error row. Returns
+    the list of faults (empty: pass) and a per-file table; reads frame numbers and status fields only."""
+    want = expected_rows(S)
+    if plan is not None and (plan['frames'] != want['frames'] or plan['methods'] != want['methods']):
+        return ['the stored plan differs from the plan computed now'], []
+    root = runs_root(S)
+    faults, table = [], []
+    for m in want['methods']:
+        for part, seq, kind, tag in parts_of(S):
+            exp = want['frames'][part]
+            name = f'{m}/{seq}_{kind}{tag}'
+            try:
+                df = read_part(root, m, seq, kind, tag)
+            except FileNotFoundError as e:
+                faults.append(f'{name}: {e}')
+                table.append(dict(file=name, status='chunks incomplete'))
+                continue
+            except (ValueError, json.JSONDecodeError) as e:
+                faults.append(f'{name}: unreadable ({e})')
+                table.append(dict(file=name, status='unreadable'))
+                continue
+            if df is None:
+                fs = list((root / 'runs' / m).glob(f'{seq}_{kind}{tag}*.jsonl')) if (root / 'runs' / m).exists() else []
+                st = 'empty' if fs else 'missing'
+                faults.append(f'{name}: {st}')
+                table.append(dict(file=name, status=st, rows=0, expected=len(exp)))
+                continue
+            got = df['frame'].astype(int).to_numpy() if 'frame' in df else np.zeros(0, int)
+            dup = int(len(got) - len(np.unique(got)))
+            miss = int(len(set(exp) - set(got.tolist())))
+            extra = int(len(set(got.tolist()) - set(exp)))
+            err = error_rows(df)
+            st = 'ok'
+            if miss or extra or dup or err:
+                st = f'missing {miss}, extra {extra}, repeated {dup}, error rows {err}'
+                faults.append(f'{name}: {st} ({len(got)} rows, {len(exp)} planned)')
+            table.append(dict(file=name, status=st, rows=int(len(got)), expected=len(exp)))
+    return faults, table
+
+
+def frozen_paths():
+    return [ln.split('#')[0].strip() for ln in FROZEN_LIST.read_text().splitlines() if ln.split('#')[0].strip()]
+
+
+def git_state():
+    import subprocess
+    run_ = lambda *c: subprocess.run(['git', '-C', str(ROOT), *c], capture_output=True, text=True, check=True).stdout  # noqa: E731
+    paths = frozen_paths()
+    dirty = run_('status', '--porcelain', '--', *paths).strip()
+    return run_('rev-parse', 'HEAD').strip(), dirty
+
+
+def frozen_sha_faults():
+    import hashlib
+    bad = []
+    for ln in FROZEN_SHA.read_text().splitlines():
+        if not ln.strip() or ln.startswith('#'):
+            continue
+        h, f = ln.split(None, 1)
+        f = f.strip().lstrip('*')
+        try:
+            if hashlib.sha256(Path(f).read_bytes()).hexdigest() != h:
+                bad.append(f'{f}: SHA-256 differs')
+        except OSError as e:
+            bad.append(f'{f}: {e}')
+    return bad
+
+
+def cmd_plan(a):
+    S = SETS[a.set]
+    f = plan_file(S)
+    want = expected_rows(S)
+    if f.exists():
+        old = json.loads(f.read_text())
+        if old['frames'] != want['frames'] or old['methods'] != want['methods']:
+            raise SystemExit(f'{f} exists and differs from the plan computed now')
+        print(f, 'exists, equal')
+        return
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(want) + '\n')
+    print(f, json.dumps(want['counts']), len(want['methods']), 'methods')
+
+
+def cmd_gate(a):
+    S = SETS[a.set]
+    if a.runs:
+        RUNS_OVERRIDE['root'] = Path(a.runs)
+    f = plan_file(S)
+    plan = json.loads(f.read_text()) if f.exists() else None
+    if S is SETS['helipr'] and plan is None:
+        print(f'REFUSED: no plan {f} (heldout_eval.py plan runs before any method)', flush=True)
+        raise SystemExit(2)
+    faults, table = gate(S, plan)
+    for r in table:
+        print(f"{r['file']}: {r['status']}" + (f" ({r.get('rows')} of {r.get('expected')})" if 'rows' in r else ''))
+    if faults:
+        print(f'REFUSED: {len(faults)} faults', flush=True)
+        for x in faults:
+            print('  ' + x)
+        raise SystemExit(2)
+    print('gate passed:', len(table), 'row files', flush=True)
+
+
 # ---- rows ------------------------------------------------------------------------------------------------------------
 def read_part(root, m, seq, kind, tag=''):
     """Raw rows of one run file: <seq>_<kind><tag>.jsonl, else its chunks _c<i>of<n> (all n must exist)."""
@@ -163,10 +317,9 @@ def method_rows(S, m, odo):
     """Scored rows of one raw method: parts own / control / other with te, re, est, acc, sc (ours: s, g and the
     decision is made later per row kind). None if the method has no own rows."""
     D = Dm.dataset(S['data'])
-    root = X.out_root(S['data'])
+    root = runs_root(S)
     parts = []
-    for part, seq, kind, tag in (('own', S['q'], 'own', ''), ('control', S['q'], 'control', ''),
-                                 ('other', S['other'], 'own', S['other_tag'])):
+    for part, seq, kind, tag in parts_of(S):
         df = read_part(root, m, seq, kind, tag)
         if df is None:
             if part == 'own':
@@ -642,17 +795,49 @@ OPEN = [
 ]
 
 
+def refuse(msg):
+    print(f'REFUSED: {msg}', flush=True)
+    raise SystemExit(2)
+
+
 def run(set_name, odo):
+    import hashlib
+    import time
     S = SETS[set_name]
     if odo == 'stored':                                   # Sejong check with the stored odometry: label the rows so
         for m in ('ours_ufa', 'ours_ufa3'):
             NAME[m] = NAME[m].replace('(repair A)', '(stored odometry)')
+    commit, dirty = git_state()
+    tag = f'{commit[:8]}_{time.strftime("%Y%m%d_%H%M%S")}'
+    truth_mode = None
+    if set_name == 'helipr':                              # the held-out run: every refusal before any row is read
+        if dirty:
+            refuse(f'uncommitted or untracked files in the frozen paths:\n{dirty}')
+        bad = frozen_sha_faults()
+        if bad:
+            refuse('files of docs/proof/heldout_frozen.sha256 changed: ' + '; '.join(bad))
+        if not S['truth'].exists():
+            refuse(f'no session-check truth {S["truth"]} (chain step 4)')
+        tmf = Dm.OUT / 'helipr_xs' / 'truth_mode.json'
+        if not tmf.exists():
+            refuse(f'no truth-mode record {tmf} (written by the chain)')
+        truth_mode = json.loads(tmf.read_text())
+        if truth_mode.get('loader_option') != os.environ.get('HELIPR_ORIENT', 'off'):
+            refuse(f'HELIPR_ORIENT={os.environ.get("HELIPR_ORIENT", "off")} but the output root was made with '
+                   f'{truth_mode.get("loader_option")}')
+    f = plan_file(S)
+    plan = json.loads(f.read_text()) if f.exists() else None
+    if set_name == 'helipr' and plan is None:
+        refuse(f'no plan {f}')
+    faults, _ = gate(S, plan)
+    if faults:
+        refuse(f'{len(faults)} row files faulty:\n  ' + '\n  '.join(faults))
     out = S['out']
     out.mkdir(parents=True, exist_ok=True)
     D = Dm.dataset(S['data'])
     R, missing = all_rows(S, odo)
-    if 'ours_uf' not in R:
-        raise SystemExit('no rows of ours (single scan)')
+    if missing:
+        refuse('rows missing after the gate: ' + ', '.join(missing))
     T = pd.read_parquet(S['truth']) if S['truth'].exists() else None
     Rc = {m: corrected(d, T) for m, d in R.items()} if T is not None else None
     res = {'stored': {}, 'intervals': {}, 'compare': {}}
@@ -711,26 +896,51 @@ def run(set_name, odo):
             facts[f'Wall time per query, {NAME[m]} (rows; shared GPU lock)'] = f"median {w['median']:.3f} s, 90 % {w['p90']:.3f} s"
     header = {'Set': set_name, 'Map / queries': f"{S['map']} / {S['q']}", 'Accumulated odometry': odo if set_name ==
               'sejong' else 'A (repair A; rows checked)', 'Rows missing': ', '.join(missing) or 'none',
-              'Truth orientation option (data.py HELIPR_ORIENT)': str(getattr(D, 'orient', None))}
+              'Truth orientation option (data.py HELIPR_ORIENT)': str(getattr(D, 'orient', None)),
+              'Truth-mode record of the output root': json.dumps(truth_mode) if truth_mode else '-',
+              'Evaluator commit': commit, 'Result tag': tag}
+    checks['commit'] = commit
+    checks['frozen_sha256'] = str(FROZEN_SHA)
+    res['truth_mode'] = truth_mode
     res['checks'] = checks
-    (out / f'result_{odo}.json' if set_name == 'sejong' else out / 'result.json').write_text(
-        json.dumps(res, indent=1, default=float))
+    sfx = f'{odo}_{tag}' if set_name == 'sejong' else tag
+    written = []
+
+    def new_file(path, write):
+        if path.exists():
+            refuse(f'{path} exists (results are never overwritten)')
+        write(path)
+        written.append(path)
+    new_file(out / f'result_{sfx}.json', lambda p: p.write_text(json.dumps(res, indent=1, default=float)))
     text = md(S, res, dict(header=header, facts=facts))
-    (S['md'] if S['md'] is not None else out / f'result_{odo}.md').write_text(text)
+    mdp = S['md'].with_name(f'{S["md"].stem}_{tag}.md') if S['md'] is not None else out / f'result_{sfx}.md'
+    new_file(mdp, lambda p: p.write_text(text))
     for m in R:
-        R[m].drop(columns=['est']).to_parquet(out / f'rows_{m}{"_" + odo if set_name == "sejong" else ""}.parquet')
+        new_file(out / f'rows_{m}_{sfx}.parquet', lambda p, m=m: R[m].drop(columns=['est']).to_parquet(p))
+    with open(out / 'results.sha256', 'a') as fh:
+        for p_ in written:
+            fh.write(f'{hashlib.sha256(p_.read_bytes()).hexdigest()}  {p_}\n')
     print(json.dumps(checks, default=float))
-    print('written', S['md'] or out / f'result_{odo}.md')
+    print('written', mdp)
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['all'])
+    ap.add_argument('cmd', choices=['all', 'plan', 'gate'])
     ap.add_argument('--set', default='helipr', choices=list(SETS))
     ap.add_argument('--odo', default='A', choices=['A', 'stored'], help='Sejong check only: accumulated rows')
+    ap.add_argument('--runs', default='', help='stored sets only: the folder that holds runs/ (gate test on a copy)')
     a = ap.parse_args()
+    if a.runs and a.set == 'helipr' and a.cmd == 'all':
+        raise SystemExit('--runs is for the gate test on stored sets only')
+    if a.cmd == 'plan':
+        return cmd_plan(a)
+    if a.cmd == 'gate':
+        return cmd_gate(a)
     if a.set == 'helipr' and a.odo != 'A':
         raise SystemExit('HeLiPR: the accumulated rows run with repair A only')
+    if a.runs:
+        RUNS_OVERRIDE['root'] = Path(a.runs)
     run(a.set, a.odo)
 
 

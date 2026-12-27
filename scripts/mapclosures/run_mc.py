@@ -600,6 +600,10 @@ def plan_jobs(a) -> list[str]:
         gj.append(f'G merge-feat --data {data} --seq {seq} --side {side} --form {a.form}')
     mj = [f'M mfeat --data {d} --seq {s} --form {a.form}' + (f' --limit {lim}' if lim is not None else '')
           for d, s, lim in maps if not feat_path(a.form, d, s, 'map', lim).exists()]
+    if a.phase == 'heldout':                   # held-out test: every job reads the chosen odometry (red-team finding 6)
+        if not a.odo:
+            raise SystemExit('phase heldout: pass --odo A (the feature and run jobs read the repair-A odometry)')
+        return [f'{j} --odo {a.odo}' for j in mj + qj + gj + rjobs]
     return mj + qj + gj + rjobs
 
 

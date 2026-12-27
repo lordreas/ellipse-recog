@@ -1,9 +1,17 @@
 """Rotation between the truth body frame and the Ouster scan frame of a HeLiPR sequence, and a sensitive check of it
 (docs/proof/heldout_orient.md). Sensor data and truth only; no method of the benchmark runs here, no answer is read.
 
-  heldout_orient.py estimate --seq <name>     C and its spread; JSON to docs/proof/heldout_orient/<name>.json
-  heldout_orient.py check --seq <name>        the check of section 2, with the stored truth and with the truth times C;
-                                              JSON to docs/proof/heldout_orient/<name>_check.json
+  heldout_orient.py estimate --seq <name>     C and its spread; JSON to <OUTDIR>/<name>.json
+  heldout_orient.py ratetest --seq <name>     rotation-rate slopes and the truth-only elevation slope (report)
+  heldout_orient.py decide --seq <name>       the truth-rotation rule (red-team review section 5, T2-T5): outcome flip /
+                                              correct / stop and C (pitch, yaw; roll 0) -> <OUTDIR>/<name>_mode.json,
+                                              the one file the loader option HELIPR_ORIENT=rule reads
+  heldout_orient.py check --seq <name>        the check of section 2 with the stored truth and, if <name>_mode.json
+                                              changes the truth, with the decided truth; JSON to <OUTDIR>/<name>_check.json
+
+OUTDIR: HELDOUT_ORIENT_DIR, default docs/proof/heldout_orient. Any sequence other than the sample (name sample_*) is
+read only inside scripts/proof/heldout_chain.sh, after its record step: HELDOUT_RECORD must name the run record, and
+the record must hold the SHA-256 of that sequence's truth file as it is now (town_guard). No other way in.
 
 Conventions. Truth: T_w_b (the rows of LiDAR_GT/Ouster_gt.txt, read by data.Helipr with the option off). Scan frame s.
 C = R_b_s, so that T_w_s = T_w_b @ [C 0; 0 1] (a right-multiplication of every truth rotation). Angles of C: roll about
@@ -59,7 +67,7 @@ sys.path.insert(0, str(ROOT / 'scripts' / 'lidar_benchmarks'))
 sys.path.insert(0, str(ROOT / 'scripts' / 'proof'))
 import data as Dm  # noqa: E402
 
-OUTDIR = ROOT / 'docs' / 'proof' / 'heldout_orient'
+OUTDIR = Path(os.environ.get('HELDOUT_ORIENT_DIR', ROOT / 'docs' / 'proof' / 'heldout_orient'))
 CACHE = Dm.OUT / 'helipr_orient'
 K = 5                  # pair gap (scans)
 PAIR_STEP = 2          # first scan of a pair: every PAIR_STEP-th
@@ -495,20 +503,30 @@ def ins_compare(D, s, P):
 
 
 # ---------------------------------------------------------------------------------------------------------- check
-def load_C(s):
-    f = OUTDIR / f'{s}.json'
-    return np.asarray(json.loads(f.read_text())['C'], np.float64)
+def load_mode(s):
+    f = OUTDIR / f'{s}_mode.json'
+    return json.loads(f.read_text()) if f.exists() else None
 
 
 def cmd_check(a):
-    from scipy.spatial import cKDTree
     D = Dm.dataset('helipr')
     s = a.seq
     P0 = truth_poses(D, s)
-    C = load_C(s)
-    # the three modes of the loader option (data.Helipr(orient=...)); 'off' is the stored truth
-    variants = [(m, np.asarray(Dm.Helipr(orient=m).poses(s), np.float64)) for m in ('off', 'const', 'flip')]
-    assert variants[0][1].tobytes() == P0.tobytes()
+    variants = [('off', P0)]
+    m = load_mode(s)
+    if m is not None and m.get('outcome') in ('flip', 'correct'):
+        variants.append((m['outcome'], Dm.apply_orient(P0, m['outcome'], np.asarray(m['C'], np.float64))))
+    out = run_check(D, s, variants, a.pairs_out)
+    OUTDIR.mkdir(parents=True, exist_ok=True)
+    f = OUTDIR / f'{s}_check.json'
+    f.write_text(json.dumps(out, indent=1) + '\n')
+    print(json.dumps(out, indent=1))
+
+
+def run_check(D, s, variants, pairs_out=None):
+    """The fixed check (module text) for each (name, poses) of ``variants``; the first must be the stored truth."""
+    from scipy.spatial import cKDTree
+    P0 = variants[0][1]
     n = len(P0)
     p = P0[:, :3, 3]
     dist = np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
@@ -568,8 +586,12 @@ def cmd_check(a):
                     mm = m & (rg >= rbins[k]) & (rg < rbins[k + 1])
                     if mm.sum():
                         rdz[k].append(float(np.median(np.abs(dz[mm]))))
-        pa = np.asarray(pairs)
+        pa = np.asarray(pairs).reshape(-1, 4)
         bb = [20, 30, 45, 60]
+        if len(pa) < 3 or not share:
+            res[name] = dict(queries=len(share), pairs=int(len(pa)), share_within_0p3m_median=None,
+                             abs_dz_m_median_by_baseline={}, note='too few queries or pairs')
+            continue
         x, *_ = np.linalg.lstsq(np.column_stack([pa[:, 1], pa[:, 2], np.ones(len(pa))]), pa[:, 0], rcond=None)
         res[name] = dict(
             queries=len(share), pairs=int(len(pa)),
@@ -582,16 +604,12 @@ def cmd_check(a):
                                             for k in range(len(rdz)) if rdz[k]},
             tilt_seen_deg=dict(forward=round(float(DEG(np.arctan(x[0]))), 3), left=round(float(DEG(np.arctan(x[1]))), 3),
                                offset_m=round(float(x[2]), 3)))
-        if a.pairs_out:
-            np.save(Path(a.pairs_out) / f'{s}_{name}_pairs.npy', pa)
-    out = dict(seq=s, C_roll_pitch_yaw_deg=np.round(euler_small(C), 3).tolist(),
-               procedure=dict(query_every_m=10, query_max=300, target_window_m=[20, 60], target_keyframes_m=2,
-                              voxel=0.2, query_range_m=[3, 60], target_range_m=80, share_radius_m=0.3,
-                              ground_band_m=0.15, ground_xy_radius_m=0.3), results=res)
-    OUTDIR.mkdir(parents=True, exist_ok=True)
-    f = OUTDIR / f'{s}_check.json'
-    f.write_text(json.dumps(out, indent=1) + '\n')
-    print(json.dumps(out, indent=1))
+        if pairs_out:
+            np.save(Path(pairs_out) / f'{s}_{name}_pairs.npy', pa)
+    return dict(seq=s, variants=[v[0] for v in variants],
+                procedure=dict(query_every_m=10, query_max=300, target_window_m=[20, 60], target_keyframes_m=2,
+                               voxel=0.2, query_range_m=[3, 60], target_range_m=80, share_radius_m=0.3,
+                               ground_band_m=0.15, ground_xy_radius_m=0.3), results=res)
 
 
 EXPECT = dict(
@@ -650,6 +668,163 @@ def cmd_figure(a):
     print(a.out)
 
 
+# ---------------------------------------------------------------------------------------------------------- decide
+# The truth-rotation rule in the form of docs/proof/heldout_redteam.md section 5, lines T2-T5 (proposal for the author;
+# the chain applies it only with HELDOUT_ROTATION_RULE=on). Limits: the midpoints of the model values (+1 / -1 for a
+# rate slope, 0 / 2 for the elevation slope), not fitted to the sample.
+RULE = dict(min_pairs=300, min_kept_share=0.5, grade_spread_deg=0.5, boot_draws=2000, boot_block_s=10.0,
+            seed=20261226, rate_limit=0.5, elevation_limit=1.0, interval=[2.5, 97.5])
+
+
+def _slope(x, y):
+    x = x - x.mean()
+    d = float(x @ x)
+    return float(x @ (y - y.mean()) / d) if d > 0 else np.nan
+
+
+def block_ci(t, cols, fn, rule=RULE):
+    """Point value and 95 % interval of fn(rows) by a block bootstrap: blocks of rule['boot_block_s'] seconds of the
+    pair time t, as many blocks drawn (with replacement) as the sequence holds, rule['boot_draws'] draws, fixed seed."""
+    b = np.floor((t - t.min()) / rule['boot_block_s']).astype(int) if len(t) else np.zeros(0, int)
+    ids = np.unique(b)
+    members = [np.flatnonzero(b == k) for k in ids]
+    rng = np.random.default_rng(rule['seed'])
+    v = fn(*(c for c in cols))
+    draws = []
+    for _ in range(rule['boot_draws']):
+        pick = rng.integers(0, len(ids), len(ids))
+        ii = np.concatenate([members[k] for k in pick]) if len(ids) else np.zeros(0, int)
+        draws.append(fn(*(c[ii] for c in cols)) if len(ii) > 2 else np.nan)
+    lo, hi = np.nanpercentile(draws, rule['interval']) if np.isfinite(draws).any() else (np.nan, np.nan)
+    return dict(value=round(float(v), 4), ci=[round(float(lo), 4), round(float(hi), 4)], blocks=int(len(ids)))
+
+
+def rate_numbers(A, B, t, rule=RULE):
+    """Rate slopes x, y, z (truth rotation-vector component on the GICP component) with block-bootstrap intervals."""
+    ra = rotvec_deg(A[:, :3, :3])
+    rb = rotvec_deg(B[:, :3, :3])
+    return [block_ci(t, (rb[:, c], ra[:, c]), _slope, rule) for c in range(3)]
+
+
+def rotvec_deg(R):
+    from scipy.spatial.transform import Rotation
+    return Rotation.from_matrix(R).as_rotvec(degrees=True)
+
+
+def decide_outcome(n_total, n_kept, stored, flipped, elev, grade_spread, rule=RULE):
+    """The rule (T2, T3) on its numbers. stored / flipped: three rate entries of rate_numbers (flipped: the truth with
+    the ZYX pitch negated; may be None if not needed); elev: entry of the elevation slope. Returns (outcome, reasons,
+    e_used)."""
+    L, E = rule['rate_limit'], rule['elevation_limit']
+    if n_kept < rule['min_pairs'] or n_kept < rule['min_kept_share'] * max(n_total, 1):
+        return 'stop', [f'data rule: {n_kept} kept of {n_total} pairs (need >= {rule["min_pairs"]} and >= '
+                        f'{rule["min_kept_share"]:.0%})'], False
+    e_used = bool(grade_spread >= rule['grade_spread_deg'])
+    lo = [x['ci'][0] for x in stored]
+    hi = [x['ci'][1] for x in stored]
+    if not all(np.isfinite(lo + hi)):
+        return 'stop', ['a rate interval is not finite'], e_used
+    if hi[1] < -L and (not e_used or elev['ci'][0] > E):
+        if flipped is None:
+            return 'stop', ['mirrored, but no flipped slopes given'], e_used
+        flo = [x['ci'][0] for x in flipped]
+        if all(v > L for v in flo):
+            return 'flip', ['pitch interval below -0.5' + (', elevation interval above 1' if e_used else
+                            ' (elevation slope not used: grade spread below the limit)'),
+                            'after the flip all three intervals above +0.5'], e_used
+        return 'stop', ['mirrored, but after the flip not all three intervals above +0.5'], e_used
+    if all(v > L for v in lo) and (not e_used or elev['ci'][1] < E):
+        return 'correct', ['all three intervals above +0.5' + (', elevation interval below 1' if e_used else
+                           ' (elevation slope not used: grade spread below the limit)')], e_used
+    return 'stop', ['neither the mirrored nor the correct case holds'], e_used
+
+
+def check_pass(res_off, res_mode):
+    """T5: the decided truth passes if its median share within 0.3 m is not lower and its median |dz| at 45-60 m is
+    not higher than with the stored truth."""
+    so, sm = res_off.get('share_within_0p3m_median'), res_mode.get('share_within_0p3m_median')
+    do, dm = (res_off.get('abs_dz_m_median_by_baseline') or {}).get('45-60'), \
+        (res_mode.get('abs_dz_m_median_by_baseline') or {}).get('45-60')
+    if None in (so, sm, do, dm):
+        return False, 'check numbers missing (too few queries or no pair at 45-60 m)'
+    ok = sm >= so and dm <= do
+    return ok, f'share {sm} vs stored {so}; |dz| 45-60 m {dm} vs stored {do}'
+
+
+def cmd_decide(a):
+    import hashlib
+    import subprocess
+    D = Dm.dataset('helipr')
+    s = a.seq
+    est_f = OUTDIR / f'{s}.json'
+    if not est_f.exists():
+        raise SystemExit(f'{est_f} missing: run estimate first')
+    est = json.loads(est_f.read_text())
+    P = truth_poses(D, s)
+    t_all = D.times(s) - D.times(s)[0]
+    od = odometry(D, s, a.threads)
+    pr, B = od['pairs'], od['B']
+    A = np.linalg.inv(P[pr[:, 0]]) @ P[pr[:, 1]]
+    tA, tB = A[:, :3, 3], B[:, :3, 3]
+    ok = od['converged'] & (np.abs(DEG(rot_angle(A[:, :3, :3]) - rot_angle(B[:, :3, :3]))) < 0.5) & \
+        (np.abs(np.linalg.norm(tA, axis=1) - np.linalg.norm(tB, axis=1)) < 0.2)
+    tp = t_all[pr[:, 0]]
+    stored = rate_numbers(A[ok], B[ok], tp[ok]) if ok.sum() > 2 else [dict(value=np.nan, ci=[np.nan, np.nan])] * 3
+    PF = Dm.negate_pitch(P[:, :3, :3])
+    PFT = P.copy()
+    PFT[:, :3, :3] = PF
+    AF = np.linalg.inv(PFT[pr[:, 0]]) @ PFT[pr[:, 1]]
+    flipped = rate_numbers(AF[ok], B[ok], tp[ok]) if ok.sum() > 2 else None
+    dw = P[pr[:, 1], :3, 3] - P[pr[:, 0], :3, 3]
+    m = np.linalg.norm(dw, axis=1) > 2.0
+    g = DEG(np.arcsin(dw[m, 2] / np.linalg.norm(dw[m], axis=1)))
+    e = DEG(np.arcsin(tA[m, 2] / np.linalg.norm(tA[m], axis=1)))
+    elev = block_ci(tp[m], (g, e), _slope) if m.sum() > 2 else dict(value=np.nan, ci=[np.nan, np.nan])
+    spread = float(np.subtract(*np.percentile(g, [90, 10]))) if m.sum() else 0.0
+    outcome, reasons, e_used = decide_outcome(int(len(pr)), int(ok.sum()), stored, flipped, elev, spread)
+    provisional = outcome
+    out = dict(seq=s, rule=RULE, rule_source='docs/proof/heldout_redteam.md section 5, T2-T5',
+               pairs=dict(total=int(len(pr)), kept=int(ok.sum()), kept_share=round(float(ok.mean()), 4) if len(ok) else 0),
+               rate_slopes_stored_xyz=stored, rate_slopes_pitch_negated_xyz=flipped,
+               elevation_slope=dict(elev, pairs=int(m.sum()), grade_spread_p90_p10_deg=round(spread, 3), used=e_used),
+               estimate_file=str(est_f), estimate_sha256=hashlib.sha256(est_f.read_bytes()).hexdigest(),
+               provisional_outcome=provisional, reasons=reasons)
+    if outcome in ('flip', 'correct'):
+        key = 'C_flip_roll_pitch_yaw_deg' if outcome == 'flip' else 'C_roll_pitch_yaw_deg'
+        pitch, yaw = float(est[key][1]), float(est[key][2])
+        C = Dm.orient_matrix(pitch, yaw)
+        out.update(C_source=f'{key}[1], [2] of the estimate file', C_pitch_deg=pitch, C_yaw_deg=yaw, C_roll_deg=0.0,
+                   C=C.tolist())
+        chk = run_check(D, s, [('off', P), (outcome, Dm.apply_orient(P, outcome, C))])
+        passed, why = check_pass(chk['results']['off'], chk['results'][outcome])
+        out['check'] = dict(passed=passed, why=why, results=chk['results'], procedure=chk['procedure'])
+        if not passed:
+            outcome = 'stop'
+            reasons = reasons + [f'check (T5) failed: {why}']
+            for k in ('C_pitch_deg', 'C_yaw_deg', 'C_roll_deg', 'C'):
+                out[f'not_applied_{k}'] = out.pop(k)
+    out['outcome'] = outcome
+    out['reasons'] = reasons
+    out['consequence'] = {'flip': 'loader (HELIPR_ORIENT=rule): ZYX pitch negated, then times C',
+                          'correct': 'loader (HELIPR_ORIENT=rule): times C',
+                          'stop': 'no rotation changed; the run goes on as protocol version 1 (T6)'}[outcome]
+    try:
+        out['commit'] = subprocess.run(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], capture_output=True, text=True,
+                                       check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        out['commit'] = None
+    OUTDIR.mkdir(parents=True, exist_ok=True)
+    f = OUTDIR / f'{s}_mode.json'
+    if f.exists():
+        raise SystemExit(f'{f} exists: a decision is written once')
+    f.write_text(json.dumps(out, indent=1, default=float) + '\n')
+    print(s, 'outcome', outcome, flush=True)
+    print(f)
+
+
+from heldout_loader import town_guard  # noqa: E402  (one guard for every script that reads a sequence)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -666,11 +841,14 @@ def main():
     g.add_argument('--seq', required=True)
     g.add_argument('--pairs-in', required=True)
     g.add_argument('--out', required=True)
+    d = sub.add_parser('decide')
+    d.add_argument('--seq', required=True)
+    d.add_argument('--threads', type=int, default=8)
     a = ap.parse_args()
-    if a.seq.startswith('Town') and os.environ.get('HELDOUT_ORIENT_TOWN_OK') != '1':
-        sys.exit('Town sequences are read only after the author decides (docs/proof/heldout_orient.md); '
-                 'set HELDOUT_ORIENT_TOWN_OK=1 then')
-    {'estimate': cmd_estimate, 'check': cmd_check, 'ratetest': cmd_ratetest, 'figure': cmd_figure}[a.cmd](a)
+    if a.cmd != 'figure':
+        town_guard(a.seq)
+    {'estimate': cmd_estimate, 'check': cmd_check, 'ratetest': cmd_ratetest, 'figure': cmd_figure,
+     'decide': cmd_decide}[a.cmd](a)
 
 
 if __name__ == '__main__':

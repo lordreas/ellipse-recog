@@ -1,0 +1,31 @@
+# Frozen paths of the held-out run (docs/proof/heldout_protocol.md section 2; red-team review finding 5, line R4).
+# Read by scripts/proof/heldout_chain.sh (diff gate, dirty-tree refusal) and scripts/proof/heldout_eval.py (dirty-tree
+# refusal). Files outside git that the run depends on: docs/proof/heldout_frozen.sha256.
+src/ellipse_recog
+configs/lidar_benchmarks
+scripts/lidar_benchmarks
+scripts/spires_baselines
+scripts/kitti_baselines
+scripts/baseline_scale
+scripts/paper_tables
+scripts/final_f
+scripts/imlpr
+scripts/unilgl
+scripts/segmap
+scripts/mapclosures
+scripts/baselines_same
+scripts/baselines_extra
+scripts/tools/mem_run.sh
+scripts/tools/gpu_lock.sh
+scripts/proof/heldout_chain.sh
+scripts/proof/heldout_eval.py
+scripts/proof/heldout_frozen_paths.txt
+scripts/proof/heldout_loader.py
+scripts/proof/heldout_orient.py
+scripts/proof/heldout_truth.py
+scripts/proof/truth_fix.py
+scripts/proof/truth_score.py
+scripts/proof/intervals_and_negatives.py
+scripts/proof/falloff_f.py
+docs/proof/heldout_frozen.sha256
+docs/proof/heldout_protocol.md

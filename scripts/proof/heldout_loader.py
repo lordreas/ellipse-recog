@@ -3,6 +3,8 @@ results: docs/proof/heldout_loader.md). Sensor data and truth only; no method ru
 
   heldout_loader.py check --seq sample_Roundabout01     every check of one sequence; JSON to stdout and to
                                                         OUT/helipr_xs/loader_check/<seq>.json
+  heldout_loader.py gate --seq <name>                    pass rule of the check on a sequence (red-team finding 23):
+                                                        exit 2 if it fails; JSON <seq>_gate.json beside the check
   heldout_loader.py globalcheck --seqs Town01,Town02     protocol section 5.2: one rigid transform local -> global per
                                                         sequence, the same for both sequences (needs global_Ouster_gt.txt)
 
@@ -215,9 +217,65 @@ def check_keys(D, s):
     return out
 
 
+# Pass rule of the loader check (red-team finding 23), from the sample values (heldout_loader.md section 3) with the
+# margins stated here: frame check share at the truth >= 0.75 (sample 0.986; the 2-5 m drop of traffic and parked
+# cars allowed) and >= the larger alternative + 0.34 (half the sample separation 0.986 - 0.302); 128 rings; per-point
+# time below 110 ms (sample 99.9: one 10 Hz sweep); no file of a wrong size; no repeated truth stamp; largest truth
+# gap <= 200 ms (two scan periods; sample 100.3); scans dropped outside the truth span <= 5 % of the files (sample 0).
+GATE = dict(truth_share_min=0.75, separation_min=0.34, rings=128, t_max_ms=110.0, truth_gap_max_ms=200.0,
+            dropped_share_max=0.05)
+
+
+def gate_faults(rep, g=GATE):
+    f = []
+    fr, st, fo = rep['frame'], rep['stamps'], rep['format']
+    alt = max(fr['turned_90deg']['median'], fr['mirrored_y']['median'])
+    if not fr['truth']['median'] >= g['truth_share_min']:
+        f.append(f"frame share at the truth {fr['truth']['median']} < {g['truth_share_min']}")
+    if not fr['truth']['median'] >= alt + g['separation_min']:
+        f.append(f"frame share at the truth {fr['truth']['median']} < alternative {alt} + {g['separation_min']}")
+    if fo['rings'] != g['rings']:
+        f.append(f"rings {fo['rings']} != {g['rings']}")
+    if not max(fo['per_point_t_max_ms_min_max']) < g['t_max_ms']:
+        f.append(f"per-point time up to {max(fo['per_point_t_max_ms_min_max'])} ms")
+    if st['files_bad_size']:
+        f.append(f"{st['files_bad_size']} scan files of a wrong size")
+    if st['truth_rows_unique'] != st['truth_rows']:
+        f.append('repeated truth stamps')
+    if not st['truth_gap_ms_median_max'][1] <= g['truth_gap_max_ms']:
+        f.append(f"truth gap {st['truth_gap_ms_median_max'][1]} ms")
+    if st['scans_dropped_outside'] > g['dropped_share_max'] * st['scan_files']:
+        f.append(f"{st['scans_dropped_outside']} of {st['scan_files']} scans outside the truth span")
+    return f
+
+
+def cmd_gate(a):
+    d = Dm.OUT / 'helipr_xs' / 'loader_check'
+    rep = json.loads((d / f'{a.seq}.json').read_text())
+    f = gate_faults(rep)
+    (d / f'{a.seq}_gate.json').write_text(json.dumps(dict(seq=a.seq, rule=GATE, passed=not f, faults=f), indent=1))
+    print(a.seq, 'loader gate', 'passed' if not f else 'FAILED: ' + '; '.join(f), flush=True)
+    if f:
+        raise SystemExit(2)
+
+
+def town_guard(seq):
+    """Every sequence but the sample (sample_*) is read only inside scripts/proof/heldout_chain.sh, after its record
+    step: HELDOUT_RECORD names the run record, which must hold the SHA-256 of the sequence's truth file as it is now."""
+    if seq.startswith('sample_'):
+        return
+    import hashlib
+    rec = os.environ.get('HELDOUT_RECORD')
+    if not rec or not Path(rec).is_file():
+        sys.exit(f'{seq}: read only inside scripts/proof/heldout_chain.sh after its record step (HELDOUT_RECORD unset)')
+    f = Dm.Helipr.ROOT / seq / Dm.Helipr.TRUTH
+    h = hashlib.sha256(f.read_bytes()).hexdigest()
+    if not any(ln.startswith('sha256 ') and h in ln and str(f) in ln for ln in Path(rec).read_text().splitlines()):
+        sys.exit(f'{seq}: the run record {rec} does not hold the SHA-256 of {f}')
+
+
 def cmd_check(a):
-    if a.seq.startswith('Town') and not a.chain:
-        raise SystemExit('loader checks on a Town sequence run only inside the chain (scripts/proof/heldout_chain.sh)')
+    town_guard(a.seq)
     D = Dm.dataset('helipr')
     s = a.seq
     n = D.n(s)
@@ -284,12 +342,17 @@ def main():
     sp = ap.add_subparsers(dest='cmd', required=True)
     c = sp.add_parser('check')
     c.add_argument('--seq', required=True)
-    c.add_argument('--chain', action='store_true', help='set by heldout_chain.sh only (Town sequences)')
+    c.add_argument('--chain', action='store_true', help='(kept for old command lines; the guard is HELDOUT_RECORD)')
+    t = sp.add_parser('gate')
+    t.add_argument('--seq', required=True)
     g = sp.add_parser('globalcheck')
     g.add_argument('--seqs', required=True)
     a = ap.parse_args()
+    if a.cmd == 'globalcheck':
+        for s_ in a.seqs.split(','):
+            town_guard(s_)
     os.environ.setdefault('OMP_NUM_THREADS', '4')
-    {'check': cmd_check, 'globalcheck': cmd_globalcheck}[a.cmd](a)
+    {'check': cmd_check, 'gate': cmd_gate, 'globalcheck': cmd_globalcheck}[a.cmd](a)
 
 
 if __name__ == '__main__':

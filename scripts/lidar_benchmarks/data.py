@@ -269,26 +269,36 @@ class Helipr:
                    ('amb', '<u2')])
     MAX_DT_NS = 50_000_000
     FOREIGN = {'DCC02': 'mulran'}
-    ORIENT_DIR = REPO / 'docs' / 'proof' / 'heldout_orient'
+    ORIENT_DIR = Path(os.environ.get('HELDOUT_ORIENT_DIR', REPO / 'docs' / 'proof' / 'heldout_orient'))
 
     def __init__(self, orient: bool | str | None = None):
-        """``orient``: correction of the truth rotation (docs/proof/heldout_orient.md); default from ``HELIPR_ORIENT``,
-        default OFF. Values: 'off' (or False, '0'): the truth exactly as stored; 'const' (or True, '1'): every truth
-        rotation right-multiplied by the constant C of that sequence; 'flip': the ZYX pitch of every truth rotation
-        negated, then right-multiplied by C_flip. C and C_flip: ``ORIENT_DIR/<seq>.json``, written by
-        scripts/proof/heldout_orient.py estimate."""
+        """``orient``: correction of the truth rotation (docs/proof/heldout_orient.md, red-team section 5, T2-T6);
+        default from ``HELIPR_ORIENT``, default OFF. Values: 'off' (or False, '0'): the truth exactly as stored;
+        'rule': per sequence exactly what ``scripts/proof/heldout_orient.py decide`` wrote to
+        ``ORIENT_DIR/<seq>_mode.json`` (outcome 'flip': ZYX pitch of every truth rotation negated, then times C;
+        'correct': times C; C = Rz(yaw) Ry(pitch) from the file's named fields, roll 0). Outcome 'stop' raises: the
+        chain then runs with the option off (protocol version 1). Nothing else is changed; positions never."""
         v = os.environ.get('HELIPR_ORIENT', 'off') if orient is None else orient
-        v = {False: 'off', True: 'const', '0': 'off', '1': 'const'}.get(v, v)
-        if v not in ('off', 'const', 'flip'):
-            raise ValueError(f'HELIPR_ORIENT / orient must be off, const or flip, not {v!r}')
+        v = {False: 'off', '0': 'off'}.get(v, v)
+        if v not in ('off', 'rule'):
+            raise ValueError(f'HELIPR_ORIENT / orient must be off or rule, not {v!r}')
         self.orient = v
 
-    def orient_C(self, s: str, key: str = 'C') -> np.ndarray:
+    def orient_mode(self, s: str) -> dict:
+        """The decision of ``heldout_orient.py decide`` for sequence s: outcome and C (roll 0), checked against the
+        named fields of the file."""
         import json
-        f = self.ORIENT_DIR / f'{s}.json'
+        f = Path(self.ORIENT_DIR) / f'{s}_mode.json'
         if not f.exists():
             raise FileNotFoundError(f'HELIPR_ORIENT is {self.orient} but {f} does not exist')
-        return np.asarray(json.loads(f.read_text())[key], np.float64)
+        m = json.loads(f.read_text())
+        if m.get('outcome') not in ('flip', 'correct'):
+            raise ValueError(f'{f}: outcome {m.get("outcome")!r}; only flip or correct change the truth (stop: run '
+                             'with HELIPR_ORIENT=off)')
+        C = orient_matrix(float(m['C_pitch_deg']), float(m['C_yaw_deg']))
+        if not np.allclose(C, np.asarray(m['C'], np.float64), atol=1e-12, rtol=0):
+            raise ValueError(f'{f}: C does not equal Rz(C_yaw_deg) Ry(C_pitch_deg)')
+        return dict(outcome=m['outcome'], C=C)
 
     def control_map(self, s: str):
         return ('mulran', 'DCC01')         # protocol section 3: every 10th Town02 query against the MulRan DCC01 map
@@ -379,15 +389,8 @@ class Helipr:
         T = self.frames(s)['T']
         if self.orient == 'off':
             return T
-        T = T.copy()
-        if self.orient == 'flip':
-            from scipy.spatial.transform import Rotation
-            e = Rotation.from_matrix(T[:, :3, :3]).as_euler('ZYX')
-            T[:, :3, :3] = Rotation.from_euler('ZYX', np.column_stack([e[:, 0], -e[:, 1], e[:, 2]])).as_matrix()
-            T[:, :3, :3] = T[:, :3, :3] @ self.orient_C(s, 'C_flip')
-        else:
-            T[:, :3, :3] = T[:, :3, :3] @ self.orient_C(s, 'C')
-        return T
+        m = self.orient_mode(s)
+        return apply_orient(T, m['outcome'], m['C'])
 
     def times(self, s: str) -> np.ndarray:
         o = self._other(s)
@@ -402,6 +405,46 @@ class Helipr:
     def sampled(self, s: str, step: float = 1.0) -> np.ndarray:
         o = self._other(s)
         return o.sampled(s, step) if o else keyframes(self.poses(s), np.arange(self.n(s)), step)
+
+
+def rot_zyx(yaw, pitch, roll):
+    """R = Rz(yaw) Ry(pitch) Rx(roll), angles in radians (arrays broadcast); numpy only (every environment)."""
+    yaw, pitch, roll = (np.asarray(v, np.float64) for v in (yaw, pitch, roll))
+    cy, sy, cp, sp, cr, sr = np.cos(yaw), np.sin(yaw), np.cos(pitch), np.sin(pitch), np.cos(roll), np.sin(roll)
+    R = np.empty(np.broadcast(yaw, pitch, roll).shape + (3, 3))
+    R[..., 0, 0], R[..., 0, 1], R[..., 0, 2] = cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr
+    R[..., 1, 0], R[..., 1, 1], R[..., 1, 2] = sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr
+    R[..., 2, 0], R[..., 2, 1], R[..., 2, 2] = -sp, cp * sr, cp * cr
+    return R
+
+
+def zyx_angles(R):
+    """yaw, pitch, roll (radians) of R = Rz(yaw) Ry(pitch) Rx(roll)."""
+    R = np.asarray(R, np.float64)
+    return (np.arctan2(R[..., 1, 0], R[..., 0, 0]), np.arcsin(np.clip(-R[..., 2, 0], -1, 1)),
+            np.arctan2(R[..., 2, 1], R[..., 2, 2]))
+
+
+def negate_pitch(R):
+    """The ZYX pitch of every rotation negated (yaw and roll kept)."""
+    y, p, r = zyx_angles(R)
+    return rot_zyx(y, -p, r)
+
+
+def orient_matrix(pitch_deg: float, yaw_deg: float) -> np.ndarray:
+    """C = Rz(yaw) Ry(pitch), roll 0 (red-team section 5, T4)."""
+    return rot_zyx(np.radians(yaw_deg), np.radians(pitch_deg), 0.0)
+
+
+def apply_orient(T: np.ndarray, outcome: str, C: np.ndarray) -> np.ndarray:
+    """The truth-rotation rule on poses T (N, 4, 4): 'flip' = pitch negated then times C; 'correct' = times C. Positions
+    unchanged. The one implementation used by the loader and by heldout_orient.py (decide, check)."""
+    if outcome not in ('flip', 'correct'):
+        raise ValueError(outcome)
+    T = np.array(T, np.float64, copy=True)
+    R = negate_pitch(T[:, :3, :3]) if outcome == 'flip' else T[:, :3, :3]
+    T[:, :3, :3] = R @ np.asarray(C, np.float64)
+    return T
 
 
 def keyframes(P: np.ndarray, frames: np.ndarray, step: float = 2.0) -> np.ndarray:

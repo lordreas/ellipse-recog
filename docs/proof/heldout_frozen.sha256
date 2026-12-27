@@ -1,0 +1,26 @@
+# Files outside git that the held-out run depends on (red-team finding 5, line R4). Checked by heldout_chain.sh
+# (sha256sum -c, before the record step) and by heldout_eval.py (before scoring). Written 2026-12-27.
+# Thresholds (Sejong rule), bounds of the car sets, control-map files (MulRan DCC01: ours map and map-only files),
+# baseline weights.
+eb6cfce8cd94d98e6519963e77ad769ad37a56583df8ef85d964246e103302b0  /home/leonard/git/ellipse-recog/data/work/demos/lidar_benchmarks/mulran_xs/thresholds.json
+e076cc00f250617ff4825662a49899495327874f4e098d09a1d53e533b928a33  /home/leonard/git/ellipse-recog/data/work/demos/proof/intervals_neg/a5.json
+e90858679f478e7cde2d41aed0181fff015a0cd4d104fb0e9863b2eb013efdb5  /home/leonard/git/ellipse-recog/data/work/demos/paper_tables/tables.json
+f8d7206f211c8d67807c8a16d7e5637b594d7cb9af8811d92b8d4b29afe2b9c1  /home/leonard/git/ellipse-recog/data/work/demos/final_f/tables/car.json
+dec9190e8059e355328f362b339427a1150f2ee5a7a2d76ed3a7b60a9cf70dfe  /home/leonard/git/ellipse-recog/data/work/demos/final_f/tables/odoa.json
+1cf25cf503836ace48864d23fc35cfd685ae9e0c3731307382b71ecb1aa4a442  /home/leonard/git/ellipse-recog/data/work/demos/lidar_benchmarks/map_null/src_final/mulran/ours_u_DCC01.npz
+e27dff131a1f71f1cabebdc691b0b4a25e1802e0bbaeee361aba5299db966a58  /home/leonard/git/ellipse-recog/data/work/demos/lidar_benchmarks/map_null/src_final_accr/mulran/ours_u_DCC01.npz
+10b811ebf5b70f88f0200d1decb765703aa2fd4c086af30fe7f45586aeb91b4e  /home/leonard/git/ellipse-recog/data/work/demos/lidar_benchmarks/map_null/src_f3/mulran/ours_u_DCC01.npz
+6c395741c7424cacaa0a473ce5a5a294c4f77e0e698d4bd4a1a69a2cd7bbb045  /home/leonard/git/ellipse-recog/data/work/demos/lidar_benchmarks/map_null/src_f3_accr/mulran/ours_u_DCC01.npz
+7d93ccc02b5a9a10740a02c1fa24b2bb0f1eb5191c829032b87ecccae636bda6  /home/leonard/git/ellipse-recog/data/work/demos/lidar_benchmarks/mulran_xs/maps/ours_u/ours_u_DCC01/map/cost.json
+78c1a68e2f45b6c111af03f263fe0e6070e371c091958ee1feec480c089e29f8  /home/leonard/git/ellipse-recog/data/work/demos/lidar_benchmarks/mulran_xs/maps/ours_u/ours_u_DCC01/map/index.npz
+9d4aa19226e08de378df08e3c560a9eaed672e96342efb8af760f86bc3461783  /home/leonard/git/ellipse-recog/data/work/demos/lidar_benchmarks/mulran_xs/maps/ours_u/ours_u_DCC01/map/landmarks.npz
+63be0a6bfa89344da3d9a047537c9334ae8eacdf0fe377727f40380c358a6db3  /home/leonard/git/ellipse-recog/data/work/demos/lidar_benchmarks/mulran_xs/maps/ours_u/ours_u_DCC01/map/map_info.json
+37612e1957e443beacc6024e646e0a41db9695c37ac0ee9485ddbf82cce72507  /home/leonard/git/ellipse-recog/external/bevplace2/runs/Aug08_10-17-29/model_best.pth.tar
+a82cc8b91532bed33ce54ef0e74fd0f91d4d8597814ca8d903d2244f510f707c  /home/leonard/git/ellipse-recog/data/work/demos/spires_baselines/third_party/Egonn/weights/model_egonn_20210916_1104.pth
+1f70df7774f0cc5fef5261371abe266b84757db9e29c900f65c534cac7528df5  /home/leonard/git/ellipse-recog/data/work/envs/imlpr/weights/ImLPR_default.pth
+60d289a113101cb2e009242eebd01fa4502501d713d9af9ef9176ddf2d2055b5  /home/leonard/git/ellipse-recog/data/work/envs/segmap/weights/segmap/checkpoint
+33760d3c458633d6e470bee8194dc7d382fa056905276140caaf74bcf4740153  /home/leonard/git/ellipse-recog/data/work/envs/segmap/weights/segmap/graph.pb
+34173c0af0e53f42e58265e928005cd0a3ff1f1968e9579143882581b00a36e0  /home/leonard/git/ellipse-recog/data/work/envs/segmap/weights/segmap/model.ckpt.data-00000-of-00001
+a9b134dd97251c25e9c5b16fdfb2dac4a21636ccab404c34ec4e8e87ed262ffb  /home/leonard/git/ellipse-recog/data/work/envs/segmap/weights/segmap/model.ckpt.index
+a757bfa30e5ce7f288ad7516d14c52d54bc5092c0b08cd551f716286e411a5ea  /home/leonard/git/ellipse-recog/data/work/envs/segmap/weights/segmap/model.ckpt.meta
+97892fcc4065b4a5ee2d5b839732548ac2a1ee3eb58a2b969e753b8e3b324adc  /home/leonard/git/ellipse-recog/data/work/envs/unilgl/ckpt/checkpoint_epoch_19.pth.tar
