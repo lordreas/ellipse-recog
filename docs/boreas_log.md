@@ -2865,3 +2865,27 @@ No engine change and no `tuplehash` change; evaluation code only. Every document
   The Drive refused anonymous downloads from about 19:05 to 20:30; download started at 20:32 (2 connections).
 - T9, deleted with the user's word (finished runs only, results kept): `f_forests_scale`, `verify_branches`,
   `truth_fix/cache`; free space 57 GB to 101 GB. The corrected truth (`truth_fix/truth`, `reg`, `plan.json`) stays.
+
+## 2026-12-27 — held-out chain hardened, recount, four studies; no change to `tuplehash` or the engine
+
+`src/` is equal to the protocol commit 35916a04 (empty diff). Documents and scripts only.
+
+- **Held-out test (HeLiPR Town01 -> Town02), prepared on the sample only; no Town file read, nothing scored.**
+  Loader, truth check, evaluator and chain: [proof/heldout_loader.md](proof/heldout_loader.md) (e97efef4, 717cbb44).
+  Truth rotation of the sample has a mirrored pitch: [proof/heldout_orient.md](proof/heldout_orient.md) (db9352f3,
+  6c459797); loader option `HELIPR_ORIENT`, default `off` (bit-equal). Red-team review:
+  [proof/heldout_redteam.md](proof/heldout_redteam.md) (c99efa03). Engineering fixes and a full dry run of every method
+  on the sample (row gate passes, 54 row files): 5d801520, 548b8a13, c38f9f55, c48f12a5, d99f88ea; frozen-path diff
+  against 35916a04 adds data-set entries only. Open: the protocol log entry (author), the Town archives.
+- **Independent recount** of five documents with separate scoring code: [proof/recheck_20261227.md](proof/recheck_20261227.md)
+  (cfad2cf6); about 5,300 values equal; two text lines corrected (3826bc01).
+- **Inventory of never-opened sequences:** [proof/heldout_inventory.md](proof/heldout_inventory.md) (12f719bf).
+- **Maps from keyframe poses with errors:** [proof/pose_error_map.md](proof/pose_error_map.md) (e77fe257). Pitch costs
+  far more than roll; open drift makes the map statistics refuse everything; 0 control answers in every model.
+- **Proposals on branches, none adopted:**
+  - `exp/count-radius` (9b2b18aa), `docs/proof/count_radius.md`: keep the count check radius 0.3 m. The branch also
+    holds a fix of the `lmrule.perturb` pass-through (600 / 600 default rows equal); not on `devel`.
+  - `exp/reversed-road` (afe74e13), `docs/proof/reversed_road.md`: twin test B exists; gain only in perturbed runs of
+    one road; not adopted.
+  - `exp/acc-rule` (f3e54891), `docs/proof/acc_rule.md`: keep the map rule for the accumulated query; the union form
+    (single scan first, accumulated query where it refuses) is an option that needs no engine run.
