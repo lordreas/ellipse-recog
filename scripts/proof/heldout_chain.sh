@@ -83,7 +83,7 @@ FAILS=()
 
 # ---- 0a. preconditions ---------------------------------------------------------------------------------------------
 for s in "${SEQS[@]}"; do
-  ls "$H/$s"/LiDAR/Ouster.tar.gz "$H/$s"/LiDAR/Ouster.tar.xz 2>/dev/null | grep -q . || refuse "no archive $H/$s/LiDAR/Ouster.tar.*"
+  [ -f "$H/$s/LiDAR/Ouster.tar.gz" ] || [ -f "$H/$s/LiDAR/Ouster.tar.xz" ] || refuse "no archive $H/$s/LiDAR/Ouster.tar.*"
   [ -f "$H/$s/LiDAR_GT/Ouster_gt.txt" ] || refuse "no truth file $H/$s/LiDAR_GT/Ouster_gt.txt"
 done
 if [ "$SMOKE" != 1 ] && ps -eo args | grep -q '[g]down'; then refuse "a download (gdown) still runs"; fi
