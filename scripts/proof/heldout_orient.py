@@ -73,6 +73,7 @@ K = 5                  # pair gap (scans)
 PAIR_STEP = 2          # first scan of a pair: every PAIR_STEP-th
 STRAIGHT_DEG, STRAIGHT_M, TURN_DEG = 1.0, 2.0, 4.0
 BLOCK_S = 10.0
+MIN_VECTORS = 3          # estimate: fewer straight or turn pairs -> no C (written as insufficient)
 DEG = np.degrees
 
 
@@ -293,6 +294,14 @@ def cmd_estimate(a):
         (np.abs(np.linalg.norm(tA, axis=1) - np.linalg.norm(tB, axis=1)) < 0.2)
     straight = ok & (DEG(angA) < STRAIGHT_DEG) & (np.linalg.norm(tA, axis=1) > STRAIGHT_M)
     turn = ok & (DEG(angA) > TURN_DEG)
+    if straight.sum() < MIN_VECTORS or turn.sum() < MIN_VECTORS:     # too short a sequence: no C (decide stops)
+        out = dict(seq=s, insufficient=True, C=None, C_roll_pitch_yaw_deg=None, C_flip_roll_pitch_yaw_deg=None,
+                   pairs=dict(total=int(len(pr)), kept=int(ok.sum()), straight=int(straight.sum()),
+                              turns=int(turn.sum())), need=f'at least {MIN_VECTORS} straight and {MIN_VECTORS} turn pairs')
+        OUTDIR.mkdir(parents=True, exist_ok=True)
+        (OUTDIR / f'{s}.json').write_text(json.dumps(out, indent=1) + '\n')
+        print(json.dumps(out))
+        return
     uA = tA[straight] / np.linalg.norm(tA[straight], axis=1, keepdims=True)
     uB = tB[straight] / np.linalg.norm(tB[straight], axis=1, keepdims=True)
     aA, aB = rot_axis(A[turn, :3, :3]), rot_axis(B[turn, :3, :3])
@@ -631,9 +640,15 @@ def cmd_ratetest(a):
     tA, tB = A[:, :3, 3], B[:, :3, 3]
     ok = od['converged'] & (np.abs(DEG(rot_angle(A[:, :3, :3]) - rot_angle(B[:, :3, :3]))) < 0.5) & \
         (np.abs(np.linalg.norm(tA, axis=1) - np.linalg.norm(tB, axis=1)) < 0.2)
-    rs = rate_slopes(A[ok], B[ok])
     dw = P[pr[:, 1], :3, 3] - P[pr[:, 0], :3, 3]
     m = np.linalg.norm(dw, axis=1) > 2.0
+    if ok.sum() < MIN_VECTORS or m.sum() < MIN_VECTORS:
+        out = dict(seq=s, insufficient=True, rate_pairs=int(ok.sum()), elevation_pairs=int(m.sum()), expected=EXPECT)
+        OUTDIR.mkdir(parents=True, exist_ok=True)
+        (OUTDIR / f'{s}_ratetest.json').write_text(json.dumps(out, indent=1) + '\n')
+        print(json.dumps(out))
+        return
+    rs = rate_slopes(A[ok], B[ok])
     g = DEG(np.arcsin(dw[m, 2] / np.linalg.norm(dw[m], axis=1)))
     e = DEG(np.arcsin(tA[m, 2] / np.linalg.norm(tA[m], axis=1)))
     sl, ic = np.polyfit(g, e, 1)
@@ -791,6 +806,10 @@ def cmd_decide(a):
                provisional_outcome=provisional, reasons=reasons)
     if outcome in ('flip', 'correct'):
         key = 'C_flip_roll_pitch_yaw_deg' if outcome == 'flip' else 'C_roll_pitch_yaw_deg'
+    if outcome in ('flip', 'correct') and est.get(key) is None:
+        outcome = 'stop'
+        reasons = reasons + [f'the estimate file holds no {key} (too few straight or turn pairs)']
+    if outcome in ('flip', 'correct'):
         pitch, yaw = float(est[key][1]), float(est[key][2])
         C = Dm.orient_matrix(pitch, yaw)
         out.update(C_source=f'{key}[1], [2] of the estimate file', C_pitch_deg=pitch, C_yaw_deg=yaw, C_roll_deg=0.0,
