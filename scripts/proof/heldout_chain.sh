@@ -204,8 +204,8 @@ print(S.step_of(argparse.Namespace(step='', form='$form'), 'helipr'))" 2>/dev/nu
   mkdir -p "$LOGD" || refuse "cannot make $LOGD"
 }
 log() { echo "$(date '+%F %T') $*" | tee -a "$LOG"; }
-cpu() { scripts/tools/mem_run.sh "${GB:-10}" "${EB[@]}" "$@"; }
-gpu() { scripts/tools/gpu_lock.sh shared scripts/tools/mem_run.sh "${GB:-10}" "${EB[@]}" "$@"; }
+cpu() { "$R"/scripts/tools/mem_run.sh "${GB:-10}" "${EB[@]}" "$@"; }
+gpu() { "$R"/scripts/tools/gpu_lock.sh shared "$R"/scripts/tools/mem_run.sh "${GB:-10}" "${EB[@]}" "$@"; }
 step() {        # run, log exit code and wall time (logs/steps.tsv); a failure is listed in FAILS
   local name="$1"; shift
   local t0; t0=$(date +%s)
