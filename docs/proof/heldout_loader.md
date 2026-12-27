@@ -127,13 +127,14 @@ environments linked read-only). Map: the sample's 196 keyframes; queries: 2 of t
   Sejong in `xs.py` and does not cover HeLiPR. If STD stops at the memory limit, protocol 8 allows the repair.
 - Disk: the repository disk had 4.4 GB free and the T9 101 GB on 2026-12-26. Large outputs now go to the T9
   (section 8); the chain refuses below 3 GB on the repository disk and 40 GB on the T9 (`DISK_MIN_GB`, `T9_MIN_GB`).
-- Run time: session check about 10 s per query (8 processes: so- Scoring: `scripts/proof/heldout_eval.py` is written and checked on the stored Sejong rows (section 8).itten. The chain writes every row and then stops at the
-  tables step until it exists.
+- Run time: session check about 10 s per query (8 parallel processes). Scoring: `scripts/proof/heldout_eval.py` is
+  written and checked on the stored Sejong rows (section 8). The chain stops before the tables unless every planned
+  row file is complete (section 9).
 - The control-map files of MulRan DCC01 are read from the car tables; the chain computes only missing ones.
 
 ## 7. The chain (written, not run)
 
-`scripts/proof/heldout_chain.sh`. Refuses to start without both Town archives and truth files, while `gdown` runs,
+`scripts/proof/heldout_chain.sh` (state of 2026-12-26; changes of 2026-12-27 in section 9). Refuses to start without both Town archives and truth files, while `gdown` runs,
 with uncommitted frozen paths, below the disk limits, and unless `HELDOUT_DIFF_OK` equals the SHA-256 of
 `git diff 35916a04 HEAD -- <frozen paths>` (a human reads the diff; the chain prints the stat and every changed line).
 Order: record (commits, SHA-256 of archives and truth files) -> unpack (member names checked) -> loader checks on
@@ -170,3 +171,149 @@ Context, STD, BTC, BEVPlace++, EgoNN; same-data rows; ImLPR; UniLGL single and 1
   landmark files 2.5 GB (128 kB clusters of the exFAT), SegMap 2 GB, ImLPR 0.6 GB, MapClosures 0.2 GB; about 25 GB on
   the T9. Repository disk: map-only statistics, frame tables, plans, UniLGL descriptors and the SegMap piece files of
   one stage, below 1.5 GB.
+
+## 9. Engineering fixes of the red-team review (2026-12-27; no Town file read, nothing scored)
+
+Review: [heldout_redteam.md](heldout_redteam.md) (commit c99efa03). Fixed here: the faults that are engineering, not
+decisions. Protocol 35916a04 unchanged; nothing written into its section 10. Commits 5d801520, 548b8a13 and the
+commit of this section.
+
+| # | Fix | Where |
+|---|---|---|
+| 1 | Row gate. `heldout_eval.py plan` writes every expected row file (18 rows x parts own / control / other, with the frames of each) before any method runs; `heldout_eval.py gate` refuses (exit 2) a missing, empty, short file, frames outside the plan, repeated frames, incomplete chunks or error rows (`status` error or an `error` field). The chain stops before the tables if a step failed, a baseline chain logged a failed job (their own exit code is 0: the chain reads their new log lines) or the gate refuses. `all` runs the gate first and refuses `missing`; it writes new files only (`result_<commit>_<time>`, `docs/proof/heldout_result_<commit>_<time>.md`), never overwrites, appends their SHA-256 to `eval/results.sha256`. | `heldout_eval.py`, `heldout_chain.sh` |
+| 2, 3, 9 | Truth-rotation rule in code: `heldout_orient.py decide --seq` (section 9.1). Loader option `HELIPR_ORIENT`: `off` (default, bit-equal) or `rule` (applies only what `decide` wrote: flip / correct with C = Rz(yaw) Ry(pitch), roll 0; checks C against its named fields; `stop` raises); `const` / `flip` with the Kabsch C and its roll removed. Chain: `HELDOUT_ROTATION_RULE=on|off` required; `decide` runs inside the chain after the record step and the loader gate; any stop -> stored rotation (T6); the mode goes to `run_record.txt`, `helipr_xs/truth_mode.json` (the evaluator refuses another `HELIPR_ORIENT`) and the result header. Each truth mode has its own output tree (section 9.2). `HELDOUT_ORIENT_TOWN_OK` removed: every script that reads a sequence other than `sample_*` (orientation script, loader check, global check) refuses unless `HELDOUT_RECORD` names a record holding the SHA-256 of that sequence's truth file as it is now. | `heldout_orient.py`, `data.py`, `heldout_loader.py`, chain |
+| 5 | Frozen list in one file, `scripts/proof/heldout_frozen_paths.txt` (all of `configs/lidar_benchmarks`, `scripts/lidar_benchmarks`, `spires_baselines`, `kitti_baselines`, `baseline_scale`, `paper_tables`, the runners, the scoring modules of `scripts/proof`, the evaluator, the chain, the protocol); read by the chain (diff gate, dirty tree) and the evaluator (dirty tree). Files outside git: `docs/proof/heldout_frozen.sha256` (thresholds, a5 / tables / car / odoa bounds, DCC01 map and map-only files, all baseline weights), checked by the chain before the record and by the evaluator before scoring. | |
+| 6 | MapClosures: phase `heldout` appends `--odo <A>` to every job (feature, merge and run jobs); without `--odo` the plan refuses. Added lines only. | `run_mc.py` `plan_jobs` |
+| 21 | `helipr_kf` (STD / BTC key-frame clouds and their odometry) on the T9 (`$T9W/shared/helipr_kf`); limits 10 GB repository disk, 80 GB T9. | chain |
+| 22 | `heldout_truth.py merge` refuses (exit 2, writes nothing) unless every planned frame has one record and no status starts with `error`; the evaluator refuses without the merged file. | |
+| 23 | `heldout_loader.py gate --seq`: frame-check share at the truth >= 0.75 and >= the larger alternative + 0.34 (half the sample separation), 128 rings, per-point time < 110 ms, no file of a wrong size, no repeated truth stamp, truth gap <= 200 ms, at most 5 % of scans outside the truth span. Sample: passes. The chain stops if it fails. | |
+| 26 | The chain refuses if a Town `frames.npz` exists before the record step. | chain |
+| 27 | Chain header, this file (section 6 broken line, section 7), the orientation script text. Protocol texts: not changed (author). | |
+| - | Found by the dry run: the archive check `ls a.tar.gz a.tar.xz \| grep -q .` refused a present `.tar.xz` under `pipefail` (also in the chain of 2026-12-26). Fixed. | chain |
+
+Frozen-path diff against 35916a04 (20 files, 3,090 lines added, 13 removed): every removed line is a lookup table or
+choice list that gains one entry (`GROUND`, `DATA`, `VARIANTS`, the `rows.py` choices, `TEST_DATA`, `BENCH_DATA`,
+`FIXED_SRC`, `ADD_M`, SegMap `GROUND`, `STEP_AUTHORS`); no existing value changed. SHA-256 of the diff at 548b8a13:
+`c6696d41...`.
+
+### 9.1 `decide` (red-team section 5, T2-T5, its "most defensible form")
+
+- Numbers from the pairs (i, i + 5) of the `estimate` odometry, kept by its rule: rate slopes s_x, s_y, s_z (truth
+  rotation vector on GICP) and the truth-only elevation slope e (travel elevation in the truth body frame on the grade
+  of the truth path, pairs with step > 2 m). Each with a 95 % interval: block bootstrap of 10 s blocks, 2,000 draws,
+  seed 20261226.
+- Data rule: >= 300 kept pairs and >= half of all pairs kept, else stop. e is used only if the grade spread (p90 - p10)
+  is >= 0.5 deg.
+- Mirrored: interval of s_y below -0.5 and (if used) of e above 1; then the pitch is negated and all three intervals
+  must lie above +0.5 -> `flip`, else stop. Correct: all three intervals above +0.5 and (if used) e below 1 ->
+  `correct`. Otherwise stop. Limits: the midpoints of the model values.
+- C = Rz(yaw) Ry(pitch): pitch and yaw = second and third value of `C_flip_roll_pitch_yaw_deg` (flip) or
+  `C_roll_pitch_yaw_deg` (correct) of the estimate file; roll 0.
+- Pass rule (T5): the fixed `check` with the stored and the decided truth; the decided truth passes if its median
+  share within 0.3 m is not lower and its median |dz| at 45-60 m not higher. Else stop.
+- Output `<seq>_mode.json` (written once; outcome, reasons, every number, C fields, the check, SHA-256 of the estimate
+  file, commit) in `HELDOUT_ORIENT_DIR` (chain: `$T9W/shared/orient`; the author commits a copy to
+  `docs/proof/heldout_orient/` if wanted).
+- On the sample: 298 pairs -> stop by the data rule (the sample is one minute). Numbers: s = +0.94 [0.90, 1.00],
+  -0.98 [-1.02, -0.97], +1.00 [1.00, 1.01]; after the pitch flip +1.04 [0.99, 1.07], +0.98 [0.96, 1.04], +1.00
+  [1.00, 1.01]; e = 1.79 [1.47, 2.03], grade spread 1.64 deg. With the pair minimum lowered to 250 (test only) the
+  numbers give `flip`; see section 10 for the check.
+- Tests (`tests/test_helipr_orient.py`, 8 pass): `off` bit-equal (also with a decision file on disk); `rule` correct
+  and flip against scipy; refusals (no file, stop, a C with roll); numpy ZYX against scipy; `decide_outcome` cases
+  (mirrored roll fails correct, elevation conflict, pair minimum, kept share); `check_pass`; the record guard.
+
+### 9.2 Output trees
+
+Every method reads its paths from `MAIN_CHECKOUT`. The chain therefore makes one MAIN_CHECKOUT folder per tree under
+`data/work/heldout/<tree>` (dry run: `data/work/heldout_sample_smoke/<tree>`): links to the repository, the
+environments, models and every stored MulRan cache (the DCC01 control map, DCC02 landmark files, SegMap, UniLGL,
+ImLPR files of MulRan, map-only files of DCC01), and its own folders for everything of HeLiPR. Trees: `pre` (record,
+loader checks, rule), `rot_stored`, `rot_rule`. Large outputs go to `$T9W/<tree>/` (helipr_xs, SegMap merged files,
+SAME_ROOT and MC_CACHE with the DCC01 entries copied in once); pose-free caches are shared in `$T9W/shared/` (key-frame
+clouds and their odometry, landmark files, ImLPR descriptors, truth scan cache, frames.npz, orientation odometry, run
+record, the rule's files). A second run in the other mode therefore builds its own maps, map-only files, SegMap target
+maps, UniLGL map table and session check, and never reads an output of the first.
+
+### 9.3 STD memory (finding 20; nothing changed)
+
+STD runs under `mem_run.sh` with 10 GB. Town01 at 1 m entries (about 10,000, denser scans) is above NCLT (6,749 key
+frames at 2 m needed; 1 m passed 10 GB) and below Sejong01 (17,536, killed at 10 GB). Most likely the job is killed:
+then `base_std_*` fail, the chain stops before the tables with `base_std_own` listed, and the author decides the
+repair (red-team R3 proposes 2 m entries above 6,000 entries at 1 m) and logs it in protocol section 10.
+
+## 10. Dry run on the sample (2026-12-27; crash / no crash only, no answer scored or looked at)
+
+Set-up: `HELDOUT_SMOKE=1`, `HELDOUT_ROTATION_RULE=on`, data root `data/work/heldout_sample_root` (Town01 = the 601
+scans of `sample_Roundabout01`; Town02 = 40 of its scans, 301-340, with their truth rows; scans read from a copy on the
+T9, because the NAS gave 0.2-2 MB/s that day), trees under `data/work/heldout_sample_smoke/`, outputs under
+`/media/leonard/T9/ellipse-recog/helipr_sample_smoke/`. The chain refuses `HELDOUT_SMOKE=1` with a root that reaches
+`helipr/Town0*`. MulRan DCC01 / DCC02 were read from the NAS. Nothing under `helipr/Town01` or `Town02` was read.
+
+Found and fixed during the dry run (commits c38f9f55, c48f12a5 and the commit of this section):
+- `heldout_orient.py estimate` / `ratetest` crashed on a sequence without straight or turn pairs (40 query scans): they
+  now write an `insufficient` record, and `decide` gives stop.
+- `cpu` / `gpu` wrappers called `scripts/tools/...` by a relative path: after `cd scripts/lidar_benchmarks` every
+  `xs.py` step exited 127 (also in the chain of 2026-12-26).
+- SegMap native: the query segment jobs need `--odo A` on HeLiPR (`lc.select_odo`; on MulRan the stored odometry was
+  implied before 2026-12-25); the chain now passes it, as it does for MapClosures native.
+- The SegMap and MapClosures chains log `exit 0` for every job (`echo "$(date) exit $?"`: the command substitution
+  resets `$?`); the scripts are frozen and stay as they are. The held-out chain now also counts new tracebacks in their
+  job output; the row gate caught the SegMap native gap independently. The same pattern in the chain's own truth-run
+  line is fixed.
+
+Result: every step ran to the end after these fixes; the rotation rule gave stop for both sequences on the sample
+(too few pairs), so the stored-rotation tree ran; the row gate first refused the three SegMap native files (0 rows),
+then passed after the rerun of that row (below). The tables step is not run in the dry run.
+
+| Step | Exit | Wall time on the sample |
+|---|---|---|
+| loader check Town01 / Town02 (+ gate) | 0 | 132 s / 134 s |
+| rotation rule: estimate Town01 / Town02, ratetest, decide | 0 | 114 s / 0 s (insufficient), 1 s, 1 s |
+| truth session check (plan, 8 parts, merge) | 0 | 27 s (20 queries) |
+| map build, accumulation steps (2), fixed-F files (2) | 0 | 21 s, 15 + 15 s, 11 + 14 s |
+| row plan | 0 | 1 s |
+| ours_uf: own (8 chunks) / control / other | 0 | 3-4 s each / 3 s / 1,102 s |
+| ours_ufa: own (8 chunks) / control / other | 0 | 3-8 s each / 3 s / 1,602 s |
+| Scan Context own / control / other | 0 | 9 / 0 / 38 s |
+| STD | 0 | 185 / 119 / 957 s |
+| BTC | 0 | 48 / 104 / 63 s |
+| BEVPlace++ | 0 | 12 / 9 / 48 s |
+| EgoNN | 0 | 62 / 4 / 66 s |
+| same-data runner, main lane (8 jobs) / EgoNN lane (8 jobs) | 0 | 168 s / 189 s |
+| ImLPR plan, descriptors, rows | 0 | 1 s, 45 s, 2 s |
+| UniLGL single / 10 scans | 0 | 91 s / 585 s |
+| SegMap native / same / 10 scans | 0 | 478 s (rerun with `--odo A`; first run 191 s without query rows) / 300 s / 404 s |
+| MapClosures native / same (`--odo A`) | 0 | 905 s / 572 s |
+| row gate | 2 (SegMap native missing), after the rerun 0: 54 row files | 1 s |
+
+The "other" parts (322 DCC02 queries against the Town01 map) were slow because DCC02 came from the NAS at 0.5-2 MB/s;
+once the scans were in the page cache the same part took 38-66 s for most baselines.
+
+### 10.1 Estimate for the Town run (per truth mode)
+
+Scale from the sample: map about 32 times larger (10,000 entries against 310), own queries about 400 times more
+(8,200 against 20), the DCC02 part unchanged. Rough wall times, NAS on the fast path (about 100 MB/s):
+loader checks 10 min; rotation rule 1.5 h (GICP over both sequences); truth session check 3 h (10 s per query, 8
+processes); maps, accumulation and fixed-F files 1 h; ours 2-3 h; Scan Context, BTC, BEVPlace++, EgoNN 2-3 h together;
+STD 2 h if it stays below 10 GB (section 9.3); same-data runner 1 h; ImLPR 1 h; UniLGL 3-5 h (10 scans dominate);
+SegMap three forms 6-9 h; MapClosures two forms 4-8 h. Total about 25-35 h of wall time for one truth mode, and the
+same again for a second mode if the author wants baselines on both (the pose-free shared caches are not rebuilt). The
+largest unknowns: SegMap, MapClosures and UniLGL 10 scans scale with the map length in ways the sample does not show,
+and the NAS speed (on 2026-12-27 it alone made the DCC02 parts 20-30 times slower).
+
+Disk: the sample used 1.9 GB of shared caches and 1.5 GB per tree on the T9, 47 MB on the repository disk. The Town
+estimate of section 8 stands: about 25 GB on the T9 per truth mode plus 5 GB shared (key-frame clouds, truth cache,
+landmark files); the chain stops below 80 GB free on the T9 and 10 GB on the repository disk.
+
+### 10.2 Open for the author (not decided here)
+
+- Primary result row; the repair rule text for a failed row (protocol section 10).
+- Whether the baselines run in both truth modes (the chain supports one tree per mode).
+- The rule's thresholds (section 9.1) as a log entry in protocol section 10 before the run; the sample cannot pass the
+  pair minimum, and only a relaxed test (minimum 250) showed the flip path: outcome flip, C pitch 1.64 deg, yaw 0.01 deg,
+  check passed.
+- SegMap values by rule or by the MulRan copy; the ImLPR k = 15 row; statistical tests of the bound.
+- STD memory on Town01 (section 9.3).
+- Passing `--odo A` to SegMap native (done in the chain, as for MapClosures; confirm).
+- The frozen SegMap and MapClosures chains that log every job as `exit 0` (left unchanged; the held-out chain works
+  around it).

@@ -221,10 +221,14 @@ subchain() {    # a baseline chain (it exits 0 with failed jobs): its new log li
   local tag; tag="$(printf '%s' "$*" | tr -c 'A-Za-z0-9=,._' '_' | cut -c1-60)"
   local cl="$M/data/work/demos/$dir/logs/chain_${phase}${tag:+_$tag}.log"
   local n0=0; [ -f "$cl" ] && n0=$(wc -l < "$cl")
+  local b0=0; [ -f "$cl.out" ] && b0=$(stat -c %s "$cl.out")
   step "$name" "scripts/$dir/chain.sh" "$phase" "$@"
   local new; new=$(tail -n +"$((n0 + 1))" "$cl" 2>/dev/null)
-  if ! grep -q 'end phase' <<< "$new" || grep -qE 'exit [1-9]|plan failed' <<< "$new"; then
-    log "$name: failed jobs in $cl"; FAILS+=("$name (jobs)")
+  # their job lines log "exit 0" for every job ($(date) resets $? before it is read), so a crash shows only as a
+  # traceback in the job output
+  local tb=0; [ -f "$cl.out" ] && tb=$(tail -c +"$((b0 + 1))" "$cl.out" | grep -c '^Traceback' || true)
+  if ! grep -q 'end phase' <<< "$new" || grep -qE 'exit [1-9]|plan failed' <<< "$new" || [ "$tb" -gt 0 ]; then
+    log "$name: failed jobs in $cl ($tb tracebacks in $cl.out)"; FAILS+=("$name (jobs)")
   fi
 }
 
@@ -325,7 +329,7 @@ if [ ! -f "$OUTD/truth_fix/truth/Town02.parquet" ]; then
   [ -f "$OUTD/truth_fix/plan_Town02.json" ] || must truth_plan cpu "$PY" scripts/proof/heldout_truth.py plan
   t0=$(date +%s)
   seq 0 $((NPARTS - 1)) | xargs -P "$NPARTS" -I{} bash -c \
-    'scripts/tools/mem_run.sh 6 env -u PYTHONPATH OMP_NUM_THREADS=2 '"$PY"' scripts/proof/heldout_truth.py run --part {} --nparts '"$NPARTS"' >> '"$LOGD"'/truth_run_{}.log 2>&1; echo "$(date "+%F %T") truth part {} exit $?" >> '"$LOG"
+    'scripts/tools/mem_run.sh 6 env -u PYTHONPATH OMP_NUM_THREADS=2 '"$PY"' scripts/proof/heldout_truth.py run --part {} --nparts '"$NPARTS"' >> '"$LOGD"'/truth_run_{}.log 2>&1; rc=$?; echo "$(date "+%F %T") truth part {} exit $rc" >> '"$LOG"
   printf '%s\t%s\t%s\t%s\n' "$(date '+%F %T')" truth_run - "$(( $(date +%s) - t0 ))" >> "$LOGD/steps.tsv"
   must truth_merge cpu "$PY" scripts/proof/heldout_truth.py merge
 fi
@@ -426,7 +430,7 @@ step imlpr_rows gpu "$PY" scripts/imlpr/rows.py helipr
 # UniLGL (intensity factor 1/8, protocol 6.2), SegMap, MapClosures: their own chains, phase heldout
 subchain unilgl_single unilgl heldout --iscale helipr=0.125
 subchain unilgl_j10 unilgl heldout --iscale helipr=0.125 --form j10 --odo A
-subchain segmap_native segmap heldout --form native
+subchain segmap_native segmap heldout --form native --odo A   # query side needs odometry on HeLiPR (lc.select_odo)
 subchain segmap_same segmap heldout --form same --odo A
 subchain segmap_j10 segmap heldout --form j10 --odo A
 subchain mc_native mapclosures heldout --form native --odo A
