@@ -240,7 +240,7 @@ Accumulated: 0 of 4,753, 0 of 6,923 (NCLT), 0 of 3,001 and 1 of 5,030 (Road Trip
 - The false-answer count is 0 in 19,707 single-scan out-of-map rows (two tests and F) and 1 in 19,707 accumulated
   rows (two tests; 0 with F). The upper ends by rows are 0.53-1.23 per 1,000 per config: these rows bound the rate
   no better than the easy lines; the rows come from 1-3 linked places per config.
-- Where the cut queries are hard is near the kept map: in the 15-30 m and 30-50 m bands the hardness is 14-98 % (the
+- Where the cut queries are hard is near the kept map: in the 15-30 m and 30-50 m bands the hardness is 0.14-93 % (the
   kept map still covers the place) and answers are mostly found answers. The false answers that do appear lie there
   (and at d_lm < 50 m with d_kf >= 50 m): 3 false answers with two tests in the 6,253 accumulated city-route rows of
   the classes landmark < 50 m, 30-50 m and 15-30 m; F removes 1 and keeps 2. Single scan: 0 in these classes on both

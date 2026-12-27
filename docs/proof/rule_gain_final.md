@@ -10,7 +10,7 @@ apart?
 
 - Single scan: the map rule finds more. One common pair loses 23 % of the found answers on the six car sets
   (48,637 to 37,618) and on NCLT 47 %. A pair chosen on car development data alone loses 8 %.
-- Accumulated query: the map rule finds 5 % fewer than the best fixed pair on the car sets (51,427 against 54,241)
+- Accumulated query: the map rule finds 5 % fewer than the common fixed pair on the car sets (51,427 against 54,241; the car pair finds 54,503)
   and fewer on two locked Road Trip routes (farm, freeway opposite). That pair uses the lead only.
 - Forests: one common pair answers no DigiForests query. A pair chosen on forest development data gives 5 wrong
   answers on the DigiForests test sessions; the map rule gives 0.
