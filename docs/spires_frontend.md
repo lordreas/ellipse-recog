@@ -47,6 +47,9 @@ True positives / false positives / wrong places, single view. Control answers ar
 
 Data rules of the night: every choice was made on the tuning sequences of CC, KC and OQ. Validation was opened
 twice (section 7). Bodleian was scored once with the final candidate. Blenheim and New College were not opened.
+One thing to know: the stored evaluator (`final_spires_eval.truth`) loads the truth file of the Bodleian queries
+into its table on every call, also for tuning rows. The table is read by query id, so no tuning or validation
+number used it, and no Bodleian score existed before the one run of section 8.
 
 ## 3. Final front-end
 
@@ -115,7 +118,10 @@ score of every map at most 2.5, then the most TP. A gain below 15 TP between nei
   reference through the same runner (+10, inside the spread between variants). The pure plane loses corners at
   sunken lawns (CC outdoors: 56 corners per query in place of 92) and gives 2 control answers in one variant.
 - Reason: the views gain repeatability too, so the levels of the map rise with the counts of the queries.
-- HEIGHT_COMBINATION
+- On the final candidate (3 m grid, scene vertical) the asym ground for corners gives no gain: 894 / 0 / 0 against
+  907 / 0 / 0, Christ Church 122 against 138, highest negative score at OQ 2.30 against 1.98. With the objects at a
+  canonical height above the plane: 858 / 0 / 0. The +10 TP on the 5 m builder were inside the gain of the dense
+  grid or noise. The stored detectors stay.
 
 ### 4.5 Landmarks without the top view: plane edges and 3D clusters (agent "planes"; negative)
 
@@ -162,7 +168,8 @@ digit, and a rerun under another name gives identical rows.
 | mb_g3m02o2 | IMU | 3 m | 0.2 | 2, 2 | 908 | 0 | 0 | 0 | 139 / 604 / 165 | 34 / 874 | 2.04 / 2.20 / 2.40 |
 | mb_g25o2 | IMU | 2.5 m | 0.3 | 2, 2 | 901 | 0 | 0 | 0 | 123 / 604 / 174 | 35 / 866 | 0.69 / 2.24 / 2.70 |
 | mb_g25m02o2 | IMU | 2.5 m | 0.2 | 2, 2 | 914 | 0 | 0 | 0 | 141 / 606 / 167 | 38 / 876 | 1.96 / 2.62 / 2.83 |
-CAND_EXTRA
+| hc_g3o23sv_asym (corners with asym ground) | scene | 3 m | 0.3 | 2, 3 | 894 | 0 | 0 | 0 | 122 / 605 / 167 | 27 / 867 | 2.03 / 1.84 / 2.30 |
+| hc_g3o23sv_asym_canon (and objects at plane height) | scene | 3 m | 0.3 | 2, 3 | 858 | 0 | 0 | 0 | 92 / 600 / 166 | 15 / 843 | 1.43 / 1.54 / 2.30 |
 
 - Rows with a control answer are not acceptable (bold count).
 - The FP of `ref` and the FPs of the 5 m rows are near answers at OQ (3.1 to 3.4 m from the truth).
