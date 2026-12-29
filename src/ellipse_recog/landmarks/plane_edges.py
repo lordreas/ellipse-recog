@@ -78,26 +78,33 @@ def vertical_from_segments(n, area, z0=np.array([0.0, 0.0, 1.0])):
     return u
 
 
-def vertical_multistart(n, area, z0=np.array([0.0, 0.0, 1.0]), starts=6, max_tilt=60.0):
+def vertical_multistart(n, area, z0=np.array([0.0, 0.0, 1.0]), starts=6, max_tilt=60.0, keep=0.8, centre=None):
     """Robust scene vertical: the iteration of vertical_from_segments from the sensor z and from the normals of the
-    largest segments within max_tilt of it; the result with the largest area of segments that are walls or
-    horizontal within 5 deg wins (results more than max_tilt from the sensor z are refused; the device is held
+    largest segments within max_tilt of it; score = area of the segments that are walls or horizontal within 5 deg;
+    of the results with at least ``keep`` of the best score the one nearest the sensor z wins (results more than max_tilt from the sensor z are refused; the device is held
     within about 45 deg of upright, 2 of 1,294 tuning queries at 46-48 deg)."""
     cand = [z0]
     c = np.abs(n @ z0)
     near = np.flatnonzero(c > np.cos(np.radians(max_tilt)))
     for i in near[np.argsort(-area[near])][:starts]:
         cand.append(n[i] * np.sign(n[i] @ z0))
-    best, bs = z0, -1.0
+    res = []
     for c0 in cand:
         u = vertical_from_segments(n, area, c0)
         if u @ z0 < np.cos(np.radians(max_tilt)):
             continue
         a = np.abs(n @ u)
-        sc = float(area[(a < np.sin(np.radians(5))) | (a > np.cos(np.radians(5)))].sum())
-        if sc > bs:
-            best, bs = u, sc
-    return best
+        sc_ = float(area[(a < np.sin(np.radians(5))) | (a > np.cos(np.radians(5)))].sum())
+        if centre is not None:        # a floor under the sensor (horizontal, 1.0-2.8 m below, within 4 m) counts twice
+            h = centre @ u
+            hd = np.linalg.norm(centre - np.outer(h, u), axis=1)
+            sc_ += 2 * float(area[(a > np.cos(np.radians(5))) & (h < -1.0) & (h > -2.8) & (hd < 4)].sum())
+        res.append((sc_, float(u @ z0), u))
+    if not res:
+        return z0
+    top = max(r[0] for r in res)
+    # the result nearest the sensor z among those with at least `keep` of the best score
+    return max((r for r in res if r[0] >= keep * top), key=lambda r: r[1])[2]
 
 
 def extract(points: np.ndarray, params: dict | None = None, up: np.ndarray | None = None, voxelised: bool = False):
@@ -162,8 +169,8 @@ def extract(points: np.ndarray, params: dict | None = None, up: np.ndarray | Non
     if S < 2:
         return empty
     # vertical and floor
-    vfun = vertical_multistart if P['multi_start'] else vertical_from_segments
-    u = vfun(sn, area) if up is None else np.asarray(up, float) / np.linalg.norm(up)
+    u = (vertical_multistart(sn, area, centre=sc) if P['multi_start'] else vertical_from_segments(sn, area)) \
+        if up is None else np.asarray(up, float) / np.linalg.norm(up)
     sn = sn * np.where(sn @ u < 0, -1, 1)[:, None] * 1.0
     hgt = v @ u                                                # height above the sensor
     hor = np.abs(sn @ u) > np.cos(np.radians(10))

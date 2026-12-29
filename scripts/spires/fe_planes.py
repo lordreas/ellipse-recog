@@ -159,6 +159,8 @@ def tls_obs(T, site, kinds, clpos):
     obs = []
     rows = [o for o in T if o['site'] == site]
     for tag, kind in ((0, 'clusters' if 'clusters' in kinds else 'objects'), (1, 'edges')):
+        if kind not in kinds:
+            continue
         if kind == 'objects':
             x, s_, sz, v = stored('objects', site=site)
             obs.append(((x, s_, sz, v), 0))

@@ -81,7 +81,11 @@ def setup_run(a):
     FP.POLES = 'poles' in a.kinds
     Qr = {o['uid']: o for o in FP.load(a.variant, 'q')}
 
+    lm0 = FS.lm_raw
+
     def lm_raw(cloud, uid, cap=None):
+        if a.kinds == 'C':                # stored front-end C (only the levelling changes)
+            return lm0('sub', uid, cap)
         return FP.query_lm(Qr[uid], a.kinds, a.clpos)
 
     def up_rotation(uid):
