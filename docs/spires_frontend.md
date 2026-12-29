@@ -53,11 +53,14 @@ number used it, and no Bodleian score existed before the one run of section 8.
 
 ## 3. Final front-end
 
-Candidate `mb_g3o23sv` of `scripts/spires/fe_run.py`. It was fixed on the tuning rows of section 5 before
-validation was scored for it and before Bodleian was opened (commit order of this file).
+Candidate `mb_g3o23sv` of `scripts/spires/fe_run.py`. Order of events: it was the best acceptable row on tuning
+(section 5) when validation was scored for it (23:23); it was recorded as final in this file at 23:25 (commit
+9ec38dca), before the Bodleian run (23:25:31). One more tuning candidate arrived after that (corners with the asym
+ground, 4.4). It is worse on tuning and changed nothing.
 
-1. Query: 1 s submap of the hand-held LiDAR as in the final design (scan-to-scan registration; the gyroscope only
-   removes the motion distortion).
+1. Query: the stored 1 s submap of the hand-held LiDAR, as in the final design (scan-to-scan registration; the
+   gyroscope removes the motion distortion and gives the start value of the registration; the start value is not
+   needed, 4.3).
 2. Vertical: from the planes of the submap (`scene_gravity.estimate_up_multi`, `select='prefer_z'`). No IMU levelling.
 3. Landmarks: front-end C with its stored values on the levelled submap: `objects` (tag 0) and `topview@r03`
    (tag 1). The landmarks are 3D points; the detectors still need the vertical and the top view.
@@ -279,8 +282,9 @@ Run time per query (processor, one thread, median; validation queries):
    level 3 from the map's own views.
 7. **Open check**: the runner of the "planes" study differs from the lead's runner by 1 to 5 counts per row on the
    same map (4.5). Find the cause before any number of `fe_planes_e2e.py` is used.
-8. **Not done**: the GPU form of the scene vertical; a rerun of `frontend_cuda` with the scene vertical; the
-   baselines on the same data in (stored rows were used).
+8. **Not done**: the row with earlier views for the final candidate (ACC_NOTE); the GPU form of the scene
+   vertical; a rerun of `frontend_cuda` with the scene vertical; the baselines on the same data in (stored rows
+   were used).
 
 ## 11. Files
 
@@ -297,4 +301,4 @@ Run time per query (processor, one thread, median; validation queries):
 | `scripts/spires/fe_views.py` | rendered views with a sensor model |
 | `scripts/spires/fe_repeat.py`, `fe_vsub_cache.py` | repeatability audit, cache of the virtual submaps |
 
-Caches: `/media/leonard/T9/ellipse-recog/spires_frontend/` (about 12 GB).
+Caches: `/media/leonard/T9/ellipse-recog/spires_frontend/` (about 16 GB).
