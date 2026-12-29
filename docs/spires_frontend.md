@@ -1,0 +1,181 @@
+# Front-end study on Oxford Spires: hand-held LiDAR against the TLS map (night of 2026-12-29)
+
+Branch `exp/spires-frontend`, from `exp/spires-final` (9a545490). The engine, the key, the vote, the count check
+and the decision are not changed. Only the Spires front-end, the builder of the TLS map and scripts are new.
+
+DRAFT: sections 1, 7, 8 and 9 are filled at the end of the night.
+
+## 1. Result
+
+RESULT_TABLE
+
+## 2. Terms
+
+| term | meaning |
+|---|---|
+| query | one 1 s submap of the hand-held LiDAR (Hesai QT64), built by scan-to-scan registration |
+| TLS map | landmarks detected in the survey-scanner cloud of one site |
+| viewpoint | a position 1.6 m above a floor of the TLS cloud; a virtual 1 s submap is rendered there |
+| view | the map landmarks that one viewpoint observes; views give the map statistics |
+| front-end C | the detectors of the final design: `objects` (clusters above the ground, tag 0) and `topview@r03` (corners of the top-view occupancy of two height bands, tag 1) |
+| merge radius, views rule | map builder: detections of all viewpoints closer than the merge radius become one landmark; it is kept if at least n views saw it |
+| S, G, Fc | the three test values of the decision; the method answers if S >= 3, G >= 3 and Fc >= 3 |
+| TP | answer within 2 m and 5 deg of the truth |
+| FP | any other answer on the own map; wrong place: error above 15 m |
+| control answer | an answer of a query on the map of another site (two control maps per query) |
+| highest negative score | largest min(S, G, Fc) of a negative on a map (control queries and own queries whose pick is more than 15 m from the truth); 3 gives an answer, so 3 minus this value is the margin |
+| f3@0.3, f2@0.3 | share of the query landmarks with a map landmark of the same tag within 0.3 m at the true pose, in 3D and in the horizontal plane (reads the truth; audit only) |
+| CC, KC, OQ | Christ Church, Keble College, Observatory Quarter (the tuning and validation sites) |
+
+Data rules of the night: every choice was made on the tuning sequences of CC, KC and OQ. Validation was opened
+VAL_LOOKS. Bodleian was scored once with the final candidate. Blenheim and New College were not opened.
+
+## 3. Final front-end
+
+FINAL_FRONTEND
+
+## 4. What was measured
+
+### 4.1 Where the reference loses (audit with the truth, tuning)
+
+- Horizontal repeatability f2@0.3 of front-end C outdoors: 0.43 to 0.51. In 3D (f3@0.3): 0.16 to 0.28. The height of
+  a landmark is the weak coordinate.
+- Indoors: f2 0.18 to 0.23, f3 0.06 to 0.09.
+- Outdoor corners against the raw detections of the viewpoints: f3 0.50. Against the merged map (0.6 m, 2 views):
+  0.28. The map builder loses a large part of the agreement.
+- The virtual scan has no occlusion test. Measured: 1 to 19 % of its points lie behind a real surface. This is not
+  the main cause and was not followed.
+
+### 4.2 Builder of the TLS map (agent "mapb", 27 candidates on tuning)
+
+- Main effect: the density of the viewpoints. The outdoor TP rate is 0.89 for queries within 3 m of a viewpoint and
+  0.56 at 4 to 6 m (5 m grid). A 3 m grid gives +60 to +75 TP. A 2.5 m grid gives no further gain.
+- Merge radius 0.3 m in place of 0.6 m: +30 TP on the 5 m grid.
+- Corners kept only if seen in 3 views: fewer TP by a small amount, larger margin at OQ (highest negative score
+  2.33 -> 2.10). Corners seen in one view have a ratio of true to chance matches of about 10, others 16 to 77.
+- No gain: other position rules for a merged landmark (best view, medoid, median); a sensor model on the map side
+  (viewpoint height 1.85 m: -24 TP; with the measured range fall-off: -48 TP).
+- Rules with 1 view are not safe: 0.6 m and 1 view gives 2 control answers (IMU vertical) and 1 (scene vertical).
+- Neighbouring settings differ by 10 to 15 TP, and control answers appear and disappear between neighbours. 6 of
+  the 27 candidates are not acceptable. The choice below used the margin, not only the count of TP.
+- Cost: 2.8 times more views and about twice the landmarks per map. No measured increase of the engine time.
+
+### 4.3 Vertical without the IMU (agent "gravity")
+
+- `scene_gravity.estimate_up_multi`: the vertical from the planes of the submap. Wall normals are perpendicular to
+  it, floor normals parallel. 1 m voxels, 5 start directions, robust weights. No IMU, no truth.
+- Tilt error against the truth (tuning): scene vertical 0.48 deg median, 1.29 deg at 95 %. IMU vertical of the
+  final design: 1.54 deg and 3.92 deg.
+- End to end on the stored maps: IMU 809 / 1 / 0, truth vertical 823 / 0 / 0, scene vertical 823 / 0 / 0. All with
+  0 control answers. So IMU levelling costs 14 TP against a perfect vertical, all outdoors, and the scene vertical
+  recovers all of them.
+- The gyroscope is still used to remove the motion distortion of a scan. Without it f3 of outdoor corners drops
+  from 0.30 to 0.21. The start value of the registration from the gyroscope is not needed.
+- Time: 113 ms median per query on one processor core.
+
+### 4.4 Floor model and landmark height (agent "height")
+
+- A plane fitted to the floor near the sensor, used as ground on both sides, reduces the ground difference between
+  query and view from 0.13 m to 0.06 m (corners outdoors) and from 0.21 m to 0.055 m (corners indoors).
+- Repeatability of corners rises: f3 0.279 -> 0.31 to 0.34 outdoors, 0.094 -> 0.12 to 0.16 indoors, 0.045 -> 0.175
+  on the upper floor of Christ Church.
+- End to end the gain is small on the 5 m builder: best acceptable rows 821 and 822 TP against 811 for the
+  reference through the same runner (+10, inside the spread between variants). The pure plane loses corners at
+  sunken lawns (CC outdoors: 56 corners per query in place of 92) and gives 2 control answers in one variant.
+- Reason: the views gain repeatability too, so the levels of the map rise with the counts of the queries.
+- HEIGHT_COMBINATION
+
+### 4.5 Landmarks without the top view: plane edges and 3D clusters (agent "planes"; negative)
+
+- Edges where two planes meet: f3@0.3 outdoors 0.46 to 0.47 (corners of front-end C: 0.28), but only 25 to 29 per
+  query (front-end C: about 170 landmarks).
+- End to end no variant of edges, vertical-wall edges, poles or 3D clusters reaches the reference: 418 to 646 TP
+  against 809. One variant gave a wrong place. Corners placed at floor + 1 m gave 3 control answers.
+- The method needs many landmarks per query. Few exact landmarks lose against many moderate ones.
+- Check failed, stated openly: the end-to-end runner of this agent gives counts that differ from the lead's runner
+  on 1,703 of 3,882 rows for the same map (by 1 to 5 counts). The cause was not found. The rows of this agent for
+  front-end C are not used. Its negative result stands: the gap (160 to 390 TP) is far above this difference.
+
+### 4.6 Map statistics from rendered views with a sensor model (agent "views"; negative)
+
+- Idea: views that look like a real query (measured range fall-off of the hand-held sensor) could lower the strict
+  level at Christ Church.
+- Result: no. Own queries at CC whose pick is more than 30 m from the truth reach counts of 29.2 (90 %) and 36.8
+  (maximum). The level of s there is 39.9. The level is not too strict; a lower level would be dangerous.
+- At KC and OQ the stored views are too light for negatives of the same site: 25 to 27 % of them lie above the
+  90 % value of the views (nominal 10 %).
+- The statement "too heavy" in `spires_final.md` section 6.2 comes from the control queries, which dominate the
+  negatives there. It needs a correction.
+- Measured sensor facts: share of points beyond 20 m 0.073 (real) against 0.188 (virtual); kept share by range 1.0
+  below 10 m, 0.81 at 10 m, 0.41 at 20 m, 0.12 at 50 m.
+
+## 5. Candidates on tuning (1,294 queries, single view, 2,588 control runs)
+
+All rows from the lead's runner `scripts/spires/fe_run.py`. The reference row reproduces `spires_final.md` to the
+digit, and a rerun under another name gives identical rows.
+
+| candidate | query vertical | viewpoint grid | merge radius | views rule (objects, corners) | TP | FP | wrong place | control answers | TP CC / KC / OQ | TP indoor / outdoor | highest negative score CC / KC / OQ |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| ref (final design) | IMU | 5 m | 0.6 | 2, 2 | 809 | 1 | 0 | 0 | 62 / 594 / 153 | 15 / 794 | 0.95 / 2.30 / 1.97 |
+| m03o2 | IMU | 5 m | 0.3 | 2, 2 | 839 | 0 | 0 | 0 | 99 / 593 / 147 | 22 / 817 | 1.49 / 1.51 / 2.72 |
+| m03o1 | IMU | 5 m | 0.3 | 1, 1 | 845 | 0 | 0 | 0 | 96 / 596 / 153 | 26 / 819 | 1.13 / 2.09 / 2.55 |
+| m06o1 | IMU | 5 m | 0.6 | 1, 1 | 822 | 2 | 0 | **2** | 71 / 594 / 157 | 18 / 804 | 1.10 / 2.31 / 3.65 |
+| g_scene2 | scene | 5 m | 0.6 | 2, 2 | 823 | 0 | 0 | 0 | 68 / 599 / 156 | 14 / 809 | 0.52 / 2.30 / 2.35 |
+| g_scene2_m03o2 | scene | 5 m | 0.3 | 2, 2 | 868 | 1 | 0 | **1** | 112 / 600 / 156 | 24 / 844 | 1.80 / 1.90 / 3.06 |
+| g_scene2_m03o1 | scene | 5 m | 0.3 | 1, 1 | 862 | 2 | 0 | 0 | 103 / 600 / 159 | 25 / 837 | 1.15 / 1.63 / 2.23 |
+| g_scene2_m06o1 | scene | 5 m | 0.6 | 1, 1 | 840 | 0 | 0 | **1** | 81 / 600 / 159 | 16 / 824 | 0.83 / 1.83 / 3.20 |
+| mb_g3o2 | IMU | 3 m | 0.3 | 2, 2 | 902 | 0 | 0 | 0 | 131 / 606 / 165 | 27 / 875 | 0.98 / 2.62 / 2.33 |
+| mb_g3o23 | IMU | 3 m | 0.3 | 2, 3 | 904 | 0 | 0 | 0 | 141 / 602 / 161 | 27 / 877 | 1.92 / 1.80 / 2.10 |
+| **mb_g3o23sv** | scene | 3 m | 0.3 | 2, 3 | **907** | 0 | 0 | 0 | 138 / 605 / 164 | 28 / 879 | 0.91 / 1.79 / 1.98 |
+| mb_g3m02o2 | IMU | 3 m | 0.2 | 2, 2 | 908 | 0 | 0 | 0 | 139 / 604 / 165 | 34 / 874 | 2.04 / 2.20 / 2.40 |
+| mb_g25o2 | IMU | 2.5 m | 0.3 | 2, 2 | 901 | 0 | 0 | 0 | 123 / 604 / 174 | 35 / 866 | 0.69 / 2.24 / 2.70 |
+| mb_g25m02o2 | IMU | 2.5 m | 0.2 | 2, 2 | 914 | 0 | 0 | 0 | 141 / 606 / 167 | 38 / 876 | 1.96 / 2.62 / 2.83 |
+CAND_EXTRA
+
+- Rows with a control answer are not acceptable (bold count).
+- The FP of `ref` and the FPs of the 5 m rows are near answers at OQ (3.1 to 3.4 m from the truth).
+- `mb_g3o23sv` has the largest margin on every map among the rows above 900 TP, and no answer that is not a TP.
+- Levels that its maps give (count s / geometry g): CC 41.3 / 14.0, KC 25.4 / 17.5, OQ 18.2 / 13.5. Landmarks per
+  map: 13,452 / 13,435 / 11,644. Views: 995 / 613 / 374.
+
+## 6. What stays weak
+
+- Indoors: 28 of 321 tuning queries. For 230 to 250 of them the true place is not in the list of 50 hypotheses.
+  f2 stays near 0.25. This is a retrieval failure of the landmarks, not of the builder or of the decision.
+- Christ Church: 138 of 441. The level of s is 41.3 there and is justified by the real negatives (4.6).
+- The views at OQ hold about a third of the corners of a real query (54 to 64 against 182). 28 % of the OQ
+  negatives lie above the 90 % value of the views (nominal 10 %). The decision still holds at the level 3 (highest
+  negative score 1.98), but the statistics are not calibrated there.
+
+## 7. Validation
+
+VALIDATION
+
+## 8. Bodleian Library 02 (scored once)
+
+BODLEIAN
+
+## 9. Regression of the car and forest results, run time
+
+REGRESSION
+
+## 10. Proposals that need the user's decision
+
+PROPOSALS
+
+## 11. Files
+
+| file | content |
+|---|---|
+| `src/ellipse_recog/landmarks/scene_gravity.py` | vertical from the planes of a submap (no IMU) |
+| `src/ellipse_recog/landmarks/floor_frame.py` | floor plane, ground models, height variants of front-end C (study) |
+| `src/ellipse_recog/landmarks/plane_edges.py` | plane-pair edges and 3D clusters (negative result, record) |
+| `scripts/spires/fe_run.py`, `fe_chain.sh` | candidate runner: map build, map-only step, queries, evaluation |
+| `scripts/spires/fe_mapb.py` | builder of the TLS map: viewpoint grids, rendering, merge rules |
+| `scripts/spires/fe_gravity.py`, `fe_gravity_nogyro.py` | vertical study |
+| `scripts/spires/fe_height.py`, `fe_height_e2e.py` | height study |
+| `scripts/spires/fe_planes*.py` | plane and cluster study |
+| `scripts/spires/fe_views.py` | rendered views with a sensor model |
+| `scripts/spires/fe_repeat.py`, `fe_vsub_cache.py` | repeatability audit, cache of the virtual submaps |
+
+Caches: `/media/leonard/T9/ellipse-recog/spires_frontend/` (CACHE_GB).
