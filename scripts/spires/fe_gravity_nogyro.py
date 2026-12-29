@@ -16,6 +16,10 @@ import numpy as np
 import pandas as pd
 
 import fe_gravity as G
+# NOGYRO_MODE: 'none' = no de-skew and identity start (no IMU); 'deskew' = gyro de-skew, identity start;
+# 'init' = no de-skew, gyro start value. The variant name is nogyro, nogyro_deskew, nogyro_init.
+MODE = os.environ.get('NOGYRO_MODE', 'none')
+VAR = 'nogyro' if MODE == 'none' else f'nogyro_{MODE}'
 import fe_repeat as FR
 import tls_bench as B
 from ellipse_recog.landmarks import scene_gravity as SG
@@ -28,12 +32,15 @@ def submap_noimu(row):
     k = int(row['scan'])
     st = s.times
     idx = [j for j in range(k, -1, -1) if st[k] - st[j] <= B.SUB_SPAN_S + 1e-6][::-1]
-    pts = {j: s.points(j, deskew=False).astype(np.float64) for j in idx}
+    pts = {j: s.points(j, deskew=(MODE == 'deskew')).astype(np.float64) for j in idx}
     T, t_prev = {k: np.eye(4)}, np.zeros(3)
     fit = []
     for j in idx[::-1][1:]:
         nxt = idx[idx.index(j) + 1]
         init = np.eye(4)
+        if MODE == 'init':
+            from ellipse_recog.spires_submap import imu_rotation
+            init[:3, :3] = imu_rotation(s, st[j], st[nxt])
         init[:3, 3] = t_prev
         r = small_gicp.align(pts[nxt], pts[j], init, registration_type='GICP', downsampling_resolution=DOWNSAMPLE,
                              max_correspondence_distance=MAX_CORR, num_threads=1, max_iterations=30)
@@ -46,7 +53,7 @@ def submap_noimu(row):
 
 def _job(r):
     uid = r['uid']
-    f = G.lm_path('nogyro', uid).with_name(f'{uid}.meta.npz')
+    f = G.lm_path(VAR, uid).with_name(f'{uid}.meta.npz')
     if f.exists():
         return 'cached'
     t0 = time.perf_counter()
@@ -56,7 +63,7 @@ def _job(r):
     R = B.level_rotation(u)
     for det in G.DETS:
         o = B.run_detector(det, p, R, side='mobile')
-        g = G.lm_path('nogyro', uid).with_name(f'{uid}.{det}.npz')
+        g = G.lm_path(VAR, uid).with_name(f'{uid}.{det}.npz')
         g.parent.mkdir(parents=True, exist_ok=True)
         np.savez(g, xyz=o['xyz'], score=o['score'], size=o['size'], R=R)
     # stored chain (gyro): relative rotation of the oldest scan, for the drift of the IMU-free chain (no truth)
@@ -81,7 +88,7 @@ def run(a):
             if i % 20 == 0:
                 print(i, s, flush=True)
     meta = pd.DataFrame([dict(uid=u, **{k: float(v) for k, v in np.load(
-        G.lm_path('nogyro', u).with_name(f'{u}.meta.npz')).items() if k != 'up'}) for u in S.uid])
+        G.lm_path(VAR, u).with_name(f'{u}.meta.npz')).items() if k != 'up'}) for u in S.uid])
     meta = meta.merge(S[['uid', 'site', 'env']], on='uid')
     print(meta.describe().round(3).to_string())
     print('tilt error of the scene vertical on the IMU-free submap (ORACLE): median / p90 / p95 / max',
@@ -91,7 +98,7 @@ def run(a):
           round(meta.dtr.median(), 3), round(meta.dtr.quantile(.95), 3))
     maps = G.stored_maps()
     pd.set_option('display.width', 250)
-    for v in ('imu', 'scene', 'nogyro'):
+    for v in (('imu', 'scene', VAR) if MODE == 'none' else (VAR,)):
         d = FR.bench(lambda uid: (lambda x: (x[0], x[3]))(G.lm_variant(v, uid)), maps, queries=S)
         d.to_csv(G.OUT / f'repeat_{v}_nogyro_sample.csv', index=False)
         print(f'## {v} ({len(S)} queries)')
