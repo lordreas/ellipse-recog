@@ -268,15 +268,23 @@ def union(d1, d2):
     return out, dict(rows_single=len(d1), rows_acc=len(d2), rows_union=len(a))
 
 
-def score_rows(d, acc_col):
+CORR_SETS = ('mxs', 'sejong')   # the corrected truth registers query scans to the MAP SESSION of the across-session
+#                                 sets; Riverside02 is also a loop-closure sequence of MulRan loop closure (map = its
+#                                 own earlier part), where the stored truth is used, as for every set but these two
+
+
+def score_rows(d, acc_col, bench):
     d = d.copy()
     d['acc_any'] = d[acc_col].to_numpy(bool)
-    d = with_corrected(d)
+    if bench in CORR_SETS:
+        d = with_corrected(d)
+    else:
+        d['te_c'], d['re_c'], d['has_c'] = d['te'].to_numpy(float), d['re'].to_numpy(float), np.zeros(len(d), bool)
     acc, own = d['acc_any'].to_numpy(bool), d['own'].to_numpy(bool)
     return dict(stored=binary(acc, own, d['te'], d['re']), corrected=binary(acc, own, d['te_c'], d['re_c']),
                 classic_stored=classic(acc, own, d['te'], d['re']),
                 corrected_queries=int((own & d['has_c'].to_numpy(bool)).sum()), no_pose=int(d.attrs.get('no_pose', 0)),
-                answers_without_corrected=int((acc & own & np.isin(d['seq'].astype(str), CORR_SEQS)
+                answers_without_corrected=int((bench in CORR_SETS) * (acc & own & np.isin(d['seq'].astype(str), CORR_SEQS)
                                                & ~d['has_c'].to_numpy(bool)).sum()))
 
 
@@ -293,9 +301,9 @@ def cmd_ours():
         r = {}
         for name, d, col in (('single', d1, 'acc_new'), ('single_old', d1, 'acc_old'), ('single_two', d1, 'acc'),
                              ('accA', d2, 'acc_new'), ('accA_old', d2, 'acc_old'), ('accA_two', d2, 'acc_two')):
-            r[name] = score_rows(d, col)
+            r[name] = score_rows(d, col, b)
         for v in ('new', 'old'):
-            r['union' if v == 'new' else 'union_old'] = score_rows(u[v], 'acc')
+            r['union' if v == 'new' else 'union_old'] = score_rows(u[v], 'acc', b)
         res['car'][b] = r
         print(b, json.dumps({k: (v['corrected'], v['classic_stored']) for k, v in r.items()}), json.dumps(c1),
               json.dumps(c2), flush=True)
@@ -470,7 +478,7 @@ def cmd_base():
             d['acc'] = d['acc'].fillna(False).astype(bool)
             if 'est' not in d:
                 d['est'] = None
-            r = score_rows(d, 'acc')
+            r = score_rows(d, 'acc', b)
             r['source'] = src
             res[f'{b}/{m}'] = r
             print(b, m, json.dumps(r['corrected']), json.dumps(r['classic_stored']), flush=True)

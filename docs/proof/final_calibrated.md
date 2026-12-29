@@ -34,7 +34,9 @@ logs; caches of the view statistics in `map_null_cache/`).
 - **Truth**: the stored truth, except MulRan DCC02, Riverside02 and Sejong02, where the corrected truth of
   [truth_corrected.md](truth_corrected.md) is used for every method. A query whose registration failed the quality
   test (DCC02 239, Riverside02 273, Sejong02 230 of the queries) has no corrected truth and is scored with the stored
-  truth; such answers are not removed. The totals with the stored truth everywhere are the second table of section 4 (for the appendix).
+  truth, for every method; such answers are not removed. The corrected truth applies to the sets MulRan across
+  sessions and MulRan Sejong only: Riverside02 is also a sequence of MulRan loop closure, whose map is the earlier part
+  of the same drive; there the stored truth is used (correction of 2026-12-29, section 7). The totals with the stored truth everywhere are the second table of section 4 (for the appendix).
 - **Rows of ours**: single scan (`ours_uf3`, main row); accumulated query with repair A (`ours_ufa3_odoA`, secondary);
   union: the single-scan answer where there is one, else the accumulated answer.
 - **Development data**: Road Trip short road and city route (marked "dev"); the six car sets and the other routes are
@@ -89,22 +91,22 @@ logs; caches of the view statistics in `map_null_cache/`).
 | Old design (F >= 3.7), single scan | 100,036 | 53,161 | 581 | 1 | 46,294 | 0 of 16,758 |
 | Old design, accumulated query (repair A) | 100,036 | 58,417 | 1,636 | 0 | 39,983 | 0 of 16,758 |
 | Old design, union | 100,036 | 61,131 | 1,028 | 1 | 37,877 | 0 of 16,758 |
-| BEVPlace++ | 100,036 | 47,207 | 1,976 | 522 | 50,853 | 0 of 16,758 |
-| EgoNN | 100,036 | 19,071 | 748 | 44 | 80,217 | 0 of 16,758 |
-| ImLPR | 100,036 | 18,954 | 2,595 | 366 | 78,487 | 0 of 16,758 |
-| UniLGL | 100,036 | 17,550 | 1,678 | 121 | 80,808 | 4 of 16,758 |
-| UniLGL, 10 scans | 100,036 | 22,710 | 1,621 | 41 | 75,705 | 0 of 16,758 |
-| Scan Context | 100,036 | 18,000 | 1,036 | 307 | 81,000 | 0 of 16,758 |
+| BEVPlace++ | 100,036 | 47,740 | 1,443 | 522 | 50,853 | 0 of 16,758 |
+| EgoNN | 100,036 | 19,542 | 277 | 44 | 80,217 | 0 of 16,758 |
+| ImLPR | 100,036 | 19,174 | 2,375 | 366 | 78,487 | 0 of 16,758 |
+| UniLGL | 100,036 | 17,641 | 1,587 | 121 | 80,808 | 4 of 16,758 |
+| UniLGL, 10 scans | 100,036 | 22,922 | 1,409 | 41 | 75,705 | 0 of 16,758 |
+| Scan Context | 100,036 | 18,270 | 766 | 307 | 81,000 | 0 of 16,758 |
 | STD | 84,614 | 2,838 | 594 | 372 | 81,182 | 9 of 16,753 |
 | BTC | 84,614 | 4,405 | 153 | 67 | 80,056 | 3 of 16,753 |
-| SegMap native | 100,036 | 2,345 | 237 | 33 | 97,454 | 0 of 16,758 |
-| SegMap, same scans | 100,036 | 4,624 | 359 | 81 | 95,053 | 0 of 16,758 |
-| SegMap, 10 scans | 100,036 | 1,089 | 94 | 10 | 98,853 | 1 of 16,758 |
-| MapClosures native | 100,036 | 29,691 | 7,412 | 18 | 62,933 | 1 of 16,758 |
-| MapClosures, same scans | 100,036 | 20,528 | 3,832 | 4 | 75,676 | 0 of 16,758 |
-| BEVPlace++, same scans | 100,036 | 47,297 | 1,835 | 100 | 50,904 | 0 of 16,758 |
-| EgoNN, same scans | 100,036 | 8,119 | 316 | 83 | 91,601 | 1 of 16,758 |
-| Scan Context, same scans | 100,036 | 19,945 | 2,482 | 765 | 77,609 | 0 of 16,758 |
+| SegMap native | 100,036 | 2,378 | 204 | 33 | 97,454 | 0 of 16,758 |
+| SegMap, same scans | 100,036 | 4,735 | 248 | 81 | 95,053 | 0 of 16,758 |
+| SegMap, 10 scans | 100,036 | 1,106 | 77 | 10 | 98,853 | 1 of 16,758 |
+| MapClosures native | 100,036 | 30,303 | 6,800 | 18 | 62,933 | 1 of 16,758 |
+| MapClosures, same scans | 100,036 | 20,913 | 3,447 | 4 | 75,676 | 0 of 16,758 |
+| BEVPlace++, same scans | 100,036 | 47,915 | 1,217 | 100 | 50,904 | 0 of 16,758 |
+| EgoNN, same scans | 100,036 | 8,262 | 173 | 83 | 91,601 | 1 of 16,758 |
+| Scan Context, same scans | 100,036 | 20,273 | 2,154 | 765 | 77,609 | 0 of 16,758 |
 
 ### Six car sets, total (stored truth)
 
@@ -197,22 +199,22 @@ logs; caches of the view statistics in `map_null_cache/`).
 | Old design (F >= 3.7), single scan | 21,421 | 9,882 | 28 | 1 | 11,511 | 0 of 2,145 |
 | Old design, accumulated query (repair A) | 21,421 | 10,081 | 120 | 0 | 11,220 | 0 of 2,145 |
 | Old design, union | 21,421 | 10,347 | 42 | 1 | 11,032 | 0 of 2,145 |
-| BEVPlace++ | 21,421 | 6,430 | 537 | 0 | 14,454 | 0 of 2,145 |
-| EgoNN | 21,421 | 6,502 | 471 | 0 | 14,448 | 0 of 2,145 |
-| ImLPR | 21,421 | 4,688 | 243 | 0 | 16,490 | 0 of 2,145 |
-| UniLGL | 21,421 | 3,187 | 94 | 0 | 18,140 | 0 of 2,145 |
-| UniLGL, 10 scans | 21,421 | 5,197 | 235 | 0 | 15,989 | 0 of 2,145 |
-| Scan Context | 21,421 | 3,718 | 273 | 0 | 17,430 | 0 of 2,145 |
+| BEVPlace++ | 21,421 | 6,963 | 4 | 0 | 14,454 | 0 of 2,145 |
+| EgoNN | 21,421 | 6,973 | 0 | 0 | 14,448 | 0 of 2,145 |
+| ImLPR | 21,421 | 4,908 | 23 | 0 | 16,490 | 0 of 2,145 |
+| UniLGL | 21,421 | 3,278 | 3 | 0 | 18,140 | 0 of 2,145 |
+| UniLGL, 10 scans | 21,421 | 5,409 | 23 | 0 | 15,989 | 0 of 2,145 |
+| Scan Context | 21,421 | 3,988 | 3 | 0 | 17,430 | 0 of 2,145 |
 | STD | 21,421 | 3 | 0 | 0 | 21,418 | 0 of 2,145 |
 | BTC | 21,421 | 32 | 0 | 0 | 21,389 | 0 of 2,145 |
-| SegMap native | 21,421 | 960 | 88 | 0 | 20,373 | 0 of 2,145 |
-| SegMap, same scans | 21,421 | 2,735 | 225 | 7 | 18,461 | 0 of 2,145 |
-| SegMap, 10 scans | 21,421 | 393 | 39 | 2 | 20,989 | 0 of 2,145 |
-| MapClosures native | 21,421 | 8,559 | 997 | 0 | 11,865 | 0 of 2,145 |
-| MapClosures, same scans | 21,421 | 7,269 | 772 | 2 | 13,380 | 0 of 2,145 |
-| BEVPlace++, same scans | 21,421 | 6,636 | 629 | 0 | 14,156 | 0 of 2,145 |
-| EgoNN, same scans | 21,421 | 2,799 | 146 | 1 | 18,476 | 0 of 2,145 |
-| Scan Context, same scans | 21,421 | 5,114 | 358 | 0 | 15,949 | 0 of 2,145 |
+| SegMap native | 21,421 | 993 | 55 | 0 | 20,373 | 0 of 2,145 |
+| SegMap, same scans | 21,421 | 2,846 | 114 | 7 | 18,461 | 0 of 2,145 |
+| SegMap, 10 scans | 21,421 | 410 | 22 | 2 | 20,989 | 0 of 2,145 |
+| MapClosures native | 21,421 | 9,171 | 385 | 0 | 11,865 | 0 of 2,145 |
+| MapClosures, same scans | 21,421 | 7,654 | 387 | 2 | 13,380 | 0 of 2,145 |
+| BEVPlace++, same scans | 21,421 | 7,254 | 11 | 0 | 14,156 | 0 of 2,145 |
+| EgoNN, same scans | 21,421 | 2,942 | 3 | 1 | 18,476 | 0 of 2,145 |
+| Scan Context, same scans | 21,421 | 5,442 | 30 | 0 | 15,949 | 0 of 2,145 |
 
 ### MulRan across sessions (corrected truth where it exists)
 
@@ -398,7 +400,7 @@ logs; caches of the view statistics in `map_null_cache/`).
   loops 2025-07-18 and 2025-08-06 keep 1,403 and 1,153 such answers (single scan), as the near answers of the earlier
   tables.
 - **Baselines.** At their stored thresholds every car baseline row has answers at a wrong place (4 to 765 in total
-  over the six sets). The baseline with the most TP, BEVPlace++ (single scan 47,207; same scans 47,297), has 522 and
+  over the six sets). The baseline with the most TP, BEVPlace++ (single scan 47,740; same scans 47,915), has 522 and
   100 at a wrong place. On the Road Trip, every baseline row at the development threshold has
   answers at a wrong place on at least one route and direction.
 - **Forests**: no change; Fc >= 3 holds on every two-test answer.
@@ -413,3 +415,14 @@ logs; caches of the view statistics in `map_null_cache/`).
 - Road Trip baselines with the same scans as ours, and MapClosures on the Road Trip: stored, not recounted here.
 - Car accumulated rows: every row with repair A has its object count stored (F of every two-test answer); none is
   missing. The car accumulated rows with the stored odometry (`ours_ufa3`) are not the design and are not shown.
+
+## 7. Correction (2026-12-29, same day)
+
+The first version of this document (commit c1d02c25) applied the corrected truth of Riverside02 also to the
+Riverside02 queries of MulRan loop closure. That truth registers the query scans to the map session Riverside01; in
+loop closure the map is the earlier part of Riverside02 itself, so the stored truth is the right one there. Our rows
+were not affected (their loop-closure rows carried no answer pose, so the stored truth was used), but every baseline
+lost true positives on MulRan loop closure (BEVPlace++ 533, EgoNN 471, ImLPR 220, Scan Context 270, MapClosures native
+612). Found by comparing with [classes_and_scoring.md](classes_and_scoring.md) section 5; after the fix every
+baseline total with the corrected truth equals that document (BEVPlace++ 47,740 / 1,443, EgoNN 19,542 / 277, ImLPR
+19,174 / 2,375, Scan Context 18,270 / 766; FP there = near + wrong). Rows of ours unchanged.

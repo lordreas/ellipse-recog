@@ -2974,3 +2974,6 @@ Six car sets, corrected truth, TP / FP / wrong place: single scan 53,473 / 594 /
 1,649 / 0, union 61,141 / 1,031 / 0; control answers 0. Old design (F >= 3.7) reproduces the stored rows exactly;
 DCC03 / 2795 (old design's one wrong place) is refused by Fc. Locked Road Trip routes: 0 wrong place in every row.
 Forests unchanged. Every stored baseline row has 4-765 wrong-place answers over the six sets.
+- Correction (same day): the corrected truth of Riverside02 had also been applied to the Riverside02 queries of MulRan
+  loop closure (map = earlier part of the same drive); now only on MulRan across sessions and Sejong. Baselines gain
+  TP (BEVPlace++ 47,207 -> 47,740); totals equal classes_and_scoring.md section 5. Rows of ours unchanged.
