@@ -149,7 +149,19 @@ CAND_EXTRA
 
 ## 7. Validation
 
-VALIDATION
+Validation: 928 queries of other sequences of CC, KC and OQ; 1,856 control runs. Single view.
+
+| row | TP | FP | wrong place | control answers | TP CC / KC / OQ (of 397 / 342 / 189) | TP indoor / outdoor (of 309 / 619) | highest negative score CC / KC / OQ | R100 |
+|---|---|---|---|---|---|---|---|---|
+| final design (`ref`), stored row | 551 | 0 | 0 | 0 | 93 / 312 / 146 | 77 / 474 | | 64.0 |
+| final design through `fe_run.py` (check of the runner) | 551 | 0 | 0 | 0 | 93 / 312 / 146 | 77 / 474 | | 64.0 |
+| **`mb_g3o23sv`** | **681** | 0 | 0 | 0 of 1,856 | 206 / 313 / 162 | 132 / 549 | 0.60 / 1.67 / 1.56 | 74.5 |
+| BEVPlace++ fine-tuned (stored row) | 601 | 41 | 5 | 1 of 928 | | | | 1.4 |
+| final design with earlier views (stored row) | 604 | 0 | 0 | 0 | 79 / 338 / 187 | | | 68.5 |
+
+- R100: recall at a decision level that gives no answer on any negative (definition of `spires_final.md`).
+- The gain is at Christ Church (93 -> 206) and indoors (77 -> 132). Keble and OQ were near their limit before.
+- Validation was opened VAL_LOOKS_LONG
 
 ## 8. Bodleian Library 02 (scored once)
 
@@ -157,7 +169,34 @@ BODLEIAN
 
 ## 9. Regression of the car and forest results, run time
 
-REGRESSION
+Regression (`data/work/cleanup/regress.py run --repo <this branch> --tag fe29_frontend`, then `compare`):
+
+| part | rows | answers | differences against `mr29_mr`, `mr29_devel`, `rtf1` |
+|---|---|---|---|
+| KITTI 13 | 422 | 195 | 0 |
+| NCLT 2012-05-26 on 2012-01-15 | 422 | 328 | 0 |
+| Wild-Places Venman | 538 | 537 | 0 |
+
+- No numeric value differs. REG_HEAD
+- `git diff 9a545490 HEAD` is empty for `src/ellipse_recog/core`, the GPU kernels, `methods`, `configs` and the
+  frozen held-out files. The branch adds files under `scripts/spires/`, `src/ellipse_recog/landmarks/` and `docs/`.
+
+Run time per query (processor, one thread, median; validation queries):
+
+| stage | time |
+|---|---|
+| scene vertical (`estimate_up_multi`) | 102 ms |
+| objects, bench detector | 309 ms |
+| top-view corners, bench detector | 123 ms |
+| engine, count check and decision (shared GPU lock, not a clean time) | 4.7 ms median, 7.1 ms at 95 % |
+
+- The detectors are those of the final design. Their GPU form exists (`frontend_cuda`, 3.7 ms for objects and
+  corners, `spires_final.md` section 8). It was not rerun with the scene vertical.
+- Path of the scene vertical to the GPU: one pass that adds the first and second moments of the points per 1 m
+  voxel (the same scatter step as the ground grid of `frontend_cuda`), a 3 x 3 eigen-solve per voxel, then the
+  robust iterations on a few thousand voxel normals. Estimate: below 1 ms. Not built, not measured.
+- The engine time did not rise with the larger maps (4.4 ms for `ref` on the same runs).
+- Map side, offline: 2 to 3 minutes per site for the detection on the 3 m grid (one processor worker).
 
 ## 10. Proposals that need the user's decision
 
