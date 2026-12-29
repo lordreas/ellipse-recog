@@ -149,8 +149,9 @@ def _score(key, z):
         (np.abs(z[f'c_{det}_s']), np.zeros(len(z[f'c_{det}_s'])))
 
 
-def raw_views(site, keys):
-    """Raw detections of every viewpoint per variant key, site frame: {key: (xyz, score, size, view)}."""
+def raw_views(site, keys, maprange: float = 0.0):
+    """Raw detections of every viewpoint per variant key, site frame: {key: (xyz, score, size, view)}; maprange > 0:
+    only the detections within this horizontal distance of their viewpoint."""
     E_ = VC.eyes(site)
     acc = {k: ([], [], [], []) for k in keys}
     for i, e in enumerate(E_):
@@ -158,6 +159,9 @@ def raw_views(site, keys):
         for k in keys:
             x = z[k]
             s_, sz = _score(k, z)
+            if maprange > 0:
+                kk = np.hypot(x[:, 0], x[:, 1]) <= maprange
+                x, s_, sz = x[kk], s_[kk], sz[kk]
             acc[k][0].append(x + e), acc[k][1].append(s_), acc[k][2].append(sz)
             acc[k][3].append(np.full(len(x), i))
     return {k: tuple(np.concatenate(v) for v in vals) for k, vals in acc.items()}
@@ -179,7 +183,7 @@ def cmd_repeat(a):
     keys = [k for k in ok + ck if not a.keys or k in a.keys.split(',')]
     maps = {}
     for site in SITES:
-        raw = raw_views(site, keys)
+        raw = raw_views(site, keys, a.maprange)
         maps[site] = {k: merged(raw[k], a.merge, a.minobs) for k in keys}
         print(site, {k: len(v) for k, v in maps[site].items() if k.endswith(('centroid', 'grid'))}, flush=True)
     cache = {}
@@ -204,7 +208,7 @@ def cmd_repeat(a):
         rows.append(t)
         print(t.to_string(index=False, header=len(rows) == 1), flush=True)
     res = pd.concat(rows)
-    tag = f'm{a.merge:g}_o{a.minobs}'
+    tag = f'm{a.merge:g}_o{a.minobs}' + (f'_r{a.maprange:g}' if a.maprange else '')
     res.to_csv(OUT / f'repeat_{tag}.csv', index=False)
     pd.set_option('display.width', 250)
     cols = ['variant', 'env', 'per_query', 'f3@0.3', 'c3@0.3', 'ratio3@0.3', 'f2@0.3', 'c2@0.3', 'f3@1', 'f2@1', 'map']
@@ -303,6 +307,7 @@ def main():
     ap.add_argument('--merge', type=float, default=0.6)
     ap.add_argument('--minobs', type=int, default=2)
     ap.add_argument('--keys', default='')
+    ap.add_argument('--maprange', type=float, default=0.0)
     a = ap.parse_args()
     {'extract': cmd_extract, 'repeat': cmd_repeat, 'diag': cmd_diag}[a.cmd](a)
 
