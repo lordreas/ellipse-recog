@@ -459,7 +459,7 @@ def evaluate(model, key, row, truth, mapP):
     g = np.array([float(x) if e and x is not None and np.isfinite(x) else -np.inf for x, e in zip(d['lm_margin'], est)])
     o = np.array([MS.pick_value(v, p) if e else 0.0 for v, p, e in zip(d['lm_obj'], d['lm_pick'], est)])
     has = est & (st['V'] >= minv)
-    S, G, O, F, ok3 = MS.decide_f(np.where(has, s, -np.inf), np.where(has, g, -np.inf), np.where(has, o, 0.0),
+    S, G, O, F, _, ok3 = MS.decide_f(np.where(has, s, -np.inf), np.where(has, g, -np.inf), np.where(has, o, 0.0),
                                   st['tb'], st['tl'], st['to'])
     two = has & (S >= 3) & (G >= 3)
     three = has & ok3

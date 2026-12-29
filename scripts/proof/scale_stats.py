@@ -245,7 +245,7 @@ def decide(s, g, o, t, three):
         return ok, np.zeros(len(s), bool)
     miss = ok & ~np.isfinite(o)
     oo = np.where(np.isfinite(o), o, 0.0)
-    _, _, _, _, ok3 = MS.decide_f(s, g, np.where(ok & ~np.isfinite(o), 0.0, oo), t['b'], t['l'], t['o'])
+    _, _, _, _, _, ok3 = MS.decide_f(s, g, np.where(ok & ~np.isfinite(o), 0.0, oo), t['b'], t['l'], t['o'])
     return ok3 & ~miss, miss
 
 

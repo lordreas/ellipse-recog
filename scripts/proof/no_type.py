@@ -246,7 +246,7 @@ def decide(d, ms):
         est = g['est'].notna().to_numpy()
         o = np.array([MS.pick_value(v, p) for v, p in zip(g['lm_obj'], g['lm_pick'])])
         o = np.where(est, o, 0.0)
-        s_, g_, o_, f_, ok = MS.decide_f(g['s'].to_numpy(float), g['g'].to_numpy(float), o, m['tb'], m['tl'], m['to'])
+        s_, g_, o_, f_, _, ok = MS.decide_f(g['s'].to_numpy(float), g['g'].to_numpy(float), o, m['tb'], m['tl'], m['to'])
         if m['views'] < MS.MIN_VIEWS:
             ok[:] = False
         S[ii], G[ii], O[ii], F[ii], acc[ii] = s_, g_, o_, f_, ok & est

@@ -7,7 +7,8 @@ window for accumulated views) are the view's own place and are dropped. Per view
 away). Per map and statistic a tail model above the ``TAIL_QUANTILE`` value (u, sigma, m: 24 bytes for both
 statistics) gives the probability that a wrong place of this map reaches a value. A query is answered iff both
 probabilities are at most ``EPS``; a map with fewer than ``MIN_VIEWS`` views (accumulated query: ``MIN_VIEWS_ACC``)
-never answers.
+never answers. Third test (from 2026-12-29): the same tail model fitted to F of the views (``f_tail``); a query is
+answered iff S, G and Fc all reach -log10 EPS (``decide_f``).
 
 Moved here unchanged from scripts/lidar_benchmarks/map_null.py on 2026-12-23 (names there: DROP, TOP, Q_TAIL,
 SIG_MIN, MIN_VIEWS, EPS, ACC_*, file_rule, acc_views, tail_model, tail_p, level; the script keeps these names).
@@ -23,8 +24,10 @@ TAIL_QUANTILE = 0.9          # tail model above this quantile of the map's wrong
 SIGMA_MIN = 0.25             # floor of the tail scale (counts)
 MIN_VIEWS = 20               # a map with fewer views gives no answer (single scan)
 MIN_VIEWS_ACC = 100          # the same for the accumulated query (docs/map_null.md section 15)
-EPS = 1e-3                   # allowed false-answer rate, for the excess count and for the lead
-LEVEL_F = 3.7                # third test (adopted 2026-12-24, docs/map_null.md section 17): F >= LEVEL_F
+EPS = 1e-3                   # allowed false-answer rate, for the excess count, the lead and the third test F
+# third test (calibrated, user decision 2026-12-29, docs/final_design_f.md "Calibrated third test"): Fc >= -log10 EPS,
+# Fc = -log10 P_F(F), P_F = the tail model of F over the map's views at their wrong pick. The hand-set level 3.7 of
+# 2026-12-24 is no longer part of the decision.
 
 # window of the accumulated query and of the accumulated map views (lc.Accum; docs/unified_method.md section B):
 # one earlier view every WINDOW_STEP metres of path back to WINDOW_LENGTH, the WINDOW_CORNERS strongest corners of
@@ -129,12 +132,33 @@ def fisher(*L):
 
 
 def object_tail(views):
-    """Tail model of the object count at the views' wrong picks (``view_statistics(...)['obj']``, finite values).
-    Raises if the views carry no object count (map-only file made before the third test)."""
+    """Tail models of the third test from the map's views (``view_statistics(...)``: 'obj', and 'best' for F):
+    the tail model of the object count at the views' wrong picks (finite values), with the key 'f' holding the tail
+    model of F over the views (``f_tail``; None if the views carry no count 'best' or no view has both values).
+    Raises if the views carry no object count (map-only file made before the third test). Works on stored map-only
+    files: F of the views is computed from the stored per-view values, no new map-only step is needed."""
     ob = np.asarray(views['obj'], float)
     if not np.isfinite(ob).any():
         raise ValueError('map statistics without object counts: no third test possible (rebuild the map-only file)')
-    return tail_model(ob[np.isfinite(ob)])
+    t = tail_model(ob[np.isfinite(ob)])
+    t['f'] = f_tail(views) if 'best' in views else None
+    return t
+
+
+def f_tail(views):
+    """Tail model of F over the map's views (third test, calibrated; user decision 2026-12-29): per view with a finite
+    count b and object count o_view at its wrong pick, S_v = -log10 P_b(b), O_v = -log10 P_o(o_view) under the map's
+    tail models of b and o_view (fitted to the same views), F_v = fisher(S_v, O_v); P_F = tail_model(F_v), the same
+    model as for every other statistic. Returns None if no view has both values. Forests (every landmark an object,
+    o_view = b): no special case; F_v = fisher(S_v, S_v) and the rule is the same."""
+    b = np.asarray(views['best'], float)
+    ob = np.asarray(views['obj'], float)
+    ok = np.isfinite(b) & np.isfinite(ob)
+    if not ok.any():
+        return None
+    tb, to = tail_model(b[np.isfinite(b)]), tail_model(ob[np.isfinite(ob)])
+    fv = fisher(-np.log10(tail_p(b[ok], tb)), -np.log10(tail_p(ob[ok], to)))
+    return tail_model(fv)
 
 
 def pick_value(values, pick):
@@ -144,21 +168,34 @@ def pick_value(values, pick):
     return float(values[int(pick)])
 
 
-def decide_f(s, g, o, tail_best, tail_lead, tail_obj, eps=EPS, level_f=LEVEL_F):
-    """The decision of the final design from 2026-12-24 (docs/map_null.md section 17): the two tests of ``decide``
-    and the third test F >= level_f, F = -log10[q (1 - ln q)], q = P_b(s) P_o(o): the Fisher combination of the count
-    evidence S and the object evidence O = -log10 P_o(o). P_o: the tail model of the map views' object-only count at
-    their wrong pick (``view_statistics(...)['obj']``), the same model as for the count. No silent refusal
-    (docs/proof/design_changes_review.md finding 2): a query that passes S and G without an object count (NaN o), or a
-    tail model of the object count from no view, raises ValueError; the caller must count such queries in a class of
-    their own ("no statistic"), never as refused by F. Returns S, G, O, F and the answer."""
+def decide_f(s, g, o, tail_best, tail_lead, tail_obj, eps=EPS, tail_f=None):
+    """The decision of the final design from 2026-12-29 (calibrated third test; docs/final_design_f.md "Calibrated
+    third test (2026-12-29)"): the two tests of ``decide`` and the third test Fc >= -log10 eps.
+    F = -log10[q (1 - ln q)], q = P_b(s) P_o(o): the Fisher combination of the count evidence S and the object
+    evidence O = -log10 P_o(o) (P_o: tail model of the map views' object count at their wrong pick). Fc = -log10 P_F(F),
+    P_F: the same tail model fitted to F of the map's views (``f_tail``; ``tail_obj['f']`` unless ``tail_f`` is
+    given). One eps for all three tests; no hand-set level. No silent refusal (docs/proof/design_changes_review.md
+    finding 2): a query that passes S and G without an object count (NaN o), or a map without object-count or F
+    statistics, raises ValueError; the caller must count such queries in a class of their own ("no statistic"), never
+    as refused by the third test. Returns S, G, O, F, Fc and the answer. Score of the row for precision-recall sweeps:
+    ``row_score(S, G, Fc)``."""
     S, G, ok = decide(s, g, tail_best, tail_lead, eps)
     o = np.asarray(o, float)
     if tail_obj is None or not len(tail_obj['smp']):
         raise ValueError('decide_f: no object-count statistics of the map (map-only file without obj?)')
+    if tail_f is None:
+        tail_f = tail_obj.get('f')
+    if tail_f is None:
+        raise ValueError('decide_f: no tail model of F over the map views (object_tail of views without best?)')
     miss = ok & ~np.isfinite(o)
     if np.any(miss):
         raise ValueError(f'decide_f: {int(np.sum(miss))} queries pass S and G without an object count')
     O = -np.log10(tail_p(np.where(np.isfinite(o), o, -np.inf), tail_obj))
     F = fisher(S, O)
-    return S, G, O, F, ok & (F >= level_f)
+    Fc = -np.log10(tail_p(F, tail_f))
+    return S, G, O, F, Fc, ok & (Fc >= -np.log10(eps))
+
+
+def row_score(S, G, Fc):
+    """One score per row for precision-recall sweeps of the final design: min(S, G, Fc) (the decision is score >= 3)."""
+    return np.minimum(np.minimum(S, G), Fc)

@@ -26,6 +26,7 @@ from pathlib import Path
 os.environ.setdefault('OMP_NUM_THREADS', '2')
 os.environ.setdefault('WORK_ROOT', '/home/leonard/git/ellipse-recog/data/work')
 import numpy as np  # noqa: E402
+LEVEL_F_HANDSET = 3.7   # hand-set level of F of 2026-12-24 (decision until 2026-12-29); only to reproduce old rows
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -237,7 +238,7 @@ def evaluate(mode, full=False):
         two = bool(S >= 3 - 1e-12 and G >= 3 - 1e-12)
         if two and not np.isfinite(o):
             raise ValueError(f'{r["uid"]}: passes S and G without an object count')
-        rec.update(has=True, S=S, G=G, o=o, O=O, F=F, two=two, three=bool(two and F >= MS.LEVEL_F - 1e-12),
+        rec.update(has=True, S=S, G=G, o=o, O=O, F=F, two=two, three=bool(two and F >= LEVEL_F_HANDSET - 1e-12),
                    te=float(np.hypot(t[0] - pos[0], t[1] - pos[1])))
         out.append(rec)
     return out

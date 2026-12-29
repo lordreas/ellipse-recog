@@ -2946,3 +2946,21 @@ Fc >= 3 (tail model fitted per map to F of the map's views; one eps for all thre
   / 863 (F 3.40, 3.35 against the level 3.28). Fc >= 3 passes 40 of 24,220 views (1.7e-3; 2.5-4 times eps on the
   three large maps).
 - Car development accumulated rows: no object count stored; V0 only. Not adopted; the choice is the user's.
+
+## 2026-12-29 — calibrated third test is the design (branch `feat/f-calibrated`); engine change: decision only
+
+User decision of 2026-12-29 after [proof/f_from_map.md](proof/f_from_map.md): the third test takes its level from
+the map like S and G (variant V3). Answer iff S >= 3, G >= 3 and Fc >= 3; Fc = -log10 P_F(F), P_F = the tail model of
+`map_statistics` fitted per map to F of the map's own views at their wrong pick; one eps = 1e-3 for all three tests.
+Why: no hand-set constant (the level 3.7 was the largest development false answer plus 0.3).
+- `core/map_statistics.py`: `f_tail`; `object_tail` carries the tail of F (key `f`); `decide_f` returns S, G, O, F,
+  Fc and the answer; `row_score` = min(S, G, Fc) for precision-recall sweeps; `LEVEL_F` removed (scripts that
+  reproduce old rows keep `LEVEL_F_HANDSET = 3.7`). S, G, O, F, the count check, lookup, vote and map-only step
+  unchanged; `tuplehash` not touched. Stored map-only files stay usable: the tail of F is fitted at load time from the
+  stored per-view values.
+- Callers carry F and Fc: `map_null.decide_rows` (score `sc` = min(S, G, Fc)), `ff_rt.py`, `ff_table.py`,
+  `farm_check/farm_run.decide3`, `rt.py`; record scripts adapted to the six return values.
+- Checks: engine decision = V3 of the study on all 116,900 development rows (0 differ; single scan 37,730 found / 2
+  false, Road Trip accumulated 26,556 / 0; `scripts/proof/f_calibrated_check.py`); regression 1,382 rows against
+  `mr29_mr`, 0 differ (two-test rows, no answer flag changes); tests 555 passed, 7 skipped.
+  [final_design_f.md](final_design_f.md) section 10.

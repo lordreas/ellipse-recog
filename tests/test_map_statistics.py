@@ -46,23 +46,26 @@ def test_view_statistics_object_count_of_the_pick():
 
 
 def test_third_test_refuses_a_corner_only_fit():
-    # S and G pass (3.0 and above), but almost no objects agree: F < 3.7 -> refused; with objects: answered
+    # S and G pass (3.0 and above), but almost no objects agree: Fc < 3 -> refused; with objects: answered
     rng = np.random.default_rng(5)
-    t = M.tail_model(rng.gamma(4.0, 3.0, 3000))
-    to = M.tail_model(rng.gamma(2.0, 1.0, 3000))
+    v = dict(best=rng.gamma(4.0, 3.0, 3000), obj=rng.gamma(2.0, 1.0, 3000))
+    t = M.tail_model(v['best'])
+    to = M.object_tail(v)
     s = M.level(t, 10 ** -3.2)
-    S, G, O, F, ans = M.decide_f(np.array([s, s]), np.array([s, s]), np.array([0.0, M.level(to, 1e-3)]), t, t, to)
+    S, G, O, F, Fc, ans = M.decide_f(np.array([s, s]), np.array([s, s]), np.array([0.0, M.level(to, 1e-3)]), t, t,
+                                     to)
     assert (S >= 3).all() and (G >= 3).all()
-    assert F[0] < M.LEVEL_F and not ans[0]
-    assert F[1] >= M.LEVEL_F and ans[1]
+    assert Fc[0] < 3 and not ans[0]
+    assert Fc[1] >= 3 and ans[1]
     assert M.decide(np.array([s]), np.array([s]), t, t)[2].tolist() == [True]    # the two-test rule answers
 
 
 def test_no_silent_refusal_without_an_object_count():
     # a query that passes S and G without an object count, or a map without object statistics, raises
     rng = np.random.default_rng(6)
-    t = M.tail_model(rng.gamma(4.0, 3.0, 3000))
-    to = M.tail_model(rng.gamma(2.0, 1.0, 3000))
+    v = dict(best=rng.gamma(4.0, 3.0, 3000), obj=rng.gamma(2.0, 1.0, 3000))
+    t = M.tail_model(v['best'])
+    to = M.object_tail(v)
     s = M.level(t, 10 ** -3.2)
     import pytest
     with pytest.raises(ValueError):
@@ -72,4 +75,4 @@ def test_no_silent_refusal_without_an_object_count():
     with pytest.raises(ValueError):
         M.decide_f(np.array([s]), np.array([s]), np.array([1.0]), t, t, None)
     # a refused query (fails S) may lack the object count
-    assert M.decide_f(np.array([0.0]), np.array([0.0]), np.array([np.nan]), t, t, to)[4].tolist() == [False]
+    assert M.decide_f(np.array([0.0]), np.array([0.0]), np.array([np.nan]), t, t, to)[5].tolist() == [False]

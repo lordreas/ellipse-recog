@@ -200,7 +200,7 @@ def cmd_table(a):
             o = np.array([MS.pick_value(obj.get(str(r['frame'])), r.get('lm_pick')) for r in rn])
             o = np.where(has, o, 0.0)
             S, G, ok2 = MS.decide(s, g, tb, tl)
-            _, _, O, Fv, ok3 = MS.decide_f(s, g, o, tb, tl, to)
+            _, _, O, Fv, _, ok3 = MS.decide_f(s, g, o, tb, tl, to)
             ok2, ok3 = has & ok2, has & ok3
             # two tests on the stored rows with the stored rule-A file (the stored table)
             Sx, Gx, okx = MS.decide(so, go, MS.tail_model(vo['best']), MS.tail_model(vo['lead']))

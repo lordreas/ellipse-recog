@@ -16,6 +16,7 @@ sys.path.insert(0, str(HERE.parent / 'lidar_benchmarks'))
 import fp_table as FT  # noqa: E402
 import obj_rule as O  # noqa: E402
 from ellipse_recog.core import map_statistics as MS  # noqa: E402
+LEVEL_F_HANDSET = 3.7   # hand-set level of F of 2026-12-24 (decision until 2026-12-29); only to reproduce old rows
 
 OUT = Path('/home/leonard/git/ellipse-recog/data/work/demos/final_f')
 
@@ -60,12 +61,12 @@ def main():
                                      max_abs_F=float(np.max(np.abs(Fa[ok] - Fb[ok]))),
                                      negatives_passing_S_G=int(neg.sum()),
                                      removed_audit=int((neg & (Fa < 3.7)).sum()),
-                                     removed_src=int((neg & (Fb < MS.LEVEL_F)).sum()),
+                                     removed_src=int((neg & (Fb < LEVEL_F_HANDSET)).sum()),
                                      found_lost_audit=int((base & (da['lab'] == 'found').to_numpy() & (Fa < 3.7)).sum()),
-                                     found_lost_src=int((base & (da['lab'] == 'found').to_numpy() & (Fb < MS.LEVEL_F)).sum()))
+                                     found_lost_src=int((base & (da['lab'] == 'found').to_numpy() & (Fb < LEVEL_F_HANDSET)).sum()))
         tot['neg'] += int(neg.sum())
         tot['removed_audit'] += int((neg & (Fa < 3.7)).sum())
-        tot['removed_src'] += int((neg & (Fb < MS.LEVEL_F)).sum())
+        tot['removed_src'] += int((neg & (Fb < LEVEL_F_HANDSET)).sum())
     rep['total'] = tot
     rep['max_abs_F_all'] = max(v['max_abs_F'] for k, v in rep.items() if k not in ('total',) and isinstance(v, dict)
                                and 'max_abs_F' in v)

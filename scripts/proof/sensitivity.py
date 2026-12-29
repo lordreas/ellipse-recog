@@ -297,6 +297,9 @@ def statistics(z, drop=30.0, top=5, other=5.0, q=0.9):
     tb, tl = MS.tail_model(v['best'], q), MS.tail_model(v['lead'], q)
     ob = v['obj'][np.isfinite(v['obj'])]
     to = MS.tail_model(ob, q) if len(ob) else None
+    if to is not None:                         # tail of F over the views (third test, calibrated), same q
+        f = MS.fisher(-np.log10(MS.tail_p(v['best'], tb)), -np.log10(MS.tail_p(v['obj'], to)))
+        to['f'] = MS.tail_model(f[np.isfinite(v['obj'])], q)
     return dict(views=int(ok.sum()), tb=tb, tl=tl, to=to, theta=float(MS.level(tb)), delta=float(MS.level(tl)),
                 theta_o=None if to is None else float(MS.level(to)))
 
@@ -317,7 +320,7 @@ def decide(rows, st):
         F = np.full(len(rows), np.nan)
         acc = ok
     else:
-        S, G, _, F, acc = MS.decide_f(s, g, o, st['tb'], st['tl'], st['to'])
+        S, G, _, F, _, acc = MS.decide_f(s, g, o, st['tb'], st['tl'], st['to'])
         ok = (S >= 3) & (G >= 3)
     return dict(s=s, g=g, S=S, G=G, F=F, acc=est & acc, acc2=est & ok)
 

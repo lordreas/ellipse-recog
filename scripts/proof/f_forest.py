@@ -112,7 +112,7 @@ def decide_pair(pair):
         tb, tl, to = MS.tail_model(new_v['best']), MS.tail_model(new_v['lead']), MS.object_tail(new_v)
         S, G, ok2 = MS.decide(s, g, tb, tl)
         oo = np.where(est, o, 0.0)
-        _, _, O, Fv, ok3 = MS.decide_f(s, g, oo, tb, tl, to)
+        _, _, O, Fv, _, ok3 = MS.decide_f(s, g, oo, tb, tl, to)
     else:
         S = G = O = Fv = np.zeros(len(rows))
         ok2 = ok3 = np.zeros(len(rows), bool)

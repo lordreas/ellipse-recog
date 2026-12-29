@@ -330,11 +330,11 @@ def build_map(lcm, s, stamps, key):
 
 def eval_row(r, Tg, P, kxy, kyaw, st, kind):
     from farm_run import decide3
-    s, g, S, G, ok, O, F = decide3(r, st, 20)         # with the object tail in st: the third test F
+    s, g, S, G, ok, O, F, Fc = decide3(r, st, 20)     # with the object tail in st: the third test (Fc)
     dk = np.hypot(*(kxy - Tg[:2, 3]).T)
     k = int(np.argmin(dk))
     dy = np.degrees(np.abs((yaw(Tg) - kyaw[k] + np.pi) % (2 * np.pi) - np.pi))
-    row = dict(count=s, lead=g, S=S, G=G, O=O, F=F, third='to' in st, accept=ok, d_map=float(dk[k]), dyaw_map=float(dy),
+    row = dict(count=s, lead=g, S=S, G=G, O=O, F=F, Fc=Fc, third='to' in st, accept=ok, d_map=float(dk[k]), dyaw_map=float(dy),
                direction='same' if dy < 90 else 'opposite', kind=kind)
     T = r.get('T')
     if T is not None:

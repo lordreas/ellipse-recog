@@ -346,3 +346,59 @@ global row (2,709 / 14 / 0 / 0). Run times of these rows will not be clean (othe
 
 - Road Trip farm on the freeway map, accumulated: not part of the stored rows.
 - Forests and the 1,000 km map with F.
+
+## 10. Calibrated third test (2026-12-29)
+
+User decision of 2026-12-29, after the study [proof/f_from_map.md](proof/f_from_map.md) (variant V3): the third
+test no longer compares F with the hand-set level 3.7. The sections above describe the design with the level 3.7
+and stay as the record of that design.
+
+**Decision.** Answer only if **S >= 3, G >= 3 and Fc >= 3**.
+
+- F = -log10[q (1 - ln q)], q = P_b(s) P_o(o), as before (section 1).
+- Fc = -log10 P_F(F). P_F is the tail model of `map_statistics` (empirical share below the 90 % value u, Lomax tail
+  above u) fitted per map to F_v of the map's own views at their wrong pick: F_v = fisher(S_v, O_v), with
+  S_v = -log10 P_b(b) and O_v = -log10 P_o(o_view) under the map's tail models of the views' count b and object count
+  o_view. The same views give P_b, P_l, P_o and P_F.
+- One value eps = 1e-3 for all three tests. There is no hand-set level. The level of F that a map implies is
+  `level(P_F, eps)`; on the development maps it lies between 2.54 and 4.07 (f_from_map.md section 5).
+- Score of a row for precision-recall sweeps: min(S, G, Fc) (`map_statistics.row_score`; column `sc` of
+  `map_null.decide_rows` with the third test).
+
+**Code** (`src/ellipse_recog/core/map_statistics.py`; engine change: decision only):
+
+- `object_tail(views)` returns the tail model of o_view as before, and in addition the key `f`: the tail model of
+  F_v over the views (`f_tail(views)`; 12 more bytes per map: u, sigma, m). `views` must carry `best` and `obj`, as
+  the arrays of `view_statistics` / `map_null.bg` do.
+- `decide_f(s, g, o, tail_best, tail_lead, tail_obj)` returns S, G, O, F, Fc and the answer (was: S, G, O, F and the
+  answer). The constant `LEVEL_F` is removed. Scripts that reproduce rows of the old design use their own constant
+  `LEVEL_F_HANDSET = 3.7` (`scripts/proof/f_from_map.py`, `hard_city.py`, `scripts/final_f/check_audit.py`,
+  `ff_hard.py`).
+- The rows of `map_null.decide_rows`, `ff_rt.py`, `ff_table.py` and `farm_check/farm_run.decide3` carry F and Fc.
+- Unchanged: S, G, O, F, the count check, the lookup, the vote, the map-only step and the files it writes.
+
+**Rules at the edges** (unchanged in spirit from section 1 and map_null.md section 17):
+
+- A map with fewer views than `MIN_VIEWS` (accumulated query: `MIN_VIEWS_ACC`) gives no answer, as before.
+- No object count: a map whose views carry no object count, or no view with both a count and an object count, has no
+  tail of F. A query that passes S and G against such a map, or that passes S and G without its own object count,
+  makes `decide_f` raise (class "no statistic"); it is never counted as refused by the third test.
+- Forests (every landmark an object, o = s and o_view = b): no special case. F_v = fisher(S_v, S_v) and the rule is
+  the same.
+
+**Stored map statistics stay usable.** The tail of F is fitted at load time from the stored per-view values (`best`
+and `obj` of the map-only files of modes `f3` and `f3_accr`, and the audit's view files). No map-only step and no
+query has to run again.
+
+**Checks.**
+
+- The engine's decision equals variant V3 of the study row by row on every development row of the study
+  (`scripts/proof/f_calibrated_check.py`): 116,900 rows, 0 differ; single scan 37,730 found / 2 false answers,
+  accumulated Road Trip query (repair A) 26,556 / 0, as f_from_map.md section 4.1. S and Fc of the engine equal the
+  study's values (largest difference 0.0).
+- Regression (`data/work/cleanup/regress.py`, tag `fcal29_feat` against `mr29_mr`, the source of `devel` a638cd42):
+  1,382 rows, 0 differ, largest numeric difference 0. The regression rows hold no object count and decide with two
+  tests, so no answer flag changes there.
+- Tests: `tests/test_third_test.py` and `tests/test_map_statistics.py` (no hand-set level; tail of F equals the tail
+  model of F_v; Fc from that tail; decision just below and just above the map's level of F; S and G still needed; a
+  missing tail of F raises; forest case).

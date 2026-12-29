@@ -53,7 +53,7 @@ def tails(R):
     v = MS.view_statistics(np.load(stats_file(R)), window=True)
     ok = np.isfinite(v['best'])
     return dict(V=int(ok.sum()), tb=MS.tail_model(v['best'][ok]), tl=MS.tail_model(v['lead'][ok]),
-                to=MS.tail_model(v['obj'][ok]))
+                to=MS.object_tail(dict(best=v['best'][ok], obj=v['obj'][ok])))
 
 
 def cmd_accstats(a):
@@ -128,13 +128,14 @@ def cmd_acc(a):
         o = float(r['lm_obj'][int(pk)]) if pk is not None and r.get('lm_obj') is not None else np.nan
         s, g = e['count'], e['lead']
         if st['V'] >= MS.MIN_VIEWS_ACC and r.get('T') is not None:
-            S, G, O, F, ok3 = MS.decide_f(np.array([s]), np.array([g]), np.array([o]), st['tb'], st['tl'], st['to'])
-            S, G, O, F, ok3 = float(S[0]), float(G[0]), float(O[0]), float(F[0]), bool(ok3[0])
+            S, G, O, F, Fc, ok3 = MS.decide_f(np.array([s]), np.array([g]), np.array([o]), st['tb'], st['tl'],
+                                              st['to'])
+            S, G, O, F, Fc, ok3 = float(S[0]), float(G[0]), float(O[0]), float(F[0]), float(Fc[0]), bool(ok3[0])
         else:
-            S = G = O = F = 0.0
+            S = G = O = F = Fc = 0.0
             ok3 = False
         row = dict(map=R['key'], seq=q, i=int(i), stamp=int(D.stamps[i]), views=r.get('views'), s=s, g=g, o=o,
-                   S=S, G=G, O=O, F=F, accept2=bool(e['accept']), accept3=ok3, te=e.get('te'), re=e.get('re'),
+                   S=S, G=G, O=O, F=F, Fc=Fc, accept2=bool(e['accept']), accept3=ok3, te=e.get('te'), re=e.get('re'),
                    d_map=e['d_map'], direction=e['direction'], ans_d_map=e.get('ans_d_map'))
         lab = 'none'
         if row['te'] is not None:

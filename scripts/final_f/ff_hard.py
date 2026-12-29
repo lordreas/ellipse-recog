@@ -25,6 +25,7 @@ import common as C  # noqa: E402
 import hard as HD  # noqa: E402
 import map_null as MN  # noqa: E402
 from ellipse_recog.core import map_statistics as MS  # noqa: E402
+LEVEL_F_HANDSET = 3.7   # hand-set level of F of 2026-12-24 (decision until 2026-12-29); only to reproduce old rows
 
 SETS = ('kgl', 'klc', 'mlc', 'mxs', 'nclt', 'sejong', 'rt_farm', 'rt_short', 'rt_l0806', 'rt_l1204', 'rt_l0718')
 
@@ -71,7 +72,7 @@ def main():
             te = float(np.hypot(*(np.asarray(r['h']['t'])[pk][:2] - H['pos'][i][:2])))
             rec = dict(set=name, seq=r['seq'], frame=r.get('frame'), mkey=r['mkey'], te=te, S=float(o['SA'][i]),
                        G=float(o['GA'][i]), o=float(ob[pk]), O=O, F=F, views=V, scores_equal_stored=same,
-                       answered_with_F=bool(F >= MS.LEVEL_F))
+                       answered_with_F=bool(F >= LEVEL_F_HANDSET))
             print(json.dumps(rec), flush=True)
             out.append(rec)
     (ff.OUT / 'tables').mkdir(parents=True, exist_ok=True)

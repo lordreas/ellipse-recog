@@ -946,7 +946,8 @@ THIRD_MODES = ('f3', 'f3_accr', 'f3_accrw')     # map files with the object coun
 def decide_rows(d, data, min_views, third):
     """The decision of the final-design methods on rows with s, g, est, mkey (and lm_obj, lm_pick when third): per map
     key the map statistics of the current mode; two tests (S, G >= 3), and with ``third`` the third test F
-    (map_statistics.decide_f, docs/map_null.md section 17). Adds S, G, O, F, acc. A map key without a map-only file
+    (map_statistics.decide_f: calibrated third test Fc >= 3 from 2026-12-29). Adds S, G, O, F, Fc, acc and the score sc
+    (min(S, G, Fc) with the third test, min(S, G) without). A map key without a map-only file
     raises."""
     import ellipse_recog.core.map_statistics as MS
     est = d['est'].notna().to_numpy()
@@ -954,7 +955,7 @@ def decide_rows(d, data, min_views, third):
         o = np.array([MS.pick_value(v, p) for v, p in zip(d['lm_obj'], d['lm_pick'])]) if 'lm_obj' in d \
             else np.full(len(d), np.nan)
         o = np.where(est, o, 0.0)              # no estimate: refused anyway; the object count is not needed
-    S, G, O, F = (np.zeros(len(d)) for _ in range(4))
+    S, G, O, F, Fc = (np.zeros(len(d)) for _ in range(5))
     ok = np.zeros(len(d), bool)
     for key, idx in d[d['mkey'].notna()].groupby('mkey').groups.items():
         if src(data, key) is None:
@@ -965,17 +966,17 @@ def decide_rows(d, data, min_views, third):
         ii = d.index.get_indexer(idx)
         s_, g_ = d.loc[idx, 's'].to_numpy(float), d.loc[idx, 'g'].to_numpy(float)
         if third:
-            S[ii], G[ii], O[ii], F[ii], ok[ii] = MS.decide_f(s_, g_, o[ii], tail_model(b['best']), tail_model(b['lead']),
-                                                             MS.object_tail(b))
+            S[ii], G[ii], O[ii], F[ii], Fc[ii], ok[ii] = MS.decide_f(s_, g_, o[ii], tail_model(b['best']),
+                                                                     tail_model(b['lead']), MS.object_tail(b))
         else:
             S[ii] = -np.log10(tail_p(s_, tail_model(b['best'])))
             G[ii] = -np.log10(tail_p(g_, tail_model(b['lead'])))
             ok[ii] = (S[ii] >= 3) & (G[ii] >= 3)
     d['S'], d['G'] = S, G
     if third:
-        d['O'], d['F'] = O, F
+        d['O'], d['F'], d['Fc'] = O, F, Fc
     d['acc'] = est & ok
-    d['sc'] = np.where(est, np.minimum(S, G), -np.inf)
+    d['sc'] = np.where(est, MS.row_score(S, G, Fc) if third else np.minimum(S, G), -np.inf)
     return d
 
 

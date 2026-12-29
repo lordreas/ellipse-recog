@@ -368,7 +368,7 @@ def evaluate(cfg, mode, q):
     g = pd.to_numeric(d['g'], errors='coerce').fillna(-np.inf).to_numpy(float)
     o = pd.to_numeric(d['o'], errors='coerce').to_numpy(float)
     o = np.where(has, o, 0.0)
-    S, G, O, F, ok3 = MS.decide_f(np.where(has, s, -np.inf), np.where(has, g, -np.inf), o, st['tb'], st['tl'], st['to'])
+    S, G, O, F, _, ok3 = MS.decide_f(np.where(has, s, -np.inf), np.where(has, g, -np.inf), o, st['tb'], st['tl'], st['to'])
     ok2 = has & (S >= 3) & (G >= 3)
     ok3 = has & ok3
     te = np.full(len(d), np.nan)

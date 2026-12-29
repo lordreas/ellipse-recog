@@ -132,7 +132,7 @@ def tails(parts, third=False):
     out = dict(V=int(ok.sum()), tb=tb, tl=tl, theta=float(MN.level(tb)), delta=float(MN.level(tl)),
                best_q50=float(np.median(best[ok])), best_max=float(best[ok].max()), lead_max=float(lead[ok].max()))
     if third:
-        out['to'] = MS.object_tail(dict(obj=np.concatenate([p['obj'] for p in parts])[ok]))
+        out['to'] = MS.object_tail(dict(best=best[ok], obj=np.concatenate([p['obj'] for p in parts])[ok]))
     return out
 
 
@@ -143,20 +143,21 @@ def decide(r, st, min_views):
 
 
 def decide3(r, st, min_views):
-    """(s, g, S, G, answer, O, F): two tests, and the third test F when ``st`` holds the object tail ('to')."""
+    """(s, g, S, G, answer, O, F, Fc): two tests, and the third test (Fc >= 3, calibrated) when ``st`` holds the
+    object tail ('to')."""
     from ellipse_recog.core import map_statistics as MS
     s = -np.inf if r.get('lm_score') is None or r.get('lm_pick') is None else float(r['lm_score'][int(r['lm_pick'])])
     g = -np.inf if r.get('lm_margin') is None else float(r['lm_margin'])
     if st['V'] < min_views or r.get('T') is None:
-        return s, g, 0.0, 0.0, False, 0.0, 0.0
+        return s, g, 0.0, 0.0, False, 0.0, 0.0, 0.0
     if 'to' in st:
         o = MS.pick_value(r.get('lm_obj'), r.get('lm_pick'))
-        S, G, O, F, ok = (float(x[0]) for x in MS.decide_f(np.array([s]), np.array([g]), np.array([o]),
+        S, G, O, F, Fc, ok = (float(x[0]) for x in MS.decide_f(np.array([s]), np.array([g]), np.array([o]),
                                                            st['tb'], st['tl'], st['to']))
-        return s, g, S, G, bool(ok), O, F
+        return s, g, S, G, bool(ok), O, F, Fc
     S = float(-np.log10(MN.tail_p(np.array([s]), st['tb'])[0]))
     G = float(-np.log10(MN.tail_p(np.array([g]), st['tl'])[0]))
-    return s, g, S, G, bool(S >= EPS_LOG and G >= EPS_LOG), 0.0, 0.0
+    return s, g, S, G, bool(S >= EPS_LOG and G >= EPS_LOG), 0.0, 0.0, 0.0
 
 
 def evaluate(T, Tg, path_xy, path_s):

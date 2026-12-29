@@ -169,7 +169,8 @@ def rt_single():
         z = dict(np.load(vf))
         v = MS.view_statistics(dict(z, obj=z['split'][..., 1]))
         ok = np.isfinite(v['best'])
-        tb, tl, to = (MS.tail_model(v[c][ok]) for c in ('best', 'lead', 'obj'))
+        tb, tl = (MS.tail_model(v[c][ok]) for c in ('best', 'lead'))
+        to = MS.object_tail(dict(best=v['best'][ok], obj=v['obj'][ok]))
         parts = []
         for qd, gg in g.groupby('seq'):
             p = AUD / f'{key}__{qd}_q.npy'
@@ -180,12 +181,12 @@ def rt_single():
             parts.append(gg.merge(m, on='frame', how='left'))
         x = pd.concat(parts, ignore_index=True)
         acc = x['acc'].to_numpy(bool)
-        S, G, O, F = (np.zeros(len(x)) for _ in range(4))
+        S, G, O, F, Fc = (np.zeros(len(x)) for _ in range(5))
         ok3 = np.zeros(len(x), bool)
         if acc.any():                        # only the answered queries carry an object count (raises without one)
-            S[acc], G[acc], O[acc], F[acc], ok3[acc] = MS.decide_f(
+            S[acc], G[acc], O[acc], F[acc], Fc[acc], ok3[acc] = MS.decide_f(
                 x['s'].to_numpy(float)[acc], x['g'].to_numpy(float)[acc], x['o'].to_numpy(float)[acc], tb, tl, to)
-        x['S3'], x['G3'], x['O'], x['F'] = S, G, O, F
+        x['S3'], x['G3'], x['O'], x['F'], x['Fc'] = S, G, O, F, Fc
         x['acc3'] = acc & ok3
         x['check_S'] = np.where(acc, np.abs(S - x['S'].to_numpy(float)), 0.0)
         x['lab3'] = np.where(x['acc3'], x['lab'], 'none')

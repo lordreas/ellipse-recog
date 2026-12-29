@@ -53,7 +53,7 @@ def tails():
     v = MS.view_statistics(dict(z, obj=z['split'][..., 1]))
     ok = np.isfinite(v['best'])
     return dict(V=int(ok.sum()), tb=MS.tail_model(v['best'][ok]), tl=MS.tail_model(v['lead'][ok]),
-                to=MS.tail_model(v['obj'][ok]))
+                to=MS.object_tail(dict(best=v['best'][ok], obj=v['obj'][ok])))
 
 
 class Odo:

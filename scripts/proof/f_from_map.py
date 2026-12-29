@@ -35,6 +35,7 @@ import pandas as pd  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'src'))
 from ellipse_recog.core import map_statistics as MS  # noqa: E402
+LEVEL_F_HANDSET = 3.7   # hand-set level of F of 2026-12-24 (decision until 2026-12-29); only to reproduce old rows
 
 MAIN = Path('/home/leonard/git/ellipse-recog')
 FF = MAIN / 'data' / 'work' / 'demos' / 'final_f'
@@ -77,7 +78,7 @@ class MapStat:
     """The three tail models of one map (count, lead, object count) and, for V3, the tail model of F over the views."""
 
     def __init__(self, name, v):
-        self.name, self.V = name, len(v)
+        self.name, self.V, self.v = name, len(v), v      # v: best, lead, obj of every view
         if not np.isfinite(v[:, 2]).all():
             raise ValueError(f'{name}: view without an object count')
         self.tb, self.tl, self.to = MS.tail_model(v[:, 0]), MS.tail_model(v[:, 1]), MS.tail_model(v[:, 2])
@@ -102,8 +103,8 @@ class MapStat:
 
     def pass_views(self):
         b = (self.Sv >= L3) & (self.Gv >= L3)
-        return dict(V0=b, V1=b & (self.Fv >= 3.0), V2=b & (self.Fv >= MS.LEVEL_F), V3=b & (self.Fcv >= L3),
-                    V4=b & (self.Ov >= L3), F3=self.Fv >= 3.0, F37=self.Fv >= MS.LEVEL_F, Fc3=self.Fcv >= L3,
+        return dict(V0=b, V1=b & (self.Fv >= 3.0), V2=b & (self.Fv >= LEVEL_F_HANDSET), V3=b & (self.Fcv >= L3),
+                    V4=b & (self.Ov >= L3), F3=self.Fv >= 3.0, F37=self.Fv >= LEVEL_F_HANDSET, Fc3=self.Fcv >= L3,
                     O3=self.Ov >= L3)
 
     def summary(self):
@@ -125,7 +126,7 @@ def mapstat(name, paths, window=False):
 # ---- row groups -------------------------------------------------------------------------------------------------------
 def decide(acc2, S, G, O, F, Fc):
     """Answer of every variant; acc2 is the stored two-test answer (S >= 3, G >= 3)."""
-    return dict(V0=acc2, V1=acc2 & (F >= 3.0 - 1e-12), V2=acc2 & (F >= MS.LEVEL_F - 1e-12),
+    return dict(V0=acc2, V1=acc2 & (F >= 3.0 - 1e-12), V2=acc2 & (F >= LEVEL_F_HANDSET - 1e-12),
                 V3=acc2 & (Fc >= L3 - 1e-12), V4=acc2 & (O >= L3 - 1e-12))
 
 
@@ -152,6 +153,7 @@ def rt_groups(checks):
             G.append(dict(name=f'RT {RT_NAME[st]}, {dr}, single', kind='rt', maps=[m] * int(k.sum()),
                           lab=h['lab'].to_numpy(object)[k], own=np.ones(int(k.sum()), bool), acc2=acc[k],
                           S=S[k], G=Gs[k], O=O[k], F=F[k], out=(h['d_map'].to_numpy(float) > 200)[k],
+                          raw=h[['s', 'g', 'o']].to_numpy(float)[k],
                           ids=('single ' + h['seq'] + ' / ' + h['frame'].astype(str)).to_numpy()[k]))
         # accumulated query, A odometry: the accumulated map views of final_f (window exclusion)
         ma = mapstat(key + '_acc', [FF / 'rt_stats' / f'{key}_f3_accrw.npz'], window=True)
@@ -169,6 +171,7 @@ def rt_groups(checks):
             G.append(dict(name=f'RT {RT_NAME[st]}, {dr}, accumulated (A)', kind='rt', maps=[ma] * int(k.sum()),
                           lab=h['label2'].to_numpy(object)[k], own=np.ones(int(k.sum()), bool), acc2=acc[k],
                           S=S[k], G=Gs[k], O=O[k], F=F[k], out=(h['d_map'].to_numpy(float) > 200)[k],
+                          raw=h[['s', 'g', 'o']].to_numpy(float)[k],
                           ids=('acc A ' + h['seq'] + ' / ' + h['i'].astype(str)).to_numpy()[k]))
     return G
 
@@ -224,6 +227,7 @@ def car_dev_groups(checks):
         lab = x['lab_dev'].map({'true': 'found'}).fillna(x['lab_dev']).to_numpy(object)
         G.append(dict(name=f'{st} (single)', kind='car', maps=maps, lab=lab, own=x['own'].to_numpy(bool), acc2=acc,
                       S=S, G=Gs, O=O, F=F, out=np.zeros(n, bool),
+                      raw=np.c_[x['s'].to_numpy(float), x['g'].to_numpy(float), o],
                       ids=(st + ' ' + x['seq'].astype(str) + ' / ' + x['frame'].astype(str)).to_numpy()))
     return G
 

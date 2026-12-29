@@ -231,7 +231,7 @@ def decide(r, t, mode):
         S, G, ok = MS.decide(s, g, t['best'], t['lead'])
         return bool(ok[0]), float(S[0]), float(G[0]), np.nan
     o = np.array([MS.pick_value(r['lm_obj'], r['lm_pick'])])
-    S, G, O, F, ok = MS.decide_f(s, g, o, t['best'], t['lead'], t['obj'])
+    S, G, O, F, _, ok = MS.decide_f(s, g, o, t['best'], t['lead'], t['obj'])
     return bool(ok[0]), float(S[0]), float(G[0]), float(F[0])
 
 
