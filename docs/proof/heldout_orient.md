@@ -183,16 +183,23 @@ full; headline: the stored truth.] Reason: on the sample the stored rotation dif
 
 ## 7. Code and test
 
-- `scripts/proof/heldout_orient.py`: `estimate` (writes C and C_flip), `ratetest`, `check`, `figure`. It refuses Town
-  sequences unless `HELDOUT_ORIENT_TOWN_OK=1`. The GICP odometry is cached under
+- `scripts/proof/heldout_orient.py`: `estimate` (writes C and C_flip), `ratetest`, `check`, `figure`, `decide`.
+  [Corrected 2026-12-29, [disagreements_20261229.md](disagreements_20261229.md) item 7; the earlier text named a flag
+  `HELDOUT_ORIENT_TOWN_OK=1`, which no longer exists.] Every command except `figure` calls `town_guard`
+  (`heldout_loader.py`): a sequence other than `sample_*` is refused unless `HELDOUT_RECORD` names a run record that
+  holds the SHA-256 of that sequence's truth file as it is now ([heldout_loader.md](heldout_loader.md) section 9).
+  The GICP odometry is cached under
   `data/work/demos/lidar_benchmarks/helipr_orient/<seq>_odo.npz`. Run time on the sample: estimate 5 min (odometry
   included; 10 s with the cache), check 5 min.
 - `scripts/lidar_benchmarks/data.py`, class `Helipr`: constructor argument `orient` or `HELIPR_ORIENT`, values `off`
-  (default; also `0`, False), `const` (also `1`, True), `flip`; any other value raises. `poses()` changes the rotation
-  only in `const` and `flip`. `frames()` and its cache stay the stored truth. Nothing else changed.
-- `tests/test_helipr_orient.py`: `off` -> `poses()` bytes equal to `frames()['T']` (the old return value), for the
-  default, `0`, `off` and False; `const` -> rotation times C; `flip` -> ZYX pitch negated, then times C_flip, and the
-  inverse steps give back the stored rotation; positions and `sampled` unchanged in every mode; a bad value raises. On
+  (default; also `0`, False) and `rule` (applies what `decide` wrote to `<seq>_mode.json`: outcome `flip` or
+  `correct`, C = Rz(yaw) Ry(pitch), roll 0; outcome `stop` raises); any other value, also `const` and `flip`, raises
+  (corrected 2026-12-29; the modes `const` and `flip` of the first version were replaced, heldout_loader.md section 9).
+  `frames()` and its cache stay the stored truth. Nothing else changed.
+- `tests/test_helipr_orient.py` (state of 2026-12-29): `off` -> `poses()` bytes equal to the stored truth, also with a
+  decision file on disk; `rule` with outcome `correct` -> rotation times C; `rule` with outcome `flip` -> ZYX pitch
+  negated, then times C; `rule` refuses `stop`, a missing file and a C that does not match its named fields; the
+  values `yes`, `1`, `const`, `flip` raise. (First version: tests of the modes `const` and `flip`.) On
   the real sample, the loader with the option off gives the same bytes as the loader at e97efef4 (fresh caches; 601
   poses). `check` asserts the same for mode `off` against the raw `frames()`.
 

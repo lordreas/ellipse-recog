@@ -112,8 +112,11 @@ environments linked read-only). Map: the sample's 196 keyframes; queries: 2 of t
    comparable). Fixed unchanged by the protocol; noted only.
 8. ImLPR normal-ratio neighbours: protocol 6.2 says k = 8, "its native setting". The authors' script
    (`preprocess/generate_riv_images.py` at 97368e0, `lidar_type = "helipr"`) sets `k_neighbors = 15`, 128 rows, range
-   200 m, neighbour limit 15 m. `riv.SENSORS['helipr']` follows the protocol (k = 8); the source of k = 8 was not
-   found here (the paper text is not in this checkout).
+   200 m, neighbour limit 15 m. `riv.SENSORS['helipr']` follows the protocol (k = 8). Source of k = 8 (found
+   2026-12-29, [disagreements_20261229.md](disagreements_20261229.md) item 8): the paper's appendix, "k = 8 nearest
+   neighbors for the HeLiPR-O dataset and k = 25 for the MulRan, NCLT and HeLiPR-V datasets" (paper repository
+   `literature/txt/jung2025imlpr.txt` line 1346, paper p. 12). The script has one global `k_neighbors = 15` for every
+   `lidar_type`. The stored ImLPR rows of MulRan, KITTI and NCLT use the paper value k = 25, not the script value.
 
 ## 6. Open points
 

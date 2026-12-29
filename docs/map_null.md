@@ -68,7 +68,8 @@ Findings:
 3. **Look-alikes nearer than the exclusion radius.** Not a cause on these development rows: the negatives at 15-30 m
    reach counts of 20-25 only. In the first report, MulRan included the across-session part: there, two of the three
    P z failures were answers 17.5 m and 19.8 m from the truth (inside the 30 m exclusion) and one at 37.6 m.
-4. **View against query.** (a) Landmark count: queries have 4-44% more landmarks than views. The count at a wrong
+4. **View against query.** (a) Landmark count: queries have 9-45% more landmarks than views (medians of the table above;
+   corrected 2026-12-29 from "4-44%", [disagreements_20261229.md](proof/disagreements_20261229.md) item 9). The count at a wrong
    place does not grow with the landmark count (Spearman -0.38 to 0.20, sign changes between sets), so the share forms
    (c / n) had to fail. (b) Noise and session: a view finds 97-99% of its landmarks at its own place, a true query
    23-50%; the gap differs per set. (c) Another scanner (Spires: hand-held 1 s submaps against TLS virtual scans): 20.7%
