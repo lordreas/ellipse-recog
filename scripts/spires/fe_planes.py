@@ -6,11 +6,18 @@ tag 1, 3D clusters of the non-plane centroids as tag 0; vertical and floor from 
         query side: the cached 0.1 m centroids of the tuning 1 s submaps (fe_planes_cache.py); TLS side: the virtual
         1 s submaps of the viewpoints (fe_vsub_cache.vsub), landmarks moved to the site frame. --imu: the IMU vertical
         instead of the scene vertical (comparison only; query side).
-  rep --variant V [--tv V] [--merge 0.6] [--clpos centroid|canon] [--kinds edges+clusters|edges+objects]
+  rep --variant V [--tv V] [--merge 0.6] [--clpos centroid|canon] [--kinds K] [--clcap N] [--min-obs 1]
+        kinds: '+'-joined of edges, clusters, objects (stored, tag 0), corners (stored top-view corners, tag 1),
+        ccorners (the same at the canonical height), poles (pole clusters as tag 1)
         repeatability (fe_repeat.bench, ORACLE) against a TLS map of the same kinds, the tilt audit (ORACLE) and
         the position error of the matches.
-  map --variant V [--tv V] [--merge 0.6] [--clpos ...] [--kinds ...] --name NAME
+  map --variant V [--tv V] [--merge 0.6] [--clpos ...] [--kinds ...] [--min-obs 1] --name NAME
         TLS landmark maps (E._merged, E._landmark_map) under OUT/maps/NAME (for the engine runner fe_planes_e2e.py).
+
+Variants of the study (params of plane_edges.extract): v1 {}; v2 {vertical_walls, pair_deg 25, min_sup 3};
+v3/v4 {vertical_walls, multi_start, pair_deg 20, min_sup 3, min_overlap -1} (v4: query side only, final vertical).
+Best rows: front-end C with the scene vertical of v4 and the map builder with --min-obs 1 (map Co1; e2e
+`fe_planes_e2e.py run --name Co1 --variant v4 --kinds corners+objects --level scene`).
 
 Ground truth: read only by ``rep`` (audit). Outputs: /media/leonard/T9/ellipse-recog/spires_frontend/planes/.
 """
