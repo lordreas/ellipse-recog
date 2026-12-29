@@ -3004,6 +3004,21 @@ method run, no stored row changed. Report: [proof/truth_check_nclt_rt.md](proof/
 - Design decision flagged: the accumulated map views of a TLS map come from a virtual walk on the viewpoint grid
   (the TLS map has no drive order). Results: [spires_final.md](spires_final.md).
 
+## 2026-12-29 — Spires front-end study; no engine change (branch `exp/spires-frontend`)
+
+- Goal: more true positives for the hand-held LiDAR against the TLS map with zero false answers. Details and all
+  rows: [spires_frontend.md](spires_frontend.md).
+- Final candidate `mb_g3o23sv` (`scripts/spires/fe_run.py`): front-end C unchanged, levelled by the vertical from
+  the planes of the submap (`landmarks/scene_gravity.py`, no IMU levelling); TLS map from a 3 m viewpoint grid,
+  merge radius 0.3 m, objects in >= 2 views, corners in >= 3 views.
+- Single view, TP / FP / wrong place (control answers 0 everywhere): tuning 809 / 1 / 0 -> 907 / 0 / 0; validation
+  551 / 0 / 0 -> 681 / 0 / 0 (BEVPlace++ fine-tuned 601 / 41 / 5); Bodleian, scored once, 154 / 0 / 0 ->
+  177 / 0 / 0 (BEVPlace++ fine-tuned 260 / 7 / 0).
+- Negative results: plane-pair edges and 3D clusters (418 to 646 TP on tuning against 809); map views rendered
+  with a sensor model; a floor plane for the landmark height (+10 TP, inside the spread).
+- No change to `src/ellipse_recog/core`, the GPU kernels, `tuplehash`, the key, the vote, the count check or the
+  decision. Regression `regress.py` (KITTI, NCLT, forest; 1,382 rows): 0 differences against `mr29_mr`.
+
 ## 2026-12-30 — side tables recounted with the final decision; no run
 
 [proof/fc_recount.md](proof/fc_recount.md), `scripts/proof/fc_recount.py`. Stored rows only (review of the paper
