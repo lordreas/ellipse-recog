@@ -376,7 +376,66 @@ PO_ISO_ROWS
 
 ### 9a.3 Engine values as a diagnostic
 
-ENGINE_DIAG
+No default was changed and nothing is adopted. The values were overridden at method construction by options of
+`scripts/spires/fe_engine_diag.py` (Spires) and `scripts/spires/fe_engine_cars.py` (cars: a wrapper of the stored
+regression runner). With no override both reproduce the stored rows exactly (Spires: all 3,882 rows of the
+`mb_g3o23sv` run and its statistics files; KITTI and NCLT: 844 rows of tag `mr29_mr`; Riverside03: 300 rows of
+the stored run). The map-only step was rerun for every setting, because the map statistics use the same values.
+
+Noise first. The map keeps a random 80 % of its tuples per cell. Another seed of this draw, with no value
+changed, gives:
+
+| seed of the map tuple selection | TP | FP | wrong place | control answers | TP CC / KC / OQ |
+|---|---|---|---|---|---|
+| default | 907 | 0 | 0 | 0 | 138 / 605 / 164 |
+| 1 | 893 | 0 | 0 | 0 | 129 / 604 / 160 |
+| 2 | 895 | 0 | 0 | 0 | 130 / 603 / 162 |
+
+A difference of 14 TP on Spires tuning is therefore noise. Almost all of it is at Christ Church.
+
+Spires tuning, one value changed at a time (1,294 queries, 2,588 control runs; FP 0 and wrong place 0 unless
+stated):
+
+| value | default | settings tried: TP | note |
+|---|---|---|---|
+| hypothesis list (`engine.groups`) | 50 | 64: 900 | 64 is the limit of the GPU kernels; 100 and more cannot run |
+| count check on the first n (`lmrule.top`) | 5 | 10: 908; 20: 915; 50: 910 | highest negative score at OQ 2.07 to 2.18 |
+| query triples kept (`query_cap`) | 1,024 | 2,048: 887 with **1 control answer**; 4,096: 896 | |
+| neighbours on the query side (`query_take`) | 8 | 10: 890 | 8.3 ms per query |
+| neighbours on the map side (`take`) | 8 | 6: 887; 10: 908 with **1 FP and 1 control answer** | map tuples rebuilt; 11.3 ms |
+| key gate (`hash_radius`) | 0.8 m | 1.0: 909; 0.6: 906 | |
+| vote cell, vote angle | 3 m, 10 deg | 2 m: 901; 4 m: 894; 5 deg: 900 | |
+| count radius of the vote stage | 0.8 m | 0.5: 909 | |
+| cell cap | 256 | 1,024: 902 | |
+| shortest side of a triple (`min_span`) | 4 m | 2: 895; 3: 896 | map tuples rebuilt |
+| longest side of a triple (`max_span`) | 40 m | 25: 915; 20: 898 | map tuples rebuilt |
+| neighbourhood radius | 25 m | 15: 895 | map tuples rebuilt |
+| map tuple selection, share dropped | 0.2 | 0: 888 with **1 FP** | |
+| count check on 20 and longest side 25 m together | | **925**, 0 control answers | highest negative score at OQ 2.66 (above the limit 2.5 of this study) |
+
+- No single value leaves the noise band. The combination is 18 above the default and 30 above the other seeds,
+  with a smaller margin at Observatory Quarter. It is a candidate for a decision, not a result.
+- Hypothesis list (audit with the truth): with 50 hypotheses the true place is in the list for 95 of 321 indoor
+  and 947 of 973 outdoor queries; in every one of these cases it is among the first 5. With 64: 95 and 948. The
+  list length is not a lever.
+- Indoors the pick is at the true pose for 91 queries; the decision refuses 63 of them (too few repeatable
+  landmarks for the levels, 9a.1).
+
+The same values on the car development sets (300 queries each; KITTI 13 on its own map, NCLT 2012-05-26 on the
+2012-01-15 map, MulRan Riverside03 on Riverside01):
+
+| setting | KITTI 13 single scan: TP | NCLT single scan: TP | NCLT accumulated: answers / TP / FP | Riverside03: answers / within 2 m / 2 to 15 m / wrong place | Riverside control answers |
+|---|---|---|---|---|---|
+| default | 136 | 220 | 108 / 102 / 6 | 148 / 91 / 57 / 0 | 0 of 100 |
+| hypothesis list 64 | 136 | 220 | 107 / 102 / 5 | 150 / 92 / 58 / 0 | 0 |
+| count check on 10 | 136 | 223 | 108 / 102 / 6 | 149 / 91 / 58 / 0 | 0 |
+| count check on 20 | 136 | 224 | 108 / 102 / 6 | 149 / 91 / 58 / 0 | 0 |
+| count check on 50 | 136 | 224 | 108 / 102 / 6 | 148 / 91 / 57 / 0 | 0 |
+CARS_EXTRA
+
+- Single-scan rows have 0 FP on KITTI and NCLT in every setting. KITTI accumulated: 59 of 59 in every row. The
+  Riverside answers at 2 to 15 m are the known offsets of the MulRan truth (`docs/mulran_truth_check.md`).
+- Times were taken under a shared GPU lock on a loaded machine (6 to 12 ms per query); they are not clean times.
 
 ## 10. Proposals that need the user's decision
 
