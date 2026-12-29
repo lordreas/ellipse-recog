@@ -101,6 +101,8 @@ VARIANTS = {
     'g5h16f': dict(grid='5', height=1.6, falloff=True, heading='random', det='C'),       # fall-off only
     'g5r': dict(grid='5', height=1.6, falloff=False, heading='x', det='C'),              # check: stored views
     'g5h': dict(grid='5h', height=1.6, falloff=False, heading='x', det='C'),             # dual-grid nodes only
+    'g3h185f': dict(grid='3', height=1.85, falloff=True, heading='random', det='C'),     # 3 m grid, sensor-like
+    'g3r': dict(grid='3', height=1.6, falloff=False, heading='x', det='C'),              # 3 m grid as stored
 }
 
 
@@ -111,8 +113,8 @@ def floor_eyes(site: str, grid: str):
     import fe_vsub_cache as VC
     if grid == '5':
         e = VC.eyes(site)
-    elif grid == '2.5':
-        e = np.load(CC.grid_file(site, 'v2.5sub'))
+    elif grid in ('2.5', '3'):
+        e = np.load(CC.grid_file(site, f'v{grid}sub'))
     elif grid == '5h':          # dual-grid nodes of the 5 m grid (fe_views.view_positions: floor rule, offsets)
         import fe_views as FVw
         vp = FVw.view_positions(site, dict(per_node=1))
