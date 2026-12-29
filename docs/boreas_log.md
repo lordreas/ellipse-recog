@@ -2964,3 +2964,13 @@ Why: no hand-set constant (the level 3.7 was the largest development false answe
   false, Road Trip accumulated 26,556 / 0; `scripts/proof/f_calibrated_check.py`); regression 1,382 rows against
   `mr29_mr`, 0 differ (two-test rows, no answer flag changes); tests 555 passed, 7 skipped.
   [final_design_f.md](final_design_f.md) section 10.
+
+## 2026-12-29 — numbers of the final design with the calibrated third test (branch `feat/f-calibrated`); no run
+
+[proof/final_calibrated.md](proof/final_calibrated.md), `scripts/proof/final_calibrated.py`. Stored rows only, one
+computation with the decided variant; binary scoring (TP within 2 m and 5 deg, every other answer FP, wrong place
+above 15 m; control and out-of-map answers FP at a wrong place); corrected truth on DCC02, Riverside02, Sejong02.
+Six car sets, corrected truth, TP / FP / wrong place: single scan 53,473 / 594 / 0, accumulated (repair A) 58,323 /
+1,649 / 0, union 61,141 / 1,031 / 0; control answers 0. Old design (F >= 3.7) reproduces the stored rows exactly;
+DCC03 / 2795 (old design's one wrong place) is refused by Fc. Locked Road Trip routes: 0 wrong place in every row.
+Forests unchanged. Every stored baseline row has 4-765 wrong-place answers over the six sets.
