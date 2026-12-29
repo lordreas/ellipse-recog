@@ -293,6 +293,55 @@ def cmd_audit(a):
     T.assign(params=json.dumps(par), grid=a.grid).to_csv(OUT / 'audit' / f'{a.name}_g{a.grid}.csv', index=False)
 
 
+def cmd_combo(a):
+    """ORACLE: absolute repeatable landmarks per query (3D, 0.3 m, true pose) and chance per query (false poses), per
+    site and env, for the stored landmarks (objects 0.3 m / 2 views, corners 0.3 m / 3 views) with and without
+    objects_pr (0.3 m / 2 views), each tag against its own merged map."""
+    import multiprocessing as mp
+    import cand_cover as CC
+    import fe_repeat as FR
+    Q = sample()
+    GRID['g'] = a.grid
+    tv = 'v3sub' if a.grid == '3' else 'v5sub'
+    par = json.loads(a.params) if a.params else {}
+    raws = raw_maps(par, a.workers)
+    _P.clear()
+    _P.update(par)
+    with mp.get_context('fork').Pool(a.workers) as pool:
+        res = pool.map(_qdet, list(Q.uid), chunksize=4)
+    lmq = {uid: x @ np.load(GRAV / 'objects' / f'{uid}.npz')['R'] for uid, x, *_ in res}
+    maps = {}
+    for site in Q.site.unique():
+        parts = []
+        for tag, (det, mo) in enumerate((('objects', 2), ('topview@r03', 3))):
+            z = CC.tls_map(det, site, tv)
+            parts.append((merged_map(dict(xyz=z['xyz'].astype(np.float64), score=np.abs(z['score']), size=z['size'],
+                                          view=z['view'].astype(np.int64)), 0.3, mo), tag))
+        parts.append((merged_map(raws[site], 0.3, 2), 2))
+        maps[site] = (np.concatenate([p for p, _ in parts]), np.concatenate([np.full(len(p), t) for p, t in parts]))
+
+    def lm_fn(u):
+        xs = [np.load(GRAV / 'objects' / f'{u}.npz')['xyz'], np.load(GRAV / 'topview' / f'{u}.npz')['xyz'], lmq[u]]
+        return np.concatenate(xs), np.concatenate([np.full(len(x), t) for t, x in enumerate(xs)])
+    d = FR.bench(lm_fn, maps, queries=Q)
+    rows = []
+    for (site, env), g in d.groupby(['site', 'env']):
+        nq = g.groupby(['site', 'env']).ngroups and len(g[g.tag == 0])
+        st, pr = g[g.tag < 2], g[g.tag == 2]
+        rows.append(dict(site=site, env=env, queries=nq,
+                         lm_stored=round(st.n.sum() / nq, 1), rep_stored=round(st['f3@0.3'].sum() / nq, 2),
+                         chance_stored=round(st['c3@0.3'].sum() / nq, 3),
+                         lm_pr=round(pr.n.sum() / nq, 1), rep_pr=round(pr['f3@0.3'].sum() / nq, 2),
+                         chance_pr=round(pr['c3@0.3'].sum() / nq, 3),
+                         rep_all=round(g['f3@0.3'].sum() / nq, 2), chance_all=round(g['c3@0.3'].sum() / nq, 3)))
+    T = pd.DataFrame(rows)
+    pd.set_option('display.width', 300)
+    print(f'# combo grid {a.grid} params {json.dumps(par)}')
+    print(T.to_string(index=False))
+    (OUT / 'audit').mkdir(parents=True, exist_ok=True)
+    T.to_csv(OUT / 'audit' / f'combo_{a.name}_g{a.grid}.csv', index=False)
+
+
 # ---- tuning queries, _in format -------------------------------------------------------------------------------------
 _QN = {}
 
@@ -349,7 +398,7 @@ def det_add(q):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('cmd', choices=['sample', 'cache-q', 'cache-v', 'audit', 'query'])
+    ap.add_argument('cmd', choices=['sample', 'cache-q', 'cache-v', 'audit', 'query', 'combo'])
     ap.add_argument('--workers', type=int, default=4)
     ap.add_argument('--name', default='pr')
     ap.add_argument('--params', default='')
@@ -359,7 +408,7 @@ def main():
     ap.add_argument('--min_obs', type=int, nargs='+', default=[2])
     a = ap.parse_args()
     {'sample': cmd_sample, 'cache-q': cmd_cache_q, 'cache-v': cmd_cache_v, 'audit': cmd_audit,
-     'query': cmd_query}[a.cmd](a)
+     'query': cmd_query, 'combo': cmd_combo}[a.cmd](a)
 
 
 if __name__ == '__main__':
