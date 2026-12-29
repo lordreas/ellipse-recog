@@ -2994,6 +2994,16 @@ method run, no stored row changed. Report: [proof/truth_check_nclt_rt.md](proof/
   outside tolerance move inside. Full correction (20,747 queries, about 31 CPU-hours) stopped after 2,150 queries;
   no corrected truth files written.
 
+## 2026-12-29 — Spires loaders and scripts; no engine change (branch `exp/spires-final`)
+
+- New: `scripts/spires/final_spires.py` (map-only step on the TLS map, query runs of the final design `ours_uf_car`
+  with the cached hand-held landmarks of front-end C, full-chain timing), `final_spires_eval.py` (decision S, G, Fc
+  applied offline, scoring of 2026-12-29, stored baselines scored again, diagnosis), `final_chain.sh`.
+- No change to `src/`, to `tuplehash` or to the engine. The calibrated third test (Fc >= 3) is applied offline to
+  the engine outputs (s, g, o); reference `MapStat` / `decide` of `exp/f-from-map:scripts/proof/f_from_map.py`.
+- Design decision flagged: the accumulated map views of a TLS map come from a virtual walk on the viewpoint grid
+  (the TLS map has no drive order). Results: [spires_final.md](spires_final.md).
+
 ## 2026-12-30 — side tables recounted with the final decision; no run
 
 [proof/fc_recount.md](proof/fc_recount.md), `scripts/proof/fc_recount.py`. Stored rows only (review of the paper
