@@ -8,7 +8,7 @@ O=/media/leonard/T9/ellipse-recog/spires_frontend/r2_planeobj
 R=/media/leonard/T9/ellipse-recog/spires_frontend/run
 cd $WT
 echo "== $(date +%T) query $N"
-[ -n "${SKIPQ:-}" ] || env -u PYTHONPATH $M/.venv/bin/python scripts/spires/fe_planeobj.py query --name "$N" --params "$PAR" --workers 4
+[ -n "${SKIPQ:-}" ] || env -u PYTHONPATH $M/.venv/bin/python scripts/spires/fe_planeobj.py query --name "$N" --params "$PAR" --workers ${QW:-4}
 echo "== $(date +%T) map $N"
 PLANEOBJ_PARAMS="$PAR" $M/scripts/tools/gpu_lock.sh shared $M/scripts/tools/mem_run.sh 14 env -u PYTHONPATH $M/.venv/bin/python scripts/spires/fe_mapb.py render-detect --variant g3r --det fe_planeobj:det_pr --out $O/g3_$N --workers 4
 echo "$PAR" > $O/g3_$N/params.json
