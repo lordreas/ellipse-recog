@@ -13,7 +13,12 @@ reads the TLS cloud, never a query or the ground truth).
    detection file per site and tag in the format of cand_cover.tls_map (xyz site frame, score, size, view) and the
    viewpoint file, for fe_run.py candidates (keys tls = file pattern, eyes = file pattern).
 
-  fe_mapb.py render-detect --variant <name> [--workers 2]       (GPU under the shared lock: render; processor: detect)
+  fe_mapb.py render-detect --variant <name> [--workers 2] [--det C|module:function] [--out <folder>]
+                                                    (GPU under the shared lock: render; processor: detect)
+  Recommended map builder with another detector (agent mapb, 2026-12-29): --variant g3r --det <detector>, then a
+  fe_run.py candidate {"merge": 0.3, "min_obs": 2, "tls": [".../<folder>/tag0_{site}.npz", ".../tag1_{site}.npz"],
+  "eyes": ".../<folder>/eyes_{site}.npy"} (one tls entry per tag). With detector C this equals the stored v3sub
+  detections (candidate mb_g3o2: {"merge": 0.3, "min_obs": 2, "tlsvar": "v3sub"}).
 
 Variants (VARIANTS): grid ('5' stored 5 m grid, '2.5' stored 2.5 m grid, '5h' 5 m grid plus its dual-grid nodes),
 height above the floor (stored viewpoints: 1.6 m), falloff (bool), heading ('x' as virtual_submap, 'random'),
@@ -143,14 +148,24 @@ def _falloff(q, keep, rng):
 _JOB = {}
 
 
-def _detect(i):
+def detector(name: str):
+    """fe_views.DETECTORS[name], or 'module:function' (a module under scripts/spires or src): levelled cloud
+    relative to the sensor (N, 3) -> xyz (K, 3), score (K,), size (K,), tag (K,)."""
+    import importlib
     import fe_views as FVw
+    if ':' in name:
+        mod, fn = name.split(':')
+        return getattr(importlib.import_module(mod), fn)
+    return FVw.DETECTORS[name]
+
+
+def _detect(i):
     q, seed = _JOB['clouds'][i], _JOB['seed'] + i
     q = np.asarray(q, np.float64)
     if _JOB['keep'] is not None:
         q = _falloff(q, _JOB['keep'], np.random.default_rng(seed))
     t0 = time.perf_counter()
-    x, s_, sz, tg = FVw.DETECTORS[_JOB['det']](q)
+    x, s_, sz, tg = _JOB['fn'](q)
     return x, s_, sz, tg, len(q), time.perf_counter() - t0
 
 
@@ -159,13 +174,15 @@ def cmd_render_detect(a):
     import torch
     import tls_bench as B
     import fe_views as FVw
-    cfg = VARIANTS[a.variant]
-    wd = OUT / a.variant
+    cfg = dict(VARIANTS[a.variant])
+    if a.det:
+        cfg['det'] = a.det
+    wd = OUT / (a.out or a.variant)
     wd.mkdir(parents=True, exist_ok=True)
     keep = np.asarray(json.loads(FVw.MEASURE.read_text())['keep']) if cfg['falloff'] else None
     meta = {}
     for si, site in enumerate((B.CC, B.KC, B.OQ)):
-        if (wd / f'tag1_{site}.npz').exists():
+        if (wd / f'eyes_{site}.npy').exists():
             continue
         e, zf = floor_eyes(site, cfg['grid'])
         eye = np.c_[e[:, :2], zf + cfg['height']]
@@ -177,14 +194,15 @@ def cmd_render_detect(a):
         t_render = time.perf_counter() - t0
         del P
         torch.cuda.empty_cache()
-        _JOB.update(clouds=clouds, keep=keep, det=cfg['det'], seed=100_000 * (si + 1))
+        _JOB.update(clouds=clouds, keep=keep, fn=detector(cfg['det']), seed=100_000 * (si + 1))
         t1 = time.perf_counter()
         with mp.get_context('fork').Pool(a.workers) as pool:
             res = pool.map(_detect, range(len(eye)), chunksize=4)
         t_det = time.perf_counter() - t1
         _JOB.clear()
         del clouds
-        for tag in (0, 1):
+        ntag = max([int(np.max(r[3])) + 1 for r in res if len(r[3])] + [2])
+        for tag in range(ntag):
             xs, ss, zs, vw = [], [], [], []
             for i, (x, s_, sz, tg, _, _) in enumerate(res):
                 k = tg == tag
@@ -206,6 +224,8 @@ def main():
     ap.add_argument('cmd', choices=['render-detect'])
     ap.add_argument('--variant', required=True)
     ap.add_argument('--workers', type=int, default=2)
+    ap.add_argument('--det', default='', help="detector: fe_views.DETECTORS key or 'module:function'")
+    ap.add_argument('--out', default='', help='output folder name (default: the variant)')
     a = ap.parse_args()
     cmd_render_detect(a)
 
