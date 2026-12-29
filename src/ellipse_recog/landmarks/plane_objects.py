@@ -43,7 +43,11 @@ DEFAULTS = dict(
     plane_area=3.0, band=0.12,
     ground_cell=2.0, min_height=0.3, max_height=6.0,
     cl_voxel=0.2, cl_reach=1, cl_reach_far=2, far=15.0, cl_min=6, max_fp=3.0, min_ez=0.25, max_ez=None,
+    standoff=None, spacing=None,
 )
+# sparse variant (lead, 2026-12-30): standoff = a kept cluster's centroid lies at least this far from the local plane of
+# every large-plane cell among the 27 cells around it, except horizontal cells below it (floor); spacing = no larger
+# kept cluster (more voxels) within this distance (greedy, one landmark per thing). None = off (the defaults above).
 _OFF = 1 << 20
 
 
@@ -137,9 +141,47 @@ def large_planes(v: np.ndarray, P: dict):
             jj = j[idx]
             d = np.abs(np.einsum('ij,ij->i', v[idx] - mu[jj], nrm[jj]))
             rem[idx[d <= P['band']]] = True
+    geo = (uk, mu, nrm, big)
     info = dict(cells=nc, planar_cells=int(planar.sum()), plane_cells=int(big.sum()),
                 planes=int(len(np.unique(lab[big]))) if big.any() else 0, removed=float(rem.mean()) if len(v) else 0.)
-    return rem, info
+    return rem, info, geo
+
+
+def standoff_ok(c: np.ndarray, geo, cs: float, dmin: float) -> np.ndarray:
+    """True where the points c lie at least dmin from the local plane of every large-plane cell among the cells within
+    ceil(dmin / cs) around them, horizontal cells below the point (floor) excepted."""
+    uk, mu, nrm, big = geo
+    ok = np.ones(len(c), bool)
+    if not big.any() or not len(c):
+        return ok
+    cijk = np.floor(c / cs).astype(np.int64)
+    r = max(1, int(np.ceil(dmin / cs)))
+    for o in np.r_[np.zeros((1, 3), np.int64), _offsets(r, False)]:
+        j = _lookup(uk, _pack(cijk + o))
+        m = j >= 0
+        m[m] = big[j[m]]
+        idx = np.flatnonzero(m)
+        jj = j[idx]
+        floor = (np.abs(nrm[jj, 2]) > np.cos(np.radians(20))) & (mu[jj, 2] < c[idx, 2])
+        d = np.abs(np.einsum('ij,ij->i', c[idx] - mu[jj], nrm[jj]))
+        ok[idx[(d < dmin) & ~floor]] = False
+    return ok
+
+
+def spaced(c: np.ndarray, cnt: np.ndarray, dmin: float) -> np.ndarray:
+    """Greedy: keep a point unless a kept point with more voxels lies within dmin (grid hash on the GPU)."""
+    from scipy.spatial import cKDTree
+    keep = np.zeros(len(c), bool)
+    if not len(c):
+        return keep
+    tr = cKDTree(c)
+    taken = np.zeros(len(c), bool)
+    for i in np.argsort(-cnt, kind='stable'):
+        if taken[i]:
+            continue
+        keep[i] = True
+        taken[tr.query_ball_point(c[i], dmin)] = True
+    return keep
 
 
 def grid_ground(v: np.ndarray, cell: float) -> np.ndarray:
@@ -196,7 +238,7 @@ def detect(points: np.ndarray, params: dict | None = None, return_info: bool = F
     if len(p) < 50:
         return (*empty, info) if return_info else empty
     v = voxelise(p, P['voxel']) if P['voxel'] else p
-    rem, info = large_planes(v, P)
+    rem, info, geo = large_planes(v, P)
     h = v[:, 2] - grid_ground(v, P['ground_cell'])
     keep = ~rem & (h > P['min_height']) & (h < P['max_height'])
     v = v[keep]
@@ -216,6 +258,11 @@ def detect(points: np.ndarray, params: dict | None = None, return_info: bool = F
     ok = (cnt >= P['cl_min']) & (fp <= P['max_fp']) & (ez >= P['min_ez'])
     if P['max_ez'] is not None:
         ok &= ez <= P['max_ez']
+    if P['standoff'] is not None:
+        ok &= standoff_ok(mu, geo, P['cell'], float(P['standoff']))
+    if P['spacing'] is not None:
+        k = np.flatnonzero(ok)
+        ok[k[~spaced(mu[k], cnt[k], float(P['spacing']))]] = False
     info['clusters'] = int(n)
     info['objects'] = int(ok.sum())
     out = (mu[ok], np.log(cnt[ok]).astype(np.float32), np.maximum(fp[ok], ez[ok]).astype(np.float32))
