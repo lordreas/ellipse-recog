@@ -24,9 +24,12 @@ FIX = Path('/media/leonard/T9/ellipse-recog/truth_fix/truth')
 FIG = ROOT / 'docs' / 'proof' / 'figs'
 REASONS = ['starts disagree', 'low fitness', 'no map keyframe within 15 m', 'no map keyframe within 30 m']
 NAMES = {'nclt': 'NCLT (sample)', 'rt_l0718': 'Road Trip loop 2025-07-18 (sample)',
-         'rt_l0806': 'Road Trip loop 2025-08-06 (sample)', 'full_rt_l0718': 'Road Trip loop 2025-07-18 (registered part of the full run)',
-         'full_rt_l0806': 'Road Trip loop 2025-08-06 (registered part of the full run)', 'mulran_DCC02': 'MulRan DCC02 (sample)',
+         'rt_l0806': 'Road Trip loop 2025-08-06 (sample)', 'full_rt_l0718': 'Road Trip loop 2025-07-18 (all queries)',
+         'full_rt_l0806': 'Road Trip loop 2025-08-06 (all queries)', 'mulran_DCC02': 'MulRan DCC02 (sample)',
          'mulran_Riverside02': 'MulRan Riverside02 (sample)', 'mulran_Sejong02': 'MulRan Sejong02 (sample)'}
+NCLT_TEST = ('2012-02-04', '2012-03-17', '2012-06-15', '2012-09-28', '2012-11-16', '2013-02-23')
+NAMES.update({f'full_nclt_{x}': f'NCLT {x} (all queries)' for x in NCLT_TEST})
+NAMES['full_nclt'] = 'NCLT, six test sessions (all queries)'
 GROUPS = {'ours_out': 'answers of ours outside tolerance', 'ours_in': 'answers of ours inside tolerance',
           'none': 'queries without answer of ours', 'bev_out': 'answers of BEVPlace++ outside tolerance'}
 LINES = []
@@ -76,9 +79,9 @@ _PATH = {}
 def path_of(name, d):
     """Distance along the query drive (m) of each row of d."""
     s = np.full(len(d), np.nan)
-    if name == 'nclt' or name.startswith('mulran_'):
+    if 'nclt' in name or name.startswith('mulran_'):
         import data as Dm
-        D = Dm.dataset('nclt' if name == 'nclt' else 'mulran')
+        D = Dm.dataset('nclt' if 'nclt' in name else 'mulran')
         for seq in d['seq'].unique():
             if seq not in _PATH:
                 P = D.poses(seq)[:, :3, 3]
@@ -216,9 +219,9 @@ def offsets(sets, S, by=None):
     for name, d in sets.items():
         d = d[d['status'] == 'ok']
         parts = [('all', d)]
-        if 'groups' in d and name in ('nclt', 'rt_l0718', 'rt_l0806'):
+        if 'groups' in d and name in ('nclt', 'rt_l0718', 'rt_l0806', 'full_nclt'):
             parts += [(GROUPS[g], d[ingroup(d, g)]) for g in GROUPS if ingroup(d, g).any()]
-        if name in ('nclt', 'rt_l0718', 'rt_l0806', 'full_rt_l0718', 'full_rt_l0806'):
+        if name in ('nclt', 'rt_l0718', 'rt_l0806', 'full_rt_l0718', 'full_rt_l0806', 'full_nclt'):
             parts += [(f'drive {s}', g) for s, g in d.groupby('seq')]
         for lab, x in parts:
             if not len(x):
@@ -456,6 +459,58 @@ def fmt3(r):
     return '-' if not r else f"{r['truth']:.2f} / {r['reg']:.2f} / {r['ans']:.2f} ({r['n']:,})"
 
 
+def nclt_pitch(d, S):
+    """Common pitch offset: constant in the sensor frame, or a tilt of one world frame against the other? A tilt of
+    the map frame by angle a about a horizontal world axis at azimuth t shows in the query frame as
+    pitch = a cos(h - t), roll = -a sin(h - t) (h = heading): it turns with the heading. An offset fixed in the
+    sensor frame (calibration, levelling) does not. Fit per drive: pitch = c + p cos h + q sin h (same for roll)."""
+    out('### NCLT: common pitch offset, fixed in the sensor frame or a world tilt?\n')
+    out('Fit per drive over the corrected queries: offset = c + p cos(heading) + q sin(heading). c = part fixed in the '
+        'sensor frame; amplitude sqrt(p^2 + q^2) = part that turns with the heading (a tilt between the world frames).\n')
+    d = d[d['status'] == 'ok']
+    rows = []
+    for seq, g in d.groupby('seq'):
+        T = np.stack([np.asarray(v).reshape(4, 4) for v in g['Tq']])
+        h = np.arctan2(T[:, 1, 0], T[:, 0, 0])
+        A = np.c_[np.ones(len(h)), np.cos(h), np.sin(h)]
+        r = {}
+        for c in ('off_pitch', 'off_roll'):
+            x, *_ = np.linalg.lstsq(A, g[c].to_numpy(), rcond=None)
+            res = g[c].to_numpy() - A @ x
+            r[c] = dict(c=float(x[0]), amp=float(np.hypot(x[1], x[2])), az=float(np.degrees(np.arctan2(x[2], x[1]))),
+                        sd=float(np.std(res)), se_c=float(np.std(res) / np.sqrt(len(h))))
+        S.setdefault('nclt_pitch', {})[seq] = dict(n=len(g), **r)
+        rows.append([seq, f'{len(g):,}', f"{r['off_pitch']['c']:.2f} +- {r['off_pitch']['se_c']:.2f}",
+                     f"{r['off_pitch']['amp']:.2f}", f"{r['off_roll']['c']:.2f} +- {r['off_roll']['se_c']:.2f}",
+                     f"{r['off_roll']['amp']:.2f}", f"{r['off_pitch']['sd']:.2f} / {r['off_roll']['sd']:.2f}"])
+    table(['Drive', 'n', 'Pitch: fixed part c (deg, +- standard error)', 'Pitch: part turning with heading (deg)',
+           'Roll: fixed part c (deg)', 'Roll: part turning with heading (deg)', 'Residual sd pitch / roll (deg)'], rows)
+
+
+def per_drive(sets, S):
+    out('### Full corrections: coverage and offset per drive\n')
+    rows = []
+    for name in ('full_rt_l0718', 'full_rt_l0806', 'full_nclt'):
+        d = sets.get(name)
+        if d is None:
+            continue
+        for seq, g in d.groupby('seq'):
+            ok = g[g['status'] == 'ok']
+            vc = g['status'].value_counts()
+            r = dict(n=len(g), ok=len(ok), cov=len(ok) / len(g), dh50=q(ok['off_dh'], .5), dh90=q(ok['off_dh'], .9),
+                     dz50=q(ok['off_dz'], .5), adz90=q(ok['off_dz'].abs(), .9), rot50=q(ok['off_rot'], .5),
+                     rot90=q(ok['off_rot'], .9), above2=float((ok['off_dt'] > 2).mean()) if len(ok) else np.nan,
+                     reasons={k: int(v) for k, v in vc.items() if k != 'ok'})
+            S.setdefault('per_drive', {})[f'{name}/{seq}'] = r
+            rows.append([NAMES[name].split(' (')[0], seq, f'{len(g):,}', f"{len(ok):,} ({100 * r['cov']:.1f}%)",
+                         f"{f2(r['dh50'])} / {f2(r['dh90'])}", f2(r['dz50']), f2(r['adz90']),
+                         f"{f2(r['rot50'])} / {f2(r['rot90'])}", f"{100 * r['above2']:.1f}%",
+                         ', '.join(f'{k}: {v}' for k, v in r['reasons'].items())])
+    table(['Set', 'Drive', 'Queries', 'Corrected', 'Horizontal offset median / 90% (m)', 'Height offset median (m)',
+           'abs(height) 90% (m)', 'Rotation offset median / 90% (deg)', 'Offset above 2 m', 'Not corrected: reason'],
+          rows)
+
+
 def table_c(sets, S, rng):
     out('### Table for the paper: every corrected set\n')
     rows = []
@@ -484,7 +539,7 @@ def table_c(sets, S, rng):
                      fmt3(f_out), f"{100 * rec['coverage']:.1f}%",
                      f"{f2(rec['dt50'])} / {f2(rec['dt90'])}", f"{f2(rec['rot50'])} / {f2(rec['rot90'])}",
                      f"{f2(sm['t_ratio'])} / {f2(sm['r_ratio'])}", f"{sm['pairs']:,} (5 m)"])
-    for name in ('nclt', 'full_rt_l0718', 'full_rt_l0806', 'rt_l0718', 'rt_l0806'):
+    for name in ('nclt', 'full_nclt', 'full_rt_l0718', 'full_rt_l0806', 'rt_l0718', 'rt_l0806'):
         d = sets.get(name)
         if d is None:
             continue
@@ -584,17 +639,23 @@ def main():
     a = ap.parse_args()
     rng = np.random.default_rng(TC.SEED)
     sets = {n: d for n in NAMES if (d := load(n)) is not None}
+    fn = [sets.pop(f'full_nclt_{x}') for x in NCLT_TEST if f'full_nclt_{x}' in sets]
+    if fn:                                     # the six full NCLT sessions as one set (per-drive rows inside)
+        sets['full_nclt'] = pd.concat(fn, ignore_index=True)
     S = {}
     REP.mkdir(parents=True, exist_ok=True)
     quality(sets)
     fitness(sets, S)
     offsets(sets, S)
-    if 'nclt' in sets:
-        tilts(sets['nclt'], S)
-        nclt_detail(sets['nclt'], S)
-        nclt_timing(sets['nclt'], S)
+    nk = 'full_nclt' if 'full_nclt' in sets else 'nclt'
+    if nk in sets:
+        tilts(sets[nk], S)
+        nclt_detail(sets[nk], S)
+        nclt_timing(sets[nk], S)
+        nclt_pitch(sets[nk], S)
     smoothness(sets, S, rng)
     moves(sets, S)
+    per_drive(sets, S)
     witness(sets, S)
     mulran_control(sets, S)
     table_c(sets, S, rng)

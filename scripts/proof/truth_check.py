@@ -48,7 +48,8 @@ sys.path[:0] = [str(ROOT / 'scripts' / 'lidar_benchmarks'), str(ROOT / 'scripts'
 import truth_fix as TF  # noqa: E402  (grid search, occupancy grid, rotation helpers of the MulRan correction)
 
 OUT = Path('/media/leonard/T9/ellipse-recog/truth_check_20261229')
-CACHE = OUT / 'cache'
+CACHE = Path(os.environ.get('TRUTH_CACHE', '/home/leonard/git/ellipse-recog/data/work/truth_full/cache'))
+# scan cache on the main disk (2026-12-30); the T9 is needed by other runs
 ROWS = MAIN / 'data' / 'work' / 'demos' / 'paper_tables' / 'rows'
 FROWS = MAIN / 'data' / 'work' / 'demos' / 'final_f' / 'rows'
 FRAMES = MAIN / 'data' / 'work' / 'demos' / 'fp_audit' / 'frames.pkl'
@@ -129,7 +130,7 @@ class MulranSrc:
 
 
 def source(setname):
-    if setname == 'nclt':
+    if setname == 'nclt' or setname.startswith('full_nclt_'):
         return NcltSrc()
     if setname.startswith('mulran_'):
         return MulranSrc(setname[7:])
@@ -221,6 +222,37 @@ def plan_rt(rng, loop):
         'outside_total': int((acc & ~ins).sum()), 'inside_total': int((acc & ins).sum()), 'queries': int(len(f))}
 
 
+def plan_nclt_full():
+    """Every own query of the six NCLT test sessions (2026-12-30): the full correction; answers of ours and of
+    BEVPlace++ only for the three-way fitness."""
+    import data as Dm
+    D = Dm.dataset('nclt')
+    o = _rows('nclt_ours_uf')
+    o = o[o['own']].reset_index(drop=True)
+    b = _rows('nclt_bevplace')
+    b = b[b['own']].set_index(['seq', 'frame'])
+    bo = b.loc[list(zip(o['seq'], o['frame']))].reset_index()
+    f3 = pd.read_parquet(FROWS / 'nclt_ours_uf3.parquet', columns=['own', 'seq', 'frame', 'lab3'])
+    f3 = f3[f3['own']].set_index(['seq', 'frame'])['lab3']
+    out = {}
+    for seq in D.TEST:
+        rec = []
+        for i in np.flatnonzero((o['seq'] == seq).to_numpy()):
+            r, rb = o.iloc[i], bo.iloc[i]
+            ins = bool(inside(r['te'], r['re']))
+            rec.append(dict(set=f'full_nclt_{seq}', seq=seq, frame=int(r['frame']), key=int(r['frame']),
+                            groups='none' if not r['acc'] else ('ours_in' if ins else 'ours_out'),
+                            Tq=D.poses(seq)[int(r['frame'])].ravel().tolist(),
+                            ours=P16(r['est']).ravel().tolist() if r['acc'] else None,
+                            ours_te=float(r['te']) if r['acc'] else np.nan, ours_re=float(r['re']) if r['acc'] else np.nan,
+                            ours_lab3=f3.get((seq, int(r['frame'])), 'none'),
+                            bev=P16(rb['est']).ravel().tolist() if rb['acc'] else None,
+                            bev_te=float(rb['te']) if rb['acc'] else np.nan,
+                            bev_re=float(rb['re']) if rb['acc'] else np.nan))
+        out[seq] = pd.DataFrame(rec)
+    return out
+
+
 def plan_mulran(rng, seq):
     """Control on MulRan: seeded sample of answers of ours (single scan, two tests), every label; for the fitness at
     our answer, which the corrected-truth files of truth_fix.py do not hold."""
@@ -258,6 +290,9 @@ def cmd_plan(a):
         for loop in RT_LOOPS:
             q, full, info[loop] = plan_rt(rng, loop)
             sets[loop], sets[f'full_{loop}'] = q, full
+    if a.only == 'nclt_full':
+        for seq, q in plan_nclt_full().items():
+            sets[f'full_nclt_{seq}'] = q
     if a.only in ('', 'mulran'):
         rng = np.random.default_rng(SEED + 1)
         for seq in TF.MAPS:
@@ -377,7 +412,7 @@ def cmd_run(a):
     z = np.load(OUT / 'plan' / f'{a.set}_map.npz')
     mk, mp, mk_all_xy = z['keys'], z['poses'], z['all_xy']
     src = source(a.set)
-    msess = NCLT_MAP if a.set == 'nclt' else src.mdrive
+    msess = NCLT_MAP if isinstance(src, NcltSrc) else src.mdrive
     q = q.sort_values(['seq', 'frame']).reset_index(drop=True)
     mine = np.array_split(np.arange(len(q)), a.nparts)[a.part]
     if a.limit:
@@ -445,11 +480,40 @@ def cmd_merge(a):
         print(d.name, len(m), m['status'].value_counts(dropna=False).to_dict())
 
 
+FIX = Path('/media/leonard/T9/ellipse-recog/truth_fix/truth')
+EXPORT_COLS = ['seq', 'frame', 'key', 'n_keys', 'status', 'grid_x', 'grid_y', 'grid_yaw', 'grid_score', 'grid_second',
+               'grid_at_truth', 'fit_truth', 'rmse_truth', 'a_fit', 'a_move', 'b_fit', 'b_move', 'ab_dt', 'ab_dr', 'fit',
+               'rmse', 'W', 'd_map']
+
+
+def cmd_export(a):
+    """Corrected truth files beside the MulRan ones (format of that folder's README): one per Road Trip loop
+    (rt_l0718, rt_l0806) and per NCLT test session (nclt_<session>), written only when every query is registered."""
+    for f in sorted((OUT / 'res').glob('full_*.parquet')):
+        d = pd.read_parquet(f)
+        if d['status'].isna().any():
+            print('skip (not complete)', f.name, int(d['status'].isna().sum()), 'queries left')
+            continue
+        cols = [c for c in EXPORT_COLS + ['direction'] if c in d]
+        e = d[cols].copy()
+        if f.stem.startswith('full_rt_'):
+            e = e.rename(columns={'key': 'stamp'})
+        else:
+            e = e.drop(columns=['key'])
+        for k, c in (('off_x', 'off_dx'), ('off_y', 'off_dy'), ('off_z', 'off_dz'), ('off_yaw', 'off_yaw'),
+                     ('off_rot', 'off_rot'), ('off_roll', 'off_roll'), ('off_pitch', 'off_pitch'),
+                     ('off_tilt', 'off_tilt')):
+            e[k] = d[c]
+        name = f.stem.replace('full_', '')
+        e.to_parquet(FIX / f'{name}.parquet')
+        print('wrote', FIX / f'{name}.parquet', len(e), 'ok', int((e['status'] == 'ok').sum()), flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     sp = ap.add_subparsers(dest='cmd', required=True)
     pl = sp.add_parser('plan')
-    pl.add_argument('--only', default='', choices=['', 'main', 'mulran'])
+    pl.add_argument('--only', default='', choices=['', 'main', 'mulran', 'nclt_full'])
     b = sp.add_parser('run')
     b.add_argument('set')
     b.add_argument('--part', type=int, default=0)
@@ -457,8 +521,9 @@ def main():
     b.add_argument('--limit', type=int, default=0)
     b.add_argument('--threads', type=int, default=2)
     sp.add_parser('merge')
+    sp.add_parser('export')
     a = ap.parse_args()
-    {'plan': cmd_plan, 'run': cmd_run, 'merge': cmd_merge}[a.cmd](a)
+    {'plan': cmd_plan, 'run': cmd_run, 'merge': cmd_merge, 'export': cmd_export}[a.cmd](a)
 
 
 if __name__ == '__main__':
