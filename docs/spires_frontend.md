@@ -3,11 +3,29 @@
 Branch `exp/spires-frontend`, from `exp/spires-final` (9a545490). The engine, the key, the vote, the count check
 and the decision are not changed. Only the Spires front-end, the builder of the TLS map and scripts are new.
 
-DRAFT: sections 1, 7, 8 and 9 are filled at the end of the night.
-
 ## 1. Result
 
-RESULT_TABLE
+True positives / false positives / wrong places, single view. Control answers are 0 in every row of ours.
+
+| split | queries | final design (before) | this study (`mb_g3o23sv`) | BEVPlace++ fine-tuned |
+|---|---|---|---|---|
+| tuning (choices made here) | 1,294 | 809 / 1 / 0 | **907 / 0 / 0** | not comparable (390 queries) |
+| validation | 928 | 551 / 0 / 0 | **681 / 0 / 0** | 601 / 41 / 5, 1 control answer |
+| Bodleian (scored once) | 333 | 154 / 0 / 0 | **177 / 0 / 0** | 260 / 7 / 0, 1 control answer |
+
+| part of validation | before | after |
+|---|---|---|
+| Christ Church (397) | 93 | 206 |
+| Keble College (342) | 312 | 313 |
+| Observatory Quarter (189) | 146 | 162 |
+| indoor (309) | 77 | 132 |
+| outdoor (619) | 474 | 549 |
+
+- Two changes give the gain: a denser viewpoint grid for the TLS map with a tighter merge rule, and the vertical
+  from the scene in place of the IMU.
+- The detectors are those of the final design. Landmarks without the top view (plane edges, 3D clusters) lost
+  clearly (4.5).
+- Indoors on tuning (28 of 321) and at Bodleian (4 of 42) the method stays weak.
 
 ## 2. Terms
 
@@ -28,7 +46,7 @@ RESULT_TABLE
 | CC, KC, OQ | Christ Church, Keble College, Observatory Quarter (the tuning and validation sites) |
 
 Data rules of the night: every choice was made on the tuning sequences of CC, KC and OQ. Validation was opened
-VAL_LOOKS. Bodleian was scored once with the final candidate. Blenheim and New College were not opened.
+twice (section 7). Bodleian was scored once with the final candidate. Blenheim and New College were not opened.
 
 ## 3. Final front-end
 
@@ -175,11 +193,29 @@ Validation: 928 queries of other sequences of CC, KC and OQ; 1,856 control runs.
 
 - R100: recall at a decision level that gives no answer on any negative (definition of `spires_final.md`).
 - The gain is at Christ Church (93 -> 206) and indoors (77 -> 132). Keble and OQ were near their limit before.
-- Validation was opened VAL_LOOKS_LONG
+- Validation was opened twice: once for the reference (check of the runner, result known before) and once for
+  `mb_g3o23sv`, after it was fixed on tuning. No other candidate was run on validation and nothing was changed after.
 
 ## 8. Bodleian Library 02 (scored once)
 
-BODLEIAN
+Bodleian Library 02 is the opened test site. Nothing was chosen on it. The final candidate was scored once
+(`scripts/spires/fe_chain.sh bod mb_g3o23sv`, 2026-12-29 23:25). Before that run only its inputs were made: the
+landmarks of the 333 queries, the 3 m viewpoint grid (1,591 viewpoints), the map (39,105 landmarks: 29,369 objects,
+9,736 corners) and the map statistics. Control runs: the Bodleian queries on the three development maps (999) and
+the tuning queries on the Bodleian map (1,294).
+
+| row | TP | FP | wrong place | control answers | TP indoor (of 42) | TP outdoor (of 291) | R100 |
+|---|---|---|---|---|---|---|---|
+| final design, single view (stored row) | 154 | 0 | 0 | 0 of 2,293 | 4 | 150 | 62.8 |
+| **`mb_g3o23sv`**, single view | **177** | 0 | 0 | 0 of 2,293 | 4 | 173 | 72.7 |
+| BEVPlace++ fine-tuned (stored row) | 260 | 7 | 0 | 1 of 2,293 | | | 42.0 |
+
+- Levels that the Bodleian map gives: s 38.97, g 16.6, F 4.61 (1,591 views).
+- The gain is +23 TP, all outdoors. BEVPlace++ fine-tuned still finds more places there (260), with 7 FP and 1
+  control answer.
+- R100 is 72.7 %: 242 of 333 queries have a right pose with a score above every negative. The decision at the
+  level 3 answers 177 of them.
+- The row with earlier views was not scored on Bodleian.
 
 ## 9. Regression of the car and forest results, run time
 
