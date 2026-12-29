@@ -250,7 +250,29 @@ Run time per query (processor, one thread, median; validation queries):
 
 ## 10. Proposals that need the user's decision
 
-PROPOSALS
+1. **Take the builder of the TLS map into the Spires domain values**: 3 m viewpoint grid, merge radius 0.3 m,
+   objects in at least 2 views, corners in at least 3. These are values of the Spires map builder
+   (`tls_e2e.MERGE_RADIUS`, `MIN_OBS`, the grid step), not of the engine. Effect: +95 TP on tuning.
+2. **Take the scene vertical as the levelling of the hand-held front-end** (`scene_gravity.py`). It removes the
+   IMU from the levelling and gives +3 to +14 TP. The gyroscope stays for the motion distortion.
+3. **Correct `spires_final.md` section 6.2**: the views are not too heavy at Christ Church. For negatives of the
+   same site they are too light at KC and OQ (4.6).
+4. **Map statistics at Observatory Quarter** (not changed, engine side): a view holds a third of the corners of a
+   real query there, and 28 % of the negatives lie above the 90 % value of the views (nominal 10 %). The level 3
+   still holds (highest negative score 1.98 on tuning, 1.56 on validation). A view generator that matches the
+   landmark count of real queries would repair the calibration. The first attempt (4.6) did not; it needs a
+   decision whether to follow it.
+5. **Indoors needs other landmarks, or a longer list of hypotheses.** For 230 to 250 of the 321 indoor tuning
+   queries the true place is not in the list of 50 hypotheses. The length of the list is an engine value and was
+   not changed. Its effect size was not measured. A run with a longer list on tuning would show if retrieval or
+   repeatability is the limit.
+6. **Decision level**: at Bodleian 242 queries have a right pose with a score above every negative, and the
+   decision answers 177. The level was not changed. The distance between the two numbers is the price of the
+   level 3 from the map's own views.
+7. **Open check**: the runner of the "planes" study differs from the lead's runner by 1 to 5 counts per row on the
+   same map (4.5). Find the cause before any number of `fe_planes_e2e.py` is used.
+8. **Not done**: the GPU form of the scene vertical; a rerun of `frontend_cuda` with the scene vertical; the
+   baselines on the same data in (stored rows were used).
 
 ## 11. Files
 
@@ -267,4 +289,4 @@ PROPOSALS
 | `scripts/spires/fe_views.py` | rendered views with a sensor model |
 | `scripts/spires/fe_repeat.py`, `fe_vsub_cache.py` | repeatability audit, cache of the virtual submaps |
 
-Caches: `/media/leonard/T9/ellipse-recog/spires_frontend/` (CACHE_GB).
+Caches: `/media/leonard/T9/ellipse-recog/spires_frontend/` (about 12 GB).
