@@ -11,6 +11,9 @@ and indoors the lowest point of a 6 m patch can be a lower floor; the two sides 
 - ``hybrid``: the grid ground where it exists and lies within ``tol`` of the plane, else the plane.
 - ``clip``: the grid ground built only from points above plane - ``tol`` (no lower floor, no ground seen through a
   window), then the hybrid rule.
+- ``asym`` / ``low15`` (``BANDED``): the grid ground built only from points above plane - lo; where it lies above
+  plane + hi (wall feet and far ground not seen) or does not exist, the plane. Keeps real level changes downward
+  (sunken lawns) up to lo; asym: lo 1.5, hi 0.3; low15: lo 1.5, no upper rule (grid without the points far below).
 
 Detection with a model: the height above ground of every point (bands of the corners, ground removal of the objects)
 comes from the model; corner z = model ground + middle of the band; object z = centroid, or ``canon`` = model ground
@@ -27,6 +30,7 @@ from .topview_corners import TOPVIEW_DEFAULTS, ground_at, ground_grid, ideal_cor
 
 FLOOR = dict(r_min=1.0, r_max=8.0, below=1.0, above=0.7, cell=0.5, inlier=0.08, max_tilt=15.0, iters=200,
              min_cells=8)
+BANDED = {'asym': (1.5, 0.3), 'low15': (1.5, np.inf)}
 TOL = 0.5           # m: hybrid / clip: grid ground accepted within this distance of the plane
 OBJ_Z = 1.0         # m above the model ground: canonical object height (same on both sides; any constant)
 OBJ_BAND = (0.3, 2.0)   # m above the model ground: part of the cluster whose mean z is the object z ('band')
@@ -89,8 +93,9 @@ class Ground:
         self.g = self.go = None
         if model in ('grid', 'hybrid'):
             self.g, self.go = ground_grid(p, cell)
-        elif model == 'clip':
-            k = p[:, 2] > plane_at(plane, p[:, :2]) - tol
+        elif model == 'clip' or model in BANDED:
+            lo = BANDED[model][0] if model in BANDED else tol
+            k = p[:, 2] > plane_at(plane, p[:, :2]) - lo
             self.g, self.go = ground_grid(p[k] if k.sum() >= 10 else p, cell)
         elif model != 'plane':
             raise ValueError(model)
@@ -102,6 +107,10 @@ class Ground:
         if self.model == 'grid':
             return g
         pz = plane_at(self.plane, xy)
+        if self.model in BANDED:
+            lo, hi = BANDED[self.model]
+            ok = np.isfinite(g) & (g - pz < hi) & (g - pz > -lo)
+            return np.where(ok, g, pz)
         ok = np.isfinite(g) & (np.abs(g - pz) < self.tol)
         return np.where(ok, g, pz)
 

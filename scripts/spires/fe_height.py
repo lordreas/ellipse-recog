@@ -72,6 +72,44 @@ def run_all(pl: np.ndarray, sensor_h: float) -> dict:
     return out
 
 
+EXTRA = ('asym', 'low15')
+
+
+def run_extra(pl: np.ndarray, sensor_h: float) -> dict:
+    """Second pass: the banded ground models (objects centroid and canon, corners)."""
+    out = {}
+    plane, _ = FF.fit_floor(pl, sensor_h)
+    for det in EXTRA:
+        t0 = time.perf_counter()
+        o, sal, size, _ = FF.objects(pl, det, plane, ('centroid', 'canon'))
+        out[f't_o_{det}'] = np.float64(time.perf_counter() - t0)
+        for zm, x in o.items():
+            out[f'o_{det}_{zm}'] = x
+        out[f'o_{det}_s'], out[f'o_{det}_sz'] = sal, size
+        t0 = time.perf_counter()
+        x, s, k, _ = FF.topview(pl, det, plane)
+        out[f't_c_{det}'] = np.float64(time.perf_counter() - t0)
+        out[f'c_{det}'], out[f'c_{det}_s'], out[f'c_{det}_k'] = x, s, k
+    return out
+
+
+class Both(dict):
+    """Keys of the first and the second pass of one cloud."""
+    def __init__(self, f1, f2):
+        super().__init__(np.load(f1))
+        if f2.exists():
+            self.update(np.load(f2))
+        self.files = list(self.keys())
+
+
+def load_q(uid):
+    return Both(qpath(uid), OUT / 'lm2' / f'{uid}.npz')
+
+
+def load_v(site, i):
+    return Both(vpath(site, i), OUT / 'vlm2' / site / f'{i:05d}.npz')
+
+
 def qpath(uid):
     return OUT / 'lm' / f'{uid}.npz'
 
@@ -80,13 +118,21 @@ def vpath(site, i):
     return OUT / 'vlm' / site / f'{i:05d}.npz'
 
 
+PASS = 1
+
+
 def _job_query(row):
-    f = qpath(row['uid'])
+    f = qpath(row['uid']) if PASS == 1 else OUT / 'lm2' / f"{row['uid']}.npz"
     if f.exists():
         return 0
     t0 = time.perf_counter()
     p, R = B.load_cloud(row, 'sub')
     t_load = time.perf_counter() - t0
+    if PASS == 2:
+        out = run_extra(p @ R.T, H_QUERY)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        np.savez(f, **out)
+        return 1
     out = run_all(p @ R.T, H_QUERY)
     out['R'], out['t_load'], out['n_points'] = R, np.float64(t_load), np.int64(len(p))
     f.parent.mkdir(parents=True, exist_ok=True)
@@ -98,10 +144,10 @@ def _job_query(row):
 
 def _job_view(job):
     site, i = job
-    f = vpath(site, i)
+    f = vpath(site, i) if PASS == 1 else OUT / 'vlm2' / site / f'{i:05d}.npz'
     if f.exists():
         return 0
-    out = run_all(VC.vsub(site, i), H_VIEW)
+    out = (run_all if PASS == 1 else run_extra)(VC.vsub(site, i), H_VIEW)
     f.parent.mkdir(parents=True, exist_ok=True)
     tmp = f.with_name(f'{f.stem}.{os.getpid()}.tmp.npz')
     np.savez(tmp, **out)
@@ -116,6 +162,8 @@ def tuning_queries():
 
 def cmd_extract(a):
     import multiprocessing as mp
+    global PASS
+    PASS = a.pass_
     if a.side == 'query':
         Q = tuning_queries()
         if a.limit:
@@ -155,7 +203,7 @@ def raw_views(site, keys, maprange: float = 0.0):
     E_ = VC.eyes(site)
     acc = {k: ([], [], [], []) for k in keys}
     for i, e in enumerate(E_):
-        z = np.load(vpath(site, i))
+        z = load_v(site, i)
         for k in keys:
             x = z[k]
             s_, sz = _score(k, z)
@@ -178,7 +226,10 @@ def merged(raw, radius, minobs):
 def cmd_repeat(a):
     import fe_repeat
     Q = tuning_queries()
-    z0 = np.load(vpath(B.CC, 0))
+    if a.upper:                          # ORACLE: Christ Church queries on the upper floor (true z above 5.3 m)
+        T = B.truth()
+        Q = Q[(Q.site == B.CC) & np.array([T[u][2, 3] > 5.3 for u in Q.uid])].reset_index(drop=True)
+    z0 = load_v(B.CC, 0)
     ok, ck = variant_keys(z0)
     keys = [k for k in ok + ck if not a.keys or k in a.keys.split(',')]
     maps = {}
@@ -190,7 +241,7 @@ def cmd_repeat(a):
 
     def load(uid):
         if uid not in cache:
-            cache[uid] = dict(np.load(qpath(uid)))
+            cache[uid] = load_q(uid)
         return cache[uid]
     rows = []
     for k in keys:
@@ -202,16 +253,16 @@ def cmd_repeat(a):
             x = z[k] @ z['R']                 # levelled -> scan frame
             return x, np.full(len(x), tag)
         d = fe_repeat.bench(lm_fn, mp_, queries=Q)
-        t = fe_repeat.table(d, by=('env',))
+        t = fe_repeat.table(d, by=('site', 'env') if a.bysite else ('env',))
         t.insert(0, 'variant', k)
         t['map'] = sum(len(maps[s][k]) for s in SITES)
         rows.append(t)
         print(t.to_string(index=False, header=len(rows) == 1), flush=True)
     res = pd.concat(rows)
-    tag = f'm{a.merge:g}_o{a.minobs}' + (f'_r{a.maprange:g}' if a.maprange else '')
+    tag = f'm{a.merge:g}_o{a.minobs}' + (f'_r{a.maprange:g}' if a.maprange else '') + ('_site' if a.bysite else '') + ('_upper' if a.upper else '')
     res.to_csv(OUT / f'repeat_{tag}.csv', index=False)
     pd.set_option('display.width', 250)
-    cols = ['variant', 'env', 'per_query', 'f3@0.3', 'c3@0.3', 'ratio3@0.3', 'f2@0.3', 'c2@0.3', 'f3@1', 'f2@1', 'map']
+    cols = ['variant'] + (['site'] if a.bysite else []) + ['env', 'per_query', 'f3@0.3', 'c3@0.3', 'ratio3@0.3', 'f2@0.3', 'c2@0.3', 'f3@1', 'f2@1', 'map']
     print(res[cols].to_string(index=False))
 
 
@@ -308,6 +359,9 @@ def main():
     ap.add_argument('--minobs', type=int, default=2)
     ap.add_argument('--keys', default='')
     ap.add_argument('--maprange', type=float, default=0.0)
+    ap.add_argument('--bysite', action='store_true')
+    ap.add_argument('--upper', action='store_true')
+    ap.add_argument('--pass', dest='pass_', type=int, default=1)
     a = ap.parse_args()
     {'extract': cmd_extract, 'repeat': cmd_repeat, 'diag': cmd_diag}[a.cmd](a)
 

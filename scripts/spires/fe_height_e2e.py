@@ -56,7 +56,7 @@ def setup(var: str):
 def lm_raw(ko, kc, uid):
     """Query landmarks of the variant in the scan frame: xyz, |score|, size, tag (cap CAP: weakest corners out)."""
     if uid not in _cache:
-        _cache[uid] = dict(np.load(H.qpath(uid)))
+        _cache[uid] = H.load_q(uid)
     z = _cache[uid]
     R = z['R']
     xo, xc = z[ko] @ R, z[kc] @ R
