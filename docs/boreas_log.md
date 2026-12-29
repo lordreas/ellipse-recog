@@ -2978,6 +2978,22 @@ Forests unchanged. Every stored baseline row has 4-765 wrong-place answers over 
   loop closure (map = earlier part of the same drive); now only on MulRan across sessions and Sejong. Baselines gain
   TP (BEVPlace++ 47,207 -> 47,740); totals equal classes_and_scoring.md section 5. Rows of ours unchanged.
 
+## 2026-12-29 — truth check by scan registration, NCLT and Road Trip summer loops; no engine change
+
+Branch `exp/truth-check` (from `devel` a638cd42); documents and scripts only, `src/` and `tuplehash` not touched; no
+method run, no stored row changed. Report: [proof/truth_check_nclt_rt.md](proof/truth_check_nclt_rt.md).
+
+- Procedure of [proof/truth_corrected.md](proof/truth_corrected.md) (two starts from the stored truth, three-stage
+  GICP, same quality test); changed: ground rule of the grid search (0.7 m above the ground of the scan), fitness and
+  inlier RMSE also at our answer and at BEVPlace++'s; seeded samples. MulRan control: same corrected truth to 0.000 m.
+- NCLT (1,521 queries, 84.2% corrected): the stored rotation is off, not our pose; 233 of the 268 answers of ours
+  outside tolerance are inside tolerance of the registered pose (with F 223 of 250). Drive 2012-11-16: yaw offset
+  follows the turn rate, a time offset of 0.31 s between scan and stored pose.
+- Road Trip loops 2025-07-18 and 2025-08-06 (900 queries each, 99.3% corrected): truth off by about 2 m in height and
+  1 m horizontally on stretches of single drives (on 4 stretches the map drive); all 1,196 corrected sampled answers
+  outside tolerance move inside. Full correction (20,747 queries, about 31 CPU-hours) stopped after 2,150 queries;
+  no corrected truth files written.
+
 ## 2026-12-30 — side tables recounted with the final decision; no run
 
 [proof/fc_recount.md](proof/fc_recount.md), `scripts/proof/fc_recount.py`. Stored rows only (review of the paper
