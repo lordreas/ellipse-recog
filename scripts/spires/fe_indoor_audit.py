@@ -503,7 +503,7 @@ def cmd_check(a):
     inl = [int(r.ec_pick in set(np.asarray(r.group_count).astype(int).tolist())) for r in f.itertuples()
            if r.T is not None]
     print(f'(c) approximate engine count at the stored pick found among the stored group counts: {sum(inl)} of {len(inl)}')
-    ok = f[f.rank != 0]
+    ok = f
     for env, g in ok.groupby('env'):
         mine = (g['rank'] > 0) & (g['rank'] <= 50)
         print(f'(b) {env}: stored in50 {int(g.in50.sum())}, replay rank<=50 {int(mine.sum())}, both '
