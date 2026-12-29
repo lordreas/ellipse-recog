@@ -53,6 +53,11 @@ CANDS = {
     'm03o2': dict(REF, merge=0.3),                      # map builder only: merge radius 0.3 m
     'm03o1': dict(REF, merge=0.3, min_obs=1),
     'm06o1': dict(REF, min_obs=1),
+    # agent mapb: denser TLS viewpoints (stored raw detections of the 3 m and 2.5 m grids)
+    'mb_g3o2': dict(REF, merge=0.3, tlsvar='v3sub'),            # recommended
+    'mb_g3m02o2': dict(REF, merge=0.2, tlsvar='v3sub'),
+    'mb_g25o2': dict(REF, merge=0.3, tlsvar='v2.5sub'),
+    'mb_g25m02o2': dict(REF, merge=0.2, tlsvar='v2.5sub'),
 }
 
 
