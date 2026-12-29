@@ -1,0 +1,203 @@
+"""Front-end study on Oxford Spires (docs/spires_frontend.md): one runner for every candidate front-end and map
+builder, on the unchanged engine and decision of the final design (scripts/spires/final_spires.py, whose functions
+are called with their folders and loaders redirected; final_spires_eval.py scores).
+
+A candidate (CANDS below, or a JSON file <root>/<name>/cand.json) names
+  q      query landmarks: one entry per tag, either a stored detector name of the bench ('objects', 'topview@r03')
+         or a folder with <uid>.npz (xyz in the scan frame, score, size)
+  tls    raw detections on the virtual submaps of the TLS viewpoints: per tag a stored detector name or a file
+         pattern with {site} (npz: xyz in the site frame, score, size, view)
+  merge, min_obs   map builder (stored maps: 0.6 m, 2 views)
+  level  'imu' (stored IMU rotation) or an npz file uid -> up vector in the scan frame
+  views  'copy' (final design: map landmarks seen by each viewpoint) or a folder with <site>_sub_single.npz
+         statistics files made elsewhere (scripts/spires/fe_views.py)
+
+  build | mapstep | queries --split tune|val | eval --split tune|val | repeat     (in this order; GPU: mapstep, queries)
+
+Outputs under /media/leonard/T9/ellipse-recog/spires_frontend/run/<name>/. Bodleian Library is not handled here.
+The ground truth is read by eval and repeat only.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+os.environ.setdefault('WORK_ROOT', '/home/leonard/git/ellipse-recog/data/work')
+os.environ.setdefault('OMP_NUM_THREADS', '2')
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import final_spires as FS  # noqa: E402
+import final_spires_eval as EV  # noqa: E402
+
+B, E = FS.B, FS.E
+ROOT = Path('/media/leonard/T9/ellipse-recog/spires_frontend/run')
+DEV = (B.CC, B.KC, B.OQ)
+REF = dict(q=['objects', 'topview@r03'], tls=['objects', 'topview@r03'], merge=0.6, min_obs=2, level='imu',
+           views='copy')
+CANDS = {
+    'ref': dict(REF),                                   # front-end C and the stored map builder (check of the runner)
+    'm03o2': dict(REF, merge=0.3),                      # map builder only: merge radius 0.3 m
+    'm03o1': dict(REF, merge=0.3, min_obs=1),
+    'm06o1': dict(REF, min_obs=1),
+}
+
+
+def cand(name: str) -> dict:
+    f = ROOT / name / 'cand.json'
+    c = json.loads(f.read_text()) if f.exists() else CANDS[name]
+    return dict(REF, **c)
+
+
+def setup(name: str) -> dict:
+    """Redirect the folders and loaders of final_spires to the candidate."""
+    c = cand(name)
+    sf = ROOT / name
+    FS.SF, FS.MAPS, FS.RES, FS.STATS = sf, sf / 'w' / 'maps', sf / 'runs', sf / 'stats'
+    FS.SPEC = name
+    EV.OUT = sf / 'tables'
+    ups = dict(np.load(c['level'])) if c['level'] != 'imu' else None
+
+    def lm_raw(cloud, uid, cap_corners=None):
+        xs, ss, zs, tg = [], [], [], []
+        for tag, src in enumerate(c['q']):
+            z = np.load(Path(src) / f'{uid}.npz') if '/' in src else B.load_lm(src, cloud, uid)
+            x, s_, sz = np.asarray(z['xyz'], np.float64).reshape(-1, 3), np.abs(z['score']), np.asarray(z['size'])
+            if tag == 1 and cap_corners is not None and len(x) > cap_corners:
+                k = np.sort(np.argsort(-s_, kind='stable')[:cap_corners])
+                x, s_, sz = x[k], s_[k], sz[k]
+            xs.append(x), ss.append(s_), zs.append(sz), tg.append(np.full(len(x), tag, np.int8))
+        return np.concatenate(xs), np.concatenate(ss).astype(np.float32), np.concatenate(zs).astype(np.float32), \
+            np.concatenate(tg)
+
+    def up_rotation(uid):
+        return B.level_rotation(np.asarray(ups[uid], float)) if ups is not None else \
+            B.level_rotation(np.load(B.OUT / 'chain' / f'{uid}.npz')['up'])
+
+    FS.lm_raw, FS.up_rotation = lm_raw, up_rotation
+    return c
+
+
+def tls_raw(c: dict, site: str):
+    import cand_cover as CC
+    out = []
+    for tag, src in enumerate(c['tls']):
+        z = np.load(src.format(site=site)) if '/' in src else CC.tls_map(src, site, 'v5sub')
+        out.append(((np.asarray(z['xyz'], np.float64), np.abs(z['score']).astype(np.float32),
+                     np.asarray(z['size'], np.float32), np.asarray(z['view'], np.int64)), tag))
+    return out
+
+
+def cmd_build(name, c, a):
+    import fe_vsub_cache as FV
+    keep = (E.MERGE_RADIUS, E.MIN_OBS)
+    E.MERGE_RADIUS, E.MIN_OBS = float(c['merge']), int(c['min_obs'])
+    try:
+        for site in DEV:
+            wd = FS.map_dir(site, 'sub')
+            if (wd / 'landmarks.npz').exists():
+                continue
+            t0 = time.perf_counter()
+            eyes = FV.eyes(site)
+            poses = np.tile(np.eye(4), (len(eyes), 1, 1))
+            poses[:, :3, 3] = eyes
+            lm = E._landmark_map(E._merged(tls_raw(c, site), len(eyes)), poses, name)
+            wd.mkdir(parents=True, exist_ok=True)
+            lm.save(wd / 'landmarks.npz')
+            (wd / '.built').write_text(json.dumps(dict(cand=name, site=site, landmarks=len(lm), views=len(eyes),
+                                                       merge=c['merge'], min_obs=c['min_obs'],
+                                                       s=time.perf_counter() - t0)))
+            z = np.load(wd / 'landmarks.npz')
+            print(f"{name} {site}: {len(z['xyz'])} landmarks (tag 0: {(z['tag'] == 0).sum()}, tag 1: "
+                  f"{(z['tag'] == 1).sum()}), {len(eyes)} views", flush=True)
+    finally:
+        E.MERGE_RADIUS, E.MIN_OBS = keep
+
+
+def cmd_mapstep(name, c, a):
+    if c['views'] != 'copy':
+        print('views come from', c['views'])
+        return
+    keep = (FS.DEV, FS.BL)
+    try:
+        for site in DEV:                       # one development site at a time; Bodleian is not touched
+            FS.DEV, FS.BL = (), site
+            FS.cmd_mapstep(argparse.Namespace(cloud='sub', acc=False))
+    finally:
+        FS.DEV, FS.BL = keep
+
+
+def cmd_queries(name, c, a):
+    if a.split not in ('tune', 'val'):
+        raise ValueError(a.split)
+    FS.cmd_queries(argparse.Namespace(split=a.split, cloud='sub', acc=False, limit=a.limit))
+
+
+def cmd_eval(name, c, a):
+    if c['views'] != 'copy':
+        FS.STATS = Path(c['views'])
+    if a.stats:
+        FS.STATS = Path(a.stats)
+    d = EV.load(a.split, 'sub', 'single')
+    L = [f'# {name}: {a.split}, single view (statistics: {FS.STATS})', '', EV.HDR] + EV.ours_table(d, name)
+    own = d[d['own']]
+    for env in ('indoor', 'outdoor'):
+        o = own[own['env'] == env]
+        k = EV.counts(o, 'ans', None)
+        L.append(f"- {env}: {k['queries']} queries, TP {k['tp']}, FP {k['fp']}, wrong place {k['wrong']}")
+    L += ['', '| map | views | level of s | level of g | level of F | views passing all three |', '|---|---|---|---|---|---|']
+    for site in DEV:
+        x = EV.mapstat(site, 'sub', 'single').summary()
+        L.append(f"| {x['map']} | {x['views']} | {x['level_s']} | {x['level_g']} | {x['level_F']} | "
+                 f"{x['views_all_three']} |")
+    L += [''] + EV.calibration({(a.split, 'sub', 'single'): d}) + ['', '- ' + EV.refusing_tests(d), '']
+    w = 1e3 * d['t_wall']
+    L.append(f"- engine and count check per query: median {w.median():.2f} ms, p95 {w.quantile(0.95):.2f} ms; "
+             f"landmarks per query median {d.n.median():.0f} (objects {d.n_obj.median():.0f}, corners "
+             f"{d.n_cor.median():.0f})")
+    if not a.short:
+        L += [''] + EV.diagnosis(d, f'{name} {a.split}')
+    txt = '\n'.join(L)
+    EV.OUT.mkdir(parents=True, exist_ok=True)
+    (EV.OUT / f'{a.split}{"_" + Path(a.stats).name if a.stats else ""}.md').write_text(txt)
+    print(txt)
+
+
+def cmd_repeat(name, c, a):
+    import fe_repeat as FR
+    maps = {}
+    for site in DEV:
+        z = np.load(FS.map_dir(site, 'sub') / 'landmarks.npz')
+        maps[site] = (z['xyz'], z['tag'])
+
+    def lm_fn(uid):
+        x, _, _, tg = FS.lm_raw('sub', uid)
+        return x, tg
+    d = FR.bench(lm_fn, maps)
+    pd.set_option('display.width', 250)
+    print(FR.table(d).to_string(index=False))
+    print(FR.table(d, by=('tag', 'site', 'env')).to_string(index=False))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('cmd', choices=['build', 'mapstep', 'queries', 'eval', 'repeat'])
+    ap.add_argument('--cand', required=True)
+    ap.add_argument('--split', default='tune', choices=['tune', 'val'])
+    ap.add_argument('--limit', type=int, default=0)
+    ap.add_argument('--stats', default='')
+    ap.add_argument('--short', action='store_true')
+    a = ap.parse_args()
+    c = setup(a.cand)
+    {'build': cmd_build, 'mapstep': cmd_mapstep, 'queries': cmd_queries, 'eval': cmd_eval,
+     'repeat': cmd_repeat}[a.cmd](a.cand, c, a)
+
+
+if __name__ == '__main__':
+    main()
