@@ -55,6 +55,9 @@ CANDS = {
     'm06o1': dict(REF, min_obs=1),
     # agent mapb: denser TLS viewpoints (stored raw detections of the 3 m and 2.5 m grids)
     'mb_g3o23': dict(REF, merge=0.3, min_obs=[2, 3], tlsvar='v3sub'),   # recommended: corners seen in >= 3 views
+    'mb_g3o23sv': dict(REF, merge=0.3, min_obs=[2, 3], tlsvar='v3sub',          # the same, scene-vertical queries
+                       q=[str(ROOT / '_in/grav_scene2/objects'), str(ROOT / '_in/grav_scene2/topview')],
+                       level=str(ROOT / '_in/ups_scene2.npz')),
     'mb_g3o2': dict(REF, merge=0.3, tlsvar='v3sub'),
     'mb_g3m02o2': dict(REF, merge=0.2, tlsvar='v3sub'),
     'mb_g25o2': dict(REF, merge=0.3, tlsvar='v2.5sub'),
