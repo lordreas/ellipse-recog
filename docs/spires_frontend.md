@@ -282,9 +282,17 @@ Run time per query (processor, one thread, median; validation queries):
    level 3 from the map's own views.
 7. **Open check**: the runner of the "planes" study differs from the lead's runner by 1 to 5 counts per row on the
    same map (4.5). Find the cause before any number of `fe_planes_e2e.py` is used.
-8. **Not done**: the row with earlier views for the final candidate (ACC_NOTE); the GPU form of the scene
+8. **Not done**: the row with earlier views for the final candidate (item 9); the GPU form of the scene
    vertical; a rerun of `frontend_cuda` with the scene vertical; the baselines on the same data in (stored rows
    were used).
+9. **Row with earlier views for the final candidate: prepared, not run.** `fe_run.py --acc` exists. With `ref` it
+   reproduces the stored row on tuning (862 / 2 / 0, 1 control answer; map statistics bit-identical). The
+   accumulated map statistics of `mb_g3o23sv` are built. 2,411 of 4,587 landmark files of the earlier tuning
+   views exist. Remaining, tuning first:
+   `fe_final_inputs.py query --split tune --views --workers 4` (about 9 minutes), then
+   `fe_chain.sh tune+acc mb_g3o23sv`. Decision needed: the virtual walk for the accumulated map views takes the
+   node step from the viewpoint grid. On the 3 m grid the unchanged rule gives one earlier view every 9 m (10 m
+   in the final design), up to 60 m. Validation and Bodleian were not touched for this row.
 
 ## 11. Files
 
@@ -293,10 +301,11 @@ Run time per query (processor, one thread, median; validation queries):
 | `src/ellipse_recog/landmarks/scene_gravity.py` | vertical from the planes of a submap (no IMU) |
 | `src/ellipse_recog/landmarks/floor_frame.py` | floor plane, ground models, height variants of front-end C (study) |
 | `src/ellipse_recog/landmarks/plane_edges.py` | plane-pair edges and 3D clusters (negative result, record) |
-| `scripts/spires/fe_run.py`, `fe_chain.sh` | candidate runner: map build, map-only step, queries, evaluation |
+| `scripts/spires/fe_run.py`, `fe_chain.sh` | candidate runner: map build, map-only step, queries, evaluation (`fe_chain.sh tune\|val\|bod <candidate>`) |
 | `scripts/spires/fe_mapb.py` | builder of the TLS map: viewpoint grids, rendering, merge rules |
 | `scripts/spires/fe_gravity.py`, `fe_gravity_nogyro.py` | vertical study |
-| `scripts/spires/fe_height.py`, `fe_height_e2e.py` | height study |
+| `scripts/spires/fe_height.py`, `fe_height_e2e.py`, `fe_height_sv.py` | height study |
+| `scripts/spires/fe_final_inputs.py` | inputs of the final scoring: scene-vertical landmarks of validation and Bodleian queries, 3 m grid of Bodleian |
 | `scripts/spires/fe_planes*.py` | plane and cluster study |
 | `scripts/spires/fe_views.py` | rendered views with a sensor model |
 | `scripts/spires/fe_repeat.py`, `fe_vsub_cache.py` | repeatability audit, cache of the virtual submaps |
