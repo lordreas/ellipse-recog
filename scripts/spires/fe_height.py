@@ -73,6 +73,7 @@ def run_all(pl: np.ndarray, sensor_h: float) -> dict:
 
 
 EXTRA = ('asym', 'low15')
+CEIL_MIN = 0.2
 
 
 def run_extra(pl: np.ndarray, sensor_h: float) -> dict:
@@ -97,9 +98,20 @@ class Both(dict):
     """Keys of the first and the second pass of one cloud."""
     def __init__(self, f1, f2):
         super().__init__(np.load(f1))
-        if f2.exists():
-            self.update(np.load(f2))
+        for f in (f2, Path(str(f2).replace('lm2', 'lm3'))):
+            if f.exists():
+                self.update(np.load(f))
+        self._auto()
         self.files = list(self.keys())
+
+    def _auto(self):
+        """'auto' variants: the plane model under a roof (ceiling share >= CEIL_MIN), else the banded model asym."""
+        if 'ceil' not in self or 'c_asym' not in self:
+            return
+        src = 'plane' if float(self['ceil']) >= CEIL_MIN else 'asym'
+        for t, sfx in (('c', ('', '_s', '_k')), ('o', ('_centroid', '_s', '_sz'))):
+            for x in sfx:
+                self[f'{t}_auto{x}'] = self[f'{t}_{src}{x}']
 
 
 def load_q(uid):
@@ -122,12 +134,16 @@ PASS = 1
 
 
 def _job_query(row):
-    f = qpath(row['uid']) if PASS == 1 else OUT / 'lm2' / f"{row['uid']}.npz"
+    f = qpath(row['uid']) if PASS == 1 else OUT / f'lm{PASS}' / f"{row['uid']}.npz"
     if f.exists():
         return 0
     t0 = time.perf_counter()
     p, R = B.load_cloud(row, 'sub')
     t_load = time.perf_counter() - t0
+    if PASS == 3:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        np.savez(f, ceil=np.float64(FF.ceiling_share(p @ R.T)))
+        return 1
     if PASS == 2:
         out = run_extra(p @ R.T, H_QUERY)
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -144,9 +160,13 @@ def _job_query(row):
 
 def _job_view(job):
     site, i = job
-    f = vpath(site, i) if PASS == 1 else OUT / 'vlm2' / site / f'{i:05d}.npz'
+    f = vpath(site, i) if PASS == 1 else OUT / f'vlm{PASS}' / site / f'{i:05d}.npz'
     if f.exists():
         return 0
+    if PASS == 3:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        np.savez(f, ceil=np.float64(FF.ceiling_share(VC.vsub(site, i))))
+        return 1
     out = (run_all if PASS == 1 else run_extra)(VC.vsub(site, i), H_VIEW)
     f.parent.mkdir(parents=True, exist_ok=True)
     tmp = f.with_name(f'{f.stem}.{os.getpid()}.tmp.npz')

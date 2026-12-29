@@ -208,3 +208,21 @@ def objects(p: np.ndarray, model: str, plane, zmodes=('centroid',), P: dict | No
         else:
             raise ValueError(zm)
     return out, np.asarray(sal), np.asarray(size), {m: Gm(xyz[:, :2]) + OBJ_Z for m, Gm in GX.items()}
+
+
+CEIL = dict(r_max=6.0, z_lo=1.0, z_hi=12.0, cell=0.5)
+
+
+def ceiling_share(p: np.ndarray, **kw) -> float:
+    """Share of the 0.5 m cells of the disk of r_max around the sensor that hold a point between z_lo and z_hi above
+    the sensor (a roof over the sensor: indoors, arcades). Levelled cloud, sensor at the origin."""
+    C = {**CEIL, **kw}
+    r = np.hypot(p[:, 0], p[:, 1])
+    q = p[(r <= C['r_max']) & (p[:, 2] > C['z_lo']) & (p[:, 2] < C['z_hi'])]
+    n = int(np.ceil(C['r_max'] / C['cell']))
+    ij = np.floor(q[:, :2] / C['cell']).astype(np.int64) + n
+    occ = np.zeros((2 * n, 2 * n), bool)
+    occ[ij[:, 0], ij[:, 1]] = True
+    c = (np.arange(2 * n) - n + 0.5) * C['cell']
+    disk = np.hypot(*np.meshgrid(c, c, indexing='ij')) <= C['r_max']
+    return float(occ[disk].mean())
