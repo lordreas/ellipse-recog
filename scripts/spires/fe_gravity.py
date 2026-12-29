@@ -44,7 +44,7 @@ from ellipse_recog.landmarks import scene_gravity as SG  # noqa: E402
 
 OUT = Path('/media/leonard/T9/ellipse-recog/spires_frontend/gravity')
 DETS = ('objects', 'topview@r03')
-VARIANTS = ('imu', 'oracle', 'scene', 'hybrid')
+VARIANTS = ('imu', 'oracle', 'scene', 'hybrid', 'scene2')
 SF = Path('/media/leonard/T9/ellipse-recog/spires_final')
 
 
@@ -93,6 +93,42 @@ def _ups_job(r):
     return 'ok'
 
 
+def _scene2_job(r):
+    """scene2: estimate_up_multi with select='prefer_z' (the first run 'scene' used select='max')."""
+    uid = r['uid']
+    f = OUT / 'ups2' / f'{uid}.npz'
+    if f.exists():
+        return 'cached'
+    p, _ = B.load_cloud(r, 'sub')
+    t0 = time.perf_counter()
+    u, q = SG.estimate_up_multi(p, select='prefer_z')
+    t1 = time.perf_counter()
+    R = B.level_rotation(u)
+    for det in DETS:
+        o = B.run_detector(det, p, R, side='mobile')
+        g = lm_path('scene2', uid).with_name(f'{uid}.{det}.npz')
+        g.parent.mkdir(parents=True, exist_ok=True)
+        np.savez(g, xyz=o['xyz'], score=o['score'], size=o['size'], R=R)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_name(f'{uid}.{os.getpid()}.tmp.npz')
+    np.savez(tmp, up_scene2=u, sig_scene2=q['sigma_deg'], t_scene2=t1 - t0)
+    tmp.replace(f)
+    return 'ok'
+
+
+def cmd_scene2(a):
+    from multiprocessing import Pool
+    rows = FR.tuning_queries().to_dict('records')
+    with Pool(a.workers) as pl:
+        for i, s in enumerate(pl.imap_unordered(_scene2_job, rows, chunksize=2)):
+            if i % 100 == 0:
+                print(f'{i}/{len(rows)} {s}', flush=True)
+    uids = [r['uid'] for r in rows]
+    z = [np.load(OUT / 'ups2' / f'{u}.npz') for u in uids]
+    np.savez(OUT / 'ups_scene2_tune.npz', uid=np.array(uids), **{k: np.stack([x[k] for x in z]) for k in z[0].files})
+    print('done', OUT / 'ups_scene2_tune.npz', flush=True)
+
+
 def cmd_ups(a):
     from multiprocessing import Pool
     Q = FR.tuning_queries()
@@ -133,6 +169,9 @@ def ups_table() -> pd.DataFrame:
 
 
 def up_of(variant: str) -> dict:
+    if variant == 'scene2':
+        z = np.load(OUT / 'ups_scene2_tune.npz')
+        return dict(zip(z['uid'].tolist(), z['up_scene2']))
     d = ups_table()
     return dict(zip(d.uid, d[f'up_{"true" if variant == "oracle" else variant}']))
 
@@ -276,7 +315,7 @@ def cmd_queries(a):
     FS = setup_fs(a.variant)
     ns = argparse.Namespace(split='tune', cloud='sub', acc=False, limit=a.limit)
     if not a.limit:
-        have = set(ups_table().uid) if a.variant != 'imu' else None
+        have = set(up_of(a.variant)) if a.variant != 'imu' else None
         if have is not None and len(have) < 1294:
             raise SystemExit(f'only {len(have)} queries have landmarks')
     FS.cmd_queries(ns)
@@ -312,7 +351,7 @@ def cmd_eval(a):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('cmd', choices=['ups', 'collect', 'tilt', 'repeat', 'queries', 'eval', 'nogyro'])
+    ap.add_argument('cmd', choices=['ups', 'collect', 'tilt', 'repeat', 'queries', 'eval', 'nogyro', 'scene2'])
     ap.add_argument('--variant', default='imu', choices=VARIANTS)
     ap.add_argument('--variants', default='imu,oracle,scene,hybrid')
     ap.add_argument('--limit', type=int, default=0)
@@ -325,7 +364,7 @@ def main():
         import fe_gravity_nogyro as NG
         return NG.run(a)
     {'ups': cmd_ups, 'collect': lambda a: collect(), 'tilt': cmd_tilt, 'repeat': cmd_repeat, 'queries': cmd_queries,
-     'eval': cmd_eval}[a.cmd](a)
+     'eval': cmd_eval, 'scene2': cmd_scene2}[a.cmd](a)
 
 
 if __name__ == '__main__':

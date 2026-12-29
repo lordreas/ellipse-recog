@@ -118,13 +118,17 @@ def estimate_up(p: np.ndarray, u0=(0.0, 0.0, 1.0), voxel: float = VOXEL, floor_w
 FLOOR_BAND = (-2.6, -0.8)   # m along u: the floor or ground under a hand-held sensor (held at 1.8-1.9 m)
 MAX_TILT_DEG = 55.0         # solutions further than this from the sensor z axis are dropped
 FLOOR_GAIN = 3.0            # weight of the floor-band support against the wall support
+FAR_DEG = 10.0              # prefer_z: a solution this far from the z-start solution is another basin
 STARTS_DEG = 40.0           # extra start values: the sensor z axis tilted by this toward +-x, +-y
 
 
 def estimate_up_multi(p: np.ndarray, voxel: float = VOXEL, starts_deg: float = STARTS_DEG, band=FLOOR_BAND,
-                      max_tilt_deg: float = MAX_TILT_DEG, floor_gain: float = FLOOR_GAIN, **kw):
+                      max_tilt_deg: float = MAX_TILT_DEG, floor_gain: float = FLOOR_GAIN, select: str = 'prefer_z',
+                      **kw):
     """Scene vertical with no prior: estimate_up from the sensor z axis and from four start values tilted by
-    starts_deg; of the distinct solutions the one with the largest support is kept, where support = weight of the
+    starts_deg. select='prefer_z' (default): the solution from the sensor z axis is kept unless a solution more than
+    FAR_DEG away has a larger support (the tilted starts only rescue large tilts; nearby local minima of the tilted
+    starts are ignored). select='max': of the distinct solutions the one with the largest support, where support = weight of the
     inlier walls (within 2 deg of vertical) + weight of the inlier horizontal voxels that lie in the floor band under
     the sensor (times floor_gain; a wall taken as floor has no floor under the sensor). Solutions more than
     max_tilt_deg from the sensor z axis are dropped. Guards against tilts near and beyond 45 deg."""
@@ -135,7 +139,7 @@ def estimate_up_multi(p: np.ndarray, voxel: float = VOXEL, starts_deg: float = S
     starts = [(0, 0, 1.0)] + [(np.sin(a) * dx, np.sin(a) * dy, np.cos(a)) for dx, dy in ((1, 0), (-1, 0), (0, 1),
                                                                                         (0, -1))]
     best, sols = None, []
-    for s0 in starts:
+    for i0, s0 in enumerate(starts):
         u, q = estimate_up(p, u0=s0, normals=nrm, **est)
         if not np.isfinite(q['sigma_deg']):
             continue
@@ -143,15 +147,22 @@ def estimate_up_multi(p: np.ndarray, voxel: float = VOXEL, starts_deg: float = S
             u = -u
         if u[2] < np.cos(np.radians(max_tilt_deg)):
             continue
-        if any(np.degrees(np.arccos(np.clip(u @ v, -1, 1))) < 1.0 for v, _, _ in sols):
+        if any(np.degrees(np.arccos(np.clip(u @ v[0], -1, 1))) < 1.0 for v in sols):
             continue
         d = np.abs(N @ u)
         a0 = np.sqrt(cnt)
         h = cen @ u
         sup = a0[d < np.sin(np.radians(2.0))].sum() + floor_gain * \
             a0[(d > np.cos(np.radians(2.0))) & (h > band[0]) & (h < band[1])].sum()
-        sols.append((u, q, sup))
+        sols.append((u, q, sup, i0))
     if not sols:
         return np.array([0, 0, 1.0]), dict(sigma_deg=np.inf, n_wall=0, n_floor=0, ok=False, n_sol=0)
-    u, q, sup = max(sols, key=lambda t: t[2])
-    return u, dict(q, n_sol=len(sols), support=float(sup))
+    z0 = [t for t in sols if t[3] == 0]
+    if select == 'max' or not z0:
+        u, q, sup, _ = max(sols, key=lambda t: t[2])
+    else:            # 'prefer_z': the solution from the sensor z axis, unless a far one (a different basin) has more
+        u, q, sup, _ = z0[0]
+        far = [t for t in sols if np.degrees(np.arccos(np.clip(t[0] @ u, -1, 1))) > FAR_DEG and t[2] > sup]
+        if far:
+            u, q, sup, _ = max(far, key=lambda t: t[2])
+    return u, dict(q, n_sol=len(sols), support=float(sup), sols=[(v[0], float(v[2]), v[3]) for v in sols])
