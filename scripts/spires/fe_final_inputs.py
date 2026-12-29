@@ -1,7 +1,7 @@
 """Front-end study on Oxford Spires: inputs of the final scoring of a scene-vertical candidate (mb_g3o23sv of
 fe_run.py) on the validation split and on Bodleian Library. Landmark extraction only: no engine, no ground truth.
 
-  query --split tune|val|bod [--out DIR] [--sample N --seed S] [--workers W]
+  query --split tune|val|bod [--views] [--out DIR] [--sample N --seed S] [--workers W]
         front-end C on the 1 s submap levelled by the scene vertical (the code of fe_gravity._scene2_job):
         estimate_up_multi(p, select='prefer_z') -> level_rotation -> run_detector('objects' | 'topview@r03').
         Writes DIR/{objects,topview}/<uid>.npz (xyz, score, size, R; existing files are kept) and the vertical with
@@ -44,6 +44,13 @@ def rows(split: str) -> list[dict]:
     return FS.queries(split).drop_duplicates('uid').to_dict('records')
 
 
+def view_rows(split: str) -> list[dict]:
+    """Earlier views of the accumulated query (final_spires.views_table) that are not queries of the split."""
+    q = set(FS.queries(split)['uid'])
+    V = FS.views_table(split).drop_duplicates('uid')
+    return V[~V['uid'].isin(q)].to_dict('records')
+
+
 def _job(r):
     """fe_gravity._scene2_job with other output folders."""
     from ellipse_recog.landmarks import scene_gravity as SG
@@ -84,7 +91,7 @@ def run(R: list[dict], out: Path, ups: Path, workers: int):
 
 
 def cmd_query(a):
-    R = rows(a.split)
+    R = view_rows(a.split) if a.views else rows(a.split)
     if a.sample:
         R = [R[i] for i in sorted(np.random.default_rng(a.seed).choice(len(R), a.sample, replace=False))]
     run(R, Path(a.out) if a.out else LM, Path(a.ups) if a.ups else UPS, a.workers)
@@ -163,6 +170,12 @@ def cmd_dry(a):
     ups = np.load(RUN_IN / 'ups_scene2_all.npz')
     have = set(ups.files)
     R = rows(a.split)
+    if a.views:                                   # earlier views need landmarks only (the query's vertical levels)
+        V = view_rows(a.split)
+        mv = [(r['uid'], fo) for r in V for fo, _ in DETS if not (LM / fo / f"{r['uid']}.npz").exists()]
+        print(f'{a.split} earlier views: {len(V)}, missing landmark files {len(mv)}')
+        if mv:
+            raise SystemExit(1)
     miss = [(r['uid'], fo) for r in R for fo, _ in DETS if not (LM / fo / f"{r['uid']}.npz").exists()]
     nu = [r['uid'] for r in R if r['uid'] not in have]
     print(f'{a.split}: {len(R)} queries, missing landmark files {len(miss)}, missing verticals {len(nu)}')
@@ -194,6 +207,7 @@ def main():
     ap.add_argument('--workers', type=int, default=5)
     ap.add_argument('--site', default='')
     ap.add_argument('--check', action='store_true')
+    ap.add_argument('--views', action='store_true', help='query: the earlier views (not queries) of the split')
     a = ap.parse_args()
     {'query': cmd_query, 'proof': cmd_proof, 'collect': cmd_collect, 'grid': cmd_grid, 'dry': cmd_dry,
      'times': cmd_times}[a.cmd](a)

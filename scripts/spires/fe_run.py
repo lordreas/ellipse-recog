@@ -23,6 +23,9 @@ A candidate (CANDS below, or a JSON file <root>/<name>/cand.json) names
          Bodleian TLS map (scripts/spires/fe_final_inputs.py grid, fe_mapb.py render-detect)
 
   build | mapstep | queries --split tune|val | eval --split tune|val | repeat     (in this order; GPU: mapstep, queries)
+  --acc (mapstep, queries, eval): the row with earlier views of final_spires.py --acc (map views from the virtual
+         walk on the candidate's viewpoints, grid_step; query = the earlier views of the walk, levelled by the
+         query's own vertical)
   --bod: build | mapstep (also the Bodleian map) | queries --split bod|tune_on_bod | eval --split bod
          (Bodleian Library, the opened test site: scored once, nothing chosen on it; fe_chain.sh bod <cand>)
 
@@ -171,13 +174,30 @@ def cmd_mapstep(name, c, a):
     if c['views'] != 'copy':
         print('views come from', c['views'])
         return
-    keep = (FS.DEV, FS.BL)
+    keep = (FS.DEV, FS.BL, FS.GRID, FS.tls_raw)
+    if a.acc:     # accumulated map views: the walk on the candidate's own viewpoints, its own raw detections
+        FS.GRID = grid_step(c)
+        FS.tls_raw = lambda site, cloud: [(x, s_, sz, v, tag) for (x, s_, sz, v), tag in tls_raw(c, site)]
+        print(f'acc map views: walk on the {FS.GRID:g} m grid, node step {FS.GRID:g} m, earlier view every '
+              f'{int(round(FS.STEP / FS.GRID))} nodes, at most {int(round(FS.LMAX / FS.GRID))} nodes', flush=True)
     try:
         for site in sites(a):                  # one site at a time; Bodleian only with --bod
             FS.DEV, FS.BL = (), site
-            FS.cmd_mapstep(argparse.Namespace(cloud='sub', acc=False))
+            FS.cmd_mapstep(argparse.Namespace(cloud='sub', acc=a.acc))
     finally:
-        FS.DEV, FS.BL = keep
+        FS.DEV, FS.BL, FS.GRID, FS.tls_raw = keep
+
+
+def grid_step(c: dict) -> float:
+    """Spacing of the candidate's viewpoint grid: the node step of final_spires.walk_windows (5 m in the final
+    design). With 3 m the unchanged rule gives earlier views every round(10 / 3) = 3 nodes = 9 m, up to
+    round(60 / 3) = 20 nodes = 60 m of walk."""
+    if 'grid' in c:
+        return float(c['grid'])
+    tv = c.get('tlsvar', 'v5sub')
+    if c.get('eyes') or not tv.endswith('sub'):
+        raise ValueError('grid spacing unknown: set "grid" in the candidate')
+    return float(tv[1:-3])
 
 
 def sites(a):
@@ -193,26 +213,27 @@ def cmd_queries(name, c, a):
     check_split(a)
     if a.split not in ('tune', 'val', 'bod', 'tune_on_bod'):
         raise ValueError(a.split)
-    FS.cmd_queries(argparse.Namespace(split=a.split, cloud='sub', acc=False, limit=a.limit))
+    FS.cmd_queries(argparse.Namespace(split=a.split, cloud='sub', acc=a.acc, limit=a.limit))
 
 
 def cmd_eval_bod(name, a):
     """final_spires_eval.bodleian(), single view, ours only: own map; controls = the Bodleian queries on the three
     development maps and the development tuning queries on the Bodleian map."""
-    d = EV.load('bod', 'sub', 'single')
-    dc = EV.load('tune_on_bod', 'sub', 'single')
+    mode = 'acc' if a.acc else 'single'
+    d = EV.load('bod', 'sub', mode)
+    dc = EV.load('tune_on_bod', 'sub', mode)
     own = d[d['own']]
     ctl = pd.concat([d[~d['own']], dc])
     k = EV.counts(own, 'ans', ctl)
     sc = EV.r100(own['score'], own['tp_pose'], ctl['score'], len(own))
-    L = [f'# {name}: Bodleian Library 02 (opened site; scored once), single view (statistics: {FS.STATS})', '',
+    L = [f'# {name}: Bodleian Library 02 (opened site; scored once), {mode} (statistics: {FS.STATS})', '',
          EV.HDR,
          f"| {name} | Bodleian Library | {EV.fmt(k)} | Bodleian on the 3 development maps "
          f"{int(d[~d['own']]['ans'].sum())} of {int((~d['own']).sum())}; development tuning on Bodleian "
          f"{int(dc['ans'].sum())} of {len(dc)} | {sc:.1f} |"]
     for env, g in own.groupby('env'):
         L.append(f"| {name}, {env} | | {EV.fmt(EV.counts(g, 'ans', None))} | | | |")
-    x = EV.mapstat(BL, 'sub', 'single').summary()
+    x = EV.mapstat(BL, 'sub', mode).summary()
     L += ['', f"- map statistics: views {x['views']}, level of s {x['level_s']}, of g {x['level_g']}, of F "
           f"{x['level_F']}, views passing all three {x['views_all_three']}"]
     w = 1e3 * d['t_wall']
@@ -228,7 +249,7 @@ def cmd_eval_bod(name, a):
             FS.DEV = keep
     txt = '\n'.join(L)
     EV.OUT.mkdir(parents=True, exist_ok=True)
-    (EV.OUT / 'bod.md').write_text(txt)
+    (EV.OUT / f'bod{"_acc" if a.acc else ""}.md').write_text(txt)
     print(txt)
 
 
@@ -242,8 +263,10 @@ def cmd_eval(name, c, a):
         FS.STATS = Path(c['views'])
     if a.stats:
         FS.STATS = Path(a.stats)
-    d = EV.load(a.split, 'sub', 'single')
-    L = [f'# {name}: {a.split}, single view (statistics: {FS.STATS})', '', EV.HDR] + EV.ours_table(d, name)
+    mode = 'acc' if a.acc else 'single'
+    d = EV.load(a.split, 'sub', mode)
+    L = [f'# {name}: {a.split}, {"earlier views (acc)" if a.acc else "single view"} (statistics: {FS.STATS})', '',
+         EV.HDR] + EV.ours_table(d, name)
     own = d[d['own']]
     for env in ('indoor', 'outdoor'):
         o = own[own['env'] == env]
@@ -251,10 +274,10 @@ def cmd_eval(name, c, a):
         L.append(f"- {env}: {k['queries']} queries, TP {k['tp']}, FP {k['fp']}, wrong place {k['wrong']}")
     L += ['', '| map | views | level of s | level of g | level of F | views passing all three |', '|---|---|---|---|---|---|']
     for site in DEV:
-        x = EV.mapstat(site, 'sub', 'single').summary()
+        x = EV.mapstat(site, 'sub', mode).summary()
         L.append(f"| {x['map']} | {x['views']} | {x['level_s']} | {x['level_g']} | {x['level_F']} | "
                  f"{x['views_all_three']} |")
-    L += [''] + EV.calibration({(a.split, 'sub', 'single'): d}) + ['', '- ' + EV.refusing_tests(d), '']
+    L += [''] + EV.calibration({(a.split, 'sub', mode): d}) + ['', '- ' + EV.refusing_tests(d), '']
     w = 1e3 * d['t_wall']
     L.append(f"- engine and count check per query: median {w.median():.2f} ms, p95 {w.quantile(0.95):.2f} ms; "
              f"landmarks per query median {d.n.median():.0f} (objects {d.n_obj.median():.0f}, corners "
@@ -263,7 +286,7 @@ def cmd_eval(name, c, a):
         L += [''] + EV.diagnosis(d, f'{name} {a.split}')
     txt = '\n'.join(L)
     EV.OUT.mkdir(parents=True, exist_ok=True)
-    (EV.OUT / f'{a.split}{"_" + Path(a.stats).name if a.stats else ""}.md').write_text(txt)
+    (EV.OUT / f'{a.split}{"_acc" if a.acc else ""}{"_" + Path(a.stats).name if a.stats else ""}.md').write_text(txt)
     print(txt)
 
 
@@ -288,6 +311,7 @@ def main():
     ap.add_argument('cmd', choices=['build', 'mapstep', 'queries', 'eval', 'repeat'])
     ap.add_argument('--cand', required=True)
     ap.add_argument('--split', default='tune', choices=['tune', 'val', 'bod', 'tune_on_bod'])
+    ap.add_argument('--acc', action='store_true', help='row with earlier views (final_spires --acc)')
     ap.add_argument('--bod', action='store_true', help='Bodleian Library (opened test site): map and splits')
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--stats', default='')
