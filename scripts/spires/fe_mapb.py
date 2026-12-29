@@ -103,6 +103,7 @@ VARIANTS = {
     'g5h': dict(grid='5h', height=1.6, falloff=False, heading='x', det='C'),             # dual-grid nodes only
     'g3h185f': dict(grid='3', height=1.85, falloff=True, heading='random', det='C'),     # 3 m grid, sensor-like
     'g3r': dict(grid='3', height=1.6, falloff=False, heading='x', det='C'),              # 3 m grid as stored
+    'g3h185': dict(grid='3', height=1.85, falloff=False, heading='random', det='C'),     # 3 m grid, height only
 }
 
 
