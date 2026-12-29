@@ -139,7 +139,12 @@ def query_lm(o, kinds, clpos, cap=None):
         k = _clcap(np.flatnonzero(tg == 0), s_)
         k = k[np.argsort(-s_[k], kind='stable')]
         parts.append((x[k], s_[k], sz[k], np.zeros(len(k), np.int8)))
-    if 'corners' in kinds:            # stored top-view corners of front-end C, added to the edges (tag 1)
+    if 'ccorners' in kinds:           # stored top-view corners, height replaced by the canonical plane (floor + 1 m)
+        xo, so, zo = stored('topview@r03', uid=o['uid'])
+        u = np.asarray(o['up'], float)
+        xo = xo + np.outer(o['floor'] + 1.0 - xo @ u, u)
+        parts.append((xo, so.astype(np.float32), zo.astype(np.float32), np.ones(len(xo), np.int8)))
+    elif 'corners' in kinds:          # stored top-view corners of front-end C, added to the edges (tag 1)
         xo, so, zo = stored('topview@r03', uid=o['uid'])
         parts.append((xo, so.astype(np.float32), zo.astype(np.float32), np.ones(len(xo), np.int8)))
     if 'objects' in kinds:
@@ -176,6 +181,10 @@ def tls_obs(T, site, kinds, clpos):
                      np.concatenate(vs)), tag))
     if 'corners' in kinds:
         x, s_, sz, v = stored('topview@r03', site=site)
+        if 'ccorners' in kinds:       # the floor of each view from the plane front-end (site z is the vertical)
+            fl = {o['view']: o['eye'][2] + o['floor'] for o in rows}
+            x = x.copy()
+            x[:, 2] = np.array([fl[int(j)] for j in v]) + 1.0
         obs.append(((x, s_, sz, v), 1))
     return obs
 
