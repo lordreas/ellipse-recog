@@ -32,7 +32,21 @@ VAL_LOOKS. Bodleian was scored once with the final candidate. Blenheim and New C
 
 ## 3. Final front-end
 
-FINAL_FRONTEND
+Candidate `mb_g3o23sv` of `scripts/spires/fe_run.py`. It was fixed on the tuning rows of section 5 before
+validation was scored for it and before Bodleian was opened (commit order of this file).
+
+1. Query: 1 s submap of the hand-held LiDAR as in the final design (scan-to-scan registration; the gyroscope only
+   removes the motion distortion).
+2. Vertical: from the planes of the submap (`scene_gravity.estimate_up_multi`, `select='prefer_z'`). No IMU levelling.
+3. Landmarks: front-end C with its stored values on the levelled submap: `objects` (tag 0) and `topview@r03`
+   (tag 1). The landmarks are 3D points; the detectors still need the vertical and the top view.
+4. TLS map: virtual 1 s submaps at viewpoints on a 3 m grid, 1.6 m above the floors; the same detectors;
+   detections merged with a radius of 0.3 m; objects kept if seen in at least 2 views, corners in at least 3.
+5. Engine, key, vote, count check, map statistics from the map's own views and the decision (S, G, Fc >= 3):
+   unchanged.
+
+Selection rule used on tuning: no wrong place, no control answer, no answer that is not a TP, the highest negative
+score of every map at most 2.5, then the most TP. A gain below 15 TP between neighbouring settings counts as equal.
 
 ## 4. What was measured
 
