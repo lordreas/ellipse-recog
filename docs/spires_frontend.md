@@ -46,7 +46,7 @@ True positives / false positives / wrong places, single view. Control answers ar
 | CC, KC, OQ | Christ Church, Keble College, Observatory Quarter (the tuning and validation sites) |
 
 Data rules of the night: every choice was made on the tuning sequences of CC, KC and OQ. Validation was opened
-twice (section 7). Bodleian was scored once with the final candidate. Blenheim and New College were not opened.
+three times (sections 7 and 8a). Bodleian was scored once with the final candidate. Blenheim and New College were not opened.
 One thing to know: the stored evaluator (`final_spires_eval.truth`) loads the truth file of the Bodleian queries
 into its table on every call, also for tuning rows. The table is read by query id, so no tuning or validation
 number used it, and no Bodleian score existed before the one run of section 8.
@@ -225,7 +225,42 @@ the tuning queries on the Bodleian map (1,294).
   control answer.
 - R100 is 72.7 %: 242 of 333 queries have a right pose with a score above every negative. The decision at the
   level 3 answers 177 of them.
-- The row with earlier views was not scored on Bodleian.
+- The row with earlier views: section 8a.
+
+## 8a. Row with earlier views (follow-up of 2026-12-30; nothing chosen on it)
+
+The final candidate with the accumulated query of the final design (`fe_run.py --acc`): the query joins the
+landmarks of the earlier views of the last 60 m; the map statistics come from accumulated map views of a virtual
+walk on the viewpoint grid. Spires value: the walk takes its node step from the viewpoint grid, so on the 3 m grid
+an earlier view falls every 9 m (3 nodes; 10 m in the final design), up to 60 m (20 nodes). No value was tuned.
+The path reproduces the stored row of the final design on tuning (862 / 2 / 0, 1 control answer; map statistics
+bit-identical). Bodleian was scored once for this row (2026-12-30 00:24).
+
+| split | row | TP | FP | wrong place | control answers | TP indoor / outdoor |
+|---|---|---|---|---|---|---|
+| tuning (1,294) | final design, earlier views (stored) | 862 | 2 | 0 | 1 of 2,588 | |
+| tuning | `mb_g3o23sv`, earlier views | 829 | 3 | 0 | 0 of 2,588 | 52 / 777 |
+| tuning | `mb_g3o23sv`, single view | 907 | 0 | 0 | 0 of 2,588 | 28 / 879 |
+| validation (928) | final design, earlier views (stored) | 604 | 0 | 0 | 0 of 1,856 | |
+| validation | `mb_g3o23sv`, earlier views | 586 | 0 | 0 | 0 of 1,856 | 111 / 475 |
+| validation | `mb_g3o23sv`, single view | 681 | 0 | 0 | 0 of 1,856 | 132 / 549 |
+| Bodleian (333) | final design, earlier views (stored) | 159 | 1 | 0 | | |
+| Bodleian | `mb_g3o23sv`, earlier views | 185 | 3 | 0 | 0 of 2,293 | 18 / 167 |
+| Bodleian | `mb_g3o23sv`, single view | 177 | 0 | 0 | 0 of 2,293 | 4 / 173 |
+
+| site | tuning, earlier views: TP of queries | validation, earlier views: TP of queries | level of s, single view | level of s, earlier views |
+|---|---|---|---|---|
+| Christ Church | 1 of 441 | 63 of 397 | 41.3 | 173.1 |
+| Keble College | 636 of 661 (3 FP) | 334 of 342 | 25.4 | 71.6 |
+| Observatory Quarter | 192 of 192 | 189 of 189 | 18.2 | 42.6 |
+
+- Keble and Observatory Quarter are close to complete with earlier views. Christ Church collapses: the accumulated
+  map views of the dense grid give a level of s of 173, and the real accumulated queries there stay below it.
+- The 3 FP on tuning are near answers at Keble: position error 0.4 to 1.0 m, rotation error 5.2 to 5.6 deg (limit
+  5 deg). The 3 FP at Bodleian were not inspected.
+- Validation was opened a third time for this row. Nothing was changed after it.
+- A per-site union (single view where it answers, else earlier views) was not computed; it would be a choice on
+  these results.
 
 ## 9. Regression of the car and forest results, run time
 
@@ -282,17 +317,10 @@ Run time per query (processor, one thread, median; validation queries):
    level 3 from the map's own views.
 7. **Open check**: the runner of the "planes" study differs from the lead's runner by 1 to 5 counts per row on the
    same map (4.5). Find the cause before any number of `fe_planes_e2e.py` is used.
-8. **Not done**: the row with earlier views for the final candidate (item 9); the GPU form of the scene
-   vertical; a rerun of `frontend_cuda` with the scene vertical; the baselines on the same data in (stored rows
+8. **Not done**: the GPU form of the scene vertical; a rerun of `frontend_cuda` with the scene vertical; the baselines on the same data in (stored rows
    were used).
-9. **Row with earlier views for the final candidate: prepared, not run.** `fe_run.py --acc` exists. With `ref` it
-   reproduces the stored row on tuning (862 / 2 / 0, 1 control answer; map statistics bit-identical). The
-   accumulated map statistics of `mb_g3o23sv` are built. 2,411 of 4,587 landmark files of the earlier tuning
-   views exist. Remaining, tuning first:
-   `fe_final_inputs.py query --split tune --views --workers 4` (about 9 minutes), then
-   `fe_chain.sh tune+acc mb_g3o23sv`. Decision needed: the virtual walk for the accumulated map views takes the
-   node step from the viewpoint grid. On the 3 m grid the unchanged rule gives one earlier view every 9 m (10 m
-   in the final design), up to 60 m. Validation and Bodleian were not touched for this row.
+9. **Row with earlier views**: measured (section 8a). It is below the single-view row at Christ Church and has
+   false positives. A decision is needed on how the accumulated map views are made on a dense grid.
 
 ## 11. Files
 
