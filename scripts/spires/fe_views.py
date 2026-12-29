@@ -402,14 +402,30 @@ def prep_maps():
             shutil.copy2(src / '.built', dst / '.built')
 
 
+def acc_windows(wd: Path, site: str, eye: np.ndarray):
+    """Earlier views of every view for the accumulated map views: the virtual walk of final_spires.walk_windows over
+    the nodes of the 5 m grid (map only), each node replaced by the view rendered for it (raw / map sources: the
+    node itself). Nodes without a view are skipped."""
+    f = wd / f'views_{site}.npz'
+    nodes = VC.eyes(site)
+    node = np.load(f)['node'] if f.exists() else np.arange(len(eye))
+    of = {int(n): i for i, n in enumerate(node)}
+    win_n = FS.walk_windows(nodes)
+    return [[of[k] for k in win_n[int(n)] if k in of] for n in node]
+
+
 def cmd_mapstep(a):
+    """Every view as a query against its own map (final_spires.cmd_mapstep, raw-detection form). --acc: the view's
+    landmarks (all) and those of its earlier views (objects and the 64 strongest corners, at most 2,000 landmarks),
+    moved into the view frame by the difference of the eyes (site axes), as final_spires --acc."""
     prep_maps()
     FS.MAPS = MAPS
     wd = vdir(a.variant)
     st = wd / 'stats'
     st.mkdir(parents=True, exist_ok=True)
+    mode = 'acc' if a.acc else 'single'
     for site in DEV:
-        out = st / f'{site}_sub_single.npz'
+        out = st / f'{site}_sub_{mode}.npz'
         if out.exists():
             continue
         L = np.load(wd / f'lm_{site}.npz')
@@ -419,35 +435,60 @@ def cmd_mapstep(a):
         eye, vw = L['eye'], L['view']
         o = np.argsort(vw, kind='stable')
         ends = np.searchsorted(vw[o], np.arange(len(eye) + 1))
+        win = acc_windows(wd, site, eye) if a.acc else [[] for _ in eye]
+
+        def part(j, ref, cap=None):
+            k = o[ends[j]:ends[j + 1]]
+            if cap is not None:
+                c = k[L['tag'][k] == 1]
+                if len(c) > cap:
+                    keep = set(c[np.argsort(-L['score'][c], kind='stable')[:cap]].tolist())
+                    k = np.array([i for i in k if L['tag'][i] != 1 or i in keep], int)
+            return (L['xyz'][k].astype(np.float64) + (eye[j] - eye[ref]), L['score'][k], L['size'][k], L['tag'][k])
         rows = []
         t1 = time.perf_counter()
         for j in range(len(eye)):
-            k = o[ends[j]:ends[j + 1]]
-            if len(k) < 10:
+            parts = [part(j, j)]
+            for k in win[j]:
+                pk = part(k, j, FS.CAP)
+                if sum(len(q[0]) for q in parts) + len(pk[0]) > FS.MAXQ:
+                    break
+                if len(pk[0]):
+                    parts.append(pk)
+            parts = [q for q in parts if len(q[0])]
+            if not parts or sum(len(q[0]) for q in parts) < 10:
                 continue
-            x = L['xyz'][k].astype(np.float64)
-            lm = FS.to_lm(x, L['score'][k], L['size'][k], L['tag'][k])
-            m._frame_uid = f'fev_{a.variant}_{site}_{j}'
-            m.query_views = None
-            d = m._localize_vote(x, lm, {}).debug
+            x, s_, sz, tg = (np.concatenate([q[i] for q in parts]) for i in range(4))
+            e_ = np.cumsum([len(q[0]) for q in parts])
+            views = [(int(e - len(q[0])), int(e)) for q, e in zip(parts, e_)]
+            lm = FS.to_lm(x, s_, sz, tg)
+            m._frame_uid = f'fev_{a.variant}_{site}_{mode}_{j}'
+            m.query_views = views if len(views) > 1 else None
+            try:
+                d = m._localize_vote(x, lm, {}).debug
+            finally:
+                m.query_views = None
             if 'lm_score' not in d:
                 continue
             sc, t = np.asarray(d['lm_score'], float), np.asarray(d['lm_t'], float).reshape(-1, 3)
-            rows.append(dict(view=j, n=len(x), nv=1, pos=eye[j].copy(), score=sc, t=t,
+            rows.append(dict(view=j, n=len(x), nv=len(views), pos=eye[j].copy(), score=sc, t=t,
                              obj=np.asarray(d.get('lm_obj', np.full(len(sc), np.nan)), float)))
         dt = time.perf_counter() - t1
         K = 50
 
         def pad(v, w=None):
             return np.pad(v, (0, K - len(v)) if w is None else ((0, K - len(v)), (0, 0)), constant_values=np.nan)
+        wl = np.full((len(eye), 6), -1, int)
+        for j, w in enumerate(win):
+            wl[j, :len(w)] = w[:6]
         np.savez(out, n_views=len(eye), view=np.array([r['view'] for r in rows], int),
                  n=np.array([r['n'] for r in rows], int), nv=np.array([r['nv'] for r in rows], int),
                  pos=np.array([r['pos'] for r in rows]).reshape(-1, 3),
                  score=np.array([pad(r['score']) for r in rows]).reshape(-1, K),
                  obj=np.array([pad(r['obj']) for r in rows]).reshape(-1, K),
-                 t=np.array([pad(r['t'], 3) for r in rows]).reshape(-1, K, 3), kf=kf,
-                 window=np.full((len(eye), 6), -1, int))
-        print(json.dumps(dict(site=site, variant=a.variant, views=len(eye), run=len(rows), query_s=dt)), flush=True)
+                 t=np.array([pad(r['t'], 3) for r in rows]).reshape(-1, K, 3), kf=eye if a.acc else kf, window=wl)
+        print(json.dumps(dict(site=site, variant=a.variant, mode=mode, views=len(eye), run=len(rows), query_s=dt,
+                              earlier_median=float(np.median([len(w) for w in win])))), flush=True)
         del m
         import gc
         gc.collect()
@@ -492,13 +533,13 @@ def far_negatives(d, EV):
     return pd.DataFrame(rows)
 
 
-def calibration2(d, EV) -> list[str]:
+def calibration2(d, EV, mode='single') -> list[str]:
     neg = far_negatives(d, EV)
     q = lambda x: ' / '.join(f'{v:.1f}' for v in (*np.quantile(x, [0.5, 0.9, 0.99]), np.max(x)))  # noqa: E731
     L = ['| map | negatives | n | s at 50 / 90 / 99 % / max | views b at 50 / 90 / 99 % / max | share above views\' 90 % '
          'value (nominal 0.10) | share S >= 2 (0.01) | share S >= 3 (0.001) |', '|---|---|---|---|---|---|---|---|']
     for site in DEV:
-        st = EV.mapstat(site, 'sub', 'single')
+        st = EV.mapstat(site, 'sub', mode)
         for kind, g in neg[neg.map_site == site].groupby('kind'):
             S = st.S(g['s'].to_numpy())
             L.append(f"| {EV.SITE_NAME[site]} | {kind} | {len(g)} | {q(g['s'])} | {q(st.tb['smp'])} | "
@@ -512,22 +553,23 @@ def cmd_eval(a):
     EV.OUT.mkdir(parents=True, exist_ok=True)
     FS.STATS = STORED_STATS if a.variant == 'V0' else vdir(a.variant) / 'stats'
     EV._MS.clear()
-    d = EV.load('tune', 'sub', 'single')            # stored engine run; decision with the new statistics
-    L = [f'# variant {a.variant}', '', '```', json.dumps(VARIANTS.get(a.variant, {})), '```', '']
+    mode = 'acc' if a.acc else 'single'
+    d = EV.load('tune', 'sub', mode)            # stored engine run; decision with the new statistics
+    L = [f'# variant {a.variant} {mode}', '', '```', json.dumps(VARIANTS.get(a.variant, {})), '```', '']
     lms = lm_stats(a.variant)
     own = d[d['own']]
     L += ['| map | views | objects / corners per view (median) | real tuning queries: objects / corners (median) | '
           'level s | level g | level F | u_b |', '|---|---|---|---|---|---|---|---|']
     for site in DEV:
-        x = EV.mapstat(site, 'sub', 'single').summary()
+        x = EV.mapstat(site, 'sub', mode).summary()
         q = own[own['site'] == site]
         L.append(f"| {EV.SITE_NAME[site]} | {x['views']} | {lms[site][0]:.0f} / {lms[site][1]:.0f} | "
                  f"{q.n_obj.median():.0f} / {q.n_cor.median():.0f} | {x['level_s']} | {x['level_g']} | {x['level_F']} | "
                  f"{x['u_b']} |")
     L += ['', '## calibration against the real negatives of tuning (ORACLE)', '']
-    L += EV.calibration({('tune', 'sub', 'single'): d}) + ['']
+    L += EV.calibration({('tune', 'sub', mode): d}) + ['']
     L += ['## within-site negatives (ORACLE): own far hypotheses (> 30 m from the truth), controls, own wrong picks', '']
-    L += calibration2(d, EV) + ['']
+    L += calibration2(d, EV, mode) + ['']
     L += ['## end to end, tuning (stored engine run, new decision; ORACLE)', '', EV.HDR]
     L += EV.ours_table(d, a.variant)
     a2 = own['ans'] & own['tp_pose']
@@ -535,9 +577,9 @@ def cmd_eval(a):
           f"{int((a2 & (own.env == 'outdoor')).sum())} of {int((own.env == 'outdoor').sum())}",
           f"- {EV.refusing_tests(d)}", '']
     if a.diag:
-        L += EV.diagnosis(d, f'{a.variant} tuning, single view') + ['']
+        L += EV.diagnosis(d, f'{a.variant}_{mode} tuning') + ['']
     txt = '\n'.join(L)
-    (EV.OUT / 'eval.md').write_text(txt)
+    (EV.OUT / f'eval_{mode}.md').write_text(txt)
     print(txt)
 
 
@@ -549,6 +591,7 @@ def main():
     ap.add_argument('--det', default='C')
     ap.add_argument('--keep', action='store_true')
     ap.add_argument('--diag', action='store_true')
+    ap.add_argument('--acc', action='store_true')
     ap.add_argument('--n', type=int, default=40)
     a = ap.parse_args()
     {'measure': cmd_measure, 'render': cmd_render, 'detect': cmd_detect, 'mapstep': cmd_mapstep,
