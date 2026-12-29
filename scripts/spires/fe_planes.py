@@ -102,6 +102,9 @@ def positions(o, clpos):
         nonpole = ~o['pole']
         xc = c + np.outer(canon - c @ u, u)
         x[k[nonpole]] = xc[nonpole]
+    if POLES and len(o['pole']):         # pole-like clusters (axis foot at the canonical plane) join the edges (tag 1)
+        tg = tg.copy()
+        tg[np.flatnonzero(o['tag'] == 0)[o['pole']]] = 1
     return x, tg
 
 
@@ -114,7 +117,17 @@ def stored(det, uid=None, site=None):
     return z['xyz'].astype(np.float64), np.abs(z['score']), np.asarray(z['size'], np.float32), z['view'].astype(int)
 
 
-def query_lm(o, kinds, clpos, cap=300):
+POLES = False      # kinds with '+poles'
+CLCAP = 0          # clusters kept per query / per TLS view (largest first); 0: all
+
+
+def _clcap(k, score):
+    if CLCAP and len(k) > CLCAP:
+        k = k[np.sort(np.argsort(-np.asarray(score)[k], kind='stable')[:CLCAP])]
+    return k
+
+
+def query_lm(o, kinds, clpos, cap=None):
     """Query landmarks (scan frame): xyz, score, size, tag for the kinds of a variant."""
     x, tg = positions(o, clpos)
     s_, sz = np.asarray(o['score'], np.float32), np.asarray(o['size'], np.float32)
@@ -123,13 +136,18 @@ def query_lm(o, kinds, clpos, cap=300):
         k = tg == 1
         parts.append((x[k], s_[k], sz[k], np.ones(k.sum(), np.int8)))
     if 'clusters' in kinds:
-        k = np.flatnonzero(tg == 0)
+        k = _clcap(np.flatnonzero(tg == 0), s_)
         k = k[np.argsort(-s_[k], kind='stable')]
         parts.append((x[k], s_[k], sz[k], np.zeros(len(k), np.int8)))
+    if 'corners' in kinds:            # stored top-view corners of front-end C, added to the edges (tag 1)
+        xo, so, zo = stored('topview@r03', uid=o['uid'])
+        parts.append((xo, so.astype(np.float32), zo.astype(np.float32), np.ones(len(xo), np.int8)))
     if 'objects' in kinds:
         xo, so, zo = stored('objects', uid=o['uid'])
         parts.append((xo, so.astype(np.float32), zo.astype(np.float32), np.zeros(len(xo), np.int8)))
     x, s_, sz, tg = (np.concatenate([p[i] for p in parts]) for i in range(4))
+    if cap is None:
+        cap = 2000 if 'corners' in kinds else 300
     if len(x) > cap:          # keep every edge first, then the largest clusters / objects
         o_ = np.lexsort((-s_, -tg))[:cap]
         x, s_, sz, tg = x[o_], s_[o_], sz[o_], tg[o_]
@@ -148,11 +166,15 @@ def tls_obs(T, site, kinds, clpos):
         xs, ss, zs, vs = [], [], [], []
         for o in rows:
             x, tg = positions(o, clpos)
-            k = tg == tag
+            k = np.zeros(len(tg), bool)
+            k[_clcap(np.flatnonzero(tg == tag), o['score']) if tag == 0 else np.flatnonzero(tg == tag)] = True
             xs.append(x[k]), ss.append(np.asarray(o['score'])[k]), zs.append(np.asarray(o['size'])[k])
             vs.append(np.full(k.sum(), o['view']))
         obs.append(((np.concatenate(xs), np.concatenate(ss).astype(np.float64), np.concatenate(zs),
                      np.concatenate(vs)), tag))
+    if 'corners' in kinds:
+        x, s_, sz, v = stored('topview@r03', site=site)
+        obs.append(((x, s_, sz, v), 1))
     return obs
 
 
@@ -226,7 +248,7 @@ def cmd_rep(a):
     # lost edges (stage counts, median over queries)
     cols = [c for c in R.columns if c.startswith('i_')]
     print(R.groupby('env')[cols].median().to_string())
-    tag = f'{a.variant}_{a.tv or a.variant}_{a.kinds}_{a.clpos}_m{a.merge}'
+    tag = f'{a.variant}_{a.tv or a.variant}_{a.kinds}_{a.clpos}_m{a.merge}_cl{CLCAP}'
     (OUT / 'rep').mkdir(exist_ok=True)
     d.to_csv(OUT / 'rep' / f'{tag}.csv', index=False)
     R.to_csv(OUT / 'rep' / f'{tag}_q.csv', index=False)
@@ -240,7 +262,7 @@ def cmd_map(a):
         wd.mkdir(parents=True, exist_ok=True)
         lm.save(wd / 'landmarks.npz')
         (wd / '.built').write_text(json.dumps(dict(variant=a.variant, tv=a.tv, kinds=a.kinds, clpos=a.clpos,
-                                                   merge=a.merge, landmarks=len(lm))))
+                                                   merge=a.merge, clcap=CLCAP, landmarks=len(lm))))
         print(wd, len(lm), flush=True)
 
 
@@ -258,7 +280,11 @@ def main():
     ap.add_argument('--clpos', default='centroid')
     ap.add_argument('--kinds', default='edges+clusters')
     ap.add_argument('--name', default='')
+    ap.add_argument('--clcap', type=int, default=0)
     a = ap.parse_args()
+    global CLCAP, POLES
+    CLCAP = a.clcap
+    POLES = 'poles' in a.kinds
     {'extract': cmd_extract, 'rep': cmd_rep, 'map': cmd_map}[a.cmd](a)
 
 

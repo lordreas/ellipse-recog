@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 for k in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS'):
-    os.environ[k] = '2'
+    os.environ.setdefault(k, '1')
 os.environ.setdefault('WORK_ROOT', '/home/leonard/git/ellipse-recog/data/work')
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
@@ -77,6 +77,8 @@ def cmd_ref(a):
 
 def setup_run(a):
     redirect(a.name)
+    FP.CLCAP = a.clcap
+    FP.POLES = 'poles' in a.kinds
     Qr = {o['uid']: o for o in FP.load(a.variant, 'q')}
 
     def lm_raw(cloud, uid, cap=None):
@@ -139,6 +141,7 @@ def main():
     ap.add_argument('--level', default='scene', choices=['scene', 'imu'])
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--skip-mapstep', action='store_true')
+    ap.add_argument('--clcap', type=int, default=0)
     a = ap.parse_args()
     {'ref': cmd_ref, 'run': cmd_run, 'eval': cmd_eval}[a.cmd](a)
 

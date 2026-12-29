@@ -45,7 +45,7 @@ DEFAULTS = dict(
     grow_deg=12.0, grow_dist=0.04,
     min_seg=8, min_width=0.15, max_rms=0.15,
     wall_deg=20.0, pair_deg=30.0, adj=1.0, local=1.5, gap=0.6, min_sup=4, min_overlap=-0.5,
-    height=1.0, merge=0.2,
+    height=1.0, merge=0.2, vertical_walls=False, multi_start=False,
     clear=0.15, min_above=0.25, cl_voxel=0.2, cl_link=(0.3, 0.03, 0.6), cl_min=4, cl_ext=(0.25, 4.0), cl_pos='centroid',
     workers=1,
 )
@@ -76,6 +76,28 @@ def vertical_from_segments(n, area, z0=np.array([0.0, 0.0, 1.0])):
             break
         u = un
     return u
+
+
+def vertical_multistart(n, area, z0=np.array([0.0, 0.0, 1.0]), starts=6, max_tilt=60.0):
+    """Robust scene vertical: the iteration of vertical_from_segments from the sensor z and from the normals of the
+    largest segments within max_tilt of it; the result with the largest area of segments that are walls or
+    horizontal within 5 deg wins (results more than max_tilt from the sensor z are refused; the device is held
+    within about 45 deg of upright, 2 of 1,294 tuning queries at 46-48 deg)."""
+    cand = [z0]
+    c = np.abs(n @ z0)
+    near = np.flatnonzero(c > np.cos(np.radians(max_tilt)))
+    for i in near[np.argsort(-area[near])][:starts]:
+        cand.append(n[i] * np.sign(n[i] @ z0))
+    best, bs = z0, -1.0
+    for c0 in cand:
+        u = vertical_from_segments(n, area, c0)
+        if u @ z0 < np.cos(np.radians(max_tilt)):
+            continue
+        a = np.abs(n @ u)
+        sc = float(area[(a < np.sin(np.radians(5))) | (a > np.cos(np.radians(5)))].sum())
+        if sc > bs:
+            best, bs = u, sc
+    return best
 
 
 def extract(points: np.ndarray, params: dict | None = None, up: np.ndarray | None = None, voxelised: bool = False):
@@ -140,7 +162,8 @@ def extract(points: np.ndarray, params: dict | None = None, up: np.ndarray | Non
     if S < 2:
         return empty
     # vertical and floor
-    u = vertical_from_segments(sn, area) if up is None else np.asarray(up, float) / np.linalg.norm(up)
+    vfun = vertical_multistart if P['multi_start'] else vertical_from_segments
+    u = vfun(sn, area) if up is None else np.asarray(up, float) / np.linalg.norm(up)
     sn = sn * np.where(sn @ u < 0, -1, 1)[:, None] * 1.0
     hgt = v @ u                                                # height above the sensor
     hor = np.abs(sn @ u) > np.cos(np.radians(10))
@@ -217,6 +240,9 @@ def extract(points: np.ndarray, params: dict | None = None, up: np.ndarray | Non
                 m_ = loc.mean(0)
                 _, Ul = np.linalg.eigh(np.cov((loc - m_).T))
                 nl = Ul[:, 0] * (1 if Ul[:, 0] @ sn[sgi] > 0 else -1)
+                if P['vertical_walls']:          # walls exactly vertical: the edge is a vertical line
+                    nl = nl - (nl @ u) * u
+                    nl /= np.linalg.norm(nl)
                 nn.append((nl, nl @ m_))
             if not good:
                 break
