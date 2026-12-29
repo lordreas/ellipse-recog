@@ -2932,3 +2932,17 @@ No engine change and no `tuplehash` change; evaluation code only. Every document
   100 km map 10.47 -> 6.64, NCLT 39.70 -> 5.10; after the front-end, accumulated query 9.22 -> 5.07 (k13),
   23.08 -> 11.63 (100 km), 18.29 -> 8.96 (NCLT). Odometry 3 threads: repair A 44.1 ms per scan, chosen variant
   8.4 ms (not wired in yet). `scripts/runtime_frontend/chain_time.py` gained `--map kitti_j100`.
+
+## 2026-12-29 — level of the third test F from the map (branch `exp/f-from-map`); no engine change; study on stored development rows
+
+[proof/f_from_map.md](proof/f_from_map.md), `scripts/proof/f_from_map.py`. Development data only; no test-set row
+opened; no engine run, no map-only step run (every view file with the object count of the development maps is
+stored). Variants in addition to S >= 3 and G >= 3: V0 none, V1 F >= 3, V2 F >= 3.7 (reproduces the stored rows), V3
+Fc >= 3 (tail model fitted per map to F of the map's views; one eps for all three tests), V4 O >= 3.
+- Development totals, single scan (found / wrong; found lost): V0 37,866 / 10, V1 37,777 / 2 (89), V2 37,479 / 0
+  (387), V3 37,730 / 2 (136), V4 30,065 / 0 (7,801). Road Trip accumulated (A): V0 26,557 / 5, V1 1 wrong, V2 and V3
+  0 wrong (1 found lost), V4 0 wrong (65). Control answers 0 everywhere.
+- V3's level of F per map: 2.54-4.07 (answering maps 2.90-4.24). V3 keeps city route 2024-12-03-13-13 / 861 and
+  / 863 (F 3.40, 3.35 against the level 3.28). Fc >= 3 passes 40 of 24,220 views (1.7e-3; 2.5-4 times eps on the
+  three large maps).
+- Car development accumulated rows: no object count stored; V0 only. Not adopted; the choice is the user's.
