@@ -123,9 +123,28 @@ def cmd_cache_v(a):
 _P: dict = {}
 
 
+GRID = {'g': '3'}
+
+
+def _view(site, i):
+    if GRID['g'] == '3':
+        return _load_q(OUT / 'vcache' / site / f'{i:05d}.npy')
+    import fe_vsub_cache as FV            # stored 5 m grid virtual submaps (no GPU)
+    q = FV.vsub(site, i)
+    r = np.linalg.norm(q, axis=1)
+    return PO.voxelise(q[(r >= 1.0) & (r <= 60.0)], 0.10)
+
+
+def _eyes(site):
+    if GRID['g'] == '3':
+        return np.load(OUT / 'vcache' / site / 'eyes.npy')
+    import fe_vsub_cache as FV
+    return FV.eyes(site)
+
+
 def _vjob(args):
     site, i = args
-    x, s, sz = PO.detect(_load_q(OUT / 'vcache' / site / f'{i:05d}.npy'), _P)
+    x, s, sz = PO.detect(_view(site, i), _P)
     return site, i, x, s, sz
 
 
@@ -142,13 +161,13 @@ def raw_maps(par: dict, workers: int):
     _P.update(par)
     jobs = []
     for site in (B.CC, B.KC, B.OQ):
-        eye = np.load(OUT / 'vcache' / site / 'eyes.npy')
+        eye = _eyes(site)
         jobs += [(site, i) for i in range(len(eye))]
     with mp.get_context('fork').Pool(workers) as pool:
         res = pool.map(_vjob, jobs, chunksize=8)
     out = {}
     for site in (B.CC, B.KC, B.OQ):
-        eye = np.load(OUT / 'vcache' / site / 'eyes.npy')
+        eye = _eyes(site)
         rs = [r for r in res if r[0] == site]
         out[site] = dict(xyz=np.concatenate([r[2] + eye[r[1]] for r in rs]),
                          score=np.concatenate([r[3] for r in rs]), size=np.concatenate([r[4] for r in rs]),
@@ -231,19 +250,24 @@ def cmd_audit(a):
     import multiprocessing as mp
     import cand_cover as CC
     Q = sample()
+    GRID['g'] = a.grid
+    tv = 'v3sub' if a.grid == '3' else 'v5sub'
     rows = []
     if a.stored:
         for det, key, mo in (('objects', 'objects', 2), ('topview@r03', 'topview', 3)):
             raws = {}
             for site in Q.site.unique():
-                z = CC.tls_map(det, site, 'v3sub')
+                z = CC.tls_map(det, site, tv)
                 raws[site] = dict(xyz=z['xyz'].astype(np.float64), score=np.abs(z['score']), size=z['size'],
-                                  view=z['view'].astype(np.int64), eyes=np.load(CC.grid_file(site, 'v3sub')))
+                                  view=z['view'].astype(np.int64),
+                                  eyes=np.load(CC.grid_file(site, tv)) if tv == 'v3sub' else _eyes(site))
 
             def lm_fn(u, key=key):
                 return np.load(GRAV / key / f'{u}.npz')['xyz']
             rows.append(audit_one(f'stored {key} ({mo} views)', lm_fn, raws, 0.3, mo, Q))
             print(rows[-1].to_string(index=False), flush=True)
+    if a.skip_pr:
+        return
     par = {**json.loads(a.params)} if a.params else {}
     t0 = time.time()
     raws = raw_maps(par, a.workers)
@@ -266,7 +290,7 @@ def cmd_audit(a):
     print(f'# params {json.dumps(par)}; map side {t_map:.0f} s', flush=True)
     print(T.to_string(index=False), flush=True)
     (OUT / 'audit').mkdir(parents=True, exist_ok=True)
-    T.assign(params=json.dumps(par)).to_csv(OUT / 'audit' / f'{a.name}.csv', index=False)
+    T.assign(params=json.dumps(par), grid=a.grid).to_csv(OUT / 'audit' / f'{a.name}_g{a.grid}.csv', index=False)
 
 
 # ---- tuning queries, _in format -------------------------------------------------------------------------------------
@@ -330,6 +354,8 @@ def main():
     ap.add_argument('--name', default='pr')
     ap.add_argument('--params', default='')
     ap.add_argument('--stored', action='store_true')
+    ap.add_argument('--grid', default='3', choices=['3', '5'])
+    ap.add_argument('--skip_pr', action='store_true')
     ap.add_argument('--min_obs', type=int, nargs='+', default=[2])
     a = ap.parse_args()
     {'sample': cmd_sample, 'cache-q': cmd_cache_q, 'cache-v': cmd_cache_v, 'audit': cmd_audit,
