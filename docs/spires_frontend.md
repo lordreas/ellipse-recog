@@ -437,10 +437,14 @@ The same values on the car development sets (300 queries each; KITTI 13 on its o
 | count check on 20 | 136 | 224 | 108 / 102 / 6 | 149 / 91 / 58 / 0 | 0 |
 | count check on 50 | 136 | 224 | 108 / 102 / 6 | 148 / 91 / 57 / 0 | 0 |
 | count check on 20 and longest side 25 m | 138 | 216 | 106 / 102 / 4 | 129 / 79 / 50 / 0 | 0 |
-CARS_C06
+| longest side 25 m alone | 137 | 208 | 103 / 99 / 4 | 127 / 77 / 50 / 0 | 0 |
+
 - The one Spires candidate outside the noise band (count check on 20 with longest side 25 m, +18 on Spires) is not
   neutral on the cars: Riverside03 loses 19 answers (12 of them within 2 m) and NCLT single scan loses 4 TP; KITTI
-  gains 2. By the rule of this diagnostic it does not count.
+  gains 2. By the rule of this diagnostic it does not count. The longest side of 25 m alone loses 12 TP on NCLT
+  and 21 answers on Riverside03.
+- The count check on 20 alone is the only value that is neutral or better everywhere (Spires +8, NCLT +4, KITTI
+  and Riverside the same). Its Spires gain is inside the noise.
 - Result of the diagnostic: no engine value tested helps Spires and is at least neutral on the cars. One engine
   value set for all domains costs Spires nothing that was measured here.
 
