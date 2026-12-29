@@ -192,3 +192,51 @@ Test suite of verify/runtime-both (with the fix): 539 tests, 531 passed, 8 skipp
   `data/work/cleanup/`), `scripts/proof/branch_eq.py compare DIR_A DIR_B`.
 - Worktrees: `.claude/worktrees/verify-mb` (8d87568e), `verify-devel` (218567c7), `verify-runtime-both`.
 - Logs and comparison outputs: `data/work/proof_branches/` (`compare_*.txt`, `eqcmp_*.txt`, `pytest_both.txt`).
+
+## 12. 2026-12-29: series replayed on devel cb42d3f9, checks repeated
+
+User decision of 2026-12-29: speed-ups with the same answers go into `devel`; only the fastest numbers are reported.
+
+- **Replay.** Branch `merge/runtime` from `devel` cb42d3f9: the 12 commits of `verify/runtime-both`
+  (218567c7..dc3fcd3b) cherry-picked in order, messages kept, no merge commit. Text conflicts: `docs/boreas_log.md`
+  twice (the two run-time entries of 2026-12-25); both sides kept, the two entries placed after the other entries of
+  2026-12-25 (date order). Every source and config file merged without a conflict. `git diff 218567c7 dc3fcd3b -- src
+  configs` equals `git diff cb42d3f9 fd02eedd -- src configs` byte for byte, so the source changes are the verified
+  ones; the only source change of `devel` since 218567c7 (`core/map_statistics.py`) is not touched by the series.
+- **Tests** (interpreter of the main checkout, `PYTHONPATH` = the worktree's `src`): 559 tests, 552 passed, 7
+  skipped, exit code 0.
+- **Regression** (`regress.py run`, tags `mr29_devel`, `mr29_mr`; scans from a fresh local mirror):
+
+| comparison | rows | rows that differ | largest numeric difference |
+|---|---:|---:|---:|
+| devel cb42d3f9 against merge/runtime fd02eedd | 1,382 | 0 | 0 |
+
+- **Equality on new data** (`branch_eq.py`, sets kitti00, nclt0204, dcc02; empty landmark cache per run):
+
+| comparison | rows | values compared | rows that differ | landmark files that differ |
+|---|---:|---:|---:|---:|
+| devel against merge/runtime (GPU corner step) | 1,206 | 36,366 | 0 | 0 of 3,238 (1,008,859 landmarks) |
+| devel against merge/runtime, forced host path (`--variant fallback`) | 1,206 | 36,366 | 0 | 0 of 3,238 |
+
+  Path counters: default run GPU corner step 3,238 calls, host 0; fallback run GPU 0, host 6,630.
+- **Third test F**: covered by the equality sets. All 1,200 query rows carry `dbg.lm_obj` (the object count of F,
+  non-empty in every row) and the map statistics carry `obj`; both equal bit for bit. The regression rows hold no F
+  value (section 3).
+- **Repair A**: the series changes no file of `scripts/lidar_benchmarks`, `scripts/odo_fix` or `scripts/boreas`
+  (`git diff cb42d3f9 HEAD` on them is empty), so `lc.StepGuess` is the code of `devel`; the accumulated queries of
+  both checks read the stored odometry files, as before.
+- **Timing** (quiet machine, load 2.3-3.4 of 16, exclusive GPU lock, RTX 5090, 3 threads): docs/runtime_engine.md
+  section 5.3 (engine and decision per stage, single and accumulated, k13 / 100 km / NCLT) and docs/runtime_frontend.md
+  section 5.1 (full chain and front-end). Full chain per single-scan query, median: KITTI 13 7.89 -> 4.30 ms, 100 km
+  map 10.47 -> 6.64 ms, NCLT 39.70 -> 5.10 ms; answers in the timing runs equal (200 / 200 and 300 / 300 per run).
+- **Frozen held-out paths** changed by the series (`scripts/proof/heldout_frozen_paths.txt`, not edited here):
+  `configs/lidar_benchmarks/unified.toml` and 13 files under `src/ellipse_recog` (core/lmrules.py, gpu/backend_tri.py,
+  gpu/cuda/scale.cu, gpu/cuda/triples.cu, gpu/kernels.py, gpu/kernels_scale.py, gpu/kernels_tri.py,
+  gpu/lmrule_kernels.py, gpu/lookup_inplace.py, landmarks/frontend_cuda.py, landmarks/objects_topview.py,
+  landmarks/topview_exact.py, methods/ours_gpu.py). The freeze must be renewed before `devel` moves.
+- Outputs: `/media/leonard/T9/ellipse-recog/merge_runtime_20261229/` (`logs/`, `eq/`, `profile/`, `rtf/`,
+  `odo_time/`); regression rows `data/work/cleanup/mr29_*` (main checkout).
+- Reproduce: `scripts/proof/merge_rt_eq.sh` (mirror, tests, regression, equality), `scripts/proof/merge_rt_time.sh`
+  (timing; the odometry step runs `odo_var.py` through `merge_rt_odo.py`, which imports the current `lc` first: the
+  Road Trip loader of `odo_var.py` puts the older `lc` of the boreas-night worktree on the path),
+  `scripts/proof/merge_rt_tables.py` (median / 95 % tables).

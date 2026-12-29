@@ -1,9 +1,11 @@
 """Full chain of the final design per single-scan query, before against after (docs/runtime_frontend.md).
 
-  chain_time.py --set kitti|nclt|mulran --tag T [--reps 3] [--n 200]
+  chain_time.py --set kitti|nclt|mulran --tag T [--reps 3] [--n 200] [--map kitti_j100]
 
 Method ``ours_uf`` (``lc.unified``) on its stored development map: KITTI 13 own map (the map of the cleanup
 regression), NCLT 2012-01-15 (map of the regression; queries 2012-05-26), MulRan Riverside01 (queries Riverside03).
+--map kitti_j100: the KITTI 13 queries against the 100 km joint map of docs/key_ablation.md (set k13j100 of
+scripts/runtime_engine/engine_prof.py); output file chain_<set>_<map>_<tag>.json.
 The map folders are mirrored by symlinks under <T9>/runtime_frontend/mirror/, so caches built at the load land there.
 Queries: the 200 scans of the profile set (in memory). Per query 1 warm-up call and ``reps`` timed calls of
 ``OursLC.query`` (the call that the runners time: landmark extraction through the cache, engine, count check); every
@@ -36,6 +38,7 @@ MAPS = {
     'kitti': (DEMOS / 'scale_lookup' / 'parts', 'ours_u_kitti', 'ours_u_kitti_own_k13'),
     'nclt': (DEMOS / 'mapsize' / 'parts', 'ours_u_nclt', 'ours_u_nclt_own_nclt0204'),
     'mulran': (DEMOS / 'lidar_benchmarks' / 'mulran_xs' / 'maps', 'ours_u', 'ours_u_Riverside01'),
+    'kitti_j100': (DEMOS / 'scale_lookup' / 'maps', 'ours_u', 'ours_u_k13_all_100'),
 }
 
 
@@ -68,6 +71,7 @@ def main():
     ap.add_argument('--tag', required=True)
     ap.add_argument('--reps', type=int, default=3)
     ap.add_argument('--n', type=int, default=C.N)
+    ap.add_argument('--map', default='', choices=['', 'kitti_j100'], help='map other than the set\'s own')
     a = ap.parse_args()
     LOCAL.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix='work-', dir=LOCAL))
@@ -76,7 +80,7 @@ def main():
     import lc as L
     import ellipse_recog
     data = C.SETS[a.set][0]
-    wd = mirror(a.set)
+    wd = mirror(a.map or a.set)
     m = L.unified('ours_uf', data)
     t_load = m.load(wd)
     S = C.scans(a.set)[:a.n]
@@ -108,7 +112,7 @@ def main():
     meta = dict(set=a.set, tag=a.tag, package=str(Path(ellipse_recog.__file__).resolve()), queries=len(rows),
                 reps=a.reps, map=str(wd), map_load_s=t_load, run_s=dt, load=os.getloadavg(),
                 cv_threads=cv2.getNumThreads(), time=time.strftime('%Y-%m-%d %H:%M:%S'))
-    (C.T9 / f'chain_{a.set}_{a.tag}.json').write_text(json.dumps(dict(meta=meta, stages=st, rows=rows), indent=1))
+    (C.T9 / f'chain_{a.set}{"_" + a.map if a.map else ""}_{a.tag}.json').write_text(json.dumps(dict(meta=meta, stages=st, rows=rows), indent=1))
     print(json.dumps(dict(meta=meta, stages=st)), flush=True)
 
 

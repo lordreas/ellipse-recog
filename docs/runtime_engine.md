@@ -11,7 +11,9 @@ per job.
 - **Engine and decision, same answers: 1.75-2.1 times faster.** Wall time per query after the front-end (median, 300
   queries, exclusive GPU lock, morning holds, section 5.2): single scan 4.37 -> 2.50 ms (KITTI 13, own map), 8.90 ->
   4.74 ms (100 km joint map), 6.80 -> 3.36 ms (NCLT); accumulated query 9.18 -> 5.07, 23.56 -> 11.72, 18.61 -> 8.93 ms.
-  The night holds (load 15-30, section 5.1) give the same ratios (1.7-2.0).
+  The night holds (load 15-30, section 5.1) give the same ratios (1.7-2.0). Re-measured on 2026-12-29 on `devel`
+  cb42d3f9 with the series replayed (`merge/runtime`, quiet machine, section 5.3): single scan 4.36 -> 2.56 ms (k13),
+  8.84 -> 4.77 ms (100 km), 6.33 -> 3.39 ms (NCLT); accumulated 9.22 -> 5.07, 23.08 -> 11.63, 18.29 -> 8.96 ms.
 - **Same answers.** Regression of the final design (`data/work/cleanup/regress.py`, code c236c30d against tag t5):
   1,382 rows (KITTI 422, NCLT 422, forest 538), **0 rows differ**, largest numeric difference 0. Beside it, all stored
   values of 300 queries x 3 sets x (single, accumulated) equal those of the unchanged engine (`same.py`: 0
@@ -198,6 +200,33 @@ accumulated query (ms, median / 90 %; before_idle -> after_idle)
 | vote_decide | 0.83 / 1.14 | 0.34 / 0.43 | 1.03 / 1.36 | 0.47 / 0.56 | 0.60 / 0.80 | 0.32 / 0.42 |
 | lmrule | 1.43 / 1.85 | 0.48 / 0.61 | 1.72 / 2.16 | 0.69 / 0.79 | 1.15 / 1.43 | 0.52 / 0.65 |
 | **wall** | 9.18 / 10.73 | 5.07 / 5.71 | 23.56 / 25.56 | 11.72 / 13.51 | 18.61 / 20.91 | 8.93 / 9.79 |
+
+### 5.3 Re-measured on 2026-12-29: devel cb42d3f9 against merge/runtime
+
+The series replayed on `devel` cb42d3f9 (branch `merge/runtime`, code of fd02eedd; with the third test F and repair A
+of `devel`). Same script (`timing.sh`) and the same 300 queries per set, two exclusive GPU lock holds back to back
+(devel 18:05:30-18:07:28, merge/runtime 18:07:28-18:08:35), load average 2.7-3.4 of 16 at the starts (quiet
+processor), GPU idle before (0 %). NVIDIA RTX 5090, 3 threads. Maps: k13 509 keyframes, 29,722 landmarks; k13j100
+(100 km) 43,982 keyframes, 2,433,593 landmarks; n0526 3,549 keyframes, 119,396 landmarks. Every stored value of
+every query is equal between the two codes (300 / 300 in each of the 6 runs). ms, median / 95 % value (from the
+stored per-query rows; the 90 % values of the log are not used here).
+
+| part | k13 devel | k13 merge | k13j100 devel | k13j100 merge | n0526 devel | n0526 merge |
+|---|---:|---:|---:|---:|---:|---:|
+| single: lookup + vote (engine batch) | 3.03 / 4.10 | 1.68 / 2.10 | 7.33 / 9.54 | 3.71 / 5.09 | 5.04 / 7.67 | 2.42 / 3.43 |
+| single: of it the key lookup | 0.48 / 0.56 | 0.46 / 0.55 | 1.30 / 2.33 | 1.29 / 2.29 | 0.67 / 0.85 | 0.65 / 0.83 |
+| single: count check + decision (vote_decide + lmrule) | 0.98 / 1.24 | 0.63 / 0.83 | 1.20 / 1.44 | 0.85 / 1.03 | 0.98 / 1.13 | 0.73 / 0.81 |
+| **single: wall after the front-end** | 4.36 / 5.35 | 2.56 / 2.97 | 8.84 / 11.07 | 4.77 / 6.22 | 6.33 / 8.92 | 3.39 / 4.42 |
+| acc: lookup + vote (engine batch) | 6.21 / 8.58 | 3.71 / 4.64 | 19.81 / 22.18 | 10.01 / 12.60 | 16.15 / 18.38 | 7.62 / 8.49 |
+| acc: of it the key lookup | 1.70 / 1.89 | 1.69 / 1.89 | 3.77 / 6.42 | 3.80 / 6.39 | 2.30 / 2.50 | 2.29 / 2.50 |
+| acc: count check + decision | 2.29 / 3.20 | 0.84 / 1.11 | 2.58 / 3.56 | 1.16 / 1.32 | 1.62 / 2.21 | 0.86 / 1.18 |
+| **acc: wall after the front-end** | 9.22 / 11.04 | 5.07 / 5.89 | 23.08 / 25.04 | 11.63 / 14.19 | 18.29 / 20.50 | 8.96 / 9.84 |
+
+Ratios of the wall time: 1.70-1.89 (single), 1.82-2.04 (accumulated), the same as in section 5.2. The full chain
+(front-end included) is in docs/runtime_frontend.md section 5.1. Odometry, 3 threads, same drive and 1,000 scans as
+section 6.3, 18:11-18:14, load 2.4-4.6: repair A 44.1 ms per scan (27.2 preprocessing, 16.9 registration), every
+third scan at 0.5 m (`ds0.5_it30_sk3`, the registrations of the chosen causal variant) 8.4 ms (5.1 + 3.4). The
+chosen variant is still not wired into the producer of the rel files (section 10).
 
 ## 6. Odometry of the accumulated query
 

@@ -11,6 +11,8 @@ query and the odometry are not touched (branch `exp/runtime-engine`). Developmen
 - **Result**: the whole front-end call (one scan to the landmarks, landmark file included) is 1.5-1.7 ms on the three
   development sets, against 4.3-4.7 ms (KITTI, MulRan) and 35 ms (NCLT) before (exclusive GPU lock, moderate load).
   Full query: KITTI 9.2 to 6.6 ms, NCLT 44.1 to 8.6 ms, MulRan 9.4 to 7.1 ms (median).
+  Re-measured on 2026-12-29 with the engine changes as well (`devel` cb42d3f9 against `merge/runtime`, quiet
+  machine, section 5.1): full query KITTI 7.9 to 4.3 ms, 100 km map 10.5 to 6.6 ms, NCLT 39.7 to 5.1 ms (median).
 - **Same answers**: the landmarks are bit-identical to those of `devel` on 600 scans (186,224 landmarks, 0 differ);
   the regression of the clean-up (1,382 rows) has 0 differences; found and wrong answers are unchanged.
 - **Changes**: (1) NCLT objects on the GPU with the existing `FrontendCuda` code; (2) 3 x 3 peaks only at pixels
@@ -238,6 +240,28 @@ after on the same queries.
 | corners: blur, Harris, peaks on the GPU (+ download of the peaks) | - | 0.45 / 0.47 | - | 0.43 / 0.45 | - | 0.41 / 0.43 |
 | corners: steps after the peaks on the host | - | 0.33 / 0.39 | - | 0.24 / 0.32 | - | 0.30 / 0.37 |
 
+### 5.1 Re-measured on 2026-12-29: devel cb42d3f9 against merge/runtime
+
+Before = the package of `devel` cb42d3f9 (third test F, repair A), after = `merge/runtime` (code of fd02eedd: this
+branch and exp/runtime-engine replayed on cb42d3f9), so the engine part now also differs. `timing.sh` with the same
+200 scans per set, one exclusive GPU lock hold per set (kitti 18:08:35-18:09:00, nclt 18:09:00-18:10:38), and one
+more hold for the KITTI 13 queries against the 100 km joint map (`chain_time.py --map kitti_j100`, 18:10:38-18:11:03;
+43,982 keyframes, 2,433,593 landmarks). Load average 2.3-2.8 of 16 (quiet processor), GPU idle before, NVIDIA RTX
+5090, 3 threads. Answers (pose, scores, pick, lead) equal for 200 / 200 queries in each set. ms, median / 95 % value
+from the stored per-query rows.
+
+| set | whole query before | whole query after | front-end before | front-end after | engine and decision before | engine and decision after |
+|---|---:|---:|---:|---:|---:|---:|
+| KITTI 13, own map | 7.89 / 8.78 | 4.30 / 4.71 | 3.92 / 4.69 | 1.71 / 1.81 | 3.99 / 4.42 | 2.60 / 3.03 |
+| KITTI 13, 100 km map | 10.47 / 11.71 | 6.64 / 7.85 | 3.90 / 4.84 | 1.73 / 1.86 | 6.56 / 7.88 | 4.89 / 6.19 |
+| NCLT 2012-05-26 | 39.70 / 69.10 | 5.10 / 6.05 | 34.60 / 62.99 | 1.58 / 1.73 | 5.13 / 6.17 | 3.47 / 4.49 |
+
+Front-end alone (`profile.py`, same holds): whole front-end call KITTI 4.67 / 5.69 -> 1.68 / 1.79 ms, NCLT
+34.64 / 63.77 -> 1.53 / 1.68 ms. Accumulated query: the front-end runs on the new scan only (the earlier scans'
+landmarks are kept), so its time is the front-end above plus the engine wall of docs/runtime_engine.md section 5.3
+(medians, not one measured chain): KITTI 13 own map about 1.7 + 5.1 = 6.8 ms, 100 km map 1.7 + 11.6 = 13.3 ms, NCLT
+1.5 + 9.0 = 10.5 ms (devel: 3.9 + 9.2, 3.9 + 23.1, 34.6 + 18.3 ms); the odometry (8.4 ms per scan with the chosen
+variant, 44.1 ms with repair A, 3 threads) runs beside it on the processor.
 
 ## 6. Tried, gave nothing or not kept
 
@@ -303,7 +327,8 @@ export of `devel` (`git archive devel src`); GPU jobs through `scripts/tools/gpu
 - profile: `scripts/runtime_frontend/profile.py --set kitti|nclt|mulran --tag T [--reps 2]`
 - gain of each change: `scripts/runtime_frontend/variants.py --set S --tag T`
 - landmarks: `landmarks_check.py dump --set S --tag T` (once per package), then `landmarks_check.py compare --set S ref T`
-- full chain: `chain_time.py --set S --tag T` (maps mirrored with symlinks under `RTF_LOCAL`, empty landmark cache)
+- full chain: `chain_time.py --set S --tag T` (maps mirrored with symlinks under `RTF_LOCAL`, empty landmark cache); `--map kitti_j100`: the KITTI 13 queries against the
+  100 km joint map
 - exclusive timing of both packages: `scripts/runtime_frontend/timing.sh <devel src> TAG kitti nclt mulran`
 - tables for this document: `tables.py profile TAG_BEFORE TAG_AFTER`, `tables.py chain TAG`, `tables.py variants TAG`
 - answers: `data/work/cleanup/regress.py --repo <worktree>`, compared with run t5

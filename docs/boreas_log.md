@@ -2918,3 +2918,17 @@ No engine change and no `tuplehash` change; evaluation code only. Every document
     one road; not adopted.
   - `exp/acc-rule` (f3e54891), `docs/proof/acc_rule.md`: keep the map rule for the accumulated query; the union form
     (single scan first, accumulated query where it refuses) is an option that needs no engine run.
+
+## 2026-12-29 — run-time series on `devel` (branch merge/runtime; details in [proof/branches_verification.md](proof/branches_verification.md) section 12)
+
+- The 12 commits of `verify/runtime-both` replayed on `devel` cb42d3f9: engine changes E1-E5 (speed options on,
+  `pool_pick`, `s2_choose` on one warp, `s2_members_r` reads the keys of the one fit, unique matches in O(n)) and the
+  front-end changes (NCLT objects on the GPU, peaks above the threshold only, pair suppression, the OpenCV-exact
+  corner step on the GPU), plus the `td` -> `tdist` fix. No value, threshold or rule changed; `tuplehash` not touched.
+- Same answers as `devel` with F and repair A: regression 1,382 rows, 0 differ; equality sets 1,206 rows (36,366
+  values, `lm_obj` of F included), 0 differ; 3,238 landmark files byte-equal (GPU and forced host corner step).
+  Tests: 552 passed, 7 skipped.
+- Times (quiet machine, RTX 5090, median ms, devel -> merge/runtime): full single-scan query KITTI 13 7.89 -> 4.30,
+  100 km map 10.47 -> 6.64, NCLT 39.70 -> 5.10; after the front-end, accumulated query 9.22 -> 5.07 (k13),
+  23.08 -> 11.63 (100 km), 18.29 -> 8.96 (NCLT). Odometry 3 threads: repair A 44.1 ms per scan, chosen variant
+  8.4 ms (not wired in yet). `scripts/runtime_frontend/chain_time.py` gained `--map kitti_j100`.
