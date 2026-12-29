@@ -226,7 +226,7 @@ the tuning queries on the Bodleian map (1,294).
 
 ## 9. Regression of the car and forest results, run time
 
-Regression (`data/work/cleanup/regress.py run --repo <this branch> --tag fe29_frontend`, then `compare`):
+Regression (`data/work/cleanup/regress.py run --repo <this branch> --tag fe29_frontend`, then `compare`; 1,382 rows):
 
 | part | rows | answers | differences against `mr29_mr`, `mr29_devel`, `rtf1` |
 |---|---|---|---|
@@ -234,7 +234,8 @@ Regression (`data/work/cleanup/regress.py run --repo <this branch> --tag fe29_fr
 | NCLT 2012-05-26 on 2012-01-15 | 422 | 328 | 0 |
 | Wild-Places Venman | 538 | 537 | 0 |
 
-- No numeric value differs. REG_HEAD
+- No numeric value differs. Run twice: at 7a73329b (tag `fe29_frontend`) and at 447b0032 (tag
+  `fe29_frontend_final`). The commits after 447b0032 change only `docs/` and `scripts/spires/`.
 - `git diff 9a545490 HEAD` is empty for `src/ellipse_recog/core`, the GPU kernels, `methods`, `configs` and the
   frozen held-out files. The branch adds files under `scripts/spires/`, `src/ellipse_recog/landmarks/` and `docs/`.
 
