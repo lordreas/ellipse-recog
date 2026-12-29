@@ -11,6 +11,13 @@ A candidate (CANDS below, or a JSON file <root>/<name>/cand.json) names
   level  'imu' (stored IMU rotation) or an npz file uid -> up vector in the scan frame
   views  'copy' (final design: map landmarks seen by each viewpoint) or a folder with <site>_sub_single.npz
          statistics files made elsewhere (scripts/spires/fe_views.py)
+  optional (agent mapb; defaults = the behaviour above):
+  tlsvar stored raw-detection variant of cand_cover.tls_map for stored detector names (default 'v5sub'; 'v2.5sub':
+         the 2.5 m grid)
+  eyes   viewpoint file pattern with {site} (npy (V, 3)); default: the grid of tlsvar (5 m grid for 'v5sub')
+  merge, min_obs may be lists (one value per tag; scripts/spires/fe_mapb.py)
+  mrule  position of a merged landmark: 'mean' (default, ellipse_recog.landmarks.map.merge), 'best' (detection of
+         the highest score), 'medoid', 'median' (scripts/spires/fe_mapb.py)
 
   build | mapstep | queries --split tune|val | eval --split tune|val | repeat     (in this order; GPU: mapstep, queries)
 
@@ -88,30 +95,46 @@ def tls_raw(c: dict, site: str):
     import cand_cover as CC
     out = []
     for tag, src in enumerate(c['tls']):
-        z = np.load(src.format(site=site)) if '/' in src else CC.tls_map(src, site, 'v5sub')
+        z = np.load(src.format(site=site)) if '/' in src else CC.tls_map(src, site, c.get('tlsvar', 'v5sub'))
         out.append(((np.asarray(z['xyz'], np.float64), np.abs(z['score']).astype(np.float32),
                      np.asarray(z['size'], np.float32), np.asarray(z['view'], np.int64)), tag))
     return out
 
 
-def cmd_build(name, c, a):
+def cand_eyes(c: dict, site: str) -> np.ndarray:
+    import cand_cover as CC
     import fe_vsub_cache as FV
+    if c.get('eyes'):
+        return np.load(c['eyes'].format(site=site))
+    tv = c.get('tlsvar', 'v5sub')
+    return FV.eyes(site) if tv == 'v5sub' else np.load(CC.grid_file(site, tv))
+
+
+def cmd_build(name, c, a):
     keep = (E.MERGE_RADIUS, E.MIN_OBS)
-    E.MERGE_RADIUS, E.MIN_OBS = float(c['merge']), int(c['min_obs'])
+    per_tag = isinstance(c['merge'], list) or isinstance(c['min_obs'], list)
+    if not per_tag:
+        E.MERGE_RADIUS, E.MIN_OBS = float(c['merge']), int(c['min_obs'])
     try:
         for site in DEV:
             wd = FS.map_dir(site, 'sub')
             if (wd / 'landmarks.npz').exists():
                 continue
             t0 = time.perf_counter()
-            eyes = FV.eyes(site)
+            eyes = cand_eyes(c, site)
             poses = np.tile(np.eye(4), (len(eyes), 1, 1))
             poses[:, :3, 3] = eyes
-            lm = E._landmark_map(E._merged(tls_raw(c, site), len(eyes)), poses, name)
+            if c.get('mrule', 'mean') == 'mean' and not per_tag:
+                mg = E._merged(tls_raw(c, site), len(eyes))
+            else:
+                import fe_mapb
+                mg = fe_mapb.merged(tls_raw(c, site), c['merge'], c['min_obs'], c.get('mrule', 'mean'))
+            lm = E._landmark_map(mg, poses, name)
             wd.mkdir(parents=True, exist_ok=True)
             lm.save(wd / 'landmarks.npz')
             (wd / '.built').write_text(json.dumps(dict(cand=name, site=site, landmarks=len(lm), views=len(eyes),
                                                        merge=c['merge'], min_obs=c['min_obs'],
+                                                       mrule=c.get('mrule', 'mean'), tlsvar=c.get('tlsvar', 'v5sub'),
                                                        s=time.perf_counter() - t0)))
             z = np.load(wd / 'landmarks.npz')
             print(f"{name} {site}: {len(z['xyz'])} landmarks (tag 0: {(z['tag'] == 0).sum()}, tag 1: "
