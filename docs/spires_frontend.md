@@ -431,7 +431,13 @@ The same values on the car development sets (300 queries each; KITTI 13 on its o
 | count check on 10 | 136 | 223 | 108 / 102 / 6 | 149 / 91 / 58 / 0 | 0 |
 | count check on 20 | 136 | 224 | 108 / 102 / 6 | 149 / 91 / 58 / 0 | 0 |
 | count check on 50 | 136 | 224 | 108 / 102 / 6 | 148 / 91 / 57 / 0 | 0 |
-CARS_EXTRA
+| count check on 20 and longest side 25 m | 138 | 216 | 106 / 102 / 4 | 129 / 79 / 50 / 0 | 0 |
+CARS_C06
+- The one Spires candidate outside the noise band (count check on 20 with longest side 25 m, +18 on Spires) is not
+  neutral on the cars: Riverside03 loses 19 answers (12 of them within 2 m) and NCLT single scan loses 4 TP; KITTI
+  gains 2. By the rule of this diagnostic it does not count.
+- Result of the diagnostic: no engine value tested helps Spires and is at least neutral on the cars. One engine
+  value set for all domains costs Spires nothing that was measured here.
 
 - Single-scan rows have 0 FP on KITTI and NCLT in every setting. KITTI accumulated: 59 of 59 in every row. The
   Riverside answers at 2 to 15 m are the known offsets of the MulRan truth (`docs/mulran_truth_check.md`).
