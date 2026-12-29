@@ -117,6 +117,7 @@ def stored(det, uid=None, site=None):
     return z['xyz'].astype(np.float64), np.abs(z['score']), np.asarray(z['size'], np.float32), z['view'].astype(int)
 
 
+MIN_OBS = 0        # map builder: views a landmark must be seen in (0: the stored 2)
 POLES = False      # kinds with '+poles'
 CLCAP = 0          # clusters kept per query / per TLS view (largest first); 0: all
 
@@ -191,15 +192,16 @@ def tls_obs(T, site, kinds, clpos):
 
 def build_map(T, site, kinds, clpos, merge):
     import tls_e2e as E
-    keep = E.MERGE_RADIUS
+    keep, keep_o = E.MERGE_RADIUS, E.MIN_OBS
     E.MERGE_RADIUS = merge
+    E.MIN_OBS = MIN_OBS or keep_o
     try:
         eyes = VC.eyes(site)
         poses = np.tile(np.eye(4), (len(eyes), 1, 1))
         poses[:, :3, 3] = eyes
         lm = E._landmark_map(E._merged(tls_obs(T, site, kinds, clpos), len(eyes)), poses, 'planes')
     finally:
-        E.MERGE_RADIUS = keep
+        E.MERGE_RADIUS, E.MIN_OBS = keep, keep_o
     return lm
 
 
@@ -259,7 +261,7 @@ def cmd_rep(a):
     # lost edges (stage counts, median over queries)
     cols = [c for c in R.columns if c.startswith('i_')]
     print(R.groupby('env')[cols].median().to_string())
-    tag = f'{a.variant}_{a.tv or a.variant}_{a.kinds}_{a.clpos}_m{a.merge}_cl{CLCAP}'
+    tag = f'{a.variant}_{a.tv or a.variant}_{a.kinds}_{a.clpos}_m{a.merge}_cl{CLCAP}_o{MIN_OBS}'
     (OUT / 'rep').mkdir(exist_ok=True)
     d.to_csv(OUT / 'rep' / f'{tag}.csv', index=False)
     R.to_csv(OUT / 'rep' / f'{tag}_q.csv', index=False)
@@ -292,8 +294,10 @@ def main():
     ap.add_argument('--kinds', default='edges+clusters')
     ap.add_argument('--name', default='')
     ap.add_argument('--clcap', type=int, default=0)
+    ap.add_argument('--min-obs', type=int, default=0)
     a = ap.parse_args()
-    global CLCAP, POLES
+    global CLCAP, POLES, MIN_OBS
+    MIN_OBS = a.min_obs
     CLCAP = a.clcap
     POLES = 'poles' in a.kinds
     {'extract': cmd_extract, 'rep': cmd_rep, 'map': cmd_map}[a.cmd](a)
