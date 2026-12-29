@@ -129,7 +129,7 @@ def cmd_run(a):
     eng, out = setup(a)
     (out / 'eng.json').write_text(json.dumps(eng))
     import torch
-    torch.set_num_threads(2)
+    torch.set_num_threads(int(os.environ.get("OMP_NUM_THREADS", "1")))
     RG = load_regress()
     import data as Dm
     import lc as L
