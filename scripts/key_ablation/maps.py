@@ -44,12 +44,23 @@ def name_of(wd: Path) -> str:
     return wd.parent.name
 
 
+def _ro(p: Path) -> Path:
+    """A cache file of this run (C.BIG), or the same file of the stored ablation (C.RO, read only) if only that exists."""
+    if not p.exists() and C.RO is not None:
+        q = C.RO / p.relative_to(C.BIG)
+        if q.exists():
+            return q
+    return p
+
+
 def enum_path(wd, n, take):
-    return C.BIG / 'enum' / f'{name_of(wd)}_n{n}_t{take}.npy'
+    return _ro(C.BIG / 'enum' / f'{name_of(wd)}_n{n}_t{take}.npy')
 
 
 def table_path(wd, key, take, radius):
-    return C.BIG / 'tables' / f'{name_of(wd)}_{key}_t{take}_r{radius:g}.npz'
+    if key.startswith('astro'):                   # the scale kappa is part of the table
+        return C.BIG / 'tables' / f'{name_of(wd)}_{key}_k{KY.ASTRO_KAPPA["value"]:.4f}_t{take}_r{radius:g}.npz'
+    return _ro(C.BIG / 'tables' / f'{name_of(wd)}_{key}_t{take}_r{radius:g}.npz')
 
 
 def enumerate_map(wd: Path, n: int, take: int, ecfg, batch: int = 400) -> np.ndarray:
@@ -85,8 +96,9 @@ def enumerate_map(wd: Path, n: int, take: int, ecfg, batch: int = 400) -> np.nda
     return acc
 
 
-def build_table(wd: Path, key: str, take: int, radius: float, ecfg, chunk: int = 1 << 20):
-    """(tuples int32 in canonical order, descriptors float32, info) after the stop list; cached."""
+def build_table(wd: Path, key: str, take: int, radius: float, ecfg, chunk: int = 1 << 20, cache: bool = True):
+    """(tuples int32 in canonical order, descriptors float32, info) after the stop list; cached (cache=False: built
+    in memory and not written, for the large quad tables of the joint maps)."""
     from ellipse_recog.core.tuples import select_map_tuples
     from ellipse_recog.landmarks.map import LandmarkMap
     out = table_path(wd, key, take, radius)
@@ -110,6 +122,8 @@ def build_table(wd: Path, key: str, take: int, radius: float, ecfg, chunk: int =
     info = dict({k: v for k, v in info.items() if np.isscalar(v) or v is None}, enumerated=int(len(tup)),
                 kept=int(len(rows)), build_s=time.perf_counter() - t0)
     tup, h = tup[rows].astype(np.int32), h[rows].astype(np.float32)
+    if not cache:
+        return tup, h, info
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix('.tmp.npz')
     np.savez(tmp, tuples=tup, h=h, info=json.dumps(info))

@@ -3033,3 +3033,12 @@ script `scripts/proof/final_rescored.py` (imports final_calibrated.py; its numbe
   Six car sets: single 53,473 / 594 -> 53,688 / 379, earlier scans 58,323 / 1,649 -> 58,763 / 1,209, union
   61,141 / 1,031 -> 61,463 / 709, 0 wrong place. TP falls only for ImLPR (913 -> 885) and SegMap same scans
   (15 -> 14); TP -> FP answers are mostly near the 5 deg limit. truth_check_nclt_rt.md section 6.3 added.
+
+## 2026-12-30 — key ablation with the final design and an astrometry quad (ablation code only; no engine change)
+
+- Branch `exp/key-ablation-final`; [key_ablation_final.md](key_ablation_final.md). Seven keys (pair, triple with 3 and
+  5 numbers, sorted sides, 8-number quad, astrometry quad with and without span) on the development sets k13, n0526,
+  r03; decision S >= 3, G >= 3, Fc >= 3 applied offline with the reference of exp/f-from-map; map statistics per key.
+- Code: `scripts/key_ablation_final/`; additive changes in `scripts/key_ablation/` (astrometry keys, object count,
+  read-only stored caches). `src/` and `tuplehash` unchanged.
+- Key 3 on the ablation path gives the engine's decisions on every query (count differences on the 100 km map only).

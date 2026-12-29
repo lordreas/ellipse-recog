@@ -22,6 +22,7 @@ for sub in ('scale_lookup', 'mapsize', 'lidar_benchmarks', 'kitti_baselines', 's
         sys.path.insert(0, p)
 BIG = Path(os.environ.get('KA_BIG', '/media/leonard/T9/ellipse-recog/key_ablation'))
 SMALL = Path(os.environ.get('KA_SMALL', str(MAIN / 'data' / 'work' / 'key_ablation')))
+RO = Path(os.environ['KA_RO']) if os.environ.get('KA_RO') else None   # caches of an earlier run, read only
 MULRAN_MAP = MAIN / 'data' / 'work' / 'demos' / 'lidar_benchmarks' / 'mulran_xs' / 'maps' / 'ours_u' / \
     'ours_u_Riverside01' / 'map'
 MULRAN_RUN = MAIN / 'data' / 'work' / 'demos' / 'lidar_benchmarks' / 'mulran_xs' / 'runs' / 'ours_uf' / \

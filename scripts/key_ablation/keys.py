@@ -10,6 +10,14 @@ Keys (n = landmarks per tuple, w = numbers in the key):
   z_B - z_A, z_C - z_A, d_along, d_across, z_D - z_A]. Order: AB = the pair with the largest horizontal distance,
   A = the end with the smaller sum of horizontal distances to the other two, C = the nearer of the other two to A
   (horizontal), D = the last.
+- ``astro4`` (n 4, w 4; docs/key_ablation_final.md): the quad code of astrometry.net (Lang et al. 2010) on the
+  horizontal coordinates. AB = the pair with the largest horizontal distance; the similarity (rotation, scale,
+  translation of the plane) that takes A to (0, 0) and B to (1, 1) takes C and D to (x_C, y_C), (x_D, y_D); the
+  code is kappa [x_C, y_C, x_D, y_D]. Symmetry rule of Lang et al.: x_C + x_D <= 1 (else A and B swap, the code
+  becomes 1 - code), then x_C <= x_D (else C and D swap). Heights are not used. kappa = L_med / sqrt(2) (``ASTRO_KAPPA``,
+  set by the runner): it turns code units into metres at the median span L_med of the own map's quads, so that the
+  radius in metres of the other keys holds at the median span. The code does not change with the pose (and with scale).
+- ``astro5`` (n 4, w 5): ``astro4`` plus the metric span L = |AB| (horizontal, metres): no longer scale-free.
 Query orderings (slack s = order_slack = 0.6 m): the rule of the triples (AB within s of the longest, the A rule
 within 3 s); pair: dz >= -s; quad: AB within s, A rule (sums) within 3 s, C rule within 3 s.
 """
@@ -21,7 +29,9 @@ import numpy as np
 
 from ellipse_recog.core import triples as TR
 
-KEYS = {'pair': (2, 2), 'tri3': (3, 3), 'tri5': (3, 5), 'sides': (3, 3), 'quad': (4, 8)}
+KEYS = {'pair': (2, 2), 'tri3': (3, 3), 'tri5': (3, 5), 'sides': (3, 3), 'quad': (4, 8), 'astro4': (4, 4),
+        'astro5': (4, 5)}
+ASTRO_KAPPA = {'value': None}     # metres per code unit of the astrometry keys (set by the runner, rule above)
 PERM = {n: np.array(list(permutations(range(n)))) for n in (2, 3, 4)}
 
 
@@ -51,6 +61,29 @@ def _quad_desc(P, xp):
     sx, sy = d4[..., 0] - a[..., 0], d4[..., 1] - a[..., 1]
     return xp.stack([L, rx * ux + ry * uy, -rx * uy + ry * ux, b[..., 2] - a[..., 2], c[..., 2] - a[..., 2],
                      sx * ux + sy * uy, -sx * uy + sy * ux, d4[..., 2] - a[..., 2]], -1), L
+
+
+def _astro_xy(P, xp):
+    """Code coordinates of C and D (points 2, 3) in the frame A -> (0, 0), B -> (1, 1) (horizontal), and |AB|."""
+    a, b = P[..., 0, :], P[..., 1, :]
+    dx, dy = b[..., 0] - a[..., 0], b[..., 1] - a[..., 1]
+    L2 = dx * dx + dy * dy
+    L2c = xp.maximum(L2, xp.full_like(L2, 1e-30)) if xp is np else L2.clamp_min(1e-30)
+    wr, wi = (dx + dy) / L2c, (dx - dy) / L2c
+    out = []
+    for k in (2, 3):
+        zx, zy = P[..., k, 0] - a[..., 0], P[..., k, 1] - a[..., 1]
+        out += [zx * wr - zy * wi, zx * wi + zy * wr]
+    return out, L2 ** 0.5
+
+
+def _astro_desc(key, P, xp):
+    kap = ASTRO_KAPPA['value']
+    if kap is None:
+        raise RuntimeError('ASTRO_KAPPA is not set')
+    (xc, yc, xd, yd), L = _astro_xy(P, xp)
+    cols = [kap * xc, kap * yc, kap * xd, kap * yd] + ([L] if key == 'astro5' else [])
+    return xp.stack(cols, -1), L, (xc, yc, xd, yd)
 
 
 def _hd(P):
@@ -90,6 +123,20 @@ def canonical(key, P):
         cd[fc] = cd[fc, ::-1]
         order = np.column_stack([ab, cd])
         h, L = _quad_desc(np.take_along_axis(P, order[:, :, None], axis=1), np)
+    elif key in ('astro4', 'astro5'):
+        hd = _hd(P)
+        pairs = np.array([[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]])
+        rest = np.array([[2, 3], [1, 3], [1, 2], [0, 3], [0, 2], [0, 1]])
+        k = np.argmax(hd[:, pairs[:, 0], pairs[:, 1]], axis=1)
+        ab, cd = pairs[k].copy(), rest[k].copy()
+        (xc, _, xd, _), _ = _astro_xy(np.take_along_axis(P, np.column_stack([ab, cd])[:, :, None], axis=1), np)
+        fl = xc + xd > 1.0                       # A and B swap: x -> 1 - x for both points
+        ab[fl] = ab[fl, ::-1]
+        (xc, _, xd, _), _ = _astro_xy(np.take_along_axis(P, np.column_stack([ab, cd])[:, :, None], axis=1), np)
+        fc = xc > xd
+        cd[fc] = cd[fc, ::-1]
+        order = np.column_stack([ab, cd])
+        h, L, _ = _astro_desc(key, np.take_along_axis(P, order[:, :, None], axis=1), np)
     else:
         raise ValueError(key)
     valid = np.isfinite(h).all(1) & (L > 1e-6)
@@ -114,6 +161,15 @@ def variants(key, P, slack: float):
     if key == 'pair':
         h, L = _pair_desc(pp, torch)
         good = (h[..., 1] >= -slack - 1e-10) & (L > 1e-6) & torch.isfinite(h).all(-1)
+    elif key in ('astro4', 'astro5'):
+        # AB within s of the longest pair; the two symmetry rules within 3 s in metres at the median span
+        kap = ASTRO_KAPPA['value']
+        hd = _hd(pp)
+        good = hd[..., 0, 1] >= hd.amax((-1, -2)) - slack - 1e-10
+        h, L, (xc, yc, xd, yd) = _astro_desc(key, pp, torch)
+        good &= kap * (xc + xd) <= kap + 3 * slack + 1e-10
+        good &= kap * xc <= kap * xd + 3 * slack + 1e-10
+        good &= (L > 1e-6) & torch.isfinite(h).all(-1)
     else:
         hd = _hd(pp)
         good = hd[..., 0, 1] >= hd.amax((-1, -2)) - slack - 1e-10
@@ -127,4 +183,6 @@ def variants(key, P, slack: float):
 
 def mirror_sign(key):
     """Descriptor columns that change sign under y -> -y (mirrored map parts)."""
+    if key in ('astro4', 'astro5'):
+        raise ValueError('astrometry keys: no mirrored map parts (a mirror changes the code beyond a sign)')
     return {'pair': [], 'tri3': [2], 'tri5': [2], 'sides': [], 'quad': [2, 6]}[key]

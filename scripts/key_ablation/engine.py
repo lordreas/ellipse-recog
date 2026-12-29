@@ -390,15 +390,19 @@ class KeyMethod:
         self.o = parse(dict(lmrule))
         self.lmgrid = LmGrid(lmap.xyz, lmap.tag, self.o['gate'], self.o['density_radius'])
 
-    def scores(self, res, x, qt, top):
-        """test2 excess counts of the first ``top`` hypotheses in decision order."""
+    def scores(self, res, x, qt, top, with_obj=False):
+        """test2 excess counts of the first ``top`` hypotheses in decision order; with_obj: also the object count o
+        of each (the same count over the query objects, type 0: ``core/lmrules.object_excess``, the third test F of
+        docs/map_null.md section 17)."""
         from ellipse_recog.core import lmrules as LR
         order = np.lexsort((-res['votes'], -res['count']))[:top]
         R, t = res['R'][order], res['t'][order]
         dat = self.lmgrid.assign(LR.poses(R, t, True), x, qt, two_d=LR.needs_2d(self.o))
         data = [{k: v[p] for k, v in dat.items()} for p in range(len(dat['d3']))]
         c = np.array([float(np.count_nonzero(dt['d3'] <= self.o['radius'])) for dt in data]).reshape(len(t), -1)
-        return order, c[:, 0] - c[:, 1:].mean(1)
+        if not with_obj:
+            return order, c[:, 0] - c[:, 1:].mean(1)
+        return order, c[:, 0] - c[:, 1:].mean(1), LR.object_excess(data, qt, len(t), self.o['radius'])
 
     def localize(self, x, tag, all_scores: bool = False) -> dict:
         """One query: hypotheses, count check, pick and lead (rule of core/lmrules.decide, test2, pick b)."""
@@ -408,7 +412,7 @@ class KeyMethod:
         qt = np.zeros(len(x), np.int32) if tag is None else np.asarray(tag, np.int32)
         out = dict(res=res)
         if res.get('groups'):
-            order, s = self.scores(res, x, qt, self.o['top'])
+            order, s, so = self.scores(res, x, qt, self.o['top'], with_obj=True)
             t = res['t'][order]
             i = int(np.argmax(s))
             far = np.hypot(*(t[:, :2] - t[i, :2]).T) > self.o['other_m']
@@ -416,10 +420,10 @@ class KeyMethod:
             g = float(s[i] - (s[far].max() if far.any() else 0.0))
             T = np.eye(4)
             T[:3, :3], T[:3, 3] = res['R'][order[i]], res['t'][order[i]]
-            out.update(lm_score=s.tolist(), lm_pick=i, lm_margin=g, lm_order=order.tolist(), est=T)
+            out.update(lm_score=s.tolist(), lm_pick=i, lm_margin=g, lm_order=order.tolist(), est=T, lm_obj=so.tolist())
         torch.cuda.synchronize()
         out['wall_s'] = time.perf_counter() - t0
         if all_scores and res.get('groups'):              # every hypothesis scored (stored rows; not timed)
-            order, s = self.scores(res, x, qt, len(res['votes']))
-            out['all_order'], out['all_score'] = order, s
+            order, s, so = self.scores(res, x, qt, len(res['votes']), with_obj=True)
+            out['all_order'], out['all_score'], out['all_obj'] = order, s, so
         return out
