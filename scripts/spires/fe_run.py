@@ -19,10 +19,15 @@ A candidate (CANDS below, or a JSON file <root>/<name>/cand.json) names
   mrule  position of a merged landmark: 'mean' (default, ellipse_recog.landmarks.map.merge), 'best' (detection of
          the highest score), 'medoid', 'median' (scripts/spires/fe_mapb.py)
 
-  build | mapstep | queries --split tune|val | eval --split tune|val | repeat     (in this order; GPU: mapstep, queries)
+  tls_bod, eyes_bod   Bodleian Library only: raw detections (file pattern per tag, as tls) and viewpoints of the
+         Bodleian TLS map (scripts/spires/fe_final_inputs.py grid, fe_mapb.py render-detect)
 
-Outputs under /media/leonard/T9/ellipse-recog/spires_frontend/run/<name>/. Bodleian Library is not handled here.
-The ground truth is read by eval and repeat only.
+  build | mapstep | queries --split tune|val | eval --split tune|val | repeat     (in this order; GPU: mapstep, queries)
+  --bod: build | mapstep (also the Bodleian map) | queries --split bod|tune_on_bod | eval --split bod
+         (Bodleian Library, the opened test site: scored once, nothing chosen on it; fe_chain.sh bod <cand>)
+
+Outputs under /media/leonard/T9/ellipse-recog/spires_frontend/run/<name>/. Without --bod Bodleian Library is never
+read. The ground truth is read by eval and repeat only.
 """
 from __future__ import annotations
 
@@ -46,6 +51,8 @@ import final_spires_eval as EV  # noqa: E402
 B, E = FS.B, FS.E
 ROOT = Path('/media/leonard/T9/ellipse-recog/spires_frontend/run')
 DEV = (B.CC, B.KC, B.OQ)
+BL = FS.BL
+BODG3 = Path('/media/leonard/T9/ellipse-recog/spires_frontend/prep/g3r_bod')   # 3 m grid of Bodleian, front-end C
 REF = dict(q=['objects', 'topview@r03'], tls=['objects', 'topview@r03'], merge=0.6, min_obs=2, level='imu',
            views='copy')
 CANDS = {
@@ -57,7 +64,10 @@ CANDS = {
     'mb_g3o23': dict(REF, merge=0.3, min_obs=[2, 3], tlsvar='v3sub'),   # recommended: corners seen in >= 3 views
     'mb_g3o23sv': dict(REF, merge=0.3, min_obs=[2, 3], tlsvar='v3sub',          # the same, scene-vertical queries
                        q=[str(ROOT / '_in/grav_scene2/objects'), str(ROOT / '_in/grav_scene2/topview')],
-                       level=str(ROOT / '_in/ups_scene2.npz')),
+                       # verticals of tune + val + bod (tuning entries bit-identical to _in/ups_scene2.npz)
+                       level=str(ROOT / '_in/ups_scene2_all.npz'),
+                       tls_bod=[str(BODG3 / 'tag0_{site}.npz'), str(BODG3 / 'tag1_{site}.npz')],
+                       eyes_bod=str(BODG3 / 'eyes_{site}.npy')),
     'mb_g3o2': dict(REF, merge=0.3, tlsvar='v3sub'),
     'mb_g3m02o2': dict(REF, merge=0.2, tlsvar='v3sub'),
     'mb_g25o2': dict(REF, merge=0.3, tlsvar='v2.5sub'),
@@ -67,8 +77,11 @@ CANDS = {
 
 def cand(name: str) -> dict:
     f = ROOT / name / 'cand.json'
-    c = json.loads(f.read_text()) if f.exists() else CANDS[name]
-    return dict(REF, **c)
+    c = {**REF, **CANDS.get(name, {}), **(json.loads(f.read_text()) if f.exists() else CANDS[name])}
+    # the tuning-only verticals -> their superset with val and bod (tuning entries bit-identical; fe_final_inputs.py)
+    if c['level'] == str(ROOT / '_in/ups_scene2.npz') and (ROOT / '_in/ups_scene2_all.npz').exists():
+        c['level'] = str(ROOT / '_in/ups_scene2_all.npz')
+    return c
 
 
 def setup(name: str) -> dict:
@@ -103,7 +116,7 @@ def setup(name: str) -> dict:
 def tls_raw(c: dict, site: str):
     import cand_cover as CC
     out = []
-    for tag, src in enumerate(c['tls']):
+    for tag, src in enumerate(c['tls_bod'] if site == BL else c['tls']):
         z = np.load(src.format(site=site)) if '/' in src else CC.tls_map(src, site, c.get('tlsvar', 'v5sub'))
         out.append(((np.asarray(z['xyz'], np.float64), np.abs(z['score']).astype(np.float32),
                      np.asarray(z['size'], np.float32), np.asarray(z['view'], np.int64)), tag))
@@ -113,6 +126,8 @@ def tls_raw(c: dict, site: str):
 def cand_eyes(c: dict, site: str) -> np.ndarray:
     import cand_cover as CC
     import fe_vsub_cache as FV
+    if site == BL:
+        return np.load(c['eyes_bod'].format(site=site))
     if c.get('eyes'):
         return np.load(c['eyes'].format(site=site))
     tv = c.get('tlsvar', 'v5sub')
@@ -125,7 +140,7 @@ def cmd_build(name, c, a):
     if not per_tag:
         E.MERGE_RADIUS, E.MIN_OBS = float(c['merge']), int(c['min_obs'])
     try:
-        for site in DEV:
+        for site in sites(a):
             wd = FS.map_dir(site, 'sub')
             if (wd / 'landmarks.npz').exists():
                 continue
@@ -158,20 +173,71 @@ def cmd_mapstep(name, c, a):
         return
     keep = (FS.DEV, FS.BL)
     try:
-        for site in DEV:                       # one development site at a time; Bodleian is not touched
+        for site in sites(a):                  # one site at a time; Bodleian only with --bod
             FS.DEV, FS.BL = (), site
             FS.cmd_mapstep(argparse.Namespace(cloud='sub', acc=False))
     finally:
         FS.DEV, FS.BL = keep
 
 
+def sites(a):
+    return (*DEV, BL) if a.bod else DEV
+
+
+def check_split(a):
+    if (a.split in ('bod', 'tune_on_bod')) != bool(a.bod):
+        raise SystemExit(f'split {a.split}: --bod is required for bod / tune_on_bod and allowed only there')
+
+
 def cmd_queries(name, c, a):
-    if a.split not in ('tune', 'val'):
+    check_split(a)
+    if a.split not in ('tune', 'val', 'bod', 'tune_on_bod'):
         raise ValueError(a.split)
     FS.cmd_queries(argparse.Namespace(split=a.split, cloud='sub', acc=False, limit=a.limit))
 
 
+def cmd_eval_bod(name, a):
+    """final_spires_eval.bodleian(), single view, ours only: own map; controls = the Bodleian queries on the three
+    development maps and the development tuning queries on the Bodleian map."""
+    d = EV.load('bod', 'sub', 'single')
+    dc = EV.load('tune_on_bod', 'sub', 'single')
+    own = d[d['own']]
+    ctl = pd.concat([d[~d['own']], dc])
+    k = EV.counts(own, 'ans', ctl)
+    sc = EV.r100(own['score'], own['tp_pose'], ctl['score'], len(own))
+    L = [f'# {name}: Bodleian Library 02 (opened site; scored once), single view (statistics: {FS.STATS})', '',
+         EV.HDR,
+         f"| {name} | Bodleian Library | {EV.fmt(k)} | Bodleian on the 3 development maps "
+         f"{int(d[~d['own']]['ans'].sum())} of {int((~d['own']).sum())}; development tuning on Bodleian "
+         f"{int(dc['ans'].sum())} of {len(dc)} | {sc:.1f} |"]
+    for env, g in own.groupby('env'):
+        L.append(f"| {name}, {env} | | {EV.fmt(EV.counts(g, 'ans', None))} | | | |")
+    x = EV.mapstat(BL, 'sub', 'single').summary()
+    L += ['', f"- map statistics: views {x['views']}, level of s {x['level_s']}, of g {x['level_g']}, of F "
+          f"{x['level_F']}, views passing all three {x['views_all_three']}"]
+    w = 1e3 * d['t_wall']
+    L.append(f"- engine and count check per query: median {w.median():.2f} ms, p95 {w.quantile(0.95):.2f} ms; "
+             f"landmarks per query median {own.n.median():.0f} (objects {own.n_obj.median():.0f}, corners "
+             f"{own.n_cor.median():.0f})")
+    if not a.short:                   # found_again builds its map trees for FS.DEV: add the Bodleian map
+        keep = FS.DEV
+        try:
+            FS.DEV = (*DEV, BL)
+            L += [''] + EV.diagnosis(d, f'{name} bod')
+        finally:
+            FS.DEV = keep
+    txt = '\n'.join(L)
+    EV.OUT.mkdir(parents=True, exist_ok=True)
+    (EV.OUT / 'bod.md').write_text(txt)
+    print(txt)
+
+
 def cmd_eval(name, c, a):
+    check_split(a)
+    if a.split == 'tune_on_bod':
+        raise SystemExit('eval --split bod scores bod and tune_on_bod together')
+    if a.split == 'bod':
+        return cmd_eval_bod(name, a)
     if c['views'] != 'copy':
         FS.STATS = Path(c['views'])
     if a.stats:
@@ -221,7 +287,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('cmd', choices=['build', 'mapstep', 'queries', 'eval', 'repeat'])
     ap.add_argument('--cand', required=True)
-    ap.add_argument('--split', default='tune', choices=['tune', 'val'])
+    ap.add_argument('--split', default='tune', choices=['tune', 'val', 'bod', 'tune_on_bod'])
+    ap.add_argument('--bod', action='store_true', help='Bodleian Library (opened test site): map and splits')
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--stats', default='')
     ap.add_argument('--short', action='store_true')

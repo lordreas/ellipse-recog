@@ -14,6 +14,7 @@ reads the TLS cloud, never a query or the ground truth).
    viewpoint file, for fe_run.py candidates (keys tls = file pattern, eyes = file pattern).
 
   fe_mapb.py render-detect --variant <name> [--workers 2] [--det C|module:function] [--out <folder>]
+                           [--sites <site,...> --eyes <pattern with {site}>]   (Bodleian: fe_final_inputs.py)
                                                     (GPU under the shared lock: render; processor: detect)
   Recommended map builder with another detector (agent mapb, 2026-12-29): --variant g3r --det <detector>, then a
   fe_run.py candidate {"merge": 0.3, "min_obs": 2, "tls": [".../<folder>/tag0_{site}.npz", ".../tag1_{site}.npz"],
@@ -181,10 +182,14 @@ def cmd_render_detect(a):
     wd.mkdir(parents=True, exist_ok=True)
     keep = np.asarray(json.loads(FVw.MEASURE.read_text())['keep']) if cfg['falloff'] else None
     meta = {}
-    for si, site in enumerate((B.CC, B.KC, B.OQ)):
+    for si, site in enumerate(a.sites.split(',') if a.sites else (B.CC, B.KC, B.OQ)):
         if (wd / f'eyes_{site}.npy').exists():
             continue
-        e, zf = floor_eyes(site, cfg['grid'])
+        if a.eyes:                  # viewpoint file made elsewhere (fe_final_inputs.py grid), same floor rule
+            e = np.asarray(np.load(a.eyes.format(site=site)), np.float64)
+            e, zf = e, e[:, 2] - VIEW_HEIGHT
+        else:
+            e, zf = floor_eyes(site, cfg['grid'])
         eye = np.c_[e[:, :2], zf + cfg['height']]
         rng = np.random.default_rng(7 + si)
         heads = rng.uniform(0, 2 * np.pi, len(eye)) if cfg['heading'] == 'random' else np.zeros(len(eye))
@@ -225,7 +230,9 @@ def main():
     ap.add_argument('--variant', required=True)
     ap.add_argument('--workers', type=int, default=2)
     ap.add_argument('--det', default='', help="detector: fe_views.DETECTORS key or 'module:function'")
-    ap.add_argument('--out', default='', help='output folder name (default: the variant)')
+    ap.add_argument('--out', default='', help='output folder name (default: the variant) or an absolute path')
+    ap.add_argument('--sites', default='', help='comma list of sites (default: the three development sites)')
+    ap.add_argument('--eyes', default='', help='viewpoint file pattern with {site} (default: the grid of the variant)')
     a = ap.parse_args()
     cmd_render_detect(a)
 
