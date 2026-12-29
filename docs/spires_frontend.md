@@ -351,7 +351,7 @@ that have a map landmark within 0.3 m in 3D):
 | `objects_pr`, dense (`po15`) | 60.5 / 225.5 | 10.3 / 74.5 | 0.004 / 0.008 |
 
 The plane removal works as a detector: it adds about 50 % repeatable landmarks to the same clustering, and the
-dense setting gives 6 to 7 times the repeatable objects. End to end it loses in every variant:
+dense setting gives 6 to 7 times the repeatable objects. End to end it loses in all six variants:
 
 | candidate (tuning, 1,294 queries) | TP | FP | wrong place | control answers | TP CC / KC / OQ | TP indoor / outdoor | highest negative score CC / KC / OQ | level of s CC / KC / OQ |
 |---|---|---|---|---|---|---|---|---|
@@ -360,7 +360,12 @@ dense setting gives 6 to 7 times the repeatable objects. End to end it loses in 
 | `po_b_def`: coarse `objects_pr` added as a third tag | 848 | 0 | 0 | 0 | 119 / 599 / 130 | 25 / 823 | 0.49 / 1.67 / 2.20 | 53.9 / 33.3 / 21.2 |
 | `po_a_po15`: dense `objects_pr` in place of the stored objects | 760 | 0 | 0 | **2** | 0 / 598 / 162 | 5 / 755 | 0.53 / 1.89 / 3.67 | 142.6 / 65.6 / 38.3 |
 | `po_b_po15`: dense `objects_pr` added as a third tag | 755 | 0 | 0 | 0 | 2 / 592 / 161 | 6 / 749 | 0.84 / 1.54 / 2.44 | 138.8 / 66.9 / 31.0 |
-PO_ISO_ROWS
+| `po_a_iso`: sparse `objects_pr` in place of the stored objects | 867 | 1 | 0 | 0 | 102 / 604 / 161 | 27 / 840 | 0.97 / 1.40 / 1.76 | 45.1 / 26.8 / 17.3 |
+| `po_b_iso`: sparse `objects_pr` added as a third tag | 841 | 0 | 0 | **1** | 113 / 595 / 133 | 26 / 815 | 0.66 / 1.35 / 3.11 | 50.1 / 32.1 / 19.7 |
+
+Sparse = a cluster is kept only if its centroid stands off every removed plane except the floor by 0.3 m, and no
+larger kept cluster lies within 1.0 m (33 to 102 per query). The one FP of `po_a_iso` is a near answer at
+Observatory Quarter (2.5 m, 5.7 deg).
 
 - Why: every added landmark raises the level that the map gives more than it raises the count of the real query.
   At Christ Church with the dense setting the right picks have a count of 132 (median; quartiles 102 and 169)
