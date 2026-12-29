@@ -294,6 +294,90 @@ Run time per query (processor, one thread, median; validation queries):
 - The engine time did not rise with the larger maps (4.4 ms for `ref` on the same runs).
 - Map side, offline: 2 to 3 minutes per site for the detection on the 3 m grid (one processor worker).
 
+## 9a. Round 2 (2026-12-30): indoor audit, objects after plane removal, engine values as a diagnostic
+
+All of round 2 is on the tuning sequences. The final candidate did not change. Validation and Bodleian were not
+opened in round 2.
+
+### 9a.1 Why indoor queries get no answer (audit with the truth; `scripts/spires/fe_indoor_audit.py`)
+
+The audit replays the engine rules on the processor for all 321 indoor tuning queries and 300 outdoor ones, with
+the maps and landmarks of `mb_g3o23sv`. Its replayed count at the stored pick equals the stored count on 40 of 40
+queries.
+
+| group | queries | landmarks per query (objects / corners) | repeatable in 3D within 0.3 m (objects / corners) | count s at the TRUE pose | level of s of the map |
+|---|---|---|---|---|---|
+| indoor, Christ Church | 261 | 30 / 102 | 3 / 6 | 8.9 | 41.3 |
+| indoor, Keble College | 60 | 12 / 42 | 1 / 2 | 2.8 | 25.4 |
+| outdoor, Christ Church | 50 | 36.5 / 90 | 9.5 / 38 | 45.9 | 41.3 |
+| outdoor, Keble College | 188 | 51.5 / 141.5 | 18 / 60.5 | 75.8 | 25.4 |
+| outdoor, Observatory Quarter | 62 | 88 / 165 | 24 / 60 | 79.5 | 18.2 |
+
+Medians per query. Exclusive classes of the 321 indoor queries:
+
+| class | indoor queries |
+|---|---|
+| count at the true pose below the level of s: no list, key or vote can give an answer | 289 |
+| keys of true triples do not meet, or no vote at the true pose | 0 |
+| true pose outside the first 50 hypotheses, with a count that would pass | 0 |
+| right pick in the list, fails one test (Fc) | 4 |
+| answered | 28 |
+
+- The lever indoors is the number of landmarks that repeat between the hand-held submap and the map (7 % of the
+  landmarks indoors, 30 to 40 % outdoors). The count must rise by a factor of 2.7 to 11.8 (quartiles).
+- A longer hypothesis list gains 0 queries (measured). A better key gains 0 (measured): every true triple meets
+  its map key. Lower levels would gain at most 19 queries at 0.75 of the level (estimate; the effect on control
+  answers was not measured).
+- All 28 answers are in the lowest third of the height of each site. The upper floors (215 queries) give none.
+- Check by the lead with an independent count (any tag, no cap): 287 of 321 indoor queries have fewer repeatable
+  landmarks than the level. This agrees.
+
+### 9a.2 Objects after the removal of large planes (`landmarks/plane_objects.py`, `scripts/spires/fe_planeobj.py`)
+
+Idea of the user: as the ground is removed on the cars, remove the large planes (floor, ceiling, walls above a size
+limit) and cluster the rest into objects, in the hand-held submap and in the views of the TLS map alike. Detector:
+0.10 m voxels, planar 0.5 m cells grown into regions, regions above `plane_area` removed within a band, the rest
+clustered by connected components, landmark = 3D centroid. Voxel reductions only, so it can run on the GPU.
+Processor: 100 to 130 ms per query.
+
+Audit with the truth (300 tuning queries, map from the 5 m grid views, merge 0.3 m, 2 views; landmarks per query
+that have a map landmark within 0.3 m in 3D):
+
+| detector | per query, indoor / outdoor | repeatable per query, indoor / outdoor | chance share at false poses, indoor / outdoor |
+|---|---|---|---|
+| stored objects | 23.5 / 50 | 1.6 / 10.0 | 0.001 / 0.004 |
+| same clustering without plane removal | 24.5 / 57.5 | 2.0 / 12.2 | 0.002 / 0.004 |
+| `objects_pr`, default (coarse) | 37 / 78 | 2.9 / 18.4 | 0.002 / 0.005 |
+| `objects_pr`, dense (`po15`) | 60.5 / 225.5 | 10.3 / 74.5 | 0.004 / 0.008 |
+
+The plane removal works as a detector: it adds about 50 % repeatable landmarks to the same clustering, and the
+dense setting gives 6 to 7 times the repeatable objects. End to end it loses in every variant:
+
+| candidate (tuning, 1,294 queries) | TP | FP | wrong place | control answers | TP CC / KC / OQ | TP indoor / outdoor | highest negative score CC / KC / OQ | level of s CC / KC / OQ |
+|---|---|---|---|---|---|---|---|---|
+| `mb_g3o23sv` (final candidate) | 907 | 0 | 0 | 0 | 138 / 605 / 164 | 28 / 879 | 0.91 / 1.79 / 1.98 | 41.3 / 25.4 / 18.2 |
+| `po_a_def`: coarse `objects_pr` in place of the stored objects | 864 | 0 | 0 | 0 | 101 / 602 / 161 | 20 / 844 | 0.98 / 1.59 / 1.85 | 49.5 / 29.3 / 20.8 |
+| `po_b_def`: coarse `objects_pr` added as a third tag | 848 | 0 | 0 | 0 | 119 / 599 / 130 | 25 / 823 | 0.49 / 1.67 / 2.20 | 53.9 / 33.3 / 21.2 |
+| `po_a_po15`: dense `objects_pr` in place of the stored objects | 760 | 0 | 0 | **2** | 0 / 598 / 162 | 5 / 755 | 0.53 / 1.89 / 3.67 | 142.6 / 65.6 / 38.3 |
+| `po_b_po15`: dense `objects_pr` added as a third tag | 755 | 0 | 0 | 0 | 2 / 592 / 161 | 6 / 749 | 0.84 / 1.54 / 2.44 | 138.8 / 66.9 / 31.0 |
+PO_ISO_ROWS
+
+- Why: every added landmark raises the level that the map gives more than it raises the count of the real query.
+  At Christ Church with the dense setting the right picks have a count of 132 (median; quartiles 102 and 169)
+  against a level of 138.8. With the final candidate: 49 (42 and 61) against 41.3.
+- The views do not hold more of these landmarks than the queries (lead's count: 144 / 196 / 229 per view at CC /
+  KC / OQ against 153 / 253 / 270 per outdoor query). The level rises because a map view is made of the map's own
+  landmarks: all of them repeat. A real query repeats 30 to 40 % of its landmarks outdoors and 7 % indoors. Real
+  negatives at Christ Church also reach high counts with the dense landmarks (up to 141): small clusters along
+  similar walls match at wrong places.
+- The same pattern showed three times in this study: the row with earlier views (8a), the floor plane (4.4) and
+  these objects. More landmarks do not help while the share that repeats stays the same.
+- The engine takes a third tag with no change: the count check matches by tag.
+
+### 9a.3 Engine values as a diagnostic
+
+ENGINE_DIAG
+
 ## 10. Proposals that need the user's decision
 
 1. **Take the builder of the TLS map into the Spires domain values**: 3 m viewpoint grid, merge radius 0.3 m,
