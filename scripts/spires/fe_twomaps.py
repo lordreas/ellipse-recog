@@ -24,8 +24,12 @@ import fe_run as R  # noqa: E402
 import fe_indoormap as F  # noqa: E402
 
 
-def load(name):
+def load(name, folder=''):
+    """Per-query results of a candidate; folder: outputs of fe_engine_diag.py run/eval (another seed) instead."""
     R.setup(name)
+    if folder:
+        sf = Path(folder)
+        R.FS.SF, R.FS.MAPS, R.FS.RES, R.FS.STATS = sf, sf / 'w' / 'maps', sf / 'runs', sf / 'stats'
     R.EV._MS.clear()
     return R.EV.load('tune', 'sub', 'single')
 
@@ -35,10 +39,12 @@ def main():
     ap.add_argument('general')
     ap.add_argument('indoor')
     ap.add_argument('--out', default='')
+    ap.add_argument('--gdir', default='')
+    ap.add_argument('--idir', default='')
     a = ap.parse_args()
     q = F.qtable().set_index('uid')
-    dg, di = load(a.general), load(a.indoor)
-    L = [f'# two maps per site: general {a.general}, indoor {a.indoor} (tuning, single view)', '']
+    dg, di = load(a.general, a.gdir), load(a.indoor, a.idir)
+    L = [f'# two maps per site: general {a.general} {a.gdir}, indoor {a.indoor} {a.idir} (tuning, single view)', '']
     og = dg[dg.own].set_index('uid')
     oi = di[di.own].set_index('uid').loc[og.index]
     use_i = oi.ans & (~og.ans | (oi.score > og.score))
