@@ -3174,3 +3174,43 @@ the probe; the twin test reads the same entry); the other n - 256 entries stayed
   differences, largest numeric difference 0. New test `tests/test_gpu_scale.py::test_unread_entries_not_stored`
   (read caps 3 and 7: fewer entries, every group of three queries bit-equal, another cap and `run` raise). Tests:
   561 passed, 7 skipped.
+
+## 2026-12-30 — engine: the decision of the final design and the union rule inside the engine (branch `exp/engine-final`)
+
+User decision of 2026-12-30: "move the decisions into the engine, not as a separate script". Until now `localize`
+returned the hypothesis with the count-check values (lm_score, lm_pick, lm_margin, lm_obj) and scripts decided
+afterwards (S, G, Fc >= 3 from the map statistics; union only as an evaluation row).
+- `core/map_statistics.py`: `MapStatistics` (per-view b, l, o of the map-only step and the tail models P_b, P_l,
+  P_o, P_F; `from_views`, `from_view_file`, `save` / `load` as `map_statistics.npz` (single scan) and
+  `map_statistics_earlier.npz` (earlier scans) in the map folder; `min_views` 20 / 100); `decide_many` / `decide`:
+  answer or refusal with S, G, O, F, Fc, score min(S, G, Fc) and the reason (answer, refused, no hypothesis, few
+  views); it calls `decide_f`, so the numbers are those of the scripts. `engine_values` (s, g, o from the count check),
+  `union_decision` (single scan first; earlier scans only where the single scan refuses).
+- `methods/ours_gpu.py`: the statistics are read at map load from the map folder (or `set_map_statistics`); with them
+  every query carries `debug['decision']` (mode single or earlier) and the estimate is the answer (pose, score min(S,
+  G, Fc)) or a refusal (no pose; `debug['hypothesis_T']` and the scores stay for precision-recall sweeps). Without
+  them `localize` is unchanged. `localize_earlier(frame, earlier)`: the query with earlier scans (the join of
+  `lc.Accum`: objects and the 64 strongest corners of each earlier scan, at most 2,000 landmarks) inside the engine;
+  `localize_union(frame, earlier)`: the rule of the union row. Ground truth never reaches these functions (the
+  earlier scans come with odometry poses).
+- Who writes the statistics files: not yet the map-only step (`map_null.run_views` writes its view file as before);
+  `MapStatistics.from_view_file(view_file, window).save(map_folder / MapStatistics.FILES[mode])` makes them. Block
+  maps of loop closure use the views of the earlier blocks too (`map_null.bg`); their caller builds the statistics
+  with `from_views(bg(...))` and passes them with `set_map_statistics`.
+- Scripts: the decision functions are the engine's (`core/map_statistics.py`); the scripts that recount stored rows
+  (60 files under `scripts/`, among them `map_null.decide_rows`, `final_calibrated.py`, `ff_table.py`, `ff_rt.py`,
+  `farm_run.py`, `heldout_eval.py`) still call `decide_f` / `tail_p` on stored values themselves (a thin layer: the
+  same functions). Not rewired tonight; `map_null.py` and `heldout_eval.py` are frozen paths of the held-out protocol.
+- Check, development data only: (1) stored development rows of `scripts/proof/f_from_map.py` (the rows of
+  `f_calibrated_check.py`): single scan 77,867 rows (38,690 answers), earlier scans 39,033 rows (26,568 answers):
+  engine = scripts, 0 rows differ; score >= 3 equals the answer on every row; union on the two Road Trip development
+  routes, 39,033 queries (26,621 answers, 2,084 from earlier scans): 0 differ in answer and mode
+  (`scripts/proof/engine_decision_rows.py`). (2) Regression queries run through the engine with the statistics of
+  the regression's view files (`scripts/proof/engine_decision_regress.py`): single scan 600 queries (355 answers),
+  earlier scans 240 (163), union 240 (168, 27 from earlier scans): 0 differ in answer, score, mode and pose; the
+  count-check values equal the regression rows on 600 of 600 queries; `localize_earlier` gives the same values as
+  `lc.Accum`. Found on the way: a query with earlier scans where no earlier scan is kept (first frame) was decided by
+  the scripts with the statistics of earlier scans; the engine does the same (`localize_earlier` sets the mode).
+  (3) Regression 1,382 rows against `ef30_base` (no statistics file in the regression maps, so `localize` unchanged):
+  0 differences, largest numeric difference 0. New tests `tests/test_engine_decision.py` (decide = decide_f, save / load, refusal reasons, union rule,
+  the method's decision and union with stubs). Tests: 566 passed, 7 skipped.

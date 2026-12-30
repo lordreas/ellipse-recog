@@ -10,6 +10,11 @@ probabilities are at most ``EPS``; a map with fewer than ``MIN_VIEWS`` views (ac
 never answers. Third test (from 2026-12-29): the same tail model fitted to F of the views (``f_tail``); a query is
 answered iff S, G and Fc all reach -log10 EPS (``decide_f``).
 
+Inside the engine (2026-12-30): ``MapStatistics`` holds one map's statistics for one query mode (single scan, or
+with earlier scans), is stored in the map folder and decides a query (answer or refusal with S, G, O, F, Fc and the
+score min(S, G, Fc)); ``union_decision`` is the union rule (single scan first). ``methods/ours_gpu.py`` reads the
+statistics at map load and applies them in ``localize``, ``localize_earlier`` and ``localize_union``.
+
 Moved here unchanged from scripts/lidar_benchmarks/map_null.py on 2026-12-23 (names there: DROP, TOP, Q_TAIL,
 SIG_MIN, MIN_VIEWS, EPS, ACC_*, file_rule, acc_views, tail_model, tail_p, level; the script keeps these names).
 """
@@ -199,3 +204,96 @@ def decide_f(s, g, o, tail_best, tail_lead, tail_obj, eps=EPS, tail_f=None):
 def row_score(S, G, Fc):
     """One score per row for precision-recall sweeps of the final design: min(S, G, Fc) (the decision is score >= 3)."""
     return np.minimum(np.minimum(S, G), Fc)
+
+
+# ---- the decision inside the engine (2026-12-30) -------------------------------------------------------------------
+class MapStatistics:
+    """The statistics of one map for one query mode (single scan, or with earlier scans), as the engine keeps them: the
+    per-view values of the map-only step at the views' wrong pick (best excess count b, lead l, object count o) and the
+    tail models fitted to them (P_b, P_l, P_o and P_F of the third test). ``min_views``: fewer views give no answer
+    (``MIN_VIEWS`` single scan, ``MIN_VIEWS_ACC`` with earlier scans). Built by ``from_views`` (the output of
+    ``view_statistics``, or any dict of best, lead, obj), stored in the map folder by ``save`` (``FILES``) and read by
+    the method at map load. No ground truth is read."""
+
+    FILES = {'single': 'map_statistics.npz', 'earlier': 'map_statistics_earlier.npz'}
+
+    def __init__(self, best, lead, obj, min_views: int = MIN_VIEWS, eps: float = EPS):
+        best, lead, obj = (np.asarray(v, float) for v in (best, lead, obj))
+        ok = np.isfinite(best)                       # views with a wrong hypothesis (as the scripts' bg / tails)
+        self.best, self.lead, self.obj = best[ok], lead[ok], obj[ok]
+        self.views, self.min_views, self.eps = int(ok.sum()), int(min_views), float(eps)
+        self.tb = self.tl = self.to = None
+        if self.views and self.views >= self.min_views:
+            self.tb, self.tl = tail_model(self.best), tail_model(self.lead)
+            if np.isfinite(self.obj).any():
+                self.to = object_tail(dict(best=self.best, obj=self.obj))
+
+    @classmethod
+    def from_views(cls, views: dict, min_views: int = MIN_VIEWS, eps: float = EPS) -> 'MapStatistics':
+        return cls(views['best'], views['lead'], views.get('obj', np.full(np.shape(views['best']), np.nan)),
+                   min_views, eps)
+
+    @classmethod
+    def from_view_file(cls, path, window: bool = False, min_views: int | None = None) -> 'MapStatistics':
+        """From a map-only file of the map-only step (``map_null.run_views``); ``window``: views with earlier scans
+        (exclusion of their whole window, ``MIN_VIEWS_ACC``)."""
+        mv = (MIN_VIEWS_ACC if window else MIN_VIEWS) if min_views is None else min_views
+        return cls.from_views(view_statistics(np.load(path), window=window), mv)
+
+    def save(self, path) -> None:
+        np.savez(path, best=self.best, lead=self.lead, obj=self.obj, min_views=self.min_views, eps=self.eps)
+
+    @classmethod
+    def load(cls, path) -> 'MapStatistics':
+        z = np.load(path)
+        return cls(z['best'], z['lead'], z['obj'], int(z['min_views']), float(z['eps']))
+
+    def decide_many(self, s, g, o) -> dict:
+        """The decision of the final design for arrays of queries: s = excess count of the pick, g = its lead, o =
+        object count of the pick (the engine's lm_score[lm_pick], lm_margin, lm_obj[lm_pick]). Answer iff S, G and Fc
+        all reach -log10 eps (``decide_f``). Returns arrays answer, S, G, O, F, Fc, score = min(S, G, Fc) and reason:
+        'answer', 'refused' (a test below the level), 'no hypothesis' (s not finite), 'few views' (a map with fewer
+        than ``min_views`` views: no answer, score -inf). The score stays for precision-recall sweeps."""
+        s, g, o = (np.atleast_1d(np.asarray(v, float)) for v in (s, g, o))
+        n = len(s)
+        out = dict(answer=np.zeros(n, bool), **{k: np.full(n, np.nan) for k in ('S', 'G', 'O', 'F', 'Fc')},
+                   score=np.full(n, -np.inf), reason=np.full(n, 'few views', dtype=object))
+        if self.tb is None:
+            return out
+        hyp = np.isfinite(s)
+        out['reason'][~hyp] = 'no hypothesis'
+        if hyp.any():
+            S, G, O, F, Fc, ok = decide_f(s[hyp], g[hyp], o[hyp], self.tb, self.tl, self.to, self.eps)
+            for k, v in (('S', S), ('G', G), ('O', O), ('F', F), ('Fc', Fc)):
+                out[k][hyp] = v
+            out['answer'][hyp] = ok
+            out['score'][hyp] = row_score(S, G, Fc)
+            out['reason'][hyp] = np.where(ok, 'answer', 'refused')
+        return out
+
+    def decide(self, s, g, o) -> dict:
+        """``decide_many`` for one query: dict(answer, S, G, O, F, Fc, score, reason) of Python scalars."""
+        d = self.decide_many([s], [g], [o])
+        return dict(answer=bool(d['answer'][0]), reason=str(d['reason'][0]),
+                    **{k: float(d[k][0]) for k in ('S', 'G', 'O', 'F', 'Fc', 'score')})
+
+
+def engine_values(lm_score, lm_pick, lm_margin, lm_obj):
+    """(s, g, o) of a query from the engine's count check: excess count and object count of the pick, and its lead
+    (-inf, -inf, nan without a hypothesis)."""
+    if lm_score is None or lm_pick is None or len(np.atleast_1d(lm_score)) == 0:
+        return -np.inf, -np.inf, np.nan
+    p = int(np.asarray(lm_pick))
+    return float(np.asarray(lm_score)[p]), float(np.asarray(lm_margin)), pick_value(
+        None if lm_obj is None else np.asarray(lm_obj), p)
+
+
+def union_decision(single: dict, earlier: dict | None) -> tuple[str | None, dict]:
+    """The rule of the union row (docs/proof/final_calibrated.md): the single scan first; the query with earlier
+    scans only where the single scan gives no answer. Returns (the mode that answers: 'single', 'earlier' or None,
+    the decision of that mode; the single scan's decision when neither answers)."""
+    if single['answer']:
+        return 'single', single
+    if earlier is not None and earlier['answer']:
+        return 'earlier', earlier
+    return None, single

@@ -377,6 +377,12 @@ and stay as the record of that design.
 - The rows of `map_null.decide_rows`, `ff_rt.py`, `ff_table.py` and `farm_check/farm_run.decide3` carry F and Fc.
 - Unchanged: S, G, O, F, the count check, the lookup, the vote, the map-only step and the files it writes.
 
+**In the engine (2026-12-30).** `map_statistics.MapStatistics` holds the statistics of one map and query mode
+(files `map_statistics.npz`, `map_statistics_earlier.npz` in the map folder) and decides with `decide_f`;
+`ours_gpu.localize` returns the answer (pose, score min(S, G, Fc)) or a refusal (no pose; S, G, Fc and the hypothesis
+pose in `debug`), `localize_earlier` the query with earlier scans and `localize_union` the union rule (single scan
+first). Equal to the scripts' decision on every development row (docs/boreas_log.md, 2026-12-30).
+
 **Rules at the edges** (unchanged in spirit from section 1 and map_null.md section 17):
 
 - A map with fewer views than `MIN_VIEWS` (accumulated query: `MIN_VIEWS_ACC`) gives no answer, as before.

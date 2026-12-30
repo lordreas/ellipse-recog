@@ -219,6 +219,10 @@ class OursGpu(Ours):
         # decision rules from the landmark map (core/lmrules.py, docs/runtime_cuda.md; off by default, only stored when
         # set): replace the decision of the vote by the rule; the hash and the vote are unchanged
         self.lmrule = self.lmgrid = self.look = None
+        # the decision of the final design inside the engine (2026-12-30): map statistics per query mode ('single',
+        # 'earlier'), read at map load from the map folder (map_statistics.MapStatistics.FILES) or set by
+        # set_map_statistics; without them localize returns the hypothesis as before (no decision)
+        self.map_stats = {'single': None, 'earlier': None}
         if lmrule:
             from ..core.lmrules import parse
             self.lmrule = parse(dict(lmrule))
@@ -624,8 +628,32 @@ class OursGpu(Ours):
             spec = dict(self.live_frontend)
             self.live = make_extractor(spec.pop('kind'), **spec)
 
+    def set_map_statistics(self, single=None, earlier=None) -> None:
+        """The map statistics of the decision (``map_statistics.MapStatistics``) for the single scan and for the query
+        with earlier scans; None keeps the mode without a decision."""
+        self.map_stats = {'single': single, 'earlier': earlier}
+
+    def _load_map_statistics(self, workdir: Path) -> None:
+        from ..core.map_statistics import MapStatistics
+        self.map_stats = {m: (MapStatistics.load(workdir / f) if (workdir / f).exists() else None)
+                          for m, f in MapStatistics.FILES.items()}
+
+    def _decision(self, debug: dict) -> dict | None:
+        """The decision of the final design on one query (``MapStatistics.decide``): S, G, Fc >= -log10 eps, with
+        the statistics of the query's mode; None without statistics or without the count check."""
+        from ..core.map_statistics import engine_values
+        mode = getattr(self, '_decision_mode', None) or ('earlier' if getattr(self, 'query_views', None) else 'single')
+        st = self.map_stats.get(mode)
+        if st is None or self.lmrule is None:
+            return None
+        d = st.decide(*engine_values(debug.get('lm_score'), debug.get('lm_pick'), debug.get('lm_margin'),
+                                     debug.get('lm_obj')))
+        d['mode'] = mode
+        return d
+
     def _load_lmrule(self, workdir: Path) -> None:
         """The map grid of the option ``lmrule`` (also used by ``ours_cpu``)."""
+        self._load_map_statistics(workdir)
         if self.lmrule is not None:
             from ..core.lmrules import load_lookalike, reach
             from ..gpu.lmrule_kernels import LmGrid
@@ -834,6 +862,10 @@ class OursGpu(Ours):
                          group_yaw=np.arctan2(res['R'][order, 1, 0], res['R'][order, 0, 0]),
                          group_count=res['count'][order], group_votes=np.asarray(res['votes'][order], float),
                          group_t=res['t'][order])
+        dec = self._decision(debug)
+        if dec is not None:
+            debug['decision'] = dec
+            debug['text'] += f" answer={dec['answer']} S={dec['S']:.2f} G={dec['G']:.2f} Fc={dec['Fc']:.2f}"
         if best is None:
             return Estimate(None, -np.inf, timing, debug)
         T = np.eye(4)
@@ -843,4 +875,85 @@ class OursGpu(Ours):
         inl[res['match_q'][sel]] = True
         debug.update(q_inlier=inl, matches=np.c_[res['match_q'][sel], res['match_m'][sel]],
                      text=debug['text'] + f" group={best} inliers={int(res['count'][best])} score={score:.1f}")
+        if dec is not None:
+            # the decision of the final design: an answer (pose, score min(S, G, Fc)) or a refusal (no pose; the
+            # hypothesis pose and the scores stay in debug for precision-recall sweeps)
+            if not dec['answer']:
+                debug['hypothesis_T'] = T
+                return Estimate(None, -np.inf, timing, debug)
+            return Estimate(T, dec['score'], timing, debug)
         return Estimate(T, score, timing, debug)
+
+    # ---- earlier scans and the union rule (2026-12-30: in the engine, was scripts/lidar_benchmarks/lc.Accum) ---------
+    def _extract_frame(self, frame: Frame):
+        return self.live.extract(frame) if self.live is not None else self.extract(frame)
+
+    def localize_earlier(self, frame: Frame, earlier=(), lm_query=None) -> Estimate:
+        """The query with earlier scans: the landmarks of ``frame`` joined with those of the earlier scans
+        ``earlier`` = [(Frame, T_query_earlier (4, 4)), ...] newest first (moved into the query frame by the
+        odometry; the caller picks them, e.g. one per WINDOW_STEP m of path back to WINDOW_LENGTH,
+        ``map_statistics.window_keyframes``); of an earlier scan its objects and its WINDOW_CORNERS strongest corners;
+        older scans are dropped once the query would exceed WINDOW_MAX landmarks. Decided with the statistics of the
+        mode 'earlier' (when loaded), also when no earlier scan is given or kept (the query is then the scan alone,
+        as the rows of the evaluation with earlier scans)."""
+        from ..core.map_statistics import WINDOW_CORNERS, WINDOW_MAX
+        from ..landmarks.base import Landmarks
+        t0 = time.perf_counter()
+        self._frame_uid = frame.uid
+        parts = [self._extract_frame(frame) if lm_query is None else lm_query]
+        for fr, T in earlier:
+            lj = self._extract_frame(fr)
+            k = np.arange(len(lj))
+            if lj.tag is not None:
+                c = k[lj.tag == 1]
+                c = c[np.argsort(-np.asarray(lj.saliency)[c], kind='stable')[:WINDOW_CORNERS]]
+                k = np.sort(np.r_[k[lj.tag != 1], c])
+            if sum(len(q) for q in parts) + len(k) > WINDOW_MAX:
+                break
+            T = np.asarray(T, float)
+            parts.append(Landmarks((np.asarray(lj.xyz, float)[k] @ T[:3, :3].T + T[:3, 3]).astype(np.float32),
+                                   np.asarray(lj.saliency)[k], np.asarray(lj.size)[k], {}, lj.kind, 0.0,
+                                   None if lj.tag is None else np.asarray(lj.tag)[k]))
+        parts = [q for q in parts if len(q)]
+        front = time.perf_counter() - t0
+        timing = {'frontend_s': front, 'frontend_wall_s': front}
+        if not parts:
+            return Estimate(None, -np.inf, timing, {'text': '0 landmarks'})
+        p0 = parts[0]
+        tag = None if p0.tag is None else np.concatenate([q.tag for q in parts])
+        lm = Landmarks(np.concatenate([q.xyz for q in parts]), np.concatenate([q.saliency for q in parts]),
+                       np.concatenate([q.size for q in parts]), {}, p0.kind, 0.0, tag)
+        ends = np.cumsum([len(q) for q in parts])
+        views = [(int(e - len(q)), int(e)) for q, e in zip(parts, ends)]
+        self.query_views = views if len(views) > 1 else None
+        self._decision_mode = 'earlier'
+        try:
+            est = self._localize_vote(lm.xyz.astype(np.float64), lm, timing)
+        finally:
+            self.query_views = self._decision_mode = None
+        est.debug['views'] = np.array(len(views))
+        return est
+
+    def localize_union(self, frame: Frame, earlier=()) -> Estimate:
+        """The union rule of the final design (docs/proof/final_calibrated.md): the single scan first; the query with
+        earlier scans (``localize_earlier``, decided with the statistics of earlier scans even when ``earlier`` is
+        empty, as the evaluation rows) only where the single scan gives no answer. Needs the statistics of both
+        modes. ``debug['union']`` = 'single', 'earlier' or None (no answer); ``debug['decision_single']`` and
+        ``debug['decision_earlier']`` (when run) keep both decisions."""
+        from ..core.map_statistics import union_decision
+        if self.map_stats.get('single') is None or self.map_stats.get('earlier') is None:
+            raise ValueError('localize_union needs the map statistics of the single scan and of earlier scans')
+        e1 = self.localize(frame)
+        d1 = e1.debug.get('decision') or self._decision({})
+        e2, d2 = None, None
+        if not d1['answer']:                           # as the evaluation rows: also without earlier scans
+            lm = self._extract_frame(frame)
+            e2 = self.localize_earlier(frame, earlier, lm_query=lm)
+            d2 = e2.debug.get('decision')
+        mode, _ = union_decision(d1, d2)
+        est = e2 if mode == 'earlier' else e1
+        est.debug['union'] = mode
+        est.debug['decision_single'] = d1
+        if d2 is not None:
+            est.debug['decision_earlier'] = d2
+        return est
