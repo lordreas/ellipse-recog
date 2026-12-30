@@ -324,12 +324,15 @@ def cmd_indoorset(a):
     import json
     from scipy.spatial import cKDTree
     src = OUT / a.src
-    dst = OUT / f'in_{a.src}'
+    pre = 'out' if a.invert else 'in'
+    dst = OUT / f'{pre}_{a.src}'
     dst.mkdir(exist_ok=True)
     for site in SITES:
         p = B.tls_cloud(site)
         eye = np.load(src / f'eyes_{site}.npy')
         ind = indoor(cKDTree(p[:, :2]), p, eye)
+        if a.invert:                # complementary set: the viewpoints that do not pass the indoor rule
+            ind = ~ind
         new = np.full(len(eye), -1, np.int64)
         new[ind] = np.arange(int(ind.sum()))
         np.save(dst / f'eyes_{site}.npy', eye[ind])
@@ -339,13 +342,13 @@ def cmd_indoorset(a):
             out = {key: v[k] for key, v in z.items()}
             out['view'] = new[z['view'][k]]
             np.savez(dst / f'tag{tag}_{site}.npz', **out)
-        print(site, 'indoor views', int(ind.sum()), 'of', len(eye), flush=True)
+        print(site, pre, 'views', int(ind.sum()), 'of', len(eye), flush=True)
     R = Path('/media/leonard/T9/ellipse-recog/spires_frontend/run')
     c = json.loads((R / 'mb_g3o23sv' / 'cand.json').read_text())
     c.pop('tlsvar', None)
     c.update(merge=0.3, min_obs=[2, 3], tls=[str(dst / 'tag0_{site}.npz'), str(dst / 'tag1_{site}.npz')],
              eyes=str(dst / 'eyes_{site}.npy'))
-    d = R / f'im_in_{a.src.lower()}'
+    d = R / f'im_{pre}_{a.src.lower()}'
     d.mkdir(exist_ok=True)
     (d / 'cand.json').write_text(json.dumps(c))
     print(d)
@@ -357,6 +360,7 @@ def main():
     ap.add_argument('--set', default='')
     ap.add_argument('--cands', default='mb_g3o23sv')
     ap.add_argument('--src', default='')
+    ap.add_argument('--invert', action='store_true', help='indoorset: the viewpoints outside the rule')
     ap.add_argument('--range', type=float, default=8.0)
     ap.add_argument('--dst', default='')
     ap.add_argument('--map', default='', help='landmarks.npz pattern with {site} (map landmarks within 10 m)')
