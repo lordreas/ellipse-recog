@@ -2977,3 +2977,19 @@ Forests unchanged. Every stored baseline row has 4-765 wrong-place answers over 
 - Correction (same day): the corrected truth of Riverside02 had also been applied to the Riverside02 queries of MulRan
   loop closure (map = earlier part of the same drive); now only on MulRan across sessions and Sejong. Baselines gain
   TP (BEVPlace++ 47,207 -> 47,740); totals equal classes_and_scoring.md section 5. Rows of ours unchanged.
+
+## 2026-12-30 — side tables recounted with the final decision; no run
+
+[proof/fc_recount.md](proof/fc_recount.md), `scripts/proof/fc_recount.py`. Stored rows only (review of the paper
+draft: several tables still used two tests or F >= 3.7). Method check: 10 of 10 rows of final_calibrated.md equal;
+in every recounted table the earlier decision reproduces the published cells. Results with S, G, Fc >= 3, TP / FP /
+wrong place:
+- Map size, own-map thresholds: no wrong place at any size (NCLT +5 to +11 TPs). Thresholds of the answered part:
+  1 wrong place in 15,000 test queries (NCLT at 1,000 km, 40 m, Fc 3.23; refused by F >= 3.7).
+- Maps from odometry poses: KITTI earlier scans 1 -> 3 wrong place.
+- Earlier scans with the stored odometry (the odometry of the baselines' same-scans rows), six sets, corrected truth:
+  56,267 / 2,059 / 0 (repair A: 58,323 / 1,649 / 0).
+- Negative queries: car out of the map 1 -> 0, hard car queries 5 -> 3; city route beyond 200 m 0 -> 2, hard
+  city-route queries 3 -> 5, one cut-map answer returns.
+- Sensitivity, type label, tilt, pose errors recounted; Riverside03 with earlier scans loses TPs (249 -> 198).
+- Not possible from stored rows: first key ablation (no object count stored).
