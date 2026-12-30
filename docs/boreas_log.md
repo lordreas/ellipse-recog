@@ -3075,3 +3075,11 @@ script `scripts/proof/final_rescored.py` (imports final_calibrated.py; its numbe
   read-only stored caches). `src/` and `tuplehash` unchanged.
 - Key 3 on the ablation path gives the engine's decisions on every query (count differences on the 100 km map only).
 - Result: key 3 has the most true positives on every set and map and no false answer; key 5 gives 2 and key 2 gives 3 control answers on n0526; the astrometry quad falls to 112 / 46 (no scale) and 393 / 424 (with span) at 100 km.
+
+## 2026-12-30 — Spires scoring script on the calibrated design (integration of `exp/spires-frontend`)
+
+- `scripts/spires/final_spires_eval.py` read `core.map_statistics.LEVEL_F`, removed in 693fba10; it now keeps the old
+  level 3.7 as the local constant `LEVEL_F_HANDSET` (only for the old-design column). No change under `src/`.
+- Check: reference row of spires_frontend.md section 5 (front-end C, stored map builder) run again from the
+  integration branch on the tuning sites: 809 / 1 / 0 (TP / FP / wrong place), 0 of 2,588 control answers; all 3,882
+  rows equal to the stored run except the time columns. Car and forest regression (1,382 rows): 0 differences.

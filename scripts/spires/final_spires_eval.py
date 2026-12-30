@@ -29,6 +29,7 @@ B, E = FS.B, FS.E
 from ellipse_recog.core import map_statistics as MS  # noqa: E402
 
 L3 = -np.log10(MS.EPS)
+LEVEL_F_HANDSET = 3.7   # hand-set level of F of 2026-12-24 (decision until 2026-12-29); only to reproduce old rows
 OUT = FS.SF / 'tables'
 FOUND_M, FOUND_DEG, WRONG_M = 2.0, 5.0, 15.0
 SITE_NAME = {B.CC: 'Christ Church', B.KC: 'Keble College', B.OQ: 'Observatory Quarter', FS.BL: 'Bodleian Library'}
@@ -133,7 +134,7 @@ def decide(d: pd.DataFrame) -> pd.DataFrame:
         raise ValueError('queries pass S and G without an object count')
     d['ans2'] = two
     d['ans'] = two & (d['Fc'] >= L3)
-    d['ans37'] = two & (d['F'] >= MS.LEVEL_F)
+    d['ans37'] = two & (d['F'] >= LEVEL_F_HANDSET)
     d['score'] = np.where(fin, np.minimum(np.minimum(d['S'], d['G']), d['Fc']), -np.inf)
     return d
 
