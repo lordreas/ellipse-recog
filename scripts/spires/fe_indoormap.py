@@ -261,14 +261,74 @@ def cmd_rows(a):
         print()
 
 
+def cmd_substats(a):
+    """Candidate dst = the map and query runs of src, with map statistics (levels) from the views of the stored 3 m
+    viewpoints only (the first views of the set; view indices unchanged). No GPU: the statistics rows of src are
+    filtered."""
+    import json
+    import shutil
+    R = Path('/media/leonard/T9/ellipse-recog/spires_frontend/run')
+    src, dst = R / a.src, R / a.dst
+    (dst / 'runs').mkdir(parents=True, exist_ok=True)
+    (dst / 'stats').mkdir(exist_ok=True)
+    c = json.loads((src / 'cand.json').read_text())
+    (dst / 'cand.json').write_text(json.dumps(dict(c, substats_of=a.src)))
+    shutil.copy2(src / 'runs' / 'tune_sub_single.pkl', dst / 'runs' / 'tune_sub_single.pkl')
+    for site in SITES:
+        m = dst / 'w' / 'maps' / f'{site}-{a.dst}-v5sub'
+        m.mkdir(parents=True, exist_ok=True)
+        for fn in ('landmarks.npz', '.built'):
+            shutil.copy2(src / 'w' / 'maps' / f'{site}-{a.src}-v5sub' / fn, m / fn)
+        n3 = len(np.load(CC.grid_file(site, 'v3sub')))
+        z = dict(np.load(src / 'stats' / f'{site}_sub_single.npz'))
+        k = z['view'] < n3
+        out = {key: (v[k] if key in ('view', 'n', 'nv', 'pos', 'score', 'obj', 't') else v) for key, v in z.items()}
+        out['n_views'], out['kf'], out['window'] = np.array(n3), z['kf'][:n3], z['window'][:n3]
+        np.savez(dst / 'stats' / f'{site}_sub_single.npz', **out)
+        print(site, 'views', int(z['n_views']), '->', n3, 'rows', len(z['view']), '->', int(k.sum()))
+
+
+def cmd_rangecut(a):
+    """Set <src>r<R>: the raw detections of set src, where the views added to the stored 3 m grid keep only the
+    detections within R metres of their viewpoint (the stored views keep all). No new render."""
+    import json
+    import shutil
+    src = OUT / a.src
+    dst = OUT / f'{a.src}r{a.range:g}'
+    dst.mkdir(exist_ok=True)
+    for site in SITES:
+        n3 = len(np.load(CC.grid_file(site, 'v3sub')))
+        eye = np.load(src / f'eyes_{site}.npy')
+        shutil.copy2(src / f'eyes_{site}.npy', dst / f'eyes_{site}.npy')
+        for tag in (0, 1):
+            z = dict(np.load(src / f'tag{tag}_{site}.npz'))
+            r = np.linalg.norm(z['xyz'] - eye[z['view']], axis=1)
+            k = (z['view'] < n3) | (r <= a.range)
+            np.savez(dst / f'tag{tag}_{site}.npz', **{key: v[k] for key, v in z.items()})
+            print(site, tag, len(k), '->', int(k.sum()))
+    R = Path('/media/leonard/T9/ellipse-recog/spires_frontend/run')
+    for suf, mo in (('', [2, 3]), ('_o22', [2, 2])):
+        c = json.loads((R / 'mb_g3o23sv' / 'cand.json').read_text())
+        c.pop('tlsvar', None)
+        c.update(merge=0.3, min_obs=mo, tls=[str(dst / ('tag0_{site}.npz')), str(dst / ('tag1_{site}.npz'))],
+                 eyes=str(dst / 'eyes_{site}.npy'))
+        d = R / f'im_{dst.name.lower()}{suf}'
+        d.mkdir(exist_ok=True)
+        (d / 'cand.json').write_text(json.dumps(c))
+        print(d)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('cmd', choices=['diag', 'eyes', 'cover', 'rows'])
+    ap.add_argument('cmd', choices=['diag', 'eyes', 'cover', 'rows', 'substats', 'rangecut'])
     ap.add_argument('--set', default='')
     ap.add_argument('--cands', default='mb_g3o23sv')
+    ap.add_argument('--src', default='')
+    ap.add_argument('--range', type=float, default=8.0)
+    ap.add_argument('--dst', default='')
     ap.add_argument('--map', default='', help='landmarks.npz pattern with {site} (map landmarks within 10 m)')
     a = ap.parse_args()
-    {'diag': cmd_diag, 'eyes': cmd_eyes, 'cover': cmd_cover, 'rows': cmd_rows}[a.cmd](a)
+    {'diag': cmd_diag, 'eyes': cmd_eyes, 'cover': cmd_cover, 'rows': cmd_rows, 'substats': cmd_substats, 'rangecut': cmd_rangecut}[a.cmd](a)
 
 
 if __name__ == '__main__':
