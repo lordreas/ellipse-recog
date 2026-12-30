@@ -8,7 +8,10 @@ under `src/` changed. Branch `exp/truth-check` (from `devel` a638cd42). Commands
     NP=8 TH=1 scripts/proof/truth_check_chain.sh mulran_DCC02 mulran_Riverside02 mulran_Sejong02 full_rt_l0806 full_rt_l0718
     env -u PYTHONPATH uv run python scripts/proof/truth_check_report.py   # tables, figures (--export: truth files)
 
-The full Road Trip run was stopped early (section 6).
+    scripts/proof/truth_full_chain.sh    # full corrections: both Road Trip loops, then the six NCLT sessions (2026-12-30)
+
+The full corrections of both Road Trip loops are done (section 6, 2026-12-30); the six NCLT sessions follow in the
+same chain (section 6.3). The stored rows scored with the full corrected truth: [final_rescored.md](final_rescored.md).
 
 Code: [truth_check.py](../../scripts/proof/truth_check.py)
 (sample, registration), [truth_check_report.py](../../scripts/proof/truth_check_report.py) (tables, figures, export),
@@ -36,10 +39,11 @@ poses: the stored truth, the registered pose, and our answer. Our answer is neve
   (ratio 0.01-0.02). **All 1,196 corrected sampled answers outside tolerance** are inside tolerance of the
   registered pose; none of the answers inside tolerance leaves it. With several query drives per map drive the
   evidence also shows which drive is off: mostly single query drives, on 4 stretches the map drive.
-- **Full correction of the two loops**: 20,747 queries, about 31 CPU-hours (4 h with 8 threads on an idle machine),
-  26 GB cache. It does not fit in 3 hours with 8 threads; no corrected truth files were written. The first 2,150
-  queries of loop 2025-08-06 were registered: 98.6% corrected, 417 of 417 answers of ours outside tolerance move
-  inside, 0 of 1,688 inside answers leave.
+- **Full correction of the two loops** (every own query, 20,747; 2026-12-29/30): coverage 99.6% (loop 2025-07-18)
+  and 99.1% (loop 2025-08-06). Fitness (median, corrected queries) at the stored truth / corrected truth: 0.823 /
+  0.944 and 0.816 / 0.857. Of the answers of ours (two tests) outside tolerance of the stored truth, 1,390 of 1,390
+  and 1,155 of 1,156 corrected ones are inside tolerance of the registered pose; of those inside, 0 of 9,075 and 1 of
+  8,272 leave. Truth files: `truth_fix/truth/rt_l0718.parquet`, `rt_l0806.parquet`.
 - **MulRan control**: the same code on 900 answers of ours reproduces the existing corrected truth to 0.000 m
   (median; maximum 0.041 m). Paper table: section 8.
 
@@ -305,44 +309,63 @@ offset per drive; off = more than 1 m):
 - Limit: the samples hold two thirds answers outside tolerance, so stretches with an error are over-represented; the
   counts show where errors are, not their share of the loop.
 
-## 6. Full correction of the two summer loops
+## 6. Full corrections (every own query)
 
-**Size.** Every own query of both loops: 11,189 (loop 2025-07-18, 4 query drives) + 9,558 (loop 2025-08-06,
-6 query drives) = 20,747 queries; map keyframes 5,720 + 3,523. Two of the drives (2025-08-06-11-32, -12-20) are read
-from the NAS.
+**Run.** `scripts/proof/truth_full_chain.sh` (2026-12-29 22:22 to 2026-12-30): every own query of loop 2025-08-06
+(9,558; 6 query drives), then loop 2025-07-18 (11,189; 4 query drives), then the six NCLT test sessions; 8 processes
+x 1 GICP thread, nice 10, scan cache on the main disk (deleted at the end). Same procedure, thresholds and quality
+test as the samples (section 2). Loop 2025-08-06 took 1 h 41 min, loop 2025-07-18 1 h 21 min. Each set is exported
+when every query is registered (`truth_check.py export`): `/media/leonard/T9/ellipse-recog/truth_fix/truth/`
+`rt_l0718.parquet`, `rt_l0806.parquet`, `nclt_<session>.parquet` (columns of that folder's README plus `stamp` for the
+Road Trip, `direction`, `rmse*`, `off_roll`, `off_pitch`, `off_tilt`). Tables: `truth_check_report.py` on the full
+sets (`truth_check_20261229/report/tables.md`).
 
-**Cost, measured.** The full run started with 8 processes x 1 thread and was stopped after 35 min, when the rate was
-clear: 2,150 queries of loop 2025-08-06 registered, the machine shared with other jobs (load average about 30 on 16
-cores, each process at about 70% of one core). CPU time: about 5.5 CPU-s per query (3-4 on the drives with small
-local maps, 7-9 on 2025-08-06-07-05 and -10-48 with about 45 map keyframes per local map); without contention the
-sample runs gave 2-3 s per query with 2 threads.
+Coverage = share of the queries that pass the quality test. Fitness = median over the corrected queries.
 
-| Item | Need |
-|---|---|
-| Queries | 20,747 |
-| CPU | about 31 CPU-hours (5.5 CPU-s per query) = about 4 h with 8 threads on an idle machine; about 6 h on the machine as shared today |
-| Disk | scan cache about 26 GB on the T9 (0.87 MB per scan, 0.25 m voxels; can be deleted after the run); result files below 50 MB |
+| Set | Queries | Coverage | Starts disagree | Low fitness | Fitness at stored truth / corrected truth | Fitness at stored truth, 10% quantile / corrected truth, 10% quantile | 3-D offset median / 90% (m) | Rotation offset median / 90% (deg) | Smoothness ratio, translation / rotation (neighbours within 5 m) |
+|---|---|---|---|---|---|---|---|---|---|
+| Road Trip loop 2025-07-18 | 11,189 | 99.6% (11,142) | 4 | 43 | 0.823 / 0.944 | 0.444 / 0.829 | 0.60 / 2.31 | 0.04 / 0.09 | 0.01 / 0.60 |
+| Road Trip loop 2025-08-06 | 9,558 | 99.1% (9,474) | 13 | 71 | 0.816 / 0.857 | 0.298 / 0.787 | 0.19 / 2.14 | 0.04 / 0.09 | 0.02 / 0.36 |
 
-**Decision.** This does not fit in 3 hours of CPU with 8 threads (24 CPU-hours), so no corrected truth files were
-written for the two loops. The run is resumable: `NP=8 TH=1 scripts/proof/truth_check_chain.sh full_rt_l0806
-full_rt_l0718`, then `truth_check_report.py --export` writes `rt_l0718.parquet` and `rt_l0806.parquet` beside the
-MulRan files (`/media/leonard/T9/ellipse-recog/truth_fix/truth/`, columns of that folder's README plus `stamp`,
-`direction`, `rmse*`, `off_roll`, `off_pitch`, `off_tilt`). The finished 2,150 registrations stay in
-`truth_check_20261229/reg/full_rt_l0806/`; the scan cache was deleted to give the T9 space back.
+### 6.1 Road Trip loop 2025-07-18
 
-**The registered part of the full run** (2,150 consecutive queries of loop 2025-08-06, about 350 per query drive,
-not a sample by label):
+| Drive | Queries | Corrected | Horizontal offset median / 90% (m) | Height offset median (m) | abs(height) 90% (m) | Rotation offset median / 90% (deg) | Offset above 2 m | Not corrected |
+|---|---|---|---|---|---|---|---|---|
+| 2025-07-18-10-33 | 2,813 | 2,802 (99.6%) | 0.17 / 0.48 | 0.01 | 1.36 | 0.04 / 0.09 | 4.5% | low fitness 11 |
+| 2025-07-18-11-00 | 2,756 | 2,746 (99.6%) | 0.17 / 0.78 | -0.01 | 1.44 | 0.04 / 0.09 | 4.1% | low fitness 10 |
+| 2025-07-18-11-25 | 2,817 | 2,806 (99.6%) | 0.20 / 1.05 | -0.03 | 2.05 | 0.04 / 0.08 | 18.4% | low fitness 11 |
+| 2025-07-18-11-53 | 2,803 | 2,788 (99.5%) | 0.68 / 1.22 | -0.20 | 2.54 | 0.05 / 0.09 | 33.0% | low fitness 11, starts disagree 4 |
 
-| Measure | Value |
-|---|---|
-| Corrected (quality test) | 2,120 of 2,150 (98.6%); 5 starts disagree, 25 low fitness |
-| Offset, 3-D, median / 90% | 0.17 / 2.53 m; rotation 0.03 / 0.07 deg |
-| Height offset per drive, median | 07-05 0.01, 07-41 -1.55, 08-35 0.00, 10-48 0.01, 11-32 +2.60, 12-20 0.07 m |
-| Smoothness ratio (neighbours within 5 m, 404 pairs) | translation 0.05, rotation 0.42 (rotation offsets 0.03 deg) |
-| Fitness stored / registered / our answer, all 2,105 answers | 0.80 / 0.85 / 0.85 |
-| Same, 417 answers outside tolerance | 0.26 / 0.85 / 0.85 |
-| Answers of ours outside tolerance -> inside of the registered pose | 417 of 417 |
-| Answers of ours inside tolerance -> outside of the registered pose | 0 of 1,688 |
+- Answers of ours (single scan, two tests, `ours_uf`) outside tolerance of the stored truth: 1,404; 1,390 have a
+  corrected truth, and all 1,390 are inside tolerance of the registered pose. Inside tolerance of the stored truth:
+  9,108; 9,075 corrected, 0 leave. Fitness at stored truth / registered pose / our answer: all answers 0.83 / 0.94 /
+  0.94 (10,465); answers outside tolerance 0.45 / 0.95 / 0.95 (1,390).
+- Witnesses (section 5.4, now on every query): 65 stretches of 250 m with at least 3 query drives; 26 all agree with
+  the map drive, 33 have some query drives off, 6 have every query drive off the same way (map drive off). Stretches
+  off per query drive: 10-33: 5, 11-00: 6, 11-25: 16, 11-53: 23.
+
+### 6.2 Road Trip loop 2025-08-06
+
+| Drive | Queries | Corrected | Horizontal offset median / 90% (m) | Height offset median (m) | abs(height) 90% (m) | Rotation offset median / 90% (deg) | Offset above 2 m | Not corrected |
+|---|---|---|---|---|---|---|---|---|
+| 2025-08-06-07-05 | 1,556 | 1,544 (99.2%) | 0.11 / 1.48 | -0.03 | 1.22 | 0.04 / 0.12 | 7.8% | low fitness 11, starts disagree 1 |
+| 2025-08-06-07-41 | 1,586 | 1,572 (99.1%) | 0.17 / 1.24 | -0.24 | 1.97 | 0.03 / 0.08 | 17.2% | low fitness 12, starts disagree 2 |
+| 2025-08-06-08-35 | 1,598 | 1,586 (99.2%) | 0.12 / 2.24 | -0.10 | 2.68 | 0.03 / 0.09 | 21.8% | low fitness 12 |
+| 2025-08-06-10-48 | 1,598 | 1,585 (99.2%) | 0.08 / 0.97 | 0.01 | 0.36 | 0.03 / 0.07 | 0.0% | low fitness 10, starts disagree 3 |
+| 2025-08-06-11-32 | 1,602 | 1,589 (99.2%) | 0.39 / 1.61 | 0.04 | 2.61 | 0.04 / 0.08 | 23.7% | low fitness 13 |
+| 2025-08-06-12-20 | 1,618 | 1,598 (98.8%) | 0.08 / 0.88 | 0.05 | 0.31 | 0.05 / 0.10 | 0.0% | low fitness 13, starts disagree 7 |
+
+- Answers of ours (single scan, two tests) outside tolerance of the stored truth: 1,157; 1,156 corrected, 1,155 move
+  inside tolerance of the registered pose, 1 stays outside. Inside tolerance: 8,355; 8,272 corrected, 1 leaves.
+  Fitness at stored truth / registered pose / our answer: all answers 0.82 / 0.86 / 0.86 (9,428); outside tolerance
+  0.25 / 0.85 / 0.85 (1,156).
+- Witnesses: 35 stretches; 19 all agree with the map drive, 16 have some query drives off, 0 have every query drive
+  off. Stretches off per query drive: 07-05: 5, 07-41: 12, 08-35: 10, 11-32: 8.
+- The registered part of the first, stopped run (2,150 queries, 2026-12-29) is contained in this run.
+
+### 6.3 NCLT, six test sessions
+
+Running in the same chain (2012-11-16 first); this section is filled when the truth files exist.
 
 ## 7. MulRan control: the same code reproduces the existing correction
 
@@ -371,13 +394,15 @@ Offset = corrected minus stored truth over the corrected queries. Smoothness rat
 | NCLT | 1,521 (sample) | 0.94 / 0.98 / 0.98 (864) | 0.77 / 0.97 / 0.97 (247) | 84.2% | 0.16 / 0.45 | 1.90 / 6.11 | 0.75 / 0.93 | rotation errors of single scans, not smooth; time offset of 0.31 s on drive 2012-11-16 only: the query drive 2012-11-16 is off |
 | Road Trip loop 2025-07-18 | 900 (sample) | 0.53 / 0.95 / 0.95 (894) | 0.46 / 0.95 / 0.95 (597) | 99.3% | 2.27 / 2.77 | 0.04 / 0.09 | 0.01 / 0.63 | smooth height (and 1 m horizontal) offset of stretches; mostly single query drives off, on 4 stretches the map drive |
 | Road Trip loop 2025-08-06 | 900 (sample) | 0.34 / 0.85 / 0.85 (894) | 0.25 / 0.85 / 0.85 (599) | 99.3% | 2.25 / 3.69 | 0.04 / 0.11 | 0.02 / 0.38 | smooth height offset of stretches of single query drives; the map drive agrees with the other drives |
-| Road Trip loop 2025-08-06, registered part of the full run | 2,150 (consecutive) | 0.80 / 0.85 / 0.85 (2,105) | 0.26 / 0.85 / 0.85 (417) | 98.6% | 0.17 / 2.53 | 0.03 / 0.07 | 0.05 / 0.42 | as above, without the label bias of the sample |
+| Road Trip loop 2025-07-18, full correction | 11,189 (all) | 0.83 / 0.94 / 0.94 (10,465) | 0.45 / 0.95 / 0.95 (1,390) | 99.6% | 0.60 / 2.31 | 0.04 / 0.09 | 0.01 / 0.60 | as the sample row, without its label bias; 6 of 65 stretches: map drive off |
+| Road Trip loop 2025-08-06, full correction | 9,558 (all) | 0.82 / 0.86 / 0.86 (9,428) | 0.25 / 0.85 / 0.85 (1,156) | 99.1% | 0.19 / 2.14 | 0.04 / 0.09 | 0.02 / 0.36 | as the sample row, without its label bias; 0 of 35 stretches: map drive off |
 
 Notes:
 
 - MulRan coverage, offsets and smoothness are over every query (corrected truth of truth_corrected.md); MulRan
   fitness from the control sample of section 7. The Road Trip sample offsets are larger than those of the loop as a
-  whole because two thirds of the sample are answers outside tolerance; the full-run row is the unbiased one.
+  whole because two thirds of the sample are answers outside tolerance; the full-correction rows are the unbiased
+  ones (smoothness on neighbours within 5 m).
 - The rotation offsets of MulRan (median 0.8-1.35 deg) and Road Trip (0.03-0.04 deg) are small; their smoothness
   ratio is that of registration noise.
 - In every set our answer fits the map as well as the corrected truth (equal medians to 0.01) and much better than
@@ -403,14 +428,15 @@ Notes:
 
 ## 10. Limits and open points
 
-- Samples: NCLT and the Road Trip loops are samples (seeded); MulRan coverage comes from the full correction of
-  truth_corrected.md. The full Road Trip correction was not finished (section 6).
+- Samples: sections 3-5 use seeded samples; the Road Trip loops are now corrected in full (section 6), NCLT in full
+  when the chain ends (section 6.3). MulRan coverage comes from the full correction of truth_corrected.md.
 - GICP can reach the same wrong pose from both starts in a repeated scene. The fitness at the corrected truth
   (median 0.85-0.98) and the agreement with our answer, an independent estimate, make this rare.
 - NCLT: the tilt part of the 2012-11-16 offset (2.3-2.8 deg) does not follow the turn rate; its cause is open. 21
   of the 268 answers of ours outside tolerance have no corrected truth (20 starts disagree in rotation, a weakness
   of the sparse HDL-32 scans under the 1 deg rule). 13 stay outside tolerance of the registered pose (12 on a
   changed scene of 2013-02-23 with fitness 0.62-0.70).
-- NCLT: the stored rows of the NCLT test set are not re-scored here; only the sampled answers were compared.
-- Road Trip: the witness count rests on samples biased to answers outside tolerance.
+- The stored rows are scored with the full corrected truth in [final_rescored.md](final_rescored.md).
+- Road Trip: the witness counts of section 5.4 rest on samples biased to answers outside tolerance; section 6 gives
+  them on every query.
 - The 0.6-0.7 deg pitch offset common to all NCLT drives is not explained.

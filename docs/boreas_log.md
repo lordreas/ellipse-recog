@@ -3009,3 +3009,17 @@ wrong place:
   city-route queries 3 -> 5, one cut-map answer returns.
 - Sensitivity, type label, tilt, pose errors recounted; Riverside03 with earlier scans loses TPs (249 -> 198).
 - Not possible from stored rows: first key ablation (no object count stored).
+
+## 2026-12-30 — stored rows scored with the full corrected truth (Road Trip summer loops); no engine change
+
+Branch `exp/rescore-truth` (exp/truth-check rebased onto devel 57872985). Report: [proof/final_rescored.md](proof/final_rescored.md),
+script `scripts/proof/final_rescored.py` (imports final_calibrated.py; its numbers unchanged). No method ran.
+
+- Corrected truth of the full chain (rt_l0718: 11,142 of 11,189 ok; rt_l0806: 9,474 of 9,558), joined on drive and
+  time stamp, 0 unmatched queries for every row. Stored-truth counts equal final_calibrated.md.
+- Ours single scan, loop 2025-07-18: 9,105 / 1,403 -> 10,494 / 14 (TP / FP; the 14 on queries without a corrected
+  truth); loop 2025-08-06 same direction 8,311 / 1,153 -> 9,461 / 3; 0 at a wrong place. BEVPlace++ 9,448 -> 11,100
+  and 7,717 -> 8,752 TP, EgoNN 9,458 -> 11,113 and 8,299 -> 9,446. No TP count falls.
+- The Road Trip rows with earlier scans (repair A) hold no answer pose: bounded by the triangle inequality (TP as a
+  range); the union is nearly decided (10,664-10,868 and 9,487-9,504 TP).
+- truth_check_nclt_rt.md section 6 rewritten for the full corrections of both loops.
