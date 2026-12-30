@@ -302,3 +302,31 @@ def test_views_one_wait_same_result(scene):
         assert a['groups'] == b['groups'] and a['tuples'] == b['tuples'] and a['groups'] > 0
         for key in ('votes', 'count', 'pairs', 'R', 't', 'match_q', 'match_m'):
             np.testing.assert_array_equal(a[key], b[key])
+
+
+@pytest.mark.parametrize('ccap', [3, 7])
+def test_unread_entries_not_stored(scene, tmp_path, ccap, monkeypatch):
+    """A map loaded from its engine cache with the read cap ``cell_cap`` keeps only the entries that the cap reads
+    (backend_tri.PRUNE_UNREAD, 2026-12-30): fewer entries, the same result of every query; a query with another cap
+    raises."""
+    import ellipse_recog.gpu.backend_tri as BT
+    cfg = _cfg(cell_cap=ccap)
+    eng, q = scene['eng'], scene['q']
+    cache = tmp_path / 'map.npz'
+    eng.save(cache)
+    lk = dict(kind='inplace', sub=True, fmt='f32', cache=cache)
+    monkeypatch.setattr(BT, 'PRUNE_UNREAD', False)
+    full = TripleBackend(scene['xyz'], eng.map_tuples, eng.map_hashes, cfg, lookup=dict(lk))
+    monkeypatch.undo()
+    pr = TripleBackend(scene['xyz'], eng.map_tuples, eng.map_hashes, cfg, lookup=dict(lk))
+    assert full.pruned_cap is None and pr.pruned_cap == ccap and pr.grid.M < full.grid.M
+    for qq in (q, q[::2], q[: len(q) // 3]):
+        a, b = full.run_compact(qq), pr.run_compact(qq)
+        assert a['candidates'] == b['candidates'] and a['fits'] == b['fits'] and a['groups'] == b['groups']
+        for k in ('votes', 'count', 'pairs', 'R', 't', 'R_pool', 't_pool', 'match_q', 'match_m'):
+            np.testing.assert_array_equal(a[k], b[k])
+    pr.opt['cell_cap'] = ccap + 1
+    with pytest.raises(ValueError, match='read cap'):
+        pr.run_compact(q)
+    with pytest.raises(ValueError):
+        pr.run(q)

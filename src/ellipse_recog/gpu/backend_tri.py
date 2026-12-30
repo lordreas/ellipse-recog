@@ -57,6 +57,13 @@ SCALE_STATS = ('examined', 'examined_all', 'kept_tuples', 'examined_obj', 'exami
 
 LOOKUP_DEFAULTS = dict(kind='grid', sub=False, fmt='f32', proj=None, step=None, idx=32, objorder=None, cache=None,
                        quota=None, qmode='even', order=None)
+# Map entries that no query reads are not stored (2026-12-30, docs/boreas_log.md): with the read cap ``cell_cap`` = c
+# a sub-cell of n > c entries is read at the entries floor(i n / c), i < c, the same for every query, so the sub-cell
+# layout loaded from the engine cache keeps only these (``layout_cache.build_layout_quota``, mode 'even'); the lookup
+# then reads every stored entry, the same entries in the same order. The full tuple cache stays on disk, so a map that
+# grows or is joined is laid out again from it. Not with the options that read past the cap (cell_skip,
+# bucket_budget, directions, attribute keys) or change it per query: those raise. False: the full layout (checks).
+PRUNE_UNREAD = True
 
 
 class TripleBackend:
@@ -77,6 +84,7 @@ class TripleBackend:
         if unknown:
             raise ValueError(f'unknown lookup options {sorted(unknown)}')
         self.lk = {**LOOKUP_DEFAULTS, **(lookup or {})}
+        self.pruned_cap = None                         # read cap of a layout without the unread entries (PRUNE_UNREAD)
         xm = np.asarray(xm, np.float64)
         K.check_key_limits(n_map=len(xm))
         self.xm = torch.as_tensor(xm, device=device).contiguous()
@@ -87,11 +95,15 @@ class TripleBackend:
                 and self.lk['proj'] is None and int(self.lk['idx']) == 32:
             # sub-cell order from its layout file (docs/scale_lookup.md section 11; option lookup 'inplace:sub=1')
             from .lookup_inplace import InplaceGrid
+            quota, qmode = self.lk['quota'], self.lk['qmode']
+            ccap = int(self.opt['cell_cap'] or 0)
+            if PRUNE_UNREAD and quota is None and self.lk['order'] is None and ccap > 0 and \
+                    not self.opt['cell_skip'] and self.opt['bucket_budget'] is None:
+                quota, qmode = ccap, 'even'           # only the entries that the read cap reads
+                self.pruned_cap = ccap
             self.grid = InplaceGrid.from_cache_sub(self.lk['cache'], cfg.hash_radius, xm=self.xm,
                                                    store=self.lk['fmt'] if self.lk['fmt'] != 'none' else False,
-                                                   device=device,
-                                                   quota=self.lk['quota'], qmode=self.lk['qmode'],
-                                                   order=self.lk['order'])
+                                                   device=device, quota=quota, qmode=qmode, order=self.lk['order'])
             self.mtup = self.grid.mtup
             self.T = max(self.T, int(self.grid.M))    # a cache without its tuples (joint maps built from parts)
         elif self.inplace and self.lk['cache'] is not None and self.lk['fmt'] == 'none' and not self.lk['sub'] \
@@ -267,6 +279,9 @@ class TripleBackend:
         cap = opt['max_candidates']
         cap = None if cap is None else int(cap)
         if self.inplace:
+            if self.pruned_cap:
+                raise ValueError('run reads every entry of a sub-cell; a map stored without the unread entries '
+                                 '(PRUNE_UNREAD) needs run_compact with its read cap')
             cand, n_all = self.grid.candidates(h, good, cap)                # waits for the number of pairs
             keys = cand
         else:
@@ -415,6 +430,10 @@ class TripleBackend:
         ccap = int(opt['cell_cap'] or 0)
         directions = self.dir_tol > 0 and self.mdir is not None and self.qdir is not None
         keyed = self.akey is not None and (self.qdir if self.akey_dir else self.qattr) is not None
+        if self.pruned_cap and (ccap != self.pruned_cap or cskip or directions or keyed):
+            raise ValueError(f'the map holds only the {self.pruned_cap} entries per sub-cell that the read cap reads '
+                             f'(PRUNE_UNREAD); this query reads others (cell_cap {ccap}, cell_skip {cskip}, directions '
+                             f'{directions}, attribute keys {keyed}): load the map with PRUNE_UNREAD = False')
         if directions or keyed:                # options of the satellite work, as on its branch
             if not directions:
                 if self.akey is None or (self.qdir if self.akey_dir else self.qattr) is None:    # (warm-up: no query

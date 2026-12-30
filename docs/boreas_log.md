@@ -3147,3 +3147,30 @@ object, packed distance key, flag; limit 2,144), `group_pool` 13 bytes (limit 3,
   PyTorch engine in count, votes and pose of every group, and `shift_counts` equal to the engine's count function),
   bit-equal outputs of the global-memory path on queries that fit in shared memory, the clear error at 8,192
   landmarks. Tests: 559 passed, 7 skipped.
+
+## 2026-12-30 — engine: map entries that no query reads are not stored (branch `exp/engine-final`)
+
+Method review, defect 2: with the read cap `cell_cap` = 256 a sub-cell with n > 256 entries is read at the entries
+floor(i n / 256), i < 256 (`cuda/lookup_inplace.cu`), the same for every query (the choice depends on n only, not on
+the probe; the twin test reads the same entry); the other n - 256 entries stayed in GPU memory and were never read.
+- `gpu/backend_tri.py`: `PRUNE_UNREAD = True`: a sub-cell layout loaded from the engine cache with a read cap and
+  none of the options that read past it is the quota layout of `layout_cache.build_layout_quota` (mode `even`,
+  docs/scale_lookup.md section 12): only the read entries, in the same order; the lookup then reads every stored
+  entry. A query that would read other entries (another `cell_cap`, `cell_skip`, `bucket_budget`, directions,
+  attribute keys, or the reference path `run`) raises ValueError. The choice depends on the sub-cell's full count:
+  the full tuple cache stays on disk and a map that grows or is joined is laid out again from it (a pruned layout
+  cannot be extended in place). No configuration change; `tuplehash` not touched.
+- GPU memory of the lookup table (`InplaceGrid.nbytes`: map triples, float32 descriptors, cell tables, reference
+  rows; `scripts/proof/prune_memory.py`), development maps, configuration `ours_uf_car`:
+
+  | map | entries before | entries after | table before | table after | GPU allocated after load, before / after |
+  |---|---|---|---|---|---|
+  | KITTI 13 own map (1.2 km) | 1,076,349 | 974,939 (90.6%) | 43.0 MB | 39.4 MB | 45.6 / 42.8 MB |
+  | KITTI 13 joint map, 100 km (`ours_u_k13_all_100`) | 85,304,291 | 34,478,055 (40.4%) | 3.11 GB | 1.28 GB | 3.20 / 1.37 GB |
+
+  The 100 km map is the largest development map that loads within the 4 GB GPU share of the method; the 300 km map
+  (13 GB before) does not. The share kept falls with map size (docs/scale_lookup.md section 12.1: 28% at 300 km).
+- Check: regression 1,382 rows against `ef30_base` (the KITTI 13 and NCLT own maps load the pruned layout): 0
+  differences, largest numeric difference 0. New test `tests/test_gpu_scale.py::test_unread_entries_not_stored`
+  (read caps 3 and 7: fewer entries, every group of three queries bit-equal, another cap and `run` raise). Tests:
+  561 passed, 7 skipped.
