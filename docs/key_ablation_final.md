@@ -1,8 +1,6 @@
 # Key ablation with the final design and an astrometry quad (2026-12-30; development data only)
 
-Status: PARTIAL. Done: all keys on the own maps; keys 1-4 and the 8-number quad (k13 only) on the 100 km maps. Still
-running when this file was written: quad on n0526 100 / x100, both astrometry keys on k13 and n0526 100 / x100
-(chain `scripts/key_ablation_final/chain_joint.sh`, shared GPU lock). Re-run `evaluate_final.py` to complete the tables.
+Status: done (all keys, all sets and maps).
 
 Branch `exp/key-ablation-final` (from `devel` a638cd42). Ablation code only; no engine change. Scripts:
 `scripts/key_ablation_final/` and additive changes in `scripts/key_ablation/` (keys.py: astrometry keys; engine.py:
@@ -78,9 +76,9 @@ sums, as in docs/key_ablation.md section 3); S and G of answered queries differ 
 | 2 triple, 3 numbers | 437 / 0 (0) | 341 / 0 (0) | 0 | 731 / 4 (0) | 266 / 3 (0) | 3 | 183 / 100 (0) |
 | 3 triple, 5 numbers (design) | 444 / 0 (0) | 418 / 0 (0) | 0 | 769 / 0 (0) | 678 / 0 (0) | 0 | 285 / 191 (0) |
 | 4 sorted sides (STD) | 431 / 0 (0) | 296 / 0 (0) | 0 | 693 / 3 (0) | 171 / 0 (0) | 0 | 130 / 98 (1) |
-| 5 quad, 8 numbers | 398 / 0 (0) | 394 / 0 (0) | 0 | 609 / 2 (0) | - | - | 59 / 35 (0) |
-| 6a astrometry quad, 4 numbers | 392 / 0 (0) | - | - | 449 / 6 (0) | - | - | 28 / 21 (3) |
-| 6b astrometry quad + span, 5 numbers | 415 / 0 (0) | - | - | 717 / 3 (0) | - | - | 113 / 41 (0) |
+| 5 quad, 8 numbers | 398 / 0 (0) | 394 / 0 (0) | 0 | 609 / 2 (0) | 536 / 0 (0) | 2 | 59 / 35 (0) |
+| 6a astrometry quad, 4 numbers | 392 / 0 (0) | 112 / 0 (0) | 0 | 449 / 6 (0) | 46 / 2 (0) | 0 | 28 / 21 (3) |
+| 6b astrometry quad + span, 5 numbers | 415 / 0 (0) | 393 / 0 (0) | 0 | 717 / 3 (0) | 424 / 1 (0) | 0 | 113 / 41 (0) |
 
 r03: the ground truths of Riverside01 and Riverside03 do not align (docs/tuple_selectivity.md 2.1), so many right
 answers fall between 2 and 15 m and count as FP here; none of them is a wrong place for key 3.
@@ -126,12 +124,22 @@ indicative only. "True tuples in the table": share of query tuples whose true pa
 | 5 quad, 8 numbers | k13 | 100 | 2104 | 27.4 | - | 0 | 231 | 14492 | 247.47 | 394 / 0 |
 | 5 quad, 8 numbers | k13 | x100 | 1924 | 27.5 | - | - | 179 | 14319 | 244.40 | 0 |
 | 5 quad, 8 numbers | n0526 | own | 5415 | 22.2 | 0.014 | 46 | 500 | 762 | 11.94 | 620 / 3 |
+| 5 quad, 8 numbers | n0526 | 100 | 77586 | 23.2 | - | 40 | 464 | 19977 | 339.42 | 545 / 1 |
+| 5 quad, 8 numbers | n0526 | x100 | 73193 | 23.2 | - | - | 393 | 19307 | 327.48 | 2 |
 | 5 quad, 8 numbers | r03 | own | 1266 | 23.7 | 0.000 | 0 | 319 | 596 | 9.22 | 68 / 39 |
 | 6a astrometry quad, 4 numbers | k13 | own | 1939454 | 12.0 | 0.088 | 12 | 142 | 111 | 3.07 | 392 / 0 |
+| 6a astrometry quad, 4 numbers | k13 | 100 | 2285735 | 18.1 | - | 0 | 54 | 8899 | 247.20 | 112 / 0 |
+| 6a astrometry quad, 4 numbers | k13 | x100 | 2284835 | 18.1 | - | - | 82 | 8789 | 244.13 | 0 |
 | 6a astrometry quad, 4 numbers | n0526 | own | 2279572 | 14.0 | 0.011 | 152 | 113 | 430 | 11.94 | 456 / 8 |
+| 6a astrometry quad, 4 numbers | n0526 | 100 | 2298874 | 18.8 | - | 5 | 55 | 12219 | 339.40 | 48 / 3 |
+| 6a astrometry quad, 4 numbers | n0526 | x100 | 2295145 | 18.7 | - | - | 46 | 11789 | 327.47 | 0 |
 | 6a astrometry quad, 4 numbers | r03 | own | 2322320 | 13.5 | 0.000 | 21 | 100 | 332 | 9.22 | 34 / 22 |
 | 6b astrometry quad + span, 5 numbers | k13 | own | 230172 | 15.1 | 0.108 | 22 | 175 | 125 | 3.07 | 415 / 0 |
+| 6b astrometry quad + span, 5 numbers | k13 | 100 | 2070471 | 18.3 | - | 3 | 86 | 9891 | 247.20 | 393 / 0 |
+| 6b astrometry quad + span, 5 numbers | k13 | x100 | 2067196 | 18.2 | - | - | 86 | 9768 | 244.13 | 0 |
 | 6b astrometry quad + span, 5 numbers | n0526 | own | 1743202 | 14.4 | 0.013 | 1387 | 208 | 479 | 11.94 | 727 / 3 |
+| 6b astrometry quad + span, 5 numbers | n0526 | 100 | 2462266 | 18.7 | - | 124 | 76 | 13578 | 339.41 | 433 / 3 |
+| 6b astrometry quad + span, 5 numbers | n0526 | x100 | 2453966 | 18.6 | - | - | 71 | 13101 | 327.47 | 1 |
 | 6b astrometry quad + span, 5 numbers | r03 | own | 1180764 | 14.5 | 0.000 | 92 | 157 | 371 | 9.22 | 125 / 48 |
 
 | key | set | views | theta | delta | level of F | views passing S, G / and Fc |
@@ -158,18 +166,28 @@ indicative only. "True tuples in the table": share of query tuples whose true pa
 | 6b astrometry quad + span, 5 numbers | n0526 | 3549 | 23.1 | 14.1 | 3.55 | 5 / 3 |
 | 6b astrometry quad + span, 5 numbers | r03 | 2338 | 41.6 | 26.5 | 3.67 | 1 / 0 |
 
-## 6. What the numbers show (so far)
+Oracle shares of the astrometry keys (own map; share of query tuples whose true partner tuple is in the table): k13
+0.088 (6a) / 0.108 (6b), n0526 0.011 / 0.013, r03 0.000 / 0.000. For comparison: key 3 0.236 / 0.048, key 5 0.108 /
+0.014. The share of query quads whose four points are all seen again is the same for every 4-point key (k13 0.72,
+n0526 0.48; q^4 = 0.68, 0.52).
 
-- With the final decision no key gives a wrong-place answer or a control answer on k13; key 3 gives none anywhere.
-  Key 2 gives 3 control answers on n0526 x100; key 1 gives 3 wrong places on r03.
-- Key 3 has the most TP on every own map and at 100 km (k13 418, n0526 678). Keys 1, 2, 4 lose most of their answers
-  at 100 km (pair 3 / 22; sorted sides 296 / 171); the third test does not change this ranking.
-- The 8-number quad loses least from own map to 100 km on k13 (398 -> 394 against 444 -> 418) but starts lower.
-- The astrometry quad without metric scale is the weakest 4-point key on the own maps (k13 392, n0526 449, r03 28):
-  without scale it has about 2 million candidates per query against 0.16 M for key 3. With the span (6b) it reaches
-  415 / 717 / 113, still below key 3 and below key 5 on n0526 FP.
-- Where key 3 is not best: on k13 own the pair and triple-3 are within 8 answers; the quad keeps more of its answers
-  from own map to 100 km on k13.
+## 6. What the numbers show
+
+- Key 3 (the design) has the most true positives in every cell (k13 444 / 418, n0526 769 / 678, r03 285) and no
+  wrong-place answer and no control answer anywhere.
+- Control answers with the final decision: key 2 gives 3 (n0526), key 5 gives 2 (n0526). All other keys give 0.
+  Wrong places: key 1 and key 6a give 3 each on r03, key 4 gives 1 there.
+- From own map to 100 km: key 1 falls to 3 / 22, key 4 to 296 / 171, key 2 to 341 / 266. Key 5 keeps most of its
+  answers on k13 (398 -> 394 against 444 -> 418), but on n0526 it loses 73 (609 -> 536) against 91 for key 3
+  (769 -> 678) and stays 142 below key 3.
+- Astrometry quad: without metric scale (6a) the code does not separate places; with about 2.3 million candidates per
+  query it falls from 392 to 112 (k13) and from 449 to 46 (n0526) at 100 km. With the span (6b) it holds better on k13
+  (415 -> 393) but falls on n0526 (717 -> 424, 1 FP). It needs 4 points seen again (true partner tuple in the table
+  for 11 % and 1.3 % of query tuples against 24 % and 4.8 % for key 3) and has no height numbers.
+- Where key 3 is not best: on k13 own the pair and the 3-number triple are within 8 answers; the 8-number quad and
+  the astrometry quad with span lose fewer answers from own map to 100 km on k13. No key beats key 3 in any cell.
+- The third test changes few rows: compared with the two tests (column "two tests" of section 5) it removes some
+  near answers and the single n0526 control answer of keys 1, 4 and 6b (1 -> 0), not those of keys 2 (3) and 5 (2).
 
 ## 7. Commands
 

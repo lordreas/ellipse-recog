@@ -3042,3 +3042,4 @@ script `scripts/proof/final_rescored.py` (imports final_calibrated.py; its numbe
 - Code: `scripts/key_ablation_final/`; additive changes in `scripts/key_ablation/` (astrometry keys, object count,
   read-only stored caches). `src/` and `tuplehash` unchanged.
 - Key 3 on the ablation path gives the engine's decisions on every query (count differences on the 100 km map only).
+- Result: key 3 has the most true positives on every set and map and no false answer; key 5 gives 2 and key 2 gives 3 control answers on n0526; the astrometry quad falls to 112 / 46 (no scale) and 393 / 424 (with span) at 100 km.
