@@ -27,8 +27,9 @@ poses: the stored truth, the registered pose, and our answer. Our answer is neve
   corrected answers of ours outside tolerance the fitness is 0.77 at the stored truth, 0.97 at the registered pose
   and 0.97 at our answer. The stored truth is 4.1 deg in tilt and 3.7 deg in yaw (medians) from the registered pose;
   our answer is 0.89 deg from it. The offset is not smooth along the path (ratio 0.93): it changes from scan to scan
-  and grows with the turn rate. On drive 2012-11-16 (205 of the 247) it fits a time offset of 0.31 s between scan and
-  stored pose (correlation 0.70; other drives 0.03-0.05 s). **233 of the 268** answers of ours outside tolerance are
+  and grows with the turn rate. On drive 2012-11-16 (205 of the 247) the sample fits a time offset of 0.31 s between
+  scan and stored pose (correlation 0.70; other drives 0.03-0.05 s); on all corrected queries of the drive the full
+  correction gives 0.157 s (section 6.3). **233 of the 268** answers of ours outside tolerance are
   inside tolerance of the registered pose (with F: 223 of 250); 21 have no corrected truth, 14 stay outside.
   BEVPlace++: 188 of its 364 move inside.
 - **Road Trip summer loops** (samples of 900 per loop, 99.3% corrected). The stored truth is off by about 2 m in
@@ -188,7 +189,7 @@ yaw from the registered pose. Our pose is not tilted against the scan geometry.
 
 ### 4.4 Smooth or random? A time offset on drive 2012-11-16
 
-Smoothness ratio of the NCLT offsets (pairs of neighbours within 10 m, 590 pairs): translation 0.74, rotation 0.93.
+Sample of section 3 (1,521 queries; full set: section 6.3). Smoothness ratio of the NCLT offsets (pairs of neighbours within 10 m, 590 pairs): translation 0.74, rotation 0.93.
 The rotation offset is not a smooth field along the path; it changes from scan to scan. It is not registration noise
 either: it depends on the motion. The yaw offset grows with the turn rate of the stored truth:
 
@@ -211,9 +212,11 @@ either: it depends on the motion. The yaw offset grows with the turn rate of the
 
 ![NCLT yaw offset against turn rate](figs/truth_check_nclt_yaw.png)
 
-- Slope = time offset: the registered heading equals the stored heading 0.31 s later. On 2012-11-16 the stored pose
-  and the scan are about 0.3 s apart (correlation 0.70); on the other five drives 0.03-0.05 s (correlation
-  0.12-0.26). The nearest truth row is at most 50 ms from the scan stamp in the loader (median 1.5 ms), so the offset
+- Slope = time offset: the registered heading equals the stored heading 0.31 s later. These values hold for the
+  sample of section 3 (409 corrected queries of 2012-11-16, biased to answers outside tolerance): there the stored
+  pose and the scan of 2012-11-16 are about 0.3 s apart (correlation 0.70); on the other five drives 0.03-0.05 s
+  (correlation 0.12-0.26). On all corrected queries (section 6.3) the time offset of 2012-11-16 is 0.157 s
+  (correlation 0.48), on the other drives 0.031-0.038 s. The nearest truth row is at most 50 ms from the scan stamp in the loader (median 1.5 ms), so the offset
   lies in the data of this drive (scan stamps or truth), not in the matching of rows.
 - The tilt offset of 2012-11-16 is larger at every turn rate (2.3-2.8 deg against 1.0-1.9 deg) and does not grow with
   the turn rate. Its cause is not found here.
@@ -383,7 +386,9 @@ Runs: 2012-11-16 01:24-01:45, then 2012-02-04, -03-17, -06-15, -09-28, 2013-02-2
 | all six | 27,970 | 87.0% (24,347) | 1,799 | 512 / 1,216 | 96 | - | - | 0.12 / 0.29 | 1.53 / 2.92 |
 
 - Answers of ours (single scan, two tests) outside tolerance of the stored truth: 268; 247 corrected, 233 move
-  inside tolerance of the registered pose, 14 stay outside (as in the sample, which held all of them). Inside
+  inside tolerance of the registered pose, 14 stay outside (as in the sample, which held all of them; 1 within 2 m
+  of the stored truth, 13 at 2-15 m). With the final decision (S, G, Fc >= 3): 264, 243 corrected, 231 move inside,
+  12 stay outside (final_rescored.md). Inside
   tolerance: 20,858; 19,452 corrected, 19,435 stay inside, 17 leave. BEVPlace++: 188 of 340 corrected answers outside
   tolerance move inside; 100 of 18,496 inside leave.
 - Fitness at stored truth / registered pose / our answer, all corrected answers of ours: 0.97 / 0.98 / 0.98 (19,699);
@@ -420,7 +425,7 @@ Offset = corrected minus stored truth over the corrected queries. Smoothness rat
 | MulRan Riverside02 | 4,926 (all) | 0.68 / 0.98 / 0.98 (300) | 0.36 / 0.98 / 0.98 (121) | 94.5% | 0.86 / 6.27 | 1.35 / 2.34 | 0.03 / 0.13 | the two sessions disagree; not which one |
 | MulRan Sejong02 | 18,235 (all) | 0.92 / 0.96 / 0.96 (295) | 0.32 / 0.94 / 0.94 (39) | 98.7% | 0.22 / 2.94 | 1.20 / 1.76 | 0.10 / 0.15 | the two sessions disagree; not which one |
 | NCLT, six test sessions, full correction | 27,970 (all) | 0.97 / 0.98 / 0.98 (19,699) | 0.77 / 0.97 / 0.97 (247) | 87.0% | 0.14 / 0.31 | 1.53 / 2.92 | 0.59 / 0.80 | as the sample row; time offset of 2012-11-16 0.157 s on all its queries |
-| NCLT | 1,521 (sample) | 0.94 / 0.98 / 0.98 (864) | 0.77 / 0.97 / 0.97 (247) | 84.2% | 0.16 / 0.45 | 1.90 / 6.11 | 0.75 / 0.93 | rotation errors of single scans, not smooth; time offset of 0.31 s on drive 2012-11-16 only: the query drive 2012-11-16 is off |
+| NCLT | 1,521 (sample) | 0.94 / 0.98 / 0.98 (864) | 0.77 / 0.97 / 0.97 (247) | 84.2% | 0.16 / 0.45 | 1.90 / 6.11 | 0.75 / 0.93 | rotation errors of single scans, not smooth; time offset on drive 2012-11-16 only (0.31 s in this sample, 0.157 s on all its queries): the query drive 2012-11-16 is off |
 | Road Trip loop 2025-07-18 | 900 (sample) | 0.53 / 0.95 / 0.95 (894) | 0.46 / 0.95 / 0.95 (597) | 99.3% | 2.27 / 2.77 | 0.04 / 0.09 | 0.01 / 0.63 | smooth height (and 1 m horizontal) offset of stretches; mostly single query drives off, on 4 stretches the map drive |
 | Road Trip loop 2025-08-06 | 900 (sample) | 0.34 / 0.85 / 0.85 (894) | 0.25 / 0.85 / 0.85 (599) | 99.3% | 2.25 / 3.69 | 0.04 / 0.11 | 0.02 / 0.38 | smooth height offset of stretches of single query drives; the map drive agrees with the other drives |
 | Road Trip loop 2025-07-18, full correction | 11,189 (all) | 0.83 / 0.94 / 0.94 (10,465) | 0.45 / 0.95 / 0.95 (1,390) | 99.6% | 0.60 / 2.31 | 0.04 / 0.09 | 0.01 / 0.60 | as the sample row, without its label bias; 6 of 65 stretches: map drive off |
@@ -451,7 +456,7 @@ Notes:
    answers fall outside tolerance (fitness 0.25-0.77); at the corrected truth they overlap as well as anywhere else
    (0.85-0.98). The offset is a smooth field along the path on MulRan and Road Trip (smoothness ratio 0.01-0.10),
    which a truth error produces and registration noise does not. On NCLT it follows the turn rate of one drive (a
-   time offset of 0.31 s).
+   time offset of 0.157 s on all queries of drive 2012-11-16; the sample of section 3 gave 0.31 s).
 4. Our answer is a third, independent pose: it fits as well as the corrected truth, and it is within 0.03-0.2 m
    (median) of it.
 
@@ -462,8 +467,12 @@ Notes:
   (median 0.85-0.98) and the agreement with our answer, an independent estimate, make this rare.
 - NCLT: the tilt part of the 2012-11-16 offset (2.3-2.8 deg) does not follow the turn rate; its cause is open. 21
   of the 268 answers of ours outside tolerance have no corrected truth (20 starts disagree in rotation, a weakness
-  of the sparse HDL-32 scans under the 1 deg rule). 13 stay outside tolerance of the registered pose (12 on a
-  changed scene of 2013-02-23 with fitness 0.62-0.70).
+  of the sparse HDL-32 scans under the 1 deg rule). 14 stay outside tolerance of the registered pose (section 4.5,
+  checked again on the full truth files 2026-12-30): 1 within 2 m of the stored truth (2012-03-17, 5.24 deg) and 13
+  at 2-15 m (12 on a changed scene of 2013-02-23 with fitness 0.62-0.70, 1 on 2012-06-15). These counts are for the
+  single scan with two tests (268 answers outside tolerance of the stored truth). With the final decision
+  (S, G, Fc >= 3; 264 answers outside tolerance, final_rescored.md) 12 stay outside: the same 1 and 11 at 2-15 m
+  (10 on 2013-02-23).
 - The stored rows are scored with the full corrected truth in [final_rescored.md](final_rescored.md).
 - Road Trip: the witness counts of section 5.4 rest on samples biased to answers outside tolerance; section 6 gives
   them on every query.
