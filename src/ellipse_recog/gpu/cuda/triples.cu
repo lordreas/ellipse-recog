@@ -628,7 +628,7 @@ __device__ int pooled_pairs(const int* __restrict__ pmg, int nq, int* qi, int* m
 // Pooled fit of every group (the first part of group_solve). out: per group [npair, R(9), t(3)].
 extern "C" __global__ void group_pool(const int* __restrict__ pm, const int* __restrict__ ngroups, const double* __restrict__ xq, int nq,
                                       const double* __restrict__ xm, int nm, const double* __restrict__ radii,
-                                      int nradii, double* __restrict__ out)
+                                      int nradii, double* __restrict__ out, char* __restrict__ gscr, i64 gstride)
 {
     extern __shared__ char smem[];
     __shared__ double red[330];
@@ -636,7 +636,7 @@ extern "C" __global__ void group_pool(const int* __restrict__ pm, const int* __r
     __shared__ int wcount[32];
     const int g = blockIdx.x;
     if (g >= *ngroups) return;
-    int* qi = (int*)smem;
+    int* qi = (int*)(gscr ? gscr + (i64)g * gstride : smem);   // a query too large for shared memory: global scratch
     int* mi = qi + nq;
     unsigned char* use = (unsigned char*)(mi + nq);
     const int np = pooled_pairs(pm + (i64)g * nq, nq, qi, mi, wcount);
@@ -708,7 +708,8 @@ extern "C" __global__ void group_solve3(const int* __restrict__ pm, const int* _
                                         int olocal, double llox, double lloy, double lc, double lr, const double* __restrict__ lxm,
                                         const double* __restrict__ radii, int nradii, double final_radius,
                                         double* __restrict__ out, int* __restrict__ matches,
-                                        int* __restrict__ utk, unsigned long long* __restrict__ utv, int utb)
+                                        int* __restrict__ utk, unsigned long long* __restrict__ utv, int utb,
+                                        char* __restrict__ gscr, i64 gstride)
 {
     extern __shared__ char smem[];
     __shared__ double red[330];
@@ -716,7 +717,7 @@ extern "C" __global__ void group_solve3(const int* __restrict__ pm, const int* _
     __shared__ int wcount[32];
     const int g = blockIdx.x;
     if (g >= *ngroups) return;
-    int* qi = (int*)smem;
+    int* qi = (int*)(gscr ? gscr + (i64)g * gstride : smem);   // a query too large for shared memory: global scratch
     int* mi = qi + nq;
     int* mq = mi + nq;
     long long* pk2 = (long long*)(mq + nq + ((3 * nq) & 1));
@@ -916,13 +917,14 @@ extern "C" __global__ void shift_counts(const double* __restrict__ Rt, const dou
                                         float orad2, float oinv_r2, double ocx, double ocy, double ocz,
                                         int olocal, double llox, double lloy, double lc, double lr, const double* __restrict__ lxm,
                                         int* __restrict__ out,
-                                        int* __restrict__ utk, unsigned long long* __restrict__ utv, int utb)
+                                        int* __restrict__ utk, unsigned long long* __restrict__ utv, int utb,
+                                        char* __restrict__ gscr, i64 gstride)
 {
     extern __shared__ char smem[];
     __shared__ int wcount[32];
     const int sidx = blockIdx.x;
     if (sidx >= nshift) return;
-    int* mq = (int*)smem;
+    int* mq = (int*)(gscr ? gscr + (i64)sidx * gstride : smem);   // a query too large for shared memory: global scratch
     long long* pk2 = (long long*)(mq + nq + (nq & 1));
     double R[9];
 #pragma unroll

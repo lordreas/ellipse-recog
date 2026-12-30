@@ -3127,3 +3127,23 @@ not hold there.
   against `fcal29_feat`): 0 differences, largest numeric difference 0 (every pose, score and count bit-equal).
   New test `tests/test_lmrules.py::test_reach_is_the_count_radius` (counts equal for reach 0.3, 0.5, 1.5, 2.9 m).
   Tests: 556 passed, 7 skipped.
+
+## 2026-12-30 — engine: a query with more than 2,144 landmarks (branch `exp/engine-final`)
+
+Defect found by the method review (`kb/review/method_facts_2026-12-30.md`, defect 1): a single scan with more than
+2,144 landmarks raised ValueError. Cause: the per-group arrays of the group kernels of the triples live in dynamic
+shared memory, at most 44 KB per block: `group_solve3` 21 bytes per query landmark (query index, map index, map
+object, packed distance key, flag; limit 2,144), `group_pool` 13 bytes (limit 3,464), `shift_counts` 12 bytes (limit
+3,754). Single scans have no landmark cap; only the query with earlier scans stops at 2,000.
+- Fix (`gpu/kernels_tri.py`, `gpu/cuda/triples.cu`): `block_scratch` puts the same arrays in a global buffer of
+  blocks x bytes per block when they do not fit in shared memory; the kernels take the buffer as their last
+  arguments (null = shared memory, as before). Same code, same order of operations: the same results; slower only
+  above the old limits. The one limit left is 8,191 query landmarks (13-bit query field of the pooled-pair keys,
+  `gpu/limits.py`); `kernels_tri.pool` now raises a clear ValueError above it, before any work (was an assert at
+  65,536 and a late error in `best`). `docs/scale_limits.md` section 1 updated.
+- Check: regression 1,382 rows against `ef30_base`: 0 differences, largest numeric difference 0 (these queries hold fewer than 2,144 landmarks: the shared-memory path); the same regression with every group kernel forced to
+  global memory (`SHARED_MAX = 0`, KITTI 13 and NCLT parts, 844 rows): 0 differences, largest numeric difference 0. New tests
+  `tests/test_large_query.py`: a 4,127-landmark query (raised ValueError in `group_pool` before; now equal to the
+  PyTorch engine in count, votes and pose of every group, and `shift_counts` equal to the engine's count function),
+  bit-equal outputs of the global-memory path on queries that fit in shared memory, the clear error at 8,192
+  landmarks. Tests: 559 passed, 7 skipped.

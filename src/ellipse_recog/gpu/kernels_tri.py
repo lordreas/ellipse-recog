@@ -56,7 +56,9 @@ def pool(x: torch.Tensor, cfg, cap: int, take: int, tag: torch.Tensor | None = N
     (1,) int32 on the GPU; rows beyond it undefined). ``tag`` (N,) bool and ``weight`` != 1: the cap with the tag
     weight (``kernels.tag_cap``; off by default, the path without it is unchanged)."""
     n = len(x)
-    assert n < 1 << 16, 'triple keys pack 16 bits per object index'
+    # the one limit on the query size: 8,191 landmarks (13 bits of the query object in the pooled-pair keys, gpu/limits.py;
+    # the triple keys hold 16 bits); a clear error here, before any work (the group kernels hold any size since 2026-12-30)
+    K.check_key_limits(n_query=n)
     if not 2 <= take <= 8:
         raise NotImplementedError('the triple kernel supports 2 to 8 neighbours')
     nn = min(n - 1, take)
@@ -241,14 +243,27 @@ def group_pool(t: HashTable, bestq, bestm, ng, groups: int, xq, xm, radii):
     nq, nm = len(xq), len(xm)
     out = torch.zeros((groups, 13), dtype=torch.float64, device=xq.device)
     shared = 3 * nq * 4 + nq + 16           # room as before (the kept pairs now come from pool_pick)
-    if shared > 44 * 1024:
-        raise ValueError(f'{nq} query objects exceed the shared memory of group_pool')
-    launch('group_pool', groups, 256, bestm[3], ng, xq, i32(nq), xm, i32(nm), radii, i32(len(radii)), out,
-           shared=shared)
+    scr, stride, sh = block_scratch(groups, shared, xq.device)
+    launch('group_pool', groups, 256, bestm[3], ng, xq, i32(nq), xm, i32(nm), radii, i32(len(radii)), out, scr, stride,
+           **sh)
     return out
 
 
-GROUP_SOLVE3_MAX = (44 * 1024 - 20) // 21      # 2,144 query objects: the shared memory of group_solve3 (below)
+SHARED_MAX = 44 * 1024      # dynamic shared memory of a block without the opt-in attribute (bytes)
+# 2,144 query objects: the most that group_solve3 holds in shared memory; a larger query runs the same code on per-block
+# scratch in global memory (block_scratch; the same results, slower). Also the size limit of the warm-up query.
+GROUP_SOLVE3_MAX = (SHARED_MAX - 20) // 21
+
+
+def block_scratch(blocks: int, need: int, dev) -> tuple:
+    """The per-block arrays of a kernel (``need`` bytes per block): in shared memory if they fit (no scratch, stride 0,
+    ``need`` bytes of dynamic shared memory), else in a global buffer of ``blocks`` x ``need`` bytes (rounded up to 16)
+    and no dynamic shared memory. Returns (scratch tensor or None, stride, shared=...) for ``launch``; the kernel takes the
+    first two as its last arguments. Before 2026-12-30 a larger query raised ValueError (more than 2,144 landmarks)."""
+    if need <= SHARED_MAX:
+        return None, np.int64(0), dict(shared=need)
+    stride = (int(need) + 15) // 16 * 16
+    return torch.empty(blocks * stride, dtype=torch.uint8, device=dev), np.int64(stride), dict(shared=0)
 
 
 def group_solve(t: HashTable, bestq, bestm, ng, groups: int, xq, xm, grid, radii, final_radius: float):
@@ -260,11 +275,10 @@ def group_solve(t: HashTable, bestq, bestm, ng, groups: int, xq, xm, grid, radii
     out = torch.zeros((groups, 27), dtype=torch.float64, device=dev)
     matches = torch.empty((groups, nq, 2), dtype=torch.int32, device=dev)
     shared = (3 * nq + 1) * 4 + 8 * nq + nq + 16
-    if shared > 44 * 1024:
-        raise ValueError(f'{nq} query objects exceed the shared memory of group_solve3')
+    scr, stride, sh = block_scratch(groups, shared, dev)
     launch('group_solve3', groups, 256, bestm[3], ng, xq, i32(nq), xm, i32(nm),
            grid.ox, grid.ids, grid.start, grid.count, grid.okeys, i32(grid.nkeys), *grid.scalars, radii, i32(len(radii)),
-           f64(final_radius), out, matches, *unique_tables(groups, nq, dev), shared=shared)
+           f64(final_radius), out, matches, *unique_tables(groups, nq, dev), scr, stride, **sh)
     return out, matches
 
 
@@ -300,8 +314,7 @@ def shift_counts(R, t, shifts, xq, grid):
     nq = len(xq)
     out = torch.zeros(len(sh), dtype=torch.int32, device=dev)
     shared = nq * 4 + 4 + nq * 8 + 16
-    if shared > 44 * 1024:
-        raise ValueError(f'{nq} query objects exceed the shared memory of shift_counts')
+    scr, stride, smem = block_scratch(len(sh), shared, dev)
     launch('shift_counts', len(sh), 256, rt, sh, i32(len(sh)), xq, i32(nq), grid.ox, grid.ids, grid.start, grid.count,
-           grid.okeys, i32(grid.nkeys), *grid.scalars, out, *unique_tables(len(sh), nq, dev), shared=shared)
+           grid.okeys, i32(grid.nkeys), *grid.scalars, out, *unique_tables(len(sh), nq, dev), scr, stride, **smem)
     return out.cpu().numpy()
