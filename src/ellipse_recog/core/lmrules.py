@@ -5,8 +5,12 @@ scripts/spires/tls_lmrules.py, tls_llr.py, tls_lookalike.py), applied to the eng
 
 - the candidates are the first ``top`` groups in decision order (highest count, ties by votes);
 - at every candidate pose (and, for ``test2``, at 8 moved copies of it) every query landmark is assigned to the
-  nearest map landmark of the same type within ``gate`` (3-D; also 2-D for the 2-D form), each map landmark once (the
-  closest query landmark keeps it), with the local density (map landmarks of the type within ``density_radius``).
+  nearest map landmark of the same type within :func:`reach` (3-D; also 2-D for the 2-D form), each map landmark once
+  (the closest query landmark keeps it), with the local density (map landmarks of the type within ``density_radius``).
+  :func:`reach` is the largest offset the rule reads (test2: ``radius``; llr, lookalike: 3 sigma). A larger search
+  gives the same results: a query landmark that counts is within the reach of its map landmark, and so is every query
+  landmark that could take that map landmark from it (it is closer). There is no assignment gate of its own (the
+  value 1.5 m of before 2026-12-30 changed no result, docs/boreas_log.md).
   The GPU computes these (``gpu/lmrule_kernels.py``); the formulas below are those of the offline scripts.
 
 Rules (every value from the configuration; the defaults are the frozen values of variant C):
@@ -40,7 +44,6 @@ DEFAULTS = dict(
     pick='b',                # 'a': the first group of the vote; 'b': the best score of the top groups
     top=5,                   # candidate groups (decision order)
     other_m=5.0,             # other place: farther than this from the candidate (horizontal)
-    gate=1.5,                # assignment gate (m)
     density_radius=3.0,      # local density of the map landmarks of the type (m)
     types=['objects', 'corners'],   # landmark type of query / map tag 0, 1, ... (stats and look-alikes by type)
     # test2
@@ -67,7 +70,7 @@ def parse(opts: dict) -> dict:
     o['types'] = [str(t) for t in o['types']]
     o['stats'] = {str(k): dict(sigma=float(v['sigma']), p_d=float(v['p_d']), two_d=bool(v.get('two_d', False)))
                   for k, v in o['stats'].items()}
-    for k in ('other_m', 'gate', 'density_radius', 'radius', 'theta', 'margin', 'eps', 'cells'):
+    for k in ('other_m', 'density_radius', 'radius', 'theta', 'margin', 'eps', 'cells'):
         o[k] = float(o[k])
     o['top'] = int(o['top'])
     if o['perturb'] is not None:
@@ -77,6 +80,16 @@ def parse(opts: dict) -> dict:
     if o['rule'] == 'lookalike' and any(s['two_d'] for s in o['stats'].values()):
         raise ValueError('lmrule lookalike: 3-D statistics only')
     return o
+
+
+def reach(o: dict, look: dict | None = None) -> float:
+    """The largest offset (m) of a query landmark to its map landmark that the rule ``o`` reads: test2 counts offsets
+    within ``radius``; llr and lookalike read an offset only within 3 sigma of the type (also the look-alike sigma)."""
+    if o['rule'] == 'test2':
+        return float(o['radius'])
+    sig = [s['sigma'] for k, s in o['stats'].items() if k in o['types']]
+    sig += [s['sigma'] for k, s in (look or {}).items() if k in o['types']]
+    return 3.0 * max(sig) if sig else float(o['radius'])
 
 
 def load_lookalike(workdir: Path, name: str) -> dict:

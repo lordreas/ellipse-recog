@@ -256,10 +256,12 @@ All new behaviour is an option that is off by default: `live_frontend`, `lmrule`
 
 - **Kernel** ([lmrule_kernels.py](../src/ellipse_recog/gpu/lmrule_kernels.py), CuPy): for the poses of the top 5
   groups (and, for test 2, the 8 moved copies of each: 45 poses), one thread per (pose, query landmark): the landmark
-  moved by the pose (`x @ R.T + t` in NumPy's operation order), the nearest map landmark of the same type within 1.5 m
-  in 3-D and in 2-D, and the map landmarks of the type within 3 m (ball and disc); then one block per pose for the
+  moved by the pose (`x @ R.T + t` in NumPy's operation order), the nearest map landmark of the same type within the
+  largest offset the rule reads (test 2: the count radius 0.3 m; llr, lookalike: 3 sigma; 1.5 m before 2026-12-30, the
+  same results) in 3-D and in 2-D, and the map landmarks of the type within 3 m (ball and disc); then one block per pose for the
   one-to-one assignment (the closest query landmark keeps a map landmark; ties: the lower query index, as the offline
-  stable sort). One wait per query. The map landmarks are kept once more in float64 with their type in cells of 1.5 m
+  stable sort). One wait per query. The map landmarks are kept once more in float64 with their type in cells of 1.5 m (half the density
+  radius; a bucket size only)
   (the count grid of the engine holds float32 positions relative to the map centre; the rules compare offsets with
   0.3 m and 3 sigma in float64, as the offline k-d trees).
 - **Rules** ([lmrules.py](../src/ellipse_recog/core/lmrules.py), `ours_gpu` option `lmrule`): `test2` (round 10),

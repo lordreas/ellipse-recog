@@ -83,3 +83,28 @@ def test_rules():
     assert i == 0 and M > np.log(1e4)
     with pytest.raises(ValueError):
         LR.parse(dict(rule='other'))
+
+
+def test_reach_is_the_count_radius():
+    """No assignment gate of its own: the counts of test 2 with the search limited to the count radius equal those of
+    any larger search (1.5 m was the gate before 2026-12-30)."""
+    rng = np.random.default_rng(5)
+    xm = rng.uniform([-40, -40, 0], [40, 40, 6], (4000, 3))
+    mtag = rng.integers(0, 2, len(xm)).astype(np.int8)
+    x = xm[rng.choice(len(xm), 400, replace=False)] + rng.normal(0, 0.25, (400, 3))
+    x = np.r_[x, x[:100] + rng.normal(0, 0.1, (100, 3))]        # competitors for the same map landmark
+    qtag = rng.integers(0, 2, len(x))
+    P = LR.poses(np.stack([np.eye(3)] * 3), np.array([[0.0, 0, 0], [0.2, -0.1, 0.05], [6.0, 1.0, 0]]), moved=True)
+    o = LR.parse({})
+    assert 'gate' not in o and LR.reach(o) == o['radius'] == 0.3
+    ref = None
+    for r in (LR.reach(o), 0.5, 1.5, 2.9):
+        got = LmGrid(xm, mtag, r, 3.0).assign(P, x, qtag, two_d=False, count_radius=0.3)
+        got = (got['c3'], got['c3_obj'])
+        ref = got if ref is None else ref
+        assert np.array_equal(got[0], ref[0]) and np.array_equal(got[1], ref[1])
+    assert ref[0].max() > 50
+    with pytest.raises(ValueError):
+        LR.parse(dict(gate=1.5))
+    o2 = LR.parse(dict(rule='llr', types=['objects'], stats={'objects': dict(sigma=0.3, p_d=0.5)}))
+    assert abs(LR.reach(o2) - 0.9) < 1e-12

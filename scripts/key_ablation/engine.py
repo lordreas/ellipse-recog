@@ -383,12 +383,12 @@ class KeyMethod:
     """Engine + count check (test2 on the first 5 hypotheses; the map-null rule is applied offline)."""
 
     def __init__(self, engine: KeyEngine, lmap, lmrule: dict):
-        from ellipse_recog.core.lmrules import parse
+        from ellipse_recog.core.lmrules import parse, reach
         from ellipse_recog.gpu.lmrule_kernels import LmGrid
         self.e = engine
         self.lmap = lmap
         self.o = parse(dict(lmrule))
-        self.lmgrid = LmGrid(lmap.xyz, lmap.tag, self.o['gate'], self.o['density_radius'])
+        self.lmgrid = LmGrid(lmap.xyz, lmap.tag, reach(self.o), self.o['density_radius'])
 
     def scores(self, res, x, qt, top, with_obj=False):
         """test2 excess counts of the first ``top`` hypotheses in decision order; with_obj: also the object count o

@@ -62,7 +62,7 @@ VARIANTS = {
     'regroup': ('extra.regroup', 1.5, (0.75, 1.125, 2.25, 3.0), 'query'),
     'count_radius': ('engine.count_radius', 0.8, (0.4, 0.6, 1.2, 1.6), 'query'),
     'groups': ('engine.groups', 50, (25, 38, 64), 'query'),            # the kernels hold at most 64 groups
-    'lm_gate': ('lmrule.gate', 1.5, (0.75, 1.125, 2.25, 3.0), 'query'),
+    # 'lm_gate' (lmrule.gate 1.5 m): removed from the engine on 2026-12-30 (no effect for any gate >= 0.3 m)
     'lm_radius': ('lmrule.radius', 0.3, (0.15, 0.225, 0.45, 0.6), 'query'),
     'lm_top': ('views.top', 5, (3, 4, 8, 10), 'decision'),
     'other_m': ('views.other', 5.0, (2.5, 3.75, 7.5, 10.0), 'decision'),

@@ -3104,3 +3104,26 @@ script `scripts/proof/final_rescored.py` (imports final_calibrated.py; its numbe
 - Both directions, TP / FP / wrong place, before -> after: BEVPlace++ 0 / 65 / 65 -> 65 / 0 / 0; EgoNN 0 / 170 / 170
   -> 76 / 94 / 94; Scan Context 0 / 61 / 61 -> 44 / 17 / 7. Equal to boreas_rt_baselines.md section 7, rows "Farm
   control (freeway map)". Document section 8 holds the note; the stored T9 outputs are from before the correction.
+
+## 2026-12-30 — engine: the assignment gate of the count check removed (branch `exp/engine-final`)
+
+User decision of 2026-12-30: a part of the method that has no effect is removed. The count check assigned each query
+landmark to its nearest map landmark of the same type within a gate of 1.5 m (`lmrule.gate`). Read from the code:
+test 2 counts only assigned offsets within the count radius 0.3 m; a query landmark that counts has its nearest map
+landmark within 0.3 m, and every query landmark that could take that map landmark from it is closer, so also within
+0.3 m. So the counts c3 and c3_obj, hence S, G, O, F and Fc, are the same for every gate of at least 0.3 m. In the
+rules `llr` and `lookalike` (not in the final design; Spires and NCLT-scanner configurations) the gate is an identity
+only above 3 sigma of the type (at most 1.23 m in every stored configuration), so the claim "any gate >= 0.3 m" does
+not hold there.
+- `core/lmrules.py`: `gate` removed from the parameters (a configuration that sets it raises); new `reach(o)`: the
+  largest offset the rule reads (test 2: `radius`; llr and lookalike: 3 x the largest sigma of the types, look-alike
+  statistics included). `gpu/lmrule_kernels.py`: `LmGrid(xyz, tag, reach, rho)`: nearest map landmark within `reach`;
+  cells of rho / 2 = 1.5 m (a bucket size only, the same cells as before). Callers: `methods/ours_gpu.py`,
+  `scripts/key_ablation/engine.py`, `scripts/lamaria/ours.py` and `configs/lamaria/ours.toml` (gate removed);
+  `scripts/proof/sensitivity.py` (variant `lm_gate` removed); `docs/runtime_cuda.md` 9.2. Frozen documents
+  (`docs/proof/heldout_protocol.md`, older results) keep the old text. `tuplehash` not touched.
+- Check: regression of the final design (`data/work/cleanup/regress.py`, development data: KITTI 13, NCLT
+  2012-05-26, Wild-Places Venman) 1,382 rows against the untouched branch (tag `ef30_base`, itself 0 differences
+  against `fcal29_feat`): 0 differences, largest numeric difference 0 (every pose, score and count bit-equal).
+  New test `tests/test_lmrules.py::test_reach_is_the_count_radius` (counts equal for reach 0.3, 0.5, 1.5, 2.9 m).
+  Tests: 556 passed, 7 skipped.

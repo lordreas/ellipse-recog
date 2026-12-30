@@ -175,14 +175,14 @@ class MapState:
                 self.engine = None
             else:
                 t2 = cfg['test2']
-                self.grid = LmGrid(x, None, t2['gate'], t2['density_radius'])
+                self.grid = LmGrid(x, None, t2['radius'], t2['density_radius'])     # reach of test 2 = its count radius
         self.build_s = time.perf_counter() - t0
 
 
 def lm_options(cfg: dict) -> dict:
     from ellipse_recog.core import lmrules as LR
     t2 = cfg['test2']
-    return LR.parse(dict(rule='test2', pick='b', top=t2['top'], other_m=t2['other_m'], gate=t2['gate'],
+    return LR.parse(dict(rule='test2', pick='b', top=t2['top'], other_m=t2['other_m'],
                          density_radius=t2['density_radius'], radius=t2['radius'], theta=-1e9, margin=-1e9,
                          perturb=t2.get('perturb')))
 

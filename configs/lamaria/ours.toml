@@ -45,7 +45,6 @@ min_landmarks = 8
 [test2]                # count check of core/lmrules.py (rule test2, pick b)
 top = 5
 radius = 0.15
-gate = 1.5
 density_radius = 3.0
 other_m = 5.0
 # moved copies of the count check (lmrules option perturb): near-range queries stay on the same surfaces

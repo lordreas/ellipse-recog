@@ -627,11 +627,12 @@ class OursGpu(Ours):
     def _load_lmrule(self, workdir: Path) -> None:
         """The map grid of the option ``lmrule`` (also used by ``ours_cpu``)."""
         if self.lmrule is not None:
-            from ..core.lmrules import load_lookalike
+            from ..core.lmrules import load_lookalike, reach
             from ..gpu.lmrule_kernels import LmGrid
-            self.lmgrid = LmGrid(self.lmap.xyz, self.lmap.tag, self.lmrule['gate'], self.lmrule['density_radius'])
             if self.lmrule['rule'] == 'lookalike':
                 self.look = load_lookalike(workdir, self.lmrule['lookalike_file'])
+            self.lmgrid = LmGrid(self.lmap.xyz, self.lmap.tag, reach(self.lmrule, self.look),
+                                 self.lmrule['density_radius'])
 
     def _decide_lm(self, res: dict, x: np.ndarray, lm):
         """Decision of the option ``lmrule`` on the top groups (core/lmrules.py): (best group or None, margin, details)."""

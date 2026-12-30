@@ -1,15 +1,17 @@
 """GPU part of the landmark-map decision rules (``core/lmrules.py``; option ``lmrule`` of ``ours_gpu``).
 
 ``LmGrid`` holds the map landmarks in float64 with their type, sorted into square cells of ``cell`` metres in x, y
-(dense cells over the map extent; occupied cells only for a wide map, DENSE_MAX). The count grid of the engine holds float32 positions relative to the map centre;
+(``cell`` = half the density radius, a bucket size only: it changes no result; dense cells over the map extent;
+occupied cells only for a wide map, DENSE_MAX). The count grid of the engine holds float32 positions relative to the map centre;
 the rules compare offsets with 0.3 m and 3 sigma in float64 as the offline scripts (SciPy k-d trees) do, so the map
 landmarks are kept here once more in float64 (24 bytes per landmark plus 4 per cell).
 
 Per query, for P poses (the top groups and their moved copies) and n query landmarks:
 
 1. ``lm_near``, one thread per (pose, query landmark): the landmark moved by the pose (``x @ R.T + t`` with NumPy's
-   operation order), the nearest map landmark of the same type within ``gate`` in 3-D and in 2-D (x, y), and the
-   number of map landmarks of the type within ``rho`` (ball and disc);
+   operation order), the nearest map landmark of the same type within ``reach`` in 3-D and in 2-D (x, y), and the
+   number of map landmarks of the type within ``rho`` (ball and disc); ``reach`` is the largest offset that the rule
+   reads (``core.lmrules.reach``: the count radius of test 2), so no value of its own;
 2. ``lm_unique``, one block per pose: one-to-one assignment, each map landmark kept by the closest query landmark
    (ties: the lower query index, as the stable sort of the offline scripts).
 
@@ -30,7 +32,7 @@ extern "C" __global__ void lm_near(const double* __restrict__ P, int np_, const 
                                    const int* __restrict__ qt, int n, const double* __restrict__ gx,
                                    const int* __restrict__ gt, const int* __restrict__ gid,
                                    const int* __restrict__ start, int nx, int ny, double lox, double loy, double cell,
-                                   int rnear, int rdens, double gate, double rho,
+                                   int rnear, int rdens, double reach, double rho,
                                    int* __restrict__ j3, double* __restrict__ d3, int* __restrict__ j2,
                                    double* __restrict__ d2, int* __restrict__ n3, int* __restrict__ n2) {
     int k = blockIdx.x * blockDim.x + threadIdx.x;
@@ -67,8 +69,8 @@ extern "C" __global__ void lm_near(const double* __restrict__ P, int np_, const 
         }
     }
     double e3 = __dsqrt_rn(b3), e2 = __dsqrt_rn(b2);
-    j3[k] = (bj3 >= 0 && e3 <= gate) ? bj3 : -1; d3[k] = (bj3 >= 0 && e3 <= gate) ? e3 : INF;
-    j2[k] = (bj2 >= 0 && e2 <= gate) ? bj2 : -1; d2[k] = (bj2 >= 0 && e2 <= gate) ? e2 : INF;
+    j3[k] = (bj3 >= 0 && e3 <= reach) ? bj3 : -1; d3[k] = (bj3 >= 0 && e3 <= reach) ? e3 : INF;
+    j2[k] = (bj2 >= 0 && e2 <= reach) ? bj2 : -1; d2[k] = (bj2 >= 0 && e2 <= reach) ? e2 : INF;
     n3[k] = c3; n2[k] = c2;
 }
 
@@ -79,7 +81,7 @@ extern "C" __global__ void lm_near_sparse(const double* __restrict__ P, int np_,
                                    const int* __restrict__ gt, const int* __restrict__ gid,
                                    const i64* __restrict__ ukey, const int* __restrict__ ustart, int nu,
                                    int nx, int ny, double lox, double loy, double cell,
-                                   int rnear, int rdens, double gate, double rho,
+                                   int rnear, int rdens, double reach, double rho,
                                    int* __restrict__ j3, double* __restrict__ d3, int* __restrict__ j2,
                                    double* __restrict__ d2, int* __restrict__ n3, int* __restrict__ n2) {
     int k = blockIdx.x * blockDim.x + threadIdx.x;
@@ -118,8 +120,8 @@ extern "C" __global__ void lm_near_sparse(const double* __restrict__ P, int np_,
         }
     }
     double e3 = __dsqrt_rn(b3), e2 = __dsqrt_rn(b2);
-    j3[k] = (bj3 >= 0 && e3 <= gate) ? bj3 : -1; d3[k] = (bj3 >= 0 && e3 <= gate) ? e3 : INF;
-    j2[k] = (bj2 >= 0 && e2 <= gate) ? bj2 : -1; d2[k] = (bj2 >= 0 && e2 <= gate) ? e2 : INF;
+    j3[k] = (bj3 >= 0 && e3 <= reach) ? bj3 : -1; d3[k] = (bj3 >= 0 && e3 <= reach) ? e3 : INF;
+    j2[k] = (bj2 >= 0 && e2 <= reach) ? bj2 : -1; d2[k] = (bj2 >= 0 && e2 <= reach) ? e2 : INF;
     n3[k] = c3; n2[k] = c2;
 }
 
@@ -188,15 +190,18 @@ DENSE_MAX = 1 << 26
 
 
 class LmGrid:
-    """Map landmarks (float64) and their type in x, y cells of ``cell`` metres (dense table, or occupied cells only when
-    the dense table would exceed ``DENSE_MAX`` cells)."""
+    """Map landmarks (float64) and their type in x, y cells of ``cell`` = ``rho`` / 2 metres (dense table, or occupied
+    cells only when the dense table would exceed ``DENSE_MAX`` cells). ``reach``: the nearest map landmark of the type
+    is kept only within this offset (``core.lmrules.reach``); the search covers ``rnear`` cells around the query."""
 
-    def __init__(self, xyz: np.ndarray, tag: np.ndarray | None, gate: float, rho: float):
+    def __init__(self, xyz: np.ndarray, tag: np.ndarray | None, reach: float, rho: float):
         import cupy as cp
         xyz = np.asarray(xyz, np.float64)
         tag = np.zeros(len(xyz), np.int32) if tag is None else np.asarray(tag, np.int32)
-        self.cell, self.gate, self.rho = float(gate), float(gate), float(rho)
-        self.rnear, self.rdens = 1, int(math.ceil(self.rho / self.cell))
+        self.reach, self.rho = float(reach), float(rho)
+        self.cell = self.rho / 2
+        self.rnear = max(1, int(math.ceil(self.reach / self.cell)))
+        self.rdens = max(self.rnear, int(math.ceil(self.rho / self.cell)))
         lo = xyz[:, :2].min(0) - self.cell
         ij = np.floor((xyz[:, :2] - lo) / self.cell).astype(np.int64)
         self.nx, self.ny = int(ij[:, 0].max()) + 2, int(ij[:, 1].max()) + 2
@@ -233,7 +238,7 @@ class LmGrid:
         n3, n2 = cp.empty((npo, n), cp.int32), cp.empty((npo, n), cp.int32)
         tot = npo * n
         tail = (np.int32(self.nx), np.int32(self.ny), np.float64(self.lo[0]), np.float64(self.lo[1]),
-                np.float64(self.cell), np.int32(self.rnear), np.int32(self.rdens), np.float64(self.gate),
+                np.float64(self.cell), np.int32(self.rnear), np.int32(self.rdens), np.float64(self.reach),
                 np.float64(self.rho), j3, d3, j2, d2, n3, n2)
         if self.sparse:
             near_sp(((tot + 127) // 128,), (128,), (Pd, np.int32(npo), xd, td, np.int32(n), self.gx, self.gt, self.gid,
