@@ -3023,3 +3023,7 @@ script `scripts/proof/final_rescored.py` (imports final_calibrated.py; its numbe
 - The Road Trip rows with earlier scans (repair A) hold no answer pose: bounded by the triangle inequality (TP as a
   range); the union is nearly decided (10,664-10,868 and 9,487-9,504 TP).
 - truth_check_nclt_rt.md section 6 rewritten for the full corrections of both loops.
+- Same day: the Road Trip earlier-scans rows were run again with the answer pose (`scripts/final_f/chain_rt_pose.sh`,
+  `ff_rt.py acc` now writes `est`; same maps, statistics, A odometry; devel design). 0 of 20,747 rows differ from the
+  stored rows (answers, S, G, F, Fc, te, re). Exact counts replace the bounds: earlier scans 9,347 / 1,506 -> 10,839 /
+  14 and 8,302 / 1,201 -> 9,473 / 30; union 9,355 / 1,527 -> 10,868 / 14 and 8,347 / 1,161 -> 9,501 / 7.

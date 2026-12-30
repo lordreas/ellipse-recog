@@ -241,6 +241,47 @@ def rt_baseline_rows():
     return f, t, est
 
 
+POSE_RUN = OUT / 'rt_acc_pose' / 'rt_acc'      # scripts/final_f/chain_rt_pose.sh: the same rows with the answer pose
+
+
+def rt_acc_poses(a, checks):
+    """Answer poses of the earlier-scans rows from the run again with the pose (chain_rt_pose.sh). Every query must
+    equal the stored row (answers, S, G, F, Fc, te, re); else no pose is used and the count of differing rows is
+    reported."""
+    files = sorted(POSE_RUN.glob('rt_l0*_map__*.jsonl')) if POSE_RUN.exists() else []
+    if len(files) != 10:
+        checks['pose_run'] = dict(files=len(files), used=False)
+        return None
+    n = pd.DataFrame([json.loads(x) for f in files for x in f.read_text().splitlines() if x.strip()])
+    n['stamp'] = n['stamp'].astype(np.int64)
+    m = a.merge(n, on=['map', 'seq', 'stamp'], how='left', suffixes=('', '_n'), validate='1:1')
+    miss = int(m['i_n'].isna().sum())
+    diff = np.zeros(len(m), bool)
+    per = {}
+    # two tests: stored accept2; three tests: the design's answer from the stored S, G, Fc (acc_new) against the
+    # producer's accept3, which now decides with Fc (the stored accept3 is the old design, F >= 3.7)
+    for c, cn in (('accept2', 'accept2_n'), ('acc_new', 'accept3_n')):
+        x = m[c].to_numpy(bool) != m[cn].fillna(False).to_numpy(bool)
+        per[c] = int(x.sum())
+        diff |= x
+    acc2 = m['accept2'].to_numpy(bool)
+    for c, cn in (('S', 'S_n'), ('G', 'G_n'), ('F', 'F_n'), ('te', 'te_n'), ('re', 're_n'), ('Fc', 'Fc_n')):
+        u, v = m[c].to_numpy(float), m[cn].to_numpy(float)
+        if c == 'Fc':                                   # Fc of final_calibrated: only where the two tests pass
+            u, v = np.where(acc2, u, np.nan), np.where(acc2, v, np.nan)
+        x = ~((u == v) | (np.isnan(u) & np.isnan(v)) | np.isclose(u, v, rtol=0, atol=1e-9))
+        per[c] = int(x.sum())
+        per[f'{c}_max_abs'] = float(np.nanmax(np.abs(u - v))) if np.isfinite(u - v).any() else 0.0
+        diff |= x
+    checks['pose_run'] = dict(files=len(files), rows=len(n), unmatched=miss, differing_rows=int(diff.sum()), per_column=per,
+                              answered_without_pose=int((m['acc_new'].to_numpy(bool) & m['est'].isna()).sum()))
+    if miss or diff.any():
+        checks['pose_run']['used'] = False
+        return None
+    checks['pose_run']['used'] = True
+    return dict(zip(zip(m['seq'], m['stamp']), m['est']))
+
+
 def cmd_rt():
     OUT.mkdir(parents=True, exist_ok=True)
     checks = {}
@@ -252,6 +293,10 @@ def cmd_rt():
     a = FC.rt_acc_rows(checks)
     a = a[a['set'].isin(list(LOOPS))].copy()
     a['stamp'] = a['stamp'].astype(np.int64)
+    pose2 = rt_acc_poses(a, checks)
+    print('pose run', json.dumps(checks['pose_run']), flush=True)
+    if checks['pose_run']['files'] == 10 and not checks['pose_run']['used']:
+        raise SystemExit('the run with poses differs from the stored rows: not scored (see checks above)')
     truthpose = fr.set_index(['seq', 'stamp'])['truth']
     for loop in LOOPS:
         T, kc, tt = truth_table(loop)
@@ -284,7 +329,7 @@ def cmd_rt():
         s2['own'] = True
         s2['frame'] = s2['i']
         s2['score'] = np.where(s2['accept2'].to_numpy(bool), score_min(s2['S'], s2['G'], s2['Fc']), np.nan)
-        s2['est'] = None
+        s2['est'] = None if pose2 is None else [P16(pose2.get((q, int(st)))) for q, st in zip(s2['seq'], s2['stamp'])]
         s2['truth'] = [P16(truthpose.get((q, int(st)))) for q, st in zip(s2['seq'], s2['stamp'])]
         s2 = labels_both(apply_truth(s2, T, 'stamp'))
         # --- union: single scan first
@@ -393,6 +438,15 @@ def nclt_stored_truth():
     return {s: D.poses(s) for s in NCLT_SESSIONS}
 
 
+def mark_control(dd):
+    ctl = ~dd['own'].to_numpy(bool)
+    v = np.where(dd['acc'].to_numpy(bool)[ctl], 'CTRL', 'none')
+    for c in ('lab_s', 'lab_c'):
+        x = dd[c].to_numpy(object).copy()
+        x[ctl] = v
+        dd[c] = x
+
+
 def per_session(d, name, res, sessions):
     own = d['own'].to_numpy(bool)
     res[f'all/{name}'] = count(d)
@@ -456,8 +510,7 @@ def cmd_nclt():
     u['status_c'] = u['status_c'].fillna('unmatched')
     for nm, d in (('single', d1), ('accA', d2), ('union', u)):
         dd = d.copy()
-        dd.loc[~dd['own'].to_numpy(bool), ['lab_s', 'lab_c']] = np.where(
-            dd.loc[~dd['own'].to_numpy(bool), 'acc'].to_numpy(bool), 'CTRL', 'none')[:, None]
+        mark_control(dd)
         save_rows(dd, 'nclt', f'ours_{nm}')
         per_session(d, f'ours_{nm}', res['ours'], have)
     # control answers: not changed by the truth
@@ -486,8 +539,7 @@ def cmd_nclt():
         res['join'][mth] = join_info(d) | dict(source=src, score_column=sc,
                                                answers_without_pose=int((d['acc'] & d['est'].isna() & d['own']).sum()))
         dd = d.copy()
-        dd.loc[~dd['own'].to_numpy(bool), ['lab_s', 'lab_c']] = np.where(
-            dd.loc[~dd['own'].to_numpy(bool), 'acc'].to_numpy(bool), 'CTRL', 'none')[:, None]
+        mark_control(dd)
         save_rows(dd, 'nclt', mth)
         per_session(d, mth, res['base'], have)
         print(mth, json.dumps(res['join'][mth]), json.dumps(res['base'][f'all/{mth}']['stored']),

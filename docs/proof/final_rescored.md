@@ -4,13 +4,15 @@ Question: how do the numbers of [final_calibrated.md](final_calibrated.md) chang
 registration chain ([truth_check_nclt_rt.md](truth_check_nclt_rt.md)) replaces the stored truth on the Road Trip
 summer loops and on the six NCLT test sessions?
 
-Status: Road Trip done; NCLT follows when the chain has written its truth files. No method ran. Only stored rows are
-scored. Design (answer iff S >= 3, G >= 3, Fc >= 3), rows and thresholds are those of final_calibrated.md; nothing under
-`src/` or `configs/` changed. Branch `exp/rescore-truth`.
+Status: Road Trip done; NCLT follows when the chain has written its truth files. Only stored rows are scored, except
+the Road Trip rows with earlier scans: they were run again unchanged to obtain their answer poses, and equal the
+stored rows on every query (section 3.3). Design (answer iff S >= 3, G >= 3, Fc >= 3), rows and thresholds are those
+of final_calibrated.md; nothing under `src/` or `configs/` changed. Branch `exp/rescore-truth`.
 
-Commands (processor only, a few minutes each):
+Commands (processor only, a few minutes each; the first line uses the GPU lock, about 10 minutes):
 
 ```
+scripts/final_f/chain_rt_pose.sh
 env -u PYTHONPATH uv run --project /home/leonard/git/ellipse-recog python scripts/proof/final_rescored.py rt
 env -u PYTHONPATH uv run --project /home/leonard/git/ellipse-recog python scripts/proof/final_rescored.py nclt
 env -u PYTHONPATH uv run --project /home/leonard/git/ellipse-recog python scripts/proof/final_rescored.py tables
@@ -23,15 +25,15 @@ final_calibrated.py prints are not changed). Outputs: `/media/leonard/T9/ellipse
 ## 1. Road Trip loops: results
 
 Recall = TP / queries. Precision = TP / (TP + FP). "FP -> TP / TP -> FP": answers whose label changes between the
-two truths. A range "a-b" marks answers that cannot be decided from the stored rows (section 3.3).
+two truths. The rows with earlier scans carry the answer pose of the run of section 3.3.
 
 ### 1.1 Road Trip loop 2025-07-18, same direction
 
 | Row | queries | stored truth: TP | FP | of which wrong place | precision (%) | recall (%) | corrected truth: TP | FP | of which wrong place | precision (%) | recall (%) | FP -> TP / TP -> FP |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Ours, single scan | 11,189 | 9,105 | 1,403 | 0 | 86.65 | 81.37 | 10,494 | 14 | 0 | 99.87 | 93.79 | 1,389 / 0 |
-| Ours, with earlier scans (repair A) | 11,189 | 9,347 | 1,506 | 0 | 86.12 | 83.54 | 7,424-10,839 | 14 | 0 | 68.41-99.87 | 66.35-96.87 | 0 / 0 (undetermined: from FP 1,492, from TP 1,923) |
-| Ours, union (single scan first) | 11,189 | 9,355 | 1,527 | 0 | 85.97 | 83.61 | 10,664-10,868 | 14 | 0 | 98.00-99.87 | 95.31-97.13 | 1,389 / 0 (undetermined: from FP 124, from TP 80) |
+| Ours, with earlier scans (repair A) | 11,189 | 9,347 | 1,506 | 0 | 86.12 | 83.54 | 10,839 | 14 | 0 | 99.87 | 96.87 | 1,492 / 0 |
+| Ours, union (single scan first) | 11,189 | 9,355 | 1,527 | 0 | 85.97 | 83.61 | 10,868 | 14 | 0 | 99.87 | 97.13 | 1,513 / 0 |
 | BEVPlace++ (development threshold, row A) | 11,189 | 9,448 | 1,705 | 0 | 84.71 | 84.44 | 11,100 | 53 | 0 | 99.52 | 99.20 | 1,653 / 1 |
 | EgoNN (development threshold, row A) | 11,189 | 9,458 | 1,699 | 0 | 84.77 | 84.53 | 11,113 | 44 | 0 | 99.61 | 99.32 | 1,656 / 1 |
 | Scan Context (development threshold, row A) | 11,189 | 8,453 | 2,644 | 115 | 76.17 | 75.55 | 10,478 | 619 | 114 | 94.42 | 93.65 | 2,069 / 44 |
@@ -46,8 +48,8 @@ No queries in this direction.
 | Row | queries | stored truth: TP | FP | of which wrong place | precision (%) | recall (%) | corrected truth: TP | FP | of which wrong place | precision (%) | recall (%) | FP -> TP / TP -> FP |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Ours, single scan | 9,510 | 8,311 | 1,153 | 0 | 87.82 | 87.39 | 9,461 | 3 | 0 | 99.97 | 99.48 | 1,151 / 1 |
-| Ours, with earlier scans (repair A) | 9,510 | 8,302 | 1,201 | 0 | 87.36 | 87.30 | 6,880-9,485 | 18 | 0 | 72.40-99.81 | 72.34-99.74 | 0 / 1 (undetermined: from FP 1,184, from TP 1,421) |
-| Ours, union (single scan first) | 9,510 | 8,347 | 1,161 | 0 | 87.79 | 87.77 | 9,487-9,504 | 4 | 0 | 99.78-99.96 | 99.76-99.94 | 1,151 / 1 (undetermined: from FP 7, from TP 10) |
+| Ours, with earlier scans (repair A) | 9,510 | 8,302 | 1,201 | 0 | 87.36 | 87.30 | 9,473 | 30 | 0 | 99.68 | 99.61 | 1,175 / 4 |
+| Ours, union (single scan first) | 9,510 | 8,347 | 1,161 | 0 | 87.79 | 87.77 | 9,501 | 7 | 0 | 99.93 | 99.91 | 1,158 / 4 |
 | BEVPlace++ (development threshold, row A) | 9,510 | 7,717 | 1,049 | 0 | 88.03 | 81.15 | 8,752 | 14 | 0 | 99.84 | 92.03 | 1,036 / 1 |
 | EgoNN (development threshold, row A) | 9,510 | 8,299 | 1,150 | 0 | 87.83 | 87.27 | 9,446 | 3 | 0 | 99.97 | 99.33 | 1,148 / 1 |
 | Scan Context (development threshold, row A) | 9,510 | 6,308 | 1,362 | 4 | 82.24 | 66.33 | 7,077 | 593 | 4 | 92.27 | 74.42 | 812 / 43 |
@@ -58,7 +60,7 @@ No queries in this direction.
 | Row | queries | stored truth: TP | FP | of which wrong place | precision (%) | recall (%) | corrected truth: TP | FP | of which wrong place | precision (%) | recall (%) | FP -> TP / TP -> FP |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Ours, single scan | 48 | 44 | 4 | 0 | 91.67 | 91.67 | 48 | 0 | 0 | 100.00 | 100.00 | 4 / 0 |
-| Ours, with earlier scans (repair A) | 48 | 44 | 4 | 0 | 91.67 | 91.67 | 42-48 | 0 | 0 | 87.50-100.00 | 87.50-100.00 | 0 / 0 (undetermined: from FP 4, from TP 2) |
+| Ours, with earlier scans (repair A) | 48 | 44 | 4 | 0 | 91.67 | 91.67 | 48 | 0 | 0 | 100.00 | 100.00 | 4 / 0 |
 | Ours, union (single scan first) | 48 | 44 | 4 | 0 | 91.67 | 91.67 | 48 | 0 | 0 | 100.00 | 100.00 | 4 / 0 |
 | BEVPlace++ (development threshold, row A) | 48 | 44 | 4 | 0 | 91.67 | 91.67 | 48 | 0 | 0 | 100.00 | 100.00 | 4 / 0 |
 | EgoNN (development threshold, row A) | 48 | 43 | 5 | 0 | 89.58 | 89.58 | 47 | 1 | 0 | 97.92 | 97.92 | 4 / 0 |
@@ -73,7 +75,6 @@ No queries in this direction.
 | loop 2025-08-06 | same | 9,510 | 9,426 | 84 | 0 |
 | loop 2025-08-06 | opposite | 48 | 48 | 0 | 0 |
 
-
 ## 2. What the Road Trip numbers show
 
 - **Ours, single scan.** With the corrected truth almost every false positive becomes a true positive: 1,389 of
@@ -85,11 +86,11 @@ No queries in this direction.
   93.79% against 99.20% (BEVPlace++) and 99.32% (EgoNN) with the corrected truth. With the stored truth the three
   were close (81.4%, 84.4%, 84.5%), because the truth error hid the true positives of all of them. On loop
   2025-08-06 ours single scan has 99.48%, EgoNN 99.33%, BEVPlace++ 92.03%.
-- **Union of ours** (single scan first): 10,664-10,868 TP, 14 FP (loop 2025-07-18) and 9,487-9,504 TP, 4 FP (loop
-  2025-08-06). The range comes from the 374 and 44 answers taken from the rows with earlier scans, which hold no pose
-  (section 3.3).
-- **Ours with earlier scans alone**: false positives 14 and 18 at most; the TP count is only bounded
-  (7,424-10,839 and 6,880-9,485), because these rows hold no answer pose.
+- **Union of ours** (single scan first): 10,868 TP, 14 FP (loop 2025-07-18; recall 97.13%) and 9,501 TP, 7 FP (loop
+  2025-08-06 same direction; recall 99.91%), 0 at a wrong place. 1,513 and 1,158 answers move from FP to TP, 0 and 4
+  from TP to FP.
+- **Ours with earlier scans alone**: 10,839 TP / 14 FP (loop 2025-07-18) and 9,473 TP / 30 FP (loop 2025-08-06 same
+  direction); 4 answers move from TP to FP on loop 2025-08-06.
 - **Baselines.** Every baseline gains true positives; no TP count falls. BEVPlace++ and EgoNN keep 53 and 44 false
   positives on loop 2025-07-18 (on the 39 and 30 with a corrected truth the median position error is 0.27 m and
   0.21 m: the angle fails), Scan
@@ -126,16 +127,21 @@ recomputed from the baseline run files equal those of `rtb_eval.load` (largest d
 every Road Trip count equals final_calibrated.md section 4 (ours single scan, earlier scans, union; the four
 baselines).
 
-### 3.3 Answers without a stored pose (ours with earlier scans, Road Trip)
+### 3.3 Answer poses of ours with earlier scans (Road Trip): run again
 
 `rt_ours_ufa3.parquet` (repair A) holds the position error te and the angle error re against the stored truth, but
-not the answer pose; no other stored file holds it (the rows with the stored odometry have a pose, but their errors
-differ from repair A on all but 177 of 20,405 answers). The scoring uses the triangle inequality with the offset of
-the truth of the query (dt, dr: corrected minus stored truth):
-|te - dt| <= te_c <= te + dt and |re - dr| <= re_c <= re + dr. An answer is a TP if te + dt <= 2 and re + dr <= 5,
-an FP if |te - dt| > 2 or |re - dr| > 5, else undetermined. Undetermined answers give the ranges of TP, precision and
-recall. In the union only 374 (loop 2025-07-18) and 44 (loop 2025-08-06) answers come from these rows. To close the
-range, the earlier-scans query would have to be run again with the pose stored (not done: no method runs here).
+not the answer pose. These rows were therefore run again on both loops (all 10 query drives, 20,747 queries) with the
+same producer (`scripts/final_f/ff_rt.py acc`, which now also writes the answer pose `est`), the same map files, map
+statistics (`rt_stats/<map>_f3_accrw.npz`) and A odometry, the design of devel (nothing under `src/` or `configs/`
+changed), one processor thread as the stored run, GPU lock shared: `scripts/final_f/chain_rt_pose.sh`, output
+`/media/leonard/T9/ellipse-recog/final_rescored/rt_acc_pose/`. About 10 minutes.
+
+Check before use, every query: two-test answer, the design's answer (S >= 3, G >= 3, Fc >= 3), S, G, F, Fc, te and re
+equal to the stored rows. Differing rows: **0 of 20,747** (largest difference 0.0 in every column); 0 unmatched; every
+answer has a pose. The scoring uses these poses only when this check passes (`final_rescored.py`, `rt_acc_poses`).
+
+Before the run, these answers were scored with bounds from the triangle inequality (commit 558b326e); the exact
+counts equal the upper bounds on loop 2025-07-18 and lie inside the ranges on loop 2025-08-06.
 
 ### 3.4 The corrected truth uses no method's answer
 
@@ -163,6 +169,7 @@ Follows when the truth files of the six sessions exist.
 
 ## 6. Limits
 
-- Ours with earlier scans on the Road Trip: TP only as a range (section 3.3).
+- Ours with earlier scans on the Road Trip: answer poses from a run again of the stored rows (section 3.3), equal to
+  the stored rows on every query.
 - Queries whose registration failed the quality test keep the stored truth (47 and 84 Road Trip queries); the false
   positives of ours on loop 2025-07-18 are all on such queries.

@@ -136,7 +136,7 @@ def cmd_acc(a):
             ok3 = False
         row = dict(map=R['key'], seq=q, i=int(i), stamp=int(D.stamps[i]), views=r.get('views'), s=s, g=g, o=o,
                    S=S, G=G, O=O, F=F, Fc=Fc, accept2=bool(e['accept']), accept3=ok3, te=e.get('te'), re=e.get('re'),
-                   d_map=e['d_map'], direction=e['direction'], ans_d_map=e.get('ans_d_map'))
+                   d_map=e['d_map'], direction=e['direction'], ans_d_map=e.get('ans_d_map'), est=e.get('est'))
         lab = 'none'
         if row['te'] is not None:
             lab = 'found' if row['te'] <= 2 and row['re'] <= 5 else ('near' if row['te'] <= 15 else 'wrong')
