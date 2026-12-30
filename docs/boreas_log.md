@@ -3093,3 +3093,14 @@ script `scripts/proof/final_rescored.py` (imports final_calibrated.py; its numbe
 - Check: reference row of spires_frontend.md section 5 (front-end C, stored map builder) run again from the
   integration branch on the tuning sites: 809 / 1 / 0 (TP / FP / wrong place), 0 of 2,588 control answers; all 3,882
   rows equal to the stored run except the time columns. Car and forest regression (1,382 rows): 0 differences.
+
+## 2026-12-30 — correction of final_calibrated.md: baselines on the farm drives against the freeway map; no run
+
+- [proof/final_calibrated.md](proof/final_calibrated.md) section 4 counted every baseline answer of the three farm
+  drives on the freeway map as an FP at a wrong place. Only the queries more than 200 m from the freeway map are
+  control queries (5,447 of 5,755); the others lie on the shared road. `scripts/proof/final_calibrated.py rtbase` now
+  scores these drives like the city route (TP within 2 m and 5 deg; every answer to a control query an FP at a wrong
+  place). Recomputed from the stored rows on the CPU; only these six rows change.
+- Both directions, TP / FP / wrong place, before -> after: BEVPlace++ 0 / 65 / 65 -> 65 / 0 / 0; EgoNN 0 / 170 / 170
+  -> 76 / 94 / 94; Scan Context 0 / 61 / 61 -> 44 / 17 / 7. Equal to boreas_rt_baselines.md section 7, rows "Farm
+  control (freeway map)". Document section 8 holds the note; the stored T9 outputs are from before the correction.

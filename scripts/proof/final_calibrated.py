@@ -505,12 +505,16 @@ def cmd_rtbase():
                 k = ((f['key'] == key) & (f['direction'] == dr) & have).to_numpy()
                 if not k.any():
                     continue
-                ctl = key == 'rt_farm_control_full'
-                out = (f['d_map'].to_numpy(float) > 200)[k] if key == 'rt_glen_map' else np.zeros(int(k.sum()), bool)
+                # farm drives on the freeway map: only the queries more than 200 m from the freeway map are control
+                # queries (5,447 of 5,755); the others lie on the road that the farm and freeway routes share and
+                # are scored like every own query (correction of 2026-12-30: before, every answer of these drives
+                # was counted as an FP at a wrong place)
+                far = key in ('rt_glen_map', 'rt_farm_control_full')
+                out = (f['d_map'].to_numpy(float) > 200)[k] if far else np.zeros(int(k.sum()), bool)
                 a = acc[k]
-                tp = a & (raw[k] == 'found') & ~out & (not ctl)
+                tp = a & (raw[k] == 'found') & ~out
                 fp = a & ~tp
-                wp = fp & ((raw[k] == 'wrong') | out | ctl)
+                wp = fp & ((raw[k] == 'wrong') | out)
                 res[f'{m}/{key}/{dr}'] = dict(threshold=thr, queries=int(k.sum()), tp=int(tp.sum()), fp=int(fp.sum()),
                                               wrong_place=int(wp.sum()), no_answer=int((~a).sum()),
                                               found=int((a & (raw[k] == 'found')).sum()),
@@ -608,7 +612,7 @@ def cmd_tables():
         nm = {'bevplace': 'BEVPlace++', 'egonn': 'EgoNN', 'sc': 'Scan Context', 'btc': 'BTC'}
         rk = {'rt_short_map': 'short road', 'rt_glen_map': 'city route', 'rt_l1204_map': 'loop 2024-12-04',
               'rt_farm_map': 'farm', 'rt_freeway_map': 'freeway', 'rt_l0718_map': 'loop 2025-07-18',
-              'rt_l0806_map': 'loop 2025-08-06', 'rt_farm_control_full': 'farm drives on the freeway map (control)'}
+              'rt_l0806_map': 'loop 2025-08-06', 'rt_farm_control_full': 'farm drives on the freeway map (control and shared road)'}
         for k, c in r.items():
             m, key, dr = k.split('/')
             L.append(f"| {nm[m]} | {rk.get(key, key)} | {dr} | {_n(c['queries'])} | {_n(c['tp'])} | {_n(c['fp'])} | "

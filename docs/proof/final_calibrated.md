@@ -328,8 +328,8 @@ logs; caches of the view statistics in `map_null_cache/`).
 
 | Method | Route | Direction | queries | TP | FP | of which wrong place | no answer |
 |---|---|---|---|---|---|---|---|
-| BEVPlace++ | farm drives on the freeway map (control) | same | 1,925 | 0 | 55 | 55 | 1,870 |
-| BEVPlace++ | farm drives on the freeway map (control) | opposite | 3,830 | 0 | 10 | 10 | 3,820 |
+| BEVPlace++ | farm drives on the freeway map (control and shared road) | same | 1,925 | 55 | 0 | 0 | 1,870 |
+| BEVPlace++ | farm drives on the freeway map (control and shared road) | opposite | 3,830 | 10 | 0 | 0 | 3,820 |
 | BEVPlace++ | farm | same | 17,261 | 13,535 | 1,644 | 557 | 2,082 |
 | BEVPlace++ | farm | opposite | 24 | 24 | 0 | 0 | 0 |
 | BEVPlace++ | freeway | same | 9,466 | 6,258 | 359 | 99 | 2,849 |
@@ -343,8 +343,8 @@ logs; caches of the view statistics in `map_null_cache/`).
 | BEVPlace++ | loop 2024-12-04 | opposite | 1 | 1 | 0 | 0 | 0 |
 | BEVPlace++ | short road | same | 1,343 | 859 | 393 | 317 | 91 |
 | BEVPlace++ | short road | opposite | 1,545 | 387 | 25 | 25 | 1,133 |
-| EgoNN | farm drives on the freeway map (control) | same | 1,925 | 0 | 117 | 117 | 1,808 |
-| EgoNN | farm drives on the freeway map (control) | opposite | 3,830 | 0 | 53 | 53 | 3,777 |
+| EgoNN | farm drives on the freeway map (control and shared road) | same | 1,925 | 63 | 54 | 54 | 1,808 |
+| EgoNN | farm drives on the freeway map (control and shared road) | opposite | 3,830 | 13 | 40 | 40 | 3,777 |
 | EgoNN | farm | same | 17,261 | 13,961 | 188 | 142 | 3,112 |
 | EgoNN | farm | opposite | 24 | 24 | 0 | 0 | 0 |
 | EgoNN | freeway | same | 9,466 | 9,297 | 2 | 0 | 167 |
@@ -358,8 +358,8 @@ logs; caches of the view statistics in `map_null_cache/`).
 | EgoNN | loop 2024-12-04 | opposite | 1 | 1 | 0 | 0 | 0 |
 | EgoNN | short road | same | 1,343 | 1,029 | 314 | 216 | 0 |
 | EgoNN | short road | opposite | 1,545 | 341 | 569 | 553 | 635 |
-| Scan Context | farm drives on the freeway map (control) | same | 1,925 | 0 | 52 | 52 | 1,873 |
-| Scan Context | farm drives on the freeway map (control) | opposite | 3,830 | 0 | 9 | 9 | 3,821 |
+| Scan Context | farm drives on the freeway map (control and shared road) | same | 1,925 | 40 | 12 | 4 | 1,873 |
+| Scan Context | farm drives on the freeway map (control and shared road) | opposite | 3,830 | 4 | 5 | 3 | 3,821 |
 | Scan Context | farm | same | 17,261 | 10,504 | 2,422 | 1,560 | 4,335 |
 | Scan Context | farm | opposite | 24 | 22 | 2 | 0 | 0 |
 | Scan Context | freeway | same | 9,466 | 4,486 | 213 | 9 | 4,767 |
@@ -426,3 +426,27 @@ lost true positives on MulRan loop closure (BEVPlace++ 533, EgoNN 471, ImLPR 220
 612). Found by comparing with [classes_and_scoring.md](classes_and_scoring.md) section 5; after the fix every
 baseline total with the corrected truth equals that document (BEVPlace++ 47,740 / 1,443, EgoNN 19,542 / 277, ImLPR
 19,174 / 2,375, Scan Context 18,270 / 766; FP there = near + wrong). Rows of ours unchanged.
+
+## 8. Correction (2026-12-30): baselines on the farm drives against the freeway map
+
+Section 4 (table "Road Trip baselines, single scan, development threshold (row A)") counted every answer of the
+three farm drives on the freeway map as an FP at a wrong place, as if all 5,755 queries were control queries. Only
+the queries more than 200 m from the freeway map are control queries: 5,447 of 5,755 by the distance of the stored
+baseline rows (section 6 gives 5,448 from our rows). The other queries lie on the road that the farm and freeway
+routes share, and an answer there can be a TP. The script (`final_calibrated.py rtbase`) now scores these drives as
+the city route: TP = within 2 m and 5 deg and not a control query; every answer to a control query is an FP at a
+wrong place. Recomputed from the stored rows (CPU only, no method run); only the six rows of these drives change.
+Totals of both directions, before -> after (TP / FP / of which wrong place):
+
+| Method | before | after |
+|---|---|---|
+| BEVPlace++ | 0 / 65 / 65 | 65 / 0 / 0 |
+| EgoNN | 0 / 170 / 170 | 76 / 94 / 94 |
+| Scan Context | 0 / 61 / 61 | 44 / 17 / 7 |
+
+The new numbers equal [boreas_rt_baselines.md](../boreas_rt_baselines.md) section 7, rows "Farm control (freeway
+map)" (found / near / wrong: BEVPlace++ 65 / 0 / 0, EgoNN 76 / 0 / 94, Scan Context 44 / 10 / 7). Every FP at a
+wrong place of EgoNN and Scan Context here is on a control query. The statement of section 5 (every baseline row at
+the development threshold has answers at a wrong place on at least one route and direction) still holds. The stored
+output `/media/leonard/T9/ellipse-recog/final_calibrated/rtbase.json` and `tables.md` are from before this
+correction; run `final_calibrated.py rtbase` and `tables` again to renew them.
