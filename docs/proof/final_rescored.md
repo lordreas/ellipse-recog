@@ -4,7 +4,7 @@ Question: how do the numbers of [final_calibrated.md](final_calibrated.md) chang
 registration chain ([truth_check_nclt_rt.md](truth_check_nclt_rt.md)) replaces the stored truth on the Road Trip
 summer loops and on the six NCLT test sessions?
 
-Status: done (Road Trip loops and the six NCLT sessions; precision-recall curves of all car sets, section 7). Only stored rows are scored, except
+Status: done (Road Trip loops and the six NCLT sessions; precision-recall curves of all car sets, section 7; pose error of the true positives, section 8). Only stored rows are scored, except
 the Road Trip rows with earlier scans: they were run again unchanged to obtain their answer poses, and equal the
 stored rows on every query (section 3.3). Design (answer iff S >= 3, G >= 3, Fc >= 3), rows and thresholds are those
 of final_calibrated.md; nothing under `src/` or `configs/` changed. Branch `exp/rescore-truth`.
@@ -512,3 +512,169 @@ wrong place and control answers at each fixed threshold equal `final_calibrated/
 | Road Trip loop 2025-08-06 | Scan Context | 7,077 / 593 | 29.4 | 46.9 | 67.7 |
 | Road Trip loop 2025-08-06 | BTC | 6,043 / 47 | 9.7 | 9.7 | 63.5 |
 
+
+## 8. Pose error of the true positives
+
+Command (processor only, under a minute; no method runs):
+
+```
+env -u PYTHONPATH uv run --project /home/leonard/git/ellipse-recog python scripts/proof/final_rescored.py pose
+```
+
+`final_rescored.py pose` reads the row files of section 4 (the error columns `te_c`, `re_c` were already there; no
+new column) and writes `final_rescored/pose_error.json` and `pose_error.md`.
+
+- Truth: the headline truth of each set (`te_c`, `re_c`: corrected truth where it exists, else the stored truth;
+  corrected truth on MulRan across sessions, Sejong, NCLT and the two Road Trip loops).
+- Population: the true positives (`lab_c` = TP) of the own queries at the operating threshold; Road Trip loops: same
+  direction as the map drive. Every TP has an answer pose (no bounded answer among them).
+- Position error: 3-D distance (m). Rotation error: full 3-D angle of the relative rotation (deg). Median and 90 %
+  value: numpy linear percentile.
+- Check: the TP count of every row equals `car_rows.json` (five car sets, itself equal to final_calibrated),
+  `nclt.json` and `rt.json`; 0 differ. Six car sets, total TP: ours single scan 53,688, with earlier scans 58,763,
+  union 61,463, BEVPlace++ 47,828 (section 5.1).
+
+| Set | Row | TP | position median (m) | position 90 % (m) | rotation median (deg) | rotation 90 % (deg) |
+|---|---|---|---|---|---|---|
+| KITTI global localisation | Ours, single scan | 2,466 | 0.05 | 0.15 | 0.20 | 0.73 |
+| KITTI global localisation | Ours, with earlier scans (repair A) | 2,710 | 0.09 | 0.39 | 0.28 | 0.79 |
+| KITTI global localisation | Ours, union (single scan first) | 2,791 | 0.06 | 0.34 | 0.22 | 0.78 |
+| KITTI global localisation | BEVPlace++ | 2,102 | 0.10 | 0.28 | 0.59 | 2.16 |
+| KITTI global localisation | EgoNN | 1,831 | 0.11 | 0.29 | 0.54 | 1.90 |
+| KITTI global localisation | ImLPR | 1,367 | 0.34 | 1.04 | 0.73 | 2.21 |
+| KITTI global localisation | UniLGL | 1,175 | 0.20 | 0.80 | 0.36 | 1.06 |
+| KITTI global localisation | UniLGL, 10 scans | 1,520 | 0.19 | 0.75 | 0.34 | 1.05 |
+| KITTI global localisation | Scan Context | 1,343 | 0.32 | 0.66 | 0.72 | 1.65 |
+| KITTI global localisation | STD | 1,338 | 0.20 | 0.39 | 0.98 | 1.90 |
+| KITTI global localisation | BTC | 1,013 | 0.12 | 0.27 | 0.56 | 1.48 |
+| KITTI global localisation | SegMap native | 903 | 0.28 | 0.58 | 0.82 | 1.91 |
+| KITTI global localisation | SegMap, same scans | 1,209 | 0.26 | 0.61 | 0.88 | 2.05 |
+| KITTI global localisation | SegMap, 10 scans | 382 | 0.29 | 0.75 | 1.00 | 2.45 |
+| KITTI global localisation | MapClosures native | 1,769 | 0.39 | 0.96 | 0.61 | 1.23 |
+| KITTI global localisation | MapClosures, same scans | 1,785 | 0.18 | 0.77 | 0.37 | 0.87 |
+| KITTI global localisation | BEVPlace++, same scans | 1,663 | 0.11 | 0.32 | 0.49 | 1.60 |
+| KITTI global localisation | EgoNN, same scans | 1,399 | 0.13 | 0.37 | 0.49 | 1.13 |
+| KITTI global localisation | Scan Context, same scans | 986 | 0.64 | 1.20 | 0.68 | 1.54 |
+| KITTI loop closure | Ours, single scan | 2,954 | 0.05 | 0.13 | 0.21 | 0.64 |
+| KITTI loop closure | Ours, with earlier scans (repair A) | 3,265 | 0.09 | 0.30 | 0.27 | 0.71 |
+| KITTI loop closure | Ours, union (single scan first) | 3,465 | 0.06 | 0.25 | 0.23 | 0.73 |
+| KITTI loop closure | BEVPlace++ | 2,242 | 0.10 | 0.27 | 0.60 | 2.15 |
+| KITTI loop closure | EgoNN | 1,755 | 0.11 | 0.29 | 0.50 | 1.52 |
+| KITTI loop closure | ImLPR | 1,420 | 0.34 | 0.96 | 0.76 | 2.32 |
+| KITTI loop closure | UniLGL | 1,020 | 0.19 | 0.73 | 0.34 | 1.01 |
+| KITTI loop closure | UniLGL, 10 scans | 1,457 | 0.18 | 0.71 | 0.34 | 0.99 |
+| KITTI loop closure | Scan Context | 1,380 | 0.31 | 0.64 | 0.73 | 1.69 |
+| KITTI loop closure | STD | 112 | 0.29 | 0.70 | 1.04 | 1.84 |
+| KITTI loop closure | BTC | 95 | 0.25 | 0.73 | 0.72 | 1.97 |
+| KITTI loop closure | SegMap native | 186 | 0.23 | 0.49 | 0.66 | 1.22 |
+| KITTI loop closure | SegMap, same scans | 522 | 0.24 | 0.48 | 0.75 | 1.54 |
+| KITTI loop closure | SegMap, 10 scans | 98 | 0.22 | 0.59 | 0.73 | 1.86 |
+| KITTI loop closure | MapClosures native | 2,439 | 0.46 | 0.98 | 0.62 | 1.28 |
+| KITTI loop closure | MapClosures, same scans | 1,725 | 0.17 | 0.74 | 0.36 | 0.82 |
+| KITTI loop closure | BEVPlace++, same scans | 1,819 | 0.12 | 0.31 | 0.51 | 1.75 |
+| KITTI loop closure | EgoNN, same scans | 1,394 | 0.13 | 0.36 | 0.49 | 1.10 |
+| KITTI loop closure | Scan Context, same scans | 1,007 | 0.63 | 1.20 | 0.69 | 1.58 |
+| MulRan loop closure | Ours, single scan | 9,874 | 0.12 | 1.14 | 0.43 | 1.90 |
+| MulRan loop closure | Ours, with earlier scans (repair A) | 10,053 | 0.47 | 1.02 | 0.90 | 1.75 |
+| MulRan loop closure | Ours, union (single scan first) | 10,335 | 0.12 | 1.15 | 0.45 | 1.93 |
+| MulRan loop closure | BEVPlace++ | 6,963 | 0.12 | 0.29 | 0.26 | 0.75 |
+| MulRan loop closure | EgoNN | 6,973 | 0.12 | 0.25 | 0.30 | 0.69 |
+| MulRan loop closure | ImLPR | 4,908 | 0.41 | 0.82 | 0.47 | 1.37 |
+| MulRan loop closure | UniLGL | 3,278 | 0.15 | 0.34 | 0.26 | 0.58 |
+| MulRan loop closure | UniLGL, 10 scans | 5,409 | 0.18 | 0.37 | 0.28 | 0.64 |
+| MulRan loop closure | Scan Context | 3,988 | 0.36 | 0.70 | 0.40 | 0.98 |
+| MulRan loop closure | STD | 3 | 0.16 | 0.22 | 0.34 | 0.67 |
+| MulRan loop closure | BTC | 32 | 0.15 | 0.47 | 0.35 | 0.70 |
+| MulRan loop closure | SegMap native | 993 | 0.53 | 1.18 | 1.77 | 3.52 |
+| MulRan loop closure | SegMap, same scans | 2,846 | 0.44 | 1.01 | 1.69 | 3.09 |
+| MulRan loop closure | SegMap, 10 scans | 410 | 0.48 | 1.01 | 1.37 | 2.90 |
+| MulRan loop closure | MapClosures native | 9,171 | 0.57 | 1.34 | 1.34 | 2.29 |
+| MulRan loop closure | MapClosures, same scans | 7,654 | 0.30 | 1.20 | 1.41 | 2.07 |
+| MulRan loop closure | BEVPlace++, same scans | 7,254 | 0.21 | 0.42 | 0.36 | 0.99 |
+| MulRan loop closure | EgoNN, same scans | 2,942 | 0.19 | 0.34 | 0.33 | 0.67 |
+| MulRan loop closure | Scan Context, same scans | 5,442 | 0.65 | 1.26 | 0.50 | 1.40 |
+| MulRan across sessions | Ours, single scan | 6,141 | 0.09 | 0.22 | 0.54 | 0.89 |
+| MulRan across sessions | Ours, with earlier scans (repair A) | 6,151 | 0.46 | 0.86 | 0.54 | 0.94 |
+| MulRan across sessions | Ours, union (single scan first) | 6,523 | 0.09 | 0.29 | 0.55 | 0.91 |
+| MulRan across sessions | BEVPlace++ | 5,261 | 0.16 | 0.38 | 0.90 | 1.48 |
+| MulRan across sessions | EgoNN | 1,214 | 0.13 | 0.27 | 0.69 | 1.19 |
+| MulRan across sessions | ImLPR | 2,986 | 0.47 | 1.16 | 0.95 | 2.14 |
+| MulRan across sessions | UniLGL | 2,261 | 0.22 | 0.57 | 0.81 | 1.45 |
+| MulRan across sessions | UniLGL, 10 scans | 2,732 | 0.25 | 0.60 | 0.76 | 1.29 |
+| MulRan across sessions | Scan Context | 3,146 | 0.42 | 0.95 | 0.91 | 1.73 |
+| MulRan across sessions | STD | 54 | 0.22 | 0.46 | 1.14 | 1.63 |
+| MulRan across sessions | BTC | 360 | 0.21 | 0.42 | 0.88 | 1.35 |
+| MulRan across sessions | SegMap native | 229 | 0.81 | 1.47 | 1.60 | 3.16 |
+| MulRan across sessions | SegMap, same scans | 99 | 0.75 | 1.33 | 1.77 | 3.39 |
+| MulRan across sessions | SegMap, 10 scans | 198 | 0.58 | 1.23 | 1.63 | 3.25 |
+| MulRan across sessions | MapClosures native | 6,028 | 0.73 | 1.47 | 0.96 | 1.91 |
+| MulRan across sessions | MapClosures, same scans | 4,807 | 0.42 | 0.99 | 0.95 | 1.92 |
+| MulRan across sessions | BEVPlace++, same scans | 5,278 | 0.32 | 0.68 | 0.94 | 1.53 |
+| MulRan across sessions | EgoNN, same scans | 3 | 0.09 | 0.30 | 0.76 | 0.98 |
+| MulRan across sessions | Scan Context, same scans | 3,316 | 0.73 | 1.51 | 0.96 | 1.92 |
+| NCLT | Ours, single scan | 20,904 | 0.14 | 0.28 | 0.69 | 1.48 |
+| NCLT | Ours, with earlier scans (repair A) | 23,990 | 0.24 | 0.59 | 1.30 | 2.81 |
+| NCLT | Ours, union (single scan first) | 24,750 | 0.15 | 0.36 | 0.76 | 1.90 |
+| NCLT | BEVPlace++ | 19,960 | 0.25 | 0.56 | 1.64 | 2.90 |
+| NCLT | EgoNN | 5,226 | 0.19 | 0.36 | 1.55 | 2.76 |
+| NCLT | ImLPR | 885 | 0.70 | 1.48 | 2.46 | 4.26 |
+| NCLT | UniLGL | 7,821 | 0.40 | 1.10 | 1.76 | 3.31 |
+| NCLT | UniLGL, 10 scans | 9,096 | 0.45 | 1.17 | 1.53 | 2.87 |
+| NCLT | Scan Context | 0 | no TP | no TP | no TP | no TP |
+| NCLT | STD | 65 | 0.30 | 0.51 | 1.80 | 2.91 |
+| NCLT | BTC | 231 | 0.22 | 0.43 | 1.83 | 2.88 |
+| NCLT | SegMap native | 0 | no TP | no TP | no TP | no TP |
+| NCLT | SegMap, same scans | 14 | 0.44 | 1.05 | 2.55 | 4.55 |
+| NCLT | SegMap, 10 scans | 0 | no TP | no TP | no TP | no TP |
+| NCLT | MapClosures native | 7,134 | 0.87 | 1.54 | 2.92 | 4.48 |
+| NCLT | MapClosures, same scans | 4,015 | 0.65 | 1.25 | 2.85 | 4.44 |
+| NCLT | BEVPlace++, same scans | 20,634 | 0.40 | 0.92 | 1.55 | 2.85 |
+| NCLT | EgoNN, same scans | 2,524 | 0.26 | 0.48 | 1.37 | 2.51 |
+| NCLT | Scan Context, same scans | 2,340 | 0.74 | 1.39 | 1.96 | 3.43 |
+| MulRan Sejong | Ours, single scan | 11,349 | 0.09 | 0.16 | 0.45 | 0.78 |
+| MulRan Sejong | Ours, with earlier scans (repair A) | 12,594 | 0.35 | 0.52 | 0.47 | 0.81 |
+| MulRan Sejong | Ours, union (single scan first) | 13,599 | 0.10 | 0.30 | 0.45 | 0.80 |
+| MulRan Sejong | BEVPlace++ | 11,300 | 0.18 | 0.46 | 0.97 | 1.38 |
+| MulRan Sejong | EgoNN | 2,567 | 0.12 | 0.25 | 0.91 | 1.30 |
+| MulRan Sejong | ImLPR | 7,580 | 0.45 | 0.99 | 1.01 | 1.46 |
+| MulRan Sejong | UniLGL | 2,215 | 0.22 | 0.73 | 0.80 | 1.37 |
+| MulRan Sejong | UniLGL, 10 scans | 2,802 | 0.23 | 0.68 | 0.65 | 1.10 |
+| MulRan Sejong | Scan Context | 8,413 | 0.39 | 0.78 | 0.99 | 1.40 |
+| MulRan Sejong | STD | 1,267 | 0.21 | 0.40 | 0.93 | 1.48 |
+| MulRan Sejong | BTC | 2,677 | 0.15 | 0.29 | 0.71 | 1.19 |
+| MulRan Sejong | SegMap native | 67 | 0.65 | 1.36 | 1.80 | 4.13 |
+| MulRan Sejong | SegMap, same scans | 44 | 0.54 | 0.92 | 1.14 | 3.12 |
+| MulRan Sejong | SegMap, 10 scans | 18 | 0.74 | 1.15 | 1.92 | 3.20 |
+| MulRan Sejong | MapClosures native | 4,308 | 0.44 | 0.84 | 0.76 | 1.53 |
+| MulRan Sejong | MapClosures, same scans | 1,179 | 0.33 | 0.72 | 0.89 | 2.28 |
+| MulRan Sejong | BEVPlace++, same scans | 11,390 | 0.26 | 0.57 | 0.99 | 1.39 |
+| MulRan Sejong | EgoNN, same scans | 7 | 0.22 | 0.27 | 0.95 | 1.06 |
+| MulRan Sejong | Scan Context, same scans | 7,219 | 0.68 | 1.38 | 0.98 | 1.42 |
+| Road Trip loop 2025-07-18, same direction | Ours, single scan | 10,494 | 0.03 | 0.05 | 0.08 | 0.23 |
+| Road Trip loop 2025-07-18, same direction | Ours, with earlier scans (repair A) | 10,839 | 0.05 | 0.11 | 0.09 | 0.27 |
+| Road Trip loop 2025-07-18, same direction | Ours, union (single scan first) | 10,868 | 0.03 | 0.06 | 0.08 | 0.24 |
+| Road Trip loop 2025-07-18, same direction | BEVPlace++ | 11,100 | 0.11 | 0.26 | 0.30 | 0.71 |
+| Road Trip loop 2025-07-18, same direction | EgoNN | 11,113 | 0.10 | 0.19 | 0.32 | 0.77 |
+| Road Trip loop 2025-07-18, same direction | Scan Context | 10,478 | 0.75 | 1.48 | 0.47 | 1.33 |
+| Road Trip loop 2025-07-18, same direction | BTC | 2,638 | 0.18 | 0.45 | 0.44 | 1.03 |
+| Road Trip loop 2025-08-06, same direction | Ours, single scan | 9,461 | 0.03 | 0.09 | 0.07 | 0.21 |
+| Road Trip loop 2025-08-06, same direction | Ours, with earlier scans (repair A) | 9,473 | 0.07 | 0.30 | 0.14 | 0.37 |
+| Road Trip loop 2025-08-06, same direction | Ours, union (single scan first) | 9,501 | 0.03 | 0.09 | 0.07 | 0.21 |
+| Road Trip loop 2025-08-06, same direction | BEVPlace++ | 8,752 | 0.11 | 0.27 | 0.38 | 1.38 |
+| Road Trip loop 2025-08-06, same direction | EgoNN | 9,446 | 0.10 | 0.20 | 0.37 | 1.36 |
+| Road Trip loop 2025-08-06, same direction | Scan Context | 7,077 | 0.73 | 1.39 | 0.57 | 1.93 |
+| Road Trip loop 2025-08-06, same direction | BTC | 6,043 | 0.15 | 0.49 | 0.41 | 1.23 |
+
+Reading:
+
+- Ours, single scan, has the lowest median and the lowest 90 % value of position and rotation error of all rows on
+  every set except MulRan loop closure (ties at the median position: MulRan loop closure 0.12 m with BEVPlace++ and
+  EgoNN; MulRan across sessions 0.09 m with EgoNN, same scans, 3 TPs).
+- MulRan loop closure: baselines are more accurate. 90 % position value of ours 1.14 m against 0.22 to 0.47 m for
+  BEVPlace++, EgoNN, UniLGL, STD and BTC; median rotation 0.43 deg against 0.26 (BEVPlace++, UniLGL), 0.30 (EgoNN),
+  0.34 (STD), 0.35 (BTC), 0.40 deg (Scan Context); 90 % rotation 1.90 deg against 0.58 to 0.98 deg for the same rows.
+- Ours with earlier scans: larger median position error than the single scan on every set (KITTI 0.05 -> 0.09 m,
+  MulRan across sessions 0.09 -> 0.46 m, Sejong 0.09 -> 0.35 m).
+- With the corrected truth the medians of ours on MulRan across sessions fall from 0.67 m (stored truth, earlier
+  two-test decision, kb/results/10 section 12) to 0.09 m (the stored truth there has an offset of 4.18 m median on
+  DCC02, truth_check_nclt_rt.md section 8).

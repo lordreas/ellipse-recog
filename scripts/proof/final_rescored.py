@@ -803,5 +803,73 @@ def cmd_tables():
     print('\n'.join(L))
 
 
+# ---- pose error of the true positives (from the row files; no method runs) ----------------------------------------------
+POSE_SETS = FC.SETS + LOOPS
+POSE_ROWS = [('ours_single', 'Ours, single scan'), ('ours_accA', 'Ours, with earlier scans (repair A)'),
+             ('ours_union', 'Ours, union (single scan first)')] + FC.BASELINES
+
+
+def _expected_tp(s, r, car, ncl, rtj):
+    """TP of the corrected truth as written by the commands car, nclt and rt (Road Trip: same direction)."""
+    if s in CAR_OTHER:
+        c = car['checks'].get(f'{s}/{r}')
+        return None if c is None else c['got']['tp']
+    if s == 'nclt':
+        c = (ncl['ours'] if r.startswith('ours_') else ncl['base']).get(f'all/{r}')
+        return None if c is None else c['corrected']['tp']
+    k = f'{s}/same/{r[5:]}' if r.startswith('ours_') else f'{s}/same/{r}'
+    c = (rtj['ours'] if r.startswith('ours_') else rtj['base']).get(k)
+    return None if c is None else c['corrected']['tp']
+
+
+def cmd_pose():
+    """Position error (m) and rotation error (deg, full 3-D angle) of the true positives against the headline truth
+    (te_c, re_c: corrected truth where it exists, else the stored truth); median and 90 % value (numpy linear
+    percentile). Own queries only; Road Trip loops: queries in the same direction as the map drive. Stops if a TP count
+    differs from car_rows.json, nclt.json or rt.json."""
+    car, ncl, rtj = (json.loads((OUT / f).read_text()) for f in ('car_rows.json', 'nclt.json', 'rt.json'))
+    res, bad = {}, []
+    for s in POSE_SETS:
+        for r, _ in POSE_ROWS:
+            f = ROWS_OUT / f'{s}__{r}.parquet'
+            if not f.exists():
+                continue
+            d = pd.read_parquet(f, columns=['own', 'direction', 'bound', 'lab_c', 'te_c', 're_c'])
+            m = d['own'].to_numpy(bool) & (d['lab_c'].to_numpy(object) == 'TP')
+            if s in LOOPS:
+                m &= d['direction'].to_numpy(object) == 'same'
+            if (m & d['bound'].to_numpy(bool)).any():
+                raise RuntimeError(f'{s}/{r}: TP without an answer pose')
+            te, re = d['te_c'].to_numpy(float)[m], d['re_c'].to_numpy(float)[m]
+            if np.isnan(te).any() or np.isnan(re).any():
+                raise RuntimeError(f'{s}/{r}: TP without an error')
+            exp = _expected_tp(s, r, car, ncl, rtj)
+            if exp is None or exp != int(m.sum()):
+                bad.append((s, r, int(m.sum()), exp))
+            q = (lambda a, p: float(np.percentile(a, p)) if len(a) else None)
+            res[f'{s}/{r}'] = dict(tp=int(m.sum()), te_med=q(te, 50), te_p90=q(te, 90), re_med=q(re, 50),
+                                   re_p90=q(re, 90))
+    res['checks'] = dict(differing=bad)
+    (OUT / 'pose_error.json').write_text(json.dumps(res, indent=1))
+    if bad:
+        print('TP counts differ:', bad)
+        raise SystemExit(1)
+    tot = {r: sum(res[f'{s}/{r}']['tp'] for s in FC.SETS if f'{s}/{r}' in res) for r, _ in POSE_ROWS}
+    print('six car sets, TP:', json.dumps(tot))
+    f2 = (lambda x: 'no TP' if x is None else f'{x:.2f}')
+    names = FC.NAMES | {k: f'Road Trip {FC.RT_NAME[k]}, same direction' for k in LOOPS}
+    L = ['| Set | Row | TP | position median (m) | position 90 % (m) | rotation median (deg) | rotation 90 % (deg) |',
+         '|---|---|---|---|---|---|---|']
+    for s in POSE_SETS:
+        for r, nm in POSE_ROWS:
+            c = res.get(f'{s}/{r}')
+            if c is None:
+                continue
+            L.append(f'| {names[s]} | {nm} | {c["tp"]:,} | {f2(c["te_med"])} | {f2(c["te_p90"])} | {f2(c["re_med"])} | '
+                     f'{f2(c["re_p90"])} |')
+    (OUT / 'pose_error.md').write_text('\n'.join(L) + '\n')
+    print('\n'.join(L))
+
+
 if __name__ == '__main__':
-    {'rt': cmd_rt, 'nclt': cmd_nclt, 'car': cmd_car, 'tables': cmd_tables}[sys.argv[1]]()
+    {'rt': cmd_rt, 'nclt': cmd_nclt, 'car': cmd_car, 'tables': cmd_tables, 'pose': cmd_pose}[sys.argv[1]]()
