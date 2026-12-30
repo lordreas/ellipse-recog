@@ -525,12 +525,18 @@ both maps of the two other sites (5,176).
 | `im_v2` + `im_in_v2` | 993 | 0 | 0 | 0 | 212 / 612 / 169 | 124 / 869 | 66 |
 | `im_out_v2` (viewpoints in the open only) + `im_in_v2` | 1,010 | 0 | 0 | 0 | 231 / 612 / 167 | 120 / 890 | 62 |
 
-- The pair gains about 90 TP (74 to 109 over the seeds), four times the indoor answers. Where both maps answer
+- The pair gains 88 to 109 TP at the same seed, four times the indoor answers. Where both maps answer
   (736 queries) they never disagree. Lead's own scoring of the stored results agrees (1,006 / 0 / 0).
 - It is NOT acceptable as it is: the map under cover of Keble College has a highest negative score of 2.43 /
   2.68 / 3.52 over the three seeds, and the last one is a control answer (an outdoor query of Observatory Quarter,
   Fc 3.52). The map under cover of Christ Church stays at 2.24 to 2.35, the whole-site maps at 2.07 or below.
   A small map of light views gives levels that heavy queries of another site can pass.
+- One repair was tested and failed (`fe_statviews.py`): the statistics of the map under cover from the views of
+  the whole site (all V2 viewpoints with the landmarks of `im_v2`), so that heavy views in the open are among the
+  negatives. The level of s at Keble rises only from 15.6 to 16.5 - 18.4. The same control query still gets an
+  answer at seed 2 (3.27), seed 1 stays at 2.76, and the pair loses about 35 TP (970 / 968 / 968). Real negatives
+  reach a count of 20.9 on this map; its views reach 13.5. The pair of two disjoint maps (in the open, under
+  cover) gives 1,010 / 1,002 / 1,018 with the same control answer at seed 2.
 - Upper floor of Christ Church with the map under cover: 126 of 168 picks are at the true pose, their count s is
   30 / 35 / 39 (quartiles) against the level 27.2, and 62 are answered; G or Fc refuse the others. Upper floor of
   Keble College (33 queries): at most 8 repeatable landmarks, 1 pick at the true pose, no answer on any map.
@@ -578,6 +584,18 @@ Validation of the one candidate of round 2 (`im_v2`; fixed on tuning with three 
    were used).
 9. **Row with earlier views**: measured (section 8a). It is below the single-view row at Christ Church and has
    false positives. A decision is needed on how the accumulated map views are made on a dense grid.
+10. **`im_v2` as the Spires map builder** (9a.4): viewpoints under cover on a 1.5 m grid with the relaxed floor
+   rule, added to the 3 m grid. Validation 681 -> 717 with 0 false answers and 0 control answers; indoor +63,
+   outdoor -27; the margin at Keble falls to 0.49. It was not scored at Bodleian: that run needs the user's word
+   (and the V2 viewpoints of the Bodleian map, about 5 minutes).
+11. **Two maps per site** (9a.4): +88 to +109 TP on tuning and no trade between indoor and outdoor, but 1 control
+   answer in 1 of 3 seeds from the small map under cover of Keble College. It needs a rule of its own (which map
+   answers) and a way to make the levels of a small submap safe. Both are design decisions above the front-end.
+12. **Count check on the first 20 hypotheses** (`lmrule.top`, engine value; 9a.3): the only engine value that is
+   neutral or better on Spires and on the three car development sets (Spires +8 inside the noise, NCLT +4). Not
+   adopted.
+13. **Objects after plane removal** (9a.2): the detector works (6 to 7 times the repeatable objects in the dense
+   setting), the end-to-end result is worse in all six variants. Not adopted. It stays in the code as a record.
 
 ## 11. Files
 
@@ -597,5 +615,6 @@ Validation of the one candidate of round 2 (`im_v2`; fixed on tuning with three 
 | `scripts/spires/fe_indoor_audit.py` | round 2: audit of the indoor queries with the truth (9a.1) |
 | `src/ellipse_recog/landmarks/plane_objects.py`, `scripts/spires/fe_planeobj.py`, `fe_planeobj_engine.sh` | round 2: objects after plane removal (9a.2; negative end to end) |
 | `scripts/spires/fe_engine_diag.py`, `fe_engine_cars.py` | round 2: engine values as a diagnostic on Spires and on the car development sets (9a.3) |
+| `scripts/spires/fe_indoormap.py`, `fe_twomaps.py`, `fe_statviews.py` | round 2: viewpoints under cover, two maps per site, statistics from the views of another map (9a.4) |
 
 Caches: `/media/leonard/T9/ellipse-recog/spires_frontend/` (about 20 GB).

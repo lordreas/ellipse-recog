@@ -3018,6 +3018,13 @@ method run, no stored row changed. Report: [proof/truth_check_nclt_rt.md](proof/
   with a sensor model; a floor plane for the landmark height (+10 TP, inside the spread).
 - No change to `src/ellipse_recog/core`, the GPU kernels, `tuplehash`, the key, the vote, the count check or the
   decision. Regression `regress.py` (KITTI, NCLT, forest; 1,382 rows): 0 differences against `mr29_mr`.
+- Round 2 (2026-12-30, tuning only for choices): indoors the limit is the map coverage, not the key or the list of
+  hypotheses. Candidate `im_v2` adds viewpoints under cover to the TLS map (`scripts/spires/fe_indoormap.py`):
+  validation 681 / 0 / 0 -> 717 / 0 / 0, indoor 132 -> 195, outdoor 549 -> 522; not scored at Bodleian. Objects
+  after plane removal (`landmarks/plane_objects.py`): more repeatable objects, worse end to end (755 to 867 TP on
+  tuning against 907). Engine values as a diagnostic through script options only: none helps Spires and is neutral
+  on KITTI 13, NCLT and Riverside03; no default changed. Two maps per site: +88 to +109 TP on tuning, 1 control
+  answer in 1 of 3 seeds; not adopted.
 
 ## 2026-12-30 — side tables recounted with the final decision; no run
 
