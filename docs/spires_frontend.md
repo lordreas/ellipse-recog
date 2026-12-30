@@ -26,6 +26,11 @@ True positives / false positives / wrong places, single view. Control answers ar
 - The detectors are those of the final design. Landmarks without the top view (plane edges, 3D clusters) lost
   clearly (4.5).
 - Indoors on tuning (28 of 321) and at Bodleian (4 of 42) the method stays weak.
+- Round 2 (2026-12-30, section 9a): the cause indoors is the map, not the key or the list. The viewpoint grid
+  gives too few viewpoints under cover. With more of them (`im_v2`, map builder only) validation rises to
+  **717 / 0 / 0** with 0 control answers (indoor 132 -> 195, outdoor 549 -> 522). `im_v2` was not scored at
+  Bodleian. Objects after plane removal lose end to end (9a.2). No engine value helps Spires without a cost on
+  the cars (9a.3).
 
 ## 2. Terms
 
@@ -46,7 +51,7 @@ True positives / false positives / wrong places, single view. Control answers ar
 | CC, KC, OQ | Christ Church, Keble College, Observatory Quarter (the tuning and validation sites) |
 
 Data rules of the night: every choice was made on the tuning sequences of CC, KC and OQ. Validation was opened
-three times (sections 7 and 8a). Bodleian was scored once with the final candidate. Blenheim and New College were not opened.
+four times (sections 7, 8a and 9a.4). Bodleian was scored once with the final candidate. Blenheim and New College were not opened.
 One thing to know: the stored evaluator (`final_spires_eval.truth`) loads the truth file of the Bodleian queries
 into its table on every call, also for tuning rows. The table is read by query id, so no tuning or validation
 number used it, and no Bodleian score existed before the one run of section 8.
@@ -182,8 +187,9 @@ digit, and a rerun under another name gives identical rows.
 
 ## 6. What stays weak
 
-- Indoors: 28 of 321 tuning queries. For 230 to 250 of them the true place is not in the list of 50 hypotheses.
-  f2 stays near 0.25. This is a retrieval failure of the landmarks, not of the builder or of the decision.
+- Indoors: 28 of 321 tuning queries. The true place is in the list of 50 hypotheses for 95 of them only. For 289
+  the count at the true pose is below the level of the map: too few landmarks repeat (9a.1). A longer list or
+  another key does not help.
 - Christ Church: 138 of 441. The level of s is 41.3 there and is justified by the real negatives (4.6).
 - The views at OQ hold about a third of the corners of a real query (54 to 64 against 182). 28 % of the OQ
   negatives lie above the 90 % value of the views (nominal 10 %). The decision still holds at the level 3 (highest
@@ -203,8 +209,9 @@ Validation: 928 queries of other sequences of CC, KC and OQ; 1,856 control runs.
 
 - R100: recall at a decision level that gives no answer on any negative (definition of `spires_final.md`).
 - The gain is at Christ Church (93 -> 206) and indoors (77 -> 132). Keble and OQ were near their limit before.
-- Validation was opened twice: once for the reference (check of the runner, result known before) and once for
-  `mb_g3o23sv`, after it was fixed on tuning. No other candidate was run on validation and nothing was changed after.
+- Validation was opened twice for single view: once for the reference (check of the runner, result known before)
+  and once for `mb_g3o23sv`, after it was fixed on tuning. The third look is the row with earlier views (8a). No
+  other candidate was run on validation and nothing was changed after.
 
 ## 8. Bodleian Library 02 (scored once)
 
@@ -296,8 +303,9 @@ Run time per query (processor, one thread, median; validation queries):
 
 ## 9a. Round 2 (2026-12-30): indoor audit, objects after plane removal, engine values as a diagnostic
 
-All of round 2 is on the tuning sequences. The final candidate did not change. Validation and Bodleian were not
-opened in round 2.
+All choices of round 2 are on the tuning sequences. The candidate that was scored at Bodleian (`mb_g3o23sv`) did
+not change. One new candidate came out of round 2: `im_v2`, the same front-end with more viewpoints under cover
+in the TLS map (9a.4). Validation was opened once for it (look 4). Bodleian was not opened in round 2.
 
 ### 9a.1 Why indoor queries get no answer (audit with the truth; `scripts/spires/fe_indoor_audit.py`)
 
@@ -452,6 +460,97 @@ The same values on the car development sets (300 queries each; KITTI 13 on its o
   Riverside answers at 2 to 15 m are the known offsets of the MulRan truth (`docs/mulran_truth_check.md`).
 - Times were taken under a shared GPU lock on a loaded machine (6 to 12 ms per query); they are not clean times.
 
+### 9a.4 Viewpoints under cover for the TLS map (`scripts/spires/fe_indoormap.py`, `fe_twomaps.py`)
+
+Finding of the audit: the 3 m grid gives few viewpoints indoors. The floor rule of the viewpoint generator wants
+free space of 2.2 m above a 0.5 m disc of floor. Furniture breaks this test: near the upper-floor queries of
+Christ Church 71 % of the 0.5 m floor cells fail it. The builder keeps a landmark only if 2 views (objects) or 3
+views (corners) saw it, so rooms with one viewpoint give almost no map landmarks.
+
+Viewpoint sets (made from the TLS cloud only; "under cover" = at least 10 TLS points in a column of 0.5 m radius
+between 0.5 and 12 m above the viewpoint):
+
+| set | content | views CC / KC / OQ |
+|---|---|---|
+| stored | 3 m grid of the final candidate | 995 / 613 / 374 |
+| V1 | stored + viewpoints under cover of a 1.5 m grid | 1,457 / 823 / 576 |
+| V2 | V1 + viewpoints under cover of a 1.5 m grid with a relaxed floor rule (disc 0.25 m, free space 1.8 m) | 1,756 / 945 / 775 |
+
+Coverage of the indoor tuning queries (audit with the truth): median distance to the nearest viewpoint / median
+number of viewpoints within 5 m.
+
+| queries | stored | V1 | V2 |
+|---|---|---|---|
+| Christ Church indoor, lowest third of the height (70) | 1.5 m / 3 | 0.8 m / 13 | 0.8 m / 17 |
+| Christ Church indoor, middle third (23) | 2.6 m / 2 | 1.4 m / 11 | 0.8 m / 18 |
+| Christ Church indoor, highest third (168) | 2.9 m / 1 | 1.3 m / 6 | 1.0 m / 11 |
+| Keble College indoor, highest third (33) | 2.4 m / 1 | 0.8 m / 10 | 0.7 m / 14 |
+
+One map per site (tuning, 1,294 queries, 2,588 control runs; merge rule and query side as in the final
+candidate; FP 0, wrong place 0 and control answers 0 unless stated):
+
+| candidate | TP | TP CC / KC / OQ | TP indoor / outdoor | TP CC upper floor (168) | highest negative score CC / KC / OQ | level of s CC / KC / OQ |
+|---|---|---|---|---|---|---|
+| `mb_g3o23sv` (final candidate) | 907 | 138 / 605 / 164 | 28 / 879 | 0 | 0.91 / 1.79 / 1.98 | 41.3 / 25.4 / 18.2 |
+| `im_v1` (V1) | 914 | 152 / 609 / 153 | 47 / 867 | 1 | 1.03 / 2.48 / 1.56 | 43.2 / 25.9 / 27.6 |
+| `im_v1_o22` (V1, corners in 2 views) | 905 | 139 / 609 / 157 | 47 / 858 | 0 | 1.90 / 2.15 / 2.54 | 47.0 / 27.6 / 27.4 |
+| `im_v1r8` (V1, added views keep detections within 8 m) | 906 | 138 / 606 / 162 | 36 / 870 | 0 | 1.02 / 1.83 / 2.86 | 41.7 / 25.7 / 18.8 |
+| `im_v1r5` (the same within 5 m) | 912, **1 FP** | 143 / 605 / 164 | 35 / 877 | 0 | 2.04 / 1.89 / 2.21 | 41.1 / 25.3 / 17.2 |
+| `im_v1g10` (stored + 1.0 m grid under cover) | 910 | 141 / 609 / 160 | 60 / 850 | 8 | 1.18 / 2.50 / 1.75 | 46.4 / 25.6 / 30.7 |
+| **`im_v2`** (V2) | **929** | 152 / 609 / 168 | **62** / 867 | 13 | 1.02 / 1.81 / 2.24 | 44.8 / 25.2 / 27.0 |
+
+Seeds of the map tuple selection (default / 1 / 2): `im_v2` 929 / 935 / 929 with indoor 62 / 71 / 61, no FP, no
+control answer, highest negative score at most 2.28. `mb_g3o23sv`: 907 / 893 / 895. The gain of `im_v2` is 22 to
+42 TP at the same seed, all of it indoors. This is above the noise of 14.
+
+- With V2 the true place is in the list of 50 hypotheses for 245 to 249 of the 321 indoor queries (stored grid:
+  95). Retrieval indoors was limited by the coverage of the map, not by the key or by the length of the list.
+- The decision then refuses most of them. On the upper floor of Christ Church the median number of repeatable
+  landmarks rises from 6 to 38, and the level of s of the whole-site map is 44.8.
+- Lead's check: the V2 inputs hold the stored 3 m views unchanged (viewpoints and detections identical at all
+  three sites); the runner is the unchanged `fe_run.py`.
+
+Two maps per site (diagnostic; `fe_twomaps.py`). The level of a map comes from its own views. Views in the open
+hold many landmarks and set a high level for the whole site. A second map from the viewpoints under cover alone
+(`im_in_v2`) has the levels of s 27.2 / 15.6 / 26.8. Rule tested: a query has an answer if either map of the site
+answers by the unchanged decision; if both answer, the one with the larger min(S, G, Fc) is taken. Control runs:
+both maps of the two other sites (5,176).
+
+| pair (tuning) | TP | FP | wrong place | control answers | TP CC / KC / OQ | TP indoor / outdoor | TP CC upper floor |
+|---|---|---|---|---|---|---|---|
+| `mb_g3o23sv` alone | 907 | 0 | 0 | 0 of 2,588 | 138 / 605 / 164 | 28 / 879 | 0 |
+| `mb_g3o23sv` + `im_in_v2` | 1,006 | 0 | 0 | 0 of 5,176 | 228 / 612 / 166 | 121 / 885 | 62 |
+| the same, seed 1 | 981 | 0 | 0 | 0 | 204 / 612 / 165 | 106 / 875 | |
+| the same, seed 2 | 1,004 | 0 | 0 | **1** | 224 / 613 / 167 | 124 / 880 | |
+| `im_v2` + `im_in_v2` | 993 | 0 | 0 | 0 | 212 / 612 / 169 | 124 / 869 | 66 |
+| `im_out_v2` (viewpoints in the open only) + `im_in_v2` | 1,010 | 0 | 0 | 0 | 231 / 612 / 167 | 120 / 890 | 62 |
+
+- The pair gains about 90 TP (74 to 109 over the seeds), four times the indoor answers. Where both maps answer
+  (736 queries) they never disagree. Lead's own scoring of the stored results agrees (1,006 / 0 / 0).
+- It is NOT acceptable as it is: the map under cover of Keble College has a highest negative score of 2.43 /
+  2.68 / 3.52 over the three seeds, and the last one is a control answer (an outdoor query of Observatory Quarter,
+  Fc 3.52). The map under cover of Christ Church stays at 2.24 to 2.35, the whole-site maps at 2.07 or below.
+  A small map of light views gives levels that heavy queries of another site can pass.
+- Upper floor of Christ Church with the map under cover: 126 of 168 picks are at the true pose, their count s is
+  30 / 35 / 39 (quartiles) against the level 27.2, and 62 are answered; G or Fc refuse the others. Upper floor of
+  Keble College (33 queries): at most 8 repeatable landmarks, 1 pick at the true pose, no answer on any map.
+
+Validation of the one candidate of round 2 (`im_v2`; fixed on tuning with three seeds, then run once, 2026-12-30
+01:15; 928 queries, 1,856 control runs, single view):
+
+| row (validation) | TP | FP | wrong place | control answers | TP CC / KC / OQ | TP indoor / outdoor (of 309 / 619) | highest negative score CC / KC / OQ | R100 |
+|---|---|---|---|---|---|---|---|---|
+| `mb_g3o23sv` (section 7) | 681 | 0 | 0 | 0 of 1,856 | 206 / 313 / 162 | 132 / 549 | 0.60 / 1.67 / 1.56 | 74.5 |
+| **`im_v2`** | **717** | 0 | 0 | 0 of 1,856 | 233 / 317 / 167 | **195** / 522 | 0.78 / 2.51 / 1.36 | 81.2 |
+| BEVPlace++ fine-tuned (stored row) | 601 | 41 | 5 | 1 of 928 | | | | 1.4 |
+
+- Indoors +63 (Christ Church 105 -> 164 of 253, Keble 27 -> 31 of 56). Outdoors -27: 38 outdoor queries of the
+  sequence Christ Church 05 lose their answer. Their pick is still right; the test G refuses 37 of them. The
+  added views raise the level of g at Christ Church from 14.0 to 19.0.
+- The margin at Keble College is smaller: highest negative score 2.51 (1.67 before); 3 gives an answer.
+- So one map per site trades outdoor answers for indoor answers through the common level. Two maps per site
+  would avoid the trade, but the map under cover is not safe as built (above).
+
 ## 10. Proposals that need the user's decision
 
 1. **Take the builder of the TLS map into the Spires domain values**: 3 m viewpoint grid, merge radius 0.3 m,
@@ -466,10 +565,10 @@ The same values on the car development sets (300 queries each; KITTI 13 on its o
    still holds (highest negative score 1.98 on tuning, 1.56 on validation). A view generator that matches the
    landmark count of real queries would repair the calibration. The first attempt (4.6) did not; it needs a
    decision whether to follow it.
-5. **Indoors needs other landmarks, or a longer list of hypotheses.** For 230 to 250 of the 321 indoor tuning
-   queries the true place is not in the list of 50 hypotheses. The length of the list is an engine value and was
-   not changed. Its effect size was not measured. A run with a longer list on tuning would show if retrieval or
-   repeatability is the limit.
+5. **Indoors needs landmarks that repeat, not a longer list of hypotheses** (measured in round 2, 9a.1 and 9a.3).
+   For 289 of 321 indoor tuning queries the count at the true pose is below the level of the map. A list of 64
+   gains 0 queries; the key loses 0 true triples. The decision is which landmark type to try next indoors. Objects
+   after plane removal repeat more often but do not pass the levels (9a.2).
 6. **Decision level**: at Bodleian 242 queries have a right pose with a score above every negative, and the
    decision answers 177. The level was not changed. The distance between the two numbers is the price of the
    level 3 from the map's own views.
@@ -495,5 +594,8 @@ The same values on the car development sets (300 queries each; KITTI 13 on its o
 | `scripts/spires/fe_planes*.py` | plane and cluster study |
 | `scripts/spires/fe_views.py` | rendered views with a sensor model |
 | `scripts/spires/fe_repeat.py`, `fe_vsub_cache.py` | repeatability audit, cache of the virtual submaps |
+| `scripts/spires/fe_indoor_audit.py` | round 2: audit of the indoor queries with the truth (9a.1) |
+| `src/ellipse_recog/landmarks/plane_objects.py`, `scripts/spires/fe_planeobj.py`, `fe_planeobj_engine.sh` | round 2: objects after plane removal (9a.2; negative end to end) |
+| `scripts/spires/fe_engine_diag.py`, `fe_engine_cars.py` | round 2: engine values as a diagnostic on Spires and on the car development sets (9a.3) |
 
-Caches: `/media/leonard/T9/ellipse-recog/spires_frontend/` (about 16 GB).
+Caches: `/media/leonard/T9/ellipse-recog/spires_frontend/` (about 20 GB).
