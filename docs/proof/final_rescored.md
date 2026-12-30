@@ -4,7 +4,7 @@ Question: how do the numbers of [final_calibrated.md](final_calibrated.md) chang
 registration chain ([truth_check_nclt_rt.md](truth_check_nclt_rt.md)) replaces the stored truth on the Road Trip
 summer loops and on the six NCLT test sessions?
 
-Status: done (Road Trip loops and the six NCLT sessions). Only stored rows are scored, except
+Status: done (Road Trip loops and the six NCLT sessions; precision-recall curves of all car sets, section 7). Only stored rows are scored, except
 the Road Trip rows with earlier scans: they were run again unchanged to obtain their answer poses, and equal the
 stored rows on every query (section 3.3). Design (answer iff S >= 3, G >= 3, Fc >= 3), rows and thresholds are those
 of final_calibrated.md; nothing under `src/` or `configs/` changed. Branch `exp/rescore-truth`.
@@ -407,3 +407,108 @@ NCLT check: the NCLT rows scored here with the stored truth equal the NCLT rows 
   the stored rows on every query.
 - Queries whose registration failed the quality test keep the stored truth (47 and 84 Road Trip queries); the false
   positives of ours on loop 2025-07-18 are all on such queries.
+
+## 7. Precision-recall curves
+
+Command (processor only, under a minute; no method runs):
+
+```
+env -u PYTHONPATH uv run --project /home/leonard/git/ellipse-recog python scripts/proof/final_rescored.py car
+env -u PYTHONPATH uv run --project /home/leonard/git/ellipse-recog python scripts/proof/pr_curves.py
+```
+
+`final_rescored.py car` writes the row files of section 4 for the other five car sets (KITTI global localisation,
+KITTI loop closure, MulRan loop closure, MulRan across sessions, MulRan Sejong) from the stored rows of
+final_calibrated.md, with its truth rule (corrected truth on MulRan across sessions and Sejong only). Check: TP, FP,
+wrong place and control answers at each fixed threshold equal `final_calibrated/ours.json` and `base.json`
+(corrected cells) for all 95 rows (3 of ours and every stored baseline, 5 sets); 0 differ
+(`final_rescored/car_rows.json`).
+
+[pr_curves.py](../../scripts/proof/pr_curves.py) reads the row files and writes into
+`/home/leonard/latex/hough_pr_draft/fig/`: `pr_car_sets.pdf` (both axes 0 to 1), `pr_car_sets_zoom.pdf` (precision
+0.9 to 1), `pr_recall_at_precision.tex`, `pr_figures.tex`; numbers in `final_rescored/pr_curves.json`.
+
+- Labels: corrected truth where it exists (`lab_c`); TP within 2 m and 5 deg, every other answer FP. Own queries only
+  (control answers stay apart, as in the count tables). Road Trip loops: queries in the same direction as the map drive.
+- Curve: answers = score >= t for every distinct score t; recall = TP / queries of the set, precision = TP / (TP + FP).
+  Ours: score min(S, G, Fc), defined where the two tests were computed, so the curve ends a little below the
+  operating threshold 3. Baselines: their stored score; below the fixed threshold most of them answer every query.
+- A score is used only if the answers at the fixed threshold equal score >= t for one t (the operating point is then a
+  point of the curve; asserted). Every row shown passes this check. Scan Context gives no answer on NCLT at its
+  fixed threshold: curve without a marker.
+- Methods per panel: ours (single scan solid, with earlier scans dashed), BEVPlace++, EgoNN, ImLPR, UniLGL, Scan
+  Context, MapClosures (native rows), and of STD, BTC and SegMap (native) the one with the highest recall at its fixed
+  threshold. Road Trip: only BEVPlace++, EgoNN, Scan Context and BTC are stored.
+- Recall at precision p: the largest recall of the curve with precision >= p (0 if none).
+
+### 7.1 Recall (%) at fixed precision
+
+| Set | Method | TP / FP at the fixed threshold | recall at precision 100 % | 99.9 % | 99 % |
+|---|---|---|---|---|---|
+| KITTI global localisation | HoughPR, single scan | 2,466 / 0 | 34.6 | 34.6 | 34.6 |
+| KITTI global localisation | HoughPR, with earlier scans | 2,710 / 10 | 20.8 | 33.0 | 38.0 |
+| KITTI global localisation | BEVPlace++ | 2,102 / 13 | 22.1 | 23.1 | 29.5 |
+| KITTI global localisation | EgoNN | 1,831 / 32 | 0.1 | 0.1 | 22.3 |
+| KITTI global localisation | ImLPR | 1,367 / 194 | 0.8 | 0.8 | 0.8 |
+| KITTI global localisation | UniLGL | 1,175 / 58 | 1.2 | 1.2 | 4.2 |
+| KITTI global localisation | Scan Context | 1,343 / 33 | 0.1 | 0.1 | 0.1 |
+| KITTI global localisation | MapClosures | 1,769 / 6 | 22.0 | 23.3 | 24.8 |
+| KITTI global localisation | STD | 1,338 / 81 | 2.1 | 2.1 | 4.7 |
+| KITTI loop closure | HoughPR, single scan | 2,954 / 0 | 17.2 | 17.2 | 17.2 |
+| KITTI loop closure | HoughPR, with earlier scans | 3,265 / 15 | 6.6 | 17.4 | 20.2 |
+| KITTI loop closure | BEVPlace++ | 2,242 / 18 | 9.7 | 10.2 | 13.1 |
+| KITTI loop closure | EgoNN | 1,755 / 35 | 0.0 | 0.0 | 0.0 |
+| KITTI loop closure | ImLPR | 1,420 / 202 | 0.3 | 0.3 | 0.3 |
+| KITTI loop closure | UniLGL | 1,020 / 36 | 0.5 | 0.5 | 1.8 |
+| KITTI loop closure | Scan Context | 1,380 / 46 | 0.0 | 0.0 | 0.0 |
+| KITTI loop closure | MapClosures | 2,439 / 12 | 3.5 | 3.5 | 14.2 |
+| KITTI loop closure | STD | 112 / 25 | 0.1 | 0.1 | 0.1 |
+| MulRan loop closure | HoughPR, single scan | 9,874 / 27 | 26.0 | 32.4 | 46.1 |
+| MulRan loop closure | HoughPR, with earlier scans | 10,053 / 117 | 26.8 | 28.1 | 51.7 |
+| MulRan loop closure | BEVPlace++ | 6,963 / 4 | 31.3 | 32.5 | 32.5 |
+| MulRan loop closure | EgoNN | 6,973 / 0 | 32.6 | 32.6 | 32.6 |
+| MulRan loop closure | ImLPR | 4,908 / 23 | 9.8 | 13.1 | 22.9 |
+| MulRan loop closure | UniLGL | 3,278 / 3 | 11.3 | 15.3 | 15.3 |
+| MulRan loop closure | Scan Context | 3,988 / 3 | 17.4 | 18.6 | 18.6 |
+| MulRan loop closure | MapClosures | 9,171 / 385 | 13.4 | 20.1 | 30.1 |
+| MulRan loop closure | SegMap | 993 / 55 | 0.3 | 0.3 | 0.3 |
+| MulRan across sessions | HoughPR, single scan | 6,141 / 151 | 0.3 | 0.3 | 0.3 |
+| MulRan across sessions | HoughPR, with earlier scans | 6,151 / 194 | 0.9 | 0.9 | 1.2 |
+| MulRan across sessions | BEVPlace++ | 5,261 / 195 | 0.0 | 0.0 | 0.0 |
+| MulRan across sessions | EgoNN | 1,214 / 23 | 0.7 | 0.7 | 0.7 |
+| MulRan across sessions | ImLPR | 2,986 / 527 | 1.7 | 1.7 | 2.6 |
+| MulRan across sessions | UniLGL | 2,261 / 148 | 0.4 | 0.4 | 0.4 |
+| MulRan across sessions | Scan Context | 3,146 / 317 | 1.3 | 1.3 | 1.8 |
+| MulRan across sessions | MapClosures | 6,028 / 372 | 0.2 | 0.2 | 0.2 |
+| MulRan across sessions | BTC | 360 / 16 | 0.4 | 0.4 | 0.4 |
+| MulRan Sejong | HoughPR, single scan | 11,349 / 152 | 0.5 | 0.5 | 1.3 |
+| MulRan Sejong | HoughPR, with earlier scans | 12,594 / 165 | 0.6 | 0.6 | 2.6 |
+| MulRan Sejong | BEVPlace++ | 11,300 / 849 | 0.4 | 0.4 | 0.4 |
+| MulRan Sejong | EgoNN | 2,567 / 106 | 0.0 | 0.0 | 0.0 |
+| MulRan Sejong | ImLPR | 7,580 / 935 | 0.0 | 0.0 | 0.0 |
+| MulRan Sejong | UniLGL | 2,215 / 330 | 0.3 | 0.3 | 0.3 |
+| MulRan Sejong | Scan Context | 8,413 / 367 | 0.0 | 0.0 | 0.0 |
+| MulRan Sejong | MapClosures | 4,308 / 106 | 2.5 | 2.5 | 7.7 |
+| MulRan Sejong | BTC | 2,677 / 104 | 0.0 | 0.0 | 0.0 |
+| NCLT | HoughPR, single scan | 20,904 / 49 | 1.7 | 39.8 | 74.7 |
+| NCLT | HoughPR, with earlier scans | 23,990 / 708 | 8.1 | 9.2 | 37.9 |
+| NCLT | BEVPlace++ | 19,960 / 276 | 0.4 | 0.4 | 63.8 |
+| NCLT | EgoNN | 5,226 / 57 | 0.0 | 0.0 | 12.3 |
+| NCLT | ImLPR | 885 / 522 | 0.1 | 0.1 | 0.1 |
+| NCLT | UniLGL | 7,821 / 883 | 0.1 | 0.1 | 0.1 |
+| NCLT | Scan Context | 0 / 0 | 0.0 | 0.0 | 0.0 |
+| NCLT | MapClosures | 7,134 / 5,373 | 0.0 | 0.0 | 0.0 |
+| NCLT | BTC | 231 / 2 | 0.3 | 0.3 | 0.8 |
+| Road Trip loop 2025-07-18 | HoughPR, single scan | 10,494 / 14 | 27.8 | 34.5 | 93.8 |
+| Road Trip loop 2025-07-18 | HoughPR, with earlier scans | 10,839 / 14 | 1.6 | 1.6 | 96.9 |
+| Road Trip loop 2025-07-18 | BEVPlace++ | 11,100 / 53 | 14.9 | 16.0 | 99.2 |
+| Road Trip loop 2025-07-18 | EgoNN | 11,113 / 44 | 11.0 | 98.4 | 99.3 |
+| Road Trip loop 2025-07-18 | Scan Context | 10,478 / 619 | 15.4 | 16.6 | 59.1 |
+| Road Trip loop 2025-07-18 | BTC | 2,638 / 14 | 0.8 | 0.8 | 23.6 |
+| Road Trip loop 2025-08-06 | HoughPR, single scan | 9,461 / 3 | 63.7 | 99.5 | 99.5 |
+| Road Trip loop 2025-08-06 | HoughPR, with earlier scans | 9,473 / 30 | 37.4 | 96.5 | 99.6 |
+| Road Trip loop 2025-08-06 | BEVPlace++ | 8,752 / 14 | 61.7 | 88.6 | 92.0 |
+| Road Trip loop 2025-08-06 | EgoNN | 9,446 / 3 | 31.8 | 99.3 | 99.3 |
+| Road Trip loop 2025-08-06 | Scan Context | 7,077 / 593 | 29.4 | 46.9 | 67.7 |
+| Road Trip loop 2025-08-06 | BTC | 6,043 / 47 | 9.7 | 9.7 | 63.5 |
+

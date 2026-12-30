@@ -3,6 +3,8 @@
   final_rescored.py rt        Road Trip loops 2025-07-18 and 2025-08-06: ours (single scan, earlier scans, union) and
                               the stored Road Trip baselines (row A of final_calibrated.md)
   final_rescored.py nclt      the six NCLT test sessions whose truth file exists: ours and every stored car baseline
+  final_rescored.py car       row files of the other five car sets (truth rule of final_calibrated.md); counts at the
+                              fixed thresholds checked against final_calibrated, stops on a difference
   final_rescored.py tables    markdown tables from the JSON files
 
 Design, scoring and stored rows: scripts/proof/final_calibrated.py (imported; its numbers are not changed). Corrected
@@ -547,6 +549,98 @@ def cmd_nclt():
     (OUT / 'nclt.json').write_text(json.dumps(res, indent=1, default=float))
 
 
+# ---- the other car sets: row files only (truth rule of final_calibrated.md) ---------------------------------------------
+CAR_OTHER = ('kgl', 'klc', 'mlc', 'mxs', 'sejong')
+
+
+def car_truth(d, acc_col, bench):
+    """te_c, re_c, has_c as final_calibrated.score_rows (corrected truth on MulRan across sessions and Sejong only);
+    status_c 'ok' where the corrected truth is used, 'stored' otherwise."""
+    d = d.reset_index(drop=True).copy()
+    d['acc_any'] = d[acc_col].to_numpy(bool)
+    if bench in FC.CORR_SETS:
+        d = FC.with_corrected(d)
+    else:
+        d['te_c'], d['re_c'], d['has_c'] = d['te'].to_numpy(float), d['re'].to_numpy(float), np.zeros(len(d), bool)
+    d['acc'] = d['acc_any'].to_numpy(bool)
+    d['status_c'] = np.where(d['has_c'].to_numpy(bool), 'ok', 'stored')
+    d['bound'] = False
+    acc = d['acc'].to_numpy(bool)
+    d['lab_s'] = label(acc, d['te'], d['re'])
+    d['lab_c'] = label(acc, d['te_c'], d['re_c'])
+    return d
+
+
+def cmd_car():
+    """Row files of KITTI global localisation, KITTI loop closure, MulRan loop closure, MulRan across sessions and
+    Sejong from the stored rows of final_calibrated.md; the counts at each fixed threshold are checked against
+    final_calibrated's ours.json / base.json (corrected cells: TP, FP, wrong place, control answers) and the command
+    stops on any difference."""
+    o = json.loads((FC.OUT / 'ours.json').read_text())
+    b = json.loads((FC.OUT / 'base.json').read_text())
+    keys = ('queries', 'tp', 'fp', 'wrong_place', 'control_answers')
+    report, bad = {}, []
+
+    def check(name, d, ref):
+        got = FC.binary(d['acc'], d['own'], d['te_c'], d['re_c'])
+        diff = {k: (got[k], ref[k]) for k in keys if got[k] != ref[k]}
+        report[name] = dict(got={k: got[k] for k in keys}, differs=diff)
+        print(name, 'equal' if not diff else f'DIFFERS {diff}', flush=True)
+        if diff:
+            bad.append(name)
+
+    for bench in CAR_OTHER:
+        d1, _ = FC.ours_single(bench)
+        d2, _ = FC.ours_acc_a(bench)
+        d1['score'] = np.where(np.isfinite(d1['Fc'].to_numpy(float)), score_min(d1['S3'], d1['G3'], d1['Fc']), np.nan)
+        d2['score'] = np.where(np.isfinite(d2['Fc'].to_numpy(float)), score_min(d2['S'], d2['G'], d2['Fc']), np.nan)
+        d1 = car_truth(d1, 'acc_new', bench)
+        d2 = car_truth(d2, 'acc_new', bench)
+        k = ['own', 'seq', 'frame']
+        m = d1.merge(d2, on=k, how='outer', suffixes=('_1', '_2'), validate='1:1')
+        a1, a2 = m['acc_1'].fillna(False).to_numpy(bool), m['acc_2'].fillna(False).to_numpy(bool)
+        use2 = ~a1 & a2
+        u = m[k].copy()
+        u['acc'] = a1 | a2
+        for c in ('te', 're', 'te_c', 're_c', 'lab_s', 'lab_c', 'has_c', 'status_c', 'score'):
+            u[c] = np.where(use2, m[f'{c}_2'].to_numpy(), m[f'{c}_1'].to_numpy())
+        for c in ('lab_s', 'lab_c'):
+            u[c] = np.where(pd.isna(u[c]), 'none', u[c])
+        u['has_c'] = u['has_c'].fillna(False).astype(bool)
+        u['status_c'] = u['status_c'].fillna('stored')
+        u['bound'] = False
+        # rows of the accumulated query absent from the single rows: as final_calibrated.cmd_tables, no answer
+        for nm, d in (('single', d1), ('accA', d2), ('union', u)):
+            dd = d.copy()
+            ref = dict(o['car'][bench][nm]['corrected'])
+            if nm == 'accA':
+                ref['queries'] = o['car'][bench]['accA']['corrected']['queries']
+            check(f'{bench}/ours_{nm}', dd, ref)
+            mark_control(dd)
+            save_rows(dd, bench, f'ours_{nm}')
+        for mth, _ in FC.BASELINES:
+            r = b.get(f'{bench}/{mth}', {'missing': 1})
+            if 'missing' in r:
+                continue
+            d, _ = FC.baseline_frame(bench, mth)
+            d = d.reset_index(drop=True).copy()
+            d['seq'] = d['seq'].astype(str)
+            d['acc'] = d['acc'].fillna(False).astype(bool)
+            if 'est' not in d:
+                d['est'] = None
+            sc = next((c for c in ('score', 'sc', 'sim', 'conf') if c in d), None)
+            d['score'] = d[sc].to_numpy(float) if sc else np.nan
+            d = car_truth(d, 'acc', bench)
+            check(f'{bench}/{mth}', d, r['corrected'])
+            report[f'{bench}/{mth}']['score_column'] = sc
+            mark_control(d)
+            save_rows(d, bench, mth)
+    (OUT / 'car_rows.json').write_text(json.dumps(dict(checks=report, differing=bad), indent=1, default=float))
+    if bad:
+        raise SystemExit(f'counts differ from final_calibrated: {bad}')
+    print('all counts equal final_calibrated (corrected truth)')
+
+
 # ---- tables ---------------------------------------------------------------------------------------------------------------
 def _n(x):
     return f'{x:,}'
@@ -710,4 +804,4 @@ def cmd_tables():
 
 
 if __name__ == '__main__':
-    {'rt': cmd_rt, 'nclt': cmd_nclt, 'tables': cmd_tables}[sys.argv[1]]()
+    {'rt': cmd_rt, 'nclt': cmd_nclt, 'car': cmd_car, 'tables': cmd_tables}[sys.argv[1]]()
