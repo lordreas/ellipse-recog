@@ -676,19 +676,19 @@ def totals_tables(n):
         here = n['ours'][f'all/ours_{k}']
         ok = all(here['stored'][kk] == fc_nclt[kk] for kk in ('tp', 'fp', 'wrong_place'))
         chk.append((nm, ok))
-        L.append(line(nm, cells, fc_nclt, here['corrected'])[:-1] + f" {'equal' if ok else 'DIFFERS'} |")
+        L.append(line(nm, cells, fc_nclt, here['corrected'])[:-1] + f"| {'equal' if ok else 'DIFFERS'} |")
     for m, nm in FC.BASELINES:
         cells = [b[f'{s}/{m}']['corrected'] for s in FC.SETS if 'missing' not in b.get(f'{s}/{m}', {'missing': 1})]
         miss = [s for s in FC.SETS if 'missing' in b.get(f'{s}/{m}', {'missing': 1})]
         r = b.get(f'nclt/{m}', {})
         here = n['base'].get(f'all/{m}')
         if 'missing' in r or here is None:
-            L.append(line(nm + (f" (missing: {', '.join(miss)})" if miss else ''), cells, {}, {})[:-1] + ' - |')
+            L.append(line(nm + (f" (missing: {', '.join(miss)})" if miss else ''), cells, {}, {})[:-1] + '| - |')
             continue
         ok = all(here['stored'][kk] == r['corrected'][kk] for kk in ('tp', 'fp', 'wrong_place'))
         chk.append((nm, ok))
         L.append(line(nm + (f" (missing: {', '.join(miss)})" if miss else ''), cells, r['corrected'],
-                      here['corrected'])[:-1] + f" {'equal' if ok else 'DIFFERS'} |")
+                      here['corrected'])[:-1] + f"| {'equal' if ok else 'DIFFERS'} |")
     L += ['', 'NCLT check: the NCLT rows scored here with the stored truth equal the NCLT rows of final_calibrated.md '
           '(TP, FP, wrong place).', '']
     return L, chk

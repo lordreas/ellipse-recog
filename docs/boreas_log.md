@@ -3027,3 +3027,9 @@ script `scripts/proof/final_rescored.py` (imports final_calibrated.py; its numbe
   `ff_rt.py acc` now writes `est`; same maps, statistics, A odometry; devel design). 0 of 20,747 rows differ from the
   stored rows (answers, S, G, F, Fc, te, re). Exact counts replace the bounds: earlier scans 9,347 / 1,506 -> 10,839 /
   14 and 8,302 / 1,201 -> 9,473 / 30; union 9,355 / 1,527 -> 10,868 / 14 and 8,347 / 1,161 -> 9,501 / 7.
+- NCLT (same day, chain ended 03:56): six truth files, 24,347 of 27,970 queries corrected (87.0%), joined on session
+  and frame, 0 unmatched, every answer with a pose; stored-truth counts equal final_calibrated.md (19 rows). Ours
+  single scan 20,689 / 264 -> 20,904 / 49 (203 of 231 FP -> TP on 2012-11-16); union 24,428 / 653 -> 24,750 / 331.
+  Six car sets: single 53,473 / 594 -> 53,688 / 379, earlier scans 58,323 / 1,649 -> 58,763 / 1,209, union
+  61,141 / 1,031 -> 61,463 / 709, 0 wrong place. TP falls only for ImLPR (913 -> 885) and SegMap same scans
+  (15 -> 14); TP -> FP answers are mostly near the 5 deg limit. truth_check_nclt_rt.md section 6.3 added.
