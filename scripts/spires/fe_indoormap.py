@@ -318,9 +318,42 @@ def cmd_rangecut(a):
         print(d)
 
 
+def cmd_indoorset(a):
+    """Indoor-only set in_<src>: the viewpoints of set src that pass the indoor rule (`indoor`), their raw
+    detections (views renumbered), and the candidate im_in_<src> (merge 0.3 m, objects 2 views, corners 3)."""
+    import json
+    from scipy.spatial import cKDTree
+    src = OUT / a.src
+    dst = OUT / f'in_{a.src}'
+    dst.mkdir(exist_ok=True)
+    for site in SITES:
+        p = B.tls_cloud(site)
+        eye = np.load(src / f'eyes_{site}.npy')
+        ind = indoor(cKDTree(p[:, :2]), p, eye)
+        new = np.full(len(eye), -1, np.int64)
+        new[ind] = np.arange(int(ind.sum()))
+        np.save(dst / f'eyes_{site}.npy', eye[ind])
+        for tag in (0, 1):
+            z = dict(np.load(src / f'tag{tag}_{site}.npz'))
+            k = ind[z['view']]
+            out = {key: v[k] for key, v in z.items()}
+            out['view'] = new[z['view'][k]]
+            np.savez(dst / f'tag{tag}_{site}.npz', **out)
+        print(site, 'indoor views', int(ind.sum()), 'of', len(eye), flush=True)
+    R = Path('/media/leonard/T9/ellipse-recog/spires_frontend/run')
+    c = json.loads((R / 'mb_g3o23sv' / 'cand.json').read_text())
+    c.pop('tlsvar', None)
+    c.update(merge=0.3, min_obs=[2, 3], tls=[str(dst / 'tag0_{site}.npz'), str(dst / 'tag1_{site}.npz')],
+             eyes=str(dst / 'eyes_{site}.npy'))
+    d = R / f'im_in_{a.src.lower()}'
+    d.mkdir(exist_ok=True)
+    (d / 'cand.json').write_text(json.dumps(c))
+    print(d)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('cmd', choices=['diag', 'eyes', 'cover', 'rows', 'substats', 'rangecut'])
+    ap.add_argument('cmd', choices=['diag', 'eyes', 'cover', 'rows', 'substats', 'rangecut', 'indoorset'])
     ap.add_argument('--set', default='')
     ap.add_argument('--cands', default='mb_g3o23sv')
     ap.add_argument('--src', default='')
@@ -328,7 +361,7 @@ def main():
     ap.add_argument('--dst', default='')
     ap.add_argument('--map', default='', help='landmarks.npz pattern with {site} (map landmarks within 10 m)')
     a = ap.parse_args()
-    {'diag': cmd_diag, 'eyes': cmd_eyes, 'cover': cmd_cover, 'rows': cmd_rows, 'substats': cmd_substats, 'rangecut': cmd_rangecut}[a.cmd](a)
+    {'diag': cmd_diag, 'eyes': cmd_eyes, 'cover': cmd_cover, 'rows': cmd_rows, 'substats': cmd_substats, 'rangecut': cmd_rangecut, 'indoorset': cmd_indoorset}[a.cmd](a)
 
 
 if __name__ == '__main__':
