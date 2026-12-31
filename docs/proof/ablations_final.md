@@ -1,4 +1,4 @@
-# Ablations of the final design: which parts show an effect (2026-12-30)
+# Ablations of the final design: which parts show an effect (2026-12-30 / 31)
 
 Question (user, 2026-12-30): "If we cannot show that it has an effect or improves something, we shouldn't have it in
 the method. That's why we do the ablations." The audit `kb/review/component_effects_2026-12-30.md` (paper repository)
@@ -221,12 +221,114 @@ answered in any variant.
 
 ## 4. Group C: front-end and map-build values
 
-(filled after the run)
+Commands (outputs under `data/work/ablations_final/c/`; the copied scans were deleted after the run):
+
+```
+scripts/proof/ablations_frontend_chain.sh        # extraction per setting, map builds, map-only steps, queries, table
+env -u PYTHONPATH uv run python scripts/proof/ablations_frontend.py table
+```
+
+Car data only: MulRan Riverside03 against Riverside01 (control: against DCC01), the 1,000 own and 531 control
+queries of the sample; single scan; final decision with the statistics of the rebuilt maps. The raw scans of every
+map keyframe (1, 2 and 4 m spacing) and of every query (10,628 scans) were copied once from the NAS (about 25 min,
+6 reading threads); then each front-end setting extracts the landmarks of all scans again with the GPU front-end
+(16-28 s per setting), the two maps are built again with the unchanged map builder, and the map-only step and the
+queries run as in group B. One setting took about 2.5 min in all (whole chain 48 min), so every value of the audit list 3.2 item 7 that a
+parameter reaches was run.
+
+**Checks.** The default extraction equals the stored landmark cache on every cached scan (0 of 10,628 scans differ,
+bit for bit); the default maps built from it equal the stored maps Riverside01 and DCC01 in every array; the default
+run gives 279 / 174 / 0, 0 control answers (= group B).
+
+Entries: TP / FP / W among the 1,000 own queries; control answers among 531; map landmarks and map triples of
+Riverside01; median landmarks per query.
+
+| Part (audit row) | Setting | MulRan | ctl | TP change | map landmarks | map triples | query landmarks | Verdict |
+|---|---|---|---|---|---|---|---|---|
+| - | default | 279 / 174 / 0 | 0 | 0 | 96,225 | 3,253,510 | 358 | - |
+| F2 lower end of the height band (0.3 m) | 0.15 m | 254 / 163 / 0 | 0 | **-9.0 %** | 96,529 | 3,278,010 | 355 | effect shown |
+| | 0.6 m | 279 / 173 / 0 | 0 | 0 | 94,473 | 3,119,844 | 357 | |
+| F2 upper end of the height band (6 m) | 3 m | 307 / 199 / **1** | 0 | **+10.0 %** | 82,277 | 2,776,829 | 322 | effect shown |
+| | 12 m | 276 / 154 / 0 | 0 | -1.1 % | 110,113 | 3,966,781 | 373 | |
+| F4 voxel (0.15 m) | 0.10 m | 285 / 174 / 0 | 0 | **+2.2 %** | 96,199 | 3,253,834 | 358 | effect shown |
+| | 0.225 m | 265 / 158 / 0 | 0 | **-5.0 %** | 96,192 | 3,243,647 | 355 | |
+| F6b footprint (at most 4 m) | 2 m | 276 / 182 / 0 | 0 | -1.1 % | 84,296 | 2,831,901 | 325 | no effect on this sample |
+| | 8 m | 278 / 179 / 0 | 0 | -0.4 % | 102,420 | 3,455,588 | 368 | |
+| F6b vertical extent (at least 0.25 m) | 0.125 m | 289 / 173 / 0 | 0 | **+3.6 %** | 98,543 | 3,287,550 | 364 | effect shown |
+| | 0.5 m | 280 / 175 / **1** | 0 | +0.4 % | 88,738 | 3,070,098 | 334 | |
+| F9 corner response threshold (0.1 of the ideal corner) | 0.05 | 272 / 200 / 0 | 0 | **-2.5 %** | 109,744 | 3,520,140 | 418 | effect shown |
+| | 0.2 | 279 / 135 / **1** | 0 | 0 | 81,180 | 2,914,555 | 279 | |
+| M1 keyframe spacing (2 m) | 1 m | 281 / 183 / 0 | 0 | +0.7 % | 137,004 | 6,191,276 | 358 | effect shown |
+| | 4 m | 234 / 138 / **1** | 0 | **-16.1 %** | 71,495 | 1,976,785 | 358 | |
+| M2 merge radius (0.6 m) | 0.4 m | 294 / 184 / 0 | 0 | **+5.4 %** | 116,104 | 3,274,026 | 358 | effect shown |
+| | 0.9 m | 226 / 160 / 0 | 0 | **-19.0 %** | 71,204 | 3,007,829 | 358 | |
+| M3 landmark seen from at least 2 keyframes | 1 | 290 / 182 / 0 | 0 | **+3.9 %** | 161,361 | 3,799,070 | 358 | effect shown |
+| | 3 | 272 / 162 / **1** | 0 | **-2.5 %** | 67,141 | 2,796,764 | 358 | |
+
+The W is the reversed-road query Riverside03 5760 (37.6 m, 180 deg) in four settings and query 973 (62.0 m, 180 deg)
+at 4 m keyframes. No control answer in any setting. These are required values (a front-end or a map without them
+cannot run); "effect shown" here means the answers depend on the value, not that the default is best: a lower top of
+the height band (3 m), a smaller merge radius (0.4 m) and single-keyframe landmarks give more TPs on this one set,
+some with one W more. This is a measurement on one development set, not a tuning.
+
+Not run in group C: F8 one corner band in place of two and F10 the corner height (the GPU front-end has no parameter
+for them: a code change), M4 map triples over all map landmarks instead of within one view (a code change in the map
+build), F12 the DigiForests values (forest data, not car data), and the front-end values on NCLT (not car data).
 
 ## 5. Lists
 
-(filled after the runs)
+### 5.1 Candidates for removal (no effect on this sample)
+
+| Part | Evidence | Note |
+|---|---|---|
+| R2, R3 regroup at 1.5 m and the refit after it | TP +0.3 % / +0.4 %, W 0 / 0, FP 167 against 174 on MulRan | the regroup costs 10-11 % of the query time (3.45 against 3.09 ms NCLT) |
+| V1 residual test 0.5 m | same answers on every query; same time | |
+| L5 candidate limit 4e6 | never binds on the sample (largest 2.26 M candidates); 2e6 and no limit give the same answers | it may bind on large maps (median 2.0-3.6 M at 300-1,000 km, kb 14.4.2): not tested here |
+| C9 turns of the moved copies | shifts only (5 copies) gives TP +0.1 % / +0.7 %, 0 W | the shifts are needed (turns only: -2.4 % / -4.7 %) |
+| T3 smallest side 4 m | 2 m and 0.01 m: TP within 0.6 % / 1.4 %, 0 W | without it the map memory grows by 41 % / 54 % and the time by 8-9 %: keep it only as a memory limit and say so |
+| F6b footprint at most 4 m | 2 m and 8 m within 1.1 % | |
+| D9 floor 0.25 of the tail scale | active on 8 of 816 development tails; no answer changes | |
+| D10 case m = 0 of the tail | never active | |
+| D13 at least 20 views | never active on the development rows | |
+| D14 views with at least 10 landmarks | never active on the sample maps | |
+| T10 at least 8 query landmarks | no sample query has fewer | also a guard of the code (fewer than 4 cannot form a query) |
+| T8b all orders | every order (slack 100 m) gives the same answers | the 0.6 m slack saves 21-25 % of the query time; slack 0 loses 5 % TP on MulRan, so the slack stays |
+
+### 5.2 Effect shown
+
+- Decision: S (removal adds no W but gains 2-5 % TP on three development groups: S costs TP here), G (removal: +40
+  W), Fc (+8 W single scan, +5 W earlier scans), the calibration of F (+1 W), the Lomax tail (+7 W with the
+  exponential tail), the level 1e-3, the thresholds per map (pooled tails: -23 % TP).
+- Vote and refinement: second vote grid (-5.4 % MulRan), final refit (-14.0 % MulRan, +1 W; pose error 0.133 against
+  0.153 m median on NCLT), its 0.4 m pass (it costs 2.2 % TP on MulRan), 6-DoF fits (4-DoF: -7.2 % NCLT, +4 W),
+  order of the query triples (+1 W with another order).
+- Count check: excess count (plain count -14.7 % / -8.6 %), shifts and number of the moved copies, pick by the
+  largest s (-3.6 % MulRan with the first hypothesis), lead without a competitor (165 NCLT TPs use it), type label
+  (`no_type.md`).
+- Triples and lookup: largest side 40 m (+1 W without it), order slack (slack 0: -5.0 %), neighbour radius 25 m
+  (-3.9 % without it), stop list (map memory -18 %), sub-cells (-25.1 % MulRan with cell-level read), both landmark
+  types (objects only -81 % / -75 %, 5 W; corners only -10 % / -2.5 %, 1 W).
+- Front-end and map build (MulRan): height band (both ends), voxel, vertical extent, corner response threshold,
+  keyframe spacing, merge radius, at least 2 keyframes per landmark.
+
+### 5.3 Not run
+
+- Audit rows that no switch reaches without a larger code change: V3 3-D vote, V5 twin rule, V6 merge of the bins,
+  T7 removal of duplicate triples, C4 one-to-one assignment, C6 same-type assignment alone, R4 order of the
+  hypotheses by votes only, D16 raw single-scan views, TL2 one merge with labels, F8, F10, M4.
+- Earlier scans (A3, A4, A6, A8, A9) and the de-skew (F14): the sample is single scan; the de-skew rows are on the
+  freeway (not development data).
+- Scale (L4 read limit at 100-1,000 km, L5 at scale): the sample maps are 2,000-3,500 views.
 
 ## 6. Limits
 
-- Two development sets, one drive each, 1,000 own queries per set. On MulRan 2 % of the baseline is 6 TPs.
+- Two development sets, one drive each, 1,000 own queries per set. On MulRan 2 % of the baseline is 6 TPs, so a
+  change near the line is a few queries. Group C uses MulRan only.
+- MulRan Riverside03 has the stored truth with its offset (many FPs within 15 m at every setting); a few decimetres of
+  pose change move a query between TP and FP. Every W of groups B and C is a reversed-road query (heading error 180
+  deg); the same borderline queries as in the sensitivity study.
+- Times: median of 1,000 own queries under the exclusive GPU lock, one run per variant; differences below about 5 %
+  are within the spread of repeated runs.
+- The numbers come from devel 024a16a6 plus the three options of section 3.1, not from devel 0f98a1b5 (assignment
+  gate removed, query limit 8,191, unread entries not loaded, decision inside the engine).
+- One part at a time; interactions are not measured. No default was changed.
