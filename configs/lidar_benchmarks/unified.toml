@@ -54,6 +54,9 @@ lmrule = { rule = "test2", pick = "b", radius = 0.3, theta = -1e9, margin = -1e9
 # map (own-map statistics of this same engine, map_null.py). Maps, landmarks, hash, vote and count rule as U.
 # Speed options with the same answers (docs/runtime_cuda.md section 10; on in the final design from 2026-12-25,
 # docs/runtime_engine.md): regroup_f32, fit_once, lm_counts, views_one_wait.
+# No residual test of the triple fit (from 2026-12-31): fit_radius = 1000 m, above any residual of a triple with sides
+# of at most 40 m (SpatialConfig accepts finite values only); the 0.5 m test changed no answer
+# (docs/proof/ablations_final.md 3.3, docs/proof/removals_final.md). The kernels keep the test for the other demos.
 [methods.ours_uf_car]
 method = "ours_gpu"
 member_cap = 65536
@@ -69,7 +72,7 @@ query_pool = "map_rule"
 gpu = { decision = "vote", tuple = "triple_gravity", live_extraction = false, gpu_memory_gb = 4.0, lookup = "inplace:fmt=f32,sub=1", compact = true }
 engine = { take = 8, vote_dof = "gravity", decision = "nfa", accept_count = 24.0, accept_slope = 0.13, groups = 50, extra = { tuple = "triple_gravity", regroup = 1.5, max_candidates = 4000000, nfa_local = true, cell_cap = 256 } }
 landmark_params = { objects = { max_footprint = 4.0, min_extent_z = 0.25, min_points = 6, max_range = 100.0 }, topview = {} }
-spatial = { neighborhood_radius = 25.0, min_span = 4.0, max_span = 40.0, hash_radius = 0.8, fit_radius = 0.5, verification_radius = 0.8, min_fraction = 0.15, min_extra = 4 }
+spatial = { neighborhood_radius = 25.0, min_span = 4.0, max_span = 40.0, hash_radius = 0.8, fit_radius = 1000.0, verification_radius = 0.8, min_fraction = 0.15, min_extra = 4 }
 map_select = { rule = "cap_random", drop = 0.2 }
 lmrule = { rule = "test2", pick = "b", radius = 0.3, theta = -1e9, margin = -1e9, types = ["objects", "corners"] }
 
@@ -89,7 +92,7 @@ query_pool = "map_rule"
 gpu = { decision = "vote", tuple = "triple_gravity", live_extraction = false, gpu_memory_gb = 4.0, lookup = "inplace:fmt=f32,sub=1", compact = true }
 engine = { take = 8, vote_dof = "gravity", decision = "nfa", accept_count = 24.0, accept_slope = 0.13, groups = 50, extra = { tuple = "triple_gravity", regroup = 1.5, max_candidates = 4000000, nfa_local = true, cell_cap = 256 } }
 landmark_params = { objects = { max_footprint = 4.0, min_extent_z = 0.25, min_points = 4, max_range = 100.0, link_slope = 0.04, ground_cell = 1.0 }, topview = {} }
-spatial = { neighborhood_radius = 25.0, min_span = 4.0, max_span = 40.0, hash_radius = 0.8, fit_radius = 0.5, verification_radius = 0.8, min_fraction = 0.15, min_extra = 4 }
+spatial = { neighborhood_radius = 25.0, min_span = 4.0, max_span = 40.0, hash_radius = 0.8, fit_radius = 1000.0, verification_radius = 0.8, min_fraction = 0.15, min_extra = 4 }
 map_select = { rule = "cap_random", drop = 0.2 }
 lmrule = { rule = "test2", pick = "b", radius = 0.3, theta = -1e9, margin = -1e9, types = ["objects", "corners"] }
 
@@ -108,7 +111,7 @@ query_pool = "map_rule"
 gpu = { decision = "vote", tuple = "triple_gravity", live_extraction = false, gpu_memory_gb = 4.0, lookup = "inplace:fmt=f32,sub=1", compact = true }
 engine = { take = 8, vote_dof = "gravity", decision = "nfa", accept_count = 24.0, accept_slope = 0.13, groups = 50, extra = { tuple = "triple_gravity", regroup = 1.5, max_candidates = 4000000, nfa_local = true, cell_cap = 256 } }
 landmark_params = { objects = { max_footprint = 4.0, min_extent_z = 0.25, min_points = 6, max_range = 100.0 } }
-spatial = { neighborhood_radius = 25.0, min_span = 4.0, max_span = 40.0, hash_radius = 0.8, fit_radius = 0.5, verification_radius = 0.8, min_fraction = 0.15, min_extra = 4 }
+spatial = { neighborhood_radius = 25.0, min_span = 4.0, max_span = 40.0, hash_radius = 0.8, fit_radius = 1000.0, verification_radius = 0.8, min_fraction = 0.15, min_extra = 4 }
 map_select = { rule = "cap_random", drop = 0.2 }
 lmrule = { rule = "test2", pick = "b", radius = 0.3, theta = -1e9, margin = -1e9, types = ["objects"] }
 

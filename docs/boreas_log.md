@@ -3227,3 +3227,15 @@ this sample for the regroup (10 % of the query time), the residual test, the can
 copies, the smallest side; effect shown for the second grid, the final refit, the 6-DoF fits, the excess count, the
 shifts and number of copies, the largest side (one W), the order slack, the neighbour radius, the stop list (memory),
 both landmark types, the sub-cells, the triple order, the re-rank.
+
+## 2026-12-31 — removal of parts without a shown effect (branch `exp/removals`), a: residual test of the triple fit
+
+[proof/removals_final.md](proof/removals_final.md). Rule of the author (2026-12-30): a part without a shown effect is
+removed. Branch `exp/removals` = devel 0f98a1b5 + the ablation commits of `exp/ablations-final` (cherry-picked; the
+three engine options stay off by default) + output switch of `ablations_final.py` (`ABLATIONS_OUT`, `ABLATIONS_STAGE`).
+Base check: sample default equal to the stored rows on every query (797 / 1 / 0, 279 / 174 / 0, 0 control), regression
+1,382 rows 0 differences, tests 566 passed / 7 skipped.
+- a: `unified.toml` rows `ours_uf_car`, `ours_uf_nclt`, `ours_ufo_car`: `fit_radius` 0.5 -> 1000 m (no residual test
+  of the triple fit for the LiDAR method). Configuration only: the kernels keep the test, the aerial demo uses it
+  (3.0); `SpatialConfig` refuses `inf`. No change of the tuple-hash algorithm. Regression 1,382 rows: 0 differences;
+  sample bit-equal.
