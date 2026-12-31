@@ -39,7 +39,8 @@ import numpy as np  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 for p in ('lidar_benchmarks', 'kitti_baselines', 'baseline_scale', 'paper_tables', 'fp_audit', 'proof'):
     sys.path.insert(0, str(ROOT / 'scripts' / p))
-OUT = ROOT / 'data' / 'work' / 'ablations_final'
+OUT = Path(os.environ.get('ABLATIONS_OUT', ROOT / 'data' / 'work' / 'ablations_final'))   # maps, engine caches, results
+STAGE = os.environ.get('ABLATIONS_STAGE', '')      # results of one code state under OUT/<kind>/<stage>/ (removals_final.md)
 SENS = Path('/media/leonard/T9/ellipse-recog/sensitivity')
 UNIFIED = ROOT / 'configs' / 'lidar_benchmarks' / 'unified.toml'
 ROW = {'nclt': 'ours_uf_nclt', 'mulran': 'ours_uf_car'}
@@ -96,7 +97,7 @@ EMPTY = np.zeros((0, 3), np.float32)
 
 
 def vdir(kind, var):
-    return OUT / kind / var
+    return OUT / kind / STAGE / var if STAGE else OUT / kind / var
 
 
 def map_name(sname, kind, var):
@@ -483,9 +484,10 @@ def cmd_table(a):
             if c is not None:
                 res['cells'].append(c)
     res['no_competitor'] = no_competitor()
-    (OUT / 'summary.json').write_text(json.dumps(res, indent=1, default=float))
+    sfx = f'_{STAGE}' if STAGE else ''
+    (OUT / f'summary{sfx}.json').write_text(json.dumps(res, indent=1, default=float))
     md = tables(res)
-    (OUT / 'table.md').write_text(md)
+    (OUT / f'table{sfx}.md').write_text(md)
     print(md)
 
 
