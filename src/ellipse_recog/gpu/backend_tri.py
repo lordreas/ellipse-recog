@@ -38,6 +38,15 @@ import numpy as np
 import torch
 
 from . import kernels as K
+
+
+def set_fit_gravity(on: bool) -> None:
+    """Option ``extra.fit = 'gravity'`` (ablation, docs/proof/ablations_final.md): the pooled and final fits of the
+    group kernels turn about z only. A flag of the kernel module (``g_fit_gravity`` of triples.cu); 0 = the design."""
+    import cupy as cp
+    from . import kernels_tri as KT
+    mod = KT._module(False)
+    cp.ndarray((1,), cp.int32, memptr=mod.get_global('g_fit_gravity'))[...] = int(bool(on))
 from . import kernels_tri as KT
 from . import torch_ops as TO
 from .backend import _Clock
@@ -80,6 +89,7 @@ class TripleBackend:
                  lookup: dict | None = None, count_local: bool = False, count_center=None):
         self.cfg, self.opt = cfg, check_config(cfg)
         self.device = device
+        set_fit_gravity(self.opt['fit'] == 'gravity')
         unknown = set(lookup or {}) - set(LOOKUP_DEFAULTS)
         if unknown:
             raise ValueError(f'unknown lookup options {sorted(unknown)}')
@@ -508,7 +518,7 @@ class TripleBackend:
             res.update(tuples=int(s[0]), probes=int(s[1]), fits=0, timing=clock.times())
             return res
         top0 = torch.topk(v0, min(4 * G, len(v0)))
-        top1 = torch.topk(v1, min(4 * G, len(v1)))
+        top1 = torch.topk(v1, 0 if opt['one_grid'] else min(4 * G, len(v1)))   # option one_grid (ablation): grid 0
         gkey, gvotes, ng = KS.choose(top0, top1, ub0, ub1, G, float(cfg.vote_cell), self.ang_step)
         res['bins'] = len(ub0) + len(ub1)
         if keep:
@@ -567,6 +577,8 @@ class TripleBackend:
                    R_pool=go[:g_n, 3:12].reshape(-1, 3, 3), t_pool=go[:g_n, 12:15].copy(),
                    R=go[:g_n, 15:24].reshape(-1, 3, 3), t=go[:g_n, 24:27].copy(),
                    match_pose=pose, match_q=mq, match_m=mm, timing=clock.times())
+        if not opt['final_refit']:                         # option (ablation): the pose of the pooled fit is the answer
+            res['R'], res['t'] = res['R_pool'].copy(), res['t_pool'].copy()
         return res
 
     # ---- options of docs/scale_lookup.md (all off by default; the path without them is unchanged) ----------------

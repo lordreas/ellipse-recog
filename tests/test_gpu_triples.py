@@ -138,7 +138,7 @@ def test_too_few_objects_and_unsupported_values(scene):
     with pytest.raises(NotImplementedError):
         check_config(_cfg(vote_dof='full'))
     with pytest.raises(NotImplementedError):
-        check_config(_cfg(extra=dict(fit='gravity')))
+        check_config(_cfg(extra=dict(fit='planar')))
     with pytest.raises(NotImplementedError):
         check_config(replace(_cfg(), extra={'tuple': 'quad'}))
 

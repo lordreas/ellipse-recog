@@ -13,7 +13,7 @@ def check_config(cfg) -> dict:
         bad['decision'] = cfg.decision
     if opt['tuple'] != 'triple_gravity':
         bad['extra.tuple'] = opt['tuple']
-    if opt['fit'] != 'full':
+    if opt['fit'] not in ('full', 'gravity'):        # 'gravity': ablation of docs/proof/ablations_final.md
         bad['extra.fit'] = opt['fit']
     for k in ('vote_max_error', 'soft', 'scale_gate', 'min_ratio'):
         if opt[k]:

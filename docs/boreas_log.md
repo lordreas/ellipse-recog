@@ -3214,3 +3214,16 @@ afterwards (S, G, Fc >= 3 from the map statistics; union only as an evaluation r
   (3) Regression 1,382 rows against `ef30_base` (no statistics file in the regression maps, so `localize` unchanged):
   0 differences, largest numeric difference 0. New tests `tests/test_engine_decision.py` (decide = decide_f, save / load, refusal reasons, union rule,
   the method's decision and union with stubs). Tests: 566 passed, 7 skipped.
+
+## 2026-12-31 — ablations of the final design (branch `exp/ablations-final`); three engine options, off by default
+
+[proof/ablations_final.md](proof/ablations_final.md), `scripts/proof/ablations_recount.py`, `ablations_final.py`,
+`ablations_frontend.py`. Engine options for the ablations only, defaults leave every answer unchanged (default run =
+stored sample rows, exact): `extra.one_grid` (grid 0 only in the choice of the hypotheses), `extra.final_refit = false`
+(answer pose = pooled fit), `extra.fit = 'gravity'` in the triple kernels (pooled and final fits about z only; flag
+`g_fit_gravity` in `block_fit2` of triples.cu; `tri_config.check_config` accepts it; test updated). No change of the
+tuple-hash algorithm. Development sample (NCLT 2012-05-26, MulRan Riverside03, 1,000 own queries each): no effect on
+this sample for the regroup (10 % of the query time), the residual test, the candidate limit, the turns of the moved
+copies, the smallest side; effect shown for the second grid, the final refit, the 6-DoF fits, the excess count, the
+shifts and number of copies, the largest side (one W), the order slack, the neighbour radius, the stop list (memory),
+both landmark types, the sub-cells, the triple order, the re-rank.

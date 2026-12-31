@@ -502,6 +502,10 @@ __device__ __forceinline__ void block_sums(double (&v)[K], double* red)
     for (int k = 0; k < K; ++k) v[k] = red[32 * K + k];
 }
 
+// option extra.fit = 'gravity' (ablation, docs/proof/ablations_final.md; 0 = the design): the pooled and final fits
+// turn about z only (heading and 3-D translation) instead of the 6-DoF rotation. Set by TripleBackend.
+__device__ int g_fit_gravity = 0;
+
 // block_fit with the sums of block_sums (same results, 2 reduction rounds instead of 17).
 __device__ void block_fit2(int np, const int* __restrict__ qi, const int* __restrict__ mi,
                            const unsigned char* __restrict__ use, const double* __restrict__ xq,
@@ -548,7 +552,12 @@ __device__ void block_fit2(int np, const int* __restrict__ qi, const int* __rest
     cnt = (int)(W + 0.5);
     if (threadIdx.x == 0) {
         double Rl[9];
-        if (cnt >= 3) horn_rotation(mm, 0.5 * g2, Rl);
+        if (cnt >= 3 && g_fit_gravity) {                // option extra.fit = 'gravity' (ablation): heading only
+            const double th = atan2(mm[0][1] - mm[1][0], mm[0][0] + mm[1][1]);
+            const double c = cos(th), s = sin(th);
+            Rl[0] = c; Rl[1] = -s; Rl[2] = 0; Rl[3] = s; Rl[4] = c; Rl[5] = 0; Rl[6] = 0; Rl[7] = 0; Rl[8] = 1;
+        }
+        else if (cnt >= 3) horn_rotation(mm, 0.5 * g2, Rl);
         else for (int k = 0; k < 9; ++k) Rl[k] = (k % 4) == 0;
         for (int k = 0; k < 9; ++k) shared12[k] = Rl[k];
         for (int a = 0; a < 3; ++a)

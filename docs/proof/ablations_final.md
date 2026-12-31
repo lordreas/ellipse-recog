@@ -128,7 +128,96 @@ against the final decision over all groups. No row of any variant was answered w
 
 ## 3. Group B: runs on the two-set sample
 
-(filled after the run)
+Commands (outputs under `data/work/ablations_final/`: `res/`, `views/`, `time/`, `summary.json`, `table.md`):
+
+```
+scripts/proof/ablations_chain.sh < jobs.txt                          # lines "<variant> <set>" or "time:<variant> <set>"
+env -u PYTHONPATH uv run python scripts/proof/ablations_final.py table
+```
+
+Code: branch `exp/ablations-final` = devel 024a16a6 plus three engine options whose defaults leave every answer
+unchanged (section 3.1). The numbers do not include the engine changes of devel 0f98a1b5 (gate removed, query limit,
+unread entries, decision inside the engine).
+
+### 3.1 Engine options added for the ablations (off by default)
+
+| Option | What it does | File |
+|---|---|---|
+| `extra.one_grid = true` | only grid 0 enters the choice of the 50 hypotheses (the top bins of grid 1 are not read) | `gpu/backend_tri.py` |
+| `extra.final_refit = false` | the answer pose (and the pose of the count check) is the pooled fit, not the final refit on the matches | `gpu/backend_tri.py` |
+| `extra.fit = 'gravity'` | the pooled and final fits turn about z only (heading and 3-D translation), not 6-DoF (the option existed for the CPU engine; now also in the kernels: flag `g_fit_gravity` in `block_fit2`) | `gpu/cuda/triples.cu`, `gpu/backend_tri.py`, `gpu/tri_config.py`, `core/engine.py` |
+
+All other variants are configuration values (`extra.regroup`, `extra.max_candidates`, `engine.fit_radius`,
+`engine.max_span`, `engine.min_span`, `engine.order_slack`, `engine.neighborhood_radius`, `map_select.drop`,
+`gpu.lookup` sub-cell order, `extra.query_select`, `lmrule.pick`), the moved copies of the count check as a module
+constant of the script process (as in sensitivity.py), and, for one landmark type, maps and queries filtered to that
+type (the map merge is per type, so the filtered map equals a map built from that type alone).
+
+### 3.2 Check: the default run reproduces the stored rows
+
+Default run with the three options off, against the stored default rows of the sensitivity study: NCLT own 1,000 of
+1,000, control 564 of 564, MulRan own 1,000 of 1,000, control 531 of 531 queries with the same pick, the same five
+counts, the same lead, the same object counts and the same pose (exact equality); the four map-only files are equal
+in every array. Final decision: NCLT 797 TP / 1 FP / 0 W, MulRan 279 / 174 / 0, 0 control answers (= `fc_recount.md`
+item 5b).
+
+### 3.3 Results
+
+Entries: TP / FP / W among the 1,000 own queries; control answers among 564 (NCLT) and 531 (MulRan) control
+queries; TP change against the default; time = median wall time per own query in a second pass under the exclusive
+GPU lock (default 3.45 ms NCLT, 2.97 ms MulRan; "-" = not timed, the part does not exist for speed); map GPU
+memory = memory of the loaded map (engine map, lookup, count grid). Verdict by the rule of section 1.1.
+
+| Part (audit row) | Variant | NCLT | ctl | MulRan | ctl | TP change NCLT / MulRan | time NCLT / MulRan (ms) | map MB NCLT / MulRan | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| - | default | 797 / 1 / 0 | 0 | 279 / 174 / 0 | 0 | 0 / 0 | 3.45 / 2.97 | 174 / 135 | - |
+| R2, R3 regroup at 1.5 m and refit after it | regroup off | 799 / 1 / 0 | 0 | 280 / 167 / 0 | 0 | +0.3 % / +0.4 % | 3.09 / 2.64 | 174 / 135 | no effect on this sample (the regroup costs 0.33-0.36 ms, 10-11 % of the query time) |
+| V4 second vote grid | grid 0 only | 808 / 1 / 0 | 0 | 264 / 172 / 0 | 0 | +1.4 % / **-5.4 %** | 3.34 / 2.93 | 174 / 135 | effect shown |
+| R5 final refit | pose of the pooled fit | 789 / 1 / 0 | 0 | 240 / 136 / **1** | 0 | -1.0 % / **-14.0 %** | - | 174 / 135 | effect shown |
+| R5 0.4 m pass of the final refit | final radius 0 (refit on all matches) | 801 / 1 / 0 | 0 | 285 / 179 / 0 | 0 | +0.5 % / **+2.2 %** | - | 174 / 135 | effect shown (the pass costs 6 TPs on MulRan) |
+| R6 6-DoF fits | 4-DoF fits (heading, 3-D translation) | 740 / 0 / 0 | 0 | 289 / 152 / **4** | 0 | **-7.2 %** / +3.6 % | - | 174 / 135 | effect shown |
+| C7 excess count | plain count (no moved copies) | 680 / 0 / 0 | 0 | 255 / 148 / 0 | 0 | **-14.7 %** / **-8.6 %** | - | 174 / 135 | effect shown |
+| C9 turns of the moved copies | shifts only (5 copies) | 798 / 1 / 0 | 0 | 281 / 180 / 0 | 0 | +0.1 % / +0.7 % | - | 174 / 135 | no effect on this sample |
+| C9 shifts of the moved copies | turns only (3 copies) | 778 / 0 / 0 | 0 | 266 / 162 / 0 | 0 | **-2.4 %** / **-4.7 %** | - | 174 / 135 | effect shown |
+| C10 number of copies (8) | 4 copies (2 shifts, 2 turns) | 792 / 1 / 0 | 0 | 270 / 171 / 0 | 0 | -0.6 % / **-3.2 %** | - | 174 / 135 | effect shown |
+| | 16 copies (8 shifts of 6 m, 8 turns of 40 deg steps) | 792 / 0 / 0 | 0 | 285 / 181 / 0 | 0 | -0.6 % / **+2.2 %** | - | 174 / 135 | effect shown |
+| L5 candidate limit 4e6 | 2e6 | 797 / 1 / 0 | 0 | 279 / 174 / 0 | 0 | 0 / 0 | 3.66 / 2.97 | 174 / 135 | no effect on this sample |
+| | 8e6 | 797 / 1 / 0 | 0 | 279 / 174 / 0 | 0 | 0 / 0 | 3.64 / 3.07 | 174 / 135 | no effect on this sample |
+| | no limit | 797 / 1 / 0 | 0 | 279 / 174 / 0 | 0 | 0 / 0 | 3.59 / 3.13 | 174 / 135 | no effect on this sample (the limit never binds: largest 2.26 M candidates per query; 2e6 binds on 17 NCLT queries without a change) |
+| V1 residual test 0.5 m | test off (1,000 m) | 797 / 1 / 0 | 0 | 279 / 174 / 0 | 0 | 0 / 0 | 3.47 / 2.96 | 174 / 135 | no effect on this sample (same answers, same time) |
+| T4 largest side 40 m | no limit (1,000 m) | 797 / 1 / 0 | 0 | 287 / 181 / **1** | 0 | 0 / **+2.9 %** | 3.48 / 3.15 | 174 / 135 | effect shown (+8 TP and the W of query 5760 on MulRan) |
+| T3 smallest side 4 m | 2 m | 792 / 0 / 0 | 0 | 283 / 169 / 0 | 0 | -0.6 % / +1.4 % | - | **242 / 205** | no effect on the answers; map memory +39 % / +52 % |
+| | 0.01 m (0 is refused by the configuration check) | 795 / 0 / 0 | 0 | 279 / 170 / 0 | 0 | -0.3 % / 0 | 3.74 / 3.23 | **245 / 208** | no effect on the answers; map memory +41 % / +54 %, time +8 % / +9 % |
+| T8a order slack 0.6 m | slack 0 (one order) | 796 / 1 / 0 | 0 | 265 / 168 / 0 | 0 | -0.1 % / **-5.0 %** | 3.23 / 2.84 | 174 / 135 | effect shown |
+| T8a, T8b slack and the second order condition | every order (slack 100 m) | 798 / 1 / 0 | 0 | 279 / 174 / 0 | 0 | +0.1 % / 0 | 4.19 / 3.72 | 174 / 135 | no change of the answers; +21 % / +25 % time (the limit to 0.6 m saves time) |
+| T2 both neighbours within 25 m | no limit (1,000 m) | 790 / 1 / 0 | 0 | 268 / 176 / 0 | 0 | -0.9 % / **-3.9 %** | 3.64 / 3.06 | 178 / 143 | effect shown |
+| L3 stop list (20 %) | off (share 0) | 792 / 1 / 0 | 0 | 283 / 174 / 0 | 0 | -0.6 % / +1.4 % | 3.50 / 3.16 | **213 / 163** | effect shown (memory: the stop list saves 18-17 % of the map memory; time +1 % / +6 % without it) |
+| F11 two landmark types | objects only | 153 / 0 / 0 | 0 | 71 / 83 / **5** | 0 | **-80.8 %** / **-74.6 %** | - | 59 / 84 | effect shown |
+| | corners only | 715 / 0 / 0 | 0 | 272 / 182 / **1** | 0 | **-10.3 %** / -2.5 % | - | 133 / 79 | effect shown |
+| L2 sub-cells of 0.8 m in cells of 1.6 m | cell-level read (`sub=0`) | 776 / 0 / 0 | 0 | 209 / 129 / **1** | 0 | **-2.6 %** / **-25.1 %** | 2.55 / 2.43 | 147 / 112 | effect shown |
+| T6 order of the query triples (largest side first) | fewest map entries first (`query_select` rare) | 783 / 0 / 0 | 0 | 284 / 175 / **1** | 0 | -1.8 % / +1.8 % | - | 174 / 135 | effect shown (one W) |
+| C11 pick = largest s of the 5 | pick = first of the 5 (rule a; view statistics with the same rule) | 801 / 0 / 0 | 0 | 269 / 173 / 0 | 0 | +0.5 % / **-3.6 %** | - | 174 / 135 | effect shown |
+
+Every W in the table is a reversed-road query of MulRan Riverside03 (heading error 180 deg): 5760 (37.6 m) with
+final refit off, 4-DoF fits, largest side off, corners only, cell-level read and the
+triple order; 5754, 5757, 978 with 4-DoF fits; 5747, 5736, 5735, 960, 5722 with objects only. No control query is
+answered in any variant.
+
+### 3.4 Recounts on the default rows of the sample
+
+- **C13 lead without a competitor** (g = s when no other place among the 5 candidates): 170 of 1,000 NCLT own
+  queries (165 answered, all TP) and 3 MulRan own queries (2 answered, both TP); no control query. Refusing such
+  queries instead would lose 165 TP on NCLT (-20.7 %) and 2 on MulRan: effect shown.
+- **T10 at least 8 query landmarks**: no query of the sample has fewer than 8 landmarks (default; 12 / 2 queries
+  with objects only). Identity on the sample: no effect on this sample.
+- **Pose error of the TPs** (median / 90 %), NCLT: default 0.133 / 0.261 m, 1.41 / 2.58 deg; pooled pose (final refit
+  off) 0.153 / 0.286 m, 1.43 / 2.65 deg; 4-DoF fits 0.157 / 0.341 m, 1.50 / 2.55 deg; refit on all matches 0.138 /
+  0.272 m. MulRan: 1.68 / 1.90 m at every variant (the truth offset of Riverside03 dominates); 4-DoF fits lower the
+  rotation error there (0.93 against 1.28 deg median).
+- **TL1 type label**: not run again; `no_type.md` measured it on the same sample with the final decision
+  (`fc_recount.md` item 5d): one type for all landmarks gives NCLT 814 / 2 / 0 (+2.1 %), MulRan 288 / 201 / 0 (+3.2 %)
+  against 797 / 1 / 0 and 279 / 174 / 0, 0 W in both: effect shown (the label costs TP on this sample and lowers the
+  FPs within 15 m; it is needed for the object count of the third test, D4).
 
 ## 4. Group C: front-end and map-build values
 
