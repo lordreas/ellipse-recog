@@ -64,5 +64,39 @@ entries are no longer loaded (d64f4b63). Pose error of the NCLT TPs with the reg
 - Time: same window as the base (section 2): 3.5 / 3.0 ms against 3.7 / 3.0 ms. The run of the changed code took
   6.9 / 6.6 ms under a heavier GPU load.
 - Tests: 516 passed, 37 failed, 14 errors, 6 skipped in a run beside the regression and the sample; every failure and
-  error is a CUDA out-of-memory error (GPU full of other jobs). Repeated alone: see section 5.
+  error is a CUDA out-of-memory error (GPU full of other jobs). Run alone with removal b on top (which does not touch
+  the GPU code): 567 passed, 7 skipped.
+- Verdict: safe, same answers.
+
+### 3b. Small rules of the tail model
+
+- Removed (`core/map_statistics.py`): the floor 0.25 of the tail scale (`SIGMA_MIN`); the special case m = 0 (no view
+  above the 90 % value: sigma = 1, m = 1); the 20-view minimum of the single scan (`MIN_VIEWS` 20 -> 1); the rule
+  "views with at least 10 landmarks" of the map-only step (`map_null.run_views`).
+- Guards that stayed (no tuned value):
+  - `tail_model` raises `NoTail` when there is no finite sample (was a plain ValueError) or no sample above the
+    quantile u. Reason: the mean excess and the Lomax tail (division by m sigma) are undefined without an exceedance.
+    sigma > 0 whenever m >= 1, so no floor is needed against a division by zero.
+  - `MapStatistics` catches `NoTail` and keeps no tails: the map gives no answer (reason `few views`, as for a map below
+    the minimum). Reason: a map whose views give no tail has no threshold; a refusal, not a silent value.
+  - `MIN_VIEWS = 1` for the single scan: a map without views gives no answer (no tail from an empty sample). Kept
+    under its old name because 13 scripts read it.
+  - A view with fewer landmarks than the engine's minimum (`extra.min_landmarks`, 8) gives no hypothesis and is skipped
+    by the existing check `'lm_score' not in d`; no new guard.
+- Kept, not part of this removal: `MIN_VIEWS_ACC = 100` for earlier scans (audit row A9; the ablation could not
+  recount it on the car rows, which hold no object count).
+- Scripts: `ablations_recount.py` has a variant `engine` (the tails of `map_statistics.tail_model` of the changed code)
+  and an output switch `ABLATIONS_OUT`; the 20-view rule of its block-map check is now a local value 20 (the design of
+  the stored rows). `tail_diag/diag.py` keeps the floor of its own studies as a local `SIGMA_MIN_OLD`. Not changed:
+  the copy of the tail model in `scripts/jetson/chain_bench.py` (a timing copy for the Jetson; the floor and m = 0
+  are inactive on the data).
+- Stored-row recount (`ablations_recount.py run`, output `data/work/removals_final/recount_b/`): variant `engine` =
+  single scan 37,730 TP / 958 FP within 15 m / 2 W / 0 control, earlier scans 26,556 / 12 / 0 / 0, 0 rows differ from
+  the old design; `f_from_map` V3 (which now uses the changed tails) equals the old design on 12 of 12 groups. The
+  floor was active on 8 of 816 tails (the tail of F of 8 KITTI loop-closure block maps); m = 0 on none; the smallest
+  map has 24 views.
+- Regression: 0 differences in 1,382 rows, largest numeric difference 0.
+- Sample: 797 / 1 / 0, 279 / 174 / 0, 0 control; every query and every map-only file bit-equal to the base.
+- Time: no part of the query (the tails are fitted at map load): 7.7 / 6.8 ms in this run, under a heavy GPU load.
+- Tests: 567 passed, 7 skipped (new test `test_tail_without_floor_and_guard_without_exceedance`).
 - Verdict: safe, same answers.

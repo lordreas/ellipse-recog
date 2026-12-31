@@ -76,3 +76,18 @@ def test_no_silent_refusal_without_an_object_count():
         M.decide_f(np.array([s]), np.array([s]), np.array([1.0]), t, t, None)
     # a refused query (fails S) may lack the object count
     assert M.decide_f(np.array([0.0]), np.array([0.0]), np.array([np.nan]), t, t, to)[5].tolist() == [False]
+
+
+def test_tail_without_floor_and_guard_without_exceedance():
+    # removal of 2026-12-31: no floor of the tail scale (a mean excess below 0.25 stays), no special case m = 0:
+    # views with no value above the quantile give no tail (NoTail) and the map then gives no answer
+    t = M.tail_model(np.r_[np.zeros(95), np.full(5, 0.1)] + np.arange(100) * 1e-6)
+    assert 0 < t['sigma'] < 0.25 and t['m'] >= 1
+    import pytest
+    with pytest.raises(M.NoTail):
+        M.tail_model(np.ones(30))
+    st = M.MapStatistics(np.ones(30), np.ones(30), np.ones(30))
+    assert st.tb is None
+    r = st.decide(50.0, 50.0, 50.0)
+    assert not r['answer'] and r['reason'] == 'few views'
+    assert M.MIN_VIEWS == 1          # the single-scan minimum is a guard (one view), no tuned value

@@ -3239,3 +3239,8 @@ Base check: sample default equal to the stored rows on every query (797 / 1 / 0,
   of the triple fit for the LiDAR method). Configuration only: the kernels keep the test, the aerial demo uses it
   (3.0); `SpatialConfig` refuses `inf`. No change of the tuple-hash algorithm. Regression 1,382 rows: 0 differences;
   sample bit-equal.
+- b: small rules of the tail model removed (`core/map_statistics.py`): floor 0.25 of the tail scale, the case m = 0
+  (now `NoTail` raised by `tail_model`; `MapStatistics` then keeps no tails: no answer, reason `few views`), the
+  20-view minimum of the single scan (`MIN_VIEWS` 20 -> 1, a guard), the rule "views with at least 10 landmarks" of
+  `map_null.run_views`. `MIN_VIEWS_ACC` 100 kept. Stored-row recount: 0 rows differ (single 37,730 / 958 / 2 / 0,
+  earlier scans 26,556 / 12 / 0 / 0); regression 1,382 rows 0 differences; sample bit-equal; tests 567 passed, 7 skipped.

@@ -35,7 +35,7 @@ OUT = Dm.OUT / 'map_null'
 # names below are those of this script before 2026-12-23
 from ellipse_recog.core.map_statistics import (CANDIDATES as TOP, EPS, EXCLUSION_RADIUS as DROP, MIN_VIEWS,  # noqa: E402
                                                MIN_VIEWS_ACC,
-                                               SIGMA_MIN as SIG_MIN, TAIL_QUANTILE as Q_TAIL, WINDOW_CORNERS as ACC_CAP,
+                                               TAIL_QUANTILE as Q_TAIL, WINDOW_CORNERS as ACC_CAP,
                                                WINDOW_LENGTH as ACC_LMAX, WINDOW_MAX as ACC_MAXQ,
                                                WINDOW_STEP as ACC_STEP, level, tail_model, tail_p)
 from ellipse_recog.core.map_statistics import view_statistics as file_rule  # noqa: E402
@@ -670,9 +670,7 @@ def run_views(m, wd, out, start=0, sel=None, tag='', accum=False, raw=None):
     t1 = time.perf_counter()
     kfp = z['keyframes'][:, :3, 3]
     for j in (range(start, len(V)) if sel is None else sel):
-        idx, T = V[j]
-        if len(idx) < 10:
-            continue
+        idx, T = V[j]       # every view (the rule "at least 10 landmarks" was removed on 2026-12-31: never active)
         if accum == 'raw':
             x, sal, size, tg, views = raw_query(raw, T, j, z['keyframes'], kfp)
             lm = Landmarks(x.astype(np.float32), sal, size, {}, kind, 0.0, tg)

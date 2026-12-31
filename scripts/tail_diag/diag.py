@@ -29,6 +29,8 @@ AN = _ilu.module_from_spec(_sp)
 _sp.loader.exec_module(AN)
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
+
+SIGMA_MIN_OLD = 0.25    # floor of the tail scale of map_statistics until 2026-12-31 (removed there)
 from scipy import optimize as SO  # noqa: E402
 from scipy import stats as SS  # noqa: E402
 
@@ -753,7 +755,7 @@ def cmd_weights(a):
         c = np.cumsum(w) / w.sum()
         u = float(v[np.searchsorted(c, q)])
         a_ = v > u
-        sg = max(float(np.sum(w[a_] * (v[a_] - u)) / np.sum(w[a_])), MS.SIGMA_MIN)
+        sg = max(float(np.sum(w[a_] * (v[a_] - u)) / np.sum(w[a_])), SIGMA_MIN_OLD)
         neff = float(np.sum(w[a_]) ** 2 / np.sum(w[a_] ** 2))      # effective number of tail points (Kish)
         return dict(u=u, sigma=sg, m=max(int(round(neff)), 1), q=q, smp=v)
     tb0, tl0 = MS.tail_model(b), MS.tail_model(l)
@@ -903,7 +905,7 @@ def cmd_extra(a):
             c = np.cumsum(w[o]) / w.sum()
             u = float(v[o][np.searchsorted(c, 0.9)])
             a_ = v > u
-            sg = max(float(np.sum(w[a_] * (v[a_] - u)) / np.sum(w[a_])), MS.SIGMA_MIN)
+            sg = max(float(np.sum(w[a_] * (v[a_] - u)) / np.sum(w[a_])), SIGMA_MIN_OLD)
             m = max(int(round(np.sum(w[a_]) ** 2 / np.sum(w[a_] ** 2))), 1)
             rec[st + '_theta'] = [float(MS.level(t)), float(MS.level(dict(u=u, sigma=sg, m=m, q=0.9)))]
             rec[st + '_rho'] = float(SS.spearmanr(dens, v).correlation)

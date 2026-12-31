@@ -6,8 +6,8 @@ window for accumulated views) are the view's own place and are dropped. Per view
 ``CANDIDATES`` remaining hypotheses and its lead over the best excess at another place (more than ``OTHER_PLACE``
 away). Per map and statistic a tail model above the ``TAIL_QUANTILE`` value (u, sigma, m: 24 bytes for both
 statistics) gives the probability that a wrong place of this map reaches a value. A query is answered iff both
-probabilities are at most ``EPS``; a map with fewer than ``MIN_VIEWS`` views (accumulated query: ``MIN_VIEWS_ACC``)
-never answers. Third test (from 2026-12-29): the same tail model fitted to F of the views (``f_tail``); a query is
+probabilities are at most ``EPS``; a map whose views give no tail (no view, or no view above the quantile) never
+answers, and the accumulated query needs ``MIN_VIEWS_ACC`` views. Third test (from 2026-12-29): the same tail model fitted to F of the views (``f_tail``); a query is
 answered iff S, G and Fc all reach -log10 EPS (``decide_f``).
 
 Inside the engine (2026-12-30): ``MapStatistics`` holds one map's statistics for one query mode (single scan, or
@@ -17,6 +17,9 @@ statistics at map load and applies them in ``localize``, ``localize_earlier`` an
 
 Moved here unchanged from scripts/lidar_benchmarks/map_null.py on 2026-12-23 (names there: DROP, TOP, Q_TAIL,
 SIG_MIN, MIN_VIEWS, EPS, ACC_*, file_rule, acc_views, tail_model, tail_p, level; the script keeps these names).
+Removed on 2026-12-31 (no answer changed on the development rows, docs/proof/removals_final.md): the floor 0.25 of the
+tail scale, the case "no view above u" (sigma = 1, m = 1; now a refusal), the 20-view minimum of the single scan (now
+the guard of one view).
 """
 from __future__ import annotations
 
@@ -26,8 +29,7 @@ EXCLUSION_RADIUS = 30.0      # map-only step: hypotheses within this of the view
 CANDIDATES = 5               # the rule's candidates: the first hypotheses after the exclusion
 OTHER_PLACE = 5.0            # lead: best excess at a hypothesis more than this away horizontally from the pick (m)
 TAIL_QUANTILE = 0.9          # tail model above this quantile of the map's wrong-place values
-SIGMA_MIN = 0.25             # floor of the tail scale (counts)
-MIN_VIEWS = 20               # a map with fewer views gives no answer (single scan)
+MIN_VIEWS = 1                # guard: no tail from an empty sample (single scan; was 20 until 2026-12-31)
 MIN_VIEWS_ACC = 100          # the same for the accumulated query (docs/map_null.md section 15)
 EPS = 1e-3                   # allowed false-answer rate, for the excess count, the lead and the third test F
 # third test (calibrated, user decision 2026-12-29, docs/final_design_f.md "Calibrated third test"): Fc >= -log10 EPS,
@@ -88,15 +90,23 @@ def view_statistics(z, drop=EXCLUSION_RADIUS, top=CANDIDATES, window=False):
                 obj=np.array(objp))
 
 
+class NoTail(ValueError):
+    """The views give no tail model: no finite sample, or no sample above the quantile u (the mean excess and the
+    Lomax tail are undefined). Guard, not a tuned value: such a map gives no answer."""
+
+
 def tail_model(smp, q=TAIL_QUANTILE):
     """Tail of one map statistic from the map's views: threshold u (quantile q), mean excess sigma, number of
-    exceedances m, sorted samples. 12 bytes per statistic are enough on the robot: u, sigma, m (float32)."""
+    exceedances m, sorted samples. 12 bytes per statistic are enough on the robot: u, sigma, m (float32). Raises
+    ``NoTail`` when there is no finite sample or no sample above u (sigma > 0 whenever m >= 1)."""
     smp = np.sort(smp[np.isfinite(smp)])
     if not len(smp):
-        raise ValueError('tail_model: no finite sample (map without views, or a file without this statistic)')
+        raise NoTail('tail_model: no finite sample (map without views, or a file without this statistic)')
     u = float(np.quantile(smp, q))
     ex = smp[smp > u] - u
-    return dict(u=u, sigma=max(float(ex.mean()) if len(ex) else 1.0, SIGMA_MIN), m=max(len(ex), 1), q=q, smp=smp)
+    if not len(ex):
+        raise NoTail('tail_model: no sample above the quantile u; the tail cannot be fitted')
+    return dict(u=u, sigma=float(ex.mean()), m=len(ex), q=q, smp=smp)
 
 
 def tail_p(x, t, kind='lomax'):
@@ -211,7 +221,8 @@ class MapStatistics:
     """The statistics of one map for one query mode (single scan, or with earlier scans), as the engine keeps them: the
     per-view values of the map-only step at the views' wrong pick (best excess count b, lead l, object count o) and the
     tail models fitted to them (P_b, P_l, P_o and P_F of the third test). ``min_views``: fewer views give no answer
-    (``MIN_VIEWS`` single scan, ``MIN_VIEWS_ACC`` with earlier scans). Built by ``from_views`` (the output of
+    (``MIN_VIEWS`` = 1 single scan, a guard; ``MIN_VIEWS_ACC`` with earlier scans); views that give no tail model
+    (``NoTail``) give no answer either. Built by ``from_views`` (the output of
     ``view_statistics``, or any dict of best, lead, obj), stored in the map folder by ``save`` (``FILES``) and read by
     the method at map load. No ground truth is read."""
 
@@ -224,9 +235,12 @@ class MapStatistics:
         self.views, self.min_views, self.eps = int(ok.sum()), int(min_views), float(eps)
         self.tb = self.tl = self.to = None
         if self.views and self.views >= self.min_views:
-            self.tb, self.tl = tail_model(self.best), tail_model(self.lead)
-            if np.isfinite(self.obj).any():
-                self.to = object_tail(dict(best=self.best, obj=self.obj))
+            try:
+                tb, tl = tail_model(self.best), tail_model(self.lead)
+                to = object_tail(dict(best=self.best, obj=self.obj)) if np.isfinite(self.obj).any() else None
+            except NoTail:                           # guard: no tail model from these views, no answer
+                tb = tl = to = None
+            self.tb, self.tl, self.to = tb, tl, to
 
     @classmethod
     def from_views(cls, views: dict, min_views: int = MIN_VIEWS, eps: float = EPS) -> 'MapStatistics':
@@ -253,7 +267,8 @@ class MapStatistics:
         object count of the pick (the engine's lm_score[lm_pick], lm_margin, lm_obj[lm_pick]). Answer iff S, G and Fc
         all reach -log10 eps (``decide_f``). Returns arrays answer, S, G, O, F, Fc, score = min(S, G, Fc) and reason:
         'answer', 'refused' (a test below the level), 'no hypothesis' (s not finite), 'few views' (a map with fewer
-        than ``min_views`` views: no answer, score -inf). The score stays for precision-recall sweeps."""
+        than ``min_views`` views or views without a tail model: no answer, score -inf). The score stays for
+        precision-recall sweeps."""
         s, g, o = (np.atleast_1d(np.asarray(v, float)) for v in (s, g, o))
         n = len(s)
         out = dict(answer=np.zeros(n, bool), **{k: np.full(n, np.nan) for k in ('S', 'G', 'O', 'F', 'Fc')},

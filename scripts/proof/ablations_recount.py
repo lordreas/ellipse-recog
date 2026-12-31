@@ -18,6 +18,8 @@ Variants (fixed before any count of this script was read):
   eps_1e-2, eps_3e-3, eps_3e-4   one level for all three tests other than 1e-3
   F_ge_3         third test F >= 3 without the calibration (f_from_map V1)
   pooled         one set of tails for all development maps (views of all maps pooled), not per map
+  engine         the tails of the engine (map_statistics.tail_model; from 2026-12-31 without the floor, the case
+                 m = 0 and the 20-view minimum: docs/proof/removals_final.md); must equal final on every row
 Further: the 20-view minimum (loop-closure block maps with fewer than 20 views: queries and their answers with the
 minimum switched off) and per-map activity of the small tail rules (floor binds, m = 0).
 Evaluation side only; nothing here reaches a method's localize.
@@ -39,7 +41,7 @@ sys.path.insert(0, str(ROOT / 'scripts' / 'proof'))
 import f_from_map as FM  # noqa: E402
 from ellipse_recog.core import map_statistics as MS  # noqa: E402
 
-OUT = ROOT / 'data' / 'work' / 'ablations_final'
+OUT = Path(os.environ.get('ABLATIONS_OUT', ROOT / 'data' / 'work' / 'ablations_final'))
 L3 = 3.0
 
 
@@ -65,13 +67,14 @@ def tp(x, t, kind):
 class Stat:
     """Tails of one map (count b, lead l, object count o, F of the views) under one option set."""
 
-    def __init__(self, v, floor=0.25, m0='design', kind='lomax'):
+    def __init__(self, v, floor=0.25, m0='design', kind='lomax', engine=False):
         self.kind = kind
         f = dict(floor=floor, m0=m0)
-        self.tb, self.tl, self.to = tail(v[:, 0], **f), tail(v[:, 1], **f), tail(v[:, 2], **f)
+        fit = (lambda x: MS.tail_model(x)) if engine else (lambda x: tail(x, **f))  # noqa: E731
+        self.tb, self.tl, self.to = fit(v[:, 0]), fit(v[:, 1]), fit(v[:, 2])
         Sv = -np.log10(tp(v[:, 0], self.tb, kind))
         Ov = -np.log10(tp(v[:, 2], self.to, kind))
-        self.tF = tail(MS.fisher(Sv, Ov), **f)
+        self.tF = fit(MS.fisher(Sv, Ov))
         self.V = len(v)
 
     def all(self, s, g, o):
@@ -84,7 +87,8 @@ class Stat:
         return S, G, O, F, Fc
 
 
-OPTS = {'final': {}, 'floor_off': dict(floor=0.0), 'm0_off': dict(m0='floor'), 'exp_tail': dict(kind='exp')}
+OPTS = {'final': {}, 'floor_off': dict(floor=0.0), 'm0_off': dict(m0='floor'), 'exp_tail': dict(kind='exp'),
+        'engine': dict(engine=True)}
 
 
 def rows_values(g, opt, pooled=None):
@@ -182,7 +186,7 @@ def min_views_rows():
                 b = int(qf.stem[3:])
                 paths = [p for k, p in blk.items() if k <= b]
                 v = FM.views_of(paths)
-                if len(v) >= MS.MIN_VIEWS:
+                if len(v) >= 20:          # the 20-view minimum of the design until 2026-12-31
                     continue
                 q = np.load(qf)
                 oo = dict(zip(q[:, 0].astype(int), q[:, 6]))
